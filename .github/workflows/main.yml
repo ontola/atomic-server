@@ -48,8 +48,11 @@ concurrency:
 # Branches cut before #1661 carry a main.yml that runs on every push and reads
 # CI_RUNNER, so that setting sends their runs to hosted runners, not Mancave.
 #
-# SECURITY: pull_request / pull_request_target are forced onto hosted
-# runners (never Mancave).
+# SECURITY: this workflow has no pull_request trigger. `pick` sends PR events to
+# hosted runners in case one is added here, but that only covers this file as it
+# stands in this repository. Which runs from forks may start, and on which
+# runners, is governed by the repository's Actions approval setting and by the
+# runner group's repository and workflow access.
 
 name: "Main pipeline: build, lint, test"
 

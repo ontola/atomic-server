@@ -1613,3 +1613,241 @@ async fn a_drive_created_on_one_device_is_listed_on_the_other() {
         "B lists the drive made on A after syncing the private drive"
     );
 }
+
+/// Bob's device, live on a link it dialed to a node that runs as another agent.
+struct DialedLink {
+    db_node: Db,
+    node_agent: crate::agents::Agent,
+    db_bob: Db,
+    home: String,
+    node_id: String,
+    _router: Router,
+    ep_bob: iroh::Endpoint,
+}
+
+async fn dialed_link(prefix: &str) -> DialedLink {
+    use crate::sync::peer;
+
+    let db_node = Db::init_temp(&format!("{prefix}_node")).await.unwrap();
+    let (node_agent, _) = db_node.setup("Node").await.unwrap();
+    let db_bob = Db::init_temp(&format!("{prefix}_bob")).await.unwrap();
+    let (_bob, home) = db_bob.setup("Bob").await.unwrap();
+
+    let (node_id, router) = peer::start(db_node.clone()).await.unwrap();
+    let ep_bob = iroh::Endpoint::builder(iroh::endpoint::presets::N0)
+        .address_lookup(iroh_mdns_address_lookup::MdnsAddressLookup::builder())
+        .bind()
+        .await
+        .unwrap();
+    peer::add_endpoint_addr(&ep_bob, router.endpoint().addr()).unwrap();
+
+    DialedLink {
+        db_node,
+        node_agent,
+        db_bob,
+        home,
+        node_id: node_id.to_string(),
+        _router: router,
+        ep_bob,
+    }
+}
+
+impl DialedLink {
+    async fn dial(&self, drive: &str, force: bool) {
+        crate::sync::peer::sync_drive_with_peer_using(
+            &self.ep_bob,
+            &self.node_id,
+            drive,
+            &self.db_bob,
+            force,
+        )
+        .await
+        .expect("Bob syncs the drive with the node");
+        wait_for_live_peers(2, std::time::Duration::from_secs(5)).await;
+    }
+
+    /// Send `frame` to Bob over the node's end of the link.
+    fn send_to_bob(&self, frame: &[u8]) {
+        assert!(crate::sync::peer::send_frame_to_live_peer_for_test(
+            &self.ep_bob.id().to_string(),
+            frame
+        ));
+    }
+
+    /// The node sends Bob a state of `subject` in which it is called `name`.
+    fn send_rename(&self, subject: &str, name: &str) {
+        let key = crate::Subject::from_raw(subject, None).pure_id();
+        let stored = self.db_bob.get_loro_snapshot_bytes(&key).unwrap();
+        let doc = crate::loro::AtomicLoroDoc::from_snapshot(&stored).unwrap();
+        doc.use_fresh_peer().unwrap();
+        doc.set_property(crate::urls::NAME, &crate::Value::String(name.into()))
+            .unwrap();
+        doc.commit_with_message("rename");
+        self.send_to_bob(&crate::sync::protocol::encode_update(
+            0,
+            0,
+            subject,
+            None,
+            &doc.export_snapshot(),
+        ));
+    }
+
+    async fn name_at_bob(&self, subject: &str) -> String {
+        self.db_bob
+            .get_resource(&subject.into())
+            .await
+            .unwrap()
+            .get(crate::urls::NAME)
+            .unwrap()
+            .to_string()
+    }
+
+    async fn is_renamed_at_bob(&self, subject: &str, name: &str) -> bool {
+        wait_until(std::time::Duration::from_secs(5), || async {
+            self.name_at_bob(subject).await == name
+        })
+        .await
+    }
+}
+
+/// On a link this device dialed, the owner trust covers the drive it dialed
+/// for. Frames about another drive of its own are judged on the rights the
+/// peer itself has there.
+#[tokio::test]
+async fn e2e_a_dialed_peer_is_trusted_with_the_dialed_drive_only() {
+    use crate::sync::protocol;
+
+    let link = dialed_link("dial_scope").await;
+    let shared = link.db_node.create_drive("Shared").await.unwrap();
+    link.dial(&shared, true).await;
+    let home = link.home.clone();
+    let name_before = link.name_at_bob(&home).await;
+    let mut edits = link.db_bob.subscribe_ephemeral();
+
+    // State for the root of Bob's home drive, a new resource below it, and an
+    // edit in progress in it.
+    link.send_rename(&home, "Not from Bob");
+    let new_child = "atomic:new-child-of-home";
+    let doc = crate::loro::AtomicLoroDoc::new();
+    for property in [crate::urls::PARENT, crate::urls::DRIVE_PROP] {
+        doc.set_property(property, &crate::Value::AtomicUrl(home.clone().into()))
+            .unwrap();
+    }
+    doc.set_property(crate::urls::NAME, &crate::Value::String("New".into()))
+        .unwrap();
+    link.send_to_bob(&protocol::encode_update(
+        0,
+        0,
+        new_child,
+        None,
+        &doc.export_snapshot(),
+    ));
+    let node_agent = link.node_agent.subject.to_string();
+    let edit = |subject: &str| {
+        protocol::encode_ephemeral(
+            protocol::ephemeral_kind::DOC,
+            subject,
+            &node_agent,
+            b"edit in progress",
+        )
+    };
+    link.send_to_bob(&edit(&home));
+
+    // The dialed drive, which the node's agent may write, still syncs. Frames
+    // are handled in order, so the ones above have been handled by then.
+    link.send_to_bob(&edit(&shared));
+    link.send_rename(&shared, "Shared, renamed");
+    assert!(link.is_renamed_at_bob(&shared, "Shared, renamed").await);
+
+    assert_eq!(link.name_at_bob(&home).await, name_before);
+    assert!(link.db_bob.get_resource(&new_child.into()).await.is_err());
+    let received = edits.try_recv().expect("the edit in the dialed drive");
+    assert_eq!(received.drive, shared);
+    assert!(edits.try_recv().is_err(), "only that edit was passed on");
+}
+
+/// A node that holds several of Bob's drives relays updates to each drive his
+/// device dialed it for, whichever of them the current link was opened with.
+/// The node's own agent can read them, and write none of them.
+#[tokio::test]
+async fn e2e_a_relay_updates_every_drive_it_was_dialed_for() {
+    let link = dialed_link("dial_relay").await;
+    let first = link.db_bob.create_drive("First").await.unwrap();
+    let second = link.db_bob.create_drive("Second").await.unwrap();
+    let third = link.db_bob.create_drive("Third").await.unwrap();
+
+    link.dial(&first, true).await;
+    link.send_rename(&first, "First, relayed");
+    assert!(link.is_renamed_at_bob(&first, "First, relayed").await);
+
+    // Refused so far, and that verdict must not outlive the dial below. Frames
+    // are handled in order, so it is given once the next rename has landed.
+    link.send_rename(&second, "Too early");
+    link.send_rename(&first, "First, still relayed");
+    assert!(link.is_renamed_at_bob(&first, "First, still relayed").await);
+    assert_eq!(link.name_at_bob(&second).await, "Second");
+
+    // Asking for a second drive while the link is up reuses the link.
+    link.dial(&second, false).await;
+    link.send_rename(&second, "Second, relayed");
+    assert!(link.is_renamed_at_bob(&second, "Second, relayed").await);
+
+    // An explicit dial for a third drive replaces the link.
+    link.dial(&third, true).await;
+    for (drive, name) in [
+        (&third, "Third, relayed"),
+        (&second, "Second, relayed again"),
+        (&first, "First, relayed again"),
+    ] {
+        link.send_rename(drive, name);
+        assert!(link.is_renamed_at_bob(drive, name).await, "{name}");
+    }
+}
+
+/// State on a live link is held to the id it names, as in a push.
+#[tokio::test]
+async fn e2e_a_live_property_matches_the_hash_in_its_id() {
+    use crate::sync::protocol;
+
+    let link = dialed_link("live_property_identity").await;
+    let drive = link.db_node.create_drive("Shared").await.unwrap();
+    link.dial(&drive, true).await;
+
+    let id = crate::property_identity::property_id(&drive, "size", crate::urls::INTEGER).unwrap();
+    let send = |datatype: &str| {
+        let doc = crate::loro::AtomicLoroDoc::new();
+        for (property, value) in [
+            (
+                crate::urls::PARENT,
+                crate::Value::AtomicUrl(drive.clone().into()),
+            ),
+            (crate::urls::SHORTNAME, crate::Value::Slug("size".into())),
+            (
+                crate::urls::DATATYPE_PROP,
+                crate::Value::AtomicUrl(datatype.into()),
+            ),
+        ] {
+            doc.set_property(property, &value).unwrap();
+        }
+        link.send_to_bob(&protocol::encode_update(
+            0,
+            0,
+            &id,
+            None,
+            &doc.export_snapshot(),
+        ));
+    };
+
+    send(crate::urls::STRING);
+    // Handled in order: once this has landed, so would the one above have.
+    link.send_rename(&drive, "Shared, renamed");
+    assert!(link.is_renamed_at_bob(&drive, "Shared, renamed").await);
+    assert!(link.db_bob.get_resource(&id.as_str().into()).await.is_err());
+
+    send(crate::urls::INTEGER);
+    let landed = wait_until(std::time::Duration::from_secs(5), || async {
+        link.db_bob.get_resource(&id.as_str().into()).await.is_ok()
+    })
+    .await;
+    assert!(landed, "a property that matches its id is stored");
+}

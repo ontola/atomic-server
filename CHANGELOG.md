@@ -7,6 +7,8 @@ See [STATUS.md](server/STATUS.md) to learn more about which features will remain
 
 ## UNRELEASED
 
+- Sync between devices: a peer you connected to can relay changes to the drives you connected it for; for any other drive it needs write rights itself. A Property or Lens that arrives by sync must match the hash in its id, as with a commit.
+
 - Tables whose columns are defined on another server, such as the ones Syncables makes, show their columns again instead of none.
 - A filter on a field that is not a column of the table shows the name of that field instead of "Unavailable column".
 

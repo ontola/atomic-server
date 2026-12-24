@@ -1147,13 +1147,15 @@ pub(crate) fn start_live_sync(store: Db) {
     });
 }
 
-/// Register a live peer connection. Spawns read/write loops.
 /// Per-connection cache of drive-level write verdicts for live UPDATE/DESTROY
 /// frames, so a burst of writes to the same drive (e.g. live typing in one
 /// document) doesn't re-walk the rights hierarchy on every single frame.
 /// Scoped to one connection's lifetime — a fresh connection re-evaluates from
 /// scratch, which is exactly when a changed enrollment/rights grant should
-/// take effect anyway.
+/// take effect anyway. Keyed by the drive and by whether the verdict was given
+/// with owner trust: one never answers for the other.
+type DriveCache = std::collections::HashMap<(String, bool), bool>;
+
 /// Test window onto [admitted_for_drive] — the admission boundary the
 /// agent-resource guard lives in — without standing up two Iroh endpoints and
 /// forging a frame to reach it.
@@ -1163,9 +1165,18 @@ pub(crate) async fn admitted_for_drive_for_test(
     agent: &ForAgent,
     drive_subject: &str,
     trust_owned: bool,
-    cache: &mut std::collections::HashMap<String, bool>,
+    cache: &mut DriveCache,
 ) -> bool {
     admitted_for_drive(store, agent, drive_subject, trust_owned, cache).await
+}
+
+/// Queue `frame` on the live link to `peer_id`, as that link's own code would.
+/// Lets a test send a frame no production path sends.
+#[cfg(test)]
+pub(crate) fn send_frame_to_live_peer_for_test(peer_id: &str, frame: &[u8]) -> bool {
+    live_peers()
+        .get(&normalize_node_id(peer_id))
+        .is_some_and(|peer| peer.tx.try_send(frame_with_len(frame)).is_ok())
 }
 
 async fn admitted_for_drive(
@@ -1173,9 +1184,10 @@ async fn admitted_for_drive(
     agent: &ForAgent,
     drive_subject: &str,
     trust_owned: bool,
-    cache: &mut std::collections::HashMap<String, bool>,
+    cache: &mut DriveCache,
 ) -> bool {
-    if let Some(&verdict) = cache.get(drive_subject) {
+    let cache_key = (drive_subject.to_string(), trust_owned);
+    if let Some(&verdict) = cache.get(&cache_key) {
         return verdict;
     }
 
@@ -1196,8 +1208,55 @@ async fn admitted_for_drive(
         Err(_) => super::engine::admit_unknown_drive(store, drive_subject, agent),
     };
 
-    cache.insert(drive_subject.to_string(), verdict);
+    cache.insert(cache_key, verdict);
     verdict
+}
+
+/// How a live link came to be, which decides where owner trust (see
+/// [`super::engine::may_accept_drive_write`]) applies on it.
+struct LiveLink {
+    /// The peer's normalized node id.
+    peer_key: String,
+    /// The drive this device dialed the peer for when it opened this link.
+    /// `None` when the peer dialed us: such a link has no owner trust.
+    dialed_drive: Option<String>,
+}
+
+impl LiveLink {
+    fn initiated_by_us(&self) -> bool {
+        self.dialed_drive.is_some()
+    }
+
+    /// Whether this device dialed the peer for `drive_subject`: to open this
+    /// link, or at another time according to [`KnownPeer::drives`]. One link
+    /// serves every drive the two devices share, so a server that holds
+    /// several of our drives keeps relaying all of them. A drive the peer was
+    /// never dialed for is not covered.
+    fn dialed_for(&self, store: &Db, drive_subject: &str) -> bool {
+        let Some(dialed) = &self.dialed_drive else {
+            return false;
+        };
+        same_drive(store, dialed, drive_subject)
+            || get_known_peers(store)
+                .iter()
+                .filter(|p| normalize_node_id(&p.node_id) == self.peer_key)
+                .flat_map(|p| &p.drives)
+                .any(|d| same_drive(store, d, drive_subject))
+    }
+
+    /// Whether a live frame that writes to `drive_subject` is admitted: on the
+    /// peer's own rights, or with owner trust for a drive we dialed it for.
+    async fn admits(
+        &self,
+        store: &Db,
+        agent: &ForAgent,
+        drive_subject: &str,
+        cache: &mut DriveCache,
+    ) -> bool {
+        admitted_for_drive(store, agent, drive_subject, false, cache).await
+            || (self.dialed_for(store, drive_subject)
+                && admitted_for_drive(store, agent, drive_subject, true, cache).await)
+    }
 }
 
 /// Keep a live UPDATE whose ops all wait for a base this store lacks (see
@@ -1209,10 +1268,13 @@ async fn park_live_update(
     store: &Db,
     agent: &ForAgent,
     parked: super::ws_apply::ParkedUpdate,
-    trust_owned: bool,
-    cache: &mut std::collections::HashMap<String, bool>,
+    link: &LiveLink,
+    cache: &mut DriveCache,
 ) -> crate::errors::AtomicResult<bool> {
-    if !admitted_for_drive(store, agent, &parked.drive_subject, trust_owned, cache).await {
+    if !link
+        .admits(store, agent, &parked.drive_subject, cache)
+        .await
+    {
         return Ok(false);
     }
     super::ws_apply::park_resolved(store, parked)?;
@@ -1229,7 +1291,7 @@ async fn apply_peer_remove(
     agent: &ForAgent,
     subject: &str,
     trust_owned: bool,
-    drive_cache: &mut std::collections::HashMap<String, bool>,
+    drive_cache: &mut DriveCache,
     destroy_commit: Option<&str>,
 ) {
     if let Some(commit_json) = destroy_commit {
@@ -1279,13 +1341,14 @@ async fn apply_peer_remove(
 fn invalidate_drive_cache_on_identity_change(
     agent: &ForAgent,
     previous: &ForAgent,
-    drive_cache: &mut std::collections::HashMap<String, bool>,
+    drive_cache: &mut DriveCache,
 ) {
     if agent != previous {
         drive_cache.clear();
     }
 }
 
+/// Register a live peer connection. Spawns read/write loops.
 #[allow(clippy::too_many_arguments)]
 fn register_live_peer(
     peer_id: String,
@@ -1293,11 +1356,11 @@ fn register_live_peer(
     mut recv: iroh::endpoint::RecvStream,
     store: Db,
     agent: ForAgent,
-    // True when WE dialed this peer. Lets updates to a drive we own through
-    // even when the relaying peer is a different agent (a server holding our
-    // drive) — see `may_accept_drive_write`. Never relaxed for peers that
-    // dialed into us.
-    initiated_by_us: bool,
+    // The drive WE dialed this peer for. Lets updates to that drive through
+    // when we own it, even when the relaying peer is a different agent (a
+    // server holding our drive) — see `LiveLink`. `None` when the peer dialed
+    // into us: never relaxed then.
+    dialed_drive: Option<String>,
     // Dial side: the QUIC connection this stream lives on, kept alive with
     // the registration so the live stream is not dropped under it. The
     // accept side's connection is owned by the protocol handler.
@@ -1307,6 +1370,10 @@ fn register_live_peer(
     peer_caps: Vec<String>,
 ) {
     let key = normalize_node_id(&peer_id);
+    let link = LiveLink {
+        peer_key: key.clone(),
+        dialed_drive,
+    };
     let wire = super::engine::WireScheme::from_caps(&peer_caps);
     // F9 minimal (planning/unified-sync.md): this function upgrades BOTH
     // the initiator's own explicitly-dialed connection AND an accept-side
@@ -1459,8 +1526,7 @@ fn register_live_peer(
         // used consistently by both the UPDATE/DESTROY gate below and the
         // generic fallback dispatch, instead of each re-deciding independently.
         let mut agent = agent;
-        let mut drive_cache: std::collections::HashMap<String, bool> =
-            std::collections::HashMap::new();
+        let mut drive_cache = DriveCache::new();
         // Whether this peer has ever sent a KEEPALIVE. Older builds do not, and
         // silence from them means nothing — tearing the link down on a timeout
         // would turn every working idle connection to an older peer into a
@@ -1553,8 +1619,8 @@ fn register_live_peer(
             // rule restated where the frames actually land, in case the two
             // ever drift. Only for connections dialed *into* us: on the dial
             // side `agent` is the remote's best-effort auth-back, and every
-            // write there is gated on our own ownership (`initiated_by_us`).
-            if !initiated_by_us
+            // write there is gated on its own rights or on `LiveLink`.
+            if !link.initiated_by_us()
                 && matches!(agent, ForAgent::Public)
                 && buf[0] != super::protocol::tag::AUTH
             {
@@ -1651,14 +1717,8 @@ fn register_live_peer(
                         // could have it open either.
                         match super::ws_apply::resolve_destroy_drive(&store, &decoded.drive).await {
                             Some(drive_subject) => {
-                                admitted_for_drive(
-                                    &store,
-                                    &agent,
-                                    &drive_subject,
-                                    initiated_by_us,
-                                    &mut drive_cache,
-                                )
-                                .await
+                                link.admits(&store, &agent, &drive_subject, &mut drive_cache)
+                                    .await
                             }
                             None => false,
                         }
@@ -1737,7 +1797,7 @@ fn register_live_peer(
                                     &store,
                                     &agent,
                                     parked,
-                                    initiated_by_us,
+                                    &link,
                                     &mut drive_cache,
                                 )
                                 .await
@@ -1759,14 +1819,16 @@ fn register_live_peer(
                             super::ws_apply::LiveUpdate::Nothing => None,
                         };
                         if let Some(resolved) = resolved {
-                            if admitted_for_drive(
-                                &store,
-                                &agent,
-                                &resolved.drive_subject,
-                                initiated_by_us,
-                                &mut drive_cache,
-                            )
-                            .await
+                            if let Err(e) = resolved.check_identity(&store, &decoded.subject).await
+                            {
+                                tracing::warn!(
+                                    "[live] rejected UPDATE for {} from {}: {e}",
+                                    crate::utils::truncate_string(&decoded.subject, 20),
+                                    &read_peer_id[..read_peer_id.len().min(12)]
+                                );
+                            } else if link
+                                .admits(&store, &agent, &resolved.drive_subject, &mut drive_cache)
+                                .await
                             {
                                 // Attribute this write to the peer it came
                                 // from: `add_resource_opts` reads the import
@@ -1845,7 +1907,7 @@ fn register_live_peer(
                     &store,
                     &mut agent,
                     &my_node_key,
-                    initiated_by_us,
+                    link.initiated_by_us(),
                 )
                 .await;
                 let refused = !reply
@@ -2131,6 +2193,8 @@ pub async fn sync_drive_with_peer_using_outcome(
             "[sync] already live with {}, skipping bulk reconnect",
             &remote_key[..remote_key.len().min(12)]
         );
+        // The live link now carries this drive too, as a dial for it would.
+        note_drive_dialed(store, &remote_key, drive);
         return Ok(PeerSyncOutcome {
             count: 0,
             pushed: 0,
@@ -2287,7 +2351,7 @@ pub async fn sync_drive_with_peer_using_outcome(
     // Same per-connection drive-verdict cache the live loop uses; cleared on
     // a late identity change, since verdicts cached under the old identity
     // are stale (see `invalidate_drive_cache_on_identity_change`).
-    let mut drive_cache: std::collections::HashMap<String, bool> = std::collections::HashMap::new();
+    let mut drive_cache = DriveCache::new();
 
     // Build our local sync state
     let drive_subject = crate::Subject::from_raw(drive, store.get_base_domain().as_deref());
@@ -2668,7 +2732,8 @@ pub async fn sync_drive_with_peer_using_outcome(
     // the live read loop, so expect them before it starts reading.
     let push_verdict = (push_chunks > 0).then(|| expect_push_verdict(&remote_key, push_chunks));
 
-    // Dial side: we initiated, so trust this peer to relay drives we own.
+    // Dial side: we initiated, so trust this peer to relay this drive if we
+    // own it.
     // The connection goes into the registry with the stream, so a re-dial
     // replaces (and closes) the link it supersedes instead of leaking it.
     register_live_peer(
@@ -2677,7 +2742,7 @@ pub async fn sync_drive_with_peer_using_outcome(
         recv,
         store.clone(),
         remote_agent,
-        true,
+        Some(drive.to_string()),
         Some(conn),
         peer_caps.clone(),
     );
@@ -2778,9 +2843,11 @@ pub struct KnownPeer {
     /// a live connection. A hint alongside the relay, not a requirement.
     #[serde(default)]
     pub direct_addrs: Vec<String>,
-    /// The drives this node has dialed the peer for. This is what a
-    /// `forget-peer` request is authorized against: whoever may write one of
-    /// these drives chose to sync it with that device, and may undo that.
+    /// The drives this node has dialed the peer for. On a link we dialed, the
+    /// peer may relay these drives when we own them (see [`LiveLink`]). It is
+    /// also what a `forget-peer` request is authorized against: whoever may
+    /// write one of these drives chose to sync it with that device, and may
+    /// undo that.
     /// Empty for peers recorded before this was tracked; those can only be
     /// forgotten by the node's own agent.
     #[serde(default)]
@@ -2818,6 +2885,19 @@ pub fn get_known_peers(store: &Db) -> Vec<KnownPeer> {
 /// Add a peer to the known peers list. Updates name if already known.
 pub fn add_known_peer(store: &Db, node_id: &str, name: &str) {
     add_known_peer_for_drive(store, node_id, name, "");
+}
+
+/// Record that a peer this device already knows was asked for `drive` as well.
+/// Does nothing for an unknown peer: only a completed dial makes one known.
+fn note_drive_dialed(store: &Db, node_id: &str, drive: &str) {
+    let key = normalize_node_id(node_id);
+    let missing = get_known_peers(store).iter().any(|p| {
+        normalize_node_id(&p.node_id) == key
+            && !p.drives.iter().any(|d| same_drive(store, d, drive))
+    });
+    if missing {
+        add_known_peer_for_drive(store, &key, "", drive);
+    }
 }
 
 /// [`add_known_peer`], also recording `drive` (when non-empty) as one of the
@@ -3384,7 +3464,7 @@ async fn handle_stream(
             );
             // Never introduce an unknown peer by recording an incoming sync.
             mark_known_peer_synced(&store, &remote_key, None, Some(imported as u32));
-            register_live_peer(remote_key, send, recv, store, agent, false, None, peer_caps);
+            register_live_peer(remote_key, send, recv, store, agent, None, None, peer_caps);
             return Ok(imported);
         }
     }
@@ -3433,6 +3513,58 @@ mod live_write_admission_tests {
             admitted_for_drive(&db, &server_agent, &drive, true, &mut cache).await,
             "a server we dialed must be able to relay updates to our own drive"
         );
+    }
+
+    /// On a link we dialed, owner trust covers the drive we dialed for and the
+    /// drives this peer is recorded as dialed for, in either spelling of the
+    /// id, and no other drive. A link the peer dialed has none.
+    #[tokio::test]
+    async fn owner_trust_covers_the_drives_a_peer_was_dialed_for() {
+        let db = Db::init_temp("link_trust_scope").await.unwrap();
+        db.setup("Alice").await.unwrap();
+        let dialed = db.create_drive("Dialed").await.unwrap();
+        let recorded = db.create_drive("Recorded").await.unwrap();
+        let other = db.create_drive("Other").await.unwrap();
+        let server = db.create_agent(Some("Server")).await.unwrap();
+        let server = ForAgent::AgentSubject(server.subject.clone());
+        add_known_peer_for_drive(&db, "aa", "Server", &recorded);
+        add_known_peer_for_drive(&db, "bb", "Someone else", &other);
+        let link = |dialed_drive: Option<String>| LiveLink {
+            peer_key: "aa".into(),
+            dialed_drive,
+        };
+
+        let mut cache = DriveCache::new();
+        for spelling in [
+            dialed.clone(),
+            crate::identifiers::to_legacy_scheme(&dialed),
+        ] {
+            let link = link(Some(spelling));
+            for (drive, expected) in [(&dialed, true), (&recorded, true), (&other, false)] {
+                assert_eq!(
+                    link.admits(&db, &server, drive, &mut cache).await,
+                    expected,
+                    "{drive}"
+                );
+            }
+        }
+
+        // The same cache: a verdict given with owner trust does not answer for
+        // a link without it.
+        for drive in [&dialed, &recorded, &other] {
+            assert!(!link(None).admits(&db, &server, drive, &mut cache).await);
+        }
+
+        // And a refusal does not outlive a dial for that drive.
+        note_drive_dialed(&db, "aa", &other);
+        assert!(
+            link(Some(dialed))
+                .admits(&db, &server, &other, &mut cache)
+                .await
+        );
+        // Asking a peer we do not know for a drive does not make it known.
+        note_drive_dialed(&db, "cc", &other);
+        assert!(!is_paired_peer(&db, "cc"));
     }
 
     /// A live UPDATE whose ops all wait for a missing base is parked for an
@@ -3492,13 +3624,17 @@ mod live_write_admission_tests {
             } else {
                 mallory.subject.clone()
             };
+            let link = LiveLink {
+                peer_key: "aa".into(),
+                dialed_drive: None,
+            };
             let mut cache = HashMap::new();
             assert_eq!(
                 park_live_update(
                     &db,
                     &ForAgent::AgentSubject(agent),
                     parked,
-                    false,
+                    &link,
                     &mut cache
                 )
                 .await
@@ -3638,7 +3774,7 @@ mod live_write_admission_tests {
         let (alice, drive) = db.setup("Alice").await.unwrap();
 
         let mut cache = HashMap::new();
-        assert!(!cache.contains_key(&drive));
+        assert!(cache.is_empty());
         admitted_for_drive(
             &db,
             &ForAgent::AgentSubject(alice.subject.clone()),
@@ -3647,7 +3783,7 @@ mod live_write_admission_tests {
             &mut cache,
         )
         .await;
-        assert_eq!(cache.get(&drive), Some(&true));
+        assert_eq!(cache.get(&(drive, false)), Some(&true));
     }
 
     /// F3 follow-up: a `drive_cache` verdict computed under a weaker
@@ -3669,14 +3805,14 @@ mod live_write_admission_tests {
             !admitted_for_drive(&db, &ForAgent::Public, &drive, false, &mut cache).await,
             "Public should not be admitted for Alice's drive"
         );
-        assert_eq!(cache.get(&drive), Some(&false));
+        assert_eq!(cache.get(&(drive.clone(), false)), Some(&false));
 
         // A late AUTH frame strengthens the session to Alice herself.
         let previous = ForAgent::Public;
         let upgraded = ForAgent::AgentSubject(alice.subject.clone());
         invalidate_drive_cache_on_identity_change(&upgraded, &previous, &mut cache);
         assert!(
-            !cache.contains_key(&drive),
+            cache.is_empty(),
             "the stale Public verdict must be gone after the identity change"
         );
 
@@ -3708,12 +3844,12 @@ mod live_write_admission_tests {
             &mut cache,
         )
         .await;
-        assert_eq!(cache.get(&drive), Some(&true));
+        assert_eq!(cache.get(&(drive.clone(), false)), Some(&true));
 
         let same = ForAgent::AgentSubject(alice.subject.clone());
         invalidate_drive_cache_on_identity_change(&same, &same, &mut cache);
         assert_eq!(
-            cache.get(&drive),
+            cache.get(&(drive, false)),
             Some(&true),
             "an unchanged identity must not clear the cache"
         );

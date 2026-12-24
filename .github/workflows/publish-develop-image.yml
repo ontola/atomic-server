@@ -47,10 +47,12 @@ jobs:
   # step reads these outputs instead of `inputs.*`.
   resolve:
     name: Resolve ref and tags
-    # A red or cancelled pipeline publishes nothing.
+    # A red or cancelled pipeline publishes nothing, and only this repository's
+    # own runs count, as in resolve-deploy.yml.
     if: >-
       github.event_name == 'workflow_dispatch' ||
-      github.event.workflow_run.conclusion == 'success'
+      (github.event.workflow_run.conclusion == 'success' &&
+       github.event.workflow_run.head_repository.full_name == github.repository)
     runs-on: ubuntu-latest
     permissions:
       contents: read
