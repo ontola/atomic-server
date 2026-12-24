@@ -133,7 +133,7 @@ const LOCAL_READ_DEADLINE_MS = 1_000;
  * reads then share the worker with the database's own start.
  */
 const LOCAL_READ_DEADLINE_DURING_PULL_MS = 150;
-import { BLOB, endpoints, INTERNAL_ID } from './urls.js';
+import { BLOB, endpoints, INTERNAL_ID, isLoopbackHost } from './urls.js';
 import {
   hasLocalNetworkConsent,
   holdLocalNetworkRequest,
@@ -4315,10 +4315,19 @@ export class Store {
         .filter(subject => this.isDestroyed(subject)),
     );
     const takeStored = this.admitReplaced(replaced);
+    // The person can have switched to a drive on another server meanwhile.
+    const elsewhere = !isLoopbackHost(new URL(this.getServerUrl()).hostname);
 
     for (const raw of subjects) {
       const subject = this.resolveSubject(raw);
       const resource = this.resources.get(subject);
+
+      if (elsewhere) {
+        // That server cannot answer for the node; the next read asks it.
+        if (takeStored.has(subject) || !resource?.hasUnsavedChanges())
+          this.evictResource(subject);
+        continue;
+      }
 
       if (
         (!resource && !refused.has(subject)) ||

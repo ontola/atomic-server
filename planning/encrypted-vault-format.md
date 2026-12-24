@@ -569,7 +569,7 @@ websocket; `Store.mergeFromLocalDatabase` then settles what that can miss
 (removals, re-created resources) by asking the node. A pull does not fetch
 file bytes, so the desktop app does that apart from it (`fetchMissingFiles`):
 once per session and after a pull that brought changes, outside the lock, and
-again after a growing wait while a file is not in the vault yet.
+again every ten minutes while a file is not in the vault yet.
 
 Not done: in browsers file bytes are not fetched by a pull (finding one file
 still scans the stored files); other tabs are protected from overwriting a
