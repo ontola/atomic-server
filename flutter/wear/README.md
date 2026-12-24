@@ -13,6 +13,11 @@ three quarters it is done, with four seconds to undo it. A repeating task has
 no date to move, so there both become **Skip this time**. Practice tasks can't
 be put off.
 
+A task with subtasks shows how many are done under its title, before the date.
+Its own screen lists them above the buttons: tap one to tick it, tap it again
+to reopen it. Ticking the last one doesn't finish the task, **Whole task done**
+does. The tile doesn't show the count.
+
 **+ New task** above the list listens to what you say, and the keyboard next to
 it lets you type instead. The tile has the + too, where it fits: always with one
 task or none, and with two tasks from a screen of 196 dp. On a smaller one it
@@ -62,7 +67,11 @@ Keep existing app data if Android reports a signing conflict.
    own drive, on the phone and on the web. Try the keyboard too, and the + of the
    tile. With AI on in the phone app, say "morgen de band plakken" and see it
    become **Band plakken**, due tomorrow, a few seconds later.
-8. Sign out on the phone. The watch asks you to open the phone app.
+8. On the phone, give a task four subtasks. On the watch, open the task, tick two
+   and reopen one, then turn the crown to the buttons. The list
+   and the phone should both say 1/4. In flight mode, tick another and turn it
+   off again: both should say 2/4.
+9. Sign out on the phone. The watch asks you to open the phone app.
 
 ## How it works
 
@@ -74,12 +83,16 @@ connected. The watch has no login, database or sync engine of its own.
 - `/atomic/tasks/list`, written by the phone: the agent, the number of open
   tasks and up to 200 rows (subject, title, due date, progress, whether it
   repeats). A row without the last can't be put off. An item holds at most
-  100 KB, so very long lists are cut at the end.
+  100 KB, so very long lists are cut at the end. A row with subtasks has them in
+  `subtasks` (subject, title, done), at most 20. They only take the room the
+  rows leave, first those at the top. `cut` says how many were left out and
+  `cutDone` how many of those are done: the watch shows "+5 more on your phone".
 - `/atomic/tasks/check/<key>`, written by the watch for each tap: the row as it
   was shown, the time of the tap and a random id. The key is a hash of that
   row, so tapping an old tile again adds nothing. `action` says what the tap
-  was: `done` (also when it is missing), `snooze` with the new `date`, or
-  `skip`.
+  was: `done` (also when it is missing), `reopen`, `snooze` with the new `date`,
+  or `skip`. For a subtask `id` is its own and the key is the random id, as
+  the phone may be removing the last tick when the next one is saved.
 - `/atomic/tasks/add/<id>`, written by the watch for each new task: the agent, a
   random id, the text as it was said and the time. A phone app from before this
   leaves these alone until it is updated.
@@ -99,6 +112,22 @@ only when it is still the one the watch showed: otherwise someone moved the
 task since, and that stays. A skip counts for the period of the tap. A swipe is
 only written once the time to undo it is over, or at once when you leave the
 list.
+
+A tick or untick of a subtask shows at once and waits like any check. Of several
+in a row the watch shows the last. The phone applies them in the order of the
+taps and with their time, so they end the same there, also when it sees them
+twice. An untick does nothing when the subtask was ticked again elsewhere after
+that tap ([`reopen`](../../lib/src/host/tasks.rs)). The other way round it can't
+tell: reopening leaves no time behind, so a late tick wins from a reopening
+elsewhere that came after it, as for a task. When a routine moves to its next
+time, its subtasks start over.
+
+Phone and watch update separately:
+
+- An older watch app ignores the subtasks and works as before.
+- An older phone app shares none, so the watch shows none and sends no ticks.
+  Only when the phone app is put back to an older version while ticks wait are
+  those dropped.
 
 **Open on phone** opens the task's `did:` or `atomic:` link with
 `RemoteActivityHelper`. The phone app opens it only when it is one of your own

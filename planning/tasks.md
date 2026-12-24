@@ -306,7 +306,11 @@ project-management module.
   its subtasks; a subtask assigned to you is a row of its own and is snoozed or
   skipped by itself.
   A goal each person meets on their own refuses a new one (`add_subtask`), but
-  the rows don't tell, so the field still shows there. Not on the watch.
+  the rows don't tell, so the field still shows there.
+- [x] Watch: subtasks (2026-12-24). The count is in the list row, and the task's
+  screen has them between the title and the buttons, to tick or reopen
+  (`reopen` in `host::tasks`, also offline). Not in the tile, and none can be
+  added. See `flutter/wear/README.md`. Not tried on a real watch yet.
 - [x] Flutter: reassigning from the home's task rows, with the web's
   Reassign dialog on the transparent page of the resource menu
   (`showResourceMenu(reassign: true)`, `EmbedMenu`). No native people picker.

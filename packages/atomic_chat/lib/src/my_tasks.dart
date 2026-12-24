@@ -23,7 +23,7 @@ String formatElapsed(int milliseconds) {
 /// What is under a task's title, in order: its project (the table or document
 /// it is in; none straight in the drive, as on the web), how many [subtasks]
 /// are done, how far a routine is and when it is due. The watch leaves the
-/// project and the subtasks out (`Item.details` in flutter/wear).
+/// project out (`Item.details` and `counted` in flutter/wear).
 List<String> taskDetails(BuildContext context, TaskItem task,
         {List<Subtask> subtasks = const [], DateTime? now}) =>
     _details(context, task.parentName, task.progress, task.due, now,
