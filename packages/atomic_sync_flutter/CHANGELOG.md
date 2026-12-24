@@ -8,6 +8,8 @@
 * The published package reaches `atomic_lib` on crates.io, so an app needs no
   checkout of the repository. With a release's precompiled binaries it needs no
   Rust either.
+* `AtomicStore.searchServer`: search on the connected server; the hits can be
+  read on this device afterwards.
 
 ## 0.1.0
 
