@@ -18409,7 +18409,6 @@ msgstr "- Los trabajos asignados a ti también están en **Mis tareas**, en el m
 msgid "What is assigned to you is also in **My tasks**, in the menu (☰)."
 msgstr "Lo que tienes asignado también está en **Mis tareas**, en el menú (☰)."
 
-
 #: ../data-browser/src/components/SideBar/AccountMenu.tsx
 msgid "Could not open Contacts"
 msgstr "No se pudieron abrir los contactos"
@@ -18691,25 +18690,6 @@ msgstr "Esta aplicación se ha actualizado. Actualízala para usar la nueva vers
 #: ../data-browser/src/chunks/AppPage/AppFrame.tsx
 msgid "Refresh"
 msgstr "Actualizar"
-
-#: ../data-browser/src/components/SideBar/AccountMenu.tsx
-msgid "Could not open Contacts"
-msgstr "No se pudieron abrir los contactos"
-
-#: ../data-browser/src/components/SideBar/AccountMenu.tsx
-msgid "Contacts"
-msgstr "Contactos"
-
-#: ../data-browser/src/components/SideBar/AccountMenu.tsx
-msgid "People you invited by email"
-msgstr "Personas a las que invitaste por correo electrónico"
-
-#: ../table-page/src/TablePage/helpers/useHandlePaste.ts
-msgid "# row misses a required value and was left out."
-msgid_plural "# rows miss a required value and were left out."
-msgstr[0] "A # fila le falta un valor obligatorio y se ha omitido."
-msgstr[1] "A # filas les falta un valor obligatorio y se han omitido."
-
 
 #: ../data-browser/src/helpers/driveLoadReason.ts
 msgid "This drive isn’t on this device yet. Open it to restore or sync it."
