@@ -134,6 +134,16 @@ impl AtomicStore {
         atomic_lib::sync::peer::add_known_peer(&self.db, &node_id, &name);
     }
 
+    /// The person pairs with this device themselves (a code they scanned or
+    /// entered): if it came in through an invite for this handle's drive, it
+    /// counts from now on as a device they chose. Not for a rename or a sync.
+    #[frb(sync)]
+    pub fn choose_peer(&self, node_id: String) {
+        if let Some(drive) = self.drive() {
+            atomic_lib::sync::peer::choose_peer(&self.db, &node_id, &drive);
+        }
+    }
+
     /// Forget a paired device.
     #[frb(sync)]
     pub fn remove_known_peer(&self, node_id: String) {
@@ -167,7 +177,7 @@ impl AtomicStore {
     /// Sync this handle's drive with one device, in both directions.
     pub async fn sync_with_peer(&self, node_id: String) -> Result<PeerSyncOutcome, AtomicError> {
         let drive = self.drive().ok_or_else(|| AtomicError::invalid("No drive to sync"))?;
-        if atomic_lib::sync::peer::get_node_id().is_none() {
+        if atomic_lib::sync::peer::endpoint().is_none() {
             return Err(AtomicError::invalid("Peer not started. Call start_peer first."));
         }
         sync::sync_one(&self.db, &drive, &node_id).await.map_err(AtomicError::network)
@@ -318,6 +328,18 @@ impl AtomicStore {
     /// only for a token it signed itself and may still share. Then the drive is
     /// synced from that device. Errors are sentences for the person.
     pub async fn accept_invite(&self, token: String) -> Result<AcceptedInvite, AtomicError> {
+        self.accept_invite_via(token, vec![]).await
+    }
+
+    /// [`Self::accept_invite`], trying `nodes` first: Iroh node ids of the
+    /// inviter's devices, as an invite link can carry them (`&node=`). Such an
+    /// invite also works when the inviter's device never announced the drive,
+    /// or the directory cannot be reached.
+    pub async fn accept_invite_via(
+        &self,
+        token: String,
+        nodes: Vec<String>,
+    ) -> Result<AcceptedInvite, AtomicError> {
         use atomic_lib::sync::invite;
         let parsed = atomic_lib::invite_token::InviteToken::decode(token.trim())
             .map_err(|_| AtomicError::invalid("This is not a valid invite. Check the link and try again."))?;
@@ -366,26 +388,38 @@ impl AtomicStore {
         let endpoint = atomic_lib::sync::peer::endpoint()
             .ok_or_else(|| AtomicError::network("Peer not started."))?;
 
-        // Devices that hold the drive: the ones that announced it, and the
-        // ones this device already syncs it with.
-        let mut nodes: Vec<String> = Vec::new();
-        if let Ok(record) = super::simple::directory::resolve_record(
+        // Devices that hold the drive: the ones the link names, the ones that
+        // announced it, and the ones this device already syncs it with.
+        let mut nodes: Vec<String> = nodes
+            .iter()
+            .map(|id| atomic_lib::sync::peer::normalize_node_id(id))
+            .filter(|id| !id.is_empty() && *id != mine)
+            .collect();
+        // With a device to try, a slow directory must not hold the invite up.
+        let wait = match nodes.is_empty() {
+            true => super::simple::PKARR_RESOLVE_TIMEOUT,
+            false => std::time::Duration::from_secs(5),
+        };
+        let lookup = super::simple::directory::resolve_record(
             &target,
             super::simple::directory::DEFAULT_TTL,
             true,
-        )
-        .await
+        );
+        let announced = match tokio::time::timeout(wait, lookup).await {
+            Ok(Ok(record)) => super::simple::directory::others(&record, Some(&mine)),
+            _ => Vec::new(),
+        };
+        for id in announced
+            .into_iter()
+            .chain(sync::live_and_paired_ids(&self.db, &target))
         {
-            nodes = super::simple::directory::others(&record, Some(&mine));
-        }
-        for id in sync::live_and_paired_ids(&self.db, &target) {
             if !nodes.contains(&id) {
                 nodes.push(id);
             }
         }
 
         let (granted, node_id) =
-            invite::redeem_at_any(endpoint, &self.db, &nodes, token.trim())
+            invite::redeem_at_any(&endpoint, &self.db, &nodes, token.trim())
                 .await
                 .map_err(|e| AtomicError::network(e.message))?;
 
@@ -466,6 +500,34 @@ mod tests {
         assert_eq!(a.device_name(), "Kitchen tablet");
         std::fs::remove_dir_all(dir_a).ok();
         std::fs::remove_dir_all(dir_b).ok();
+    }
+
+    /// Only [`AtomicStore::choose_peer`] does this: a rename and a sync go
+    /// through the calls that must leave it.
+    #[tokio::test]
+    async fn choosing_a_device_ends_what_it_had_through_an_invite() {
+        let (store, dir) = open_with_agent("invited-peer").await;
+        let id = "d1".repeat(32);
+        let drive = store.drive().unwrap();
+        let known = serde_json::json!([
+            { "node_id": id, "name": "", "drives": [drive], "invited_to": [drive] }
+        ]);
+        store
+            .db
+            .kv
+            .insert(
+                atomic_lib::db::trees::Tree::PluginMeta,
+                b"_iroh_known_peers_v2",
+                &serde_json::to_vec(&known).unwrap(),
+            )
+            .unwrap();
+        let invited =
+            || atomic_lib::sync::peer::get_known_peers(&store.db)[0].invited_to.clone();
+        store.add_known_peer(id.clone(), "Renamed".into());
+        assert_eq!(invited(), [drive]);
+        store.choose_peer(id);
+        assert!(invited().is_empty());
+        std::fs::remove_dir_all(dir).ok();
     }
 
     #[tokio::test]

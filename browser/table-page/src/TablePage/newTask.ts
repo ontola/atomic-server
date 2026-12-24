@@ -6,15 +6,18 @@ import {
   taskSchema,
   type Resource,
   type Store,
+  type TaskScheduleDraft,
+  scheduleValues,
 } from '@tomic/react';
 import { buildTableFromSpec } from './createTableFromSpec.js';
 import { attachPropertiesToClass } from './Kanban/createSelectProperty.js';
 import { withTableRowDefaults } from './rowDefaults.js';
 import { tableTemplate } from './tableTemplates.js';
 
-/** A separate private practice table is excluded from quick add. Welcome's
- * Tasks table, in contrast, is the ordinary task table for that drive. */
+/** A separate private practice table is excluded from quick add. */
 export const ONBOARDING_BOARD_ID = 'atomic.onboarding.v1';
+/** What holds the practice tasks of the Welcome drive: its document, or in
+ * older accounts its Tasks table, the ordinary task table of that drive. */
 export const WELCOME_TASKS_ID = 'atomic.welcome.tasks.v1';
 
 /** A table of the drive and the properties its rows have. */
@@ -102,8 +105,7 @@ export async function createAssignedTask(
     drive: string;
     agent: string;
     name: string;
-    /** Local date (YYYY-MM-DD). Omit to keep the table default, null to clear it. */
-    dueDate?: string | null;
+    schedule?: TaskScheduleDraft;
     addToOntology: (resource: Resource) => Promise<void>;
   },
 ): Promise<string> {
@@ -144,9 +146,10 @@ export async function createAssignedTask(
     [core.properties.name]: opts.name,
     [taskSchema.properties.assignees]: [opts.agent],
     [commits.properties.createdAt]: Date.now(),
-    [taskSchema.properties.dueDate]: opts.dueDate ?? undefined,
+    ...scheduleValues(opts.schedule ?? {}),
   });
-  if (opts.dueDate === null) delete propVals[taskSchema.properties.dueDate];
+  if (propVals[taskSchema.properties.dueDate] === null)
+    delete propVals[taskSchema.properties.dueDate];
 
   const row = await store.newResource({
     parent: picked.table,

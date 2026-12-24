@@ -6,11 +6,13 @@ import {
   DEFAULT_ONTOLOGY_DESCRIPTION,
   notifications,
   server,
+  taskSchema,
   type Resource,
 } from '@tomic/lib';
 import {
   isDuplicateStandardLocation,
   isHiddenFromChildLists,
+  isItemTask,
   releasePackageFiles,
 } from './hiddenFromChildLists';
 
@@ -55,6 +57,24 @@ const res = (cls: string, props: Record<string, unknown> = {}) =>
     hasClasses: (c: string) => c === cls,
     get: (p: string) => props[p],
   }) as unknown as Resource;
+
+describe('isItemTask', () => {
+  const task = (classes: string[], ...props: string[]) =>
+    ({
+      getClasses: () => classes,
+      get: (p: string) => (props.includes(p) ? 'x' : undefined),
+    }) as unknown as Resource;
+  const { about } = dataBrowser.properties;
+  const { assignees } = taskSchema.properties;
+
+  it('is only the bare assignment of a checklist item or comment', () => {
+    expect(isItemTask(task([], about, assignees))).toBe(true);
+    expect(isItemTask(task([], about))).toBe(false);
+    expect(
+      isItemTask(task([dataBrowser.classes.documentV2], about, assignees)),
+    ).toBe(false);
+  });
+});
 
 describe('isDuplicateStandardLocation', () => {
   it('hides an Inbox copy', () => {

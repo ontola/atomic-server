@@ -6,9 +6,7 @@ import { OnboardingTasks, practiceTasks } from './GettingStartedPanel';
 const store = {};
 const here = { subject: 'drive' };
 let writers = ['me'];
-let hidden: string[] = [];
 let welcome: string | undefined;
-const fresh = new WeakMap<object, { drive: string; table: string }>();
 
 vi.mock('@tomic/react', () => ({
   core: { properties: { write: 'write' } },
@@ -26,9 +24,6 @@ vi.mock('@components/AI/AISettingsContext', () => ({
   useAISettings: () => ({ enableAI: true }),
 }));
 vi.mock('@hooks/useIsPrivateDrive', () => ({ useIsPrivateDrive: () => false }));
-vi.mock('@hooks/useLocalStorage', () => ({
-  useLocalStorage: () => [hidden, vi.fn()],
-}));
 vi.mock('@hooks/useOnboardingProgress', () => ({
   onboardingKeys: { welcomeDrive: () => 'welcome' },
   useEditedWelcomeDocument: () => false,
@@ -36,11 +31,6 @@ vi.mock('@hooks/useOnboardingProgress', () => ({
 vi.mock('@hooks/useUserSetting', () => ({
   userSettingProps: {},
   useUserSetting: () => [welcome],
-}));
-vi.mock('@helpers/startWelcomeDrive', () => ({
-  get newWelcomeDrive() {
-    return fresh;
-  },
 }));
 vi.mock('@helpers/tasks/onboardingBoard', () => ({}));
 let accountService: string | undefined;
@@ -55,21 +45,21 @@ it('never renders a second panel, link or progress list in the sidebar', () => {
   expect(render()).toBe('');
   welcome = here.subject;
   expect(render()).toBe('');
-  fresh.set(store, { drive: here.subject, table: 'tasks' });
-  expect(render()).toBe('');
-  hidden = ['gettingstarted'];
-  expect(render()).toBe('');
   writers = ['another owner'];
   expect(render()).toBe('');
 });
 
-it('leads with personal setup, leaving the task controls for last', () => {
+it('leads with something to try, then personal setup, and the task controls last', () => {
   const steps = practiceTasks(true, true);
   expect(steps.slice(0, 3).map(step => step.id)).toEqual([
+    'edit',
     'profile',
     'name',
-    'edit',
   ]);
+  const first = steps.filter(step => !step.more);
+  expect(first.length).toBeLessThanOrEqual(7);
+  // One list after the other, in the document as in My tasks.
+  expect(steps.slice(0, first.length)).toEqual(first);
   expect(steps.slice(-2).map(step => step.id)).toEqual(['timer', 'finish']);
   expect(steps.at(-2)?.description).toContain('Pause');
   expect(steps.at(-1)?.description).toContain('circle');
@@ -102,6 +92,7 @@ it('never asks people to share or rename their private drive or use unavailable 
     'table',
     'form',
     'message',
+    'connect',
     'desktop',
     'timer',
     'finish',

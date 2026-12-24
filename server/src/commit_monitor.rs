@@ -39,6 +39,10 @@ pub struct Subscriber {
     /// reach it, so [`CommitMonitor::recheck_after_rights_change`] skips it
     /// without a store read. `None` (an unstamped URL subject) is checked.
     drive: Option<atomic_lib::Subject>,
+    /// A drive `SUB` of an agent who cannot read the drive root, only some of
+    /// what is under it. Nothing is sent to it on the strength of the
+    /// registration: each change is checked first, see [`Readers`].
+    partial: bool,
 }
 
 type Subscribers = HashMap<Addr<WebSocketConnection>, Subscriber>;
@@ -178,7 +182,9 @@ impl Handler<Subscribe> for CommitMonitor {
     type Result = ResponseActFuture<Self, ()>;
 
     /// The one registration frame, `SUB <subject>`. Auth gate: the agent must
-    /// have read access on the subject. What gets registered depends on what
+    /// have read access on the subject, except for a drive, where the engine
+    /// already established that it can read something in it
+    /// ([`Subscriber::partial`]). What gets registered depends on what
     /// the subject is:
     ///
     /// - a **drive** (`isA` includes `Drive`): the connection joins
@@ -207,13 +213,20 @@ impl Handler<Subscribe> for CommitMonitor {
                     tracing::warn!("can't subscribe to external resource: {subject}");
                     return None;
                 }
-                let resource = match atomic_lib::sync::engine::readable_subject(
+                let readable = atomic_lib::sync::engine::readable_subject(
                     &store,
                     &msg.subject,
                     &ForAgent::from(msg.agent.clone()),
                 )
-                .await
-                {
+                .await;
+                let partial = readable.is_err();
+                let resource = match readable.or_else(|reason| {
+                    store
+                        .get_resource_shallow(&subject)
+                        .ok()
+                        .filter(atomic_lib::sync::engine::is_drive)
+                        .ok_or(reason)
+                }) {
                     Ok(r) => r,
                     Err(reason) => {
                         tracing::debug!("Subscribe: {} cannot read {subject}: {reason}", msg.agent);
@@ -226,23 +239,20 @@ impl Handler<Subscribe> for CommitMonitor {
                         return None;
                     }
                 };
-                let is_drive = resource
-                    .get(atomic_lib::urls::IS_A)
-                    .ok()
-                    .and_then(|classes| classes.to_subjects(None).ok())
-                    .is_some_and(|classes| classes.iter().any(|c| c == atomic_lib::urls::DRIVE));
+                let is_drive = atomic_lib::sync::engine::is_drive(&resource);
                 let drive = atomic_lib::hierarchy::current_drive(&store, &resource).await;
-                Some((msg, subject, is_drive, drive))
+                Some((msg, subject, is_drive, drive, partial))
             }
             .into_actor(self)
             .map(|admitted, actor, _ctx| {
                 #[allow(clippy::mutable_key_type)]
-                if let Some((msg, subject, is_drive, drive)) = admitted {
+                if let Some((msg, subject, is_drive, drive, partial)) = admitted {
                     let subscriber = Subscriber {
                         source_id: msg.source_id,
                         agent: msg.agent,
                         canonical_scheme: msg.canonical_scheme,
                         drive,
+                        partial,
                     };
                     if is_drive {
                         actor
@@ -251,11 +261,14 @@ impl Handler<Subscribe> for CommitMonitor {
                             .or_default()
                             .insert(msg.addr.clone(), subscriber.clone());
                     }
-                    actor
-                        .subscriptions
-                        .entry(subject)
-                        .or_default()
-                        .insert(msg.addr, subscriber);
+                    // The root itself is what a partial reader may not see.
+                    if !partial {
+                        actor
+                            .subscriptions
+                            .entry(subject)
+                            .or_default()
+                            .insert(msg.addr, subscriber);
+                    }
                 }
             }),
         )
@@ -384,6 +397,7 @@ async fn external_change(
     Some(ExternalChange {
         subject: subject.to_string(),
         drive,
+        resource: resource.map(Arc::new),
         loro_snapshot: Some(Arc::from(snapshot.into_boxed_slice())),
         commit_id,
         destroyed: false,
@@ -431,10 +445,17 @@ fn forward_external_changes(
                 Ok(DbEvent::Destroyed {
                     subject,
                     drive,
+                    rights,
                     source_id,
                     from_commit: false,
                     ..
                 }) => send(ExternalChange {
+                    resource: rights.map(|rights| {
+                        Arc::new(atomic_lib::Resource::from_propvals(
+                            (*rights).clone(),
+                            subject.clone(),
+                        ))
+                    }),
                     subject: subject.to_string(),
                     // Without this the removal reaches only subscribers of the
                     // subject itself, and the client subscribes per drive: a
@@ -470,7 +491,7 @@ impl Handler<ExternalChange> for CommitMonitor {
     /// Fan a commit-less change out to the subject's subscribers and to the
     /// subscribers of its drive — the same two audiences, and the same
     /// drive-boundary check, that `Handler<CommitMessage>` serves.
-    fn handle(&mut self, msg: ExternalChange, _ctx: &mut Context<Self>) {
+    fn handle(&mut self, msg: ExternalChange, ctx: &mut Context<Self>) {
         let base_domain = self.store.get_base_domain();
         let subject = atomic_lib::Subject::from_raw(&msg.subject, base_domain.as_deref());
 
@@ -516,14 +537,35 @@ impl Handler<ExternalChange> for CommitMonitor {
         };
         let owners = atomic_lib::sync::engine::drive_owner_chain(&self.store, &owner);
 
+        let mut unchecked = Vec::new();
         for (drive, subscribers) in &self.drive_subscriptions {
             let drive_subject = atomic_lib::Subject::from_raw(drive, base_domain.as_deref());
             if !owners.iter().any(|o| o.is_within_drive(&drive_subject)) {
                 continue;
             }
             send_scheme_frames(subscribers, &mut sent, &frames, |s| {
-                skip_same_source(source, &s.source_id)
+                s.partial || skip_same_source(source, &s.source_id)
             });
+            unchecked.extend(
+                partial_readers(subscribers)
+                    .filter(|(_, s)| !skip_same_source(source, &s.source_id)),
+            );
+        }
+        unchecked.retain(|(connection, _)| sent.insert(connection));
+        let to_check = with_frames(unchecked, &frames);
+        if let (Some(resource), false) = (msg.resource.clone(), to_check.is_empty()) {
+            let store = self.store.clone();
+            ctx.wait(
+                async move {
+                    let mut readers = Readers::new(&store, &resource);
+                    for (connection, subscriber, frame) in to_check {
+                        if readers.may_read(&subscriber).await {
+                            connection.do_send(SendFrame { frame });
+                        }
+                    }
+                }
+                .into_actor(self),
+            );
         }
     }
 }
@@ -677,12 +719,15 @@ fn rebind_one<K: std::hash::Hash + Eq>(
     let Some(subs) = map.get_mut(key) else {
         return false;
     };
-    if readable {
-        if let Some(sub) = subs.get_mut(&check.addr) {
+    if let Some(sub) = subs.get_mut(&check.addr) {
+        // A partial reader is checked at every change, so it keeps its
+        // registration whatever happens to the root's rights.
+        if readable || sub.partial {
             sub.agent = check.agent.clone();
             sub.drive = check.drive.clone();
+            sub.partial = !readable;
+            return false;
         }
-        return false;
     }
     let dropped = subs.remove(&check.addr).is_some();
     if subs.is_empty() {
@@ -976,8 +1021,7 @@ impl Handler<CommitMessage> for CommitMonitor {
         // per-connection.
         let frames = encode_commit_frames(&self.store, &msg);
 
-        #[allow(clippy::mutable_key_type)]
-        let mut parent_subscribers: Vec<(Addr<WebSocketConnection>, Subscriber)> = Vec::new();
+        let mut to_check: Vec<CheckedDelivery> = Vec::new();
         if let Some(frames) = frames.as_ref() {
             #[allow(clippy::mutable_key_type)]
             let mut sent = HashSet::new();
@@ -1014,18 +1058,22 @@ impl Handler<CommitMessage> for CommitMonitor {
                 .commit_response
                 .resource_new
                 .as_ref()
+                // Gone after a destroy, which its drive must hear of too.
+                .or(msg.commit_response.resource_old.as_ref())
                 .and_then(|r| r.get_drive());
             let owner = resource_drive.as_ref().unwrap_or(&target_subject);
             // A flat HTTP-URL resource (`http://host/<ulid>`, as a
             // pre-local-first server made them) is not under its drive's
             // path; its `parent` chain is what puts it in the drive.
             let owners = atomic_lib::sync::engine::drive_owner_chain(&self.store, owner);
+            let mut unchecked = Vec::new();
             for (drive, subscribers) in &self.drive_subscriptions {
                 let drive_subject = atomic_lib::Subject::from_raw(drive, base_domain.as_deref());
                 if !owners.iter().any(|o| o.is_within_drive(&drive_subject)) {
                     continue;
                 }
-                send_scheme_frames(subscribers, &mut sent, frames, |_| false);
+                send_scheme_frames(subscribers, &mut sent, frames, |s| s.partial);
+                unchecked.extend(partial_readers(subscribers));
             }
 
             // Subscribers of the parent. Someone given one resource out of a
@@ -1043,20 +1091,18 @@ impl Handler<CommitMessage> for CommitMonitor {
                 .and_then(|r| r.get(atomic_lib::urls::PARENT).ok())
                 .map(|p| atomic_lib::Subject::from_raw(&p.to_string(), base_domain.as_deref()));
             if let Some(subscribers) = parent.and_then(|p| self.subscriptions.get(&p)) {
-                parent_subscribers.extend(
-                    subscribers
-                        .iter()
-                        .filter(|(connection, _)| !sent.contains(connection))
-                        .map(|(connection, subscriber)| (connection.clone(), subscriber.clone())),
-                );
+                unchecked.extend(subscribers);
             }
+            unchecked.retain(|(connection, _)| sent.insert(connection));
+            to_check = with_frames(unchecked, frames);
         }
 
         // Rights are checked again at send time, per subscriber, against the
-        // resource itself: the subscription was admitted on the parent, and a
-        // child can carry rights of its own. `ctx.wait` keeps this delivery in
-        // order with the commits that follow it.
-        if !parent_subscribers.is_empty() {
+        // resource itself: the subscription was admitted on the parent, or on
+        // some other part of the drive, and a child can carry rights of its
+        // own. `ctx.wait` keeps this delivery in order with the commits that
+        // follow it.
+        if !to_check.is_empty() {
             let store = self.store.clone();
             let msg = msg.clone();
             ctx.wait(
@@ -1069,22 +1115,32 @@ impl Handler<CommitMessage> for CommitMonitor {
                     else {
                         return;
                     };
-                    let mut allowed = Vec::new();
-                    for (connection, subscriber) in parent_subscribers {
-                        let agent = ForAgent::from(subscriber.agent.clone());
-                        if atomic_lib::hierarchy::check_read(&store, resource, &agent)
-                            .await
-                            .is_ok()
-                        {
-                            allowed.push((connection, subscriber));
+                    let mut readers = Readers::new(&store, resource);
+                    // The state before a commit that changed who may read it.
+                    let impact = msg.commit_response.auth_impact();
+                    let mut earlier = msg
+                        .commit_response
+                        .resource_old
+                        .as_ref()
+                        .filter(|_| impact.read || impact.write || impact.parent)
+                        .map(|old| Readers::new(&store, old));
+                    for (connection, subscriber, mut frame) in to_check {
+                        if !readers.may_read(&subscriber).await {
+                            continue;
                         }
-                    }
-                    if let Some(frames) = encode_commit_frames(&store, &msg) {
-                        for (connection, subscriber) in &allowed {
-                            connection.do_send(SendFrame {
-                                frame: frames.for_subscriber(subscriber),
-                            });
+                        if let Some(earlier) = earlier.as_mut().filter(|_| subscriber.partial) {
+                            // Newly given: the delta builds on state this agent
+                            // was never sent.
+                            if !earlier.may_read(&subscriber).await {
+                                let Some(full) =
+                                    full_state_frame(&store, resource, &subscriber).await
+                                else {
+                                    continue;
+                                };
+                                frame = full;
+                            }
                         }
+                        connection.do_send(SendFrame { frame });
                     }
                 }
                 .into_actor(self),
@@ -1224,6 +1280,81 @@ impl<'a> SchemeFrames<'a> {
     }
 }
 
+/// A frame that may only go out once [`Readers`] says so.
+type CheckedDelivery = (Addr<WebSocketConnection>, Subscriber, Arc<[u8]>);
+
+#[allow(clippy::mutable_key_type)]
+fn partial_readers(
+    subscribers: &Subscribers,
+) -> impl Iterator<Item = (&Addr<WebSocketConnection>, &Subscriber)> {
+    subscribers.iter().filter(|(_, s)| s.partial)
+}
+
+fn with_frames(
+    subscribers: Vec<(&Addr<WebSocketConnection>, &Subscriber)>,
+    frames: &SchemeFrames<'_>,
+) -> Vec<CheckedDelivery> {
+    subscribers
+        .into_iter()
+        .map(|(connection, s)| (connection.clone(), s.clone(), frames.for_subscriber(s)))
+        .collect()
+}
+
+/// Which subscribers may read one changed resource, each agent judged once.
+struct Readers<'a> {
+    store: &'a Db,
+    resource: &'a atomic_lib::Resource,
+    verdicts: HashMap<(String, bool), bool>,
+}
+
+impl<'a> Readers<'a> {
+    fn new(store: &'a Db, resource: &'a atomic_lib::Resource) -> Self {
+        Self {
+            store,
+            resource,
+            verdicts: HashMap::new(),
+        }
+    }
+
+    async fn may_read(&mut self, subscriber: &Subscriber) -> bool {
+        let key = (subscriber.agent.clone(), subscriber.partial);
+        if let Some(verdict) = self.verdicts.get(&key) {
+            return *verdict;
+        }
+        let agent = ForAgent::from(subscriber.agent.clone());
+        let verdict = if subscriber.partial {
+            let rights = Default::default();
+            atomic_lib::hierarchy::check_granted_read(self.store, self.resource, &agent, &rights)
+                .await
+        } else {
+            atomic_lib::hierarchy::check_read(self.store, self.resource, &agent)
+                .await
+                .is_ok()
+        };
+        self.verdicts.insert(key, verdict);
+        verdict
+    }
+}
+
+/// `resource` as a full snapshot, in the scheme `subscriber` listed.
+async fn full_state_frame(
+    store: &Db,
+    resource: &atomic_lib::Resource,
+    subscriber: &Subscriber,
+) -> Option<Arc<[u8]>> {
+    let state = external_change(store, resource.get_subject(), None).await?;
+    let change = ws_v2::Change::Snapshot {
+        bytes: state.loro_snapshot.as_ref()?,
+        commit_id: state.commit_id.as_deref(),
+    };
+    let subject = resource.get_subject();
+    Some(if subscriber.canonical_scheme {
+        ws_v2::encode_change_frame(store, subject, change)
+    } else {
+        ws_v2::encode_change_frame_for_caps(store, subject, change, &[] as &[&str])
+    })
+}
+
 /// Send each subscriber the frame in the scheme it listed: `canonical_scheme`
 /// peers get `atomic:`, everyone else `did:ad:`.
 #[allow(clippy::mutable_key_type)]
@@ -1249,7 +1380,19 @@ fn send_scheme_frames<'a>(
 fn encode_commit_frames<'a>(store: &'a Db, msg: &'a CommitMessage) -> Option<SchemeFrames<'a>> {
     let commit = &msg.commit_response.commit;
 
-    if let Some(loro_update) = msg.commit_response.fanout_delta() {
+    // First: a signed destroy may carry a `loroUpdate` as well.
+    if commit.destroy.unwrap_or(false) {
+        let change = ws_v2::Change::Destroyed;
+        let canonical = ws_v2::encode_change_frame(store, &commit.subject, change);
+        Some(SchemeFrames::new(canonical, move || {
+            ws_v2::encode_change_frame_for_caps(
+                store,
+                &commit.subject,
+                ws_v2::Change::Destroyed,
+                &[] as &[&str],
+            )
+        }))
+    } else if let Some(loro_update) = msg.commit_response.fanout_delta() {
         // The wire `commit_id` becomes the client's `lastCommit`
         // propval and, on its next commit, its `previousCommit`. The
         // latter is parsed as an AtomicURL by the server's JSON-AD
@@ -1278,17 +1421,6 @@ fn encode_commit_frames<'a>(store: &'a Db, msg: &'a CommitMessage) -> Option<Sch
                 commit_id: &commit_id,
             };
             ws_v2::encode_change_frame_for_caps(store, &commit.subject, change, &[] as &[&str])
-        }))
-    } else if commit.destroy.unwrap_or(false) {
-        let change = ws_v2::Change::Destroyed;
-        let canonical = ws_v2::encode_change_frame(store, &commit.subject, change);
-        Some(SchemeFrames::new(canonical, move || {
-            ws_v2::encode_change_frame_for_caps(
-                store,
-                &commit.subject,
-                ws_v2::Change::Destroyed,
-                &[] as &[&str],
-            )
         }))
     } else {
         None

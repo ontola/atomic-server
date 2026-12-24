@@ -263,7 +263,7 @@ describe('WSClient handshake', () => {
       drive,
       driveHash: 'hash',
       peers: [],
-      resources: {},
+      resources: { [drive]: [] },
     } as unknown as Awaited<ReturnType<typeof store.computeDriveSyncState>>);
     const internal = client as unknown as {
       sendSyncFrame: (drive: string, ...frames: Uint8Array[]) => void;
@@ -343,6 +343,9 @@ describe('WSClient handshake', () => {
     refuse('SYNC refused for did:ad:drive: denied');
     expect(store.getSyncStatus().syncingDrives).toEqual([]);
     expect(store.getSyncStatus().syncInProgress).toBe(false);
+    expect(store.getSyncStatus().lastDriveSyncError?.message).toBe(
+      'SYNC refused for did:ad:drive: denied',
+    );
     client.close();
   });
 
@@ -1945,29 +1948,86 @@ describe('WSClient drive subscription', () => {
     });
   });
 
-  it.each([ErrorType.NotFound, ErrorType.Unauthorized])(
-    'does not automatically sync an unreadable drive under its legacy alias (%s)',
-    async errorType => {
+  describe('a drive whose root did not load', () => {
+    const FOLDER = 'atomic:shared-folder';
+
+    async function open(errorType: ErrorType) {
       const { client, socket, store } = await connectedClient();
       const resource = new Resource('atomic:private-drive');
       resource.setError(new AtomicError('Not readable', errorType));
       store.resources.set('atomic:private-drive', resource);
+      vi.spyOn(console, 'warn').mockImplementation(() => {});
       vi.spyOn(store, 'getAgent').mockReturnValue(undefined);
       vi.spyOn(store, 'getDrive').mockReturnValue('did:ad:private-drive');
       vi.spyOn(store, 'isLiveSyncedDrive').mockReturnValue(true);
-      const compute = vi.spyOn(store, 'computeDriveSyncState');
+      vi.spyOn(store, 'computeDriveSyncState').mockResolvedValue({
+        drive: 'did:ad:private-drive',
+        driveHash: 'hash',
+        peers: [],
+        resources: {},
+        vvs: { [FOLDER]: { '1': 1 } },
+      });
       const internal = client as unknown as {
         subscribeToDrive(): void;
         startVVSync(drive: string): Promise<void>;
       };
       internal.subscribeToDrive();
       await internal.startVVSync('did:ad:private-drive');
+
+      return { client, socket, store };
+    }
+
+    const refusal = (message: string) =>
+      encodeError(0, ErrorCode.UNAUTHORIZED_READ, message);
+
+    it('is not subscribed or synced when it does not exist', async () => {
+      const { client, socket } = await open(ErrorType.NotFound);
       assert(framesWithTag(socket, Tag.SUB)).toHaveLength(0);
       assert(framesWithTag(socket, Tag.SYNC)).toHaveLength(0);
-      assert(compute).not.toHaveBeenCalled();
       client.close();
-    },
-  );
+    });
+
+    it('is subscribed and synced when only the root is closed (#2995)', async () => {
+      const { client, socket, store } = await open(ErrorType.Unauthorized);
+      assert(framesWithTag(socket, Tag.SUB)).toHaveLength(1);
+      assert(framesWithTag(socket, Tag.SYNC)).toHaveLength(1);
+
+      const bytes = new TextEncoder().encode('did:ad:private-drive');
+      socket.receive(new Uint8Array([Tag.SYNC_OK, 0, bytes.length, ...bytes]));
+      const status = store.getSyncStatus();
+      assert(status.syncInProgress).toBe(false);
+      assert(status.lastDriveSync?.drive).toBe('did:ad:private-drive');
+      // The server does not say what was deleted meanwhile, so lists keep
+      // asking it instead of trusting the local index.
+      assert(store.hasCompletedDriveSyncFor('did:ad:private-drive')).toBe(
+        false,
+      );
+      client.close();
+    });
+
+    it('is left alone when nothing in it is readable', async () => {
+      const { client, socket, store } = await open(ErrorType.Unauthorized);
+      socket.receive(
+        refusal('SYNC refused for did:ad:private-drive: not readable'),
+      );
+      assert(store.getSyncStatus().syncInProgress).toBe(false);
+      assert(store.getSyncStatus().lastDriveSyncError).toBeUndefined();
+      client.close();
+    });
+
+    it('is subscribed again, once, when the root is taken away', async () => {
+      const { client, socket } = await open(ErrorType.Unauthorized);
+      const refuse = (reason: string) =>
+        socket.receive(
+          refusal(`SUB refused for did:ad:private-drive: ${reason}`),
+        );
+      refuse('read access was removed');
+      assert(framesWithTag(socket, Tag.SUB)).toHaveLength(2);
+      refuse('not readable');
+      assert(framesWithTag(socket, Tag.SUB)).toHaveLength(2);
+      client.close();
+    });
+  });
 
   it('UNSUBs the previous drive when the store switches drives', async ({
     expect,

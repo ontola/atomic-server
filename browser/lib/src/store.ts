@@ -457,11 +457,16 @@ export interface DriveSyncSession {
   probe?: DriveSyncState;
   /** The connection the round belongs to. */
   signal?: AbortSignal;
+  /** The drive's root is neither here nor in the answer: the reader may read
+   *  only a part of the drive. */
+  partial?: boolean;
 }
 
 interface DriveSyncRecord {
   active?: DriveSyncSession;
   completed?: StoreSyncStatus['lastDriveSync'];
+  /** See {@link DriveSyncSession.partial}, of the completed round. */
+  partial?: boolean;
   error?: StoreSyncStatus['lastDriveSyncError'];
 }
 
@@ -604,6 +609,13 @@ function searchDebug(...args: unknown[]): void {
 export interface CreateDriveOpts {
   /** Create the drive unhosted: no server hosts it until explicit hosting enrollment. */
   unhosted?: boolean;
+  /**
+   * Origin of the server that hosts the drive, also when the Store is connected
+   * to another one. That server has to accept the drive: if it cannot be
+   * reached or refuses, `createDrive` throws and nothing is kept or listed.
+   * Without it the drive goes to the Store's own server, or waits for it.
+   */
+  server?: string;
   /** Shown on the drive page. Personal drives default to 'Your personal drive.'. */
   description?: string;
   /** Subdomain to serve the drive on (e.g. 'my-drive'). */
@@ -5047,30 +5059,71 @@ export class Store {
       subject: personalSubject,
     });
 
+    const key = this.normalizeSubject(drive.subject);
     if (opts.unhosted) this.registerUnhostedDrive(drive.subject);
-    await drive.save();
+    else if (opts.server) this.creatingOn.set(key, new URL(opts.server).origin);
 
-    if (personal) {
-      const oldPointer = await this.linkPrivateDrive(
-        drive,
-        agent.subject,
-        agentName,
-      );
-      await this.maybeMigrateOldPrivateDrive(drive, [
-        oldPointer,
-        agent.initialDrive,
-      ]);
-    } else {
-      await this.addToSavedDrives(drive, privateDriveResource!);
+    try {
+      await this.saveNewDrive(drive);
+
+      if (personal) {
+        const oldPointer = await this.linkPrivateDrive(
+          drive,
+          agent.subject,
+          agentName,
+        );
+        await this.maybeMigrateOldPrivateDrive(drive, [
+          oldPointer,
+          agent.initialDrive,
+        ]);
+      } else {
+        await this.addToSavedDrives(drive, privateDriveResource!);
+      }
+
+      // Every drive gets a default Ontology: the home for classes and
+      // properties created inside the drive (e.g. table Row classes), so they
+      // don't pile up directly under the drive itself. Skip if a previous
+      // device already created one — two random ontology DIDs would fork.
+      await this.ensureDefaultOntology(drive);
+    } finally {
+      this.creatingOn.delete(key);
     }
 
-    // Every drive gets a default Ontology: the home for classes and
-    // properties created inside the drive (e.g. table Row classes), so they
-    // don't pile up directly under the drive itself. Skip if a previous
-    // device already created one — two random ontology DIDs would fork.
-    await this.ensureDefaultOntology(drive);
-
     return drive;
+  }
+
+  /** Drives {@link createDrive} is making right now, with the server chosen
+   *  for each. Their commits go there without switching the Store's server. */
+  private readonly creatingOn = new Map<string, string>();
+
+  /** The first save of a new drive. With a chosen server, only that server's
+   *  acceptance counts; a drive it did not take is dropped again. */
+  private async saveNewDrive(drive: Resource): Promise<void> {
+    const key = this.normalizeSubject(drive.subject);
+    const chosen = this.creatingOn.get(key);
+
+    if (!chosen) {
+      await drive.save();
+
+      return;
+    }
+
+    this.setDriveServer(key, chosen);
+
+    try {
+      const { boundary } = await drive.saveWithReceipt();
+
+      if (boundary !== 'server-accepted')
+        throw new AtomicError(
+          `${new URL(chosen).host} could not be reached, so the drive was not created.`,
+          ErrorType.Transport,
+        );
+    } catch (e) {
+      this.outbox.discard(drive.subject);
+      this.forgetDriveServer(key);
+      this.removeResource(drive.subject);
+      throw e;
+    }
   }
 
   /**
@@ -6224,11 +6277,10 @@ export class Store {
   }
 
   /**
-   * Whether `subject` is stamped with a drive this device does not sync. A
-   * drive is synced and subscribed only for someone who can read its root, so
-   * someone who can read just a folder of it never gets the root, here or in
-   * the local database, and nothing but a read from the server updates
-   * their cached copy (#2995).
+   * Whether `subject` is stamped with a drive whose root this device does not
+   * hold: one that is not open, or that the reader may read only a part of.
+   * A sync of that part does not say when a resource was deleted or closed to
+   * them (the server cannot tell them which), so a read asks (#2995).
    */
   private async inUnsyncedDrive(subject: string): Promise<boolean> {
     const drive = this.getResolved(subject)?.get(
@@ -6950,6 +7002,17 @@ export class Store {
     this.scheduleOutboxDrain();
   }
 
+  private forgetDriveServer(key: string): void {
+    this.driveServers.delete(key);
+    const storageKey = this.driveHostKey(key);
+
+    try {
+      if (storageKey) localStorage.removeItem(storageKey);
+    } catch {
+      /* Storage is optional. */
+    }
+  }
+
   /** `drive` moved to another server: what the previous one refused or lacked
    *  says nothing about this one. */
   private moveQueuedEdits(drive: string, serverUrl: string): void {
@@ -6978,11 +7041,17 @@ export class Store {
 
   /** Returns the base URL of the companion server for this drive. */
   public getServerUrl(drive?: string): string {
-    return (drive && this.driveServerResolver?.(drive)) || this.serverUrl;
+    return (
+      (drive &&
+        (this.creatingOn.get(this.normalizeSubject(drive)) ??
+          this.driveServerResolver?.(drive))) ||
+      this.serverUrl
+    );
   }
 
   public serverForSubject(subject: string): string {
-    if (!this.driveServerResolver) return this.serverUrl;
+    if (!this.driveServerResolver && !this.creatingOn.size)
+      return this.serverUrl;
 
     return this.getServerUrl(this.driveOfSubject(subject));
   }
@@ -7932,7 +8001,7 @@ export class Store {
     return (
       !this.heldRoute(subject) &&
       (this.canCommit ||
-        (this.requireOnlineWrites &&
+        ((this.requireOnlineWrites || this.creatingOn.size > 0) &&
           this.serverForSubject(subject) !== this.serverUrl))
     );
   }
@@ -8225,6 +8294,7 @@ export class Store {
 
     if (drive) {
       const syncedDrive = this.normalizeSubject(drive);
+      const partial = this.activeDriveSync(drive)?.partial;
       if (
         this.serverUrl &&
         !this.isUnhostedDrive(drive) &&
@@ -8234,6 +8304,7 @@ export class Store {
         this.setDriveServer(syncedDrive, this.serverUrl);
       this.driveSyncs.set(syncedDrive, {
         completed: { drive, count, timestamp },
+        partial,
       });
 
       // Writes the server refused for a missing parent (a drive root it never
@@ -8292,10 +8363,13 @@ export class Store {
     (this.activeDriveSync(drive) ?? this.startDriveSync(drive)).pulling = true;
   }
 
+  /** Whether the local index can answer for `drive`. Not when only a part of
+   *  it is readable: the server cannot say which resources of such a drive were
+   *  deleted or closed while this device was away, so the index may list them. */
   public hasCompletedDriveSyncFor(drive: string | undefined): boolean {
-    return (
-      !!drive && !!this.driveSyncs.get(this.normalizeSubject(drive))?.completed
-    );
+    const record = drive && this.driveSyncs.get(this.normalizeSubject(drive));
+
+    return !!record && !!record.completed && !record.partial;
   }
 
   /** Fire once when this drive has finished, returning the unsubscribe function. */
@@ -9209,8 +9283,13 @@ export class Store {
     });
   }
 
-  /** Close the WebSocket connection. Persists across refresh until reconnect(). */
-  public disconnect(): void {
+  /**
+   * Close the WebSocket connection. Persists across refresh until
+   * reconnect(), for every store on this origin; not with `remember` false,
+   * for a host that is done with this store rather than a person who wants
+   * to be offline.
+   */
+  public disconnect(remember = true): void {
     const existing = this.webSockets.get(this.serverUrl);
 
     if (existing) {
@@ -9219,7 +9298,7 @@ export class Store {
       this.reads.detachServer();
     }
 
-    if (typeof localStorage !== 'undefined') {
+    if (remember && typeof localStorage !== 'undefined') {
       try {
         localStorage.setItem('ws-disconnected', '1');
       } catch (e) {

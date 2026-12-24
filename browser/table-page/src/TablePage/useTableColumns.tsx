@@ -66,6 +66,11 @@ type UseTableColumnsReturnType = {
   allColumns: Property[];
   /** The class's current property list has not been resolved into columns yet. */
   columnsLoading: boolean;
+  /** Why columns may be missing: the class or a property is still being read,
+   *  or could not be. A late arrival is picked up by itself. */
+  columnsState: 'loading' | 'failed' | 'ready';
+  /** Reads the class and properties that failed again. */
+  retryColumns: () => Promise<void>;
   reorderColumns: (
     sourceIndex: number,
     destinationIndex: number,
@@ -75,6 +80,7 @@ type UseTableColumnsReturnType = {
 };
 
 const NO_COLUMNS: Property[] = [];
+const NO_SUBJECTS: string[] = [];
 
 const valueOpts = {
   commit: true,
@@ -117,7 +123,10 @@ export function useTableColumns(
     subject: string;
     propsKey: string;
     properties: Property[];
+    failed: string[];
   }>();
+  // Bumped when a property that could not be loaded comes in after all.
+  const [arrivals, setArrivals] = useState(0);
   const allColumns =
     loaded?.subject === tableClass.subject ? loaded.properties : NO_COLUMNS;
 
@@ -127,23 +136,17 @@ export function useTableColumns(
 
     // Settled, not all: `getProperty` throws for a property that will not
     // load and for one missing a datatype, shortname or description, and
-    // `Promise.all` let any one of those discard every other column. The list
-    // then stayed empty for the life of the page, since this effect only
-    // re-runs when the class's own property lists change. What the user saw
-    // was a table with no columns, Filter and Toggle properties greyed out,
-    // and a kanban stuck on "Setting up the board…", with nothing said
-    // anywhere. Nineteen good columns are worth more than the one that broke.
+    // `Promise.all` let any one of those discard every other column. Nineteen
+    // good columns are worth more than the one that broke.
     void Promise.allSettled(props.map(prop => store.getProperty(prop))).then(
       results => {
         if (cancelled) return;
 
-        const failed = results
-          .map((result, index) =>
-            result.status === 'rejected'
-              ? `${props[index]}: ${result.reason}`
-              : undefined,
-          )
-          .filter(entry => entry !== undefined);
+        const failed = results.flatMap((result, index) =>
+          result.status === 'rejected'
+            ? [{ subject: props[index], reason: String(result.reason) }]
+            : [],
+        );
 
         if (failed.length > 0) {
           console.error(
@@ -155,6 +158,7 @@ export function useTableColumns(
         setLoaded({
           subject: tableClass.subject,
           propsKey: props.join('\n'),
+          failed: failed.map(f => f.subject),
           properties: results
             .filter(result => result.status === 'fulfilled')
             .map(result =>
@@ -174,7 +178,38 @@ export function useTableColumns(
     return () => {
       cancelled = true;
     };
-  }, [requiredProps, recommendedProps, store, tableClass, constraintsKey]);
+  }, [
+    requiredProps,
+    recommendedProps,
+    store,
+    tableClass,
+    constraintsKey,
+    arrivals,
+  ]);
+
+  const failed =
+    loaded?.subject === tableClass.subject ? loaded.failed : NO_SUBJECTS;
+
+  useEffect(() => {
+    const arrived = (resource: Resource) => {
+      if (resource.isReady()) setArrivals(n => n + 1);
+    };
+
+    for (const subject of failed) store.subscribe(subject, arrived);
+
+    return () => {
+      for (const subject of failed) store.unsubscribe(subject, arrived);
+    };
+  }, [failed, store]);
+
+  const retryColumns = useCallback(async () => {
+    const subjects = tableClass.error ? [tableClass.subject] : failed;
+
+    // Still missing is what the table already says.
+    await Promise.allSettled(
+      subjects.map(subject => store.fetchResourceFromServer(subject)),
+    );
+  }, [store, tableClass, failed]);
 
   // Visible, ordered columns: the view's `view-columns` order filtered to
   // properties that still exist on the class. Empty config → all class
@@ -268,11 +303,20 @@ export function useTableColumns(
     [visibleSubjects, setViewColumns],
   );
 
+  const columnsLoading =
+    loaded?.subject !== tableClass.subject || loaded.propsKey !== propsKey;
+
   return {
     columns,
     allColumns,
-    columnsLoading:
-      loaded?.subject !== tableClass.subject || loaded.propsKey !== propsKey,
+    columnsLoading,
+    columnsState:
+      tableClass.error || failed.length > 0
+        ? 'failed'
+        : tableClass.loading || columnsLoading
+          ? 'loading'
+          : 'ready',
+    retryColumns,
     reorderColumns,
     hideColumn,
     showColumn,

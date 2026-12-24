@@ -63,11 +63,12 @@ void main() {
     ResourceView.serverFactory = () async => throw 'no server in a test';
   });
 
-  void prefs({bool pending = false}) => SharedPreferences.setMockInitialValues({
+  void prefs({bool pending = false, bool folded = false}) => SharedPreferences.setMockInitialValues({
         homeHiddenKey: [
           for (final s in HomeSection.values)
             if (s != HomeSection.tasks) s.name
         ],
+        if (folded) homeCollapsedKey: ['tasks'],
         if (pending) 'onboarding_pending_$_home': true,
       });
 
@@ -128,6 +129,49 @@ void main() {
     expect(button, findsNothing);
     expect(await PracticeTasks.isPending(_home), isFalse);
     expect(installs(), 1);
+    await close(tester);
+  });
+
+  testWidgets('a new account keeps My tasks folded; asked for, it opens',
+      (tester) async {
+    for (final pending in [true, false]) {
+      prefs(pending: pending, folded: true);
+      final api = _Api();
+      await pump(tester, api);
+      if (!pending) {
+        // The offer is under the heading.
+        await tester.tap(find.byKey(const ValueKey('home-panel-toggle-tasks')));
+        await settle(tester);
+        await tester.tap(button);
+        await tester.pump(const Duration(milliseconds: 200));
+      }
+      api
+        ..board = true
+        ..tasks = [task('profile', onboarding: 'profile')];
+      installing().answer();
+      await settle(tester);
+      expect(find.text('Task profile'), pending ? findsNothing : findsOneWidget);
+      await close(tester);
+      pages.clear();
+    }
+  });
+
+  testWidgets('a step without a place of its own opens the document it is in',
+      (tester) async {
+    prefs();
+    await pump(
+        tester,
+        _Api(board: true, tasks: [
+          task('edit',
+              onboarding: 'edit',
+              open: 'did:ad:start-here',
+              parent: 'Start here')
+        ]),
+        hosted: true);
+    await tester.tap(find.text('Task edit'));
+    await settle(tester);
+    final view = tester.widget<ResourceView>(find.byType(ResourceView).last);
+    expect((view.subject, view.task), ('did:ad:start-here', 'edit'));
     await close(tester);
   });
 

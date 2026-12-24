@@ -80,11 +80,11 @@ export function ProfileForm({
   const shownError = error ?? outsideError;
 
   return (
-    <form onSubmit={save}>
+    <Form onSubmit={save}>
       <Column gap='1rem'>
-        <h2>Your name and picture</h2>
+        <h2>How others see you</h2>
         <p>
-          This is how people recognize you when you share or work together. You
+          People see your name and picture when you share or work together. You
           can change both later in your profile.
         </p>
         <Field label='Full name' fieldId={id}>
@@ -110,7 +110,7 @@ export function ProfileForm({
               (currentAvatar ?? <FaUser aria-hidden />)
             )}
           </Avatar>
-          <Column>
+          <PictureField>
             <label htmlFor={`${id}-picture`}>Profile picture (optional)</label>
             <input
               ref={fileInput}
@@ -124,7 +124,7 @@ export function ProfileForm({
                 event.target.value = '';
               }}
             />
-          </Column>
+          </PictureField>
         </Row>
         {picture && <p>Picture ready to save.</p>}
         {source && (
@@ -146,9 +146,34 @@ export function ProfileForm({
           </Button>
         </Row>
       </Column>
-    </form>
+    </Form>
   );
 }
+
+/** Fills its column, also inside a flex parent that centres its children: there
+ *  it would be as wide as its content and run off a phone. */
+const Form = styled.form`
+  width: 100%;
+  min-width: 0;
+  text-align: start;
+  overflow-wrap: anywhere;
+
+  /* Under a page or dialog title, so smaller than one. */
+  & h2 {
+    font-size: 1.2rem;
+  }
+`;
+
+const PictureField = styled(Column)`
+  flex: 1;
+  min-width: 0;
+
+  /* A file input is as wide as its button plus the file name. */
+  input {
+    width: 100%;
+    min-width: 0;
+  }
+`;
 
 const Avatar = styled.button`
   cursor: pointer;

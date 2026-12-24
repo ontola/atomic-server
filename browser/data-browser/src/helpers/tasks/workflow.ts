@@ -1,14 +1,15 @@
 import {
   core,
+  isUnauthorized,
   RetiredReadError,
   taskSchema,
   taskWorkflowOf,
   type Resource,
   type Store,
 } from '@tomic/react';
+import { TASK_DRIVE } from '@tomic/resource-ui/hooks/useTaskDone';
 
-/** Written by the store even when the parent chain hasn't loaded yet. */
-export const TASK_DRIVE = 'https://atomicdata.dev/properties/drive';
+export { TASK_DRIVE };
 
 export class TaskParentError extends Error {
   constructor(cause: unknown) {
@@ -34,6 +35,8 @@ async function readParent(
   return store.fetchResourceFromServer(parent, { drive });
 }
 
+/** The columns of the task's table. None for someone who was given only the
+ * task and may not read its table: `completed-at` still says it is done. */
 export async function loadTaskWorkflow(
   store: Store,
   task: Resource,
@@ -52,6 +55,7 @@ export async function loadTaskWorkflow(
     if (table.error) throw table.error;
   } catch (error) {
     if (error instanceof RetiredReadError) throw error;
+    if (isUnauthorized(error as Error)) return undefined;
     throw new TaskParentError(error);
   }
 

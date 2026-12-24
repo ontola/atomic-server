@@ -22,7 +22,7 @@ class AppSettingsBackend extends shared.AtomicSettingsBackend {
       final p = await OwnProfile.load();
       return shared.AtomicIdentity(
         subject: agent.subject,
-        name: p.name ?? agent.name,
+        name: shared.chosenAgentName(p.name ?? agent.name),
         description: p.description,
         imageUrl: p.imageUrl,
         imageBytes: p.imageBytes,
@@ -30,7 +30,8 @@ class AppSettingsBackend extends shared.AtomicSettingsBackend {
       );
     } catch (e) {
       debugPrint('Own profile not read: $e');
-      return shared.AtomicIdentity(subject: agent.subject, name: agent.name);
+      return shared.AtomicIdentity(
+          subject: agent.subject, name: shared.chosenAgentName(agent.name));
     }
   }
 

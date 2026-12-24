@@ -45,6 +45,9 @@ export enum DialogSlot {
 export const DIALOG_MEDIA_BREAK_POINT = '640px';
 export const VAR_DIALOG_INNER_WIDTH = '--dialog-inner-width';
 
+/** A phone, or any screen this short (a phone on its side, a keyboard). */
+const COMPACT_DIALOG = `(max-width: ${DIALOG_MEDIA_BREAK_POINT}), (max-height: 500px)`;
+
 const ANIM_MS = 80;
 const ANIM_SPEED = `${ANIM_MS}ms`;
 
@@ -312,6 +315,11 @@ const DialogFeedback = styled.div`
 const CloseButtonSlot = styled(Slot)`
   align-self: center;
   justify-self: end;
+
+  @media ${COMPACT_DIALOG} {
+    /* At the first line of a title that wraps. */
+    align-self: start;
+  }
 `;
 
 const DialogContentSlot = styled(Slot)`
@@ -322,11 +330,17 @@ const DialogContentSlot = styled(Slot)`
   padding-bottom: ${p => uiTheme(p.theme).size()};
   // Position the scrollbar against the side of the dialog without any spacing inbetween.
   // This also fixes ugly horizontal shadow cutoff.
-  margin-inline: -${p => uiTheme(p.theme).size()};
-  padding-inline: ${p => uiTheme(p.theme).size()};
+  margin-inline: calc(-1 * var(--dialog-padding));
+  padding-inline: var(--dialog-padding);
 
   container: ${DIALOG_CONTENT_CONTAINER} / inline-size;
   scrollbar-gutter: stable;
+
+  @media ${COMPACT_DIALOG} {
+    /* All the height the title and the footer leave, not a fixed share. */
+    max-height: 100%;
+    padding-bottom: 0.25rem;
+  }
 `;
 
 const DialogActionsSlot = styled(Slot)`
@@ -336,6 +350,10 @@ const DialogActionsSlot = styled(Slot)`
   justify-content: flex-end;
   border-top: 1px solid ${props => uiTheme(props.theme).colors.bg2};
   padding-top: 1rem;
+
+  @media ${COMPACT_DIALOG} {
+    padding-top: 0.75rem;
+  }
 `;
 
 const StyledInnerDialog = styled.div`
@@ -346,9 +364,15 @@ const StyledInnerDialog = styled.div`
   column-gap: ${p => uiTheme(p.theme).size()};
   row-gap: ${p => uiTheme(p.theme).size()};
   grid-template-areas: 'title close' 'content content' 'actions actions';
-  max-block-size: calc(100vh - ${p => uiTheme(p.theme).size()} * 2);
+  max-block-size: calc(var(--dialog-max-height) - 2 * var(--dialog-padding));
   /* Extra breathing room so the header matches side padding visually */
   padding-block-start: ${p => uiTheme(p.theme).size(2)};
+
+  @media ${COMPACT_DIALOG} {
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: 0.75rem;
+    padding-block-start: 0;
+  }
 `;
 
 const fadeInForground = keyframes`
@@ -376,22 +400,47 @@ const fadeInBackground = keyframes`
 const StyledDialog = styled.dialog<{ $width?: CSS.Property.Width }>`
   ${CurrentBackgroundColor.define(p => uiTheme(p.theme).colors.bg)}
   --dialog-width: min(90vw, ${p => p.$width ?? '60ch'});
-
-  ${VAR_DIALOG_INNER_WIDTH}: calc(
-    var(--dialog-width) - 2 * ${p => uiTheme(p.theme).size()}
+  --dialog-padding: ${p => uiTheme(p.theme).size()};
+  /* Room kept free around the dialog, top and bottom together. */
+  --dialog-gap: 0px;
+  /* What covers the page: the system bars and the on-screen keyboard, which
+     in a web view lies over the page instead of resizing it (see
+     useKeyboardInset). The dialog is centred in, and never taller than, what
+     is left. The Flutter app sets --safe-area-top where its page lies under
+     the status bar. */
+  --dialog-covered-top: var(--safe-area-top, env(safe-area-inset-top, 0px));
+  --dialog-covered-bottom: max(
+    env(safe-area-inset-bottom, 0px),
+    var(--keyboard-inset, 0px)
+  );
+  --dialog-max-height: calc(
+    min(
+        100dvh - var(--dialog-covered-bottom),
+        var(--visible-viewport-height, 100dvh)
+      ) - var(--dialog-covered-top) - var(--dialog-gap)
   );
 
+  ${VAR_DIALOG_INNER_WIDTH}: calc(
+    var(--dialog-width) - 2 * var(--dialog-padding)
+  );
+
+  @media ${COMPACT_DIALOG} {
+    --dialog-width: min(100vw - 1rem, ${p => p.$width ?? '60ch'});
+    --dialog-padding: 0.75rem;
+    --dialog-gap: 1rem;
+  }
+
   box-sizing: border-box;
-  inset: 0px;
-  position: relative;
+  inset: var(--dialog-covered-top) 0 var(--dialog-covered-bottom);
+  position: fixed;
   z-index: ${p => uiTheme(p.theme).zIndex.dialog};
-  padding: ${p => uiTheme(p.theme).size()};
+  padding: var(--dialog-padding);
   color: ${props => uiTheme(props.theme).colors.text};
   background-color: ${CurrentBackgroundColor.var()};
   border-radius: ${props => uiTheme(props.theme).radius};
   border: solid 1px ${props => uiTheme(props.theme).colors.bg2};
   inline-size: var(--dialog-width);
-  max-block-size: 100vh;
+  max-block-size: var(--dialog-max-height);
   height: fit-content;
   overflow: visible;
   box-shadow: ${p => uiTheme(p.theme).boxShadowSoft};
@@ -439,7 +488,6 @@ const StyledDialog = styled.dialog<{ $width?: CSS.Property.Width }>`
 
   @media (max-width: ${DIALOG_MEDIA_BREAK_POINT}) {
     max-inline-size: 100%;
-    max-block-size: 100vh;
   }
 `;
 
@@ -452,5 +500,17 @@ const TitleSlot = styled(Slot)`
   & :is(h1, h2, h3, h4, h5, h6) {
     margin: 0;
     line-height: 1.25;
+  }
+
+  @media ${COMPACT_DIALOG} {
+    /* A very long title scrolls, so it leaves room for the content. */
+    max-block-size: calc(var(--dialog-max-height) * 0.5);
+    overflow-y: auto;
+
+    /* The textarea is a title being edited. */
+    & :is(h1, h2, h3, h4, h5, h6, textarea) {
+      font-size: 1.1rem;
+      line-height: 1.25;
+    }
   }
 `;

@@ -216,7 +216,7 @@ test.describe('data-browser', async () => {
 
       // Open invite
       const page3 = await openNewSubjectWindow(browser, inviteUrl as string);
-      await acceptInvite(page3);
+      await acceptInvite(page3, undefined, { checkWidth: true });
       await page3.waitForURL(/\/app\/show/, { timeout: 15000 });
       await page3.reload();
       await expect(page3.getByText(driveTitle).first()).toBeVisible();
@@ -268,7 +268,7 @@ test.describe('data-browser', async () => {
         driveTitle,
       );
       await expect(
-        page2.getByRole('heading', { name: 'This is your account' }),
+        page2.getByRole('heading', { name: 'Save your secret' }),
       ).toHaveCount(0);
 
       // The inviter already has what the link grants: it opens the drive
@@ -284,7 +284,7 @@ test.describe('data-browser', async () => {
         0,
       );
       await expect(
-        page.getByRole('heading', { name: 'Your name and picture' }),
+        page.getByRole('heading', { name: 'How others see you' }),
       ).toHaveCount(0);
       // Share opens straight on the invite form.
       await topBarShareButton(page).click();
@@ -292,7 +292,7 @@ test.describe('data-browser', async () => {
         page.getByRole('button', { name: 'Copy invite link' }),
       ).toBeVisible();
       await expect(
-        page.getByRole('heading', { name: 'Your name and picture' }),
+        page.getByRole('heading', { name: 'How others see you' }),
       ).toHaveCount(0);
 
       const createAction = page

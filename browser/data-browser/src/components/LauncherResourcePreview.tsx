@@ -4,8 +4,6 @@ import {
   ai,
   core,
   dataBrowser,
-  localDateKey,
-  taskIsDone,
   taskSchema,
   useChildren,
   useResources,
@@ -18,6 +16,7 @@ import {
   formatDueDate,
   textSnippet,
 } from '../helpers/tasks/myTasks';
+import { isTaskDone } from '../helpers/tasks/subtasks';
 import { getSearchResultHint } from '../helpers/searchResultHint';
 import { useDocumentText } from '../hooks/useDocumentText';
 import type { LauncherPreview } from '../launcherProtocol';
@@ -83,10 +82,7 @@ export function LauncherResourcePreview({
       .get(resource.getClasses()[0])
       ?.get(core.properties.shortname) === 'task';
   const meta = [
-    task &&
-      (taskIsDone(resource, localDateKey(new Date()), store.getAgent()?.subject)
-        ? 'Done'
-        : 'Open'),
+    task && (isTaskDone(store, resource) ? 'Done' : 'Open'),
     due && formatDueDate(due),
   ]
     .filter(Boolean)
