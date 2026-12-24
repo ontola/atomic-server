@@ -24,6 +24,16 @@ struct CountingKv {
     key_pages: AtomicUsize,
     /// Reading a page of keys waits while this is set.
     hold_key_pages: AtomicBool,
+    /// Holds the next query index build, see [HeldBuild].
+    held_build: Mutex<Option<HeldBuild>>,
+}
+
+/// Stops an index build after it read the members it replaces and before it
+/// writes the new ones: it says so on `reached`, then waits until the other
+/// end of `release` is used or dropped.
+struct HeldBuild {
+    reached: std::sync::mpsc::Sender<()>,
+    release: std::sync::mpsc::Receiver<()>,
 }
 
 impl CountingKv {
@@ -38,6 +48,7 @@ impl CountingKv {
             fail_scan: AtomicBool::new(false),
             key_pages: AtomicUsize::new(0),
             hold_key_pages: AtomicBool::new(false),
+            held_build: Mutex::new(None),
         }
     }
     fn reset(&self) {
@@ -80,7 +91,15 @@ impl super::kv_store::KvStore for CountingKv {
         if self.fail_scan.load(Ordering::SeqCst) {
             return Box::new(std::iter::once(Err("scan failed".into())));
         }
-        self.inner.scan_prefix(tree, prefix)
+        let rows = self.inner.scan_prefix(tree, prefix);
+        if tree == Tree::QueryMembers {
+            let held = self.held_build.lock().unwrap().take();
+            if let Some(held) = held {
+                held.reached.send(()).unwrap();
+                let _ = held.release.recv();
+            }
+        }
+        rows
     }
     fn range(
         &self,
@@ -3969,6 +3988,143 @@ async fn partial_index_for_an_unwatched_filter_is_rebuilt() {
          rebuilt rather than believed. Got {} of 6",
         res.count
     );
+}
+
+const BUILD_DRIVE: &str = "did:ad:driveBUILD";
+const BUILD_TABLE: &str = "did:ad:tableBUILD";
+
+/// A table with `rows` rows, and a sorted, drive-scoped query for them whose
+/// index is not built yet.
+async fn unindexed_table(store: &Db, rows: usize) -> crate::storelike::Query {
+    let mut resource = crate::Resource::new(BUILD_TABLE.into());
+    resource
+        .set_unsafe(urls::PARENT.into(), Value::AtomicUrl(BUILD_DRIVE.into()))
+        .unwrap();
+    store
+        .add_resource_opts(&resource, false, true, true)
+        .await
+        .unwrap();
+    for i in 0..rows {
+        add_table_row(store, i).await;
+    }
+    table_query(urls::NAME)
+}
+
+fn table_query(sort_by: &str) -> crate::storelike::Query {
+    let mut query = crate::storelike::Query::new_prop_val(urls::PARENT, BUILD_TABLE);
+    query.sort_by = Some(sort_by.to_string());
+    query.drive = Some(BUILD_DRIVE.into());
+    query.for_agent = ForAgent::Sudo;
+    query
+}
+
+async fn add_table_row(store: &Db, i: usize) {
+    let mut row = crate::Resource::new(format!("did:ad:rowBUILD{i:0>3}"));
+    row.set_unsafe(urls::PARENT.into(), Value::AtomicUrl(BUILD_TABLE.into()))
+        .unwrap();
+    row.set_unsafe(urls::NAME.into(), Value::String(format!("row {i:0>3}")))
+        .unwrap();
+    store
+        .add_resource_opts(&row, false, true, true)
+        .await
+        .unwrap();
+}
+
+/// The second of two identical queries used to find the filter watched while
+/// the first was still building its index, and returned that empty index as
+/// the answer: a table with columns and no rows.
+///
+/// The first query is stopped halfway its build, so the second always runs in
+/// the middle of it. A row written at that moment must
+/// be in both answers too: the filter has to be maintained during the build.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[timeout(120000)]
+async fn a_query_during_the_index_build_of_an_identical_one_sees_every_row() {
+    let (store, kv) = counting_db().await;
+    let query = Arc::new(unindexed_table(&store, 40).await);
+
+    let (reached, build_reached) = std::sync::mpsc::channel();
+    let (release_build, release) = std::sync::mpsc::channel();
+    *kv.held_build.lock().unwrap() = Some(HeldBuild { reached, release });
+
+    let first = tokio::spawn({
+        let (store, query) = (store.clone(), query.clone());
+        async move { store.query(&query).await.unwrap().count }
+    });
+    build_reached.recv().unwrap();
+
+    // Run the second query as far as it gets while the first one is held:
+    // it either answers now or waits for the build.
+    let mut second = Box::pin(store.query(&query));
+    let early = futures::poll!(second.as_mut());
+
+    add_table_row(&store, 40).await;
+    release_build.send(()).unwrap();
+
+    let second = match early {
+        std::task::Poll::Ready(answer) => {
+            let count = answer.unwrap().count;
+            assert_eq!(count, 40, "a query during the build answered early");
+            store.query(&query).await.unwrap().count
+        }
+        std::task::Poll::Pending => second.await.unwrap().count,
+    };
+    assert_eq!(second, 41, "the second query misses rows");
+    assert_eq!(first.await.unwrap(), 41, "the first query misses rows");
+    let report = store.check_query_index(&query).unwrap();
+    assert!(report.watched && report.is_consistent(), "{report:?}");
+}
+
+/// The same without holding anything: many identical queries started together,
+/// on a fresh filter every round, in whatever order the threads run them.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+#[timeout(120000)]
+async fn identical_queries_started_together_all_see_every_row() {
+    const QUERIES: usize = 8;
+    let (store, _kv) = counting_db().await;
+    unindexed_table(&store, 40).await;
+
+    for round in 0..50 {
+        // Another sort property is another filter, so another index build.
+        let query = Arc::new(table_query(&format!("https://example.com/sort-{round}")));
+        let start = Arc::new(tokio::sync::Barrier::new(QUERIES));
+        let tasks: Vec<_> = (0..QUERIES)
+            .map(|_| {
+                let (store, query, start) = (store.clone(), query.clone(), start.clone());
+                tokio::spawn(async move {
+                    start.wait().await;
+                    store.query(&query).await.unwrap().count
+                })
+            })
+            .collect();
+        let mut counts = Vec::new();
+        for task in tasks {
+            counts.push(task.await.unwrap());
+        }
+        assert_eq!(counts, vec![40; QUERIES], "round {round}");
+    }
+}
+
+/// An index build that is never written (an error, or the process stops) must
+/// not leave the filter marked as indexed: every later query, also after a
+/// restart, would trust the empty index and never build it again.
+#[tokio::test]
+#[timeout(120000)]
+async fn a_failed_index_build_is_done_again_by_the_next_query() {
+    let (store, kv) = counting_db().await;
+    let query = unindexed_table(&store, 40).await;
+
+    kv.fail_batch.store(true, Ordering::SeqCst);
+    assert!(store.query(&query).await.is_err());
+    assert_eq!(
+        kv.inner.len(Tree::WatchedQueries).unwrap(),
+        0,
+        "the store remembers an index that was never written"
+    );
+
+    assert_eq!(store.query(&query).await.unwrap().count, 40);
+    let report = store.check_query_index(&query).unwrap();
+    assert!(report.watched && report.is_consistent(), "{report:?}");
 }
 
 #[tokio::test]

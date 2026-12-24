@@ -10,6 +10,7 @@ See [STATUS.md](server/STATUS.md) to learn more about which features will remain
 - atomicdata.dev no longer imports the syncables terms (`https://atomicdata.dev/syncables/v1/...`) from a copy built into the server at startup. A GitHub Action in ontola/atomic-plugins publishes them instead, add-only, so the server binary no longer carries them.
 
 - Flutter app: a table opened while its drive was still syncing shows its columns as soon as they are there. It used to stay empty, with only row numbers.
+- A table or list that is opened in two places at the same moment for the first time shows all its rows in both. One of them could come up empty. When preparing a list fails or is cut off, it is done again the next time instead of staying empty.
 - Repeating tasks can count from the last time they were done, also in the phone app's My tasks, and a new task can repeat from the start. See the [browser changelog](browser/CHANGELOG.md).
 
 - Profile changes reach paired devices on the personal drive even while another drive is open.
