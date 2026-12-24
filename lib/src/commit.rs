@@ -4,6 +4,7 @@ use crate::{
     agents::{decode_base64, encode_base64},
     datatype::DataType,
     errors::{AtomicError, AtomicResult},
+    hierarchy::{drive_of_parent, ParentDrive},
     urls,
     values::SubResource,
     Atom, Resource, Storelike, Subject, Value,
@@ -128,40 +129,20 @@ pub struct CommitApplied {
     pub entry_changes: Vec<crate::chat_log::EntryChange>,
 }
 
-/// The drive a child of `parent` belongs to, found by walking up from
-/// `parent`. The first ancestor with a `drive` stamp decides. Without one, the
-/// drive is the first ancestor that is a Drive or has no parent. `None` when
-/// the walk reaches an ancestor that is not on this node, or a parent loop.
-async fn drive_of_parent(store: &impl Storelike, parent: Subject) -> Option<String> {
-    let mut seen = HashSet::new();
-    let mut current = parent;
-    while seen.insert(store.normalize_subject(&current).pure_id()) {
-        let ancestor = store.get_resource_shallow(&current).await.ok()?;
-        if let Ok(drive) = ancestor.get(urls::DRIVE_PROP) {
-            return Some(drive.to_string());
-        }
-        let is_drive = ancestor
-            .get(urls::IS_A)
-            .ok()
-            .and_then(|v| v.to_subjects(None).ok())
-            .is_some_and(|classes| classes.iter().any(|c| c == urls::DRIVE));
-        match ancestor.get(urls::PARENT) {
-            Ok(next) if !is_drive => current = Subject::from(next.to_string()),
-            _ => return Some(current.to_string()),
-        }
-    }
-    None
-}
-
 /// Sets `drive` to the drive of the parent (see [`drive_of_parent`]) at
 /// genesis, whenever `parent` changed and whenever a commit touches `drive`
 /// itself (the stamp is not the writer's to choose): `drive` is a rights
 /// shortcut and the scope of the query index and of sync, so it must follow
-/// the resource when it moves to another drive. Returns whether it set one.
+/// the resource when it moves to another drive. Any other commit fills in a
+/// missing `drive`, so a stamp that was removed because an ancestor was
+/// unknown comes back with the first edit after that ancestor arrived.
+/// Returns whether it decided the stamp.
+///
 /// Without a parent on this node it leaves the value as it is and returns
 /// `false`. The same goes for a genesis whose parent is here but whose drive
-/// cannot be found. A resource that moves below such a parent gets the parent
-/// itself: keeping the old value would keep the old drive's rights.
+/// cannot be found. For an existing resource below such a parent the stamp is
+/// removed: the old value would keep the old drive's rights, and a written one
+/// is the writer's own claim. Rights then follow the parent chain.
 async fn derive_drive(
     store: &impl Storelike,
     applied: &mut CommitApplied,
@@ -169,22 +150,35 @@ async fn derive_drive(
 ) -> AtomicResult<bool> {
     let parent_changed = applied.changed_props.iter().any(|p| p == urls::PARENT);
     let drive_changed = applied.changed_props.iter().any(|p| p == urls::DRIVE_PROP);
-    if !(is_new || parent_changed || drive_changed) {
+    let missing = applied.resource_new.get_drive().is_none();
+    if !(is_new || parent_changed || drive_changed || missing) {
         return Ok(false);
     }
     let Ok(parent_val) = applied.resource_new.get(urls::PARENT) else {
         return Ok(false);
     };
     let parent = Subject::from(parent_val.to_string());
-    let drive = match drive_of_parent(store, parent.clone()).await {
-        Some(drive) => drive,
-        None if !is_new && store.get_resource_shallow(&parent).await.is_ok() => parent.to_string(),
-        None => return Ok(false),
-    };
-    applied.resource_new.set_unsafe(
-        urls::DRIVE_PROP.into(),
-        crate::values::Value::AtomicUrl(drive.into()),
-    )?;
+    match drive_of_parent(store, &parent, None).await {
+        ParentDrive::Found(drive) => {
+            applied
+                .resource_new
+                .set_unsafe(urls::DRIVE_PROP.into(), Value::AtomicUrl(drive.into()))?;
+        }
+        ParentDrive::Unknown { last: Some(_) } if !is_new => {
+            if applied.resource_new.get(urls::DRIVE_PROP).is_ok() {
+                applied.resource_new.remove_propval(urls::DRIVE_PROP)?;
+            }
+        }
+        ParentDrive::Unknown { .. } => return Ok(false),
+    }
+    // The commit's diff knows only the value the writer gave.
+    refile_atoms(
+        (!is_new).then_some(&applied.resource_old),
+        &applied.resource_new,
+        urls::DRIVE_PROP,
+        &mut applied.add_atoms,
+        &mut applied.remove_atoms,
+    );
     Ok(true)
 }
 
@@ -330,12 +324,38 @@ fn verify_content_addressed_genesis(
     }
 }
 
+/// Bring the index atoms of `property` in line with what the resource shows:
+/// drop the diff's atoms for it and file the change between `old` and `new`.
+fn refile_atoms(
+    old: Option<&Resource>,
+    new: &Resource,
+    property: &str,
+    add_atoms: &mut Vec<Atom>,
+    remove_atoms: &mut Vec<Atom>,
+) {
+    let is_prop = |atom: &Atom| crate::identifiers::canonicalize_scheme(&atom.property) == property;
+    add_atoms.retain(|atom| !is_prop(atom));
+    remove_atoms.retain(|atom| !is_prop(atom));
+    let before = old.and_then(|r| r.get(property).ok()).cloned();
+    let after = new.get(property).ok().cloned();
+    let same = match (&before, &after) {
+        (None, None) => true,
+        (Some(a), Some(b)) => a.datatype() == b.datatype() && a.to_string() == b.to_string(),
+        _ => false,
+    };
+    if same {
+        return;
+    }
+    let atom = |value| Atom::new(new.get_subject().clone(), property.into(), value);
+    remove_atoms.extend(before.map(atom));
+    add_atoms.extend(after.map(atom));
+}
+
 /// Derive lens values into `new` and bring the index atoms in line.
 ///
 /// The doc diff knows only what the doc really holds. For every property a
 /// lens touches, the index must instead follow what the resource shows: the
-/// real value, or the derived one. So drop the diff's atoms for that property
-/// and file the change between what `old` showed and what `new` shows.
+/// real value, or the derived one.
 fn reconcile_lens_atoms(
     lenses: &crate::lens::LensIndex,
     old: Option<&Resource>,
@@ -344,28 +364,8 @@ fn reconcile_lens_atoms(
     remove_atoms: &mut Vec<Atom>,
 ) {
     new.apply_lenses(lenses);
-    let subject = new.get_subject().clone();
     for prop in lenses.properties() {
-        let is_prop =
-            |atom: &Atom| crate::identifiers::canonicalize_scheme(&atom.property) == *prop;
-        add_atoms.retain(|atom| !is_prop(atom));
-        remove_atoms.retain(|atom| !is_prop(atom));
-        let before = old.and_then(|r| r.get(prop).ok()).cloned();
-        let after = new.get(prop).ok().cloned();
-        let same = match (&before, &after) {
-            (None, None) => true,
-            (Some(a), Some(b)) => a.datatype() == b.datatype() && a.to_string() == b.to_string(),
-            _ => false,
-        };
-        if same {
-            continue;
-        }
-        if let Some(value) = before {
-            remove_atoms.push(Atom::new(subject.clone(), prop.clone(), value));
-        }
-        if let Some(value) = after {
-            add_atoms.push(Atom::new(subject.clone(), prop.clone(), value));
-        }
+        refile_atoms(old, new, prop, add_atoms, remove_atoms);
     }
 }
 
@@ -433,7 +433,7 @@ impl Commit {
         if !commit_builder.set.contains_key(urls::DRIVE_PROP) {
             if let Some(parent_val) = commit_builder.set.get(urls::PARENT).cloned() {
                 let parent = Subject::from(parent_val.to_string());
-                if let Some(drive) = drive_of_parent(store, parent).await {
+                if let ParentDrive::Found(drive) = drive_of_parent(store, &parent, None).await {
                     commit_builder.set.insert(
                         urls::DRIVE_PROP.into(),
                         crate::values::Value::AtomicUrl(drive.into()),
@@ -1416,27 +1416,28 @@ impl Commit {
             // it grants nothing here, and refusing it would break a genesis that
             // races ahead of its drive.
             let drive_changed = applied.changed_props.contains(urls::DRIVE_PROP);
-            if is_new || parent_changed || drive_changed {
-                let derived = derive_drive(store, &mut applied, is_new).await?;
-                if !derived && !commit.destroy.unwrap_or(false) {
-                    if let Ok(stamp) = applied.resource_new.get(urls::DRIVE_PROP) {
-                        let drive_subject = crate::Subject::from(stamp.to_string());
-                        if &drive_subject != applied.resource_new.get_subject() {
-                            if let Ok(drive) = store.get_resource(&drive_subject).await {
-                                crate::hierarchy::check_rights(
-                                    store,
-                                    &drive,
-                                    &validate_for.into(),
-                                    crate::hierarchy::Right::Append,
-                                )
-                                .await
-                                .map_err(|e| {
-                                    AtomicError::unauthorized(format!(
-                                        "This resource names {drive_subject} as its drive, \
+            let derived = derive_drive(store, &mut applied, is_new).await?;
+            if !derived
+                && (is_new || parent_changed || drive_changed)
+                && !commit.destroy.unwrap_or(false)
+            {
+                if let Ok(stamp) = applied.resource_new.get(urls::DRIVE_PROP) {
+                    let drive_subject = crate::Subject::from(stamp.to_string());
+                    if &drive_subject != applied.resource_new.get_subject() {
+                        if let Ok(drive) = store.get_resource(&drive_subject).await {
+                            crate::hierarchy::check_rights(
+                                store,
+                                &drive,
+                                &validate_for.into(),
+                                crate::hierarchy::Right::Append,
+                            )
+                            .await
+                            .map_err(|e| {
+                                AtomicError::unauthorized(format!(
+                                    "This resource names {drive_subject} as its drive, \
                                          but the signer may not append to it: {e}"
-                                    ))
-                                })?;
-                            }
+                                ))
+                            })?;
                         }
                     }
                 }
@@ -1487,7 +1488,7 @@ impl Commit {
 
                             let policy = store.sync_policy();
 
-                            if is_new && policy.may_enroll_drive(&drive_subject, &writer) {
+                            if is_new && store.may_enroll_drive(&drive_subject, &writer) {
                                 tracing::info!(
                                     "Enrolling new drive {} for {}",
                                     drive_subject,
@@ -5891,6 +5892,81 @@ mod owner_mode_tests {
     }
 
     #[tokio::test]
+    async fn members_of_the_member_drive_can_create_drives() {
+        let db = crate::Db::init_temp("owner_gate_members").await.unwrap();
+        let (owner, _) = db.setup("Owner").await.unwrap();
+        let reader = db.create_agent(Some("Reader")).await.unwrap();
+        let writer = db.create_agent(Some("Writer")).await.unwrap();
+        let migrated = db.create_agent(Some("Migrated")).await.unwrap();
+        let appender = db.create_agent(Some("Appender")).await.unwrap();
+        let stranger = db.create_agent(Some("Stranger")).await.unwrap();
+
+        let commit = new_drive_commit(&db, &owner).await;
+        let members = commit.subject.clone();
+        db.apply_commit(commit, &signed_opts(&owner)).await.unwrap();
+        // The drive is public as well, which must not make everyone a member.
+        let set_rights = |read: Vec<String>, write: Vec<String>, append: Vec<String>| {
+            let (db, members) = (db.clone(), members.clone());
+            async move {
+                let mut drive = db.get_resource(&members).await.unwrap();
+                for (right, agents) in [
+                    (crate::urls::READ, read),
+                    (crate::urls::WRITE, write),
+                    (crate::urls::APPEND, append),
+                ] {
+                    let agents = agents.into_iter().map(Into::into).collect();
+                    drive
+                        .set_unsafe(right.into(), Value::ResourceArray(agents))
+                        .unwrap();
+                }
+                db.add_resource_opts(&drive, false, true, true)
+                    .await
+                    .unwrap();
+            }
+        };
+        let public = crate::urls::PUBLIC_AGENT.to_string();
+        // Named by its other spelling: one agent, whichever scheme.
+        let reader_did = reader.subject.to_string().replace("atomic:", "did:ad:");
+        // And as a store from before DIDs still has it.
+        let migrated_legacy = format!("internal:/agents/{}", migrated.public_key);
+        set_rights(
+            vec![public.clone(), reader_did, migrated_legacy],
+            vec![owner.subject.to_string(), writer.subject.to_string()],
+            vec![appender.subject.to_string()],
+        )
+        .await;
+
+        db.set_sync_policy(Arc::new(
+            OwnerPolicy::new(owner.subject.to_string()).with_member_drive(members.to_string()),
+        ));
+
+        for member in [&reader, &writer, &migrated, &appender] {
+            let commit = new_drive_commit(&db, member).await;
+            let drive = commit.subject.to_string();
+            db.apply_commit(commit, &signed_opts(member))
+                .await
+                .expect("a member may create a drive");
+            assert!(db.sync_policy().admit_drive_write(&drive));
+        }
+
+        let commit = new_drive_commit(&db, &stranger).await;
+        let err = db
+            .apply_commit(commit, &signed_opts(&stranger))
+            .await
+            .expect_err("reading a public member drive is not membership")
+            .to_string();
+        assert!(err.contains("for its members"), "{err}");
+        assert!(!db.may_enroll_drive("atomic:new", &crate::agents::ForAgent::Public));
+
+        // Membership is read when it matters, so leaving counts at once.
+        set_rights(vec![public], vec![owner.subject.to_string()], vec![]).await;
+        let commit = new_drive_commit(&db, &reader).await;
+        db.apply_commit(commit, &signed_opts(&reader))
+            .await
+            .expect_err("a former member may not create another drive");
+    }
+
+    #[tokio::test]
     async fn the_owner_can_still_create_drives() {
         let db = crate::Db::init_temp("owner_gate_owner").await.unwrap();
         let (owner, _) = db.setup("Owner").await.unwrap();
@@ -6135,6 +6211,36 @@ mod derive_drive_tests {
         assert_eq!(drive_of(db, subject).await, None);
     }
 
+    /// Gives `agent` write on a resource stored by [`unstamped_folder`].
+    async fn grant_write(db: &Db, subject: &str, agent: &crate::agents::Agent) {
+        let mut resource = db.get_resource(&subject.into()).await.unwrap();
+        let writers = Value::ResourceArray(vec![agent.subject.to_string().into()]);
+        resource.set_unsafe(urls::WRITE.into(), writers).unwrap();
+        db.add_resource_opts(&resource, false, true, true)
+            .await
+            .unwrap();
+    }
+
+    /// Applies a signed commit that sets one link on `subject`.
+    async fn set_and_apply(
+        db: &Db,
+        agent: &crate::agents::Agent,
+        subject: &str,
+        property: &str,
+        value: &str,
+        validate_rights: bool,
+    ) {
+        let current = db.get_resource(&subject.into()).await.unwrap();
+        let mut builder = CommitBuilder::new(subject.into());
+        builder.set(property.into(), Value::AtomicUrl(value.into()));
+        let commit = builder.sign(agent, db, &current).await.unwrap();
+        let opts = CommitOpts {
+            validate_rights,
+            ..own_commit_opts()
+        };
+        db.apply_commit(commit, &opts).await.unwrap();
+    }
+
     fn child_builder(parent: &str, drive: Option<&str>) -> CommitBuilder {
         let mut builder = CommitBuilder::new("placeholder".into());
         builder.set(urls::PARENT.into(), Value::AtomicUrl(parent.into()));
@@ -6214,26 +6320,120 @@ mod derive_drive_tests {
 
     /// A move below a folder whose own drive is not known here must not keep
     /// the old drive's stamp: `check_rights` would still grant that drive's
-    /// rights.
+    /// rights. A stamp written there is removed too. Once the missing ancestor
+    /// arrives, the parent chain says which drive may push the resource.
     #[tokio::test]
     async fn a_move_below_an_unknown_ancestor_drops_the_old_drive() {
-        let (db, agent, drive) = device("derive_drive_move_missing").await;
-        let folder = "https://localhost/moved-below-missing";
-        unstamped_folder(&db, folder, MISSING).await;
-        let subject = create(&db, &agent, child_builder(&drive, None)).await;
-        assert_eq!(drive_of(&db, &subject).await.as_ref(), Some(&drive));
+        for validate_rights in [false, true] {
+            let id = format!("derive_drive_move_missing_{validate_rights}");
+            let (db, agent, drive) = device(&id).await;
+            let drive_b = db.create_drive("B").await.unwrap();
+            let folder = "https://localhost/moved-below-missing";
+            unstamped_folder(&db, folder, MISSING).await;
+            grant_write(&db, folder, &agent).await;
+            // Its genesis certificate names the old drive as well.
+            let subject = create(&db, &agent, child_builder(&drive, None)).await;
+            assert_eq!(drive_of(&db, &subject).await.as_ref(), Some(&drive));
 
-        let mut child = db.get_resource(&subject.as_str().into()).await.unwrap();
-        child
-            .set_unsafe(urls::PARENT.into(), Value::AtomicUrl(folder.into()))
+            for (property, value) in [(urls::PARENT, folder), (urls::DRIVE_PROP, drive.as_str())] {
+                set_and_apply(&db, &agent, &subject, property, value, validate_rights).await;
+                assert_eq!(drive_of(&db, &subject).await, None);
+                let row = db.get_resource_shallow(&subject.as_str().into()).unwrap();
+                assert!(row.get(urls::DRIVE_PROP).is_err());
+                let doc = db.get_resource(&subject.as_str().into()).await.unwrap();
+                let doc = doc.build_state_doc().unwrap();
+                assert!(!doc.get_all_properties().contains_key(urls::DRIVE_PROP));
+                assert!(!doc.get_all_datatypes().contains_key(urls::DRIVE_PROP));
+            }
+
+            let mut newer = db.get_resource(&subject.as_str().into()).await.unwrap();
+            newer.set_name("Edited elsewhere").unwrap();
+            let bytes = newer.build_state_doc().unwrap().export_snapshot();
+            let push_to = |to: &str| {
+                let entries = [(subject.as_str(), bytes.as_slice())];
+                let frame = crate::sync::protocol::encode_sync_push(to, &entries, true);
+                crate::sync::protocol::decode_sync_push(&frame[1..]).unwrap()
+            };
+            let from = crate::agents::ForAgent::from(&agent);
+            for to in [&drive, &drive_b] {
+                let (count, _) =
+                    crate::sync::engine::import_sync_push(&push_to(to), &db, &from, false)
+                        .await
+                        .unwrap();
+                assert_eq!(count, 0, "its drive is not known yet");
+            }
+
+            unstamped_folder(&db, MISSING, &drive_b).await;
+            for (to, accepted) in [(&drive, 0), (&drive_b, 1)] {
+                let (count, _) =
+                    crate::sync::engine::import_sync_push(&push_to(to), &db, &from, false)
+                        .await
+                        .unwrap();
+                assert_eq!(count, accepted);
+            }
+            let stored = db.get_resource(&subject.as_str().into()).await.unwrap();
+            assert_eq!(
+                stored.get(urls::NAME).unwrap().to_string(),
+                "Edited elsewhere"
+            );
+        }
+    }
+
+    /// Any edit gives a resource its missing `drive` once the chain is known,
+    /// also on a managed node, which admits a commit by its drive.
+    #[tokio::test]
+    async fn an_ordinary_edit_fills_in_a_missing_drive() {
+        for validate_rights in [false, true] {
+            let id = format!("derive_drive_repair_{validate_rights}");
+            let (db, agent, drive) = device(&id).await;
+            let folder = "https://localhost/repair-below-missing";
+            unstamped_folder(&db, folder, MISSING).await;
+            grant_write(&db, folder, &agent).await;
+            let subject = create(&db, &agent, child_builder(&drive, None)).await;
+            set_and_apply(&db, &agent, &subject, urls::PARENT, folder, validate_rights).await;
+            assert_eq!(drive_of(&db, &subject).await, None);
+
+            let edit = |value: &'static str| {
+                let property = urls::DESTINATION;
+                set_and_apply(&db, &agent, &subject, property, value, validate_rights)
+            };
+            edit("https://localhost/one").await;
+            assert_eq!(drive_of(&db, &subject).await, None, "still unknown");
+
+            unstamped_folder(&db, MISSING, &drive).await;
+            let other = db.create_drive("Other").await.unwrap();
+            for scope in [&drive, &other] {
+                let listed = listed_in(&db, &subject, scope).await;
+                assert!(listed, "without a drive it is not kept out of any");
+            }
+            let policy = crate::sync::policy::AllowlistPolicy::new();
+            policy.set_grace(std::time::Duration::ZERO);
+            policy.enroll(drive.clone());
+            db.set_sync_policy(std::sync::Arc::new(policy));
+            edit("https://localhost/two").await;
+            assert_eq!(drive_of(&db, &subject).await.as_ref(), Some(&drive));
+            assert!(indexed_under(&db, &subject, &drive).await);
+            assert!(listed_in(&db, &subject, &drive).await);
+            assert!(!listed_in(&db, &subject, &other).await);
+        }
+    }
+
+    /// A Drive is its own drive: an edit does not file it under its parent's.
+    #[tokio::test]
+    async fn an_edit_leaves_a_nested_drive_its_own() {
+        let (db, agent, drive) = device("derive_drive_nested").await;
+        let nested = "https://localhost/nested-drive";
+        let mut resource = Resource::new(nested.into());
+        resource.set_class(urls::DRIVE).unwrap();
+        resource
+            .set_unsafe(urls::PARENT.into(), Value::AtomicUrl(drive.into()))
             .unwrap();
-        child.save_locally(&db).await.unwrap();
-        let moved = drive_of(&db, &subject).await;
-        assert_ne!(moved.as_ref(), Some(&drive));
-        assert_eq!(
-            moved.map(|d| db.normalize_subject(&d.as_str().into()).pure_id()),
-            Some(db.normalize_subject(&folder.into()).pure_id())
-        );
+        db.add_resource_opts(&resource, false, true, true)
+            .await
+            .unwrap();
+        let value = "https://localhost/one";
+        set_and_apply(&db, &agent, nested, urls::DESTINATION, value, true).await;
+        assert_eq!(drive_of(&db, nested).await, None);
     }
 
     /// Folders that refer to each other as parent have no drive.
@@ -6243,7 +6443,112 @@ mod derive_drive_tests {
         let (a, b) = ("https://localhost/loop-a", "https://localhost/loop-b");
         unstamped_folder(&db, a, b).await;
         unstamped_folder(&db, b, a).await;
-        assert_eq!(drive_of_parent(&db, a.into()).await, None);
+        let found = drive_of_parent(&db, &a.into(), None).await;
+        assert_eq!(
+            found,
+            ParentDrive::Unknown {
+                last: Some(a.into())
+            }
+        );
+    }
+
+    /// A chain longer than a commit may make ends as unknown.
+    #[tokio::test]
+    async fn a_chain_past_the_bound_has_no_drive() {
+        let (db, _agent, drive) = device("derive_drive_deep").await;
+        let folder = |i: usize| format!("https://localhost/deep-{i}");
+        let mut parent = drive.clone();
+        for i in 1..=crate::hierarchy::MAX_PARENT_DEPTH {
+            unstamped_folder(&db, &folder(i), &parent).await;
+            parent = folder(i);
+        }
+        // The drive is the last ancestor within the bound, then one past it.
+        let within = folder(crate::hierarchy::MAX_PARENT_DEPTH - 1);
+        let found = drive_of_parent(&db, &within.into(), None).await;
+        assert_eq!(found, ParentDrive::Found(drive));
+        let found = drive_of_parent(&db, &parent.into(), None).await;
+        assert_eq!(
+            found,
+            ParentDrive::Unknown {
+                last: Some(folder(1))
+            }
+        );
+    }
+
+    /// Whether a `drive = value` query returns `subject`.
+    async fn indexed_under(db: &Db, subject: &str, value: &str) -> bool {
+        let query = crate::storelike::Query::new_prop_val(urls::DRIVE_PROP, value);
+        let found = db.query(&query).await.unwrap();
+        let subject = db.normalize_subject(&subject.into()).pure_id();
+        found.subjects.iter().any(|s| s.pure_id() == subject)
+    }
+
+    /// Whether a query scoped to `drive`, on a property the move does not
+    /// touch, lists `subject`. The first call builds the query's index.
+    async fn listed_in(db: &Db, subject: &str, drive: &str) -> bool {
+        let mut query = crate::storelike::Query::new_prop_val(urls::NAME, "Child");
+        query.sort_by = Some(urls::CREATED_AT.into());
+        query.drive = Some(drive.into());
+        let found = db.query(&query).await.unwrap();
+        let subject = db.normalize_subject(&subject.into()).pure_id();
+        let hits = found.subjects.iter().filter(|s| s.pure_id() == subject);
+        match hits.count() {
+            0 => false,
+            1 => true,
+            n => panic!("listed {n} times"),
+        }
+    }
+
+    /// The index follows the derived stamp, not only what the commit wrote.
+    #[tokio::test]
+    async fn the_index_drops_the_old_drive() {
+        for validate_rights in [false, true] {
+            let id = format!("derive_drive_index_{validate_rights}");
+            let (db, agent, drive_a) = device(&id).await;
+            let drive_b = db.create_drive("B").await.unwrap();
+            let folder = "https://localhost/index-below-missing";
+            unstamped_folder(&db, folder, MISSING).await;
+            grant_write(&db, folder, &agent).await;
+            let subject = create(&db, &agent, child_builder(&drive_a, None)).await;
+            assert!(indexed_under(&db, &subject, &drive_a).await);
+            assert!(listed_in(&db, &subject, &drive_a).await);
+            assert!(!listed_in(&db, &subject, &drive_b).await);
+
+            set_and_apply(
+                &db,
+                &agent,
+                &subject,
+                urls::PARENT,
+                &drive_b,
+                validate_rights,
+            )
+            .await;
+            assert_eq!(drive_of(&db, &subject).await.as_ref(), Some(&drive_b));
+            assert!(!indexed_under(&db, &subject, &drive_a).await, "moved away");
+            assert!(indexed_under(&db, &subject, &drive_b).await);
+            assert!(!listed_in(&db, &subject, &drive_a).await, "moved away");
+            assert!(listed_in(&db, &subject, &drive_b).await);
+
+            // A stamp the commit writes itself is overruled, in the index too.
+            set_and_apply(
+                &db,
+                &agent,
+                &subject,
+                urls::DRIVE_PROP,
+                &drive_a,
+                validate_rights,
+            )
+            .await;
+            assert_eq!(drive_of(&db, &subject).await.as_ref(), Some(&drive_b));
+            assert!(!indexed_under(&db, &subject, &drive_a).await, "overruled");
+            assert!(indexed_under(&db, &subject, &drive_b).await);
+
+            // Removed: under no drive at all.
+            set_and_apply(&db, &agent, &subject, urls::PARENT, folder, validate_rights).await;
+            for drive in [&drive_a, &drive_b] {
+                assert!(!indexed_under(&db, &subject, drive).await, "removed");
+            }
+        }
     }
 
     #[tokio::test]

@@ -469,6 +469,122 @@ async fn log_lists_every_edit_with_what_it_changed() {
     assert!(refused.stdout.is_empty(), "{}", refused.stdout);
 }
 
+/// The check-ins of a repeating task are kept, in whatever version it is put
+/// back: also in one from before its first check-in.
+#[tokio::test]
+async fn revert_keeps_the_check_ins_of_a_routine() {
+    const LOG: &str = urls::ROUTINE_LOG;
+    let w = world("verbs_routine").await;
+    let task = ok(
+        &w,
+        &w.owner,
+        "create --class folder name=Dishes | jq -r '.[\"@id\"]'",
+    )
+    .await
+    .trim()
+    .to_string();
+    let backend = DbBackend::new(&w.db, w.owner.subject.as_str(), ORIGIN);
+    let stored = || async {
+        let mut resource = backend.fetch(&task).await.unwrap();
+        let state = resource.live_doc().unwrap().doc().get_deep_value();
+        let ::loro::LoroValue::Map(root) = state else {
+            panic!()
+        };
+        let ::loro::LoroValue::Map(properties) = root["properties"].clone() else {
+            panic!()
+        };
+        properties[LOG].clone()
+    };
+    for (at, name) in [(1_797_940_800_000_i64, "Wash up"), (1_797_940_900_000, "x")] {
+        let mut resource = backend.fetch(&task).await.unwrap();
+        resource
+            .push_list_item(
+                LOG,
+                serde_json::json!({
+                    "kind": "check", "id": name, "plan": "goal", "agent": "atomic:agent:jo",
+                    "at": at, "recordedAt": at, "amount": 0.25,
+                }),
+            )
+            .unwrap();
+        resource
+            .set_unsafe(urls::NAME.into(), Value::String(name.into()))
+            .unwrap();
+        let commit = resource
+            .sign_pending(&w.owner, &w.db)
+            .await
+            .unwrap()
+            .unwrap();
+        backend.post_commit(&commit, &task).await.unwrap();
+    }
+
+    let log = stored().await;
+    assert_eq!(log.as_list().unwrap().len(), 2);
+    let versions = rows(&ok(&w, &w.owner, &format!("log {task}")).await);
+    for name in ["Wash up", "Dishes"] {
+        let version = versions
+            .iter()
+            .find(|v| v["changed"]["name"]["to"] == name)
+            .unwrap()["version"]
+            .as_str()
+            .unwrap();
+        ok(&w, &w.owner, &format!("revert {task} {version}")).await;
+        assert_eq!(
+            ok(&w, &w.owner, &format!("cat {task} | jq -r .name")).await,
+            format!("{name}\n")
+        );
+        assert_eq!(stored().await, log);
+    }
+}
+
+/// While the task repeats, the check-ins decide whether it is done, so a
+/// revert leaves the status alone. Without a repeat the status goes back.
+#[tokio::test]
+async fn revert_keeps_the_status_of_a_repeating_task_only() {
+    for repeats in [true, false] {
+        let w = world(&format!("verbs_routine_status_{repeats}")).await;
+        let create = "create --class folder name=Dishes | jq -r '.[\"@id\"]'";
+        let task = ok(&w, &w.owner, create).await.trim().to_string();
+        let backend = DbBackend::new(&w.db, w.owner.subject.as_str(), ORIGIN);
+        let tag = |tag: &str| {
+            Value::ResourceArray(vec![format!("https://atomicdata.dev/task/v1/{tag}").into()])
+        };
+        for (name, status, at) in [("a", "done", Some(1_797_940_800_000)), ("b", "todo", None)] {
+            let mut r = backend.fetch(&task).await.unwrap();
+            r.set_unsafe(urls::NAME.into(), Value::String(name.into()))
+                .unwrap();
+            r.set_unsafe(urls::TASK_STATUS.into(), tag(status)).unwrap();
+            if repeats {
+                r.set_unsafe(urls::TASK_REPEAT.into(), tag("weekly"))
+                    .unwrap();
+            }
+            match at {
+                Some(at) => r
+                    .set_unsafe(urls::TASK_COMPLETED_AT.into(), Value::Timestamp(at))
+                    .map(|_| ())
+                    .unwrap(),
+                None => {
+                    r.remove_propval(urls::TASK_COMPLETED_AT).unwrap();
+                }
+            }
+            let commit = r.sign_pending(&w.owner, &w.db).await.unwrap().unwrap();
+            backend.post_commit(&commit, &task).await.unwrap();
+        }
+        let versions = rows(&ok(&w, &w.owner, &format!("log {task}")).await);
+        let done = versions
+            .iter()
+            .find(|v| v["changed"]["name"]["to"] == "a")
+            .unwrap()["version"]
+            .as_str()
+            .unwrap();
+        ok(&w, &w.owner, &format!("revert {task} {done}")).await;
+        let r = backend.fetch(&task).await.unwrap();
+        assert_eq!(r.get(urls::NAME).unwrap().to_string(), "a");
+        let status = r.get_subjects(urls::TASK_STATUS);
+        assert_eq!(status[0].ends_with("/todo"), repeats);
+        assert_eq!(r.get(urls::TASK_COMPLETED_AT).is_err(), repeats);
+    }
+}
+
 /// How long a script takes in-process. Prints, asserts nothing: run it in a
 /// release build to see the numbers.
 ///

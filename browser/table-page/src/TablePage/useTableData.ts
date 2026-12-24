@@ -137,7 +137,6 @@ export function useTableData(
     expression_filters: predicates.expressionFilters,
     sort_by: sorting.prop,
     sort_desc: sorting.sortDesc,
-    aggregation,
     // The table's own drive, not the active one: a deep link can open a table
     // from another drive, and the local index is keyed by drive.
     drive: getTableDrive(store, resource),

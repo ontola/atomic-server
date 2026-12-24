@@ -1,6 +1,7 @@
 import { useResourceSnapshot, type Resource } from '@tomic/react';
+import { useIsTaskRow } from '@tomic/resource-ui/hooks/useTaskDone';
 import { useIsUnsavedDraft } from './draftRow.js';
-import { useEffect, type JSX } from 'react';
+import { Suspense, useEffect, type JSX } from 'react';
 import { styled } from 'styled-components';
 import { FaEllipsisVertical, FaExpand } from 'react-icons/fa6';
 import {
@@ -43,9 +44,20 @@ export function ExpandedRowDialog({
   calendar,
 }: ExpandedRowDialogProps): JSX.Element {
   const { tableRef } = useTableEditorContext();
-  const RowComments = useOptionalResourceUIHost()?.RowComments;
+  const host = useOptionalResourceUIHost();
+  const RowComments = host?.RowComments;
   const { resource, loading, error } = useResourceSnapshot(subject);
   const isDraft = useIsUnsavedDraft(resource);
+  const taskRow = useIsTaskRow(resource);
+  const TaskFields = host?.TaskFields;
+  const showComments =
+    !!RowComments &&
+    !loading &&
+    !error &&
+    rowIsCommentable({
+      new: isDraft,
+      subject: resource.subject,
+    });
   const [dialogProps, show, , isOpen] = useDialog({
     bindShow: bindOpen,
     triggerRef: tableRef,
@@ -78,24 +90,27 @@ export function ExpandedRowDialog({
             {calendar && (
               <CalendarRowFields subject={subject} calendar={calendar} />
             )}
-            {/* The same list as the resource's own page. */}
-            <AllProps
-              editable
-              columns
-              labelByName
-              resource={resource}
-              except={[
-                ...SHOWN_ELSEWHERE_PROPS,
-                ...(repeatProp ? [repeatProp] : []),
-              ]}
-            />
-            {RowComments &&
-              !loading &&
-              !error &&
-              rowIsCommentable({
-                new: isDraft,
-                subject: resource.subject,
-              }) && <RowComments key={subject} subject={subject} />}
+            {taskRow && !isDraft && TaskFields ? (
+              <Suspense>
+                <TaskFields
+                  resource={resource}
+                  except={repeatProp ? [repeatProp] : []}
+                  assigneesInComments={showComments}
+                />
+              </Suspense>
+            ) : (
+              <AllProps
+                editable
+                columns
+                labelByName
+                resource={resource}
+                except={[
+                  ...SHOWN_ELSEWHERE_PROPS,
+                  ...(repeatProp ? [repeatProp] : []),
+                ]}
+              />
+            )}
+            {showComments && <RowComments key={subject} subject={subject} />}
           </DialogContent>
         </>
       )}

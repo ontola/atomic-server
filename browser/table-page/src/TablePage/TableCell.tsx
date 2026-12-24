@@ -3,13 +3,21 @@ import {
   Datatype,
   JSONValue,
   Property,
-  useDebouncedSave,
   useResource,
   useStore,
   useValue,
   getEffectiveConstraint,
 } from '@tomic/react';
-import { useCallback, useContext, useMemo, useState, type JSX } from 'react';
+import {
+  useCallback,
+  useContext,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  type JSX,
+} from 'react';
 import toast from 'react-hot-toast';
 import { Cell } from '@tomic/resource-ui/chunks/TableEditor/index';
 import { CellAlign } from '@tomic/table';
@@ -93,11 +101,24 @@ export function TableCell({
   const { setActiveCell } = useTableEditorContext();
   const { addItemsToHistoryStack, tableClassSubject } =
     useContext(TablePageContext);
-  const store = useStore();
   const calendarRow = useContext(TableCalendarRowContext);
   const { openResourceMenu } = useResourceContextMenu();
-  // We give an empty error handler to debouncedSave so it doesn't spam the user with error popups when the value is invalid.
-  const [save] = useDebouncedSave(resource, SAVE_DEBOUNCE_TIME, emptyFunc);
+  const store = useStore();
+  const row = resource.__internalObject;
+  // An empty error handler, so an invalid value doesn't spam the user with
+  // error popups. Local-first: a save ends at the durable local write and the
+  // outbox delivers it, so closing the editor never waits for the server.
+  const scheduler = useMemo(
+    () =>
+      store.createSaveScheduler(row, { onError: emptyFunc, localFirst: true }),
+    [store, row],
+  );
+  useEffect(
+    () => () => {
+      void scheduler.flush();
+    },
+    [scheduler],
+  );
   const [value, setValue] = useValue(resource, property.subject, valueOpts);
 
   const [createdAt, setCreatedAt] = useValue(
@@ -115,6 +136,20 @@ export function TableCell({
 
   const dataType = property.datatype;
   const isEditing = useIsEditing(rowIndex, columnIndex);
+  const editing = useRef(isEditing);
+
+  // Leaving the editor (Enter, Escape, another cell) ends the edit: save it
+  // now instead of when the typing debounce fires.
+  useLayoutEffect(() => {
+    editing.current = isEditing;
+
+    if (!isEditing) return;
+
+    return () => {
+      editing.current = false;
+      void scheduler.flush();
+    };
+  }, [isEditing, scheduler]);
   // Announced to screen readers with every cell, so it should be the label
   // the column heading shows rather than the property's identifier.
   const propertyLabel = useColumnLabel(property);
@@ -192,7 +227,10 @@ export function TableCell({
       if (isUnsavedDraft(resource)) {
         onFirstContent?.();
       } else {
-        save();
+        scheduler.schedule(SAVE_DEBOUNCE_TIME);
+        // A change made outside the editor (a toggle), or one that finished
+        // after the editor closed, has no exit to wait for.
+        if (!editing.current) void scheduler.flush();
       }
     },
     [
@@ -201,7 +239,7 @@ export function TableCell({
       createdAt,
       resource,
       property.subject,
-      save,
+      scheduler,
       onFirstContent,
       addItemsToHistoryStack,
       dataType,

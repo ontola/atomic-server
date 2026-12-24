@@ -623,8 +623,11 @@ export function useAtomicMCPTools({
       ...derivedReadTools,
       describe_website,
       [TOOL_NAMES.SEMANTIC_SEARCH]: tool({
-        description:
-          'Perform a hybrid semantic and/or text search for resources in the AtomicServer Database. This is more powerful than regular search as it understands the meaning of the query. The results only include the **first** relevant chunk of the resource that matches the query. To get a complete picture you might need to fetch the full resource. If your search requires more specific results use the optional text_query parameter to bias the results towards the text',
+        // A drive no server hosts has no vector index: the search falls back
+        // to the local text index, which matches words, not meaning.
+        description: store.semanticSearchIsLocal(drive)
+          ? 'Search for resources on this drive by the words they contain. This drive is not on a server, so this is a word search, not a semantic one: it does not understand the meaning of the query, and finds only resources containing its words. Use a few distinctive words (names, terms) rather than a question, and try synonyms when nothing comes back. The results include the text that matched, not the whole resource. To get a complete picture you might need to fetch the full resource. text_query, if given, is searched instead of query.'
+          : 'Perform a hybrid semantic and/or text search for resources in the AtomicServer Database. This is more powerful than regular search as it understands the meaning of the query. The results only include the **first** relevant chunk of the resource that matches the query. To get a complete picture you might need to fetch the full resource. If your search requires more specific results use the optional text_query parameter to bias the results towards the text',
         inputSchema: z.object({
           query: z.string().describe('A semantic text query to search for.'),
           text_query: z

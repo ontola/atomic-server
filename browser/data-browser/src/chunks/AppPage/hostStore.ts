@@ -48,12 +48,22 @@ export interface HostRequest {
   propVals?: Record<string, unknown>;
   /** `save`: properties the view removed, sent apart from `propVals`. */
   remove?: string[];
+  /** `setMarkdown`: the new body of `subject`. */
+  markdown?: unknown;
+  /** `setMarkdown`: write only over the body `readMarkdown` gave this for. */
+  ifVersion?: unknown;
+  /** `importFile`: what to call the File, and its type, if the app knows. */
+  filename?: unknown;
+  mimeType?: unknown;
   // `proxyCapability` / `proxyConnections`
   platform?: string;
   connectionId?: string;
   /** The frame's own Ed25519 public key, base64url. */
   publicKey?: string;
-  /** `proxyFetch`: the request the frame signed, which this host sends. */
+  /**
+   * `proxyFetch`: the request the frame signed, which this host sends.
+   * `importFile`: the https URL the drive's node downloads.
+   */
   url?: string;
   method?: string;
   headers?: unknown;
@@ -64,6 +74,9 @@ export interface HostRequest {
   args?: unknown;
   /** `getMany`: the subjects to read, in order. Checked, since the frame sends it. */
   subjects?: unknown;
+  /** `execution`: what to do. */
+  action?: string;
+  ttlMs?: unknown;
 }
 
 /**
@@ -284,6 +297,66 @@ export async function handleRequest(
       if (!subject) throw new Error('The upload did not create a file');
 
       return subject;
+    }
+
+    // The frame has no network, and this page must not fetch a URL a frame
+    // names with the person's cookies or from inside their network. So the
+    // drive's node downloads it, under its own address rules, into a File
+    // where the app may write.
+    case 'importFile': {
+      const url = importUrl(request.url);
+      const parent = request.parent ?? app;
+
+      await refuseOutsideApp(store, parent, app, drive);
+
+      const { subject } = await postAppWrite(store, drive, app, {
+        op: 'importFile',
+        parent,
+        url,
+        ...optionalText(request.filename, 'filename'),
+        ...optionalText(request.mimeType, 'mimeType'),
+      });
+      await refresh(store, subject);
+
+      return { subject };
+    }
+
+    // A document's body as Markdown. The node converts it: the converter
+    // that writes a body lives there, and one that reads it back has to
+    // agree with it. Bounded like `get`: what this person can read.
+    // `readMarkdown` answers the body's version with it, for `ifVersion`.
+    case 'getMarkdown':
+
+    case 'readMarkdown': {
+      const subject = required(request.subject, 'subject');
+
+      await readForApp(store, subject);
+
+      const read = await readMarkdown(store, drive, subject);
+
+      return request.op === 'getMarkdown' ? read.markdown : read;
+    }
+
+    // Written as the app, like `save`, and on the node: the whole body is
+    // replaced, as one edit on the document's existing state, not from a
+    // copy here. With `ifVersion` the node refuses (`conflict`) when the
+    // body changed since that version was read.
+    case 'setMarkdown': {
+      const subject = required(request.subject, 'subject');
+
+      if (typeof request.markdown !== 'string')
+        throw new Error('markdown is required');
+
+      await refuseOutsideApp(store, subject, app, drive);
+      await postAppWrite(store, drive, app, {
+        op: 'setMarkdown',
+        subject,
+        markdown: request.markdown,
+        ...optionalText(request.ifVersion, 'ifVersion'),
+      });
+      await refresh(store, subject);
+
+      return { subject };
     }
 
     // Many `get`s in one round trip: each subject is read exactly as `get`
@@ -561,7 +634,6 @@ async function writeAsApp(
   drive: string,
   app: string,
   request: NativeAppWrite,
-  mayGiveKey = true,
 ): Promise<{ subject: string }> {
   // No server: the device's host holds the app's key and signs the write.
   if (store.noServer) {
@@ -577,12 +649,61 @@ async function writeAsApp(
     return await writeOnDevice(store, request);
   }
 
+  return await sendAppWrite(store, drive, app, request);
+}
+
+/** From the server's `app_write.rs`, for an app it holds no key for. */
+const NO_KEY = 'This app has no key of its own';
+
+/**
+ * Every write the drive's node performs as the app goes through here.
+ *
+ * An app made before a server hosted this drive has no key there. The node
+ * refuses before it writes anything, so once the app has a key the same write
+ * can go again, still as this person.
+ */
+async function sendAppWrite(
+  store: Store,
+  drive: string,
+  app: string,
+  request: object,
+): Promise<{ subject: string }> {
+  const agent = store.getAgent();
+  const send = () =>
+    postSigned<{ subject: string }>(store, '/app-write', {
+      drive,
+      app,
+      ...request,
+    });
+
+  try {
+    return await send();
+  } catch (e) {
+    if (
+      e instanceof Error &&
+      e.message.includes(NO_KEY) &&
+      (await giveMissingAppKey(store, { drive, app }).catch(() => false)) &&
+      store.getAgent() === agent
+    ) {
+      return await send();
+    }
+
+    throw e;
+  }
+}
+
+/** `POST`s JSON to the drive's node, signed by the person (version 2). */
+export async function postSigned<T>(
+  store: Store,
+  path: string,
+  body: Record<string, unknown>,
+): Promise<T> {
   const agent = store.getAgent();
 
   if (!agent) throw new Error('Sign in to use this app');
 
-  const url = `${store.getServerUrl()}/app-write`;
-  const payload = JSON.stringify({ drive, app, ...request });
+  const url = `${store.getServerUrl()}${path}`;
+  const payload = JSON.stringify(body);
   const headers = await signRequest(
     url,
     agent,
@@ -602,25 +723,83 @@ async function writeAsApp(
       response.status,
     );
 
-    // The app was made before a server hosted this drive. Nothing was written,
-    // so once it has a key the same write can go again, still as this person.
-    if (
-      mayGiveKey &&
-      message.includes(NO_KEY) &&
-      (await giveMissingAppKey(store, { drive, app }).catch(() => false)) &&
-      store.getAgent() === agent
-    ) {
-      return await writeAsApp(store, drive, app, request, false);
-    }
+    // What an app can act on: read again and retry, or try later.
+    if (response.status === 409) throw new HostError('conflict', message);
+    if (response.status === 429) throw new HostError('rate-limited', message);
 
     throw new Error(message);
   }
 
-  return (await response.json()) as { subject: string };
+  return (await response.json()) as T;
 }
 
-/** From the server's `app_write.rs`, for an app it holds no key for. */
-const NO_KEY = 'This app has no key of its own';
+/**
+ * Refuses what only a drive's node can do where there is none: a page with
+ * no server, or a drive no server hosts. The Markdown converter and the
+ * guarded download both live on the node.
+ */
+function needsNode(store: Store, drive: string): void {
+  if (store.noServer || store.isUnhostedDrive(drive))
+    throw new HostError(
+      'unsupported',
+      'This needs a drive that is hosted on a server',
+    );
+}
+
+/** A write only the node performs: a body from Markdown, a file from a URL. */
+async function postAppWrite(
+  store: Store,
+  drive: string,
+  app: string,
+  request: Record<string, unknown>,
+): Promise<{ subject: string }> {
+  needsNode(store, drive);
+
+  return await sendAppWrite(store, drive, app, request);
+}
+
+async function readMarkdown(
+  store: Store,
+  drive: string,
+  subject: string,
+): Promise<{ markdown: string; version: string }> {
+  needsNode(store, drive);
+
+  const { markdown, version } = await postSigned<{
+    markdown?: unknown;
+    version?: unknown;
+  }>(store, '/app-document-markdown', { subject });
+
+  return {
+    markdown: typeof markdown === 'string' ? markdown : '',
+    version: typeof version === 'string' ? version : '',
+  };
+}
+
+/**
+ * The URL of an `importFile`, refused here when the node would refuse it
+ * anyway, so the app gets its answer without a round trip. The node is the
+ * authority: it also checks the addresses the host resolves to.
+ */
+function importUrl(value: unknown): string {
+  const url = typeof value === 'string' ? URL.parse(value) : null;
+
+  if (!url || url.protocol !== 'https:' || url.username || url.password)
+    throw new Error('Only a public https URL can be imported');
+
+  if (url.href.length > 4096) throw new Error('That URL is too long');
+
+  return url.href;
+}
+
+function optionalText(value: unknown, name: string): Record<string, string> {
+  if (value === undefined || value === null) return {};
+
+  if (typeof value !== 'string' || value.length > 255)
+    throw new Error(`${name} is a short text`);
+
+  return value === '' ? {} : { [name]: value };
+}
 
 const RIGHTS: string[] = [
   core.properties.write,

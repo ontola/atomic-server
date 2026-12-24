@@ -12,6 +12,7 @@ import { plural } from '@tomic/resource-ui/helpers/plural';
 import { CellPasteData } from '@tomic/resource-ui/chunks/TableEditor/index';
 import { resolvePasteValue } from '../dataTypeMaps.js';
 import { rangeProblem } from '../useColumnConstraint.js';
+import { resolveSelectPaste } from './resolveSelectPaste.js';
 import { withRowDefaults } from '../rowDefaults.js';
 import type { TableColumn } from '../useTableColumns.js';
 import { useSettings } from '@tomic/resource-ui/ResourceUIHost';
@@ -70,6 +71,8 @@ export function useHandlePaste(
               historyItemBatch.push(createResourceCreatedHistoryItem(row));
             }
 
+            // Before any cell is written: a cell that fails or is left out must
+            // not make the next cell of this row create a second row.
             resourceMemos.set(cell.index[0], row);
           }
 
@@ -99,7 +102,13 @@ export function useHandlePaste(
               [languageTag ?? contentLanguage]: cell.data,
             });
           } else {
-            const paste = resolvePasteValue(cell.data, property.datatype);
+            const paste =
+              (await resolveSelectPaste(
+                store,
+                tableClass.subject,
+                property,
+                cell.data,
+              )) ?? resolvePasteValue(cell.data, property.datatype);
 
             // `set` throws for undefined: clear an empty cell, leave alone
             // text this column's type cannot read.
@@ -124,7 +133,7 @@ export function useHandlePaste(
             }
           }
 
-          await row.save();
+          await row.save({ localFirst: true });
         } catch (e) {
           console.warn('[paste] Could not paste into cell', cell.index, e);
         }

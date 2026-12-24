@@ -7,6 +7,7 @@ import {
   dataBrowser,
   taskSchema,
   useArray,
+  useCurrentAgent,
   useResource,
   useStore,
   useTitle,
@@ -109,6 +110,7 @@ function Comments({
   visible?: boolean;
 }) {
   const store = useStore();
+  const [agent] = useCurrentAgent();
   const resource = useResource(subject);
   const [assignees] = useArray(resource, taskSchema.properties.assignees);
   const { messages, loading, olderCount, loadOlder, send } = useChatMessages(
@@ -116,6 +118,9 @@ function Comments({
     dataBrowser.properties.about,
   );
   const [, markSeen] = useLastSeenComments(subject);
+
+  // Per agent: someone who signs in next must not see this draft.
+  const draftKey = `${agent?.subject} ${subject}`;
 
   const seenCount = messages.length + olderCount;
   useEffect(() => {
@@ -140,6 +145,8 @@ function Comments({
     <>
       {assignees.length > 0 && <CommentAssignees subject={subject} />}
       <ChatView
+        key={draftKey}
+        draftKey={draftKey}
         assignable
         inlineComments={inline}
         messages={messages}

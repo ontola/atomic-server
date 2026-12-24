@@ -123,8 +123,10 @@ msgstr "Agentes de IA"
 #: ../data-browser/src/components/ConnectAppForm.tsx
 #: ../data-browser/src/components/HostUI/hostUIDialogs.tsx
 #: ../data-browser/src/components/MoveResourceDialog.tsx
+#: ../data-browser/src/components/MyTasks/RoutineCheckIns.tsx
 #: ../data-browser/src/components/MyTasks/TaskGroupCreate.tsx
 #: ../data-browser/src/components/ParentPicker/ParentPickerDialog.tsx
+#: ../data-browser/src/components/RecoveryCheck.tsx
 #: ../data-browser/src/components/Settings/DriveSettings.tsx
 #: ../data-browser/src/components/Settings/DriveSettings.tsx
 #: ../data-browser/src/components/Settings/GuestSignOutConfirm.tsx
@@ -192,6 +194,7 @@ msgstr "Descripción del agente"
 #: ../data-browser/src/chunks/AI/AgentConfig.tsx
 #: ../data-browser/src/chunks/AI/SkillsConfigTab.tsx
 #: ../data-browser/src/chunks/Templates/starters/student.ts
+#: ../data-browser/src/components/MyTasks/TaskFields.tsx
 #: ../data-browser/src/views/OntologyPage/OntologyDescription.tsx
 #: ../table-page/src/TablePage/tableTemplates.ts
 #: ../table-page/src/TablePage/tableTemplates.ts
@@ -507,10 +510,10 @@ msgstr "Proveedor no habilitado"
 msgid "Default model"
 msgstr "Modelo predeterminado"
 
+#: ../data-browser/src/components/ComboBox.tsx
 #: ../table-page/src/TablePage/EditorCells/AtomicURLCell.tsx
 #: ../table-page/src/TablePage/EditorCells/MultiRelationCell.tsx
 #: ../table-page/src/TablePage/EditorCells/SelectCell.tsx
-#: ../data-browser/src/components/ComboBox.tsx
 msgid "No results"
 msgstr "Sin resultados"
 
@@ -554,8 +557,8 @@ msgstr "Leer más"
 msgid "Required field"
 msgstr "Campo obligatorio"
 
-#: src/components/forms/Field.tsx
 #: ../data-browser/src/views/OntologyPage/InfoTitle.tsx
+#: src/components/forms/Field.tsx
 msgid "Show helper"
 msgstr "Mostrar ayuda"
 
@@ -908,6 +911,7 @@ msgstr "Crear cuenta y aceptar"
 msgid "I already have an account"
 msgstr "Ya tengo una cuenta"
 
+#: ../data-browser/src/components/MyTasks/useTaskCompletion.tsx
 #: ../data-browser/src/views/ErrorPage.tsx
 #: ../data-browser/src/views/ErrorPage.tsx
 #: ../data-browser/src/views/File/ConvertToDocumentButton.tsx
@@ -1021,8 +1025,8 @@ msgstr "Copiar enlace a este mensaje"
 msgid "Copy message text"
 msgstr "Copiar texto del mensaje"
 
-#: ../table-page/src/TablePage/PropertyForm/NumberPropertyForm.tsx
 #: ../data-browser/src/views/ChatRoom/ChatRoomView.tsx
+#: ../table-page/src/TablePage/PropertyForm/NumberPropertyForm.tsx
 msgid "loading..."
 msgstr "cargando..."
 
@@ -1471,9 +1475,9 @@ msgstr "Copiar"
 
 #: ../data-browser/src/components/Settings/SyncSettings.tsx
 #: ../data-browser/src/components/Settings/SyncSettings.tsx
-#: src/components/forms/SearchBox/SearchBox.tsx
 #: ../data-browser/src/helpers/sentry.ts
 #: ../data-browser/src/routes/LinkOpenRouter.tsx
+#: src/components/forms/SearchBox/SearchBox.tsx
 msgid "Error"
 msgstr "Error"
 
@@ -1517,6 +1521,9 @@ msgstr "Establecer"
 
 #: ../data-browser/src/actions/resourceActions.tsx
 #: ../data-browser/src/components/MetaSetter.tsx
+#: ../data-browser/src/components/MyTasks/RoutineCheckIns.tsx
+#: ../data-browser/src/components/MyTasks/RoutineCheckIns.tsx
+#: ../data-browser/src/components/MyTasks/TaskFields.tsx
 #: ../data-browser/src/routes/History/VersionDetails.tsx
 msgid "History"
 msgstr "Historial"
@@ -1584,9 +1591,9 @@ msgid "Set a title"
 msgstr "Establecer un título"
 
 #: ../data-browser/src/chunks/FormBuilder/useFormQuestions.ts
-#: src/components/EditableTitle.tsx
 #: ../data-browser/src/components/NavBar.tsx
 #: ../data-browser/src/helpers/storageMap.ts
+#: src/components/EditableTitle.tsx
 msgid "Untitled"
 msgstr "Sin título"
 
@@ -1634,8 +1641,8 @@ msgid "Failed to save new resource"
 msgstr "Error al guardar el nuevo recurso"
 
 #: ../data-browser/src/components/forms/FileDropzone/FileDropzone.tsx
-#: src/components/forms/FileDropzone/FileDropzoneInput.tsx
 #: ../data-browser/src/components/forms/UploadForm.tsx
+#: src/components/forms/FileDropzone/FileDropzoneInput.tsx
 msgid "Uploading..."
 msgstr "Subiendo..."
 
@@ -1679,8 +1686,8 @@ msgstr "Hijos"
 msgid "Classes"
 msgstr "Clases"
 
-#: src/components/ClassSelectorDialog.tsx
 #: ../data-browser/src/views/OntologyPage/OntologyPage.tsx
+#: src/components/ClassSelectorDialog.tsx
 msgid "No classes"
 msgstr "No hay clases"
 
@@ -2271,8 +2278,8 @@ msgstr "ninguno"
 msgid "Recommends"
 msgstr "Recomienda"
 
-#: src/components/forms/ValueForm/ValueFormEdit.tsx
 #: ../data-browser/src/views/Article/ArticleDescription.tsx
+#: src/components/forms/ValueForm/ValueFormEdit.tsx
 msgid "Could not save resource..."
 msgstr "No se pudo guardar el recurso..."
 
@@ -2447,10 +2454,6 @@ msgid "Verify your secret"
 msgstr "Verifica tu secreto"
 
 #: ../data-browser/src/components/NewIdentitySection.tsx
-msgid "Paste your secret here"
-msgstr "Pega tu secreto aquí"
-
-#: ../data-browser/src/components/NewIdentitySection.tsx
 msgid "Enter your Agent Secret"
 msgstr "Introduce tu Secreto de Agente"
 
@@ -2574,8 +2577,8 @@ msgstr "nuevo {0}"
 msgid "Toggle show Class details"
 msgstr "Mostrar/Ocultar detalles de la clase"
 
-#: ../table-page/src/TablePage/NewColumnButton.tsx
 #: ../data-browser/src/components/ParentPicker/ParentPickerDialog.tsx
+#: ../table-page/src/TablePage/NewColumnButton.tsx
 msgid "Select"
 msgstr "Seleccionar"
 
@@ -2613,10 +2616,10 @@ msgstr "Nombre corto de la propiedad"
 msgid "Property description"
 msgstr "Descripción de la propiedad"
 
-#. 0: BLOCK_KIND_LABELS[blockKind].toLowerCase()
 #. 0: resource.title
-#: ../table-page/src/DashboardPage/BlockConfigDialog.tsx
+#. 0: BLOCK_KIND_LABELS[blockKind].toLowerCase()
 #: ../data-browser/src/views/OntologyPage/Property/PropertyLineWrite.tsx
+#: ../table-page/src/DashboardPage/BlockConfigDialog.tsx
 msgid "Configure {0}"
 msgstr "Configurar {0}"
 
@@ -2631,8 +2634,8 @@ msgid "Empty"
 msgstr "Vacío"
 
 #: ../data-browser/src/components/AccountRecoveryCard.tsx
-#: src/components/LoroDocValue.tsx
 #: ../data-browser/src/components/Share/PeopleWithAccess.tsx
+#: src/components/LoroDocValue.tsx
 msgid "Hide"
 msgstr "Ocultar"
 
@@ -2724,8 +2727,8 @@ msgstr "Crear nuevo {0}"
 msgid "No Results"
 msgstr "Sin resultados"
 
-#: ../table-page/src/TablePage/TableTotalsFooter.tsx
 #: ../data-browser/src/views/CodeUsage/PropSelector.tsx
+#: ../table-page/src/TablePage/TableTotalsFooter.tsx
 msgid "None"
 msgstr "Ninguno"
 
@@ -2908,9 +2911,9 @@ msgstr "Activar/desactivar código en línea"
 msgid "No alt text"
 msgstr "Sin texto alternativo"
 
-#: ../table-page/src/DashboardPage/BlockConfigDialog.tsx
 #: ../data-browser/src/chunks/FormBuilder/FieldOptions/InfoBoxOptions.tsx
 #: ../data-browser/src/chunks/FormBuilder/FieldOptions/TableInputOptions.tsx
+#: ../table-page/src/DashboardPage/BlockConfigDialog.tsx
 #: ../table-page/src/TablePage/NewColumnButton.tsx
 msgid "Text"
 msgstr "Texto"
@@ -3195,8 +3198,8 @@ msgstr "Texto enriquecido"
 msgid "Slug"
 msgstr "Slug"
 
-#: ../table-page/src/TablePage/PropertyForm/TextPropertyForm.tsx
 #: ../data-browser/src/views/OntologyPage/Class/ClassConstraintSummary.tsx
+#: ../table-page/src/TablePage/PropertyForm/TextPropertyForm.tsx
 msgid "Length"
 msgstr "Longitud"
 
@@ -3342,6 +3345,8 @@ msgid "Choose date and time"
 msgstr "Elegir fecha y hora"
 
 #: ../data-browser/src/components/MyTasks/QuickTask.tsx
+#: ../data-browser/src/components/MyTasks/QuickTask.tsx
+#: ../data-browser/src/components/MyTasks/TaskSchedule.tsx
 #: ../data-browser/src/components/MyTasks/TaskSchedule.tsx
 #: ../ui/src/components/forms/DatePicker.tsx
 msgid "Choose date"
@@ -4122,6 +4127,8 @@ msgstr "Unidad virtual"
 msgid "Turn off"
 msgstr "Desactivar"
 
+#: ../data-browser/src/chunks/AppPage/BackgroundDialog.tsx
+#: ../data-browser/src/chunks/AppPage/BackgroundDialog.tsx
 #: ../data-browser/src/components/Notifications/MessageNotifier.tsx
 #: ../data-browser/src/components/Settings/VirtualDriveSettings.tsx
 msgid "Turn on"
@@ -4236,9 +4243,9 @@ msgstr "Texto localizado"
 msgid "No {0} translation. {1}"
 msgstr "No hay traducción de {0}. {1}"
 
+#: ../data-browser/src/components/ContentLanguageSelect.tsx
+#: ../data-browser/src/components/ContentLanguageSelect.tsx
 #: ../table-page/src/TablePage/ColumnLanguageChip.tsx
-#: ../data-browser/src/components/ContentLanguageSelect.tsx
-#: ../data-browser/src/components/ContentLanguageSelect.tsx
 msgid "Content language"
 msgstr "Idioma del contenido"
 
@@ -4263,12 +4270,12 @@ msgstr "Editar idiomas…"
 msgid "Languages"
 msgstr "Idiomas"
 
-#. 0: tag
 #. 0: url
 #. 0: recipient
-#: src/components/EditLanguagesDialog.tsx
+#. 0: tag
 #: ../data-browser/src/components/Settings/IntegrationSettings.tsx
 #: ../data-browser/src/components/Share/EmailInviteInput.tsx
+#: src/components/EditLanguagesDialog.tsx
 msgid "Remove {0}"
 msgstr "Eliminar {0}"
 
@@ -5395,10 +5402,12 @@ msgid "Set up email recovery"
 msgstr "Configurar recuperación por correo electrónico"
 
 #: ../data-browser/src/components/AccountRecoveryCard.tsx
+#: ../data-browser/src/components/RecoveryCheck.tsx
 msgid "That does not look like an agent secret."
 msgstr "Eso no parece un secreto de agente."
 
 #: ../data-browser/src/components/AccountRecoveryCard.tsx
+#: ../data-browser/src/components/RecoveryCheck.tsx
 msgid "That secret belongs to a different account than the one signed in here."
 msgstr "Ese secreto pertenece a una cuenta distinta de la que tiene la sesión iniciada aquí."
 
@@ -5784,9 +5793,10 @@ msgstr "Documentación de Atomic Data"
 msgid "Are you sure you want to delete"
 msgstr "¿Seguro que quieres eliminar"
 
-#: ../table-page/src/TablePage/TableExportDialog.tsx
-#: ../data-browser/src/views/File/DownloadButton.tsx
 #: ../data-browser/src/components/HostUI/hostUIDialogs.tsx
+#: ../data-browser/src/views/File/DownloadButton.tsx
+#: ../table-page/src/TablePage/TableExportDialog.tsx
+#: ../table-page/src/TablePage/TableExportDialog.tsx
 msgid "Download"
 msgstr "Descargar"
 
@@ -6777,6 +6787,7 @@ msgstr "Revocar permiso"
 
 #: ../data-browser/src/chunks/PluginRuns/ActionActivity.tsx
 #: ../data-browser/src/chunks/PluginRuns/ActionConsumers.tsx
+#: ../data-browser/src/components/MyTasks/RoutineCheckIns.tsx
 msgid "Completed"
 msgstr "Completado"
 
@@ -7955,6 +7966,7 @@ msgstr "<0/> Copiar enlace"
 #: ../data-browser/src/chunks/FormBuilder/ConditionsEditor.tsx
 #: ../data-browser/src/components/LauncherResourcePreview.tsx
 #: ../data-browser/src/components/MyTasks/TaskBar.tsx
+#: ../data-browser/src/components/MyTasks/TaskFields.tsx
 #: ../data-browser/src/components/Share/ShareDialog.tsx
 #: ../data-browser/src/views/ChatRoom/CommentTask.tsx
 #: ../data-browser/src/views/Installation/InstallationPage.tsx
@@ -9278,8 +9290,8 @@ msgstr "Nuevo formulario"
 msgid "Page 1"
 msgstr "Página 1"
 
-#: ../table-page/src/TablePage/CreateTableFormDialog.tsx
 #: ../data-browser/src/components/ResourceContextMenu/index.tsx
+#: ../table-page/src/TablePage/CreateTableFormDialog.tsx
 msgid "Create form from this table"
 msgstr "Crear formulario a partir de esta tabla"
 
@@ -9698,6 +9710,7 @@ msgstr "Te has perdido un mensaje mientras no estabas"
 msgid "You missed {0} messages while you were away"
 msgstr "Te has perdido {0} mensajes mientras no estabas"
 
+#: ../data-browser/src/chunks/AppPage/BackgroundDialog.tsx
 #: ../data-browser/src/components/CloudVaultWatcher.tsx
 #: ../data-browser/src/components/LocalNetworkNotice.tsx
 #: ../data-browser/src/components/Notifications/MessageNotifier.tsx
@@ -13265,6 +13278,7 @@ msgid "The model finished without writing an answer."
 msgstr "El modelo terminó sin escribir una respuesta."
 
 #: ../data-browser/src/chunks/AI/RealAIChat.tsx
+#: ../data-browser/src/components/MyTasks/TaskFields.tsx
 msgid "Details"
 msgstr "Detalles"
 
@@ -14031,6 +14045,7 @@ msgstr "La Bóveda en la nube no respondió a tiempo."
 #: ../data-browser/src/chunks/Templates/starters/team.ts
 #: ../data-browser/src/components/MyTasks/MyTasksList.tsx
 #: ../data-browser/src/components/MyTasks/MyTasksList.tsx
+#: ../data-browser/src/components/MyTasks/MyTasksList.tsx
 #: ../data-browser/src/components/MyTasks/QuickTask.tsx
 #: ../data-browser/src/components/MyTasks/TableTaskList.tsx
 #: ../data-browser/src/components/MyTasks/TaskGroupCreate.tsx
@@ -14265,6 +14280,8 @@ msgid "Running a script"
 msgstr "Ejecutando un script"
 
 #: ../data-browser/src/components/AI/AIChanges/AIChangesRuntime.tsx
+#: ../data-browser/src/components/MyTasks/RoutineCheckIns.tsx
+#: ../data-browser/src/components/MyTasks/RoutineCheckIns.tsx
 #: ../data-browser/src/components/NavBar.tsx
 msgid "Undo"
 msgstr "Deshacer"
@@ -14430,7 +14447,7 @@ msgstr "Asignado a"
 
 #. 0: formatDueDate(value)
 #. 0: formatDueDate(value)
-#. 0: formatDueDate(deadline)
+#. 0: dueLabel
 #: ../data-browser/src/components/DueDateChip.tsx
 #: ../data-browser/src/components/DueDateChip.tsx
 #: ../data-browser/src/components/MyTasks/TaskSchedule.tsx
@@ -14439,6 +14456,7 @@ msgstr "<0/> Vence {0}"
 
 #: ../data-browser/src/chunks/Templates/starters/student.ts
 #: ../data-browser/src/components/DueDateChip.tsx
+#: ../data-browser/src/components/MyTasks/TaskFields.tsx
 #: ../data-browser/src/components/MyTasks/TaskSchedule.tsx
 #: ../table-page/src/TablePage/tableTemplates.ts
 #: src/helpers/sharedTermLabel.ts
@@ -14918,6 +14936,7 @@ msgstr "No hay ontologías en esta unidad."
 
 #: ../data-browser/src/chunks/Templates/starters/team.ts
 #: ../data-browser/src/components/MyTasks/TaskBar.tsx
+#: ../data-browser/src/components/MyTasks/TaskFields.tsx
 #: ../data-browser/src/helpers/tasks/taskTimer.ts
 #: ../table-page/src/TablePage/tableTemplates.ts
 msgid "Task"
@@ -15047,6 +15066,7 @@ msgid "Reassign {0}"
 msgstr "Reasignar {0}"
 
 #: ../data-browser/src/components/MyTasks/TaskBar.tsx
+#: ../data-browser/src/components/MyTasks/TaskFields.tsx
 msgid "<0/> My tasks"
 msgstr "<0/> Mis tareas"
 
@@ -15407,6 +15427,9 @@ msgstr "No hay tareas pendientes"
 #: ../data-browser/src/components/CommentsPanel/CommentsPanelContainer.tsx
 #: ../data-browser/src/components/CommentsPanel/CommentsPanelContainer.tsx
 #: ../data-browser/src/components/MyTasks/MyTasksList.tsx
+#: ../data-browser/src/components/MyTasks/TaskFields.tsx
+#: ../data-browser/src/components/MyTasks/TaskFields.tsx
+#: ../data-browser/src/components/MyTasks/TaskFields.tsx
 #: ../table-page/src/TablePage/tableTemplates.ts
 #: src/helpers/sharedTermLabel.ts
 msgid "Assignees"
@@ -15993,10 +16016,6 @@ msgstr "Repetir…"
 #: ../data-browser/src/components/MyTasks/TaskSchedule.tsx
 msgid "Back to dates"
 msgstr "Volver a las fechas"
-
-#: ../data-browser/src/components/MyTasks/TaskSchedule.tsx
-msgid "One check for all assignees"
-msgstr "Marcar una vez para todos"
 
 #: ../data-browser/src/helpers/tasks/routines.ts
 #: ../table-page/src/TablePage/tableTemplates.ts
@@ -17592,3 +17611,255 @@ msgid "# value is outside the range of its column and was left out."
 msgid_plural "# values are outside the range of their column and were left out."
 msgstr[0] "# valor está fuera del rango de su columna y se ha omitido."
 msgstr[1] "# valores están fuera del rango de su columna y se han omitido."
+
+#. 0: actor
+#: ../data-browser/src/chunks/AppPage/BackgroundDialog.tsx
+msgid "Let {0} work in the background?"
+msgstr "¿Dejar que {0} trabaje en segundo plano?"
+
+#: ../data-browser/src/chunks/AppPage/AppFrame.tsx
+msgid "Unknown execution action"
+msgstr "Acción de ejecución desconocida"
+
+#. 0: platform
+#: ../data-browser/src/chunks/AppPage/BackgroundDialog.tsx
+msgid "Also change things in {0}. <0/>"
+msgstr "Cambiar también cosas en {0}. <0/>"
+
+#. 0: platform; 1: proxySite
+#: ../data-browser/src/chunks/AppPage/BackgroundDialog.tsx
+msgid "It reaches {0} through {1} and never sees your password."
+msgstr "Accede a {0} a través de {1} y nunca ve tu contraseña."
+
+#: ../data-browser/src/chunks/AppPage/BackgroundDialog.tsx
+msgid "It acts with your rights in this drive, and nothing more."
+msgstr "Actúa con tus permisos en este drive, y nada más."
+
+#: ../data-browser/src/chunks/AppPage/BackgroundDialog.tsx
+msgid "It stops when you turn it off, when the plugin is removed, or when you can no longer edit this."
+msgstr "Se detiene cuando lo desactivas, cuando se elimina el plugin o cuando ya no puedes editar esto."
+
+#. 0: every
+#: ../data-browser/src/chunks/AppPage/BackgroundDialog.tsx
+msgid "It runs on this drive's server, every {0}."
+msgstr "Se ejecuta en el servidor de este drive, cada {0}."
+
+#. 0: who; 1: what
+#: ../data-browser/src/chunks/AppPage/BackgroundDialog.tsx
+msgid "{0} keeps working on {1} when you are away. <0/> <1/>"
+msgstr "{0} sigue trabajando en {1} cuando no estás. <0/> <1/>"
+
+#: ../data-browser/src/chunks/AppPage/BackgroundDialog.tsx
+msgid "After a pause, for a new version for instance, it stays off until you turn it on again."
+msgstr "Tras una pausa, por una nueva versión por ejemplo, sigue apagado hasta que lo actives de nuevo."
+
+#. 0: ' '
+#: ../data-browser/src/components/PasskeyWaiting.tsx
+msgid "No passkey prompt showing?{0} <0>Cancel</0>"
+msgstr "¿No aparece la solicitud de clave de acceso?{0} <0>Cancelar</0>"
+
+#: ../data-browser/src/helpers/passkeyPrompt.ts
+msgid "Your browser never showed the passkey prompt. Try another way."
+msgstr "Tu navegador no ha mostrado la solicitud de clave de acceso. Prueba de otra forma."
+
+#: ../data-browser/src/components/MyTasks/MyTasksList.tsx
+#: ../data-browser/src/components/MyTasks/RoutineCheckIns.tsx
+#: ../data-browser/src/components/MyTasks/TaskFields.tsx
+msgid "Skipped"
+msgstr "Omitida"
+
+#: ../data-browser/src/components/MyTasks/MyTasksList.tsx
+msgid "View skipped tasks"
+msgstr "Ver tareas omitidas"
+
+#: ../data-browser/src/components/MyTasks/RoutineCheckIns.tsx
+msgid "Check-ins and goal"
+msgstr "Registros y objetivo"
+
+#. 0: title
+#: ../data-browser/src/components/MyTasks/RoutineCheckIns.tsx
+msgid "Check-ins for {0}"
+msgstr "Registros de {0}"
+
+#: ../data-browser/src/components/MyTasks/RoutineCheckIns.tsx
+msgid "Could not save your changes. Please try again."
+msgstr "No se pudieron guardar los cambios. Vuelve a intentarlo."
+
+#: ../data-browser/src/components/MyTasks/RoutineCheckIns.tsx
+#: ../data-browser/src/components/MyTasks/RoutineCheckIns.tsx
+msgid "Check-ins"
+msgstr "Registros"
+
+#: ../data-browser/src/components/MyTasks/RoutineCheckIns.tsx
+#: ../data-browser/src/components/MyTasks/RoutineCheckIns.tsx
+msgid "Each person"
+msgstr "Por persona"
+
+#: ../data-browser/src/components/MyTasks/RoutineCheckIns.tsx
+#: ../data-browser/src/components/MyTasks/RoutineCheckIns.tsx
+msgid "Shared"
+msgstr "En común"
+
+#: ../data-browser/src/components/MyTasks/RoutineCheckIns.tsx
+msgid "Edit goal"
+msgstr "Editar objetivo"
+
+#: ../data-browser/src/components/MyTasks/RoutineCheckIns.tsx
+msgid "No longer repeating"
+msgstr "Ya no se repite"
+
+#: ../data-browser/src/components/MyTasks/RoutineCheckIns.tsx
+msgid "Individual progress"
+msgstr "Progreso individual"
+
+#: ../data-browser/src/components/MyTasks/RoutineCheckIns.tsx
+#: ../data-browser/src/components/MyTasks/TaskFields.tsx
+msgid "No check-ins yet"
+msgstr "Aún no hay registros"
+
+#: ../data-browser/src/components/MyTasks/RoutineCheckIns.tsx
+msgid "Show more"
+msgstr "Mostrar más"
+
+#: ../data-browser/src/components/MyTasks/RoutineCheckIns.tsx
+#: ../data-browser/src/components/MyTasks/RoutineCheckIns.tsx
+msgid "Anyone who can read this task can see its check-ins."
+msgstr "Cualquier persona que pueda leer esta tarea puede ver sus registros."
+
+#: ../data-browser/src/components/MyTasks/RoutineCheckIns.tsx
+msgid "L, km"
+msgstr "L, km"
+
+#: ../data-browser/src/components/MyTasks/RoutineCheckIns.tsx
+msgid "Target <0/>"
+msgstr "Objetivo <0/>"
+
+#: ../data-browser/src/components/MyTasks/RoutineCheckIns.tsx
+msgid "Unit (optional) <0/>"
+msgstr "Unidad (opcional) <0/>"
+
+#: ../data-browser/src/components/MyTasks/RoutineCheckIns.tsx
+msgid "Save goal"
+msgstr "Guardar objetivo"
+
+#: ../data-browser/src/components/MyTasks/RoutineCheckIns.tsx
+msgid "Count progress <0><0>Together</0> <1>Separately for each person</1></0>"
+msgstr "Medir el progreso <0><0>En conjunto</0> <1>Por separado para cada persona</1></0>"
+
+#: ../data-browser/src/components/MyTasks/RoutineCheckIns.tsx
+msgid "Leave the unit empty to count one per check-in. Changing the goal starts a new period and keeps past entries."
+msgstr "Deja la unidad en blanco para contar uno por registro. Al cambiar el objetivo, se inicia un nuevo periodo y se conservan los registros anteriores."
+
+#: ../data-browser/src/components/MyTasks/RoutineCheckIns.tsx
+msgid "Log an earlier time"
+msgstr "Registrar una hora anterior"
+
+#: ../data-browser/src/components/MyTasks/RoutineCheckIns.tsx
+msgid "Use current time"
+msgstr "Usar la hora actual"
+
+#: ../data-browser/src/components/MyTasks/RoutineCheckIns.tsx
+msgid "When"
+msgstr "Cuándo"
+
+#. 0: plan.unit
+#: ../data-browser/src/components/MyTasks/RoutineCheckIns.tsx
+msgid "Amount ({0})"
+msgstr "Cantidad ({0})"
+
+#: ../data-browser/src/components/MyTasks/RoutineCheckIns.tsx
+msgid "Skip"
+msgstr "Omitir"
+
+#: ../data-browser/src/components/MyTasks/RoutineCheckIns.tsx
+msgid "<0/> Check in"
+msgstr "<0/> Registrar"
+
+#: ../data-browser/src/components/MyTasks/RoutineCheckIns.tsx
+msgid "Partial"
+msgstr "Parcial"
+
+#: ../data-browser/src/components/MyTasks/RoutineCheckIns.tsx
+msgid "No check-in"
+msgstr "Sin registro"
+
+#: ../data-browser/src/components/MyTasks/RoutineCheckIns.tsx
+msgid "Unknown person"
+msgstr "Persona desconocida"
+
+#. 0: stamp(item.recordedAt)
+#: ../data-browser/src/components/MyTasks/RoutineCheckIns.tsx
+msgid "Recorded {0}"
+msgstr "Se registró el {0}"
+
+#: ../data-browser/src/components/MyTasks/TaskSchedule.tsx
+msgid "Repeat interval"
+msgstr "Intervalo de repetición"
+
+#: ../data-browser/src/components/MyTasks/RoutineCheckIns.tsx
+msgid "Skip for all"
+msgstr "Omitir para todos"
+
+#: ../data-browser/src/components/MyTasks/RoutineCheckIns.tsx
+#: ../data-browser/src/components/MyTasks/TaskFields.tsx
+msgid "Still to do"
+msgstr "Pendiente"
+
+#: ../data-browser/src/components/MyTasks/RoutineCheckIns.tsx
+msgid "· Skipped"
+msgstr "· Omitida"
+
+#: ../data-browser/src/components/MyTasks/QuickTask.tsx
+#: ../data-browser/src/components/MyTasks/QuickTask.tsx
+#: ../data-browser/src/components/MyTasks/TaskSchedule.tsx
+msgid "Any day"
+msgstr "Cualquier día"
+
+#: ../data-browser/src/components/MyTasks/QuickTask.tsx
+#: ../data-browser/src/components/MyTasks/TaskSchedule.tsx
+msgid "Day of week"
+msgstr "Día de la semana"
+
+#: ../data-browser/src/components/MyTasks/QuickTask.tsx
+#: ../data-browser/src/components/MyTasks/TaskSchedule.tsx
+#: ../data-browser/src/components/MyTasks/TaskSchedule.tsx
+msgid "First due date"
+msgstr "Primer vencimiento"
+
+#: ../data-browser/src/components/MyTasks/TaskFields.tsx
+msgid "<0/> Add description"
+msgstr "<0/> Añadir descripción"
+
+#: ../data-browser/src/helpers/tasks/workflow.ts
+msgid "Couldn’t open the list or page for this task."
+msgstr "No se pudo abrir la lista o página de esta tarea."
+
+#: ../data-browser/src/helpers/tasks/done.ts
+msgid "Sign in before recording a check-in."
+msgstr "Inicia sesión antes de añadir un registro."
+
+#: ../data-browser/src/helpers/tasks/done.ts
+msgid "The active schedule or account changed. Please try again."
+msgstr "La programación o la cuenta ha cambiado. Vuelve a intentarlo."
+
+#. 0: phase.link.deviceName
+#: ../data-browser/src/routes/SendIdentityRoute.tsx
+msgid "Type the code that {0} shows or your recovery code, or paste your secret."
+msgstr "Escribe el código que muestra {0} o tu código de recuperación, o pega tu secreto."
+
+#: ../data-browser/src/routes/SendIdentityRoute.tsx
+msgid "Code or secret"
+msgstr "Código o secreto"
+
+#. 0: new Date(checkedAt).toLocaleDateString()
+#: ../data-browser/src/components/RecoveryCheck.tsx
+msgid "Your saved secret opens this account. Last checked in this browser on {0}."
+msgstr "El secreto que guardaste abre esta cuenta. Última comprobación en este navegador: {0}."
+
+#: ../data-browser/src/components/RecoveryCheck.tsx
+msgid "Check that the secret you saved opens this account. Get it from where you keep it. It is only compared in this browser, not stored or sent."
+msgstr "Comprueba que el secreto que guardaste abre esta cuenta. Búscalo donde lo guardas. Solo se compara en este navegador, no se almacena ni se envía."
+
+#: ../data-browser/src/components/RecoveryCheck.tsx
+msgid "Check recovery"
+msgstr "Comprobar la recuperación"

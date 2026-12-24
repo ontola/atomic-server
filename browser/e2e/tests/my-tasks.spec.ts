@@ -388,7 +388,7 @@ test.describe('My tasks', () => {
 
     const editor = main.getByTestId('markdown-editor');
     const text = 'Reserve a room for the design team.';
-    await main.getByRole('button', { name: 'Click to set body' }).click();
+    await main.getByRole('button', { name: 'Add description' }).click();
     // Typing through the locator would focus it and hide a missed handoff.
     await expect(editor).toBeFocused();
     await page.keyboard.type(text);
@@ -462,6 +462,64 @@ test.describe('My tasks', () => {
     await reloadReconnected(page);
     await expect(done).toBeVisible();
     await expect(done).not.toBeChecked();
+  });
+
+  test('New task adds the search text directly and only toggles the form for an empty search', async ({
+    page,
+  }) => {
+    await openMyTasks(page);
+    const main = page.getByRole('main');
+    const search = main.getByRole('searchbox', { name: 'Search tasks' });
+    const create = main.getByRole('button', { name: 'New task', exact: true });
+    const field = main.getByRole('textbox', { name: 'New task' });
+    await search.fill('   ');
+    await create.click();
+    await expect(field).toBeFocused();
+    await main
+      .getByRole('combobox', { name: 'Default due date' })
+      .selectOption('today');
+    await create.click();
+    await expect(field).toBeHidden();
+
+    await main.getByRole('button', { name: 'All drives' }).click();
+    const title = 'Water the Plants';
+    await search.fill(`  ${title}  `);
+    await create.click();
+    await expect(search).toHaveValue('');
+    await expect(field).toBeHidden();
+    await expect(
+      main.getByTestId('my-tasks-today').getByRole('checkbox', {
+        name: `Done ${title}`,
+        exact: true,
+      }),
+    ).toHaveCount(1);
+  });
+
+  test('Enter in task search adds the title once and keeps focus for the next task', async ({
+    page,
+  }) => {
+    await openMyTasks(page);
+    const main = page.getByRole('main');
+    const search = main.getByRole('searchbox', { name: 'Search tasks' });
+    const field = main.getByRole('textbox', { name: 'New task' });
+
+    await search.fill('   ');
+    await search.press('Enter');
+    await expect(search).toHaveValue('   ');
+    await expect(field).toBeHidden();
+
+    const title = 'Call the Dentist';
+    await search.fill(`  ${title}  `);
+    await search.dispatchEvent('keydown', { key: 'Enter', isComposing: true });
+    await search.dispatchEvent('keydown', { key: 'Enter', repeat: true });
+    await expect(search).toHaveValue(`  ${title}  `);
+    await search.press('Enter');
+    await expect(search).toHaveValue('');
+    await expect(search).toBeFocused();
+    await expect(field).toBeHidden();
+    await expect(
+      main.getByRole('checkbox', { name: `Done ${title}`, exact: true }),
+    ).toHaveCount(1);
   });
 
   test('search finds completed tasks, narrows by status and links to the source table', async ({
@@ -726,6 +784,68 @@ test.describe('My tasks', () => {
     ).toHaveCount(1);
   });
 
+  test('keeps a failed check on its row and retries the parent on the task drive', async ({
+    page,
+  }) => {
+    const title = 'Water the plants';
+    await openMyTasks(page);
+    await addTask(page, title);
+    const main = page.getByRole('main');
+    const row = main.getByTestId('issue-row').filter({ hasText: title });
+    const checkbox = row.getByRole('checkbox');
+    const link = row.getByRole('link', { name: title, exact: true });
+    const task = new URL(
+      await link.evaluate(a => (a as HTMLAnchorElement).href),
+    ).searchParams.get('task')!;
+    await page.evaluate(async subject => {
+      const store = window.store;
+      const taskResource = await store.getResource(subject);
+      const parent = taskResource.get(
+        'https://atomicdata.dev/properties/parent',
+      );
+      const drive = taskResource.get('https://atomicdata.dev/properties/drive');
+      if (!parent || !drive) throw new Error('Missing task location');
+      const local = store.getLocalResource;
+      const fetch = store.fetchResourceFromServer;
+      let attempts = 0;
+
+      store.getLocalResource = async id => {
+        if (id === parent) throw new Error('Local miss');
+
+        return local.call(store, id);
+      };
+
+      store.fetchResourceFromServer = async (id, opts) => {
+        if (id === parent) {
+          if (opts?.drive !== drive || ++attempts < 3)
+            throw new Error('DID Resource private-id not found locally');
+          store.getLocalResource = local;
+          store.fetchResourceFromServer = fetch;
+        }
+
+        return fetch.call(store, id, opts);
+      };
+    }, task);
+
+    await page.setViewportSize({ width: 390, height: 760 });
+    await checkbox.click();
+    const notice = row.getByRole('alert');
+    const retry = notice.getByRole('button', { name: 'Retry' });
+    await expect(notice).toContainText(
+      'Couldn’t open the list or page for this task.',
+    );
+    await retry.click();
+    await expect(notice).toHaveCount(1);
+    await expect(checkbox).not.toBeChecked();
+    await expect(page.getByText(/private-id/)).toHaveCount(0);
+    await expect(retry).toBeInViewport();
+    await retry.click();
+    await expect(row).toBeHidden();
+    await main.getByRole('button', { name: /^Done\b/ }).click();
+    await expect(checkbox).toBeChecked();
+    await expect(notice).toBeHidden();
+  });
+
   test('shows failed task reads in the compact panel', async ({ page }) => {
     const drive = await getCurrentSubject(page);
     await failTaskReads(page, drive);
@@ -767,6 +887,9 @@ test.describe('My tasks', () => {
     ).toBeVisible();
     await expect(notice.getByRole('button', { name: 'Retry' })).toBeEnabled();
     await page.setViewportSize({ width: 390, height: 760 });
+    await expect(
+      main.getByTestId('issue-row').or(notice).last(),
+    ).toHaveAttribute('data-testid', 'drive-load-notice');
     await expect(
       notice.getByRole('button', { name: 'Retry' }),
     ).toBeInViewport();

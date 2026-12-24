@@ -349,6 +349,11 @@ const TaskToggle = styled.label`
       }
     }
 
+    /* A failed check must still look open under the pointer. */
+    ${Row}:has([role='alert']) & input:enabled:not(:checked):hover + span > svg {
+      opacity: 0;
+    }
+
     input:enabled:checked:hover + span {
       color: ${p => resourceTheme(p.theme).colors.main};
       [role='img'] {

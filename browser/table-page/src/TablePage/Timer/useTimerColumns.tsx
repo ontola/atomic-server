@@ -8,51 +8,12 @@ import {
   useResource,
   useStore,
   useValue,
-  type Store,
-  type Collection,
 } from '@tomic/react';
 import { useCallback, useMemo, type JSX } from 'react';
 import type { TableColumn } from '../useTableColumns.js';
 import { readInstant } from '../derivedColumns.js';
+import { stopAllRunning } from './stopAllRunning.js';
 import { useTimerProps, type TimerPropsStatus } from './useTimerProps.js';
-
-/**
- * Stops every entry that is currently running. Resolved on demand from the
- * collection rather than kept in render state: the grid is virtualised, so the
- * running entry may not be among the rendered rows — and loading every row just
- * to know that would reintroduce the unbounded fetch this view exists to avoid.
- */
-async function stopAllRunning(
-  store: Store,
-  collection: Collection,
-  startProp: string,
-  endProp: string,
-  except?: string,
-): Promise<void> {
-  const members = await collection.getAllMembers();
-  const stamp = Date.now();
-
-  for (const subject of members) {
-    if (subject === except) {
-      continue;
-    }
-
-    const row = store.getResourceLoading(subject);
-
-    const values = {
-      [startProp]: row.get(startProp) as JSONValue | undefined,
-      [endProp]: row.get(endProp) as JSONValue | undefined,
-    };
-
-    if (
-      readInstant(values, startProp) !== undefined &&
-      readInstant(values, endProp) === undefined
-    ) {
-      await row.set(endProp, stamp, false);
-      await row.save();
-    }
-  }
-}
 
 export interface UseTimerColumnsResult {
   /** Virtual columns to append to the grid; empty until the props resolve. */
@@ -72,7 +33,6 @@ export function useTimerColumns(
   tableSubject: string,
   tableClass: Resource,
   allColumns: Property[],
-  collection: Collection,
   viewGroupBy: string | undefined,
   setViewGroupBy: (property: string) => void,
   viewEndProp: string | undefined,
@@ -109,7 +69,7 @@ export function useTimerColumns(
         if (exclusive) {
           await stopAllRunning(
             store,
-            collection,
+            tableSubject,
             startSubject,
             endSubject,
             subject,
@@ -124,7 +84,7 @@ export function useTimerColumns(
         await row.save();
       })().catch(() => undefined);
     },
-    [store, collection, startSubject, endSubject, exclusive],
+    [store, tableSubject, startSubject, endSubject, exclusive],
   );
 
   /**
@@ -171,7 +131,7 @@ export function useTimerColumns(
 
         if (exclusive) {
           try {
-            await stopAllRunning(store, collection, startSubject, endSubject);
+            await stopAllRunning(store, tableSubject, startSubject, endSubject);
           } catch {
             // Losing the auto-stop must not stop the new entry — see below.
           }
@@ -189,12 +149,11 @@ export function useTimerColumns(
     },
     [
       store,
-      collection,
+      tableSubject,
       startSubject,
       endSubject,
       exclusive,
       allColumns,
-      tableSubject,
       tableClass,
       onEntryCreated,
     ],

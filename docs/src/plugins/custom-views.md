@@ -149,6 +149,10 @@ Some things a frame cannot do well on its own: a menu is cut off at the frame's 
 | `store.ui.setPreference(key, value)` | Stores a browser-local string preference. Pass `null` to remove it. Preferences are limited to 64 entries and 64 KiB of serialized text. |
 | `store.files.upload(file)` | Uploads a browser `File` under this app's write root. |
 | `store.files.read(subject)` | Reads an Atomic File as a `Blob` when its bytes are available to the signed-in user. |
+| `store.files.importFromUrl({ url, parent?, filename?, mimeType? })` | Has the drive's server download a public `https:` URL into a new File. Resolves to `{ subject }`. See [Documents and files from elsewhere](#documents-and-files-from-elsewhere). |
+| `store.documents.getMarkdown(subject)` | The rich-text body of a document as Markdown, or `''` when it has none. |
+| `store.documents.read(subject)` | `{ markdown, version }`: the body and a version of it, for `ifVersion`. |
+| `store.documents.setMarkdown(subject, markdown, { ifVersion }?)` | Replaces the whole rich-text body of a document with Markdown. With `ifVersion`, only when the body is still the one that was read. |
 | `store.ui.fetchPublicDocument(url)` | Confirms an import in Atomic and returns public HTML as `{text, url}`, with a 2 MiB response limit. Returns `null` on cancellation. |
 | `store.ui.download(blob, name)` | Confirms and saves a browser-generated file of at most 50 MB. |
 | `store.ui.replaceAppRoute({note})` | Updates the `note` launch parameter on the current app page. Pass `null` to remove it. |
@@ -172,6 +176,58 @@ Request them after the view has loaded, ideally from a person's action.
 
 Calls that wait on the person (`confirm`, `menu`, `share`, the pickers, `form`,
 `openExternal`, `fetchPublicDocument`, `download`) have no timeout. Every other call fails after 60 seconds without an answer.
+
+### Documents and files from elsewhere
+
+A view that brings content in from another service (an importer, a sync) needs two things a frame cannot do by itself: write the rich-text body of a document, and fetch a file. The drive's server does both. Detect them first, since an older host has neither:
+
+```js
+if (store.documents?.setMarkdown) {
+  await store.documents.setMarkdown(page.subject, '# Notes\n\nFrom **elsewhere**.');
+}
+
+if (store.files?.importFromUrl) {
+  const { subject } = await store.files.importFromUrl({
+    url: 'https://files.example.com/photo.png',
+    parent: page.subject,
+    filename: 'photo.png',
+  });
+}
+```
+
+**`store.documents.getMarkdown(subject)`** resolves to the body as Markdown, for anything the signed-in person can read. **`store.documents.setMarkdown(subject, markdown)`** replaces the body, with the same rights as `save` on that resource, and is signed by the app's agent. It is one edit on top of the existing document, so the history keeps the earlier body and an open editor updates in place. At most 2 MiB of Markdown per call.
+
+`setMarkdown` replaces the whole body: what someone typed since you read it is gone from the page (the history still has it). When that matters, read with **`store.documents.read(subject)`**, which resolves to `{ markdown, version }`, and write with `setMarkdown(subject, markdown, { ifVersion: version })`. The server compares and writes under the resource's lock; when the body changed in between, nothing is written and the call fails with the code `conflict`. Read again and decide what to do with the newer text. The version follows the body only, not the resource's other properties. A write refused by the write rate limit fails with `rate-limited`.
+
+The Data Browser shows the body of a [Document](https://atomicdata.dev/classes/DocumentV2) or a Meeting. `setMarkdown` writes the body of any resource, but a resource of another class does not show it; give the resource the Document class when the body should be visible.
+
+Both directions understand:
+
+| Markdown | In the document |
+| --- | --- |
+| `#` to `######`, paragraphs, `---` | Headings, paragraphs, rules |
+| ```` ``` ```` fences with a language | Code blocks |
+| `>` | Block quotes |
+| `-`, `1.`, `- [ ]`, nested by indentation | Bullet, numbered and task lists |
+| `**bold**`, `*italic*`, `~~strike~~`, `` `code` ``, `[text](url)`, `<br>` | Marks and hard breaks |
+| `![alt](src "title")` | An image. `src` can be the download URL of an Atomic File. |
+| GFM pipe tables | Tables. The first row is the header row. |
+| `> [!NOTE]` as the first line of a quote | A note block |
+
+This is CommonMark with GFM tables and GitHub's `> [!NOTE]`, and no service's dialect. Any other tag (`<callout>`, `<toggle>`, `<table>`, `<span color="red">`) stays in the body as the text it is, so nothing is lost, and reads back the same. A plugin that gets another dialect from a service turns it into plain Markdown before it calls `setMarkdown`.
+
+Not kept when reading a body back: text alignment, underline and colours, image size and float, a table's column widths, more than one line of text in a table cell, and blank paragraphs. A table without a header row gets its first row as one. A mention of a resource is read as a link to it, and written back as a link. An image inside a heading, a list item or a table cell is written as a link to the image.
+
+**`store.files.importFromUrl({ url, parent?, filename?, mimeType? })`** downloads `url` on the server and stores it as an Atomic File under `parent` (your app when left out). `parent` must be somewhere your view may create resources, checked before anything is fetched. `filename` defaults to the last part of the URL's path and `mimeType` to the response's `Content-Type`, or else to a guess from the filename. Limits:
+
+- `https:` only, on the default port, without credentials in the URL, at most 4096 characters.
+- Every address the host resolves to must be public: loopback, private, link-local, carrier-grade NAT and cloud metadata addresses are refused, also after each redirect (at most four).
+- At most 50 MB (50,000,000 bytes) and 45 seconds per file. A larger or slower download fails; nothing is stored.
+- Imports count towards the server's per-account write rate limit, like uploads.
+
+The request carries no cookies or credentials, so a URL has to be readable by anyone who has it, such as a signed download link. Import it soon after you get it: such links usually expire.
+
+All three need a drive that is hosted on a server. On a drive that is only on the person's devices they reject with the code `unsupported`.
 
 ### Integration proxy
 

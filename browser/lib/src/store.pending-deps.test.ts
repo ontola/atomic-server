@@ -187,3 +187,159 @@ describe('a pending-deps refusal that repeats (Sentry ATOMIC-SERVER-R)', () => {
     assert(resource.get(DESCRIPTION)).toBe('mine');
   });
 });
+
+describe('a resource the server does not have (Sentry ATOMIC-BROWSER-8K)', () => {
+  const ORIGIN = 'https://lacks.example.com';
+
+  /**
+   * A synced resource its server lost: every commit is refused as
+   * `PENDING_DEPS`, every GET answers 404 over HTTP. `missing = false` gives
+   * the server its copy back.
+   */
+  async function lostResource(parent?: string) {
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const { store, agentDID, postCommitSpy } = await testStore({
+      serverUrl: ORIGIN,
+    });
+    const server: { doc?: LoroDoc; missing: boolean } = { missing: false };
+    const fetched = vi.fn();
+    const notFound = (id: string) =>
+      `Resource not found. DID Resource ${id} not found locally`;
+    // Before anything is fetched: a failed request makes the client back off
+    // from the origin.
+    store.injectFetch(async url => {
+      fetched(String(url));
+      const id = new URL(String(url)).searchParams.get('subject')!;
+
+      return new Response(JSON.stringify({ [DESCRIPTION]: notFound(id) }), {
+        status: 404,
+      });
+    });
+
+    postCommitSpy.mockImplementation(async (commit: Commit) => {
+      if (server.missing) throw pendingDeps();
+      server.doc ??= new LoroLoader.Loro.LoroDoc();
+      const { pending } = server.doc.import(commit.loroUpdate!);
+      if (pending?.size) throw pendingDeps();
+
+      return { ...commit, id: `${ORIGIN}/commits/${commit.signature}` };
+    });
+
+    const resource = await store.newResource({
+      isA: parent
+        ? 'https://atomicdata.dev/classes/Folder'
+        : 'https://atomicdata.dev/classes/Drive',
+      propVals: { [NAME]: 'Mine' },
+      ...(parent ? { parent } : { noParent: true }),
+    });
+    await resource.save();
+    const { subject } = resource;
+    server.missing = true;
+
+    const errors: string[] = [];
+    store.on(StoreEvents.Error, e => {
+      errors.push(e.message);
+    });
+    const repeated = vi.fn();
+    store.on(StoreEvents.CommitRepeatedlyFailing, repeated);
+
+    const edit = async (value: string) => {
+      await resource.set(DESCRIPTION, value, false);
+      await resource.save().catch(() => undefined);
+      await drainRepeatedly(store, subject);
+    };
+
+    /** A page reload, as far as the queue goes: it is written to storage and
+     *  read back, and the store has forgotten what it announced. */
+    const reload = async () => {
+      await store.outbox.flush();
+      const before = store.outbox.getEntry(subject);
+      store.outbox.rebind(undefined);
+      store.outbox.rebind(agentDID);
+      assert(store.outbox.getEntry(subject)).not.toBe(before);
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      (store as any)._notifiedMissingParentDrives.clear();
+    };
+
+    return {
+      store,
+      resource,
+      subject,
+      server,
+      notFound: notFound(subject),
+      fetched,
+      errors,
+      repeated,
+      edit,
+      reload,
+    };
+  }
+
+  it('says once that the drive is missing, across edits and reloads', async () => {
+    const t = await lostResource();
+    const { store, subject, errors } = t;
+
+    await t.edit('one');
+    assert(t.fetched).toHaveBeenCalled();
+    assert(errors).toHaveLength(1);
+    assert(errors[0]).toContain('the server does not have the drive');
+    assert(errors[0]).not.toContain('parked as pending');
+
+    await t.edit('two');
+    await t.edit('three');
+    await t.reload();
+    await drainRepeatedly(store, subject);
+    await t.edit('four');
+
+    assert(errors).toHaveLength(1);
+    assert(t.repeated).toHaveBeenCalledOnce();
+    // Kept here, still queued, and named so that the Sync page can offer to
+    // connect a device or discard it.
+    assert(t.resource.get(DESCRIPTION)).toBe('four');
+    assert(store.outbox.getEntry(subject)).toMatchObject({
+      blocked: true,
+      serverLacks: true,
+      lastAttemptError: t.notFound,
+      lastAttemptCode: undefined,
+    });
+  });
+
+  it('sends the edit and forgets the problem once the server has the drive', async () => {
+    const { store, subject, server, errors, edit } = await lostResource();
+
+    await edit('one');
+    assert(store.outbox.getEntry(subject)?.blocked).toBe(true);
+
+    // The device that has it connected, and the resync finished.
+    server.missing = false;
+    store.finishDriveSync(subject, 1, Date.now());
+    await drainRepeatedly(store, subject);
+
+    assert(store.outbox.getEntry(subject)).toBeUndefined();
+    assert(server.doc!.getMap('properties').get(DESCRIPTION)).toBe('one');
+
+    // Lost again later: that is news.
+    server.missing = true;
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    (store as any)._notifiedMissingParentDrives.clear();
+    await edit('two');
+    assert(errors).toHaveLength(2);
+  });
+
+  it('does not call the drive missing when only an item in it is', async () => {
+    const { store, subject, errors, edit } = await lostResource(
+      `${ORIGIN}/drive`,
+    );
+
+    await edit('one');
+    await edit('two');
+
+    assert(errors).toHaveLength(1);
+    assert(errors[0]).toContain('"Mine"');
+    assert(errors[0]).toContain('does not have this item');
+    assert(errors[0]).toContain('kept on this device');
+    assert(errors[0]).toContain('Sync page');
+    assert(errors[0]).not.toContain('drive');
+    assert(store.outbox.getEntry(subject)?.blocked).toBe(true);
+  });
+});

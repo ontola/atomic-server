@@ -13,6 +13,7 @@ import { calendarDateToLocalDate } from '@tomic/ui/helpers/dates/calendarDate';
 import { stringToSlug } from '@tomic/resource-ui/helpers/stringToSlug';
 import { evaluateFormula, localOffsetMinutes } from './formulaEngine.js';
 import { formatClock } from './helpers/formatDuration.js';
+import { formatTiny } from './helpers/formatNumber.js';
 
 /**
  * A column whose value is computed from the row rather than stored on it: a
@@ -53,8 +54,10 @@ function formatDays(days: number): string {
 const FORMATTERS: Record<DerivedValueKind, (value: number) => string> = {
   duration: formatClock,
   days: formatDays,
-  // Amounts keep two decimals unless they're whole (`12` / `127.50`).
+  // Amounts keep two decimals unless they're whole (`12` / `127.50`) or too
+  // small for them (`0.00352`), like the totals (`formatAggregateValue`).
   number: value =>
+    formatTiny(value) ??
     value.toLocaleString(undefined, {
       minimumFractionDigits: Number.isInteger(value) ? 0 : 2,
       maximumFractionDigits: 2,

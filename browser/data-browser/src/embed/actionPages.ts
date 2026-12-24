@@ -9,6 +9,7 @@ import { ShareRoute } from '../routes/Share/ShareRoute';
 import { ImportRoute } from '../routes/ImportRoute';
 import { StorageRoute } from '../routes/StorageRoute';
 import { NotificationsRoute } from '../routes/NotificationsRoute';
+import { MyTasksRoute } from '../routes/MyTasksRoute';
 import { AppSettingsRoute } from '../routes/AppSettings';
 
 /** The pages the app opens by `path`, and the resource menu leads to: the web
@@ -26,5 +27,6 @@ export const actionPages = [
   [paths.import, ImportRoute],
   [paths.storage, StorageRoute],
   [paths.notifications, NotificationsRoute],
+  [paths.myTasks, MyTasksRoute],
   [paths.appSettings, AppSettingsRoute],
 ] as const;

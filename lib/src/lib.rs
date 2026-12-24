@@ -47,6 +47,9 @@ pub mod endpoints;
 #[cfg(feature = "db")]
 pub mod envelopes;
 pub mod errors;
+#[cfg(feature = "db")]
+/// **Internal:** CSV export of a Table; outside the application API contract.
+pub mod export;
 /// **Internal:** formula evaluation; outside the application API contract.
 pub mod expression;
 pub mod genesis;

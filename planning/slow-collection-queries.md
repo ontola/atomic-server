@@ -1,6 +1,7 @@
 # Slow collection queries (`/query`)
 
-**Status:** ancestor-fetch memo landed 2026-08-14. A consecutive-denial
+**Status:** `/commits` count limit landed 2026-12-21 (see below).
+Ancestor-fetch memo landed 2026-08-14. A consecutive-denial
 cap was tried and **reverted**: each member can carry its own grant, so a
 private streak must not stop the scan. Original diagnosis 2026-07-16;
 last re-measure of the production store 2026-08-10.
@@ -63,6 +64,41 @@ cheaper, but would hide later readable rows after a private streak. The
 ancestor-fetch memo (cause 1) is the speedup that stays correct: each
 member is still a cheap shallow row read + a cache hit on the parent,
 not a Loro decode of the form.
+
+## 2026-12-21: `/commits` on atomicdata.dev (~20 s for page 0) → **fixed**
+
+Cause: `totalMembers` is the number of members *this agent may read*, so
+`query_basic` / `query_sorted_indexed_inner` ran `query_member_counts`
+(shallow load + rights walk) for **every** row outside the page. For a
+commit row the rights walk loads the commit's target too, so 2 loads per
+commit. Bench (`db::collection_perf_test::bench_commits_collection`,
+release, 200k legacy commits about 2k public resources, anonymous agent):
+page 0 took 3.9 s with 402k shallow loads.
+
+Landed:
+
+- Commit rows consult the per-query rights memo for their target before
+  loading it (one load per target, not per commit).
+- **Count limit** (owner's decision, instead of a count cache between
+  requests, which was tried and removed): `Query::count_limit`, set by
+  collections to `COLLECTION_COUNT_LIMIT` (1000, `lib/src/collections.rs`).
+  Both query paths stop once that many readable members are counted *and*
+  the page is full (`query_index::CountLimit`), and report the limit with
+  `QueryResult::count_is_lower_bound`. The collection then carries
+  `totalMembersIsLowerBound: true`; below the limit the count is exact and
+  the property absent. Page members are still checked, so nothing unreadable
+  is listed or counted. A page past the limit still returns its members
+  (rows before it are read but not rights-checked); `totalPages` then
+  reaches one past a full page so clients can page on. Other `Query` users
+  (`count_limit: None`, the WASM local database) count everything as before.
+- `KvStore::scan_prefix_lazy` / `range_lazy` (redb reads as consumed), used
+  by the prop/val index and `QueryMembers` scans, so stopping early pays off.
+- Client: `Collection.totalMembersIsLowerBound`, `formatMemberCount` ("1000+")
+  in the usage cards and the collection page's page count; `lowerBoundTotal`
+  lets a list grow past the count as it loads pages.
+
+Not done: a deep page still costs O(offset) index reads; the first sorted
+query for a filter still builds its index with a full pass.
 
 ## Open items
 

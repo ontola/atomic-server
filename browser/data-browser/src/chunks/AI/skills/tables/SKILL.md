@@ -112,7 +112,9 @@ on a view:
   so these are exact on a table of any size.
 - `breakdownColumn` gives one subtotal per distinct value (a select, relation,
   checkbox or date column). For a date or datetime column add
-  `breakdownGranularity` (`day`, the default, or `month`).
+  `breakdownGranularity` (`day`, the default, or `month`). By a column that holds
+  several values a row counts under each of them, so the subtotals can add up to
+  more than the total.
 - Totals render in footer rows, under the column each describes. One total per
   column per row: to show a sum and an average of the same column, put the
   second on `"row": 1`.

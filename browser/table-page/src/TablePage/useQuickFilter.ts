@@ -5,7 +5,6 @@ import {
   dataBrowser,
   useResources,
   useStore,
-  type AggregateOutcome,
   type Aggregation,
   type Collection,
   type Datatype,
@@ -19,7 +18,7 @@ import {
 } from '@tomic/resource-ui/ResourceUIHost';
 import { termLabel } from '@tomic/resource-ui/helpers/termLabel';
 import { usePropertyTitles } from './helpers/usePropertyTitles.js';
-import { aggregateRows } from './tableAggregates.js';
+import { aggregateRows, type TimedOutcome } from './tableAggregates.js';
 import {
   filterSubjectsBySearchText,
   normalizeQuickFilter,
@@ -231,8 +230,8 @@ export function useQuickFilter(
 export function useQuickFilterAggregates(
   quickFilter: Pick<QuickFilterResult, 'active' | 'matches'>,
   aggregation: Aggregation | undefined,
-  outcomes: AggregateOutcome[],
-): AggregateOutcome[] {
+  outcomes: TimedOutcome[],
+): TimedOutcome[] {
   const { loadAtomicWasm } = useResourceUIHost();
   const store = useStore();
   const rows = useResources(

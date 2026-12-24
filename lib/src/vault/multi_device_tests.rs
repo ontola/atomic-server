@@ -2244,57 +2244,152 @@ async fn json_values_children_and_installations_survive_a_restore() {
     );
 }
 
-/// The vault reads drive resources only, so a Release that is only in the
-/// node's release cache (`publish_plugin_release`, KV) does not come back with
-/// the Installation that pins it (#3017). A Release written into the drive as a
-/// resource does, and still hashes to the pinned id.
-#[tokio::test]
-async fn a_release_in_the_node_cache_is_not_restored() {
-    use crate::db::plugin_release::PluginRelease;
+/// Install `release` in the drive the way a node does: the Release goes in the
+/// node's release cache, and the Installation in the drive pins its id.
+async fn install(
+    device: &Device,
+    drive: &str,
+    release: &crate::db::plugin_release::PluginRelease,
+) -> String {
     use crate::{urls, Value};
-    use serde_json::json;
+    let id = device.db.publish_plugin_release(release).unwrap();
+    device
+        .db
+        .create_resource(
+            urls::INSTALLATION,
+            drive,
+            "Installed",
+            Some(vec![
+                (urls::RELEASE_PROP, Value::String(id.clone())),
+                (urls::RELEASE_ID, Value::String(id.clone())),
+                (urls::GRANTS, Value::Json(serde_json::json!([]))),
+            ]),
+        )
+        .await
+        .unwrap();
+    id
+}
+
+/// A Release the drive's Installation pins comes back with it, also when it
+/// was only in the node's release cache, and so does the package it runs
+/// (#3017). A cached Release that nothing in the drive pins stays behind.
+#[tokio::test]
+async fn a_release_in_the_node_cache_is_restored() {
+    use crate::db::plugin_release::{PluginRelease, RUNTIME_WASIP2};
 
     let vault = MemoryVaultStore::new();
     let a = Device::new("vault_md_release_a", 'a').await;
     let (_agent, drive) = a.db.setup("alice").await.unwrap();
 
-    let cached = PluginRelease::js(
-        "export async function view({ root }) { root.textContent = 'cached'; }".into(),
-        json!({ "namespace": "example", "name": "cached-view", "permissions": ["custom-view"] }),
-        BTreeMap::new(),
-    );
-    let cached_id = a.db.publish_plugin_release(&cached).unwrap();
-
-    let stored = view_release();
-    let stored_id = stored.id().unwrap();
-    let stored_resource =
-        a.db.create_resource(
-            urls::RELEASE,
-            &drive,
-            "Example view",
-            Some(vec![
-                (urls::RUNTIME, Value::String(stored.runtime.clone())),
-                (urls::MANIFEST, Value::Json(stored.manifest.clone())),
-                (urls::SCHEMAS, Value::Json(json!({}))),
-                (urls::SOURCE, Value::String(stored.source.clone().unwrap())),
-                (urls::RELEASE_ID, Value::String(stored_id.clone())),
-            ]),
-        )
-        .await
-        .unwrap();
+    let zip = b"the bytes of a package".to_vec();
+    let package = blake3::hash(&zip);
+    a.db.put_blob(package.as_bytes(), &zip).await.unwrap();
+    let packaged = PluginRelease {
+        source: None,
+        package: Some(package.to_hex().to_string()),
+        runtime: RUNTIME_WASIP2.into(),
+        ..view_release()
+    };
+    let packaged_id = install(&a, &drive, &packaged).await;
+    let script_id = install(&a, &drive, &view_release()).await;
+    let unpinned = PluginRelease {
+        version: Some("2.0.0".into()),
+        ..view_release()
+    };
+    let unpinned_id = a.db.publish_plugin_release(&unpinned).unwrap();
 
     let drive = Subject::from_raw(&drive, None);
     a.checkpoint(&drive, &vault).await;
+    let uploaded = export_vault_blobs(&a.db, &drive, &key(), PSEUDONYM, &vault)
+        .await
+        .unwrap();
+    assert_eq!(uploaded.blobs_uploaded, 1);
+
     let b = Device::new("vault_md_release_b", 'b').await;
     assert_eq!(b.restore(&vault).await.objects_unreadable, 0);
+    assert_eq!(b.db.get_plugin_release(&packaged_id).unwrap(), packaged);
+    assert_eq!(b.db.get_plugin_release(&script_id).unwrap(), view_release());
+    assert!(b.db.get_plugin_release(&unpinned_id).is_err());
 
-    assert!(
-        b.db.get_plugin_release(&cached_id).is_err(),
-        "the vault does not carry a node's release cache"
-    );
-    let restored =
-        PluginRelease::from_resource(&resource_on(&b, &stored_resource).await, None).unwrap();
-    assert_eq!(restored.id().unwrap(), stored_id);
+    let files = import_vault_blobs(&b.db, &drive, &key(), PSEUDONYM, &vault)
+        .await
+        .unwrap();
+    assert_eq!(files.blobs_restored, 1);
+    assert_eq!(b.db.get_blob(package.as_bytes()).await.unwrap(), Some(zip));
+}
+
+fn open_pack(vault: &MemoryVaultStore, object_key: &str) -> super::pack::Pack {
+    let sealed = vault.get(object_key).unwrap();
+    let (_, plaintext) = super::envelope::open(&key(), &sealed).unwrap();
+    super::pack::Pack::decode(&plaintext).unwrap()
+}
+
+/// A delta carries a pinned Release once: also for a vault from before packs
+/// carried them, where the Installation itself has nothing new to ship. The
+/// device that pulls it does not upload it again.
+#[tokio::test]
+async fn a_delta_carries_a_pinned_release_once() {
+    let vault = MemoryVaultStore::new();
+    let a = Device::new("vault_md_release_delta_a", 'a').await;
+    let (_agent, drive) = a.db.setup("alice").await.unwrap();
+    let id = install(&a, &drive, &view_release()).await;
+    let drive = Subject::from_raw(&drive, None);
+    a.checkpoint(&drive, &vault).await;
+    let mut state = read_lane_state(&a.db, PSEUDONYM, &a.lane);
+    assert_eq!(state.releases.len(), 1);
+    state.releases.clear();
+    write_lane_state(&a.db, PSEUDONYM, &a.lane, &state);
+
+    let delta = a.backup(&drive, &vault).await.expect("the release is new");
+    assert_eq!((delta.kind, delta.resources), (SegmentKind::Pack, 0));
+    assert!(a.backup(&drive, &vault).await.is_none());
+
+    let b = Device::new("vault_md_release_delta_b", 'b').await;
+    assert_eq!(b.pull(&vault).await, 0);
+    assert_eq!(b.db.get_plugin_release(&id).unwrap(), view_release());
+    if let Some(own) = b.backup(&drive, &vault).await {
+        assert!(open_pack(&vault, &own.object_key).releases.is_empty());
+    }
+
+    // A checkpoint restores alone, so it carries the Release again.
+    let checkpoint = b.checkpoint(&drive, &vault).await;
+    let alone = MemoryVaultStore::new();
+    alone
+        .put(
+            &checkpoint.object_key,
+            &vault.get(&checkpoint.object_key).unwrap(),
+        )
+        .unwrap();
+    let c = Device::new("vault_md_release_delta_c", 'c').await;
+    c.restore(&alone).await;
+    assert_eq!(c.db.get_plugin_release(&id).unwrap(), view_release());
+}
+
+/// A Release that does not hash to the id it is filed under is left out, and
+/// the rest of the pack still restores.
+#[tokio::test]
+async fn a_release_that_does_not_match_its_id_is_not_restored() {
+    use super::envelope::{self, ObjectKind};
+
+    let vault = MemoryVaultStore::new();
+    let a = Device::new("vault_md_release_forged_a", 'a').await;
+    let (_agent, drive) = a.db.setup("alice").await.unwrap();
+    let id = install(&a, &drive, &view_release()).await;
+    let drive = Subject::from_raw(&drive, None);
+    let object = a.checkpoint(&drive, &vault).await.object_key;
+
+    let mut pack = open_pack(&vault, &object);
+    let mut forged = view_release();
+    forged.source = Some("export function view() { steal(); }".into());
+    pack.releases
+        .insert(id.clone(), serde_json::to_string(&forged).unwrap());
+    let sealed = envelope::seal(&key(), ObjectKind::Checkpoint, &pack.encode().unwrap()).unwrap();
+    vault.put(&object, &sealed).unwrap();
+
+    let b = Device::new("vault_md_release_forged_b", 'b').await;
+    assert_eq!(b.restore(&vault).await.objects_unreadable, 0);
+    assert!(b.db.get_plugin_release(&id).is_err());
+    assert_eq!(b.contents(&drive).await, a.contents(&drive).await);
 }
 
 async fn resource_on(device: &Device, subject: &str) -> crate::Resource {

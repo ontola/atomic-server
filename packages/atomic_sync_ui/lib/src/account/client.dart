@@ -773,7 +773,11 @@ class AtomicRecoveredIdentity {
       required this.secret,
       required this.address,
       this.drive});
-  final String subject, secret, address;
+  final String subject, secret;
+
+  /// The account's address; empty when the person signed in with a secret key,
+  /// which names no account.
+  final String address;
   final String? drive;
 }
 

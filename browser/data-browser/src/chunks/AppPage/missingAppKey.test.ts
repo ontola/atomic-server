@@ -110,6 +110,24 @@ describe('an app the server holds no key for', () => {
     ]);
   });
 
+  // These go to the node by another way than an ordinary write.
+  it.each([
+    ['setMarkdown', { subject: 'did:ad:row', markdown: '# Hi' }],
+    ['importFile', { url: 'https://files.example/a.png' }],
+  ])('gets one at its first %s too', async (op, extra) => {
+    const store = fakeStore();
+    await expect(
+      handleRequest(store, APP, DRIVE, {
+        __atomic: true,
+        id: 1,
+        op,
+        ...extra,
+      }),
+    ).resolves.toEqual({ subject: 'did:ad:row' });
+    expect(writes).toBe(2);
+    expect(reissueAppKey).toHaveBeenCalledTimes(1);
+  });
+
   it('gets one key for several writes at once', async () => {
     const store = fakeStore();
     await Promise.all([save(store), save(store), save(store)]);

@@ -30,8 +30,9 @@ lookup by agent stays on proven `AGENT_LINKS` only.
    started this on your own device just now and it shows code <ABCD-1234>."
    with an explicit Send button. No automatic send.
 3. **Browser unlocks the backup** with the existing restore code
-   (`recovery.ts`): assisted if present, else passkey, else recovery code,
-   v1 password. It checks the unlocked agent equals the backup's
+   (`recovery.ts`): passkey, else recovery code, v1 password or secret.
+   Assisted only after typing the code the device shows, and only when the
+   backup has no passkey or code, or the passkey prompt never showed. It checks the unlocked agent equals the backup's
    `agent_subject`. After a passkey/code unlock it keeps the existing
    background `appendAssistedWrapper`, so later sign-ins work directly.
 4. **Browser seals the secret to the app.** Ephemeral sender X25519 key,

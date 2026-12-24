@@ -126,7 +126,8 @@ export async function replaceWithRedirect(
   ]);
 
   for (const prop of Object.keys(resource.getPropVals())) {
-    if (!keep.has(prop)) resource.remove(prop);
+    // Not an edit: ending the repeat would start a new log on the Redirect.
+    if (!keep.has(prop)) resource.remove(prop, false);
   }
 
   await resource.set(core.properties.isA, [server.classes.redirect], false);

@@ -1,11 +1,12 @@
 import { resourceTheme } from '@tomic/resource-ui/theme';
 import { type JSX } from 'react';
 import { styled } from 'styled-components';
-import { Datatype, type AggregateOutcome, type Property } from '@tomic/react';
+import { Datatype, type Property } from '@tomic/react';
 import { plural } from '@tomic/resource-ui/helpers/plural';
 import { ResourceInline } from '@tomic/resource-ui/views/ResourceInline/index';
 import { usePropertyTitles } from './helpers/usePropertyTitles.js';
 import type { DerivedColumnSpec } from './derivedColumns.js';
+import { useLiveOutcomes } from './useTableAggregates.js';
 import {
   aggregateLabel,
   aggregateKey,
@@ -14,13 +15,14 @@ import {
   formatGroupKey,
   type GroupGranularity,
   type TableAggregate,
+  type TimedOutcome,
 } from './tableAggregates.js';
 
 interface TableSummaryBarProps {
   /** The view's configured statistics, in display order. */
   aggregates: TableAggregate[];
   /** What the store computed for them, over every matching row. */
-  outcomes: AggregateOutcome[];
+  outcomes: TimedOutcome[];
   /** Every property of the row class, for labels and value formatting. */
   classProperties: Property[];
   /** The view's computed columns, for the statistics that describe one. */
@@ -35,18 +37,20 @@ interface TableSummaryBarProps {
  * total. The totals themselves live in the table's footer, each under its own
  * column — this is only the part that can't: a value per group.
  *
- * Computed by the store over every row the view matches, so a breakdown adds up
- * to the footer's totals.
+ * Computed by the store over every row the view matches, like the footer's
+ * totals. By a column that holds several values, a row counts under each of
+ * them, so the groups can add up to more than the footer.
  */
 export function TableSummaryBar({
   aggregates,
-  outcomes,
+  outcomes: readOutcomes,
   classProperties,
   derivedColumns,
   groupByColumn,
   granularity,
 }: TableSummaryBarProps): JSX.Element | null {
   const titles = usePropertyTitles(classProperties);
+  const outcomes = useLiveOutcomes(readOutcomes);
 
   if (aggregates.length === 0) {
     return null;

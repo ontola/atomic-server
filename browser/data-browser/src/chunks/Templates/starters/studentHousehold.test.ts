@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { core, dataBrowser, taskSchema } from '@tomic/react';
+import { core, dataBrowser, routineEvents, taskSchema } from '@tomic/react';
 import { describe, expect, it, vi } from 'vitest';
 import type { TemplateDefinition } from '../model';
 import { rowsIn, valuesOf } from './apps/openStarterApp.testing';
@@ -97,8 +97,15 @@ describe('the household starter', () => {
   it('has chores that repeat and meals that link to their recipe', async () => {
     const built = await buildStarter(householdStarter());
 
-    for (const row of rowsIn(built, 'chores'))
+    for (const row of rowsIn(built, 'chores')) {
       expect(row.get(taskSchema.properties.repeat)).toHaveLength(1);
+      // The schedule has started, and nobody has done an example chore yet.
+      expect(
+        routineEvents(row.get(taskSchema.properties.routineLog)).map(
+          event => event.kind,
+        ),
+      ).toEqual(['plan']);
+    }
 
     for (const row of rowsIn(built, 'meals')) {
       const { name, recipe } = valuesOf(built, 'meals', row);

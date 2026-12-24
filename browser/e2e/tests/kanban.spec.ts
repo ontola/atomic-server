@@ -271,6 +271,19 @@ test.describe('kanban', () => {
       panel.getByRole('button', { name: 'Resume task timer' }),
     ).toBeVisible();
     await expect(cardIn(doing, title)).toBeVisible();
+
+    // A repeating task is done by its check-ins, so a drag has to record one.
+    await page.evaluate(async id => {
+      const task = window.store.getResourceLoading(id);
+      await task.set('https://atomicdata.dev/task/v1/repeat', [
+        'https://atomicdata.dev/task/v1/weekly',
+      ]);
+      await task.save();
+    }, subject);
+    await move(doing, done);
+    await expect(assignment).toHaveCount(0);
+    await move(done, doing);
+    await expect(assignment).toBeVisible();
   });
 
   test('dragging a card never shows a "No status" column', async ({ page }) => {
