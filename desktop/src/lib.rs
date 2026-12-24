@@ -561,6 +561,52 @@ fn show_main_window(app: &tauri::AppHandle) {
   });
 }
 
+/// Shrinks the main window to the screen it is on. The remembered size can come
+/// from a larger monitor that is no longer connected, and on Windows the page
+/// draws the close button, which would then be out of reach.
+fn fit_main_window(app: &tauri::AppHandle) {
+  use tauri::Manager;
+  let Some(main) = app.get_webview_window("main") else {
+    return;
+  };
+  if main.is_maximized().unwrap_or(false) || main.is_fullscreen().unwrap_or(false) {
+    return;
+  }
+  let (Ok(Some(monitor)), Ok(outer), Ok(inner), Ok(position)) = (
+    main
+      .current_monitor()
+      .and_then(|m| m.map_or_else(|| main.primary_monitor(), |m| Ok(Some(m)))),
+    main.outer_size(),
+    main.inner_size(),
+    main.outer_position(),
+  ) else {
+    return;
+  };
+  let area = monitor.work_area();
+  let extra_width = outer.width.saturating_sub(area.size.width);
+  let extra_height = outer.height.saturating_sub(area.size.height);
+  if extra_width == 0 && extra_height == 0 {
+    return;
+  }
+  let _ = main.set_size(tauri::PhysicalSize::new(
+    inner.width.saturating_sub(extra_width),
+    inner.height.saturating_sub(extra_height),
+  ));
+  // A side that had to shrink now fills the screen, so it starts at the edge.
+  let _ = main.set_position(tauri::PhysicalPosition::new(
+    if extra_width > 0 {
+      area.position.x
+    } else {
+      position.x
+    },
+    if extra_height > 0 {
+      area.position.y
+    } else {
+      position.y
+    },
+  ));
+}
+
 /// Closing the main window hides it. The node, sync and the tray keep running,
 /// and so does the page: the launcher asks it for its search results. WebKit
 /// suspends the page of a hidden window, so `tauri.conf.json` and
@@ -816,6 +862,13 @@ pub fn run() {
   ]);
 
   builder
+    .on_page_load(|webview, payload| {
+      use tauri::Manager;
+      // Not in `setup`: on Linux the restored size is not applied yet there.
+      if webview.label() == "main" && payload.event() == tauri::webview::PageLoadEvent::Finished {
+        fit_main_window(webview.app_handle());
+      }
+    })
     .setup(move |app| {
       {
         use tauri::Manager;
@@ -926,8 +979,20 @@ pub fn run() {
         event: tauri::WindowEvent::CloseRequested { api, .. },
         ..
       } if label == "main" => {
+        use tauri::Manager;
         api.prevent_close();
-        hide_main_window(app);
+        // The node starts once per process. If it stopped, a hidden app would
+        // only come back broken, so let closing and opening start a fresh one.
+        if app
+          .state::<std::sync::Arc<EmbeddedNode>>()
+          .stopped_because
+          .get()
+          .is_some()
+        {
+          app.exit(0);
+        } else {
+          hide_main_window(app);
+        }
       }
       // The app was opened again from the Dock, Finder or Spotlight.
       #[cfg(target_os = "macos")]

@@ -57,7 +57,12 @@ const ROOT_ID: fileid3 = 1;
 
 /// Loopback address + port the NFS server listens on. The OS mounts it with
 /// `port=`/`mountport=` pointing here, so no privileged (<1024) port is needed.
-pub const NFS_ADDR: &str = "127.0.0.1:11111";
+/// A debug build has its own, so it can run next to the installed app.
+pub const NFS_ADDR: &str = if cfg!(debug_assertions) {
+  "127.0.0.1:11112"
+} else {
+  "127.0.0.1:11111"
+};
 
 /// Bytes in each per-session secret (128 bit).
 const SECRET_BYTES: usize = 16;
@@ -1433,10 +1438,17 @@ fn sanitize_name(name: &str) -> String {
   sanitized
 }
 
-/// Where the drive is mounted: `~/AtomicDrive`.
+/// Where the drive is mounted: `~/AtomicDrive`, or `~/AtomicDrive-dev` for a
+/// debug build, which would otherwise unmount the installed app's drive.
 fn mount_point() -> Option<std::path::PathBuf> {
   let home = std::env::var_os("HOME").or_else(|| std::env::var_os("USERPROFILE"))?;
-  Some(std::path::PathBuf::from(home).join("AtomicDrive"))
+  Some(
+    std::path::PathBuf::from(home).join(if cfg!(debug_assertions) {
+      "AtomicDrive-dev"
+    } else {
+      "AtomicDrive"
+    }),
+  )
 }
 
 /// Status of the virtual drive, surfaced to the desktop UI.
@@ -1645,7 +1657,7 @@ fn os_mount(mount_point: &std::path::Path, export_path: &str) -> Result<(), Stri
   std::fs::create_dir_all(mount_point)
     .map_err(|e| format!("Could not create the mount folder: {e}"))?;
 
-  let port = NFS_ADDR.rsplit(':').next().unwrap_or("11111");
+  let port = NFS_ADDR.rsplit(':').next().unwrap_or_default();
   let options = format!("nolocks,vers=3,tcp,port={port},mountport={port},soft");
 
   let output = std::process::Command::new("mount")

@@ -129,6 +129,7 @@ A debug build is separate from an installed app, so both can run at the same tim
 - its own node on port 9894 instead of 9883; the window never uses another node on
   this machine, also not one chosen in an earlier build;
 - its own data, settings and cache in `~/.config/atomic-dev`;
+- its own virtual drive, on port 11112 and in `~/AtomicDrive-dev`;
 - its own identifier (`io.ontola.atomicserver.dev`);
 - "atomic.place (dev)" at the top of the tray menu.
 
