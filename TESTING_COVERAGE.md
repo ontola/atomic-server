@@ -1249,6 +1249,7 @@ loading notifications before exposing a resource to callers such as table column
 | Browser e2e full | `cd browser && pnpm run test-e2e` | `endToEnd` on dispatched batches and `develop` |
 | Flutter Dart | `cd flutter && flutter test` | `flutterTest` |
 | Flutter Rust bridge | `cargo test --manifest-path packages/atomic_sync_flutter/rust/Cargo.toml` | `flutterTest` |
+| Kotlin binding | `cargo test --manifest-path packages/atomic_kotlin/rust/Cargo.toml`, `cd packages/atomic_kotlin/jvm && gradle test` | none |
 
 CI runs `cargo nextest run --workspace --exclude atomic-server-tauri
 --no-default-features --features light`. Feature unification pulls in
@@ -1377,6 +1378,9 @@ Both matter because `iroh_transport` holds the router and node identity in
 | Canvas editing session merges a peer's stroke | `packages/atomic_sync_flutter/rust/src/api/simple/tests.rs` | |
 | Whole-list rewrite (erase/undo) keeps a peer's stroke | `packages/atomic_sync_flutter/rust/src/api/simple/tests.rs` | |
 | Bridge `start_peer` → `add_known_peer` → `peer_sync` pushes a drawing to a real remote process | `packages/atomic_sync_flutter/rust/src/api/simple/peer_tests.rs` | receiving side writes the receipt |
+| Bridge `stop_peer`: no endpoint, `peer_sync` refused, no search until the peer and the app are both back, then the same node id syncs again | same test | |
+| Kotlin node: create, read, update, query, trash, watch, log, second device by secret, invite token | `packages/atomic_kotlin/rust/src/tests.rs`, `jvm/src/test` | not covered: two Kotlin nodes over Iroh, an Android build |
+| An invite link names the inviter's devices, a stopped fake peer | `packages/atomic_sync_flutter/test/node_parts_test.dart` | |
 | Signing out cancels a stalled upgrade. A rejected sign-in keeps the previous session | `packages/atomic_sync_flutter/rust/src/api/simple/session_tests.rs` | Loopback TCP listener, per-handle recorder |
 | The account or the person moves a drive to another server, a found server does not; a server without the drive is an error; edits in one shared document reach its server; a document cannot claim a drive of the guest | `packages/atomic_sync_flutter/rust/src/api/simple/session_tests.rs` | In-process WebSocket server on the shared sync engine |
 | An own device takes every drive over a live link, another agent only what it may read | `lib/src/sync/peer.rs` | Registered links, no network |
@@ -2209,10 +2213,12 @@ stand-in for the account service: overlapping passes, a taken segment number,
 an aborted or unpublished checkpoint, lost answers, edits stored just before a
 key rotation and an unlink during a pass. `shared_vault/exchange.rs` covers the
 pairing between two and three devices, and has one ignored test for a real
-service. Not covered: another process on the same database, a real bucket, and
+service. A drive with a shared vault is left out of the personal backup
+(`a_shared_vault_replaces_the_backup_of_the_drive`). Not covered: another process on the same database, a real bucket, and
 a pairing over a real app stream.
 
-`lib/src/host/log/tests.rs` covers a log under any resource.
+`lib/src/host/log/tests.rs` covers a log under any resource, and
+`packages/atomic_sync_flutter/rust/src/api/log.rs` the same through the bridge.
 
 ### Cloud Vault as a sync method (pull)
 
