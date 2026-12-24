@@ -11009,7 +11009,9 @@ class AtomicStoreImpl extends RustOpaque implements AtomicStore {
       RustLib.instance.api.crateApiResourcesAtomicStoreOpenWsSync(
           that: this, serverOrigin: serverOrigin, chosen: chosen);
 
-  /// The drives of the signed-in agent that are its own to back up.
+  /// The drives of the signed-in agent that are its own to back up, the
+  /// private drive first. Any other drive that has a server is left out until
+  /// something was decided about its backup here.
   Future<List<OwnVaultDrive>> ownVaultDrives() =>
       RustLib.instance.api.crateApiResourcesAtomicStoreOwnVaultDrives(
         that: this,
