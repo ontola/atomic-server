@@ -8185,10 +8185,6 @@ msgstr "Melde dich an, um die Verbindung mit diesem Konto abzuschließen."
 msgid "Installed {0}"
 msgstr "{0} installiert"
 
-#: ../data-browser/src/chunks/PluginRuns/CatalogApps.tsx
-msgid "Installing…"
-msgstr "Wird installiert …"
-
 #. 0: app.name
 #: ../data-browser/src/chunks/PluginRuns/CatalogApps.tsx
 msgid "Install {0}"
@@ -10196,6 +10192,7 @@ msgid "Data"
 msgstr "Daten"
 
 #: ../data-browser/src/components/MetaSetter.tsx
+#: ../data-browser/src/routes/IntegrationStore.tsx
 #: ../data-browser/src/views/Installation/InstallationPage.tsx
 #: ../data-browser/src/views/getting-started/GettingStartedFlow.tsx
 msgid "Get started"
@@ -18660,3 +18657,32 @@ msgstr "Ein Backup aus Cloud Vault wiederherstellen"
 #: ../data-browser/src/components/Drives/DriveLoading.tsx
 msgid "Waiting for the server. What is in this drive appears here once it answers."
 msgstr "Warten auf den Server. Der Inhalt dieses Laufwerks erscheint hier, sobald er antwortet."
+
+#: ../data-browser/src/routes/IntegrationStore.tsx
+msgid "Loading app…"
+msgstr "App wird geladen…"
+
+#: ../data-browser/src/routes/IntegrationStore.tsx
+msgid "<0/> All apps"
+msgstr "<0/> Alle Apps"
+
+#. 0: missing
+#: ../data-browser/src/routes/IntegrationStore.tsx
+msgid "The app “{0}” was not found."
+msgstr "Die App „{0}“ wurde nicht gefunden."
+
+#: ../data-browser/src/chunks/PluginRuns/CatalogApps.tsx
+msgid "Downloading…"
+msgstr "Wird heruntergeladen…"
+
+#: ../data-browser/src/chunks/PluginRuns/CatalogApps.tsx
+msgid "Creating the app…"
+msgstr "App wird erstellt…"
+
+#: ../data-browser/src/chunks/AppPage/AppFrame.tsx
+msgid "This app was updated. Refresh to use the new version."
+msgstr "Diese App wurde aktualisiert. Lade sie neu, um die neue Version zu verwenden."
+
+#: ../data-browser/src/chunks/AppPage/AppFrame.tsx
+msgid "Refresh"
+msgstr "Neu laden"

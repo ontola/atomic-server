@@ -8186,10 +8186,6 @@ msgstr "Masuk untuk menyelesaikan penghubungan akun ini."
 msgid "Installed {0}"
 msgstr "{0} diinstal"
 
-#: ../data-browser/src/chunks/PluginRuns/CatalogApps.tsx
-msgid "Installing…"
-msgstr "Menginstal…"
-
 #. 0: app.name
 #: ../data-browser/src/chunks/PluginRuns/CatalogApps.tsx
 msgid "Install {0}"
@@ -10196,6 +10192,7 @@ msgid "Data"
 msgstr "Data"
 
 #: ../data-browser/src/components/MetaSetter.tsx
+#: ../data-browser/src/routes/IntegrationStore.tsx
 #: ../data-browser/src/views/Installation/InstallationPage.tsx
 #: ../data-browser/src/views/getting-started/GettingStartedFlow.tsx
 msgid "Get started"
@@ -18645,3 +18642,32 @@ msgstr "Pulihkan cadangan dari Cloud Vault"
 #: ../data-browser/src/components/Drives/DriveLoading.tsx
 msgid "Waiting for the server. What is in this drive appears here once it answers."
 msgstr "Menunggu server. Isi drive ini akan muncul di sini begitu server menjawab."
+
+#: ../data-browser/src/routes/IntegrationStore.tsx
+msgid "Loading app…"
+msgstr "Memuat aplikasi…"
+
+#: ../data-browser/src/routes/IntegrationStore.tsx
+msgid "<0/> All apps"
+msgstr "<0/> Semua aplikasi"
+
+#. 0: missing
+#: ../data-browser/src/routes/IntegrationStore.tsx
+msgid "The app “{0}” was not found."
+msgstr "Aplikasi “{0}” tidak ditemukan."
+
+#: ../data-browser/src/chunks/PluginRuns/CatalogApps.tsx
+msgid "Downloading…"
+msgstr "Mengunduh…"
+
+#: ../data-browser/src/chunks/PluginRuns/CatalogApps.tsx
+msgid "Creating the app…"
+msgstr "Membuat aplikasi…"
+
+#: ../data-browser/src/chunks/AppPage/AppFrame.tsx
+msgid "This app was updated. Refresh to use the new version."
+msgstr "Aplikasi ini telah diperbarui. Muat ulang untuk memakai versi baru."
+
+#: ../data-browser/src/chunks/AppPage/AppFrame.tsx
+msgid "Refresh"
+msgstr "Muat ulang"

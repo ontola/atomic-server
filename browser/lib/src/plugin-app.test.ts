@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
+  appSourceOf,
   createApp,
   createAppShell,
   describeApp,
@@ -316,6 +317,88 @@ describe('createApp', () => {
   });
 });
 
+describe('saving a new app', () => {
+  const app = { drive: 'drive', name: 'Habits', source: SOURCE };
+
+  /**
+   * Saves that take a while, as over a network, and how many had to wait for
+   * one another: the longest chain is what the person waits for.
+   */
+  function slowSaves() {
+    const saved: string[] = [];
+    let chain = 0;
+
+    const onSave = async (subject: string) => {
+      const link = chain + 1;
+      await new Promise(resolve => setTimeout(resolve, 30));
+      chain = Math.max(chain, link);
+      saved.push(subject);
+    };
+
+    return { onSave, saved, chain: () => chain };
+  }
+
+  it('saves what it can together, and each part once', async () => {
+    const saves = slowSaves();
+    const { store } = fakeStore(saves.onSave);
+    await createApp(store, app);
+    saves.saved.length = 0;
+    const before = saves.chain();
+    const made = await createApp(store, { ...app, name: 'Tasks' });
+
+    // The app, its parts, the row class in its ontology, the app again.
+    expect(saves.chain() - before).toBeLessThanOrEqual(5);
+    // In series this was ten: the ontology twice, the app three times.
+    expect(saves.saved.toSorted()).toEqual(
+      [
+        made.app,
+        made.app,
+        made.ontology,
+        made.entrypoint,
+        made.data,
+        made.rowClass,
+        made.agent,
+      ].toSorted(),
+    );
+    expect(saves.saved.at(-1)).toBe(made.app);
+  });
+
+  it('names no view when a part could not be saved', async () => {
+    const { store, resources } = fakeStore(async subject => {
+      if (resources.get(subject)?.[core.properties.name] === 'Habits view')
+        throw new Error('refused');
+    });
+    await expect(createApp(store, app)).rejects.toThrow('refused');
+
+    const [subject, made] = [...resources].find(
+      ([, values]) => values[core.properties.name] === 'Habits',
+    )!;
+    expect(made[server.properties.defaultOntology]).toBeUndefined();
+    expect(made[core.properties.write]).toBeUndefined();
+    // Nor does the key it was to get stay behind.
+    expect(
+      [...resources.values()].filter(values =>
+        (
+          values[dataBrowser.properties.resources] as string[] | undefined
+        )?.includes(subject),
+      ),
+    ).toEqual([]);
+  });
+
+  it('still opens when only its key could not be made', async () => {
+    const { store, resources } = fakeStore(async subject => {
+      if (subject.startsWith('atomic:agent:')) throw new Error('refused');
+    });
+    await expect(createApp(store, app)).rejects.toThrow('refused');
+
+    const [subject, made] = [...resources].find(
+      ([, values]) => values[core.properties.name] === 'Habits',
+    )!;
+    expect(made[core.properties.write]).toBeUndefined();
+    expect((await describeApp(store, 'drive', subject)).source).toBe(SOURCE);
+  });
+});
+
 describe('an app made together with its tables', () => {
   it('finds each table by its key, from any of them', async () => {
     const { store, resources } = fakeStore();
@@ -441,6 +524,37 @@ describe('describeApp / updateApp', () => {
     expect(after.name).toBe('Daily habits');
     expect(after.emoji).toBe('✅');
     expect(after.source).toBe(SOURCE);
+  });
+});
+
+describe('appSourceOf', () => {
+  it('says why the entry point could not be read, and only then', async () => {
+    const { store } = fakeStore();
+    const made = await createApp(store, {
+      drive: 'drive',
+      name: 'Habits',
+      source: SOURCE,
+    });
+    const read = store.getResource.bind(store);
+    let values = false;
+
+    store.getResource = async subject => {
+      const resource = await read(subject);
+      if (subject !== made.entrypoint) return resource;
+
+      return {
+        ...resource,
+        error: new Error('Unauthorized'),
+        get: property => (values ? resource.get(property) : undefined),
+      };
+    };
+
+    await expect(appSourceOf(store, 'drive', made.entrypoint)).rejects.toThrow(
+      'Unauthorized',
+    );
+    // A copy from before a failed refresh still runs.
+    values = true;
+    expect(await appSourceOf(store, 'drive', made.entrypoint)).toBe(SOURCE);
   });
 });
 

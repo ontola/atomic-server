@@ -7,6 +7,8 @@ See [STATUS.md](server/STATUS.md) to learn more about which features will remain
 
 ## UNRELEASED
 
+- Installing an app from the Apps page in a drive on a server is faster, and a link to an app opens that app alone. See the [browser changelog](browser/CHANGELOG.md).
+
 - Desktop app: closing the window keeps Atomic running in the background, so sync, notifications and Option/Alt+A search go on. Open it again from the icon in the menu bar or system tray. Quit in that menu (or Cmd+Q on a Mac, Ctrl+Q on Linux) stops it. On a Mac the Dock icon goes away while the window is closed.
 - Desktop app: the window opens larger (1280 by 800 instead of 800 by 600, or smaller if your screen is), and remembers the size and place you give it.
 - Desktop app: Cmd+W on a Mac, or Ctrl+W on Linux, closes the window.

@@ -146,6 +146,13 @@ export interface ClientDbInitRequest {
 }
 
 /**
+ * For each item of a batch why it was not stored, or null when it was. Only
+ * given when the sender asked for it with `perItem`: a tab from before it
+ * exists would take the answer for a success, so there the batch fails.
+ */
+export type BatchErrors = (string | null)[];
+
+/**
  * THE method list of the worker RPC. Each entry is `[request fields, result]`.
  * Everything else derives from it: the `WorkerRequest` wire union, the worker's
  * handler table (`handlers`, which must cover every key), and the typed
@@ -168,8 +175,8 @@ export interface ClientDbRpc {
   ];
   /** Written in one transaction and made durable by one flush. */
   putResourcesWithSnapshots: [
-    { items: RpcReq<'putResourceWithSnapshot'>[] },
-    void,
+    { items: RpcReq<'putResourceWithSnapshot'>[]; perItem?: boolean },
+    BatchErrors,
   ];
   /** A resource written from its Loro snapshot alone: the WASM side derives the
    *  row and the indexes from the doc, in one transaction, and the outbox rows
@@ -187,7 +194,10 @@ export interface ClientDbRpc {
     void,
   ];
   /** Written in one transaction and made durable by one flush. */
-  putLoroSnapshots: [{ items: RpcReq<'putLoroSnapshot'>[] }, void];
+  putLoroSnapshots: [
+    { items: RpcReq<'putLoroSnapshot'>[]; perItem?: boolean },
+    BatchErrors,
+  ];
   outboxEntries: [{ agent: string }, string[] | null];
   outboxWrite: [{ durable: boolean } & ClientDbOutboxWrite, void];
   applyCommit: [{ commitJsonAd: string }, void];
@@ -371,6 +381,56 @@ function flushSnapshots(items: { outbox?: ClientDbOutboxWrite }[]): void {
   flushNow();
 }
 
+const putOne = {
+  putResourceWithSnapshot: (m: RpcReq<'putResourceWithSnapshot'>) =>
+    m.snapshot
+      ? db!.putResourceWithSnapshot(m.jsonAd, m.snapshot)
+      : db!.putResource(m.jsonAd),
+  putLoroSnapshot: (m: RpcReq<'putLoroSnapshot'>) =>
+    db!.putLoroSnapshot(
+      m.subject,
+      m.snapshot,
+      m.lastCommit ?? null,
+      m.replace ?? null,
+    ),
+};
+
+/**
+ * Store a batch with one flush. The database refuses a whole batch for one bad
+ * item, so then the items are stored one by one and only the bad ones fail.
+ * That happens here and not in the tab, so nothing sent later (a removal, a
+ * newer write) can get in between. Storing an item again is harmless, and its
+ * outbox rows were not written yet: those only follow a stored item.
+ */
+async function putBatch<T extends { outbox?: ClientDbOutboxWrite }>(
+  { items, perItem }: { items: T[]; perItem?: boolean },
+  putAll: () => Promise<void>,
+  put: (item: T) => Promise<void>,
+): Promise<BatchErrors> {
+  const errors: BatchErrors = items.map(() => null);
+
+  try {
+    await putAll();
+  } catch (batchError) {
+    // After a trap nothing works until the page replaced this worker.
+    if (!perItem || batchError instanceof WebAssembly.RuntimeError)
+      throw batchError;
+
+    for (const [i, item] of items.entries()) {
+      try {
+        await put(item);
+      } catch (e) {
+        if (e instanceof WebAssembly.RuntimeError) throw e;
+        errors[i] = errorMessage(e);
+      }
+    }
+  }
+
+  flushSnapshots(items.filter((_, i) => errors[i] === null));
+
+  return errors;
+}
+
 type Handlers = {
   [K in RpcType]: (req: RpcReq<K>) => RpcRes<K> | Promise<RpcRes<K>>;
 };
@@ -427,35 +487,35 @@ const handlers: Handlers = {
     dirty = true;
   },
   putResourceWithSnapshot: async m => {
-    if (m.snapshot) await db!.putResourceWithSnapshot(m.jsonAd, m.snapshot);
-    else await db!.putResource(m.jsonAd);
+    await putOne.putResourceWithSnapshot(m);
     flushSnapshots([m]);
   },
-  putResourcesWithSnapshots: async ({ items }) => {
-    await db!.putResourcesWithSnapshots(
-      items.map(item => item.jsonAd),
-      items.map(item => item.snapshot ?? null),
-    );
-    flushSnapshots(items);
-  },
+  putResourcesWithSnapshots: m =>
+    putBatch(
+      m,
+      () =>
+        db!.putResourcesWithSnapshots(
+          m.items.map(item => item.jsonAd),
+          m.items.map(item => item.snapshot ?? null),
+        ),
+      putOne.putResourceWithSnapshot,
+    ),
   putLoroSnapshot: async m => {
-    await db!.putLoroSnapshot(
-      m.subject,
-      m.snapshot,
-      m.lastCommit ?? null,
-      m.replace ?? null,
-    );
+    await putOne.putLoroSnapshot(m);
     flushSnapshots([m]);
   },
-  putLoroSnapshots: async ({ items }) => {
-    await db!.putLoroSnapshots(
-      items.map(item => item.subject),
-      items.map(item => item.snapshot),
-      items.map(item => item.lastCommit ?? null),
-      items.map(item => !!item.replace),
-    );
-    flushSnapshots(items);
-  },
+  putLoroSnapshots: m =>
+    putBatch(
+      m,
+      () =>
+        db!.putLoroSnapshots(
+          m.items.map(item => item.subject),
+          m.items.map(item => item.snapshot),
+          m.items.map(item => item.lastCommit ?? null),
+          m.items.map(item => !!item.replace),
+        ),
+      putOne.putLoroSnapshot,
+    ),
   outboxEntries: m => db!.outboxEntries(m.agent) as string[],
   outboxWrite: m => {
     writeOutbox(m);

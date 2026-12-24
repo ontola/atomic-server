@@ -388,6 +388,16 @@ it('offers no Get started on a node that has an owner', async () => {
   expect(screen.getByRole('button', { name: 'Sign in' })).toBeTruthy();
 });
 
+it('offers a link to an app to a newcomer, and returns there when started', async () => {
+  await show(`?return_to=${encodeURIComponent('/app/apps?app=learning')}`);
+  await act(async () => {
+    fireEvent.click(screen.getByRole('button', { name: 'Get started' }));
+  });
+  expect(state.navigate).toHaveBeenCalledExactlyOnceWith(
+    '/app/apps?app=learning',
+  );
+});
+
 it('opens settings requests directly at unlock', async () => {
   await show('?return_to=agent');
   expect(screen.getByLabelText('Agent secret')).toBeTruthy();
