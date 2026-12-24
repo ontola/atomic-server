@@ -805,8 +805,8 @@ impl CommitMonitor {
     /// subscribe gets, so the client knows it is no longer subscribed.
     ///
     /// Only registrations in the scope's drive are read from the store: the
-    /// drive each one was admitted in is kept on it, so the others are
-    /// skipped in memory. When none are left, nothing waits. Otherwise this
+    /// drive each one is in is kept on it, so the others are
+    /// skipped in memory. When none are left, nothing is read. Otherwise this
     /// runs under `ctx.wait`, so no later frame is handled on the earlier
     /// rights.
     #[allow(clippy::mutable_key_type)]
@@ -1100,28 +1100,35 @@ impl Handler<CommitMessage> for CommitMonitor {
         let impact = msg.commit_response.auth_impact();
         let existed = msg.commit_response.resource_old.is_some();
         if existed && (impact.read || impact.write || impact.append || impact.parent) {
-            // Both sides of a move.
-            let drives: HashSet<atomic_lib::Subject> = [
+            // Both sides of a move, by the same lookup the registrations were
+            // admitted with: the old parent still leads to the old drive.
+            let sides: Vec<atomic_lib::Resource> = [
                 msg.commit_response.resource_new.as_ref(),
                 msg.commit_response.resource_old.as_ref(),
             ]
             .into_iter()
             .flatten()
-            .map(|resource| {
-                resource
-                    .get_drive()
-                    .unwrap_or_else(|| target_subject.clone())
-            })
+            .map(atomic_lib::Resource::clone_shallow)
             .collect();
-            for drive in drives {
-                self.recheck_after_rights_change(
-                    RightsScope {
-                        target: target_subject.clone(),
-                        drive,
-                    },
-                    ctx,
-                );
-            }
+            let store = self.store.clone();
+            let target = target_subject.clone();
+            ctx.wait(
+                async move {
+                    let mut drives = HashSet::new();
+                    for resource in &sides {
+                        let drive = atomic_lib::hierarchy::current_drive(&store, resource).await;
+                        drives.insert(drive.unwrap_or_else(|| target.clone()));
+                    }
+                    (target, drives)
+                }
+                .into_actor(self)
+                .map(|(target, drives), actor, ctx| {
+                    for drive in drives {
+                        let target = target.clone();
+                        actor.recheck_after_rights_change(RightsScope { target, drive }, ctx);
+                    }
+                }),
+            );
         } else if impact.destroy {
             self.drop_destroyed(&target_subject);
         }

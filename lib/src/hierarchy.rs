@@ -445,11 +445,13 @@ pub(crate) async fn drive_of_parent(
         let Ok(ancestor) = store.get_resource_shallow(&current).await else {
             break;
         };
-        // A Drive without a stamp is its own drive.
+        // A Drive without a stamp, or stamped with itself, is its own drive.
         let drive = ancestor.get_drive().map(|drive| drive.to_string());
         stamp = ancestor.get(urls::DRIVE_PROP).ok().map(|v| v.to_string());
         match ancestor.get(urls::PARENT) {
-            Ok(next) if drive == stamp => {
+            Ok(next)
+                if drive == stamp && drive.as_deref() != Some(ancestor.get_subject().as_str()) =>
+            {
                 last = Some(current.to_string());
                 current = crate::Subject::from(next.to_string());
             }

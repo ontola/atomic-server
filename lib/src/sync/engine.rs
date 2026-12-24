@@ -2533,8 +2533,8 @@ pub async fn import_sync_push(
             // Admission above was for `push.drive` as a whole. Each entry names
             // its own subject, so an existing resource must actually live in
             // that drive, or a peer admitted for one drive could overwrite any
-            // resource on this node (its ACLs included) by listing it here. Its
-            // stored `drive` stamp is authoritative and is read BEFORE the
+            // resource on this node (its ACLs included) by listing it here. The
+            // drive of the row held here decides, looked up BEFORE the
             // incoming delta is merged (mirrors `ws_apply::persist_update`).
             // A repeated entry continues the state already accepted by this
             // batch. Use the same row for the scope checks and the delta base.
