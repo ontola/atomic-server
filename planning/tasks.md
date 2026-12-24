@@ -215,7 +215,9 @@ project-management module.
   view with the task passed along, for the task bar; there is no native full
   list or due date label any more. Play without a Task time table opens the
   task's page, whose own Play makes the table.
-- [ ] Flutter: assignee picker.
+- [x] Flutter: reassigning from the home's task rows, with the web's
+  Reassign dialog on the transparent page of the resource menu
+  (`showResourceMenu(reassign: true)`, `EmbedMenu`). No native people picker.
 - [ ] My tasks for drives not yet stored on this device (#2472).
 
 ## Personal task timers

@@ -1,5 +1,10 @@
 ## Unreleased
 
+* My tasks on the home shows a task's project before its progress and due date,
+  and each row has a button for the web app's Reassign dialog
+  (`showResourceMenu(reassign: true)`). A transparent page of
+  `showResourceMenu` that shows nothing within 10 seconds, or cannot load,
+  closes by itself.
 * My tasks: the box that completes a task is the same as in the web app and on
   the watch, and shows its green check for a moment before the row leaves.
 * Hooks for an app with its own tools and pages: `ChatScreen.actions` (title

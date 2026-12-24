@@ -24,6 +24,8 @@ This changelog covers all five packages, as they are (for now) updated as a whol
 
 - Checkboxes look the same everywhere, also in the Flutter app and on the watch: round and green for completing a task, square and blue for everything else.
 
+- The Flutter app opens the Reassign dialog of a task over its own home. If the task could not be reassigned, the dialog's page stays until the reason has been shown.
+
 - The search page says so when matches may be missing, because very many items contain the words you put in quotes or left out, and suggests adding a word. `@tomic/react`: `useServerSearch` returns `incomplete`; `@tomic/lib`: `Store.search` has an `onIncomplete` callback.
 
 - The tasks in Get started open what they are about in one click: Register with email opens the register dialog, Invite someone the Share dialog, and Make a table, Make a form and Send a message their own dialog or page. They used to point at a button to click next. Registering now comes before inviting.

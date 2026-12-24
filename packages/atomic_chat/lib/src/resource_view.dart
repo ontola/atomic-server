@@ -89,6 +89,11 @@ class ResourceView extends StatefulWidget {
   @visibleForTesting
   static Duration revealCold = const Duration(seconds: 8);
 
+  /// How long a transparent page ([menuAnchor]) may show nothing: it lies
+  /// over the screen below and takes its taps.
+  @visibleForTesting
+  static Duration menuCap = const Duration(seconds: 10);
+
   /// The placeholder's fade when the page shows the resource.
   static const revealFade = Duration(milliseconds: 90);
 
@@ -100,6 +105,9 @@ class ResourceView extends StatefulWidget {
   /// `ResourceContextMenu` on a transparent page, over a native screen (see
   /// [showResourceMenu]).
   final Rect? menuAnchor;
+
+  /// With [menuAnchor]: the web app's Reassign dialog instead of the menu.
+  final bool reassign;
 
   const ResourceView({
     super.key,
@@ -113,6 +121,7 @@ class ResourceView extends StatefulWidget {
     this.share = false,
     this.call,
     this.menuAnchor,
+    this.reassign = false,
   });
 
   @override
@@ -224,6 +233,9 @@ class _ResourceViewState extends State<ResourceView>
       };
   Timer? _revealCap;
 
+  /// Closes a transparent page that never shows its menu or dialog.
+  Timer? _menuCap;
+
   @override
   void initState() {
     super.initState();
@@ -241,6 +253,12 @@ class _ResourceViewState extends State<ResourceView>
       _revealed = false;
       _skeletonGone = false;
       _revealCap = Timer(ResourceView.revealCold, _reveal);
+    }
+    if (_menuOnly) {
+      _menuCap = Timer(ResourceView.menuCap, () {
+        debugPrint('[embed] the menu did not show, closing it');
+        _leave();
+      });
     }
     _start();
     // The route is known once this is in the tree.
@@ -287,6 +305,7 @@ class _ResourceViewState extends State<ResourceView>
           if (_menuOnly)
             'path': '/app/show?subject=${Uri.encodeComponent(widget.subject)}'
                 '&menu=$_menuId&x=${_menuPoint().dx}&y=${_menuPoint().dy}'
+                '${widget.reassign ? '&reassign=true' : ''}'
           else if (widget.path != null)
             'path': widget.path!
           else ...{
@@ -307,6 +326,7 @@ class _ResourceViewState extends State<ResourceView>
       }
     } catch (e) {
       if (mounted) setState(() => _error = e);
+      if (_menuOnly) return _leave();
       _reveal();
     }
   }
@@ -425,7 +445,8 @@ class _ResourceViewState extends State<ResourceView>
       if (!mounted || !_menuOnly) return;
       final at = _menuPoint();
       unawaited(page.runJavaScript('window.atomicEmbed.showMenu('
-          '${jsonEncode(widget.subject)},{x:${at.dx},y:${at.dy}})'));
+          '${jsonEncode(widget.subject)},{x:${at.dx},y:${at.dy}}'
+          '${widget.reassign ? ',true' : ''})'));
     });
   }
 
@@ -838,6 +859,7 @@ class _ResourceViewState extends State<ResourceView>
   @override
   void dispose() {
     _revealCap?.cancel();
+    _menuCap?.cancel();
     unawaited(_changes?.cancel());
     widget.api.storeChanges?.removeListener(_storeChanged);
     WidgetsBinding.instance.removeObserver(this);
@@ -931,7 +953,10 @@ class _ResourceViewState extends State<ResourceView>
       return;
     }
     if (request['method'] == 'menuState') {
-      // The page's menu and its dialogs are done, or an action went to a page.
+      // The page's menu shows, it and its dialogs are done, or an action went
+      // to a page.
+      _menuCap?.cancel();
+      if (request['state'] == 'open') return;
       if (request['state'] == 'closed') {
         unawaited(_leave());
       } else if (_menuOnly) {
@@ -1462,18 +1487,24 @@ Future<String?> driveOfResource(AssistantApi api, String subject) async {
 /// own menu (same items, order and behaviour as on a web page; one source of
 /// truth), on a transparent page that closes with the menu and the dialogs of
 /// its actions. An action that opens a page of its own turns the overlay into
-/// that page.
+/// that page. With [reassign] it is the web app's Reassign dialog for a task,
+/// without the menu.
 Future<void> showResourceMenu(
   BuildContext context, {
   required AssistantApi api,
   required String drive,
   required String subject,
-  required Rect anchor,
+  Rect anchor = Rect.zero,
+  bool reassign = false,
 }) =>
     Navigator.of(context).push(PageRouteBuilder<void>(
       opaque: false,
       transitionDuration: Duration.zero,
       reverseTransitionDuration: Duration.zero,
       pageBuilder: (_, __, ___) => ResourceView(
-          api: api, drive: drive, subject: subject, menuAnchor: anchor),
+          api: api,
+          drive: drive,
+          subject: subject,
+          menuAnchor: anchor,
+          reassign: reassign),
     ));

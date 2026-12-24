@@ -1,5 +1,9 @@
 // @wc-ignore-file
-import { useEffect, useRef } from 'react';
+import { useEffect, useRef, useState } from 'react';
+import { useToasterStore } from 'react-hot-toast';
+import { useStore } from '@tomic/react';
+import { openReassignDialog } from '../components/Assign/assignDialogState';
+import { TASK_DRIVE } from '../helpers/tasks/workflow';
 import { ResourceContextMenu } from '../components/ResourceContextMenu';
 import {
   consumeMenu,
@@ -11,12 +15,16 @@ import {
 } from './menuOverlay';
 
 const ITEM_GRACE_MS = 900;
+/** The dialog closes on a pick, before the pick is saved. */
+const REASSIGN_GRACE_MS = 300;
 
 interface EmbedMenuProps {
   subject: string;
   /** The app's id for this showing of the menu. */
   id: string;
   anchor: { x: number; y: number };
+  /** Only the Reassign dialog of `subject`, a task, instead of its menu. */
+  reassign?: boolean;
 }
 
 /**
@@ -25,11 +33,20 @@ interface EmbedMenuProps {
  * the app when the menu and the dialogs of its actions are gone (`closed`) or
  * an action went to a page (`page`).
  */
-export function EmbedMenu({ subject, id, anchor }: EmbedMenuProps) {
+export function EmbedMenu({ subject, id, anchor, reassign }: EmbedMenuProps) {
+  const store = useStore();
+  // Why a task could not be reassigned: seen before the overlay goes.
+  const failed = useRef(false);
+  const { toasts } = useToasterStore();
   const active = useRef(false);
   const closed = useRef(false);
   const lastTapWasItem = useRef(false);
-  const again = menuConsumed(id);
+  // As it was when this opened: a later render finds the menu used.
+  const [again] = useState(() => menuConsumed(id));
+
+  useEffect(() => {
+    failed.current = toasts.some(t => t.type === 'error' && t.visible);
+  }, [toasts]);
 
   useEffect(() => {
     if (again) {
@@ -54,12 +71,33 @@ export function EmbedMenu({ subject, id, anchor }: EmbedMenuProps) {
 
     // Strict mode runs this twice before the menu is really shown; only a
     // menu that stayed mounted counts as used.
-    const mark = setTimeout(() => consumeMenu(id), 0);
+    const mark = setTimeout(() => {
+      consumeMenu(id);
+
+      if (!reassign) return;
+
+      const me = store.getAgent()?.subject;
+      const drive = store.getResourceLoading(subject).get(TASK_DRIVE);
+
+      if (me) {
+        openReassignDialog(subject, me, drive as string | undefined);
+      } else {
+        closed.current = true;
+        reportMenuState('closed');
+      }
+    }, 0);
     const stop = watchIdle({
-      busy: () => active.current || dialogOpen(),
+      busy: () =>
+        active.current || dialogOpen() || (!!reassign && failed.current),
       // Dismissed by a tap outside: gone at once. After an item: its dialog
       // may still be on its way.
-      grace: () => (lastTapWasItem.current ? ITEM_GRACE_MS : 0),
+      grace: () =>
+        lastTapWasItem.current
+          ? ITEM_GRACE_MS
+          : reassign
+            ? REASSIGN_GRACE_MS
+            : 0,
+      onBusy: () => reportMenuState('open'),
       onIdle: () => {
         closed.current = true;
         consumeMenu(id);
@@ -76,9 +114,9 @@ export function EmbedMenu({ subject, id, anchor }: EmbedMenuProps) {
       // Unmounted for good while still in use: an action navigated away.
       if (menuConsumed(id) && !closed.current) reportMenuState('page');
     };
-  }, [id, again]);
+  }, [id, again, reassign, store, subject]);
 
-  if (again) return null;
+  if (again || reassign) return null;
 
   return (
     <ResourceContextMenu
