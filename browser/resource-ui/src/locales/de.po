@@ -18545,3 +18545,31 @@ msgstr "Apps und Dienste"
 msgid "Search templates, resource types and apps…"
 msgstr "Vorlagen, Ressourcentypen und Apps suchen…"
 
+#. 0: done; 1: total
+#. 0: done; 1: total
+#: ../data-browser/src/components/MyTasks/Subtasks.tsx
+#: src/components/SubtaskCount.tsx
+msgid "{0} of {1} subtasks done"
+msgstr "{0} von {1} Unteraufgaben erledigt"
+
+#: ../data-browser/src/components/MyTasks/Subtasks.tsx
+#: ../data-browser/src/components/MyTasks/Subtasks.tsx
+msgid "Subtasks"
+msgstr "Unteraufgaben"
+
+#: ../data-browser/src/components/MyTasks/Subtasks.tsx
+#: ../data-browser/src/components/MyTasks/Subtasks.tsx
+msgid "Add subtask"
+msgstr "Unteraufgabe hinzufügen"
+
+#: ../data-browser/src/components/MyTasks/TaskFields.tsx
+msgid "Part of"
+msgstr "Teil von"
+
+#: ../table-page/src/TablePage/DestroyRowsDialog.tsx
+msgid "You have no access to the Trash of this drive. These rows and everything below them, such as subtasks, will be deleted permanently:"
+msgstr "Du hast keinen Zugriff auf den Papierkorb dieses Drives. Diese Zeilen und alles darunter, etwa Unteraufgaben, werden endgültig gelöscht:"
+
+#: ../table-page/src/TablePage/helpers/deleteRow.ts
+msgid "This row has items below it, such as subtasks, and you have no access to the Trash of this drive."
+msgstr "Unter dieser Zeile befinden sich Elemente, etwa Unteraufgaben, und du hast keinen Zugriff auf den Papierkorb dieses Drives."

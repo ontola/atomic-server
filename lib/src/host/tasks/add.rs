@@ -278,7 +278,7 @@ async fn row_defaults(store: &Db, table: &Resource) -> Vec<(String, Value)> {
 
 #[cfg(test)]
 mod tests {
-    use super::super::{my_tasks, set_done};
+    use super::super::{add_subtask, my_tasks, set_done};
     use super::*;
     use crate::host::{
         test_support::{at, Device},
@@ -372,6 +372,28 @@ mod tests {
         assert!(listed(&d).await.is_empty());
         // The same words said again are another task.
         assert!(say(&d, "Call", "two").await.unwrap());
+    }
+
+    /// Only the id tells whether a task was added before.
+    #[tokio::test]
+    async fn a_subtask_of_the_same_name_is_another_task() {
+        let d = Device::new().await;
+        assert!(say(&d, "Pack", "one").await.unwrap());
+        let row = the_task(&d).await.get_subject().to_string();
+        let sub = add_subtask(&d.node, &NoPush, &row, "Pack", at(NOW))
+            .await
+            .unwrap();
+        assert_ne!(sub, row);
+        assert!(!say(&d, "Pack", "one").await.unwrap());
+        assert!(say(&d, "Pack", "two").await.unwrap());
+        // The new one is a row of the table, not one more subtask.
+        let list = listed(&d).await;
+        assert_eq!(list.len(), 2);
+        assert!(list.iter().all(|t| t["parent_name"] == "Tasks"));
+        assert!(refine(&d, "Pack", ("Pack the bags", "2027-01-21", "")).await);
+        let sub = read(&d, &sub).await;
+        assert_eq!(text(&sub, urls::NAME), "Pack");
+        assert!(sub.get(DUE_DATE).is_err());
     }
 
     #[tokio::test]

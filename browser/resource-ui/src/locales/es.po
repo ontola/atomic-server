@@ -18542,3 +18542,31 @@ msgstr "Apps y servicios"
 msgid "Search templates, resource types and apps…"
 msgstr "Buscar plantillas, tipos de recurso y apps…"
 
+#. 0: done; 1: total
+#. 0: done; 1: total
+#: ../data-browser/src/components/MyTasks/Subtasks.tsx
+#: src/components/SubtaskCount.tsx
+msgid "{0} of {1} subtasks done"
+msgstr "{0} de {1} subtareas completadas"
+
+#: ../data-browser/src/components/MyTasks/Subtasks.tsx
+#: ../data-browser/src/components/MyTasks/Subtasks.tsx
+msgid "Subtasks"
+msgstr "Subtareas"
+
+#: ../data-browser/src/components/MyTasks/Subtasks.tsx
+#: ../data-browser/src/components/MyTasks/Subtasks.tsx
+msgid "Add subtask"
+msgstr "Añadir subtarea"
+
+#: ../data-browser/src/components/MyTasks/TaskFields.tsx
+msgid "Part of"
+msgstr "Parte de"
+
+#: ../table-page/src/TablePage/DestroyRowsDialog.tsx
+msgid "You have no access to the Trash of this drive. These rows and everything below them, such as subtasks, will be deleted permanently:"
+msgstr "No tienes acceso a la papelera de este drive. Estas filas y todo lo que contienen, como las subtareas, se eliminarán definitivamente:"
+
+#: ../table-page/src/TablePage/helpers/deleteRow.ts
+msgid "This row has items below it, such as subtasks, and you have no access to the Trash of this drive."
+msgstr "Esta fila contiene elementos, como subtareas, y no tienes acceso a la papelera de este drive."

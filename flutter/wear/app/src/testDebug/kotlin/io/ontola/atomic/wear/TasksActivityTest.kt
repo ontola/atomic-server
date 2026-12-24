@@ -72,6 +72,7 @@ class TasksActivityTest {
             val canvas = Canvas(bitmap)
             canvas.clipPath(Path().apply { addCircle(px/2f, px/2f, px/2f, Path.Direction.CW) })
             canvas.drawColor(Color.BLACK)
+            canvas.translate(0f, -root.scrollY.toFloat())
             root.draw(canvas)
             File(dir, "$name.png").outputStream().use {
                 bitmap.compress(Bitmap.CompressFormat.PNG, 100, it)
@@ -151,6 +152,24 @@ class TasksActivityTest {
         assertTrue(labels().contains("2 wachten op je telefoon"))
         render("Lijst", page)
         assertFalse(labels().any { it.contains("telefoon") })
+    }
+
+    @Test fun theCountOfTheSubtasksIsUnderTheTitle() {
+        val subtasks = List(4) { Subtask("$it", "Deel $it", it < 2) }
+        val holiday = Item("h", "Vakantie voorbereiden", LocalDate.now().toString(), repeat = false, subtasks = subtasks)
+        val gym = Item("g", "Sporten", LocalDate.now().toString(), "1/2", true, subtasks, cut = 5, cutDone = 1)
+        for (size in listOf(170, 192, 225)) {
+            render("Lijst-subtaken-$size", Snapshot(3, listOf(holiday, gym, dishes), "me"), size)
+            val row = children(root).first { it.contentDescription?.startsWith("Vakantie voorbereiden, ") == true }.parent.parent as View
+            root.scrollTo(0, (row.top + row.bottom - root.height) / 2)
+            capture("Lijst-subtaken-$size-midden")
+            root.scrollTo(0, 0)
+            // The order of the phone: the subtasks, how far the routine is, the date.
+            assertTrue(labels().contains("Vakantie voorbereiden\n\uFFFC\u00a02/4 · Vandaag"))
+            assertTrue(labels().contains("Sporten\n\uFFFC\u00a03/9 · 1/2 · Vandaag"))
+        }
+        assertEquals("Vakantie voorbereiden afvinken, 2 van 4 subtaken klaar, Vandaag", checkboxes()[0].contentDescription)
+        assertTrue(children(root).any { it.contentDescription == "Sporten, 3 van 9 subtaken klaar, 1/2 · Vandaag" })
     }
 
     @Test fun aFailedCheckIsSaidAboveTheList() {

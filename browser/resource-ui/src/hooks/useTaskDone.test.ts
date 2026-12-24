@@ -1,6 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { taskSchema } from '@tomic/lib';
-import { isTaskRow } from './useTaskDone.js';
+import { isTaskRow, taskSchema } from '@tomic/lib';
 import { SHOWN_ELSEWHERE_PROPS } from '../helpers/hiddenProperties.js';
 
 const props = taskSchema.properties;

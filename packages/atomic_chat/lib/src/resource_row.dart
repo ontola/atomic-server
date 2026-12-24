@@ -187,6 +187,9 @@ class ResourceRow extends StatelessWidget {
   /// The tree level (compact sidebar rows indent by it).
   final int depth;
 
+  /// A finished item: its title is muted and struck through.
+  final bool done;
+
   const ResourceRow({
     super.key,
     this.subject,
@@ -204,6 +207,7 @@ class ResourceRow extends StatelessWidget {
     this.showInitial = false,
     this.label,
     this.depth = 0,
+    this.done = false,
   });
 
   bool get _hasEmoji => emoji != null && emoji!.isNotEmpty;
@@ -250,8 +254,13 @@ class ResourceRow extends StatelessWidget {
     final c = context.appColors;
     // Three levels: the item's title (full text colour), its caption (muted,
     // 4.5:1 or better), under the section header (bold, on a band).
-    final titleColor = selected ? c.mainSelectedFg : c.textPrimary;
     final captionColor = selected ? c.mainSelectedFg : c.textSecondary;
+    final titleColor = done
+        ? captionColor
+        : selected
+            ? c.mainSelectedFg
+            : c.textPrimary;
+    final strike = done ? TextDecoration.lineThrough : null;
     final m = SidebarMetrics.of(context);
     if (m.compact) {
       // Desktop sidebar: one tight line on the shared grid; the caption
@@ -260,7 +269,8 @@ class ResourceRow extends StatelessWidget {
         depth: depth,
         icon: _leading(context),
         title: title,
-        titleStyle: SidebarRow.text(titleColor, m.textSize),
+        titleStyle: SidebarRow.text(titleColor, m.textSize)
+            .copyWith(decoration: strike),
         tooltip: detail,
         trailing: trailing,
         selected: selected,
@@ -282,7 +292,10 @@ class ResourceRow extends StatelessWidget {
           : SizedBox(width: m.iconSlot + 2 * extra, child: leadingAction),
       title: Text(title, maxLines: 1, overflow: TextOverflow.ellipsis),
       titleTextStyle: TextStyle(
-          color: titleColor, fontSize: 15, fontWeight: FontWeight.w400),
+          color: titleColor,
+          fontSize: 15,
+          fontWeight: FontWeight.w400,
+          decoration: strike),
       subtitle: detailWidget ??
           (detail == null || detail!.isEmpty ? null : Text(detail!)),
       subtitleTextStyle: TextStyle(color: captionColor, fontSize: 13),

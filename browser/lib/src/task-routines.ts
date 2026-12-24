@@ -297,15 +297,17 @@ export function routineEntries(
     .sort((a, b) => a.at - b.at);
 }
 
+const dayOf = (e: { at: number }) => localDateKey(new Date(e.at));
+
 /** Closed from the latest check or skip until an interval later, then open and
- * due on that day. `items` are the entries on the day it was last done. */
+ * due on that day. `items` are the entries on the day it was last done, and
+ * `previous` is the latest entry before the current round. */
 function progressFromLast(
   entries: readonly RoutineEntry[],
   plan: RoutinePlan,
   day: string,
 ) {
   const last = entries.at(-1);
-  const dayOf = (e: { at: number }) => localDateKey(new Date(e.at));
   const due = last ? dueAfter(plan.rule, dayOf(last)) : dayOf(plan);
   const closed = !!last && day < due;
   const done = closed && last.kind === 'check';
@@ -317,6 +319,7 @@ function progressFromLast(
     skipped: closed && !done,
     completedAt: done ? last.at : undefined,
     due,
+    previous: closed ? entries.findLast(e => dayOf(e) < dayOf(last)) : last,
   };
 }
 
@@ -551,4 +554,70 @@ export function recordRoutineStatus(
   } else if (!closed) {
     reopenRoutine(resource, agent);
   }
+}
+
+/** A routine's goal and the check-ins of this period. `previous` only for an
+ * interval after the last time. */
+export type RoutineRound = {
+  plan: RoutinePlan;
+  items: readonly RoutineEntry[];
+  previous?: RoutineEntry;
+};
+
+/** Whether a subtask's tick belongs to the round its repeating parent is in.
+ * A round begins with the calendar period or after the latest check-in,
+ * whichever is later. While the parent is done, the round is the one that got
+ * it there, so its ticks stay visible until the parent opens again.
+ *
+ * An interval after the last time has no period: its round begins on the day
+ * the parent opened again, or after the previous time when it was done before
+ * that day. */
+export function tickedThisRound(
+  at: unknown,
+  { plan, items, previous }: RoutineRound,
+  day: string,
+) {
+  if (!validTime(at)) return false;
+
+  if (plan.from === 'last') {
+    if (!previous) return true;
+    const opened = dueAfter(plan.rule, dayOf(previous));
+    const early = items.length > 0 && dayOf(items[0]) < opened;
+
+    return early ? at > previous.at : dayOf({ at }) >= opened;
+  }
+
+  let start = 0;
+  let amount = 0;
+
+  // One person's own check-ins say nothing about a shared subtask.
+  for (const entry of plan.personal ? [] : items) {
+    if (entry.kind !== 'check') continue;
+    amount = Number((amount + entry.amount).toPrecision(12));
+    if (amount >= plan.target) break;
+    start = entry.at;
+  }
+
+  return (
+    at > start &&
+    periodEnd(plan.rule, localDateKey(new Date(at))) ===
+      periodEnd(plan.rule, day)
+  );
+}
+
+/** {@link taskIsDone} for a subtask. `round` is the {@link currentRoutine} of
+ * its parent, if that repeats: a tick then counts for one round. A subtask that
+ * repeats itself follows its own schedule. */
+export function subtaskIsDone(
+  subtask: Resource,
+  round: RoutineRound | undefined,
+  day: string,
+  agent?: string,
+) {
+  return (
+    taskIsDone(subtask, day, agent) &&
+    (!round ||
+      !!frequency(subtask.get(props.repeat)) ||
+      tickedThisRound(subtask.get(props.completedAt), round, day))
+  );
 }

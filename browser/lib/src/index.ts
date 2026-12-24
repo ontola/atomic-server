@@ -435,6 +435,8 @@ export * from './task-routines.js';
 export {
   taskSchema,
   isResourceDone,
+  isTaskRow,
+  isSubtask,
   frequencies,
   frequency,
   periodEnd,

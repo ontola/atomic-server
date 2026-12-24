@@ -18533,3 +18533,31 @@ msgstr "Aplikasi dan layanan"
 msgid "Search templates, resource types and apps…"
 msgstr "Cari templat, jenis sumber daya, dan aplikasi…"
 
+#. 0: done; 1: total
+#. 0: done; 1: total
+#: ../data-browser/src/components/MyTasks/Subtasks.tsx
+#: src/components/SubtaskCount.tsx
+msgid "{0} of {1} subtasks done"
+msgstr "{0} dari {1} subtugas selesai"
+
+#: ../data-browser/src/components/MyTasks/Subtasks.tsx
+#: ../data-browser/src/components/MyTasks/Subtasks.tsx
+msgid "Subtasks"
+msgstr "Subtugas"
+
+#: ../data-browser/src/components/MyTasks/Subtasks.tsx
+#: ../data-browser/src/components/MyTasks/Subtasks.tsx
+msgid "Add subtask"
+msgstr "Tambah subtugas"
+
+#: ../data-browser/src/components/MyTasks/TaskFields.tsx
+msgid "Part of"
+msgstr "Bagian dari"
+
+#: ../table-page/src/TablePage/DestroyRowsDialog.tsx
+msgid "You have no access to the Trash of this drive. These rows and everything below them, such as subtasks, will be deleted permanently:"
+msgstr "Anda tidak memiliki akses ke Sampah drive ini. Baris-baris ini dan semua isinya, seperti subtugas, akan dihapus secara permanen:"
+
+#: ../table-page/src/TablePage/helpers/deleteRow.ts
+msgid "This row has items below it, such as subtasks, and you have no access to the Trash of this drive."
+msgstr "Baris ini memiliki item di bawahnya, seperti subtugas, dan Anda tidak memiliki akses ke Sampah drive ini."

@@ -48,6 +48,8 @@ import { useTaskLink } from './useTaskLink';
 
 import { DueDateChip, shortDueLabel } from '../DueDateChip';
 import { TaskAssignees } from '@tomic/table-page/TablePage/TaskAssignees';
+import { SubtaskCount } from '@tomic/resource-ui/components/SubtaskCount';
+import { Subtasks } from './Subtasks';
 import { TaskGroupCreate } from './TaskGroupCreate';
 import { QuickTask, type CreateTask, useQuickTaskSchedule } from './QuickTask';
 import { TaskActions, TaskDue } from './TaskActions';
@@ -519,6 +521,7 @@ function MyTaskRow({
   assignedDrive?: string;
 }): React.JSX.Element {
   const resource = useResource(subject);
+  const [unfolded, setUnfolded] = useState(false);
   const canWrite = useCanWrite(resource) && !table?.readOnly;
   const { title, linkTo, parent, comment, docItem, path, onGuideClick } =
     useTaskLink(resource);
@@ -563,7 +566,7 @@ function MyTaskRow({
   const hasSource =
     comment || docItem || showSource || driveName || frequencyText;
 
-  return (
+  const row = (
     <IssueRow
       subject={subject}
       model={model}
@@ -621,8 +624,13 @@ function MyTaskRow({
       }
       notice={notice}
       details={
-        me && (
-          <DueDetails>
+        <DueDetails>
+          <SubtaskCount
+            resource={resource}
+            expanded={unfolded}
+            onToggle={() => setUnfolded(!unfolded)}
+          />
+          {me && (
             <TaskDue
               resource={resource}
               me={me}
@@ -633,8 +641,8 @@ function MyTaskRow({
               due={due}
               repeat={plan?.rule}
             />
-          </DueDetails>
-        )
+          )}
+        </DueDetails>
       }
       actions={
         me && (
@@ -659,7 +667,23 @@ function MyTaskRow({
       }
     />
   );
+
+  return (
+    <>
+      {row}
+      {unfolded && (
+        <Unfolded>
+          <Subtasks resource={resource} readOnly={table?.readOnly} />
+        </Unfolded>
+      )}
+    </>
+  );
 }
+
+/** Under the title of the row it belongs to. */
+const Unfolded = styled.li`
+  padding-inline: 2.4rem 0.9rem;
+`;
 
 /** Everything about where the task lives, cut off as one text when narrow. */
 const Source = styled.span`
@@ -689,6 +713,11 @@ const DueDetails = styled.span`
 
   ${NARROW_TASK_ROW} {
     ${shortDueLabel}
+
+    /* It has no padding here to make up for. */
+    [data-testid='subtask-count'] {
+      margin-inline-start: 0;
+    }
 
     [data-check-ins='none'],
     [data-check-ins] svg {

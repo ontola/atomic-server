@@ -4,6 +4,9 @@ This changelog covers all five packages, as they are (for now) updated as a whol
 
 ## UNRELEASED
 
+- Deleting rows in a table moves them to the Trash, with everything below them, such as subtasks, and undo puts them back in place at once. Before, undo brought back only the row itself. If you may not use the Trash of the drive, a row with something below it is deleted only after you confirm that it is permanent.
+- Tasks can have subtasks. Add them on the task's own page or in its open row, tick, assign and reorder them there; My tasks, the Task list view, the board and the table show how many are done, and in the two lists that count unfolds them. Subtasks of a repeating task start over each round, and closing a task takes its open subtasks out of My tasks.
+
 - Sign in with Microsoft (work and school accounts), where the account service offers it.
 - `@tomic/lib`: `store.disconnect(false)` closes the connection without remembering it, so a next store on the same origin still connects.
 

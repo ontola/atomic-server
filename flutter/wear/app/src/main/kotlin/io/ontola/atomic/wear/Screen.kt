@@ -3,6 +3,7 @@ package io.ontola.atomic.wear
 import android.app.Activity
 import android.graphics.Color
 import android.graphics.drawable.GradientDrawable
+import android.graphics.drawable.InsetDrawable
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
@@ -48,6 +49,10 @@ abstract class Screen : Activity() {
         }
         setContentView(ScrollView(this).apply {
             setBackgroundColor(Color.BLACK)
+            // The crown scrolls what has the focus.
+            isFocusableInTouchMode = true
+            defaultFocusHighlightEnabled = false
+            requestFocus()
             addView(column)
         })
     }
@@ -113,6 +118,13 @@ abstract class Screen : Activity() {
     protected fun surface(color: Int = Look.surface) = GradientDrawable().apply {
         cornerRadius = Look.CORNER_DP * resources.displayMetrics.density
         setColor(color)
+    }
+
+    /** The checkbox, centred inside its own 48 dp hit target. */
+    protected fun circle(): InsetDrawable {
+        val icon = getDrawable(R.drawable.task_check)!!
+        val inset = (dp(48) - icon.intrinsicWidth) / 2
+        return InsetDrawable(icon, inset, 0, inset, 0)
     }
 
     protected fun rowParams() = LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(5) }

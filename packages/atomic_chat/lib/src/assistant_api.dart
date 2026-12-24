@@ -88,6 +88,9 @@ abstract class AssistantApi {
   /// Marks [subject] done (or open again), as the web app's My tasks does.
   Future<void> setTaskDone(String subject, bool done) async {}
 
+  /// Adds a subtask named [title] at the end of the task [parent].
+  Future<void> addSubtask(String parent, String title) async {}
+
   /// Moves the due date (`YYYY-MM-DD`, '' for none) of [subject] when it is
   /// still [from]. False when nothing was written: someone else moved it.
   Future<bool> snoozeTask(String subject,

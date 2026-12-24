@@ -90,6 +90,10 @@ abstract class AtomicStore implements RustOpaqueInterface {
   /// Remember a paired device. A non-empty `name` renames a known one.
   void addKnownPeer({required String nodeId, required String name});
 
+  /// Adds a subtask named `title` at the end of the task `parent` and returns
+  /// its subject. Synced like any other edit.
+  Future<String> addSubtask({required String parent, required String title});
+
   /// Adds a task that was said on a watch at `at` (ms) to the person's own
   /// drive. `id` names it, so it is added once. False when it was there
   /// already, an error when it can't be added yet.
@@ -337,8 +341,8 @@ abstract class AtomicStore implements RustOpaqueInterface {
   /// device's agent, in every drive on this device, by due date (none last)
   /// then oldest first, as the web app's My tasks lists them. JSON
   /// `[{subject, title, class_name, class_url, status, due, repeat,
-  /// created_at, open, drive, drive_name, parent_name, emoji?, icon_file?,
-  /// image_url?}]`.
+  /// created_at, open, drive, drive_name, parent_name, subtasks, emoji?,
+  /// icon_file?, image_url?}]`, with `subtasks` as `[{subject, title, done}]`.
   /// Empty without an agent.
   Future<String> listMyTasks();
 
@@ -555,6 +559,10 @@ abstract class AtomicStore implements RustOpaqueInterface {
 
   /// Remove entry `id`.
   Future<void> removeLogEntry({required String id});
+
+  /// Opens a task again for a tap at `at` (ms) on a watch. False, and nothing
+  /// written, when it is open or was done after that.
+  Future<bool> reopenTask({required String subject, required PlatformInt64 at});
 
   /// The emojis of `subjects` as JSON `{subject: emoji}`, only for those that
   /// have one. For rows that do not carry their icon themselves (the activity

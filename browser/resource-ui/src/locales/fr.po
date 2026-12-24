@@ -18542,3 +18542,31 @@ msgstr "Apps et services"
 msgid "Search templates, resource types and apps…"
 msgstr "Rechercher des modèles, types de ressources et apps…"
 
+#. 0: done; 1: total
+#. 0: done; 1: total
+#: ../data-browser/src/components/MyTasks/Subtasks.tsx
+#: src/components/SubtaskCount.tsx
+msgid "{0} of {1} subtasks done"
+msgstr "{0} sous-tâches terminées sur {1}"
+
+#: ../data-browser/src/components/MyTasks/Subtasks.tsx
+#: ../data-browser/src/components/MyTasks/Subtasks.tsx
+msgid "Subtasks"
+msgstr "Sous-tâches"
+
+#: ../data-browser/src/components/MyTasks/Subtasks.tsx
+#: ../data-browser/src/components/MyTasks/Subtasks.tsx
+msgid "Add subtask"
+msgstr "Ajouter une sous-tâche"
+
+#: ../data-browser/src/components/MyTasks/TaskFields.tsx
+msgid "Part of"
+msgstr "Fait partie de"
+
+#: ../table-page/src/TablePage/DestroyRowsDialog.tsx
+msgid "You have no access to the Trash of this drive. These rows and everything below them, such as subtasks, will be deleted permanently:"
+msgstr "Vous n'avez pas accès à la corbeille de ce drive. Ces lignes et tout ce qu'elles contiennent, comme les sous-tâches, seront supprimées définitivement :"
+
+#: ../table-page/src/TablePage/helpers/deleteRow.ts
+msgid "This row has items below it, such as subtasks, and you have no access to the Trash of this drive."
+msgstr "Cette ligne contient des éléments, comme des sous-tâches, et vous n'avez pas accès à la corbeille de ce drive."

@@ -85,6 +85,10 @@ void main() {
           tasks = [...tasks.where((t) => t.subject != subject)];
           return true;
         },
+        reopen: (subject, at) async {
+          calls.add('reopen $subject ${now.millisecondsSinceEpoch - at}');
+          return true;
+        },
         snooze: (subject, from, to) async {
           calls.add('snooze $subject $from > $to');
           return true;
@@ -171,6 +175,72 @@ void main() {
       'remove third',
       'remove fourth',
     ]);
+  });
+
+  test('ticks and unticks of a subtask are applied in tap order', () async {
+    tap('three', 'sub', ago: 10, more: {'action': 'done', 'date': ''});
+    tap('one', 'sub', ago: 30);
+    tap('two', 'sub', ago: 20, more: {'action': 'reopen', 'date': ''});
+    await watch.sync();
+    expect(calls, [
+      'check sub uuid-one 30',
+      'reopen sub 20',
+      'check sub uuid-three 10',
+      'publish',
+      'flush',
+      'remove one',
+      'remove two',
+      'remove three',
+    ]);
+  });
+
+  TaskItem withSubtasks(String subject, int count, {String title = 'Part'}) =>
+      AssistantJson.parseTasks(jsonEncode([
+        {
+          'subject': subject,
+          'title': subject,
+          'subtasks': [
+            for (var i = 0; i < count; i++)
+              {
+                'subject': 'did:ad:${'$i'.padLeft(88, 'x')}',
+                'title': '$title $i',
+                'done': i.isEven,
+              }
+          ],
+        }
+      ])).single;
+  List<Map<String, dynamic>> rowsOf(String list) =>
+      ((jsonDecode(list) as Map)['rows'] as List).cast();
+
+  test('a row has its subtasks, and says how many more there are', () {
+    final rows = rowsOf(WatchTasks.listJson(
+        'me', [withSubtasks('a', 2), _task('b'), withSubtasks('c', 25)]));
+    expect(rows[0]['subtasks'], [
+      {'id': 'did:ad:${'0'.padLeft(88, 'x')}', 'title': 'Part 0', 'done': true},
+      {
+        'id': 'did:ad:${'1'.padLeft(88, 'x')}',
+        'title': 'Part 1',
+        'done': false
+      },
+    ]);
+    expect(rows[0], isNot(contains('cut')));
+    expect(rows[1], isNot(contains('subtasks')));
+    expect(rows[2]['subtasks'], hasLength(20));
+    expect([rows[2]['cut'], rows[2]['cutDone']], [5, 3]);
+  });
+
+  test('subtasks push no task off the list, and it still fits', () {
+    final many = [
+      for (var i = 0; i < 200; i++) withSubtasks('$i', 50, title: '漢' * 120)
+    ];
+    final list = WatchTasks.listJson('me', many);
+    expect(utf8.encode(list).length, inInclusiveRange(80 * 1000, 100 * 1000));
+    final rows = rowsOf(list);
+    expect(rows, hasLength(200));
+    // The first tasks get the room; the rest still know their count.
+    expect(rows.first['subtasks'], hasLength(20));
+    expect(rows.last['subtasks'], isEmpty);
+    expect([rows.last['cut'], rows.last['cutDone']], [50, 25]);
   });
 
   test('the watch learns which tasks repeat, and not to put off practice', () {

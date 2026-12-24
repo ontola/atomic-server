@@ -82,6 +82,9 @@ class AtomicAssistantApi extends AssistantApi {
   Future<void> setTaskDone(String subject, bool done) =>
       AtomicClient.setTaskDone(subject, done);
   @override
+  Future<void> addSubtask(String parent, String title) =>
+      AtomicClient.addSubtask(parent, title);
+  @override
   Future<bool> snoozeTask(String subject,
           {required String from, required String to}) =>
       AtomicClient.snoozeTask(subject, from, to);
