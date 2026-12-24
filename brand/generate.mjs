@@ -149,16 +149,23 @@ function renderMacIconPng(markPath, size, outPath) {
 
 /**
  * macOS menu bar icon: a template image, of which macOS only uses the alpha
- * channel. The mono mark covers 62 x 67 of its 100 x 100 canvas, so the viewBox
- * is cropped around it. The rest of the margin makes it 16 pt high in the 18 pt
- * image, like its neighbours.
+ * channel. It is the Place mark without its tile, so the fade of the trail stays
+ * and the orb is solid. The viewBox is cropped around the mark, with a margin
+ * that makes it 16 pt high in the 18 pt image, like its neighbours.
  */
-const TRAY_VIEW_BOX = '12.5 12 75 75';
+const TRAY_VIEW_BOX = '13.5 13.5 73 73';
 
 function renderTrayTemplate(markPath, size, outPath) {
-  const cropped = path.join(TMP, `tray-${path.basename(markPath)}`);
-  writeFileSync(cropped, readFileSync(markPath, 'utf8').replace(/viewBox="[^"]*"/, `viewBox="${TRAY_VIEW_BOX}"`));
-  execFileSync('rsvg-convert', ['-w', String(size), '-h', String(size), cropped, '-o', outPath]);
+  const template = path.join(TMP, `tray-${path.basename(markPath)}`);
+  writeFileSync(
+    template,
+    readFileSync(markPath, 'utf8')
+      .replace(/viewBox="[^"]*"/, `viewBox="${TRAY_VIEW_BOX}"`)
+      .replace(/<rect [^>]*\/>/, '')
+      .replaceAll('"#fff"', '"#000"')
+      .replace('url(#placeInsideOrb)', '#000'),
+  );
+  execFileSync('rsvg-convert', ['-w', String(size), '-h', String(size), template, '-o', outPath]);
 }
 
 function renderIcns(markPath, outPath) {
@@ -244,7 +251,7 @@ const TARGETS = [
       png('Square310x310Logo.png', 310),
       { kind: 'ico', to: 'icon.ico' },
       { kind: 'icns', to: 'icon.icns' },
-      { kind: 'trayTemplate', to: 'tray-template.png', size: 44, mark: 'atomicMono' },
+      { kind: 'trayTemplate', to: 'tray-template.png', size: 44, mark: 'place' },
     ],
   },
   {
