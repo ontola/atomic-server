@@ -241,7 +241,7 @@ withdrawn. Without a connection it throws a `StoreException` of kind
 
 **`InMemoryBackend` differs on purpose:** it matches title, `description` and
 `textContent` with `SearchQuery`: each word as a case-insensitive
-**substring**, all scored 1. No typos, ranking, Trash or document bodies. Scope, `isA`,
+**substring**, a hit in the title first. No typos, ranking, Trash or document bodies. Scope, `isA`,
 `title`, `className` and `drive` behave as above. Use it to test your code
 path, not your relevance.
 

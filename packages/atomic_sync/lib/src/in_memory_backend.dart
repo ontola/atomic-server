@@ -25,7 +25,8 @@ import 'value.dart';
 /// the nearest ancestor that is a Drive and [SearchResult.className] the name
 /// of the first class. It differs from the real backend in matching (title
 /// (title, description and `textContent` with [SearchQuery]; the real index
-/// ranks, tolerates typos and indexes document bodies),
+/// ranks, tolerates typos and indexes document bodies; here a hit in the title
+/// comes first),
 /// in ignoring the Trash, in having no agent, signatures, sync or
 /// permissions, and in leaving the order of [childSubjects] to insertion
 /// order.
@@ -249,10 +250,13 @@ class InMemoryBackend
         title: title,
         className: classes.isEmpty ? '' : _className(classes.first),
         drive: _driveOf(e.key),
-        score: 1,
+        score: words.matches(title) ? 2 : 1,
       ));
     }
-    return hits.take(limit).toList();
+    return [
+      ...hits.where((h) => h.score == 2),
+      ...hits.where((h) => h.score == 1),
+    ].take(limit).toList();
   }
 
   static List<String> _classes(Map<String, Value> props) =>
