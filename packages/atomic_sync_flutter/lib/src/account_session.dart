@@ -2,6 +2,8 @@ import 'package:atomic_sync_ui/atomic_sync_ui.dart' as ui;
 import 'package:flutter/foundation.dart' show debugPrint;
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 
+import 'agent_secrets.dart' show keepOnError;
+
 /// Keeps the linked account's session in the OS keychain / keystore
 /// (`flutter_secure_storage`), never in preferences. If the keychain will not
 /// take it, the session lives in memory for this run.
@@ -11,7 +13,8 @@ import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 class SecureAccountSessionStore implements ui.AtomicAccountSessionStore {
   SecureAccountSessionStore(
       {FlutterSecureStorage? storage, this.key = 'atomic_account_session'})
-      : _storage = storage ?? const FlutterSecureStorage();
+      : _storage =
+            storage ?? const FlutterSecureStorage(aOptions: keepOnError);
 
   final FlutterSecureStorage _storage;
   final String key;
