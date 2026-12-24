@@ -98,46 +98,47 @@ void main() {
     ResourceView.serverFactory = () async => throw 'no server in a test';
   });
 
-  testWidgets('the Home button is a house, filled on the home', (tester) async {
+  testWidgets('the first button is a menu, marked on the home', (tester) async {
     await tester.pumpWidget(
         _shell(_BarApi(), profile: (_) => const Scaffold(body: Text('Me'))));
     await tester.pumpAndSettle();
-    expect(find.byIcon(Icons.home), findsOneWidget);
-    expect(find.byIcon(Icons.home_outlined), findsNothing);
+    expect(find.byIcon(Icons.menu), findsOneWidget);
+    expect(_current('Menu'), isTrue);
     await tester.tap(find.byTooltip('Profile'));
     await tester.pump(const Duration(milliseconds: 600));
-    expect(find.byIcon(Icons.home_outlined), findsOneWidget);
+    expect(find.byIcon(Icons.menu), findsOneWidget);
+    expect(_current('Menu'), isFalse);
   });
 
-  testWidgets('Home works while the drive list fills the sidebar',
+  testWidgets('Menu works while the drive list fills the sidebar',
       (tester) async {
     await tester.pumpWidget(_shell(_BarApi()));
     await tester.pumpAndSettle();
-    expect(_current('Home'), isTrue);
+    expect(_current('Menu'), isTrue);
     await tester.tap(find.byKey(const Key('current-drive-switch')));
     await tester.pumpAndSettle();
     expect(find.byKey(const Key('drive-switcher')), findsOneWidget);
-    // The list is not the home: Home is not "current" and goes back to it.
-    expect(_current('Home'), isFalse);
-    await tester.tap(find.byTooltip('Home'));
+    // The list is not the home: Menu is not "current" and goes back to it.
+    expect(_current('Menu'), isFalse);
+    await tester.tap(find.byTooltip('Menu'));
     await tester.pumpAndSettle();
     expect(find.byKey(const Key('drive-switcher')), findsNothing);
-    expect(_current('Home'), isTrue);
+    expect(_current('Menu'), isTrue);
     expect(_controller(tester).driveSwitcher.value, isFalse);
   });
 
-  testWidgets('on Home a tap on Home opens the sections, as a hold does',
+  testWidgets('on the home a tap on Menu opens the sections, as a hold does',
       (tester) async {
     await tester.pumpWidget(_shell(_BarApi()));
     await tester.pumpAndSettle();
-    expect(_current('Home'), isTrue);
+    expect(_current('Menu'), isTrue);
     final title = find.text(HomeSection.values.last.title);
     final before = title.evaluate().length;
-    await tester.tap(find.byTooltip('Home'));
+    await tester.tap(find.byTooltip('Menu'));
     await tester.pumpAndSettle();
     // The sections card: every section once more.
     expect(title.evaluate().length, before + 1);
-    expect(_current('Home'), isTrue);
+    expect(_current('Menu'), isTrue);
   });
 
   testWidgets('the bar has no Settings button: the user panel holds it',
@@ -180,7 +181,7 @@ void main() {
           findsNothing);
       final width = tester.getSize(bar).width;
       expectEqualSlots(
-          centers(tester, ['Home', 'Search', 'New', 'Profile']), width, 4);
+          centers(tester, ['Menu', 'Search', 'New', 'Profile']), width, 4);
     });
 
     testWidgets('a page\'s menu is not in the bar: still four slots',
@@ -194,7 +195,7 @@ void main() {
       final bar = find.byType(AppBottomBar);
       expect(find.descendant(of: bar, matching: find.byTooltip('More')),
           findsNothing);
-      expectEqualSlots(centers(tester, ['Home', 'Search', 'New', 'Profile']),
+      expectEqualSlots(centers(tester, ['Menu', 'Search', 'New', 'Profile']),
           tester.getSize(bar).width, 4);
     });
   });
@@ -206,7 +207,7 @@ void main() {
       addTearDown(tester.view.reset);
     }
 
-    testWidgets('the bar next to the list has no More button, only five',
+    testWidgets('the bar next to the list has no More button',
         (tester) async {
       wide(tester);
       await tester.pumpWidget(_shell(_BarApi()));
@@ -731,12 +732,12 @@ void main() {
       await tester
           .pumpWidget(_shell(_BarApi(), profile: (_) => const Text('Me')));
       await tester.pumpAndSettle();
-      expect(_current('Home'), isTrue);
+      expect(_current('Menu'), isTrue);
 
       await tester.tap(find.byTooltip('Search'));
       await tester.pumpAndSettle();
       expect(_current('Search'), isTrue);
-      expect(_current('Home'), isFalse);
+      expect(_current('Menu'), isFalse);
 
       await tapNewChat(tester);
       await tester.pumpAndSettle();
@@ -748,9 +749,9 @@ void main() {
       expect(_current('Profile'), isTrue);
       expect(_controller(tester).topKind, ShellPage.profile);
 
-      await tester.tap(find.byTooltip('Home'));
+      await tester.tap(find.byTooltip('Menu'));
       await tester.pumpAndSettle();
-      expect(_current('Home'), isTrue);
+      expect(_current('Menu'), isTrue);
       expect(find.byType(ResourceView), findsNothing);
     });
 

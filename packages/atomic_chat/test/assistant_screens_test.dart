@@ -3006,7 +3006,7 @@ void main() {
           reason: 'no half-way layout: $seen');
     });
 
-    testWidgets('Home goes back to the home screen from any page',
+    testWidgets('Menu goes back to the home screen from any page',
         (tester) async {
       await tester.pumpWidget(
           shellApp(ChatsScreen(drive: 'did:ad:drive', api: FakeApi())));
@@ -3014,10 +3014,10 @@ void main() {
       await tapNewChat(tester);
       await tester.pumpAndSettle();
       expect(find.byType(ChatScreen), findsOneWidget);
-      // Home sits first in the row.
-      expect(tester.getCenter(find.byTooltip('Home')).dx,
+      // Menu sits first in the row.
+      expect(tester.getCenter(find.byTooltip('Menu')).dx,
           lessThan(tester.getCenter(find.byTooltip('Search')).dx));
-      await tester.tap(find.byTooltip('Home'));
+      await tester.tap(find.byTooltip('Menu'));
       await tester.pumpAndSettle();
       expect(find.byType(ChatScreen), findsNothing);
       expect(find.byType(ChatsScreen), findsOneWidget);
