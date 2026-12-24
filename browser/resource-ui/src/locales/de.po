@@ -5139,7 +5139,7 @@ msgstr "Dieser Code ist abgelaufen. Beginne erneut, wenn du bereit bist."
 msgid "Connect your {0} account"
 msgstr "Dein {0}-Konto verbinden"
 
-#. 0: ' '; 0.0: hostOf(portalUrl); 1: ' '
+#. 0: ' '; 0.0: serverLabel(portalUrl); 1: ' '
 #: ../data-browser/src/components/Vault/LinkProviderPanel.tsx
 msgid "Open{0} <0>{0}/link</0>{1} on a device where you are signed in, and enter this code."
 msgstr "Öffne{0} <0>{0}/link</0>{1} auf einem Gerät, auf dem du angemeldet bist, und gib diesen Code ein."
@@ -18207,10 +18207,6 @@ msgstr "Apps und Schlüssel"
 msgid "Can add"
 msgstr "Darf hinzufügen"
 
-#: ../data-browser/src/views/Canvas/history-helpers.ts
-msgid "QuotaExceededError"
-msgstr "QuotaExceededError"
-
 #. 0: ' '
 #: ../data-browser/src/components/CreateKeyDialog.tsx
 msgid "The name could not be saved. Your list calls this key{0} <0/>."
@@ -18326,3 +18322,8 @@ msgstr "Blockierung von {0} aufheben"
 #: ../data-browser/src/views/ChatRoom/commentPeople.tsx
 msgid "Block {0}"
 msgstr "{0} blockieren"
+
+#. 0: providerName(portalUrl)
+#: ../data-browser/src/views/getting-started/AccountSignInPanel.tsx
+msgid "Sign in with {0}"
+msgstr "Mit {0} anmelden"

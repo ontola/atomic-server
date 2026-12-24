@@ -4,6 +4,7 @@ This changelog covers all five packages, as they are (for now) updated as a whol
 
 ## UNRELEASED
 
+- In the desktop and Android apps and on a self-hosted server, signing in to your account is an email field, or one button, **Sign in with atomic.place**, instead of a button for each option that all opened the browser. You choose a passkey, Google or another way there. Both also work for a new account. **Sign in with secret** stays inside the app.
 - The menu of someone else's comment has **Report comment**, where the app can send feedback: you see what is sent and it goes to the Atomic team only when you press Send. The actions of a message are always visible on a touch screen.
 
 - **Create key** makes a separate key for a script or service, such as a GitHub Action, with rights on one folder or drive: read only, read and add, or read and edit. Its secret is shown once. It is in the account settings, where "Connected apps" is now called **Apps and keys**, and in the share dialog. Revoke also takes away the right to add, and keeps going when a key has more than 500 items. A key or app leaves the list by itself once, for every place it was given, a server that holds the place confirms it. Otherwise it stays with the reason, and you can remove it from the list yourself.

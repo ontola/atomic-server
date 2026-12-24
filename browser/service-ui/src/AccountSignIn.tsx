@@ -185,16 +185,14 @@ export const ACCOUNT_SIGN_IN_COPY: Record<'en' | 'nl', AccountSignInCopy> = {
 };
 
 export function AccountSignIn({
-  googleHref,
-  onGoogle,
+  googleHref = null,
   appleHref = null,
-  onApple,
   githubHref = null,
-  onGitHub,
+  signInWith,
   onSecret,
   secretSignUp,
   onPasskey,
-  passkeySupported = true,
+  passkeySupported = !!onPasskey,
   email,
   onEmailChange,
   onSubmitEmail,
@@ -211,16 +209,14 @@ export function AccountSignIn({
 }: {
   /** Where the Google option goes; `null` when the account service has
    * no Google client, which is the same answer on every screen. */
-  googleHref: string | null;
-  /** Instead of `googleHref`, for a host that has to do something first
-   * (the desktop apps open Google in the system browser). */
-  onGoogle?: () => void;
+  googleHref?: string | null;
   /** The Apple option, as `googleHref`. */
   appleHref?: string | null;
-  onApple?: () => void;
   /** The GitHub option, as `googleHref`. */
   githubHref?: string | null;
-  onGitHub?: () => void;
+  /** One button for every way in the account service has, for a host that
+   * cannot finish them itself (the apps open the system browser). */
+  signInWith?: { label: string; onPress: () => void };
   /** Sign in with the Atomic secret the person pastes. The host proves it
    * (it never leaves the device) and reports failures through `notice`.
    * Left out, the option is not shown: a host with its own secret field. */
@@ -237,7 +233,7 @@ export function AccountSignIn({
     /** Back out of that step. */
     dismiss?: () => void;
   };
-  onPasskey: () => void;
+  onPasskey?: () => void;
   passkeySupported?: boolean;
   email: string;
   onEmailChange: (email: string) => void;
@@ -314,11 +310,9 @@ export function AccountSignIn({
           passkey and has no providers would leave it hanging. */}
       {passkeySupported ||
       googleHref ||
-      onGoogle ||
       appleHref ||
-      onApple ||
       githubHref ||
-      onGitHub ||
+      signInWith ||
       onSecret ? (
         <p className='atomic-signin-or' aria-hidden='true'>
           <span>{copy.or}</span>
@@ -339,7 +333,6 @@ export function AccountSignIn({
       <div className='atomic-signin-row'>
         <ProviderOption
           href={googleHref}
-          onPress={onGoogle}
           busy={busy}
           test='google-sign-in'
           mark={<GoogleMark />}
@@ -347,7 +340,6 @@ export function AccountSignIn({
         />
         <ProviderOption
           href={appleHref}
-          onPress={onApple}
           busy={busy}
           test='apple-sign-in'
           mark={<AppleMark />}
@@ -355,13 +347,23 @@ export function AccountSignIn({
         />
         <ProviderOption
           href={githubHref}
-          onPress={onGitHub}
           busy={busy}
           test='github-sign-in'
           mark={<GitHubMark />}
           label={copy.github}
         />
       </div>
+      {signInWith ? (
+        <button
+          type='button'
+          className='atomic-signin-option'
+          disabled={busy}
+          onClick={signInWith.onPress}
+          data-test='browser-sign-in'
+        >
+          {signInWith.label}
+        </button>
+      ) : null}
       {onSecret && !secretOpen ? (
         <button
           type='button'
@@ -558,54 +560,35 @@ function SecretCreated({
   );
 }
 
-/** One sign-in provider option: a link, a button when the host has to do
- * something first, or nothing when the account service does not offer it. */
+/** One sign-in provider option: a link, or nothing when the account service
+ * does not offer it. */
 function ProviderOption({
   href,
-  onPress,
   busy,
   test,
   mark,
   label,
 }: {
   href: string | null;
-  onPress?: () => void;
   busy: boolean;
   test: string;
   mark: ReactNode;
   label: string;
 }) {
-  if (href) {
-    return (
-      <a
-        className='atomic-signin-option'
-        href={href}
-        aria-disabled={busy || undefined}
-        onClick={e => busy && e.preventDefault()}
-        data-test={test}
-      >
-        {mark}
-        <span>{label}</span>
-      </a>
-    );
-  }
+  if (!href) return null;
 
-  if (onPress) {
-    return (
-      <button
-        type='button'
-        className='atomic-signin-option'
-        disabled={busy}
-        onClick={onPress}
-        data-test={test}
-      >
-        {mark}
-        <span>{label}</span>
-      </button>
-    );
-  }
-
-  return null;
+  return (
+    <a
+      className='atomic-signin-option'
+      href={href}
+      aria-disabled={busy || undefined}
+      onClick={e => busy && e.preventDefault()}
+      data-test={test}
+    >
+      {mark}
+      <span>{label}</span>
+    </a>
+  );
 }
 
 // Google's "G", in its four brand colours, as their sign-in guidelines ask.

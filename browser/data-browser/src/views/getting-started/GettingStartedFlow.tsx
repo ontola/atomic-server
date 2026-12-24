@@ -616,8 +616,8 @@ export function GettingStartedFlow({
   /**
    * The account's own ways in, above the passkey, code and secret: while the
    * account is unlocking the identity by itself, say so; where there is no
-   * session, or it is too old to unlock with, offer the same sign-in options
-   * as the portal (the shared `AccountSignIn`), which end back here signed in.
+   * session, or it is too old to unlock with, offer the account's sign-in,
+   * which ends back here signed in.
    */
   // Signed in to an account that has no backup, on a device without the
   // identity: the identity only exists where the account was created.
@@ -643,8 +643,6 @@ export function GettingStartedFlow({
       disabled: loading,
       onSignedIn: () => setRestoreAttempt(n => n + 1),
       initialEmail: restore.phase === 'ready' ? restore.email : undefined,
-      hidePasskey: restoreUnlock.hasPasskey,
-      hideInfo: true,
     };
 
     return (
@@ -654,10 +652,12 @@ export function GettingStartedFlow({
             Sign in again to open your account on this device.
           </Subtitle>
         ) : null}
-        {/* The same options either way; an app that cannot hold the
-            account cookie finishes each one in the system browser. */}
         {canHoldProviderCookie(knownPortalUrl) ? (
-          <AccountSignInPanel {...panelProps} />
+          <AccountSignInPanel
+            {...panelProps}
+            hidePasskey={restoreUnlock.hasPasskey}
+            hideInfo
+          />
         ) : (
           <AccountSignInViaBrowser {...panelProps} />
         )}
