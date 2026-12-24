@@ -275,9 +275,11 @@ function AppFrameSession({
 
     let cancelled = false;
 
-    // No node holds an unhosted drive either, so its apps run from the
-    // source this device has.
-    if (store.noServer || store.isUnhostedDrive(drive)) {
+    // A drive app's source is an ordinary property that this device already
+    // has, so it runs from there: asking the server would download it again
+    // on every visit. A packaged one's code comes from the server, except on
+    // a drive that no server holds.
+    if (entrypoint !== app || store.noServer || store.isUnhostedDrive(drive)) {
       // An Installation's code is on its Release, a drive app's on its script.
       (entrypoint === app
         ? deviceReleaseSource(store, app)

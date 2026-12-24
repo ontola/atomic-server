@@ -260,7 +260,7 @@ Plugins written before `store` use `new RPCClient()` with `getPageContext`, `get
 
 ## App frames
 
-A drive app's view (an app made with `createApp`, or an Installation's app) gets a `store` from `/plugin-ui?format=client` instead of an `RPCClient`. It speaks the same versioned wire protocol (`atomic.view.request` / `atomic.view.response`, the `ViewOperation`s in `@tomic/plugin`). Besides the shared `store` calls above, it has these:
+A drive app's view (an app made with `createApp`, or an Installation's app) runs from the source in the drive and gets a `store` from the page (`viewClient.js`, also at `/plugin-ui?format=client`) instead of an `RPCClient`. It speaks the same versioned wire protocol (`atomic.view.request` / `atomic.view.response`, the `ViewOperation`s in `@tomic/plugin`). Besides the shared `store` calls above, it has these:
 
 #### `store.getMany(subjects): Promise<Array<Resource | { subject, error }>>`
 

@@ -31,7 +31,7 @@ const bridges = vi.hoisted(() => {
   globalThis.Uint8Array = Object.getPrototypeOf(Buffer.prototype)
     .constructor as typeof Uint8Array;
 
-  return { started: 0 };
+  return { started: 0, sourceRead: false };
 });
 
 vi.mock('@helpers/extensions/FrameBridge', () => ({
@@ -47,6 +47,11 @@ vi.mock('@helpers/extensions/FrameBridge', () => ({
 vi.mock('@tomic/lib', async importOriginal => ({
   ...(await importOriginal<typeof import('@tomic/lib')>()),
   readSchema: async () => ({ properties: { entrypoint: 'urn:entrypoint' } }),
+  appSourceOf: async () => {
+    bridges.sourceRead = true;
+
+    return 'export function view() {}';
+  },
 }));
 
 interface Person {
@@ -119,6 +124,7 @@ const fetched: string[] = [];
 
 beforeEach(async () => {
   bridges.started = 0;
+  bridges.sourceRead = false;
   fetched.length = 0;
   localStorage.clear();
   store = new Store({ serverUrl: 'http://localhost:9883' });
@@ -202,13 +208,17 @@ function expectAsks() {
   expect(button()).toBeDefined();
   expect(frame()).toBeNull();
   expect(fetched).toEqual([]);
+  expect(bridges.sourceRead).toBe(false);
   expect(bridges.started).toBe(0);
 }
 
 function expectRuns() {
   expect(button()).toBeUndefined();
-  expect(frame()?.getAttribute('src')).toContain('/plugin-ui?');
-  expect(fetched).toContain('/plugin-view-token');
+  // From the source on this device, not downloaded from the server again.
+  expect(frame()?.getAttribute('src')).toBeTruthy();
+  expect(frame()?.getAttribute('src')).not.toContain('/plugin-ui');
+  expect(bridges.sourceRead).toBe(true);
+  expect(fetched).not.toContain('/plugin-view-token');
   expect(bridges.started).toBeGreaterThan(0);
 }
 
