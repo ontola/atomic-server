@@ -7,7 +7,7 @@
  * in sync with `lib/defaults/conversations.json` by hand until it is published.
  * -------------------------------- */
 
-import type { OntologyBaseObject, BaseProps } from '../index.js';
+import type { OntologyBaseObject, BaseProps, JSONValue } from '../index.js';
 
 export const conversations = {
   classes: {
@@ -21,6 +21,7 @@ export const conversations = {
     conversationKeys: 'https://atomicdata.dev/properties/conversationKeys',
     sealed: 'https://atomicdata.dev/properties/sealed',
     conversations: 'https://atomicdata.dev/properties/conversations',
+    blockedAgents: 'https://atomicdata.dev/properties/blockedAgents',
   },
   __classDefs: {
     ['https://atomicdata.dev/classes/Conversation']: [
@@ -63,6 +64,7 @@ declare module '../index.js' {
     [conversations.properties.conversationKeys]: string;
     [conversations.properties.sealed]: string;
     [conversations.properties.conversations]: string[];
+    [conversations.properties.blockedAgents]: JSONValue;
   }
 
   interface PropSubjectToNameMapping {
@@ -71,5 +73,6 @@ declare module '../index.js' {
     [conversations.properties.conversationKeys]: 'conversationKeys';
     [conversations.properties.sealed]: 'sealed';
     [conversations.properties.conversations]: 'conversations';
+    [conversations.properties.blockedAgents]: 'blockedAgents';
   }
 }

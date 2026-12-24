@@ -90,6 +90,10 @@ abstract class AtomicStore implements RustOpaqueInterface {
   Future<String> appendChatEntry(
       {required String chat, required String role, required String partsJson});
 
+  /// Block `agent`: their DMs, messages and notifications are hidden on every
+  /// device of this person. Nobody else can see it.
+  Future<void> blockPerson({required String agent});
+
   /// Close this handle's session. Writes wait in the outbox for the next
   /// [`AtomicStore::open_ws_sync`].
   Future<void> closeWsSync();
@@ -236,6 +240,10 @@ abstract class AtomicStore implements RustOpaqueInterface {
   /// (`last_activity` in ms, 0 when empty). A page shorter than `limit` is the
   /// last. Read from the recents index, not rebuilt from the chats' pages.
   Future<String> listAiChats({required int limit, required int offset});
+
+  /// The people this person blocked, newest first, as JSON `[{subject, name,
+  /// blocked_at, picture?}]`. Read from the local store.
+  Future<String> listBlockedPeople();
 
   /// The children of `parent` in the web sidebar's order, as JSON `{total,
   /// children: [{subject, title, class_name, expandable, emoji?, icon_file?,
@@ -398,8 +406,8 @@ abstract class AtomicStore implements RustOpaqueInterface {
 
   /// The comments about `about` (every comment, when `None`), in `drive` or in
   /// every drive this store holds, oldest first, as JSON `[{id, page, drive,
-  /// about, author, mine, text, c, reply_to?, edited?, mentions}]`. `drive` of
-  /// a comment is the drive its page lives in: who can read it. Read from the
+  /// about, author, mine, text, c, reply_to?, edited?, mentions, blocked?}]`.
+  /// `drive` of a comment is the drive its page lives in: who can read it. Read from the
   /// local store, never waiting on the network.
   Future<String> readComments({String? about, String? drive});
 
@@ -543,6 +551,9 @@ abstract class AtomicStore implements RustOpaqueInterface {
   /// Sync this handle's drive with every paired and every connected device,
   /// at once, each bounded in time. Starts the peer when needed.
   Future<PeersSyncOutcome> syncWithPeers();
+
+  /// Take `agent` off the list again.
+  Future<void> unblockPerson({required String agent});
 
   /// Take back this handle's last [`AtomicStore::edit_list`] on `subject`
   /// (not another device's), as a signed commit like any edit. False when

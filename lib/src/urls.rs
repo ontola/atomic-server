@@ -132,6 +132,9 @@ pub const CONVERSATION_KEYS: &str = "https://atomicdata.dev/properties/conversat
 pub const SEALED: &str = "https://atomicdata.dev/properties/sealed";
 /// On a private drive: the Conversations its owner is in.
 pub const CONVERSATIONS: &str = "https://atomicdata.dev/properties/conversations";
+/// On a private drive: who its owner has blocked, each item sealed for the
+/// owner alone. See `host::blocked`.
+pub const BLOCKED_AGENTS: &str = "https://atomicdata.dev/properties/blockedAgents";
 pub const AVAILABLE_DOMAINS: &str = "https://atomicdata.dev/properties/availableDomains";
 /// Identifies a version in a resource's Loro history. See [crate::history].
 pub const VERSION_ID: &str = "https://atomicdata.dev/properties/versionId";

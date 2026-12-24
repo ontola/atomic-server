@@ -14,7 +14,7 @@ use super::error::AtomicError;
 use super::resources::AtomicStore;
 use super::simple::state::default_store;
 use super::simple::ws_sync::SyncSession;
-use atomic_lib::host::{chats, lists, notifications, shell, tasks};
+use atomic_lib::host::{blocked, chats, lists, notifications, shell, tasks};
 use flutter_rust_bridge::frb;
 use std::sync::Arc;
 
@@ -482,12 +482,40 @@ impl AtomicStore {
         .map_err(AtomicError::from)
     }
 
+    // ── Blocked people ───────────────────────────────────────────────────────
+
+    /// The people this person blocked, newest first, as JSON `[{subject, name,
+    /// blocked_at, picture?}]`. Read from the local store.
+    pub async fn list_blocked_people(&self) -> Result<String, AtomicError> {
+        json(&blocked::list_blocked(&self.db, &self.profiles).await)
+    }
+
+    /// Block `agent`: their DMs, messages and notifications are hidden on every
+    /// device of this person. Nobody else can see it.
+    pub async fn block_person(&self, agent: String) -> Result<(), AtomicError> {
+        blocked::block_person(
+            &self.node(),
+            self.pusher().as_ref(),
+            &agent,
+            super::simple::state::now_ms(),
+        )
+        .await
+        .map_err(AtomicError::from)
+    }
+
+    /// Take `agent` off the list again.
+    pub async fn unblock_person(&self, agent: String) -> Result<(), AtomicError> {
+        blocked::unblock_person(&self.node(), self.pusher().as_ref(), &agent)
+            .await
+            .map_err(AtomicError::from)
+    }
+
     // ── Comments on any resource ─────────────────────────────────────────────
 
     /// The comments about `about` (every comment, when `None`), in `drive` or in
     /// every drive this store holds, oldest first, as JSON `[{id, page, drive,
-    /// about, author, mine, text, c, reply_to?, edited?, mentions}]`. `drive` of
-    /// a comment is the drive its page lives in: who can read it. Read from the
+    /// about, author, mine, text, c, reply_to?, edited?, mentions, blocked?}]`.
+    /// `drive` of a comment is the drive its page lives in: who can read it. Read from the
     /// local store, never waiting on the network.
     pub async fn read_comments(
         &self,
@@ -1016,6 +1044,21 @@ pub async fn send_chat_room_message(
         .send_chat_room_message(subject, text, reply_to)
         .await
         .map_err(msg)
+}
+
+/// [`AtomicStore::list_blocked_people`] on the default store.
+pub async fn list_blocked_people() -> Result<String, String> {
+    store()?.list_blocked_people().await.map_err(msg)
+}
+
+/// [`AtomicStore::block_person`] on the default store.
+pub async fn block_person(agent: String) -> Result<(), String> {
+    store()?.block_person(agent).await.map_err(msg)
+}
+
+/// [`AtomicStore::unblock_person`] on the default store.
+pub async fn unblock_person(agent: String) -> Result<(), String> {
+    store()?.unblock_person(agent).await.map_err(msg)
 }
 
 /// [`AtomicStore::search`] on the default store.
