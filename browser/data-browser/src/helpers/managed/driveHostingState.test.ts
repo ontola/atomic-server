@@ -5,7 +5,7 @@ describe('drive hosting states', () => {
   it('only labels explicit device-only storage Local', () => {
     expect(driveHostingState(true)).toMatchObject({
       kind: 'local',
-      labels: ['Local'],
+      labels: ['On this device'],
     });
     expect(driveHostingState(false)).toMatchObject({
       kind: 'remote',
@@ -35,7 +35,7 @@ describe('drive hosting states', () => {
     ).toEqual(['localhost:9883', 'Vault']);
     expect(
       driveHostingState(true, undefined, undefined, 'atomicdata.dev').labels,
-    ).toEqual(['Local']);
+    ).toEqual(['On this device']);
     expect(
       driveHostingState(
         false,
@@ -68,7 +68,7 @@ describe('drive hosting states', () => {
         status: 'active',
         last_backup_at: null,
       }).labels,
-    ).toEqual(['Local', 'Vault setup']);
+    ).toEqual(['On this device', 'Vault setup']);
     expect(
       driveHostingState(false, undefined, {
         status: 'active',
@@ -80,7 +80,7 @@ describe('drive hosting states', () => {
         status: 'suspended',
         last_backup_at: 1,
       }).labels,
-    ).toEqual(['Local', 'Vault paused']);
+    ).toEqual(['On this device', 'Vault paused']);
   });
   it.each([
     ['Suspended', 'Cloud server paused'],
@@ -101,7 +101,7 @@ describe('drive hosting states', () => {
         { status: 'Disabled' },
         { status: 'disabled', last_backup_at: 123 },
       ),
-    ).toMatchObject({ kind: 'local', labels: ['Local'] });
+    ).toMatchObject({ kind: 'local', labels: ['On this device'] });
   });
   it('explains every label in its tooltip hint', () => {
     const states = [

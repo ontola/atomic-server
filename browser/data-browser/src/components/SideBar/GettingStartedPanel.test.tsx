@@ -43,8 +43,9 @@ vi.mock('@helpers/startWelcomeDrive', () => ({
   },
 }));
 vi.mock('@helpers/tasks/onboardingBoard', () => ({}));
+let accountService: string | undefined;
 vi.mock('@helpers/managed/cloudSync', () => ({
-  getAccountServiceUrl: () => undefined,
+  getAccountServiceUrl: () => accountService,
 }));
 let native = false;
 vi.mock('@helpers/tauri', () => ({ isRunningInTauri: () => native }));
@@ -62,13 +63,12 @@ it('never renders a second panel, link or progress list in the sidebar', () => {
   expect(render()).toBe('');
 });
 
-it('leads with personal setup and creation, leaving the task controls for last', () => {
+it('leads with personal setup, leaving the task controls for last', () => {
   const steps = practiceTasks(true, true);
-  expect(steps.slice(0, 4).map(step => step.id)).toEqual([
+  expect(steps.slice(0, 3).map(step => step.id)).toEqual([
     'profile',
     'name',
     'edit',
-    'create',
   ]);
   expect(steps.slice(-2).map(step => step.id)).toEqual(['timer', 'finish']);
   expect(steps.at(-2)?.description).toContain('Pause');
@@ -76,15 +76,23 @@ it('leads with personal setup and creation, leaving the task controls for last',
   expect(steps.every(step => step.title && step.description)).toBe(true);
   expect(new Set(steps.map(step => step.id)).size).toBe(steps.length);
   expect(steps.map(step => step.id)).toEqual(
-    expect.arrayContaining([
-      'create',
-      'name',
-      'invite',
-      'ai',
-      'app',
-      'desktop',
-    ]),
+    expect.arrayContaining(['name', 'invite', 'ai', 'app', 'desktop']),
   );
+});
+
+it('asks to register before inviting, only where there is an account service', () => {
+  const ids = () => practiceTasks(true, true).map(step => step.id);
+  expect(ids()).not.toContain('save');
+  accountService = 'https://accounts.example';
+
+  try {
+    expect(ids().indexOf('save')).toBe(ids().indexOf('invite') - 1);
+    expect(practiceTasks(false, true).map(step => step.id)).not.toContain(
+      'save',
+    );
+  } finally {
+    accountService = undefined;
+  }
 });
 
 it('never asks people to share or rename their private drive or use unavailable tools', () => {
