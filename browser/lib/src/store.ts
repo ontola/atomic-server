@@ -150,7 +150,7 @@ import {
   blobSubject,
   ATOMIC_AGENT_PREFIX,
 } from './subject.js';
-import { propertyId } from './property-identity.js';
+import { propertyId, verifyPropertyId } from './property-identity.js';
 import {
   LensIndex,
   lensId,
@@ -6067,7 +6067,10 @@ export class Store {
       return local;
     }
 
-    const fetch = () =>
+    const fetch = async () =>
+      ((await this.fetchPropertyFromClassHost(normalizedSubject)) as
+        | Resource<C>
+        | undefined) ??
       this._fetchResourceFromServerImpl<C>(subject, normalizedSubject, opts);
     // Writes and explicit loading refreshes each need their own round trip.
     const request =
@@ -6317,6 +6320,66 @@ export class Store {
     // so a fetch by the address-bar URL returns the resource stored under
     // its canonical `@id`.
     return this.resources.get(this.resolveSubject(normalizedSubject))!;
+  }
+
+  /**
+   * A content-addressed Property names no host, and the own server refuses to
+   * look elsewhere for it. When a loaded Class of another host lists it, that
+   * host has it. Its ID is a hash of its definition, so any host's answer can
+   * be checked. Undefined when no such host answers with a valid definition.
+   */
+  private async fetchPropertyFromClassHost(
+    subject: string,
+  ): Promise<Resource | undefined> {
+    if (!isPropertySubject(subject)) return undefined;
+    const id = canonicalizeScheme(subject);
+    const hosts = new Set<string>();
+
+    for (const resource of this.resources.values()) {
+      const host = this.foreignHttpOrigin(resource.subject);
+      if (!host || hosts.has(host)) continue;
+
+      const listed = [
+        core.properties.requires,
+        core.properties.recommends,
+      ].flatMap(property => {
+        const value = resource.get(property);
+
+        return Array.isArray(value) ? value : [];
+      });
+
+      if (
+        listed.some(
+          item => typeof item === 'string' && canonicalizeScheme(item) === id,
+        )
+      ) {
+        hosts.add(host);
+      }
+    }
+
+    for (const host of hosts) {
+      const { resource, cancelled } = await this.client.fetchResourceHTTP(
+        `${host}/${id}`,
+      );
+      if (cancelled || resource.error) continue;
+
+      const [parent, shortname, datatype] = [
+        core.properties.parent,
+        core.properties.shortname,
+        core.properties.datatype,
+      ].map(property => String(resource.get(property)));
+      if (
+        canonicalizeScheme(resource.subject) !== id ||
+        !verifyPropertyId(id, parent, shortname, datatype)
+      )
+        continue;
+
+      this.applyIncoming({ subject: id, resource, source: 'http-fetch' });
+
+      return this.getResolved(id);
+    }
+
+    return undefined;
   }
 
   /** The origin of an http(s) `subject` that the own server does not serve,
