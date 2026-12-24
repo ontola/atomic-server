@@ -23,6 +23,8 @@ import 'bridge_store_backend.dart';
 ///     .listen((s) => node.sharedVault.answer(session, s));
 /// // From then on, on both:
 /// await node.sharedVault.sync(session, drive, changed: true);
+/// // Later, to go on without anyone else:
+/// await node.sharedVault.invite(session, drive, [], replace: true);
 /// ```
 class SharedVault {
   SharedVault(this._handle);
@@ -51,8 +53,10 @@ class SharedVault {
 
   /// Turns on the vault of [drive] with the devices behind [streams], dialled
   /// on [channel]. Only on a device of the drive's creator. With [replace]
-  /// the writers that are not in [streams] lose access. Returns the agents
-  /// that take part now.
+  /// the writers that are not in [streams] lose access; pass no streams to go
+  /// on alone. They keep what they already received. A device in [streams]
+  /// that fails stops the call, and nothing changes. Returns the agents that
+  /// take part now.
   Future<List<String>> invite(String session, String drive,
           List<bridge.AppStream> streams, {bool replace = false}) =>
       _guard(() => _handle.sharedVaultInvite(
@@ -66,6 +70,11 @@ class SharedVault {
   /// Fetches what others wrote and brings what this device wrote. [changed]:
   /// this device may hold changes the vault lacks. Without it and without
   /// news this is one small request.
+  ///
+  /// Look at `formerWriters` of the result on the owner's device. Taking away
+  /// someone's right to write the drive does not close the vault to them:
+  /// they are listed there, on every pass, until you call [invite] again with
+  /// `replace: true` and the devices of those who stay.
   Future<bridge.SharedVaultReport> sync(
           String session, String drive,
           {required bool changed}) =>

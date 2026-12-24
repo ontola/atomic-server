@@ -201,6 +201,11 @@ abstract interface class Peers {
   /// device only when the sync worked. Throws [FormatException] for a text
   /// that is no pairing code, and a `StoreException` when the device cannot
   /// be reached.
+  ///
+  /// A device you pair with may pass on changes to your drives. One that only
+  /// came in through an invite may not: it needs rights of its own. Pairing
+  /// with it changes that, also when the sync fails, so only do it for a device you trust. [add],
+  /// [rename] and [syncWith] leave it as it is.
   Future<PeerSyncResult> pair(String code);
 
   /// Syncs the node's drive with the device [nodeId] now, in both directions.
@@ -297,6 +302,8 @@ class BridgePeers implements Peers {
     }
     // Returns at once when it runs; the id says nothing after a [stop].
     await start();
+    // Before the sync, so that it already runs with a device you chose.
+    _handle.choosePeer(nodeId: parsed.nodeId);
     final result = await syncWith(parsed.nodeId);
     add(parsed.nodeId,
         parsed.name.isNotEmpty ? parsed.name : result.peerName ?? '');

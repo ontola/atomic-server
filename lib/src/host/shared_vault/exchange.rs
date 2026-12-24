@@ -74,7 +74,11 @@ async fn hear(pipe: &dyn Pipe) -> AtomicResult<Message> {
 ///
 /// The writers are replaced as a whole, so this fails when one that takes
 /// part already is not among the devices, unless `replace` says that is the
-/// intention. Of several devices of one agent the first takes part.
+/// intention. With `replace` nobody else has to answer: without `pipes`, or
+/// with only other devices of the owner, the owner goes on alone. A device
+/// that was dialled and fails then stops the pairing, as its writer would
+/// lose access unintended. Of several devices of one agent the first takes
+/// part.
 pub async fn invite(
     db: &Db,
     http: &dyn Transport,
@@ -128,10 +132,14 @@ async fn invite_inner(
             Err(e) => problem = Some(e),
         }
     }
-    if writers.is_empty() {
-        return Err(problem.unwrap_or_else(|| "No other device answered".into()));
-    }
-    if !replace {
+    if replace {
+        if let Some(problem) = problem {
+            return Err(problem);
+        }
+    } else {
+        if writers.is_empty() {
+            return Err(problem.unwrap_or_else(|| "No other device answered".into()));
+        }
         let earlier = client::link(db, drive)?
             .map(|l| l.writers)
             .unwrap_or_default();
@@ -219,6 +227,7 @@ async fn answer_inner(
 pub(crate) mod tests {
     use super::*;
     use crate::host::shared_vault::client::{tests::family, Auth, HttpTransport};
+    use crate::host::shared_vault::{Session, StoredKey};
     use tokio::sync::{mpsc, Mutex};
 
     struct Wire(
@@ -398,6 +407,76 @@ pub(crate) mod tests {
     }
 
     #[tokio::test]
+    async fn the_owner_removes_the_last_other_writer() -> AtomicResult<()> {
+        let f = family("vault_exchange_alone").await?;
+        f.pair().await?;
+        f.log(&f.a, "feeding").await?;
+        f.sync_a(true).await?;
+        f.sync_b(true).await?;
+
+        // Leaving Bob out has to be asked for.
+        assert!(invite(&f.a, &f.phone_a, &f.drive, &[], false)
+            .await
+            .is_err());
+        let left = invite(&f.a, &f.phone_a, &f.drive, &[], true).await?;
+        assert!(left.is_empty());
+        assert!(client::link(&f.a, &f.drive)?.unwrap().writers.is_empty());
+
+        f.log(&f.a, "diaper").await?;
+        assert!(f.sync_a(true).await?.uploaded);
+        assert_eq!(f.entries(&f.a).await?, ["diaper", "feeding"]);
+        assert!(f.sync_b(true).await.is_err());
+        assert_eq!(f.entries(&f.b).await?, ["feeding"]);
+        // Not only the pin on Bob's phone: the new key does not open for him.
+        let link = client::link(&f.a, &f.drive)?.unwrap();
+        let path = format!("{}/key", link.pseudonym);
+        let key: StoredKey = serde_json::from_value(f.phone_b.api("GET", &path, None).await?)?;
+        let connect = |db| {
+            let drive = f.drive.clone();
+            let epoch = key.key_epoch;
+            Session::connect(
+                db,
+                drive,
+                &link.owner,
+                epoch,
+                &link.pseudonym,
+                &key,
+                [2; 32],
+            )
+            .map(|_| ())
+        };
+        assert!(connect(&f.a).is_ok() && connect(&f.b).is_err());
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn a_dialled_device_that_fails_is_not_left_out() -> AtomicResult<()> {
+        let f = family("vault_exchange_failed").await?;
+        f.pair().await?;
+        f.sync_a(true).await?;
+        let owner = f.a.get_default_agent()?.subject.to_string();
+        let (broken, other_end) = wires();
+        drop(other_end);
+        let pipes: &[&dyn Pipe] = &[&broken];
+        assert!(invite(&f.a, &f.phone_a, &f.drive, pipes, true)
+            .await
+            .is_err());
+        // Nor when another one does answer.
+        let (to_b, b) = wires();
+        let pipes: &[&dyn Pipe] = &[&broken, &to_b];
+        let (asked, answered) = tokio::join!(
+            invite(&f.a, &f.phone_a, &f.drive, pipes, true),
+            answer(&f.b, &f.phone_b, &owner, &b)
+        );
+        assert!(asked.is_err() && answered.is_err());
+        f.log(&f.a, "feeding").await?;
+        f.sync_a(true).await?;
+        f.sync_b(true).await?;
+        assert_eq!(f.entries(&f.b).await?, ["feeding"]);
+        Ok(())
+    }
+
+    #[tokio::test]
     async fn a_device_of_the_owner_joins_but_does_not_push_out_a_writer() -> AtomicResult<()> {
         let f = family("vault_exchange_own").await?;
         let owner = f.a.get_default_agent()?;
@@ -433,6 +512,21 @@ pub(crate) mod tests {
         assert!(asked.is_err());
         f.sync_b(true).await?;
         assert_eq!(f.entries(&f.b).await?, ["feeding"]);
+
+        // Unless that is the intention.
+        let (to_tablet, t) = wires();
+        let pipes: &[&dyn Pipe] = &[&to_tablet];
+        let (asked, own) = tokio::join!(
+            invite(&f.a, &f.phone_a, &f.drive, pipes, true),
+            answer(&tablet, &f.phone_a, &me, &t)
+        );
+        assert!(asked?.is_empty());
+        own?;
+        f.log(&f.a, "sleep").await?;
+        f.sync_a(true).await?;
+        client::sync(&tablet, &f.phone_a, &f.drive, true).await?;
+        assert_eq!(f.entries(&tablet).await?, ["feeding", "sleep"]);
+        assert!(f.sync_b(true).await.is_err());
         Ok(())
     }
 }

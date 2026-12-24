@@ -52,6 +52,17 @@ the native pairing API, a checkpoint, a writer's update and revocation.
 - [x] Under a new key the owner first reads what writers stored just before
   the rotation, with the earlier key. Every device forgets its export cursors,
   so what the first checkpoint lacks is sent again.
+- [x] The owner can go on alone: `exchange::invite` with `replace` and no other
+  writers. A dialled device that fails stops it, so nobody is dropped by
+  accident.
+- [x] Taking away the right to write the drive does not by itself close the
+  vault. A new key needs a signed enrollment and answer from every writer who
+  stays, for that epoch, so no pass can rotate by itself. Each pass on the
+  device the owner paired from reports them (`SyncReport::former_writers`) and
+  the owner must pair again with `replace`. What a person already received
+  stays readable to them.
+- [ ] Another device of the owner does not know who takes part, so it reports
+  nobody, and a device whose list is out of date can name someone who is out.
 - [ ] Until the owner opens the app after a rotation, other writers cannot
   store anything: their edits stay local and pending.
 - [ ] A restored or copied database shares its lane with the original. Neither

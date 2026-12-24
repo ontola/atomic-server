@@ -5,6 +5,7 @@ use crate::host::NoPush;
 use crate::invite_token::grant_rights;
 use crate::runtime::AtomicNode;
 use crate::vault::sync::parse_segment_key;
+use crate::Value;
 use std::sync::{Arc, Mutex};
 
 const VAULT: &str = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
@@ -340,6 +341,89 @@ async fn a_pass_without_news_is_one_request() -> AtomicResult<()> {
         assert_eq!(f.sync_b(false).await?, SyncReport::default());
     }
     assert_eq!(f.phone_a.requests(), vec!["GET state"; 6]);
+    Ok(())
+}
+
+/// Every pass of the owner names the writers that lost the right to write,
+/// until the vault has a key without them.
+#[tokio::test]
+async fn a_writer_without_the_right_to_write_is_reported() -> AtomicResult<()> {
+    let f = family("vault_client_former").await?;
+    let bob = f.bob.subject.to_string();
+    let former = async || -> AtomicResult<_> { Ok(f.sync_a(false).await?.former_writers) };
+    let set = async |property: &str, value: Value| -> AtomicResult<()> {
+        let mut root = f.a.get_resource(&f.drive).await?;
+        root.set(property.into(), value, &f.a).await?;
+        root.save_locally(&f.a).await?;
+        Ok(())
+    };
+    let owner = f.a.get_default_agent()?.subject.to_string();
+    f.pair().await?;
+    assert!(f.sync_a(true).await?.former_writers.is_empty());
+    // The same agent, spelled both ways.
+    let legacy = crate::identifiers::to_legacy_scheme(&bob);
+    let canonical = crate::identifiers::canonicalize_scheme(&bob);
+    assert_ne!(legacy, canonical);
+    for in_link in [&legacy, &canonical] {
+        update(&f.a, &f.drive, |l| l.writers = vec![in_link.clone()])?;
+        for granted in [&legacy, &canonical] {
+            set(urls::WRITE, vec![owner.clone(), granted.clone()].into()).await?;
+            assert!(former().await?.is_empty(), "{in_link} {granted}");
+        }
+    }
+
+    // The right can also come from everyone having it, or from a parent.
+    let everyone = urls::PUBLIC_AGENT.to_string();
+    set(urls::WRITE, vec![owner.clone(), everyone].into()).await?;
+    assert!(former().await?.is_empty());
+    set(urls::WRITE, vec![owner].into()).await?;
+    let mut parent =
+        f.a.get_resource(&f.a.create_drive("Above").await?.into())
+            .await?;
+    let mut root = f.a.get_resource_shallow(&f.drive)?;
+    root.set_unsafe(
+        urls::PARENT.into(),
+        Value::AtomicUrl(parent.get_subject().clone()),
+    )?;
+    assert!(!may_write(&f.a, &root, &bob).await);
+    parent.push(urls::WRITE, bob.as_str().into(), true)?;
+    parent.save_locally(&f.a).await?;
+    assert!(may_write(&f.a, &root, &bob).await);
+
+    f.sync_a(true).await?;
+    f.phone_a.requests();
+    for _ in 0..2 {
+        assert_eq!(former().await?, [canonical.as_str()]);
+    }
+    assert_eq!(f.phone_a.requests(), ["GET state"; 2]);
+    // Only the owner can do something about it.
+    assert!(former_writers(&f.b, &f.drive).await?.is_empty());
+
+    crate::host::shared_vault::exchange::invite(&f.a, &f.phone_a, &f.drive, &[], true).await?;
+    assert!(f.sync_a(true).await?.former_writers.is_empty());
+    Ok(())
+}
+
+/// A pass must not go looking for a parent that is not on this device.
+#[tokio::test]
+async fn the_rights_of_writers_are_read_without_a_request() -> AtomicResult<()> {
+    let f = family("vault_client_local").await?;
+    f.pair().await?;
+    f.sync_a(true).await?;
+    crate::client::helpers::allow_private_fetch_on_this_thread();
+    let server = std::net::TcpListener::bind("127.0.0.1:0")?;
+    server.set_nonblocking(true)?;
+    let mut root = f.a.get_resource_shallow(&f.drive)?;
+    let owner = f.a.get_default_agent()?.subject.to_string();
+    root.set_unsafe(urls::WRITE.into(), vec![owner].into())?;
+    root.set_unsafe(
+        urls::PARENT.into(),
+        Value::AtomicUrl(format!("http://{}/above", server.local_addr()?).into()),
+    )?;
+    f.a.add_resource_opts(&root, false, false, true).await?;
+    let report = f.sync_a(false).await?;
+    assert_eq!(report.former_writers, [f.bob.subject.to_string()]);
+    assert!(server.accept().is_err(), "the parent was fetched");
     Ok(())
 }
 

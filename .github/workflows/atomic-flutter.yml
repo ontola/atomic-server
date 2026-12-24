@@ -1,10 +1,10 @@
 name: Atomic Flutter package
 on:
   pull_request:
-    paths: ['packages/atomic_agent_tools/**', 'packages/atomic_sync_ui/**', 'packages/atomic_chat/**', 'packages/atomic_embed/**', 'packages/atomic_sync/**', 'packages/atomic_sync_flutter/**', 'flutter/**', 'lib/**', 'tools/flutter-i18n.mjs', 'tools/prepare-dart-publish.mjs', '.github/workflows/atomic-flutter.yml']
+    paths: ['packages/atomic_agent_tools/**', 'packages/atomic_sync_ui/**', 'packages/atomic_chat/**', 'packages/atomic_embed/**', 'packages/atomic_sync/**', 'packages/atomic_sync_flutter/**', 'packages/atomic_kotlin/**', 'flutter/**', 'lib/**', 'tools/flutter-i18n.mjs', 'tools/prepare-dart-publish.mjs', '.github/workflows/atomic-flutter.yml']
   push:
     branches: [develop]
-    paths: ['packages/atomic_agent_tools/**', 'packages/atomic_sync_ui/**', 'packages/atomic_chat/**', 'packages/atomic_embed/**', 'packages/atomic_sync/**', 'packages/atomic_sync_flutter/**', 'flutter/**', 'lib/**', 'tools/flutter-i18n.mjs', 'tools/prepare-dart-publish.mjs', '.github/workflows/atomic-flutter.yml']
+    paths: ['packages/atomic_agent_tools/**', 'packages/atomic_sync_ui/**', 'packages/atomic_chat/**', 'packages/atomic_embed/**', 'packages/atomic_sync/**', 'packages/atomic_sync_flutter/**', 'packages/atomic_kotlin/**', 'flutter/**', 'lib/**', 'tools/flutter-i18n.mjs', 'tools/prepare-dart-publish.mjs', '.github/workflows/atomic-flutter.yml']
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
@@ -71,6 +71,23 @@ jobs:
           key: bridge-rust-${{ runner.os }}-${{ hashFiles('rust-toolchain.toml', 'packages/atomic_sync_flutter/rust/Cargo.lock') }}
           restore-keys: bridge-rust-${{ runner.os }}-
       - run: cargo test --manifest-path packages/atomic_sync_flutter/rust/Cargo.toml -- --skip a_resource_round_trips_with_a_real_server
+  kotlin-rust:
+    # Also outside the cargo workspace. The generated Kotlin (jvm/) is not
+    # tested here.
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Rust toolchain (from rust-toolchain.toml)
+        run: rustup show
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            packages/atomic_kotlin/rust/target
+          key: kotlin-rust-${{ runner.os }}-${{ hashFiles('rust-toolchain.toml', 'packages/atomic_kotlin/rust/Cargo.lock') }}
+          restore-keys: kotlin-rust-${{ runner.os }}-
+      - run: cargo test --manifest-path packages/atomic_kotlin/rust/Cargo.toml
   example:
     # The hello_atomic example is what a new app starts from: it must resolve
     # and analyze against the package as a path dependency.

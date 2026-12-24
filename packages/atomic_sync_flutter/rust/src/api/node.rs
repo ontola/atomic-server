@@ -134,6 +134,16 @@ impl AtomicStore {
         atomic_lib::sync::peer::add_known_peer(&self.db, &node_id, &name);
     }
 
+    /// The person pairs with this device themselves (a code they scanned or
+    /// entered): if it came in through an invite for this handle's drive, it
+    /// counts from now on as a device they chose. Not for a rename or a sync.
+    #[frb(sync)]
+    pub fn choose_peer(&self, node_id: String) {
+        if let Some(drive) = self.drive() {
+            atomic_lib::sync::peer::choose_peer(&self.db, &node_id, &drive);
+        }
+    }
+
     /// Forget a paired device.
     #[frb(sync)]
     pub fn remove_known_peer(&self, node_id: String) {
@@ -490,6 +500,34 @@ mod tests {
         assert_eq!(a.device_name(), "Kitchen tablet");
         std::fs::remove_dir_all(dir_a).ok();
         std::fs::remove_dir_all(dir_b).ok();
+    }
+
+    /// Only [`AtomicStore::choose_peer`] does this: a rename and a sync go
+    /// through the calls that must leave it.
+    #[tokio::test]
+    async fn choosing_a_device_ends_what_it_had_through_an_invite() {
+        let (store, dir) = open_with_agent("invited-peer").await;
+        let id = "d1".repeat(32);
+        let drive = store.drive().unwrap();
+        let known = serde_json::json!([
+            { "node_id": id, "name": "", "drives": [drive], "invited_to": [drive] }
+        ]);
+        store
+            .db
+            .kv
+            .insert(
+                atomic_lib::db::trees::Tree::PluginMeta,
+                b"_iroh_known_peers_v2",
+                &serde_json::to_vec(&known).unwrap(),
+            )
+            .unwrap();
+        let invited =
+            || atomic_lib::sync::peer::get_known_peers(&store.db)[0].invited_to.clone();
+        store.add_known_peer(id.clone(), "Renamed".into());
+        assert_eq!(invited(), [drive]);
+        store.choose_peer(id);
+        assert!(invited().is_empty());
+        std::fs::remove_dir_all(dir).ok();
     }
 
     #[tokio::test]

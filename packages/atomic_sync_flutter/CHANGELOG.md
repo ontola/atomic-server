@@ -7,7 +7,10 @@
 * `node.apps`: an app's own messages and datagrams to another device of the
   drive.
 * `node.sharedVault` (experiment): one Cloud Vault for the writers of a drive,
-  for devices that are never online together.
+  for devices that are never online together. The owner can remove the others,
+  and is told who may no longer write the drive.
+* Pairing with a device that first came in through an invite (`peers.pair`)
+  makes it a device you chose: it may pass on changes to that drive.
 * `node.peers.stop()` closes every connection; `start()` opens them again under
   the same node id. `setForeground(false)` also stops automatic dials to paired
   devices. **Changed:** a `Peers` of your own has to implement `stop`.

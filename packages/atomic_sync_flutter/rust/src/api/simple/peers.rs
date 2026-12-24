@@ -191,6 +191,17 @@ pub fn add_known_peer(node_id: String, name: String) {
     atomic_lib::sync::peer::add_known_peer(store.as_ref(), &node_id, &name);
 }
 
+/// The person pairs with this peer themselves (a code they scanned, entered or
+/// confirmed): if it came in through an invite for the active drive, it counts
+/// from now on as a device they chose. Not for a rename or a sync.
+#[frb(sync)]
+pub fn choose_peer(node_id: String) {
+    let Ok(store) = db() else { return };
+    if let Some(drive) = store.get_active_drive() {
+        atomic_lib::sync::peer::choose_peer(store.as_ref(), &node_id, &drive);
+    }
+}
+
 /// Remove a peer by NodeID.
 #[frb(sync)]
 pub fn remove_known_peer(node_id: String) {

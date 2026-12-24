@@ -43,14 +43,24 @@ class SharedVaultReport {
   /// Sealed bytes sent and received, without HTTP overhead.
   final BigInt bytes;
 
+  /// On the device the owner paired from: agents that still take part but
+  /// may no longer write the drive. They can read what is written until the
+  /// owner pairs again with `replace`.
+  final List<String> formerWriters;
+
   const SharedVaultReport({
     required this.downloaded,
     required this.uploaded,
     required this.bytes,
+    required this.formerWriters,
   });
 
   @override
-  int get hashCode => downloaded.hashCode ^ uploaded.hashCode ^ bytes.hashCode;
+  int get hashCode =>
+      downloaded.hashCode ^
+      uploaded.hashCode ^
+      bytes.hashCode ^
+      formerWriters.hashCode;
 
   @override
   bool operator ==(Object other) =>
@@ -59,5 +69,6 @@ class SharedVaultReport {
           runtimeType == other.runtimeType &&
           downloaded == other.downloaded &&
           uploaded == other.uploaded &&
-          bytes == other.bytes;
+          bytes == other.bytes &&
+          formerWriters == other.formerWriters;
 }

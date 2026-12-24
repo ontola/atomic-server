@@ -1249,7 +1249,7 @@ loading notifications before exposing a resource to callers such as table column
 | Browser e2e full | `cd browser && pnpm run test-e2e` | `endToEnd` on dispatched batches and `develop` |
 | Flutter Dart | `cd flutter && flutter test` | `flutterTest` |
 | Flutter Rust bridge | `cargo test --manifest-path packages/atomic_sync_flutter/rust/Cargo.toml` | `flutterTest` |
-| Kotlin binding | `cargo test --manifest-path packages/atomic_kotlin/rust/Cargo.toml`, `cd packages/atomic_kotlin/jvm && gradle test` | none |
+| Kotlin binding | `cargo test --manifest-path packages/atomic_kotlin/rust/Cargo.toml`, `cd packages/atomic_kotlin/jvm && gradle test` | the first in `atomic-flutter.yml`, `gradle test` none |
 
 CI runs `cargo nextest run --workspace --exclude atomic-server-tauri
 --no-default-features --features light`. Feature unification pulls in
@@ -2211,8 +2211,10 @@ Release is fetched again, and nothing tests that refetch.
 session. `shared_vault/client/tests.rs` runs whole passes against an in-memory
 stand-in for the account service: overlapping passes, a taken segment number,
 an aborted or unpublished checkpoint, lost answers, edits stored just before a
-key rotation and an unlink during a pass. `shared_vault/exchange.rs` covers the
-pairing between two and three devices, and has one ignored test for a real
+key rotation, an unlink during a pass and reporting a writer who may no longer
+write the drive. `shared_vault/exchange.rs` covers the
+pairing between two and three devices, removing the last other writer and a
+dialled device that fails, and has one ignored test for a real
 service. A drive with a shared vault is left out of the personal backup
 (`a_shared_vault_replaces_the_backup_of_the_drive`). Not covered: another process on the same database, a real bucket, and
 a pairing over a real app stream.

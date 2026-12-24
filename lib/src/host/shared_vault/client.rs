@@ -13,15 +13,18 @@
 //! cannot move a device to another key by itself.
 
 use super::{Acceptance, Enrollment, Heads, Pairing, Session, StoredKey};
+use crate::agents::{agent_key, ForAgent};
 use crate::db::trees::Tree;
 use crate::db::Db;
 use crate::errors::AtomicResult;
+use crate::hierarchy::{check_write, MAX_PARENT_DEPTH};
+use crate::identifiers::{agent_pubkey_spellings, agent_subject};
 use crate::storelike::Storelike;
 use crate::vault::store::{MemoryVaultStore, VaultObjectStore};
 use crate::vault::sync::{
     drive_prefix, forget_shipped, parse_checkpoint_key, plan_pull, read_lane_state, SegmentKind,
 };
-use crate::Subject;
+use crate::{urls, Resource, Subject};
 use async_trait::async_trait;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value as Json};
@@ -75,6 +78,11 @@ pub struct SyncReport {
     pub uploaded: bool,
     /// Sealed bytes sent and received, without HTTP overhead.
     pub bytes: u64,
+    /// On the device the owner paired from: agents that still take part but
+    /// may no longer write the drive. They hold the key until the owner pairs
+    /// again with `replace` ([`super::exchange::invite`]). That needs the
+    /// devices of the remaining writers, so a pass cannot do it by itself.
+    pub former_writers: Vec<String>,
 }
 
 fn link_name(drive: &Subject) -> String {
@@ -424,7 +432,58 @@ pub async fn sync(
     changed: bool,
 ) -> AtomicResult<SyncReport> {
     let _one_pass = db.subject_locks.lock(&link_name(drive)).await;
-    pass(db, http, drive, changed).await
+    let mut report = pass(db, http, drive, changed).await?;
+    // Afterwards: another device of the owner may have taken the right away.
+    report.former_writers = former_writers(db, drive).await?;
+    Ok(report)
+}
+
+/// See [`SyncReport::former_writers`]. Reads only what is stored here.
+async fn former_writers(db: &Db, drive: &Subject) -> AtomicResult<Vec<String>> {
+    let writers = link(db, drive)?.map(|l| l.writers).unwrap_or_default();
+    if writers.is_empty() {
+        return Ok(writers);
+    }
+    let mut root = db.get_resource_shallow(drive)?;
+    if !ancestors_are_here(db, &root) {
+        // The rights check would fetch them: the drive's own grants decide.
+        root.remove_propval(urls::PARENT)?;
+        root.remove_propval(urls::DRIVE_PROP)?;
+    }
+    let mut former = Vec::new();
+    for writer in writers {
+        if !may_write(db, &root, &writer).await {
+            former.push(writer);
+        }
+    }
+    Ok(former)
+}
+
+fn ancestors_are_here(db: &Db, resource: &Resource) -> bool {
+    let parent = |r: &Resource| r.get(urls::PARENT).ok().map(|p| p.to_string());
+    let mut next = parent(resource);
+    for _ in 0..MAX_PARENT_DEPTH {
+        let Some(subject) = next else { return true };
+        let Ok(ancestor) = db.get_resource_shallow(&subject.into()) else {
+            return false;
+        };
+        next = parent(&ancestor);
+    }
+    true
+}
+
+/// Whether the drive grants `agent` the right to write. Tries each spelling of
+/// the key, so that it counts the agents a pairing accepts
+/// ([`super::same_agent`]).
+async fn may_write(db: &Db, root: &Resource, agent: &str) -> bool {
+    let key = agent_key(agent).unwrap_or_default();
+    for spelling in agent_pubkey_spellings(&key) {
+        let agent = ForAgent::AgentSubject(agent_subject(&spelling).into());
+        if check_write(db, root, &agent).await.is_ok() {
+            return true;
+        }
+    }
+    false
 }
 
 async fn pass(

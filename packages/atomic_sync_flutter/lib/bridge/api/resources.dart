@@ -130,6 +130,11 @@ abstract class AtomicStore implements RustOpaqueInterface {
   Future<bool> checkOffTask(
       {required String subject, required String id, required PlatformInt64 at});
 
+  /// The person pairs with this device themselves (a code they scanned or
+  /// entered): if it came in through an invite for this handle's drive, it
+  /// counts from now on as a device they chose. Not for a rename or a sync.
+  void choosePeer({required String nodeId});
+
   /// Close this handle's session. Writes wait in the outbox for the next
   /// [`AtomicStore::open_ws_sync`].
   Future<void> closeWsSync();
@@ -622,7 +627,9 @@ abstract class AtomicStore implements RustOpaqueInterface {
 
   /// Turn on a shared vault for `drive` with the devices behind `streams`
   /// (dialled on [`AtomicStore::shared_vault_channel`]). Only on a device of
-  /// the drive's creator. Returns the agents that take part now.
+  /// the drive's creator. Returns the agents that take part now. With
+  /// `replace`, writers that are not among the devices lose access, and
+  /// `streams` may be empty: then only the owner is left.
   Future<List<String>> sharedVaultInvite(
       {required String session,
       required String drive,

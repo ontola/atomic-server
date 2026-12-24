@@ -3241,6 +3241,7 @@ pub struct KnownPeer {
     /// Those of `drives` it was only remembered for because it redeemed an
     /// invite made here. This device dials it for them, but it relays nothing
     /// on our authority: its agent needs rights of its own on the drive.
+    /// [`choose_peer`] ends that.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub invited_to: Vec<String>,
     /// The account this device was signed in to when the peer proved the same
@@ -3305,7 +3306,7 @@ pub fn is_paired_peer(store: &Db, node_id: &str) -> bool {
 
 /// Whether `node_id` is only known for `drive` because it redeemed an invite
 /// made here ([`KnownPeer::invited_to`]).
-fn is_invited_to(store: &Db, node_id: &str, drive: &str) -> bool {
+pub(super) fn is_invited_to(store: &Db, node_id: &str, drive: &str) -> bool {
     let key = normalize_node_id(node_id);
     get_known_peers(store).iter().any(|p| {
         normalize_node_id(&p.node_id) == key
@@ -3348,7 +3349,33 @@ pub fn add_known_peer_for_drive(store: &Db, node_id: &str, name: &str, drive: &s
     upsert_known_peer(store, node_id, name, drive, false);
 }
 
-fn upsert_known_peer(store: &Db, node_id: &str, name: &str, drive: &str, invited: bool) {
+/// The person paired with this device themselves: end what it only had through
+/// an invite for `drive` ([`KnownPeer::invited_to`]), so that it counts as a
+/// device they chose. Does not add an unknown one.
+///
+/// Apart from [`add_known_peer_for_drive`], which automatic dials, "sync now"
+/// and a rename go through too: none of those is a choice to trust the device.
+/// Call it only where the person entered, scanned or confirmed a pairing code.
+pub fn choose_peer(store: &Db, node_id: &str, drive: &str) {
+    if !is_invited_to(store, node_id, drive) {
+        return;
+    }
+    let key = normalize_node_id(node_id);
+    let mut peers = get_known_peers(store);
+    for peer in &mut peers {
+        if normalize_node_id(&peer.node_id) == key {
+            peer.invited_to.retain(|d| !same_drive(store, d, drive));
+        }
+    }
+    let _ = store.kv.insert(
+        crate::db::trees::Tree::PluginMeta,
+        KNOWN_PEERS_KEY,
+        &serde_json::to_vec(&peers).unwrap_or_default(),
+    );
+    let _ = store.flush();
+}
+
+pub(super) fn upsert_known_peer(store: &Db, node_id: &str, name: &str, drive: &str, invited: bool) {
     let key = normalize_node_id(node_id);
     let mut peers = get_known_peers(store);
     if let Some(existing) = peers
@@ -4060,6 +4087,51 @@ mod live_write_admission_tests {
         // Asking a peer we do not know for a drive does not make it known.
         note_drive_dialed(&db, "cc", &other);
         assert!(!is_paired_peer(&db, "cc"));
+    }
+
+    /// Only the person's own choice turns a device that came in through an
+    /// invite into one that relays on our authority, for that drive alone.
+    #[tokio::test]
+    async fn an_invited_peer_relays_only_once_the_person_pairs_with_it() {
+        let db = Db::init_temp("invited_then_chosen").await.unwrap();
+        db.setup("Alice").await.unwrap();
+        let drive = db.create_drive("Shared").await.unwrap();
+        let other = db.create_drive("Other").await.unwrap();
+        let bob = db.create_agent(Some("Bob")).await.unwrap();
+        let bob = ForAgent::AgentSubject(bob.subject.clone());
+        let legacy = crate::identifiers::to_legacy_scheme(&drive);
+        let link = LiveLink {
+            peer_key: "aa".into(),
+            dialed_drive: Some(drive.clone()),
+        };
+        let mut cache = DriveCache::new();
+        upsert_known_peer(&db, "aa", "Bob", &drive, true);
+        upsert_known_peer(&db, "aa", "Bob", &other, true);
+
+        // A dial, a live link that takes a drive along, a finished sync, a
+        // rename and the invite opened again.
+        add_known_peer_for_drive(&db, "aa", "Bob's phone", &drive);
+        add_known_peer_for_drive(&db, "aa", "", &legacy);
+        note_drive_dialed(&db, "aa", &drive);
+        mark_known_peer_synced(&db, "aa", None, Some(1));
+        add_known_peer(&db, "aa", "Bob");
+        upsert_known_peer(&db, "aa", "Bob", &drive, true);
+        for spelling in [&drive, &legacy] {
+            assert!(is_invited_to(&db, "aa", spelling));
+            assert!(!link.admits(&db, &bob, spelling, &mut cache).await);
+        }
+
+        choose_peer(&db, "aa", &legacy);
+        for spelling in [&drive, &legacy] {
+            assert!(link.admits(&db, &bob, spelling, &mut cache).await);
+        }
+        assert!(!link.admits(&db, &bob, &other, &mut cache).await);
+        // Opening an invite later takes nothing back.
+        upsert_known_peer(&db, "aa", "Bob", &drive, true);
+        assert!(!is_invited_to(&db, "aa", &drive));
+
+        choose_peer(&db, "bb", &drive);
+        assert!(!is_paired_peer(&db, "bb"));
     }
 
     /// A live UPDATE whose ops all wait for a missing base is parked for an
@@ -5578,7 +5650,7 @@ mod peer_sync_volume_tests {
 
 /// Whether two drive subjects name the same drive, ignoring spelling
 /// (routing hints, localized vs. absolute form).
-fn same_drive(store: &Db, a: &str, b: &str) -> bool {
+pub(super) fn same_drive(store: &Db, a: &str, b: &str) -> bool {
     let base = store.get_base_domain();
     crate::Subject::from_raw(a, base.as_deref()).pure_id()
         == crate::Subject::from_raw(b, base.as_deref()).pure_id()

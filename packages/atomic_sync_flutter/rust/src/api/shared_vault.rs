@@ -38,6 +38,10 @@ pub struct SharedVaultReport {
     pub uploaded: bool,
     /// Sealed bytes sent and received, without HTTP overhead.
     pub bytes: u64,
+    /// On the device the owner paired from: agents that still take part but
+    /// may no longer write the drive. They can read what is written until the
+    /// owner pairs again with `replace`.
+    pub former_writers: Vec<String>,
 }
 
 #[cfg(not(target_arch = "wasm32"))]
@@ -100,7 +104,9 @@ impl AtomicStore {
 
     /// Turn on a shared vault for `drive` with the devices behind `streams`
     /// (dialled on [`AtomicStore::shared_vault_channel`]). Only on a device of
-    /// the drive's creator. Returns the agents that take part now.
+    /// the drive's creator. Returns the agents that take part now. With
+    /// `replace`, writers that are not among the devices lose access, and
+    /// `streams` may be empty: then only the owner is left.
     pub async fn shared_vault_invite(
         &self,
         session: String,
@@ -167,6 +173,7 @@ impl AtomicStore {
                 downloaded: report.downloaded as u32,
                 uploaded: report.uploaded,
                 bytes: report.bytes,
+                former_writers: report.former_writers,
             })
         }
     }

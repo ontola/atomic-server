@@ -210,6 +210,20 @@ async fn open_db(dir: &Path) -> Result<Db> {
 
 /// For Rust code that embeds this crate (not exported to Kotlin).
 impl AtomicNode {
+    /// Without [`peer::choose_peer`]: opening an invite is no choice to trust
+    /// the device that made it.
+    async fn remember_and_sync(&self, node_id: &str, drive: &str) -> Result<SyncOutcome> {
+        peer::add_known_peer_for_drive(&self.db, node_id, "", drive);
+        let out = peer::sync_drive_with_peer_outcome(node_id, drive, &self.db)
+            .await
+            .map_err(AtomicError::network)?;
+        Ok(SyncOutcome {
+            imported: out.count as u32,
+            pushed: out.pushed as u32,
+            in_sync: out.in_sync,
+        })
+    }
+
     /// The store, for everything this API does not name.
     pub fn db(&self) -> &Db {
         &self.db
@@ -475,6 +489,7 @@ impl AtomicNode {
     /// peer dials it by itself whenever it can be reached.
     pub fn add_peer(&self, node_id: String) -> Result<()> {
         let drive = self.drive_or(None)?;
+        peer::choose_peer(&self.db, &node_id, &drive);
         peer::add_known_peer_for_drive(&self.db, &node_id, "", &drive);
         Ok(())
     }
@@ -482,15 +497,8 @@ impl AtomicNode {
     /// Remember a device (for the active drive) and sync with it right away.
     pub async fn pair(&self, node_id: String) -> Result<SyncOutcome> {
         let drive = self.drive_or(None)?;
-        peer::add_known_peer_for_drive(&self.db, &node_id, "", &drive);
-        let out = peer::sync_drive_with_peer_outcome(&node_id, &drive, &self.db)
-            .await
-            .map_err(AtomicError::network)?;
-        Ok(SyncOutcome {
-            imported: out.count as u32,
-            pushed: out.pushed as u32,
-            in_sync: out.in_sync,
-        })
+        peer::choose_peer(&self.db, &node_id, &drive);
+        self.remember_and_sync(&node_id, &drive).await
     }
 
     /// Sync the active drive with the devices that keep it, each bounded by `timeout_ms`. Returns how many resources came in. Call it
@@ -600,7 +608,8 @@ impl AtomicNode {
         .await
         .map_err(AtomicError::network)?;
         self.db.set_active_drive(&granted.drive)?;
-        self.pair(inviter_node_id).await?;
+        self.remember_and_sync(&inviter_node_id, &granted.drive)
+            .await?;
         Ok(granted.drive)
     }
 }

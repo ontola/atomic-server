@@ -237,3 +237,32 @@ async fn a_log_of_small_entries() {
         Err(AtomicError::Invalid { .. })
     ));
 }
+
+/// Only pairing by the person makes a device that came in through an invite
+/// one they chose.
+#[tokio::test]
+async fn adding_an_invited_device_makes_it_a_chosen_one() {
+    let (_dir, node, drive) = node_with_drive().await;
+    let id = "c".repeat(64);
+    let known = serde_json::json!([
+        { "node_id": id, "name": "", "drives": [drive], "invited_to": [drive] }
+    ]);
+    let db = node.db();
+    db.kv
+        .insert(
+            atomic_lib::db::trees::Tree::PluginMeta,
+            b"_iroh_known_peers_v2",
+            &serde_json::to_vec(&known).unwrap(),
+        )
+        .unwrap();
+    let invited = || {
+        atomic_lib::sync::peer::get_known_peers(&node.db())[0]
+            .invited_to
+            .clone()
+    };
+    // As opening an invite of that device does; there is no peer to dial from.
+    assert!(node.remember_and_sync(&id, &drive).await.is_err());
+    assert_eq!(invited(), [drive.clone()]);
+    node.add_peer(id).unwrap();
+    assert!(invited().is_empty());
+}

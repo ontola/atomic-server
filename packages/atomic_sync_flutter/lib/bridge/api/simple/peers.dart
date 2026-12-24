@@ -69,6 +69,12 @@ void addKnownPeer({required String nodeId, required String name}) =>
     RustLib.instance.api
         .crateApiSimplePeersAddKnownPeer(nodeId: nodeId, name: name);
 
+/// The person pairs with this peer themselves (a code they scanned, entered or
+/// confirmed): if it came in through an invite for the active drive, it counts
+/// from now on as a device they chose. Not for a rename or a sync.
+void choosePeer({required String nodeId}) =>
+    RustLib.instance.api.crateApiSimplePeersChoosePeer(nodeId: nodeId);
+
 /// Remove a peer by NodeID.
 void removeKnownPeer({required String nodeId}) =>
     RustLib.instance.api.crateApiSimplePeersRemoveKnownPeer(nodeId: nodeId);

@@ -697,6 +697,10 @@ class AtomicClient {
     }
   }
 
+  /// The person pairs with this device: see [PairBackend.sync]. Not for a
+  /// plain sync.
+  static void choosePeer(String nodeId) => ffi.choosePeer(nodeId: nodeId);
+
   /// Add a peer with optional device name.
   static Future<void> addKnownPeer(String nodeId, [String name = '']) async =>
       ffi.addKnownPeer(nodeId: nodeId, name: name);
