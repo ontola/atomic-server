@@ -106,16 +106,13 @@ function app(key: string, ...tables: [string, ...string[]]): TemplatePart {
 describe('welcome template', () => {
   const welcome = welcomeTemplate();
 
-  it('plans the Start here document, an empty tasks table and a canvas, in order', () => {
+  it('plans only the Start here document', () => {
     const { title, parts } = planTemplate(welcome);
 
     expect(title).toBe('Welcome to Atomic');
     expect(parts.map(p => [p.kind, p.name])).toEqual([
       ['document', 'Start here'],
-      ['table', 'Tasks'],
-      ['canvas', 'Sketch'],
     ]);
-    expect(parts[1]).toMatchObject({ rows: [] });
   });
 
   it('keeps the welcome text short', () => {
@@ -124,7 +121,9 @@ describe('welcome template', () => {
 
     expect(doc.text.split('\n').length).toBeLessThanOrEqual(6);
     expect(doc.text).not.toContain('- [ ]');
-    expect(doc.text).toContain('{{tasks}}');
+    // It has to be true in the app and on a phone too.
+    expect(doc.text).not.toMatch(/sidebar|menu button|table/i);
+    expect(doc.text).toContain('(☰)');
     expect(welcome.parts).toHaveLength(WELCOME_PART_COUNT);
   });
 

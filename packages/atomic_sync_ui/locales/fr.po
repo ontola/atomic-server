@@ -7,6 +7,16 @@ msgstr ""
 "Content-Type: text/plain; charset=utf-8\n"
 "Content-Transfer-Encoding: 8bit\n"
 
+#: ../../atomic_chat/lib/src/app_bottom_bar.dart
+msgid "Menu"
+msgstr "Menu"
+
+#: ../../atomic_chat/lib/src/app_bottom_bar.dart
+#: ../../atomic_chat/lib/src/chats_screen.dart
+#: ../../atomic_chat/lib/src/home_sections_dialog.dart
+msgid "Menu sections"
+msgstr "Sections du menu"
+
 #: ../../atomic_chat/lib/src/blocked_people_screen.dart
 #: ../../atomic_chat/lib/src/people_actions.dart
 msgid "That did not work"
@@ -101,6 +111,10 @@ msgstr "Découvrir des applications"
 #: ../../atomic_chat/lib/src/conversation_screen.dart
 msgid "Report or block"
 msgstr "Signaler ou bloquer"
+
+#: ../../atomic_chat/lib/src/drive_home.dart
+msgid "New"
+msgstr "Nouveau"
 
 #: ../../atomic_chat/lib/src/feedback_dialog.dart
 msgid "Send feedback"

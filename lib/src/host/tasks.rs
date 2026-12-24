@@ -321,12 +321,16 @@ async fn task_link(store: &Db, task: &Resource, subject: &str) -> TaskLink {
     };
     let named = |s: &str, fallback: &str| or(&text_snippet(s, 80), fallback);
     let own = name_of(task);
-    let title = if !own.is_empty() {
+    // An item is called what its line says, also when its task has a name.
+    let line = item.as_ref().map(|i| text_snippet(&i.text, 80));
+    let title = if let Some(line) = line.filter(|l| !l.is_empty()) {
+        line
+    } else if !own.is_empty() {
         own
     } else if is_comment {
         named(comment.as_ref().map_or("", |c| c.text.as_str()), "Comment")
-    } else if let Some(item) = &item {
-        named(&item.text, "Checklist item")
+    } else if item.is_some() {
+        "Checklist item".to_string()
     } else {
         text_snippet(&text(task, urls::DESCRIPTION), 80)
     };
@@ -2513,6 +2517,11 @@ mod tests {
         let list = my_tasks(&d.store, &me, at(0)).await.unwrap();
         assert_eq!(list[0]["title"], "Checklist item");
         assert_eq!(list[0]["open"], doc);
+        // It is shown in the document, not below it in the sidebar.
+        let below = crate::host::lists::list_children(&d.store, &doc, 10)
+            .await
+            .unwrap();
+        assert_eq!(below["children"], serde_json::json!([]));
 
         // The item in the document points back at its task.
         let resource = read(&d, &doc).await;
@@ -2547,5 +2556,13 @@ mod tests {
         let list = my_tasks(&d.store, &me, at(0)).await.unwrap();
         assert_eq!(titles(&list), vec!["Book the room"]);
         assert_eq!(list[0]["parent_name"], "Plan");
+
+        // Its line is what it is called, also when the task has a name.
+        let mut task = read(&d, &t).await;
+        task.set_unsafe(urls::NAME.into(), Value::String("Old name".into()))
+            .unwrap();
+        d.node.save_locally(&mut task).await.unwrap();
+        let list = my_tasks(&d.store, &me, at(0)).await.unwrap();
+        assert_eq!(titles(&list), vec!["Book the room"]);
     }
 }

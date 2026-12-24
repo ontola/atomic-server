@@ -1,6 +1,7 @@
 import { useEffect, useRef } from 'react';
 import type { Editor } from '@tiptap/react';
 import {
+  core,
   taskSchema,
   unknownSubject,
   useArray,
@@ -10,7 +11,7 @@ import {
   useString,
   useTitle,
 } from '@tomic/react';
-import { FaUser, FaUserXmark } from 'react-icons/fa6';
+import { FaChevronRight, FaUser, FaUserXmark } from 'react-icons/fa6';
 import { styled } from 'styled-components';
 import { useTaskProgress } from '@tomic/resource-ui/hooks/useTaskDone';
 import { Chip, DueDateChip, Remove } from '../../../components/DueDateChip';
@@ -18,7 +19,9 @@ import { openAssignDialog } from '../../../components/Assign/assignDialogState';
 import { dueDateKey } from '../../../helpers/tasks/myTasks';
 import { setDueDate } from '../../../helpers/tasks/commentTask';
 import { unassignDocItem } from '../../../helpers/tasks/docTask';
-import { setDocTaskChecked } from './handlers';
+import { onboardingTaskId } from '../../../helpers/tasks/onboardingBoard';
+import { useTaskLink } from '../../../components/MyTasks/useTaskLink';
+import { docTaskHandlers, setDocTaskChecked } from './handlers';
 
 export interface DocTaskChipProps {
   editor: Editor;
@@ -30,6 +33,8 @@ export interface DocTaskChipProps {
  * At the end of an assigned checklist item: who it is assigned to (pressing
  * it opens the Assign dialog to add someone), its due date (`DueDateChip`)
  * and a cross that removes the assignment.
+ *
+ * A practice task of the Welcome document has a button that opens it instead.
  *
  * Also keeps the item's checkbox in step with the task: when the task is
  * marked done or reopened somewhere else (My tasks, another device), the
@@ -46,6 +51,8 @@ export function DocTaskChip({
   const [assignees] = useArray(resource, taskSchema.properties.assignees);
   const [dueValue] = useString(resource, taskSchema.properties.dueDate);
   const due = dueDateKey(dueValue);
+  const [localId] = useString(resource, core.properties.localId);
+  const { title } = useTaskLink(resource);
   const { done, state } = useTaskProgress(resource);
   // One person's progress must not tick a shared document checkbox.
   const checked = done && !state?.plan?.personal;
@@ -62,6 +69,21 @@ export function DocTaskChip({
   }, [ready, checked, editor, task]);
 
   if (resource.error) return null;
+
+  // A practice task is your own: nothing to assign, only something to do.
+  if (onboardingTaskId(localId))
+    return (
+      <OpenButton
+        type='button'
+        data-testid='doc-task-open'
+        title='Open'
+        aria-label={`Open ${title}`}
+        onMouseDown={e => e.preventDefault()}
+        onClick={() => docTaskHandlers(editor)?.open(task)}
+      >
+        <FaChevronRight aria-hidden />
+      </OpenButton>
+    );
 
   const run = (action: Promise<void>) =>
     void action.catch(error => store.notifyError(error as Error));
@@ -117,6 +139,28 @@ function AssigneeNames({
     </span>
   );
 }
+
+const OpenButton = styled.button`
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  vertical-align: middle;
+  min-width: 1.75rem;
+  min-height: 1.5rem;
+  padding: 0;
+  border: none;
+  border-radius: ${p => p.theme.radius};
+  background: none;
+  color: ${p => p.theme.colors.textLight};
+  font-size: 0.7rem;
+  cursor: pointer;
+  user-select: none;
+
+  &:hover,
+  &:focus-visible {
+    color: ${p => p.theme.colors.main};
+  }
+`;
 
 const Line = styled.span`
   display: inline-flex;

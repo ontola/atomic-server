@@ -85,7 +85,8 @@ export function CodeBlock({
   );
 }
 
-async function writeClipboardText(
+/** `near` is an element where the copy starts, so it also works in a dialog. */
+export async function writeClipboardText(
   text: string,
   near: HTMLElement | null,
 ): Promise<boolean> {

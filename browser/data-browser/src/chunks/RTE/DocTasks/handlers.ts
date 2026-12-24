@@ -12,6 +12,9 @@ export interface DocTaskHandlers {
   assign: (editor: Editor, itemId: string, task: string | undefined) => void;
   /** An assigned item was checked or unchecked here: its task follows. */
   checkedChanged: (editor: Editor, task: string, checked: boolean) => void;
+  /** Whether a press on the item opens something: it is a practice task. */
+  opens: (task: string) => boolean;
+  open: (task: string) => void;
 }
 
 /**

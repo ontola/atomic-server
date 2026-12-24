@@ -30,7 +30,7 @@ import { claimInvitedTask } from '../helpers/tasks/inviteTask';
 import { useWelcomeLayoutEffect } from '../hooks/useWelcomeLayoutEffect';
 import {
   ButtonStack,
-  Landing,
+  Page,
   PillButton,
   Shell,
   Subtitle,
@@ -43,7 +43,6 @@ import { useNavigate } from '@tanstack/react-router';
 import { fetchPrivateDriveSubject } from '@helpers/privateDrive';
 import { inviteHostDrive } from '@helpers/inviteHostDrive';
 import { saveAgentToIDB } from '@helpers/agentStorage';
-import { Dialog, useDialog } from '@tomic/resource-ui/components/Dialog/index';
 
 /** A View that opens an invite */
 function InvitePage({ resource }: ResourcePageProps): JSX.Element {
@@ -80,7 +79,6 @@ function InvitePage({ resource }: ResourcePageProps): JSX.Element {
   const [redirectURL, setRedirectURL] = useState<string | undefined>(undefined);
   const [agentSecret, setAgentSecret] = useState<string | undefined>();
   const [hasCopiedSecret, setHasCopiedSecret] = useState(false);
-  const [isNewAgent, setIsNewAgent] = useState(false);
   const [reviewProfile, setReviewProfile] = useState(false);
   const [pendingKeys, setPendingKeys] = useState<{
     crypto?: CryptoKeyPair;
@@ -250,22 +248,22 @@ function InvitePage({ resource }: ResourcePageProps): JSX.Element {
     return true;
   };
 
-  const [dialogProps, show, hide] = useDialog({
-    onSuccess: async () => {
-      setAgentSecret(undefined);
-      const agentSubject = agent?.subject;
+  /** The new account's secret is saved: finish accepting and open the drive. */
+  const handleSecretSaved = async () => {
+    // Takes the step off the screen, so a second tap finds nothing to press.
+    setAgentSecret(undefined);
+    const newAgentSubject = agent?.subject;
 
-      if (!agentSubject) {
-        goToRedirect();
+    if (!newAgentSubject) {
+      goToRedirect();
 
-        return;
-      }
+      return;
+    }
 
-      const drives = await persistAgentAfterInvite(agentSubject, redirectURL);
+    const drives = await persistAgentAfterInvite(newAgentSubject, redirectURL);
 
-      goToRedirect(undefined, activateDrive(drives));
-    },
-  });
+    goToRedirect(undefined, activateDrive(drives));
+  };
 
   // When the Invite is accepted, a new Agent might be created client-side.
   const [creating, setCreating] = useState(false);
@@ -392,10 +390,8 @@ function InvitePage({ resource }: ResourcePageProps): JSX.Element {
 
       setAgentSecret(secret);
       setAgent(newAgent);
-      setIsNewAgent(true);
     } else {
       setAccepted(true);
-      setIsNewAgent(false);
       setRedirectURL(destination);
 
       void (async () => {
@@ -411,9 +407,9 @@ function InvitePage({ resource }: ResourcePageProps): JSX.Element {
     }
 
     setAccepted(true);
-    // New agent: back up the secret, then persist and redirect.
+    // New agent: the page now hands over the secret; `handleSecretSaved`
+    // persists and redirects.
     setRedirectURL(destination);
-    show();
   };
 
   const agentSubject = agent?.subject;
@@ -441,110 +437,129 @@ function InvitePage({ resource }: ResourcePageProps): JSX.Element {
   // Format: "Stateless invite to edit/view the resource: ResourceName"
   const resourceName = description?.split(': ').pop();
 
-  return (
-    <>
+  const askingProfile =
+    reviewProfile && !!agentSubject && !creating && !accepted;
+
+  // The invitation is accepted at this point, so the page is about one thing:
+  // the secret.
+  if (agentSecret) {
+    return (
       <Shell>
-        <Landing>
+        <Page>
           <Logo style={{ width: 180, maxWidth: '100%' }} />
-          <Title>
-            You've been invited to {write ? 'edit' : 'view'}
-            {resourceName ? ` "${resourceName}"` : ''}
-          </Title>
-          {creating ? (
-            <p role='status'>Creating your account…</p>
-          ) : accepted ? (
-            <p role='status'>Invite accepted. Finishing setup…</p>
-          ) : resumeAcceptance && agentSubject && !resumeError ? (
-            <p role='status'>Accepting your invitation…</p>
-          ) : reviewProfile && agentSubject ? (
-            <TeamProfileStep
-              subject={agentSubject}
-              onContinue={async () => {
-                await handleAccept(pendingKeys);
-              }}
-            />
-          ) : usagesLeft === 0 ? (
-            <Subtitle>
-              Sorry, this invite has no usages left. Ask for a new one.
-            </Subtitle>
-          ) : (
-            <ButtonStack>
-              {agentSubject ? (
-                <PillButton
-                  data-test='accept-existing'
-                  disabled={!agentReady}
-                  onClick={() => {
-                    if (
-                      hasProfile(
-                        agentResource.get(dataBrowser.properties.icon),
-                        agentResource.get(core.properties.name),
-                      )
-                    ) {
-                      void handleAccept().catch(error =>
-                        store.notifyError(error),
-                      );
-                    } else {
-                      setReviewProfile(true);
-                    }
-                  }}
-                >
-                  Accept as {agentTitle}
-                </PillButton>
-              ) : (
-                <>
-                  <PillButton
-                    data-test='accept-new'
-                    disabled={signupTarget === undefined}
-                    onClick={handleNew}
-                  >
-                    Create account and accept
-                  </PillButton>
-                  <PillButton
-                    data-test='accept-sign-in'
-                    disabled={signupTarget === undefined}
-                    onClick={() => {
-                      if (signupTarget) {
-                        window.location.assign(signupTarget);
-
-                        return;
-                      }
-
-                      // Sign in with the invitation in hand: the welcome flow
-                      // comes back here (`accept=true`) afterwards. Account
-                      // settings dropped it (#3163).
-                      const token = new URL(resource.subject).searchParams.get(
-                        'token',
-                      );
-                      if (token) navigate(inviteSignInUrl(token));
-                    }}
-                    subtle
-                  >
-                    I already have an account
-                  </PillButton>
-                </>
-              )}
-            </ButtonStack>
-          )}
-        </Landing>
+          <SecretStep
+            secret={agentSecret}
+            name={agentResource.get(core.properties.name)}
+            secretBackedUp={hasCopiedSecret}
+            onCopy={() => setHasCopiedSecret(true)}
+            onDownloadBackup={() => setHasCopiedSecret(true)}
+            onConfirm={() => void handleSecretSaved()}
+            verifySecret={false}
+          />
+        </Page>
       </Shell>
-      <Dialog {...dialogProps} disableLightDismiss>
-        <Dialog.Title>
-          <h1>Account created</h1>
-        </Dialog.Title>
-        <Dialog.Content>
-          {isNewAgent && agentSecret && (
-            <SecretStep
-              secret={agentSecret}
-              secretBackedUp={hasCopiedSecret}
-              onCopy={() => setHasCopiedSecret(true)}
-              onDownloadBackup={() => setHasCopiedSecret(true)}
-              onConfirm={() => hide(true)}
-              verifySecret={false}
-            />
-          )}
-        </Dialog.Content>
-      </Dialog>
-    </>
+    );
+  }
+
+  return (
+    <Shell>
+      <Page $centred={!askingProfile}>
+        <Logo style={{ width: 180, maxWidth: '100%' }} />
+        <InviteTitle write={!!write} name={resourceName} />
+        {creating ? (
+          <p role='status'>Creating your account…</p>
+        ) : accepted ? (
+          <p role='status'>Invite accepted. Finishing setup…</p>
+        ) : resumeAcceptance && agentSubject && !resumeError ? (
+          <p role='status'>Accepting your invitation…</p>
+        ) : reviewProfile && agentSubject ? (
+          <TeamProfileStep
+            subject={agentSubject}
+            onContinue={async () => {
+              await handleAccept(pendingKeys);
+            }}
+          />
+        ) : usagesLeft === 0 ? (
+          <Subtitle>
+            Sorry, this invite has no usages left. Ask for a new one.
+          </Subtitle>
+        ) : (
+          <ButtonStack>
+            {agentSubject ? (
+              <PillButton
+                data-test='accept-existing'
+                disabled={!agentReady}
+                onClick={() => {
+                  if (
+                    hasProfile(
+                      agentResource.get(dataBrowser.properties.icon),
+                      agentResource.get(core.properties.name),
+                    )
+                  ) {
+                    void handleAccept().catch(error =>
+                      store.notifyError(error),
+                    );
+                  } else {
+                    setReviewProfile(true);
+                  }
+                }}
+              >
+                Accept as {agentTitle}
+              </PillButton>
+            ) : (
+              <>
+                <PillButton
+                  data-test='accept-new'
+                  disabled={signupTarget === undefined}
+                  onClick={handleNew}
+                >
+                  Create account and accept
+                </PillButton>
+                <PillButton
+                  data-test='accept-sign-in'
+                  disabled={signupTarget === undefined}
+                  onClick={() => {
+                    if (signupTarget) {
+                      window.location.assign(signupTarget);
+
+                      return;
+                    }
+
+                    // Sign in with the invitation in hand: the welcome flow
+                    // comes back here (`accept=true`) afterwards. Account
+                    // settings dropped it (#3163).
+                    const token = new URL(resource.subject).searchParams.get(
+                      'token',
+                    );
+                    if (token) navigate(inviteSignInUrl(token));
+                  }}
+                  subtle
+                >
+                  I already have an account
+                </PillButton>
+              </>
+            )}
+          </ButtonStack>
+        )}
+      </Page>
+    </Shell>
+  );
+}
+
+/** Whole sentences per case, so each can be translated in its own word order. */
+function InviteTitle({ write, name }: { write: boolean; name?: string }) {
+  if (name) {
+    return write ? (
+      <Title>You&apos;ve been invited to edit &quot;{name}&quot;</Title>
+    ) : (
+      <Title>You&apos;ve been invited to view &quot;{name}&quot;</Title>
+    );
+  }
+
+  return write ? (
+    <Title>You&apos;ve been invited to edit</Title>
+  ) : (
+    <Title>You&apos;ve been invited to view</Title>
   );
 }
 

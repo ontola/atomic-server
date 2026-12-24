@@ -895,11 +895,6 @@ msgstr "Failed to persist agent after accepting invite"
 msgid "Invite accepted, but no destination was returned."
 msgstr "Invite accepted, but no destination was returned."
 
-#. 0: write ? 'edit' \\: 'view'; 1: resourceName ? ` "${resourceName}"` \\: ''
-#: ../data-browser/src/views/InvitePage.tsx
-msgid "You've been invited to {0} {1}"
-msgstr "You've been invited to {0} {1}"
-
 #: ../data-browser/src/views/InvitePage.tsx
 msgid "Sorry, this invite has no usages left. Ask for a new one."
 msgstr "Sorry, this invite has no usages left. Ask for a new one."
@@ -1787,6 +1782,7 @@ msgstr "Toggle whether this resource appears in your Favorites."
 #: ../data-browser/src/actions/resourceActions.tsx
 #: ../data-browser/src/chunks/PluginRuns/CatalogApps.tsx
 #: ../data-browser/src/chunks/PluginRuns/ProxyCatalogApps.tsx
+#: ../data-browser/src/chunks/RTE/DocTasks/DocTaskChip.tsx
 #: ../data-browser/src/components/LauncherResourcePreview.tsx
 #: ../data-browser/src/components/MyTasks/TaskBar.tsx
 #: ../data-browser/src/components/Settings/DriveSettings.tsx
@@ -1916,10 +1912,12 @@ msgstr "Pick a resource"
 msgid "Assign"
 msgstr "Assign"
 
+#: ../data-browser/src/components/NewIdentitySection.tsx
 #: src/components/CodeBlock.tsx
 msgid "Copied to clipboard"
 msgstr "Copied to clipboard"
 
+#: ../data-browser/src/components/NewIdentitySection.tsx
 #: src/components/CodeBlock.tsx
 msgid "Clipboard access is blocked. Select the text and copy it."
 msgstr "Clipboard access is blocked. Select the text and copy it."
@@ -2439,10 +2437,6 @@ msgstr "Yes, I've stored it — sign me out to verify"
 #: ../data-browser/src/views/getting-started/GettingStartedFlow.tsx
 msgid "Yes, I've stored it safely"
 msgstr "Yes, I've stored it safely"
-
-#: ../data-browser/src/components/NewIdentitySection.tsx
-msgid "Copy the secret or save the backup file to continue"
-msgstr "Copy the secret or save the backup file to continue"
 
 #: ../data-browser/src/components/NewIdentitySection.tsx
 msgid "Verify your secret"
@@ -3492,10 +3486,6 @@ msgid "{0}'s Drive"
 msgstr "{0}'s Drive"
 
 #: ../data-browser/src/components/NewIdentitySection.tsx
-msgid "Are you sure you've stored this secret somewhere safe? You cannot recover it if you lose it."
-msgstr "Are you sure you've stored this secret somewhere safe? You cannot recover it if you lose it."
-
-#: ../data-browser/src/components/NewIdentitySection.tsx
 msgid "You have been signed out to verify that you saved your secret. Enter it below to sign in."
 msgstr "You have been signed out to verify that you saved your secret. Enter it below to sign in."
 
@@ -4476,20 +4466,6 @@ msgid "Show my agent secret"
 msgstr "Show my agent secret"
 
 #: ../data-browser/src/components/NewIdentitySection.tsx
-msgid "This is your account"
-msgstr "This is your account"
-
-#. 0: PRODUCT_NAME
-#: ../data-browser/src/components/NewIdentitySection.tsx
-msgid "Anyone who has this <0>is</0> you — on any device, forever. It can't be changed or revoked. It's also the only thing that still works if {0} disappears."
-msgstr "Anyone who has this <0>is</0> you — on any device, forever. It can't be changed or revoked. It's also the only thing that still works if {0} disappears."
-
-#. 0: ' '
-#: ../data-browser/src/components/NewIdentitySection.tsx
-msgid "Store it like a passport, not a password: a password manager, or{0} <0>Save backup file</0> below and move it somewhere private. Never email or chat it."
-msgstr "Store it like a passport, not a password: a password manager, or{0} <0>Save backup file</0> below and move it somewhere private. Never email or chat it."
-
-#: ../data-browser/src/components/NewIdentitySection.tsx
 msgid "Protect your account"
 msgstr "Protect your account"
 
@@ -4525,11 +4501,6 @@ msgstr "Skip this?"
 #: ../data-browser/src/components/NewIdentitySection.tsx
 msgid "<0>Then it's all on you.</0> We'll show you your secret next — it's the only copy that will ever exist, nobody can reset it for you, and losing it means losing your account and everything in it. Fine if you'll genuinely keep it safe."
 msgstr "<0>Then it's all on you.</0> We'll show you your secret next — it's the only copy that will ever exist, nobody can reset it for you, and losing it means losing your account and everything in it. Fine if you'll genuinely keep it safe."
-
-#. 0: PRODUCT_NAME; 1: ' '
-#: ../data-browser/src/components/AccountRecoveryCard.tsx
-msgid "This <0>is</0> your account — anyone holding it is you, on any device, forever. It can't be changed or revoked, and it's the only thing that still works if {0}{1} disappears. Store it like a passport, not a password."
-msgstr "This <0>is</0> your account — anyone holding it is you, on any device, forever. It can't be changed or revoked, and it's the only thing that still works if {0}{1} disappears. Store it like a passport, not a password."
 
 #: ../data-browser/src/views/getting-started/GettingStartedFlow.tsx
 msgid "We've replaced your old recovery password with a stronger generated code. Keep it somewhere safe — you'll need it, plus your email, to get back in. We can't show it again, but you can generate a new one from Settings any time."
@@ -8257,10 +8228,12 @@ msgstr "Install {0}"
 
 #. 0: app.name
 #. 0: entry.name
+#. 0: title
 #. 0: driveName
 #. 0: driveName
 #: ../data-browser/src/chunks/PluginRuns/CatalogApps.tsx
 #: ../data-browser/src/chunks/PluginRuns/ProxyCatalogApps.tsx
+#: ../data-browser/src/chunks/RTE/DocTasks/DocTaskChip.tsx
 #: ../data-browser/src/components/SideBar/SideBarDrive.tsx
 #: ../data-browser/src/components/SideBar/SideBarDrive.tsx
 msgid "Open {0}"
@@ -10264,10 +10237,6 @@ msgstr "Start conversation"
 msgid "Your profile picture could not be uploaded. You can add it later in your profile."
 msgstr "Your profile picture could not be uploaded. You can add it later in your profile."
 
-#: ../data-browser/src/views/InvitePage.tsx
-msgid "Account created"
-msgstr "Account created"
-
 #: ../data-browser/src/components/MetaSetter.tsx
 msgid "Welcome"
 msgstr "Welcome"
@@ -12230,7 +12199,6 @@ msgid "Invite someone"
 msgstr "Invite someone"
 
 #: ../data-browser/src/components/SideBar/GettingStartedPanel.tsx
-#: ../data-browser/src/components/SideBar/GettingStartedPanel.tsx
 msgid "Getting started"
 msgstr "Getting started"
 
@@ -13007,31 +12975,9 @@ msgstr "The drive a new person starts in."
 msgid "Start here"
 msgstr "Start here"
 
-#: ../data-browser/src/chunks/Templates/welcome.ts
-msgid "Welcome to Atomic. This is a small drive to play in, at your own pace. There is nothing you have to do."
-msgstr "Welcome to Atomic. This is a small drive to play in, at your own pace. There is nothing you have to do."
-
-#. 0: TASKS_LINK; 1: SKETCH_LINK
-#: ../data-browser/src/chunks/Templates/welcome.ts
-msgid "In it you will find a {0} table to keep track of things and a {1} canvas to draw on."
-msgstr "In it you will find a {0} table to keep track of things and a {1} canvas to draw on."
-
-#: ../data-browser/src/chunks/Templates/welcome.ts
-msgid "Select text in this document to make it **bold**, a heading or a list."
-msgstr "Select text in this document to make it **bold**, a heading or a list."
-
-#: ../data-browser/src/chunks/Templates/welcome.ts
-msgid "Everything is stored on this device and only you can read it. You can edit or delete anything here, including this document."
-msgstr "Everything is stored on this device and only you can read it. You can edit or delete anything here, including this document."
-
 #: ../data-browser/src/chunks/Templates/starters/team.ts
-#: ../data-browser/src/chunks/Templates/welcome.ts
 msgid "Tasks"
 msgstr "Tasks"
-
-#: ../data-browser/src/chunks/Templates/welcome.ts
-msgid "Sketch"
-msgstr "Sketch"
 
 #: ../data-browser/src/views/Canvas/CanvasPage.tsx
 msgid "Shape: drag to draw a block with text (tap again to switch between rectangle and ellipse)"
@@ -15067,10 +15013,6 @@ msgid "More sidebar items"
 msgstr "More sidebar items"
 
 #: ../data-browser/src/components/SideBar/GettingStartedPanel.tsx
-msgid "Edit the document"
-msgstr "Edit the document"
-
-#: ../data-browser/src/components/SideBar/GettingStartedPanel.tsx
 msgid "Type a sentence or select some text and make it bold."
 msgstr "Type a sentence or select some text and make it bold."
 
@@ -16931,10 +16873,6 @@ msgid "- [ ] Add a book to {{books}}"
 msgstr "- [ ] Add a book to {{books}}"
 
 #: ../data-browser/src/chunks/Templates/starters/student.ts
-msgid "- Assignments with your name on them are also in **My tasks** in the sidebar."
-msgstr "- Assignments with your name on them are also in **My tasks** in the sidebar."
-
-#: ../data-browser/src/chunks/Templates/starters/student.ts
 msgid "- Your own cards go in {{cards}}: the question is the name, and the app decides when you see it again."
 msgstr "- Your own cards go in {{cards}}: the question is the name, and the app decides when you see it again."
 
@@ -17145,10 +17083,6 @@ msgstr "- [ ] Say hello in {{chat}}"
 #: ../data-browser/src/chunks/Templates/starters/team.ts
 msgid "- [ ] Use {{weekly}} for your next meeting"
 msgstr "- [ ] Use {{weekly}} for your next meeting"
-
-#: ../data-browser/src/chunks/Templates/starters/team.ts
-msgid "What is assigned to you is also in **My tasks** in the sidebar."
-msgstr "What is assigned to you is also in **My tasks** in the sidebar."
 
 #: ../data-browser/src/chunks/Templates/starters/team.ts
 msgid "Add task"
@@ -17743,10 +17677,6 @@ msgstr "Check that the secret you saved opens this account. Get it from where yo
 msgid "Check recovery"
 msgstr "Check recovery"
 
-#: ../data-browser/src/chunks/Templates/welcome.ts
-msgid "Open **My tasks** in the sidebar for a few things to try. On a phone, tap the menu button first. Most tasks check themselves off when you are done."
-msgstr "Open **My tasks** in the sidebar for a few things to try. On a phone, tap the menu button first. Most tasks check themselves off when you are done."
-
 #: ../data-browser/src/components/SideBar/GettingStartedPanel.tsx
 msgid "Enter the name others will see and press Enter."
 msgstr "Enter the name others will see and press Enter."
@@ -17802,14 +17732,6 @@ msgstr "Name your drive here"
 #: ../data-browser/src/views/Conversation/NewMessageDialog.tsx
 msgid "Name or Atomic ID"
 msgstr "Name or Atomic ID"
-
-#: ../data-browser/src/components/ProfileForm.tsx
-msgid "Your name and picture"
-msgstr "Your name and picture"
-
-#: ../data-browser/src/components/ProfileForm.tsx
-msgid "This is how people recognize you when you share or work together. You can change both later in your profile."
-msgstr "This is how people recognize you when you share or work together. You can change both later in your profile."
 
 #. 0: accountServiceHost
 #: ../data-browser/src/chunks/AI/RealAIChat.tsx
@@ -18477,3 +18399,94 @@ msgstr "Some columns of this table could not be loaded."
 #: ../table-page/src/TablePage/TableResource.tsx
 msgid "Loading columns…"
 msgstr "Loading columns…"
+
+#: ../data-browser/src/components/AccountRecoveryCard.tsx
+#: ../data-browser/src/components/NewIdentitySection.tsx
+msgid "Copy this and save it in your password manager."
+msgstr "Copy this and save it in your password manager."
+
+#: ../data-browser/src/components/AccountRecoveryCard.tsx
+msgid "This is your secret. You use it to sign in on other devices. Anyone who has it can use your account, so never share it."
+msgstr "This is your secret. You use it to sign in on other devices. Anyone who has it can use your account, so never share it."
+
+#: ../data-browser/src/components/NewIdentitySection.tsx
+msgid "Copy secret"
+msgstr "Copy secret"
+
+#: ../data-browser/src/components/NewIdentitySection.tsx
+msgid "Have you saved your secret? You need it to sign in again."
+msgstr "Have you saved your secret? You need it to sign in again."
+
+#: ../data-browser/src/components/NewIdentitySection.tsx
+msgid "Save your secret"
+msgstr "Save your secret"
+
+#: ../data-browser/src/components/NewIdentitySection.tsx
+msgid "This is your secret. You use it to sign in on other devices. Anyone who has it can use your account, so never share it. If you lose it, nobody can recover it for you."
+msgstr "This is your secret. You use it to sign in on other devices. Anyone who has it can use your account, so never share it. If you lose it, nobody can recover it for you."
+
+#: ../data-browser/src/components/ProfileForm.tsx
+msgid "How others see you"
+msgstr "How others see you"
+
+#: ../data-browser/src/components/ProfileForm.tsx
+msgid "People see your name and picture when you share or work together. You can change both later in your profile."
+msgstr "People see your name and picture when you share or work together. You can change both later in your profile."
+
+#. 0: name
+#: ../data-browser/src/views/InvitePage.tsx
+msgid "You've been invited to edit \"{0}\""
+msgstr "You've been invited to edit \"{0}\""
+
+#. 0: name
+#: ../data-browser/src/views/InvitePage.tsx
+msgid "You've been invited to view \"{0}\""
+msgstr "You've been invited to view \"{0}\""
+
+#: ../data-browser/src/views/InvitePage.tsx
+msgid "You've been invited to edit"
+msgstr "You've been invited to edit"
+
+#: ../data-browser/src/views/InvitePage.tsx
+msgid "You've been invited to view"
+msgstr "You've been invited to view"
+
+#: ../data-browser/src/components/NewIdentitySection.tsx
+msgid "Save in password manager"
+msgstr "Save in password manager"
+
+#: ../data-browser/src/components/NewIdentitySection.tsx
+msgid "Did your password manager not ask? Copy the secret and save it there yourself."
+msgstr "Did your password manager not ask? Copy the secret and save it there yourself."
+
+#: ../data-browser/src/components/SideBar/GettingStartedPanel.tsx
+msgid "Edit this document"
+msgstr "Edit this document"
+
+#: ../data-browser/src/chunks/Templates/welcome.ts
+msgid "Welcome to Atomic. This drive is yours to play in: change or delete anything you like, including this page. Only you can read it."
+msgstr "Welcome to Atomic. This drive is yours to play in: change or delete anything you like, including this page. Only you can read it."
+
+#: ../data-browser/src/chunks/Templates/welcome.ts
+msgid "Pick a task below to open it. Most tasks check themselves off when you are done."
+msgstr "Pick a task below to open it. Most tasks check themselves off when you are done."
+
+#: ../data-browser/src/chunks/Templates/welcome.ts
+msgid "Lost? Open the menu (☰) and choose **Start here** to come back to this page."
+msgstr "Lost? Open the menu (☰) and choose **Start here** to come back to this page."
+
+#: ../data-browser/src/chunks/Templates/welcome.ts
+msgid "First steps"
+msgstr "First steps"
+
+#: ../data-browser/src/chunks/Templates/welcome.ts
+msgid "Discover more"
+msgstr "Discover more"
+
+#: ../data-browser/src/chunks/Templates/starters/student.ts
+msgid "- Assignments with your name on them are also in **My tasks**, in the menu (☰)."
+msgstr "- Assignments with your name on them are also in **My tasks**, in the menu (☰)."
+
+#: ../data-browser/src/chunks/Templates/starters/team.ts
+msgid "What is assigned to you is also in **My tasks**, in the menu (☰)."
+msgstr "What is assigned to you is also in **My tasks**, in the menu (☰)."

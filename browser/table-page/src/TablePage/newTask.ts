@@ -14,9 +14,10 @@ import { attachPropertiesToClass } from './Kanban/createSelectProperty.js';
 import { withTableRowDefaults } from './rowDefaults.js';
 import { tableTemplate } from './tableTemplates.js';
 
-/** A separate private practice table is excluded from quick add. Welcome's
- * Tasks table, in contrast, is the ordinary task table for that drive. */
+/** A separate private practice table is excluded from quick add. */
 export const ONBOARDING_BOARD_ID = 'atomic.onboarding.v1';
+/** What holds the practice tasks of the Welcome drive: its document, or in
+ * older accounts its Tasks table, the ordinary task table of that drive. */
 export const WELCOME_TASKS_ID = 'atomic.welcome.tasks.v1';
 
 /** A table of the drive and the properties its rows have. */

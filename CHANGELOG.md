@@ -31,6 +31,7 @@ See [STATUS.md](server/STATUS.md) to learn more about which features will remain
 - A table or list that is opened in two places at the same moment for the first time shows all its rows in both. One of them could come up empty. Rows that arrive during a sync while a list is opened for the first time are no longer missed. When preparing a list fails or is cut off, it is done again the next time instead of staying empty.
 - Repeating tasks can count from the last time they were done, also in the phone app's My tasks, and a new task can repeat from the start. See the [browser changelog](browser/CHANGELOG.md).
 
+- Flutter app: after "Get started" a phone shows the menu with "Start here" marked, instead of opening that document at once. The home button is now a menu button (three lines): tap it to see the menu, tap it again to go back to the page you were on.
 - Profile changes reach paired devices on the personal drive even while another drive is open.
 - Flutter app and SDK: every edit and deletion you make offline stays with its drive and your account, and is only sent to the server that keeps that drive. New drives are private to their creator by default. Existing access rules stay unchanged.
 - Flutter app and SDK: when you switch to another server, the drive you have open moves there: your new edits, the ones the old server refused, and what the new server still misses of the drive. Your other drives stay on their own server. The same happens when your atomic.place account says where your drive is kept. A server the app only found by itself never replaces one you picked. If the server you switch to does not have your drive, the Devices list says so.
@@ -39,15 +40,19 @@ See [STATUS.md](server/STATUS.md) to learn more about which features will remain
 - Two of your own devices keep all your drives up to date with each other, not only the drive they were connected for. Someone else's device still only gets what it may read. Devices paired with an older version keep syncing by themselves.
 - A server that works with its own agent keeps its active drive after an upgrade.
 
+- Flutter app: until you choose a name, your profile button shows a person instead of the letter M. The drive in the settings has the same up and down arrows as on the drive's own page.
+
 - Checkboxes look the same everywhere, also in the Flutter app and on the watch: round and green for completing a task, square and blue for everything else.
 
 - Search reports when matches may be missing, because very many documents contain the words in quotes or left out: `/search` sets `search-incomplete` on its answer, only when `parents` is given and you may read all of them.
 
+- Get started: the tasks to try are now a checklist in the "Start here" document instead of a separate Tasks table. Press one to open it. They are the same tasks as in My tasks, also in the Flutter app. The Welcome drive no longer comes with a Sketch canvas. Existing accounts keep what they have.
 - The tasks in Get started open what they are about in one click: Register with email opens the register dialog, Invite someone the Share dialog, and Make a table, Make a form and Send a message their own dialog or page. They used to point at a button to click next. Registering now comes before inviting.
 - Making a form no longer checks off "Make a table", and your name no longer disappears from the sidebar after a reload before you have an account.
 - "New message" says so when nobody else is in the drive, with a button to invite someone. The drive label "Local" is now "On this device", the New Table dialog and the step that asks your name have clearer labels, and the AI panel says to set up a model instead of naming an API key.
 - Sharing a drive that is not on a server shows one calm line about when invited people can open it, instead of a red warning.
 - "Get the desktop app" opens atomic.place/app, with a download button for your system, instead of the list of files on GitHub.
+- Accepting an invite works on a small phone: nothing falls off the screen any more. The step for your name and picture is headed "How others see you". A new account's secret is shown in the page instead of in a dialog, and says what to do with it: copy it and save it in your password manager. A button there asks your password manager to save it, and the sign-in field accepts the saved secret from it.
 
 - Search in the Flutter app shows a task with its circle, open or done, and its project, progress, due date and who it is assigned to. A result never shows an identifier any more: when the kind of something is not known on the phone, it names the table or folder it is in. Favorites and the attach list of the AI chat do the same.
 - My tasks in the Flutter app shows a task's project, how far a routine is and when it is due, under the title ("Project tasks · 1/2 · Today"). A button on each row opens the Reassign dialog of the web app, to give the task to someone else.

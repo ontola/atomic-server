@@ -306,13 +306,15 @@ class ResourceRow extends StatelessWidget {
     final subject = this.subject;
     final shell = ShellScope.maybeOf(context);
     final Widget row;
-    if (subject == null ||
-        shell == null ||
-        ShellScope.layoutOf(context) != ShellLayout.split) {
+    if (subject == null || shell == null) {
       row = _tile(context);
     } else {
       row = ValueListenableBuilder<String?>(
-        valueListenable: shell.selected,
+        // On a phone the page covers the list: only what to start with is
+        // marked.
+        valueListenable: ShellScope.layoutOf(context) == ShellLayout.split
+            ? shell.selected
+            : shell.startWith,
         builder: (context, selected, _) =>
             _tile(context, selected: selected == subject),
       );

@@ -8,6 +8,7 @@ import {
   notifications,
   type Resource,
   server,
+  taskSchema,
 } from '@tomic/lib';
 
 /**
@@ -63,6 +64,15 @@ export function isHiddenFromChildLists(
     classes.includes(dataBrowser.classes.plainText)
   );
 }
+
+/**
+ * Is it the task of a checklist item or comment (`newDocTask`): nothing but an
+ * assignment, `about` what it is shown in. My tasks and that item show it.
+ */
+export const isItemTask = (child: Resource): boolean =>
+  child.getClasses().length === 0 &&
+  child.get(taskSchema.properties.assignees) !== undefined &&
+  child.get(dataBrowser.properties.about) !== undefined;
 
 const STANDARD_FOLDER_NAMES = ['Trash', 'AI Chats', 'Comments'];
 

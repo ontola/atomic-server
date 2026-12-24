@@ -2,7 +2,7 @@ import 'dart:convert';
 import 'dart:typed_data';
 
 import 'package:atomic_chat/atomic_chat.dart';
-import 'package:atomic_sync_ui/atomic_sync_ui.dart' show AtomicAiUsageTotal;
+import 'package:atomic_sync_ui/atomic_sync_ui.dart' show AtomicAiUsageTotal, chosenAgentName;
 import 'package:flutter/foundation.dart' show Listenable, debugPrint;
 import 'package:flutter/material.dart'
     show BuildContext, MaterialPageRoute, Navigator;
@@ -221,7 +221,7 @@ class AtomicAssistantApi extends AssistantApi {
     try {
       final p = await OwnProfile.load();
       return ProfileIdentity(
-          name: p.name ?? agent.name,
+          name: chosenAgentName(p.name ?? agent.name),
           subject: agent.subject,
           imageUrl: p.imageUrl,
           imageBytes: p.imageBytes,
@@ -231,7 +231,9 @@ class AtomicAssistantApi extends AssistantApi {
       debugPrint('Own profile not read: $e');
       // Not read now: the shell keeps the picture it has and asks again.
       return ProfileIdentity(
-          name: agent.name, subject: agent.subject, pendingImage: true);
+          name: chosenAgentName(agent.name),
+          subject: agent.subject,
+          pendingImage: true);
     }
   }
 
