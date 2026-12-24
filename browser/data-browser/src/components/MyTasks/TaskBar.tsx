@@ -27,7 +27,8 @@ import { dueDateKey, isAssignedTo } from '../../helpers/tasks/myTasks';
 import { useOpenComment } from '../../hooks/useOpenComment';
 import { useToday } from '@tomic/ui/hooks/useToday';
 import { paths } from '../../routes/paths';
-import { TaskActions } from './TaskActions';
+import { TaskActions, TaskDue } from './TaskActions';
+import { TaskHistoryButton } from './TaskWork';
 import { useTaskLink } from './useTaskLink';
 
 interface Props {
@@ -117,18 +118,26 @@ export function TaskBar({ subject, target, onClose }: Props) {
           </Details>
         </Summary>
         <Controls>
-          <TaskActions
+          <TaskDue
             resource={task}
             me={agent.subject}
             title={title}
             today={today}
             done={done}
             canWrite={canWrite}
-            canReassign={isAssignedTo(assignees, agent.subject)}
-            driveSubject={drive}
             due={dueDateKey(due)}
             repeat={frequency(repeat)}
           />
+          <TaskActions
+            resource={task}
+            me={agent.subject}
+            title={title}
+            done={done}
+            canWrite={canWrite}
+            canReassign={isAssignedTo(assignees, agent.subject)}
+            driveSubject={drive}
+          />
+          <TaskHistoryButton title={title} resource={task} />
         </Controls>
         <Close
           title='Close task bar'

@@ -1,5 +1,6 @@
 import { taskSchema } from '@tomic/lib';
 import { test, expect, type Page } from './fixtures';
+import type { Locator } from '@playwright/test';
 import {
   acceptInvite,
   before,
@@ -214,6 +215,9 @@ test.describe('My tasks', () => {
     await expect.poll(workingTask).toBeUndefined();
     await row.getByRole('button', { name: 'Start task timer' }).click();
     await expect.poll(workingTask).toBe(task);
+    // A phone row has no room for it; the task's own page shows it there.
+    await expect(activity).toBeHidden();
+    await page.setViewportSize({ width: 1200, height: 800 });
     await expect(activity).toBeVisible();
     await reloadReconnected(page);
     await expect(current).toHaveAttribute('data-paused', 'false');
@@ -265,6 +269,7 @@ test.describe('My tasks', () => {
       timeline.locator(`[about="${subjects[1]}"]`).first(),
     ).toContainText('Updated before pause');
     await expect(timeline.locator(`[about="${subjects[2]}"]`)).toHaveCount(0);
+    await page.setViewportSize({ width: 390, height: 844 });
     expect(await body.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(
       true,
     );
@@ -839,6 +844,74 @@ test.describe('My tasks', () => {
     await main.getByRole('button', { name: /^Done\b/ }).click();
     await expect(checkbox).toBeChecked();
     await expect(notice).toBeHidden();
+  });
+
+  test('a phone shows the details of a task on one line', async ({ page }) => {
+    const drive = await getCurrentSubject(page);
+    await openMyTasks(page);
+    const main = page.getByRole('main');
+    const title = 'Drink water';
+    await addTask(page, title);
+    const row = main.getByTestId('issue-row').filter({ hasText: title });
+    const schedule = row.getByRole('button', {
+      name: new RegExp(`(Set due date|Change repeat schedule) for ${title}`),
+    });
+    await schedule.click();
+    await page.getByTestId('menu-item-repeat').click();
+    await page.getByTestId('menu-item-repeat-daily').click();
+    // The row moves to its new group first, which would close the dialog.
+    await expect(main.getByTestId('my-tasks-today')).toContainText(title);
+    const checkIns = row.getByRole('button', {
+      name: `Check-ins for ${title}`,
+    });
+    await checkIns.click();
+    await page.getByRole('button', { name: 'Edit goal' }).click();
+    await page.getByRole('spinbutton', { name: 'Target' }).fill('2');
+    await page.getByRole('button', { name: 'Save goal' }).click();
+    await page.keyboard.press('Escape');
+    await expect(checkIns).toHaveText('0/2');
+    await main.getByRole('button', { name: 'All drives', exact: true }).click();
+    const driveName = 'A drive with a name that never fits on a phone';
+    await page.evaluate(
+      async ([subject, name]) => {
+        const resource = await window.store.getResource(subject);
+        await resource.set('https://atomicdata.dev/properties/name', name);
+        await resource.save();
+      },
+      [drive, driveName],
+    );
+    await row.getByRole('button', { name: 'Start task timer' }).click();
+    const timer = row.getByRole('button', { name: 'Pause task timer' });
+    await expect(timer).toBeVisible();
+
+    await page.setViewportSize({ width: 360, height: 760 });
+    // The sidebar slides out first.
+    await expect.poll(() => main.evaluate(el => el.clientWidth)).toBe(360);
+
+    const middle = async (part: Locator) => {
+      const { y, height } = (await part.boundingBox())!;
+
+      return y + height / 2;
+    };
+
+    const line = await middle(schedule);
+
+    for (const part of [
+      checkIns,
+      row.getByRole('link', { name: 'Project tasks' }),
+      row.getByRole('link', { name: driveName }),
+    ]) {
+      expect(Math.abs((await middle(part)) - line)).toBeLessThan(3);
+    }
+
+    const box = (await row.boundingBox())!;
+    expect(box.height).toBeLessThan(64);
+    const clock = (await timer.boundingBox())!;
+    expect(clock.x + clock.width).toBeLessThanOrEqual(360);
+    expect(clock.height).toBeGreaterThanOrEqual(40);
+    expect(await main.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(
+      true,
+    );
   });
 
   test('shows failed task reads in the compact panel', async ({ page }) => {
