@@ -448,3 +448,54 @@ export function recordRoutineStatus(
     reopenRoutine(resource, agent);
   }
 }
+
+/** A routine's goal and the check-ins of this period. */
+export type RoutineRound = {
+  plan: RoutinePlan;
+  items: readonly RoutineEntry[];
+};
+
+/** Whether a subtask's tick belongs to the round its repeating parent is in.
+ * A round begins with the calendar period or after the latest check-in,
+ * whichever is later. While the parent is done, the round is the one that got
+ * it there, so its ticks stay visible until the parent opens again. */
+export function tickedThisRound(
+  at: unknown,
+  { plan, items }: RoutineRound,
+  day: string,
+) {
+  if (!validTime(at)) return false;
+  let start = 0;
+  let amount = 0;
+
+  // One person's own check-ins say nothing about a shared subtask.
+  for (const entry of plan.personal ? [] : items) {
+    if (entry.kind !== 'check') continue;
+    amount = Number((amount + entry.amount).toPrecision(12));
+    if (amount >= plan.target) break;
+    start = entry.at;
+  }
+
+  return (
+    at > start &&
+    periodEnd(plan.rule, localDateKey(new Date(at))) ===
+      periodEnd(plan.rule, day)
+  );
+}
+
+/** {@link taskIsDone} for a subtask. `round` is the {@link currentRoutine} of
+ * its parent, if that repeats: a tick then counts for one round. A subtask that
+ * repeats itself follows its own schedule. */
+export function subtaskIsDone(
+  subtask: Resource,
+  round: RoutineRound | undefined,
+  day: string,
+  agent?: string,
+) {
+  return (
+    taskIsDone(subtask, day, agent) &&
+    (!round ||
+      !!frequency(subtask.get(props.repeat)) ||
+      tickedThisRound(subtask.get(props.completedAt), round, day))
+  );
+}

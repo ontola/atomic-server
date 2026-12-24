@@ -49,6 +49,8 @@ import { useTaskLink } from './useTaskLink';
 
 import { DueDateChip } from '../DueDateChip';
 import { TaskAssignees } from '@tomic/table-page/TablePage/TaskAssignees';
+import { SubtaskCount } from '@tomic/resource-ui/components/SubtaskCount';
+import { Subtasks } from './Subtasks';
 import { TaskGroupCreate } from './TaskGroupCreate';
 import { QuickTask, type CreateTask, useQuickTaskSchedule } from './QuickTask';
 import { TaskActions } from './TaskActions';
@@ -508,6 +510,7 @@ function MyTaskRow({
   assignedDrive?: string;
 }): React.JSX.Element {
   const resource = useResource(subject);
+  const [unfolded, setUnfolded] = useState(false);
   const canWrite = useCanWrite(resource) && !table?.readOnly;
   const { title, linkTo, parent, comment, docItem, path, onGuideClick } =
     useTaskLink(resource);
@@ -551,7 +554,7 @@ function MyTaskRow({
       ? driveDisplayName(drive.error ? undefined : driveTitle, driveSubject)
       : undefined;
 
-  return (
+  const row = (
     <IssueRow
       subject={subject}
       model={model}
@@ -582,6 +585,11 @@ function MyTaskRow({
       }
       meta={
         <>
+          <SubtaskCount
+            resource={resource}
+            expanded={unfolded}
+            onToggle={() => setUnfolded(!unfolded)}
+          />
           {table && <TaskAssignees resource={resource} label='Assignees' />}
           {comment && <span>Comment</span>}
           {docItem && <span>Document</span>}
@@ -626,7 +634,23 @@ function MyTaskRow({
       }
     />
   );
+
+  return (
+    <>
+      {row}
+      {unfolded && (
+        <Unfolded>
+          <Subtasks resource={resource} readOnly={table?.readOnly} />
+        </Unfolded>
+      )}
+    </>
+  );
 }
+
+/** Under the title of the row it belongs to. */
+const Unfolded = styled.li`
+  padding-inline: 2.4rem 0.9rem;
+`;
 
 const SourceLink = styled(AtomicLink)`
   color: inherit;

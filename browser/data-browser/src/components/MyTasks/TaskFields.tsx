@@ -15,7 +15,10 @@ import { AtomicLink } from '@tomic/resource-ui/components/AtomicLink';
 import AllProps from '@tomic/resource-ui/components/AllProps';
 import { ValueForm } from '@tomic/resource-ui/components/forms/ValueForm/index';
 import { SHOWN_ELSEWHERE_PROPS } from '@tomic/resource-ui/helpers/hiddenProperties';
-import { useTaskProgress } from '@tomic/resource-ui/hooks/useTaskDone';
+import {
+  useParentTask,
+  useTaskProgress,
+} from '@tomic/resource-ui/hooks/useTaskDone';
 import { TaskCheckbox } from '@tomic/table-page/TablePage/Issues/IssueRow';
 import { TaskAssignees } from '@tomic/table-page/TablePage/TaskAssignees';
 import { Button } from '@tomic/ui/components/Button';
@@ -28,6 +31,7 @@ import { dueDateKey } from '../../helpers/tasks/myTasks';
 import { frequencyLabel, historyPeriods } from '../../helpers/tasks/routines';
 import { paths } from '../../routes/paths';
 import { DueDateChip } from '../DueDateChip';
+import { Subtasks } from './Subtasks';
 import { HistoryRow, RoutineCheckIns } from './RoutineCheckIns';
 import { TaskDeadline } from './TaskActions';
 import { TaskHistoryButton } from './TaskWork';
@@ -69,6 +73,8 @@ export default function TaskFields({
   const [people] = useArray(resource, props.assignees);
   const [editingPeople, setEditingPeople] = useState(false);
   const [addingBody, setAddingBody] = useState(false);
+  const parent = useParentTask(resource);
+  const [parentTitle] = useTitle(parent ?? resource);
   const today = useToday();
   const { state, progress, done } = useTaskProgress(resource);
   const repeat = state?.plan?.rule;
@@ -111,6 +117,12 @@ export default function TaskFields({
         </Row>
 
         {notice}
+        {parent && (
+          <Line>
+            <span>Part of</span>
+            <AtomicLink subject={parent.subject}>{parentTitle}</AtomicLink>
+          </Line>
+        )}
         {(canWrite || deadline) && (
           <Line>
             <span>{repeat ? frequencyLabel(repeat) : 'Due date'}</span>
@@ -159,6 +171,8 @@ export default function TaskFields({
             </Line>
           )}
       </Summary>
+
+      <Subtasks resource={resource} heading />
 
       {state && (
         <Column gap='0.4rem'>

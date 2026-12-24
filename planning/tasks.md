@@ -132,6 +132,29 @@ project-management module.
   toegewezen in {doc}"). Chosen over a task per item inside the document's
   Loro state, which My tasks, the picker, Mark done and the notifier could
   not see.
+- **Subtasks** (2026-12-24): an ordinary resource, `parent` the task and
+  `isA` the task's own row class (`isSubtask` in `@tomic/lib`, `shares_class`
+  in `host::tasks`), so no new property or class. It starts with only a name:
+  none of the table's defaults. Other children of a task (comment tasks, chat
+  logs, files) don't have that class. A table asks for rows whose parent is
+  the table, so a subtask is never a row or card. Order is `sortOrder`, then
+  the creation date.
+  - One level: a subtask's page offers no "Add subtask".
+  - Ticking them all does not close the task, and closing the task writes
+    nothing to them. An open subtask of a closed (or this period skipped) task
+    is left out of My tasks altogether, also of Done and All: it is no work
+    and it isn't done. Reopening the task brings it back.
+  - Under a repeating task a tick counts for the round it was made in
+    (`tickedThisRound`, `ticked_this_round`): from the start of the period or
+    the last check-in that counts, whichever is later. While the task is done
+    the previous boundary applies, so the ticks of that round stay visible.
+    Nothing is written to reset, and ticking a stale one stamps it again.
+    A subtask with a repeat of its own follows its own schedule.
+  - A goal each person meets on their own offers none. Ones that were there
+    before the goal became personal stay visible.
+  - `useSubtasks` is one local query per task on a drive this device holds,
+    and never asks a server for an unhosted drive. On a drive that is not
+    synced here it can cost one server request per listed task.
 - **New task** (Cmd+K, More menu): the drive's table whose class has
   `task/v1/status` (preferring one with Assignees), else a new "Project
   tasks" table; adds the Assignees column when the class is writable.
@@ -201,6 +224,8 @@ project-management module.
   list or due date label any more. Play without a Task time table opens the
   task's page, whose own Play makes the table.
 - [ ] Flutter: assignee picker.
+- [ ] Flutter: subtasks. `my_tasks` returns them and `add_subtask` creates one;
+  the bridge and the screens are not there yet.
 - [ ] My tasks for drives not yet stored on this device (#2472).
 
 ## Personal task timers

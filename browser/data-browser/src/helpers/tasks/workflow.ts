@@ -6,9 +6,9 @@ import {
   type Resource,
   type Store,
 } from '@tomic/react';
+import { TASK_DRIVE } from '@tomic/resource-ui/hooks/useTaskDone';
 
-/** Written by the store even when the parent chain hasn't loaded yet. */
-export const TASK_DRIVE = 'https://atomicdata.dev/properties/drive';
+export { TASK_DRIVE };
 
 export class TaskParentError extends Error {
   constructor(cause: unknown) {

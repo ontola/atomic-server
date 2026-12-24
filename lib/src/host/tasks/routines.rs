@@ -23,7 +23,7 @@ pub(super) struct Progress {
 }
 
 impl Progress {
-    fn done(&self) -> bool {
+    pub(super) fn done(&self) -> bool {
         self.amount >= self.target || (self.amount - self.target).abs() <= self.target * 1e-12
     }
 
@@ -292,5 +292,57 @@ pub(super) fn check(
                 .filter(|_| after.done())
                 .map(|(_, at)| *at),
         )
+    })
+}
+
+/// Whether a subtask's tick at `at` belongs to the round its parent is in
+/// (`tickedThisRound`); always, when the parent does not repeat. A round begins
+/// with the calendar period or after the latest check-in, whichever is later.
+/// While the parent is done, the round is the one that got it there.
+pub(super) fn ticked_this_round(parent: &Resource, at: i64, clock: Clock) -> bool {
+    let (Some(repeat), Some((events, _))) = (frequency(parent), events(parent, clock)) else {
+        return true;
+    };
+    let Some(plan) = events.iter().rfind(|e| e["kind"] == "plan") else {
+        return true;
+    };
+    let period = |at: i64| period_end(repeat, (clock.local_day)(at));
+    let removed: HashSet<&str> = events
+        .iter()
+        .filter(|e| e["kind"] == "undo")
+        .filter_map(|e| e["entry"].as_str())
+        .collect();
+    // One person's own check-ins say nothing about a shared subtask.
+    let mut checks: Vec<(i64, f64)> = events
+        .iter()
+        .filter(|e| {
+            plan["personal"] == false
+                && e["kind"] == "check"
+                && e["plan"] == plan["id"]
+                && !e["id"].as_str().is_some_and(|id| removed.contains(id))
+        })
+        .filter_map(|e| Some((e["at"].as_f64()? as i64, e["amount"].as_f64()?)))
+        .filter(|(at, _)| period(*at) == period(clock.now))
+        .collect();
+    checks.sort_by_key(|(at, _)| *at);
+    let target = plan["target"].as_f64().unwrap_or(1.0);
+    let (mut start, mut amount) = (0, 0.0);
+    for (checked, part) in checks {
+        amount += part;
+        if amount >= target * (1.0 - 1e-12) {
+            break;
+        }
+        start = checked;
+    }
+    at > start && period(at) == period(clock.now)
+}
+
+/// Whether each person has a goal of their own.
+pub(super) fn personal(resource: &Resource, clock: Clock) -> bool {
+    events(resource, clock).is_some_and(|(events, _)| {
+        events
+            .iter()
+            .rfind(|e| e["kind"] == "plan")
+            .is_some_and(|plan| plan["personal"] == true)
     })
 }
