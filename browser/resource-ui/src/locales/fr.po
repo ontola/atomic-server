@@ -17947,6 +17947,7 @@ msgid "A year after the last time"
 msgstr "Un an après la dernière fois"
 
 #: ../data-browser/src/components/NewDrivePlaceField.tsx
+#: ../data-browser/src/components/NewDrivePlaceField.tsx
 msgid "Keep this drive on"
 msgstr "Conserver ce lecteur sur"
 
@@ -17977,3 +17978,7 @@ msgstr "Le lecteur reste sur cet appareil jusqu’à ce que vous activiez Cloud 
 #: ../data-browser/src/components/NewDrivePlaceField.tsx
 msgid "The app is connected to {0}. Later changes to this drive wait on this device until you switch to {1}."
 msgstr "L’application est connectée à {0}. Les modifications ultérieures de ce lecteur attendent sur cet appareil jusqu’à ce que vous passiez à {1}."
+
+#: ../data-browser/src/components/NewDrivePlaceField.tsx
+msgid "Looking for your servers…"
+msgstr "Recherche de vos serveurs…"

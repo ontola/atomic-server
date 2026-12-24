@@ -17953,6 +17953,7 @@ msgid "A year after the last time"
 msgstr "Een jaar na de laatste keer"
 
 #: ../data-browser/src/components/NewDrivePlaceField.tsx
+#: ../data-browser/src/components/NewDrivePlaceField.tsx
 msgid "Keep this drive on"
 msgstr "Bewaar deze schijf op"
 
@@ -17983,3 +17984,7 @@ msgstr "De schijf blijft op dit apparaat tot je Cloud Server aanzet, vanaf {0}. 
 #: ../data-browser/src/components/NewDrivePlaceField.tsx
 msgid "The app is connected to {0}. Later changes to this drive wait on this device until you switch to {1}."
 msgstr "De app is verbonden met {0}. Latere wijzigingen in deze schijf wachten op dit apparaat tot je overschakelt naar {1}."
+
+#: ../data-browser/src/components/NewDrivePlaceField.tsx
+msgid "Looking for your servers…"
+msgstr "Je servers zoeken…"

@@ -17940,6 +17940,7 @@ msgid "A year after the last time"
 msgstr "Setahun setelah terakhir kali"
 
 #: ../data-browser/src/components/NewDrivePlaceField.tsx
+#: ../data-browser/src/components/NewDrivePlaceField.tsx
 msgid "Keep this drive on"
 msgstr "Simpan drive ini di"
 
@@ -17970,3 +17971,7 @@ msgstr "Drive tetap di perangkat ini sampai Anda mengaktifkan Cloud Server, mula
 #: ../data-browser/src/components/NewDrivePlaceField.tsx
 msgid "The app is connected to {0}. Later changes to this drive wait on this device until you switch to {1}."
 msgstr "Aplikasi terhubung ke {0}. Perubahan berikutnya pada drive ini menunggu di perangkat ini sampai Anda beralih ke {1}."
+
+#: ../data-browser/src/components/NewDrivePlaceField.tsx
+msgid "Looking for your servers…"
+msgstr "Mencari server Anda…"

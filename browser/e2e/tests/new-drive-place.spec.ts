@@ -88,6 +88,49 @@ test.describe('where a new drive lives', () => {
     expect(await page.evaluate(() => window.store.getDrive())).toBe(opened);
   });
 
+  test('opens at once while a server is slow to answer', async ({ page }) => {
+    const opened = await page.evaluate(() => window.store.getDrive());
+    const server = await page.evaluate(
+      () => new URL(window.store.getServerUrl()).host,
+    );
+    // Answers only at the end, so the app gives up on it before that.
+    let answer = () => {};
+    const slow = new Promise<void>(resolve => (answer = resolve));
+    await page.route(
+      url => url.pathname === '/server',
+      async route => {
+        await slow;
+        await route.continue();
+      },
+    );
+
+    const open = async () => {
+      await sideBarDriveSwitcher(page).click();
+      await page.getByTestId('menu-item-new-drive').click();
+    };
+
+    const dialog = page.getByRole('dialog', { name: 'New drive' });
+    const place = dialog.getByLabel('Keep this drive on');
+    const create = dialog.getByRole('button', { name: 'Create', exact: true });
+
+    await open();
+    await expect(place).toHaveText('Looking for your servers…');
+    await expect(place).toBeDisabled();
+    await expect(create).toBeDisabled();
+
+    // Closing it now makes nothing, also not once the servers are known.
+    await dialog.getByRole('button', { name: 'Cancel' }).click();
+    await expect(dialog).toHaveCount(0);
+
+    await open();
+    await expect(create).toBeDisabled();
+    await expect(create).toBeEnabled();
+    await expect(place.locator('option:checked')).toHaveText('This device');
+    await expect(dialog).toContainText(`${server} does not answer right now.`);
+    expect(await page.evaluate(() => window.store.getDrive())).toBe(opened);
+    answer();
+  });
+
   for (const signedIn of [true, false]) {
     test(`Cloud Server starts nothing by itself (signed in: ${signedIn})`, async ({
       page,

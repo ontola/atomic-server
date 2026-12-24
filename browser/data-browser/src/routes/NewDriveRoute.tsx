@@ -78,7 +78,7 @@ function NewDrivePage(): JSX.Element {
     <Shell>
       <Page>
         <Title>New drive</Title>
-        {ask && place && !madeHere && (
+        {(ask || !options) && !madeHere && (
           <NewDrivePlaceField
             options={options}
             value={place}
@@ -100,14 +100,14 @@ function NewDrivePage(): JSX.Element {
               Open drive
             </Button>
           </Row>
-        ) : place && (ask || error) ? (
+        ) : ask || !options || error ? (
           <Row>
             <Button
-              onClick={() => create(place)}
-              disabled={creating}
+              onClick={() => place && create(place)}
+              disabled={creating || !place}
               loading={creating ? 'Creating' : undefined}
             >
-              {ask ? 'Create' : 'Try again'}
+              {options && !ask ? 'Try again' : 'Create'}
             </Button>
           </Row>
         ) : (

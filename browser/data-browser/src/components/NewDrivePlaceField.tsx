@@ -41,8 +41,9 @@ function placeLabel(place: NewDrivePlace): string {
 }
 
 interface NewDrivePlaceFieldProps {
-  options: NewDrivePlaces;
-  value: NewDrivePlace;
+  /** Undefined while the servers are still being asked. */
+  options: NewDrivePlaces | undefined;
+  value: NewDrivePlace | undefined;
   onChange: (place: NewDrivePlace) => void;
   disabled?: boolean;
 }
@@ -55,6 +56,16 @@ export function NewDrivePlaceField({
   disabled,
 }: NewDrivePlaceFieldProps) {
   const id = useId();
+
+  if (!options || !value)
+    return (
+      <Field label='Keep this drive on' fieldId={id}>
+        <BasicSelect id={id} disabled aria-busy>
+          <option>Looking for your servers…</option>
+        </BasicSelect>
+      </Field>
+    );
+
   const missing = options.unanswered && serverLabel(options.unanswered);
   const price = options.cloudPrice && <Price value={options.cloudPrice} />;
   const chosen = serverLabel(value);

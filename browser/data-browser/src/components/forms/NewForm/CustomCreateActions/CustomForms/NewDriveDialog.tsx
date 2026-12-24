@@ -19,8 +19,9 @@ import type { CustomResourceDialogProps } from '../../useNewResourceUI';
 import { CreateResourceDialog } from './CreateResourceDialog';
 
 /**
- * Asks where the new drive should live. With one possible place there is
- * nothing to ask: it makes the drive and closes.
+ * Asks where the new drive should live. It opens at once, also while a server
+ * is slow to answer. With one possible place there is nothing to ask: it makes
+ * the drive and closes.
  */
 export const NewDriveDialog: FC<CustomResourceDialogProps> = ({
   onClose,
@@ -59,14 +60,14 @@ export const NewDriveDialog: FC<CustomResourceDialogProps> = ({
       .then(onClose);
   });
 
-  if (!ask || !place) return null;
+  if (options && !ask) return null;
 
   return (
     <CreateResourceDialog
       title='New drive'
       onClose={onClose}
-      disabled={false}
-      onCreate={() => create(place)}
+      disabled={!place}
+      onCreate={async () => place && create(place)}
     >
       <NewDrivePlaceField
         options={options}
