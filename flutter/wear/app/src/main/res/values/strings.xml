@@ -16,4 +16,15 @@
     <string name="next">Next page</string>
     <string name="today">Today</string>
     <string name="tomorrow">Tomorrow</string>
+    <string name="finish">Done</string>
+    <string name="dayLater">1 day later</string>
+    <string name="weekLater">1 week later</string>
+    <string name="nextWeek">Next week</string>
+    <string name="skip">Skip this time</string>
+    <string name="movedTo">To %1$s</string>
+    <string name="skipped">Skipped</string>
+    <string name="undo">Undo</string>
+    <string name="openOnPhone">Open on phone</string>
+    <string name="lookAtPhone">Look at your phone</string>
+    <string name="noPhone">No connection with your phone</string>
 </resources>

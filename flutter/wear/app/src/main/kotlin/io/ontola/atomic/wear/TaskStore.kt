@@ -8,8 +8,10 @@ import com.google.android.gms.wearable.PutDataRequest
 import com.google.android.gms.wearable.Wearable
 import org.json.JSONObject
 import java.security.MessageDigest
+import java.time.DayOfWeek
 import java.time.LocalDate
 import java.time.format.DateTimeFormatter
+import java.time.temporal.TemporalAdjusters
 import java.util.UUID
 import java.util.concurrent.TimeUnit
 
@@ -18,7 +20,10 @@ data class Item(
     val title: String,
     val due: String,
     /** How far a routine of several check-ins is, such as 1/2. */
-    val progress: String = ""
+    val progress: String = "",
+    /** Null when it can't be put off: a practice task, or a phone app that
+     * would take that for a check. */
+    val repeat: Boolean? = null
 ) {
     /** Names the row as shown: the next check-in of a routine has another key. */
     fun key(owner: String): String = MessageDigest.getInstance("SHA-256")
@@ -39,17 +44,62 @@ data class Item(
     fun dueLabel(context: Context, today: LocalDate = LocalDate.now()): String {
         if (due.isBlank()) return ""
         val date = runCatching { LocalDate.parse(due) }.getOrNull() ?: return ""
-        val locale = context.resources.configuration.locales[0]
         return when (date) {
             today -> context.getString(R.string.today)
             today.plusDays(1) -> context.getString(R.string.tomorrow)
-            else -> date.format(DateTimeFormatter.ofPattern("d MMM", locale))
+            else -> shortDate(context, date)
         }
+    }
+
+    /** A day and a week later, or for a repeating task to skip this time. */
+    fun choices(context: Context, today: LocalDate = LocalDate.now()): List<Choice> {
+        if (repeat == null) return emptyList()
+        if (repeat) return listOf(Choice(context.getString(R.string.skip)))
+        val day = later(today, week = false)
+        val week = later(today, week = true)
+        return listOf(
+            Choice(context.getString(if (day == today.plusDays(1)) R.string.tomorrow else R.string.dayLater), day),
+            Choice(context.getString(if (due.isBlank()) R.string.nextWeek else R.string.weekLater), week))
+    }
+
+    /** As `dateChoices` in the web app: a later date keeps its lead time, an
+     * overdue one moves on from today. */
+    fun later(today: LocalDate, week: Boolean): LocalDate {
+        val date = runCatching { LocalDate.parse(due) }.getOrNull()
+            ?: return if (week) today.with(TemporalAdjusters.next(DayOfWeek.MONDAY)) else today.plusDays(1)
+        return maxOf(date, today).plusDays(if (week) 7 else 1)
     }
 }
 
-/** A tap that the phone has not handled yet. */
-data class Check(val owner: String, val id: String, val due: String, val progress: String, val at: Long)
+fun shortDate(context: Context, date: LocalDate): String =
+    date.format(DateTimeFormatter.ofPattern("d MMM", context.resources.configuration.locales[0]))
+
+/** One way to put a task off. No [date]: skip it this time. */
+data class Choice(val label: String, val date: LocalDate? = null) {
+    fun tap(key: String) =
+        if (date == null) Tap(key, Change.SKIP) else Tap(key, Change.SNOOZE, date.toString())
+}
+
+enum class Change { DONE, SNOOZE, SKIP }
+
+/** What was done to the row with this [key], and when. [date]: snoozed until. */
+data class Tap(
+    val key: String,
+    val action: Change = Change.DONE,
+    val date: String = "",
+    val at: Long = System.currentTimeMillis()
+)
+
+/** A tap that the phone has not handled yet, on the row as it was shown. */
+data class Check(
+    val owner: String,
+    val id: String,
+    val due: String,
+    val progress: String,
+    val at: Long,
+    val action: Change = Change.DONE,
+    val date: String = ""
+)
 
 /** The phone's list. [count] includes the tasks that did not fit. */
 data class TaskList(val owner: String, val count: Int, val items: List<Item>) {
@@ -63,8 +113,16 @@ data class TaskList(val owner: String, val count: Int, val items: List<Item>) {
                 it.id == check.id && it.due == check.due && it.progress == check.progress
             }
             if (index < 0) continue
-            val next = rows[index].checked()
-            if (next == null) rows.removeAt(index) else rows[index] = next
+            val row = rows.removeAt(index)
+            when (check.action) {
+                Change.DONE -> row.checked()?.let { rows.add(index, it) }
+                Change.SKIP -> Unit
+                Change.SNOOZE -> {
+                    // By date as the phone sorts them, undated last.
+                    val place = rows.indexOfFirst { it.due.isBlank() || it.due > check.date }
+                    rows.add(if (place < 0) rows.size else place, row.copy(due = check.date))
+                }
+            }
         }
         return Snapshot(count - (items.size - rows.size), rows, owner, mine.size)
     }
@@ -82,7 +140,7 @@ data class Snapshot(
 /**
  * The tasks in the Wearable Data Layer: Play services keeps them on the watch
  * and syncs them with the phone when it is there. The phone writes the list
- * and removes the checks, the watch adds the checks. Call from a worker.
+ * and removes the checks (also a snooze is one), the watch adds them. Call from a worker.
  */
 object TaskStore {
     private const val LIST = "/atomic/tasks/list"
@@ -91,13 +149,13 @@ object TaskStore {
     /** Null until the phone has shared a list. */
     fun load(context: Context): Snapshot? = read(context)?.let { (list, checks) -> list.with(checks) }
 
-    /** Checks off the row with this [key], unless it is no longer shown. */
+    /** Saves the [tap] for the phone, unless its row is no longer shown. */
     @Synchronized
-    fun check(context: Context, key: String): Snapshot? {
+    fun save(context: Context, tap: Tap): Snapshot? {
         val (list, checks) = read(context) ?: return null
         val shown = list.with(checks)
-        val item = shown.items.find { it.key(list.owner) == key } ?: return shown
-        val check = Check(list.owner, item.id, item.due, item.progress, System.currentTimeMillis())
+        val item = shown.items.find { it.key(list.owner) == tap.key } ?: return shown
+        val check = Check(list.owner, item.id, item.due, item.progress, tap.at, tap.action, tap.date)
         val json = JSONObject()
             .put("check", UUID.randomUUID().toString())
             .put("owner", check.owner)
@@ -105,8 +163,10 @@ object TaskStore {
             .put("due", check.due)
             .put("progress", check.progress)
             .put("at", check.at)
+            .put("action", check.action.name.lowercase())
+            .put("date", check.date)
         await(client(context).putDataItem(
-            PutDataRequest.create(CHECKS + key).setData(json.toString().toByteArray()).setUrgent()))
+            PutDataRequest.create(CHECKS + tap.key).setData(json.toString().toByteArray()).setUrgent()))
         return list.with(checks + check).copy(checked = true)
     }
 
@@ -114,18 +174,21 @@ object TaskStore {
         val rows = json.getJSONArray("rows")
         return TaskList(json.getString("owner"), json.getInt("count"), List(rows.length()) {
             val row = rows.getJSONObject(it)
-            Item(row.getString("id"), row.getString("title"), row.getString("due"), row.getString("progress"))
+            Item(row.getString("id"), row.getString("title"), row.getString("due"), row.getString("progress"),
+                if (row.has("repeat")) row.getBoolean("repeat") else null)
         })
     }
 
     private fun read(context: Context): Pair<TaskList, List<Check>>? {
         val items = items(context)
         val list = items.find { it.first == LIST } ?: return null
-        return parseList(list.second) to items.filter { it.first.startsWith(CHECKS) }.map { (_, it) ->
-            Check(it.getString("owner"), it.getString("id"), it.getString("due"),
-                it.getString("progress"), it.getLong("at"))
-        }
+        return parseList(list.second) to items.filter { it.first.startsWith(CHECKS) }.map { parseCheck(it.second) }
     }
+
+    fun parseCheck(json: JSONObject) = Check(
+        json.getString("owner"), json.getString("id"), json.getString("due"),
+        json.getString("progress"), json.getLong("at"),
+        Change.valueOf(json.optString("action", "done").uppercase()), json.optString("date"))
 
     /** Everything this app has, by path. A query for a path with any node found
      * nothing on a Galaxy Watch7 that had received the list. */

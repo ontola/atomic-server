@@ -8,13 +8,15 @@ import 'package:wear_sync/wear_sync.dart';
 import 'atomic_client.dart';
 
 /// Keeps the watch's copy of My tasks up to date and applies what was checked
-/// off there. Enable with --dart-define=ATOMIC_WEAR=true.
+/// off, snoozed or skipped there. Enable with --dart-define=ATOMIC_WEAR=true.
 class WatchTasks {
   WatchTasks({
     this.wear = const WearSync(),
     Future<String?> Function()? agent,
     this.tasks = AtomicClient.myTasks,
     this.checkOff = AtomicClient.checkOffTask,
+    this.snooze = AtomicClient.snoozeTask,
+    this.skip = AtomicClient.skipTask,
     this.now = DateTime.now,
     bool? enabled,
   })  : agent = agent ??
@@ -28,6 +30,8 @@ class WatchTasks {
   final Future<String?> Function() agent;
   final Future<List<TaskItem>> Function() tasks;
   final Future<bool> Function(String subject, String id, int at) checkOff;
+  final Future<bool> Function(String subject, String from, String to) snooze;
+  final Future<bool> Function(String subject, String id, int at) skip;
   final DateTime Function() now;
   final bool enabled;
 
@@ -123,18 +127,25 @@ class WatchTasks {
     final expired =
         now().subtract(const Duration(days: 30)).millisecondsSinceEpoch;
     final handled = <String>[];
-    final mine = <({String path, String check, String id, int at})>[];
+    final mine = <({String path, int at, Future<bool> Function() apply})>[];
     for (final MapEntry(key: path, :value) in (await wear.checks()).entries) {
       try {
         final item = jsonDecode(value) as Map;
         final at = item['at'] as int;
         if (item['owner'] == owner) {
-          mine.add((
-            path: path,
-            check: item['check'] as String,
-            id: item['id'] as String,
-            at: at
-          ));
+          final id = item['id'] as String;
+          final check = item['check'] as String;
+          final from = item['due'] as String;
+          final to = item['date'] as String? ?? '';
+          // A watch app from before snoozing says nothing: done.
+          final apply = switch (item['action'] ?? 'done') {
+            'done' => () => checkOff(id, check, at),
+            'skip' => () => skip(id, check, at),
+            // Only when the date is still the one the watch showed.
+            'snooze' => () => snooze(id, from, to),
+            final other => throw FormatException('Unknown action $other'),
+          };
+          mine.add((path: path, at: at, apply: apply));
         } else if (at < expired) {
           handled.add(path);
         }
@@ -146,7 +157,7 @@ class WatchTasks {
     var changed = false;
     for (final item in mine) {
       try {
-        if (await checkOff(item.id, item.check, item.at)) changed = true;
+        if (await item.apply()) changed = true;
         handled.add(item.path);
       } catch (e) {
         debugPrint('[watch] check failed: $e');
@@ -169,7 +180,7 @@ class WatchTasks {
 
   @visibleForTesting
   static String listJson(String owner, List<TaskItem> tasks) {
-    final rows = <Map<String, String>>[];
+    final rows = <Map<String, Object>>[];
     var bytes = 0;
     for (final task in tasks.take(_maxRows)) {
       final row = {
@@ -177,6 +188,8 @@ class WatchTasks {
         'title': String.fromCharCodes(task.title.runes.take(80)),
         'due': task.due,
         'progress': task.progress,
+        // Without it the watch offers no way to put the task off.
+        if (task.onboarding == null) 'repeat': task.repeat,
       };
       bytes += utf8.encode(jsonEncode(row)).length + 1;
       if (bytes > _maxBytes) break;

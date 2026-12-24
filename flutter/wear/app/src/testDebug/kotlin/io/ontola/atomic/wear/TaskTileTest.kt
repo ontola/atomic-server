@@ -16,6 +16,7 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.Robolectric
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
@@ -104,6 +105,14 @@ class TaskTileTest {
             }
         }
         assertEquals(List(4) { null }, calls)
+    }
+
+    @Test fun aTitleOpensItsOwnTask() {
+        val root = render("Tegel", Result.success(list))
+        tap(children(root).filter { it.isClickable }[3])
+        val opened = shadowOf(RuntimeEnvironment.getApplication()).nextStartedActivity
+        assertEquals(TaskActivity::class.java.name, opened.component?.className)
+        assertEquals("b", opened.getStringExtra(TaskActivity.ID))
     }
 
     @Test fun tilePickerPreviewDutch() {

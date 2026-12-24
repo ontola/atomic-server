@@ -55,7 +55,10 @@ void main() {
   late Set<String> failing;
   late WatchTasks watch;
 
-  void tap(String path, String id, {int ago = 0, String by = 'me'}) =>
+  void tap(String path, String id,
+          {int ago = 0,
+          String by = 'me',
+          Map<String, String> more = const {}}) =>
       wear.items[path] = jsonEncode({
         'check': 'uuid-$path',
         'owner': by,
@@ -63,6 +66,7 @@ void main() {
         'due': '',
         'progress': '',
         'at': now.millisecondsSinceEpoch - ago,
+        ...more,
       });
 
   WatchTasks make() => WatchTasks(
@@ -74,6 +78,14 @@ void main() {
           if (failing.contains(subject)) throw StateError('store is busy');
           calls.add('check $subject $id ${now.millisecondsSinceEpoch - at}');
           tasks = [...tasks.where((t) => t.subject != subject)];
+          return true;
+        },
+        snooze: (subject, from, to) async {
+          calls.add('snooze $subject $from > $to');
+          return true;
+        },
+        skip: (subject, id, at) async {
+          calls.add('skip $subject $id ${now.millisecondsSinceEpoch - at}');
           return true;
         },
         now: () => now,
@@ -103,6 +115,45 @@ void main() {
       'remove late',
     ]);
     expect(wear.list, {'owner': 'me', 'count': 0, 'rows': isEmpty});
+  });
+
+  test('snoozes and skips are applied among the checks, in tap order',
+      () async {
+    Map<String, String> to(String date) =>
+        {'action': 'snooze', 'due': '2026-12-23', 'date': date};
+    tap('second', 'a',
+        ago: 20, more: {...to('2026-12-31'), 'due': '2026-12-24'});
+    tap('first', 'a', ago: 30, more: to('2026-12-24'));
+    tap('third', 'b', ago: 10, more: {'action': 'skip', 'date': ''});
+    tap('fourth', 'b', more: {'action': 'done', 'date': ''});
+    // Of a newer watch app: never taken for a check.
+    tap('newer', 'a', more: {'action': 'delegate'});
+    await watch.sync();
+    expect(calls, [
+      'snooze a 2026-12-23 > 2026-12-24',
+      'snooze a 2026-12-24 > 2026-12-31',
+      'skip b uuid-third 10',
+      'check b uuid-fourth 0',
+      'publish',
+      'remove newer',
+      'remove first',
+      'remove second',
+      'remove third',
+      'remove fourth',
+    ]);
+  });
+
+  test('the watch learns which tasks repeat, and not to put off practice', () {
+    final list = WatchTasks.listJson(
+        'me',
+        AssistantJson.parseTasks(jsonEncode([
+          {'subject': 'gym', 'repeat': true},
+          {'subject': 'call', 'repeat': false},
+          {'subject': 'table', 'repeat': false, 'onboarding': 'table'},
+        ])));
+    final rows = (jsonDecode(list) as Map)['rows'] as List;
+    expect(
+        [for (final row in rows) (row as Map)['repeat']], [true, false, null]);
   });
 
   test('a check that fails stays, and does not hold up the others', () async {

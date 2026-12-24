@@ -5,7 +5,9 @@ import org.junit.Assert.*
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
+import java.time.LocalDate
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [33])
@@ -55,8 +57,68 @@ class TaskStoreTest {
         assertEquals(5, keys.toSet().size)
     }
 
+    private fun Item.snooze(at: Long, date: String) = tap(at).copy(action = Change.SNOOZE, date = date)
+
+    @Test fun aSnoozeMovesTheRowAndASkipTakesItAway() {
+        val sorted = TaskList("me", 9, listOf(water, gym, plants))
+        val moved = sorted.with(listOf(water.snooze(1, "2026-12-27")))
+        assertEquals(listOf(gym, water.copy(due = "2026-12-27"), plants), moved.items)
+        assertEquals(9, moved.count)
+        // Again from where the first one put it, and an undated task gets a date.
+        assertEquals(listOf(plants.copy(due = "2026-12-24"), gym, water.copy(due = "2026-12-28")), sorted.with(listOf(
+            moved.items[1].snooze(3, "2026-12-28"), water.snooze(1, "2026-12-27"), plants.snooze(2, "2026-12-24"))).items)
+        // The phone has applied it, or someone else moved the task.
+        for (due in listOf("2026-12-27", "2027-01-05")) {
+            val now = TaskList("me", 1, listOf(water.copy(due = due)))
+            assertEquals(now.items, now.with(listOf(water.snooze(1, "2026-12-27"))).items)
+        }
+        val skipped = sorted.with(listOf(gym.tap(1).copy(action = Change.SKIP)))
+        assertEquals(listOf(water, plants), skipped.items)
+        assertEquals(8, skipped.count)
+    }
+
+    /** The cases of TaskSchedule.test.tsx in the web app. */
+    @Test fun laterIsTheDateOfTheWebApp() {
+        for ((today, due, week, expected) in listOf(
+            listOf("2026-12-13", "", true, "2026-12-14"),
+            listOf("2026-12-14", "", true, "2026-12-21"),
+            listOf("2026-12-31", "", false, "2027-01-01"),
+            listOf("2026-12-31", "2026-12-01", true, "2027-01-07"),
+            listOf("2028-02-28", "2028-02-28", false, "2028-02-29"),
+            listOf("2026-10-22", "2026-10-25", false, "2026-10-26"),
+            listOf("2026-10-22", "2026-10-25", true, "2026-11-01"),
+        )) {
+            assertEquals(LocalDate.parse(expected as String),
+                Item("a", "", due as String).later(LocalDate.parse(today as String), week as Boolean))
+        }
+    }
+
+    @Test fun theChoicesSayWhereTheyLead() {
+        val context = RuntimeEnvironment.getApplication()
+        val today = LocalDate.of(2026, 12, 24)
+        fun labels(due: String, repeat: Boolean?) =
+            Item("a", "", due, repeat = repeat).choices(context, today).map { it.label }
+        assertEquals(listOf("Tomorrow", "Next week"), labels("", false))
+        assertEquals(listOf("Tomorrow", "1 week later"), labels("2026-12-20", false))
+        assertEquals(listOf("1 day later", "1 week later"), labels("2026-12-25", false))
+        assertEquals(listOf("Skip this time"), labels("2026-12-24", true))
+        assertEquals(emptyList<String>(), labels("", null))
+        val (day, skip) = listOf(false, true).map { Item("a", "", "", repeat = it).choices(context, today)[0].tap("k") }
+        assertEquals(Change.SNOOZE to "2026-12-25", day.action to day.date)
+        assertEquals(Change.SKIP to "", skip.action to skip.date)
+    }
+
+    @Test fun aCheckWithoutAnActionIsDone() {
+        val old = """{"owner":"me","id":"gym","due":"","progress":"","at":5}"""
+        assertEquals(Check("me", "gym", "", "", 5), TaskStore.parseCheck(JSONObject(old)))
+        val snooze = JSONObject(old).put("action", "snooze").put("date", "2026-12-25")
+        assertEquals(Check("me", "gym", "", "", 5, Change.SNOOZE, "2026-12-25"), TaskStore.parseCheck(snooze))
+    }
+
     @Test fun theListOfThePhoneIsRead() {
         val json = """{"owner":"me","count":7,"rows":[{"id":"gym","title":"Gym","due":"2026-12-27","progress":"0/2"}]}"""
         assertEquals(TaskList("me", 7, listOf(gym)), TaskStore.parseList(JSONObject(json)))
+        val newer = json.replace("}]", ""","repeat":true}]""")
+        assertEquals(listOf(gym.copy(repeat = true)), TaskStore.parseList(JSONObject(newer)).items)
     }
 }

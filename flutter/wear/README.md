@@ -2,10 +2,16 @@
 
 Add the **Atomic tasks** tile to see two open tasks at a time with a swipe
 from your watch face. The arrows below the tasks show the previous or next
-pair. Tap the square to the left of a title to check off that task. Tap a
-title or **All tasks** to open the scrollable watch list. Only the checkbox
-marks a task done. The watch keeps the list itself, so all of this also works
-without the phone.
+pair. Tap the circle to the left of a title to check off that task. Tap a
+title to open the task, or **All tasks** for the scrollable watch list. The
+watch keeps the list itself, so all of this also works without the phone.
+
+A task's own screen shows its whole title and has buttons for Done, a day
+later, a week later and **Open on phone**. In the watch list, swipe a row to
+the left to put it off by a day: past half way the button stays visible, past
+three quarters it is done, with four seconds to undo it. A repeating task has
+no date to move, so there both become **Skip this time**. Practice tasks can't
+be put off.
 
 ## Try it on a paired phone and watch
 
@@ -34,11 +40,16 @@ Keep existing app data if Android reports a signing conflict.
    (debug)**. The app list also opens the full task list directly.
 3. Tap the checkbox beside your task. Check the updated list on both
    devices. A routine can stay open until it reaches its goal.
-4. Put the watch in flight mode, check off another task and reopen the list:
+4. Swipe a task to the left, undo it, and swipe again. Swiping to the right
+   should still close the app. Check the new date on the phone.
+5. Open a task and tap **Open on phone**. The phone should show that task. Try
+   it also with another build of the phone app installed, and with the phone
+   out of reach.
+6. Put the watch in flight mode, check off another task and reopen the list:
    the task is gone and the list says "1 waiting for your phone". Turn flight
    mode off with the phone app open. The line disappears once the phone has
    recorded the check.
-5. Sign out on the phone. The watch asks you to open the phone app.
+7. Sign out on the phone. The watch asks you to open the phone app.
 
 ## How it works
 
@@ -48,15 +59,31 @@ Play services stores them on both devices and syncs them when the devices are
 connected. The watch has no login, database or sync engine of its own.
 
 - `/atomic/tasks/list`, written by the phone: the agent, the number of open
-  tasks and up to 200 rows (subject, title, due date, progress). An item holds
-  at most 100 KB, so very long lists are cut at the end.
+  tasks and up to 200 rows (subject, title, due date, progress, whether it
+  repeats). A row without the last can't be put off. An item holds at most
+  100 KB, so very long lists are cut at the end.
 - `/atomic/tasks/check/<key>`, written by the watch for each tap: the row as it
   was shown, the time of the tap and a random id. The key is a hash of that
-  row, so tapping an old tile again adds nothing.
+  row, so tapping an old tile again adds nothing. `action` says what the tap
+  was: `done` (also when it is missing), `snooze` with the new `date`, or
+  `skip`.
 
 The watch shows the list with its own checks applied
 ([`TaskStore.kt`](app/src/main/kotlin/io/ontola/atomic/wear/TaskStore.kt)). A
 check that matches no row changes nothing.
+
+The dates of a snooze are those of the web app (`dateChoices` in
+`TaskSchedule.tsx`), counted from the day of the tap. The phone moves the date
+only when it is still the one the watch showed: otherwise someone moved the
+task since, and that stays. A skip counts for the period of the tap. A swipe is
+only written once the time to undo it is over, or at once when you leave the
+list.
+
+**Open on phone** opens the task's `did:` or `atomic:` link with
+`RemoteActivityHelper`. The phone app opens it only when it is one of your own
+tasks. The link names the package of this build, but the system's companion app
+decides what it does with that: with several builds installed the phone can ask
+which one to use.
 
 The phone applies the checks, publishes the new list and only then removes the
 checks ([`watch_tasks.dart`](../lib/atomic/watch_tasks.dart)). A check counts at

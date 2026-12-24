@@ -49,7 +49,7 @@ class TaskTile : TileService() {
             worker.execute {
                 var missing = true
                 val screen = load(width, tapped) { key ->
-                    (if (key == null) TaskStore.load(this) else TaskStore.check(this, key))
+                    (if (key == null) TaskStore.load(this) else TaskStore.save(this, Tap(key)))
                         .also { missing = it == null }
                 }
                 result.set(Tile.Builder()
@@ -111,7 +111,7 @@ class TaskTile : TileService() {
         }
         rows.forEachIndexed { index, item ->
             if (index > 0) body.addContent(gap())
-            body.addContent(row(item, item.key(snapshot.owner), width * .84f, offset, link))
+            body.addContent(row(item, item.key(snapshot.owner), width * .84f, offset))
         }
         column.addContent(Box.Builder().setHeight(dp(if (snapshot.items.size >= 2) 100f else 48f))
             .addContent(body.build()).build())
@@ -124,8 +124,14 @@ class TaskTile : TileService() {
         return column.addContent(footer.build()).build()
     }
 
-    private fun openList() = LaunchAction.Builder().setAndroidActivity(AndroidActivity.Builder()
-        .setPackageName(packageName).setClassName(TasksActivity::class.java.name).build()).build()
+    private fun openList() = launch(TasksActivity::class.java)
+
+    private fun openTask(item: Item) =
+        launch(TaskActivity::class.java) { addKeyToExtraMapping(TaskActivity.ID, stringExtra(item.id)) }
+
+    private fun launch(screen: Class<*>, extras: AndroidActivity.Builder.() -> Unit = {}) =
+        LaunchAction.Builder().setAndroidActivity(AndroidActivity.Builder()
+            .setPackageName(packageName).setClassName(screen.name).apply(extras).build()).build()
 
     private fun header(count: String, checked: Boolean, height: Float): Box {
         val label = if (checked) "✓  $count" else count
@@ -176,7 +182,7 @@ class TaskTile : TileService() {
             .setModifiers(tap(id, label, action))
             .addContent(text(label, size, Look.main)).build()
 
-    private fun row(item: Item, key: String, width: Float, offset: Int, link: LaunchAction): Row {
+    private fun row(item: Item, key: String, width: Float, offset: Int): Row {
         val title = item.title.ifBlank { getString(R.string.noTitle) }
         val details = item.details(this)
         val spoken = listOf(getString(R.string.mark, title), details).filter { it.isNotBlank() }.joinToString(", ")
@@ -184,7 +190,7 @@ class TaskTile : TileService() {
         val check = Box.Builder().setWidth(dp(48f)).setHeight(dp(48f))
             .setModifiers(tap("done/$key/$offset", spoken)).addContent(circle).build()
         val label = Box.Builder().setWidth(dp(width - 60f)).setHeight(dp(48f))
-            .setModifiers(tap("open/$key", title, link))
+            .setModifiers(tap("open/$key", title, openTask(item)))
             .setHorizontalAlignment(HORIZONTAL_ALIGN_START)
             .addContent(if (details.isBlank()) text(title, Look.TITLE_SP, Look.title, 2, start = true)
                 // Always visible: a second check looks different from the first.
