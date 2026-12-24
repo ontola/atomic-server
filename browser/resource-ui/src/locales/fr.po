@@ -18630,3 +18630,29 @@ msgstr "Récupération des changements…"
 #: ../data-browser/src/components/Vault/VaultPanel.tsx
 msgid "More options"
 msgstr "Plus d’options"
+
+#: ../data-browser/src/components/Vault/VaultPanel.tsx
+msgid "# file recovered"
+msgid_plural "# files recovered"
+msgstr[0] "# fichier récupéré"
+msgstr[1] "# fichiers récupérés"
+
+#: ../data-browser/src/components/Vault/VaultPanel.tsx
+msgid "# file could not be recovered"
+msgid_plural "# files could not be recovered"
+msgstr[0] "# fichier n’a pas pu être récupéré"
+msgstr[1] "# fichiers n’ont pas pu être récupérés"
+
+#: ../data-browser/src/components/Vault/VaultPanel.tsx
+msgid "The last backup attempt failed. It will be retried automatically."
+msgstr "La dernière tentative de sauvegarde a échoué. Elle sera relancée automatiquement."
+
+#: ../data-browser/src/components/Vault/VaultPanel.tsx
+msgid "The contents of # file are missing on this device."
+msgid_plural "The contents of # files are missing on this device."
+msgstr[0] "Le contenu de # fichier est absent de cet appareil."
+msgstr[1] "Le contenu de # fichiers est absent de cet appareil."
+
+#: ../data-browser/src/components/Vault/VaultPanel.tsx
+msgid "Recover from Cloud Vault"
+msgstr "Récupérer depuis le coffre cloud"

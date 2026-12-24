@@ -286,6 +286,60 @@ it('shows the usual summary without a problem', () => {
   expect(screen.getByTestId('vault-summary')).toBeTruthy();
 });
 
+/** #2558: a failed pass must not read as a healthy or a merely pending one. */
+it('says the last attempt failed, next to when the last backup was made', () => {
+  const vault = vaultWith(1000);
+  const enrollment = (
+    vault.status as { enrollment: { last_backup_at: number | null } }
+  ).enrollment;
+  enrollment.last_backup_at = Date.now() / 1000 - 3 * 3600;
+  show(1000, false, { ...vault, problem: { kind: 'failed' } });
+
+  expect(screen.getByTestId('vault-failed').textContent).toContain('failed');
+  expect(screen.getByTestId('vault-summary').textContent).toContain(
+    'hours ago',
+  );
+});
+
+it('keeps the time of the last backup when "Back up now" fails', () => {
+  show(1000, false, { ...vaultWith(1000), error: 'storage down' });
+
+  expect(screen.getByTestId('vault-error').textContent).toBe('storage down');
+  expect(screen.getByTestId('vault-summary')).toBeTruthy();
+});
+
+it('says so when turning the backup on by itself failed', () => {
+  show(0, false, {
+    ...vaultWith(0),
+    status: { state: 'off' },
+    problem: { kind: 'failed' },
+  });
+
+  expect(screen.getByTestId('vault-failed')).toBeTruthy();
+  expect(screen.getByTestId('vault-enable')).toBeTruthy();
+});
+
+it('offers to recover missing files, and says what could not be', async () => {
+  const vault = {
+    ...vaultWith(1000),
+    missingFiles: 3,
+    repairFiles: vi.fn(async () => ({ recovered: 2, missing: 1 })),
+  };
+  show(1000, false, vault);
+
+  expect(screen.getByTestId('vault-missing-files').textContent).toContain(
+    'The contents of 3 files are missing on this device.',
+  );
+  fireEvent.click(screen.getByTestId('vault-repair-files'));
+
+  await waitFor(() =>
+    expect(screen.getByTestId('vault-notice').textContent).toBe(
+      '2 files recovered, 1 file could not be recovered.',
+    ),
+  );
+  expect(vault.restore).not.toHaveBeenCalled();
+});
+
 it('merges the current backup on a native node without requesting a rollback snapshot', async () => {
   const vault = vaultWith(1000);
   const network = vi

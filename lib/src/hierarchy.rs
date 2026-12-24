@@ -134,6 +134,44 @@ pub fn check_read<'a>(
     Box::pin(check_rights(store, resource, for_agent, Right::Read))
 }
 
+/// Whether anyone may read `subject` who knows it: an Agent or a hashed
+/// Property.
+pub fn is_readable_by_id(subject: &crate::Subject) -> bool {
+    let id = crate::agents::migrate_legacy_agent_subject(&subject.pure_id());
+    crate::identifiers::is_agent_id(&id) || crate::property_identity::is_property_id(&id)
+}
+
+/// Whether `agent` holds a read grant that reaches `resource`: what decides if
+/// a drive whose root the agent cannot read may name this resource to it.
+///
+/// [`check_read`] also lets anyone read what [`is_readable_by_id`]. That is no
+/// reason to tell someone the id, so for those the parent decides here.
+pub async fn check_granted_read<S: Storelike>(
+    store: &S,
+    resource: &Resource,
+    agent: &ForAgent,
+    cache: &std::sync::Mutex<RightsCache>,
+) -> bool {
+    if !is_readable_by_id(resource.get_subject()) {
+        return check_rights_cached(store, resource, agent, Right::Read, Some(cache))
+            .await
+            .is_ok();
+    }
+    let Ok(parent) = resource.get(urls::PARENT) else {
+        return false;
+    };
+    let parent = store.normalize_subject(&crate::Subject::from(parent.to_string()));
+    if is_readable_by_id(&parent) {
+        return false;
+    }
+    let Ok(parent) = fetch_for_rights(store, &parent).await else {
+        return false;
+    };
+    check_rights_cached(store, &parent, agent, Right::Read, Some(cache))
+        .await
+        .is_ok()
+}
+
 /// Memo of rights outcomes for one agent, scoped to a single request/query.
 ///
 /// A collection query permission-checks every member, and every one of those

@@ -165,6 +165,9 @@ const SIGN_IN_LOOKUP_TIMEOUT_MS = 8_000;
  */
 const VAULT_RESTORE_TIMEOUT_MS = 45_000;
 
+/** How long signup waits for the first backup, which goes on after that. */
+const FIRST_BACKUP_WAIT_MS = 10_000;
+
 type VaultHomeResult = {
   hasData: boolean;
   restored: VaultRestoreOutcome;
@@ -484,14 +487,20 @@ export function GettingStartedFlow({
    * Best-effort, exactly as the sync enrollment was: the identity and drive
    * both exist by the time this runs, so a failure here leaves a working
    * workspace with backup switched off rather than blocking onboarding. The
-   * Sync page will offer it again.
+   * sidebar then says there is no confirmed backup, and it is retried.
+   *
+   * A slow upload or a service that does not answer does not hold signup
+   * either: the pass goes on in the background.
    */
   async function enableEncryptedBackup(driveSubject: string) {
     newDriveSubject.current = driveSubject;
     // Enrols and backs up straight away. A brand-new drive is a few KB, and an
     // enrollment with nothing in it would report a protection the account
     // does not yet have. Failures are swallowed inside — see above.
-    await ensureVaultBackup(store, driveSubject);
+    await Promise.race([
+      ensureVaultBackup(store, driveSubject),
+      new Promise(resolve => setTimeout(resolve, FIRST_BACKUP_WAIT_MS)),
+    ]);
   }
 
   function requireAgentSubject(): string {

@@ -29,6 +29,8 @@ pub mod local_directory;
 /// The durable dirty-subject queue a device drains to a hub.
 #[cfg(feature = "db")]
 pub mod outbox;
+#[cfg(all(test, feature = "db"))]
+mod partial_read_tests;
 #[cfg(feature = "iroh")]
 pub mod peer;
 pub mod policy;

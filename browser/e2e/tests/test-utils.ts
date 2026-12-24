@@ -245,7 +245,9 @@ export function expectUnreadableDriveRefusals(
   for (const frame of ['SUB', 'PRESENCE_SUBSCRIBE', 'SYNC'])
     diagnostics.expect(
       'warning',
-      new RegExp(`^\\[WS\\] refused: ${frame} refused for .*Unauthorized`),
+      new RegExp(
+        `^\\[WS\\] refused: ${frame} refused for \\S+: (not readable$|Unauthorized)`,
+      ),
       'The invitee cannot read the root of the drive they now have open.',
       10,
       undefined,

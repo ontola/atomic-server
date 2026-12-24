@@ -18636,3 +18636,29 @@ msgstr "Wijzigingen ophalen…"
 #: ../data-browser/src/components/Vault/VaultPanel.tsx
 msgid "More options"
 msgstr "Meer opties"
+
+#: ../data-browser/src/components/Vault/VaultPanel.tsx
+msgid "# file recovered"
+msgid_plural "# files recovered"
+msgstr[0] "# bestand hersteld"
+msgstr[1] "# bestanden hersteld"
+
+#: ../data-browser/src/components/Vault/VaultPanel.tsx
+msgid "# file could not be recovered"
+msgid_plural "# files could not be recovered"
+msgstr[0] "# bestand kon niet worden hersteld"
+msgstr[1] "# bestanden konden niet worden hersteld"
+
+#: ../data-browser/src/components/Vault/VaultPanel.tsx
+msgid "The last backup attempt failed. It will be retried automatically."
+msgstr "De laatste back-uppoging is mislukt. We proberen het automatisch opnieuw."
+
+#: ../data-browser/src/components/Vault/VaultPanel.tsx
+msgid "The contents of # file are missing on this device."
+msgid_plural "The contents of # files are missing on this device."
+msgstr[0] "De inhoud van # bestand ontbreekt op dit apparaat."
+msgstr[1] "De inhoud van # bestanden ontbreekt op dit apparaat."
+
+#: ../data-browser/src/components/Vault/VaultPanel.tsx
+msgid "Recover from Cloud Vault"
+msgstr "Ophalen uit Cloud Vault"

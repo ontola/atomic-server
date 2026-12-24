@@ -1064,10 +1064,17 @@ async fn readable_live_peers(
         .filter(|(_, peer)| peer.serves(store, &drive))
         .map(|(id, p)| (id.clone(), p.generation, p.agent.clone()))
         .collect();
+    let by_id = crate::hierarchy::is_readable_by_id(resource.get_subject());
     for (id, generation, agent) in candidates {
-        if crate::hierarchy::check_read(store, &resource, &agent)
-            .await
-            .is_ok()
+        // Being readable for who knows the id is no reason to tell the id.
+        let may_be_told = !by_id
+            || super::engine::agent_may_read_drive(store, &drive, &agent).await
+            || crate::hierarchy::check_granted_read(store, &resource, &agent, &Default::default())
+                .await;
+        if may_be_told
+            && crate::hierarchy::check_read(store, &resource, &agent)
+                .await
+                .is_ok()
         {
             allowed.insert((id, generation));
         }
@@ -4063,7 +4070,9 @@ async fn handle_stream(
                 super::schema::receive(&store, &buf[1..]);
                 continue;
             }
-            if tag == super::protocol::tag::SYNC {
+            if tag == super::protocol::tag::SYNC
+                && super::engine::agent_may_read_drive(&store, &bound.to_string(), &agent).await
+            {
                 for frame in schema.offer(&store, &bound.to_string(), &peer_caps).await {
                     send.write_all(&frame_with_len(&frame))
                         .await
@@ -5392,8 +5401,18 @@ mod accept_gate_tests {
         let (node_id, router) = start(db.clone()).await.unwrap();
         let node = node_id.to_string();
 
-        // A second agent with no rights to the drive.
+        // A second agent, with rights to one folder of the drive: without any
+        // it is refused before live mode.
         let mallory = crate::agents::Agent::new(Some("Mallory")).unwrap();
+        let read = crate::Value::from(vec![mallory.subject.to_string()]);
+        db.create_resource(
+            crate::urls::FOLDER,
+            &drive,
+            "Shared",
+            Some(vec![(crate::urls::READ, read)]),
+        )
+        .await
+        .unwrap();
 
         let (_ep, mut send, mut recv) = raw_stream(&router, &node_id).await;
 
@@ -5450,7 +5469,7 @@ mod accept_gate_tests {
                 _ => {}
             }
         }
-        assert!(transitioned, "the stranger reaches live mode");
+        assert!(transitioned, "the second agent reaches live mode");
         tokio::time::sleep(std::time::Duration::from_millis(300)).await;
 
         // Send the node's AUTH-back frame back on the live link, then request
@@ -6367,6 +6386,34 @@ mod live_push_read_filter_tests {
         // A subject that is not a resource we hold: nobody, not even a reader.
         let missing = readable_live_peers(&db, "did:ad:doesnotexist").await;
         assert!(!allowed(&missing, reader, g_reader));
+
+        // Anyone may read a hashed Property who knows its id. A peer that
+        // cannot read the drive does not get to know it here.
+        let id =
+            crate::property_identity::property_id(&drive, "medical-status", crate::urls::STRING)
+                .unwrap();
+        let mut property = crate::Resource::new(id.clone());
+        for (prop, value) in [
+            (
+                crate::urls::PARENT,
+                crate::Value::AtomicUrl(drive.as_str().into()),
+            ),
+            (
+                crate::urls::SHORTNAME,
+                crate::Value::Slug("medical-status".into()),
+            ),
+            (
+                crate::urls::DATATYPE_PROP,
+                crate::Value::AtomicUrl(crate::urls::STRING.into()),
+            ),
+        ] {
+            property.set(prop.into(), value, &db).await.unwrap();
+        }
+        property.save_locally(&db).await.unwrap();
+        let set = readable_live_peers(&db, &id).await;
+        assert!(allowed(&set, reader, g_reader));
+        assert!(!allowed(&set, stranger, g_stranger));
+        assert!(!allowed(&set, public, g_public));
 
         for k in [stranger, public, reader, paired] {
             live_peers().remove(&normalize_node_id(k));
