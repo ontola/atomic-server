@@ -189,14 +189,17 @@ project-management module.
 - [x] Playwright coverage for My tasks and New task in `my-tasks.spec.ts`.
 - [ ] Due-date reminders (`due` kind).
 - [ ] Assignment notifications for drives no server hosts.
-- [x] Flutter: My tasks (2026-12-15). A Home section (`HomeSection.tasks`,
-  after Notifications) lists the open tasks from `atomic_lib::host::tasks`
-  (`my_tasks`: the same `assignees` lookup per agent spelling, limit 1000,
-  done ones left out, by due date then age), with status, where it is and a
-  check that marks it done (`set_done`, the web's `setDone`). Due dates show
-  as "Overdue", "Today" or a short date; the section has no group headings.
-  Like Messages and Favorites the panel is left out while empty; the Home
-  menu still opens its page with the empty text.
+- [x] Flutter: My tasks (2026-12-15, brought level with the web sidebar
+  2026-12-22). The Home section (`HomeSection.tasks`, after Notifications)
+  works as the web's TasksPanel: the timed task pinned on top with its clock,
+  then at most three open tasks from `atomic_lib::host::tasks` (`my_tasks`),
+  each with a check that marks it done and a play/pause button. Folded, the
+  heading keeps the running clock and its pause. The panel stays when nothing
+  is assigned. Its title and "Show all" open the web page `/app/my-tasks`
+  (`scope=all`, as the panel lists every drive), and a task opens in the web
+  view with the task passed along, for the task bar; there is no native full
+  list or due date label any more. Play without a Task time table opens the
+  task's page, whose own Play makes the table.
 - [ ] Flutter: assignee picker.
 - [ ] My tasks for drives not yet stored on this device (#2472).
 
@@ -229,9 +232,15 @@ The document lesson opens the original welcome document and completes on a
 local body edit. The timer and completion lessons open the board. Lessons
 about features such as sharing open a hint at the relevant control.
 
+The Flutter app has the web page make the same tasks: with the Welcome drive
+(`embed/welcomeCall.ts`), or for an existing account on request
+(`atomicEmbed.startOnboarding()`). `lib/src/host/onboarding.rs` checks off what
+happened in the app; the document lesson is checked off by the page
+(`embed/EditLesson.tsx`). Not automatic there: `save` and `desktop`.
+
 The current timer is the newest row of that table: running while it has no
-end. Every device reads it from the synced table, and Flutter can do the same
-later. Starting a task first ends the open interval, so there is at most one.
+end. Every device reads it from the synced table; the Flutter home does so
+through `AssistantApi.taskTimer`, `startTaskTimer` and `pauseTaskTimer`. Starting a task first ends the open interval, so there is at most one.
 Two devices that start at the same moment can still each close the old
 interval and open one; the rows can be corrected in the table. There are no
 per-tick writes, invoices or team permissions for time logs.

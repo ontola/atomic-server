@@ -2551,10 +2551,6 @@ msgid "Will be uploaded when resource is saved"
 msgstr "Wordt geüpload wanneer de resource wordt opgeslagen"
 
 #: src/components/forms/NewForm/SubjectField.tsx
-msgid "The identifier of the resource. DID subjects are determined by the genesis commit signature."
-msgstr "De identificatie van de resource. DID-subjects worden bepaald door de handtekening van de genesiscommit."
-
-#: src/components/forms/NewForm/SubjectField.tsx
 msgid "URL of the new resource..."
 msgstr "URL van de nieuwe resource..."
 
@@ -6074,10 +6070,6 @@ msgid "Join drive"
 msgstr "Deelnemen aan schijf"
 
 #: ../data-browser/src/views/PeerInvitePage.tsx
-msgid "Looking for the inviter’s browser…"
-msgstr "Zoeken naar de browser van de uitnodiger…"
-
-#: ../data-browser/src/views/PeerInvitePage.tsx
 msgid "Sign in to join"
 msgstr "Log in om deel te nemen"
 
@@ -6088,10 +6080,6 @@ msgstr "Schijf openen"
 #: ../data-browser/src/views/PeerInvitePage.tsx
 msgid "This invitation is invalid or has expired. Ask for a new invitation."
 msgstr "Deze uitnodiging is ongeldig of verlopen. Vraag om een nieuwe uitnodiging."
-
-#: ../data-browser/src/views/PeerInvitePage.tsx
-msgid "This drive syncs between browsers. The person who invited you needs to keep their browser open while you join."
-msgstr "Deze schijf synchroniseert tussen browsers. Degene die je heeft uitgenodigd moet de browser openhouden terwijl je deelneemt."
 
 #. 0: status
 #: ../data-browser/src/components/BrowserPeerPanel.tsx
@@ -7585,10 +7573,6 @@ msgstr "Nee"
 #: ../table-page/src/TablePage/Dashboard/DashboardView.tsx
 msgid "This view has no dashboard yet."
 msgstr "Deze weergave heeft nog geen dashboard."
-
-#: ../data-browser/src/views/PeerInvitePage.tsx
-msgid "This is taking longer than it should. The person who invited you needs to have this drive open in their browser. Try again, or ask them for a new invitation."
-msgstr "Dit duurt langer dan verwacht. Degene die je heeft uitgenodigd moet deze schijf in de browser open hebben. Probeer het opnieuw of vraag om een nieuwe uitnodiging."
 
 #: ../data-browser/src/chunks/AI/AISidebar.tsx
 #: ../data-browser/src/components/LauncherResourcePreview.tsx
@@ -12073,14 +12057,6 @@ msgstr "Deze schijf synchroniseren"
 msgid "Local storage did not open. Reload the page to try again."
 msgstr "Lokale opslag is niet geopend. Laad de pagina opnieuw om het nogmaals te proberen."
 
-#: ../data-browser/src/components/Share/ShareDialog.tsx
-msgid "This drive is not on a server. People you invite can open it only while one of your devices has it open in a browser."
-msgstr "Deze schijf staat niet op een server. Mensen die je uitnodigt kunnen deze alleen openen zolang een van je apparaten de schijf open heeft in een browser."
-
-#: ../data-browser/src/components/Share/ShareDialog.tsx
-msgid "A Cloud Server keeps this drive online for everyone, so nobody has to keep a browser open."
-msgstr "Een Cloud Server houdt deze schijf voor iedereen online, zodat niemand een browser open hoeft te houden."
-
 #: ../data-browser/src/components/PanelPage/PanelPage.tsx
 msgid "Search messages"
 msgstr "Berichten zoeken"
@@ -12655,6 +12631,7 @@ msgid "Register with email"
 msgstr "Registreren met e-mail"
 
 #: ../data-browser/src/components/Share/PeopleWithAccess.tsx
+#: ../data-browser/src/components/Share/ShareDialog.tsx
 msgid "Invite link"
 msgstr "Uitnodigingslink"
 
@@ -15833,6 +15810,26 @@ msgstr "Feedback kon niet vanaf hier worden verzonden (een adblocker kan dat ver
 msgid "{0} is paused in this drive. Resume it, then connect again."
 msgstr "{0} is gepauzeerd in deze drive. Hervat het en verbind dan opnieuw."
 
+#: ../data-browser/src/views/PeerInvitePage.tsx
+msgid "This is taking longer than it should. The person who invited you needs to have Atomic open. Try again, or ask them for a new invitation."
+msgstr "Dit duurt langer dan verwacht. Degene die je heeft uitgenodigd moet Atomic open hebben. Probeer het opnieuw of vraag om een nieuwe uitnodiging."
+
+#: ../data-browser/src/views/PeerInvitePage.tsx
+msgid "Looking for the inviter’s device…"
+msgstr "Zoeken naar het apparaat van de uitnodiger…"
+
+#: ../data-browser/src/views/PeerInvitePage.tsx
+msgid "This drive lives on the devices of its members. The person who invited you needs to keep Atomic open while you join."
+msgstr "Deze schijf staat op de apparaten van de leden. Degene die je heeft uitgenodigd moet Atomic openhouden terwijl je deelneemt."
+
+#: ../data-browser/src/components/Share/ShareDialog.tsx
+msgid "This drive is not on a server. People you invite can open it only while one of your devices has Atomic open."
+msgstr "Deze schijf staat niet op een server. Mensen die je uitnodigt kunnen deze alleen openen zolang Atomic op een van je apparaten open is."
+
+#: ../data-browser/src/components/Share/ShareDialog.tsx
+msgid "A Cloud Server keeps this drive online for everyone, so nobody has to keep a device on."
+msgstr "Een Cloud Server houdt deze schijf voor iedereen online, zodat niemand een apparaat aan hoeft te laten."
+
 #: ../data-browser/src/chunks/Conference/ConferenceRoom.tsx
 msgid "Via the LiveKit server"
 msgstr "Via de LiveKit-server"
@@ -17653,9 +17650,9 @@ msgstr "Op atomic.place staat een leesbare kopie van deze schijf. Zo blijft de s
 msgid "This drive stays on your devices. You can pair devices to sync it."
 msgstr "Deze schijf blijft op je apparaten. Je kunt apparaten koppelen om de schijf te synchroniseren."
 
-#: ../data-browser/src/views/Canvas/history-helpers.ts
-msgid "QuotaExceededError"
-msgstr "QuotaExceededError"
+#: ../data-browser/src/components/Share/ShareDialog.tsx
+msgid "Anyone with this link can join. It expires after 30 days."
+msgstr "Iedereen met deze link kan meedoen. De link verloopt na 30 dagen."
 
 #. 0: ' '
 #: ../data-browser/src/components/PasskeyWaiting.tsx

@@ -19,6 +19,16 @@ This changelog covers all five packages, as they are (for now) updated as a whol
 - Cloud Vault keeps the choice to back up that was made in v0.41.5 and v0.41.6 on self-hosted sites. One document that was moved from another drive no longer stops a rollback to a snapshot; it stays as it is.
 - The drive menu and Sync settings distinguish local storage, server hosting, paired devices and confirmed Cloud Vault uploads. Backup scheduling follows the drive that changed, even when another drive is open.
 
+- Sharing a drive that is on no server no longer offers a usage limit, which made copying the link fail. The invite page says the inviter needs Atomic open, since that can now be the Flutter app as well as a browser.
+- New forms no longer show the identifier the app made or fields the server calculates, and a resource made from a link with `parentSubject` (a new chat room in the Flutter app) lands in that drive instead of outside it.
+
+- Tables whose columns are defined on another server, such as the ones Syncables makes, show their columns again instead of none.
+- A filter on a field that is not a column of the table shows the name of that field instead of "Unavailable column".
+
+- On a server without an account portal, "I already have an account" on an invite now asks you to sign in and then accepts the invite. It used to open account settings and drop the invite. (#3163)
+- Opening an invite you already accepted, for example on another device, opens and saves the drive it belongs to, also for an invite to a folder. Before, only an invite to a drive itself was opened, and the drive was not saved to your list. (#3162)
+- Someone who can read part of a drive but not the drive itself now sees the current version of those resources after a reload. The copy stored in the browser was never refreshed, because that drive gets no live updates. (#2995)
+
 - Switching drives updates the sidebar and open lists from the same selection. Collection queries in React now respect the option to include trashed items.
 - `@tomic/react`: `useCanWrite` rechecks when the write rights, parent or drive that it consulted change. It keeps its last answer during that recheck, never for another resource or agent. `useCollectionPage` returns no rows for a new query or page until they have loaded, instead of those of the previous one, and accepts `undefined` while a query loads. New: `useAllMembers`, with the same rule. `useCollection` also reloads when the agent or the current drive changes and follows `include_trashed`.
 - Opening an older document stops before editing it if a referenced block could not load. Editing controls follow the current agent’s write access.

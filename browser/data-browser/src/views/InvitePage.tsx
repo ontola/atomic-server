@@ -1,5 +1,5 @@
 import { fetchManagedInfo } from '../helpers/managedServer';
-import { inviteSignupUrl } from '../helpers/inviteSignup';
+import { inviteSignInUrl, inviteSignupUrl } from '../helpers/inviteSignup';
 import { hasProfile } from '../components/Share/profileReviewed';
 import { TeamProfileStep } from '../components/TeamProfileStep';
 import { SecretStep } from '../components/NewIdentitySection';
@@ -26,7 +26,6 @@ import {
 import { constructOpenURL } from '../helpers/navigation';
 import { useSettings } from '../helpers/AppSettings';
 import { ResourcePageProps } from './ResourcePage';
-import { paths } from '../routes/paths';
 import { useWelcomeLayoutEffect } from '../hooks/useWelcomeLayoutEffect';
 import {
   ButtonStack,
@@ -494,8 +493,19 @@ function InvitePage({ resource }: ResourcePageProps): JSX.Element {
                     data-test='accept-sign-in'
                     disabled={signupTarget === undefined}
                     onClick={() => {
-                      if (signupTarget) window.location.assign(signupTarget);
-                      else navigate(paths.accountSettings);
+                      if (signupTarget) {
+                        window.location.assign(signupTarget);
+
+                        return;
+                      }
+
+                      // Sign in with the invitation in hand: the welcome flow
+                      // comes back here (`accept=true`) afterwards. Account
+                      // settings dropped it (#3163).
+                      const token = new URL(resource.subject).searchParams.get(
+                        'token',
+                      );
+                      if (token) navigate(inviteSignInUrl(token));
                     }}
                     subtle
                   >

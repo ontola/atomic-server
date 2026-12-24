@@ -188,6 +188,11 @@ abstract class AtomicStore implements RustOpaqueInterface {
   /// when this device does not have it (sync first, or ask the server).
   Future<ResourceData> getResourceData({required String subject});
 
+  /// Whether this person has the practice tasks for a new account already
+  /// (finished or not). An error while that is not known: the personal drive
+  /// is not on this device yet, or there is no agent.
+  Future<bool> hasOnboardingBoard();
+
   /// Import a whole AI chat at once: an AI chat named `name` in the agent's
   /// private drive with every message of `entries_json`, a JSON array of
   /// `{role, parts, c}` (`parts` as `append_chat_entry` takes them, as an array
@@ -237,6 +242,10 @@ abstract class AtomicStore implements RustOpaqueInterface {
   /// last. Read from the recents index, not rebuilt from the chats' pages.
   Future<String> listAiChats({required int limit, required int offset});
 
+  /// The apps of `drive`, its own first, then the installed ones, as JSON
+  /// rows like [`Self::list_favorites`].
+  Future<String> listApps({required String drive});
+
   /// The children of `parent` in the web sidebar's order, as JSON `{total,
   /// children: [{subject, title, class_name, expandable, emoji?, icon_file?,
   /// image_url?}]}`: the first `limit` by `sortOrder` (else creation time),
@@ -276,11 +285,18 @@ abstract class AtomicStore implements RustOpaqueInterface {
   /// local store; empty when there is no Inbox on this device.
   Future<String> listNotifications({required int limit});
 
+  /// The ontologies in `drive`, as JSON rows like [`Self::list_favorites`].
+  Future<String> listOntologies({required String drive});
+
   /// The `limit` resources of `drive` this device opened last, newest first, as
   /// JSON `[{subject, title, class_name, opened_at}]`. Resources that are gone
   /// are left out.
   Future<String> listRecentResources(
       {required String drive, required int limit});
+
+  /// What others shared with the person (the web app's Shared with me),
+  /// newest first, as JSON rows like [`Self::list_favorites`].
+  Future<String> listSharedWithMe({required int limit});
 
   /// Devices connected right now that are not paired.
   List<LivePeerInfo> liveUnpairedPeers();
@@ -341,6 +357,9 @@ abstract class AtomicStore implements RustOpaqueInterface {
   /// may replace the one the drive has. [`ErrorKind::NotFound`] means that the session is open but
   /// this server does not serve the drive.
   Future<void> openWsSync({required String serverOrigin, required bool chosen});
+
+  /// Pauses the running timer. Answers as [`Self::task_timer`].
+  Future<String> pauseTaskTimer();
 
   /// Comment `text` (markdown; mentions as `[@id="<subject>" label="<name>"]`)
   /// on `about` as this device's agent, as the web app's comment panel does.
@@ -536,9 +555,19 @@ abstract class AtomicStore implements RustOpaqueInterface {
   /// account's other devices starts with it.
   Future<String> startPeer();
 
+  /// Starts the timer on a task (closing the interval that is open) and
+  /// moves it from Todo to Doing, as the web app's Play does. Answers as
+  /// [`Self::task_timer`]; `null` when there is no Task time table yet: the
+  /// web task page creates it on its first Play. Synced like any other edit.
+  Future<String> startTaskTimer({required String subject});
+
   /// Work in `drive` from now on, and remember it: the next
   /// [`AtomicStore::open`] of this file starts there.
   Future<void> switchDrive({required String drive});
+
+  /// Checks off the practice tasks whose step happened. Returns whether any
+  /// was, so the caller lists the tasks again.
+  Future<bool> syncOnboarding();
 
   /// Sync this handle's drive with one device, in both directions.
   Future<PeerSyncOutcome> syncWithPeer({required String nodeId});
@@ -546,6 +575,12 @@ abstract class AtomicStore implements RustOpaqueInterface {
   /// Sync this handle's drive with its paired and connected replicas.
   /// Each attempt is bounded in time. Starts the peer when needed.
   Future<PeersSyncOutcome> syncWithPeers();
+
+  /// The task timer: the newest interval of the person's private Task time
+  /// table, as the web app's My tasks shows it. JSON `{task, title,
+  /// started_at, ended_at, paused, done}` (ms, `ended_at` null while it
+  /// runs), or `null` when no timer was ever started or without an agent.
+  Future<String> taskTimer();
 
   /// Take back this handle's last [`AtomicStore::edit_list`] on `subject`
   /// (not another device's), as a signed commit like any edit. False when

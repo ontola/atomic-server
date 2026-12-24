@@ -1,3 +1,4 @@
+// @wc-ignore-file
 import { parseCanvasStrokes, type CanvasStroke } from '@tomic/lib';
 import type { JSONValue } from '@tomic/lib';
 
