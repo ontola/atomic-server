@@ -33,6 +33,8 @@ pub mod parts;
 #[cfg(feature = "db")]
 pub mod secret_envelope;
 #[cfg(feature = "db")]
+mod staged;
+#[cfg(feature = "db")]
 pub mod store;
 #[cfg(feature = "db")]
 pub mod sync;

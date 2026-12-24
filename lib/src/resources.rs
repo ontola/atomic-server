@@ -174,7 +174,7 @@ impl Resource {
         Ok(doc)
     }
 
-    fn materialize_propvals_from_loro_doc(doc: &crate::loro::AtomicLoroDoc) -> PropVals {
+    pub(crate) fn materialize_propvals_from_loro_doc(doc: &crate::loro::AtomicLoroDoc) -> PropVals {
         Self::materialize_propvals_with_resolver(doc, None)
     }
 
@@ -386,6 +386,15 @@ impl Resource {
         }
 
         Self::seed_state_doc_from_propvals(&self.propvals)
+    }
+
+    /// [`Self::build_state_doc`] for a resource that is no longer needed: its
+    /// own doc, instead of a copy made through a snapshot.
+    pub(crate) fn into_state_doc(mut self) -> AtomicResult<crate::loro::AtomicLoroDoc> {
+        match self.loro.take() {
+            Some(doc) => Ok(doc),
+            None => self.build_state_doc(),
+        }
     }
 
     /// Every op the live doc gained since `since`, or `None` when this
