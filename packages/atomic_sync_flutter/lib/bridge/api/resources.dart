@@ -4,10 +4,12 @@
 // ignore_for_file: invalid_use_of_internal_member, unused_import, unnecessary_import
 
 import '../frb_generated.dart';
+import 'app_stream.dart';
 import 'assistant.dart';
 import 'error.dart';
 import 'node.dart';
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
+import 'shared_vault.dart';
 import 'vault.dart';
 
 // These functions are ignored because they are not marked as `pub`: `atomic_to_sub_resource`, `atomic_to_value`, `build`, `edit`, `forget_agent`, `from_row`, `global`, `list_to_propvals`, `new_default`, `node`, `parse`, `pin_drive`, `propvals_to_list`, `pusher`, `scalar`, `sub_resource_to_value`, `switch_agent`, `value_to_atomic`
@@ -78,11 +80,32 @@ abstract class AtomicStore implements RustOpaqueInterface {
   /// synced from that device. Errors are sentences for the person.
   Future<AcceptedInvite> acceptInvite({required String token});
 
+  /// [`Self::accept_invite`], trying `nodes` first: Iroh node ids of the
+  /// inviter's devices, as an invite link can carry them (`&node=`). Such an
+  /// invite also works when the inviter's device never announced the drive,
+  /// or the directory cannot be reached.
+  Future<AcceptedInvite> acceptInviteVia(
+      {required String token, required List<String> nodes});
+
   /// Remember a paired device. A non-empty `name` renames a known one.
   void addKnownPeer({required String nodeId, required String name});
 
   /// The subject of the agent that signs, if one is set.
   String? agentSubject();
+
+  /// Open `channel` on device `node_id`, for this handle's drive, as this
+  /// store's agent. Needs [`AtomicStore::start_peer`] first. The other
+  /// device must [`AtomicStore::app_listen`] on the same channel, and this
+  /// agent must be able to read the drive there.
+  Future<AppStream> appDial({required String nodeId, required String channel});
+
+  /// Accept connections on `channel`. Each arrives authenticated (an agent
+  /// that may read one of this store's drives). Replaces an earlier listener
+  /// on the same channel, whose stream then ends.
+  Stream<AppStream> appListen({required String channel});
+
+  /// Stop accepting connections on `channel`. Open ones stay open.
+  void appUnlisten({required String channel});
 
   /// Add a message to a chat: `role` is `user` or `assistant`, `parts_json` the
   /// message's parts as the web app stores them (`[{"type":"text","text":…}]`).
@@ -90,6 +113,17 @@ abstract class AtomicStore implements RustOpaqueInterface {
   /// id (`<page>#<key>`).
   Future<String> appendChatEntry(
       {required String chat, required String role, required String partsJson});
+
+  /// Add an entry to the log of `parent` and return its id. `page_name`
+  /// puts it on the page with that name (one per day, say), made when
+  /// needed; `None` uses the newest page with room. `key` gives the entry a
+  /// fixed key (a migration that must agree between devices); `None` makes
+  /// a fresh time-sorted one.
+  Future<String> appendLogEntry(
+      {required String parent,
+      required String fieldsJson,
+      String? pageName,
+      String? key});
 
   /// Marks a task done for a tap at `at` (ms) on a watch. `id` names the tap,
   /// so it counts once. False when there was nothing to write.
@@ -407,6 +441,10 @@ abstract class AtomicStore implements RustOpaqueInterface {
   /// when nothing is left waiting; without a session nothing is attempted.
   Future<bool> pushPending();
 
+  /// Replace the fields of entry `id` (author and createdAt stay unless
+  /// given). Also puts back a removed entry under its old id.
+  Future<void> putLogEntry({required String id, required String fieldsJson});
+
   /// The entries of a chat, oldest first, as a JSON array of the fields the web
   /// app stores: `id`, `a`, `c`, `role`, `parts` (array) and the rest as is.
   Future<String> readChat({required String subject});
@@ -472,11 +510,18 @@ abstract class AtomicStore implements RustOpaqueInterface {
   /// have not arrived.
   Future<Uint8List?> readFile({required String file});
 
+  /// The newest `limit` entries of the log of `parent`, oldest first, as a
+  /// JSON array of objects (their fields plus `id`).
+  Future<String> recentLogEntries({required String parent, required int limit});
+
   /// Do again what [`AtomicStore::undo`] took back on `subject`.
   Future<bool> redo({required String subject});
 
   /// Forget a paired device.
   void removeKnownPeer({required String nodeId});
+
+  /// Remove entry `id`.
+  Future<void> removeLogEntry({required String id});
 
   /// The emojis of `subjects` as JSON `{subject: emoji}`, only for those that
   /// have one. For rows that do not carry their icon themselves (the activity
@@ -563,6 +608,36 @@ abstract class AtomicStore implements RustOpaqueInterface {
   /// sign with that agent from now on, working in the new drive. Returns
   /// the agent's secret (to keep) and the drive's subject.
   Future<StoreSetup> setup({required String name});
+
+  /// Answer a device that dialled on [`AtomicStore::shared_vault_channel`].
+  /// Returns the drive whose vault this device takes part in now.
+  Future<String> sharedVaultAnswer(
+      {required String session, required AppStream stream});
+
+  /// The channel a device listens on to be let in to a vault.
+  String sharedVaultChannel();
+
+  /// The shared vault of `drive` on this device, null when it has none.
+  SharedVaultInfo? sharedVaultInfo({required String drive});
+
+  /// Turn on a shared vault for `drive` with the devices behind `streams`
+  /// (dialled on [`AtomicStore::shared_vault_channel`]). Only on a device of
+  /// the drive's creator. Returns the agents that take part now.
+  Future<List<String>> sharedVaultInvite(
+      {required String session,
+      required String drive,
+      required List<AppStream> streams,
+      required bool replace});
+
+  /// Fetch what others wrote to the vault of `drive` and bring what this
+  /// device wrote. `changed`: this device may hold changes the vault lacks.
+  /// Without it and without news this is one small request.
+  Future<SharedVaultReport> sharedVaultSync(
+      {required String session, required String drive, required bool changed});
+
+  /// Stop using the vault of `drive` on this device. The stored objects and
+  /// the other devices are untouched.
+  void sharedVaultUnlink({required String drive});
 
   /// Whether both handles are on the same open store.
   bool sharesStoreWith({required AtomicStore other});

@@ -179,7 +179,12 @@ abstract interface class Peers {
   /// Throws when another node's store already owns the peer.
   Future<String> start();
 
-  /// This device's node id once [start] ran, else `null`.
+  /// Closes every connection and the endpoint itself, so that this device
+  /// sends nothing at all until [start], which keeps the same [nodeId]. For a
+  /// phone in the background whose changes travel another way.
+  Future<void> stop();
+
+  /// This device's node id once [start] ran, else `null`. Stays after [stop].
   String? get nodeId;
 
   /// The text to show as a QR code for other devices to scan
@@ -239,7 +244,7 @@ abstract interface class Peers {
   void searchAgain();
 
   /// Tell the peer whether the app is in the foreground; in the background
-  /// the search stops. Call from the app lifecycle (resumed: true; paused,
+  /// the search and automatic dials to paired devices stop. Call from the app lifecycle (resumed: true; paused,
   /// hidden, detached: false).
   void setForeground(bool foreground);
 }
@@ -264,6 +269,12 @@ class BridgePeers implements Peers {
   Future<String> start() => _guardAsync(() => _handle.startPeer());
 
   @override
+  Future<void> stop() async {
+    await free.stopPeer();
+    _changed.add(null);
+  }
+
+  @override
   String? get nodeId => free.getPeerId();
 
   @override
@@ -284,7 +295,8 @@ class BridgePeers implements Peers {
     if (parsed == null) {
       throw const FormatException('This is not an Atomic pairing code');
     }
-    if (nodeId == null) await start();
+    // Returns at once when it runs; the id says nothing after a [stop].
+    await start();
     final result = await syncWith(parsed.nodeId);
     add(parsed.nodeId,
         parsed.name.isNotEmpty ? parsed.name : result.peerName ?? '');

@@ -4,6 +4,7 @@
 use super::directory;
 use async_trait::async_trait;
 use atomic_lib::host::peer_search::{PeerDialer, PeerDirectory, PeerSearch, PeerSearchSchedule};
+use std::sync::atomic::{AtomicBool, Ordering::SeqCst};
 use std::sync::{Arc, LazyLock};
 use std::time::Duration;
 
@@ -104,9 +105,27 @@ pub(crate) fn search_again_now() {
     PEER_SEARCH.search_again();
 }
 
+/// Two reasons to look for nobody. Apart, so that starting the peer in the
+/// background does not resume the search, nor coming back while it is stopped.
+static BACKGROUND: AtomicBool = AtomicBool::new(false);
+static STOPPED: AtomicBool = AtomicBool::new(false);
+
+fn apply_pause() {
+    let paused = BACKGROUND.load(SeqCst) || STOPPED.load(SeqCst);
+    atomic_lib::sync::peer::set_auto_connect_enabled(!paused);
+    PEER_SEARCH.set_paused(paused);
+}
+
+/// The peer was stopped (`true`) or runs again (`false`).
+pub(crate) fn set_stopped(stopped: bool) {
+    STOPPED.store(stopped, SeqCst);
+    apply_pause();
+}
+
 /// The app went to the background (`false`) or came back (`true`).
 pub(crate) fn set_foreground(foreground: bool) {
-    PEER_SEARCH.set_paused(!foreground);
+    BACKGROUND.store(!foreground, SeqCst);
+    apply_pause();
     if foreground {
         atomic_lib::sync::dial_gate::reset_unreachable_peers();
         search_again_now();
@@ -131,6 +150,12 @@ pub(crate) fn spawn(store: atomic_lib::Db, me: String) {
         Arc::new(IrohDialer { store }),
         ANNOUNCE_EVERY,
     ));
+    // A peer that was stopped and starts again keeps the two loops below, as
+    // `run` keeps its own.
+    static WATCHING: AtomicBool = AtomicBool::new(false);
+    if WATCHING.swap(true, SeqCst) {
+        return;
+    }
     // The personal drive can also arrive on a live peer stream, without a
     // dial: look every so often whether it lists drives still missing here.
     tokio::spawn(async move {

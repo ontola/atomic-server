@@ -328,6 +328,14 @@ another drive instead; a file that already remembers a drive keeps it, so you
 do not need to store the drive subject next to the secret.) This needs a server that holds the drive, or a paired device: two devices
 with no server pair over Iroh (`node.peers`).
 
+**`flutter_secure_storage` 10 or 11.** The package accepts both. On Android,
+version 10 moves the secrets that 9 saved to a new format the first time it
+reads them; 11 cannot read those of 9, and 9 cannot read those of 10 or 11. So
+an app that shipped with 9 pins `^10.3.1`, ships that, and goes to 11 later. If
+your app makes its own `FlutterSecureStorage`, pass
+`AndroidOptions(resetOnError: false)` there too: since 10 the default wipes
+everything the plugin keeps, the agent secret included, when it cannot read one.
+
 ## Identity, drives, sync, peers, sharing
 
 Everything below lives in Rust (`atomic_lib`) and is reached through the node,
@@ -424,7 +432,10 @@ node.peers.rename(id, 'Kitchen tablet'); node.peers.remove(id);
 `atomic://pair?…` codes the web and desktop apps show) and returns `null` for
 anything else. A code is routing only: the device dialed proves it holds the
 same agent key before anything crosses. Call `node.peers.setForeground(bool)`
-from the app lifecycle so the background search stops.
+from the app lifecycle: in the background the search and the automatic dials to
+paired devices stop, while open connections, incoming ones and `syncNow` keep
+working. To send nothing at all, `await node.peers.stop()`; `start()` opens the
+peer again under the same node id.
 
 `AtomicFlutter.open` starts the peer in the background (pass `startPeers:
 false` to keep the node local until the person asks) and starts it again after
@@ -452,8 +463,9 @@ drive past the 20th is only found through pkarr.
 Platform setup (what the code shows, see "Not verified on a device" below):
 
 - The service Iroh's mDNS discovery browses and registers is
-  `_iroh.local.swarm._udp.local.` (`iroh-0.35` `discovery/mdns.rs` names it
-  `iroh.local.swarm`, `swarm-discovery` builds `_{name}._udp.local.`). It sends
+  `_irohv1._udp.local.` (`iroh-mdns-address-lookup` names it `irohv1`,
+  `swarm-discovery` builds `_{name}._udp.local.`; before iroh 1 it was
+  `_iroh.local.swarm._udp`). It sends
   and receives plain UDP multicast on 224.0.0.251 / ff02::fb port 5353 itself.
 - iOS: add to `ios/Runner/Info.plist`, or iOS 14+ blocks local network access
   and the search finds nothing without telling anyone:
@@ -463,7 +475,7 @@ Platform setup (what the code shows, see "Not verified on a device" below):
   <string>Find your other devices on this network.</string>
   <key>NSBonjourServices</key>
   <array>
-    <string>_iroh.local.swarm._udp</string>
+    <string>_irohv1._udp</string>
   </array>
   ```
 
@@ -484,6 +496,43 @@ that use raw multicast sockets (it is granted by Apple on request); if iOS
 devices do not see each other, check that first. What is tested: two Iroh
 endpoints in one process (no relay, no pkarr) find each other through the
 advertised tags (`sync::local_directory` tests in `atomic_lib`).
+
+### Your own messages between devices (`node.apps`)
+
+Messages and datagrams of your app to another device of the drive, over the
+same Iroh connection code, for what does not belong in the store (live sound,
+say). The other side proves its agent; only agents that may read the drive get
+through, and only on a channel the app listens on.
+
+```dart
+node.apps.listen('my-app/feed').listen((s) => s.sendDatagram(data: bytes));
+final s = await node.apps.dial(nodeId, 'my-app/feed');     // on the other device
+s.datagrams().listen(play);
+```
+
+### Many small records (`node.log`)
+
+A resource costs kilobytes. Keep many small records (feeds, readings) as
+entries in a log under one resource, tens of bytes each. Two devices that add
+at once both keep theirs.
+
+```dart
+final id = await node.log.append(baby, {'t': 'Feed'}, page: '2026-12-06');
+await node.log.put(id, {'t': 'Feed', 'ml': 90});
+final recent = await node.log.recent(baby, limit: 50);     // oldest first
+```
+
+### A shared vault (`node.sharedVault`)
+
+An experiment for people who write in one drive and are never online together:
+their devices leave each other's changes, sealed, at the account service. A
+device of the drive's creator lets the others in over an app stream; after that
+`sync` is one small request when there is no news. See the class for the steps.
+
+This is not the [backup](#back-up-to-cloud-vault), which is one person's own
+drives. An account has one vault per drive, so a device leaves a drive with a
+shared vault out of its backup. Your other devices do not know that: switch the
+backup of that drive off there (`setEnabled(drive, false)`).
 
 ### Sharing (`node.sharing`)
 
@@ -530,6 +579,10 @@ final link = node.sharing.inviteLink(null, drive);          // atomic:invite?tok
 final joined = await node.sharing.acceptInvite(pastedLink); // AcceptedInvite
 await node.drives.switchTo(joined.drive);
 ```
+
+To make an invite work without the directory, name your own device in it:
+`inviteLink(null, drive, nodes: [node.peers.nodeId!])` adds `&node=<id>`, and the
+other device tries that one first.
 
 The user panel shows an "Open an invite" row for this when the node can accept
 (`AtomicNodeSettings.openInvite`); it switches to the drive afterwards.

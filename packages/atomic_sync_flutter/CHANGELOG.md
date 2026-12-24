@@ -1,5 +1,18 @@
 ## Unreleased
 
+* **Changed:** needs `flutter_secure_storage` 10 or 11. Coming from 9, ship your
+  app with 10 first; see "Identity, restart and sync" in the README. A secret
+  that cannot be read is reported, never wiped.
+* `node.log`: many small records under a resource, as entries of a log.
+* `node.apps`: an app's own messages and datagrams to another device of the
+  drive.
+* `node.sharedVault` (experiment): one Cloud Vault for the writers of a drive,
+  for devices that are never online together.
+* `node.peers.stop()` closes every connection; `start()` opens them again under
+  the same node id. `setForeground(false)` also stops automatic dials to paired
+  devices. **Changed:** a `Peers` of your own has to implement `stop`.
+* An invite link without a server can name the inviter's devices:
+  `inviteLink(null, target, nodes: [...])`. Opening it tries those first.
 * `VaultBackup` backs the signed-in person's own drives, with their files, up to
   their account's Cloud Vault and restores them: after every change, for the
   work of their other devices, and when the app is put away. Off until the app

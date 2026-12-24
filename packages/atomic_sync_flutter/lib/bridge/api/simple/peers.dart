@@ -13,6 +13,11 @@ import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 Future<String> startPeer() =>
     RustLib.instance.api.crateApiSimplePeersStartPeer();
 
+/// Stop the peer: close every connection and send nothing any more, not even
+/// keepalives. For an app in the background whose changes travel another way.
+/// [`start_peer`] opens it again under the same node id.
+Future<void> stopPeer() => RustLib.instance.api.crateApiSimplePeersStopPeer();
+
 /// What the search for this account's other devices is doing, as JSON:
 /// `{"state": "starting" | "searching" | "no_peers_yet" | "connected" |
 /// "failed", "message": "…", "detail": "…" | null, "retry_in_secs"?,
@@ -27,8 +32,9 @@ void peerSearchAgain() =>
     RustLib.instance.api.crateApiSimplePeersPeerSearchAgain();
 
 /// Tell the bridge whether the app is in the foreground. In the background
-/// the device search and the periodic announce stop (no directory requests;
-/// live connections stay); coming back looks for devices at once. Call it
+/// the device search, the periodic announce and automatic dials to paired
+/// devices stop (no directory requests; live connections, incoming ones and
+/// explicit syncs stay); coming back looks for devices at once. Call it
 /// from the app lifecycle: resumed → true; paused, hidden, detached → false;
 /// inactive (a window that merely lost focus) is not a reason to stop.
 void setAppForeground({required bool foreground}) => RustLib.instance.api

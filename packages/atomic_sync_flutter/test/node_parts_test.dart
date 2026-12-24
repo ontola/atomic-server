@@ -188,6 +188,17 @@ void main() {
       peers.disconnect(_a);
       expect(peers.liveIds, isEmpty);
     });
+
+    test('a stopped peer has nobody connected and keeps its id', () async {
+      final peers = FakePeers();
+      final id = await peers.start();
+      peers.connect(_a);
+      await peers.stop();
+      expect(peers.running, isFalse);
+      expect(peers.liveIds, isEmpty);
+      expect(await peers.start(), id);
+      expect(peers.running, isTrue);
+    });
   });
 
   group('FakeServerSync, FakeDrives, FakeIdentity', () {
@@ -468,10 +479,10 @@ void main() {
   });
 
   group('serverless invite links', () {
-    Sharing sharing({InviteAcceptor? accept}) => Sharing(
-        Store(backend: InMemoryBackend(), drive: 'did:ad:test:home'),
-        (t, w, e, m) => 'tok+en/=',
-        acceptor: accept);
+    Sharing sharing({InviteAcceptor? accept, InviteAcceptorVia? via}) =>
+        Sharing(Store(backend: InMemoryBackend(), drive: 'did:ad:test:home'),
+            (t, w, e, m) => 'tok+en/=',
+            acceptor: accept, acceptorVia: via);
 
     test('passes the chosen issuing origin to the hosted token signer', () {
       final calls = <String>[];
@@ -526,6 +537,24 @@ void main() {
           s.acceptInvite('not a link'),
           throwsA(isA<StoreException>().having(
               (e) => e.message, 'message', contains('not an invite link'))));
+    });
+
+    test('a link can name the inviting devices', () async {
+      final link = sharing()
+          .inviteLink(null, 'did:ad:test:shared', nodes: ['node-a', 'node-b']);
+      expect(
+          link, 'atomic:invite?token=tok%2Ben%2F%3D&node=node-a&node=node-b');
+      expect(Sharing.parseInvite('atomic:invite?token=abc')!.nodes, isEmpty);
+
+      final seen = <(String, List<String>)>[];
+      final s = sharing(via: (token, nodes) async {
+        seen.add((token, nodes));
+        return const AcceptedInvite(drive: 'did:ad:test:shared', write: true);
+      });
+      expect(s.canAccept, isTrue);
+      await s.acceptInvite(link);
+      expect(seen.single.$1, 'tok+en/=');
+      expect(seen.single.$2, ['node-a', 'node-b']);
     });
 
     test('without a node that can accept, it says so', () async {
