@@ -37,6 +37,12 @@ export interface IssueAccessAgentOpts {
   targets: string[];
   /** App keys folder — or any private parent that should own the registry row. */
   parent?: string;
+  /**
+   * Runs when the new key's own resource is published, before it gets any
+   * rights. What it changes on a target without saving goes out in the same
+   * commit as the grant.
+   */
+  beforeGrant?: () => Promise<void>;
 }
 
 export interface IssuedAccessAgent {
@@ -106,6 +112,7 @@ export async function issueAccessAgent(
       description: opts.description,
       targets: opts.targets,
     });
+    await opts.beforeGrant?.();
     await grantAccessAgent(store, subject, opts.targets, opts.write);
   } catch (e) {
     // All or nothing for the new key's own resource: leave no queued commit

@@ -316,6 +316,88 @@ describe('createApp', () => {
   });
 });
 
+describe('saving a new app', () => {
+  const app = { drive: 'drive', name: 'Habits', source: SOURCE };
+
+  /**
+   * Saves that take a while, as over a network, and how many had to wait for
+   * one another: the longest chain is what the person waits for.
+   */
+  function slowSaves() {
+    const saved: string[] = [];
+    let chain = 0;
+
+    const onSave = async (subject: string) => {
+      const link = chain + 1;
+      await new Promise(resolve => setTimeout(resolve, 30));
+      chain = Math.max(chain, link);
+      saved.push(subject);
+    };
+
+    return { onSave, saved, chain: () => chain };
+  }
+
+  it('saves what it can together, and each part once', async () => {
+    const saves = slowSaves();
+    const { store } = fakeStore(saves.onSave);
+    await createApp(store, app);
+    saves.saved.length = 0;
+    const before = saves.chain();
+    const made = await createApp(store, { ...app, name: 'Tasks' });
+
+    // The app, its parts, the row class in its ontology, the app again.
+    expect(saves.chain() - before).toBeLessThanOrEqual(5);
+    // In series this was ten: the ontology twice, the app three times.
+    expect(saves.saved.toSorted()).toEqual(
+      [
+        made.app,
+        made.app,
+        made.ontology,
+        made.entrypoint,
+        made.data,
+        made.rowClass,
+        made.agent,
+      ].toSorted(),
+    );
+    expect(saves.saved.at(-1)).toBe(made.app);
+  });
+
+  it('names no view when a part could not be saved', async () => {
+    const { store, resources } = fakeStore(async subject => {
+      if (resources.get(subject)?.[core.properties.name] === 'Habits view')
+        throw new Error('refused');
+    });
+    await expect(createApp(store, app)).rejects.toThrow('refused');
+
+    const [subject, made] = [...resources].find(
+      ([, values]) => values[core.properties.name] === 'Habits',
+    )!;
+    expect(made[server.properties.defaultOntology]).toBeUndefined();
+    expect(made[core.properties.write]).toBeUndefined();
+    // Nor does the key it was to get stay behind.
+    expect(
+      [...resources.values()].filter(values =>
+        (
+          values[dataBrowser.properties.resources] as string[] | undefined
+        )?.includes(subject),
+      ),
+    ).toEqual([]);
+  });
+
+  it('still opens when only its key could not be made', async () => {
+    const { store, resources } = fakeStore(async subject => {
+      if (subject.startsWith('atomic:agent:')) throw new Error('refused');
+    });
+    await expect(createApp(store, app)).rejects.toThrow('refused');
+
+    const [subject, made] = [...resources].find(
+      ([, values]) => values[core.properties.name] === 'Habits',
+    )!;
+    expect(made[core.properties.write]).toBeUndefined();
+    expect((await describeApp(store, 'drive', subject)).source).toBe(SOURCE);
+  });
+});
+
 describe('an app made together with its tables', () => {
   it('finds each table by its key, from any of them', async () => {
     const { store, resources } = fakeStore();
