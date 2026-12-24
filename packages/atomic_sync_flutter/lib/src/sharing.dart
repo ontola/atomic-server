@@ -215,6 +215,15 @@ class Sharing {
               maxUsages: maxUsages,
               serverOrigin: serverOrigin));
 
+  /// [inviteLink] for a node that may need time to sign, as in a browser.
+  /// Works on every node.
+  Future<String> createInviteLink(String? serverOrigin, String target,
+          {ShareRole role = ShareRole.read,
+          DateTime? expiresAt,
+          int? maxUsages}) async =>
+      inviteLink(serverOrigin, target,
+          role: role, expiresAt: expiresAt, maxUsages: maxUsages);
+
   /// The invite link for an existing [token].
   static String inviteUrl(String? serverOrigin, String token) => serverOrigin ==
           null

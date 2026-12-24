@@ -313,7 +313,7 @@ class AtomicNodeSettings extends ui.AtomicSettingsBackend {
                 {'why': e.message}));
           }
         }
-        return node.sharing.inviteLink(origin, drive,
+        return node.sharing.createInviteLink(origin, drive,
             role: canEdit ? ShareRole.write : ShareRole.read);
       };
 

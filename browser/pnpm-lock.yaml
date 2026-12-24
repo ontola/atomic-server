@@ -562,6 +562,28 @@ importers:
         specifier: ^6.0.3
         version: 6.0.3
 
+  flutter-web:
+    dependencies:
+      '@noble/hashes':
+        specifier: ^2.2.0
+        version: 2.2.0
+      '@tomic/lib':
+        specifier: workspace:*
+        version: link:../lib
+      loro-crdt:
+        specifier: ~1.18.0
+        version: 1.18.0
+    devDependencies:
+      esbuild:
+        specifier: '>=0.28.1 <0.29.0'
+        version: 0.28.1
+      typescript:
+        specifier: ^6.0.3
+        version: 6.0.3
+      vitest:
+        specifier: '>=4.1.12 <5.0.0'
+        version: 4.1.12(@opentelemetry/api@1.9.1)(@types/node@25.9.1)(jsdom@30.1.0(@noble/hashes@2.2.0))(vite@8.4.4(@types/node@25.9.1)(esbuild@0.28.1)(jiti@2.7.0)(terser@5.51.4)(yaml@2.9.0))
+
   form-app:
     dependencies:
       '@tomic/form-renderer':
