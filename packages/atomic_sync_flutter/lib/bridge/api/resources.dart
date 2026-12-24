@@ -298,8 +298,10 @@ abstract class AtomicStore implements RustOpaqueInterface {
   Future<String> listOntologies({required String drive});
 
   /// The `limit` resources of `drive` this device opened last, newest first, as
-  /// JSON `[{subject, title, class_name, opened_at}]`. Resources that are gone
-  /// are left out.
+  /// JSON `[{subject, title, class_name, opened_at, task?, parent_name?}]`.
+  /// Resources that are gone are left out. `task` is `{done, due, progress,
+  /// assignees}` for a task, `parent_name` the table or folder of a task, or
+  /// of a row whose class has no name here.
   Future<String> listRecentResources(
       {required String drive, required int limit});
 

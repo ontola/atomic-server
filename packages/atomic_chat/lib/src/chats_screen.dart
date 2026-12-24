@@ -1047,7 +1047,7 @@ class _ChatsScreenState extends State<ChatsScreen> {
       shape: n.actor == null ? RowShape.square : RowShape.circle,
       showInitial: n.actor != null,
       label: (n.actor?.name ?? '').isEmpty ? n.title : n.actor!.name,
-      title: n.title.isEmpty ? n.about : n.title,
+      title: n.title.isEmpty ? 'Notification' : n.title,
       detail: body.length > 80 ? '${body.substring(0, 79)}…' : body,
       trailing: Row(mainAxisSize: MainAxisSize.min, children: [
         if (n.occurredAt > 0)
@@ -1307,7 +1307,7 @@ class _ChatsScreenState extends State<ChatsScreen> {
       shape: lead.shape,
       showInitial: lead.initial,
       label: r.picture?.name,
-      title: r.title.isEmpty ? r.subject : r.title,
+      title: r.title.isEmpty ? 'Untitled' : r.title,
       detail: preview.length > 80 ? '${preview.substring(0, 79)}…' : preview,
       trailing: r.openedAt > 0
           ? Text(timeAgo(r.openedAt),
@@ -1369,7 +1369,7 @@ class _ChatsScreenState extends State<ChatsScreen> {
           image: lead.image,
           shape: lead.shape,
           showInitial: lead.initial,
-          title: a.name.isEmpty ? a.subject : a.name,
+          title: a.name.isEmpty ? 'Untitled' : a.name,
           detailWidget: Row(children: [
             RowLeading(
               key: const Key('activity-actor-avatar'),
@@ -1913,7 +1913,8 @@ ResourceRow _resourceRow(RecentResource r,
     shape: lead.shape,
     showInitial: lead.initial,
     label: r.picture?.name,
-    title: r.title.isEmpty ? r.subject : r.title,
+    taskDone: r.picture?.task?.done,
+    title: r.title.isEmpty ? 'Untitled' : r.title,
     detail: [
       if (driveName != null) driveName,
       if (r.openedAt > 0) timeAgo(r.openedAt)
@@ -2624,7 +2625,7 @@ class _ActivityPageState extends State<_ActivityPage> {
             for (final (key, label) in [
               (null, 'All drives'),
               for (final d in _driveList)
-                (driveKey(d.subject), d.name.isEmpty ? d.subject : d.name),
+                (driveKey(d.subject), d.name.isEmpty ? 'Untitled drive' : d.name),
             ])
               Padding(
                 padding: const EdgeInsets.only(right: 8),

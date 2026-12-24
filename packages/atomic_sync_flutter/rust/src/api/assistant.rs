@@ -53,6 +53,15 @@ fn json<T: serde::Serialize>(value: &T) -> Result<String, AtomicError> {
     serde_json::to_string(value).map_err(|e| AtomicError::invalid(e.to_string()))
 }
 
+/// List rows as [`json`], with what a list shows of the tasks among them.
+async fn rows_json(
+    store: &AtomicStore,
+    mut rows: Vec<serde_json::Value>,
+) -> Result<String, AtomicError> {
+    tasks::add_task_details(&store.db, &store.profiles, &mut rows, local_clock()).await;
+    json(&rows)
+}
+
 /// One line of the activity feed.
 pub struct ActivityEntry {
     pub subject: String,
@@ -315,14 +324,18 @@ impl AtomicStore {
     }
 
     /// The `limit` resources of `drive` this device opened last, newest first, as
-    /// JSON `[{subject, title, class_name, opened_at}]`. Resources that are gone
-    /// are left out.
+    /// JSON `[{subject, title, class_name, opened_at, task?, parent_name?}]`.
+    /// Resources that are gone are left out. `task` is `{done, due, progress,
+    /// assignees}` for a task, `parent_name` the table or folder of a task, or
+    /// of a row whose class has no name here.
     pub async fn list_recent_resources(
         &self,
         drive: String,
         limit: u32,
     ) -> Result<String, AtomicError> {
-        json(&lists::list_recent_resources(&self.db, &self.recents, &drive, limit as usize).await)
+        let rows =
+            lists::list_recent_resources(&self.db, &self.recents, &drive, limit as usize).await;
+        rows_json(self, rows).await
     }
 
     /// The children of `parent` in the web sidebar's order, as JSON `{total,
@@ -341,21 +354,19 @@ impl AtomicStore {
     /// `[{subject, title, class_name, opened_at}]` (`opened_at` is always 0).
     /// Favorites that are gone or unreadable are left out.
     pub async fn list_favorites(&self, limit: u32) -> Result<String, AtomicError> {
-        json(
-            &lists::list_favorites(&self.db, limit as usize)
-                .await
-                .map_err(AtomicError::from)?,
-        )
+        let rows = lists::list_favorites(&self.db, limit as usize)
+            .await
+            .map_err(AtomicError::from)?;
+        rows_json(self, rows).await
     }
 
     /// What others shared with the person (the web app's Shared with me),
     /// newest first, as JSON rows like [`Self::list_favorites`].
     pub async fn list_shared_with_me(&self, limit: u32) -> Result<String, AtomicError> {
-        json(
-            &lists::list_shared_with_me(&self.db, limit as usize)
-                .await
-                .map_err(AtomicError::from)?,
-        )
+        let rows = lists::list_shared_with_me(&self.db, limit as usize)
+            .await
+            .map_err(AtomicError::from)?;
+        rows_json(self, rows).await
     }
 
     /// The ontologies in `drive`, as JSON rows like [`Self::list_favorites`].
@@ -678,10 +689,10 @@ impl AtomicStore {
         limit: u32,
         classes: Vec<String>,
     ) -> Result<String, AtomicError> {
-        json(
-            &lists::search_classes(&self.db, drive.as_deref(), &query, limit as usize, &classes)
-                .map_err(AtomicError::from)?,
-        )
+        let rows =
+            lists::search_classes(&self.db, drive.as_deref(), &query, limit as usize, &classes)
+                .map_err(AtomicError::from)?;
+        rows_json(self, rows).await
     }
 
     /// Read the search index once so the first keystroke is not cold. Call it

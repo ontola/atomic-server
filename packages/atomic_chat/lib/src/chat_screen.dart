@@ -1218,7 +1218,8 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
         _attachedText[a.subject] = text;
       }
       if (text.length > _maxItemChars) text = text.substring(0, _maxItemChars);
-      parts.add('${a.title} (${a.className})\n$text');
+      final kind = classLabel(a.className);
+      parts.add('${a.title}${kind.isEmpty ? '' : ' ($kind)'}\n$text');
     }
     if (parts.isEmpty) return null;
     final all = 'The user attached these resources as context:\n\n'

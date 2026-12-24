@@ -11,6 +11,7 @@ import { styled, css } from 'styled-components';
 import { dataTypeIconMap } from '../../../helpers/iconMap.js';
 import { termLabel } from '../../../helpers/termLabel.js';
 import { ResourceGlyph } from '../../ResourceGlyph.js';
+import { useTaskDetails } from '../../../hooks/useTaskDetails.js';
 import { FaAtom, FaGlobe } from 'react-icons/fa6';
 import { Row } from '@tomic/ui/components/Row';
 
@@ -65,7 +66,9 @@ export function ResourceResultLine({
   ...props
 }: ResourceResultLineProps): JSX.Element {
   const resource = useResource(subject);
-  const [description] = useString(resource, core.properties.description);
+  const [ownDescription] = useString(resource, core.properties.description);
+  const task = useTaskDetails([subject]).get(subject);
+  const description = task?.text || ownDescription;
 
   return (
     <ResultLine {...props}>

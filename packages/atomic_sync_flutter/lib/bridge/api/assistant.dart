@@ -6,7 +6,7 @@
 import '../frb_generated.dart';
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 
-// These functions are ignored because they are not marked as `pub`: `activity_entry`, `conversations_in_json_ad`, `follow_conversations_in_background`, `follow_conversations`, `json`, `local_clock`, `msg`, `store`
+// These functions are ignored because they are not marked as `pub`: `activity_entry`, `conversations_in_json_ad`, `follow_conversations_in_background`, `follow_conversations`, `json`, `local_clock`, `msg`, `rows_json`, `store`
 
 /// [`AtomicStore::resource_icons`] on the default store.
 Future<String> resourceIcons({required List<String> subjects}) =>

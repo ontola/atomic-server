@@ -17912,7 +17912,9 @@ msgid "Again on {0}"
 msgstr "De nuevo el {0}"
 
 #. 0: date
+#. 0: formatDueDate(due)
 #: ../data-browser/src/components/DueDateChip.tsx
+#: src/hooks/useTaskDetails.ts
 msgid "Due {0}"
 msgstr "Vence {0}"
 

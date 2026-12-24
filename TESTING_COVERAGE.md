@@ -17,6 +17,13 @@ offers the last successful pick once. `doc-assign.spec.ts` and
 `table-row-comments.spec.ts` check initial focus. `my-tasks.spec.ts`
 checks keyboard selection in the task's drive and notification delivery.
 
+Tasks in search. `lib/src/host/tasks.rs` covers the state and details of a
+task in a host row (also a routine and a class that is not on the device), the
+bridge's `assistant/tests.rs` that recents and hits carry them,
+`search_task_rows_test.dart` the Flutter rows, no identifiers and reading a
+stale state again. `useTaskDetails.test.tsx` covers the web line and
+`search.spec.ts` the search page and Cmd+K.
+
 Incomplete searches (more documents than one query checks for words in a row).
 `lib/src/search/tests.rs` covers when it is reported, `server/src/tests.rs` to
 whom, `store-search-server.test.ts` and `client-db.native.test.ts` the local

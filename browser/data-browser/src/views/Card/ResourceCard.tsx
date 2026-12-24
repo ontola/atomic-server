@@ -27,7 +27,11 @@ import { CardViewProps, CardViewPropsBase } from './CardViewProps';
 import { ElementCard } from './ElementCard';
 import { ArticleCard } from '../Article';
 import { styled } from 'styled-components';
+import { HideInPrint } from '@tomic/ui/components/HideInPrint';
+import { Column } from '@tomic/ui/components/Row';
+import { ResourceContextMenu } from '../../components/ResourceContextMenu';
 import { ResourceCardLayout } from './ResourceCardLayout';
+import { ResourceCardTitle } from './ResourceCardTitle';
 import { AIChatContentCard } from './AIChatContentCard';
 import { DocumentV2Card } from './DocumentV2Card';
 import { FolderCard } from './FolderCard';
@@ -35,6 +39,7 @@ import { Spinner } from '../../components/Spinner';
 import { useMemberNames } from '../Conversation/ConversationTitle';
 import { chatPreviewText } from '../../routes/Search/loadedMessageTexts';
 import { textSnippet } from '../../helpers/tasks/myTasks';
+import { useTaskDetails } from '@tomic/resource-ui/hooks/useTaskDetails';
 
 interface ResourceCardProps extends CardViewPropsBase {
   searchQuery?: string;
@@ -127,7 +132,11 @@ function ResourceCardInner(props: ResourceCardProps): JSX.Element {
     case dataBrowser.classes.folder:
       return <FolderCard resource={resource} {...props} />;
     default:
-      return <ResourceCardDefault resource={resource} {...props} />;
+      return props.searchQuery === undefined ? (
+        <ResourceCardDefault resource={resource} {...props} />
+      ) : (
+        <SearchResultCard resource={resource} {...props} />
+      );
   }
 }
 
@@ -153,6 +162,25 @@ function AIChatCard({ resource, query }: CardViewProps & { query?: string }) {
   );
 }
 
+/** A task found by a search shows what My tasks does, not all its fields. */
+function SearchResultCard(props: CardViewProps) {
+  const { resource } = props;
+  const task = useTaskDetails([resource.subject]).get(resource.subject);
+
+  if (!task) return <ResourceCardDefault {...props} />;
+
+  return (
+    <Column gap='0.5rem'>
+      <ResourceCardTitle resource={resource} wrapItems={false}>
+        <HideInPrint>
+          <ResourceContextMenu simple subject={resource.subject} />
+        </HideInPrint>
+      </ResourceCardTitle>
+      {task.text && <TaskText>{task.text}</TaskText>}
+    </Column>
+  );
+}
+
 /**
  * Bookkeeping a reader of a card (a record embedded in a document, say) has no
  * use for: when and where the resource was made, and its position in a table.
@@ -172,6 +200,9 @@ export function ResourceCardDefault({
 }: CardViewProps & { readOnly?: boolean }): JSX.Element {
   const [isA] = useArray(resource, core.properties.isA);
   const isAResource = useResource(isA[0]);
+  // Not its title: that is the subject for a class this device lacks.
+  const [className] = useString(isAResource, core.properties.name);
+  const [shortname] = useString(isAResource, core.properties.shortname);
   // resource.title can be the description, which has its own field below.
   const [title] = useTitle(resource);
   const [description] = useString(resource, core.properties.description);
@@ -180,9 +211,7 @@ export function ResourceCardDefault({
     <ResourceCardLayout
       resource={resource}
       alternateTitle={title}
-      menuLabel={
-        readOnly ? undefined : <span>{isA[0] && isAResource.title}</span>
-      }
+      menuLabel={readOnly ? undefined : <span>{className ?? shortname}</span>}
       showTags
     >
       {/* Without a description there is nothing to show; an empty form field
@@ -213,6 +242,11 @@ export function ResourceCardDefault({
 }
 
 export default ResourceCard;
+
+const TaskText = styled.p`
+  margin: 0;
+  color: ${p => p.theme.colors.textLight};
+`;
 
 const DescriptionWrapper = styled.div`
   max-height: 10rem;
