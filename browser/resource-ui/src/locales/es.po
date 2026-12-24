@@ -544,7 +544,6 @@ msgstr "Comprobando servidor…"
 msgid "Not responding"
 msgstr "No responde"
 
-#: ../data-browser/src/components/Share/ShareDialog.tsx
 #: src/components/datatypes/Markdown.tsx
 msgid "Read more"
 msgstr "Leer más"
@@ -15688,14 +15687,6 @@ msgstr "Buscando el dispositivo de quien te invitó…"
 msgid "This drive lives on the devices of its members. The person who invited you needs to keep Atomic open while you join."
 msgstr "Esta unidad está en los dispositivos de sus miembros. La persona que te invitó debe mantener Atomic abierto mientras te unes."
 
-#: ../data-browser/src/components/Share/ShareDialog.tsx
-msgid "This drive is not on a server. People you invite can open it only while one of your devices has Atomic open."
-msgstr "Esta unidad no está en un servidor. Las personas que invites solo podrán abrirla mientras Atomic esté abierto en uno de tus dispositivos."
-
-#: ../data-browser/src/components/Share/ShareDialog.tsx
-msgid "A Cloud Server keeps this drive online for everyone, so nobody has to keep a device on."
-msgstr "Un Cloud Server mantiene esta unidad en línea para todos, para que nadie tenga que dejar un dispositivo encendido."
-
 #: ../data-browser/src/chunks/Conference/ConferenceRoom.tsx
 msgid "Via the LiveKit server"
 msgstr "A través del servidor LiveKit"
@@ -17902,6 +17893,14 @@ msgstr "<0/> Usar un tipo de fila existente"
 msgid "Could not prepare your personal drive."
 msgstr "No se ha podido preparar tu unidad personal."
 
+#: ../data-browser/src/components/HostingHint.tsx
+msgid "People you invite can open this drive only while one of your devices has Atomic open."
+msgstr "Las personas que invites solo podrán abrir esta unidad mientras Atomic esté abierto en uno de tus dispositivos."
+
+#: ../data-browser/src/components/HostingHint.tsx
+msgid "Keep it online with a Cloud Server"
+msgstr "Mantenla en línea con un Cloud Server"
+
 #: ../data-browser/src/views/getting-started/GettingStartedFlow.tsx
 msgid "Could not load encrypted recovery backup."
-msgstr "No se ha podido cargar la copia de recuperación cifrada."
+msgstr "No se pudo cargar la copia de seguridad de recuperación cifrada."

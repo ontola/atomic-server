@@ -544,7 +544,6 @@ msgstr "Vérification du serveur…"
 msgid "Not responding"
 msgstr "Ne répond pas"
 
-#: ../data-browser/src/components/Share/ShareDialog.tsx
 #: src/components/datatypes/Markdown.tsx
 msgid "Read more"
 msgstr "En savoir plus"
@@ -15688,14 +15687,6 @@ msgstr "Recherche de l’appareil de la personne qui vous invite…"
 msgid "This drive lives on the devices of its members. The person who invited you needs to keep Atomic open while you join."
 msgstr "Ce lecteur se trouve sur les appareils de ses membres. La personne qui vous a invité doit garder Atomic ouvert pendant que vous le rejoignez."
 
-#: ../data-browser/src/components/Share/ShareDialog.tsx
-msgid "This drive is not on a server. People you invite can open it only while one of your devices has Atomic open."
-msgstr "Ce lecteur n’est pas sur un serveur. Les personnes que vous invitez ne peuvent l’ouvrir que lorsqu’Atomic est ouvert sur l’un de vos appareils."
-
-#: ../data-browser/src/components/Share/ShareDialog.tsx
-msgid "A Cloud Server keeps this drive online for everyone, so nobody has to keep a device on."
-msgstr "Un Cloud Server garde ce lecteur en ligne pour tout le monde, pour que personne n’ait à laisser un appareil allumé."
-
 #: ../data-browser/src/chunks/Conference/ConferenceRoom.tsx
 msgid "Via the LiveKit server"
 msgstr "Via le serveur LiveKit"
@@ -17901,6 +17892,14 @@ msgstr "<0/> Utiliser un type de ligne existant"
 #: ../data-browser/src/views/getting-started/GettingStartedFlow.tsx
 msgid "Could not prepare your personal drive."
 msgstr "Impossible de préparer votre lecteur personnel."
+
+#: ../data-browser/src/components/HostingHint.tsx
+msgid "People you invite can open this drive only while one of your devices has Atomic open."
+msgstr "Les personnes que vous invitez ne peuvent ouvrir ce lecteur que lorsque Atomic est ouvert sur l’un de vos appareils."
+
+#: ../data-browser/src/components/HostingHint.tsx
+msgid "Keep it online with a Cloud Server"
+msgstr "Gardez-le en ligne avec un Cloud Server"
 
 #: ../data-browser/src/views/getting-started/GettingStartedFlow.tsx
 msgid "Could not load encrypted recovery backup."

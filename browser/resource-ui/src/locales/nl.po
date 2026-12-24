@@ -544,7 +544,6 @@ msgstr "Server controleren…"
 msgid "Not responding"
 msgstr "Reageert niet"
 
-#: ../data-browser/src/components/Share/ShareDialog.tsx
 #: src/components/datatypes/Markdown.tsx
 msgid "Read more"
 msgstr "Meer lezen "
@@ -15694,14 +15693,6 @@ msgstr "Zoeken naar het apparaat van de uitnodiger…"
 msgid "This drive lives on the devices of its members. The person who invited you needs to keep Atomic open while you join."
 msgstr "Deze schijf staat op de apparaten van de leden. Degene die je heeft uitgenodigd moet Atomic openhouden terwijl je deelneemt."
 
-#: ../data-browser/src/components/Share/ShareDialog.tsx
-msgid "This drive is not on a server. People you invite can open it only while one of your devices has Atomic open."
-msgstr "Deze schijf staat niet op een server. Mensen die je uitnodigt kunnen deze alleen openen zolang Atomic op een van je apparaten open is."
-
-#: ../data-browser/src/components/Share/ShareDialog.tsx
-msgid "A Cloud Server keeps this drive online for everyone, so nobody has to keep a device on."
-msgstr "Een Cloud Server houdt deze schijf voor iedereen online, zodat niemand een apparaat aan hoeft te laten."
-
 #: ../data-browser/src/chunks/Conference/ConferenceRoom.tsx
 msgid "Via the LiveKit server"
 msgstr "Via de LiveKit-server"
@@ -17907,6 +17898,14 @@ msgstr "<0/> Bestaand rijtype gebruiken"
 #: ../data-browser/src/views/getting-started/GettingStartedFlow.tsx
 msgid "Could not prepare your personal drive."
 msgstr "Kan je persoonlijke schijf niet klaarzetten."
+
+#: ../data-browser/src/components/HostingHint.tsx
+msgid "People you invite can open this drive only while one of your devices has Atomic open."
+msgstr "Mensen die je uitnodigt, kunnen deze drive alleen openen zolang Atomic op een van je apparaten open staat."
+
+#: ../data-browser/src/components/HostingHint.tsx
+msgid "Keep it online with a Cloud Server"
+msgstr "Houd hem online met een Cloud Server"
 
 #: ../data-browser/src/views/getting-started/GettingStartedFlow.tsx
 msgid "Could not load encrypted recovery backup."
