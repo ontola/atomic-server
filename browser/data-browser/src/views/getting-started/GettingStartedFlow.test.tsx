@@ -539,8 +539,9 @@ it.each([true, false])(
     state.hasData = hasData;
     await show('?return_to=agent');
     await act(async () => {
-      fireEvent.change(screen.getByLabelText('Agent secret'), {
+      fireEvent.input(screen.getByLabelText('Agent secret'), {
         target: { value: 'test-secret' },
+        inputType: 'insertText',
       });
     });
     expect(state.navigate).toHaveBeenCalledWith(
@@ -560,8 +561,9 @@ it('keeps the drive a visitor signed in from open', async () => {
   state.drive = 'https://node.example/drive/public';
   await show('?return_to=agent');
   await act(async () => {
-    fireEvent.change(screen.getByLabelText('Agent secret'), {
+    fireEvent.input(screen.getByLabelText('Agent secret'), {
       target: { value: 'test-secret' },
+      inputType: 'insertText',
     });
   });
   expect(state.navigate).toHaveBeenCalledWith('/app/settings?section=account');
@@ -571,8 +573,9 @@ it('keeps the drive a visitor signed in from open', async () => {
 it('returns a drive link to that drive after secret sign-in', async () => {
   await show('?next=did%3Aad%3Ashared&return_to=agent');
   await act(async () => {
-    fireEvent.change(screen.getByLabelText('Agent secret'), {
+    fireEvent.input(screen.getByLabelText('Agent secret'), {
       target: { value: 'test-secret' },
+      inputType: 'insertText',
     });
   });
   expect(state.navigate).toHaveBeenCalledWith(
@@ -590,8 +593,9 @@ it('asks before leaving work behind, then brings it to the new home', async () =
   );
   await show('?next=did%3Aad%3Ashared');
   await act(async () => {
-    fireEvent.change(screen.getByLabelText('Agent secret'), {
+    fireEvent.input(screen.getByLabelText('Agent secret'), {
       target: { value: 'test-secret' },
+      inputType: 'insertText',
     });
   });
   expect(
@@ -617,8 +621,9 @@ it('asks before leaving work behind, then brings it to the new home', async () =
 it('opens the drive a linked resource lives in, not the resource as a drive', async () => {
   await show('?next=did%3Aad%3Aarticle');
   await act(async () => {
-    fireEvent.change(screen.getByLabelText('Agent secret'), {
+    fireEvent.input(screen.getByLabelText('Agent secret'), {
       target: { value: 'test-secret' },
+      inputType: 'insertText',
     });
   });
   expect(state.setDrive).toHaveBeenCalledWith('did:ad:shared');
@@ -631,8 +636,9 @@ it('opens the drive a linked resource lives in, not the resource as a drive', as
 const signInFromLink = async (query = '?next=did%3Aad%3Ashared') => {
   await show(query);
   await act(async () => {
-    fireEvent.change(screen.getByLabelText('Agent secret'), {
+    fireEvent.input(screen.getByLabelText('Agent secret'), {
       target: { value: 'test-secret' },
+      inputType: 'insertText',
     });
   });
 };
@@ -707,8 +713,9 @@ it('keeps an unreadable foreign workspace on the recovery step', async () => {
   state.hasData = false;
   await show('?next=did%3Aad%3Aforeign');
   await act(async () => {
-    fireEvent.change(screen.getByLabelText('Agent secret'), {
+    fireEvent.input(screen.getByLabelText('Agent secret'), {
       target: { value: 'test-secret' },
+      inputType: 'insertText',
     });
   });
   expect(state.navigate).not.toHaveBeenCalled();
@@ -718,8 +725,9 @@ it('keeps an unreadable foreign workspace on the recovery step', async () => {
 it('ignores arbitrary return destinations', async () => {
   await show('?step=signin&return_to=https%3A%2F%2Fother.example');
   await act(async () => {
-    fireEvent.change(screen.getByLabelText('Agent secret'), {
+    fireEvent.input(screen.getByLabelText('Agent secret'), {
       target: { value: 'test-secret' },
+      inputType: 'insertText',
     });
   });
   expect(state.navigate).toHaveBeenCalledWith('/app/show?subject=did:ad:home');
@@ -728,8 +736,9 @@ it('ignores arbitrary return destinations', async () => {
 it('resumes an invitation instead of settings after unlock', async () => {
   await show('?invite=invitation-token&return_to=agent');
   await act(async () => {
-    fireEvent.change(screen.getByLabelText('Agent secret'), {
+    fireEvent.input(screen.getByLabelText('Agent secret'), {
       target: { value: 'test-secret' },
+      inputType: 'insertText',
     });
   });
   expect(state.navigate).toHaveBeenCalledWith(
@@ -800,8 +809,9 @@ async function signInOnDesktop() {
   state.connectHosted.mockResolvedValue(false);
   await show('?step=signin');
   await act(async () => {
-    fireEvent.change(screen.getByLabelText('Agent secret'), {
+    fireEvent.input(screen.getByLabelText('Agent secret'), {
       target: { value: 'test-secret' },
+      inputType: 'insertText',
     });
   });
 }
@@ -949,8 +959,9 @@ it('opens its own home without requiring another device', async () => {
   state.hasData = false;
   await show('?step=signin');
   await act(async () => {
-    fireEvent.change(screen.getByLabelText('Agent secret'), {
+    fireEvent.input(screen.getByLabelText('Agent secret'), {
       target: { value: 'test-secret' },
+      inputType: 'insertText',
     });
   });
   expect(state.store.ensurePrivateDrive).toHaveBeenCalledWith(
@@ -974,8 +985,9 @@ it.each([
 
   await show('?step=signin');
   await act(async () => {
-    fireEvent.change(screen.getByLabelText('Agent secret'), {
+    fireEvent.input(screen.getByLabelText('Agent secret'), {
       target: { value: 'test-secret' },
+      inputType: 'insertText',
     });
   });
 
@@ -997,8 +1009,9 @@ it('brings the drives the restored home lists along before opening it', async ()
   });
   await show('?step=signin');
   await act(async () => {
-    fireEvent.change(screen.getByLabelText('Agent secret'), {
+    fireEvent.input(screen.getByLabelText('Agent secret'), {
       target: { value: 'test-secret' },
+      inputType: 'insertText',
     });
   });
   expect(state.restoreListed).toHaveBeenCalledWith(
@@ -1012,8 +1025,9 @@ it('restores no listed drives when the home itself did not come back', async () 
   state.hasData = false;
   await show('?step=signin');
   await act(async () => {
-    fireEvent.change(screen.getByLabelText('Agent secret'), {
+    fireEvent.input(screen.getByLabelText('Agent secret'), {
       target: { value: 'test-secret' },
+      inputType: 'insertText',
     });
   });
   expect(state.restoreListed).not.toHaveBeenCalled();
@@ -1027,8 +1041,9 @@ const pasteOtherAgentsSecret = async () => {
   });
   await show('?return_to=agent');
   await act(async () => {
-    fireEvent.change(screen.getByLabelText('Agent secret'), {
+    fireEvent.input(screen.getByLabelText('Agent secret'), {
       target: { value: 'test-secret' },
+      inputType: 'insertText',
     });
   });
 };
@@ -1072,8 +1087,9 @@ it('signs in without asking when the secret is the account agent', async () => {
   });
   await show('?return_to=agent');
   await act(async () => {
-    fireEvent.change(screen.getByLabelText('Agent secret'), {
+    fireEvent.input(screen.getByLabelText('Agent secret'), {
       target: { value: 'test-secret' },
+      inputType: 'insertText',
     });
   });
   expect(logoutManagedSession).not.toHaveBeenCalled();

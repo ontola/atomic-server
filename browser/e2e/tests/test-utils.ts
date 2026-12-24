@@ -2625,9 +2625,35 @@ export async function inDialog(
   await expect(page.locator('dialog[open]')).toHaveCount(0);
 }
 
+/** On a 320 px wide phone, no text, field or button of the page is cut off. */
+async function expectNothingTooWide(page: Page) {
+  const viewport = page.viewportSize();
+  await page.setViewportSize({ width: 320, height: 640 });
+  await expect
+    .poll(() =>
+      page.evaluate(() =>
+        [
+          ...document.querySelectorAll(
+            ':is(h1, h2, h3, p, label, input, button, pre)',
+          ),
+        ]
+          .filter(element => {
+            const { left, right, width } = element.getBoundingClientRect();
+
+            return width > 0 && (left < 0 || right > window.innerWidth);
+          })
+          .map(element => element.outerHTML.slice(0, 120)),
+      ),
+    )
+    .toEqual([]);
+  if (viewport) await page.setViewportSize(viewport);
+}
+
 export async function acceptInvite(
   page: Page,
   name = `Test User ${timestamp()}`,
+  /** Also check that both steps fit a 320 px wide phone. */
+  options: { checkWidth?: boolean } = {},
 ) {
   // InvitePage CTA now reads "Create account and accept" (it generates a new
   // DID agent on the fly); the old "Accept as new user" button is gone. The
@@ -2656,36 +2682,29 @@ export async function acceptInvite(
   const fullName = page.getByLabel('Full name', { exact: true });
   await expect(fullName).toBeVisible({ timeout: 45000 });
   await fullName.fill(name);
+  if (options.checkWidth) await expectNothingTooWide(page);
   await page
     .getByRole('button', { name: 'Save and continue', exact: true })
     .click();
 
-  // Unlike most dialogs (one round trip), the click above kicks off TWO
-  // sequential server round trips before the dialog opens: InvitePage's
-  // handleNew() saves the new agent's genesis commit, then handleAccept()
-  // POSTs to accept the invite — see InvitePage.tsx. Give it a wider budget
-  // than the 20s default so it isn't tight under load, same rationale as
-  // plugin.spec.ts's install flow.
-  await inDialog(
-    page,
-    async dialog => {
-      await expect(
-        dialog.getByRole('heading', { name: 'This is your account' }),
-      ).toBeVisible();
-      await expect(dialog.getByLabel('Agent Name')).toHaveCount(0);
-      await expect(page.locator('html')).not.toHaveAttribute(
-        'data-duplicate-invite-acceptance',
-        'true',
-      );
-      await dialog.getByRole('button', { name: 'Copy to clipboard' }).click();
-      // The shared secret step carries its own confirm button, not a footer.
-      await dialog
-        .getByRole('button', { name: "Yes, I've stored it safely" })
-        .click();
-      await expect(dialog).toBeHidden({ timeout: 40000 });
-    },
-    40000,
+  // The click above saves the profile and POSTs to accept the invite, on top
+  // of the new agent's genesis commit — see InvitePage.tsx. Give the secret
+  // step a wider budget than the default so it isn't tight under load.
+  await expect(
+    page.getByRole('heading', { name: 'Save your secret' }),
+  ).toBeVisible({ timeout: 40000 });
+  await expect(page.getByLabel('Agent Name')).toHaveCount(0);
+  await expect(page.locator('html')).not.toHaveAttribute(
+    'data-duplicate-invite-acceptance',
+    'true',
   );
+  if (options.checkWidth) await expectNothingTooWide(page);
+  await page.getByRole('button', { name: 'Copy secret' }).click();
+  const saved = page.getByRole('button', {
+    name: "Yes, I've stored it safely",
+  });
+  await saved.click();
+  await expect(saved).toBeHidden({ timeout: 40000 });
 }
 
 /**

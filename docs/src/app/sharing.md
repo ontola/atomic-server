@@ -10,7 +10,7 @@ The link is an *invite* that gives the person you send it to a role on a drive, 
 ## Getting started
 
 Open the resource or folder and press *Share*.
-The first time, it asks for your profile name ("Your name and picture").
+The first time, it asks for your profile name ("How others see you").
 In the dialog, set the toggle to *Read* or *Write*, and press *Copy invite link*.
 Use *Limit uses* if the link should only work a few times.
 The *Public* row (*Off*, *Read* or *Write*) controls whether anyone with the address can open it.

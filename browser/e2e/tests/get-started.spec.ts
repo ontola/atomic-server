@@ -891,7 +891,7 @@ test(
     await expect(page).not.toHaveURL(/\/app\/welcome/, { timeout: 30_000 });
     await expect(page).not.toHaveURL(/from_portal/);
     await expect(
-      page.getByRole('heading', { name: 'Your name and picture' }),
+      page.getByRole('heading', { name: 'How others see you' }),
     ).toHaveCount(0);
     expect(await page.evaluate(() => window.store.getAgent()?.subject)).toBe(
       held,

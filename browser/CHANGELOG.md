@@ -31,6 +31,7 @@ This changelog covers all five packages, as they are (for now) updated as a whol
 - "New message" says so when nobody else is in the drive, with a button to invite someone. The drive label "Local" is now "On this device", the New Table dialog and the step that asks your name have clearer labels, and the AI panel says to set up a model instead of naming an API key.
 - Sharing a drive that is not on a server shows one calm line about when invited people can open it, instead of a red warning.
 - "Get the desktop app" opens atomic.place/app, with a download button for your system, instead of the list of files on GitHub.
+- Accepting an invite works on a small phone: nothing falls off the screen any more. The step for your name and picture is headed "How others see you". A new account's secret is shown in the page instead of in a dialog, and says what to do with it: copy it and save it in your password manager. A button there asks your password manager to save it, and the sign-in field accepts the saved secret from it.
 
 - Signing an app in to your account no longer says "This account has no backup yet" when the account service refused to answer, for example after too many requests. It shows the real reason, and so does the sign-in screen.
 - The page that signs an app in to your account opens when another tab of the site is using the local database. It used to stop at "This browser could not open local storage".

@@ -1,6 +1,7 @@
 import 'package:atomic_chat/atomic_chat.dart' show PracticeTasks, WelcomeDrive;
 import 'package:atomic_sync_flutter/bridge/api/simple/drive.dart'
     show privateDriveSubject;
+import 'package:atomic_sync_ui/atomic_sync_ui.dart' show placeholderAgentName;
 import 'package:flutter/foundation.dart';
 
 import 'atomic_client.dart';
@@ -57,7 +58,7 @@ Future<NewIdentity> startNewIdentity({
   // The Rust node wants a name for the agent and the drive it makes; the
   // profile is the person's to fill in later, as on the web. The drive gets
   // the web's name for a personal drive at once.
-  final made = await setup(_placeholderName);
+  final made = await setup(placeholderAgentName);
   final personal = made.driveSubject;
   try {
     await renameDrive(personal, 'My drive');
@@ -99,8 +100,6 @@ Future<NewIdentity> startNewIdentity({
     secretStored: stored,
   );
 }
-
-const _placeholderName = 'Me';
 
 Future<void> _renameDrive(String drive, String name) =>
     AtomicClient.setProperty(

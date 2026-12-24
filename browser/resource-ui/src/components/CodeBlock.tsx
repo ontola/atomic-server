@@ -85,7 +85,7 @@ export function CodeBlock({
   );
 }
 
-async function writeClipboardText(text: string): Promise<boolean> {
+export async function writeClipboardText(text: string): Promise<boolean> {
   if (navigator.clipboard?.writeText) {
     try {
       await navigator.clipboard.writeText(text);

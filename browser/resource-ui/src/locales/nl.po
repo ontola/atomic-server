@@ -888,11 +888,6 @@ msgstr "Agent opslaan na accepteren van uitnodiging mislukt"
 msgid "Invite accepted, but no destination was returned."
 msgstr "Uitnodiging geaccepteerd, maar er is geen bestemming teruggegeven."
 
-#. 0: write ? 'edit' \\: 'view'; 1: resourceName ? ` "${resourceName}"` \\: ''
-#: ../data-browser/src/views/InvitePage.tsx
-msgid "You've been invited to {0} {1}"
-msgstr "Je bent uitgenodigd voor {0} {1}"
-
 #: ../data-browser/src/views/InvitePage.tsx
 msgid "Sorry, this invite has no usages left. Ask for a new one."
 msgstr "Deze uitnodiging kan helaas niet meer worden gebruikt. Vraag om een nieuwe."
@@ -1908,10 +1903,12 @@ msgstr "Kies een resource"
 msgid "Assign"
 msgstr "Toewijzen"
 
+#: ../data-browser/src/components/NewIdentitySection.tsx
 #: src/components/CodeBlock.tsx
 msgid "Copied to clipboard"
 msgstr "Naar klembord gekopieerd"
 
+#: ../data-browser/src/components/NewIdentitySection.tsx
 #: src/components/CodeBlock.tsx
 msgid "Clipboard access is blocked. Select the text and copy it."
 msgstr "Toegang tot het klembord is geblokkeerd. Selecteer de tekst en kopieer deze."
@@ -2424,17 +2421,13 @@ msgstr "<0/> Back-upbestand opslaan…"
 
 #: ../data-browser/src/components/NewIdentitySection.tsx
 msgid "Yes, I've stored it — sign me out to verify"
-msgstr "Ja, ik heb de sleutel bewaard — log me uit om dit te controleren"
+msgstr "Ja, ik heb mijn secret bewaard, log me uit om dit te controleren"
 
 #: ../data-browser/src/components/NewIdentitySection.tsx
 #: ../data-browser/src/components/NewIdentitySection.tsx
 #: ../data-browser/src/views/getting-started/GettingStartedFlow.tsx
 msgid "Yes, I've stored it safely"
-msgstr "Ja, ik heb de sleutel veilig bewaard"
-
-#: ../data-browser/src/components/NewIdentitySection.tsx
-msgid "Copy the secret or save the backup file to continue"
-msgstr "Kopieer de geheime sleutel of sla het back-upbestand op om door te gaan"
+msgstr "Ja, ik heb mijn secret veilig bewaard"
 
 #: ../data-browser/src/components/NewIdentitySection.tsx
 msgid "Verify your secret"
@@ -3486,10 +3479,6 @@ msgid "{0}'s Drive"
 msgstr "Schijf van {0}"
 
 #: ../data-browser/src/components/NewIdentitySection.tsx
-msgid "Are you sure you've stored this secret somewhere safe? You cannot recover it if you lose it."
-msgstr "Weet je zeker dat je deze geheime sleutel veilig hebt bewaard? Als je deze kwijtraakt, kun je hem niet herstellen."
-
-#: ../data-browser/src/components/NewIdentitySection.tsx
 msgid "You have been signed out to verify that you saved your secret. Enter it below to sign in."
 msgstr "Je bent uitgelogd om te controleren of je je geheime sleutel hebt opgeslagen. Voer deze hieronder in om in te loggen."
 
@@ -4469,20 +4458,6 @@ msgid "Show my agent secret"
 msgstr "Mijn geheime agentsleutel tonen"
 
 #: ../data-browser/src/components/NewIdentitySection.tsx
-msgid "This is your account"
-msgstr "Dit is je account"
-
-#. 0: PRODUCT_NAME
-#: ../data-browser/src/components/NewIdentitySection.tsx
-msgid "Anyone who has this <0>is</0> you — on any device, forever. It can't be changed or revoked. It's also the only thing that still works if {0} disappears."
-msgstr "Iedereen die dit heeft, <0>beschikt over</0> jouw identiteit — op elk apparaat, voor altijd. Dit kan niet worden gewijzigd of ingetrokken. Het is ook het enige dat blijft werken als {0} verdwijnt."
-
-#. 0: ' '
-#: ../data-browser/src/components/NewIdentitySection.tsx
-msgid "Store it like a passport, not a password: a password manager, or{0} <0>Save backup file</0> below and move it somewhere private. Never email or chat it."
-msgstr "Bewaar dit als een paspoort, niet als een wachtwoord: in een wachtwoordmanager, of kies hieronder{0} <0>Back-upbestand opslaan</0> en verplaats het naar een privéplek. Verstuur het nooit via e-mail of chat."
-
-#: ../data-browser/src/components/NewIdentitySection.tsx
 msgid "Protect your account"
 msgstr "Bescherm je account"
 
@@ -4518,11 +4493,6 @@ msgstr "Dit overslaan?"
 #: ../data-browser/src/components/NewIdentitySection.tsx
 msgid "<0>Then it's all on you.</0> We'll show you your secret next — it's the only copy that will ever exist, nobody can reset it for you, and losing it means losing your account and everything in it. Fine if you'll genuinely keep it safe."
 msgstr "<0>Dan ben je zelf volledig verantwoordelijk.</0> Hierna tonen we je geheime sleutel — dit is de enige kopie die ooit zal bestaan. Niemand kan deze voor je herstellen, en als je hem kwijtraakt, verlies je je account en alles erin. Prima als je hem echt veilig bewaart."
-
-#. 0: PRODUCT_NAME; 1: ' '
-#: ../data-browser/src/components/AccountRecoveryCard.tsx
-msgid "This <0>is</0> your account — anyone holding it is you, on any device, forever. It can't be changed or revoked, and it's the only thing that still works if {0}{1} disappears. Store it like a passport, not a password."
-msgstr "Dit <0>is</0> je account — iedereen die dit heeft, heeft jouw identiteit, op elk apparaat, voor altijd. Dit kan niet worden gewijzigd of ingetrokken en is het enige dat blijft werken als {0}{1} verdwijnt. Bewaar dit als een paspoort, niet als een wachtwoord."
 
 #: ../data-browser/src/views/getting-started/GettingStartedFlow.tsx
 msgid "We've replaced your old recovery password with a stronger generated code. Keep it somewhere safe — you'll need it, plus your email, to get back in. We can't show it again, but you can generate a new one from Settings any time."
@@ -10264,10 +10234,6 @@ msgstr "Gesprek starten"
 #: ../data-browser/src/components/NewIdentitySection.tsx
 msgid "Your profile picture could not be uploaded. You can add it later in your profile."
 msgstr "Je profielfoto kon niet worden geüpload. Je kunt deze later toevoegen in je profiel."
-
-#: ../data-browser/src/views/InvitePage.tsx
-msgid "Account created"
-msgstr "Account gemaakt"
 
 #: ../data-browser/src/components/MetaSetter.tsx
 msgid "Welcome"
@@ -17854,14 +17820,6 @@ msgstr "Geef je drive hier een naam"
 msgid "Name or Atomic ID"
 msgstr "Naam of Atomic ID"
 
-#: ../data-browser/src/components/ProfileForm.tsx
-msgid "Your name and picture"
-msgstr "Je naam en foto"
-
-#: ../data-browser/src/components/ProfileForm.tsx
-msgid "This is how people recognize you when you share or work together. You can change both later in your profile."
-msgstr "Zo herkennen mensen je als je iets deelt of samenwerkt. Je kunt beide later wijzigen in je profiel."
-
 #. 0: accountServiceHost
 #: ../data-browser/src/chunks/AI/RealAIChat.tsx
 msgid "Sign in to {0} to use the included AI, or set up a model of your own. You can keep typing in the meantime."
@@ -17946,6 +17904,61 @@ msgstr "Drie maanden na de laatste keer"
 msgid "A year after the last time"
 msgstr "Een jaar na de laatste keer"
 
-#: ../data-browser/src/views/Canvas/history-helpers.ts
-msgid "QuotaExceededError"
-msgstr "QuotaExceededError"
+#: ../data-browser/src/components/AccountRecoveryCard.tsx
+#: ../data-browser/src/components/NewIdentitySection.tsx
+msgid "Copy this and save it in your password manager."
+msgstr "Kopieer dit en sla het op in je wachtwoordmanager."
+
+#: ../data-browser/src/components/AccountRecoveryCard.tsx
+msgid "This is your secret. You use it to sign in on other devices. Anyone who has it can use your account, so never share it."
+msgstr "Dit is je secret. Hiermee log je in op andere apparaten. Iedereen die het heeft, kan je account gebruiken, dus deel het nooit."
+
+#: ../data-browser/src/components/NewIdentitySection.tsx
+msgid "Copy secret"
+msgstr "Kopieer secret"
+
+#: ../data-browser/src/components/NewIdentitySection.tsx
+msgid "Have you saved your secret? You need it to sign in again."
+msgstr "Heb je je secret opgeslagen? Je hebt het nodig om opnieuw in te loggen."
+
+#: ../data-browser/src/components/NewIdentitySection.tsx
+msgid "Save your secret"
+msgstr "Bewaar je secret"
+
+#: ../data-browser/src/components/NewIdentitySection.tsx
+msgid "This is your secret. You use it to sign in on other devices. Anyone who has it can use your account, so never share it. If you lose it, nobody can recover it for you."
+msgstr "Dit is je secret. Hiermee log je in op andere apparaten. Iedereen die het heeft, kan je account gebruiken, dus deel het nooit. Als je het kwijtraakt, kan niemand het voor je terughalen."
+
+#: ../data-browser/src/components/ProfileForm.tsx
+msgid "How others see you"
+msgstr "Hoe anderen je zien"
+
+#: ../data-browser/src/components/ProfileForm.tsx
+msgid "People see your name and picture when you share or work together. You can change both later in your profile."
+msgstr "Mensen zien je naam en foto als je iets deelt of samenwerkt. Je kunt beide later wijzigen in je profiel."
+
+#. 0: name
+#: ../data-browser/src/views/InvitePage.tsx
+msgid "You've been invited to edit \"{0}\""
+msgstr "Je bent uitgenodigd om \"{0}\" te bewerken"
+
+#. 0: name
+#: ../data-browser/src/views/InvitePage.tsx
+msgid "You've been invited to view \"{0}\""
+msgstr "Je bent uitgenodigd om \"{0}\" te bekijken"
+
+#: ../data-browser/src/views/InvitePage.tsx
+msgid "You've been invited to edit"
+msgstr "Je bent uitgenodigd om te bewerken"
+
+#: ../data-browser/src/views/InvitePage.tsx
+msgid "You've been invited to view"
+msgstr "Je bent uitgenodigd om te bekijken"
+
+#: ../data-browser/src/components/NewIdentitySection.tsx
+msgid "Save in password manager"
+msgstr "Opslaan in wachtwoordmanager"
+
+#: ../data-browser/src/components/NewIdentitySection.tsx
+msgid "Did your password manager not ask? Copy the secret and save it there yourself."
+msgstr "Vroeg je wachtwoordmanager niets? Kopieer het secret en sla het daar zelf op."
