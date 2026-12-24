@@ -40,6 +40,16 @@ pub fn setup(
     app,
     &[&open, &search, &browser, &config_item, &docs, &sep, &quit],
   )?;
+  // A development build often runs next to the installed app, with the same icon.
+  let name = if cfg!(debug_assertions) {
+    "atomic.place (dev)"
+  } else {
+    "atomic.place"
+  };
+  if cfg!(debug_assertions) {
+    menu.prepend(&PredefinedMenuItem::separator(app)?)?;
+    menu.prepend(&MenuItem::new(app, name, false, None::<&str>)?)?;
+  }
 
   let origin = config.get_origin();
   let config_dir = config.config_dir.to_str().unwrap().to_string();
@@ -54,6 +64,7 @@ pub fn setup(
   let tray = TrayIconBuilder::new().icon(app.default_window_icon().unwrap().clone());
 
   tray
+    .tooltip(name)
     .menu(&menu)
     .on_menu_event(move |app, event| match event.id.as_ref() {
       // Not `process::exit`, which skips the cleanup on `RunEvent::Exit`.

@@ -45,6 +45,13 @@ the app again to get the window back.
 panel as Option+A (Alt+A on Windows and Linux). The menu shows the shortcut only
 when the app could register it; another app may already use it.
 
+The window opens at 1280 by 800, or smaller when the screen is. After that it
+keeps the size and place it was given (`tauri-plugin-window-state`).
+
+With `--config tauri.dev.conf.json` the app has its own identifier, so it can run
+next to an installed one. Debug builds say "atomic.place (dev)" at the top of the
+tray menu.
+
 The macOS menu bar icon is `icons/tray-template.png`, a template image generated
 by `brand/generate.mjs`. Windows and Linux show the colour app icon.
 

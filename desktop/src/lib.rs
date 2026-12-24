@@ -520,6 +520,13 @@ fn virtual_drive_open() -> Result<(), String> {
   vfs::open_mount()
 }
 
+/// What is remembered of the main window. Not whether it is visible: quitting
+/// from the tray while it is closed must not make the next start invisible.
+const WINDOW_STATE: tauri_plugin_window_state::StateFlags =
+  tauri_plugin_window_state::StateFlags::SIZE
+    .union(tauri_plugin_window_state::StateFlags::POSITION)
+    .union(tauri_plugin_window_state::StateFlags::MAXIMIZED);
+
 /// The main window waits for macOS to finish leaving fullscreen and is hidden
 /// after that (see `hide_main_window`).
 #[cfg(target_os = "macos")]
@@ -580,6 +587,11 @@ fn hide_main_window(app: &tauri::AppHandle) {
       let _ = main.set_fullscreen(false);
       return;
     }
+  }
+  // The plugin itself only saves on exit, which can be weeks away now.
+  use tauri_plugin_window_state::AppHandleExt;
+  if let Err(e) = app.save_window_state(WINDOW_STATE) {
+    eprintln!("[window] could not remember the window size: {e}");
   }
   let _ = main.hide();
   #[cfg(target_os = "macos")]
@@ -651,7 +663,15 @@ pub fn run() {
     .plugin(tauri_plugin_opener::init())
     // Only the Rust side draws dialogs (the MCP server confirmation). The
     // capability file grants the webview no `dialog:*` permission on purpose.
-    .plugin(tauri_plugin_dialog::init());
+    .plugin(tauri_plugin_dialog::init())
+    // Remembers the size and place of the main window. The launcher has a fixed
+    // size and places itself.
+    .plugin(
+      tauri_plugin_window_state::Builder::new()
+        .with_state_flags(WINDOW_STATE)
+        .with_denylist(&[launcher::LABEL])
+        .build(),
+    );
 
   // The launcher window is an NSPanel (see `launcher.rs`).
   #[cfg(target_os = "macos")]

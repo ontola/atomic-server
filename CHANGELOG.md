@@ -29,6 +29,7 @@ See [STATUS.md](server/STATUS.md) to learn more about which features will remain
 - Sharing a drive that is not on a server shows one calm line about when invited people can open it, instead of a red warning.
 - "Get the desktop app" opens atomic.place/app, with a download button for your system, instead of the list of files on GitHub.
 - Desktop app: closing the window keeps Atomic running in the background, so sync, notifications and Option/Alt+A search go on. Open it again from the icon in the menu bar or system tray. Quit in that menu (or Cmd+Q on a Mac, Ctrl+Q on Linux) stops it. On a Mac the Dock icon goes away while the window is closed.
+- Desktop app: the window opens larger (1280 by 800 instead of 800 by 600, or smaller if your screen is), and remembers the size and place you give it.
 - Desktop app: Cmd+W on a Mac, or Ctrl+W on Linux, closes the window.
 - Desktop app: the menu of the tray icon has "Open search", which opens the same search panel as Option/Alt+A.
 - Desktop app on a Mac: the menu bar icon is white or black like the icons next to it.

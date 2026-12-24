@@ -42,6 +42,8 @@ tauri-plugin-process = "2"
 # Option+A (Alt+A) opens the launcher window from any app, see `launcher.rs`.
 # Pinned to 2.3: 2.4 needs a newer tauri than the lockfile has.
 tauri-plugin-global-shortcut = "~2.3"
+# Opens the main window at the size and place it had last time.
+tauri-plugin-window-state = "2"
 # OS notifications for new messages and comments. Its init script replaces
 # `window.Notification` in the webview with one backed by the OS, so the
 # data-browser uses the same Notification API in the app as on the web.
