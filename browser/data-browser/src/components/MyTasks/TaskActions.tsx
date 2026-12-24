@@ -5,10 +5,11 @@ import {
   type Frequency,
   type Resource,
 } from '@tomic/react';
+import { useTaskProgress } from '@tomic/resource-ui/hooks/useTaskDone';
 import { LuUserRoundPen } from 'react-icons/lu';
 import { openReassignDialog } from '../Assign/assignDialogState';
 import { setDueDate } from '../../helpers/tasks/commentTask';
-import { stopRepeating } from '../../helpers/tasks/done';
+import { setRepeat, stopRepeating } from '../../helpers/tasks/done';
 import { TaskAction, TaskSchedule } from './TaskSchedule';
 import { RoutineCheckIns } from './RoutineCheckIns';
 import { TaskHistoryButton } from './TaskWork';
@@ -85,29 +86,17 @@ export function TaskDeadline({
 }: Pick<TaskActionsProps, 'resource' | 'title' | 'today' | 'due' | 'repeat'>) {
   const store = useStore();
   const [repeatOn] = useString(resource, taskSchema.properties.repeatOn);
+  const { state, progress, again } = useTaskProgress(resource);
 
   return (
     <TaskSchedule
       repeat={repeat}
       repeatOn={repeatOn}
-      onRepeat={async (next, date) => {
+      last={state?.plan?.from && progress && { due: progress.due, again }}
+      onRepeat={async (next, date, from) => {
         try {
-          if (!next) return await stopRepeating(resource, store);
-
-          if (next !== repeat)
-            await resource.set(
-              taskSchema.properties.repeat,
-              [taskSchema.intervals[next]],
-              false,
-            );
-
-          if (date) {
-            await resource.set(taskSchema.properties.repeatOn, date, false);
-          } else if (resource.get(taskSchema.properties.repeatOn)) {
-            resource.remove(taskSchema.properties.repeatOn);
-          }
-
-          await resource.save();
+          if (next) await setRepeat(resource, next, date, from);
+          else await stopRepeating(resource, store);
         } catch (error) {
           store.notifyError(error as Error);
         }

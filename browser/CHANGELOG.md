@@ -4,6 +4,8 @@ This changelog covers all five packages, as they are (for now) updated as a whol
 
 ## UNRELEASED
 
+- Repeating tasks can count from the last time they were done: choose **A week after the last time** (or a month, three months, a year) under Repeat. Water the plants on Sunday and the task is back next Sunday, not on Monday. A completed one shows when it returns, and its history the days between check-ins. Doing it early or late moves the next date, and you can log a time from before the task repeated. Existing tasks keep following the calendar. An older version of the app treats such a task as a calendar one.
+- `@tomic/lib`: `isResourceDone` takes `from: 'last'` for a task that repeats an interval after the last time, `routineProgress` and `currentRoutine` return `due`, and `dueAfter` and `routineEntries` are new.
 - Switching drives updates the sidebar and open lists from the same selection. Collection queries in React now respect the option to include trashed items.
 - `@tomic/react`: `useCanWrite` rechecks when the write rights, parent or drive that it consulted change. It keeps its last answer during that recheck, never for another resource or agent. `useCollectionPage` returns no rows for a new query or page until they have loaded, instead of those of the previous one, and accepts `undefined` while a query loads. New: `useAllMembers`, with the same rule. `useCollection` also reloads when the agent or the current drive changes and follows `include_trashed`.
 - Opening an older document stops before editing it if a referenced block could not load. Editing controls follow the current agent’s write access.

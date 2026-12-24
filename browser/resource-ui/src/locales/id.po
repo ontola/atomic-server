@@ -6311,8 +6311,7 @@ msgstr "Cabut {0}"
 msgid "Store"
 msgstr "Simpan"
 
-#: ../data-browser/src/chunks/PluginRuns/PluginSchedule.tsx
-#: ../data-browser/src/chunks/PluginRuns/PluginSecrets.tsx
+#: ../data-browser/src/chunks/PluginRuns/pluginRequest.ts
 #: ../data-browser/src/components/Cloud/SyncProviderAccount.tsx
 msgid "Not signed in"
 msgstr "Belum masuk"
@@ -14412,11 +14411,7 @@ msgid "Assigned to"
 msgstr "Ditugaskan kepada"
 
 #. 0: formatDueDate(value)
-#. 0: formatDueDate(value)
-#. 0: dueLabel
 #: ../data-browser/src/components/DueDateChip.tsx
-#: ../data-browser/src/components/DueDateChip.tsx
-#: ../data-browser/src/components/MyTasks/TaskSchedule.tsx
 msgid "<0/> Due {0}"
 msgstr "<0/> Tenggat {0}"
 
@@ -15970,7 +15965,7 @@ msgstr "Tidak ada tugas berulang di tampilan ini."
 msgid "Add a routine or choose Repeat in a task’s calendar menu."
 msgstr "Tambahkan rutinitas atau pilih Ulangi di menu kalender tugas."
 
-#. 0: title; 1: frequencyLabel(repeat)
+#. 0: title; 1: frequencyLabel(repeat, last && 'last')
 #: ../data-browser/src/components/MyTasks/TaskSchedule.tsx
 msgid "Change repeat schedule for {0} · {1}"
 msgstr "Ubah jadwal pengulangan untuk {0} · {1}"
@@ -17832,3 +17827,41 @@ msgstr "Periksa pemulihan"
 msgid "Could not prepare your personal drive."
 msgstr "Tidak dapat menyiapkan drive pribadi Anda."
 
+#. 0: date
+#: ../data-browser/src/components/DueDateChip.tsx
+msgid "Again on {0}"
+msgstr "Lagi pada {0}"
+
+#. 0: date
+#: ../data-browser/src/components/DueDateChip.tsx
+msgid "Due {0}"
+msgstr "Tenggat {0}"
+
+#: ../data-browser/src/components/MyTasks/RoutineCheckIns.tsx
+msgid ", after 1 day"
+msgstr ", setelah 1 hari"
+
+#. 0: days
+#: ../data-browser/src/components/MyTasks/RoutineCheckIns.tsx
+msgid ", after {0} days"
+msgstr ", setelah {0} hari"
+
+#: ../data-browser/src/helpers/tasks/routines.ts
+msgid "A week after the last time"
+msgstr "Seminggu setelah terakhir kali"
+
+#: ../data-browser/src/helpers/tasks/routines.ts
+msgid "A month after the last time"
+msgstr "Sebulan setelah terakhir kali"
+
+#: ../data-browser/src/helpers/tasks/routines.ts
+msgid "Three months after the last time"
+msgstr "Tiga bulan setelah terakhir kali"
+
+#: ../data-browser/src/helpers/tasks/routines.ts
+msgid "A year after the last time"
+msgstr "Setahun setelah terakhir kali"
+
+#: ../data-browser/src/views/Canvas/history-helpers.ts
+msgid "QuotaExceededError"
+msgstr "QuotaExceededError"

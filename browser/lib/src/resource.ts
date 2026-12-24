@@ -54,6 +54,7 @@ import { server } from './ontologies/server.js';
 import {
   recordFirstPeriod,
   recordSchedule,
+  readRoutine,
   recordRoutineStatus,
   routineState,
 } from './task-routines.js';
@@ -3020,7 +3021,8 @@ export class Resource<C extends OptionalClass = any> {
    *
    * A routine's check-ins are never restored: the log stays, and while the
    * version repeats so do the status and `completed-at` that follow from it.
-   * Another interval is a new schedule, with the goal of that version.
+   * Another interval, or the other way to count it, is a new schedule, with the
+   * goal of that version.
    */
   public async setVersion(version: Version): Promise<void> {
     const { repeat, routineLog, status, completedAt } = taskSchema.properties;
@@ -3031,14 +3033,19 @@ export class Resource<C extends OptionalClass = any> {
       ...(rule ? [status, completedAt] : []),
     ]);
 
+    const { plan } = routineState(
+      rule,
+      version.propvals.get(routineLog),
+      undefined,
+      undefined,
+    );
+
     // Before anything else, so the plan starts from the state as it is now.
-    if (rule && rule !== frequency(this.get(repeat))) {
-      const { plan } = routineState(
-        rule,
-        version.propvals.get(routineLog),
-        undefined,
-        undefined,
-      );
+    if (
+      rule &&
+      (rule !== frequency(this.get(repeat)) ||
+        plan?.from !== readRoutine(this).plan?.from)
+    ) {
       recordSchedule(this, this.get(repeat), next, plan);
       await this.set(repeat, next, true, undefined, false);
     } else if (!rule && this.get(repeat)) {
@@ -4880,7 +4887,16 @@ export class Resource<C extends OptionalClass = any> {
     if (actor && this.get(repeat)) recordRoutineStatus(this, actor, done);
 
     if (done) {
-      if (!isResourceDone(stamp, undefined, this.get(repeat)))
+      const { plan } = readRoutine(this);
+      if (
+        !isResourceDone(
+          stamp,
+          undefined,
+          this.get(repeat),
+          undefined,
+          plan?.from,
+        )
+      )
         this.writeLocal(completedAt, Date.now());
     } else if (stamp !== undefined) {
       this.remove(completedAt);
@@ -4897,13 +4913,15 @@ export class Resource<C extends OptionalClass = any> {
     if (prop === taskSchema.properties.repeatOn)
       return recordFirstPeriod(this, next);
     if (prop !== repeat) return;
+    const from = readRoutine(this).plan?.from;
     recordSchedule(this, this.get(repeat), next);
     if (frequency(next)) return;
 
     const rule = this.get(repeat);
     const state = this.get(status);
     const stamp = this.get(completedAt);
-    if (!frequency(rule) || isResourceDone(stamp, state, rule)) return;
+    if (!frequency(rule) || isResourceDone(stamp, state, rule, undefined, from))
+      return;
 
     if ([state].flat().includes(taskSchema.tags.Done))
       this.writeLocal(status, [taskSchema.tags.Todo]);

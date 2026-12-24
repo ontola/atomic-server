@@ -1,4 +1,3 @@
-import { frequency, routineDue } from '@tomic/lib';
 import { frequencyLabel } from '../../helpers/tasks/routines';
 import { useRef, useState } from 'react';
 import {
@@ -21,7 +20,6 @@ import {
   useCanWrite,
   useResource,
   useString,
-  useValue,
   useTitle,
 } from '@tomic/react';
 import {
@@ -56,6 +54,7 @@ import { StartOnboardingButton } from '../SideBar/GettingStartedPanel';
 import { TaskTimeWeek } from './TaskTimeWeek';
 import { useTaskTimer } from './TaskTimerControl';
 import { useToday } from '@tomic/ui/hooks/useToday';
+import { useTaskProgress } from '@tomic/resource-ui/hooks/useTaskDone';
 
 function groupTitle(group: DueGroup | 'done' | 'skipped'): string {
   switch (group) {
@@ -527,12 +526,9 @@ function MyTaskRow({
   );
   const [driveTitle] = useTitle(drive);
   const [dueValue] = useString(resource, taskSchema.properties.dueDate);
-  const [rule] = useValue(resource, taskSchema.properties.repeat);
-  const repeat = frequency(rule);
-  const [repeatOn] = useString(resource, taskSchema.properties.repeatOn);
-  const due = repeat
-    ? routineDue(repeat, today, repeatOn)
-    : dueDateKey(dueValue);
+  const { state, progress, again } = useTaskProgress(resource);
+  const plan = state?.plan;
+  const due = progress ? progress.due : dueDateKey(dueValue);
   // A row straight in the drive names that drive once.
   const source = table
     ? undefined
@@ -598,10 +594,12 @@ function MyTaskRow({
             </SourceLink>
           )}
 
-          {repeat && (table || !canWrite) && (
-            <span>{frequencyLabel(repeat)}</span>
+          {plan && (table || !canWrite) && (
+            <span>{frequencyLabel(plan.rule, plan.from)}</span>
           )}
-          {!canWrite && !done && due && <DueDateChip value={due} />}
+          {!canWrite && (!done || again) && due && (
+            <DueDateChip value={due} again={again} />
+          )}
           {notice}
         </>
       }
@@ -620,7 +618,7 @@ function MyTaskRow({
             canWrite={canWrite}
             driveSubject={driveSubject}
             due={due}
-            repeat={repeat}
+            repeat={plan?.rule}
           />
         )
       }
