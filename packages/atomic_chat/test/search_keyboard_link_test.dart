@@ -177,6 +177,24 @@ void main() {
     _expectUp(android);
   }, variant: TargetPlatformVariant.only(TargetPlatform.android));
 
+  testWidgets('a web page tapped right after the search keeps its keyboard',
+      (tester) async {
+    final android = await _start(tester);
+    await _openWebPage(tester);
+    await _openSearch(tester);
+    await tester.binding.handlePopRoute();
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 16));
+    expect(android.visible, isFalse);
+    // A tap in a text field of the page, while the search still fades out:
+    // the web view brings up the keyboard itself.
+    _pageFocus(true);
+    android.visible = true;
+    await _settle(tester);
+    expect(find.byType(SearchScreen), findsNothing);
+    expect(android.visible, isTrue);
+  }, variant: TargetPlatformVariant.only(TargetPlatform.android));
+
   testWidgets('tablet card: comes and goes with the keyboard', (tester) async {
     final android = await _start(tester, size: const Size(1280, 800));
     await _openWebPage(tester);

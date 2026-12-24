@@ -744,7 +744,9 @@ class _SearchScreenState extends State<SearchScreen> {
     _shell?.searchReset.removeListener(_startOver);
     FocusManager.instance.removeListener(_keepKeyboard);
     _keyboardCheck?.cancel();
-    SearchKeyboard.hide();
+    // Unless it was hidden when the search was left: by now the page under it
+    // may have the keyboard.
+    if (_wasCurrent) SearchKeyboard.hide();
     _model.dispose();
     _hintKind.dispose();
     _text.dispose();
