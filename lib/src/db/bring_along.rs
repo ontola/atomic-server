@@ -48,6 +48,13 @@ fn unsynced_home_key(home: &str) -> Vec<u8> {
     format!("unsynced_home:{home}").into_bytes()
 }
 
+/// Hold it while changing a drive list: each write replaces the whole list, so
+/// two at once would lose one. Not reentrant.
+pub(crate) async fn lock_drive_lists() -> futures::lock::MutexGuard<'static, ()> {
+    static LISTING: LazyLock<futures::lock::Mutex<()>> = LazyLock::new(Default::default);
+    LISTING.lock().await
+}
+
 fn home_of(agent: &Agent) -> AtomicResult<String> {
     let private_key = agent
         .private_key
@@ -75,6 +82,30 @@ impl Db {
     pub(super) fn mark_private_drive_unsynced(&self, home: &str) -> AtomicResult<()> {
         self.kv
             .insert(Tree::PluginMeta, &unsynced_home_key(home), b"1")
+    }
+
+    /// `home` was handed to the device `node_id`, which did not have it. That
+    /// the two are level later says nothing about the real one.
+    pub fn private_drive_given_to(&self, home: &str, node_id: &str) -> AtomicResult<()> {
+        let key = unsynced_home_key(home);
+        let Some(given) = self.kv.get(Tree::PluginMeta, &key)? else {
+            return Ok(());
+        };
+        let given = String::from_utf8_lossy(&given);
+        if given.lines().any(|id| id == node_id) {
+            return Ok(());
+        }
+        let given = format!("{given}\n{node_id}");
+        self.kv.insert(Tree::PluginMeta, &key, given.as_bytes())
+    }
+
+    pub fn private_drive_was_given_to(&self, home: &str, node_id: &str) -> bool {
+        let given = self.kv.get(Tree::PluginMeta, &unsynced_home_key(home));
+        given.ok().flatten().is_some_and(|given| {
+            String::from_utf8_lossy(&given)
+                .lines()
+                .any(|id| id == node_id)
+        })
     }
 
     /// A sync of `home` with another device completed, or its agent was made
@@ -130,7 +161,10 @@ impl Db {
             return Ok(false);
         }
         self.change_waiting_drives(&home, |waiting| waiting.push(drive.to_string()))?;
-        self.list_waiting_drives_for(agent).await?;
+        // It waits in the store by now, and goes on the list the next time.
+        if let Err(e) = self.list_waiting_drives_for(agent).await {
+            tracing::warn!("could not add {drive} to the drive list yet: {e}");
+        }
         Ok(true)
     }
 
@@ -143,9 +177,7 @@ impl Db {
     }
 
     async fn list_waiting_drives_for(&self, agent: &Agent) -> AtomicResult<()> {
-        // Each write replaces the whole list, so two at once would lose one.
-        static LISTING: LazyLock<futures::lock::Mutex<()>> = LazyLock::new(Default::default);
-        let _one_at_a_time = LISTING.lock().await;
+        let _one_at_a_time = lock_drive_lists().await;
         let home_subject = home_of(agent)?;
         let waiting = self.waiting_drives(&home_subject);
         if waiting.is_empty() || !self.holds_private_drive(&home_subject) {

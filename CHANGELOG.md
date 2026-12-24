@@ -16,6 +16,8 @@ See [STATUS.md](server/STATUS.md) to learn more about which features will remain
 - Edits you make in a single document someone shared with you are delivered again.
 - Two of your own devices keep all your drives up to date with each other, not only the drive they were connected for. Someone else's device still only gets what it may read. Devices paired with an older version keep syncing by themselves.
 - When the app reconnects to a device or finds one by itself, that device is not marked as paired for the drive. Only connecting to a device yourself does that.
+- When the app finds a device by itself that runs under another account, such as a server with its own agent, a new device still gets the whole drive from it. Later changes that come in through that device are only taken after you connect to it yourself, unless its account may edit the drive. The User page then says "MacBook has changes that are not on this device · connect to it to get them" instead of "Up to date". A server the app is signed in to is not affected.
+- Flutter app: a large drive is no longer cut off after 22 seconds when a new device gets it from another device in the background, and a first transfer that did break off is finished later.
 - A server that works with its own agent keeps its active drive after an upgrade.
 
 - The tasks in Get started open what they are about in one click: Register with email opens the register dialog, Invite someone the Share dialog, and Make a table, Make a form and Send a message their own dialog or page. They used to point at a button to click next. Registering now comes before inviting.

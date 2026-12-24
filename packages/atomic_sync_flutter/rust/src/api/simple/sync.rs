@@ -2,7 +2,7 @@
 
 use super::*;
 use crate::api::node::{PeerSyncOutcome, PeersSyncOutcome};
-use atomic_lib::sync::peer;
+use atomic_lib::sync::{first_transfer, peer};
 
 // ── 6b. WebSocket sync (server-backed, same as browser) ─────────────────────
 
@@ -596,9 +596,9 @@ async fn listed_drives(store: &Db, home: &str) -> Result<Vec<String>, String> {
     Ok(unique_drives(home, drives.into_iter().map(|d| d.subject)))
 }
 
-/// The drives of the person that this device does not hold yet, in the order
-/// to fetch them: the personal (private) drive first, because it is the list
-/// of all the others, then the drives the lists name. Without the personal
+/// The drives of the person that this device does not hold yet, or only partly
+/// (a first transfer that was cut off), in the order to fetch them: the
+/// personal (private) drive first, because it is the list of all the others, then the drives the lists name. Without the personal
 /// drive here `list_drives` names only the drive in use, so a sign-in that
 /// opened another drive (the account's handback names the one the browser
 /// had open) showed that one drive and nothing else. `home` (the drive in
@@ -609,7 +609,7 @@ pub(crate) async fn drives_to_fetch(store: &Db, home: &str) -> Result<Vec<String
     seen.insert(drive_key(home));
     let mut wanted = Vec::new();
     if let Ok(personal) = store.private_drive_subject() {
-        if seen.insert(drive_key(&personal)) && !store.holds_private_drive(&personal) {
+        if seen.insert(drive_key(&personal)) && !arrived(store, &personal) {
             wanted.push(personal);
         }
     }
@@ -620,10 +620,28 @@ pub(crate) async fn drives_to_fetch(store: &Db, home: &str) -> Result<Vec<String
             // the connected node nor a peer serves: asking each of them for
             // every such drive was hundreds of dials at start-up, all refused.
             .filter(|d| !d.subject.starts_with("http://") && !d.subject.starts_with("https://"))
-            .filter(|d| seen.insert(drive_key(&d.subject)) && !store.has_resource_locally(&d.subject))
+            .filter(|d| seen.insert(drive_key(&d.subject)) && !arrived(store, &d.subject))
             .map(|d| d.subject),
     );
     Ok(wanted)
+}
+
+/// Whether `drive` is here as its other devices have it: all of it, and for the
+/// private drive not only one that was made here.
+fn arrived(store: &Db, drive: &str) -> bool {
+    let is_private = store.private_drive_subject().is_ok_and(|home| same_drive(&home, drive));
+    let is_here = if is_private {
+        store.holds_private_drive(drive)
+    } else {
+        store.has_resource_locally(drive)
+    };
+    is_here && !first_transfer::is_unfinished(store, drive)
+}
+
+/// Tell the status which of the `missing` drives are not here at all.
+fn show_missing(store: &Db, missing: &[String]) {
+    let absent = missing.iter().filter(|d| !store.has_resource_locally(d));
+    atomic_lib::host::drive_sync::set_missing(absent.cloned().collect());
 }
 
 /// A drive subject without its scheme and query: one key for both spellings.
@@ -702,6 +720,9 @@ pub(crate) async fn follow_listed_drives(home: String) {
         "[home] other drives: {followed} followed, {} not available here",
         wanted.len() - followed
     );
+    if wanted.iter().any(|d| first_transfer::is_unfinished(store, d)) {
+        retry_missing_soon();
+    }
     // Fetching the private drive may have revealed more drives.
     // SUB brings future changes only. Request history one drive at a time.
     let Ok(subjects) = listed_drives(store, &home).await else { return };
@@ -760,7 +781,7 @@ pub(crate) async fn follow_listed_drives_if_missing(store: atomic_lib::Db) {
         .or_else(|| private.clone().filter(|d| store.holds_private_drive(d)));
     let Some(home) = home else {
         let missing = drives_to_fetch(&store, "").await.unwrap_or_default();
-        atomic_lib::host::drive_sync::set_missing(missing);
+        show_missing(&store, &missing);
         log_check_once(format!(
             "[home] check: no drive here yet (active {:?}, private {private:?})",
             store.get_active_drive(),
@@ -774,7 +795,7 @@ pub(crate) async fn follow_listed_drives_if_missing(store: atomic_lib::Db) {
             return;
         }
     };
-    atomic_lib::host::drive_sync::set_missing(missing.clone());
+    show_missing(&store, &missing);
     log_check_once(format!("[home] check: home {home}, missing here: {missing:?}"));
     // Without a device to ask, the check stays due.
     let no_device = || missing.iter().all(|d| live_and_paired_ids(&store, d).is_empty());
@@ -812,7 +833,7 @@ async fn fetch_missing_from_peers(store: &atomic_lib::Db, home: &str) {
                 continue;
             }
             let attempt = fetch_drive_from_peer(node_id, &drive, store).await;
-            if !matches!(attempt, Ok(Ok(_))) {
+            if !matches!(attempt, Ok(Ok(()))) {
                 tracing::info!(
                     "[home] {drive} at {}: {attempt:?}",
                     &node_id[..node_id.len().min(12)]
@@ -822,7 +843,7 @@ async fn fetch_missing_from_peers(store: &atomic_lib::Db, home: &str) {
                 // Timed out: not asked again this run, but soon.
                 unreachable.push(node_id.clone());
             }
-            if matches!(attempt, Ok(Ok(_))) && store.has_resource_locally(&drive) {
+            if matches!(attempt, Ok(Ok(()))) && arrived(store, &drive) {
                 followed += 1;
                 break;
             }
@@ -832,13 +853,14 @@ async fn fetch_missing_from_peers(store: &atomic_lib::Db, home: &str) {
         "[home] other drives: {followed} followed from paired devices, {} not available",
         tried.len() - followed
     );
-    if !unreachable.is_empty() {
+    if !unreachable.is_empty() || tried.iter().any(|d| first_transfer::is_unfinished(store, d)) {
         retry_missing_soon();
     }
 }
 
-/// A device did not answer in time (asleep, or the link was being rebuilt):
-/// look again in a minute rather than after [`MISSING_DRIVES_RETRY`].
+/// A device did not answer in time (asleep, or the link was being rebuilt), or
+/// a drive arrived only partly: look again in a minute rather than after
+/// [`MISSING_DRIVES_RETRY`].
 fn retry_missing_soon() {
     if let Ok(mut last) = LAST_MISSING_CHECK.lock() {
         if let Some((at, count)) = *last {
@@ -860,42 +882,80 @@ fn log_check_once(line: String) {
     }
 }
 
-/// Ask `node_id` for `drive`, a drive this device does not hold. The plain
-/// dial skips a link that follows the drive already, so that one is replaced.
-/// Any other link stays until the dial succeeded: a device that does not have
-/// this drive can still be asked for the next one.
+/// A device did not answer, or nothing moved any more.
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) struct Quiet;
+
+/// How long a transfer may stand still. Longer than a dial: the other device
+/// first compares all of the drive.
+const TRANSFER_IDLE_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(60);
+
+/// Runs `transfer` for as long as it takes while it moves: it has `to_connect`
+/// to get an answer, and from then on `idle` between one `last_moved` (ms since
+/// the epoch) and the next.
+pub(crate) async fn while_it_moves<T>(
+    transfer: impl std::future::Future<Output = T>,
+    to_connect: std::time::Duration,
+    idle: std::time::Duration,
+    last_moved: impl Fn() -> Option<i64>,
+) -> Result<T, Quiet> {
+    let started = atomic_lib::utils::now();
+    let mut moved = None;
+    let look_every = to_connect.min(idle) / 10;
+    tokio::pin!(transfer);
+    loop {
+        tokio::select! {
+            result = &mut transfer => return Ok(result),
+            _ = tokio::time::sleep(look_every) => {
+                moved = last_moved().or(moved);
+                let (since, limit) = moved.map_or((started, to_connect), |at| (at, idle));
+                if atomic_lib::utils::now() - since > limit.as_millis() as i64 {
+                    return Err(Quiet);
+                }
+            }
+        }
+    }
+}
+
+/// Ask `node_id` for `drive`, a drive this device does not hold, or only partly.
+/// The plain dial skips a link that follows the drive already, so that one is
+/// replaced. Any other link stays until the dial succeeded: a device that does
+/// not have this drive can still be asked for the next one.
 async fn fetch_drive_from_peer(
     node_id: &str,
     drive: &str,
     store: &atomic_lib::Db,
-) -> Result<atomic_lib::errors::AtomicResult<usize>, tokio::time::error::Elapsed> {
+) -> Result<atomic_lib::errors::AtomicResult<()>, Quiet> {
+    let Some(endpoint) = peer::endpoint() else {
+        return Ok(Err("Iroh peer not started".into()));
+    };
     let follows = peer::follows_live(node_id, drive);
-    tokio::time::timeout(PEER_SYNC_ATTEMPT_TIMEOUT, async {
-        match atomic_lib::sync::peer::endpoint() {
-            Some(endpoint) => {
-                let dial = || {
-                    peer::sync_drive_with_peer_automatically(
-                        endpoint, node_id, drive, store, follows,
-                    )
-                };
-                let mut answer = dial().await;
-                // Being dialled for another drive: this one is next.
-                while answer.as_ref().is_err_and(|e| e.to_string().contains("already connecting")) {
-                    tokio::time::sleep(std::time::Duration::from_millis(200)).await;
-                    answer = dial().await;
-                }
-                let count = answer?;
-                if store.private_drive_subject().is_ok_and(|home| home == drive) {
-                    // Both devices hold the same now, so its list can be written.
-                    store.mark_private_drive_synced(drive)?;
-                    store.list_waiting_drives().await?;
-                }
-                Ok(count)
-            }
-            None => Err("Iroh peer not started".into()),
+    let transfer = async {
+        let dial =
+            || peer::sync_drive_with_peer_automatically(endpoint, node_id, drive, store, follows);
+        let mut answer = dial().await;
+        // Being dialled for another drive: this one is next.
+        while answer.as_ref().is_err_and(|e| e.to_string().contains("already connecting")) {
+            tokio::time::sleep(std::time::Duration::from_millis(200)).await;
+            answer = dial().await;
         }
-    })
-    .await
+        answer.map(|_| ())
+    };
+    let node = peer::normalize_node_id(node_id);
+    let answer = while_it_moves(
+        transfer,
+        PEER_SYNC_ATTEMPT_TIMEOUT,
+        TRANSFER_IDLE_TIMEOUT,
+        || atomic_lib::host::drive_sync::last_moved(drive, &node),
+    )
+    .await?;
+    if answer.is_ok() && store.private_drive_subject().is_ok_and(|home| same_drive(&home, drive)) {
+        // It may be the real one now, so its list can be written.
+        if let Err(e) = store.list_waiting_drives().await {
+            tracing::warn!("[home] cannot list the waiting drives: {e}");
+        }
+    }
+    Ok(answer)
 }
 
 /// Look again on the next check, whatever was missing before: a peer just
@@ -933,7 +993,8 @@ pub(crate) const OTHER_DRIVES_STAGGER: std::time::Duration = std::time::Duration
 /// One drive of the person that this device lacks, tried where it is most
 /// likely to be: the server the session is connected to, then the paired
 /// devices, then whatever pkarr says hosts this drive (its announced Iroh
-/// nodes). Whether it arrived is whether it is stored here afterwards.
+/// nodes). A private drive that was made here has not arrived with that: the
+/// devices are still asked for the one they have.
 async fn fetch_other_drive(
     handle: &'static crate::api::resources::AtomicStore,
     drive: String,
@@ -943,8 +1004,12 @@ async fn fetch_other_drive(
 
     // 1. The connected server.
     match handle.sync.follow_drive(store, &drive).await {
-        Ok(()) if store.has_resource_locally(&drive) => return true,
-        Ok(()) => tracing::info!("[home] {drive}: the server sent nothing"),
+        // The catch-up at the end of the run brings what a transfer that was
+        // cut off left out.
+        Ok(()) if arrived(store, &drive) || first_transfer::is_unfinished(store, &drive) => {
+            return true
+        }
+        Ok(()) => tracing::info!("[home] {drive}: the server did not send it"),
         Err(e) => tracing::info!("[home] {drive}: not on the connected server: {e}"),
     }
 
@@ -979,8 +1044,8 @@ async fn fetch_other_drive(
     for node_id in candidates.into_iter().take(6) {
         let attempt = fetch_drive_from_peer(&node_id, &drive, store).await;
         match attempt {
-            Ok(Ok(_)) if store.has_resource_locally(&drive) => return true,
-            Ok(Ok(_)) => {}
+            Ok(Ok(())) if arrived(store, &drive) => return true,
+            Ok(Ok(())) => {}
             // Did not answer: not dialled again for the next drive.
             Ok(Err(e)) if e.to_string().contains("timed out") => {
                 if let Ok(mut dead) = dead_peers.lock() {
@@ -991,7 +1056,7 @@ async fn fetch_other_drive(
                 "[home] {drive} at {}: {e}",
                 &node_id[..node_id.len().min(12)]
             ),
-            Err(_) => {
+            Err(Quiet) => {
                 if let Ok(mut dead) = dead_peers.lock() {
                     dead.insert(node_id);
                 }

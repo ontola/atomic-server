@@ -113,7 +113,8 @@ class BackgroundActivity {
 class DriveSyncStatus {
   final String drive;
 
-  /// `connecting`, `syncing`, `done`, `unreachable`, `stopped` or `waiting`.
+  /// `connecting`, `syncing`, `done`, `unreachable`, `stopped`, `not_taken` or
+  /// `waiting`.
   final String state;
 
   /// The device's name or the server's host; null for a device without a
@@ -133,6 +134,9 @@ class DriveSyncStatus {
   /// After a failure: it is tried again without anyone asking.
   final bool retrying;
 
+  /// With `not_taken`: connecting to that device yourself gets its changes.
+  final bool connectToGet;
+
   const DriveSyncStatus({
     required this.drive,
     required this.state,
@@ -142,6 +146,7 @@ class DriveSyncStatus {
     this.expected,
     this.lastOkMs,
     required this.retrying,
+    required this.connectToGet,
   });
 
   @override
@@ -153,7 +158,8 @@ class DriveSyncStatus {
       received.hashCode ^
       expected.hashCode ^
       lastOkMs.hashCode ^
-      retrying.hashCode;
+      retrying.hashCode ^
+      connectToGet.hashCode;
 
   @override
   bool operator ==(Object other) =>
@@ -167,5 +173,6 @@ class DriveSyncStatus {
           received == other.received &&
           expected == other.expected &&
           lastOkMs == other.lastOkMs &&
-          retrying == other.retrying;
+          retrying == other.retrying &&
+          connectToGet == other.connectToGet;
 }

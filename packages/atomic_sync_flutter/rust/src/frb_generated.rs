@@ -12148,6 +12148,7 @@ impl SseDecode for crate::api::simple::store::DriveSyncStatus {
         let mut var_expected = <Option<u32>>::sse_decode(deserializer);
         let mut var_lastOkMs = <Option<i64>>::sse_decode(deserializer);
         let mut var_retrying = <bool>::sse_decode(deserializer);
+        let mut var_connectToGet = <bool>::sse_decode(deserializer);
         return crate::api::simple::store::DriveSyncStatus {
             drive: var_drive,
             state: var_state,
@@ -12157,6 +12158,7 @@ impl SseDecode for crate::api::simple::store::DriveSyncStatus {
             expected: var_expected,
             last_ok_ms: var_lastOkMs,
             retrying: var_retrying,
+            connect_to_get: var_connectToGet,
         };
     }
 }
@@ -14260,6 +14262,7 @@ impl flutter_rust_bridge::IntoDart for crate::api::simple::store::DriveSyncStatu
             self.expected.into_into_dart().into_dart(),
             self.last_ok_ms.into_into_dart().into_dart(),
             self.retrying.into_into_dart().into_dart(),
+            self.connect_to_get.into_into_dart().into_dart(),
         ]
         .into_dart()
     }
@@ -15106,6 +15109,7 @@ impl SseEncode for crate::api::simple::store::DriveSyncStatus {
         <Option<u32>>::sse_encode(self.expected, serializer);
         <Option<i64>>::sse_encode(self.last_ok_ms, serializer);
         <bool>::sse_encode(self.retrying, serializer);
+        <bool>::sse_encode(self.connect_to_get, serializer);
     }
 }
 

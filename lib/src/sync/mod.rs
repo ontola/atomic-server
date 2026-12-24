@@ -14,6 +14,8 @@ pub mod dial_gate;
 pub mod discover;
 #[cfg(feature = "db")]
 pub mod engine;
+#[cfg(feature = "db")]
+pub mod first_transfer;
 /// Redeeming a signed invite token at the inviter's device, without a server.
 #[cfg(all(feature = "iroh", feature = "db"))]
 pub mod invite;

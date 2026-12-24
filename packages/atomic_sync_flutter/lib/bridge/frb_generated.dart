@@ -8042,8 +8042,8 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   DriveSyncStatus dco_decode_drive_sync_status(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     final arr = raw as List<dynamic>;
-    if (arr.length != 8)
-      throw Exception('unexpected arr length: expect 8 but see ${arr.length}');
+    if (arr.length != 9)
+      throw Exception('unexpected arr length: expect 9 but see ${arr.length}');
     return DriveSyncStatus(
       drive: dco_decode_String(arr[0]),
       state: dco_decode_String(arr[1]),
@@ -8053,6 +8053,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       expected: dco_decode_opt_box_autoadd_u_32(arr[5]),
       lastOkMs: dco_decode_opt_box_autoadd_i_64(arr[6]),
       retrying: dco_decode_bool(arr[7]),
+      connectToGet: dco_decode_bool(arr[8]),
     );
   }
 
@@ -8908,6 +8909,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     var var_expected = sse_decode_opt_box_autoadd_u_32(deserializer);
     var var_lastOkMs = sse_decode_opt_box_autoadd_i_64(deserializer);
     var var_retrying = sse_decode_bool(deserializer);
+    var var_connectToGet = sse_decode_bool(deserializer);
     return DriveSyncStatus(
         drive: var_drive,
         state: var_state,
@@ -8916,7 +8918,8 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
         received: var_received,
         expected: var_expected,
         lastOkMs: var_lastOkMs,
-        retrying: var_retrying);
+        retrying: var_retrying,
+        connectToGet: var_connectToGet);
   }
 
   @protected
@@ -9834,6 +9837,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     sse_encode_opt_box_autoadd_u_32(self.expected, serializer);
     sse_encode_opt_box_autoadd_i_64(self.lastOkMs, serializer);
     sse_encode_bool(self.retrying, serializer);
+    sse_encode_bool(self.connectToGet, serializer);
   }
 
   @protected
@@ -10763,9 +10767,10 @@ class AtomicStoreImpl extends RustOpaque implements AtomicStore {
       );
 
   /// Sign as the agent of `secret` from now on (this handle only). When
-  /// the secret names a drive, this handle works in it. `needs_sync` says
-  /// that drive is not in the store yet: fetch it from a server
-  /// ([`AtomicStore::open_ws_sync`]) or a paired device first.
+  /// the secret names a drive, this handle works in it; otherwise it stays
+  /// in its drive, or takes the agent's private drive when it has none.
+  /// `needs_sync` says that drive is not in the store yet: fetch it from a
+  /// server ([`AtomicStore::open_ws_sync`]) or a paired device first.
   Future<StoreAgentLoad> loadAgent({required String secret}) =>
       RustLib.instance.api
           .crateApiResourcesAtomicStoreLoadAgent(that: this, secret: secret);
@@ -11104,11 +11109,17 @@ class AtomicStoreImpl extends RustOpaque implements AtomicStore {
   bool sharesStoreWith({required AtomicStore other}) => RustLib.instance.api
       .crateApiResourcesAtomicStoreSharesStoreWith(that: this, other: other);
 
-  /// Sign in as the agent of `secret` like [`AtomicStore::load_agent`], and
-  /// when this handle was signed in as a different agent that has work, bring
+  /// Sign in as the agent of `secret`. This handle then works in the drive
+  /// the secret names, or in the agent's private drive when it names none:
+  /// the drive that was open belongs to whoever was signed in before. When
+  /// nobody was signed in, the drive this account last had open here goes
+  /// first.
+  ///
+  /// When a different agent was signed in and has work, bring
   /// that work along: the old agent adds the new one to `write` on every drive
   /// it can write, and the drives are listed on the new agent's home (see
-  /// `Db::bring_along`). Both writes are local and sync later.
+  /// `Db::bring_along`). Both writes are local and sync later. To stay in a
+  /// drive that came along, switch back to it.
   ///
   /// `previous_secret` is the old agent's secret whenever there was a
   /// different old agent, work or not. The package never stores it: the app

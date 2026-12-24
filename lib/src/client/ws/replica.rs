@@ -5,7 +5,7 @@ use std::sync::Mutex;
 
 use super::{protocol, Message, WsClient, WsMessage};
 use crate::host::drive_sync;
-use crate::sync::{engine, ws_apply};
+use crate::sync::{engine, first_transfer, ws_apply};
 use crate::{errors::AtomicResult, Db, Storelike, Subject};
 
 #[derive(Default)]
@@ -72,6 +72,9 @@ impl ServerReplica {
             if let Some(run) = runs.remove(&key) {
                 run.done();
             }
+            if let Err(e) = first_transfer::completed(store, drive) {
+                tracing::warn!("[ws_sync] {drive}: {e}");
+            }
         }
     }
 
@@ -109,6 +112,16 @@ impl ServerReplica {
                 last,
             } => {
                 ws_apply::apply_state_updates(store, &entries, false).await?;
+                // The server has a private drive of its own, not just what this
+                // device put there.
+                if let Ok(home) = store.private_drive_subject() {
+                    if entries
+                        .iter()
+                        .any(|(s, _)| Subject::from(s.as_str()).pure_id() == home)
+                    {
+                        store.mark_private_drive_synced(&home)?;
+                    }
+                }
                 self.progress(store, &drive, entries.len(), last);
             }
             WsMessage::SyncDiff {

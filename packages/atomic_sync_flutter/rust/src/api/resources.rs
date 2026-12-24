@@ -773,11 +773,20 @@ impl AtomicStore {
         }
         // Every app start passes here: the private drive may have arrived just
         // before the last one ended.
-        self.db.list_waiting_drives().await?;
+        self.list_waiting_drives().await;
         Ok(StoreAgentLoad {
             agent_subject: loaded.agent.subject.to_string(),
             needs_sync: self.drive_needs_sync(),
         })
+    }
+
+    /// They stay listed on this device and go on the private drive's list the
+    /// next time, so failing at that must not stop a sign-in.
+    #[flutter_rust_bridge::frb(ignore)]
+    async fn list_waiting_drives(&self) {
+        if let Err(e) = self.db.list_waiting_drives().await {
+            tracing::warn!("[home] cannot list the waiting drives: {e}");
+        }
     }
 
     /// Work in the signed-in agent's private drive, here or not.
@@ -808,7 +817,7 @@ impl AtomicStore {
     /// nobody was signed in, the drive this account last had open here goes
     /// first.
     ///
-    /// When that was a different agent that has work, bring
+    /// When a different agent was signed in and has work, bring
     /// that work along: the old agent adds the new one to `write` on every drive
     /// it can write, and the drives are listed on the new agent's home (see
     /// `Db::bring_along`). Both writes are local and sync later. To stay in a
@@ -888,7 +897,7 @@ impl AtomicStore {
             .as_deref()
             .is_some_and(|d| self.db.has_resource_locally(d));
         if have_drive {
-            self.db.list_waiting_drives().await?;
+            self.list_waiting_drives().await;
             if let (true, Some(drive)) = (self.default, drive) {
                 // The person's other drives may be on the server; the
                 // search and pairing machinery behind this is the process's.

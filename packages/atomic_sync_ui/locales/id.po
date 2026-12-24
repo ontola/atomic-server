@@ -386,6 +386,18 @@ msgid "Syncing with {name} did not finish"
 msgstr "Sinkronisasi dengan {name} belum selesai"
 
 #: ../lib/src/drive_sync_status.dart
+msgid "Another device has changes that are not on this device"
+msgstr "Perangkat lain memiliki perubahan yang belum ada di perangkat ini"
+
+#: ../lib/src/drive_sync_status.dart
+msgid "{name} has changes that are not on this device"
+msgstr "{name} memiliki perubahan yang belum ada di perangkat ini"
+
+#: ../lib/src/drive_sync_status.dart
+msgid "connect to it to get them"
+msgstr "hubungkan untuk mengambilnya"
+
+#: ../lib/src/drive_sync_status.dart
 msgid "Waiting for a device that has this drive"
 msgstr "Menunggu perangkat yang memiliki drive ini"
 

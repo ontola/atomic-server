@@ -386,6 +386,18 @@ msgid "Syncing with {name} did not finish"
 msgstr "Synchroniseren met {name} is niet afgerond"
 
 #: ../lib/src/drive_sync_status.dart
+msgid "Another device has changes that are not on this device"
+msgstr "Een ander apparaat heeft wijzigingen die niet op dit apparaat staan"
+
+#: ../lib/src/drive_sync_status.dart
+msgid "{name} has changes that are not on this device"
+msgstr "{name} heeft wijzigingen die niet op dit apparaat staan"
+
+#: ../lib/src/drive_sync_status.dart
+msgid "connect to it to get them"
+msgstr "maak er verbinding mee om ze op te halen"
+
+#: ../lib/src/drive_sync_status.dart
 msgid "Waiting for a device that has this drive"
 msgstr "Wacht op een apparaat dat deze drive heeft"
 

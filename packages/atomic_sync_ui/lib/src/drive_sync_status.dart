@@ -22,8 +22,15 @@ enum DriveSyncState {
   /// The last attempt connected, but ended before it was complete.
   stopped,
 
+  /// The other side has changes that this device did not take.
+  notTaken,
+
   /// The account lists the drive, but it is not on this device.
-  waiting,
+  waiting;
+
+  /// The state by the name that the host gives it.
+  static DriveSyncState byHostName(String name) =>
+      name == 'not_taken' ? notTaken : values.byName(name);
 }
 
 /// What the host knows about the sync of one drive.
@@ -38,6 +45,7 @@ class DriveSyncStatus {
     this.expected,
     this.lastOkMs,
     this.retrying = false,
+    this.connectToGet = false,
   });
 
   final String drive;
@@ -58,6 +66,10 @@ class DriveSyncStatus {
 
   /// After a failure: it is tried again without anyone asking.
   final bool retrying;
+
+  /// With [DriveSyncState.notTaken]: connecting to the device yourself gets its
+  /// changes.
+  final bool connectToGet;
 
   bool get busy =>
       state == DriveSyncState.connecting || state == DriveSyncState.syncing;
@@ -106,6 +118,13 @@ class DriveSyncStatus {
           t('Syncing with {name} did not finish', {'name': name}),
           ...again,
         ].join(' · '),
+      DriveSyncState.notTaken => [
+          if (otherSide == null)
+            t('Another device has changes that are not on this device')
+          else
+            t('{name} has changes that are not on this device', {'name': name}),
+          if (connectToGet) t('connect to it to get them'),
+        ].join(' · '),
       DriveSyncState.waiting => t('Waiting for a device that has this drive'),
     };
   }
@@ -128,11 +147,12 @@ class DriveSyncStatus {
       other.received == received &&
       other.expected == expected &&
       other.lastOkMs == lastOkMs &&
-      other.retrying == retrying;
+      other.retrying == retrying &&
+      other.connectToGet == connectToGet;
 
   @override
   int get hashCode => Object.hash(drive, state, otherSide, connected, received,
-      expected, lastOkMs, retrying);
+      expected, lastOkMs, retrying, connectToGet);
 }
 
 /// A drive's subject without its scheme and locator: the same for every
@@ -141,7 +161,7 @@ String driveKey(String drive) =>
     drive.replaceFirst(RegExp(r'^(did:ad:|atomic:)'), '').split('?').first;
 
 /// The rows of the drives other than the one in use: first what moves, then
-/// what is stuck, then what waits, then what is up to date. Drives that are
+/// what the person can do something about or is stuck, then what waits, then what is up to date. Drives that are
 /// not here share a row (they have no name yet), and only the first
 /// [_doneShown] that are up to date show until "more" is tapped.
 class OtherDrivesSync extends StatefulWidget {
@@ -186,6 +206,8 @@ class _OtherDrivesSyncState extends State<OtherDrivesSync> {
       title: t('Other drives'),
       children: [
         for (final s in where((s) => s.busy)) _row(context, t, s),
+        for (final s in where((s) => s.state == DriveSyncState.notTaken))
+          _row(context, t, s),
         for (final s in where((s) => s.stuck)) _row(context, t, s),
         if (waiting.isNotEmpty)
           SyncRow(

@@ -152,7 +152,8 @@ pub struct BackgroundActivity {
 /// How the sync of one drive stands (`atomic_lib::host::drive_sync`).
 pub struct DriveSyncStatus {
     pub drive: String,
-    /// `connecting`, `syncing`, `done`, `unreachable`, `stopped` or `waiting`.
+    /// `connecting`, `syncing`, `done`, `unreachable`, `stopped`, `not_taken` or
+    /// `waiting`.
     pub state: String,
     /// The device's name or the server's host; null for a device without a
     /// name, and while waiting.
@@ -166,10 +167,12 @@ pub struct DriveSyncStatus {
     pub last_ok_ms: Option<i64>,
     /// After a failure: it is tried again without anyone asking.
     pub retrying: bool,
+    /// With `not_taken`: connecting to that device yourself gets its changes.
+    pub connect_to_get: bool,
 }
 
 fn drive_sync_statuses() -> Vec<DriveSyncStatus> {
-    use atomic_lib::host::drive_sync::{snapshot, Kind, Known, State, Status};
+    use atomic_lib::host::drive_sync::{settle, snapshot, Kind, Known, State, Status};
     use atomic_lib::sync::peer;
     let Ok(default) = state::default_store() else {
         return Vec::new();
@@ -196,6 +199,7 @@ fn drive_sync_statuses() -> Vec<DriveSyncStatus> {
                 .filter(|name| !name.is_empty()),
         },
     };
+    settle(store);
     let mut statuses = snapshot(known);
     // The drive in use is not in a list yet on a device that just signed in.
     if let Some(active) = store.get_active_drive() {
@@ -219,6 +223,7 @@ fn drive_sync_statuses() -> Vec<DriveSyncStatus> {
             expected: s.expected,
             last_ok_ms: s.last_ok_ms,
             retrying: s.retrying,
+            connect_to_get: s.connect_to_get,
         })
         .collect()
 }

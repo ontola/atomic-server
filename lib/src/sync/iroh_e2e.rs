@@ -1825,8 +1825,8 @@ impl DialedLink {
     }
 
     /// A dial that Bob's app makes by itself, over a new link.
-    async fn dial_automatically(&self, drive: &str) {
-        crate::sync::peer::sync_drive_with_peer_automatically(
+    async fn dial_automatically(&self, drive: &str) -> crate::sync::peer::PeerSyncOutcome {
+        let outcome = crate::sync::peer::sync_drive_with_peer_automatically(
             &self.ep_bob,
             &self.node_id,
             drive,
@@ -1836,6 +1836,25 @@ impl DialedLink {
         .await
         .expect("Bob's app syncs the drive with the node");
         wait_for_live_peers(2, std::time::Duration::from_secs(5)).await;
+        outcome
+    }
+
+    /// How `drive` stands on Bob's device. Both devices report to the registry
+    /// of this process.
+    fn status(&self, drive: &str) -> crate::host::drive_sync::Status {
+        use crate::host::drive_sync::{settle, snapshot, Known};
+        settle(&self.db_bob);
+        snapshot(|_, _| Known::default())
+            .into_iter()
+            .find(|s| crate::Subject::from(s.drive.as_str()).pure_id() == drive)
+            .expect("a status")
+    }
+
+    fn last_synced(&self) -> Option<i64> {
+        crate::sync::peer::get_known_peers(&self.db_bob)
+            .into_iter()
+            .find(|p| p.node_id == self.node_id)
+            .and_then(|p| p.last_synced)
     }
 
     /// The drives Bob's device has the node down for. `None` when it does not
@@ -2054,6 +2073,128 @@ async fn e2e_an_automatic_dial_does_not_pair_the_device_for_the_drive() {
     assert!(link.is_renamed_at_bob(&first, "Newer at the node").await);
     link.send_rename(&first, "Relayed after all");
     assert!(link.is_renamed_at_bob(&first, "Relayed after all").await);
+}
+
+/// A device that the app found by itself has a newer version of Bob's drive.
+/// The status says so, whatever synced before or with whom, until Bob has the
+/// change: by connecting to that device, or from another one.
+#[tokio::test]
+async fn e2e_changes_that_were_not_taken_show_until_they_are_here() {
+    use crate::host::drive_sync::{begin, Party, State};
+    let link = dialed_link("not_taken").await;
+    let drive = link.db_bob.create_drive("First").await.unwrap();
+    let_read(&link.db_bob, &drive, &link.node_agent).await;
+    let other = link.db_bob.create_drive("Other").await.unwrap();
+    let_read(&link.db_bob, &other, &link.node_agent).await;
+    let change_at_node = async |name: &str| {
+        let newer = link.renamed(&drive, name);
+        crate::sync::ws_apply::apply_state_update(&link.db_node, &drive, &newer)
+            .await
+            .unwrap();
+        newer
+    };
+
+    link.dial(&other, true).await;
+    assert!(!link.dial_automatically(&drive).await.not_taken);
+    assert_eq!(link.status(&drive).state, State::Done);
+    let synced = link.last_synced().expect("the node is paired, for Other");
+    tokio::time::sleep(std::time::Duration::from_millis(5)).await;
+
+    let newer = change_at_node("Newer at the node").await;
+    let outcome = link.dial_automatically(&drive).await;
+    assert!(outcome.not_taken && !outcome.in_sync);
+    assert_eq!(link.name_at_bob(&drive).await, "First");
+    let status = link.status(&drive);
+    assert_eq!(status.state, State::NotTaken);
+    assert!(status.connect_to_get && status.name.is_some());
+    assert_eq!(link.last_synced(), Some(synced), "not a completed sync");
+
+    // A sync with a server that does not have the change either.
+    begin(&drive, Party::server("https://hub.example")).done();
+    assert_eq!(link.status(&drive).state, State::NotTaken);
+    // One that brings it.
+    crate::sync::ws_apply::apply_state_update(&link.db_bob, &drive, &newer)
+        .await
+        .unwrap();
+    assert_eq!(link.status(&drive).state, State::Done);
+
+    // The same for a change over the live link.
+    link.send_rename(&drive, "Relayed");
+    let shown = wait_until(std::time::Duration::from_secs(5), || async {
+        link.status(&drive).state == State::NotTaken
+    })
+    .await;
+    assert!(shown);
+
+    // Bob connects to the device himself.
+    change_at_node("Newest at the node").await;
+    link.dial(&drive, true).await;
+    assert!(link.is_renamed_at_bob(&drive, "Newest at the node").await);
+    assert_eq!(link.status(&drive).state, State::Done);
+    assert!(link.last_synced() > Some(synced));
+}
+
+/// The first transfer of a drive to Bob's new phone was cut off after a chunk.
+/// The next dial finishes it like the first would have.
+#[tokio::test]
+async fn e2e_a_first_transfer_that_was_cut_off_is_finished() {
+    use crate::sync::first_transfer;
+    let mut link = dialed_link("cut_off").await;
+    let drive = link.db_bob.create_drive("First").await.unwrap();
+    let_read(&link.db_bob, &drive, &link.node_agent).await;
+    let page = link
+        .db_bob
+        .create_resource(CANVAS_CLASS, &drive, "Page", None)
+        .await
+        .unwrap();
+    link.dial(&drive, true).await;
+    let has_page = wait_until(std::time::Duration::from_secs(5), || async {
+        link.db_node.has_resource_locally(&page)
+    })
+    .await;
+    assert!(has_page);
+
+    let phone = Db::init_temp("cut_off_phone").await.unwrap();
+    phone.set_default_agent(link.bob.clone());
+    let root = link.db_bob.get_loro_snapshot_bytes(&drive).unwrap();
+    crate::sync::ws_apply::apply_state_update(&phone, &drive, &root)
+        .await
+        .unwrap();
+    first_transfer::started(&phone, &drive).unwrap();
+    link.db_bob = phone;
+
+    assert!(!link.dial_automatically(&drive).await.not_taken);
+    assert!(link.db_bob.has_resource_locally(&page));
+    assert!(!first_transfer::is_unfinished(&link.db_bob, &drive));
+}
+
+/// Bob's phone made his private drive itself. A device that did not have one
+/// either says nothing about the real one, also once the two are level.
+#[tokio::test]
+async fn e2e_a_private_drive_is_only_the_real_one_after_a_device_had_it() {
+    let mut link = dialed_link("home_given").await;
+    link.db_node.set_default_agent(link.bob.clone());
+    let home = link.home.clone();
+    let real = link.db_bob.get_loro_snapshot_bytes(&home).unwrap();
+    for phone in ["first", "second"] {
+        let db = Db::init_temp(&format!("home_given_{phone}")).await.unwrap();
+        db.set_default_agent(link.bob.clone());
+        db.ensure_private_drive().await.unwrap();
+        assert!(!db.holds_private_drive(&home));
+        link.db_bob = db;
+        if phone == "first" {
+            link.dial_automatically(&home).await;
+            assert!(!link.db_bob.holds_private_drive(&home), "the node had none");
+            assert!(link.dial_automatically(&home).await.in_sync);
+            assert!(!link.db_bob.holds_private_drive(&home), "it has this one");
+            crate::sync::ws_apply::apply_state_update(&link.db_node, &home, &real)
+                .await
+                .unwrap();
+        } else {
+            link.dial_automatically(&home).await;
+            assert!(link.db_bob.holds_private_drive(&home));
+        }
+    }
 }
 
 /// A server that was paired for a drive keeps relaying it when the app

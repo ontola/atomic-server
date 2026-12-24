@@ -7369,6 +7369,36 @@ async fn a_drive_made_before_the_private_drive_arrives_waits_for_it() {
     assert_eq!(stored_list(&phone, &home), vec![kept]);
 }
 
+/// Every writer replaces the whole list, so they take turns.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+#[timeout(120000)]
+async fn drives_made_at_the_same_time_are_all_listed() {
+    let db = Db::init_temp("list_writers").await.unwrap();
+    let (_, home) = db.setup("Alice").await.unwrap();
+    let made = (0..12).map(|i| {
+        let db = db.clone();
+        let home = home.clone();
+        tokio::spawn(async move {
+            if i % 3 > 0 {
+                return db.create_drive(&format!("Drive {i}")).await.unwrap();
+            }
+            // Listed the other way: it waited for the private drive.
+            let waited = format!("atomic:waited{i}");
+            db.change_waiting_drives(&home, |w| w.push(waited.clone()))
+                .unwrap();
+            db.list_waiting_drives().await.unwrap();
+            waited
+        })
+    });
+    let made = futures::future::join_all(made).await;
+    let listed = stored_list(&db, &home);
+    for drive in made {
+        let drive = drive.unwrap();
+        assert!(listed.contains(&drive), "{drive} is not in {listed:?}");
+    }
+    assert_eq!(listed.len(), 12);
+}
+
 /// A new account made offline lists its drives on its private drive at once.
 #[tokio::test]
 #[timeout(120000)]

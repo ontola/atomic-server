@@ -6,9 +6,17 @@
 //! dialled us with [`serve`] and [`note_push`]. [`snapshot`] turns it into one
 //! [`Status`] per drive. A failure is only ever an attempt that really failed,
 //! with nothing that succeeded since it began.
+//!
+//! A side can also have changes that this device did not take
+//! ([`Run::not_taken`], [`change_not_taken`]). That outranks an exchange that
+//! completed, with whichever side and whenever, for as long as it is true: until
+//! this device has those changes by any route ([`settle`]), or an exchange with
+//! that same side completes.
 
 use std::collections::{BTreeMap, HashMap};
 use std::sync::Mutex;
+
+use crate::Storelike;
 
 /// A run that heard nothing for this long is over, whatever its transport
 /// thinks: longer than any exchange waits for its next frame.
@@ -57,6 +65,8 @@ pub enum State {
     Unreachable,
     /// The last attempt connected, but ended before it was complete.
     Stopped,
+    /// The other side has changes that this device did not take.
+    NotTaken,
     /// The account lists the drive and it is not on this device.
     Waiting,
 }
@@ -70,6 +80,7 @@ impl State {
             State::Done => "done",
             State::Unreachable => "unreachable",
             State::Stopped => "stopped",
+            State::NotTaken => "not_taken",
             State::Waiting => "waiting",
         }
     }
@@ -93,6 +104,9 @@ pub struct Status {
     pub last_ok_ms: Option<i64>,
     /// After a failure: whether it is tried again without anyone asking.
     pub retrying: bool,
+    /// Only for [`State::NotTaken`]: connecting to that device yourself gets
+    /// the changes.
+    pub connect_to_get: bool,
 }
 
 impl Status {
@@ -108,6 +122,7 @@ impl Status {
             connected: false,
             last_ok_ms: None,
             retrying: false,
+            connect_to_get: false,
         }
     }
 }
@@ -145,6 +160,59 @@ struct Failure {
     retrying: bool,
 }
 
+/// A change of `subject` that is on the other side: the state it has there (a
+/// version vector), or none when it was deleted there.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Change {
+    subject: String,
+    version: Option<HashMap<String, i32>>,
+}
+
+impl Change {
+    /// The state in `update`, a snapshot or a delta. `None` when it cannot be
+    /// read.
+    pub fn update(store: &crate::Db, subject: &str, update: &[u8]) -> Option<Self> {
+        Some(Self {
+            subject: pure(store, subject),
+            version: Some(crate::loro::AtomicLoroDoc::vv_map_from_snapshot(update).ok()?),
+        })
+    }
+
+    pub fn deletion(store: &crate::Db, subject: &str) -> Self {
+        Self {
+            subject: pure(store, subject),
+            version: None,
+        }
+    }
+
+    /// Whether `store` does not have it.
+    pub fn is_missing_from(&self, store: &crate::Db) -> bool {
+        let Some(version) = &self.version else {
+            return store.has_stored_resource(&self.subject.as_str().into());
+        };
+        if crate::sync::tombstones::is_tombstoned(store, &self.subject) {
+            return false;
+        }
+        let here = crate::db::version_vectors::read(&*store.kv, self.subject.as_bytes())
+            .unwrap_or_default();
+        version
+            .iter()
+            .any(|(peer, counter)| here.get(peer).is_none_or(|have| have < counter))
+    }
+}
+
+fn pure(store: &crate::Db, subject: &str) -> String {
+    crate::Subject::from_raw(subject, store.get_base_domain().as_deref()).pure_id()
+}
+
+/// What one other side has and this device did not take.
+struct NotTaken {
+    name: Option<String>,
+    at: i64,
+    connect_to_get: bool,
+    changes: Vec<Change>,
+}
+
 #[derive(Default)]
 struct Drive {
     subject: String,
@@ -154,6 +222,8 @@ struct Drive {
     /// The last attempt of each other side that failed. Gone with the next
     /// success of any.
     failures: HashMap<Party, Failure>,
+    /// Never empty changes; see [`settle`].
+    not_taken: HashMap<Party, NotTaken>,
 }
 
 impl Drive {
@@ -178,6 +248,7 @@ impl Drive {
     fn finish(&mut self, id: u64, now: i64) {
         if let Some(i) = self.runs.iter().position(|r| r.id == id) {
             let run = self.runs.remove(i);
+            self.not_taken.remove(&run.party);
             self.done.insert(run.party, (now, run.name));
             self.failures.clear();
         }
@@ -234,6 +305,75 @@ impl Registry {
         }
     }
 
+    /// The run ended with `changes` of the other side left out.
+    fn not_taken(&mut self, id: u64, changes: Vec<Change>, connect_to_get: bool, now: i64) {
+        for drive in self.drives.values_mut() {
+            let Some(i) = drive.runs.iter().position(|r| r.id == id) else {
+                continue;
+            };
+            let run = drive.runs.remove(i);
+            drive.failures.remove(&run.party);
+            let left = NotTaken {
+                name: run.name,
+                at: now,
+                connect_to_get,
+                changes,
+            };
+            drive.not_taken.insert(run.party, left);
+            return;
+        }
+    }
+
+    fn change_not_taken(
+        &mut self,
+        drive: &str,
+        party: Party,
+        change: Change,
+        connect_to_get: bool,
+        now: i64,
+    ) {
+        let not_taken = &mut self.drive(drive).not_taken;
+        let left = not_taken.entry(party).or_insert(NotTaken {
+            name: None,
+            at: now,
+            connect_to_get,
+            changes: Vec::new(),
+        });
+        left.at = now;
+        left.connect_to_get = connect_to_get;
+        let earlier = left
+            .changes
+            .iter_mut()
+            .find(|c| c.subject == change.subject);
+        match earlier {
+            // One entry per resource, however often it changes.
+            Some(Change {
+                version: Some(earlier),
+                ..
+            }) if change.version.is_some() => {
+                for (peer, counter) in change.version.into_iter().flatten() {
+                    let known = earlier.entry(peer).or_default();
+                    *known = counter.max(*known);
+                }
+            }
+            Some(earlier) => *earlier = change,
+            None => left.changes.push(change),
+        }
+    }
+
+    fn settle(&mut self, missing: impl Fn(&Change) -> bool) {
+        for drive in self.drives.values_mut() {
+            drive.not_taken.retain(|_, left| {
+                // From the end, up to the first that is still missing: a look
+                // that changes nothing reads one version.
+                while left.changes.last().is_some_and(|c| !missing(c)) {
+                    left.changes.pop();
+                }
+                !left.changes.is_empty()
+            });
+        }
+    }
+
     fn snapshot(&self, now: i64, known: &HashMap<(String, Party), Known>) -> Vec<Status> {
         let mut out: Vec<Status> = self
             .drives
@@ -250,11 +390,12 @@ impl Registry {
         for missing in &self.missing {
             match out.iter_mut().find(|s| key(&s.drive) == key(missing)) {
                 // Nobody who answered had it: waiting for one who does.
-                Some(s) if matches!(s.state, State::Stopped | State::Done) => {
+                Some(s) if matches!(s.state, State::Stopped | State::NotTaken | State::Done) => {
                     s.state = State::Waiting;
                     s.party = None;
                     s.name = None;
                     s.retrying = false;
+                    s.connect_to_get = false;
                 }
                 Some(_) => {}
                 None => out.push(Status::waiting(missing.clone())),
@@ -284,6 +425,7 @@ fn status(drive: &Drive, now: i64, known: impl Fn(&Party) -> Known) -> Option<St
         connected: false,
         last_ok_ms,
         retrying: false,
+        connect_to_get: false,
     };
     let stalled = |r: &&Active| now - r.touched > STALLED_MS;
 
@@ -294,6 +436,19 @@ fn status(drive: &Drive, now: i64, known: impl Fn(&Party) -> Known) -> Option<St
             expected: run.expected,
             connected: true,
             ..base(State::Syncing, &run.party, &run.name)
+        });
+    }
+
+    // One the person can do something about first, then one with a name.
+    let left = drive.not_taken.iter().max_by_key(|(party, left)| {
+        let named = left.name.is_some() || known(party).name.is_some();
+        (left.connect_to_get, named, left.at)
+    });
+    if let Some((party, left)) = left {
+        return Some(Status {
+            connected: known(party).linked,
+            connect_to_get: left.connect_to_get,
+            ..base(State::NotTaken, party, &left.name)
         });
     }
 
@@ -403,6 +558,23 @@ impl Run {
         with(|r| r.end(self.id, true, crate::utils::now()));
     }
 
+    /// The exchange completed, but this device left out `changes` of the other
+    /// side. `connect_to_get`: connecting to it yourself gets them.
+    pub fn not_taken(self, changes: Vec<Change>, connect_to_get: bool) {
+        let now = crate::utils::now();
+        with(|r| r.not_taken(self.id, changes, connect_to_get, now));
+    }
+
+    /// What the other side calls itself.
+    pub fn named(&self, name: &str) {
+        self.update(|r| r.name = Some(name.to_string()));
+    }
+
+    /// Something is still arriving or leaving.
+    pub fn moving(&self) {
+        self.update(|_| ());
+    }
+
     /// It says nothing about the drive: another attempt takes over.
     pub fn cancel(self) {
         with(|r| {
@@ -500,6 +672,32 @@ pub fn note_push(node_id: &str, frame: &[u8], answers: &[Vec<u8>]) {
     });
 }
 
+/// This device did not take a `change` of `drive` that the device `node_id`
+/// sent over a live link.
+pub fn change_not_taken(drive: &str, node_id: &str, change: Change, connect_to_get: bool) {
+    let now = crate::utils::now();
+    let party = Party::device(node_id);
+    with(|r| r.change_not_taken(drive, party, change, connect_to_get, now));
+}
+
+/// Forget the changes that were not taken and that `store` has by now: they
+/// arrived by another route. Call it before [`snapshot`].
+pub fn settle(store: &crate::Db) {
+    with(|r| r.settle(|change| change.is_missing_from(store)));
+}
+
+/// When something last moved in our own attempt to sync `drive` with the
+/// device `node_id` (ms since the epoch). `None` while it did not answer yet,
+/// and without an attempt.
+pub fn last_moved(drive: &str, node_id: &str) -> Option<i64> {
+    let party = Party::device(node_id);
+    with(|r| {
+        let runs = &r.drives.get(&key(drive))?.runs;
+        let ours = |run: &&Active| run.party == party && run.owner == Owner::Us && run.connected;
+        runs.iter().filter(ours).map(|run| run.touched).max()
+    })
+}
+
 /// The live link to the device `node_id` ended: what still ran on it failed.
 pub fn link_closed(node_id: &str) {
     let party = Party::device(node_id);
@@ -538,6 +736,7 @@ pub fn forget(kind: Kind, id: Option<&str>) {
         for drive in r.drives.values_mut() {
             drive.runs.retain(|run| !gone(&run.party));
             drive.failures.retain(|party, _| !gone(party));
+            drive.not_taken.retain(|party, _| !gone(party));
         }
     });
 }
@@ -564,7 +763,8 @@ pub fn snapshot(known: impl Fn(&str, &Party) -> Known) -> Vec<Status> {
     with(|r| {
         for (key, drive) in &r.drives {
             let sides = drive.runs.iter().map(|run| &run.party);
-            for party in sides.chain(drive.done.keys()).chain(drive.failures.keys()) {
+            let ended = drive.done.keys().chain(drive.failures.keys());
+            for party in sides.chain(ended).chain(drive.not_taken.keys()) {
                 parties.push((key.clone(), drive.subject.clone(), party.clone()));
             }
         }
@@ -666,6 +866,65 @@ mod tests {
         assert_eq!(s.name.as_deref(), Some("MacBook"));
         let s = see(&r, 51);
         assert_eq!((s.state, s.last_ok_ms), (State::Unreachable, Some(5)));
+    }
+
+    #[test]
+    fn changes_that_were_not_taken_outrank_a_success_until_they_are_here() {
+        let mut r = Registry::default();
+        let (mac, server) = (Party::device("mac"), Party::server("https://a.example"));
+        let change = |subject: &str| Change {
+            subject: subject.into(),
+            version: Some(HashMap::from([("1".to_string(), 3)])),
+        };
+        // An older success with the same device.
+        let id = connected(&mut r, &mac, 0);
+        r.end(id, true, 5);
+        let id = connected(&mut r, &mac, 10);
+        r.not_taken(id, vec![change("a"), change("b")], true, 20);
+        let s = r.snapshot(21, &know(&mac, true, "MacBook")).pop().unwrap();
+        assert_eq!((s.state, s.connect_to_get), (State::NotTaken, true));
+        assert_eq!(s.name.as_deref(), Some("MacBook"));
+
+        // A newer one with another side, which may not have them either.
+        let id = connected(&mut r, &server, 30);
+        assert_eq!(see(&r, 31).state, State::Syncing);
+        r.end(id, true, 40);
+        assert_eq!(see(&r, 41).state, State::NotTaken);
+        r.settle(|c| c.subject == "a");
+        assert_eq!(see(&r, 42).state, State::NotTaken, "one is still missing");
+        // It turns out to have brought them all.
+        r.settle(|_| false);
+        let s = see(&r, 43);
+        assert_eq!((s.state, s.last_ok_ms), (State::Done, Some(40)));
+        assert_eq!(s.party, Some(server));
+    }
+
+    #[test]
+    fn a_completed_exchange_with_that_device_takes_what_it_had() {
+        let mut r = Registry::default();
+        let mac = Party::device("mac");
+        let id = connected(&mut r, &mac, 0);
+        r.end(id, true, 5);
+        for counter in [3, 7, 5] {
+            let change = Change {
+                subject: "a".into(),
+                version: Some(HashMap::from([("1".to_string(), counter)])),
+            };
+            r.change_not_taken(DRIVE, mac.clone(), change, false, 10);
+        }
+        let left = &r.drives[&key(DRIVE)].not_taken[&mac].changes;
+        assert_eq!(left.len(), 1, "one entry per resource");
+        assert_eq!(left[0].version.as_ref().unwrap()["1"], 7);
+        let s = see(&r, 11);
+        assert_eq!((s.state, s.connect_to_get), (State::NotTaken, false));
+
+        // Failing to reach it changes nothing about that.
+        let id = r.begin(DRIVE, mac.clone(), 20);
+        r.end(id, false, 25);
+        assert_eq!(see(&r, 26).state, State::NotTaken);
+        let id = connected(&mut r, &mac, 30);
+        r.end(id, true, 40);
+        assert_eq!(see(&r, 41).state, State::Done);
     }
 
     #[test]

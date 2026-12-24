@@ -10,7 +10,7 @@ import 'node.dart';
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 import 'vault.dart';
 
-// These functions are ignored because they are not marked as `pub`: `atomic_to_sub_resource`, `atomic_to_value`, `build`, `edit`, `forget_agent`, `from_row`, `global`, `list_to_propvals`, `new_default`, `node`, `parse`, `pin_drive`, `propvals_to_list`, `pusher`, `scalar`, `sub_resource_to_value`, `switch_agent`, `value_to_atomic`
+// These functions are ignored because they are not marked as `pub`: `atomic_to_sub_resource`, `atomic_to_value`, `build`, `drive_needs_sync`, `edit`, `forget_agent`, `from_row`, `global`, `list_to_propvals`, `list_waiting_drives`, `new_default`, `node`, `parse`, `pin_drive`, `propvals_to_list`, `pusher`, `scalar`, `sub_resource_to_value`, `switch_agent`, `value_to_atomic`, `work_in_private_drive`
 // These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`
 
 /// [`AtomicStore::get_resource_data`] on the default store.
@@ -306,9 +306,10 @@ abstract class AtomicStore implements RustOpaqueInterface {
   List<LivePeerInfo> liveUnpairedPeers();
 
   /// Sign as the agent of `secret` from now on (this handle only). When
-  /// the secret names a drive, this handle works in it. `needs_sync` says
-  /// that drive is not in the store yet: fetch it from a server
-  /// ([`AtomicStore::open_ws_sync`]) or a paired device first.
+  /// the secret names a drive, this handle works in it; otherwise it stays
+  /// in its drive, or takes the agent's private drive when it has none.
+  /// `needs_sync` says that drive is not in the store yet: fetch it from a
+  /// server ([`AtomicStore::open_ws_sync`]) or a paired device first.
   Future<StoreAgentLoad> loadAgent({required String secret});
 
   /// Mark a notification read (`readAt`, as the web app does), and the other
@@ -562,11 +563,17 @@ abstract class AtomicStore implements RustOpaqueInterface {
   /// Whether both handles are on the same open store.
   bool sharesStoreWith({required AtomicStore other});
 
-  /// Sign in as the agent of `secret` like [`AtomicStore::load_agent`], and
-  /// when this handle was signed in as a different agent that has work, bring
+  /// Sign in as the agent of `secret`. This handle then works in the drive
+  /// the secret names, or in the agent's private drive when it names none:
+  /// the drive that was open belongs to whoever was signed in before. When
+  /// nobody was signed in, the drive this account last had open here goes
+  /// first.
+  ///
+  /// When a different agent was signed in and has work, bring
   /// that work along: the old agent adds the new one to `write` on every drive
   /// it can write, and the drives are listed on the new agent's home (see
-  /// `Db::bring_along`). Both writes are local and sync later.
+  /// `Db::bring_along`). Both writes are local and sync later. To stay in a
+  /// drive that came along, switch back to it.
   ///
   /// `previous_secret` is the old agent's secret whenever there was a
   /// different old agent, work or not. The package never stores it: the app

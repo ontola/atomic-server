@@ -14,7 +14,8 @@ DriveSyncStatus _status(DriveSyncState state,
         int received = 0,
         int? expected,
         int? lastOkMs,
-        bool retrying = false}) =>
+        bool retrying = false,
+        bool connectToGet = false}) =>
     DriveSyncStatus(
         drive: drive,
         state: state,
@@ -23,7 +24,8 @@ DriveSyncStatus _status(DriveSyncState state,
         received: received,
         expected: expected,
         lastOkMs: lastOkMs,
-        retrying: retrying);
+        retrying: retrying,
+        connectToGet: connectToGet);
 
 Future<void> _pump(WidgetTester tester, List<DriveSyncStatus> statuses,
     {bool syncing = false, TestBackend? backend}) async {
@@ -75,13 +77,29 @@ void main() {
         'last synced 2m ago');
     expect(line(_status(DriveSyncState.waiting, side: null)),
         'Waiting for a device that has this drive');
+    expect(
+        line(_status(DriveSyncState.notTaken,
+            connectToGet: true, lastOkMs: minutes)),
+        'MacBook has changes that are not on this device · '
+        'connect to it to get them');
+    expect(line(_status(DriveSyncState.notTaken, side: null)),
+        'Another device has changes that are not on this device');
+  });
+
+  test('every state has the name the host gives it', () {
+    expect(DriveSyncState.byHostName('not_taken'), DriveSyncState.notTaken);
+    for (final state in DriveSyncState.values) {
+      if (state == DriveSyncState.notTaken) continue;
+      expect(DriveSyncState.byHostName(state.name), state);
+    }
   });
 
   test('the lines are translated, in Dutch without a long dash', () {
     final nl = tFor('nl');
     for (final state in DriveSyncState.values) {
       final s = _status(state,
-          received: 3, expected: 9, retrying: true, lastOkMs: _ago(Duration.zero));
+          received: 3, expected: 9, retrying: true, connectToGet: true,
+          lastOkMs: _ago(Duration.zero));
       expect(s.line(nl), isNot(s.line(tEn)));
       expect(s.line(nl), isNot(matches(RegExp('[–—]'))));
     }
@@ -142,6 +160,7 @@ void main() {
           _status(DriveSyncState.waiting, drive: 'x', side: null),
           _status(DriveSyncState.waiting, drive: 'y', side: null),
           _status(DriveSyncState.stopped, drive: 'drive-c'),
+          _status(DriveSyncState.notTaken, drive: 'drive-e'),
           _status(DriveSyncState.syncing, drive: 'drive-b'),
         ],
         backend: backend..names['drive-c'] = 'Photos');

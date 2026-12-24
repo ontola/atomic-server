@@ -2104,6 +2104,7 @@ impl Db {
     }
 
     async fn push_drive_to_list(&self, list_subject: &str, drive_did: &str) -> AtomicResult<()> {
+        let _one_at_a_time = bring_along::lock_drive_lists().await;
         let mut resource = self.get_resource(&list_subject.into()).await?;
         let mut drives: Vec<crate::values::SubResource> = resource
             .get(urls::DRIVES)

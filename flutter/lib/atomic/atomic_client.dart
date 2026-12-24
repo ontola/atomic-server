@@ -97,13 +97,14 @@ class AtomicClient {
         for (final d in a.drives)
           DriveSyncStatus(
             drive: d.drive,
-            state: DriveSyncState.values.byName(d.state),
+            state: DriveSyncState.byHostName(d.state),
             otherSide: d.otherSide,
             connected: d.connected,
             received: d.received,
             expected: d.expected,
             lastOkMs: d.lastOkMs?.toInt(),
             retrying: d.retrying,
+            connectToGet: d.connectToGet,
           ),
       ],
     );

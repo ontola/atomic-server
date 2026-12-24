@@ -110,6 +110,11 @@ const Map<String, Map<String, String>> kTranslations = {
     'Can\'t reach {name}': 'Kan {name} niet bereiken',
     'Syncing with {name} did not finish':
         'Synchroniseren met {name} is niet afgerond',
+    'Another device has changes that are not on this device':
+        'Een ander apparaat heeft wijzigingen die niet op dit apparaat staan',
+    '{name} has changes that are not on this device':
+        '{name} heeft wijzigingen die niet op dit apparaat staan',
+    'connect to it to get them': 'maak er verbinding mee om ze op te halen',
     'Waiting for a device that has this drive':
         'Wacht op een apparaat dat deze drive heeft',
     'Drive': 'Drive',
@@ -314,6 +319,11 @@ const Map<String, Map<String, String>> kTranslations = {
     'Can\'t reach {name}': '{name} ist nicht erreichbar',
     'Syncing with {name} did not finish':
         'Synchronisierung mit {name} wurde nicht abgeschlossen',
+    'Another device has changes that are not on this device':
+        'Ein anderes Gerät hat Änderungen, die nicht auf diesem Gerät sind',
+    '{name} has changes that are not on this device':
+        '{name} hat Änderungen, die nicht auf diesem Gerät sind',
+    'connect to it to get them': 'verbinde dich damit, um sie zu holen',
     'Waiting for a device that has this drive':
         'Wartet auf ein Gerät, das dieses Drive hat',
     'Drive': 'Laufwerk',
@@ -406,6 +416,11 @@ const Map<String, Map<String, String>> kTranslations = {
     'Can\'t reach {name}': 'Impossible de joindre {name}',
     'Syncing with {name} did not finish':
         'La synchronisation avec {name} ne s\'est pas terminée',
+    'Another device has changes that are not on this device':
+        'Un autre appareil a des modifications qui ne sont pas sur cet appareil',
+    '{name} has changes that are not on this device':
+        '{name} a des modifications qui ne sont pas sur cet appareil',
+    'connect to it to get them': 'connectez-vous-y pour les récupérer',
     'Waiting for a device that has this drive':
         'En attente d\'un appareil qui a ce drive',
     'Drive': 'Lecteur',
@@ -496,6 +511,11 @@ const Map<String, Map<String, String>> kTranslations = {
     'Can\'t reach {name}': 'No se puede contactar con {name}',
     'Syncing with {name} did not finish':
         'La sincronización con {name} no terminó',
+    'Another device has changes that are not on this device':
+        'Otro dispositivo tiene cambios que no están en este dispositivo',
+    '{name} has changes that are not on this device':
+        '{name} tiene cambios que no están en este dispositivo',
+    'connect to it to get them': 'conéctate a él para obtenerlos',
     'Waiting for a device that has this drive':
         'Esperando un dispositivo que tenga este drive',
     'Drive': 'Unidad',
@@ -588,6 +608,11 @@ const Map<String, Map<String, String>> kTranslations = {
     'Can\'t reach {name}': 'Tidak dapat menjangkau {name}',
     'Syncing with {name} did not finish':
         'Sinkronisasi dengan {name} belum selesai',
+    'Another device has changes that are not on this device':
+        'Perangkat lain memiliki perubahan yang belum ada di perangkat ini',
+    '{name} has changes that are not on this device':
+        '{name} memiliki perubahan yang belum ada di perangkat ini',
+    'connect to it to get them': 'hubungkan untuk mengambilnya',
     'Waiting for a device that has this drive':
         'Menunggu perangkat yang memiliki drive ini',
     'Drive': 'Drive',

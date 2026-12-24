@@ -73,6 +73,7 @@ DriveSyncStatus _status(DriveSyncState state,
       received: received,
       expected: expected,
       retrying: true,
+      connectToGet: true,
       lastOkMs: agoMinutes == null
           ? null
           : DateTime.now().millisecondsSinceEpoch - agoMinutes * 60000,
@@ -132,6 +133,7 @@ void main() {
     _status(DriveSyncState.unreachable, drive: 'did:ad:b', agoMinutes: 125),
     _status(DriveSyncState.done, drive: 'did:ad:c', agoMinutes: 2),
     _status(DriveSyncState.waiting, drive: 'did:ad:d', side: null),
+    _status(DriveSyncState.notTaken, drive: 'did:ad:e'),
   ];
 
   for (final brightness in Brightness.values) {
