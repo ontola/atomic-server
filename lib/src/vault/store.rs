@@ -16,7 +16,7 @@ use crate::errors::AtomicResult;
 /// (`vault/<pseudonym>/lanes/<device>/seg-000001.pack`), so a filesystem
 /// vault and a bucket hold the same shape and a restore does not care which it
 /// is reading.
-pub trait VaultObjectStore {
+pub trait VaultObjectStore: Sync {
     fn put(&self, key: &str, bytes: &[u8]) -> AtomicResult<()>;
     fn get(&self, key: &str) -> AtomicResult<Vec<u8>>;
     /// Keys under `prefix`, sorted. Sorted because lane segments must be

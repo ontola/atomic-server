@@ -3,13 +3,18 @@ import 'dart:math';
 import 'dart:typed_data';
 
 import 'package:atomic_sync/atomic_sync.dart';
+import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart'
+    show PlatformInt64, PlatformInt64Util;
 
 import 'agent_secrets.dart';
+import 'app_streams.dart';
 import 'bridge_store_backend.dart';
 import 'drives.dart';
 import 'identity.dart';
+import 'log.dart';
 import 'peers.dart';
 import 'server_sync.dart';
+import 'shared_vault.dart';
 import 'sharing.dart';
 import 'init_native.dart' if (dart.library.js_interop) 'init_web.dart' as impl;
 import '../bridge/api/error.dart' as bridge;
@@ -254,18 +259,18 @@ class AtomicNode implements AtomicParts {
         (target, write, expiresAt, maxUsages) => handle.createInviteToken(
             target: target,
             write: write,
-            expiresAt: expiresAt,
-            maxUsages: maxUsages),
+            expiresAt: _int64(expiresAt),
+            maxUsages: _int64(maxUsages)),
         serverSigner: (target, write, expiresAt, maxUsages, origin) =>
             handle.createInviteToken(
                 target: target,
                 write: write,
-                expiresAt: expiresAt,
-                maxUsages: maxUsages,
+                expiresAt: _int64(expiresAt),
+                maxUsages: _int64(maxUsages),
                 serverOrigin: origin),
-        acceptor: (token) async {
+        acceptorVia: (token, nodes) async {
           try {
-            final r = await handle.acceptInvite(token: token);
+            final r = await handle.acceptInviteVia(token: token, nodes: nodes);
             // A hosted invite can also target a resource inside a drive.
             store.drive = handle.drive();
             return AcceptedInvite(
@@ -288,6 +293,16 @@ class AtomicNode implements AtomicParts {
   /// The raw bridge handle, for what the typed parts do not cover (files,
   /// history, the assistant).
   final bridge.AtomicStore handle;
+
+  /// Many small records under a resource, as entries instead of resources.
+  late final AtomicLog log = AtomicLog(handle);
+
+  /// An app's own messages and datagrams to other devices of the drive.
+  late final AppStreams apps = AppStreams(handle);
+
+  /// One vault for all writers of a drive, for devices that are not online
+  /// together. The backup of the person's own drives is `VaultBackup`.
+  late final SharedVault sharedVault = SharedVault(handle);
 
   /// The Dart `Store`, working in [drive].
   @override
@@ -393,3 +408,8 @@ class AtomicNode implements AtomicParts {
   /// Stops the server session. Writes wait on disk until [connect] again.
   Future<void> disconnect() => sync.disconnect();
 }
+
+/// The bridge's 64-bit integer: a `BigInt` in a browser, where this library
+/// only has to compile.
+PlatformInt64? _int64(int? value) =>
+    value == null ? null : PlatformInt64Util.from(value);

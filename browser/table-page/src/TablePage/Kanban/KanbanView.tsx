@@ -66,11 +66,10 @@ import {
 import { setRowDefault } from '../rowDefaults.js';
 import { applyTaskCompletion } from '../taskCompletion.js';
 import { useAllMembers } from '../helpers/useAllMembers.js';
-import { useCreateRow } from '../helpers/useCreateRow.js';
+import type { CreateRow } from '../helpers/useCreateRow.js';
 import { optionSubjects, useColumnConstraint } from '../useColumnConstraint.js';
 
 interface KanbanViewProps {
-  /** The Table resource; new cards are created as its children. */
   tableSubject: string;
   tableClass: Resource;
   /** Every property of the class (used to find/adopt a group-by enum). */
@@ -82,6 +81,7 @@ interface KanbanViewProps {
   viewGroupBy: string | undefined;
   setViewGroupBy: (property: string) => void;
   readOnly: boolean;
+  createRow: CreateRow;
 }
 
 const MAX_CARD_FIELDS = 3;
@@ -96,6 +96,7 @@ export function KanbanView({
   viewGroupBy,
   setViewGroupBy,
   readOnly,
+  createRow,
 }: KanbanViewProps): JSX.Element {
   const store = useStore();
   const sensors = useDragSensors();
@@ -295,7 +296,6 @@ export function KanbanView({
   // with its group-by property preset to that column's tag (empty for the
   // "No status" column, even when the table has a default lane). The table's
   // other row defaults apply (see `useCreateRow`).
-  const createRow = useCreateRow(tableSubject, tableClass);
   const handleCreateCard = useCallback(
     async (tagSubject: string | undefined, name: string) => {
       const trimmed = name.trim();

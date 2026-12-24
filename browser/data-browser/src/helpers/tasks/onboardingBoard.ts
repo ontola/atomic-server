@@ -16,12 +16,16 @@ import {
 } from '@tomic/table-page/TablePage/newTask';
 import { tableTemplate } from '@tomic/table-page/TablePage/tableTemplates';
 import type { OnboardingStepId } from '../../hooks/useOnboardingProgress';
+import { newDocTask } from './docTask';
 import { setDone } from './done';
 import { isAssignedTo } from './myTasks';
 
 export type OnboardingTaskId = OnboardingStepId | 'timer' | 'finish';
 export interface OnboardingBoard {
+  /** What the tasks are in: a table, or for a new account the Welcome drive's
+   * document, where each is a checklist item. */
   table: string;
+  inDocument: boolean;
   rows: Partial<Record<OnboardingTaskId, string>>;
 }
 
@@ -30,6 +34,8 @@ export interface OnboardingTask {
   title: string;
   description: string;
   done?: boolean;
+  /** Belongs under "Discover more", not among the first steps. */
+  more?: boolean;
 }
 
 export { ONBOARDING_BOARD_ID };
@@ -59,11 +65,15 @@ function requireAgent(store: Store, agent: string) {
     throw new Error('The active account changed.');
 }
 
-export interface WelcomeTable {
+export interface WelcomeDocument {
   drive: string;
-  table: string;
   document: string;
 }
+
+/** Older accounts have a table for the tasks, newer ones the document. */
+const isInDocument = (board: Resource) =>
+  board.get(localId) === WELCOME_TASKS_ID &&
+  board.hasClasses(dataBrowser.classes.documentV2);
 
 function isUnsharedDrive(drive: Resource, agent: string) {
   return (
@@ -106,7 +116,11 @@ export async function findOnboardingBoard(
   }
 
   if (!table) return;
-  if (!table.hasClasses(dataBrowser.classes.table) || !isPrivate(table, agent))
+  const inDocument = isInDocument(table);
+  if (
+    !(inDocument || table.hasClasses(dataBrowser.classes.table)) ||
+    !isPrivate(table, agent)
+  )
     throw new Error('The getting started board is no longer private.');
 
   const rows: OnboardingBoard['rows'] = {};
@@ -123,7 +137,7 @@ export async function findOnboardingBoard(
     if (id && isPrivate(row, agent)) rows[id] = subject;
   }
 
-  return { table: table.subject, rows };
+  return { table: table.subject, rows, inDocument };
 }
 
 const installing = new WeakMap<
@@ -131,13 +145,76 @@ const installing = new WeakMap<
   { agent: string; result: Promise<OnboardingBoard> }
 >();
 
-/** Call only on opt-in or for a new account. No other code path seeds rows. */
+/**
+ * Puts the practice tasks of a new account in its Welcome document: each a
+ * document task, like one made with `/assign`. `writeItems` puts the items that
+ * point at them in the body; the body and the lookup key are saved last, in
+ * one go. Called once, for the drive made a moment ago, never to fill
+ * anything in again.
+ */
+export async function installWelcomeTasks(
+  store: Store,
+  agent: string,
+  welcome: WelcomeDocument,
+  steps: readonly OnboardingTask[],
+  writeItems: (
+    document: Resource,
+    rows: OnboardingBoard['rows'],
+  ) => Promise<void>,
+): Promise<void> {
+  const home = await privateDrive(store, agent);
+  const drive = await store.getResource(welcome.drive);
+  const document = await store.getResource(welcome.document);
+
+  const checkTarget = () => {
+    requireAgent(store, agent);
+    if (
+      !isUnsharedDrive(drive, agent) ||
+      !same(
+        home.get(preferencesSchema.properties.welcomeDrive),
+        drive.subject,
+      ) ||
+      !isPrivate(document, agent) ||
+      !same(document.get(parent), drive.subject)
+    )
+      throw new Error('The welcome drive is no longer private.');
+  };
+
+  checkTarget();
+  const now = Date.now();
+  const tasks = await Promise.all(
+    steps.map((step, index) =>
+      newDocTask(store, document.subject, {
+        assignees: [agent],
+        propVals: {
+          [localId]: ROW + step.id,
+          // Its line in the document is what it is called; this is for when
+          // that line is gone.
+          [name]: step.title,
+          [body]: step.description,
+          // My tasks keeps this order.
+          [commits.properties.createdAt]: now + index,
+        },
+      }),
+    ),
+  );
+  checkTarget();
+  await Promise.all(tasks.map(task => task.save()));
+  checkTarget();
+  await document.set(localId, WELCOME_TASKS_ID);
+  await writeItems(
+    document,
+    Object.fromEntries(steps.map((step, i) => [step.id, tasks[i].subject])),
+  );
+  await document.save();
+}
+
+/** Call only on opt-in. No other code path seeds rows. */
 export async function installOnboardingBoard(
   store: Store,
   agent: string,
   title: string,
   steps: readonly OnboardingTask[],
-  welcome?: WelcomeTable,
 ): Promise<OnboardingBoard> {
   requireAgent(store, agent);
   const pending = installing.get(store);
@@ -148,7 +225,7 @@ export async function installOnboardingBoard(
     return pending.result;
   }
 
-  const install = createBoard(store, agent, title, steps, welcome);
+  const install = createBoard(store, agent, title, steps);
   installing.set(store, { agent, result: install });
 
   try {
@@ -163,21 +240,11 @@ async function createBoard(
   agent: string,
   title: string,
   steps: readonly OnboardingTask[],
-  welcome?: WelcomeTable,
 ) {
   const existing = await findOnboardingBoard(store, agent);
   if (existing) return existing;
-  const home = await privateDrive(store, agent);
-  const target = welcome ? await store.getResource(welcome.drive) : home;
-  if (
-    welcome &&
-    (!isUnsharedDrive(target, agent) ||
-      !same(home.get(preferencesSchema.properties.welcomeDrive), welcome.drive))
-  )
-    throw new Error('The welcome drive is no longer private.');
-  const drive = target.subject;
-  const tableSubject =
-    welcome?.table ?? (await createPrivateBoard(store, drive, title));
+  const { subject: drive } = await privateDrive(store, agent);
+  const tableSubject = await createPrivateBoard(store, drive, title);
   const table = await store.getResource(tableSubject);
   if (!isPrivate(table, agent) || !same(table.get(parent), drive))
     throw new Error('The getting started board is no longer private.');
@@ -187,10 +254,7 @@ async function createBoard(
 
   const checkTarget = () => {
     requireAgent(store, agent);
-    if (
-      (welcome && !isUnsharedDrive(target, agent)) ||
-      !isPrivate(table, agent)
-    )
+    if (!isPrivate(table, agent))
       throw new Error('The getting started board is no longer private.');
   };
 
@@ -213,9 +277,6 @@ async function createBoard(
         [localId]: key,
         [name]: step.title,
         [body]: step.description,
-        ...(step.id === 'edit' && welcome
-          ? { [dataBrowser.properties.about]: welcome.document }
-          : {}),
         [assignees]: [agent],
         [status]: [taskSchema.tags.Todo],
         [commits.properties.createdAt]: Date.now(),
@@ -229,9 +290,9 @@ async function createBoard(
   // Publish the stable lookup key last. A retry of an interrupted install
   // resumes the table template and skips rows already saved.
   checkTarget();
-  await table.set(localId, welcome ? WELCOME_TASKS_ID : ONBOARDING_BOARD_ID);
+  await table.set(localId, ONBOARDING_BOARD_ID);
   await table.save();
-  const board = { table: tableSubject, rows };
+  const board = { table: tableSubject, rows, inDocument: false };
   await syncOnboardingBoard(store, agent, board, steps);
 
   return board;
@@ -267,7 +328,7 @@ async function createPrivateBoard(store: Store, drive: string, title: string) {
 export async function syncOnboardingBoard(
   store: Store,
   agent: string,
-  board: OnboardingBoard,
+  board: Pick<OnboardingBoard, 'table' | 'rows'>,
   steps: readonly Pick<OnboardingTask, 'id' | 'done'>[],
 ): Promise<void> {
   const home = await privateDrive(store, agent);

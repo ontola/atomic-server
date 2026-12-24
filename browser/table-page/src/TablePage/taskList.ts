@@ -1,13 +1,12 @@
 import {
   taskSchema,
   type JSONValue,
-  type PropVal,
+  type Property,
   type Resource,
 } from '@tomic/react';
-import { isCalendarDate } from '@tomic/ui/helpers/dates/isCalendarDate';
 import { readRowDefaults } from './rowDefaults.js';
 
-const { status, assignees, dueDate, repeat } = taskSchema.properties;
+const { status, assignees, repeat } = taskSchema.properties;
 
 /** Match the shared properties, regardless of tab, column title or visibility. */
 export function hasTaskColumns(
@@ -21,39 +20,25 @@ export function hasTaskColumns(
 }
 
 /**
- * New tasks inherit an exact status or date filter. Never turn arbitrary
- * predicates into writes (in particular, assigning someone via a filter).
- * The table's own defaults still apply underneath, as in Kanban and Calendar.
+ * What a task added to a task list starts with: Todo, unless the table has its
+ * own default status, and assigned to the viewer. The view's filters win over
+ * both, so a list filtered on Polle makes tasks for Polle.
  */
 export function taskListPresets(
   table: Resource,
-  filters: readonly PropVal[],
-  hasStatus = true,
+  filterValues: Record<string, JSONValue>,
+  columns: readonly Property[],
+  viewer: string | undefined,
 ): Record<string, JSONValue> {
   const presets: Record<string, JSONValue> = {};
 
-  if (hasStatus && !readRowDefaults(table)[status])
+  if (
+    columns.some(column => column.subject === status) &&
+    !readRowDefaults(table)[status]
+  )
     presets[status] = [taskSchema.tags.Todo];
 
-  for (const { property, operator, value } of filters) {
-    if (!value || (operator && operator !== 'eq')) continue;
+  if (viewer) presets[assignees] = [viewer];
 
-    if (
-      hasStatus &&
-      property === status &&
-      Object.values(taskSchema.tags).some(tag => tag === value)
-    ) {
-      presets[status] = [value];
-    }
-
-    if (
-      property === repeat &&
-      Object.values(taskSchema.intervals).some(tag => tag === value)
-    )
-      presets[repeat] = [value];
-
-    if (property === dueDate && isCalendarDate(value)) presets[dueDate] = value;
-  }
-
-  return presets;
+  return { ...presets, ...filterValues };
 }

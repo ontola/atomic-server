@@ -102,7 +102,7 @@ describe('createAssignedTask', () => {
         drive: 'drive',
         agent: 'me',
         name: 'Write report',
-        dueDate,
+        schedule: { due: dueDate },
         addToOntology: vi.fn(),
       });
 

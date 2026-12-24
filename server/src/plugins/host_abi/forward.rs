@@ -79,10 +79,10 @@ impl CallForwarder for IrohForwarder {
     fn forward<'a>(&'a self, db: &'a Db, request: &'a CallRequest) -> Forwarded<'a> {
         Box::pin(async move {
             let endpoint = match &self.endpoint {
-                Some(endpoint) => endpoint,
+                Some(endpoint) => endpoint.clone(),
                 None => atomic_lib::sync::peer::endpoint()?,
             };
-            call_known_peers_using(endpoint, db, request).await
+            call_known_peers_using(&endpoint, db, request).await
         })
     }
 }

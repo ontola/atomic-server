@@ -12,7 +12,11 @@ import { serverURLStorage } from './helpers/serverURLStorage';
 import { driveStorage } from './helpers/driveStorage';
 import { restoredDrive } from './helpers/homeDrive';
 import { embeddedNodeFetch } from './helpers/embeddedNodeFetch';
-import { getLocalServerOrigin, isRunningInTauri } from './helpers/tauri';
+import {
+  getAppServerUrl,
+  getLocalServerOrigin,
+  isRunningInTauri,
+} from './helpers/tauri';
 import {
   isOriginWithoutNode,
   originMayLackNode,
@@ -50,9 +54,7 @@ import { PerformanceProfiler, attachStoreToProfiler } from './helpers/profiler';
  *   server (e.g. `http://localhost:9883`). This is the only "dev edge case" —
  *   no hardcoded vite port lives in the app anymore.
  */
-const defaultServerUrl = isRunningInTauri()
-  ? getLocalServerOrigin()
-  : (import.meta.env.VITE_ATOMIC_SERVER_URL ?? window.location.origin);
+const defaultServerUrl = getAppServerUrl();
 
 // `?server=` on the entry URL (set by drive links once the app is served
 // from a fixed shared origin instead of the hosting node's own domain — see

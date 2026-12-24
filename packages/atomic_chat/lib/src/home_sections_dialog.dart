@@ -76,7 +76,7 @@ class _HomeSectionsBodyState extends State<_HomeSectionsBody> {
           child: Row(children: [
             const SizedBox(width: 16),
             Expanded(
-              child: Text('Home sections',
+              child: Text(tOf(context)('Menu sections'),
                   style: TextStyle(
                       color: c.textPrimary,
                       fontSize: 18,

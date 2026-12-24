@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { FaPlus } from 'react-icons/fa6';
 import { styled } from 'styled-components';
 import { Button } from '@tomic/ui/components/Button';
@@ -14,8 +14,9 @@ import {
 } from '@tomic/ui/helpers/dates/calendarDate';
 import { addDays, weekOffset } from '@tomic/ui/helpers/dates/calendarGrid';
 import { type DueGroup, formatDueDate } from '../../helpers/tasks/myTasks';
-import { DueDateChip } from '../DueDateChip';
-import { TaskAction } from './TaskSchedule';
+import type { TaskScheduleDraft } from '@tomic/lib';
+import type { CreateTask } from './QuickTask';
+import { DraftSchedule, TaskAction } from './TaskSchedule';
 
 /** Match the local, Monday-to-Sunday groups in My tasks. */
 function presetDate(group: DueGroup, today: string): string | undefined {
@@ -40,7 +41,7 @@ interface Props {
   group: DueGroup;
   today: string;
   placeholder?: string;
-  onCreate: (title: string, dueDate?: string) => Promise<void | boolean>;
+  onCreate: CreateTask;
 }
 
 export function TaskGroupCreate({
@@ -55,20 +56,27 @@ export function TaskGroupCreate({
     : 'Add task without a due date';
   const [open, setOpen] = useState(false);
   const [title, setTitle] = useState('');
-  const [due, setDue] = useState(preset);
+  const start: TaskScheduleDraft = { due: preset ?? null };
+  const [draft, setDraft] = useState(start);
+  const input = useRef<HTMLInputElement>(null);
   const [saving, setSaving] = useState(false);
   const [failed, setFailed] = useState(false);
 
   return (
-    <Popover
+    <Surface
       open={open}
       aria-label={label}
+      onEscapeKeyDown={event => {
+        // Closes only the menu or date field inside.
+        if ((event.target as Element).closest('[role=menu], [type=date]'))
+          event.preventDefault();
+      }}
       onOpenChange={next => {
         if (saving) return;
 
         if (next) {
           setTitle('');
-          setDue(preset);
+          setDraft(start);
           setFailed(false);
         }
 
@@ -95,13 +103,14 @@ export function TaskGroupCreate({
           if (!name || saving) return;
           setFailed(false);
           setSaving(true);
-          const result = await onCreate(name, due).catch(() => false);
+          const result = await onCreate(name, draft).catch(() => false);
           setSaving(false);
-          if (result === false) setFailed(true);
-          else setOpen(false);
+          if (result) setOpen(false);
+          else setFailed(true);
         }}
       >
         <Input
+          ref={input}
           aria-label='New task'
           placeholder={placeholder ?? 'New task'}
           autoComplete='off'
@@ -116,8 +125,17 @@ export function TaskGroupCreate({
           </InlineErrMessage>
         )}
         <Row center wrapItems justify='space-between' gap='0.5rem'>
-          <DueDateChip value={due} onChange={saving ? undefined : setDue} />
-          <Row gap='0.5rem'>
+          <div inert={saving}>
+            <DraftSchedule
+              today={today}
+              draft={draft}
+              onChange={(next = start) => {
+                setDraft(next);
+                requestAnimationFrame(() => input.current?.focus());
+              }}
+            />
+          </div>
+          <Buttons gap='0.5rem'>
             <Button subtle disabled={saving} onClick={() => setOpen(false)}>
               Cancel
             </Button>
@@ -128,12 +146,21 @@ export function TaskGroupCreate({
             >
               Add
             </Button>
-          </Row>
+          </Buttons>
         </Row>
       </Form>
-    </Popover>
+    </Surface>
   );
 }
+
+// Below the menu of the schedule, which opens outside the popover.
+const Surface = styled(Popover)`
+  z-index: ${p => p.theme.zIndex.dialog};
+`;
+
+const Buttons = styled(Row)`
+  margin-inline-start: auto;
+`;
 
 const Form = styled.form`
   display: grid;

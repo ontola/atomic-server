@@ -1218,7 +1218,8 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
         _attachedText[a.subject] = text;
       }
       if (text.length > _maxItemChars) text = text.substring(0, _maxItemChars);
-      parts.add('${a.title} (${a.className})\n$text');
+      final kind = classLabel(a.className);
+      parts.add('${a.title}${kind.isEmpty ? '' : ' ($kind)'}\n$text');
     }
     if (parts.isEmpty) return null;
     final all = 'The user attached these resources as context:\n\n'
@@ -1858,7 +1859,14 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
   void _noLongerNew() {
     if (!mounted) return;
     final route = ModalRoute.of(context);
-    if (route != null) ShellScope.maybeOf(context)?.setKind(route, null);
+    final shell = ShellScope.maybeOf(context);
+    if (route == null || shell == null) return;
+    shell.setKind(route, null);
+    final chat = _chat;
+    if (chat != null) {
+      shell.reopenAs(
+          route, ChatScreen(api: widget.api, subject: chat, title: _title));
+    }
   }
 
   String get _headerTitle => _title.isEmpty

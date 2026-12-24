@@ -686,6 +686,31 @@ void main() {
       expect(pool.attached, isNull);
     });
 
+    testWidgets(
+        'a menu-only page ends above the keyboard, and its dialogs '
+        'start below the status bar', (tester) async {
+      tester.view
+        ..devicePixelRatio = 1
+        ..physicalSize = const Size(360, 740)
+        ..padding = const FakeViewPadding(top: 24);
+      addTearDown(tester.view.reset);
+      await openWithSpare(tester,
+          menuAnchor: const Rect.fromLTWH(10, 10, 20, 20));
+      await tester.pump(const Duration(milliseconds: 200));
+      final page = find.ancestor(
+          of: find.text('warm page'), matching: find.byType(Center));
+      expect(tester.getRect(page), const Rect.fromLTWH(0, 0, 360, 740));
+      expect(
+          pages.first.scripts
+              .any((s) => s.contains('"--safe-area-top","24.0px"')),
+          isTrue);
+
+      tester.view.viewInsets = const FakeViewPadding(bottom: 300);
+      await tester.pump();
+      expect(tester.getRect(page), const Rect.fromLTWH(0, 0, 360, 440));
+      await closeAll(tester);
+    });
+
     testWidgets('a menu-only page is not reused', (tester) async {
       await openWithSpare(tester,
           menuAnchor: const Rect.fromLTWH(10, 10, 20, 20));

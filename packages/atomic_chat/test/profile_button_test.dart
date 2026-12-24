@@ -42,6 +42,18 @@ void main() {
     expect(find.byType(ProfileAvatar), findsNothing);
   });
 
+  testWidgets('an identity without a name: a person in the circle',
+      (tester) async {
+    _size(tester, const Size(360, 800));
+    await tester.pumpWidget(_shell(_Api(const ProfileIdentity())));
+    await tester.pump();
+    await tester.pump();
+    expect(
+        find.descendant(
+            of: find.byType(ProfileAvatar), matching: find.byIcon(Icons.person)),
+        findsOneWidget);
+  });
+
   testWidgets('a wide phone bar: avatar initial and the name', (tester) async {
     // Next to the pages (600 dp and up) every slot is the same: no name.
     _size(tester, const Size(560, 900));

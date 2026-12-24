@@ -98,16 +98,147 @@ void main() {
     ResourceView.serverFactory = () async => throw 'no server in a test';
   });
 
-  testWidgets('the first button is a menu, marked on the home', (tester) async {
+  testWidgets('the first button is the menu, marked on the home',
+      (tester) async {
     await tester.pumpWidget(
         _shell(_BarApi(), profile: (_) => const Scaffold(body: Text('Me'))));
     await tester.pumpAndSettle();
-    expect(find.byIcon(Icons.menu), findsOneWidget);
+    expect(
+        find.descendant(
+            of: find.byTooltip('Menu'), matching: find.byIcon(Icons.menu)),
+        findsOneWidget);
+    expect(find.byIcon(Icons.home), findsNothing);
     expect(_current('Menu'), isTrue);
     await tester.tap(find.byTooltip('Profile'));
     await tester.pump(const Duration(milliseconds: 600));
     expect(find.byIcon(Icons.menu), findsOneWidget);
     expect(_current('Menu'), isFalse);
+  });
+
+  group('the menu button goes back to the page it was tapped on', () {
+    setUp(() {
+      final view =
+          TestWidgetsFlutterBinding.instance.platformDispatcher.views.first;
+      view.devicePixelRatio = 1;
+      view.physicalSize = const Size(400, 800);
+      addTearDown(view.reset);
+    });
+
+    Future<void> menu(WidgetTester tester) async {
+      await tester.tap(find.byTooltip('Menu'));
+      await tester.pumpAndSettle();
+    }
+
+    int sections() =>
+        find.text(HomeSection.values.last.title).evaluate().length;
+
+    void open(WidgetTester tester, String subject) => _controller(tester)
+        .openDetail<void>((_) => Scaffold(body: Text('page $subject')),
+            subject: subject);
+
+    testWidgets('there and back, as often as asked', (tester) async {
+      await tester.pumpWidget(_shell(_BarApi()));
+      await tester.pumpAndSettle();
+      open(tester, 'a');
+      await tester.pumpAndSettle();
+      for (var i = 0; i < 2; i++) {
+        await menu(tester);
+        expect(_controller(tester).atHome, isTrue);
+        expect(find.text('page a'), findsNothing);
+        await menu(tester);
+        expect(find.text('page a'), findsOneWidget);
+        expect(_controller(tester).selected.value, 'a');
+      }
+    });
+
+    testWidgets('not to a page left with back', (tester) async {
+      await tester.pumpWidget(_shell(_BarApi()));
+      await tester.pumpAndSettle();
+      final before = sections();
+      open(tester, 'a');
+      await tester.pumpAndSettle();
+      await tester.binding.handlePopRoute();
+      await tester.pumpAndSettle();
+      expect(_controller(tester).canReopen, isFalse);
+      await menu(tester);
+      expect(sections(), before + 1, reason: 'the sections, as before');
+    });
+
+    testWidgets('not after a drive switch', (tester) async {
+      await tester.pumpWidget(_shell(_BarApi()));
+      await tester.pumpAndSettle();
+      open(tester, 'a');
+      await tester.pumpAndSettle();
+      await menu(tester);
+      expect(_controller(tester).canReopen, isTrue);
+      _controller(tester).drive.value = 'did:ad:work';
+      expect(_controller(tester).canReopen, isFalse);
+    });
+
+    testWidgets('a page built from one that is gone too', (tester) async {
+      await tester.pumpWidget(_shell(_BarApi()));
+      await tester.pumpAndSettle();
+      open(tester, 'a');
+      await tester.pumpAndSettle();
+      var alive = true;
+      _controller(tester).navigatorKey.currentState!.push(SlideBackRoute<void>(
+          builder: (_) => alive
+              ? const Scaffold(body: Text('page b'))
+              : throw 'the page below is gone'));
+      await tester.pumpAndSettle();
+      alive = false;
+      await menu(tester);
+      await menu(tester);
+      expect(find.text('page b'), findsOneWidget);
+    });
+
+    testWidgets('the search with its text, the profile through its opener',
+        (tester) async {
+      await tester.pumpWidget(
+          _shell(_BarApi(), profile: (_) => const Scaffold(body: Text('Me'))));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byTooltip('Search'));
+      await tester.pumpAndSettle();
+      await tester.enterText(find.byType(TextField), 'plan');
+      await tester.pumpAndSettle();
+      await menu(tester);
+      expect(find.byType(SearchScreen), findsNothing);
+      await menu(tester);
+      expect(tester.widget<TextField>(find.byType(TextField)).controller!.text,
+          'plan');
+      await menu(tester);
+
+      await tester.tap(find.byTooltip('Profile'));
+      await tester.pumpAndSettle();
+      await menu(tester);
+      await menu(tester);
+      expect(_controller(tester).topKind, ShellPage.profile);
+      expect(_current('Profile'), isTrue);
+    });
+
+    testWidgets('a new chat that was written in is the chat itself',
+        (tester) async {
+      await tester.pumpWidget(_shell(_BarApi()));
+      await tester.pumpAndSettle();
+      final shell = _controller(tester);
+      shell.openPage<void>(
+          ShellPage.newChat, (_) => const Scaffold(body: Text('new chat')));
+      await tester.pumpAndSettle();
+      // Written in, not saved yet: an empty new chat would lose it.
+      final route = shell.top!;
+      shell.setKind(route, null);
+      await menu(tester);
+      expect(shell.canReopen, isFalse);
+
+      shell.openPage<void>(
+          ShellPage.newChat, (_) => const Scaffold(body: Text('new chat')));
+      await tester.pumpAndSettle();
+      shell.setKind(shell.top!, null);
+      shell.reopenAs(shell.top!, const Scaffold(body: Text('the chat')));
+      await menu(tester);
+      await menu(tester);
+      expect(find.text('the chat'), findsOneWidget);
+    });
   });
 
   testWidgets('Menu works while the drive list fills the sidebar',
@@ -127,7 +258,8 @@ void main() {
     expect(_controller(tester).driveSwitcher.value, isFalse);
   });
 
-  testWidgets('on the home a tap on Menu opens the sections, as a hold does',
+  testWidgets(
+      'in the menu, with no page to go back to, a tap opens the sections',
       (tester) async {
     await tester.pumpWidget(_shell(_BarApi()));
     await tester.pumpAndSettle();
