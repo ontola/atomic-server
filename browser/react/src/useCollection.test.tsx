@@ -1,5 +1,12 @@
 import { act, renderHook, waitFor } from '@testing-library/react';
-import { Store, collections, core, type ClientDbWorker } from '@tomic/lib';
+import {
+  Store,
+  collections,
+  commits,
+  core,
+  type ClientDbWorker,
+} from '@tomic/lib';
+import { LoroDoc } from 'loro-crdt';
 import { createElement, type ReactNode } from 'react';
 import { describe, expect, it, vi } from 'vitest';
 import { StoreContext } from './hooks.js';
@@ -14,6 +21,16 @@ const query = {
   property: 'https://atomicdata.dev/properties/isA',
   value: 'https://atomicdata.dev/classes/Notification',
 };
+
+/** The Loro history the server sends along with a nested member. */
+function childHistory(name: string, parent: string): string {
+  const doc = new LoroDoc();
+  doc.getMap('properties').set(core.properties.name, name);
+  doc.getMap('properties').set(core.properties.parent, parent);
+  doc.commit();
+
+  return btoa(String.fromCharCode(...doc.export({ mode: 'snapshot' })));
+}
 
 describe('useCollection', () => {
   it('clears the drive listing and reloads the same query on a new server', async () => {
@@ -42,6 +59,7 @@ describe('useCollection', () => {
           '@id': child,
           [core.properties.name]: child,
           [core.properties.parent]: drive,
+          [commits.properties.loroUpdate]: childHistory(child, drive),
         },
         {
           '@id': url.href,
