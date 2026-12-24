@@ -4245,10 +4245,11 @@ covers future and overdue dates, calendar boundaries and daylight saving.
 Subtasks. The round rules have the same cases in `task-routines.test.ts` and
 `host::tasks::routines`; `useAssignedTasks.test.ts` covers hiding them with a
 closed parent, `done.test.ts` stamping a stale tick again, `Subtasks.test.tsx`
-the list component, and `host::tasks` the output, creation, ticking and
-`check_off`. `subtasks.spec.ts` runs on an unhosted drive: adding with Enter,
+the list component, and `host::tasks` the output, creation, ticking,
+`check_off`, snoozing and skipping one of yours. `my_tasks_section_test.dart`
+covers the phone's count and its touch target. `subtasks.spec.ts` runs on an unhosted drive: adding with Enter,
 reordering by keyboard and mouse, the count on the board, the own row, unfolding
-in My tasks, closing and reopening the task, trash and deletion; and a weekly
+in My tasks, its place on a phone's line, closing and reopening the task, trash and deletion; and a weekly
 task whose subtasks open again in the next week (by ageing the stored data).
 Not covered in a browser: a read-only visitor, touch dragging and the count in
 the table grid.

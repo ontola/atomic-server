@@ -1110,7 +1110,7 @@ class _ChatsScreenState extends State<ChatsScreen> {
 
   /// Checking the box completes a task. Tapping the title opens its resource
   /// (a message opens what it belongs to) with the task's bar above it. The
-  /// chevron unfolds its subtasks below it.
+  /// count of its subtasks unfolds them below it.
   Widget _taskRow(TaskItem task) => Builder(
       key: ValueKey('task-with-subtasks-${task.subject}'),
       builder: (context) {
@@ -1126,6 +1126,9 @@ class _ChatsScreenState extends State<ChatsScreen> {
             )
         ];
         final open = subtasks.isNotEmpty && _unfolded.contains(task.subject);
+        void toggle() => setState(() => open
+            ? _unfolded.remove(task.subject)
+            : _unfolded.add(task.subject));
         final details = taskDetails(context, task, subtasks: subtasks);
         final timerButton = TaskTimerButton(
           key: ValueKey('task-timer-${task.subject}'),
@@ -1133,63 +1136,69 @@ class _ChatsScreenState extends State<ChatsScreen> {
           title: title,
           onPressed: _timing ? null : () => _toggleTimer(task),
         );
-        final row = ResourceRow(
-          key: ValueKey('task-${task.subject}'),
-          // The task, not what it opens: two comments on one document are
-          // two rows.
-          subject: task.subject,
-          leadingAction: Tooltip(
-            message: t('Mark done'),
-            child: CheckboxTheme(
-              data: atomicCheckboxTheme(Theme.of(context), task: true),
-              child: Checkbox(
-                key: ValueKey('task-done-${task.subject}'),
-                semanticLabel: '${t('Mark done')} $title',
-                value: _completing.contains(task.subject),
-                onChanged: (_) => _markTaskDone(task),
-              ),
-            ),
-          ),
-          title: title,
-          detail: details.isEmpty ? null : details.join(' · '),
-          detailWidget: details.isEmpty
-              ? null
-              : taskDetailLine(details,
-                  project: task.parentName,
-                  counter: subtasks.isEmpty
-                      ? null
-                      : SubtaskCounter(subtasks: subtasks)),
-          // The one-line rows of a desktop sidebar have the timer alone, as
-          // the web's sidebar.
-          trailing: SidebarMetrics.of(context).compact
-              ? Row(mainAxisSize: MainAxisSize.min, children: [
-                  if (subtasks.isNotEmpty)
-                    _subtaskToggle(context, task, title, open),
-                  timerButton,
-                ])
-              : Row(mainAxisSize: MainAxisSize.min, children: [
-                  if (subtasks.isNotEmpty)
-                    _subtaskToggle(context, task, title, open),
-                  IconButton(
-                    key: ValueKey('task-reassign-${task.subject}'),
-                    tooltip: t('Reassign'),
-                    padding: const EdgeInsetsDirectional.only(end: 6),
-                    alignment: AlignmentDirectional.centerEnd,
-                    constraints: const BoxConstraints.tightFor(
-                        width: 40, height: kMinInteractiveDimension),
-                    style: IconButton.styleFrom(
-                        tapTargetSize: MaterialTapTargetSize.shrinkWrap),
-                    icon: ReassignIcon(
-                        color: context.appColors.textSecondary,
-                        label: '${t('Reassign')} $title'),
-                    onPressed: _completing.contains(task.subject)
-                        ? null
-                        : () => _reassign(task),
+        // A desktop sidebar has no detail line: a chevron unfolds there.
+        final compact = SidebarMetrics.of(context).compact;
+        Widget rowWith(Widget? count) => ResourceRow(
+              key: ValueKey('task-${task.subject}'),
+              // The task, not what it opens: two comments on one document are
+              // two rows.
+              subject: task.subject,
+              leadingAction: Tooltip(
+                message: t('Mark done'),
+                child: CheckboxTheme(
+                  data: atomicCheckboxTheme(Theme.of(context), task: true),
+                  child: Checkbox(
+                    key: ValueKey('task-done-${task.subject}'),
+                    semanticLabel: '${t('Mark done')} $title',
+                    value: _completing.contains(task.subject),
+                    onChanged: (_) => _markTaskDone(task),
                   ),
-                  timerButton,
-                ]),
-          onTap: () => _openTaskRow(task),
-        );
+                ),
+              ),
+              title: title,
+              detail: details.isEmpty ? null : details.join(' · '),
+              detailWidget: details.isEmpty
+                  ? null
+                  : taskDetailLine(details,
+                      project: task.parentName, count: count),
+              // The one-line rows of a desktop sidebar have the timer alone, as
+              // the web's sidebar.
+              trailing: compact
+                  ? Row(mainAxisSize: MainAxisSize.min, children: [
+                      if (subtasks.isNotEmpty)
+                        _subtaskChevron(context, task, title, open, toggle),
+                      timerButton,
+                    ])
+                  : Row(mainAxisSize: MainAxisSize.min, children: [
+                      IconButton(
+                        key: ValueKey('task-reassign-${task.subject}'),
+                        tooltip: t('Reassign'),
+                        padding: const EdgeInsetsDirectional.only(end: 6),
+                        alignment: AlignmentDirectional.centerEnd,
+                        constraints: const BoxConstraints.tightFor(
+                            width: 40, height: kMinInteractiveDimension),
+                        style: IconButton.styleFrom(
+                            tapTargetSize: MaterialTapTargetSize.shrinkWrap),
+                        icon: ReassignIcon(
+                            color: context.appColors.textSecondary,
+                            label: '${t('Reassign')} $title'),
+                        onPressed: _completing.contains(task.subject)
+                            ? null
+                            : () => _reassign(task),
+                      ),
+                      timerButton,
+                    ]),
+              onTap: () => _openTaskRow(task),
+            );
+        final row = subtasks.isEmpty || compact
+            ? rowWith(null)
+            : SubtaskUnfold(
+                subject: task.subject,
+                title: title,
+                subtasks: subtasks,
+                open: open,
+                onToggle: toggle,
+                row: rowWith);
         // Not a practice task, nor a timed one that is not mine.
         final fixed = task.onboarding != null ||
             !_assigned.any((t) => t.subject == task.subject);
@@ -1214,15 +1223,12 @@ class _ChatsScreenState extends State<ChatsScreen> {
         ]);
       });
 
-  /// The chevron of the drive tree, as a full touch target. [context] is the
-  /// row's: this screen's own is above the sidebar's metrics.
-  Widget _subtaskToggle(
-      BuildContext context, TaskItem task, String title, bool open) {
+  /// The chevron of the drive tree. [context] is the row's: this screen's own
+  /// is above the sidebar's metrics.
+  Widget _subtaskChevron(BuildContext context, TaskItem task, String title,
+      bool open, VoidCallback toggle) {
     final m = SidebarMetrics.of(context);
-    final size = m.compact ? m.chevronSlot : kMinInteractiveDimension;
     final label = tOf(context)('Subtasks');
-    void toggle() => setState(() =>
-        open ? _unfolded.remove(task.subject) : _unfolded.add(task.subject));
     return Semantics(
       button: true,
       expanded: open,
@@ -1234,7 +1240,8 @@ class _ChatsScreenState extends State<ChatsScreen> {
         mouseCursor: WidgetStateMouseCursor.clickable,
         tooltip: label,
         padding: EdgeInsets.zero,
-        constraints: BoxConstraints.tightFor(width: size, height: size),
+        constraints: BoxConstraints.tightFor(
+            width: m.chevronSlot, height: m.chevronSlot),
         style: IconButton.styleFrom(
             tapTargetSize: MaterialTapTargetSize.shrinkWrap),
         icon: AnimatedRotation(

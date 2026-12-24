@@ -163,6 +163,25 @@ test.describe('Subtasks', () => {
       main.getByRole('button', { name: '2 of 3 subtasks done' }),
     ).toBeVisible();
 
+    // On a phone it stands between the project and the date, on their line.
+    const size = page.viewportSize()!;
+    await page.setViewportSize({ width: 360, height: 760 });
+    await expect.poll(() => main.evaluate(el => el.clientWidth)).toBe(360);
+    const counted = rows.filter({ has: page.getByTestId('subtask-count') });
+    const [project, progress, due] = await Promise.all(
+      [
+        counted.getByRole('link', { name: 'Project tasks' }),
+        counted.getByTestId('subtask-count'),
+        counted.getByRole('button', {
+          name: `Set due date for ${parentTitle}`,
+        }),
+      ].map(async part => (await part.boundingBox())!),
+    );
+    expect(progress.x).toBeGreaterThan(project.x + project.width);
+    expect(due.x).toBeGreaterThan(progress.x + progress.width);
+    expect(Math.abs(progress.y - due.y)).toBeLessThan(3);
+    await page.setViewportSize(size);
+
     // Closing the task takes its open subtask off the list, as not done.
     const checkbox = (name: string) =>
       rows.getByRole('checkbox', { name, exact: true });

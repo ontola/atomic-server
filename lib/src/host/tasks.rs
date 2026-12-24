@@ -702,7 +702,11 @@ pub async fn add_task_details(
             }
             assignees.extend(people[&agent].clone());
         }
-        let closed = is_closed(&resource, progress.as_ref(), clock);
+        let mut closed = is_closed(&resource, progress.as_ref(), clock);
+        if closed {
+            let parent = parent_task(store, &resource).await;
+            closed = tick_counts(&resource, parent.as_ref(), &me, clock);
+        }
         row["task"] = json!({
             "done": progress.as_ref().map_or(closed, |p| p.done()),
             "due": if closed { String::new() } else { due_of(&resource, progress.as_ref(), clock) },
@@ -810,7 +814,8 @@ pub async fn undo_skip(
 /// Moves the shared due date of an open task from `from` to `to` ("" is no
 /// date), as `setDueDate` on the web. Returns false and writes nothing when
 /// the date is no longer `from`: someone moved it since, or this was applied
-/// before. A repeating task has no date to move.
+/// before. A repeating task has no date to move. A subtask has a date of its
+/// own: its parent's stays.
 pub async fn snooze(
     node: &AtomicNode,
     pusher: &dyn LocalWritePusher,
@@ -827,8 +832,14 @@ pub async fn snooze(
     if from == to
         || due_key(&resource) != from
         || frequency(&resource).is_some()
-        || is_done(&resource, clock)
         || !is_assigned_to(&resource, &agent)
+        || (is_done(&resource, clock)
+            && tick_counts(
+                &resource,
+                parent_task(store, &resource).await.as_ref(),
+                &agent,
+                clock,
+            ))
     {
         return Ok(false);
     }
@@ -870,7 +881,9 @@ async fn late_check(
             }
     };
     let mine = |task: &Resource| is_assigned_to(task, &agent);
-    if refused || !(mine(&resource) || parent.as_ref().is_some_and(mine)) {
+    // A subtask of my task is mine to tick, but not to leave out.
+    let through_parent = !check.skip && parent.as_ref().is_some_and(mine);
+    if refused || !(mine(&resource) || through_parent) {
         return Ok(false);
     }
     write_done(node, pusher, resource, true, check, clock).await
@@ -2297,6 +2310,80 @@ mod tests {
                 .await
                 .unwrap()
         );
+    }
+
+    #[tokio::test]
+    async fn a_subtask_of_mine_is_put_off_without_its_parent() {
+        let d = Device::new().await;
+        let me = me(&d);
+        let (_, row) = board(&d).await;
+        let mine = || Value::ResourceArray(vec![me.as_str().into()]);
+        let weekly = || Value::ResourceArray(vec!["https://atomicdata.dev/task/v1/weekly".into()]);
+        let (wed, monday) = (day(2026, 12, 23) * DAY, day(2026, 12, 28) * DAY);
+        // Named as its parent: still a task of its own.
+        let sub = add(&d, &row, "Prepare the holiday", 1_000).await.unwrap();
+        edit(&d, &sub, ASSIGNEES, mine()).await;
+        edit(&d, &row, DUE_DATE, Value::Date("2026-12-30".into())).await;
+        let snooze = |from: &'static str, to: &'static str, now: i64| {
+            snooze(&d.node, &NoPush, &sub, from, to, at(now))
+        };
+        let due = |subject: &str| {
+            let (d, subject) = (&d, subject.to_string());
+            async move { due_key(&read(d, &subject).await) }
+        };
+
+        assert!(snooze("", "2026-12-24", wed).await.unwrap());
+        assert_eq!(due(&sub).await, "2026-12-24");
+        assert_eq!(due(&row).await, "2026-12-30");
+        let list = my_tasks(&d.store, &me, at(wed)).await.unwrap();
+        assert_eq!(list.len(), 2);
+        assert_eq!(list[0]["subject"], sub);
+        // There is no period to leave out, and its parent's is not touched.
+        assert!(!skip(&d.node, &NoPush, &sub, "tap", wed, at(wed))
+            .await
+            .unwrap());
+
+        // Ticked in this round of a repeating parent it is done, in the next
+        // one it is open and can be put off again.
+        edit(&d, &row, REPEAT, weekly()).await;
+        set_done(&d.node, &NoPush, &sub, true, at(wed))
+            .await
+            .unwrap();
+        let shown = |now: i64| {
+            let (store, sub) = (d.store.clone(), sub.clone());
+            async move {
+                let mut rows = vec![json!({ "subject": sub })];
+                add_task_details(&store, &AgentProfiles::none(), &mut rows, at(now)).await;
+                rows.remove(0)["task"].clone()
+            }
+        };
+        assert_eq!(shown(wed).await["done"], true);
+        assert!(!snooze("2026-12-24", "2026-12-25", wed + 1).await.unwrap());
+        assert_eq!(shown(monday).await["done"], false);
+        assert_eq!(shown(monday).await["due"], "2026-12-24");
+        assert!(snooze("2026-12-24", "2026-12-29", monday).await.unwrap());
+
+        // One that repeats itself has a period of its own.
+        edit(&d, &sub, REPEAT, weekly()).await;
+        let open = |now: i64| {
+            let (store, me) = (d.store.clone(), me.clone());
+            async move { my_tasks(&store, &me, at(now)).await.unwrap().len() }
+        };
+        assert_eq!(open(monday).await, 2);
+        assert!(skip(&d.node, &NoPush, &sub, "tap", monday, at(monday))
+            .await
+            .unwrap());
+        assert_eq!(open(monday).await, 1);
+        assert!(read(&d, &row).await.get(routines::LOG).is_err());
+        assert!(undo_skip(&d.node, &NoPush, &sub, "tap", at(monday))
+            .await
+            .unwrap());
+        assert_eq!(open(monday).await, 2);
+        // Somebody else's is not mine to skip, although its parent is mine.
+        edit(&d, &sub, ASSIGNEES, Value::ResourceArray(vec![])).await;
+        assert!(!skip(&d.node, &NoPush, &sub, "other", monday, at(monday))
+            .await
+            .unwrap());
     }
 
     async fn log(d: &Device, key: &Subject) -> Vec<Json> {

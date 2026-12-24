@@ -1,9 +1,8 @@
-import { isTaskRow } from '@tomic/lib';
+import { isSubtask, isTaskRow, subtaskIsDone } from '@tomic/lib';
 import {
   core,
   currentRoutine,
   server,
-  taskIsDone,
   taskSchema,
   useCurrentAgent,
   useResources,
@@ -41,17 +40,19 @@ export function useTaskDetails(subjects: string[]): Map<string, TaskDetails> {
   const classes = useResources([
     ...new Set([...resources.values()].map(classOf).filter(Boolean)),
   ]);
-  const tasks = [...resources].filter(([, resource]) => {
+
+  const columnsOf = (resource: Resource) => {
     const schema = classes.get(classOf(resource));
 
-    return isTaskRow(
-      [
-        ...list(schema, core.properties.requires),
-        ...list(schema, core.properties.recommends),
-      ],
-      resource.get(properties.status),
-    );
-  });
+    return [
+      ...list(schema, core.properties.requires),
+      ...list(schema, core.properties.recommends),
+    ];
+  };
+
+  const tasks = [...resources].filter(([, resource]) =>
+    isTaskRow(columnsOf(resource), resource.get(properties.status)),
+  );
   const related = useResources([
     ...new Set(
       tasks.flatMap(([, task]) => [
@@ -63,9 +64,20 @@ export function useTaskDetails(subjects: string[]): Map<string, TaskDetails> {
 
   return new Map(
     tasks.map(([subject, task]) => {
-      const done = taskIsDone(task, today, agent?.subject);
       const routine = currentRoutine(task, today, agent?.subject);
       const parent = related.get(list(task, core.properties.parent)[0]);
+      // The tick of a subtask counts for one round of a repeating parent.
+      const round =
+        parent &&
+        isSubtask(
+          list(task, core.properties.isA),
+          list(parent, core.properties.isA),
+          columnsOf(task),
+          parent.get(properties.status),
+        )
+          ? currentRoutine(parent, today, agent?.subject)
+          : undefined;
+      const done = subtaskIsDone(task, round, today, agent?.subject);
       const due =
         !done &&
         !routine?.skipped &&

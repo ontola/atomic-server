@@ -597,11 +597,6 @@ function MyTaskRow({
       }
       meta={
         <>
-          <SubtaskCount
-            resource={resource}
-            expanded={unfolded}
-            onToggle={() => setUnfolded(!unfolded)}
-          />
           {table && <TaskAssignees resource={resource} label='Assignees' />}
           {hasSource && (
             <Source>
@@ -629,8 +624,13 @@ function MyTaskRow({
       }
       notice={notice}
       details={
-        me && (
-          <DueDetails>
+        <DueDetails>
+          <SubtaskCount
+            resource={resource}
+            expanded={unfolded}
+            onToggle={() => setUnfolded(!unfolded)}
+          />
+          {me && (
             <TaskDue
               resource={resource}
               me={me}
@@ -641,8 +641,8 @@ function MyTaskRow({
               due={due}
               repeat={plan?.rule}
             />
-          </DueDetails>
-        )
+          )}
+        </DueDetails>
       }
       actions={
         me && (
@@ -713,6 +713,11 @@ const DueDetails = styled.span`
 
   ${NARROW_TASK_ROW} {
     ${shortDueLabel}
+
+    /* It has no padding here to make up for. */
+    [data-testid='subtask-count'] {
+      margin-inline-start: 0;
+    }
 
     [data-check-ins='none'],
     [data-check-ins] svg {

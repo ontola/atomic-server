@@ -81,11 +81,11 @@ List<String> _details(BuildContext context, String parentName, String progress,
 
 /// [taskDetails] on one line: `Project tasks · 1/2 · Today`. When it does not
 /// fit, the [project] is cut off and the rest stays, up to [restShare] of the
-/// line. [counter] stands in for the count of the subtasks in [details].
+/// line. [count] stands in for that of the subtasks in [details].
 Widget taskDetailLine(List<String> details,
-    {required String project, Widget? counter, double restShare = 1}) {
+    {required String project, Widget? count, double restShare = 1}) {
   final named = project.isNotEmpty;
-  final rest = details.skip((named ? 1 : 0) + (counter == null ? 0 : 1));
+  final rest = details.skip((named ? 1 : 0) + (count == null ? 0 : 1));
   final tail = rest.map((s) => ' · $s').join();
   Text text(String s) =>
       Text(s, maxLines: 1, overflow: TextOverflow.ellipsis);
@@ -95,7 +95,7 @@ Widget taskDetailLine(List<String> details,
       ConstrainedBox(
         constraints:
             BoxConstraints(maxWidth: box.maxWidth * (named ? restShare : 1)),
-        child: counter == null
+        child: count == null
             ? text(named ? tail : details.join(' · '))
             : Text.rich(
                 TextSpan(children: [
@@ -103,7 +103,7 @@ Widget taskDetailLine(List<String> details,
                   WidgetSpan(
                       alignment: PlaceholderAlignment.middle,
                       // The span scales its child with the text already.
-                      child: MediaQuery.withNoTextScaling(child: counter)),
+                      child: MediaQuery.withNoTextScaling(child: count)),
                   if (tail.isNotEmpty) TextSpan(text: tail),
                 ]),
                 maxLines: 1,
@@ -113,27 +113,87 @@ Widget taskDetailLine(List<String> details,
   );
 }
 
-/// How many [subtasks] are done, after the icon the web has there: it keeps the
-/// count apart from a routine's own `1/2`.
-class SubtaskCounter extends StatelessWidget {
+/// The count of a task's [subtasks] in its detail line, and the button that
+/// unfolds them, as on the web. [row] builds the row of the task with the count
+/// it is given. The line is less high than a finger, so the button is laid over
+/// the row around the count.
+class SubtaskUnfold extends StatefulWidget {
+  final String subject;
+  final String title;
   final List<Subtask> subtasks;
+  final bool open;
+  final VoidCallback onToggle;
+  final Widget Function(Widget count) row;
 
-  const SubtaskCounter({super.key, required this.subtasks});
+  const SubtaskUnfold(
+      {super.key,
+      required this.subject,
+      required this.title,
+      required this.subtasks,
+      required this.open,
+      required this.onToggle,
+      required this.row});
 
   @override
-  Widget build(BuildContext context) => Semantics(
-        label: tOf(context)('{done} of {total} subtasks done', {
-          'done': subtasks.where((s) => s.done).length,
-          'total': subtasks.length
+  State<SubtaskUnfold> createState() => _SubtaskUnfoldState();
+}
+
+class _SubtaskUnfoldState extends State<SubtaskUnfold> {
+  final _count = LayerLink();
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.appColors;
+    final subtasks = widget.subtasks;
+    final label = tOf(context)('{done} of {total} subtasks done', {
+      'done': subtasks.where((s) => s.done).length,
+      'total': subtasks.length
+    });
+    final count = ExcludeSemantics(
+      child: CompositedTransformTarget(
+        link: _count,
+        child: Builder(builder: (context) {
+          final color =
+              widget.open ? c.main : DefaultTextStyle.of(context).style.color;
+          // An icon keeps it apart from a routine's own `1/2`.
+          return Row(mainAxisSize: MainAxisSize.min, children: [
+            Icon(Icons.checklist_rounded, size: 14, color: color),
+            const SizedBox(width: 3),
+            Text(subtaskCount(subtasks), style: TextStyle(color: color)),
+          ]);
         }),
-        excludeSemantics: true,
-        child: Row(mainAxisSize: MainAxisSize.min, children: [
-          Icon(Icons.checklist_rounded,
-              size: 14, color: DefaultTextStyle.of(context).style.color),
-          const SizedBox(width: 3),
-          Text(subtaskCount(subtasks)),
-        ]),
-      );
+      ),
+    );
+    return Stack(children: [
+      widget.row(count),
+      PositionedDirectional(
+        top: 0,
+        start: 0,
+        child: CompositedTransformFollower(
+          link: _count,
+          showWhenUnlinked: false,
+          targetAnchor: Alignment.center,
+          followerAnchor: Alignment.center,
+          // Down to the edge of the row, which leaves the title more room.
+          offset: const Offset(0, 1),
+          child: Semantics(
+            button: true,
+            expanded: widget.open,
+            label: '$label ${widget.title}',
+            onTap: widget.onToggle,
+            excludeSemantics: true,
+            child: InkResponse(
+              key: ValueKey('task-subtasks-${widget.subject}'),
+              onTap: widget.onToggle,
+              mouseCursor: SystemMouseCursors.click,
+              radius: 22,
+              child: const SizedBox(width: kMinInteractiveDimension, height: 44),
+            ),
+          ),
+        ),
+      ),
+    ]);
+  }
 }
 
 /// The web's `LuUserRoundPen` (lucide.dev, ISC), which Material Icons lacks.

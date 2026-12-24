@@ -349,9 +349,8 @@ void main() {
       await tester.pumpAndSettle();
       // Apart from the routine's own progress: by the icon and when read out.
       expect(
-          find.textContaining('1/2 · \uFFFC1 of 2 subtasks done',
-              findRichText: true),
-          findsWidgets);
+          find.textContaining(' · \uFFFC · 1/2', findRichText: true),
+          findsOneWidget);
       expect(
           find.descendant(
               of: find.byKey(const ValueKey('task-a')),
@@ -362,7 +361,9 @@ void main() {
       expect(
           tester.getSemantics(unfold),
           isSemantics(
-              label: 'Subtasks Task a', isButton: true, isExpanded: false));
+              label: '1 of 2 subtasks done Task a',
+              isButton: true,
+              isExpanded: false));
 
       await tester.tap(unfold);
       await tester.pumpAndSettle();
@@ -385,6 +386,67 @@ void main() {
       }
       expect(tester.takeException(), isNull);
       semantics.dispose();
+      await _done(tester);
+    });
+
+    testWidgets(
+        'at 360 px a task with subtasks keeps its title: the count unfolds '
+        'them, with no third button', (tester) async {
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = const Size(360, 780);
+      addTearDown(tester.view.reset);
+      await tester.pumpWidget(_shell(TasksApi([
+        task('a',
+            due: DateTime.now().toIso8601String().substring(0, 10),
+            parent: 'Renovation of the old office building',
+            subtasks: [sub('x', done: true), sub('y')]),
+        task('b'),
+      ])));
+      await tester.pumpAndSettle();
+      final row = find.byKey(const ValueKey('task-a'));
+      final target = tester.getRect(unfold);
+      expect(target.height, greaterThanOrEqualTo(44));
+      // Wholly on the row, clear of the box before it and the button after it.
+      expect(tester.getRect(row).contains(target.topLeft), isTrue);
+      expect(tester.getRect(row).bottom, greaterThanOrEqualTo(target.bottom));
+      expect(target.right,
+          lessThan(tester.getRect(find.byKey(const ValueKey('task-reassign-a'))).left));
+      expect(tester.getCenter(find.text('1/2')).dx,
+          inInclusiveRange(target.left, target.right));
+      // As wide as that of a task without subtasks, for 20 or more characters.
+      double room(String id) =>
+          tester.getRect(find.byKey(ValueKey('task-reassign-$id'))).left -
+          tester.getTopLeft(find.text('Task $id')).dx;
+      expect(room('a'), room('b'));
+      expect(room('a'), greaterThan(160));
+      // The edges of the target count, below and above the short line too.
+      for (final (at, shown) in [(0.05, 1), (0.95, 0)]) {
+        final target = tester.getRect(unfold);
+        await tester.tapAt(
+            Offset(target.center.dx, target.top + target.height * at));
+        await tester.pumpAndSettle();
+        expect(find.text('Sub x'), findsNWidgets(shown));
+      }
+      expect(find.byType(ResourceView), findsNothing);
+      expect(tester.takeException(), isNull);
+      await _done(tester);
+    });
+
+    testWidgets('a swipe puts off the task, not from one of its subtasks',
+        (tester) async {
+      final api = withSubtasks();
+      await tester.pumpWidget(_shell(api));
+      await tester.pumpAndSettle();
+      await tester.tap(unfold);
+      await tester.pumpAndSettle();
+      await tester.drag(find.text('Sub y'), const Offset(-600, 0));
+      await tester.pumpAndSettle();
+      expect(api.later, isEmpty);
+      await tester.drag(
+          find.byKey(const ValueKey('task-a')), const Offset(-600, 0));
+      await tester.pumpAndSettle();
+      expect(api.later, hasLength(1));
+      expect(api.later.single, startsWith('a  > '));
       await _done(tester);
     });
 
@@ -416,8 +478,7 @@ void main() {
       await tester.pumpAndSettle();
       // Before it is saved.
       expect(checked(tester, 'y'), isTrue);
-      expect(find.textContaining('2 of 2 subtasks done', findRichText: true),
-          findsWidgets);
+      expect(find.text('2/2'), findsOneWidget);
       api.saving!.complete();
       api.saving = null;
       await tester.pumpAndSettle();

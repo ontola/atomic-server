@@ -291,10 +291,14 @@ project-management module.
   view with the task passed along, for the task bar; there is no native full
   list or due date label any more. Play without a Task time table opens the
   task's page, whose own Play makes the table.
-- [ ] Flutter: assignee picker.
 - [x] Flutter: subtasks (2026-12-24). The count is in the task's detail line
-  (`taskDetails`), after the web's icon to keep it apart from a routine's own
-  `1/2`. A chevron unfolds them in place, to tick, reopen, open or add one.
+  (`taskDetails`), after the project, with the web's icon to keep it apart from
+  a routine's own `1/2`. It unfolds them in place (`SubtaskUnfold`, a 44 px
+  target over the row), to tick, reopen, open or add one. A third button would
+  leave about 20 characters of a title at 360 px. Only a desktop sidebar, which
+  has no detail line, has a chevron. A swipe puts off the task, not from one of
+  its subtasks; a subtask assigned to you is a row of its own and is snoozed or
+  skipped by itself.
   A goal each person meets on their own refuses a new one (`add_subtask`), but
   the rows don't tell, so the field still shows there. Not on the watch.
 - [x] Flutter: reassigning from the home's task rows, with the web's
