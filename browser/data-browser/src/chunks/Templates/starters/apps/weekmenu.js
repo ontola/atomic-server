@@ -21,7 +21,7 @@ const TEXT = {
     next: 'Next week',
     serves: n => `Serves ${n}`,
     add: 'Add ingredients to groceries',
-    hint: 'From today to the end of this week. What is already on the list is not added again.',
+    hint: 'From today to the end of the week shown. What is already on the list is not added again.',
     added: (added, raised, kept) =>
       `Groceries: ${[
         added && `${added} added`,
@@ -51,7 +51,7 @@ const TEXT = {
     next: 'Volgende week',
     serves: n => (n === 1 ? 'Voor 1 persoon' : `Voor ${n} personen`),
     add: 'Zet ingrediënten bij de boodschappen',
-    hint: 'Van vandaag tot het einde van deze week. Wat al op de lijst staat, komt er niet nog eens bij.',
+    hint: 'Van vandaag tot het einde van de week die je ziet. Wat al op de lijst staat, komt er niet nog eens bij.',
     added: (added, raised, kept) =>
       `Boodschappen: ${[
         added && `${added} toegevoegd`,
@@ -79,7 +79,7 @@ const TEXT = {
     next: 'Nächste Woche',
     serves: n => (n === 1 ? 'Für 1 Person' : `Für ${n} Personen`),
     add: 'Zutaten zu den Einkäufen hinzufügen',
-    hint: 'Von heute bis zum Ende dieser Woche. Was schon auf der Liste steht, kommt nicht noch einmal dazu.',
+    hint: 'Von heute bis zum Ende der angezeigten Woche. Was schon auf der Liste steht, kommt nicht noch einmal dazu.',
     added: (added, raised, kept) =>
       `Einkäufe: ${[
         added && `${added} hinzugefügt`,
@@ -107,7 +107,7 @@ const TEXT = {
     next: 'Semana siguiente',
     serves: n => (n === 1 ? 'Para 1 persona' : `Para ${n} personas`),
     add: 'Añadir los ingredientes a la compra',
-    hint: 'Desde hoy hasta el final de esta semana. Lo que ya está en la lista no se vuelve a añadir.',
+    hint: 'Desde hoy hasta el final de la semana que ves. Lo que ya está en la lista no se vuelve a añadir.',
     added: (added, raised, kept) =>
       `Lista de la compra: ${[
         added && `${added} añadidos`,
@@ -135,7 +135,7 @@ const TEXT = {
     next: 'Semaine suivante',
     serves: n => (n === 1 ? 'Pour 1 personne' : `Pour ${n} personnes`),
     add: 'Ajouter les ingrédients aux courses',
-    hint: "D'aujourd'hui à la fin de cette semaine. Ce qui est déjà sur la liste n'est pas ajouté une deuxième fois.",
+    hint: "D'aujourd'hui à la fin de la semaine affichée. Ce qui est déjà sur la liste n'est pas ajouté une deuxième fois.",
     added: (added, raised, kept) =>
       `Courses : ${[
         added && `${added} ajouté(s)`,
@@ -163,7 +163,7 @@ const TEXT = {
     next: 'Minggu berikutnya',
     serves: n => `Untuk ${n} orang`,
     add: 'Tambahkan bahan ke belanjaan',
-    hint: 'Dari hari ini sampai akhir minggu ini. Yang sudah ada di daftar tidak ditambahkan lagi.',
+    hint: 'Dari hari ini sampai akhir minggu yang ditampilkan. Yang sudah ada di daftar tidak ditambahkan lagi.',
     added: (added, raised, kept) =>
       `Belanjaan: ${[
         added && `${added} ditambahkan`,
@@ -318,11 +318,8 @@ function written({ amount, unit }) {
     : { quantity: whole, unit };
 }
 
-/**
- * What has to change on the list to have these ingredients on it. An item that
- * still has to be bought is not added again: it stays, or gets the larger amount.
- */
-function planGroceries(ingredients, items) {
+/** Every ingredient once per unit, with its amounts added up. */
+function addUp(ingredients) {
   const wanted = new Map();
 
   for (const item of ingredients) {
@@ -335,10 +332,41 @@ function planGroceries(ingredients, items) {
     });
   }
 
+  return [...wanted.values()];
+}
+
+/**
+ * What is left to buy of an ingredient, as a list of one or none. Without
+ * amounts to compare, having bought it at all counts as enough.
+ */
+function leftToBuy(item, bought) {
+  const same = bought.filter(i => i.name === item.name.toLowerCase());
+  if (!same.length) return [item];
+  const inUnit = same.filter(i => i.unit === item.unit);
+  if (!inUnit.length || [item, ...same].some(i => i.amount === undefined))
+    return [];
+  const amount = inUnit.reduce((left, i) => left - i.amount, item.amount);
+
+  return amount > 0 ? [{ ...item, amount }] : [];
+}
+
+/**
+ * What has to change on the list to have the ingredients on it for the week
+ * shown and the days before it. What was bought only counts for the days
+ * before: it may be from long ago, and must not leave the week shown short. An
+ * item that still has to be bought stays, or gets the larger amount.
+ */
+function planGroceries({ before, shown }, items) {
+  const bought = items.filter(i => i.bought);
+  const open = items.filter(i => !i.bought);
+  const wanted = addUp([
+    ...addUp(before).flatMap(item => leftToBuy(item, bought)),
+    ...shown,
+  ]);
   const plan = { create: [], raise: [], kept: 0 };
 
-  for (const item of wanted.values()) {
-    const same = items.filter(i => i.name === item.name.toLowerCase());
+  for (const item of wanted) {
+    const same = open.filter(i => i.name === item.name.toLowerCase());
     const found =
       item.amount === undefined
         ? same[0]
@@ -554,18 +582,20 @@ export async function view({ root, store }) {
   }
 
   /**
-   * The recipes still to be cooked, up to the end of the week shown: `from`
-   * today, or only in that week. The groceries are for all of them, or an item
-   * that is on the list for the days before counts as enough for this week.
+   * The recipes still to be cooked, from today: in the week shown, and on the
+   * days before it. The groceries are for both, or an item that is on the list
+   * for the days before counts as enough for the week shown.
    */
-  function toCook(from = dayOf(new Date())) {
+  function toCook() {
     const recipesBySubject = new Map(recipes.map(r => [r.subject, r]));
-    const last = dayOf(weekFrom(week)[6]);
-    const found = [];
+    const days = weekFrom(week);
+    const first = dayOf(days[0]);
+    const last = dayOf(days[6]);
+    const found = { before: [], shown: [] };
 
     for (const d = new Date(); dayOf(d) <= last; d.setDate(d.getDate() + 1)) {
       const recipe = recipesBySubject.get(chosenOn(dayOf(d)));
-      if (recipe && dayOf(d) >= from) found.push(recipe);
+      if (recipe) found[dayOf(d) < first ? 'before' : 'shown'].push(recipe);
     }
 
     return found;
@@ -573,16 +603,20 @@ export async function view({ root, store }) {
 
   function addGroceries() {
     if (running) return;
-    const ingredients = toCook().flatMap(linesOf);
+    const { before, shown } = toCook();
+    const ingredients = {
+      before: before.flatMap(linesOf),
+      shown: shown.flatMap(linesOf),
+    };
     let message = t.noIngredients;
     run(async () => {
-      if (!ingredients.length) return;
       const { quantity, unit, bought } = col.groceries;
       const items = (await store.getRows(tables.groceries))
-        .filter(item => !item.get(bought) && item.get(NAME))
+        .filter(item => item.get(NAME))
         .map(item => ({
           subject: item.subject,
           name: item.get(NAME).trim().toLowerCase(),
+          bought: !!item.get(bought),
           ...counted(item.get(quantity), item.get(unit)),
         }));
       const plan = planGroceries(ingredients, items);
@@ -611,7 +645,8 @@ export async function view({ root, store }) {
         })),
       ];
       if (changes.length) await store.apply(changes);
-      message = t.added(plan.create.length, plan.raise.length, plan.kept);
+      if (changes.length || plan.kept)
+        message = t.added(plan.create.length, plan.raise.length, plan.kept);
     }).then(() => {
       if (error.textContent) return;
       status.textContent = message;
@@ -677,7 +712,7 @@ export async function view({ root, store }) {
     range.textContent = t.range(days[0], days[6], longDate);
     thisWeek.hidden = week === 0;
     hint.hidden = !!status.textContent;
-    add.disabled = toCook(dayOf(days[0])).length === 0;
+    add.disabled = toCook().shown.length === 0;
     top.hidden = foot.hidden = recipes.length === 0;
 
     if (recipes.length === 0) {

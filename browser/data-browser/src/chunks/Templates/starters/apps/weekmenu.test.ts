@@ -244,6 +244,84 @@ describe('the Week menu app', () => {
     expect(toBuy(app.built)).toEqual(['Onions 4']);
   });
 
+  it.each<[string, StarterRow[], string, string[]]>([
+    [
+      'is all bought: only the week shown',
+      [{ name: 'Onions', quantity: 2, bought: true }],
+      '- 2 Onions',
+      ['Onions 3'],
+    ],
+    [
+      'is still to be bought: both',
+      [{ name: 'Onions', quantity: 2, bought: false }],
+      '- 2 Onions',
+      ['Onions 5'],
+    ],
+    [
+      'is partly bought, in another size of the unit: the rest too',
+      [
+        { name: 'rice', quantity: 1, unit: 'kg', bought: true },
+        { name: 'Rice', quantity: 700, unit: 'g', bought: true },
+      ],
+      '- 2 kg Rice',
+      ['Onions 3', 'Rice 300 g'],
+    ],
+    [
+      'was bought more than once over: the week shown in full',
+      [{ name: 'Onions', quantity: 50, bought: true }],
+      '- 2 Onions',
+      ['Onions 3'],
+    ],
+    [
+      'has no amounts to compare: bought is enough',
+      [
+        { name: 'Salt', bought: true },
+        { name: 'Rice', bought: true },
+        { name: 'Beans', quantity: 1, unit: 'can', bought: true },
+      ],
+      '- Salt\n- 400 g Rice\n- 200 g Beans\n- Pepper',
+      ['Onions 3', 'Pepper'],
+    ],
+  ])(
+    'adds a next week when this week %s',
+    async (_, groceries, ingredients, expected) => {
+      const app = await open({
+        groceries,
+        recipes: [recipe('A', ingredients), recipe('B', '- 3 Onions')],
+        meals: [meal('2027-03-10', 'A'), meal('2027-03-16', 'B')],
+      });
+      app.root.querySelector<HTMLElement>('[aria-label="Next week"]')!.click();
+
+      const add = async () => {
+        app.button('Add ingredients to groceries').click();
+        await vi.waitFor(() => expect(app.status()).not.toBe(''));
+        expect(toBuy(app.built)).toEqual(expected);
+      };
+
+      await add();
+      const count = rowsIn(app.built, 'groceries').length;
+      await add();
+      expect(app.status()).toBe(
+        `Groceries: ${expected.length} already on the list.`,
+      );
+      expect(rowsIn(app.built, 'groceries')).toHaveLength(count);
+    },
+  );
+
+  it('says so when only the days before have ingredients, all bought', async () => {
+    const app = await open({
+      groceries: [{ name: 'Onions', quantity: 2, bought: true }],
+      recipes: [recipe('A', '- 2 Onions'), recipe('B', '')],
+      meals: [meal('2027-03-10', 'A'), meal('2027-03-16', 'B')],
+    });
+    app.root.querySelector<HTMLElement>('[aria-label="Next week"]')!.click();
+    app.button('Add ingredients to groceries').click();
+    await vi.waitFor(() =>
+      expect(app.status()).toBe('These recipes have no ingredients yet.'),
+    );
+    expect(toBuy(app.built)).toEqual([]);
+  });
+
   it.each([
     ['en', 'Add ingredients to groceries', 'Groceries: 2 already on the list.'],
     [

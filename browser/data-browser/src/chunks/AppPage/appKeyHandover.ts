@@ -97,7 +97,8 @@ export async function handOverAppKey(
     secret: string;
     /**
      * Do not tell the subscribers, who reload an open app: it is in the middle
-     * of the write that this key is for.
+     * of the write that this key is for. Only for this first attempt: a key that
+     * is delivered later does reload an open app, once.
      */
     quiet?: boolean;
   },

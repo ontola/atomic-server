@@ -26,6 +26,11 @@ const running = new WeakMap<Store, Map<string, Promise<boolean>>>();
  * The server takes a first key only, so of two devices one wins and the other
  * takes its own key's rights back.
  *
+ * The earlier identity loses its rights only when the server takes the new key
+ * while this waits for it. A key that arrives later (`startAppKeyRecovery`)
+ * leaves that identity in the app's rights: its secret was never kept, so
+ * nobody can use it. An app that is open then reloads once.
+ *
  * Resolves to whether the server holds a key now.
  */
 export function giveMissingAppKey(store: Store, ref: AppRef): Promise<boolean> {
@@ -54,7 +59,8 @@ async function give(store: Store, ref: AppRef): Promise<boolean> {
   const key = await reissueAppKey(store, ref);
   if (!key) return false;
 
-  // A failed delivery is kept and retried, so only the server's answer counts.
+  // A failed delivery is kept and retried (not quietly), so only the server's
+  // answer counts.
   await handOverAppKey(store, {
     ...ref,
     secret: key.secret,
