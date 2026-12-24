@@ -17,6 +17,12 @@ offers the last successful pick once. `doc-assign.spec.ts` and
 `table-row-comments.spec.ts` check initial focus. `my-tasks.spec.ts`
 checks keyboard selection in the task's drive and notification delivery.
 
+Incomplete searches (more documents than one query checks for words in a row).
+`lib/src/search/tests.rs` covers when it is reported, `server/src/tests.rs` to
+whom, `store-search-server.test.ts` and `client-db.native.test.ts` the local
+index and older hosts, `useServerSearch.test.tsx` stale requests. Not covered:
+the line on the search page and the WASM answer.
+
 Search relevance. `rankSearchHits.test.ts`, `chatMatches.test.ts` and
 `searchResultHint.test.ts` cover ordered title phrases, significant symbols
 and original highlight offsets. `recentResources.test.ts` covers per-account

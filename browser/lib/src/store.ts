@@ -5103,6 +5103,7 @@ export class Store {
                 parents: parentScope,
                 filters: opts.filters,
                 includeTrashed: opts.includeTrashed,
+                onIncomplete: opts.onIncomplete,
               }),
             )
             .then(hits => {
@@ -5165,6 +5166,12 @@ export class Store {
     try {
       const searchResource = await serverSearch;
       results = searchResource.get(server.properties.results) ?? [];
+
+      // Either index is enough to report it. A server that does not is no
+      // proof that nothing is missing: it only tells who may read every parent.
+      if (searchResource.get(server.properties.searchIncomplete)) {
+        opts.onIncomplete?.();
+      }
     } catch (e) {
       // The host failing (404/401/500, unreachable) must not discard what the
       // local index found.

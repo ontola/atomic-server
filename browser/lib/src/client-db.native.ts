@@ -23,6 +23,7 @@ import type {
   ClientDbQueryResult,
 } from './client-db.js';
 import { serializeDeterministically, type Commit } from './commit.js';
+import { readLocalSearchAnswer, type LocalSearchAnswer } from './search.js';
 
 /** How the page talks to the host app. One request, one answer. */
 export interface NativeChannel {
@@ -144,17 +145,23 @@ export class NativeClientDb {
 
   async search(
     query: string,
-    opts: {
+    {
+      onIncomplete,
+      ...opts
+    }: {
       limit?: number;
       parents?: string | string[];
       filters?: Record<string, string | number | string[]>;
       includeTrashed?: boolean;
+      onIncomplete?: () => void;
     } = {},
   ): Promise<string[]> {
-    return (
-      ((await this.channel.call('search', [query, opts])) as string[] | null) ??
-      []
-    );
+    const answer = await this.channel.call('search', [
+      query,
+      { ...opts, withStatus: true },
+    ]);
+
+    return readLocalSearchAnswer(answer as LocalSearchAnswer, onIncomplete);
   }
 
   async allSubjects(): Promise<string[]> {

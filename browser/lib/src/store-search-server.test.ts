@@ -1,4 +1,4 @@
-import { expect, it, vi } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { Store, Resource, server } from './index.js';
 
 it('server-only lookup does not wait for a busy local index or a WebSocket', async () => {
@@ -36,9 +36,13 @@ it('server-only lookup does not wait for a busy local index or a WebSocket', asy
   });
 });
 
-const makeResponse = async (results: string[]) => {
+const makeResponse = async (results: string[], incomplete = false) => {
   const response = new Resource('https://example.com/search');
   await response.set(server.properties.results, results, false);
+
+  if (incomplete) {
+    await response.set(server.properties.searchIncomplete, true, false);
+  }
 
   return response;
 };
@@ -163,4 +167,69 @@ it('localOnly search over many drives passes every parent to the index and never
     expect.objectContaining({ parents: drives, limit: 15 }),
   );
   expect(fetch).not.toHaveBeenCalled();
+});
+
+describe('onIncomplete', () => {
+  const localIncomplete = (
+    _query: string,
+    opts: { onIncomplete?: () => void },
+  ) => {
+    opts.onIncomplete?.();
+
+    return ['did:ad:local'];
+  };
+
+  const setup = (
+    search: typeof localIncomplete | (() => string[]),
+    connected = true,
+  ) => {
+    const store = new Store({ serverUrl: 'https://example.com' });
+    store.setServerConnected(connected);
+    setLocal(store, search as () => string[]);
+
+    return store;
+  };
+
+  it('reports either index, and stays silent when neither missed anything', async () => {
+    for (const [local, hosted] of [
+      [true, false],
+      [false, true],
+      [false, false],
+    ]) {
+      const store = setup(local ? localIncomplete : () => ['did:ad:local']);
+      vi.spyOn(store, 'fetchResourceFromServer').mockResolvedValue(
+        await makeResponse(['did:ad:server'], hosted),
+      );
+      const onIncomplete = vi.fn();
+
+      expect(await store.search('"a b"', { onIncomplete })).toEqual([
+        'did:ad:local',
+        'did:ad:server',
+      ]);
+      expect(onIncomplete).toHaveBeenCalledTimes(local || hosted ? 1 : 0);
+    }
+  });
+
+  it('reports the local index when the server is not asked or fails', async () => {
+    const drive = 'did:ad:drive:local';
+
+    for (const [connected, opts] of [
+      [false, {}],
+      [true, { localOnly: true }],
+      [true, { parents: drive }],
+      [true, {}],
+    ] as const) {
+      const store = setup(localIncomplete, connected);
+      store.registerUnhostedDrive(drive);
+      vi.spyOn(store, 'fetchResourceFromServer').mockRejectedValue(
+        new Error('500'),
+      );
+      const onIncomplete = vi.fn();
+
+      expect(await store.search('"a b"', { ...opts, onIncomplete })).toEqual([
+        'did:ad:local',
+      ]);
+      expect(onIncomplete).toHaveBeenCalledTimes(1);
+    }
+  });
 });

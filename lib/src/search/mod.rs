@@ -506,7 +506,8 @@ pub fn query(store: &Db, query_str: &str, opts: &SearchOpts) -> AtomicResult<Vec
     query_timed(store, query_str, opts).map(|(hits, _)| hits)
 }
 
-/// Where a [`query`] spent its time, for `Server-Timing`.
+/// How a [`query`] went: where its time was spent, for `Server-Timing`, and
+/// whether it got through everything.
 #[derive(Debug, Clone, Copy, Default)]
 pub struct QueryTimings {
     /// Walking the postings and BM25-scoring them, scope checks excluded.
@@ -519,9 +520,11 @@ pub struct QueryTimings {
     pub candidates: usize,
     /// Documents that were in scope.
     pub in_scope: usize,
+    /// Documents were left out unchecked, as [`MAX_PHRASE_READS`] was spent.
+    pub incomplete: bool,
 }
 
-/// [`query`], also reporting where the time went.
+/// [`query`], also reporting how it went.
 pub fn query_timed(
     store: &Db,
     query_str: &str,
@@ -550,6 +553,7 @@ pub fn query_timed(
         store,
         excluded: Vec::new(),
         reads_left: MAX_PHRASE_READS,
+        refused: false,
     };
     for words in none {
         let docs = docs_with_words(store, &words)?;
@@ -566,10 +570,9 @@ pub fn query_timed(
         };
         allowed.retain(|subject| !excluded.contains(&doc_id(subject)));
         let trashed = opts.include_trashed;
-        return Ok((
-            filter_only_hits(store, allowed, &parents, limit, trashed, phrases)?,
-            timings,
-        ));
+        let hits = filter_only_hits(store, allowed, &parents, limit, trashed, &mut phrases)?;
+        timings.incomplete = phrases.refused;
+        return Ok((hits, timings));
     }
 
     let n_docs = store.kv.len(Tree::SearchDocs).unwrap_or(0) as f32;
@@ -642,6 +645,7 @@ pub fn query_timed(
         .saturating_sub(timings.rank + timings.scope);
     timings.candidates = candidates.seen.len();
     timings.in_scope = candidates.seen.values().filter(|c| c.is_some()).count();
+    timings.incomplete = phrases.refused;
     Ok((hits, timings))
 }
 
@@ -709,6 +713,8 @@ struct PhraseCheck<'a> {
     /// Words left out, with the documents that may have them in a row.
     excluded: Vec<(Vec<String>, HashSet<DocId>)>,
     reads_left: usize,
+    /// A document was left out because no reads were left for it.
+    refused: bool,
 }
 
 impl PhraseCheck<'_> {
@@ -725,6 +731,7 @@ impl PhraseCheck<'_> {
             return true;
         }
         if self.reads_left == 0 {
+            self.refused = true;
             return false;
         }
         self.reads_left -= 1;
@@ -987,7 +994,7 @@ fn filter_only_hits(
     parents: &[String],
     limit: usize,
     include_trashed: bool,
-    mut phrases: PhraseCheck,
+    phrases: &mut PhraseCheck,
 ) -> AtomicResult<Vec<SearchHit>> {
     let mut doc_cache: HashMap<DocId, SearchDoc> = HashMap::new();
     let scope_ids: HashSet<DocId> = parents.iter().map(|p| doc_id(p)).collect();
