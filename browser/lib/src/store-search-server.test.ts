@@ -32,6 +32,7 @@ it('server-only lookup does not wait for a busy local index or a WebSocket', asy
   expect(localSearch).not.toHaveBeenCalled();
   expect(fetch).toHaveBeenCalledWith(expect.stringContaining('/search?'), {
     noWebSocket: true,
+    transient: true,
   });
 });
 

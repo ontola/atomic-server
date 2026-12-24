@@ -1,3 +1,5 @@
+import { sharedTermLabel } from './sharedTermLabel.js';
+
 /**
  * How a column's property is named in the table's UI — heading, filter menu,
  * filter chip, property toggle, summary bar, Kanban card field.
@@ -15,11 +17,16 @@
  * else is touched. Note this takes the property's own `name` value, not the
  * title from `useTitle`/`Resource.title` — those already fall back to the
  * shortname, which would make the two cases indistinguishable here.
+ *
+ * A column of the shared vocabularies has its label from {@link sharedTermLabel}.
  */
 export function columnLabel(
   name: string | undefined,
   shortname: string,
+  subject?: string,
 ): string {
+  const shared = subject && sharedTermLabel(subject);
+  if (shared) return shared;
   if (name) return name;
 
   const words = shortname.replace(/-/g, ' ').trim();

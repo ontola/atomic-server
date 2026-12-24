@@ -5,7 +5,15 @@ import {
   useState,
   type PropsWithChildren,
 } from 'react';
-import { signRequest, type Store, useStore } from '@tomic/react';
+import {
+  core,
+  deviceViewClasses,
+  readConnectionSubjects,
+  server,
+  signRequest,
+  type Store,
+  useStore,
+} from '@tomic/react';
 import { useSettings } from '@helpers/AppSettings';
 import { useRegisterAppCreation } from '@chunks/AppPage/useRegisterAppCreation';
 
@@ -78,6 +86,39 @@ export function parsePluginList(data: UIPluginListItem[]): PluginListResult {
   return [viewMap, dataMap];
 }
 
+/** What `/plugin-list` answers, for a drive that no server hosts. */
+async function listDeviceViews(
+  store: Store,
+  drive: string,
+): Promise<PluginListResult> {
+  const items: UIPluginListItem[] = [];
+
+  for (const subject of await readConnectionSubjects(
+    store,
+    drive,
+    core.properties.isA,
+    server.classes.installation,
+  )) {
+    const installation = await store.getResource(subject);
+
+    if (installation.get(core.properties.parent) !== drive) continue;
+
+    const classes = await deviceViewClasses(store, subject);
+
+    if (classes.length === 0) continue;
+
+    items.push({
+      plugin: subject,
+      classes,
+      uiManifest: { css: false },
+      resource: subject,
+      app: subject,
+    });
+  }
+
+  return parsePluginList(items);
+}
+
 export const fetchPluginList = async (
   store: Store,
   drive: string,
@@ -86,6 +127,9 @@ export const fetchPluginList = async (
   // Asking anyway signed the request through the host, which signs only
   // commits.
   if (store.noServer) return [new Map(), new Map()];
+
+  // No server holds this drive, so its packaged views are read from it here.
+  if (store.isUnhostedDrive(drive)) return listDeviceViews(store, drive);
 
   // Drive subjects (DIDs) often contain `+`. Without explicit encoding the
   // server's form-urlencoded query parser would decode `+` as space, so the

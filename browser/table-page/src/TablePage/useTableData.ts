@@ -114,6 +114,7 @@ export function useTableData(
     derivedSpecs,
     quantizedNow(),
     agent?.subject,
+    columnState.allColumns,
   );
   const queryValue =
     predicates.classReady && !predicates.hasUnresolved ? resource.subject : '';

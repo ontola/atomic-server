@@ -272,6 +272,17 @@ const rows = await store.getMany(subjects.slice(0, 100));
 for (const row of rows) if (!row.error) render(row.get(NAME));
 ```
 
+#### `store.getColumns(rowClass)` and `store.getRows({ table, rowClass })`
+
+What `getData()` names for a table, read in one call: `getColumns` gives the property of each column by its shortname, and `getRows` every row, without the table's views. A row or column that cannot be read is left out.
+
+```js
+const { table, rowClass } = await store.getData();
+const column = await store.getColumns(rowClass);
+const rows = await store.getRows({ table, rowClass });
+rows.forEach(row => render(row.get(column.amount)));
+```
+
 #### `store.getTheme(): { colorScheme: 'light' | 'dark' }` and `store.onThemeChange(handler)`
 
 Whether the host is drawn light or dark, from the host's actual setting. `onThemeChange` calls back with `{ colorScheme }` when the person switches, and returns a function that stops it. For colours, use the `--t-color-*` CSS variables. They change with the theme, so CSS that uses them needs no JavaScript.

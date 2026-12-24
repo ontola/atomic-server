@@ -70,6 +70,7 @@ function world() {
     columns: {},
     tags: {},
     rowSubjects: [],
+    views: {},
   });
   const store = {
     getDrive: () => 'shared',

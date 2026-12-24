@@ -71,9 +71,9 @@ export async function findInstallation(
     if (kind !== 'plugin' || id !== catalogId) continue;
 
     // From the server: a local copy can lag behind a pause or revoke.
-    const resource = await store.fetchResourceFromServer(subject, {
-      noWebSocket: true,
-    });
+    const resource = store.isUnhostedDrive(drive)
+      ? await store.getResource(subject)
+      : await store.fetchResourceFromServer(subject, { noWebSocket: true });
     const status = resource.get(server.properties.installationStatus);
 
     if (status === 'active') return { active: subject };

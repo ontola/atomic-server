@@ -153,3 +153,37 @@ it.each(['table', 'ontology'])(
     expect(navigate).toHaveBeenCalledOnce();
   },
 );
+
+it('keeps what a template calls its rows when the table is renamed (#1974)', async () => {
+  const store = new Store({ connect: false });
+  render(
+    <StoreContext.Provider value={store}>
+      <ThemeProvider theme={buildTheme(false, '#1b50d8')}>
+        <DialogGlobalContextProvider>
+          <NewTableDialog
+            parent='https://example.com/drive'
+            initialTemplateId='expenses'
+            onClose={() => undefined}
+          />
+        </DialogGlobalContextProvider>
+      </ThemeProvider>
+    </StoreContext.Provider>,
+  );
+
+  const name = await screen.findByPlaceholderText('New Table');
+  const rowName = screen.getByPlaceholderText<HTMLInputElement>('Row');
+  expect(rowName.value).toBe('Expense');
+
+  fireEvent.change(name, { target: { value: 'Chemistry project budget' } });
+  expect(rowName.value).toBe('Expense');
+
+  // A blank table has no name for its rows, so there it follows the table's.
+  fireEvent.click(screen.getByRole('button', { name: 'Change template' }));
+  fireEvent.click(screen.getByRole('button', { name: /^Blank/ }));
+  fireEvent.change(name, { target: { value: 'Employees' } });
+  expect(rowName.value).toBe('Employee');
+
+  // A template picked after typing a name still brings its own.
+  fireEvent.click(screen.getByRole('button', { name: /^Expenses/ }));
+  expect(rowName.value).toBe('Expense');
+});

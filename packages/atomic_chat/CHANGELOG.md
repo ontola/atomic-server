@@ -1,5 +1,7 @@
 ## Unreleased
 
+* While a meeting call fills the screen, the keyboard and a screen reader skip
+  the pages behind it.
 * Hardening: a link in a chat message is handed to the OS only when it is
   `http`, `https`, `mailto` or `tel` (`launchableLink`); any other scheme
   shows "Could not open". The embedded page stays on its own origin, compared

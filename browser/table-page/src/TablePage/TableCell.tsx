@@ -6,6 +6,7 @@ import {
   useResource,
   useStore,
   useValue,
+  getEffectiveConstraint,
 } from '@tomic/react';
 import {
   useCallback,
@@ -17,6 +18,7 @@ import {
   useState,
   type JSX,
 } from 'react';
+import toast from 'react-hot-toast';
 import { Cell } from '@tomic/resource-ui/chunks/TableEditor/index';
 import { CellAlign } from '@tomic/table';
 import { CursorMode, useTableEditorContext } from '@tomic/table';
@@ -35,6 +37,7 @@ import { RemoteCellPresence, TablePresenceContext } from './TablePresence.js';
 import { useSettings } from '@tomic/resource-ui/ResourceUIHost';
 import { hasUserContent, isUnsavedDraft } from './draftRow.js';
 import { TableCalendarRowContext } from './Calendar/useTableCalendarRow.js';
+import { rangeProblem } from './useColumnConstraint.js';
 import { RepeatSummaryCell } from './Calendar/RepeatSummaryCell.js';
 
 interface TableCellProps {
@@ -96,7 +99,8 @@ export function TableCell({
   const resource = useResource(subject);
   const { contentLanguage } = useSettings();
   const { setActiveCell } = useTableEditorContext();
-  const { addItemsToHistoryStack } = useContext(TablePageContext);
+  const { addItemsToHistoryStack, tableClassSubject } =
+    useContext(TablePageContext);
   const calendarRow = useContext(TableCalendarRowContext);
   const { openResourceMenu } = useResourceContextMenu();
   const store = useStore();
@@ -159,6 +163,24 @@ export function TableCell({
 
   const onChange = useCallback(
     async (v: JSONValue) => {
+      if (typeof v === 'number') {
+        const problem = rangeProblem(
+          getEffectiveConstraint(
+            store,
+            // An unsaved row may not list the table's class yet.
+            [...resource.getClasses(), tableClassSubject].filter(c => !!c),
+            property.subject,
+          ),
+          v,
+        );
+
+        if (problem) {
+          toast.error(`${propertyLabel}: ${problem}`);
+
+          return;
+        }
+      }
+
       if (!createdAt) {
         await setCreatedAt(Date.now());
       }
@@ -223,6 +245,9 @@ export function TableCell({
       dataType,
       languageTag,
       contentLanguage,
+      propertyLabel,
+      store,
+      tableClassSubject,
     ],
   );
 

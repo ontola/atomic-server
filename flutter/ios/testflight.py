@@ -128,9 +128,9 @@ def explain_certificate_limit() -> None:
     except SystemExit:
         return
     print("None of Apple's certificates belongs to CI's signing key, and Apple refused a new one. "
-          "Revoke a certificate that an older CI key made at "
-          "https://developer.apple.com/account/resources/certificates/list; "
-          "the next run creates a new one. Distribution certificates:", file=sys.stderr)
+          "Other apps in this Apple team share the certificate below, so do not revoke one before "
+          "the account owner has checked who uses it. First check that this repository has the "
+          "same App Store Connect key as those apps. Distribution certificates:", file=sys.stderr)
     for certificate in certificates:
         attributes = certificate["attributes"]
         print(f"  {certificate['id']}  {attributes.get('name')}  "

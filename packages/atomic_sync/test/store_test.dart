@@ -158,7 +158,8 @@ void main() {
     await pending;
     expect(store.drive, 'other');
 
-    final native = Store(backend: backend(), drive: drive, readDrive: () => 'new');
+    final native =
+        Store(backend: backend(), drive: drive, readDrive: () => 'new');
     await native.createDrive('Work');
     expect(native.newResource().parent, 'new');
   });
@@ -344,6 +345,28 @@ void main() {
       await done.future;
       await sub.cancel();
     });
+  });
+
+  test('serverSearch finds what only the server holds, and keeps the hits',
+      () async {
+    final backend = InMemoryBackend({
+      'did:ad:test:here': {Props.name: const StringValue('Pelican here')},
+    });
+    final store = Store(backend: backend);
+    expect(
+        store.serverSearch!.searchServer('pelican'),
+        throwsA(isA<StoreException>()
+            .having((e) => e.kind, 'kind', StoreErrorKind.network)));
+
+    backend.server = {
+      'did:ad:test:far': {Props.name: const StringValue('Pelican far')},
+      'did:ad:test:other': {Props.name: const StringValue('Heron')},
+    };
+    final hits = await store.serverSearch!.searchServer('pelican');
+    expect(hits.map((h) => h.subject), ['did:ad:test:here', 'did:ad:test:far']);
+    expect((await store.getResource('did:ad:test:far')).get(Props.name),
+        const StringValue('Pelican far'));
+    expect(backend.resources, isNot(contains('did:ad:test:other')));
   });
 
   test('InMemoryBackend search matches name and description, any case',

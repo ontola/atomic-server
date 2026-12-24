@@ -35,3 +35,24 @@ export function withDeadline<T>(
     );
   });
 }
+
+/** How long a read that asks the server first waits for it, before it tries the
+ *  local database after all. A connection can hang without failing. */
+export const SERVER_FIRST_DEADLINE_MS = 5000;
+
+/** `work`, or a rejection when it has not settled after `ms`. The work itself
+ *  goes on, and what it does when it finishes still counts. */
+export async function withinTime<T>(work: Promise<T>, ms: number): Promise<T> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+
+  try {
+    return await Promise.race([
+      work,
+      new Promise<never>((_, reject) => {
+        timer = setTimeout(() => reject(new Error('No answer in time')), ms);
+      }),
+    ]);
+  } finally {
+    clearTimeout(timer);
+  }
+}

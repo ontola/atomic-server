@@ -310,6 +310,9 @@ export class Collection {
   public readonly __internalObject = this;
   private store: Store;
   private pages = new Map<number, Resource<Collections.Collection>>();
+  /** Numbers the server reads in the order they start, and holds which one
+   *  filled each page. Shared with clones, like `pages`. */
+  private serverReads = { started: 0, filled: new Map<number, number>() };
   /** Where the time of each page load in flight went, for the client's
    *  timing telemetry (`collection.load` and its parts). */
   private loadTimings = new Map<number, LoadParts>();
@@ -360,6 +363,7 @@ export class Collection {
    * row starts the same local query and the competing hydrations can leave the
    * page unresolved for all of their consumers. */
   private _pageFetches = new Map<number, Promise<void>>();
+  private allMemberReaders = 0;
   /**
    * True while `fetchPage` is hydrating members into the store. Query
    * hydration fires `ResourceUpdated` for every row; `useCollection`
@@ -493,17 +497,7 @@ export class Collection {
     const page = Math.floor(index / this.pageSize);
 
     if (!this.pages.has(page)) {
-      let fetch = this._pageFetches.get(page);
-
-      if (!fetch) {
-        fetch = this.fetchPage(page).finally(() => {
-          if (this._pageFetches.get(page) === fetch) {
-            this._pageFetches.delete(page);
-          }
-        });
-        this._pageFetches.set(page, fetch);
-      }
-
+      const fetch = this.fetchPage(page);
       this._waitForReady = fetch;
       await fetch;
     }
@@ -522,6 +516,7 @@ export class Collection {
   }
 
   public clearPages(): void {
+    this._pageFetches.clear();
     this.pages = new Map();
     this.legacyMembers = undefined;
     this._memberIndex.clear();
@@ -914,6 +909,7 @@ export class Collection {
     collection._totalMembers = this._totalMembers;
     collection._waitForReady = this._waitForReady;
     collection.pages = this.pages;
+    collection.serverReads = this.serverReads;
     // Share the index too — both clones look at the same `pages` Map,
     // so they should observe the same membership.
     collection._memberIndex = this._memberIndex;
@@ -937,13 +933,22 @@ export class Collection {
   }
 
   public async getAllMembers(): Promise<string[]> {
-    const members: string[] = [];
+    this.allMemberReaders++;
 
-    for await (const member of this) {
-      members.push(member);
+    try {
+      await this.waitForReady();
+      const members: string[] = [];
+      if (!(this.pageSize > 0)) return members;
+
+      for (let page = 0; page < this.totalPages; page++) {
+        const batch = await this.getMembersOnPage(page);
+        for (const subject of batch) members.push(subject);
+      }
+
+      return members;
+    } finally {
+      this.allMemberReaders--;
     }
-
-    return members;
   }
 
   public async getMembersOnPage(page: number): Promise<string[]> {
@@ -1019,7 +1024,20 @@ export class Collection {
    * `collection.load`, with how much of it went to the server, the local
    * database and its worker's queue.
    */
-  private async fetchPage(page: number): Promise<void> {
+  private fetchPage(page: number): Promise<void> {
+    const pending = this._pageFetches.get(page);
+    if (pending) return pending;
+
+    const request = this.loadPage(page).finally(() => {
+      if (this._pageFetches.get(page) === request)
+        this._pageFetches.delete(page);
+    });
+    this._pageFetches.set(page, request);
+
+    return request;
+  }
+
+  private async loadPage(page: number): Promise<void> {
     if (!this.params.property || !this.params.value) {
       return this.fetchPageUntimed(page);
     }
@@ -1071,14 +1089,21 @@ export class Collection {
       return;
     }
 
-    // On desktop the drive's node can answer a signed HTTP query while
-    // the new socket is still authenticating. Nested pages also need HTTP
-    // once connected: a socket GET carries only the query's own snapshot,
-    // without the referenced children. Keep the socket fallback on failure.
+    // On a first visit the local database is new: it has nothing to answer
+    // with, so do not wait for it to open. A returning visitor keeps the
+    // local-first path below.
+    const serverFirst = this.serverAnswersFirst();
+
+    // On desktop, and on a first visit, the drive's node can answer a signed
+    // HTTP query while the new socket is still authenticating. Nested pages
+    // also need HTTP once connected: a socket GET carries only the query's own
+    // snapshot, without the referenced children. Keep the socket fallback on
+    // failure.
     if (
-      this.store.requireOnlineWrites &&
-      (!this.store.serverConnected || this.params.include_nested) &&
-      !this.store.getClientDb() &&
+      (serverFirst ||
+        (this.store.requireOnlineWrites &&
+          (!this.store.serverConnected || this.params.include_nested) &&
+          !this.store.getClientDb())) &&
       this.params.property === core.properties.parent &&
       this.params.drive &&
       canonicalizeScheme(this.params.drive) ===
@@ -1086,11 +1111,27 @@ export class Collection {
       !this.store.isUnhostedSubject(this.params.value)
     ) {
       try {
-        await this.fetchPageFromServer(page, { noWebSocket: true });
+        await this.store.withinServerFirstDeadline(
+          this.buildSubject(page),
+          this.fetchPageFromServer(page, { noWebSocket: true }),
+        );
 
         return;
       } catch {
         // The socket may still come up.
+      } finally {
+        this.store.settleRootList();
+      }
+    } else if (serverFirst) {
+      try {
+        await this.store.withinServerFirstDeadline(
+          this.buildSubject(page),
+          this.fetchPageFromServer(page),
+        );
+
+        return;
+      } catch {
+        // Fall through to the local database.
       }
     }
 
@@ -1114,7 +1155,10 @@ export class Collection {
     // The worker may still be attaching after agent-key initialization.
     // An expected database is different from an app that opted out of OPFS;
     // share the resource loader's bounded attachment wait before going remote.
-    const hasClientDb = await this.store.waitForClientDb();
+    const hasClientDb = await this.store.unlessServerFirst(
+      this.store.waitForClientDb(),
+      () => this.serverAnswersFirst(),
+    );
 
     // OPFS-first: try the local WASM DB before reaching for the
     // network. After the initial drive-sync, the WASM DB is the
@@ -1130,7 +1174,15 @@ export class Collection {
     // user's WS log as 30+ duplicate frames after refresh. Reversed
     // here. The cold-load case pays at most one extra OPFS wait
     // before the server fetch fires.
-    if (hasClientDb && (await this.fetchPageFromLocalDb(page)) === 'ok') {
+    const answered =
+      hasClientDb && (await this.fetchPageFromLocalDb(page)) === 'ok';
+
+    // It turned out to be new while this query waited for it.
+    if (!answered && !serverFirst && this.serverAnswersFirst()) {
+      return this.fetchPageUntimed(page);
+    }
+
+    if (answered) {
       // Only a drive synced into this client has its whole membership here.
       // Anything else holds what this client happened to fetch or create: a
       // guest in a chatroom shared from someone else's drive had their own
@@ -1144,8 +1196,12 @@ export class Collection {
       // tables without rows; the server now backfills those snapshots and
       // walks `parent`, so sync brings them. Asking the server about every
       // empty page instead cost a `/query` per table row for its comments.
+      //
+      // An unhosted drive is never asked about: its server answer is empty,
+      // and used to replace the totals this device had worked out.
       if (
         this.store.serverConnected &&
+        !this.hasUnhostedParent() &&
         !this.store.hasCompletedDriveSyncFor(
           this.params.drive ?? this.store.getDrive(),
         ) &&
@@ -1161,10 +1217,7 @@ export class Collection {
     // server-side members by definition — a `/query` can only return
     // empty while leaking local subjects. The local DB result above is
     // authoritative; when it couldn't answer, empty is the truth.
-    if (
-      typeof this.params.value === 'string' &&
-      this.store.isUnhostedSubject(this.params.value)
-    ) {
+    if (this.hasUnhostedParent()) {
       this.setEmptyPage(page);
 
       return;
@@ -1184,12 +1237,40 @@ export class Collection {
       await this.store.waitForServerConnected(3000);
     }
 
-    if (this.store.serverConnected) {
+    // Without a socket, a first visit waits for the request that still runs.
+    // Ending here would show an empty list, and its answer would not be drawn.
+    if (this.store.serverConnected || serverFirst) {
       await this.fetchPageFromServer(page).catch(error => {
         if (this.throwOnError) throw error;
       });
       this.retryAfterDriveSync();
     }
+  }
+
+  /** {@link Store.serverAnswersFirst} for this query. Not while a write to
+   *  the drive waits to be sent: the server's list would lack it. */
+  private serverAnswersFirst(): boolean {
+    const drive = this.params.drive ?? this.store.getDrive();
+
+    return (
+      this.store.serverAnswersFirst(this.params.value!, drive) &&
+      !this.store.outbox
+        .pending()
+        .some(
+          ({ subject }) =>
+            !drive ||
+            !this.store.resources.has(subject) ||
+            canonicalizeScheme(this.store.driveOfSubject(subject)) ===
+              canonicalizeScheme(drive),
+        )
+    );
+  }
+
+  /** Whether these are the children of something no server hosts. */
+  private hasUnhostedParent(): boolean {
+    const { value } = this.params;
+
+    return typeof value === 'string' && this.store.isUnhostedSubject(value);
   }
 
   /**
@@ -1366,12 +1447,18 @@ export class Collection {
       let ranOut: ReturnType<typeof setTimeout> | undefined;
 
       try {
-        await Promise.race([
-          clientDb.waitForReady(),
-          new Promise<void>(resolve => {
-            ranOut = setTimeout(resolve, LOCAL_DB_READY_GRACE_MS);
-          }),
-        ]);
+        const waited = await this.store.unlessServerFirst(
+          Promise.race([
+            clientDb.waitForReady(),
+            new Promise<void>(resolve => {
+              ranOut = setTimeout(resolve, LOCAL_DB_READY_GRACE_MS);
+            }),
+          ]).then(() => true),
+          () => this.serverAnswersFirst(),
+        );
+
+        // It turned out to be new: `fetchPage` asks the server.
+        if (!waited) return 'no-db';
       } finally {
         clearTimeout(ranOut);
       }
@@ -1385,7 +1472,10 @@ export class Collection {
       // 52 s for a slow database open while the server would have answered in
       // 91 ms (production, 21 Dec 2026).
       if (!clientDb.isReady && !this.store.serverConnected) {
-        await this.untilReadyOrConnected(clientDb);
+        await this.store.unlessServerFirst(
+          this.untilReadyOrConnected(clientDb),
+          () => this.serverAnswersFirst(),
+        );
       }
     }
 
@@ -1465,11 +1555,7 @@ export class Collection {
     // deadline (a worker busy with a drive sync's writes) is no answer. An
     // unhosted parent has no server to ask, so it waits as long as it takes.
     const result =
-      this.store.serverConnected &&
-      !(
-        typeof this.params.value === 'string' &&
-        this.store.isUnhostedSubject(this.params.value)
-      )
+      this.store.serverConnected && !this.hasUnhostedParent()
         ? await withDeadline(query, this.store.localReadDeadlineMs(), null)
         : await query;
 
@@ -1530,7 +1616,9 @@ export class Collection {
       // Per-drive on purpose. Asking whether *any* sync had finished meant a
       // synced personal drive vouched for every other drive too, so browsing
       // a drive that was never synced locally showed nothing at all.
-      if (syncedWhenAsked) {
+      //
+      // An unhosted parent never syncs: this device is all there is to ask.
+      if (syncedWhenAsked || this.hasUnhostedParent()) {
         // `fetchPage` races us against `/query`. If the server already
         // populated the page with non-empty data, leave it — server is
         // authoritative for the instant of the query.
@@ -1548,20 +1636,6 @@ export class Collection {
       }
 
       return 'no-db';
-    }
-
-    // Destroyed subjects are dropped from the page below, so they must not
-    // count as "the query accounted for this one" either — that is what the
-    // add path reads to decide a matching subject is not new. Leaving them in
-    // would keep a subject unaddable after its tombstone is lifted.
-    this._queriedMembers = new Set(
-      filterIndexLeakage(result.subjects).filter(s => !this.isDestroyed(s)),
-    );
-
-    // Notifications may have arrived while the local query was pending.
-    // Its full result already accounts for them, even outside page zero.
-    for (const subject of this._queriedMembers) {
-      this._optimisticAdds.delete(subject);
     }
 
     // A big collection is sorted from the sort key read out of each member's
@@ -1609,6 +1683,10 @@ export class Collection {
       subject => !this.isDestroyed(subject),
     );
     result.count = result.subjects.length;
+    this._queriedMembers = new Set(result.subjects);
+    // Row notifications can arrive during the query, even for later pages.
+    for (const subject of this._queriedMembers)
+      this._optimisticAdds.delete(subject);
 
     if (result.subjects.length === 0) {
       this.setEmptyPage(page);
@@ -1657,25 +1735,40 @@ export class Collection {
       );
     }
 
-    // Client-side pagination
-    const pageSize = parseInt(this.params.page_size, 10);
-    const offset = page * pageSize;
-    const pageSubjects = result.subjects.slice(offset, offset + pageSize);
-
-    if (jsonBySubject) {
-      for (const subject of pageSubjects) {
-        const json = jsonBySubject.get(subject);
-
-        if (json) this.store.hydrateResourceFromJsonAd(subject, json);
-      }
-    }
-
-    // Build a synthetic collection resource from the query result
+    // A bulk reader will visit every page. The local worker has already
+    // returned all rows, so slice the remaining pages from this one result.
+    // Keep virtualized reads lazy and let unsynced drives consult the host
+    // for each page, as usual.
+    const pageSize = this.pageSize;
+    const bulk =
+      this.allMemberReaders > 0 &&
+      pageSize > 0 &&
+      (syncedWhenAsked || !this.store.serverConnected) &&
+      this._optimisticAdds.size === 0;
+    const end = bulk ? Math.ceil(result.count / pageSize) : page + 1;
     const resource = new Resource<Collections.Collection>(
       this.buildSubject(page),
     );
-    this.writePageMembers(resource, pageSubjects, result.count);
-    this.setPage(page, resource);
+
+    for (let index = page; index < Math.max(end, page + 1); index++) {
+      const offset = index * pageSize;
+      const subjects = result.subjects.slice(offset, offset + pageSize);
+
+      if (jsonBySubject) {
+        for (const subject of subjects) {
+          const json = jsonBySubject.get(subject);
+          if (json) this.store.hydrateResourceFromJsonAd(subject, json);
+        }
+      }
+
+      const target =
+        index === page
+          ? resource
+          : new Resource<Collections.Collection>(this.buildSubject(index));
+      this.writePageMembers(target, subjects, result.count);
+      this.setPage(index, target);
+    }
+
     // `setPage` may have merged optimistic adds (resources created locally
     // but not yet in the local-DB query result) into the page. Use the
     // post-merge total it wrote — `result.count` is the pre-merge count, and
@@ -1858,6 +1951,8 @@ export class Collection {
         Collection.legacyQueryServers.get(this.store)?.has(this.server))
     )
       return this.fetchLegacyPage(page);
+    const { serverReads } = this;
+    const read = ++serverReads.started;
     const subject = this.buildSubject(page);
     const resource =
       await this.store.fetchResourceFromServer<Collections.Collection>(
@@ -1918,6 +2013,10 @@ export class Collection {
     if (!isNumber(answeredTotal)) {
       throw new Error('Invalid collection: total-members is not a number');
     }
+
+    // A read past its deadline goes on, and can answer after its replacement.
+    if ((serverReads.filled.get(page) ?? 0) > read) return;
+    serverReads.filled.set(page, read);
 
     // The answer is the store's copy of the query resource, shared by every
     // collection that asks the same question. Members added live are written

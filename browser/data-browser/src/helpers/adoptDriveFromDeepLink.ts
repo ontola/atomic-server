@@ -56,6 +56,18 @@ export async function adoptDriveFromDeepLink(store: Store): Promise<void> {
     return;
   }
 
+  // The page itself can bring the resource along (`Store.parseMetaTags`).
+  const embedded = store.resources.get(store.normalizeSubject(subject));
+  const embeddedDrive = embedded?.isReady()
+    ? stampedDrive(embedded, subject)
+    : undefined;
+
+  if (embeddedDrive) {
+    store.setDrive(embeddedDrive);
+
+    return;
+  }
+
   try {
     // Both the WS handshake and the Loro WASM load are async and racing this
     // startup path. The subject's properties (`drive`, `isA`) live in the

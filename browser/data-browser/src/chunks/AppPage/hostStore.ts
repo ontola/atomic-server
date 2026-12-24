@@ -1,3 +1,4 @@
+import { sameAgentKey } from '@helpers/verifyAgentSecret';
 import { canViewAccess, type ViewPolicy } from '@helpers/extensions/viewPolicy';
 import { server, type NativeAppWrite, type Store } from '@tomic/react';
 import { HostError, toHostErrorCode } from '@tomic/plugin';
@@ -8,7 +9,8 @@ import {
 } from '@helpers/proxyConnections';
 import { parseViewQuery, runViewQuery } from '@helpers/extensions/viewQuery';
 import { noServerHost } from './noServer';
-import { appAgentOf } from './appAgent';
+import { appAgentOf, refuseInactive } from './appAgent';
+import { giveMissingAppKey } from './missingAppKey';
 import { appUploadFile, readViewFile } from './viewFiles';
 import { ViewChanges } from '@helpers/extensions/viewApply';
 import { parseViewSearch, runViewSearch } from '@helpers/extensions/viewSearch';
@@ -140,18 +142,29 @@ export async function isWithinApp(
  * The policy for writes a person granted the app outside its subtree. A
  * packaged plugin's Installation names its agent itself (`pluginAgent`), and
  * gets the packaged-view check `legacyViewAdapter` uses; a drive app's agent
- * comes from `/app-agent`. An unhosted drive's apps write as the person, so
- * a grant to an app agent means nothing there.
+ * comes from `/app-agent`. In an unhosted drive only an Installation has an
+ * agent, and its writes are signed by the person: this check, and
+ * `refuseRightsOnDevice`, are what bounds it there.
  */
 async function grantPolicy(
   store: Store,
   drive: string,
   app: string,
 ): Promise<ViewPolicy | undefined> {
-  if (!store.noServer && store.isUnhostedDrive(drive)) return undefined;
-  const pluginAgent = (await store.getResource(app)).get(
-    server.properties.pluginAgent,
-  );
+  const onDevice = !store.noServer && store.isUnhostedDrive(drive);
+  const installation = await store.getResource(app);
+  const pluginAgent = installation.get(server.properties.pluginAgent);
+  const person = store.getAgent()?.subject;
+
+  // Naming the person here would hand the app everything they may write.
+  if (
+    onDevice &&
+    (!installation.hasClasses(server.classes.installation) ||
+      typeof pluginAgent !== 'string' ||
+      !person ||
+      sameAgentKey(pluginAgent, person))
+  )
+    return undefined;
 
   if (typeof pluginAgent === 'string' && pluginAgent)
     return { kind: 'packaged', root: app, classes: [], agent: pluginAgent };
@@ -207,6 +220,8 @@ export async function handleRequest(
   /** The resource this app is the default view of, if any. */
   pageOf?: string,
 ): Promise<unknown> {
+  await refuseInactive(store, { drive, app });
+
   switch (request.op) {
     case 'apply':
       if (!changes) throw new Error('This host cannot apply changes.');
@@ -627,16 +642,54 @@ async function writeAsApp(
 
   // An unhosted drive has no node to hold the app's key
   // or take its writes. The person's own agent signs them here; the callers
-  // above have already confined the write to the app's subtree.
+  // above have already confined the write to what the app may write.
   if (store.isUnhostedDrive(drive)) {
+    await refuseRightsOnDevice(store, app, request);
+
     return await writeOnDevice(store, request);
   }
 
-  return await postSigned<{ subject: string }>(store, '/app-write', {
-    drive,
-    app,
-    ...request,
-  });
+  return await sendAppWrite(store, drive, app, request);
+}
+
+/** From the server's `app_write.rs`, for an app it holds no key for. */
+const NO_KEY = 'This app has no key of its own';
+
+/**
+ * Every write the drive's node performs as the app goes through here.
+ *
+ * An app made before a server hosted this drive has no key there. The node
+ * refuses before it writes anything, so once the app has a key the same write
+ * can go again, still as this person.
+ */
+async function sendAppWrite(
+  store: Store,
+  drive: string,
+  app: string,
+  request: object,
+): Promise<{ subject: string }> {
+  const agent = store.getAgent();
+  const send = () =>
+    postSigned<{ subject: string }>(store, '/app-write', {
+      drive,
+      app,
+      ...request,
+    });
+
+  try {
+    return await send();
+  } catch (e) {
+    if (
+      e instanceof Error &&
+      e.message.includes(NO_KEY) &&
+      (await giveMissingAppKey(store, { drive, app }).catch(() => false)) &&
+      store.getAgent() === agent
+    ) {
+      return await send();
+    }
+
+    throw e;
+  }
 }
 
 /** `POST`s JSON to the drive's node, signed by the person (version 2). */
@@ -702,7 +755,7 @@ async function postAppWrite(
 ): Promise<{ subject: string }> {
   needsNode(store, drive);
 
-  return await postSigned(store, '/app-write', { drive, app, ...request });
+  return await sendAppWrite(store, drive, app, request);
 }
 
 async function readMarkdown(
@@ -746,6 +799,90 @@ function optionalText(value: unknown, name: string): Record<string, string> {
     throw new Error(`${name} is a short text`);
 
   return value === '' ? {} : { [name]: value };
+}
+
+const RIGHTS: string[] = [
+  core.properties.write,
+  core.properties.read,
+  core.properties.parent,
+];
+
+/** What a person approved when they installed an app. */
+const INSTALLED: string[] = [
+  server.properties.pluginAgent,
+  server.properties.release,
+  server.properties.releaseId,
+  server.properties.grants,
+  server.properties.installationStatus,
+];
+
+/** As the server's `PROTECTED_CLASSES`: changed by people, not by their apps. */
+const PROTECTED: string[] = [
+  server.classes.installation,
+  server.classes.release,
+];
+
+const namesProtected = (classes: unknown) =>
+  [classes].flat().some(c => typeof c === 'string' && PROTECTED.includes(c));
+
+/**
+ * The server's rule for app writes (`atomic_lib::app_rights`), for a drive
+ * with no server to apply it: outside its own data an app changes data, never
+ * who may reach it or where it lives. The person signs these writes, so
+ * nothing after this would refuse one. Here an app may also never change what
+ * is installed: the code it runs, its agent, its status, or a Release.
+ */
+async function refuseRightsOnDevice(
+  store: Store,
+  app: string,
+  request: NativeAppWrite,
+): Promise<void> {
+  const place = request.op === 'create' ? request.parent : request.subject;
+  if (!place) return;
+
+  const values: Record<string, unknown> = request.propVals ?? {};
+  const target =
+    request.op === 'create' ? undefined : await store.getResource(place);
+  const isA = target?.get(core.properties.isA);
+  // A view that sends the same value back changes nothing. For a create, that
+  // can only be the parent it is made under.
+  const current = (property: string) =>
+    target
+      ? target.get(property)
+      : property === core.properties.parent
+        ? place
+        : undefined;
+  const changed = [
+    ...Object.keys(values).filter(
+      property =>
+        JSON.stringify(values[property]) !== JSON.stringify(current(property)),
+    ),
+    ...(request.properties ?? []),
+  ];
+
+  if (
+    changed.some(property => INSTALLED.includes(property)) ||
+    namesProtected(request.isA) ||
+    (changed.includes(core.properties.isA) &&
+      (namesProtected(isA) || namesProtected(values[core.properties.isA]))) ||
+    (namesProtected(isA) && request.op === 'destroy') ||
+    [isA].flat().includes(server.classes.release)
+  ) {
+    throw new Error('An app may not change what is installed.');
+  }
+
+  const rights = changed.filter(property => RIGHTS.includes(property));
+
+  if (rights.length === 0) return;
+
+  const moved = values[core.properties.parent];
+  const own =
+    (await isWithinApp(store, place, app)) &&
+    (typeof moved !== 'string' || (await isWithinApp(store, moved, app)));
+
+  if (!own) {
+    throw new Error(`An app may not change ${rights[0]} outside its own data`);
+  }
 }
 
 /** `writeAsApp` for an unhosted drive: the store saves it into the device's database. */
