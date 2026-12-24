@@ -245,6 +245,10 @@ const Map<String, Map<String, String>> kTranslations = {
     'Remove everything': 'Alles verwijderen',
     'Continue': 'Doorgaan',
     'Connecting did not finish: {why}': 'Het verbinden is niet afgerond: {why}',
+    'Switching to {provider} did not work. {server} stays in use. {why}':
+        'Overstappen naar {provider} is niet gelukt. {server} blijft in gebruik. {why}',
+    'Switching to {provider} did not work. {why}':
+        'Overstappen naar {provider} is niet gelukt. {why}',
     'Already up to date': 'Al bijgewerkt',
     'Synced 1 resource to {server}': '1 item gesynchroniseerd naar {server}',
     'Synced {n} resources to {server}':
@@ -257,14 +261,28 @@ const Map<String, Map<String, String>> kTranslations = {
     'No other devices yet. Pair one below, or add an always-on device by address.':
         'Nog geen andere apparaten. Koppel er hieronder een, of voeg een apparaat dat altijd aan staat toe met zijn adres.',
     'Connected now': 'Nu verbonden',
+    'Recommended': 'Aanbevolen',
+    'Checking whether this drive is on {provider}':
+        'Kijken of deze drive op {provider} staat',
+    'Moving this drive to {provider}. Keep the app open.':
+        'Deze drive gaat naar {provider}. Houd de app open.',
+    'This drive will sync with {provider}. The copy on {server} stays there.':
+        'Deze drive synchroniseert dan met {provider}. De kopie op {server} blijft daar staan.',
+    'This drive will sync with {provider}.':
+        'Deze drive synchroniseert dan met {provider}.',
+    'This drive is not on {provider} yet. That needs Cloud Server.':
+        'Deze drive staat nog niet op {provider}. Daarvoor heb je Cloud Server nodig.',
+    'Switch to {provider}': 'Overstappen naar {provider}',
+    'Set up on {provider}': 'Instellen op {provider}',
+    'Remove': 'Verwijderen',
+    'Paired': 'Gekoppeld',
+    'last synced {ago}': 'laatst gesynchroniseerd {ago}',
     'trying again in': 'opnieuw proberen over',
     'Search again': 'Opnieuw zoeken',
     'In use': 'In gebruik',
-    'Paired': 'Gekoppeld',
-    'last synced {ago}': 'laatst gesynchroniseerd {ago}',
+    'Self-hosted': 'Zelf gehost',
     'Sync drive here': 'Drive hierheen synchroniseren',
     'Switch to this': 'Hierop overschakelen',
-    'Remove': 'Verwijderen',
     'Not reachable': 'Niet bereikbaar',
     '{n} resources': '{n} items',
     'files {files} · edits {edits}': 'bestanden {files} · bewerkingen {edits}',
@@ -485,10 +503,28 @@ const Map<String, Map<String, String>> kTranslations = {
     'Continue': 'Weiter',
     'Connecting did not finish: {why}':
         'Das Verbinden wurde nicht abgeschlossen: {why}',
+    'Switching to {provider} did not work. {server} stays in use. {why}':
+        'Der Wechsel zu {provider} hat nicht geklappt. {server} bleibt in Verwendung. {why}',
+    'Switching to {provider} did not work. {why}':
+        'Der Wechsel zu {provider} hat nicht geklappt. {why}',
     'Devices': 'Geräte',
-    'Search again': 'Erneut suchen',
-    'Paired': 'Gekoppelt',
+    'Recommended': 'Empfohlen',
+    'Checking whether this drive is on {provider}':
+        'Es wird geprüft, ob dieses Laufwerk auf {provider} liegt',
+    'Moving this drive to {provider}. Keep the app open.':
+        'Dieses Laufwerk wird zu {provider} verschoben. Lass die App geöffnet.',
+    'This drive will sync with {provider}. The copy on {server} stays there.':
+        'Dieses Laufwerk wird dann mit {provider} synchronisiert. Die Kopie auf {server} bleibt dort.',
+    'This drive will sync with {provider}.':
+        'Dieses Laufwerk wird dann mit {provider} synchronisiert.',
+    'This drive is not on {provider} yet. That needs Cloud Server.':
+        'Dieses Laufwerk liegt noch nicht auf {provider}. Dafür brauchst du Cloud Server.',
+    'Switch to {provider}': 'Zu {provider} wechseln',
+    'Set up on {provider}': 'Auf {provider} einrichten',
     'Remove': 'Entfernen',
+    'Paired': 'Gekoppelt',
+    'Search again': 'Erneut suchen',
+    'Self-hosted': 'Selbst gehostet',
     'Not synced yet': 'Noch nicht synchronisiert',
     'Add': 'Hinzufügen',
     'This device': 'Dieses Gerät',
@@ -628,10 +664,28 @@ const Map<String, Map<String, String>> kTranslations = {
     'This cannot be undone.': 'Cette action est irréversible.',
     'Continue': 'Continuer',
     'Connecting did not finish: {why}': 'La connexion n’a pas abouti : {why}',
+    'Switching to {provider} did not work. {server} stays in use. {why}':
+        'Le passage à {provider} n\'a pas fonctionné. {server} reste utilisé. {why}',
+    'Switching to {provider} did not work. {why}':
+        'Le passage à {provider} n\'a pas fonctionné. {why}',
     'Devices': 'Appareils',
-    'Search again': 'Rechercher à nouveau',
-    'Paired': 'Associé',
+    'Recommended': 'Recommandé',
+    'Checking whether this drive is on {provider}':
+        'Vérification de la présence de ce lecteur sur {provider}',
+    'Moving this drive to {provider}. Keep the app open.':
+        'Ce lecteur est en cours de transfert vers {provider}. Gardez l\'application ouverte.',
+    'This drive will sync with {provider}. The copy on {server} stays there.':
+        'Ce lecteur se synchronisera avec {provider}. La copie sur {server} y reste.',
+    'This drive will sync with {provider}.':
+        'Ce lecteur se synchronisera avec {provider}.',
+    'This drive is not on {provider} yet. That needs Cloud Server.':
+        'Ce lecteur n\'est pas encore sur {provider}. Il faut pour cela Cloud Server.',
+    'Switch to {provider}': 'Passer à {provider}',
+    'Set up on {provider}': 'Configurer sur {provider}',
     'Remove': 'Supprimer',
+    'Paired': 'Associé',
+    'Search again': 'Rechercher à nouveau',
+    'Self-hosted': 'Auto-hébergé',
     'Not synced yet': 'Pas encore synchronisé',
     'Add': 'Ajouter',
     'This device': 'Cet appareil',
@@ -771,10 +825,28 @@ const Map<String, Map<String, String>> kTranslations = {
     'Continue': 'Continuar',
     'Connecting did not finish: {why}':
         'La conexión no se ha completado: {why}',
+    'Switching to {provider} did not work. {server} stays in use. {why}':
+        'El cambio a {provider} no funcionó. {server} sigue en uso. {why}',
+    'Switching to {provider} did not work. {why}':
+        'El cambio a {provider} no funcionó. {why}',
     'Devices': 'Dispositivos',
-    'Search again': 'Buscar de nuevo',
-    'Paired': 'Vinculado',
+    'Recommended': 'Recomendado',
+    'Checking whether this drive is on {provider}':
+        'Comprobando si esta unidad está en {provider}',
+    'Moving this drive to {provider}. Keep the app open.':
+        'Moviendo esta unidad a {provider}. Mantén la aplicación abierta.',
+    'This drive will sync with {provider}. The copy on {server} stays there.':
+        'Esta unidad se sincronizará con {provider}. La copia en {server} se queda allí.',
+    'This drive will sync with {provider}.':
+        'Esta unidad se sincronizará con {provider}.',
+    'This drive is not on {provider} yet. That needs Cloud Server.':
+        'Esta unidad todavía no está en {provider}. Para eso necesitas Cloud Server.',
+    'Switch to {provider}': 'Cambiar a {provider}',
+    'Set up on {provider}': 'Configurar en {provider}',
     'Remove': 'Eliminar',
+    'Paired': 'Vinculado',
+    'Search again': 'Buscar de nuevo',
+    'Self-hosted': 'Autoalojado',
     'Not synced yet': 'Aún no se ha sincronizado',
     'Add': 'Añadir',
     'This device': 'Este dispositivo',
@@ -914,10 +986,28 @@ const Map<String, Map<String, String>> kTranslations = {
     'This cannot be undone.': 'Ini tidak dapat diurungkan.',
     'Continue': 'Lanjutkan',
     'Connecting did not finish: {why}': 'Penyambungan tidak selesai: {why}',
+    'Switching to {provider} did not work. {server} stays in use. {why}':
+        'Gagal beralih ke {provider}. {server} tetap digunakan. {why}',
+    'Switching to {provider} did not work. {why}':
+        'Gagal beralih ke {provider}. {why}',
     'Devices': 'Perangkat',
-    'Search again': 'Cari lagi',
-    'Paired': 'Dipasangkan',
+    'Recommended': 'Disarankan',
+    'Checking whether this drive is on {provider}':
+        'Memeriksa apakah drive ini ada di {provider}',
+    'Moving this drive to {provider}. Keep the app open.':
+        'Memindahkan drive ini ke {provider}. Biarkan aplikasi tetap terbuka.',
+    'This drive will sync with {provider}. The copy on {server} stays there.':
+        'Drive ini akan disinkronkan dengan {provider}. Salinan di {server} tetap di sana.',
+    'This drive will sync with {provider}.':
+        'Drive ini akan disinkronkan dengan {provider}.',
+    'This drive is not on {provider} yet. That needs Cloud Server.':
+        'Drive ini belum ada di {provider}. Untuk itu Anda memerlukan Cloud Server.',
+    'Switch to {provider}': 'Beralih ke {provider}',
+    'Set up on {provider}': 'Siapkan di {provider}',
     'Remove': 'Hapus',
+    'Paired': 'Dipasangkan',
+    'Search again': 'Cari lagi',
+    'Self-hosted': 'Dihosting sendiri',
     'Not synced yet': 'Belum disinkronkan',
     'Add': 'Tambahkan',
     'This device': 'Perangkat ini',

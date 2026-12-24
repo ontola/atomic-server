@@ -14,6 +14,7 @@
 * Replace `AtomicStrings` with `t('English sentence')` and `locales/*.po` catalogs (nl, de, fr, es, id; see the README). `AtomicStrings.override` is now `AtomicLocale.override`, a language code.
 
 * `signInWithAccountProvider` also offers a secret key (`offerSecret`, on by default); the identity it returns then has an empty `address`. `AtomicAccountLinkDialog.onSecret` and `parsePastedSecret` are the parts.
+* A recommended hosting service in the Devices list: `hostingProvider`, `driveHosting`, `hostingChanges` and `switchToProvider` of `AtomicServerBackend`, all optional, and `openHostingProvider` of `AtomicUserPanel` and `ServerSettingsSection`. Its servers show as one card on top, with one button to switch to it; other servers are called self-hosted. Without `hostingProvider` the list is as before.
 * `AtomicSystemBars` for `MaterialApp.builder`: readable system bars in light and dark, edge to edge.
 * The user panel lists the other accounts of the device (`otherAccounts`, `switchAccount`, `forgetAccount`, `createAccount`, `signOutAndKeep` of `AtomicSettingsBackend`, all optional) and an app's demo (`openDemo`). `showAtomicUserDialog` closes after signing out.
 

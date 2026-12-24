@@ -34,6 +34,7 @@ import 'package:atomic_sync_flutter/bridge/api/embed.dart' as embed;
 import 'package:atomic_sync_ui/atomic_sync_ui.dart'
     show shouldAdoptHostedServer;
 import 'account_store.dart';
+import 'node_origin.dart';
 import 'session.dart';
 import '../screens/store_recovery_screen.dart' show StoreRecoveryNotice;
 import 'package:atomic_sync_flutter/bridge/api/simple/agent.dart' as ffi;
@@ -612,7 +613,7 @@ class AtomicClient {
     // The logic lives in the package (HomeServerDiscovery); this keeps the
     // app's log and its default-store connect.
     final discovery = HomeServerDiscovery(
-        resolve: resolve ?? _resolveOrigins,
+        resolve: _publicOrigins(resolve ?? _resolveOrigins),
         verifies: verifies ?? _verifies,
         client: client,
         timeout: timeout);
@@ -638,11 +639,16 @@ class AtomicClient {
     int maxOrigins = 6,
   }) =>
       HomeServerDiscovery(
-              resolve: resolve ?? _resolveOrigins,
+              resolve: _publicOrigins(resolve ?? _resolveOrigins),
               verifies: verifies ?? _verifies,
               client: client,
               timeout: timeout)
           .verifiedOrigins(drive, maxOrigins: maxOrigins);
+
+  /// Records keep earlier announcements: an old name is checked by its new one.
+  static Future<List<String>> Function(String drive) _publicOrigins(
+          Future<List<String>> Function(String drive) resolve) =>
+      (drive) async => publicNodeOrigins(await resolve(drive));
 
   static Future<List<String>> _resolveOrigins(String drive) =>
       ffi.resolveDriveOrigins(drive: drive);

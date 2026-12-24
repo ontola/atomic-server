@@ -194,6 +194,31 @@ class PeerSearchInfo {
   }
 }
 
+/// Whether the hosting provider's account hosts the active drive.
+enum DriveHostingState { hosted, notHosted, unknown }
+
+/// What the account at the hosting provider says about the active drive.
+class DriveHosting {
+  /// The provider keeps the drive on [server], or has a place there for it.
+  const DriveHosting.hosted(String this.server)
+      : state = DriveHostingState.hosted;
+
+  /// The account was read, and has no server for this drive.
+  const DriveHosting.notHosted()
+      : state = DriveHostingState.notHosted,
+        server = null;
+
+  /// No account is linked, or it could not be read.
+  const DriveHosting.unknown()
+      : state = DriveHostingState.unknown,
+        server = null;
+
+  final DriveHostingState state;
+
+  /// The origin of the server, when [state] is hosted.
+  final String? server;
+}
+
 /// Optional always-on server support. The host keeps credentials and signed
 /// HTTP reads; the shared widgets receive only public server/usage data.
 abstract class AtomicServerBackend {
@@ -210,6 +235,23 @@ abstract class AtomicServerBackend {
   /// record's https origins whose genesis verified), already added to the
   /// known list by the host. The section shows them when this returns.
   Future<List<String>> discoverServers() async => const [];
+
+  /// The https origin of the hosting service this app recommends. Its servers
+  /// ([belongsToProvider]) then show as one card, first in the list, and every
+  /// other server is called self-hosted. Null: no server stands out.
+  Future<String?> hostingProvider() async => null;
+
+  /// What the account at [hostingProvider] says about the active drive.
+  Future<DriveHosting> driveHosting() async => const DriveHosting.unknown();
+
+  /// Fires when [hostingProvider] or [driveHosting] may answer differently (an
+  /// account was linked or unlinked).
+  Listenable? get hostingChanges => null;
+
+  /// Switches to [url], a server of [hostingProvider], and puts the active
+  /// drive there when it is missing. Done only when this returns; when it
+  /// throws, the server that was in use has to be in use again.
+  Future<void> switchToProvider(String url) => switchTo(url);
 }
 
 bool isLiveAtomicPeer(String known, Set<String> live) {

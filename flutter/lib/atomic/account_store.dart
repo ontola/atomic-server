@@ -3,11 +3,13 @@ import 'dart:convert';
 import 'package:atomic_sync_ui/atomic_sync_ui.dart' as shared;
 import 'package:atomic_sync_flutter/atomic_sync_flutter.dart'
     show SecureAccountSessionStore;
-import 'package:flutter/foundation.dart' show visibleForTesting;
+import 'package:flutter/foundation.dart'
+    show Listenable, ValueNotifier, visibleForTesting;
 import 'package:http/http.dart' as http;
 
 import 'atomic_auth.dart';
 import 'atomic_client.dart';
+import 'node_origin.dart';
 import 'session.dart' show createSecureStorage;
 import 'sign_in_link.dart';
 
@@ -83,14 +85,21 @@ class AccountStore {
   static shared.AtomicAccountSessionStore get sessionStore => _store;
   static int _sessionRevision = 0;
 
-  static Future<void> save(String session) {
+  static final _changes = ValueNotifier(0);
+
+  /// Fires after an account was linked or unlinked.
+  static Listenable get changes => _changes;
+
+  static Future<void> save(String session) async {
     _sessionRevision++;
-    return _store.save(session);
+    await _store.save(session);
+    _changes.value++;
   }
 
-  static Future<void> clear() {
+  static Future<void> clear() async {
     _sessionRevision++;
-    return _store.clear();
+    await _store.clear();
+    _changes.value++;
   }
 
   static Future<String?> read() => _store.read();
@@ -346,12 +355,48 @@ class AccountStore {
       final client = shared.AtomicAccountClient(origin.toString())
         ..restoreSession(saved);
       try {
-        return await client.hostedDriveOriginFor(drive, timeout: timeout);
+        final hosted =
+            await client.hostedDriveOriginFor(drive, timeout: timeout);
+        return hosted == null ? null : publicNodeOrigin(hosted);
       } finally {
         client.close();
       }
     } catch (_) {
       return null;
+    }
+  }
+
+  /// Whether the linked account hosts [drive], for the Devices list. Unknown
+  /// without an account, or when the portal gives no answer within [timeout].
+  /// An expired session is renewed once, as [summary] does. Never throws.
+  static Future<shared.DriveHosting> driveHosting(String drive,
+      {Duration timeout = const Duration(seconds: 8),
+      http.Client? client,
+      bool renewed = false}) async {
+    try {
+      final saved = await read();
+      if (saved == null) return const shared.DriveHosting.unknown();
+      final origin = shared.AtomicAccountClient.sessionOrigin(saved);
+      final account =
+          shared.AtomicAccountClient(origin.toString(), client: client)
+            ..restoreSession(saved);
+      try {
+        final hosting = shared.driveHostingOf(
+            await account.enrollments().timeout(timeout), drive);
+        final server = hosting.server;
+        return server == null
+            ? hosting
+            : shared.DriveHosting.hosted(publicNodeOrigin(server));
+      } on StateError catch (e) {
+        if (renewed || e.message != expiredMessage || !await renewExpired()) {
+          rethrow;
+        }
+        return await driveHosting(drive, timeout: timeout, renewed: true);
+      } finally {
+        account.close();
+      }
+    } catch (_) {
+      return const shared.DriveHosting.unknown();
     }
   }
 

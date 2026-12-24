@@ -83,7 +83,7 @@ pub async fn sync_drive_to_server(server_url: String) -> Result<i32, String> {
 
     // Only the explicit, verified whole-drive transfer changes an existing
     // outbox destination. Pin the account that authorised this transfer.
-    let origin = atomic_lib::client::ws::http_origin_of_ws_url(&ws_url);
+    let origin = ws_sync::canonical_origin(&server_url);
     let account = store.with_own_agent(Some(agent.clone()));
     atomic_lib::sync::outbox::Outbox::confirm_server(&account, &drive, &origin, true)
         .await.map_err(err)?;

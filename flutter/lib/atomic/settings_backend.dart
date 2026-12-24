@@ -5,6 +5,7 @@ import 'package:atomic_sync_ui/atomic_sync_ui.dart' as shared;
 import 'account_store.dart';
 import 'atomic_client.dart';
 import 'own_profile.dart';
+import 'provider_switch.dart' as provider;
 import 'profile_picture_picker.dart';
 import 'atomic_auth.dart';
 import 'server_info.dart';
@@ -218,6 +219,28 @@ class AppServerBackend extends shared.AtomicServerBackend {
     await AtomicSession.setActiveServer(url, chosen: true);
     await AtomicClient.openWsSync(url, chosen: true);
   }
+
+  @override
+  Future<String?> hostingProvider() async {
+    try {
+      return '${await AccountStore.portal() ?? AccountStore.defaultPortal}';
+    } catch (_) {
+      return AccountStore.defaultPortal;
+    }
+  }
+
+  @override
+  Future<shared.DriveHosting> driveHosting() async {
+    final drive = AtomicClient.getActiveDrive();
+    if (drive == null) return const shared.DriveHosting.unknown();
+    return AccountStore.driveHosting(drive);
+  }
+
+  @override
+  Listenable get hostingChanges => AccountStore.changes;
+
+  @override
+  Future<void> switchToProvider(String url) => provider.switchToProvider(url);
 
   @override
   Future<void> add(String url) => AtomicSession.addKnownServer(url);

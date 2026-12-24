@@ -402,6 +402,39 @@ Developer.
   outbox (`reportRepeatedCommitFailures`); the page reports only what that does
   not cover (`reportSyncProblem`). Flutter has no equivalent banner.
 
+## atomic.place in the Flutter Devices list (2026-12-24)
+
+The hosted service is one card, first in the list, however many of its
+addresses the device knows. Every other server is captioned "Self-hosted".
+`AtomicServerBackend.hostingProvider` turns this on; an app without it (Medical,
+Buildings) keeps the plain list.
+
+- **Whose server is it.** By address only (`belongsToProvider`: https, on the
+  portal's host or a subdomain), or because the linked account names it. Never
+  by the server's own `/server` answer: servers join the list from public pkarr
+  records, and any of them can claim to be atomic.place.
+- **Hosted, not in use:** accent border, "Recommended", and the one primary
+  button "Switch to atomic.place". An enrollment without data yet counts, and so
+  does a node of it that proved to hold the drive (somebody else's drive, which
+  is in no enrollment here).
+- **Not hosted:** says so up front, with "Set up on atomic.place" (not on iOS),
+  which opens the portal. No price, no switch.
+- **Unknown** (no account linked, portal unreachable): the switch when a node of
+  it is known, else no card.
+- **Switching** (`flutter/lib/atomic/provider_switch.dart`): nothing changes when
+  the node does not answer. A node that lacks the drive gets all of it first
+  (`syncDriveToServer`, verified) and is then connected to. On a failure the
+  server that was in use is opened again with its previous `chosen` flag. Only
+  when the drive is already verified on the node and the old server cannot take
+  it back, the node stays in use.
+- "Switch to this" on a self-hosted server is unchanged: it stays selected when
+  it lacks the drive, and "Sync drive here" puts the drive there.
+- **Old address.** `https://node1.atomicserver.eu` is `https://node1.atomic.place`
+  (`publicNodeOrigin` in `flutter/lib/atomic/node_origin.dart`,
+  `public_node_origin` in `lib/src/sync/outbox.rs`, `discoverHomeServer.ts`).
+  Dart maps what it saves and reads; the outbox maps stored rows and incoming
+  origins, or a drive chosen under the old name would refuse the new one.
+
 ## This device, data per device, Sync styling (2026-10-20)
 
 Flutter Sync screen (`flutter/lib/screens/sync_screen.dart`,

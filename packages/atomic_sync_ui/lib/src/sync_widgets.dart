@@ -155,10 +155,12 @@ class SyncHeader extends StatelessWidget {
 }
 
 /// The decoration every card shares.
-BoxDecoration syncCardDecoration(AppColors c) => BoxDecoration(
+BoxDecoration syncCardDecoration(AppColors c, {bool accent = false}) =>
+    BoxDecoration(
       color: c.bg1,
       borderRadius: BorderRadius.circular(12),
-      border: Border.all(color: c.bg2, width: 1),
+      border: Border.all(
+          color: accent ? c.main : c.bg2, width: accent ? 2 : 1),
     );
 
 /// A bordered surface of rows.
@@ -169,9 +171,13 @@ class SyncCard extends StatelessWidget {
     this.divided = false,
     this.padding,
     this.margin = EdgeInsets.zero,
+    this.accent = false,
   });
 
   final List<Widget> children;
+
+  /// A border in the main colour, for the one card that should stand out.
+  final bool accent;
   final bool divided;
   final EdgeInsetsGeometry? padding;
   final EdgeInsetsGeometry margin;
@@ -189,7 +195,7 @@ class SyncCard extends StatelessWidget {
     return Container(
       margin: margin,
       width: double.infinity,
-      decoration: syncCardDecoration(c),
+      decoration: syncCardDecoration(c, accent: accent),
       clipBehavior: Clip.antiAlias,
       child: Padding(
         padding: padding ?? EdgeInsets.zero,

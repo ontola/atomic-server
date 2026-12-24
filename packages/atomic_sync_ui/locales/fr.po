@@ -816,6 +816,14 @@ msgid "Connecting did not finish: {why}"
 msgstr "La connexion n’a pas abouti : {why}"
 
 #: ../lib/src/server_settings_section.dart
+msgid "Switching to {provider} did not work. {server} stays in use. {why}"
+msgstr "Le passage à {provider} n'a pas fonctionné. {server} reste utilisé. {why}"
+
+#: ../lib/src/server_settings_section.dart
+msgid "Switching to {provider} did not work. {why}"
+msgstr "Le passage à {provider} n'a pas fonctionné. {why}"
+
+#: ../lib/src/server_settings_section.dart
 msgid "Already up to date"
 msgstr ""
 
@@ -856,6 +864,51 @@ msgid "Connected now"
 msgstr ""
 
 #: ../lib/src/server_settings_section.dart
+msgid "Recommended"
+msgstr "Recommandé"
+
+#: ../lib/src/server_settings_section.dart
+msgid "Checking whether this drive is on {provider}"
+msgstr "Vérification de la présence de ce lecteur sur {provider}"
+
+#: ../lib/src/server_settings_section.dart
+msgid "Moving this drive to {provider}. Keep the app open."
+msgstr "Ce lecteur est en cours de transfert vers {provider}. Gardez l'application ouverte."
+
+#: ../lib/src/server_settings_section.dart
+msgid "This drive will sync with {provider}. The copy on {server} stays there."
+msgstr "Ce lecteur se synchronisera avec {provider}. La copie sur {server} y reste."
+
+#: ../lib/src/server_settings_section.dart
+msgid "This drive will sync with {provider}."
+msgstr "Ce lecteur se synchronisera avec {provider}."
+
+#: ../lib/src/server_settings_section.dart
+msgid "This drive is not on {provider} yet. That needs Cloud Server."
+msgstr "Ce lecteur n'est pas encore sur {provider}. Il faut pour cela Cloud Server."
+
+#: ../lib/src/server_settings_section.dart
+msgid "Switch to {provider}"
+msgstr "Passer à {provider}"
+
+#: ../lib/src/server_settings_section.dart
+msgid "Set up on {provider}"
+msgstr "Configurer sur {provider}"
+
+#: ../lib/src/server_settings_section.dart
+#: ../lib/src/user_panel.dart
+msgid "Remove"
+msgstr "Supprimer"
+
+#: ../lib/src/server_settings_section.dart
+msgid "Paired"
+msgstr "Associé"
+
+#: ../lib/src/server_settings_section.dart
+msgid "last synced {ago}"
+msgstr ""
+
+#: ../lib/src/server_settings_section.dart
 msgid "trying again in"
 msgstr ""
 
@@ -868,12 +921,8 @@ msgid "In use"
 msgstr ""
 
 #: ../lib/src/server_settings_section.dart
-msgid "Paired"
-msgstr "Associé"
-
-#: ../lib/src/server_settings_section.dart
-msgid "last synced {ago}"
-msgstr ""
+msgid "Self-hosted"
+msgstr "Auto-hébergé"
 
 #: ../lib/src/server_settings_section.dart
 msgid "Sync drive here"
@@ -882,11 +931,6 @@ msgstr ""
 #: ../lib/src/server_settings_section.dart
 msgid "Switch to this"
 msgstr ""
-
-#: ../lib/src/server_settings_section.dart
-#: ../lib/src/user_panel.dart
-msgid "Remove"
-msgstr "Supprimer"
 
 #: ../lib/src/server_settings_section.dart
 msgid "Not reachable"
