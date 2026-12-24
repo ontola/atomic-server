@@ -3107,7 +3107,22 @@ export class Resource<C extends OptionalClass = any> {
 
     if (!obj && !allowEmpty) return null;
 
-    const doc = isCommitSubject(this._subject) ? undefined : this.getLoroDoc();
+    const isCommit = isCommitSubject(this._subject);
+    const doc = isCommit ? undefined : this.getLoroDoc();
+    // Loro still loading: the bytes it arrived with are its history. Stored
+    // as JSON-AD the database would make up a new one.
+    const received =
+      doc || isCommit || this._dirty ? undefined : this.receivedLoroSnapshot();
+
+    if (received) {
+      return {
+        kind: 'loro',
+        snapshot: received,
+        lastCommit: this.#cache[properties.commit.lastCommit] as
+          | string
+          | undefined,
+      };
+    }
 
     if (!doc) {
       return {

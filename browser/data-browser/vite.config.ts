@@ -402,6 +402,31 @@ export default defineConfig(({ mode }) => {
         },
       },
       {
+        // The app needs Loro's WebAssembly before its socket counts as open,
+        // but only asks for it once its JavaScript has run. `crossorigin`
+        // makes the preload the same request as the `fetch()` in Loro's glue,
+        // so it is downloaded once. Tauri reads it from disk.
+        name: 'atomic-preload-loro-html',
+        apply: 'build',
+        transformIndexHtml: {
+          order: 'post',
+          handler: (_html, { bundle }) =>
+            Object.values(isTauri ? {} : (bundle ?? {}))
+              .filter(item => /loro_wasm_bg.*\.wasm$/.test(item.fileName))
+              .map(item => ({
+                tag: 'link',
+                attrs: {
+                  rel: 'preload',
+                  as: 'fetch',
+                  type: 'application/wasm',
+                  crossorigin: '',
+                  href: `/${item.fileName}`,
+                },
+                injectTo: 'head' as const,
+              })),
+        },
+      },
+      {
         // index.html preloads the wasm pair to warm the worker's fetch, so those
         // hrefs have to carry the same `?v=` the app requests — a preload for a
         // url nobody asks for is a wasted download plus a console warning.

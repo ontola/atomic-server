@@ -82,3 +82,65 @@ test(
     await ctx2.close();
   },
 );
+
+/**
+ * On a first visit the local database is empty, so the sidebar must come from
+ * the server without waiting for it. The database never loads here: a page
+ * that waits for it shows nothing.
+ */
+test('a first visit shows the sidebar before the local database opens', async ({
+  browser,
+}) => {
+  const ctx1 = await browser.newContext();
+  const p1 = await ctx1.newPage();
+  await before({ page: p1 });
+  const drive = await p1.evaluate(async () => {
+    const s = window.store;
+    const d = s.getDrive();
+
+    if (!d) throw new Error('no drive');
+
+    const driveResource = await s.getResource(d);
+    await driveResource.set('https://atomicdata.dev/properties/read', [
+      ...((driveResource.get('https://atomicdata.dev/properties/read') ??
+        []) as string[]),
+      'https://atomicdata.dev/agents/publicAgent',
+    ]);
+    await driveResource.save();
+
+    const f = await s.newResource({
+      deferGenesis: true,
+      parent: d,
+      isA: 'https://atomicdata.dev/classes/Folder',
+    });
+    await f.set(
+      'https://atomicdata.dev/properties/name',
+      'FirstVisitChild',
+      false,
+    );
+    await f.save();
+
+    return d;
+  });
+  await p1.waitForFunction(
+    () => window.store?.getSyncStatus().pendingDirtyCount === 0,
+    undefined,
+    { timeout: 30_000 },
+  );
+  await ctx1.close();
+
+  const ctx2 = await browser.newContext();
+  await ctx2.route('**/wasm/atomic_wasm*', () => undefined);
+  const p2 = await ctx2.newPage();
+  await p2.goto(
+    `${FRONTEND_URL}/app/show?subject=${encodeURIComponent(drive)}`,
+  );
+
+  await expect(
+    p2.getByTestId('sidebar').getByText('FirstVisitChild'),
+  ).toBeVisible({ timeout: 20_000 });
+  expect(await p2.evaluate(() => !!window.store.getClientDb()?.isReady)).toBe(
+    false,
+  );
+  await ctx2.close();
+});

@@ -44,10 +44,14 @@ const state = vi.hoisted(() => ({
     // the imports, so it cannot say so by name.
     getResource: async (subject: string) => ({
       get: (prop: string) =>
-        subject === state.agent.subject &&
-        prop === 'https://atomicdata.dev/properties/name'
-          ? state.agentName
-          : undefined,
+        subject === 'did:ad:article' &&
+        prop === 'https://atomicdata.dev/properties/drive'
+          ? 'did:ad:shared'
+          : subject === state.agent.subject &&
+              prop === 'https://atomicdata.dev/properties/name'
+            ? state.agentName
+            : undefined,
+      getClasses: () => [],
     }),
   },
   restoreVault: vi.fn(),
@@ -231,6 +235,7 @@ vi.mock('./chrome', () => ({
 }));
 import { GettingStartedFlow } from './GettingStartedFlow';
 import { logoutManagedSession } from '../../helpers/managed';
+import { ensureVaultBackup } from '../../helpers/managed/vaultAutoBackup';
 
 const show = async (query = '') => {
   window.history.replaceState(null, '', `/app/welcome${query}`);
@@ -567,6 +572,76 @@ it('asks before leaving work behind, then brings it to the new home', async () =
   expect(state.navigate).toHaveBeenCalledWith(
     '/app/show?subject=did:ad:shared',
   );
+});
+
+it('opens the drive a linked resource lives in, not the resource as a drive', async () => {
+  await show('?next=did%3Aad%3Aarticle');
+  await act(async () => {
+    fireEvent.change(screen.getByLabelText('Agent secret'), {
+      target: { value: 'test-secret' },
+    });
+  });
+  expect(state.setDrive).toHaveBeenCalledWith('did:ad:shared');
+  expect(state.setDrive).not.toHaveBeenCalledWith('did:ad:article');
+  expect(state.navigate).toHaveBeenCalledWith(
+    '/app/show?subject=did:ad:article',
+  );
+});
+
+const signInFromLink = async () => {
+  await show('?next=did%3Aad%3Ashared');
+  await act(async () => {
+    fireEvent.change(screen.getByLabelText('Agent secret'), {
+      target: { value: 'test-secret' },
+    });
+  });
+};
+
+it('opens the link while the personal drive is still being written', async () => {
+  const home = Promise.withResolvers<undefined>();
+  state.store.ensurePrivateDrive.mockReturnValueOnce(home.promise);
+  await signInFromLink();
+  expect(state.navigate).toHaveBeenCalledWith(
+    '/app/show?subject=did:ad:shared',
+  );
+  expect(ensureVaultBackup).not.toHaveBeenCalled();
+
+  await act(async () => home.resolve(undefined));
+  expect(ensureVaultBackup).toHaveBeenCalledOnce();
+  expect(state.store.ensurePrivateDrive).toHaveBeenCalledOnce();
+  expect(state.navigate).toHaveBeenCalledOnce();
+});
+
+it('backs nothing up when someone else signed in meanwhile', async () => {
+  const home = Promise.withResolvers<undefined>();
+  state.store.ensurePrivateDrive.mockReturnValueOnce(home.promise);
+  await signInFromLink();
+  state.agent = { subject: 'did:ad:agent:other' };
+  await act(async () => home.resolve(undefined));
+  expect(ensureVaultBackup).not.toHaveBeenCalled();
+});
+
+it('stays on the opened link when the personal drive cannot be written', async () => {
+  const log = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+  const failure = new Error('save failed');
+  state.store.ensurePrivateDrive.mockRejectedValueOnce(failure);
+  await signInFromLink();
+  expect(state.navigate).toHaveBeenCalledOnce();
+  expect(screen.queryByText('Connect device')).toBeNull();
+  expect(log).toHaveBeenCalledWith(expect.any(String), failure);
+});
+
+it('waits for the personal drive before listing what was brought along', async () => {
+  state.prepareIdentitySwitch.mockResolvedValue('brought');
+  const home = Promise.withResolvers<undefined>();
+  state.store.ensurePrivateDrive.mockReturnValueOnce(home.promise);
+  await signInFromLink();
+  expect(state.applyBroughtAlong).not.toHaveBeenCalled();
+  expect(state.navigate).not.toHaveBeenCalled();
+
+  await act(async () => home.resolve(undefined));
+  expect(state.applyBroughtAlong).toHaveBeenCalledOnce();
+  expect(state.navigate).toHaveBeenCalledOnce();
 });
 
 it('keeps an unreadable foreign workspace on the recovery step', async () => {

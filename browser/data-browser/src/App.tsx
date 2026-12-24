@@ -156,6 +156,10 @@ const store = new Store({
   requireOnlineWrites: isRunningInTauri(),
 });
 
+// The server puts the opened resource in the page when anyone may read it.
+// First, so the drive can be adopted from it below without a request.
+const fromPage = store.parseMetaTags();
+
 if (isRunningInTauri()) {
   store.injectFetch(embeddedNodeFetch(getLocalServerOrigin()));
   const stop = installDesktopDriveRouting(store);
@@ -239,7 +243,9 @@ if (isClientDbEnabled()) {
   if (!locked && home) store.getResourceLoading(home);
 }
 
-store.parseMetaTags();
+// What the page brought along was read as a visitor, and may be older than an
+// edit this device still has to send.
+for (const subject of fromPage) void store.revalidate(subject);
 
 declare global {
   interface Window {

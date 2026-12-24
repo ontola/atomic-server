@@ -59,6 +59,10 @@ export function bootstrap(store: Store): void {
     for (const r of resources) {
       r.loading = false;
 
+      // The page can bring its own resource along (`Store.parseMetaTags`), and
+      // the server's copy is newer than the one in the bundle.
+      if (store.resources.get(r.subject)?.isReady()) continue;
+
       // Some bundled entries are pure anchors: they exist only to hold the
       // parent chain of the definitions shipped alongside them, and carry
       // nothing but `parent` (`atomicdata.dev/properties`, `/classes`,

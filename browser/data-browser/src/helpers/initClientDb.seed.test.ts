@@ -91,6 +91,7 @@ function fakeResource(
     get: (prop: string) => props[prop],
     getEntries: () => Object.entries(props),
     hasLoroDoc: () => !!history,
+    receivedLoroSnapshot: () => undefined as Uint8Array | undefined,
     getLoroDoc: () =>
       history && {
         oplogVersion: () => ({ toJSON: () => new Map([['7', 24]]) }),
@@ -142,6 +143,40 @@ it('seeds a resource that has Loro history with its snapshot, not rebuilt from p
   // history is not also written without its snapshot.
   const batched = state.batches.flat().map(json => JSON.parse(json)['@id']);
   expect(batched).toEqual(['https://example.com/p']);
+});
+
+it('seeds what arrived before Loro had loaded with the history it came with', async () => {
+  vi.stubGlobal('Worker', class {});
+  const received = new Uint8Array([4, 5, 6]);
+  const embedded = {
+    ...fakeResource('atomic:embedded', { name: 'from the page' }),
+    receivedLoroSnapshot: () => received,
+  };
+  const partial = fakeResource('atomic:partial', {
+    name: 'half',
+    'https://atomicdata.dev/properties/incomplete': true,
+  });
+  const store = {
+    expectClientDb() {},
+    getAgent: () => undefined,
+    on: () => () => {},
+    getServerUrl: () => 'http://localhost',
+    resources: new Map<string, unknown>([
+      [partial.subject, partial],
+      [embedded.subject, embedded],
+    ]),
+    setClientDb: vi.fn(),
+    notifyError: vi.fn(),
+  };
+  const { initClientDb } = await import('./initClientDb');
+  initClientDb(store as unknown as Store);
+  await vi.waitFor(() => expect(state.workers).toHaveLength(1));
+  state.workers[0].ready.resolve();
+
+  await vi.waitFor(() => expect(state.withSnapshot).toHaveLength(1));
+  expect(state.withSnapshot[0].snapshot).toBe(received);
+  // A partial copy is not stored: its own read brings the rest.
+  expect(state.batches.flat()).toEqual([]);
 });
 
 it.each(['open', 'failure', 'late-failure'] as const)(

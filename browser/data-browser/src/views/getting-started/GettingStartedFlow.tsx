@@ -40,6 +40,7 @@ import { privateHomeNudge } from '../../helpers/privateHomeNudge';
 import { withDeadline } from '../../helpers/withDeadline';
 import { constructOpenURL } from '../../helpers/navigation';
 import { sameDrive } from '../../helpers/driveSubjects';
+import { stampedDrive } from '../../helpers/inviteHostDrive';
 import { getHomeDrive } from '../../helpers/homeDrive';
 import { paths } from '../../routes/paths';
 import { Button } from '@tomic/ui/components/Button';
@@ -967,11 +968,22 @@ export function GettingStartedFlow({
       // not registered: `fetchPrivateDriveSubject` answers an unhosted agent
       // with its secret's `initialDrive`, which for an account made elsewhere
       // is that server's URL, and handing that to `setDrive` moves the app.
-      if (target && isOriginWithoutNode(store.getServerUrl())) {
-        store.registerUnhostedDrive(target);
+      //
+      // A link can ask for any resource (`next`), not only a drive. Its drive
+      // is the one stamped on it: taken for a drive itself, an article got the
+      // sidebar and listed its own children there.
+      const linked =
+        nextDrive && hasData
+          ? await store.getResource(nextDrive).catch(() => undefined)
+          : undefined;
+      const drive = (linked && stampedDrive(linked, nextDrive)) ?? target;
+      if (!current()) return;
+
+      if (drive && isOriginWithoutNode(store.getServerUrl())) {
+        store.registerUnhostedDrive(drive);
       }
 
-      if (!(returnPath && viewedDrive)) setDrive(target ?? '');
+      if (!(returnPath && viewedDrive)) setDrive(drive ?? '');
 
       // Recover first, but connecting a device is optional for the identity's
       // own home. A foreign requested workspace must never be synthesized.
@@ -982,8 +994,8 @@ export function GettingStartedFlow({
 
       // The drives brought along are listed in the home, so only once it is here.
       const listBroughtAlong = async () => {
-        if (outcome === 'brought' && newAgent.subject && target)
-          await applyBroughtAlong(store, newAgent.subject, target);
+        if (outcome === 'brought' && newAgent.subject && drive)
+          await applyBroughtAlong(store, newAgent.subject, drive);
       };
 
       if (home) {
@@ -1004,20 +1016,32 @@ export function GettingStartedFlow({
         // the "we have it" branch rather than only on the "we don't" one. It
         // must not run before the gate: a drive written a moment ago is not
         // evidence that this device has the account's data.
-        await withDeadline(
-          store.ensurePrivateDrive().then(() => undefined),
+        const complete = restored?.status !== 'partial';
+        const homeReady = withDeadline(
+          store
+            .ensurePrivateDrive()
+            .then(() => undefined)
+            // The drive this sign-in opens is there and works.
+            .catch(e =>
+              console.error('Could not prepare the personal drive', e),
+            ),
           SIGN_IN_LOOKUP_TIMEOUT_MS,
           undefined,
-        );
+        ).then(() => {
+          // Every account gets a backup, not only the ones onboarding made
+          // here: this is the one moment an existing account is known to be on
+          // a device that holds its data. Not awaited: the first pass seals
+          // the whole drive, and sign-in should not wait on an upload.
+          if (current() && complete) void ensureVaultBackup(store, drive!);
+        });
 
-        // Every account gets a backup, not only the ones onboarding made
-        // here: this is the one moment an existing account is known to be on
-        // a device that holds its data. Not awaited — the first pass seals
-        // the whole drive, and sign-in should not wait on an upload.
-        if (restored?.status !== 'partial')
-          void ensureVaultBackup(store, target!);
+        // It writes, which waits for the local database to open. What this
+        // sign-in opens can be read already, so only a list waits for it.
+        if (outcome === 'brought') {
+          await homeReady;
+          await listBroughtAlong();
+        }
 
-        await listBroughtAlong();
         navigate(returnPath ?? constructOpenURL(target!));
       } else if (returnPath) {
         // Passkey management needs the key, not a downloaded copy of the drive.
