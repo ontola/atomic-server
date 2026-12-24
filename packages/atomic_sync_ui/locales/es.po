@@ -714,6 +714,94 @@ msgstr ""
 msgid "{n}d ago"
 msgstr ""
 
+#: ../lib/src/drive_sync_status.dart
+msgid "another device"
+msgstr "otro dispositivo"
+
+#: ../lib/src/drive_sync_status.dart
+msgid "trying again"
+msgstr "se reintenta"
+
+#: ../lib/src/drive_sync_status.dart
+msgid "last synced {when}"
+msgstr "última sincronización {when}"
+
+#: ../lib/src/drive_sync_status.dart
+msgid "Connecting to {name}"
+msgstr "Conectando con {name}"
+
+#: ../lib/src/drive_sync_status.dart
+msgid "Syncing with {name}"
+msgstr "Sincronizando con {name}"
+
+#: ../lib/src/drive_sync_status.dart
+msgid "{n} of {total} items received"
+msgstr "{n} de {total} elementos recibidos"
+
+#: ../lib/src/drive_sync_status.dart
+msgid "1 item received"
+msgstr "1 elemento recibido"
+
+#: ../lib/src/drive_sync_status.dart
+msgid "{n} items received"
+msgstr "{n} elementos recibidos"
+
+#: ../lib/src/drive_sync_status.dart
+msgid "Up to date"
+msgstr "Actualizado"
+
+#: ../lib/src/drive_sync_status.dart
+msgid "Can't reach {name}"
+msgstr "No se puede contactar con {name}"
+
+#: ../lib/src/drive_sync_status.dart
+msgid "Syncing with {name} did not finish"
+msgstr "La sincronización con {name} no terminó"
+
+#: ../lib/src/drive_sync_status.dart
+msgid "Another device has changes that are not on this device"
+msgstr "Otro dispositivo tiene cambios que no están en este dispositivo"
+
+#: ../lib/src/drive_sync_status.dart
+msgid "{name} has changes that are not on this device"
+msgstr "{name} tiene cambios que no están en este dispositivo"
+
+#: ../lib/src/drive_sync_status.dart
+msgid "connect to it to get them"
+msgstr "conéctate a él para obtenerlos"
+
+#: ../lib/src/drive_sync_status.dart
+msgid "Waiting for a device that has this drive"
+msgstr "Esperando un dispositivo que tenga este drive"
+
+#: ../lib/src/drive_sync_status.dart
+#: ../lib/src/this_device_card.dart
+#: ../lib/src/user_panel.dart
+msgid "Drive"
+msgstr "Unidad"
+
+#: ../lib/src/drive_sync_status.dart
+msgid "Other drives"
+msgstr "Otros drives"
+
+#: ../lib/src/drive_sync_status.dart
+#: ../lib/src/user_panel.dart
+msgid "1 more drive not on this device yet"
+msgstr ""
+
+#: ../lib/src/drive_sync_status.dart
+#: ../lib/src/user_panel.dart
+msgid "{n} more drives not on this device yet"
+msgstr ""
+
+#: ../lib/src/drive_sync_status.dart
+msgid "Waiting for a device that has these drives"
+msgstr "Esperando un dispositivo que tenga estos drives"
+
+#: ../lib/src/drive_sync_status.dart
+msgid "{n} more drives up to date"
+msgstr "{n} drives más al día"
+
 #: ../lib/src/hold_fan.dart
 msgid "More options"
 msgstr ""
@@ -1069,11 +1157,6 @@ msgid "On disk"
 msgstr ""
 
 #: ../lib/src/this_device_card.dart
-#: ../lib/src/user_panel.dart
-msgid "Drive"
-msgstr "Unidad"
-
-#: ../lib/src/this_device_card.dart
 msgid "Storage of {name}"
 msgstr ""
 
@@ -1286,16 +1369,12 @@ msgid "Could not load drives"
 msgstr "No se pudieron cargar las unidades"
 
 #: ../lib/src/user_panel.dart
+msgid "Looking for your devices"
+msgstr "Buscando tus dispositivos"
+
+#: ../lib/src/user_panel.dart
 msgid "Invite someone"
 msgstr "Invitar a alguien"
-
-#: ../lib/src/user_panel.dart
-msgid "1 more drive not on this device yet"
-msgstr ""
-
-#: ../lib/src/user_panel.dart
-msgid "{n} more drives not on this device yet"
-msgstr ""
 
 #: ../lib/src/user_panel.dart
 msgid "User"

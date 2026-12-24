@@ -38,3 +38,24 @@ async fn many_dead_peers_take_one_timeout_not_n() {
     assert!(results.iter().all(|(_, r)| r.is_err()));
     assert!(started.elapsed() < Duration::from_secs(1), "{:?}", started.elapsed());
 }
+
+/// A transfer is not cut off for being long, only for standing still.
+#[tokio::test]
+async fn a_transfer_goes_on_while_it_moves() {
+    let now = atomic_lib::utils::now;
+    let limit = Duration::from_millis(200);
+    let long = || tokio::time::sleep(Duration::from_millis(700));
+
+    assert_eq!(while_it_moves(long(), limit, limit, || Some(now())).await, Ok(()));
+    assert_eq!(while_it_moves(long(), limit, limit, || None).await, Err(Quiet), "no answer");
+    // The end of the attempt is not a pause in it.
+    let started = now();
+    let once = || (now() - started < 600).then(now);
+    assert_eq!(while_it_moves(long(), limit, limit, once).await, Ok(()));
+    let connected = now();
+    assert_eq!(
+        while_it_moves(long(), Duration::from_secs(5), limit, || Some(connected)).await,
+        Err(Quiet),
+        "connected, then nothing"
+    );
+}

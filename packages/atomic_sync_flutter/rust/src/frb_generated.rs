@@ -12985,11 +12985,14 @@ impl SseDecode for crate::api::simple::store::BackgroundActivity {
         let mut var_byKind = <std::collections::HashMap<String, u32>>::sse_decode(deserializer);
         let mut var_lastError = <Option<String>>::sse_decode(deserializer);
         let mut var_lastOkMs = <Option<i64>>::sse_decode(deserializer);
+        let mut var_drives =
+            <Vec<crate::api::simple::store::DriveSyncStatus>>::sse_decode(deserializer);
         return crate::api::simple::store::BackgroundActivity {
             total: var_total,
             by_kind: var_byKind,
             last_error: var_lastError,
             last_ok_ms: var_lastOkMs,
+            drives: var_drives,
         };
     }
 }
@@ -13040,6 +13043,32 @@ impl SseDecode for crate::api::node::DriveSummary {
             emoji: var_emoji,
             unreadable: var_unreadable,
             active: var_active,
+        };
+    }
+}
+
+impl SseDecode for crate::api::simple::store::DriveSyncStatus {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut var_drive = <String>::sse_decode(deserializer);
+        let mut var_state = <String>::sse_decode(deserializer);
+        let mut var_otherSide = <Option<String>>::sse_decode(deserializer);
+        let mut var_connected = <bool>::sse_decode(deserializer);
+        let mut var_received = <u32>::sse_decode(deserializer);
+        let mut var_expected = <Option<u32>>::sse_decode(deserializer);
+        let mut var_lastOkMs = <Option<i64>>::sse_decode(deserializer);
+        let mut var_retrying = <bool>::sse_decode(deserializer);
+        let mut var_connectToGet = <bool>::sse_decode(deserializer);
+        return crate::api::simple::store::DriveSyncStatus {
+            drive: var_drive,
+            state: var_state,
+            other_side: var_otherSide,
+            connected: var_connected,
+            received: var_received,
+            expected: var_expected,
+            last_ok_ms: var_lastOkMs,
+            retrying: var_retrying,
+            connect_to_get: var_connectToGet,
         };
     }
 }
@@ -13146,6 +13175,20 @@ impl SseDecode for Vec<crate::api::node::DriveSummary> {
         let mut ans_ = Vec::with_capacity(len_ as usize);
         for idx_ in 0..len_ {
             ans_.push(<crate::api::node::DriveSummary>::sse_decode(deserializer));
+        }
+        return ans_;
+    }
+}
+
+impl SseDecode for Vec<crate::api::simple::store::DriveSyncStatus> {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut len_ = <i32>::sse_decode(deserializer);
+        let mut ans_ = Vec::with_capacity(len_ as usize);
+        for idx_ in 0..len_ {
+            ans_.push(<crate::api::simple::store::DriveSyncStatus>::sse_decode(
+                deserializer,
+            ));
         }
         return ans_;
     }
@@ -15110,6 +15153,7 @@ impl flutter_rust_bridge::IntoDart for crate::api::simple::store::BackgroundActi
             self.by_kind.into_into_dart().into_dart(),
             self.last_error.into_into_dart().into_dart(),
             self.last_ok_ms.into_into_dart().into_dart(),
+            self.drives.into_into_dart().into_dart(),
         ]
         .into_dart()
     }
@@ -15180,6 +15224,34 @@ impl flutter_rust_bridge::IntoIntoDart<crate::api::node::DriveSummary>
     for crate::api::node::DriveSummary
 {
     fn into_into_dart(self) -> crate::api::node::DriveSummary {
+        self
+    }
+}
+// Codec=Dco (DartCObject based), see doc to use other codecs
+impl flutter_rust_bridge::IntoDart for crate::api::simple::store::DriveSyncStatus {
+    fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
+        [
+            self.drive.into_into_dart().into_dart(),
+            self.state.into_into_dart().into_dart(),
+            self.other_side.into_into_dart().into_dart(),
+            self.connected.into_into_dart().into_dart(),
+            self.received.into_into_dart().into_dart(),
+            self.expected.into_into_dart().into_dart(),
+            self.last_ok_ms.into_into_dart().into_dart(),
+            self.retrying.into_into_dart().into_dart(),
+            self.connect_to_get.into_into_dart().into_dart(),
+        ]
+        .into_dart()
+    }
+}
+impl flutter_rust_bridge::for_generated::IntoDartExceptPrimitive
+    for crate::api::simple::store::DriveSyncStatus
+{
+}
+impl flutter_rust_bridge::IntoIntoDart<crate::api::simple::store::DriveSyncStatus>
+    for crate::api::simple::store::DriveSyncStatus
+{
+    fn into_into_dart(self) -> crate::api::simple::store::DriveSyncStatus {
         self
     }
 }
@@ -15952,6 +16024,7 @@ impl SseEncode for crate::api::simple::store::BackgroundActivity {
         <std::collections::HashMap<String, u32>>::sse_encode(self.by_kind, serializer);
         <Option<String>>::sse_encode(self.last_error, serializer);
         <Option<i64>>::sse_encode(self.last_ok_ms, serializer);
+        <Vec<crate::api::simple::store::DriveSyncStatus>>::sse_encode(self.drives, serializer);
     }
 }
 
@@ -15999,6 +16072,21 @@ impl SseEncode for crate::api::node::DriveSummary {
         <Option<String>>::sse_encode(self.emoji, serializer);
         <bool>::sse_encode(self.unreadable, serializer);
         <bool>::sse_encode(self.active, serializer);
+    }
+}
+
+impl SseEncode for crate::api::simple::store::DriveSyncStatus {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <String>::sse_encode(self.drive, serializer);
+        <String>::sse_encode(self.state, serializer);
+        <Option<String>>::sse_encode(self.other_side, serializer);
+        <bool>::sse_encode(self.connected, serializer);
+        <u32>::sse_encode(self.received, serializer);
+        <Option<u32>>::sse_encode(self.expected, serializer);
+        <Option<i64>>::sse_encode(self.last_ok_ms, serializer);
+        <bool>::sse_encode(self.retrying, serializer);
+        <bool>::sse_encode(self.connect_to_get, serializer);
     }
 }
 
@@ -16090,6 +16178,16 @@ impl SseEncode for Vec<crate::api::node::DriveSummary> {
         <i32>::sse_encode(self.len() as _, serializer);
         for item in self {
             <crate::api::node::DriveSummary>::sse_encode(item, serializer);
+        }
+    }
+}
+
+impl SseEncode for Vec<crate::api::simple::store::DriveSyncStatus> {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <i32>::sse_encode(self.len() as _, serializer);
+        for item in self {
+            <crate::api::simple::store::DriveSyncStatus>::sse_encode(item, serializer);
         }
     }
 }

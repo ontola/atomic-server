@@ -8568,13 +8568,14 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   BackgroundActivity dco_decode_background_activity(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     final arr = raw as List<dynamic>;
-    if (arr.length != 4)
-      throw Exception('unexpected arr length: expect 4 but see ${arr.length}');
+    if (arr.length != 5)
+      throw Exception('unexpected arr length: expect 5 but see ${arr.length}');
     return BackgroundActivity(
       total: dco_decode_u_32(arr[0]),
       byKind: dco_decode_Map_String_u_32_None(arr[1]),
       lastError: dco_decode_opt_String(arr[2]),
       lastOkMs: dco_decode_opt_box_autoadd_i_64(arr[3]),
+      drives: dco_decode_list_drive_sync_status(arr[4]),
     );
   }
 
@@ -8642,6 +8643,25 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  DriveSyncStatus dco_decode_drive_sync_status(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    final arr = raw as List<dynamic>;
+    if (arr.length != 9)
+      throw Exception('unexpected arr length: expect 9 but see ${arr.length}');
+    return DriveSyncStatus(
+      drive: dco_decode_String(arr[0]),
+      state: dco_decode_String(arr[1]),
+      otherSide: dco_decode_opt_String(arr[2]),
+      connected: dco_decode_bool(arr[3]),
+      received: dco_decode_u_32(arr[4]),
+      expected: dco_decode_opt_box_autoadd_u_32(arr[5]),
+      lastOkMs: dco_decode_opt_box_autoadd_i_64(arr[6]),
+      retrying: dco_decode_bool(arr[7]),
+      connectToGet: dco_decode_bool(arr[8]),
+    );
+  }
+
+  @protected
   ErrorKind dco_decode_error_kind(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     return ErrorKind.values[raw as int];
@@ -8702,6 +8722,12 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   List<DriveSummary> dco_decode_list_drive_summary(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     return (raw as List<dynamic>).map(dco_decode_drive_summary).toList();
+  }
+
+  @protected
+  List<DriveSyncStatus> dco_decode_list_drive_sync_status(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return (raw as List<dynamic>).map(dco_decode_drive_sync_status).toList();
   }
 
   @protected
@@ -9400,11 +9426,13 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     var var_byKind = sse_decode_Map_String_u_32_None(deserializer);
     var var_lastError = sse_decode_opt_String(deserializer);
     var var_lastOkMs = sse_decode_opt_box_autoadd_i_64(deserializer);
+    var var_drives = sse_decode_list_drive_sync_status(deserializer);
     return BackgroundActivity(
         total: var_total,
         byKind: var_byKind,
         lastError: var_lastError,
-        lastOkMs: var_lastOkMs);
+        lastOkMs: var_lastOkMs,
+        drives: var_drives);
   }
 
   @protected
@@ -9472,6 +9500,30 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
         emoji: var_emoji,
         unreadable: var_unreadable,
         active: var_active);
+  }
+
+  @protected
+  DriveSyncStatus sse_decode_drive_sync_status(SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    var var_drive = sse_decode_String(deserializer);
+    var var_state = sse_decode_String(deserializer);
+    var var_otherSide = sse_decode_opt_String(deserializer);
+    var var_connected = sse_decode_bool(deserializer);
+    var var_received = sse_decode_u_32(deserializer);
+    var var_expected = sse_decode_opt_box_autoadd_u_32(deserializer);
+    var var_lastOkMs = sse_decode_opt_box_autoadd_i_64(deserializer);
+    var var_retrying = sse_decode_bool(deserializer);
+    var var_connectToGet = sse_decode_bool(deserializer);
+    return DriveSyncStatus(
+        drive: var_drive,
+        state: var_state,
+        otherSide: var_otherSide,
+        connected: var_connected,
+        received: var_received,
+        expected: var_expected,
+        lastOkMs: var_lastOkMs,
+        retrying: var_retrying,
+        connectToGet: var_connectToGet);
   }
 
   @protected
@@ -9561,6 +9613,19 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     var ans_ = <DriveSummary>[];
     for (var idx_ = 0; idx_ < len_; ++idx_) {
       ans_.add(sse_decode_drive_summary(deserializer));
+    }
+    return ans_;
+  }
+
+  @protected
+  List<DriveSyncStatus> sse_decode_list_drive_sync_status(
+      SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+
+    var len_ = sse_decode_i_32(deserializer);
+    var ans_ = <DriveSyncStatus>[];
+    for (var idx_ = 0; idx_ < len_; ++idx_) {
+      ans_.add(sse_decode_drive_sync_status(deserializer));
     }
     return ans_;
   }
@@ -10298,6 +10363,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     sse_encode_Map_String_u_32_None(self.byKind, serializer);
     sse_encode_opt_String(self.lastError, serializer);
     sse_encode_opt_box_autoadd_i_64(self.lastOkMs, serializer);
+    sse_encode_list_drive_sync_status(self.drives, serializer);
   }
 
   @protected
@@ -10361,6 +10427,21 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     sse_encode_opt_String(self.emoji, serializer);
     sse_encode_bool(self.unreadable, serializer);
     sse_encode_bool(self.active, serializer);
+  }
+
+  @protected
+  void sse_encode_drive_sync_status(
+      DriveSyncStatus self, SseSerializer serializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_String(self.drive, serializer);
+    sse_encode_String(self.state, serializer);
+    sse_encode_opt_String(self.otherSide, serializer);
+    sse_encode_bool(self.connected, serializer);
+    sse_encode_u_32(self.received, serializer);
+    sse_encode_opt_box_autoadd_u_32(self.expected, serializer);
+    sse_encode_opt_box_autoadd_i_64(self.lastOkMs, serializer);
+    sse_encode_bool(self.retrying, serializer);
+    sse_encode_bool(self.connectToGet, serializer);
   }
 
   @protected
@@ -10434,6 +10515,16 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     sse_encode_i_32(self.length, serializer);
     for (final item in self) {
       sse_encode_drive_summary(item, serializer);
+    }
+  }
+
+  @protected
+  void sse_encode_list_drive_sync_status(
+      List<DriveSyncStatus> self, SseSerializer serializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_i_32(self.length, serializer);
+    for (final item in self) {
+      sse_encode_drive_sync_status(item, serializer);
     }
   }
 
@@ -11314,9 +11405,10 @@ class AtomicStoreImpl extends RustOpaque implements AtomicStore {
       );
 
   /// Sign as the agent of `secret` from now on (this handle only). When
-  /// the secret names a drive, this handle works in it. `needs_sync` says
-  /// that drive is not in the store yet: fetch it from a server
-  /// ([`AtomicStore::open_ws_sync`]) or a paired device first.
+  /// the secret names a drive, this handle works in it; otherwise it stays
+  /// in its drive, or takes the agent's private drive when it has none.
+  /// `needs_sync` says that drive is not in the store yet: fetch it from a
+  /// server ([`AtomicStore::open_ws_sync`]) or a paired device first.
   Future<StoreAgentLoad> loadAgent({required String secret}) =>
       RustLib.instance.api
           .crateApiResourcesAtomicStoreLoadAgent(that: this, secret: secret);
@@ -11672,11 +11764,17 @@ class AtomicStoreImpl extends RustOpaque implements AtomicStore {
   bool sharesStoreWith({required AtomicStore other}) => RustLib.instance.api
       .crateApiResourcesAtomicStoreSharesStoreWith(that: this, other: other);
 
-  /// Sign in as the agent of `secret` like [`AtomicStore::load_agent`], and
-  /// when this handle was signed in as a different agent that has work, bring
+  /// Sign in as the agent of `secret`. This handle then works in the drive
+  /// the secret names, or in the agent's private drive when it names none:
+  /// the drive that was open belongs to whoever was signed in before. When
+  /// nobody was signed in, the drive this account last had open here goes
+  /// first.
+  ///
+  /// When a different agent was signed in and has work, bring
   /// that work along: the old agent adds the new one to `write` on every drive
   /// it can write, and the drives are listed on the new agent's home (see
-  /// `Db::bring_along`). Both writes are local and sync later.
+  /// `Db::bring_along`). Both writes are local and sync later. To stay in a
+  /// drive that came along, switch back to it.
   ///
   /// `previous_secret` is the old agent's secret whenever there was a
   /// different old agent, work or not. The package never stores it: the app

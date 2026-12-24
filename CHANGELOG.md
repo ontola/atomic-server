@@ -7,6 +7,12 @@ See [STATUS.md](server/STATUS.md) to learn more about which features will remain
 
 ## UNRELEASED
 
+- Flutter app: the User page says for each drive what it syncs with and how far it is ("Syncing with MacBook · 120 of 300 items received", "Up to date · MacBook, 2m ago", "Can't reach MacBook · trying again"), and which drives of your account are not on this device yet. The row "Background activity" only shows when there is something else to say, and it and "Sync in the background" are no longer cut off on a phone.
+- When the app reconnects to a device or finds one by itself, that device is not marked as paired for the drive. Only connecting to a device yourself does that.
+- When the app finds a device by itself that runs under another account, such as a server with its own agent, a new device still gets the whole drive from it. Later changes that come in through that device are only taken after you connect to it yourself, unless its account may edit the drive. The User page then says "MacBook has changes that are not on this device · connect to it to get them" instead of "Up to date". A server the app is signed in to is not affected.
+- Flutter app: a large drive is no longer cut off after 22 seconds when a new device gets it from another device in the background, and a first transfer that did break off is finished later.
+- Signing in with your secret key on a second device (Flutter apps) brings over all your drives from your other device within seconds, without a server. Devices you no longer use do not slow this down, signing in no longer drops a drive from your list, and the app opens your own drive when the secret names none.
+
 - Sign in with Microsoft (work and school accounts), where the account service offers it.
 - Flutter apps can run in a browser with the new package `atomic_sync_web`: the same `Store`, account panel, comments, files and invites as `atomic_sync_flutter`, on an Atomic Server instead of a local node. Nothing of a drive is kept in the browser, and an edit the server refuses or cannot be sent fails at once.
 

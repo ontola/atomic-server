@@ -63,6 +63,7 @@ pub mod comments;
 pub mod context;
 pub mod conversations;
 pub mod create;
+pub mod drive_sync;
 pub mod embed;
 pub mod files;
 pub mod lists;
