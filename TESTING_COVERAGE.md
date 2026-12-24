@@ -17,6 +17,19 @@ offers the last successful pick once. `doc-assign.spec.ts` and
 `table-row-comments.spec.ts` check initial focus. `my-tasks.spec.ts`
 checks keyboard selection in the task's drive and notification delivery.
 
+Assigning by email address. `AssigneePicker.test.tsx` covers the invite row,
+people listed first, Enter and the reasons it is not offered.
+`useInviteTarget.test.tsx` covers what gets shared per kind of drive.
+`InviteByEmail.test.tsx` covers the wording, that nothing happens before the
+button, a failed mail or save, and that neither the address nor the token is on
+the task. `inviteTask.test.ts` covers the stored entry and claiming it.
+`done.test.ts` covers completing a task whose table you may not read.
+`assign-by-email.spec.ts` covers the whole flow without an account: an invited
+person who can read only the task, a used-up link, someone who was already a
+member, and joining a drive no server hosts over WebRTC. The mail is tested in
+atomic-saas. Not covered: a real mail end to end, and two people claiming one
+invite while apart.
+
 Incomplete searches (more documents than one query checks for words in a row).
 `lib/src/search/tests.rs` covers when it is reported, `server/src/tests.rs` to
 whom, `store-search-server.test.ts` and `client-db.native.test.ts` the local
