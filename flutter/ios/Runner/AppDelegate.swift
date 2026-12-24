@@ -23,7 +23,19 @@ import workmanager_apple
     }
     WorkmanagerPlugin.registerPeriodicTask(
       withIdentifier: "io.ontola.atomic.background-sync", earliestBeginInSeconds: NSNumber(value: 15 * 60))
+    // iOS can launch the app in the background, for its refresh task: `main`
+    // runs then too, and is not a start to time (lib/atomic/startup_timings.dart).
+    let inFront = application.applicationState != .background
     if let controller = window?.rootViewController as? FlutterViewController {
+      FlutterMethodChannel(
+        name: "app.atomicdata.app/startup", binaryMessenger: controller.binaryMessenger
+      ).setMethodCallHandler { call, result in
+        if call.method == "coldStart" {
+          result(inFront)
+        } else {
+          result(FlutterMethodNotImplemented)
+        }
+      }
       // Same channel as Android's MainActivity: Dart's `_handleDeepLink`.
       let channel = FlutterMethodChannel(
         name: "app.atomicdata.app/deeplink", binaryMessenger: controller.binaryMessenger)

@@ -157,9 +157,14 @@ function CheckInDialog({
             {plan && current ? (
               <Row align='center' justify='space-between' wrapItems>
                 <small>
-                  {frequencyLabel(plan.rule)} ·{' '}
-                  {plan.personal ? 'Each person' : 'Shared'} · {current.amount}{' '}
-                  / {plan.target} {plan.unit}
+                  {frequencyLabel(plan.rule, plan.from)} ·{' '}
+                  {plan.personal ? 'Each person' : 'Shared'}
+                  {!plan.from && (
+                    <>
+                      {' '}
+                      · {current.amount} / {plan.target} {plan.unit}
+                    </>
+                  )}
                 </small>
                 {canWrite && !editing && (
                   <Button type='button' clean onClick={() => setEditing(true)}>
@@ -212,14 +217,16 @@ function CheckInDialog({
                 {periods.length === 0 && <small>No check-ins yet</small>}
                 {periods.slice(0, limit).map(period => (
                   <HistoryRow
-                    key={period.plan.id + period.start}
+                    key={period.id}
                     period={period}
                     saving={saving}
                     undo={
                       canWrite &&
-                      period.plan.id === plan?.id &&
-                      (!period.plan.personal ||
-                        person === canonicalizeScheme(me))
+                      plan &&
+                      (period.plan.id === plan.id ||
+                        (plan.from &&
+                          (period.plan.personal || !plan.personal))) &&
+                      (!plan.personal || person === canonicalizeScheme(me))
                         ? save
                         : undefined
                     }
@@ -277,33 +284,37 @@ function GoalEditor({
             <option value='each'>Separately for each person</option>
           </BasicSelect>
         </Column>
-        <Row>
-          <Column as='label' gap='0.25rem'>
-            Target
-            <Input
-              type='number'
-              required
-              step={goal.unit ? 'any' : 1}
-              min='0'
-              inputMode='decimal'
-              value={target}
-              onChange={e => setTarget(e.target.value)}
-            />
-          </Column>
-          <Column as='label' gap='0.25rem'>
-            Unit (optional)
-            <Input
-              maxLength={24}
-              placeholder='L, km'
-              value={unit}
-              onChange={e => setUnit(e.target.value)}
-            />
-          </Column>
-        </Row>
-        <small>
-          Leave the unit empty to count one per check-in. Changing the goal
-          starts a new period and keeps past entries.
-        </small>
+        {!plan.from && (
+          <>
+            <Row>
+              <Column as='label' gap='0.25rem'>
+                Target
+                <Input
+                  type='number'
+                  required
+                  step={goal.unit ? 'any' : 1}
+                  min='0'
+                  inputMode='decimal'
+                  value={target}
+                  onChange={e => setTarget(e.target.value)}
+                />
+              </Column>
+              <Column as='label' gap='0.25rem'>
+                Unit (optional)
+                <Input
+                  maxLength={24}
+                  placeholder='L, km'
+                  value={unit}
+                  onChange={e => setUnit(e.target.value)}
+                />
+              </Column>
+            </Row>
+            <small>
+              Leave the unit empty to count one per check-in. Changing the goal
+              starts a new period and keeps past entries.
+            </small>
+          </>
+        )}
         <small>Anyone who can read this task can see its check-ins.</small>
         <Row justify='flex-end'>
           <Button type='button' subtle disabled={saving} onClick={cancel}>
@@ -333,9 +344,16 @@ function LogEntry({
   const [when, setWhen] = useState<string>();
   const [value, setValue] = useState('');
   const at = when !== undefined ? new Date(when).getTime() : undefined;
-  const since = localDateKey(new Date(plan.at));
+  const since = plan.from ? '' : localDateKey(new Date(plan.at));
   const day = when ? when.slice(0, 10) : today;
-  const { done, skipped } = routineProgress(entries, plan, day, person);
+  const progress = routineProgress(
+    entries,
+    plan,
+    plan.from ? today : day,
+    person,
+  );
+  // Doing it early is fine: the interval starts again from then.
+  const done = !plan.from && progress.done;
   const amount = plan.unit ? Number(value) : 1;
   const disabled = saving || done || day < since || day > today || when === '';
 
@@ -364,7 +382,7 @@ function LogEntry({
             <Input
               type='datetime-local'
               aria-label='When'
-              min={since + 'T00:00'}
+              min={since ? since + 'T00:00' : undefined}
               max={today + 'T23:59'}
               value={when}
               onChange={e => setWhen(e.target.value)}
@@ -391,17 +409,17 @@ function LogEntry({
             <Button
               type='button'
               disabled={disabled || !(amount > 0) || !Number.isFinite(amount)}
-              onClick={() => submit({ kind: 'check', at, amount })}
+              onClick={() => submit({ kind: 'check', at, amount, again: true })}
             >
               <LuCheck aria-hidden />
               Check in
             </Button>
-            {!skipped && (
+            {!progress.done && !progress.skipped && (
               <Button
                 type='button'
                 subtle
                 disabled={disabled}
-                onClick={() => submit({ kind: 'skip', at })}
+                onClick={() => submit({ kind: 'skip', at, again: true })}
               >
                 {plan.personal ? 'Skip' : 'Skip for all'}
               </Button>
@@ -460,7 +478,8 @@ export function HistoryRow({
   saving: boolean;
   undo?: Save;
 }) {
-  const { plan, items, start, end, amount, done, skipped, current } = period;
+  const { plan, items, start, end, after, amount, done, skipped, current } =
+    period;
   const status = done
     ? 'Completed'
     : skipped
@@ -474,7 +493,10 @@ export function HistoryRow({
   return (
     <Period gap='0.15rem'>
       <Row align='center' justify='space-between' wrapItems gap='0.25rem'>
-        <strong>{periodLabel(start, end)}</strong>
+        <span>
+          <strong>{periodLabel(start, end)}</strong>
+          {after ? <Interval days={after} /> : null}
+        </span>
         <Outcome $done={done}>{status}</Outcome>
       </Row>
       {(plan.target !== 1 || plan.unit) && (
@@ -525,6 +547,10 @@ export function HistoryRow({
       ))}
     </Period>
   );
+}
+
+function Interval({ days }: { days: number }) {
+  return days === 1 ? <>, after 1 day</> : <>, after {days} days</>;
 }
 
 const Compact = styled.span`

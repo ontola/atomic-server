@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { encodeB64 } from './base64.js';
 import {
   NativeClientDb,
@@ -135,8 +135,26 @@ describe('NativeClientDb', () => {
     ]);
     expect(calls[1]).toEqual([
       'search',
-      ['zebra', { limit: 3, parents: 'drive' }],
+      ['zebra', { limit: 3, parents: 'drive', withStatus: true }],
     ]);
+  });
+
+  it('reports an incomplete search, and accepts the list of an older host', async () => {
+    let answer: unknown = { subjects: ['y'], incomplete: true };
+    const db = new NativeClientDb(host({ search: () => answer }).channel);
+    const onIncomplete = vi.fn();
+
+    expect(await db.search('zebra', { onIncomplete })).toEqual(['y']);
+    expect(onIncomplete).toHaveBeenCalledTimes(1);
+
+    for (const complete of [{ subjects: ['y'], incomplete: false }, ['y']]) {
+      answer = complete;
+      expect(await db.search('zebra', { onIncomplete })).toEqual(['y']);
+    }
+
+    answer = null;
+    expect(await db.search('zebra', { onIncomplete })).toEqual([]);
+    expect(onIncomplete).toHaveBeenCalledTimes(1);
   });
 });
 

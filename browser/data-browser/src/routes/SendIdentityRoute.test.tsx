@@ -20,6 +20,7 @@ import { buildTheme, ThemeProvider } from '../../../resource-ui/test/providers';
 const CODE = 'K3F9-2XQP';
 const describeLink = vi.hoisted(() => vi.fn());
 const sendIdentity = vi.hoisted(() => vi.fn());
+const getBackup = vi.hoisted(() => vi.fn());
 const unlockForSend = vi.hoisted(() => vi.fn());
 const tryAutoUnlock = vi.hoisted(() => vi.fn());
 const unlockBackup = vi.hoisted(() => vi.fn());
@@ -50,7 +51,7 @@ vi.mock('../helpers/managed/deviceLink', () => ({
 const FreshSignInRequiredError = vi.hoisted(() => class extends Error {});
 vi.mock('../helpers/managed/recovery', () => ({
   FreshSignInRequiredError,
-  getUnlockableRecoverySecret: () => Promise.resolve({ id: 'backup' }),
+  getUnlockableRecoverySecret: getBackup,
   tryAutoUnlock,
   unlockBackup,
   unlockMethods,
@@ -120,6 +121,7 @@ beforeEach(() => {
   for (const mock of [
     describeLink,
     sendIdentity,
+    getBackup,
     unlockForSend,
     tryAutoUnlock,
     unlockBackup,
@@ -127,6 +129,8 @@ beforeEach(() => {
   ]) {
     mock.mockReset();
   }
+
+  getBackup.mockResolvedValue({ id: 'backup' });
 
   accountServiceUrl.mockReset();
   accountServiceUrl.mockReturnValue(null);
@@ -160,6 +164,17 @@ it('says which site asks, and what confirming gives away', async () => {
   );
   // The code is typed from the device, never read off this page.
   expect(document.body.textContent).not.toContain(CODE);
+});
+
+it('does not say there is no backup when it could not look', async () => {
+  describeLink.mockResolvedValue(link(null));
+  getBackup.mockRejectedValue(new Error('Too many requests'));
+  fireEvent.click(await open());
+
+  expect((await screen.findByRole('alert')).textContent).toBe(
+    'Too many requests',
+  );
+  expect(document.body.textContent).not.toContain('no backup');
 });
 
 it('says so when the requester did not name a site', async () => {

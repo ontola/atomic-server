@@ -12,6 +12,8 @@
 
 use std::collections::{HashMap, HashSet};
 
+use futures::FutureExt;
+
 use crate::{
     client::search::SearchOpts,
     db::{
@@ -231,38 +233,80 @@ pub(crate) fn pending_marker(subject: &str) -> Operation {
 
 /// Index up to `limit` resources that were stored without search entries.
 /// Returns how many were done; call again until it returns 0.
+///
+/// Safe next to other writers: a resource is read and its entries written
+/// under its subject lock, so an edit made meanwhile is never overwritten by
+/// entries of the version before it. A subject somebody is writing is not
+/// waited for while other locks are held (it is done after the batch, alone),
+/// so this cannot deadlock with a writer that takes several.
 pub async fn index_pending(store: &Db, limit: usize) -> AtomicResult<usize> {
     let mut subjects = Vec::new();
-    for pair in store.kv.scan_prefix(Tree::PluginMeta, PENDING_PREFIX) {
+    for pair in store
+        .kv
+        .scan_prefix_lazy(Tree::PluginMeta, PENDING_PREFIX)
+        .take(limit)
+    {
         let (key, _) = pair?;
         if let Ok(subject) = String::from_utf8(key[PENDING_PREFIX.len()..].to_vec()) {
             subjects.push(subject);
         }
-        if subjects.len() >= limit {
-            break;
-        }
     }
 
-    let mut transaction = Transaction::new();
-    for subject in &subjects {
-        let subj = Subject::from_raw(subject, store.get_base_domain().as_deref());
-        if let Ok(resource) = store.get_resource(&subj).await {
-            index_resource(store, &resource, &mut transaction)?;
+    // The key every writer locks a subject by.
+    let base_domain = store.get_base_domain();
+    let lock_key = |subject: &str| Subject::from_raw(subject, base_domain.as_deref()).pure_id();
+    let mut busy = Vec::new();
+    {
+        let mut guards = Vec::with_capacity(subjects.len());
+        let mut transaction = Transaction::new();
+        for subject in &subjects {
+            match store.subject_locks.lock(&lock_key(subject)).now_or_never() {
+                Some(guard) => {
+                    guards.push(guard);
+                    index_one_pending(store, subject, &mut transaction).await?;
+                }
+                None => busy.push(subject),
+            }
         }
-        let mut key = PENDING_PREFIX.to_vec();
-        key.extend_from_slice(subject.as_bytes());
-        transaction.push(Operation {
-            tree: Tree::PluginMeta,
-            method: Method::Delete,
-            key,
-            val: None,
-        });
+        if !transaction.is_empty() {
+            store.apply_transaction(&mut transaction)?;
+        }
     }
-    if !transaction.is_empty() {
+    for subject in busy {
+        let _guard = store.subject_locks.lock(&lock_key(subject)).await;
+        let mut transaction = Transaction::new();
+        index_one_pending(store, subject, &mut transaction).await?;
         store.apply_transaction(&mut transaction)?;
     }
 
     Ok(subjects.len())
+}
+
+/// The search entries of `subject` as it is stored now, and the removal of its
+/// pending marker. The caller holds the subject's lock until `transaction` is
+/// applied.
+async fn index_one_pending(
+    store: &Db,
+    subject: &str,
+    transaction: &mut Transaction,
+) -> AtomicResult<()> {
+    let subj = Subject::from_raw(subject, store.get_base_domain().as_deref());
+    // A resource removed since it was filed only loses its marker: reading one
+    // that is not stored asks its server for it, with the locks held.
+    if store.has_stored_resource(&subj) {
+        if let Ok(resource) = store.get_resource(&subj).await {
+            index_resource(store, &resource, transaction)?;
+        }
+    }
+    let mut key = PENDING_PREFIX.to_vec();
+    key.extend_from_slice(subject.as_bytes());
+    transaction.push(Operation {
+        tree: Tree::PluginMeta,
+        method: Method::Delete,
+        key,
+        val: None,
+    });
+    Ok(())
 }
 
 /// Drop every posting for `subject`. Idempotent if the subject is not indexed.
@@ -377,13 +421,13 @@ pub fn maybe_rebuild_search_index(store: &Db) -> AtomicResult<()> {
     Ok(())
 }
 
-/// Browser upgrade: indexing every resource at open would hold the database
-/// worker for a long time on a big drive, so each one is only filed as pending
-/// and [`index_pending`] adds them in slices once the app is up.
-#[cfg(target_arch = "wasm32")]
+/// Indexing every resource at open would hold the app for a long time on a big
+/// drive, so each one is only filed as pending and [`index_pending`] adds them
+/// in slices once the app is up. Reads the rows lazily: a phone's store does
+/// not fit in memory.
 fn file_all_as_pending(store: &Db) -> AtomicResult<()> {
     let mut transaction = Transaction::new();
-    for pair in store.kv.iter_tree(Tree::Resources) {
+    for pair in store.kv.scan_prefix_lazy(Tree::Resources, b"") {
         let (key, _) = pair?;
         if let Ok(subject) = String::from_utf8(key.to_vec()) {
             transaction.push(pending_marker(&subject));
@@ -411,13 +455,37 @@ pub fn rebuild_search_index(store: &Db) -> AtomicResult<()> {
 /// only looks at an empty index. Returns whether a rebuild ran; later calls
 /// with the same marker cost one key read.
 pub fn rebuild_search_index_once(store: &Db, marker: &str) -> AtomicResult<bool> {
+    once_per_marker(store, marker, rebuild_search_index)
+}
+
+/// [`rebuild_search_index_once`] for an app that must not wait for it: the
+/// index is emptied and every resource filed for [`index_pending`], which the
+/// caller then runs in the background. Search finds a resource again once its
+/// turn has come. A process killed on the way continues where it was. Call it
+/// before anything else writes to the store.
+pub fn rebuild_search_index_later(store: &Db, marker: &str) -> AtomicResult<bool> {
+    once_per_marker(store, marker, |store| {
+        for tree in search_trees() {
+            store.kv.clear_tree(tree)?;
+        }
+        file_all_as_pending(store)?;
+        mark_search_ready(store)
+    })
+}
+
+/// Runs `rebuild` on a store with resources, unless it ran for `marker`.
+fn once_per_marker(
+    store: &Db,
+    marker: &str,
+    rebuild: impl FnOnce(&Db) -> AtomicResult<()>,
+) -> AtomicResult<bool> {
     let mut key = b"search-rebuilt/".to_vec();
     key.extend_from_slice(marker.as_bytes());
     if store.kv.get(Tree::PluginMeta, &key)?.is_some() {
         return Ok(false);
     }
     if store.kv.len(Tree::Resources).unwrap_or(0) > 0 {
-        rebuild_search_index(store)?;
+        rebuild(store)?;
     }
     store.kv.insert(Tree::PluginMeta, &key, b"1")?;
     Ok(true)
@@ -438,7 +506,8 @@ pub fn query(store: &Db, query_str: &str, opts: &SearchOpts) -> AtomicResult<Vec
     query_timed(store, query_str, opts).map(|(hits, _)| hits)
 }
 
-/// Where a [`query`] spent its time, for `Server-Timing`.
+/// How a [`query`] went: where its time was spent, for `Server-Timing`, and
+/// whether it got through everything.
 #[derive(Debug, Clone, Copy, Default)]
 pub struct QueryTimings {
     /// Walking the postings and BM25-scoring them, scope checks excluded.
@@ -451,9 +520,11 @@ pub struct QueryTimings {
     pub candidates: usize,
     /// Documents that were in scope.
     pub in_scope: usize,
+    /// Documents were left out unchecked, as [`MAX_PHRASE_READS`] was spent.
+    pub incomplete: bool,
 }
 
-/// [`query`], also reporting where the time went.
+/// [`query`], also reporting how it went.
 pub fn query_timed(
     store: &Db,
     query_str: &str,
@@ -482,6 +553,7 @@ pub fn query_timed(
         store,
         excluded: Vec::new(),
         reads_left: MAX_PHRASE_READS,
+        refused: false,
     };
     for words in none {
         let docs = docs_with_words(store, &words)?;
@@ -498,10 +570,9 @@ pub fn query_timed(
         };
         allowed.retain(|subject| !excluded.contains(&doc_id(subject)));
         let trashed = opts.include_trashed;
-        return Ok((
-            filter_only_hits(store, allowed, &parents, limit, trashed, phrases)?,
-            timings,
-        ));
+        let hits = filter_only_hits(store, allowed, &parents, limit, trashed, &mut phrases)?;
+        timings.incomplete = phrases.refused;
+        return Ok((hits, timings));
     }
 
     let n_docs = store.kv.len(Tree::SearchDocs).unwrap_or(0) as f32;
@@ -574,6 +645,7 @@ pub fn query_timed(
         .saturating_sub(timings.rank + timings.scope);
     timings.candidates = candidates.seen.len();
     timings.in_scope = candidates.seen.values().filter(|c| c.is_some()).count();
+    timings.incomplete = phrases.refused;
     Ok((hits, timings))
 }
 
@@ -641,6 +713,8 @@ struct PhraseCheck<'a> {
     /// Words left out, with the documents that may have them in a row.
     excluded: Vec<(Vec<String>, HashSet<DocId>)>,
     reads_left: usize,
+    /// A document was left out because no reads were left for it.
+    refused: bool,
 }
 
 impl PhraseCheck<'_> {
@@ -657,6 +731,7 @@ impl PhraseCheck<'_> {
             return true;
         }
         if self.reads_left == 0 {
+            self.refused = true;
             return false;
         }
         self.reads_left -= 1;
@@ -919,7 +994,7 @@ fn filter_only_hits(
     parents: &[String],
     limit: usize,
     include_trashed: bool,
-    mut phrases: PhraseCheck,
+    phrases: &mut PhraseCheck,
 ) -> AtomicResult<Vec<SearchHit>> {
     let mut doc_cache: HashMap<DocId, SearchDoc> = HashMap::new();
     let scope_ids: HashSet<DocId> = parents.iter().map(|p| doc_id(p)).collect();

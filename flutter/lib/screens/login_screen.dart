@@ -18,6 +18,7 @@ import '../atomic/switch_account.dart';
 import '../theme.dart';
 import 'needs_sync_view.dart';
 import 'pair_screen.dart';
+import 'startup_screen.dart';
 import '../atomic/sync_failure.dart';
 
 class LoginScreen extends StatefulWidget {
@@ -102,6 +103,9 @@ enum _Step {
 class LoginScreenState extends State<LoginScreen> {
   _Step _step = _Step.loading;
   Future<void>? _restoring;
+
+  /// Still signing in with the saved session; nobody has been asked anything.
+  bool get restoring => _step == _Step.loading;
   final _email = TextEditingController();
   String? _sentTo;
   final _secretController = TextEditingController();
@@ -623,6 +627,8 @@ class LoginScreenState extends State<LoginScreen> {
   }
 
   Widget _scaffold(AppColors c) {
+    // The start-up screen goes on until it is known who is signed in.
+    if (_step == _Step.loading) return StartupView(key: startupViewKey);
     if (_step == _Step.needsSync) return _buildNeedsSync(c);
     return Scaffold(
       backgroundColor: c.pageBg,
@@ -650,8 +656,7 @@ class LoginScreenState extends State<LoginScreen> {
   Widget _buildStep(AppColors c) {
     switch (_step) {
       case _Step.loading:
-        return const Center(
-            key: ValueKey('loading'), child: shared.AtomicSpinner());
+        return const SizedBox.shrink(); // _scaffold shows it.
       case _Step.welcome:
         return _buildWelcome(c);
       case _Step.signInOptions:

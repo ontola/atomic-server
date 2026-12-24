@@ -122,6 +122,53 @@ it('keeps repeat options behind one entry and goes back without changing the dat
   expect(onChange).not.toHaveBeenCalled();
 });
 
+it.each([
+  [{ due: '2026-12-22', again: false }, 'Due', true],
+  [{ due: '2026-12-31', again: true }, 'Again on', false],
+])(
+  'offers an interval after the last time, now %o',
+  async (last, label, overdue) => {
+    const onRepeat = vi.fn();
+    render(
+      <ThemeProvider theme={theme}>
+        <DropdownContainer>
+          <TaskSchedule
+            title='Plants'
+            today='2026-12-24'
+            repeat='weekly'
+            last={last}
+            onChange={vi.fn()}
+            onRepeat={onRepeat}
+          />
+        </DropdownContainer>
+      </ThemeProvider>,
+    );
+    const button = screen.getByRole('button', {
+      name: 'Change repeat schedule for Plants · A week after the last time',
+    });
+    expect(button.textContent?.trim()).toBe(
+      `${label} ${formatDueDate(last.due)}`,
+    );
+    expect(button.hasAttribute('data-overdue')).toBe(overdue);
+    fireEvent.click(button);
+    fireEvent.click(screen.getByText('Daily'));
+    expect(onRepeat).toHaveBeenLastCalledWith('daily');
+    fireEvent.click(button);
+    fireEvent.click(screen.getByText('Weekly'));
+    const option = await screen.findByRole('menuitem', {
+      name: /A week after/,
+    });
+    expect(option.textContent).toContain('✓');
+    expect(
+      screen.getByText('Any day').parentElement?.textContent,
+    ).not.toContain('✓');
+    fireEvent.click(screen.getByText('Weekly'));
+    fireEvent.click(screen.getByText('Yearly'));
+    fireEvent.click(screen.getByText('A year after the last time'));
+    expect(onRepeat).toHaveBeenLastCalledWith('yearly', undefined, 'last');
+  },
+);
+
 it('shows the chosen weekday and allows returning to a flexible week', async () => {
   const onRepeat = vi.fn();
   render(

@@ -61,12 +61,43 @@ describe('a collection query while the drive syncs', () => {
     vi.useFakeTimers();
 
     const pending = childrenOf(store);
-    await vi.advanceTimersByTimeAsync(200);
+    await vi.advanceTimersByTimeAsync(1_100);
     const collection = await pending;
 
     expect(query).toHaveBeenCalled();
     expect(requests.length).toBeGreaterThan(0);
     expect(await collection.getMemberWithIndex(0)).toBe(ROW);
+  });
+
+  it('waits for a local answer while the sync only compares', async () => {
+    // Every page load starts with a sync, and its first reads share the
+    // worker with the database's own start. The server names the rows only,
+    // so taking its answer here left most of a reloaded table unloaded.
+    const query = vi.fn(
+      () =>
+        new Promise<Awaited<ReturnType<ClientDbWorker['query']>>>(resolve =>
+          setTimeout(
+            () =>
+              resolve({
+                subjects: [ROW],
+                resources: [
+                  JSON.stringify({ '@id': ROW, [core.properties.name]: 'Row' }),
+                ],
+                count: 1,
+              }),
+            400,
+          ),
+        ),
+    );
+    const { store } = setup(query);
+    vi.useFakeTimers();
+
+    const pending = childrenOf(store);
+    await vi.advanceTimersByTimeAsync(450);
+    const collection = await pending;
+
+    expect(await collection.getMemberWithIndex(0)).toBe(ROW);
+    expect(store.getResourceLoading(ROW).get(core.properties.name)).toBe('Row');
   });
 
   it('does not queue a local query while the sync is pulling', async () => {

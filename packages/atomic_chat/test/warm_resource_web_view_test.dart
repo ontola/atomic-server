@@ -79,6 +79,12 @@ class _RowsApi extends UnimplementedApi {
   }
 }
 
+class _ChangingApi extends UnimplementedApi {
+  final changes = StreamController<List<String>>.broadcast(sync: true);
+  @override
+  Stream<List<String>>? get resourceChanges => changes.stream;
+}
+
 void main() {
   final pages = <FakeWarmPage>[];
   late WarmResourceWebView pool;
@@ -111,6 +117,36 @@ void main() {
     expect(pages, hasLength(1));
     expect(pool.hasSpare, isTrue);
     expect(pool.isReady, isFalse);
+  });
+
+  test('a spare remembers what changed while it waited, the newest ones',
+      () async {
+    final api = _ChangingApi();
+    pool = WarmResourceWebView(
+        api: api,
+        rewarmDelay: const Duration(seconds: 5),
+        builder: (onMessage) async {
+          final p = FakeWarmPage(onMessage);
+          pages.add(p);
+          return p;
+        })
+      ..warmUp();
+    await pumpEventQueue();
+    pages.single.becomeReady();
+    await pumpEventQueue();
+    api.changes
+      ..add(['a', 'b'])
+      ..add([for (var i = 0; i < WarmResourceWebView.maxMissed - 1; i++) '$i'])
+      ..add(['0']);
+    final page = pool.take()!;
+    // After it is taken its own view hears the changes.
+    api.changes.add(['later']);
+    final missed = WarmResourceWebView.missedChanges[page]!;
+    expect(missed, hasLength(WarmResourceWebView.maxMissed));
+    expect(missed, isNot(contains('a')));
+    expect(missed, isNot(contains('later')));
+    expect(missed, contains('b'));
+    expect(missed.last, '0');
   });
 
   test('a spare that is not ready is not taken', () async {

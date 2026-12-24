@@ -4,6 +4,47 @@ This changelog covers all five packages, as they are (for now) updated as a whol
 
 ## UNRELEASED
 
+- `@tomic/lib`: `queryLocalDb` asks the database that is attached now when the local database was replaced or detached while it was opening. It failed with a warning before, for instance right after creating a drive.
+- Repeating tasks can count from the last time they were done: choose **A week after the last time** (or a month, three months, a year) under Repeat. Water the plants on Sunday and the task is back next Sunday, not on Monday. A completed one shows when it returns, and its history the days between check-ins. Doing it early or late moves the next date, and you can log a time from before the task repeated. Existing tasks keep following the calendar. An older version of the app treats such a task as a calendar one.
+- `@tomic/lib`: `isResourceDone` takes `from: 'last'` for a task that repeats an interval after the last time, `routineProgress` and `currentRoutine` return `due`, and `dueAfter` and `routineEntries` are new.
+
+- In browsers without Web Locks or OPFS, saves to a server wait briefly for the connection and stop if the account or destination changes.
+- When the tab managing local storage closes, the next tab keeps its database lock during a slow startup.
+- Local drives wait for their own index on startup and keep list queries on this device even when another drive has a server connection.
+- Restoring a Cloud Vault snapshot checks that it belongs to the selected drive. Profiles included in the backup no longer count as missing documents or get rolled back with the drive.
+- Waiting edits belong to a drive and follow it when the drive gets another server. Choosing another server does not redirect them. Edits that waited since an older version find their drive again (a profile change follows your personal drive), and the Sync page says why an edit cannot be sent and offers to connect to the drive's server. If that server is gone, the server you are connected to can take the drive over with “Switch”.
+- If a document arrives before its attachment, `save()` throws `SaveQueuedError` and reconnecting retries the upload. A file the server refuses, such as one that is too large, is no longer sent over and over and is named on the Sync page. The message about it names the file and says what to do. The server card says “Changes pending” instead of “In sync” while an edit or file of the drive has not been delivered.
+- Connecting a drive to a server waits until the server has every document and attachment, also for large files on a slow connection. Tabs share local drive choices.
+- A drive that its server refuses can be made local again when it has a queued delete.
+- With a drive open in two tabs, an older read of the local database no longer undoes an update that the other tab just stored. It could make “Sync this drive with this server” fail to turn off with “could not download 1 item(s)”.
+- A drive opened in another tab right after it was made no longer sometimes says “This drive could not sync”. A server update that arrives before the document it belongs to has loaded now waits for it.
+- `@tomic/lib`: `OutboxEntry` has two new fields, `drive` and `queuedFor` (older stored rows are still read). New: `Store.routeOf`, `Store.heldRoute`, `Store.isDrainOwned`, `Client.hasBlob` and `Client.putBlob`. `WSClient.fetchBlobs` no longer takes `verifyOnly`, and keeps a file that arrives after the timeout.
+- Cloud Vault keeps the choice to back up that was made in v0.41.5 and v0.41.6 on self-hosted sites. One document that was moved from another drive no longer stops a rollback to a snapshot; it stays as it is.
+- The drive menu and Sync settings distinguish local storage, server hosting, paired devices and confirmed Cloud Vault uploads. Backup scheduling follows the drive that changed, even when another drive is open.
+
+- Checkboxes look the same everywhere, also in the Flutter app and on the watch: round and green for completing a task, square and blue for everything else.
+
+- The search page says so when matches may be missing, because very many items contain the words you put in quotes or left out, and suggests adding a word. `@tomic/react`: `useServerSearch` returns `incomplete`; `@tomic/lib`: `Store.search` has an `onIncomplete` callback.
+
+- The tasks in Get started open what they are about in one click: Register with email opens the register dialog, Invite someone the Share dialog, and Make a table, Make a form and Send a message their own dialog or page. They used to point at a button to click next. Registering now comes before inviting.
+- Making a form no longer checks off "Make a table", and your name no longer disappears from the sidebar after a reload before you have an account.
+- "New message" says so when nobody else is in the drive, with a button to invite someone. The drive label "Local" is now "On this device", the New Table dialog and the step that asks your name have clearer labels, and the AI panel says to set up a model instead of naming an API key.
+- Sharing a drive that is not on a server shows one calm line about when invited people can open it, instead of a red warning.
+- "Get the desktop app" opens atomic.place/app, with a download button for your system, instead of the list of files on GitHub.
+
+- Signing an app in to your account no longer says "This account has no backup yet" when the account service refused to answer, for example after too many requests. It shows the real reason, and so does the sign-in screen.
+- The page that signs an app in to your account opens when another tab of the site is using the local database. It used to stop at "This browser could not open local storage".
+
+- Sharing a drive that is on no server no longer offers a usage limit, which made copying the link fail. The invite page says the inviter needs Atomic open, since that can now be the Flutter app as well as a browser.
+- New forms no longer show the identifier the app made or fields the server calculates, and a resource made from a link with `parentSubject` (a new chat room in the Flutter app) lands in that drive instead of outside it.
+
+- Tables whose columns are defined on another server, such as the ones Syncables makes, show their columns again instead of none.
+- A filter on a field that is not a column of the table shows the name of that field instead of "Unavailable column".
+
+- On a server without an account portal, "I already have an account" on an invite now asks you to sign in and then accepts the invite. It used to open account settings and drop the invite. (#3163)
+- Opening an invite you already accepted, for example on another device, opens and saves the drive it belongs to, also for an invite to a folder. Before, only an invite to a drive itself was opened, and the drive was not saved to your list. (#3162)
+- Someone who can read part of a drive but not the drive itself now sees the current version of those resources after a reload. The copy stored in the browser was never refreshed, because that drive gets no live updates. (#2995)
+
 - Switching drives updates the sidebar and open lists from the same selection. Collection queries in React now respect the option to include trashed items.
 - `@tomic/react`: `useCanWrite` rechecks when the write rights, parent or drive that it consulted change. It keeps its last answer during that recheck, never for another resource or agent. `useCollectionPage` returns no rows for a new query or page until they have loaded, instead of those of the previous one, and accepts `undefined` while a query loads. New: `useAllMembers`, with the same rule. `useCollection` also reloads when the agent or the current drive changes and follows `include_trashed`.
 - Opening an older document stops before editing it if a referenced block could not load. Editing controls follow the current agent’s write access.

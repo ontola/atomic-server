@@ -38,8 +38,14 @@ more.
   `Cargo.lock` diff. So a change that moves shared Rust dependencies (or
   breaks an API atomic-saas uses) needs a same-named atomic-saas branch with an
   open PR and an updated `Cargo.lock`. See "Coordinated Rust updates" in
-  `CONTRIBUTING.md` and `scripts/check-rust-alignment.py`. The job only runs
-  on the Mancave runner.
+  `CONTRIBUTING.md` and `scripts/check-rust-alignment.py`. Downstream defaults
+  to the `mac-linux` group. Only override `CI_DOWNSTREAM_RUNNER_GROUP` with
+  a group trusted to read the private SaaS checkout and token. The first attempt
+  keeps Cargo outputs under `~/.cache/atomic-downstream` per repository,
+  runner and compiler. Reruns get an empty temporary target directory.
+- **Develop images.** The three-architecture Docker build uses a fresh
+  GitHub-hosted runner like the release job, independent of the PR pool.
+  Its publication may take longer with a cold cache.
 
 ## Plugin pin candidates
 
@@ -118,7 +124,9 @@ Follow that section once it lands rather than repeating it here.
 check the linked issue before calling a failure a flake, and never skip a test:
 
 - `db::compaction::tests::startup_compaction_shrinks_a_bloated_store_and_keeps_every_resource`
-  (`lib/src/db/compaction.rs`), on macOS (#1886).
+  (`lib/src/db/compaction.rs`), on macOS (#1886). The two causes found on Linux
+  are fixed (it copied the file before the store had closed it, and its dead
+  pages could end up at the tail); not rerun on macOS since.
 - `reconcile_skips_empty_hosts_and_drives` (`lib/src/db.rs`), occasionally.
 - The money "New app" e2e, before #1920.
 

@@ -98,7 +98,7 @@ class LiveCallBar extends StatelessWidget {
     return ListenableBuilder(
       listenable: call,
       builder: (context, _) =>
-          call.active ? _active(context, call) : _idle(context, call.end),
+          call.end == null ? _active(context, call) : _idle(context, call.end),
     );
   }
 

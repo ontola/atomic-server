@@ -162,13 +162,13 @@ impl AtomicNode {
             .await
     }
 
-    /// Deliver queued writes over `transport` (`Outbox::drain_all`): the node's
-    /// agent's first, then each app agent's.
+    /// Deliver the active drive's queued writes for all signers. A connection
+    /// serving a specific set of drives should use [Outbox::drain_drives].
     pub async fn drain_outbox<T: CommitTransport>(
         &self,
         transport: &mut T,
     ) -> AtomicResult<DrainReport> {
-        Outbox::drain_all(&self.db, transport).await
+        Outbox::drain_drives(&self.db, transport, self.db.get_active_drive()).await
     }
 
     /// Ingest a signed JSON-AD commit under `policy`.

@@ -54,7 +54,7 @@ describe('useVaultBackedUp', () => {
   /**
    * The control plane says the vault is on. That is enrolment: when the drive
    * is too large to store and nothing ever went up, it is not backed up, and
-   * "Only on this device" must keep showing.
+   * the sidebar warning must keep showing.
    */
   it('is false while the vault is on but holds nothing of a drive too large to store', async () => {
     next = async () => backup(false);
@@ -133,6 +133,19 @@ describe('useVaultBackedUp', () => {
 
     await waitFor(() => expect(result.current).toBe(false));
     expect(calls).toBe(0);
+  });
+
+  it('ignores a previous session’s late answer', async () => {
+    const old = Promise.withResolvers<VaultDriveSummary>();
+    next = () => old.promise;
+    const { result } = renderHook(() => useVaultBackedUp('atomic:x', true));
+    await waitFor(() => expect(calls).toBe(1));
+
+    signedIn = false;
+    act(() => sessionListener?.());
+    await waitFor(() => expect(result.current).toBe(false));
+    await act(async () => old.resolve(backup(false)));
+    expect(result.current).toBe(false);
   });
 
   it('re-reads when the session changes', async () => {

@@ -1,4 +1,4 @@
-use crate::{appstate::AppState, errors::AtomicServerResult, handlers::search::get_resources};
+use crate::{appstate::AppState, errors::AtomicServerResult, helpers::get_client_agent};
 use actix_web::{web, HttpResponse};
 use arrow::array::Array;
 use atomic_lib::{urls, Resource, Storelike};
@@ -186,8 +186,10 @@ pub async fn vector_search_query(
 
     timer.add("get_resources");
     // Get all resources returned by the search, this also performs authorization checks!
-    let mut resources =
-        get_resources(req, &appstate, &subject, subjects.clone(), fetch_limit).await?;
+    let for_agent = get_client_agent(req.headers(), &appstate, &subject).await?;
+    let mut resources = store
+        .resolve_search_hits(subjects.clone(), for_agent, fetch_limit)
+        .await;
 
     // Convert the list of resources back into subjects.
     // These filtered lists will not contain any resources that the user does not have access to.

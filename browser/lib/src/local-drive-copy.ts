@@ -25,6 +25,49 @@ export type LocalDriveCopyFetchers = {
 const NOT_PORTABLE =
   'An attachment is not stored as a portable blob. Keep the server connected.';
 
+function attachmentHash(jsonAd: string): string | undefined {
+  const blob = JSON.parse(jsonAd)['https://atomicdata.dev/properties/blob'];
+  if (blob === undefined || blob === null) return;
+  if (typeof blob !== 'string' || !isBlobSubject(blob))
+    throw new Error(NOT_PORTABLE);
+  const hash = blobHashHex(blob);
+  if (!hash || !/^[0-9a-f]{64}$/i.test(hash)) throw new Error(NOT_PORTABLE);
+
+  return hash.toLowerCase();
+}
+
+/** The local rows an upload or a refusal must preserve. The document's
+ * version vector covers the file reference, never its bytes. */
+export async function localAttachmentHashes(
+  db: ClientDbWorker,
+  subjects: string[],
+): Promise<Uint8Array[]> {
+  const hashes = new Set<string>();
+
+  for (let i = 0; i < subjects.length; i += 64) {
+    const batch = subjects.slice(i, i + 64);
+    const rows =
+      batch.length === 1
+        ? [await db.getResourceWithSnapshot(batch[0])]
+        : await db.getResourcesWithSnapshots(batch);
+    if (rows.length !== batch.length)
+      throw new Error('The local drive inventory is incomplete.');
+
+    for (const { jsonAd, snapshot } of rows) {
+      if (!jsonAd || !snapshot?.length)
+        throw new Error(
+          'The local copy is incomplete. Your pending changes are still queued.',
+        );
+      const hash = attachmentHash(jsonAd);
+      if (hash) hashes.add(hash);
+    }
+  }
+
+  return [...hashes].map(hash =>
+    Uint8Array.from(hash.match(/../g)!, part => parseInt(part, 16)),
+  );
+}
+
 /** Compare this device's copy against the server's inventory of `drive`.
  * Throws for what downloading cannot repair (an inventory without the drive,
  * an attachment that is not content-addressed or whose bytes do not match),
@@ -68,13 +111,8 @@ async function inspectLocalDriveCopy(
       continue;
     }
 
-    const blob = JSON.parse(jsonAd)['https://atomicdata.dev/properties/blob'];
-    if (blob === undefined || blob === null) continue;
-    if (typeof blob !== 'string' || !isBlobSubject(blob))
-      throw new Error(NOT_PORTABLE);
-    const hashHex = blobHashHex(blob);
-    if (!hashHex || !/^[0-9a-f]{64}$/i.test(hashHex))
-      throw new Error(NOT_PORTABLE);
+    const hashHex = attachmentHash(jsonAd);
+    if (!hashHex) continue;
     const hash = Uint8Array.from(hashHex.match(/../g)!, part =>
       parseInt(part, 16),
     );

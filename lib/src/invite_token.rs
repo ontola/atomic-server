@@ -81,6 +81,49 @@ impl InviteToken {
         max_usages: Option<i64>,
         server: Option<&str>,
     ) -> AtomicResult<Self> {
+        let redeem_at = server.map(server_origin).transpose()?;
+        Self::sign(
+            target,
+            write,
+            expires_at,
+            signer_agent,
+            max_usages,
+            redeem_at,
+            None,
+        )
+    }
+
+    /// An invite to a drive that is on no server: whoever opens the link meets
+    /// one of the issuer's devices over WebRTC, and that device grants the
+    /// access. It cannot carry a usage limit, because no server counts.
+    pub fn new_for_peers(
+        drive: &str,
+        write: bool,
+        expires_at: i64,
+        signer_agent: &Agent,
+    ) -> AtomicResult<Self> {
+        // The browser keys the room on the canonical spelling.
+        let drive = crate::identifiers::canonicalize_scheme(drive);
+        Self::sign(
+            drive,
+            write,
+            expires_at,
+            signer_agent,
+            None,
+            None,
+            Some("webrtc".into()),
+        )
+    }
+
+    fn sign(
+        target: String,
+        write: bool,
+        expires_at: i64,
+        signer_agent: &Agent,
+        max_usages: Option<i64>,
+        redeem_at: Option<String>,
+        transport: Option<String>,
+    ) -> AtomicResult<Self> {
         // Normalize the target through Subject parsing so the signed string
         // matches what encode()/verify() will produce via self.target.as_str().
         let mut token = Self {
@@ -91,8 +134,8 @@ impl InviteToken {
             signature: String::new(),
             max_usages,
             description: None,
-            transport: None,
-            redeem_at: server.map(server_origin).transpose()?,
+            transport,
+            redeem_at,
         };
 
         if token.redeem_at.is_some() {

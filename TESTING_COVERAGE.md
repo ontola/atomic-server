@@ -17,6 +17,12 @@ offers the last successful pick once. `doc-assign.spec.ts` and
 `table-row-comments.spec.ts` check initial focus. `my-tasks.spec.ts`
 checks keyboard selection in the task's drive and notification delivery.
 
+Incomplete searches (more documents than one query checks for words in a row).
+`lib/src/search/tests.rs` covers when it is reported, `server/src/tests.rs` to
+whom, `store-search-server.test.ts` and `client-db.native.test.ts` the local
+index and older hosts, `useServerSearch.test.tsx` stale requests. Not covered:
+the line on the search page and the WASM answer.
+
 Search relevance. `rankSearchHits.test.ts`, `chatMatches.test.ts` and
 `searchResultHint.test.ts` cover ordered title phrases, significant symbols
 and original highlight offsets. `recentResources.test.ts` covers per-account
@@ -269,6 +275,10 @@ updates validate built-in fields without public Property fetches and preserve
 JSON tags for grants and config. `embedded-vocabulary-routing.test.ts` covers
 host routing for plugin classes, while `plugin.spec.ts` installs a release and
 verifies the active plugin in Chromium.
+
+`property-class-host.test.ts` covers reading a content-addressed Property from
+the host of the Class that lists it, and refusing a definition that does not
+match its ID. No e2e covers a table whose Class is on another host.
 
 JSON property values: `browser/lib/src/json-value.test.ts` checks that an
 object set on a JSON property reads back as an object before the save drains
@@ -625,6 +635,12 @@ completion, searching completed rows and keeping the active tab visible on a
 phone. It also checks that quick entry remembers a due date choice across
 reloads and that section dates take precedence. `QuickTask.test.tsx` covers
 per-agent defaults, week rollover and retrying a one-off date.
+Repeating an interval after the last time instead of every calendar period:
+`task-routines.test.ts` and `lib/src/host/tasks.rs` hold the same rules (late,
+early, skips, undo, personal, switching both ways, malformed plans),
+`routines.test.ts` the history, `TaskSchedule.test.tsx` the menu and
+`task-list-view.spec.ts` one switch and back. The check-ins dialog for it is
+not covered in Playwright.
 `task-context.spec.ts` checks that the compact task bar retains its controls
 without duplicating the title on the task page, and keeps the title when
 showing an assigned comment.
@@ -835,7 +851,7 @@ the existing local backend and WASM assets, not a fresh Rust build.
 
 [Blank-table retry](browser/e2e/tests/blank-table-retry.spec.ts) rejects the first table save after its row class has been saved. It queries the server over signed HTTP after each attempt, checks that the original class is reused, and reads the saved table’s class reference. The [dialog test](browser/data-browser/src/components/forms/NewForm/CustomCreateActions/CustomForms/NewTableDialog.test.tsx) exercises the retry with the real SDK store.
 
-New Table's "Use existing class" picker (`SearchBoxWindow.test.tsx`, vitest):
+New Table's "Use an existing row type" picker (`SearchBoxWindow.test.tsx`, vitest):
 an external class the store already fetched is found by a partial shortname,
 name or description, marked with its origin and not listed twice next to the
 server's results, and a pasted URL is still selected directly. The server search
@@ -904,7 +920,11 @@ and reporter `client-telemetry.test.ts` covers. `server/src/trace.rs` checks
 that the OpenTelemetry trace layer keeps only the request and frame roots and
 field-free spans of the server (not a span recording a subject, not events)
 and that exported logs start at `warn`; `server/src/metrics.rs` that HTTP
-methods are a fixed set. **Gap:** nothing checks the
+methods are a fixed set. The Flutter app's start-up report is covered by
+`flutter/test/atomic/startup_timings_test.dart` (when it is sent, and what is
+in it); the server test compares its kinds, families and buckets with the Dart
+source. The native side of a cold start (`MainActivity.noteStart`,
+`AppDelegate`) and the launch screens have no test. **Gap:** nothing checks the
 spans and metrics that reach a collector, and no e2e checks that the app
 reports after `AUTH_OK`. Both were checked by hand on 21 Dec 2026 against a
 local `otelcol` with the debug exporter, before the HTTP root span was rebuilt
@@ -949,7 +969,7 @@ rate limited (429) enrollment lookup and a drive not readable yet on the first r
 open and closes it only for a drive the node hosts, so a phone can reach the browser.
 `Settings/SyncSettings.serverCard.test.tsx` renders the server card: no sync checkbox, "Not hosted here"
 badge or refusal text for an unhosted drive on a managed node, which says it lives on the devices and shows the hosting hint;
-a self-hosted server keeps them. `syncProblem.test.ts`, `driveSyncStatus.test.ts` and `syncPresentation.test.ts`
+a self-hosted server keeps them, and shows Switch for a drive that waits for another server. `syncProblem.test.ts`, `driveSyncStatus.test.ts` and `syncPresentation.test.ts`
 cover the problem block, the predicate and the summary line. `managed-sync-presentation.spec.ts`
 (Playwright) checks the same page against a real server. `browser/lib/src/store.refused-drive.test.ts` covers that a refusal is not thrown from `save()`, toasted or sent to Sentry
 while the app decides, and that the person is told once, by drive name, only when the app leaves the drive alone.
@@ -1363,6 +1383,8 @@ Both matter because `iroh_transport` holds the router and node identity in
 | Whole-list rewrite (erase/undo) keeps a peer's stroke | `packages/atomic_sync_flutter/rust/src/api/simple/tests.rs` | |
 | Bridge `start_peer` → `add_known_peer` → `peer_sync` pushes a drawing to a real remote process | `packages/atomic_sync_flutter/rust/src/api/simple/peer_tests.rs` | receiving side writes the receipt |
 | Signing out cancels a stalled upgrade. A rejected sign-in keeps the previous session | `packages/atomic_sync_flutter/rust/src/api/simple/session_tests.rs` | Loopback TCP listener, per-handle recorder |
+| The account or the person moves a drive to another server, a found server does not; a server without the drive is an error; edits in one shared document reach its server; a document cannot claim a drive of the guest | `packages/atomic_sync_flutter/rust/src/api/simple/session_tests.rs` | In-process WebSocket server on the shared sync engine |
+| An own device takes every drive over a live link, another agent only what it may read | `lib/src/sync/peer.rs` | Registered links, no network |
 | WebSocket authentication distinguishes a server refusal from a transport error | `lib/src/client/ws.rs` | Loopback WebSocket |
 | Bridge round trip with a real server, including restart, automatic delivery of an offline edit and recovery of live subscriptions | `packages/atomic_sync_flutter/rust/src/api/simple/server_tests.rs` | `flutterTest` mounts the slim `atomic-server` build as `ATOMIC_SERVER_BIN`; under `CI` a missing binary fails the test instead of skipping. The PR workflow (`atomic-flutter.yml` `bridge-rust`) skips it by name |
 | Sign-in with a secret (`resume_app_session`): private drive found on the device that made it (`ok`), a new device works on the private drive and needs a sync, a wrapped secret, a drive hint not on the device, a second secret leaves the previous drive, localhost skipped, a wrong secret refused | `packages/atomic_sync_flutter/rust/src/api/simple/resume_tests.rs` | own temp stores, no server; the background Iroh start after `ok` is not run |
@@ -2064,6 +2086,10 @@ whose schema is unavailable.
   enabled policy. Deleted 128 KiB payloads put initial bloat above an 8 MiB
   floor; assertions also require ordinary post-startup growth to remain below
   that floor, modeling the separation provided by the production 256 MiB floor.
+  A 1 MiB resource written last and kept pins the dead pages in the middle of
+  the file, and the test waits until the store has closed its file before
+  copying or measuring it: `drop(store)` returns earlier when a background
+  thread still holds a handle.
   Disabled initialization
   must record no compaction, retain every resource and leave at least 30%
   reclaimable space. After the normal database open and statistics collection,
@@ -2406,6 +2432,7 @@ product bug it is kept and marked (`#[ignore = "known bug: ..."]`,
 | Two devices edit the same subject while apart, then reconcile (diverged version vectors, `pull` + `pullFrom`) | `lib/src/sync/engine.rs::diverged_reconcile_tests` | green |
 | After linking, the reconcile gate backs the personal drive up in Cloud Vault (not after a refused link) | `IdentityReconcileGate.test.tsx`; the journey (a fresh browser sees the drive) is saas `email-only-round-trip.spec.ts` | green |
 | Guest Save row says "Only saved on this device" only for an unhosted drive (the sidebar's condition), not while the drive is on the server | `get-started.spec.ts`, `GettingStartedPanel.test.tsx` | green |
+| Every Get started task opens its dialog, page or panel in one click from My tasks and ticks itself off when done, in order, as a guest in the hosted app (register by email, Cloud Vault backup, invite link, form, table, timer); Register and Invite on a phone | `onboarding-journey.spec.ts` (`@signin`, account service mocked in the test), routing per task in `onboardingGuide.test.ts`. Send a message offers to invite while you are alone (`NewMessageDialog.test.tsx`). Gaps: finishing Send a message, the AI tasks and the desktop install (click only) | green |
 | Sidebar "Only on this device" shows exactly for an unhosted drive, leads to the sync settings, goes after promotion | `get-started.spec.ts` | new |
 | The signup check takes only the key just made: another agent's valid key, or text that is no secret, shows an error, saves and opens nothing, and can be retried; the settings recovery check does the same for the signed-in agent, keeps no key and leaves the session alone | `NewIdentitySection.verify.test.tsx`, `RecoveryCheck.test.tsx`, `verifyAgentSecret.test.ts`; the right key in a browser: `onboarding.spec.ts` | green |
 | `from_portal` link in a browser that holds an identity: keeps it and opens the app (cold load); a different `#secret=` asks first; no identity still creates one | `GettingStartedFlow.test.tsx`, `get-started.spec.ts` (`@signin`, no account service: the gate's adoption is covered in `IdentityReconcileGate.test.tsx` and saas `identity-reconcile.spec.ts`) | green |
@@ -4342,6 +4369,18 @@ Cross-client save coverage still has these distinct limits:
 The audit behind this coverage was performed on `b9e16447a`; it is coverage history, not a claim that every remaining scenario has now run.
 
 Meeting transcripts (December 2026, `planning/meetings.md`): `views/Meeting/meetingTranscript.test.ts` checks that lines go into one `MeetingTranscript` child resource (saved empty before the first line so its genesis commit holds none, the oldest reused after, a deleted one skipped) and never the meeting's own document, and that only valid transcript entries are read. `meetingCapture.test.ts` covers splitting both inputs on their own pauses, the 20 s cap, releasing devices on every failure path and the silent/stalled/too-quiet level hints; `meetingListener.test.ts` the bounded queue, retries without paying twice and the recording edges; `generateMinutes.test.ts` excerpts, consent and error codes. Playwright `meeting-listener.spec.ts` runs the real browser audio pipeline on synthetic tones: two inputs, labels, minutes review, the recording banner for a second tab, the transcript absent from the meeting document and chat, no line in the transcript's sent genesis commit, Delete transcript destroying the resource, the extra confirmation on a public meeting, the phone mic path and ending a silent recording. Not covered: real microphones, a second agent recording into the same transcript at once, and rights set on the transcript apart from the meeting.
+
+Queued edits and drive routes (#3134): `browser/lib/src/drive-routing.test.ts`
+covers edits that follow a drive to another server, rows of older builds with
+and without a drive (profiles included), a drive without a known server, a move
+during an offline save (`local-outbox-database.test.ts`), attachments while turning
+on server sync (slow, missing, refused) and `SaveQueuedError` for a file that
+did not arrive. `store.refused-drive.test.ts` covers a queued delete on a
+refused drive, `syncProblem.test.ts` what the Sync page says. `vaultOptIn.test.ts`
+covers confirming an older opt-in and keeping an opt-out, `vaultRestore.test.ts` a document with an old
+`drive` stamp. Not covered: a move between two real servers.
+
+Cloud Vault from Flutter (December 2026, `planning/flutter-vault-backup.md`): `lib/src/host/vault_backup_tests.rs` runs backup, restore on an empty device (files included), two devices, the web app's own export and import on the other end, another identity or key, a failed and an unrecorded upload, and a copied database. `packages/atomic_sync_flutter/rust/src/api/vault.rs` does a round trip over the bridge's functions on disk. `packages/atomic_sync_ui/test/vault_backup_test.dart` covers the portal's answers, `packages/atomic_sync_flutter/test/vault_backup_test.dart` the service: when it runs, what counts as backed up, retries, sign-out halfway and restore, with a fake portal and a fake native side. Not covered: the Dart service on the real native library, a real portal with storage, and an app the system stops during an upload.
 
 ## Unsaved edits, embedded tables and live totals
 

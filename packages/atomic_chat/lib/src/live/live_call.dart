@@ -150,6 +150,9 @@ class LiveCall extends ChangeNotifier {
   bool get started => _started;
   bool get muted => _muted;
 
+  /// Work it handed over goes on, also after the end.
+  bool get working => _working;
+
   /// Done once the server confirmed the end (or the wait for it ran out): a
   /// next call can begin.
   Future<void> get closed => _closed.future;

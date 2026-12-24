@@ -32,7 +32,7 @@ export function welcomeTemplate(): TemplateDefinition {
           `In it you will find a ${TASKS_LINK} table to keep track of things and a ${SKETCH_LINK} canvas to draw on.`,
           'Select text in this document to make it **bold**, a heading or a list.',
           'Everything is stored on this device and only you can read it. You can edit or delete anything here, including this document.',
-          'Open **My tasks** in the sidebar for a few things to try. Check off a task when you finish it.',
+          'Open **My tasks** in the sidebar for a few things to try. On a phone, tap the menu button first. Most tasks check themselves off when you are done.',
         ].join('\n'),
       },
       {

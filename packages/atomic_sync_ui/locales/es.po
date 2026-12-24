@@ -12,7 +12,15 @@ msgid "Leave the meeting call first, then start a voice call."
 msgstr "Sal primero de la llamada de la reunión y luego inicia una llamada de voz."
 
 #: ../../atomic_chat/lib/src/chats_screen.dart
-msgid "Nothing assigned to you"
+msgid "Could not add the practice tasks"
+msgstr ""
+
+#: ../../atomic_chat/lib/src/chats_screen.dart
+msgid "Adding tasks…"
+msgstr "Añadiendo tareas…"
+
+#: ../../atomic_chat/lib/src/chats_screen.dart
+msgid "Add practice tasks"
 msgstr ""
 
 #: ../../atomic_chat/lib/src/chats_screen.dart
@@ -24,10 +32,85 @@ msgid "Mark done"
 msgstr "Marcar como hecho"
 
 #: ../../atomic_chat/lib/src/chats_screen.dart
+#: ../../atomic_chat/lib/src/my_tasks.dart
+msgid "Pause task timer"
+msgstr "Pausar el temporizador de la tarea"
+
+#: ../../atomic_chat/lib/src/chats_screen.dart
+#: ../../atomic_chat/lib/src/my_tasks.dart
+msgid "Start task timer"
+msgstr "Iniciar el temporizador de la tarea"
+
+#: ../../atomic_chat/lib/src/chats_screen.dart
 #: ../lib/src/account/link_dialog.dart
 #: ../lib/src/user_panel.dart
 msgid "Try again"
 msgstr "Volver a intentarlo"
+
+#: ../../atomic_chat/lib/src/chats_screen.dart
+msgid "No open tasks assigned to you"
+msgstr "No tienes tareas pendientes asignadas"
+
+#: ../../atomic_chat/lib/src/chats_screen.dart
+msgid "No favorites yet"
+msgstr ""
+
+#: ../../atomic_chat/lib/src/chats_screen.dart
+msgid "No messages yet"
+msgstr "Aún no hay mensajes"
+
+#: ../../atomic_chat/lib/src/chats_screen.dart
+msgid "Nothing has been shared with you yet."
+msgstr "Todavía no se ha compartido nada contigo."
+
+#: ../../atomic_chat/lib/src/chats_screen.dart
+msgid "No ontologies yet"
+msgstr ""
+
+#: ../../atomic_chat/lib/src/chats_screen.dart
+msgid "Discover apps"
+msgstr "Descubrir aplicaciones"
+
+#: ../../atomic_chat/lib/src/home_sections.dart
+#: ../lib/src/peer_details_sheet.dart
+msgid "Drives"
+msgstr "Unidades"
+
+#: ../../atomic_chat/lib/src/home_sections.dart
+msgid "Notifications"
+msgstr "Notificaciones"
+
+#: ../../atomic_chat/lib/src/home_sections.dart
+msgid "My tasks"
+msgstr "Mis tareas"
+
+#: ../../atomic_chat/lib/src/home_sections.dart
+msgid "Activity"
+msgstr "Actividad"
+
+#: ../../atomic_chat/lib/src/home_sections.dart
+msgid "Messages"
+msgstr "Mensajes"
+
+#: ../../atomic_chat/lib/src/home_sections.dart
+msgid "Favorites"
+msgstr "Favoritos"
+
+#: ../../atomic_chat/lib/src/home_sections.dart
+msgid "Shared with me"
+msgstr "Compartido conmigo"
+
+#: ../../atomic_chat/lib/src/home_sections.dart
+msgid "AI chats"
+msgstr ""
+
+#: ../../atomic_chat/lib/src/home_sections.dart
+msgid "Ontologies"
+msgstr "Ontologías"
+
+#: ../../atomic_chat/lib/src/home_sections.dart
+msgid "Apps"
+msgstr "Aplicaciones"
 
 #: ../../atomic_chat/lib/src/live/live_call_bar.dart
 msgid "Voice call with the assistant"
@@ -154,12 +237,16 @@ msgid "Turn microphone off"
 msgstr "Desactivar el micrófono"
 
 #: ../../atomic_chat/lib/src/my_tasks.dart
-msgid "Overdue"
-msgstr "Atrasadas"
-
-#: ../../atomic_chat/lib/src/my_tasks.dart
 msgid "Today"
 msgstr "Hoy"
+
+#: ../../atomic_chat/lib/src/my_tasks.dart
+msgid "Tomorrow"
+msgstr "Mañana"
+
+#: ../../atomic_chat/lib/src/my_tasks.dart
+msgid "Resume task timer"
+msgstr "Reanudar el temporizador de la tarea"
 
 #: ../../atomic_embed/lib/src/meeting_call_overlay.dart
 msgid "Expand call"
@@ -178,6 +265,7 @@ msgid "Leave call"
 msgstr "Salir de la llamada"
 
 #: ../../atomic_sync_flutter/lib/src/settings_backend.dart
+#: ../lib/src/user_panel.dart
 msgid "Account"
 msgstr "Cuenta"
 
@@ -287,12 +375,13 @@ msgid "This is not a whole secret key. Copy it again and paste it here."
 msgstr ""
 
 #: ../lib/src/account/link_dialog.dart
+#: ../lib/src/account/secret_sign_in.dart
 #: ../lib/src/user_panel.dart
 msgid "Secret key"
 msgstr ""
 
 #: ../lib/src/account/link_dialog.dart
-#: ../lib/src/user_panel.dart
+#: ../lib/src/account/secret_sign_in.dart
 msgid "Sign in"
 msgstr "Iniciar sesión"
 
@@ -455,10 +544,6 @@ msgid "Not yet"
 msgstr ""
 
 #: ../lib/src/peer_details_sheet.dart
-msgid "Drives"
-msgstr "Unidades"
-
-#: ../lib/src/peer_details_sheet.dart
 #: ../lib/src/user_panel.dart
 msgid "Syncing…"
 msgstr "Sincronizando…"
@@ -476,8 +561,8 @@ msgid "Just now"
 msgstr ""
 
 #: ../lib/src/server_settings_section.dart
-msgid "Could not connect: {why}"
-msgstr ""
+msgid "Connecting did not finish: {why}"
+msgstr "La conexión no se ha completado: {why}"
 
 #: ../lib/src/server_settings_section.dart
 msgid "Already up to date"
@@ -548,6 +633,7 @@ msgid "Switch to this"
 msgstr ""
 
 #: ../lib/src/server_settings_section.dart
+#: ../lib/src/user_panel.dart
 msgid "Remove"
 msgstr "Eliminar"
 
@@ -749,11 +835,71 @@ msgid "Your data stays on this device, but you'll need your secret key to sign b
 msgstr ""
 
 #: ../lib/src/user_panel.dart
+msgid "Keep this account on this device to switch back to it later. Anyone who can open this app can then do that too. If you remove it, only your secret key opens your data again, so save a copy of the key first."
+msgstr ""
+
+#: ../lib/src/user_panel.dart
 msgid "Sign out"
 msgstr "Cerrar sesión"
 
 #: ../lib/src/user_panel.dart
+msgid "Copy secret key"
+msgstr ""
+
+#: ../lib/src/user_panel.dart
+msgid "Sign out and remove"
+msgstr ""
+
+#: ../lib/src/user_panel.dart
+msgid "Sign out and keep"
+msgstr ""
+
+#: ../lib/src/user_panel.dart
 msgid "Could not sign out"
+msgstr ""
+
+#: ../lib/src/user_panel.dart
+msgid "Could not switch account"
+msgstr ""
+
+#: ../lib/src/user_panel.dart
+msgid "New account"
+msgstr ""
+
+#: ../lib/src/user_panel.dart
+msgid "Could not make the account"
+msgstr ""
+
+#: ../lib/src/user_panel.dart
+msgid "Remove {name} from this device?"
+msgstr ""
+
+#: ../lib/src/user_panel.dart
+msgid "This removes the secret key of this account from this device. Without a copy of the key nobody can open its data here any more, so save the key first."
+msgstr ""
+
+#: ../lib/src/user_panel.dart
+msgid "Could not remove the account"
+msgstr ""
+
+#: ../lib/src/user_panel.dart
+msgid "Switch to this account"
+msgstr ""
+
+#: ../lib/src/user_panel.dart
+msgid "Remove from this device"
+msgstr ""
+
+#: ../lib/src/user_panel.dart
+msgid "Starts with an empty drive"
+msgstr ""
+
+#: ../lib/src/user_panel.dart
+msgid "View the demo"
+msgstr ""
+
+#: ../lib/src/user_panel.dart
+msgid "Made-up data, apart from your own"
 msgstr ""
 
 #: ../lib/src/user_panel.dart
@@ -813,10 +959,6 @@ msgid "Edit your name"
 msgstr ""
 
 #: ../lib/src/user_panel.dart
-msgid "Copy secret key"
-msgstr ""
-
-#: ../lib/src/user_panel.dart
 msgid "Sign in to another account"
 msgstr ""
 
@@ -864,11 +1006,11 @@ msgstr ""
 msgid "User"
 msgstr "Usuario"
 
-#~ msgid "End call"
+#~ msgid "Could not connect: {why}"
 #~ msgstr ""
 
-#~ msgid "End"
-#~ msgstr "Fin"
+#~ msgid "Nothing assigned to you"
+#~ msgstr ""
 
 #~ msgid "Todo"
 #~ msgstr ""
@@ -878,3 +1020,12 @@ msgstr "Usuario"
 
 #~ msgid "Blocked"
 #~ msgstr ""
+
+#~ msgid "Overdue"
+#~ msgstr "Atrasadas"
+
+#~ msgid "End call"
+#~ msgstr ""
+
+#~ msgid "End"
+#~ msgstr "Fin"

@@ -11,12 +11,16 @@ it('shows the hosting label with its explanation as a tooltip', () => {
   render(
     <ThemeProvider theme={buildTheme(false, '#1A0A64')}>
       <HostingTag
-        hosting={{ kind: 'local', label: 'Local · Vault', hint: 'Stays here.' }}
+        hosting={{
+          kind: 'local',
+          label: 'On this device',
+          hint: 'Stays here.',
+        }}
       />
     </ThemeProvider>,
   );
 
   const tag = screen.getByTestId('drive-hosting-tag');
-  expect(tag.textContent).toBe('Local · Vault');
+  expect(tag.textContent).toBe('On this device');
   expect(tag.getAttribute('title')).toBe('Stays here.');
 });

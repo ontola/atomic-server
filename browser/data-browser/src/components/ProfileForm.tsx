@@ -82,10 +82,10 @@ export function ProfileForm({
   return (
     <form onSubmit={save}>
       <Column gap='1rem'>
-        <h2>How your colleagues see you</h2>
+        <h2>Your name and picture</h2>
         <p>
-          Use your full name and a picture so people recognize you. You can
-          change both later in your profile.
+          This is how people recognize you when you share or work together. You
+          can change both later in your profile.
         </p>
         <Field label='Full name' fieldId={id}>
           <Input
