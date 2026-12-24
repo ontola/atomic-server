@@ -207,4 +207,92 @@ test.describe('Subtasks', () => {
     );
     expect(left).toEqual([]);
   });
+
+  test('of a repeating task open again next week', async ({ page }) => {
+    const drive = await page.evaluate(async () => {
+      const created = await window.store.createDrive('On this device', {
+        personal: false,
+        unhosted: true,
+      });
+      localStorage.setItem('drive', JSON.stringify(created.subject));
+
+      return created.subject;
+    });
+    await openSubject(page, drive);
+    const main = page.getByRole('main');
+    await openMyTasks(page);
+    const input = await openTaskInput(main);
+    await input.fill(parentTitle);
+    await input.press('Enter');
+    await main
+      .getByRole('button', { name: `Set due date for ${parentTitle}` })
+      .click();
+    await page.getByTestId('menu-item-repeat').click();
+    await page.getByTestId('menu-item-repeat-weekly').click();
+    await page.getByTestId('menu-item-repeat-on-5').click();
+    await main.getByRole('link', { name: parentTitle, exact: true }).click();
+
+    const add = main.getByRole('textbox', { name: 'Add subtask' });
+    const names = ['Check passports', 'Pack'];
+
+    for (const name of names) {
+      await add.fill(name);
+      await add.press('Enter');
+      await expect(add).toHaveValue('');
+    }
+
+    const reopen = (name: string) =>
+      main.getByRole('checkbox', { name: `Reopen ${name}`, exact: true });
+    const done = (name: string) =>
+      main.getByRole('checkbox', { name: `Done ${name}`, exact: true });
+
+    for (const name of names) {
+      await done(name).click();
+      await expect(reopen(name)).toBeChecked();
+    }
+
+    // The round that got the task done keeps its ticks.
+    await done(parentTitle).click();
+    await expect(reopen(parentTitle)).toBeChecked();
+    await expect(main.getByLabel('2 of 2 subtasks done')).toBeVisible();
+
+    // Age the data instead of moving the clock.
+    await page.evaluate(
+      async ({ titles, completedAt, routineLog }) => {
+        const shift = 8 * 24 * 60 * 60 * 1000;
+
+        for (const row of [...window.store.resources.values()]) {
+          if (!titles.includes(row.title)) continue;
+          const at = row.get(completedAt);
+          const log = row.get(routineLog) as
+            | { at: number; recordedAt?: number }[]
+            | undefined;
+
+          if (typeof at === 'number') await row.set(completedAt, at - shift);
+          if (log)
+            await row.set(
+              routineLog,
+              log.map(e => ({
+                ...e,
+                at: e.at - shift,
+                ...(e.recordedAt ? { recordedAt: e.recordedAt - shift } : {}),
+              })),
+              false,
+            );
+          await row.save();
+        }
+      },
+      { titles: [parentTitle, ...names], ...taskSchema.properties },
+    );
+    await expect(done(parentTitle)).not.toBeChecked();
+    await expect(main.getByLabel('0 of 2 subtasks done')).toBeVisible();
+
+    // A tick counts for the new round, also after a reload.
+    await done('Pack').click();
+    await expect(main.getByLabel('1 of 2 subtasks done')).toBeVisible();
+    await page.reload();
+    await expect(reopen('Pack')).toBeChecked();
+    await expect(done('Check passports')).not.toBeChecked();
+    await expect(done(parentTitle)).not.toBeChecked();
+  });
 });

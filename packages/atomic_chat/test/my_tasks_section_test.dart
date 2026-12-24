@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 
 import 'package:atomic_chat/atomic_chat.dart';
+import 'package:atomic_chat/src/sidebar_metrics.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -311,6 +312,23 @@ void main() {
       await _done(tester);
     });
 
+    testWidgets('subtasks keep to the compact grid of a wide sidebar',
+        (tester) async {
+      _tablet(tester);
+      SidebarMetrics.debugOverride = SidebarMetrics.desktop;
+      addTearDown(() => SidebarMetrics.debugOverride = null);
+      await tester.pumpWidget(_shell(withSubtasks()));
+      await tester.pumpAndSettle();
+      expect(tester.getSize(unfold).height, SidebarMetrics.desktop.chevronSlot);
+      await tester.tap(unfold);
+      await tester.pumpAndSettle();
+      expect(tester.getTopLeft(find.text('Sub x')).dx,
+          tester.getTopLeft(find.text('Add subtask')).dx);
+      expect(tester.getSize(find.byType(AddSubtaskField)).height,
+          SidebarMetrics.desktop.rowHeight);
+      await _done(tester);
+    });
+
     testWidgets('a subtask is ticked and reopened in place, its task stays',
         (tester) async {
       final api = withSubtasks()..saving = Completer<void>();
@@ -395,6 +413,8 @@ void main() {
         await tester.pumpAndSettle();
         expect(find.text(name), findsOneWidget);
         expect(tester.widget<TextField>(field).focusNode!.hasFocus, isTrue);
+        // Pushed down by the new one, but still in view for the next.
+        expect(field.hitTestable(), findsOneWidget);
       }
       api.failAdd = true;
       await tester.enterText(field, 'Three');

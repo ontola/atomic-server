@@ -69,7 +69,10 @@ InlineSpan? taskDetails(
 class AddSubtaskField extends StatefulWidget {
   final ValueChanged<String> onAdd;
 
-  const AddSubtaskField({super.key, required this.onAdd});
+  /// How many subtasks are above it.
+  final int count;
+
+  const AddSubtaskField({super.key, required this.onAdd, required this.count});
 
   @override
   State<AddSubtaskField> createState() => _AddSubtaskFieldState();
@@ -78,6 +81,20 @@ class AddSubtaskField extends StatefulWidget {
 class _AddSubtaskFieldState extends State<AddSubtaskField> {
   final _name = TextEditingController();
   final _focus = FocusNode();
+
+  /// A subtask just added pushes the field down, out of a full panel: keep it
+  /// in view for the next one.
+  @override
+  void didUpdateWidget(AddSubtaskField old) {
+    super.didUpdateWidget(old);
+    if (widget.count <= old.count || !_focus.hasFocus) return;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted && _focus.hasFocus) {
+        Scrollable.ensureVisible(context,
+            alignmentPolicy: ScrollPositionAlignmentPolicy.keepVisibleAtEnd);
+      }
+    });
+  }
 
   @override
   void dispose() {
@@ -113,11 +130,19 @@ class _AddSubtaskFieldState extends State<AddSubtaskField> {
             textCapitalization: TextCapitalization.sentences,
             textInputAction: TextInputAction.done,
             onEditingComplete: _add,
-            style: TextStyle(color: c.textPrimary, fontSize: m.textSize),
+            // The letter spacing of the names above it, not of a text field.
+            style: TextStyle(
+                color: c.textPrimary,
+                fontSize: m.textSize,
+                height: m.compact ? 1.2 : null,
+                letterSpacing: 0),
             decoration: InputDecoration(
               hintText: label,
-              hintStyle: TextStyle(color: c.textSecondary),
+              hintStyle: TextStyle(color: c.textSecondary, letterSpacing: 0),
               border: InputBorder.none,
+              isDense: m.compact,
+              contentPadding:
+                  m.compact ? const EdgeInsets.symmetric(vertical: 6) : null,
               constraints: BoxConstraints(
                   minHeight:
                       m.compact ? m.rowHeight : kMinInteractiveDimension),

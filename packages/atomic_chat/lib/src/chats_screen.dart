@@ -1128,7 +1128,8 @@ class _ChatsScreenState extends State<ChatsScreen> {
           detail: details?.toPlainText(includePlaceholders: false),
           detailWidget: details == null ? null : Text.rich(details),
           trailing: Row(mainAxisSize: MainAxisSize.min, children: [
-            if (subtasks.isNotEmpty) _subtaskToggle(task, title, open),
+            if (subtasks.isNotEmpty)
+              _subtaskToggle(context, task, title, open),
             TaskTimerButton(
               key: ValueKey('task-timer-${task.subject}'),
               timer: timer,
@@ -1141,13 +1142,17 @@ class _ChatsScreenState extends State<ChatsScreen> {
         if (!open) return row;
         return Column(children: [
           row,
-          for (final s in subtasks) _subtaskRow(task, s),
-          AddSubtaskField(onAdd: (name) => _addSubtask(task, name)),
+          for (final s in subtasks) _subtaskRow(context, task, s),
+          AddSubtaskField(
+              count: subtasks.length,
+              onAdd: (name) => _addSubtask(task, name)),
         ]);
       });
 
-  /// The chevron of the drive tree, as a full touch target.
-  Widget _subtaskToggle(TaskItem task, String title, bool open) {
+  /// The chevron of the drive tree, as a full touch target. [context] is the
+  /// row's: this screen's own is above the sidebar's metrics.
+  Widget _subtaskToggle(
+      BuildContext context, TaskItem task, String title, bool open) {
     final m = SidebarMetrics.of(context);
     final size = m.compact ? m.chevronSlot : kMinInteractiveDimension;
     final label = tOf(context)('Subtasks');
@@ -1178,7 +1183,7 @@ class _ChatsScreenState extends State<ChatsScreen> {
     );
   }
 
-  Widget _subtaskRow(TaskItem task, Subtask s) {
+  Widget _subtaskRow(BuildContext context, TaskItem task, Subtask s) {
     final t = tOf(context);
     final m = SidebarMetrics.of(context);
     final title = s.title.isEmpty ? t('Untitled') : s.title;

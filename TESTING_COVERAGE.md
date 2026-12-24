@@ -4180,9 +4180,10 @@ closed parent, `done.test.ts` stamping a stale tick again, `Subtasks.test.tsx`
 the list component, and `host::tasks` the output, creation, ticking and
 `check_off`. `subtasks.spec.ts` runs on an unhosted drive: adding with Enter,
 reordering by keyboard and mouse, the count on the board, the own row, unfolding
-in My tasks, closing and reopening the task, trash and deletion. Not covered in
-a browser: a repeating task, a read-only visitor, touch dragging and the count
-in the table grid.
+in My tasks, closing and reopening the task, trash and deletion; and a weekly
+task whose subtasks open again in the next week (by ageing the stored data).
+Not covered in a browser: a read-only visitor, touch dragging and the count in
+the table grid.
 
 Reassign suggestions. `recentPeople.test.ts` checks the five-person limit,
 per-account and per-drive history, one-to-one conversations, former members,
