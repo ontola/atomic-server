@@ -7,6 +7,9 @@ See [STATUS.md](server/STATUS.md) to learn more about which features will remain
 
 ## UNRELEASED
 
+- Sign in with Microsoft (work and school accounts), where the account service offers it.
+- Flutter apps can run in a browser with the new package `atomic_sync_web`: the same `Store`, account panel, comments, files and invites as `atomic_sync_flutter`, on an Atomic Server instead of a local node. Nothing of a drive is kept in the browser, and an edit the server refuses or cannot be sent fails at once.
+
 - Making a new drive asks where to keep it: on this device, or on one of your servers. It starts with your last choice, not with the server of the drive you have open. With one possible place it is made at once, as before. Cloud Server is in the list where your account service sells it: the drive is made on this device and its Sync page opens, where you decide whether to turn it on. Nothing starts and nothing is paid before that. The Flutter app offers your servers too, and says so when a server does not take the drive.
 
 - Search also finds a word inside longer words, such as `begroting` in `meerjarenbegroting`: from five letters, in words of twelve letters or more, below the other results. No rebuild is needed.

@@ -18,6 +18,7 @@ vi.mock('../../helpers/managed/accountProviders', async original => ({
     google: true,
     apple: true,
     github: true,
+    microsoft: true,
     assisted_recovery: false,
   }),
 }));
@@ -49,7 +50,13 @@ async function show() {
 it('leads with the same sign-in options as every screen, the code last', async () => {
   await show();
 
-  for (const name of ['Google', 'Apple', 'GitHub', 'Sign in with passkey']) {
+  for (const name of [
+    'Google',
+    'Apple',
+    'GitHub',
+    'Microsoft',
+    'Sign in with passkey',
+  ]) {
     expect(screen.getByRole('button', { name })).toBeTruthy();
   }
 

@@ -239,11 +239,16 @@ class AtomicNodeSettings extends ui.AtomicSettingsBackend {
         await accountSession?.clear();
       };
 
+  /// A browser keeps no other accounts: their keys would be readable there.
+  bool get _keepsAccounts => _identity is KeptAccounts;
+
   @override
-  Future<void> Function()? get signOutAndKeep => () async {
-        await _identity.signOut(keepOnDevice: true);
-        await accountSession?.clear();
-      };
+  Future<void> Function()? get signOutAndKeep => !_keepsAccounts
+      ? null
+      : () async {
+          await _identity.signOut(keepOnDevice: true);
+          await accountSession?.clear();
+        };
 
   @override
   Future<List<ui.AtomicIdentity>> otherAccounts() async => [
@@ -252,11 +257,13 @@ class AtomicNodeSettings extends ui.AtomicSettingsBackend {
       ];
 
   @override
-  Future<void> Function(String subject)? get switchAccount => (subject) async {
-        await _identity.switchTo(subject);
-        // The session belongs to the account that was just left.
-        await accountSession?.clear();
-      };
+  Future<void> Function(String subject)? get switchAccount => !_keepsAccounts
+      ? null
+      : (subject) async {
+          await _identity.switchTo(subject);
+          // The session belongs to the account that was just left.
+          await accountSession?.clear();
+        };
 
   @override
   Future<void> Function(String subject)? get forgetAccount => _identity.forget;
@@ -356,7 +363,7 @@ class AtomicNodeSettings extends ui.AtomicSettingsBackend {
                 {'why': e.message}));
           }
         }
-        return node.sharing.inviteLink(origin, drive,
+        return node.sharing.createInviteLink(origin, drive,
             role: canEdit ? ShareRole.write : ShareRole.read);
       };
 

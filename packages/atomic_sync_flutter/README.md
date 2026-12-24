@@ -99,8 +99,9 @@ so changes to `lib/` are picked up; that always builds from source.
 - Finding devices on the same Wi-Fi (or machine) without the internet: see
   [Offline discovery](#offline-discovery) below. iOS needs two `Info.plist`
   keys for it.
-- Web is not supported: there is no native node in a browser. Use a
-  different `StoreBackend` there.
+- Web is not supported: there is no native node in a browser. Use
+  [`atomic_sync_web`](../atomic_sync_web/README.md) there: the same `Store` and
+  account panel over an Atomic Server.
 
 ## Account and sharing
 

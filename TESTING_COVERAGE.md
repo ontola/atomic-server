@@ -1309,6 +1309,8 @@ loading notifications before exposing a resource to callers such as table column
 | Browser e2e light (`@smoke`) | `cd browser && pnpm run test-e2e:light` | Local diagnostic |
 | Browser e2e full | `cd browser && pnpm run test-e2e` | `endToEnd` on dispatched batches and `develop` |
 | Flutter Dart | `cd flutter && flutter test` | `flutterTest` |
+| Flutter in a browser, the JavaScript side (real server) | `cd browser/flutter-web && pnpm test:integration` | with `browser/lib`'s |
+| Flutter in a browser, the Dart side (fake JavaScript) | `cd packages/atomic_sync_web && flutter test --platform chrome` | `atomic-flutter.yml` |
 | Flutter Rust bridge | `cargo test --manifest-path packages/atomic_sync_flutter/rust/Cargo.toml` | `flutterTest` |
 
 CI runs `cargo nextest run --workspace --exclude atomic-server-tauri

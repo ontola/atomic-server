@@ -10,6 +10,7 @@ export type AccountSignInCopy = {
   google: string;
   apple: string;
   github: string;
+  microsoft: string;
   passkey: string;
   /** "Sign in with secret", and its field once opened. */
   secret: string;
@@ -58,6 +59,7 @@ export const ACCOUNT_SIGN_IN_COPY: Record<'en' | 'nl', AccountSignInCopy> = {
     google: 'Google',
     apple: 'Apple',
     github: 'GitHub',
+    microsoft: 'Microsoft',
     passkey: 'Sign in with passkey',
     secret: 'Sign in with secret',
     secretLabel: 'Your Atomic secret',
@@ -103,6 +105,10 @@ export const ACCOUNT_SIGN_IN_COPY: Record<'en' | 'nl', AccountSignInCopy> = {
           text: "GitHub tells us your account number and your verified email addresses, and we use the main one. We ask to read nothing else, and do not keep GitHub's access. Whoever controls your GitHub account can sign in.",
         },
         {
+          name: 'Microsoft',
+          text: 'For a work or school account (Entra ID). Microsoft tells us which organisation you belong to, your name, your account number there and your work address. Your organisation decides whether you may sign in and if you need a second step, and its administrators control your account.',
+        },
+        {
           name: 'Email link',
           text: 'We send a link that works once, within 24 hours. Whoever can read your inbox can sign in. The email goes out through our mail provider, Postmark.',
         },
@@ -122,6 +128,7 @@ export const ACCOUNT_SIGN_IN_COPY: Record<'en' | 'nl', AccountSignInCopy> = {
     google: 'Google',
     apple: 'Apple',
     github: 'GitHub',
+    microsoft: 'Microsoft',
     passkey: 'Inloggen met passkey',
     secret: 'Inloggen met secret',
     secretLabel: 'Je Atomic-secret',
@@ -167,6 +174,10 @@ export const ACCOUNT_SIGN_IN_COPY: Record<'en' | 'nl', AccountSignInCopy> = {
           text: 'GitHub geeft ons je accountnummer en je geverifieerde e-mailadressen, en we gebruiken het hoofdadres. We vragen niets anders te lezen en bewaren de toegang tot GitHub niet. Wie je GitHub-account beheert, kan inloggen.',
         },
         {
+          name: 'Microsoft',
+          text: 'Voor een werk- of schoolaccount (Entra ID). Microsoft vertelt ons bij welke organisatie je hoort, je naam, je accountnummer daar en je werkadres. Je organisatie bepaalt of je mag inloggen en of je een tweede stap nodig hebt, en haar beheerders beheren je account.',
+        },
+        {
           name: 'E-maillink',
           text: 'We sturen een link die één keer werkt, binnen 24 uur. Wie je inbox kan lezen, kan inloggen. De e-mail gaat via onze mailprovider Postmark.',
         },
@@ -191,6 +202,8 @@ export function AccountSignIn({
   onApple,
   githubHref = null,
   onGitHub,
+  microsoftHref = null,
+  onMicrosoft,
   onSecret,
   secretSignUp,
   onPasskey,
@@ -221,6 +234,9 @@ export function AccountSignIn({
   /** The GitHub option, as `googleHref`. */
   githubHref?: string | null;
   onGitHub?: () => void;
+  /** The Microsoft option (work and school accounts), as `googleHref`. */
+  microsoftHref?: string | null;
+  onMicrosoft?: () => void;
   /** Sign in with the Atomic secret the person pastes. The host proves it
    * (it never leaves the device) and reports failures through `notice`.
    * Left out, the option is not shown: a host with its own secret field. */
@@ -319,6 +335,8 @@ export function AccountSignIn({
       onApple ||
       githubHref ||
       onGitHub ||
+      microsoftHref ||
+      onMicrosoft ||
       onSecret ? (
         <p className='atomic-signin-or' aria-hidden='true'>
           <span>{copy.or}</span>
@@ -360,6 +378,14 @@ export function AccountSignIn({
           test='github-sign-in'
           mark={<GitHubMark />}
           label={copy.github}
+        />
+        <ProviderOption
+          href={microsoftHref}
+          onPress={onMicrosoft}
+          busy={busy}
+          test='microsoft-sign-in'
+          mark={<MicrosoftMark />}
+          label={copy.microsoft}
         />
       </div>
       {onSecret && !secretOpen ? (
@@ -684,6 +710,24 @@ function GitHubMark() {
       fill='currentColor'
     >
       <path d='M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.013 8.013 0 0 0 16 8c0-4.42-3.58-8-8-8z' />
+    </svg>
+  );
+}
+
+// Microsoft's four squares, in its own colours, as its brand rules ask.
+function MicrosoftMark() {
+  return (
+    <svg
+      width='18'
+      height='18'
+      viewBox='0 0 21 21'
+      aria-hidden='true'
+      focusable='false'
+    >
+      <path fill='#f25022' d='M1 1h9v9H1z' />
+      <path fill='#7fba00' d='M11 1h9v9h-9z' />
+      <path fill='#00a4ef' d='M1 11h9v9H1z' />
+      <path fill='#ffb900' d='M11 11h9v9h-9z' />
     </svg>
   );
 }

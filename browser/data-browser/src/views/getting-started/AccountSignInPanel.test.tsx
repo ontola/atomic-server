@@ -17,6 +17,7 @@ const state = vi.hoisted(() => ({
     google: true,
     apple: true,
     github: false,
+    microsoft: false,
     assisted_recovery: false,
   },
   openExternal: vi.fn(async () => undefined),

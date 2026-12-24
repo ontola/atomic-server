@@ -3,6 +3,8 @@ import 'dart:math';
 import 'dart:typed_data';
 
 import 'package:atomic_sync/atomic_sync.dart';
+import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart'
+    show PlatformInt64, PlatformInt64Util;
 
 import 'agent_secrets.dart';
 import 'bridge_store_backend.dart';
@@ -254,14 +256,14 @@ class AtomicNode implements AtomicParts {
         (target, write, expiresAt, maxUsages) => handle.createInviteToken(
             target: target,
             write: write,
-            expiresAt: expiresAt,
-            maxUsages: maxUsages),
+            expiresAt: _int64(expiresAt),
+            maxUsages: _int64(maxUsages)),
         serverSigner: (target, write, expiresAt, maxUsages, origin) =>
             handle.createInviteToken(
                 target: target,
                 write: write,
-                expiresAt: expiresAt,
-                maxUsages: maxUsages,
+                expiresAt: _int64(expiresAt),
+                maxUsages: _int64(maxUsages),
                 serverOrigin: origin),
         acceptor: (token) async {
           try {
@@ -393,3 +395,8 @@ class AtomicNode implements AtomicParts {
   /// Stops the server session. Writes wait on disk until [connect] again.
   Future<void> disconnect() => sync.disconnect();
 }
+
+/// The bridge's 64-bit integer: a `BigInt` in a browser, where this library
+/// only has to compile.
+PlatformInt64? _int64(int? value) =>
+    value == null ? null : PlatformInt64Util.from(value);
