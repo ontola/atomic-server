@@ -26,6 +26,7 @@
  */
 
 import { readStoredUnhostedDrives } from './unhosted-drives-storage.js';
+import { readLocalSearchAnswer, type SearchOpts } from './search.js';
 import { randomUUID } from './uuid.js';
 import {
   publishIndexMigration,
@@ -1417,9 +1418,16 @@ export class ClientDbWorker {
 
   async search(
     query: string,
-    opts: Omit<RpcReq<'search'>, 'query'> = {},
+    {
+      onIncomplete,
+      ...opts
+    }: Omit<RpcReq<'search'>, 'query' | 'withStatus'> &
+      Pick<SearchOpts, 'onIncomplete'> = {},
   ): Promise<string[]> {
-    return (await this.call('search', { query, ...opts })) ?? [];
+    return readLocalSearchAnswer(
+      await this.call('search', { query, ...opts, withStatus: true }),
+      onIncomplete,
+    );
   }
 
   allSubjects(): Promise<string[]> {

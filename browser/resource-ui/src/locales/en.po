@@ -6313,8 +6313,7 @@ msgstr "Revoke {0}"
 msgid "Store"
 msgstr "Store"
 
-#: ../data-browser/src/chunks/PluginRuns/PluginSchedule.tsx
-#: ../data-browser/src/chunks/PluginRuns/PluginSecrets.tsx
+#: ../data-browser/src/chunks/PluginRuns/pluginRequest.ts
 #: ../data-browser/src/components/Cloud/SyncProviderAccount.tsx
 msgid "Not signed in"
 msgstr "Not signed in"
@@ -17845,3 +17844,10 @@ msgstr "Check recovery"
 msgid "Could not prepare your personal drive."
 msgstr "Could not prepare your personal drive."
 
+#: ../data-browser/src/routes/Search/SearchRoute.tsx
+msgid "Some matches may be missing, because many items contain these words. Add a word to narrow it down."
+msgstr "Some matches may be missing, because many items contain these words. Add a word to narrow it down."
+
+#: ../data-browser/src/views/Canvas/history-helpers.ts
+msgid "QuotaExceededError"
+msgstr "QuotaExceededError"

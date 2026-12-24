@@ -6311,8 +6311,7 @@ msgstr "Cabut {0}"
 msgid "Store"
 msgstr "Simpan"
 
-#: ../data-browser/src/chunks/PluginRuns/PluginSchedule.tsx
-#: ../data-browser/src/chunks/PluginRuns/PluginSecrets.tsx
+#: ../data-browser/src/chunks/PluginRuns/pluginRequest.ts
 #: ../data-browser/src/components/Cloud/SyncProviderAccount.tsx
 msgid "Not signed in"
 msgstr "Belum masuk"
@@ -17832,3 +17831,10 @@ msgstr "Periksa pemulihan"
 msgid "Could not prepare your personal drive."
 msgstr "Tidak dapat menyiapkan drive pribadi Anda."
 
+#: ../data-browser/src/routes/Search/SearchRoute.tsx
+msgid "Some matches may be missing, because many items contain these words. Add a word to narrow it down."
+msgstr "Beberapa hasil mungkin tidak ditampilkan, karena banyak item berisi kata-kata ini. Tambahkan kata untuk mempersempit pencarian."
+
+#: ../data-browser/src/views/Canvas/history-helpers.ts
+msgid "QuotaExceededError"
+msgstr "QuotaExceededError"

@@ -246,11 +246,13 @@ fn search(store: &Db, args: &[Json]) -> Result<Json, String> {
             .unwrap_or(false),
         ..Default::default()
     };
-    let hits = crate::search::query(store, q, &search_opts).map_err(err)?;
-    Ok(json!(hits
-        .into_iter()
-        .map(|h| h.subject.to_string())
-        .collect::<Vec<_>>()))
+    let (hits, timings) = crate::search::query_timed(store, q, &search_opts).map_err(err)?;
+    let subjects: Vec<String> = hits.into_iter().map(|h| h.subject.to_string()).collect();
+    // Only on request: the page may be older than this host and expect a list.
+    if opts.get("withStatus").and_then(Json::as_bool) == Some(true) {
+        return Ok(json!({ "subjects": subjects, "incomplete": timings.incomplete }));
+    }
+    Ok(json!(subjects))
 }
 
 /// Version vectors of the given subjects (`pure_id` strings, the keys of the
@@ -991,6 +993,14 @@ mod tests {
         assert!(hits
             .to_string()
             .contains(child.trim_start_matches("atomic:")));
+
+        let status = ask(
+            &h,
+            "search",
+            json!(["quokkaembed", { "limit": 5, "parents": d.drive, "withStatus": true }]),
+        )
+        .await;
+        assert_eq!(status, json!({ "subjects": hits, "incomplete": false }));
     }
 
     #[tokio::test]

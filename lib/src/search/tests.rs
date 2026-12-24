@@ -1554,6 +1554,10 @@ fn extra_reads(store: &Db, q: &str, like: &str, opts: &SearchOpts) -> (Vec<Strin
 async fn one_query_reads_a_bounded_number_of_texts() {
     let (store, drive) = setup_store("phrase_cap").await;
     let max = super::MAX_PHRASE_READS;
+    let incomplete = |q: &str, opts: &SearchOpts| {
+        let (_, timings) = super::query_timed(&store, q, opts).unwrap();
+        timings.incomplete
+    };
     for i in 0..max + 10 {
         let subject = format!("atomic:cap-{i:04}");
         add_text(&store, &drive, &subject, "Item", "heating network").await;
@@ -1570,11 +1574,18 @@ async fn one_query_reads_a_bounded_number_of_texts() {
     let (hits, reads) = extra_reads(&store, nowhere, "network heating", &opts);
     assert!(hits.is_empty(), "{hits:?}");
     assert_eq!(reads, max);
+    assert!(incomplete(nowhere, &opts));
+    assert!(!incomplete("network heating", &opts), "needs no reads");
+    assert!(
+        !incomplete("\"heating network\"", &opts),
+        "a full page before the reads run out"
+    );
 
     let left_out = "heating -\"heating network\"";
     let (hits, reads) = extra_reads(&store, left_out, "heating", &opts);
     assert_eq!(hits, ["atomic:cap-y"]);
     assert_eq!(reads, max);
+    assert!(incomplete(left_out, &opts));
 
     let mut opts = opts_filter(&drive, urls::IS_A, urls::FOLDER);
     opts.limit = Some(1000);
@@ -1582,6 +1593,27 @@ async fn one_query_reads_a_bounded_number_of_texts() {
     assert!(hits.contains(&"atomic:cap-y".to_string()), "{hits:?}");
     assert!(!hits.contains(&"atomic:cap-x".to_string()), "{hits:?}");
     assert_eq!(reads, max);
+    assert!(incomplete("-\"heating network\"", &opts));
+    assert!(!incomplete("", &opts));
+}
+
+#[tokio::test]
+#[timeout(120000)]
+async fn spending_the_last_read_is_not_incomplete() {
+    let (store, drive) = setup_store("phrase_exact").await;
+    for i in 0..super::MAX_PHRASE_READS {
+        let subject = format!("atomic:exact-{i:04}");
+        add_text(&store, &drive, &subject, "Item", "heating network").await;
+    }
+    let incomplete = || {
+        let opts = opts_parents(&drive);
+        let (hits, timings) = super::query_timed(&store, "\"network heating\"", &opts).unwrap();
+        assert!(hits.is_empty());
+        timings.incomplete
+    };
+    assert!(!incomplete());
+    add_text(&store, &drive, "atomic:one-more", "Item", "heating network").await;
+    assert!(incomplete());
 }
 
 #[tokio::test]
