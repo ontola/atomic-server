@@ -419,9 +419,11 @@ impl ParentDrive {
 /// not stored yet, `None` to read the store instead.
 pub(crate) type StagedDrives<'a> = dyn Fn(&str) -> Option<String> + Sync + 'a;
 
-/// The drive a child of `parent` belongs to, found by walking up from
-/// `parent`. The first ancestor with a `drive` stamp decides. Without one, the
-/// drive is the first ancestor that is a Drive or has no parent.
+/// The drive a child of `parent` belongs to: the first ancestor that is a Drive
+/// or has no parent. The `drive` stamps on the way up do not decide, because
+/// moving a folder does not rewrite the stamps of what is inside it. Only when
+/// the chain ends early does the stamp of the furthest ancestor held here stand
+/// in for the rest of it.
 pub(crate) async fn drive_of_parent(
     store: &impl Storelike,
     parent: &crate::Subject,
@@ -430,6 +432,7 @@ pub(crate) async fn drive_of_parent(
     let mut seen = std::collections::HashSet::new();
     let mut current = parent.clone();
     let mut last = None;
+    let mut stamp = None;
     for _ in 0..MAX_PARENT_DEPTH {
         let key = store.normalize_subject(&current).pure_id();
         if let Some(drive) = staged.and_then(|lookup| lookup(&key)) {
@@ -442,23 +445,40 @@ pub(crate) async fn drive_of_parent(
         let Ok(ancestor) = store.get_resource_shallow(&current).await else {
             break;
         };
-        if let Ok(drive) = ancestor.get(urls::DRIVE_PROP) {
-            return ParentDrive::Found(drive.to_string());
-        }
-        let is_drive = ancestor
-            .get(urls::IS_A)
-            .ok()
-            .and_then(|v| v.to_subjects(None).ok())
-            .is_some_and(|classes| classes.iter().any(|c| c == urls::DRIVE));
+        // A Drive without a stamp, or stamped with itself, is its own drive.
+        let drive = ancestor.get_drive().map(|drive| drive.to_string());
+        stamp = ancestor.get(urls::DRIVE_PROP).ok().map(|v| v.to_string());
         match ancestor.get(urls::PARENT) {
-            Ok(next) if !is_drive => {
+            Ok(next)
+                if drive == stamp && drive.as_deref() != Some(ancestor.get_subject().as_str()) =>
+            {
                 last = Some(current.to_string());
                 current = crate::Subject::from(next.to_string());
             }
-            _ => return ParentDrive::Found(current.to_string()),
+            _ => return ParentDrive::Found(drive.unwrap_or_else(|| current.to_string())),
         }
     }
-    ParentDrive::Unknown { last }
+    match stamp {
+        Some(drive) => ParentDrive::Found(drive),
+        None => ParentDrive::Unknown { last },
+    }
+}
+
+/// The drive a stored resource is in now: the one its parents lead to, else
+/// its own `drive`. That stamp can be behind: moving a folder leaves the
+/// stamps of its contents as they were until their next commit.
+pub async fn current_drive(store: &impl Storelike, resource: &Resource) -> Option<crate::Subject> {
+    let own = resource.get_drive();
+    if own.as_ref() == Some(resource.get_subject()) {
+        return own;
+    }
+    if let Ok(parent) = resource.get(urls::PARENT) {
+        let parent = crate::Subject::from(parent.to_string());
+        if let ParentDrive::Found(drive) = drive_of_parent(store, &parent, None).await {
+            return Some(drive.into());
+        }
+    }
+    own
 }
 
 /// Whether `resource` is a Commit, going by what it is rather than by the
@@ -907,45 +927,6 @@ fn check_rights_impl<'a, S: Storelike>(
             }
         }
 
-        // Drive-first (race-free fast path): if this resource carries a `drive`
-        // stamp (set at genesis from its cert), check the grant on the drive
-        // directly. The drive is a stable, long-lived resource whose grants are
-        // always materialized, so this avoids the recursive parent walk that
-        // races a not-yet-materialized parent under concurrent creation (the
-        // parent-before-child 401 cascade). A deny at the drive falls through to
-        // the recursive walk below, which still honors explicit grants on
-        // intermediate parents.
-        if let Ok(drive_val) = resource.get(urls::DRIVE_PROP) {
-            let drive_subject = crate::Subject::from(drive_val.to_string());
-            if &drive_subject != resource.get_subject() {
-                // Consult the memo by subject *before* fetching: a cached allow
-                // is a hit, a cached deny skips the drive fetch and falls
-                // through to the parent walk (intermediate parents can still
-                // grant). Same idea as the parent path below.
-                match cached_outcome(cache, right, &drive_subject) {
-                    Some(true) => return Ok(cached_allow_msg()),
-                    Some(false) => {}
-                    None => {
-                        if let Ok(drive_res) = fetch_for_rights(store, &drive_subject).await {
-                            if let Ok(reason) = check_rights_step(
-                                store,
-                                &drive_res,
-                                for_agent_enum,
-                                right,
-                                cache,
-                                walk,
-                                depth + 1,
-                            )
-                            .await
-                            {
-                                return Ok(reason);
-                            }
-                        }
-                    }
-                }
-            }
-        }
-
         // Try the parents recursively. The parent *subject* is known from
         // propvals, so a cached verdict skips the fetch entirely — without
         // this, every member of a listing pays a full `get_resource` of the
@@ -1009,7 +990,35 @@ fn check_rights_impl<'a, S: Storelike>(
                 );
             }
         }
-        // resource has no parent and agent is not in rights array - check fails
+        // No parent held here to ask. The `drive` stamp stands in for it: a
+        // child can arrive before its parent under concurrent creation, and
+        // the drive's grants are what the missing chain leads to. It does not
+        // stand in for a parent that is here and refuses, because the stamp of
+        // something inside a moved folder still names the old drive.
+        if let Ok(drive_val) = resource.get(urls::DRIVE_PROP) {
+            let drive_subject = crate::Subject::from(drive_val.to_string());
+            if &drive_subject != resource.get_subject() {
+                match cached_outcome(cache, right, &drive_subject) {
+                    Some(true) => return Ok(cached_allow_msg()),
+                    Some(false) => {}
+                    None => {
+                        if let Ok(drive_res) = fetch_for_rights(store, &drive_subject).await {
+                            return check_rights_step(
+                                store,
+                                &drive_res,
+                                for_agent_enum,
+                                right,
+                                cache,
+                                walk,
+                                depth + 1,
+                            )
+                            .await;
+                        }
+                    }
+                }
+            }
+        }
+
         Err(no_right_err(right, for_agent_enum))
     })
 }

@@ -3,6 +3,7 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { Agent, JSCryptoProvider, StoreEvents, type Store } from '@tomic/react';
 import { handOverAppKey } from './appAgent';
 import {
+  handOverAppKey as handOverToServer,
   retryPendingAppKeys,
   startAppKeyRecovery,
   subscribeAppKeyHandover,
@@ -275,4 +276,15 @@ it('retries on reconnect after sync and signals only the recovered app', async (
   });
   unsubscribe();
   stop();
+});
+
+it('tells an open app about its key, unless asked not to', async () => {
+  responding();
+  const { store } = fakeStore();
+  const listener = vi.fn();
+  subscribeAppKeyHandover(store, listener);
+  await handOverToServer(store, { ...options, quiet: true });
+  expect(listener).not.toHaveBeenCalled();
+  await handOverToServer(store, options);
+  expect(listener).toHaveBeenCalledTimes(1);
 });

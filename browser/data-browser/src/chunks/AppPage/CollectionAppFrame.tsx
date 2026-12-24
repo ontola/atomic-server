@@ -19,11 +19,8 @@ import type {
 import resetCss from '../../reset.css?raw';
 import shell from '../../../../../server/src/handlers/collection_frame.html.txt?raw';
 import frameUrl from 'virtual:collection-frame-url';
-import {
-  VIEW_CLIENT_SOURCE,
-  frameCsp,
-  newFrameNonce,
-} from './appFrameDocument';
+import VIEW_CLIENT_SOURCE from './viewClient.js?raw';
+import { frameCsp, newFrameNonce } from './appFrameDocument';
 import { useRelatedResourceReadState } from '@tomic/resource-ui/helpers/relatedResources';
 import { createCollectionRelations } from './collectionRelations';
 import { collectionRequest } from './collectionHost';

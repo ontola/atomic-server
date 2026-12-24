@@ -40,6 +40,9 @@ export const DERIVED_BY_SERVER: ReadonlySet<string> = new Set<string>([
   // into the Loro doc would turn it into a local op that a later save signs
   // into a commit, persisting a stale copy.
   forms.properties.formSubmissionSummary,
+  // Says that this copy is partial. In the Loro doc it would be an op of ours,
+  // which the next drive sync or save pushes to the server.
+  core.properties.incomplete,
 ]);
 
 /** True for a propval the server derives — see {@link DERIVED_BY_SERVER}. */

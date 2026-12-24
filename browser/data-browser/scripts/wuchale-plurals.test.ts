@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import { defaultConfig, Hub, pofile, type Config } from 'wuchale';
 import { adapter } from '@wuchale/jsx';
-import { plural } from '../src/helpers/plural';
+import { plural } from '@tomic/resource-ui/helpers/plural';
 
 const roots: string[] = [];
 

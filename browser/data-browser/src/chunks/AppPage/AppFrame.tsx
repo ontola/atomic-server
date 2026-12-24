@@ -4,6 +4,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { styled } from 'styled-components';
 import {
   core,
+  deviceReleaseSource,
   errorMessageFromResponse,
   server,
   signRequest,
@@ -43,12 +44,14 @@ import {
   type ProxyConnection,
 } from '@helpers/proxyConnections';
 import { NO_SERVER_APP_MESSAGE } from './noServer';
+import appFrameUrl from 'virtual:app-frame-url';
+import VIEW_CLIENT_SOURCE from './viewClient.js?raw';
 import {
-  VIEW_CLIENT_SOURCE,
   appFrameDocument,
+  appFrameSources,
   newFrameNonce,
 } from './appFrameDocument';
-import { appAgentOf } from './appAgent';
+import { appAgentOf, refuseInactive } from './appAgent';
 import { subscribeAppKeyHandover } from './appKeyHandover';
 import { ConnectDialog } from './ConnectDialog';
 import {
@@ -117,6 +120,10 @@ function InstalledAppFrame(props: Parameters<typeof AppFrameSession>[0]) {
  * meta CSP narrows the inherited one to the server's directives. Same sandbox,
  * so the frame is still null-origin. Writing as the app and calling other apps
  * still need a server.
+ *
+ * A drive no server hosts has no server to mint a token either, but the page
+ * itself comes from one, whose CSP leaves a `srcdoc` app blank. There the frame
+ * is a file of this build (`appFrameFile`), which the page posts the source to.
  */
 function AppFrameSession({
   app,
@@ -171,6 +178,8 @@ function AppFrameSession({
   const [actor] = useCurrentAgent();
   const [src, setSrc] = useState<string>();
   const [srcDoc, setSrcDoc] = useState<string>();
+  // The app's code, when `src` is this build's own frame, which waits for it.
+  const [ownSource, setOwnSource] = useState<string>();
   const [entrypoint, setEntrypoint] = useState<string | null>();
   const [problem, setProblem] = useState<string>();
   const [appError, setAppError] = useState<AppError>();
@@ -198,7 +207,11 @@ function AppFrameSession({
   const stylesheet = useCreateThemeVars();
   const hostUI = useHostUI({
     writeRoot: app,
-    mayWriteUnder: subject => isWithinApp(store, subject, app, drive),
+    mayWriteUnder: async subject => {
+      await refuseInactive(store, { drive, app });
+
+      return isWithinApp(store, subject, app, drive);
+    },
     appTitle,
     frame: frameRef,
     table,
@@ -255,7 +268,11 @@ function AppFrameSession({
     // No node holds an unhosted drive either, so its apps run from the
     // source this device has.
     if (store.noServer || store.isUnhostedDrive(drive)) {
-      appSourceOf(store, drive, entrypoint)
+      // An Installation's code is on its Release, a drive app's on its script.
+      (entrypoint === app
+        ? deviceReleaseSource(store, app)
+        : appSourceOf(store, drive, entrypoint)
+      )
         .then(source => {
           if (cancelled) return;
 
@@ -263,6 +280,13 @@ function AppFrameSession({
             setProblem(
               /* @wc-ignore */ 'This app has no source, so there is nothing to run.',
             );
+
+            return;
+          }
+
+          if (!store.noServer) {
+            setOwnSource(source);
+            setSrc(appFrameUrl);
 
             return;
           }
@@ -526,14 +550,20 @@ function AppFrameSession({
       );
     };
 
-    // The `srcdoc` shell is this build's own, and always asks for a port.
+    // Both of these shells are this build's own, and always ask for a port.
     const bridge = new FrameBridge(
       frame,
       handle,
       '',
       window,
-      undefined,
-      srcDoc !== undefined,
+      () => {
+        if (ownSource === undefined) return;
+        frame.contentWindow?.postMessage(
+          appFrameSources({ source: ownSource, client: VIEW_CLIENT_SOURCE }),
+          '*',
+        );
+      },
+      srcDoc !== undefined || ownSource !== undefined,
     );
     bridgeRef.current = bridge;
 
@@ -550,6 +580,7 @@ function AppFrameSession({
     pageOf,
     src,
     srcDoc,
+    ownSource,
     handleUI,
     forwardKey,
     withoutData,

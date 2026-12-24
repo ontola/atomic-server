@@ -8,7 +8,16 @@ import java.time.LocalDate
 import java.time.format.DateTimeFormatter
 import java.util.concurrent.TimeUnit
 
-data class Item(val action: String, val title: String, val due: String) {
+data class Item(
+    val action: String,
+    val title: String,
+    val due: String,
+    /** How far a routine of several check-ins is, such as 1/2. */
+    val progress: String = ""
+) {
+    fun details(context: Context) =
+        listOf(progress, dueLabel(context)).filter { it.isNotBlank() }.joinToString(" · ")
+
     fun dueLabel(context: Context, today: LocalDate = LocalDate.now()): String {
         if (due.isBlank()) return ""
         val date = runCatching { LocalDate.parse(due) }.getOrNull() ?: return ""
@@ -54,7 +63,8 @@ object Phone {
         val rows = result.optJSONArray("rows")
         val items = List(rows?.length() ?: 0) { i ->
             val row = rows!!.getJSONObject(i)
-            Item(row.getString("action"), row.getString("title"), row.getString("due"))
+            Item(row.getString("action"), row.getString("title"), row.getString("due"),
+                row.optString("progress"))
         }
         fun page(key: String) = result.optString(key).takeIf { it.startsWith("list/") }
         return Snapshot(result.getInt("count"), items, page("previous"), page("next"))

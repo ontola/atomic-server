@@ -278,7 +278,7 @@ theorising. "Numbers" are stat blocks; every one of them is a
 | Workout log | **Log set** · sessions this week · best lift per exercise · recent sets | defaults from the previous row; week buckets |
 | Plant care | **Watered** (set to now) · due today · overdue list · per room | due = filter on the `offset` column (engine done, no UI) |
 | Inventory | **+1 / −1** · total stock value · low stock count · stock list | increment action |
-| Guest list | **Yes / No** · headcount (count + plus-ones) · per RSVP · guest list | set-to-literal action per row |
+| Guest list | **Yes / No** · headcount (sum of Number of people) · per RSVP · guest list | set-to-literal action per row |
 | Bookmarks | **Add bookmark** (one URL field) · count per kind · recently added | quick-add with a typed field |
 
 What falls out of doing this thirteen times:

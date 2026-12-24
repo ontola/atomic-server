@@ -33,7 +33,8 @@ import { ResourceSelector } from '../../../ResourceSelector';
 import { Checkbox, CheckboxLabel } from '@tomic/ui/components/forms/Checkbox';
 import { useAddToOntology } from '../../../../../hooks/useAddToOntology';
 import {
-  TABLE_TEMPLATES,
+  tableTemplate,
+  tableTemplates,
   type TableTemplate,
 } from '@tomic/table-page/TablePage/tableTemplates';
 import {
@@ -72,12 +73,12 @@ const defaultNameFor = (template: TableTemplate): string =>
   template.spec ? template.title : 'Table';
 
 /**
- * Suggests what a single row should be called: the template's own row name
- * while the table name is still the template default ("Issue Tracker" →
- * "Issue"), else the singular of the typed name ("Employees" → "Employee").
+ * Suggests what a single row should be called. A template says so itself
+ * ("Issue Tracker" → "Issue"), whatever the table is named; a blank table takes
+ * the singular of the typed name ("Employees" → "Employee").
  */
 const suggestRowName = (tableName: string, template: TableTemplate): string =>
-  tableName.trim() === defaultNameFor(template)
+  template.spec || tableName.trim() === defaultNameFor(template)
     ? template.rowName
     : singularize(tableName) || template.rowName;
 
@@ -98,13 +99,13 @@ export const NewTableDialog: FC<NewTableDialogProps> = ({
     initialExistingClass,
   );
   const initialTemplate =
-    TABLE_TEMPLATES.find(t => t.id === initialTemplateId) ?? TABLE_TEMPLATES[0];
+    tableTemplate(initialTemplateId ?? '') ?? tableTemplates()[0];
   const [name, setName] = useState(() => defaultNameFor(initialTemplate));
   const [templateId, setTemplateId] = useState(initialTemplate.id);
   const [showTemplatePicker, setShowTemplatePicker] =
     useState(!initialTemplateId);
   // What a single row is called ("Issue", "Employee") — names the row class.
-  // Follows the table name (singularized) until the user edits it themselves.
+  // Follows a blank table's name (singularized) until the user edits it.
   const [rowName, setRowName] = useState(initialTemplate.rowName);
   const [rowNameEdited, setRowNameEdited] = useState(false);
   const [creating, setCreating] = useState(false);
@@ -131,7 +132,7 @@ export const NewTableDialog: FC<NewTableDialogProps> = ({
   const create = useCallback(async () => {
     // A template produces a fully-configured table (class + columns + views) in
     // one shot via the shared spec builder, then we open it.
-    const template = TABLE_TEMPLATES.find(t => t.id === templateId);
+    const template = tableTemplate(templateId);
 
     if (template?.spec) {
       const { tableSubject } = await instantiateTableTemplate(
@@ -277,9 +278,7 @@ export const NewTableDialog: FC<NewTableDialogProps> = ({
               <Field key='template' label='Start from'>
                 {!showTemplatePicker && (
                   <Row>
-                    <strong>
-                      {TABLE_TEMPLATES.find(t => t.id === templateId)?.title}
-                    </strong>
+                    <strong>{tableTemplate(templateId)?.title}</strong>
                     <Button
                       subtle
                       disabled={creating}
@@ -291,7 +290,7 @@ export const NewTableDialog: FC<NewTableDialogProps> = ({
                 )}
                 {showTemplatePicker && (
                   <TemplateGrid>
-                    {TABLE_TEMPLATES.map(template => (
+                    {tableTemplates().map(template => (
                       <TemplateCard
                         key={template.id}
                         type='button'
@@ -302,7 +301,7 @@ export const NewTableDialog: FC<NewTableDialogProps> = ({
 
                           // Follow the template's default name, but never
                           // overwrite a name the user typed themselves.
-                          const isDefaultName = TABLE_TEMPLATES.some(
+                          const isDefaultName = tableTemplates().some(
                             t => name === defaultNameFor(t),
                           );
                           const nextName = isDefaultName
@@ -339,9 +338,7 @@ export const NewTableDialog: FC<NewTableDialogProps> = ({
                       setName(e.target.value);
 
                       if (!rowNameEdited) {
-                        const template = TABLE_TEMPLATES.find(
-                          t => t.id === templateId,
-                        );
+                        const template = tableTemplate(templateId);
 
                         if (template) {
                           setRowName(suggestRowName(e.target.value, template));

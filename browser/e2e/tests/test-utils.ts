@@ -2166,6 +2166,22 @@ export async function openConfigureDrive(page: Page) {
   });
 }
 
+/**
+ * Makes a drive no server hosts, as every drive with only a Cloud Vault backup
+ * is, and makes it the current one from the next page load on.
+ */
+export async function useUnhostedDrive(page: Page): Promise<string> {
+  return page.evaluate(async () => {
+    const { subject } = await window.store.createDrive('On this device', {
+      personal: false,
+      unhosted: true,
+    });
+    localStorage.setItem('drive', JSON.stringify(subject));
+
+    return subject;
+  });
+}
+
 export async function changeDrive(
   subject: string,
   page: Page,

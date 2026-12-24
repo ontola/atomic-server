@@ -16,12 +16,15 @@ import { afterEach, expect, it, vi } from 'vitest';
 import type { TableColumn } from '../useTableColumns.js';
 import { useHandlePaste } from './useHandlePaste.js';
 
+const toast = vi.hoisted(() => ({ error: vi.fn() }));
+vi.mock('react-hot-toast', () => ({ default: toast }));
 vi.mock('@tomic/resource-ui/ResourceUIHost', () => ({
   useSettings: () => ({ contentLanguage: 'en' }),
 }));
 
 afterEach(() => {
   cleanup();
+  toast.error.mockClear();
   vi.restoreAllMocks();
 });
 
@@ -30,7 +33,7 @@ const nameColumn = {
   property: { subject: core.properties.name, datatype: Datatype.STRING },
 } as TableColumn;
 
-async function setup(constraint: object) {
+async function setup(constraint: object, datatype = Datatype.RESOURCEARRAY) {
   const store = new Store({ connect: false });
   store.setAgent(await Agent.generateNonExtractable());
 
@@ -50,7 +53,7 @@ async function setup(constraint: object) {
   await add(`${base}/leafy`, { [core.properties.name]: 'Leafy, green' });
   const crop = {
     subject: `${base}/crop`,
-    datatype: Datatype.RESOURCEARRAY,
+    datatype,
   } as Property;
   await add(crop.subject, { [core.properties.datatype]: crop.datatype });
   const tableClass = await add(`${base}/class`, {
@@ -172,4 +175,23 @@ it('keeps one row per pasted row when saving its first cell fails', async () => 
     ['A', [roots]],
     ['B', undefined],
   ]);
+});
+
+it('says once how many values did not fit the range, and pastes the others', async () => {
+  const { crop, paste } = await setup({ minimum: 1 }, Datatype.INTEGER);
+
+  expect(
+    await paste(crop, [
+      ['A', '0'],
+      ['B', '5'],
+      ['C', '-3'],
+    ]),
+  ).toEqual([
+    ['A', undefined],
+    ['B', 5],
+    ['C', undefined],
+  ]);
+  expect(toast.error).toHaveBeenCalledExactlyOnceWith(
+    '2 values are outside the range of their column and were left out.',
+  );
 });

@@ -8,12 +8,10 @@ import type { JSONValue } from '@tomic/lib';
 export const SCRUB_PIXELS_PER_HISTORY = 300;
 export const SCRUB_DRAG_THRESHOLD = 5;
 
-/**
- * Maximum number of undo / redo snapshots retained per canvas. Each entry
- * is a JSON-serialised stroke list (a `CanvasStroke[]`), so the cap also
- * bounds `localStorage` use.
- */
+/** Number of steps in memory. Persisted history also has a byte budget. */
 export const UNDO_STACK_LIMIT = 200;
+const MAX_HISTORY_BYTES = 2 * 1024 * 1024;
+const CHECKPOINT_INTERVAL = 32;
 
 /** Maximum recoverable discarded branches kept per canvas. */
 export const BRANCH_LIMIT = 20;
@@ -55,54 +53,178 @@ export type CanvasHistoryState = HistoryStacks & {
 
 const historyStorageKey = (subject: string) => `canvas-undo:${subject}`;
 
-export function loadCanvasHistory(subject: string): CanvasHistoryState {
+// A step keeps the unchanged prefix of its predecessor, then appends the
+// remaining strokes. Periodic full steps bound the dependency chain. Both
+// snapshots and paths are immutable once committed by the canvas editor.
+type Step = [keep: number, append: StrokeSnapshot];
+
+function sameStroke(a: CanvasStroke, b: CanvasStroke) {
+  return a === b || JSON.stringify(a) === JSON.stringify(b);
+}
+
+function pack(stack: StrokeSnapshot[]): Step[] {
+  return stack.map((strokes, index) => {
+    let keep = 0;
+
+    if (index % CHECKPOINT_INTERVAL !== 0) {
+      const previous = stack[index - 1];
+      while (
+        keep < strokes.length &&
+        keep < previous.length &&
+        sameStroke(strokes[keep], previous[keep])
+      )
+        keep++;
+    }
+
+    return [keep, strokes.slice(keep)];
+  });
+}
+
+function unpack(steps: Step[]): StrokeSnapshot[] {
+  let previous: StrokeSnapshot = [];
+
+  return steps.map(([keep, append]) => {
+    if (
+      !Number.isInteger(keep) ||
+      keep < 0 ||
+      keep > previous.length ||
+      !Array.isArray(append)
+    ) {
+      throw new Error('Invalid canvas history');
+    }
+
+    previous = previous.slice(0, keep).concat(append);
+
+    return previous;
+  });
+}
+
+type PackedHistory = Omit<CanvasHistoryState, 'undo' | 'redo'> & {
+  version: 2;
+  base?: StrokeSnapshot;
+  undo: Step[];
+  redo: Step[];
+};
+
+const emptyHistory = (): CanvasHistoryState => ({
+  undo: [],
+  redo: [],
+  branches: [],
+  bootstrapped: false,
+});
+
+export function loadCanvasHistory(
+  subject: string,
+  current?: StrokeSnapshot,
+): CanvasHistoryState {
   try {
     const raw = localStorage.getItem(historyStorageKey(subject));
+    if (!raw) return emptyHistory();
+    const saved = JSON.parse(raw) as
+      | PackedHistory
+      | Partial<CanvasHistoryState>;
 
-    if (!raw) return { undo: [], redo: [], branches: [], bootstrapped: false };
+    if ('version' in saved) {
+      if (saved.version !== 2 || !Array.isArray(saved.branches))
+        return emptyHistory();
 
-    const parsed = JSON.parse(raw) as Partial<CanvasHistoryState>;
+      if (current && saved.base && !strokesEqual(saved.base, current)) {
+        // A second device has edited the document. An old undo step would
+        // replace its changes. Keep explicit branch recovery available.
+        return {
+          ...emptyHistory(),
+          branches: saved.branches,
+          bootstrapped: true,
+        };
+      }
 
+      return {
+        undo: unpack(saved.undo),
+        redo: unpack(saved.redo),
+        branches: saved.branches,
+        bootstrapped: saved.bootstrapped,
+      };
+    }
+
+    // Migrate old full snapshots on the next write.
     return {
-      undo: Array.isArray(parsed.undo) ? parsed.undo : [],
-      redo: Array.isArray(parsed.redo) ? parsed.redo : [],
-      branches: Array.isArray(parsed.branches)
-        ? parsed.branches.filter(
+      undo: Array.isArray(saved.undo) ? saved.undo : [],
+      redo: Array.isArray(saved.redo) ? saved.redo : [],
+      branches: Array.isArray(saved.branches)
+        ? saved.branches.filter(
             b => b && typeof b.id === 'string' && Array.isArray(b.strokes),
           )
         : [],
-      bootstrapped: parsed.bootstrapped === true,
+      bootstrapped: saved.bootstrapped === true,
     };
   } catch {
-    return { undo: [], redo: [], branches: [], bootstrapped: false };
+    return emptyHistory();
   }
 }
 
 export function saveCanvasHistory(
   subject: string,
   state: CanvasHistoryState,
+  base?: StrokeSnapshot,
 ): void {
-  try {
-    localStorage.setItem(historyStorageKey(subject), JSON.stringify(state));
-  } catch {
-    // Disabled / quota exceeded — undo simply doesn't persist this session.
+  // A full origin can have less space than the per-canvas budget. Retry
+  // with the nearest steps, leaving the live stacks untouched.
+  let { undo, redo, branches } = state;
+
+  while (true) {
+    try {
+      const packed: PackedHistory = {
+        version: 2,
+        base,
+        undo: pack(undo),
+        redo: pack(redo),
+        branches,
+        bootstrapped: state.bootstrapped,
+      };
+      const raw = JSON.stringify(packed);
+
+      if (new TextEncoder().encode(raw).byteLength <= MAX_HISTORY_BYTES) {
+        localStorage.setItem(historyStorageKey(subject), raw);
+
+        return;
+      }
+    } catch (error) {
+      if (
+        !(
+          error instanceof DOMException &&
+          error.name === /* @wc-ignore */ 'QuotaExceededError'
+        )
+      )
+        return;
+    }
+
+    if (undo.length <= 1 && redo.length <= 1 && !branches.length) return;
+    undo = undo.slice(Math.floor(undo.length / 2));
+    redo = redo.slice(Math.floor(redo.length / 2));
+    branches = branches.slice(Math.ceil(branches.length / 2));
   }
 }
 
-/** Shallow clone of a stroke list — paths copied so future mutations of
- *  the live array don't bleed into the snapshot. */
-export function cloneStrokes(strokes: StrokeSnapshot): StrokeSnapshot {
-  return strokes.map(s => ({
-    ...s,
-    path: s.path.map(p => [p[0], p[1]] as [number, number]),
-  }));
+/** Copy the list only. Edits replace complete strokes, never mutate paths.
+ * A fresh Loro read reconstructs identical points, so reuse the previous
+ * stroke when it has the same value. */
+export function cloneStrokes(
+  strokes: StrokeSnapshot,
+  previous?: StrokeSnapshot,
+): StrokeSnapshot {
+  if (!previous) return strokes.slice();
+
+  return strokes.map((stroke, i) =>
+    previous[i] && sameStroke(previous[i], stroke) ? previous[i] : stroke,
+  );
 }
 
 /** Structural equality of two stroke lists (order-sensitive). */
 export function strokesEqual(a: StrokeSnapshot, b: StrokeSnapshot): boolean {
-  if (a.length !== b.length) return false;
-
-  return JSON.stringify(a) === JSON.stringify(b);
+  return (
+    a === b ||
+    (a.length === b.length && a.every((stroke, i) => sameStroke(stroke, b[i])))
+  );
 }
 
 /**
@@ -194,7 +316,7 @@ export function bootstrapUndoSteps(
       continue;
     }
 
-    steps.push(state);
+    steps.push(cloneStrokes(state, steps.at(-1)));
   }
 
   return steps.slice(-UNDO_STACK_LIMIT);

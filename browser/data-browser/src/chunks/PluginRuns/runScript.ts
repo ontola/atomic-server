@@ -28,6 +28,7 @@ import {
 import PluginWorker from '@tomic/lib/plugin-run.worker.js?worker';
 import { useEffect, useState } from 'react';
 import { signRequest } from '@tomic/react';
+import { fetchPlugin, pluginUrl } from './pluginRequest';
 
 /**
  * Running a plugin and applying what it proposed are separate calls on purpose.
@@ -373,9 +374,11 @@ async function needsServer(
 
   if (!agent) return false;
 
-  const url = `${store.getServerUrl()}/plugin-secret?drive=${encodeURIComponent(
+  const url = pluginUrl(
+    `${store.getServerUrl()}/plugin-secret`,
     target.drive,
-  )}&plugin=${encodeURIComponent(target.plugin)}`;
+    target.plugin,
+  );
 
   try {
     const response = await fetch(url, {
@@ -501,12 +504,8 @@ export async function setPluginSchedule(
     plugin: target.plugin,
     intervalSeconds,
   });
-  const response = await fetch(url, {
+  const response = await fetchPlugin(agent, url, {
     method: 'POST',
-    headers: {
-      ...(await signRequest(url, agent, {}, { method: 'POST', body: payload })),
-      'Content-Type': 'application/json',
-    },
     body: payload,
   });
 

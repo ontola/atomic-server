@@ -1169,10 +1169,12 @@ async fn fetch_body_with_client(
     }
 
     let resp = req.send().await.map_err(|e| {
-        crate::errors::AtomicError::upstream_unreachable(format!(
-            "Error when fetching {}: {}",
-            url, e
-        ))
+        let message = format!("Error when fetching {}: {}", url, e);
+        if e.is_redirect() {
+            // The host did answer; its other subjects may load fine.
+            return message.into();
+        }
+        crate::errors::AtomicError::upstream_unreachable(message)
     })?;
     let status = resp.status().as_u16();
     // Without reqwest's `charset` feature `text()` is exactly this lossy
@@ -1784,9 +1786,12 @@ mod content_type_tests {
         let error = super::fetch_resource_guarded(&url, &store, None)
             .await
             .err()
-            .unwrap()
-            .to_string();
-        assert!(error.contains("redirect"), "{error}");
+            .unwrap();
+        assert!(error.to_string().contains("redirect"), "{error}");
+        assert_ne!(
+            error.error_type,
+            crate::errors::AtomicErrorType::UpstreamUnreachable
+        );
     }
 
     #[test]

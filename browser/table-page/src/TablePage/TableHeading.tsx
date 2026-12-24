@@ -133,7 +133,7 @@ export const TableHeading: TableHeadingComponent<TableColumn> = ({
     );
   }
 
-  const text = `${columnLabel(name, property.shortname)}${isRequired ? '*' : ''}`;
+  const text = `${columnLabel(name, property.shortname, property.subject)}${isRequired ? '*' : ''}`;
 
   return (
     <>

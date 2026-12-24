@@ -1,5 +1,5 @@
 import { act, renderHook, waitFor } from '@testing-library/react';
-import { core, Resource, Store } from '@tomic/lib';
+import { core, dataBrowser, Resource, Store } from '@tomic/lib';
 import { createElement, useEffect, type ReactNode } from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { StoreContext } from './hooks.js';
@@ -66,8 +66,11 @@ const notified: Error[] = [];
 const store = {
   getServerUrl: () => 'https://example.com',
   getDrive: () => undefined,
+  getAgent: () => undefined,
   on: () => () => {},
   isDestroyed: () => false,
+  hasCompletedDriveSyncFor: () => false,
+  isUnhostedDrive: () => false,
   notifyError: (e: Error) => notified.push(e),
   getResource: async () => ({
     get: () => undefined,
@@ -242,6 +245,59 @@ describe('useChildren across parents', () => {
     });
     await waitFor(() => expect(result.current.subjects).toEqual(aChildren));
     expect(stale.refreshed).toBe(true);
+  });
+
+  it('trusts an empty first read in a drive that had synced before the query', async () => {
+    const live = new Store({
+      connect: false,
+      serverUrl: 'https://example.com',
+    });
+    live.setDrive('atomic:mine');
+    live.finishDriveSync('atomic:mine', 0, Date.now());
+    const empty = new FakeCollection(A, []);
+    collections.set(A, empty);
+    renderHook(() => useChildren(A), {
+      wrapper: ({ children }: { children: ReactNode }) =>
+        createElement(StoreContext.Provider, { value: live }, children),
+    });
+    await act(async () => {});
+    expect(empty.refreshed).toBe(false);
+  });
+
+  it('resorts changed keys without reading siblings for each update', async () => {
+    const live = new Store({
+      connect: false,
+      serverUrl: 'https://example.com',
+    });
+    const rows = Array.from({ length: 51 }, (_, i) => {
+      const r = new Resource(`${A}/${i}`);
+      r.applyHydratedValues([
+        [core.properties.parent, A],
+        [dataBrowser.properties.sortOrder, i],
+      ]);
+      live.addResource(r);
+
+      return r;
+    });
+    const ids = rows.map(r => r.subject);
+    collections.set(A, new FakeCollection(A, ids));
+    const { result } = renderHook(() => useChildren(A), {
+      wrapper: ({ children }: { children: ReactNode }) =>
+        createElement(StoreContext.Provider, { value: live }, children),
+    });
+    await waitFor(() => expect(result.current.subjects).toEqual(ids));
+    const reads = vi.spyOn(live, 'getResource');
+    await act(async () => {
+      for (const [i, r] of rows.entries()) {
+        r.applyHydratedValues([
+          [core.properties.parent, A],
+          [dataBrowser.properties.sortOrder, -i],
+        ]);
+        live.notifyResourceUpdated(r);
+      }
+    });
+    expect(result.current.subjects).toEqual([...ids].reverse());
+    expect(reads).not.toHaveBeenCalled();
   });
 
   it('reports a failing read instead of staying silently empty', async () => {

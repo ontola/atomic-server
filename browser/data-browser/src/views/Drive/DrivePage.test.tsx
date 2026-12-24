@@ -100,7 +100,7 @@ vi.mock('react-icons/fa6', () => ({
 vi.mock('@tomic/ui/components/Dialog/useDialog', () => ({
   useDialog: () => [{}, vi.fn(), vi.fn(), false],
 }));
-vi.mock('./EmptyDriveStart', () => ({ EmptyDriveStart: () => <div /> }));
+vi.mock('./EmptyDriveStart', () => ({ default: () => <div /> }));
 vi.mock('@tomic/ui/components/IconButton/IconButton', () => ({
   IconButton: ({ children }: { children?: React.ReactNode }) => (
     <button>{children}</button>

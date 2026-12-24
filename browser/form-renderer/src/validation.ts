@@ -114,9 +114,12 @@ function matchesPattern(value: string, options: FieldOptions): boolean {
 }
 
 function countBound(raw: unknown): number | undefined {
-  const n = Math.round(Number(raw));
-
-  return Number.isFinite(n) && n >= 1 ? n : undefined;
+  return typeof raw === 'number' &&
+    Number.isInteger(raw) &&
+    raw >= 1 &&
+    raw < 2 ** 64
+    ? raw
+    : undefined;
 }
 
 /** How long a text answer may be, in characters. Read the same way as

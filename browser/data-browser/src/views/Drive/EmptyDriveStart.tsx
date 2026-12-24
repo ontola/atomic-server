@@ -1,60 +1,62 @@
-import { lazy, Suspense, useState, type JSX } from 'react';
+import { useState, type JSX } from 'react';
 import { useStore } from '@tomic/react';
+import { styled } from 'styled-components';
 import { Button } from '@tomic/ui/components/Button';
 import { Card } from '@tomic/ui/components/Card';
-import { ErrorBlock } from '@tomic/resource-ui/components/ErrorLook';
-import { Column } from '@tomic/ui/components/Row';
-import { TEMPLATE_CATALOG } from '../../chunks/Templates/catalog';
+import { Column, Row } from '@tomic/ui/components/Row';
+import { AIIcon } from '@tomic/resource-ui/components/AI/AIIcon';
+import { useAISettings } from '../../components/AI/AISettingsContext';
+import { useAISidebar } from '../../components/AI/AISidebarContext';
+import { starterTemplates } from '../../chunks/Templates/catalog';
 import {
   planTemplate,
   type TemplateDefinition,
 } from '../../chunks/Templates/model';
+import {
+  creationAssistantAsk,
+  SET_UP_DRIVE_PROMPT,
+} from '../../routes/NewResource/creationAssistant';
 import { QuickCreateCards, SectionTitle } from './DriveHome';
-
-const TemplateChat = lazy(() => import('../../chunks/Templates/TemplateChat'));
-
-const STARTERS = TEMPLATE_CATALOG.filter(t =>
-  t.entryPoints.includes('workspace'),
-);
 
 /**
  * What an empty drive offers instead of a blank page: create something, fill
  * the drive with a starter (its parts are made right here, no preview), or
- * describe it to the AI. The drive page hides this once the drive has content.
+ * ask the assistant. The drive page hides this once the drive has content.
  */
-export function EmptyDriveStart({
+export default function EmptyDriveStart({
   drive,
   onActive,
 }: {
   drive: string;
-  /** True from the moment a starter is chosen until it is in; the page keeps
+  /** True from the moment a starter is chosen until it is done; the page keeps
    *  this block up meanwhile, though the drive already has a first resource. */
   onActive: (active: boolean) => void;
 }): JSX.Element {
   const store = useStore();
+  const { enableAI } = useAISettings();
+  const { askAI } = useAISidebar();
   const [busy, setBusy] = useState<string>();
-  const [error, setError] = useState<Error>();
 
   async function fill(template: TemplateDefinition) {
     if (busy) return;
     setBusy(template.id);
-    setError(undefined);
     onActive(true);
 
     try {
       const { instantiateTemplate } =
         await import('../../chunks/Templates/instantiate');
-      await instantiateTemplate(
-        store,
-        planTemplate(template, TEMPLATE_CATALOG, true),
-        { parent: drive, drive },
-      );
-      onActive(false);
+      await instantiateTemplate(store, planTemplate(template), {
+        parent: drive,
+        drive,
+      });
     } catch (e) {
-      setError(e instanceof Error ? e : new Error(String(e)));
-    } finally {
-      setBusy(undefined);
+      store.notifyError(e instanceof Error ? e : new Error(String(e)));
     }
+
+    // Also after an error: what was made shows on the drive page, and a retry
+    // on top of it would make every part again.
+    setBusy(undefined);
+    onActive(false);
   }
 
   return (
@@ -65,20 +67,16 @@ export function EmptyDriveStart({
       </section>
       <section>
         <SectionTitle>Or fill this drive with a starter</SectionTitle>
-        {error && <ErrorBlock error={error} />}
-        <Column>
-          {STARTERS.map(template => (
+        <Column gap='0.5rem'>
+          {starterTemplates().map(template => (
             <Card key={template.id}>
-              <Column>
-                <strong>
-                  {template.icon} {template.title}
-                </strong>
-                <span>{template.description}</span>
-                <small>
-                  {planTemplate(template, TEMPLATE_CATALOG)
-                    .parts.map(part => part.name)
-                    .join(', ')}
-                </small>
+              <Starter>
+                <StarterText>
+                  <strong>
+                    {template.icon} {template.title}
+                  </strong>
+                  <span>{template.description}</span>
+                </StarterText>
                 <Button
                   subtle
                   disabled={!!busy}
@@ -86,14 +84,42 @@ export function EmptyDriveStart({
                 >
                   {busy === template.id ? 'Adding…' : 'Use this starter'}
                 </Button>
-              </Column>
+              </Starter>
             </Card>
           ))}
         </Column>
       </section>
-      <Suspense fallback={null}>
-        <TemplateChat onProposal={fill} />
-      </Suspense>
+      {enableAI && (
+        <section>
+          <SectionTitle>Or describe what you need</SectionTitle>
+          <Row>
+            <Button
+              subtle
+              onClick={() =>
+                askAI(creationAssistantAsk(SET_UP_DRIVE_PROMPT, drive))
+              }
+            >
+              <AIIcon /> <span>Ask AI</span>
+            </Button>
+          </Row>
+        </section>
+      )}
     </Column>
   );
 }
+
+/** Text beside the button, so all starters fit on one screen; under each
+ *  other where there is no room for that. */
+const Starter = styled.div`
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.75rem 1rem;
+`;
+
+const StarterText = styled.div`
+  display: flex;
+  flex-direction: column;
+  flex: 1 1 16rem;
+  min-width: 0;
+`;

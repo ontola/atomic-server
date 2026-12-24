@@ -451,9 +451,21 @@ describe('verdicts shared with the server', () => {
       new URL('../shared/validation-cases.json', import.meta.url),
       'utf8',
     ),
-  ) as { cases: { type: FieldBlock['type']; value: string; valid: boolean }[] };
+  ) as {
+    cases: {
+      type: FieldBlock['type'];
+      options?: FieldBlock['options'];
+      value: string;
+      valid: boolean;
+    }[];
+  };
 
-  it.each(cases)('$type $value is valid: $valid', ({ type, value, valid }) => {
-    expect(validateFieldValue(field(type, type), value) === null).toBe(valid);
-  });
+  it.each(cases)(
+    '$type $value is valid: $valid',
+    ({ type, options = {}, value, valid }) => {
+      expect(
+        validateFieldValue({ ...field(type, type), options }, value) === null,
+      ).toBe(valid);
+    },
+  );
 });

@@ -308,6 +308,43 @@ const pulled = (name: string, count: number) => ({
   states: Array.from({ length: count }, () => new Uint8Array([1])),
 });
 
+it('rejects mismatched arrays before adjacent requests can shift each other', async () => {
+  const send = await startWorker();
+  const pull = db as unknown as Record<string, ReturnType<typeof vi.fn>>;
+  pull.applyStateUpdates = vi.fn(async () => 1);
+  const valid = pulled('b', 1);
+  const result = await Promise.all([
+    send({ ...pulled('a', 1), states: [] }),
+    send(valid),
+    send({ ...pulled('c', 1), subjects: [] }),
+  ]);
+  expect(result.map(r => r.type)).toEqual(['error', 'ok', 'error']);
+  expect(pull.applyStateUpdates).toHaveBeenCalledTimes(1);
+  expect(pull.applyStateUpdates.mock.calls[0].slice(0, 2)).toEqual([
+    valid.subjects,
+    valid.states,
+  ]);
+});
+
+it('returns per-request counts for coalesced updates that were skipped', async () => {
+  const send = await startWorker();
+  const pull = db as unknown as Record<string, ReturnType<typeof vi.fn>>;
+  pull.applyStateUpdates = vi.fn(
+    async (_subjects, _states, _defer, skipped: number[]) => {
+      skipped.push(0, 3, 4);
+
+      return 3;
+    },
+  );
+  const result = await Promise.all([
+    send(pulled('a', 3)),
+    send(pulled('b', 2)),
+    send(pulled('c', 1)),
+  ]);
+  expect(pull.applyStateUpdates).toHaveBeenCalledTimes(1);
+  expect(result.map(r => r.data)).toEqual([2, 0, 1]);
+});
+
 // 100: the step could take the later states along in its own write.
 // 200: the removal could take them, as the step already stored the earlier.
 it.each([100, 200])(
