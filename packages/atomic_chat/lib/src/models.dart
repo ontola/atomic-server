@@ -184,6 +184,8 @@ typedef NotificationItem = ({
 /// none), `open` what a tap shows (a message opens its chat or what it
 /// comments on), `parentName` the table or folder it is in ('' when straight
 /// in the drive).
+typedef Subtask = ({String subject, String title, bool done});
+
 typedef TaskItem = ({
   String subject,
   String title,
@@ -202,6 +204,7 @@ typedef TaskItem = ({
   String parentName,
   String? emoji,
   ResourcePicture? picture,
+  List<Subtask> subtasks,
 
   /// The practice step this row is for (`profile`, `table`, ...); null for
   /// any other task.
@@ -520,6 +523,14 @@ abstract final class AssistantJson {
             parentName: e['parent_name'] as String? ?? '',
             emoji: _emoji(e),
             picture: _picture(e),
+            subtasks: [
+              for (final s in e['subtasks'] as List? ?? const [])
+                (
+                  subject: s['subject'] as String,
+                  title: s['title'] as String? ?? '',
+                  done: s['done'] == true,
+                ),
+            ],
             onboarding: e['onboarding'] as String?,
           ),
       ];

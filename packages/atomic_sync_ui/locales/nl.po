@@ -69,6 +69,14 @@ msgid "Reassign"
 msgstr "Opnieuw toewijzen"
 
 #: ../../atomic_chat/lib/src/chats_screen.dart
+msgid "Subtasks"
+msgstr "Subtaken"
+
+#: ../../atomic_chat/lib/src/chats_screen.dart
+msgid "Reopen"
+msgstr "Heropenen"
+
+#: ../../atomic_chat/lib/src/chats_screen.dart
 msgid "Skip this time"
 msgstr "Deze keer overslaan"
 
@@ -108,6 +116,11 @@ msgstr "Taaktimer starten"
 #: ../lib/src/user_panel.dart
 msgid "Try again"
 msgstr "Opnieuw proberen"
+
+#: ../../atomic_chat/lib/src/chats_screen.dart
+#: ../../atomic_chat/lib/src/my_tasks.dart
+msgid "Add subtask"
+msgstr "Subtaak toevoegen"
 
 #: ../../atomic_chat/lib/src/chats_screen.dart
 msgid "No open tasks assigned to you"
@@ -219,6 +232,10 @@ msgstr "Apps"
 #: ../../atomic_chat/lib/src/my_tasks.dart
 msgid "Today"
 msgstr "Vandaag"
+
+#: ../../atomic_chat/lib/src/my_tasks.dart
+msgid "{done} of {total} subtasks done"
+msgstr "{done} van {total} subtaken klaar"
 
 #: ../../atomic_chat/lib/src/my_tasks.dart
 msgid "Resume task timer"
@@ -562,8 +579,8 @@ msgid "Your account, linked devices, passkeys, recovery backup and unused AI cre
 msgstr "Je account, gekoppelde apparaten, passkeys, herstelback-up en ongebruikte AI-credits"
 
 #: ../lib/src/account/delete_account_dialog.dart
-msgid "Your drives on Cloud Server, also the ones you share: the others lose them too"
-msgstr "Je drives op Cloud Server, ook de gedeelde: de anderen raken ze ook kwijt"
+msgid "Your drives on Cloud Server that only you can open"
+msgstr "Je drives op Cloud Server die alleen jij kunt openen"
 
 #: ../lib/src/account/delete_account_dialog.dart
 msgid "Your Cloud Vault backups"
@@ -580,6 +597,10 @@ msgstr "Betaalde abonnementen stoppen."
 #: ../lib/src/account/delete_account_dialog.dart
 msgid "This stays"
 msgstr "Dit blijft"
+
+#: ../lib/src/account/delete_account_dialog.dart
+msgid "Drives on Cloud Server that others can open too"
+msgstr "Drives op Cloud Server die anderen ook kunnen openen"
 
 #: ../lib/src/account/delete_account_dialog.dart
 msgid "Messages and comments you wrote in other people's drives"
@@ -713,6 +734,94 @@ msgstr "{n} uur geleden"
 #: ../lib/src/peer_details_sheet.dart
 msgid "{n}d ago"
 msgstr "{n} d geleden"
+
+#: ../lib/src/drive_sync_status.dart
+msgid "another device"
+msgstr "een ander apparaat"
+
+#: ../lib/src/drive_sync_status.dart
+msgid "trying again"
+msgstr "probeert opnieuw"
+
+#: ../lib/src/drive_sync_status.dart
+msgid "last synced {when}"
+msgstr "laatst gesynchroniseerd {when}"
+
+#: ../lib/src/drive_sync_status.dart
+msgid "Connecting to {name}"
+msgstr "Verbinden met {name}"
+
+#: ../lib/src/drive_sync_status.dart
+msgid "Syncing with {name}"
+msgstr "Synchroniseren met {name}"
+
+#: ../lib/src/drive_sync_status.dart
+msgid "{n} of {total} items received"
+msgstr "{n} van {total} items ontvangen"
+
+#: ../lib/src/drive_sync_status.dart
+msgid "1 item received"
+msgstr "1 item ontvangen"
+
+#: ../lib/src/drive_sync_status.dart
+msgid "{n} items received"
+msgstr "{n} items ontvangen"
+
+#: ../lib/src/drive_sync_status.dart
+msgid "Up to date"
+msgstr "Bijgewerkt"
+
+#: ../lib/src/drive_sync_status.dart
+msgid "Can't reach {name}"
+msgstr "Kan {name} niet bereiken"
+
+#: ../lib/src/drive_sync_status.dart
+msgid "Syncing with {name} did not finish"
+msgstr "Synchroniseren met {name} is niet afgerond"
+
+#: ../lib/src/drive_sync_status.dart
+msgid "Another device has changes that are not on this device"
+msgstr "Een ander apparaat heeft wijzigingen die niet op dit apparaat staan"
+
+#: ../lib/src/drive_sync_status.dart
+msgid "{name} has changes that are not on this device"
+msgstr "{name} heeft wijzigingen die niet op dit apparaat staan"
+
+#: ../lib/src/drive_sync_status.dart
+msgid "connect to it to get them"
+msgstr "maak er verbinding mee om ze op te halen"
+
+#: ../lib/src/drive_sync_status.dart
+msgid "Waiting for a device that has this drive"
+msgstr "Wacht op een apparaat dat deze drive heeft"
+
+#: ../lib/src/drive_sync_status.dart
+#: ../lib/src/this_device_card.dart
+#: ../lib/src/user_panel.dart
+msgid "Drive"
+msgstr "Drive"
+
+#: ../lib/src/drive_sync_status.dart
+msgid "Other drives"
+msgstr "Andere drives"
+
+#: ../lib/src/drive_sync_status.dart
+#: ../lib/src/user_panel.dart
+msgid "1 more drive not on this device yet"
+msgstr "1 andere drive staat nog niet op dit apparaat"
+
+#: ../lib/src/drive_sync_status.dart
+#: ../lib/src/user_panel.dart
+msgid "{n} more drives not on this device yet"
+msgstr "{n} andere drives staan nog niet op dit apparaat"
+
+#: ../lib/src/drive_sync_status.dart
+msgid "Waiting for a device that has these drives"
+msgstr "Wacht op een apparaat dat deze drives heeft"
+
+#: ../lib/src/drive_sync_status.dart
+msgid "{n} more drives up to date"
+msgstr "Nog {n} drives bijgewerkt"
 
 #: ../lib/src/hold_fan.dart
 msgid "More options"
@@ -1069,11 +1178,6 @@ msgid "On disk"
 msgstr "Op schijf"
 
 #: ../lib/src/this_device_card.dart
-#: ../lib/src/user_panel.dart
-msgid "Drive"
-msgstr "Drive"
-
-#: ../lib/src/this_device_card.dart
 msgid "Storage of {name}"
 msgstr "Opslag van {name}"
 
@@ -1286,20 +1390,19 @@ msgid "Could not load drives"
 msgstr "Kon de drives niet laden"
 
 #: ../lib/src/user_panel.dart
+msgid "Looking for your devices"
+msgstr "Zoekt naar je apparaten"
+
+#: ../lib/src/user_panel.dart
 msgid "Invite someone"
 msgstr "Iemand uitnodigen"
 
 #: ../lib/src/user_panel.dart
-msgid "1 more drive not on this device yet"
-msgstr "1 andere drive staat nog niet op dit apparaat"
-
-#: ../lib/src/user_panel.dart
-msgid "{n} more drives not on this device yet"
-msgstr "{n} andere drives staan nog niet op dit apparaat"
-
-#: ../lib/src/user_panel.dart
 msgid "User"
 msgstr "Gebruiker"
+
+#~ msgid "Your drives on Cloud Server, also the ones you share: the others lose them too"
+#~ msgstr "Je drives op Cloud Server, ook de gedeelde: de anderen raken ze ook kwijt"
 
 #~ msgid "Could not connect: {why}"
 #~ msgstr "Kon geen verbinding maken: {why}"

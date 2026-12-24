@@ -9,13 +9,14 @@ import 'atomic_client.dart';
 import 'new_task_ai.dart';
 
 /// Keeps the watch's copy of My tasks up to date and applies what was checked
-/// off, snoozed, skipped or added there. Enable with --dart-define=ATOMIC_WEAR=true.
+/// off, reopened, snoozed, skipped or added there. Enable with --dart-define=ATOMIC_WEAR=true.
 class WatchTasks {
   WatchTasks({
     this.wear = const WearSync(),
     Future<String?> Function()? agent,
     this.tasks = AtomicClient.myTasks,
     this.checkOff = AtomicClient.checkOffTask,
+    this.reopen = AtomicClient.reopenTask,
     this.snooze = AtomicClient.snoozeTask,
     this.skip = AtomicClient.skipTask,
     this.add = AtomicClient.addTask,
@@ -35,6 +36,7 @@ class WatchTasks {
   final Future<String?> Function() agent;
   final Future<List<TaskItem>> Function() tasks;
   final Future<bool> Function(String subject, String id, int at) checkOff;
+  final Future<bool> Function(String subject, int at) reopen;
   final Future<bool> Function(String subject, String from, String to) snooze;
   final Future<bool> Function(String subject, String id, int at) skip;
   final Future<bool> Function(String text, String id, int at) add;
@@ -47,6 +49,9 @@ class WatchTasks {
 
   /// A data item holds 100 KB.
   static const _maxBytes = 90000;
+
+  /// Of one task. The watch says how many more there are.
+  static const _maxSubtasks = 20;
 
   Future<void> _last = Future.value();
   Timer? _soon;
@@ -175,6 +180,7 @@ class WatchTasks {
           // A watch app from before snoozing says nothing: done.
           final apply = switch (item['action'] ?? 'done') {
             'done' => () => checkOff(id, check, at),
+            'reopen' => () => reopen(id, at),
             'skip' => () => skip(id, check, at),
             // Only when the date is still the one the watch showed.
             'snooze' => () => snooze(id, from, to),
@@ -220,6 +226,8 @@ class WatchTasks {
 
   /// [added]: the ids of new tasks that this list has for the first time, so
   /// that the watch does not show them twice until their items are removed.
+  /// Subtasks take the room that the tasks leave, first those at the top.
+  /// `cut` counts the ones left out and `cutDone` those of them that are done.
   @visibleForTesting
   static String listJson(String owner, List<TaskItem> tasks,
       {List<String> added = const []}) {
@@ -228,15 +236,36 @@ class WatchTasks {
     for (final task in tasks.take(_maxRows)) {
       final row = {
         'id': task.subject,
-        'title': String.fromCharCodes(task.title.runes.take(80)),
+        'title': _short(task.title),
         'due': task.due,
         'progress': task.progress,
         // Without it the watch offers no way to put the task off.
         if (task.onboarding == null) 'repeat': task.repeat,
       };
       bytes += utf8.encode(jsonEncode(row)).length + 1;
+      // The names around its subtasks, and how many are cut.
+      if (task.subtasks.isNotEmpty) bytes += 45;
       if (bytes > _maxBytes) break;
       rows.add(row);
+    }
+    var full = false;
+    for (final (i, row) in rows.indexed) {
+      final all = tasks[i].subtasks;
+      if (all.isEmpty) continue;
+      final shown = <Map<String, Object>>[];
+      for (final s in all.take(_maxSubtasks)) {
+        final sub = {'id': s.subject, 'title': _short(s.title), 'done': s.done};
+        final size = utf8.encode(jsonEncode(sub)).length + 1;
+        full = full || bytes + size > _maxBytes;
+        if (full) break;
+        bytes += size;
+        shown.add(sub);
+      }
+      row['subtasks'] = shown;
+      if (shown.length < all.length) {
+        row['cut'] = all.length - shown.length;
+        row['cutDone'] = all.skip(shown.length).where((s) => s.done).length;
+      }
     }
     return jsonEncode({
       'owner': owner,
@@ -246,6 +275,8 @@ class WatchTasks {
     });
   }
 }
+
+String _short(String title) => String.fromCharCodes(title.runes.take(80));
 
 /// Something done on the watch. [added]: the id of a new task.
 typedef _Item = ({

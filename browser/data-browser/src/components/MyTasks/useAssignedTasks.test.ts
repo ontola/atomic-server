@@ -134,3 +134,53 @@ it('leaves out a remembered task that was assigned to somebody else since', () =
   expect(result.current.tasks[0].drive).toBe(work);
   expect(result.current.pending).toBe(false);
 });
+
+it('leaves out an open subtask while its parent is done, and brings it back', async () => {
+  const { assignees, completedAt, status } = taskSchema.properties;
+  const rowClass = 'atomic:task-class';
+
+  const known = (subject: string, values: [string, unknown][]) => {
+    const resource = new Resource(subject);
+    resource.setStore(store);
+    resource.applyHydratedValues(values as never);
+    resource.loading = false;
+    store.resources.set(store.normalizeSubject(subject), resource);
+
+    return resource;
+  };
+
+  known(rowClass, [[core.properties.recommends, [status]]]);
+  const parent = known('atomic:parent', [[core.properties.isA, [rowClass]]]);
+
+  // A comment's task under the same row is work of its own.
+  for (const [subject, isA, at] of [
+    ['atomic:open', [rowClass], undefined],
+    ['atomic:ticked', [rowClass], 5],
+    ['atomic:comment', [], undefined],
+  ] as const) {
+    const row = known(subject, [
+      [core.properties.parent, parent.subject],
+      [core.properties.isA, [...isA]],
+      [assignees, ['atomic:me']],
+      ...(at ? [[completedAt, at] as [string, unknown]] : []),
+    ]);
+    resources.set(subject, row);
+    driveBySubject.set(subject, work);
+  }
+
+  const { result } = renderHook(() => useAssignedTasks('atomic:me'));
+  const shown = () => result.current.tasks.map(task => task.subject);
+  expect(shown()).toEqual(['atomic:open', 'atomic:ticked', 'atomic:comment']);
+
+  await act(async () => {
+    await parent.set(completedAt, 10, false);
+    store.notifyResourceUpdated(parent);
+  });
+  expect(shown()).toEqual(['atomic:ticked', 'atomic:comment']);
+
+  await act(async () => {
+    parent.remove(completedAt);
+    store.notifyResourceUpdated(parent);
+  });
+  expect(shown()).toEqual(['atomic:open', 'atomic:ticked', 'atomic:comment']);
+});

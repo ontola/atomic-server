@@ -443,6 +443,8 @@ pub async fn forget_drive(
     // Older clients saved their list on the Agent. A device can have both
     // lists, and may have opened a drive before its private drive arrived.
     let agent = store.get_default_agent()?;
+    let one_at_a_time = crate::db::bring_along::lock_drive_lists().await;
+    let mut changed = Vec::new();
     for owner in [Subject::from(home.as_str()), agent.subject] {
         if !store.has_resource_locally(&owner.pure_id()) {
             continue;
@@ -457,8 +459,12 @@ pub async fn forget_drive(
             continue;
         }
         resource.set_unsafe(urls::DRIVES.into(), Value::ResourceArray(kept))?;
-        let response = node.save_locally(&mut resource).await?;
-        pusher.push(&response).await;
+        changed.push(node.save_locally(&mut resource).await?);
+    }
+    store.change_waiting_drives(&home, |w| w.retain(|d| drive_key(d) != target))?;
+    drop(one_at_a_time);
+    for response in &changed {
+        pusher.push(response).await;
     }
     store.retain_opened_drives(|d| drive_key(d) != target)
 }

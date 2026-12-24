@@ -1567,8 +1567,27 @@ export class WSClient {
 
           // A refused probe or full SYNC has no SYNC_OK or final chunk.
           const drive = /^SYNC refused for (\S+): /.exec(msg.message)?.[1];
-          if (drive && this.syncReply(drive))
-            this.store.failDriveSync(drive, msg.message, msg.code);
+          const sync = drive ? this.syncReply(drive) : undefined;
+
+          if (sync && isUnauthorized(this.hydratedResource(sync.drive)?.error))
+            // The drive's own page already says there is no access; this only
+            // adds that nothing in it is readable either.
+            this.store.abandonDriveSync(sync);
+          else if (sync)
+            this.store.failDriveSync(sync.drive, msg.message, msg.code);
+
+          // The drive itself was taken away, perhaps not everything in it.
+          const revoked =
+            /^SUB refused for (\S+): read access was removed/.exec(
+              msg.message,
+            )?.[1];
+          if (
+            revoked &&
+            this._subscribedDrive &&
+            this.store.normalizeSubject(revoked) ===
+              this.store.normalizeSubject(this._subscribedDrive)
+          )
+            this.subscribeToDrive();
           console.warn('[WS] refused:', msg.message);
         } else {
           this.rejectAllPending(msg.message);
@@ -1947,9 +1966,11 @@ export class WSClient {
 
   /** Subscribe to the current drive for live commit fan-out (UPDATE/DESTROY).
    *  Sent for authenticated AND anonymous connections — the server gates the
-   *  subscription on read access to the drive, so a public drive is delivered
-   *  to anyone and a private one is rejected. No-op with no drive set or a
-   *  closed socket. Idempotent: the server dedups repeat SUBs for a drive. */
+   *  subscription on read access, so a public drive is delivered to anyone and
+   *  a private one is rejected. Also sent when the drive itself is known to be
+   *  unreadable: whoever may read a folder in it gets the changes in that
+   *  folder (#2995). No-op with no drive set or a closed socket. Idempotent:
+   *  the server dedups repeat SUBs for a drive. */
   public subscribeToDrive(): void {
     if (this.readyState !== WebSocket.OPEN) {
       return;
@@ -1975,7 +1996,7 @@ export class WSClient {
     const knownError = drive ? this.hydratedResource(drive)?.error : undefined;
     // Onboarding can name a key-derived home whose data has not arrived yet.
     // A prior read already established that this server cannot subscribe it.
-    if (isNotFound(knownError) || isUnauthorized(knownError)) return;
+    if (isNotFound(knownError)) return;
     if (drive && this.awaitingDriveGenesis(drive)) return;
 
     if (drive && this.store.isLiveSyncedDrive(drive)) {
@@ -1987,7 +2008,7 @@ export class WSClient {
   /** A SUB only enables future updates; it does not reconcile existing data.
    * Drive selection and sign-in can happen on an already-open socket, without
    * running handleOpen's initial sync. Reconcile only a drive we could subscribe
-   * under the current identity; never upload unhosted or inaccessible drives. */
+   * under the current identity; never upload unhosted drives. */
   private async reconcileSubscribedDrive(): Promise<void> {
     const drive = this.store.getDrive();
     if (
@@ -2276,12 +2297,9 @@ export class WSClient {
   }
 
   private canAutomaticallySyncDrive(drive: string): boolean {
-    const error = this.hydratedResource(drive)?.error;
-
     return (
       this.store.isLiveSyncedDrive(drive) &&
-      !isNotFound(error) &&
-      !isUnauthorized(error)
+      !isNotFound(this.hydratedResource(drive)?.error)
     );
   }
 
@@ -2708,6 +2726,11 @@ export class WSClient {
       if (!current() || (!explicit && !this.canAutomaticallySyncDrive(drive)))
         return this.store.abandonDriveSync(sync);
       sync.probe = syncState;
+      const root = this.store.normalizeSubject(drive);
+      sync.partial =
+        !(this.wireSubject(drive) in (syncState.vvs ?? syncState.resources)) &&
+        !this.store.isDrainOwned(root) &&
+        !this.hydratedResource(drive)?.isReady();
       this.sendSyncFrame(
         drive,
         encodeSync(
@@ -2829,6 +2852,9 @@ export class WSClient {
     sync.probe = undefined;
     sync.uploads = 'preparing';
     sync.pulling = diff.push.length > 0;
+    const root = this.store.normalizeSubject(diff.drive);
+    if (diff.push.some(s => this.store.normalizeSubject(s) === root))
+      sync.partial = false;
     const connected = this.connectionGuard();
     const current = () => connected() && this.activeSync(diff.drive) === sync;
     if (!current()) return;

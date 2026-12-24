@@ -1,5 +1,8 @@
 ## Unreleased
 
+* `BackgroundState.drives` holds the sync status of each drive.
+  `BackgroundState.otherWork` (null when there is nothing to say) replaces
+  `summary` and `caption`, and `directoryLookups` is gone.
 * Search, favorites and the drive picker show a task with its circle
   (`ResourceRow.taskDone`), and search and the picker its project, progress,
   due date and assignees (`ResourcePicture.task`, from the `task` of a host

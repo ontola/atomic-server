@@ -8,6 +8,7 @@ use tokio::sync::{mpsc, oneshot};
 
 use atomic_lib::{
     client::ws::{WsClient, WsMessage},
+    host::drive_sync,
     sync::{
         outbox::{CommitTransport, Outbox},
         protocol, ws_apply,
@@ -161,6 +162,7 @@ impl SyncSession {
     }
 
     pub(crate) fn close(&self) {
+        drive_sync::forget(drive_sync::Kind::Server, None);
         *self.connection() = Connection::default();
     }
 
@@ -178,6 +180,7 @@ impl SyncSession {
     pub(crate) fn leave_account(&self) {
         self.close();
         self.clear_denied();
+        drive_sync::clear();
         *self.origin.lock().unwrap_or_else(|e| e.into_inner()) = None;
     }
 
@@ -199,6 +202,7 @@ impl SyncSession {
         chosen: bool,
     ) -> Result<Result<(), String>, String> {
         let url = server_origin_to_ws_url(server_origin)?;
+        drive_sync::forget(drive_sync::Kind::Server, None);
         let (ready, opened) = oneshot::channel();
         let link = {
             let mut connection = self.connection();
@@ -267,11 +271,26 @@ impl SyncSession {
             };
             let result = match &mut first {
                 Some(ready) => tokio::select! {
-                    _ = ready.closed() => return,
+                    _ = ready.closed() => {
+                        let origin = atomic_lib::client::ws::http_origin_of_ws_url(&url);
+                        drive_sync::server_unreachable(home.iter().map(|(d, _)| d), &origin, false);
+                        return;
+                    }
                     result = start => result,
                 },
                 None => start.await,
             };
+            if result
+                .as_ref()
+                .is_err_and(|e| e.error_type != AtomicErrorType::UnauthorizedError)
+            {
+                let home = home
+                    .iter()
+                    .map(|(drive, _)| drive)
+                    .filter(|d| !drives.contains(*d));
+                let origin = atomic_lib::client::ws::http_origin_of_ws_url(&url);
+                drive_sync::server_unreachable(drives.iter().chain(home), &origin, retry);
+            }
             let (client, served) = match result {
                 Ok(pair) => pair,
                 Err(error) => {

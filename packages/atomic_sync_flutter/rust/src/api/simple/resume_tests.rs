@@ -275,3 +275,28 @@ async fn a_personal_drive_that_is_here_or_in_use_is_not_fetched() {
     let here = drives_to_fetch(&phone.db, &other).await.unwrap();
     assert!(!here.iter().any(|d| same_drive(d, &made.drive)), "{here:?}");
 }
+
+/// A drive of which only a part arrived is asked for again, and so is the
+/// private drive while the one here was made on this device.
+#[tokio::test]
+async fn a_drive_that_is_only_partly_here_is_fetched_again() {
+    use atomic_lib::sync::first_transfer;
+    let phone = open("partly-here").await;
+    let made = phone.setup("Alice".into()).await.unwrap();
+    let listed = phone.new_drive("Listed".into()).await.unwrap();
+    let wanted = async |db: &atomic_lib::Db, drive: &str| {
+        let drives = drives_to_fetch(db, "").await.unwrap();
+        drives.iter().any(|d| same_drive(d, drive))
+    };
+    for drive in [&listed, &made.drive] {
+        assert!(!wanted(&phone.db, drive).await);
+        first_transfer::started(&phone.db, drive).unwrap();
+        assert!(wanted(&phone.db, drive).await, "{drive}");
+    }
+
+    let tablet = open("made-here").await;
+    resume_session_on(&tablet.db, "", &made.agent_secret, None).await.unwrap();
+    tablet.db.ensure_private_drive().await.unwrap();
+    assert!(tablet.db.has_resource_locally(&made.drive));
+    assert!(wanted(&tablet.db, &made.drive).await);
+}

@@ -150,6 +150,39 @@ struct RemovedSubject {
     subject: Subject,
     /// See [`DbEvent::Destroyed::drive`]: read before the resource was gone.
     drive: Option<Subject>,
+    /// See [`DbEvent::Destroyed::rights`].
+    rights: Arc<PropVals>,
+}
+
+/// Who could read `resource`, as the properties a rights check looks at. The
+/// ancestors removed with it (`above`) are folded in, because they are gone
+/// when the check runs: their grants join its own, and its parent becomes the
+/// first ancestor that stays.
+fn rights_of_removed(resource: &Resource, above: Option<&PropVals>) -> PropVals {
+    let mut readers: Vec<String> = [
+        resource.get(urls::READ).ok(),
+        resource.get(urls::WRITE).ok(),
+        above.and_then(|above| above.get(urls::READ)),
+    ]
+    .into_iter()
+    .flatten()
+    .filter_map(|grants| grants.to_subjects(None).ok())
+    .flatten()
+    .collect();
+    readers.sort_unstable();
+    readers.dedup();
+    let mut rights = PropVals::new();
+    rights.insert(urls::READ.into(), readers.into());
+    for prop in [urls::PARENT, urls::DRIVE_PROP] {
+        let value = match above {
+            Some(above) => above.get(prop),
+            None => resource.get(prop).ok(),
+        };
+        if let Some(value) = value {
+            rights.insert(prop.into(), value.clone());
+        }
+    }
+    rights
 }
 
 /// Event emitted when a resource is created, updated, or deleted.
@@ -185,6 +218,11 @@ pub enum DbEvent {
         /// clients subscribe per drive and not per resource, a `None` here
         /// means no client is ever told.
         drive: Option<Subject>,
+        /// Who could read this resource, read before it was removed: `read`,
+        /// `parent` and `drive` as a rights check needs them now that it and
+        /// the ancestors removed with it are gone. `None` when a commit did it;
+        /// its response carries the resource.
+        rights: Option<Arc<PropVals>>,
         /// Optional transport/source identity for echo suppression.
         source_id: Option<String>,
         /// See [`DbEvent::Changed::from_commit`].
@@ -2012,22 +2050,21 @@ impl Db {
         self.apply_commit(commit, &opts).await?;
         self.set_active_drive(&did)?;
 
-        // Record the new drive on the private drive's `drives` list when
-        // that home already exists. Otherwise keep writing to the Agent so
-        // `create_drive` in tests / first-run does not mint a second drive.
-        let listed = if let Ok(personal) = self.private_drive_subject() {
-            self.get_resource(&personal.as_str().into())
-                .await
-                .ok()
-                .map(|_| personal)
-        } else {
-            None
-        };
-        if let Some(personal) = listed {
-            if personal != did {
-                self.push_drive_to_list(&personal, &did).await?;
+        // Record the new drive on the private drive's `drives` list when this
+        // device holds that drive. Otherwise it waits for it (see
+        // `bring_along`), and older apps read it from the Agent meanwhile.
+        let personal = self.private_drive_subject().ok();
+        if let Some(personal) = personal
+            .as_ref()
+            .filter(|home| self.holds_private_drive(home))
+        {
+            if *personal != did {
+                self.push_drive_to_list(personal, &did).await?;
             }
         } else {
+            if personal.is_some() {
+                self.list_drive_in_home(&did).await?;
+            }
             let agent = self.get_default_agent()?;
             self.push_drive_to_list(&agent.subject.to_string(), &did)
                 .await?;
@@ -2055,6 +2092,10 @@ impl Db {
 
     /// [`Self::ensure_private_drive`] for an explicit agent rather than the
     /// default one. The agent needs its private key.
+    ///
+    /// Another device may hold the same drive with content. The genesis made
+    /// here merges with it, but nothing is written to its `drives` list until
+    /// the two have synced (see [`Self::holds_private_drive`]).
     pub async fn ensure_private_drive_for(
         &self,
         agent: &crate::agents::Agent,
@@ -2102,11 +2143,13 @@ impl Db {
             update_index: true,
             ..crate::commit::CommitOpts::no_validations_no_index()
         };
+        self.mark_private_drive_unsynced(&did)?;
         self.apply_commit(commit, &opts).await?;
         Ok(did)
     }
 
     async fn push_drive_to_list(&self, list_subject: &str, drive_did: &str) -> AtomicResult<()> {
+        let _one_at_a_time = bring_along::lock_drive_lists().await;
         let mut resource = self.get_resource(&list_subject.into()).await?;
         let mut drives: Vec<crate::values::SubResource> = resource
             .get(urls::DRIVES)
@@ -2252,6 +2295,13 @@ impl Db {
                             subjects.push(subject);
                         }
                     }
+                }
+            }
+        }
+        if let Ok(personal) = self.private_drive_subject() {
+            for waiting in self.waiting_drives(&personal) {
+                if !subjects.contains(&waiting) {
+                    subjects.push(waiting);
                 }
             }
         }
@@ -2577,6 +2627,8 @@ impl Db {
         let mut agent = self.create_agent(Some(agent_name)).await?;
         self.set_default_agent(agent.clone());
         let drive = self.ensure_private_drive().await?;
+        // The key was made a moment ago, so no other device has this drive.
+        self.mark_private_drive_synced(&drive)?;
         // `create_drive` — which this used to call — set the active drive as
         // part of creating one. `ensure_private_drive` deliberately does not:
         // materializing a home is not the same act as switching to it. Setup IS
@@ -5396,6 +5448,7 @@ impl Db {
             transaction,
             removed,
             inherited_drive,
+            None,
             events,
             &mut visited,
         )
@@ -5404,13 +5457,16 @@ impl Db {
 
     /// [`Self::recursive_remove`] with the set of subjects this cascade has
     /// already queued. Each subject is removed once, so the cascade ends even
-    /// when parent links form a loop.
+    /// when parent links form a loop. `above` is [`rights_of_removed`] of the
+    /// parent this cascade came from.
+    #[allow(clippy::too_many_arguments)]
     async fn recursive_remove_visiting(
         &self,
         subject: &Subject,
         transaction: &mut Transaction,
         removed: &mut Vec<RemovedSubject>,
         inherited_drive: Option<Subject>,
+        above: Option<&PropVals>,
         mut events: Option<&mut Vec<drive_events::PendingEvent>>,
         visited: &mut HashSet<String>,
     ) -> AtomicResult<()> {
@@ -5436,9 +5492,11 @@ impl Db {
                         .await,
                 );
             }
+            let rights = Arc::new(rights_of_removed(&resource, above));
             removed.push(RemovedSubject {
                 subject: subject.without_params(),
                 drive: drive.clone(),
+                rights: rights.clone(),
             });
             let mut children = resource.get_children(self).await?;
             for child in children.iter_mut() {
@@ -5448,6 +5506,7 @@ impl Db {
                     transaction,
                     removed,
                     drive.clone(),
+                    Some(rights.as_ref()),
                     events.as_deref_mut(),
                     visited,
                 ))
@@ -5481,6 +5540,7 @@ impl Db {
             let _ = self.db_events.send(DbEvent::Destroyed {
                 subject: r.subject.clone(),
                 drive: r.drive.clone(),
+                rights: Some(r.rights.clone()),
                 source_id: None,
                 from_commit: false,
                 commit_json: None,
@@ -5999,6 +6059,7 @@ impl Db {
                     .resource_old
                     .as_ref()
                     .and_then(|old| old.get_drive()),
+                rights: None,
                 source_id: commit_response.source_id.clone(),
                 from_commit: true,
                 commit_json,

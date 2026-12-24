@@ -1,0 +1,28 @@
+{
+  "name": "@tomic/flutter-web",
+  "version": "0.0.0",
+  "private": true,
+  "description": "@tomic/lib behind the call interface packages/atomic_sync_web uses, so a Flutter app works on an Atomic Server from the browser.",
+  "license": "MIT",
+  "type": "module",
+  "scripts": {
+    "build": "node build.mjs",
+    "typecheck": "tsc --noEmit",
+    "lint": "oxlint -c ../.oxlintrc.json ./src && pnpm format-check",
+    "lint-fix": "oxlint -c ../.oxlintrc.json --fix ./src && pnpm format",
+    "format": "oxfmt -c ../.oxfmtrc.json ./src",
+    "format-check": "oxfmt -c ../.oxfmtrc.json --check ./src",
+    "test": "vitest run",
+    "test:integration": "vitest run --config vitest.integration.config.ts"
+  },
+  "dependencies": {
+    "@noble/hashes": "^2.2.0",
+    "@tomic/lib": "workspace:*",
+    "loro-crdt": "~1.18.0"
+  },
+  "devDependencies": {
+    "esbuild": ">=0.28.1 <0.29.0",
+    "typescript": "^6.0.3",
+    "vitest": "^4.1.7"
+  }
+}

@@ -2334,6 +2334,7 @@ msgstr "Supprimer tous les éléments de cette liste"
 
 #: ../data-browser/src/chunks/FormBuilder/PageTabBar.tsx
 #: ../data-browser/src/chunks/FormBuilder/ReorderableList.tsx
+#: ../data-browser/src/components/MyTasks/Subtasks.tsx
 #: src/components/forms/InputResourceArray.tsx
 msgid "Move item"
 msgstr "Déplacer l'élément"
@@ -3251,6 +3252,7 @@ msgstr "Ignorer, je l’enregistrerai moi-même"
 msgid "Could not restore your account."
 msgstr "Impossible de restaurer votre compte."
 
+#: ../data-browser/src/components/Vault/VaultPanel.tsx
 #: ../data-browser/src/views/getting-started/ConnectDeviceStep.tsx
 msgid "Restoring…"
 msgstr "Restauration…"
@@ -5113,7 +5115,7 @@ msgstr "Ce code a expiré. Recommencez quand vous serez prêt."
 msgid "Connect your {0} account"
 msgstr "Connectez votre compte {0}"
 
-#. 0: ' '; 0.0: hostOf(portalUrl); 1: ' '
+#. 0: ' '; 0.0: serverLabel(portalUrl); 1: ' '
 #: ../data-browser/src/components/Vault/LinkProviderPanel.tsx
 msgid "Open{0} <0>{0}/link</0>{1} on a device where you are signed in, and enter this code."
 msgstr "Ouvrez{0} <0>{0}/link</0>{1} sur un appareil où vous êtes connecté, puis saisissez ce code."
@@ -5736,7 +5738,6 @@ msgid "Could not prepare file. Select it again to retry."
 msgstr "Impossible de préparer le fichier. Sélectionnez-le à nouveau pour réessayer."
 
 #: ../data-browser/src/actions/resourceActions.tsx
-#: ../data-browser/src/components/Vault/VaultPanel.tsx
 #: ../data-browser/src/components/Vault/VaultRestoreDialog.tsx
 #: ../data-browser/src/components/WindowControls.tsx
 #: ../table/src/QuickAddBar.tsx
@@ -6087,10 +6088,6 @@ msgstr "Créer avec l’assistant"
 #: ../data-browser/src/routes/NewResource/NewRoute.tsx
 msgid "Search templates and resource types"
 msgstr "Rechercher des modèles et des types de ressources"
-
-#: ../data-browser/src/routes/NewResource/NewRoute.tsx
-msgid "Search templates and resource types…"
-msgstr "Rechercher des modèles et des types de ressources…"
 
 #: ../data-browser/src/routes/NewResource/NewRoute.tsx
 #: ../data-browser/src/routes/NewResource/NewRoute.tsx
@@ -7092,7 +7089,6 @@ msgstr "Toute la journée"
 msgid "{0} · Recurring meeting (opens its series or exception)"
 msgstr "{0} · Réunion récurrente (ouvre sa série ou son exception)"
 
-#: ../data-browser/src/chunks/PluginRuns/ProxyCatalogApps.tsx
 #: ../data-browser/src/components/Settings/IntegrationSettings.tsx
 msgid "Integration proxy"
 msgstr "Proxy d’intégration"
@@ -10366,10 +10362,6 @@ msgstr "Rien à libérer."
 msgid "Could not free storage."
 msgstr "Impossible de libérer du stockage."
 
-#: ../data-browser/src/components/Vault/VaultPanel.tsx
-msgid "Manage storage"
-msgstr "Gérer le stockage"
-
 #: ../data-browser/src/components/Vault/VaultStorage.tsx
 msgid "Storage in Cloud Vault"
 msgstr "Stockage dans le coffre cloud"
@@ -10519,9 +10511,7 @@ msgstr "Gratuit avec un compte"
 msgid "Turning on…"
 msgstr "Activation…"
 
-#. 0: Math.round(restoreProgress * 100)
 #. 0: Math.round(vault.restoreProgress * 100)
-#: ../data-browser/src/components/Vault/VaultPanel.tsx
 #: ../data-browser/src/views/getting-started/ConnectDeviceStep.tsx
 msgid "Restoring… {0}%"
 msgstr "Restauration… {0} %"
@@ -11238,6 +11228,7 @@ msgstr "Afficher le panneau « Partagés avec moi »"
 msgid "An app"
 msgstr "Une application"
 
+#: ../data-browser/src/components/SideBar/GettingStartedPanel.tsx
 #: ../data-browser/src/routes/AuthorizeMcpRoute.tsx
 #: ../data-browser/src/routes/AuthorizeMcpRoute.tsx
 #: ../data-browser/src/routes/AuthorizeMcpRoute.tsx
@@ -11509,6 +11500,8 @@ msgstr "Sortir cette ressource de la corbeille et la remettre à son emplacement
 
 #: ../data-browser/src/actions/resourceActions.tsx
 #: ../data-browser/src/actions/resourceActions.tsx
+#: ../table-page/src/TablePage/DestroyRowsDialog.tsx
+#: ../table-page/src/TablePage/DestroyRowsDialog.tsx
 msgid "Delete permanently"
 msgstr "Supprimer définitivement"
 
@@ -11604,20 +11597,8 @@ msgid "The backup will keep only its newest snapshot, and about {0} will be free
 msgstr "La sauvegarde ne conservera que son instantané le plus récent, et environ {0} seront libérés."
 
 #: ../data-browser/src/components/Vault/VaultPanel.tsx
-msgid "Backup saved to this device."
-msgstr "Sauvegarde enregistrée sur cet appareil."
-
-#: ../data-browser/src/components/Vault/VaultPanel.tsx
 msgid "Nothing is backed up yet."
 msgstr "Rien n’a encore été sauvegardé."
-
-#: ../data-browser/src/components/Vault/VaultPanel.tsx
-msgid "Download backup"
-msgstr "Télécharger la sauvegarde"
-
-#: ../data-browser/src/components/Vault/VaultPanel.tsx
-msgid "Restore from file"
-msgstr "Restaurer depuis un fichier"
 
 #: ../data-browser/src/components/Vault/VaultPanel.tsx
 msgid "Backup file"
@@ -15055,6 +15036,7 @@ msgstr "Aucune tâche en cours"
 #: ../data-browser/src/components/CommentsPanel/CommentsPanelContainer.tsx
 #: ../data-browser/src/components/CommentsPanel/CommentsPanelContainer.tsx
 #: ../data-browser/src/components/MyTasks/MyTasksList.tsx
+#: ../data-browser/src/components/MyTasks/Subtasks.tsx
 #: ../data-browser/src/components/MyTasks/TaskFields.tsx
 #: ../data-browser/src/components/MyTasks/TaskFields.tsx
 #: ../data-browser/src/components/MyTasks/TaskFields.tsx
@@ -15071,10 +15053,6 @@ msgstr "Ajouter une tâche pour le {0}"
 #: ../data-browser/src/components/MyTasks/TaskGroupCreate.tsx
 msgid "Add task without a due date"
 msgstr "Ajouter une tâche sans échéance"
-
-#: ../data-browser/src/components/Vault/VaultPanel.tsx
-msgid "Merge latest backup"
-msgstr "Fusionner la dernière sauvegarde"
 
 #: ../data-browser/src/views/DriveUnavailable.tsx
 msgid "Retrying automatically every 10 seconds."
@@ -17376,10 +17354,6 @@ msgstr "Un autre compte a activé Vault. En attente de la première sauvegarde."
 msgid "Turn off Cloud Vault and permanently delete all cloud backups of this drive? You will lose access to these backups immediately. This cannot be undone."
 msgstr "Désactiver Cloud Vault et supprimer définitivement toutes les sauvegardes de ce lecteur dans le cloud ? Vous perdrez immédiatement l’accès à ces sauvegardes. Cette action est irréversible."
 
-#: ../data-browser/src/components/Vault/VaultPanel.tsx
-msgid "Turn off and delete backups"
-msgstr "Désactiver et supprimer les sauvegardes"
-
 #: ../data-browser/src/components/SideBar/SideBarDrive.tsx
 msgid "No confirmed backup"
 msgstr "Aucune sauvegarde confirmée"
@@ -18545,3 +18519,141 @@ msgid "# row misses a required value and was left out."
 msgid_plural "# rows miss a required value and were left out."
 msgstr[0] "# ligne n'a pas toutes les valeurs obligatoires et a été ignorée."
 msgstr[1] "# lignes n'ont pas toutes les valeurs obligatoires et ont été ignorées."
+
+#: ../data-browser/src/chunks/PluginRuns/CatalogApps.tsx
+#: ../data-browser/src/chunks/PluginRuns/ProxyCatalogApps.tsx
+msgid "Experimental"
+msgstr "Expérimental"
+
+#: ../data-browser/src/components/SideBar/GettingStartedPanel.tsx
+msgid "Install an app from the catalog, or connect a service you already use. In New, search for one by name."
+msgstr "Installez une app du catalogue, ou connectez un service que vous utilisez déjà. Dans Nouveau, cherchez-en une par son nom."
+
+#: ../data-browser/src/routes/NewResource/NewPageApps.tsx
+#: ../data-browser/src/routes/NewResource/NewRoute.tsx
+msgid "Apps and services"
+msgstr "Apps et services"
+
+#: ../data-browser/src/routes/NewResource/NewRoute.tsx
+msgid "Search templates, resource types and apps…"
+msgstr "Rechercher des modèles, types de ressources et apps…"
+
+#. 0: done; 1: total
+#. 0: done; 1: total
+#: ../data-browser/src/components/MyTasks/Subtasks.tsx
+#: src/components/SubtaskCount.tsx
+msgid "{0} of {1} subtasks done"
+msgstr "{0} sous-tâches terminées sur {1}"
+
+#: ../data-browser/src/components/MyTasks/Subtasks.tsx
+#: ../data-browser/src/components/MyTasks/Subtasks.tsx
+msgid "Subtasks"
+msgstr "Sous-tâches"
+
+#: ../data-browser/src/components/MyTasks/Subtasks.tsx
+#: ../data-browser/src/components/MyTasks/Subtasks.tsx
+msgid "Add subtask"
+msgstr "Ajouter une sous-tâche"
+
+#: ../data-browser/src/components/MyTasks/TaskFields.tsx
+msgid "Part of"
+msgstr "Fait partie de"
+
+#: ../table-page/src/TablePage/DestroyRowsDialog.tsx
+msgid "You have no access to the Trash of this drive. These rows and everything below them, such as subtasks, will be deleted permanently:"
+msgstr "Vous n'avez pas accès à la corbeille de ce drive. Ces lignes et tout ce qu'elles contiennent, comme les sous-tâches, seront supprimées définitivement :"
+
+#: ../table-page/src/TablePage/helpers/deleteRow.ts
+msgid "This row has items below it, such as subtasks, and you have no access to the Trash of this drive."
+msgstr "Cette ligne contient des éléments, comme des sous-tâches, et vous n'avez pas accès à la corbeille de ce drive."
+
+#: ../data-browser/src/components/Vault/VaultPanel.tsx
+msgid "The backup file is saved."
+msgstr "Le fichier de sauvegarde est enregistré."
+
+#: ../data-browser/src/components/Vault/VaultPanel.tsx
+msgid "Get changes from the backup"
+msgstr "Récupérer les changements de la sauvegarde"
+
+#: ../data-browser/src/components/Vault/VaultPanel.tsx
+msgid "Adds what your other devices backed up and this device does not have yet. What they deleted is deleted here too."
+msgstr "Ajoute ce que vos autres appareils ont sauvegardé et que cet appareil n’a pas encore. Ce qu’ils ont supprimé est aussi supprimé ici."
+
+#: ../data-browser/src/components/Vault/VaultPanel.tsx
+msgid "Restore an earlier version…"
+msgstr "Restaurer une version antérieure…"
+
+#: ../data-browser/src/components/Vault/VaultPanel.tsx
+msgid "Puts this drive back to how it was at an earlier moment."
+msgstr "Remet ce lecteur dans l’état où il était à un moment antérieur."
+
+#: ../data-browser/src/components/Vault/VaultPanel.tsx
+msgid "Save backup as a file…"
+msgstr "Enregistrer la sauvegarde dans un fichier…"
+
+#: ../data-browser/src/components/Vault/VaultPanel.tsx
+msgid "Saves one encrypted file on this device, as an extra copy. Only you can open it."
+msgstr "Enregistre un fichier chiffré sur cet appareil, comme copie supplémentaire. Vous seul pouvez l’ouvrir."
+
+#: ../data-browser/src/components/Vault/VaultPanel.tsx
+msgid "Restore from a backup file…"
+msgstr "Restaurer depuis un fichier de sauvegarde…"
+
+#: ../data-browser/src/components/Vault/VaultPanel.tsx
+msgid "Brings back what is in a backup file you saved earlier."
+msgstr "Récupère le contenu d’un fichier de sauvegarde enregistré auparavant."
+
+#: ../data-browser/src/components/Vault/VaultPanel.tsx
+msgid "Manage storage…"
+msgstr "Gérer le stockage…"
+
+#: ../data-browser/src/components/Vault/VaultPanel.tsx
+msgid "Shows what uses space in the backup, and frees it."
+msgstr "Montre ce qui occupe de l’espace dans la sauvegarde et permet de le libérer."
+
+#: ../data-browser/src/components/Vault/VaultPanel.tsx
+msgid "Turn off and delete backups…"
+msgstr "Désactiver et supprimer les sauvegardes…"
+
+#: ../data-browser/src/components/Vault/VaultPanel.tsx
+msgid "Saving the backup file…"
+msgstr "Enregistrement du fichier de sauvegarde…"
+
+#: ../data-browser/src/components/Vault/VaultPanel.tsx
+msgid "Getting changes…"
+msgstr "Récupération des changements…"
+
+#: ../data-browser/src/components/Vault/VaultPanel.tsx
+msgid "More options"
+msgstr "Plus d’options"
+
+#: ../data-browser/src/components/Vault/VaultPanel.tsx
+msgid "# file recovered"
+msgid_plural "# files recovered"
+msgstr[0] "# fichier récupéré"
+msgstr[1] "# fichiers récupérés"
+
+#: ../data-browser/src/components/Vault/VaultPanel.tsx
+msgid "# file could not be recovered"
+msgid_plural "# files could not be recovered"
+msgstr[0] "# fichier n’a pas pu être récupéré"
+msgstr[1] "# fichiers n’ont pas pu être récupérés"
+
+#: ../data-browser/src/components/Vault/VaultPanel.tsx
+msgid "The last backup attempt failed. It will be retried automatically."
+msgstr "La dernière tentative de sauvegarde a échoué. Elle sera relancée automatiquement."
+
+#: ../data-browser/src/components/Vault/VaultPanel.tsx
+msgid "The contents of # file are missing on this device."
+msgid_plural "The contents of # files are missing on this device."
+msgstr[0] "Le contenu de # fichier est absent de cet appareil."
+msgstr[1] "Le contenu de # fichiers est absent de cet appareil."
+
+#: ../data-browser/src/components/Vault/VaultPanel.tsx
+msgid "Recover from Cloud Vault"
+msgstr "Récupérer depuis le coffre cloud"
+
+#. 0: providerName(portalUrl)
+#: ../data-browser/src/views/getting-started/AccountSignInPanel.tsx
+msgid "Sign in with {0}"
+msgstr "Se connecter avec {0}"

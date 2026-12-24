@@ -195,6 +195,33 @@ project-management module.
   toegewezen in {doc}"). Chosen over a task per item inside the document's
   Loro state, which My tasks, the picker, Mark done and the notifier could
   not see.
+- **Subtasks** (2026-12-24): an ordinary resource, `parent` the task and
+  `isA` the task's own row class (`isSubtask` in `@tomic/lib`, `shares_class`
+  in `host::tasks`), so no new property or class. It starts with only a name:
+  none of the table's defaults. Other children of a task (comment tasks, chat
+  logs, files) don't have that class. A table asks for rows whose parent is
+  the table, so a subtask is never a row or card. Order is `sortOrder`, then
+  the creation date.
+  - One level: a subtask's page offers no "Add subtask".
+  - Ticking them all does not close the task, and closing the task writes
+    nothing to them. An open subtask of a closed (or this period skipped) task
+    is left out of My tasks altogether, also of Done and All: it is no work
+    and it isn't done. Reopening the task brings it back.
+  - Under a repeating task a tick counts for the round it was made in
+    (`tickedThisRound`, `ticked_this_round`): from the start of the period or
+    the last check-in that counts, whichever is later. While the task is done
+    the previous boundary applies, so the ticks of that round stay visible.
+    Under `from: 'last'` a round starts on the day the task opened again, or
+    after the previous time when it was done before that day; a skip counts as
+    a time. A tick made while it was still closed belongs to the round before.
+    With a goal per person, each person's own times count.
+    Nothing is written to reset, and ticking a stale one stamps it again.
+    A subtask with a repeat of its own follows its own schedule.
+  - A goal each person meets on their own offers none. Ones that were there
+    before the goal became personal stay visible.
+  - `useSubtasks` is one local query per task on a drive this device holds,
+    and never asks a server for an unhosted drive. On a drive that is not
+    synced here it can cost one server request per listed task.
 - **New task** (Cmd+K, More menu): the drive's table whose class has
   `task/v1/status` (preferring one with Assignees), else a new "Project
   tasks" table; adds the Assignees column when the class is writable.
@@ -271,6 +298,20 @@ project-management module.
   view with the task passed along, for the task bar; there is no native full
   list or due date label any more. Play without a Task time table opens the
   task's page, whose own Play makes the table.
+- [x] Flutter: subtasks (2026-12-24). The count is in the task's detail line
+  (`taskDetails`), after the project, with the web's icon to keep it apart from
+  a routine's own `1/2`. It unfolds them in place (`SubtaskUnfold`, a 44 px
+  target over the row), to tick, reopen, open or add one. A third button would
+  leave about 20 characters of a title at 360 px. Only a desktop sidebar, which
+  has no detail line, has a chevron. A swipe puts off the task, not from one of
+  its subtasks; a subtask assigned to you is a row of its own and is snoozed or
+  skipped by itself.
+  A goal each person meets on their own refuses a new one (`add_subtask`), but
+  the rows don't tell, so the field still shows there.
+- [x] Watch: subtasks (2026-12-24). The count is in the list row, and the task's
+  screen has them between the title and the buttons, to tick or reopen
+  (`reopen` in `host::tasks`, also offline). Not in the tile, and none can be
+  added. See `flutter/wear/README.md`. Not tried on a real watch yet.
 - [x] Flutter: reassigning from the home's task rows, with the web's
   Reassign dialog on the transparent page of the resource menu
   (`showResourceMenu(reassign: true)`, `EmbedMenu`). No native people picker.

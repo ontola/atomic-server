@@ -27,6 +27,7 @@ export 'src/error_snack.dart';
 export 'src/perf.dart';
 
 export 'src/device_stats.dart';
+export 'src/drive_sync_status.dart' hide driveKey;
 export 'src/paired_device.dart';
 export 'src/remove_device_data.dart';
 export 'src/peer_details_sheet.dart';

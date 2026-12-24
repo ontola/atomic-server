@@ -32,7 +32,7 @@ import 'package:atomic_sync_flutter/bridge/api/assistant.dart' as assistant;
 import 'package:atomic_sync_flutter/bridge/api/context.dart' as context;
 import 'package:atomic_sync_flutter/bridge/api/embed.dart' as embed;
 import 'package:atomic_sync_ui/atomic_sync_ui.dart'
-    show shouldAdoptHostedServer;
+    show DriveSyncState, DriveSyncStatus, shouldAdoptHostedServer;
 import 'account_store.dart';
 import 'session.dart';
 import '../screens/store_recovery_screen.dart' show StoreRecoveryNotice;
@@ -93,8 +93,20 @@ class AtomicClient {
       byKind: Map<String, int>.of(a.byKind),
       lastError: a.lastError,
       lastOkMs: a.lastOkMs?.toInt(),
-      directoryLookups:
-          peerSearchStatus()['directory_lookups_last_hour'] as int?,
+      drives: [
+        for (final d in a.drives)
+          DriveSyncStatus(
+            drive: d.drive,
+            state: DriveSyncState.byHostName(d.state),
+            otherSide: d.otherSide,
+            connected: d.connected,
+            received: d.received,
+            expected: d.expected,
+            lastOkMs: d.lastOkMs?.toInt(),
+            retrying: d.retrying,
+            connectToGet: d.connectToGet,
+          ),
+      ],
     );
   }
 
@@ -254,9 +266,18 @@ class AtomicClient {
   static Future<void> setTaskDone(String subject, bool done) =>
       assistant.setTaskDone(subject: subject, done: done);
 
+  /// Adds a subtask to the task [parent], synced like any other edit.
+  static Future<void> addSubtask(String parent, String title) =>
+      assistant.addSubtask(parent: parent, title: title);
+
   /// Marks a task done for a tap at [at] (ms) on the watch, once per [id].
   static Future<bool> checkOffTask(String subject, String id, int at) =>
       assistant.checkOffTask(subject: subject, id: id, at: at);
+
+  /// Opens a task again for a tap at [at] (ms) on the watch, unless it was done
+  /// after that.
+  static Future<bool> reopenTask(String subject, int at) =>
+      assistant.reopenTask(subject: subject, at: at);
 
   /// Moves a due date that is still [from] to [to] ('' is no date).
   static Future<bool> snoozeTask(String subject, String from, String to) =>
@@ -744,6 +765,10 @@ class AtomicClient {
       return [];
     }
   }
+
+  /// The person pairs with this device: see [PairBackend.sync]. Not for a
+  /// plain sync.
+  static void choosePeer(String nodeId) => ffi.choosePeer(nodeId: nodeId);
 
   /// Add a peer with optional device name.
   static Future<void> addKnownPeer(String nodeId, [String name = '']) async =>

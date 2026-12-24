@@ -8,6 +8,7 @@ import {
   Store,
   StoreContext,
   type Collection,
+  type JSONValue,
   type Property,
   type Resource,
 } from '@tomic/react';
@@ -33,7 +34,11 @@ const nameColumn = {
   property: { subject: core.properties.name, datatype: Datatype.STRING },
 } as TableColumn;
 
-async function setup(constraint: object, datatype = Datatype.RESOURCEARRAY) {
+async function setup(
+  constraint: object,
+  datatype = Datatype.RESOURCEARRAY,
+  filterValues: Record<string, JSONValue> = {},
+) {
   const store = new Store({ connect: false });
   store.setAgent(await Agent.generateNonExtractable());
 
@@ -63,9 +68,10 @@ async function setup(constraint: object, datatype = Datatype.RESOURCEARRAY) {
 
   const rows: Resource[] = [];
   const save = vi.fn().mockResolvedValue('persisted');
-  vi.spyOn(store, 'newResource').mockImplementation(async () => {
+  vi.spyOn(store, 'newResource').mockImplementation(async ({ propVals }) => {
     const row = await add(`${base}/row${rows.length}`, {
       [core.properties.isA]: [tableClass.subject],
+      ...propVals,
     });
     vi.spyOn(row, 'save').mockImplementation(save);
     rows.push(row);
@@ -83,6 +89,7 @@ async function setup(constraint: object, datatype = Datatype.RESOURCEARRAY) {
         tableClass,
         vi.fn(),
         vi.fn(),
+        () => filterValues,
       ),
     {
       wrapper: ({ children }: { children: ReactNode }) => (
@@ -127,6 +134,17 @@ it('pastes rows with a blank select cell, leaving the option unset (#2107)', asy
   ).toEqual([
     ['A', undefined],
     ['B', undefined],
+  ]);
+});
+
+it('gives a pasted row what the view filters on, unless it was pasted', async () => {
+  const { crop, paste } = await setup(options, Datatype.RESOURCEARRAY, {
+    [`${base}/crop`]: [leafy],
+  });
+
+  expect(await paste(crop, [['A'], ['B', 'Root crops']])).toEqual([
+    ['A', [leafy]],
+    ['B', [roots]],
   ]);
 });
 

@@ -578,10 +578,9 @@ Everything else is open to an anonymous socket and gated per subject by
 `check_read` instead:
 
 - `GET`, `SUB`, `SYNC` (including the hash-first probe), and `RBSR_ITEMS`.
-  The probe and the inventory answer over `drive_items_for`, which requires
-  the drive resource itself to be readable and drops every subject the agent
-  cannot read. Filtering also makes the probe hash agree: a client only ever
-  holds what it may read.
+  The probe and the inventory drop every subject the agent cannot read, the
+  drive resource itself included, and refuse when nothing is left. Filtering
+  also makes the probe hash agree: a client only ever holds what it may read.
 - `COMMIT (0x13)` is **not** gated. A commit is a self-authorizing
   certificate: its signature, its signer's rights and its schema are all
   validated on application, so the connection's own identity is not the
@@ -800,6 +799,17 @@ depends on the subject:
 
 No `AUTH` needed; gated on `check_read` of the subject.
 
+**A drive the agent can read only a part of.** `SUB` on a drive whose own
+resource is not readable is granted when the agent can read something in it,
+such as one shared folder. Such a subscription gives no right to anything: the
+server checks every change against the changed resource before it sends the
+frame, a removal against who could read the resource before it went. The drive
+resource is never delivered, and changes the agent may not see are not
+announced in any way. A resource that a commit opens to the agent arrives as a
+`SNAPSHOT`; what was already inside it arrives with the next `SYNC`. Agents and
+hashed Properties, which anyone may read who knows their id, are sent only
+when their parent is readable.
+
 **`UNSUB (0x21) <subject>`** cancels it, under the same raw string `SUB`
 registered with, so the fan-out entry is actually found. It removes the
 per-resource entry too. Nothing is sent in reply.
@@ -821,7 +831,8 @@ learn. One frame gets one answer. An accepted subscription is silent.
 `append`, or moves a resource, has the open registrations in that drive
 checked again. One whose agent may no longer read is dropped and answered
 with the same refusal frame, with the reason `read access was removed`, once
-per frame the client sent. A Loro registration whose agent may still read
+per frame the client sent. For a drive, the client may send `SUB` again to go
+on with the part of it that it can still read. A Loro registration whose agent may still read
 but no longer write is kept, and its edits in progress are no longer
 relayed. A client that is given access again subscribes again.
 
@@ -863,8 +874,8 @@ the hash:
 
 The server recomputes the hash over the subjects this session's agent may
 read and answers `SYNC_OK (0x31)` (in sync, nothing more is exchanged) or
-`SYNC_RESEND (0x38)`. A drive the agent cannot read answers `ERROR`
-`UNAUTHORIZED_READ`. A drive the node does not hold is answered with
+`SYNC_RESEND (0x38)`. A drive in which the agent can read nothing answers
+`ERROR` `UNAUTHORIZED_READ`. A drive the node does not hold is answered with
 `SYNC_RESEND` when a first upload of it would be admitted (the probe enrolls
 nothing), else with that same `ERROR`.
 
@@ -884,6 +895,16 @@ answers `ERROR` `UNAUTHORIZED_READ` with message
 `SYNC_DIFF`: a device that only knows the drive's id must not be told it is in
 sync with a node that has none of it. A client that holds entries of the drive
 gets the ordinary diff, so a first upload still works.
+
+**A part of the drive.** An agent that cannot read the drive resource gets the
+subjects it can read, by the same frames. The rest of the drive has no
+influence on any answer, and two things are left out. `remove` stays empty: the server
+does not keep who could read a resource that was destroyed, and must not
+confirm that one existed. A subject only the client named is passed over in
+silence, whether it is private, destroyed or unknown. And no `DRIVE_SCHEMA` is
+sent, because it names every Property used in the drive. A client therefore
+cannot conclude from a finished sync that what it still holds still exists; the
+browser asks the server for such a resource when it is opened, and for lists.
 
 A `SYNC` may also carry `"subjects": [...]`, which limits the reconcile to
 that set: the server builds version vectors for just those subjects and

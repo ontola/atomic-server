@@ -319,6 +319,7 @@ const ORDER = [
   'Send a message',
   'Talk to the AI',
   'Build an app with AI',
+  'Connect an app',
   'Install the desktop app',
   'Track time on this task',
   'Check off this task',
@@ -328,7 +329,7 @@ test(
   'every practice task opens what it is about in one click, and ticks itself off when done',
   signInJourney,
   async ({ guest: page, account, context }) => {
-    // Thirteen tasks for real, each a few seconds of ordinary app work.
+    // Fourteen tasks for real, each a few seconds of ordinary app work.
     test.setTimeout(240_000);
     await context.grantPermissions(['clipboard-read', 'clipboard-write']);
     const landing = page.url();
@@ -440,8 +441,8 @@ test(
       await ticksOff(page, 'table');
     });
 
-    // The next four need a second person, a model or another device to finish,
-    // so only the click is checked.
+    // The next five need a second person, a model, an app catalog or another
+    // device to finish, so only the click is checked.
     await test.step('Send a message: a new message', async () => {
       await openTask(page, 'Send a message');
       const dialog = currentDialog(page);
@@ -469,6 +470,14 @@ test(
         await expect(panel).not.toHaveAttribute('data-open');
       });
     }
+
+    await test.step('Connect an app: the Apps page, every app in view', async () => {
+      await openTask(page, 'Connect an app');
+      await expect(page).toHaveURL(/\/app\/apps\?experimental=true/);
+      await expect(
+        page.getByRole('checkbox', { name: 'Show experimental apps' }),
+      ).toBeChecked();
+    });
 
     await test.step('Install the desktop app: the download', async () => {
       await openTask(page, 'Install the desktop app');

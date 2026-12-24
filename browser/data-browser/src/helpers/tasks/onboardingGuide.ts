@@ -73,6 +73,27 @@ export function openTaskGuide(
   const step = onboardingTaskId(row.get(core.properties.localId));
   if (!step) return false;
 
+  // The Apps page of the board's drive, with the experimental apps (most of
+  // the catalog) and services in view.
+  if (step === 'connect') {
+    const board = row.get(core.properties.parent);
+    if (typeof board !== 'string') return false;
+    dismissUiHint();
+    if (!settings.sideBarDockable) settings.setSideBarLocked(false);
+    void store
+      .getResource(board)
+      .then(table => {
+        const drive = table.get(core.properties.parent);
+        if (typeof drive === 'string' && drive !== settings.drive)
+          settings.setDrive(drive);
+
+        return navigate(constructURL(paths.apps, { experimental: 'true' }));
+      })
+      .catch(error => store.notifyError(error as Error));
+
+    return true;
+  }
+
   // The document itself is the exercise. Keep the task bar with its
   // instructions visible, including when opening a card from Kanban.
   if (step === 'edit') {

@@ -5,6 +5,7 @@ import {
   Collection,
   commits,
   getEffectiveConstraint,
+  type JSONValue,
 } from '@tomic/react';
 import { useCallback } from 'react';
 import toast from 'react-hot-toast';
@@ -29,6 +30,7 @@ export function useHandlePaste(
   tableClass: Resource,
   invalidateCollection: () => void,
   addHistoryItemBatchToStack: (historyItemBatch: HistoryItemBatch) => void,
+  getFilterValues: () => Record<string, JSONValue>,
 ) {
   const store = useStore();
   const { contentLanguage } = useSettings();
@@ -66,6 +68,7 @@ export function useHandlePaste(
                 parent: table.subject,
                 deferGenesis: true,
                 propVals: withRowDefaults(table, {
+                  ...getFilterValues(),
                   [commits.properties.createdAt]: Date.now(),
                 }),
               });
@@ -173,6 +176,13 @@ export function useHandlePaste(
         invalidateCollection();
       }
     },
-    [collection, invalidateCollection, store, contentLanguage, tableClass],
+    [
+      collection,
+      invalidateCollection,
+      store,
+      contentLanguage,
+      tableClass,
+      getFilterValues,
+    ],
   );
 }

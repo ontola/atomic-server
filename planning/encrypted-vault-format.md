@@ -172,8 +172,11 @@ before: its deletions have no name.
 the drive, so no entry carries it. A checkpoint carries every pinned one, a
 delta each one once; a restore recomputes the id, which is the content's hash,
 and leaves out what does not match. The package of a Release is stored with the
-drive's files. A browser has no release cache, so its backup carries only the
-Releases that a vault brought it.
+drive's files. A browser has no release cache of its own. Before a backup it
+asks the drive's server for the pinned Releases and their packages
+(`helpers/managed/vaultReleases.ts`), checks both hashes and keeps them; one it
+cannot get is left out of that backup. A Release published on another server is
+not served by the drive's own, so it is left out too.
 
 MessagePack rather than JSON because these are byte payloads, and base64ing
 every CRDT update into JSON would inflate the one thing the format exists to
