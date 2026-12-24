@@ -308,9 +308,11 @@ void main() {
       expect(store.drive, isNull);
       expect(secrets.values['k.old'], alice);
 
-      // Removing also removes the copy an earlier switch left.
+      // Signing out never deletes a copy that was kept before; forget does.
       handle.agent = 'did:ad:agent:alice';
       await signedIn().signOut();
+      expect(secrets.values['k.old'], alice);
+      await signedIn().forget('did:ad:agent:alice');
       expect(secrets.values, isEmpty);
     });
 
@@ -338,6 +340,7 @@ void main() {
       expect(id.subject, alice.agentSubject, reason: 'still signed in');
 
       await id.signOut();
+      await id.forget(alice.agentSubject);
       expect(await id.accounts(), isEmpty, reason: 'removed from the device');
     });
 

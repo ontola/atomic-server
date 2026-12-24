@@ -346,6 +346,15 @@ void main() {
     expect(find.text('User'), findsNothing);
   });
 
+  test('removing the account also removes a copy kept earlier', () async {
+    final node = newNode();
+    final alice = await node.identity.create('Alice');
+    await node.identity.signOut(keepOnDevice: true);
+    await node.identity.signIn(alice.secret);
+    await AtomicNodeSettings(node).signOut!();
+    expect(await node.identity.accounts(), isEmpty);
+  });
+
   testWidgets('accounts: sign out and keep, start anew, switch back, remove',
       (tester) async {
     final node = newNode();
