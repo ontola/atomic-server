@@ -7,6 +7,8 @@ See [STATUS.md](server/STATUS.md) to learn more about which features will remain
 
 ## UNRELEASED
 
+- A card or row added in a filtered view gets the value of that filter, such as the assignee, so it stays in view. See the [browser changelog](browser/CHANGELOG.md).
+
 - Deleting rows in a table moves them to the Trash, with everything below them, such as subtasks, and undo puts them back in place at once. Before, undo brought back only the row itself. If you may not use the Trash of the drive, a row with something below it is deleted only after you confirm that it is permanent.
 - Tasks can have subtasks. Add them on the task's own page or in its open row, tick, assign and reorder them there; My tasks, the Task list view, the board and the table show how many are done, and in the two lists that count unfolds them. On the phone and tablet, My tasks on the home screen shows the count too, and its subtasks unfold to tick, reopen or add one. On a Wear OS watch the list shows the count, and a task's own screen its subtasks to tick or reopen, also without the phone. Subtasks of a repeating task start over each round, and closing a task takes its open subtasks out of My tasks.
 - `atomic_lib`: `my_tasks` lists each task's `subtasks` and leaves out open subtasks of a finished task, `add_subtask` creates one, and `set_done` and `check_off` work on a subtask, also under a repeating task. `reopen` takes a late tap back, unless the task was done after it.

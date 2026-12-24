@@ -4,6 +4,8 @@ This changelog covers all five packages, as they are (for now) updated as a whol
 
 ## UNRELEASED
 
+- A card, row, calendar item, issue, timer entry or quick-added row made in a filtered view gets the value of that filter, so it stays in view. On a board filtered on an assignee a new card is assigned to that person, and a task list filtered on someone makes tasks for them. A filter that only compares or searches, such as “more than 3”, changes nothing.
+
 - Deleting rows in a table moves them to the Trash, with everything below them, such as subtasks, and undo puts them back in place at once. Before, undo brought back only the row itself. If you may not use the Trash of the drive, a row with something below it is deleted only after you confirm that it is permanent.
 - Tasks can have subtasks. Add them on the task's own page or in its open row, tick, assign and reorder them there; My tasks, the Task list view, the board and the table show how many are done, and in the two lists that count unfolds them. Subtasks of a repeating task start over each round, and closing a task takes its open subtasks out of My tasks.
 

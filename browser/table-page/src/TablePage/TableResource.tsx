@@ -116,9 +116,13 @@ import type { GroupGranularity } from './tableAggregates.js';
 import type { AggregateTarget } from './tablePageContext.js';
 import type { DerivedColumnSpec } from './derivedColumns.js';
 import { TablePresenceContext, useTablePresence } from './TablePresence.js';
-import { setRowDefault, withRowDefaults } from './rowDefaults.js';
+import {
+  filterRowValues,
+  setRowDefault,
+  withRowDefaults,
+} from './rowDefaults.js';
 import { useCreateRow } from './helpers/useCreateRow.js';
-import type { JSONValue } from '@tomic/react';
+import { getEffectiveConstraint, type JSONValue } from '@tomic/react';
 import {
   loadViewCatalog,
   resolveView,
@@ -465,7 +469,22 @@ export const TableResource: React.FC<TableResourceProps> = ({
     // Refreshing the collection is what actually puts it on screen.
     void invalidateCollection();
   }, [invalidateCollection]);
-  const createCollectionRow = useCreateRow(resource.subject, tableClass);
+  // Read through a ref when a row is added: a getter with a new identity would
+  // remount the grid's rows (see `Row`) and drop what is being typed.
+  const rowFiltersRef = useRef({ queryFilters, allColumns, tableClass });
+  rowFiltersRef.current = { queryFilters, allColumns, tableClass };
+  const getFilterValues = useCallback(() => {
+    const latest = rowFiltersRef.current;
+
+    return filterRowValues(latest.queryFilters, latest.allColumns, property =>
+      getEffectiveConstraint(store, [latest.tableClass.subject], property),
+    );
+  }, [store]);
+  const createCollectionRow = useCreateRow(
+    resource.subject,
+    tableClass,
+    getFilterValues,
+  );
   const createNamedRow = useCallback(
     async (properties: Record<string, JSONValue | null>) => {
       const name = properties[core.properties.name];
@@ -822,6 +841,7 @@ export const TableResource: React.FC<TableResourceProps> = ({
     tableClass,
     invalidateCollection,
     addItemsToHistoryStack,
+    getFilterValues,
   );
 
   // Each new row is a draft minted with `store.newResource({ deferGenesis:
@@ -1211,6 +1231,7 @@ export const TableResource: React.FC<TableResourceProps> = ({
           parent: resource.subject,
           isA: tableClass.subject,
           propVals: withRowDefaults(resource, {
+            ...getFilterValues(),
             [dataBrowser.properties.sortOrder]: computeSortOrder(
               readSortKey(anchor),
               readSortKey(next),
@@ -1248,6 +1269,7 @@ export const TableResource: React.FC<TableResourceProps> = ({
       resource.subject,
       tableClass.subject,
       incrementMemberCount,
+      getFilterValues,
     ],
   );
 
@@ -1710,6 +1732,7 @@ export const TableResource: React.FC<TableResourceProps> = ({
           isLast={isLastNewRow}
           addNewRow={addNewRow}
           sortOrder={sessionSortOrders.get(newRowSubjects[newRowIndex])}
+          getFilterValues={getFilterValues}
         />
       );
     },
@@ -1726,6 +1749,7 @@ export const TableResource: React.FC<TableResourceProps> = ({
       newRowSubjects,
       resource.subject,
       addNewRow,
+      getFilterValues,
     ],
   );
 
@@ -1850,6 +1874,7 @@ export const TableResource: React.FC<TableResourceProps> = ({
                 tableSubject={resource.subject}
                 tableClass={tableClass}
                 classProperties={allColumns}
+                getFilterValues={getFilterValues}
                 onRowCreated={notifyEntryCreated}
               />
             )}
@@ -2019,6 +2044,7 @@ export const TableResource: React.FC<TableResourceProps> = ({
                 viewGroupBy={viewGroupBy}
                 setViewGroupBy={setViewGroupBy}
                 readOnly={!canWrite}
+                createRow={createCollectionRow}
               />
             ) : ActiveTaskList ? (
               <ActiveTaskList
@@ -2042,10 +2068,9 @@ export const TableResource: React.FC<TableResourceProps> = ({
                   createNamedRow({
                     ...taskListPresets(
                       resource,
-                      queryFilters,
-                      allColumns.some(
-                        c => c.subject === taskSchema.properties.status,
-                      ),
+                      getFilterValues(),
+                      allColumns,
+                      store.getAgent()?.subject,
                     ),
                     ...extra,
                     [core.properties.name]: name,
@@ -2062,10 +2087,10 @@ export const TableResource: React.FC<TableResourceProps> = ({
                 viewGroupBy={viewGroupBy}
                 setViewGroupBy={setViewGroupBy}
                 readOnly={!canWrite}
+                createRow={createCollectionRow}
               />
             ) : viewKind === 'calendar' ? (
               <CalendarView
-                tableSubject={resource.subject}
                 tableClass={tableClass}
                 allColumns={allColumns}
                 collection={rowCollection}
@@ -2073,17 +2098,18 @@ export const TableResource: React.FC<TableResourceProps> = ({
                 viewGroupBy={viewGroupBy}
                 setViewGroupBy={setViewGroupBy}
                 readOnly={!canWrite}
+                createRow={createCollectionRow}
               />
             ) : (
               <>
                 {isTimer && timer.startProp && timer.endProp && (
                   <TimerToolbar
                     tableSubject={resource.subject}
-                    tableClass={tableClass}
                     startProp={timer.startProp}
                     endProp={timer.endProp}
                     exclusive={viewTimerExclusive}
                     setExclusive={setViewTimerExclusive}
+                    createRow={createCollectionRow}
                     onEntryCreated={notifyEntryCreated}
                   />
                 )}
