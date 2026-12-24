@@ -15,8 +15,8 @@ import {
   insertOption,
   isFixedOption,
   moveOption,
-  previewOptionDeletion,
   readColumnOptions,
+  rowsWithOption,
 } from './columnOptions.js';
 
 const rowSubjects = vi.hoisted(() => ({ current: [] as string[] }));
@@ -168,7 +168,7 @@ it('keeps the statuses that completing and timing a task write', () => {
   expect(isFixedOption(OWN, LATER)).toBe(false);
 });
 
-it('deletes an own option last, after everything that points at it', async () => {
+it('clears everything that points at an option before it leaves the column', async () => {
   const { store, table, tableClass, row } = setup(OWN, [LATER, BUSY]);
   const only = row('only', LATER);
   const both = row('both', BUSY, LATER);
@@ -180,10 +180,7 @@ it('deletes an own option last, after everything that points at it', async () =>
   await table.set(doneStatus, BUSY);
   const target = { table, tableClass, property: OWN, option: LATER };
 
-  expect(await previewOptionDeletion(store, target)).toEqual({
-    rows: 2,
-    tagDeleted: true,
-  });
+  expect(await rowsWithOption(store, target)).toEqual([only, both]);
   expect(log).toEqual([]);
 
   await deleteColumnOption(store, target);
@@ -199,7 +196,8 @@ it('deletes an own option last, after everything that points at it', async () =>
   expect(log.slice(0, 2)).toEqual(['save only', 'save both']);
   expect(log).not.toContain('save other');
   expect(log.indexOf('save class')).toBeGreaterThan(log.indexOf('save table'));
-  expect(log.at(-1)).toBe('destroy later');
+  // Another table, also one that is not loaded, may use the same tag.
+  expect(log).not.toContain('destroy later');
 });
 
 it('only takes a shared option off the list', async () => {
@@ -210,7 +208,6 @@ it('only takes a shared option off the list', async () => {
   });
   const target = { table, tableClass, property: SHARED, option: Blocked };
 
-  expect((await previewOptionDeletion(store, target)).tagDeleted).toBe(false);
   await deleteColumnOption(store, target);
   expect(card.get(SHARED)).toEqual([]);
   expect(readColumnOptions(store, tableClass, SHARED)).toEqual([Todo]);
@@ -218,23 +215,6 @@ it('only takes a shared option off the list', async () => {
     tableClass.get(dataBrowser.properties.optionOverrides),
   ).toBeUndefined();
   expect(log.some(entry => entry.startsWith('destroy'))).toBe(false);
-});
-
-it('keeps an own option that another class still offers', async () => {
-  const { store, table, tableClass } = setup(OWN, [LATER, BUSY]);
-  add(store, 'https://example.com/other-class', {
-    [core.properties.isA]: [core.classes.class],
-    [core.properties.constraints]: { [OWN]: { enum: [LATER] } },
-  });
-
-  await deleteColumnOption(store, {
-    table,
-    tableClass,
-    property: OWN,
-    option: LATER,
-  });
-  expect(readColumnOptions(store, tableClass, OWN)).toEqual([BUSY]);
-  expect(log).not.toContain('destroy later');
 });
 
 it('leaves the column in place when a card cannot be cleared', async () => {

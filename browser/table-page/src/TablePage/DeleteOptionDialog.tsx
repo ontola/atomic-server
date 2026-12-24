@@ -8,7 +8,7 @@ import { useTagData } from '@tomic/resource-ui/components/Tag/useTagData';
 import { plural } from '@tomic/resource-ui/helpers/plural';
 import {
   deleteColumnOption,
-  previewOptionDeletion,
+  rowsWithOption,
   type OptionTarget,
 } from './columnOptions.js';
 
@@ -27,14 +27,13 @@ export function DeleteOptionDialog({
 }: DeleteOptionDialogProps): JSX.Element {
   const store = useStore();
   const { text } = useTagData(target.option);
-  const [preview, setPreview] =
-    useState<Awaited<ReturnType<typeof previewOptionDeletion>>>();
+  const [rows, setRows] = useState<number>();
 
   useEffect(() => {
     let active = true;
 
-    previewOptionDeletion(store, target).then(
-      result => active && setPreview(result),
+    rowsWithOption(store, target).then(
+      found => active && setRows(found.length),
       error => {
         if (!active) return;
         store.notifyError(error as Error);
@@ -53,7 +52,7 @@ export function DeleteOptionDialog({
       title={onBoard ? 'Delete column' : 'Delete option'}
       confirmLabel='Delete'
       theme={ConfirmationDialogTheme.Alert}
-      confirmDisabled={!preview}
+      confirmDisabled={rows === undefined}
       show
       bindShow={show => {
         if (!show) onClose();
@@ -67,24 +66,23 @@ export function DeleteOptionDialog({
       <p>
         Are you sure you want to delete <strong>{text}</strong>?
       </p>
-      {preview && preview.rows > 0 && onBoard && (
+      {rows !== undefined && rows > 0 && onBoard && (
         <p>
-          {plural(preview.rows, [
+          {plural(rows, [
             'It has # card. That card is kept and moves to “No status”.',
             'It has # cards. They are kept and move to “No status”.',
           ])}
         </p>
       )}
-      {preview && preview.rows > 0 && !onBoard && (
+      {rows !== undefined && rows > 0 && !onBoard && (
         <p>
-          {plural(preview.rows, [
+          {plural(rows, [
             '# row has it. That row is kept, without this option.',
             '# rows have it. They are kept, without this option.',
           ])}
         </p>
       )}
-      {preview?.rows === 0 && onBoard && <p>It has no cards.</p>}
-      {preview?.tagDeleted && <p>The label itself is deleted too.</p>}
+      {rows === 0 && onBoard && <p>It has no cards.</p>}
     </ConfirmationDialog>
   );
 }

@@ -17938,10 +17938,6 @@ msgid "It has no cards."
 msgstr "Elle ne contient aucune carte."
 
 #: ../table-page/src/TablePage/DeleteOptionDialog.tsx
-msgid "The label itself is deleted too."
-msgstr "L'étiquette elle-même est aussi supprimée."
-
-#: ../table-page/src/TablePage/DeleteOptionDialog.tsx
 msgid "Are you sure you want to delete <0/>?"
 msgstr "Voulez-vous vraiment supprimer <0/> ?"
 
