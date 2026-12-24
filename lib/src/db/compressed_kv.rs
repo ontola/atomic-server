@@ -324,10 +324,23 @@ impl CompressedKv {
         }) {
             return std::borrow::Cow::Borrowed(operations);
         }
+        // The commit rows of this batch, picked out once: every snapshot looks
+        // for its genesis commit among them, and a bulk write has hundreds of
+        // snapshots between tens of thousands of index entries.
+        let commits: Vec<&Operation> = operations
+            .iter()
+            .filter(|op| {
+                op.tree == Tree::Resources
+                    && matches!(op.method, Method::Insert)
+                    && op
+                        .key
+                        .starts_with(crate::identifiers::ATOMIC_COMMIT_PREFIX.as_bytes())
+            })
+            .collect();
         let mut encoded = Vec::with_capacity(operations.len());
         for op in operations {
             let val = match (&op.val, is_compressed_tree(op.tree)) {
-                (Some(val), true) => Some(self.encoded(op.tree, &op.key, val, operations)),
+                (Some(val), true) => Some(self.encoded(op.tree, &op.key, val, &commits)),
                 (val, _) => val.clone(),
             };
             encoded.push(Operation {
@@ -370,7 +383,7 @@ impl CompressedKv {
         }
     }
 
-    /// The value to write for `val`. `pending` are the operations written in
+    /// The value to write for `val`. `pending` are the commit rows inserted in
     /// the same batch, which may hold the genesis commit a snapshot is
     /// stored against.
     pub(super) fn encoded(
@@ -378,18 +391,14 @@ impl CompressedKv {
         tree: Tree,
         key: &[u8],
         val: &[u8],
-        pending: &[Operation],
+        pending: &[&Operation],
     ) -> Vec<u8> {
         if tree == Tree::LoroSnapshots {
             let base = genesis_commit_key(key).and_then(|commit_key| {
                 pending
                     .iter()
                     .rev()
-                    .find(|op| {
-                        op.tree == Tree::Resources
-                            && op.key == commit_key
-                            && matches!(op.method, Method::Insert)
-                    })
+                    .find(|op| op.key == commit_key)
                     .and_then(|op| op.val.as_deref())
                     .and_then(base_from_row)
                     .or_else(|| base_from_store(self.inner.as_ref(), key))
@@ -403,11 +412,6 @@ impl CompressedKv {
             // is the one queued in this batch, and the row says which.
             {
                 let found = pending.iter().rev().find_map(|op| {
-                    // Cheap checks first: decoding a row is the costly part and
-                    // a bulk batch asks this once per snapshot.
-                    if op.tree != Tree::Resources || !matches!(op.method, Method::Insert) {
-                        return None;
-                    }
                     let signature = op
                         .key
                         .strip_prefix(crate::identifiers::ATOMIC_COMMIT_PREFIX.as_bytes())?;

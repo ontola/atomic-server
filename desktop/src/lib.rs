@@ -214,8 +214,8 @@ mod vault_ipc {
     dek::DriveVaultKey,
     store::{MemoryVaultStore, VaultObjectStore},
     sync::{
-      commit_lane_state, drive_prefix, export_vault_segment, import_vault_batch, CheckpointPolicy,
-      HistoryKeep, SegmentKind,
+      commit_lane_state, drive_prefix, export_vault_segment, import_vault_batch_into,
+      CheckpointPolicy, HistoryKeep, SegmentKind,
     },
   };
   pub use base64::engine::general_purpose::STANDARD;
@@ -270,6 +270,17 @@ mod vault_ipc {
     /// Objects that would not open. Non-zero means part of the vault is corrupt
     /// or foreign; everything else still restored.
     pub objects_unreadable: usize,
+    /// Entries and deletions left out because they are about a subject outside
+    /// the drive being restored (only with a drive subject).
+    pub out_of_scope: usize,
+    /// Subjects the import wrote to, for a webview that holds one in memory.
+    pub changed_subjects: Vec<String>,
+    /// Subjects the import deleted.
+    pub removed_subjects: Vec<String>,
+    /// The subjects among `changed_subjects` whose stored document took the
+    /// place of the one before. The webview drops its copy of these: merging
+    /// would bring the deleted content back.
+    pub replaced_subjects: Vec<String>,
   }
 
   pub fn decode_key(key_b64: &str, epoch: u32) -> Result<DriveVaultKey, String> {
@@ -293,7 +304,7 @@ mod vault_ipc {
 
   /// Run vault work on a thread of its own.
   ///
-  /// `export_vault_segment` and `import_vault_batch` borrow a `&dyn
+  /// `export_vault_segment` and `import_vault_batch_into` borrow a `&dyn
   /// VaultObjectStore` across their awaits, so their futures are not `Send` and
   /// cannot live in a Tauri command's future directly. Giving them a
   /// current-thread runtime keeps that constraint where it belongs instead of
@@ -424,12 +435,19 @@ async fn vault_commit_segment(
 /// Objects are applied in the order given, so the caller must pass them sorted
 /// by key: a later segment's deletion has to win over an earlier segment's copy
 /// of the same resource.
+///
+/// `drive_subject` is the drive being restored: entries about anything outside
+/// it are left out. Without it (an older webview) every entry is applied.
+///
+/// Two calls at once are fine: the importer lets one import into a store finish
+/// before the next starts.
 #[tauri::command]
 async fn vault_import(
   key: String,
   key_epoch: u32,
   drive_pseudonym: String,
   device_pubkey: String,
+  drive_subject: Option<String>,
   objects: Vec<vault_ipc::VaultObjectIn>,
   node: tauri::State<'_, std::sync::Arc<EmbeddedNode>>,
 ) -> Result<vault_ipc::VaultImportOut, String> {
@@ -437,12 +455,13 @@ async fn vault_import(
   let key = vault_ipc::decode_key(&key, key_epoch)?;
 
   vault_ipc::on_worker_thread(move || {
+    use atomic_lib::Storelike as _;
     use base64::Engine as _;
     use vault_ipc::{VaultObjectStore as _, STANDARD};
 
-    let staging = vault_ipc::MemoryVaultStore::new();
+    let staging = vault_ipc::MemoryVaultStore::read_once();
 
-    for object in &objects {
+    for object in objects {
       let sealed = STANDARD.decode(&object.sealed).map_err(|e| {
         format!(
           "Vault object {} is not valid base64: {e}",
@@ -450,16 +469,20 @@ async fn vault_import(
         )
       })?;
       staging
-        .put(&object.object_key, &sealed)
+        .put_owned(&object.object_key, sealed)
         .map_err(|e| format!("Could not stage vault object {}: {e}", object.object_key))?;
     }
 
-    let summary = vault_ipc::block_on(vault_ipc::import_vault_batch(
+    let drive = drive_subject
+      .filter(|subject| !subject.is_empty())
+      .map(|subject| atomic_lib::Subject::from_raw(&subject, store.get_base_domain().as_deref()));
+    let summary = vault_ipc::block_on(vault_ipc::import_vault_batch_into(
       &store,
       &key,
       &staging,
       &vault_ipc::drive_prefix(&drive_pseudonym),
       Some((&drive_pseudonym, &device_pubkey)),
+      drive.as_ref(),
     ))?
     .map_err(|e| format!("Could not restore from the vault: {e}"))?;
 
@@ -469,6 +492,10 @@ async fn vault_import(
       tombstones_applied: summary.tombstones_applied,
       objects_skipped: summary.objects_skipped,
       objects_unreadable: summary.objects_unreadable,
+      out_of_scope: summary.out_of_scope,
+      changed_subjects: summary.changed.into_iter().collect(),
+      removed_subjects: summary.removed.into_iter().collect(),
+      replaced_subjects: summary.replaced.into_iter().collect(),
     })
   })
   .await

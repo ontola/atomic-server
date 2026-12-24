@@ -257,12 +257,32 @@ impl Device {
     }
 
     async fn describe(&self, subject: &str, text: &str) {
+        self.set(
+            subject,
+            crate::urls::DESCRIPTION,
+            crate::Value::String(text.into()),
+        )
+        .await;
+    }
+
+    /// Give `subject` another parent, and the drive stamp that goes with it.
+    async fn move_to(&self, subject: &str, parent: &str) {
+        for property in [crate::urls::PARENT, crate::urls::DRIVE_PROP] {
+            self.set(
+                subject,
+                property,
+                crate::Value::AtomicUrl(parent.to_string().into()),
+            )
+            .await;
+        }
+    }
+
+    async fn set(&self, subject: &str, property: &str, value: crate::Value) {
         let subject = Subject::from_raw(subject, None);
         let mut resource = self.db.get_resource(&subject).await.unwrap();
         let doc = resource.build_state_doc().unwrap();
-        doc.set_property(crate::urls::DESCRIPTION, &crate::Value::String(text.into()))
-            .unwrap();
-        doc.commit_with_message("describe");
+        doc.set_property(property, &value).unwrap();
+        doc.commit_with_message("set");
         resource.apply_state_doc(doc).unwrap();
         self.db
             .add_resource_opts(&resource, false, true, true)
@@ -1541,10 +1561,12 @@ fn a_pull_plan_names_only_what_the_cursor_lacks() {
     let state = |imported: u32, applied_checkpoint: u64| LaneState {
         imported_lanes: BTreeMap::from([(other.clone(), imported)]),
         applied_checkpoint,
+        own_lane_seen: Some(2),
         ..Default::default()
     };
 
-    // Up to date: nothing, however many own segments and held checkpoints.
+    // Up to date: nothing, however many held checkpoints and own segments,
+    // also when one of those could not be applied.
     assert_eq!(
         plan_pull(&state(5, 2), &me, &heads, &keys, 0, &[]),
         PullPlan::default()
@@ -1554,6 +1576,16 @@ fn a_pull_plan_names_only_what_the_cursor_lacks() {
     assert!(!plan_pull(&state(5, 2), &me, &heads, &[], 2, &[]).behind);
     assert!(plan_pull(&state(5, 1), &me, &heads, &[], 2, &[]).behind);
     assert!(plan_pull(&state(4, 2), &me, &heads, &[], 2, &[]).behind);
+    // An own segment this database never saw, though: another one with the same
+    // lane id wrote it. From the first one missing.
+    let mut shared = state(5, 2);
+    shared.imported_lanes.insert(me.clone(), 1);
+    shared.own_lane_seen = Some(1);
+    assert!(plan_pull(&shared, &me, &heads, &[], 2, &[]).behind);
+    assert_eq!(
+        plan_pull(&shared, &me, &heads, &keys, 0, &[]).objects,
+        vec![segment_key(PSEUDONYM, &me, 2)]
+    );
     // A published checkpoint that is no longer stored: with the listing in
     // hand there is nothing to fetch, and the device is not behind.
     assert_eq!(
@@ -2398,4 +2430,344 @@ async fn resource_on(device: &Device, subject: &str) -> crate::Resource {
         .get_resource(&Subject::from_raw(subject, None))
         .await
         .unwrap()
+}
+
+/// What the control plane does with a published checkpoint: delete the
+/// segments its coverage reaches.
+fn prune_covered(vault: &MemoryVaultStore, checkpoint: &BackupSummary) {
+    for (lane, covered) in &checkpoint.coverage {
+        for segment in 1..=*covered {
+            vault.remove(&segment_key(PSEUDONYM, lane, segment));
+        }
+    }
+}
+
+/// A backs a drive up in a checkpoint and four segments, each renaming the
+/// first note. Then its database is wiped and its lane id is not (all dev
+/// builds in one browser share an id, and it lives in localStorage).
+async fn a_written_lane(name: &str, vault: &MemoryVaultStore) -> (Device, Subject, String) {
+    let a = Device::new(&format!("{name}_first"), 'a').await;
+    let (_agent, drive) = a.db.setup("alice").await.unwrap();
+    let note =
+        a.db.create_resource(FOLDER, &drive, "note 0", None)
+            .await
+            .unwrap();
+    let drive = Subject::from_raw(&drive, None);
+    a.backup(&drive, vault).await.unwrap();
+    for i in 1..=4 {
+        a.rename(&note, &format!("note {i}")).await;
+        let pack = a.backup_with(&drive, vault, deltas_only()).await.unwrap();
+        assert_eq!(pack.kind, SegmentKind::Pack);
+    }
+    (a, drive, note)
+}
+
+fn deltas_only() -> CheckpointPolicy {
+    CheckpointPolicy {
+        max_segments: u32::MAX,
+        bytes_ratio: f64::MAX,
+        history: HistoryKeep::Full,
+    }
+}
+
+/// A database that did not write its lane, because it was wiped, claims only
+/// what it got back. It restored without segment 2, so 3 and 4 wait on
+/// history. A checkpoint that claims the lane up to 4 makes the control plane
+/// delete segments nobody holds.
+#[tokio::test]
+async fn a_wiped_device_does_not_cover_what_it_could_not_restore() {
+    let vault = MemoryVaultStore::new();
+    let (a, drive, note) = a_written_lane("own_lane_gap", &vault).await;
+    let missing = segment_key(PSEUDONYM, &a.lane, 2);
+    let second = vault.get(&missing).unwrap();
+    vault.remove(&missing);
+
+    let wiped = Device::new("own_lane_gap_wiped", 'a').await;
+    assert_eq!(wiped.restore(&vault).await.objects_unreadable, 2);
+    let checkpoint = wiped.checkpoint(&drive, &vault).await;
+    assert_eq!(checkpoint.coverage.get(&wiped.lane), Some(&1));
+
+    // Writing on does not close the gap, also not after a checkpoint.
+    wiped.describe(&note, "written after the restore").await;
+    wiped
+        .backup_with(&drive, &vault, deltas_only())
+        .await
+        .unwrap();
+    let checkpoint = wiped.checkpoint(&drive, &vault).await;
+    assert_eq!(checkpoint.coverage.get(&wiped.lane), Some(&1));
+
+    // Getting the segment after all does, and then the whole lane is covered
+    // again and nothing was lost.
+    vault.put(&missing, &second).unwrap();
+    assert_eq!(wiped.restore(&vault).await.objects_unreadable, 0);
+    let checkpoint = wiped.checkpoint(&drive, &vault).await;
+    assert_eq!(checkpoint.coverage.get(&wiped.lane), Some(&5));
+    prune_covered(&vault, &checkpoint);
+    let fresh = Device::new("own_lane_gap_fresh", 'f').await;
+    assert_eq!(fresh.restore(&vault).await.objects_unreadable, 0);
+    assert_eq!(fresh.value(&note, crate::urls::NAME).await, "note 4");
+}
+
+/// Two databases on one lane id, both in use. The second one's checkpoint must
+/// not claim the segment the first wrote after the second restored: the
+/// control plane would delete it, and what the first writes next builds on it.
+/// A new device then finds packs that depend on history that is gone.
+#[tokio::test]
+async fn two_databases_on_one_lane_do_not_cover_each_others_segments() {
+    let vault = MemoryVaultStore::new();
+    let (first, drive, note) = a_written_lane("shared_lane", &vault).await;
+    let second = Device::new("shared_lane_second", 'a').await;
+    assert_eq!(second.restore(&vault).await.objects_unreadable, 0);
+
+    first.rename(&note, "only the first has this").await;
+    first
+        .backup_with(&drive, &vault, deltas_only())
+        .await
+        .unwrap();
+    let checkpoint = second.checkpoint(&drive, &vault).await;
+    assert_eq!(checkpoint.coverage.get(&second.lane), Some(&4));
+    prune_covered(&vault, &checkpoint);
+
+    first.rename(&note, "built on it").await;
+    first
+        .backup_with(&drive, &vault, deltas_only())
+        .await
+        .unwrap();
+    let fresh = Device::new("shared_lane_fresh", 'f').await;
+    assert_eq!(fresh.restore(&vault).await.objects_unreadable, 0);
+    assert_eq!(fresh.value(&note, crate::urls::NAME).await, "built on it");
+
+    // The second one catches up on its own lane, and then covers it.
+    assert_eq!(second.pull(&vault).await, 0);
+    assert_eq!(second.value(&note, crate::urls::NAME).await, "built on it");
+    let checkpoint = second.checkpoint(&drive, &vault).await;
+    assert_eq!(checkpoint.coverage.get(&second.lane), Some(&6));
+}
+
+/// A state written before `own_lane_seen` existed. A device that wrote its lane
+/// itself still covers all of it and fetches none of it, whether or not it
+/// ever wrote a checkpoint. One that was wiped does not.
+#[tokio::test]
+async fn an_older_lane_state_keeps_the_coverage_it_earned() {
+    fn forget(device: &Device) -> LaneState {
+        let mut state = read_lane_state(&device.db, PSEUDONYM, &device.lane);
+        state.own_lane_seen = None;
+        state.imported_lanes.remove(&device.lane);
+        write_lane_state(&device.db, PSEUDONYM, &device.lane, &state);
+        state
+    }
+
+    let vault = MemoryVaultStore::new();
+    let (writer, drive, note) = a_written_lane("legacy_lane", &vault).await;
+    assert!(forget(&writer).last_checkpoint_bytes > 0);
+    assert_eq!(writer.pull(&vault).await, 0);
+    let checkpoint = writer.checkpoint(&drive, &vault).await;
+    assert_eq!(checkpoint.coverage.get(&writer.lane), Some(&4));
+
+    // A second device, which has only ever written segments.
+    let other = Device::new("legacy_lane_other", 'b').await;
+    other.restore(&vault).await;
+    for i in 0..2 {
+        other.describe(&note, &format!("text {i}")).await;
+        other.backup_with(&drive, &vault, deltas_only()).await;
+    }
+    let state = forget(&other);
+    assert_eq!(
+        (state.last_checkpoint_bytes, state.segments_since_checkpoint),
+        (0, 2)
+    );
+    let metered = Metered::new(&vault);
+    other.pull(&metered).await;
+    assert!(metered.keys().iter().all(|key| !key.contains(&other.lane)));
+    let checkpoint = other.checkpoint(&drive, &vault).await;
+    assert_eq!(checkpoint.coverage.get(&other.lane), Some(&2));
+
+    // The same lane id on an empty database that wrote one segment.
+    vault.remove(&checkpoint.object_key);
+    vault.remove(&segment_key(PSEUDONYM, &other.lane, 1));
+    let wiped = Device::new("legacy_lane_wiped", 'b').await;
+    wiped.restore(&vault).await;
+    wiped.describe(&note, "after the wipe").await;
+    wiped.backup_with(&drive, &vault, deltas_only()).await;
+    forget(&wiped);
+    let checkpoint = wiped.checkpoint(&drive, &vault).await;
+    assert_eq!(checkpoint.coverage.get(&wiped.lane), None);
+}
+
+/// A note leaves the drive's walk without being deleted (here: moved to another
+/// drive), a checkpoint is written, and the note comes back. The checkpoint
+/// does not have it, and what it covers is deleted, so the next pass has to
+/// ship the whole note. A delta against the old cursor would depend on history
+/// that is in no object.
+#[tokio::test]
+async fn a_note_a_checkpoint_left_out_is_shipped_whole_when_it_returns() {
+    let vault = MemoryVaultStore::new();
+    let (a, drive, note) = a_written_lane("left_out", &vault).await;
+    let parent = a.value(&note, crate::urls::PARENT).await;
+    a.move_to(&note, "atomic:elsewhere").await;
+    let checkpoint = a.checkpoint(&drive, &vault).await;
+    vault.remove(&checkpoint_key(PSEUDONYM, 1));
+    assert_eq!(checkpoint.coverage.get(&a.lane), Some(&4));
+
+    a.move_to(&note, &parent).await;
+    a.backup_with(&drive, &vault, deltas_only()).await.unwrap();
+    let fresh = Device::new("left_out_fresh", 'f').await;
+    assert_eq!(fresh.restore(&vault).await.objects_unreadable, 0);
+    assert_eq!(fresh.value(&note, crate::urls::NAME).await, "note 4");
+}
+
+/// B edits a note while offline. Meanwhile A discards the history that edit
+/// builds on. B's edit cannot be merged into what A left, but that concerns
+/// this one entry: a new device still gets the rest of the drive, and is told
+/// it is not all of it.
+#[tokio::test]
+async fn an_edit_on_discarded_history_does_not_stop_a_restore() {
+    let vault = MemoryVaultStore::new();
+    let (a, b, _c, drive, notes) = three_devices("discarded_base", &vault).await;
+    b.rename(&notes[0], "made offline").await;
+    a.rename(&notes[0], "note of A").await;
+    let discard = CheckpointPolicy {
+        max_segments: 0,
+        bytes_ratio: 0.0,
+        history: HistoryKeep::CurrentStateOnly,
+    };
+    a.backup_with(&drive, &vault, discard).await.unwrap();
+    b.backup_with(&drive, &vault, deltas_only()).await.unwrap();
+
+    let fresh = Device::new("discarded_base_fresh", 'f').await;
+    assert_eq!(fresh.restore(&vault).await.objects_unreadable, 1);
+    assert_eq!(fresh.value(&notes[0], crate::urls::NAME).await, "note of A");
+    assert_eq!(fresh.value(&notes[1], crate::urls::NAME).await, "note 1");
+}
+
+/// A's checkpoint has an edit that is in no segment, and B writes the next
+/// checkpoint without having seen it. The control plane deletes a checkpoint
+/// whose coverage a newer one reaches, also when the newer one does not say it
+/// contains it. A's next segment would then depend on an edit that is gone.
+#[tokio::test]
+async fn a_checkpoint_covers_nothing_over_one_it_has_not_seen() {
+    let vault = MemoryVaultStore::new();
+    let (a, b, _c, drive, notes) = three_devices("unseen_checkpoint", &vault).await;
+    a.rename(&notes[0], "only in a checkpoint").await;
+    let unseen = a.checkpoint(&drive, &vault).await;
+    let next = b.checkpoint(&drive, &vault).await;
+    assert_eq!(next.contains, vec![1]);
+    assert_eq!(next.coverage, BTreeMap::new());
+
+    // So it is kept, a new device reads it, and the one after it covers again
+    // once B has caught up.
+    a.rename(&notes[0], "built on it").await;
+    a.backup_with(&drive, &vault, deltas_only()).await.unwrap();
+    let fresh = Device::new("unseen_checkpoint_fresh", 'f').await;
+    assert_eq!(fresh.restore(&vault).await.objects_unreadable, 0);
+    assert_eq!(b.pull_catching_up(&vault, &[2]).await.0, 0);
+    assert_eq!(b.value(&notes[0], crate::urls::NAME).await, "built on it");
+    let after = b.checkpoint(&drive, &vault).await;
+    assert_eq!(after.contains, vec![1, 2, 3]);
+    assert!(unseen
+        .coverage
+        .iter()
+        .all(|(lane, at)| after.coverage.get(lane).is_some_and(|c| c >= at)));
+}
+
+/// An entry that would take a resource out of the drive is left out, also when
+/// what it builds on has been read in the same import and is not written yet.
+#[tokio::test]
+async fn an_entry_that_leaves_the_drive_is_undone_before_the_write() {
+    let vault = MemoryVaultStore::new();
+    let (a, drive, note) = a_written_lane("leaves_drive", &vault).await;
+    a.set(
+        &note,
+        crate::urls::DRIVE_PROP,
+        crate::Value::AtomicUrl("atomic:elsewhere".to_string().into()),
+    )
+    .await;
+    a.backup_with(&drive, &vault, deltas_only()).await.unwrap();
+
+    let fresh = Device::new("leaves_drive_fresh", 'f').await;
+    let summary = import_vault_batch_into(
+        &fresh.db,
+        &key(),
+        &vault,
+        &drive_prefix(PSEUDONYM),
+        Some((PSEUDONYM, &fresh.lane)),
+        Some(&drive),
+    )
+    .await
+    .unwrap();
+    assert_eq!((summary.out_of_scope, summary.objects_unreadable), (1, 0));
+    assert_eq!(fresh.value(&note, crate::urls::NAME).await, "note 4");
+    assert_eq!(
+        resource_on(&fresh, &note).await.get_drive().unwrap(),
+        drive,
+        "the move out of the drive is not applied"
+    );
+}
+
+/// Two imports of the same vault run while the person edits a note. The
+/// imports read documents and write them later, and a write replaces what is
+/// stored, so without care one of the three puts back a document that lacks
+/// what another wrote.
+#[test]
+fn edits_and_a_second_import_survive_an_import() {
+    const EDITS: usize = 40;
+    fn block_on<T>(work: impl std::future::Future<Output = T>) -> T {
+        tokio::runtime::Runtime::new().unwrap().block_on(work)
+    }
+    let vault = MemoryVaultStore::new();
+    let (fresh, note, drive) = block_on(async {
+        let (a, drive, note) = a_written_lane("busy_import", &vault).await;
+        let fresh = Device::new("busy_import_fresh", 'f').await;
+        fresh.db.setup("bob").await.unwrap();
+        fresh.restore(&vault).await;
+        for i in 0..60 {
+            a.describe(&note, &format!("text {i}")).await;
+            a.backup_with(&drive, &vault, deltas_only()).await.unwrap();
+        }
+        (fresh, note, drive)
+    });
+
+    let property = |i: usize| format!("https://example.com/edit-{i}");
+    std::thread::scope(|threads| {
+        for _ in 0..2 {
+            threads.spawn(|| {
+                block_on(async {
+                    let summary = import_vault_batch_into(
+                        &fresh.db,
+                        &key(),
+                        &vault,
+                        &drive_prefix(PSEUDONYM),
+                        Some((PSEUDONYM, &fresh.lane)),
+                        Some(&drive),
+                    )
+                    .await
+                    .unwrap();
+                    assert_eq!(summary.objects_unreadable, 0);
+                })
+            });
+        }
+        threads.spawn(|| {
+            block_on(async {
+                for i in 0..EDITS {
+                    let mut resource = resource_on(&fresh, &note).await;
+                    resource
+                        .set_unsafe(property(i), crate::Value::String("kept".into()))
+                        .unwrap();
+                    resource.save_locally(&fresh.db).await.unwrap();
+                }
+            })
+        });
+    });
+
+    block_on(async {
+        let after = resource_on(&fresh, &note).await;
+        let lost: Vec<usize> = (0..EDITS)
+            .filter(|i| after.get(&property(*i)).is_err())
+            .collect();
+        assert_eq!(lost, Vec::<usize>::new(), "edits lost to an import");
+        assert_eq!(
+            fresh.value(&note, crate::urls::DESCRIPTION).await,
+            "text 59"
+        );
+    });
 }
