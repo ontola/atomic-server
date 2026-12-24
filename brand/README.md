@@ -15,7 +15,7 @@ repositories.
 | `src/place-mark.svg` | Atomic Place — browser app, portal and marketing site |
 | `src/place-mark-mono.svg` | single-ink Atomic Place favicon contexts |
 | `src/atomic-mark.svg` | AtomicServer — server and existing native/docs/package icons |
-| `src/atomic-mark-mono.svg` | single-ink contexts (Safari pinned tab). Ring and orb are separated by a real gap instead of the colour mark's white keyline, which carries no information once flattened |
+| `src/atomic-mark-mono.svg` | single-ink contexts (Safari pinned tab, macOS menu bar). Ring and orb are separated by a real gap instead of the colour mark's white keyline, which carries no information once flattened |
 | `src/canvas-mark.svg` | Atomic Canvas — the open sweep. Same orb, same gradient, same family |
 
 Colours: the orb ramps `#01ECFF` (right) → `#2210FF` (left). The Atomic mark's ring is black; the Place mark's trail is white on a dark `#111111` tile.

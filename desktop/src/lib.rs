@@ -520,15 +520,104 @@ fn virtual_drive_open() -> Result<(), String> {
   vfs::open_mount()
 }
 
-/// Bring the main window forward, also when it was hidden or minimized.
+/// The main window waits for macOS to finish leaving fullscreen and is hidden
+/// after that (see `hide_main_window`).
+#[cfg(target_os = "macos")]
+static HIDE_AFTER_FULLSCREEN: std::sync::atomic::AtomicBool =
+  std::sync::atomic::AtomicBool::new(false);
+
+/// Bring the main window forward, also when it was closed (hidden) or
+/// minimized. Callable from any thread: AppKit only activates and focuses on the
+/// main one.
 fn show_main_window(app: &tauri::AppHandle) {
+  use tauri::Manager;
+  let handle = app.clone();
+  let _ = app.run_on_main_thread(move || {
+    let Some(main) = handle.get_webview_window("main") else {
+      return;
+    };
+    #[cfg(target_os = "macos")]
+    {
+      HIDE_AFTER_FULLSCREEN.store(false, std::sync::atomic::Ordering::Relaxed);
+      let _ = handle.set_activation_policy(tauri::ActivationPolicy::Regular);
+      // Undoes Cmd+H.
+      let _ = handle.show();
+      // Neither the launcher panel nor the tray makes this the active app, and
+      // `set_focus` does nothing for a window that is still minimized.
+      use objc2_app_kit::{NSApplicationActivationOptions, NSRunningApplication};
+      let _ = NSRunningApplication::currentApplication()
+        .activateWithOptions(NSApplicationActivationOptions::ActivateAllWindows);
+    }
+    let _ = main.show();
+    let _ = main.unminimize();
+    let _ = main.set_focus();
+  });
+}
+
+/// Closing the main window hides it. The node, sync and the tray keep running,
+/// and so does the page: the launcher asks it for its search results. WebKit
+/// suspends the page of a hidden window, so `tauri.conf.json` and
+/// `tauri.windows.conf.json` set `backgroundThrottling` to `disabled` for this
+/// window. Without that Option+A finds nothing once the window is closed.
+///
+/// On macOS the Dock icon goes too, until the window is shown again. Main
+/// thread only.
+fn hide_main_window(app: &tauri::AppHandle) {
   use tauri::Manager;
   let Some(main) = app.get_webview_window("main") else {
     return;
   };
-  let _ = main.show();
-  let _ = main.unminimize();
-  let _ = main.set_focus();
+  #[cfg(target_os = "macos")]
+  {
+    use std::sync::atomic::Ordering;
+    // Closed again while it is still leaving fullscreen.
+    if HIDE_AFTER_FULLSCREEN.load(Ordering::Relaxed) {
+      return;
+    }
+    // Hiding a fullscreen window leaves its empty black Space behind.
+    if main.is_fullscreen().unwrap_or(false) {
+      HIDE_AFTER_FULLSCREEN.store(true, Ordering::Relaxed);
+      let _ = main.set_fullscreen(false);
+      return;
+    }
+  }
+  let _ = main.hide();
+  #[cfg(target_os = "macos")]
+  let _ = app.set_activation_policy(tauri::ActivationPolicy::Accessory);
+}
+
+/// Finishes a close that had to leave fullscreen first. Tauri has no event for
+/// the end of that transition (it already reports "not fullscreen" at the
+/// start), so listen for the one of AppKit. Main thread only.
+#[cfg(target_os = "macos")]
+fn hide_when_fullscreen_ends(app: &tauri::AppHandle) -> tauri::Result<()> {
+  use objc2_app_kit::NSWindowDidExitFullScreenNotification;
+  use tauri::Manager;
+  use tauri_nspanel::{objc2_foundation::NSNotificationCenter, AnyObject};
+
+  let main = app
+    .get_webview_window("main")
+    .ok_or(tauri::Error::WindowNotFound)?;
+  let ns_window = main.ns_window()?.cast::<AnyObject>();
+  let handle = app.clone();
+  let on_exit = block2::RcBlock::new(move |_| {
+    if HIDE_AFTER_FULLSCREEN.swap(false, std::sync::atomic::Ordering::Relaxed) {
+      hide_main_window(&handle);
+    }
+  });
+  // SAFETY: `ns_window` is the live NSWindow of the main window, which is never
+  // destroyed while the app runs. AppKit posts this on the main thread, and
+  // without a queue the block runs there.
+  unsafe {
+    // The notification center keeps the observer for as long as the app runs.
+    NSNotificationCenter::defaultCenter().addObserverForName_object_queue_usingBlock(
+      Some(NSWindowDidExitFullScreenNotification),
+      ns_window.as_ref(),
+      None,
+      &on_exit,
+    );
+  }
+  Ok(())
 }
 
 pub fn run() {
@@ -683,6 +772,8 @@ pub fn run() {
           if let Some(webview) = handle.get_webview_window("main") {
             dispatch_pair_links(|js| webview.eval(js), &state);
           }
+          // The page asks something about the link, so it has to be visible.
+          show_main_window(&handle);
         });
 
         // At-least-once delivery loop (see PairLinks doc-comment).
@@ -752,17 +843,31 @@ pub fn run() {
           .handle()
           .on_menu_event(|app, event| crate::menu::on_event(app, event.id().as_ref()));
       }
-      system_tray::setup(app, &config)?;
-      launcher::setup(app.handle());
+      #[cfg(target_os = "macos")]
+      hide_when_fullscreen_ends(app.handle())?;
+      let search_shortcut = launcher::setup(app.handle());
+      system_tray::setup(app, &config, search_shortcut)?;
 
       Ok(())
     })
     .build(tauri::generate_context!())
     .expect("Tauri Error.")
-    .run(move |_app, event| {
+    .run(move |app, event| match event {
       // Local MCP servers must not outlive the app.
-      if let tauri::RunEvent::Exit = event {
-        mcp_stdio_for_exit.kill_all();
+      tauri::RunEvent::Exit => mcp_stdio_for_exit.kill_all(),
+      // Quitting (Cmd+Q, the tray, a restart after an update) does not come
+      // through here: it ends the event loop without closing windows.
+      tauri::RunEvent::WindowEvent {
+        label,
+        event: tauri::WindowEvent::CloseRequested { api, .. },
+        ..
+      } if label == "main" => {
+        api.prevent_close();
+        hide_main_window(app);
       }
+      // The app was opened again from the Dock, Finder or Spotlight.
+      #[cfg(target_os = "macos")]
+      tauri::RunEvent::Reopen { .. } => show_main_window(app),
+      _ => {}
     });
 }

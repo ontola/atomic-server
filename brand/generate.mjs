@@ -147,6 +147,20 @@ function renderMacIconPng(markPath, size, outPath) {
   ]);
 }
 
+/**
+ * macOS menu bar icon: a template image, of which macOS only uses the alpha
+ * channel. The mono mark covers 62 x 67 of its 100 x 100 canvas, so the viewBox
+ * is cropped around it. The rest of the margin makes it 16 pt high in the 18 pt
+ * image, like its neighbours.
+ */
+const TRAY_VIEW_BOX = '12.5 12 75 75';
+
+function renderTrayTemplate(markPath, size, outPath) {
+  const cropped = path.join(TMP, `tray-${path.basename(markPath)}`);
+  writeFileSync(cropped, readFileSync(markPath, 'utf8').replace(/viewBox="[^"]*"/, `viewBox="${TRAY_VIEW_BOX}"`));
+  execFileSync('rsvg-convert', ['-w', String(size), '-h', String(size), cropped, '-o', outPath]);
+}
+
 function renderIcns(markPath, outPath) {
   // Unique per call — iconutil takes the whole directory, so a leftover
   // file from an earlier call would silently end up in the bundle.
@@ -230,6 +244,7 @@ const TARGETS = [
       png('Square310x310Logo.png', 310),
       { kind: 'ico', to: 'icon.ico' },
       { kind: 'icns', to: 'icon.icns' },
+      { kind: 'trayTemplate', to: 'tray-template.png', size: 44, mark: 'atomicMono' },
     ],
   },
   {
@@ -363,6 +378,7 @@ function build(markPath, file, outPath) {
     case 'png': return render(markPath, file.size, file.variant, outPath);
     case 'svg': return renderSvg(markPath, outPath);
     case 'ico': return renderIco(markPath, outPath);
+    case 'trayTemplate': return renderTrayTemplate(markPath, file.size, outPath);
     case 'icns': return renderIcns(markPath, outPath);
     default: throw new Error(`unknown target kind: ${file.kind}`);
   }

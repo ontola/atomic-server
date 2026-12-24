@@ -1362,6 +1362,7 @@ dependencies = [
  "atomic_lib",
  "base64 0.22.1",
  "blake3",
+ "block2 0.6.2",
  "fastcdc",
  "hex",
  "nfsserve",

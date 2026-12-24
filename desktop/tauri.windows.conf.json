@@ -11,7 +11,8 @@
         "resizable": true,
         "fullscreen": false,
         "decorations": false,
-        "shadow": true
+        "shadow": true,
+        "backgroundThrottling": "disabled"
       }
     ]
   }

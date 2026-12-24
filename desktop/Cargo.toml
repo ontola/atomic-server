@@ -67,8 +67,10 @@ toml = "0.8"
 [target.'cfg(target_os = "macos")'.dependencies]
 tauri-nspanel = "=2.1.1"
 # Same version tauri-nspanel already pulls in: remember the frontmost app when
-# the launcher opens and reactivate it on dismissal.
-objc2-app-kit = { version = "=0.3.2", default-features = false, features = ["std", "NSRunningApplication", "NSWorkspace"] }
+# the launcher opens and reactivate it on dismissal, and hear when the main
+# window has left fullscreen (`block2` for the callback).
+objc2-app-kit = { version = "=0.3.2", default-features = false, features = ["std", "NSRunningApplication", "NSWindow", "NSWorkspace"] }
+block2 = "0.6"
 
 # Unix-only: the NFS "virtual drive" mount. `nfsserve` reaches for
 # `std::os::unix::fs::{MetadataExt, PermissionsExt}` in fs_util.rs, so it does
