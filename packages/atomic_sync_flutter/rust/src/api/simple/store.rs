@@ -295,6 +295,11 @@ pub(crate) async fn open_store_catching(
     let now = state::now_ms();
     let policy = compaction_check::startup_policy(base_path, now, allow_compaction);
     let checks = policy.enabled;
+    if checks {
+        // Before it starts too: iOS stops a background task after about 30 s,
+        // and a check that never got to its end would run again every time.
+        compaction_check::record_check(base_path, now);
+    }
     let opening = atomic_lib::Db::init_redb_file_with_key(
         base_path,
         None,

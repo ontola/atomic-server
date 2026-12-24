@@ -7,8 +7,9 @@ import 'screens/store_recovery_screen.dart';
 
 /// Everything `main` does before the app itself draws, behind seams so a test
 /// can fail any step. The start-up screen is painted first: loading the native
-/// library blocks the UI thread and opening the store can take long. Whatever fails, the window shows something: an error that
-/// escaped `main` left it black for good.
+/// library blocks the UI thread and opening the store can take long. Whatever
+/// fails, the window shows something: an error that escaped `main` left it
+/// black for good.
 Future<void> bootstrap({
   /// Loads the native library (`RustLib.init`).
   required Future<void> Function() initRust,

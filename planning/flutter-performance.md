@@ -1,7 +1,9 @@
 # Flutter app performance
 
 > **Status:** 2026-12-24. Measured on the emulator and the Mac (2026-10-20,
-> before the start-up screen); the owner's phones still to do (below). The round-by-round logs that led here are in
+> before the start-up screen); the owner's phones still to do (below). On a
+> Xiaomi with a 956 MB store one start of 0.42.0 took 23.9 s to an open store,
+> 23.66 s of it the compaction check's page walk. The round-by-round logs that led here are in
 > git: `git show 72d0a00:planning/flutter-performance.md`.
 
 ## How to measure
@@ -126,11 +128,11 @@ flings give 1.2 % janky frames, PSS ~250 MB.
 - [ ] Chat text is not searchable (titles, descriptions, documents only).
       Indexing it is a product decision: ~100 MB more postings for the
       1000-chat store and re-tokenising a page per appended message.
-- [ ] Compacting (once 60.7 s for 1 GB) still has no time budget. A
-      background task the OS stops halfway tries again at its next run, and a
-      phone where the task never gets to open the store itself (always killed,
-      battery saver, iOS that never schedules it) never compacts. Consider a
-      foreground check after, say, 30 days without one.
+- [ ] Compacting (once 60.7 s for 1 GB) still has no time budget. A check is
+      recorded before it starts, so one the OS stops halfway waits a week (or
+      for the store to grow by a quarter). A phone where the background task
+      never gets to open the store itself (always killed, battery saver, iOS
+      that never schedules it) never compacts.
 - [ ] `Db::open` itself still does one-off work before it returns: key and
       message migrations, the snapshot backfill and the `ontology-titles`
       search rebuild. Each runs once per store; the caption covers it.
