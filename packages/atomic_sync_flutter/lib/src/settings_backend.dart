@@ -232,7 +232,10 @@ class AtomicNodeSettings extends ui.AtomicSettingsBackend {
 
   @override
   Future<void> Function()? get signOut => () async {
+        final subject = _identity.subject;
         await _identity.signOut();
+        // The person chose to remove it, so an earlier copy goes too.
+        if (subject != null) await _identity.forget(subject);
         await accountSession?.clear();
       };
 

@@ -314,9 +314,12 @@ says so. Show a signed-out state then, and read nothing: a query without a drive
 searches the whole file, which holds the data of every account. The accounts are
 kept apart by the app, not by encryption: whoever can open the app can switch.
 
-`signOut()` without `keepOnDevice` and `forget(subject)` remove the secret from
-this device. Without a copy of it (`secretOf`) that account's data cannot be
-opened again. The user panel offers all of this.
+`signOut()` without `keepOnDevice` deletes the secret in use, but not a copy that
+was kept before; `forget(subject)` removes that one. Without any copy
+(`secretOf`) that account's data cannot be opened again. The user panel offers
+all of this. An app that signs out through code of its own overrides
+`signOutAndKeep`, `switchAccount` and `createAccount` of `AtomicNodeSettings`
+too, not only `signOut`.
 
 **Whoever has the secret is the agent.** `open` keeps it (see above). `signIn` makes the store work in the drive the
 secret names (`node.drive`, `node.store.drive`).
