@@ -80,16 +80,17 @@ export function toPendingInvite(resource: Resource): PendingInvite | undefined {
   };
 }
 
+/** Resolves to the saved Contacts, in the order of `emails`. */
 export async function savePendingInvites(
   store: Store,
   privateDrive: string,
   target: string,
   emails: string[],
   role: 'read' | 'write',
-): Promise<void> {
+): Promise<string[]> {
   const sentAt = Date.now();
 
-  await Promise.all(
+  return Promise.all(
     emails.map(async email => {
       const contact = await store.newResource({
         parent: privateDrive,
@@ -104,16 +105,18 @@ export async function savePendingInvites(
       });
       await contact.save();
       store.notifyResourceManuallyCreated(contact);
+
+      return contact.subject;
     }),
   );
 }
 
 /** Records that an invite link for `target` was copied. */
-export function savePendingInviteLink(
+export async function savePendingInviteLink(
   store: Store,
   privateDrive: string,
   target: string,
   role: 'read' | 'write',
 ): Promise<void> {
-  return savePendingInvites(store, privateDrive, target, [''], role);
+  await savePendingInvites(store, privateDrive, target, [''], role);
 }
