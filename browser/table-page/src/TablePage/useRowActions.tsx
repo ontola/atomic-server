@@ -6,10 +6,12 @@ import { FaCheck } from 'react-icons/fa6';
 import { ghostButtonStyles } from '@tomic/ui/components/Button';
 import type { TableColumn } from './useTableColumns.js';
 import { useIsUnsavedDraft } from './draftRow.js';
+import { useRowConstraint } from './useColumnConstraint.js';
 import {
   ROW_ACTION_GENERATORS,
   applyRowAction,
   isRowActionComplete,
+  rowActionProblem,
   rowActionKey,
   type RowActionSpec,
 } from './rowActions.js';
@@ -90,6 +92,7 @@ function RowActionCell({
   // internally — so a render-time `get` left the button stuck on its first value
   // while the cell beside it showed the new one.
   const [current] = useValue(row, spec.property);
+  const constraint = useRowConstraint(row.getClasses(), spec.property);
   // Subscribing for the same reason: `row.new` is a mutable field.
   const isDraft = useIsUnsavedDraft(row);
 
@@ -103,9 +106,12 @@ function RowActionCell({
     return <CellBox />;
   }
 
+  // One fewer than the minimum: say so instead of offering it.
+  const problem = rowActionProblem(current, spec, constraint, property);
+
   const run = () => {
     setBusy(true);
-    void applyRowAction(row, spec, property)
+    void applyRowAction(row, spec, property, constraint)
       .then(() => {
         setJustRan(true);
         window.setTimeout(() => setJustRan(false), 800);
@@ -122,7 +128,7 @@ function RowActionCell({
     <CellBox>
       <Button
         type='button'
-        title={spec.label}
+        title={problem ?? spec.label}
         aria-label={spec.label}
         data-kind={spec.kind}
         data-testid={`row-action-${spec.id}`}
@@ -130,7 +136,8 @@ function RowActionCell({
         aria-pressed={
           ROW_ACTION_GENERATORS[spec.kind].isActive ? active : undefined
         }
-        disabled={busy}
+        disabled={busy || !!problem}
+        data-busy={busy || undefined}
         $active={active}
         $confirming={justRan}
         onClick={run}
@@ -172,8 +179,12 @@ const Button = styled.button<{ $active: boolean; $confirming: boolean }>`
         : resourceTheme(p.theme).colors.textLight};
 
   &:disabled {
-    cursor: progress;
+    cursor: not-allowed;
     opacity: 0.6;
+  }
+
+  &[data-busy] {
+    cursor: progress;
   }
 
   &[data-kind='toggle'] {

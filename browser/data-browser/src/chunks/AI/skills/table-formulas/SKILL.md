@@ -70,7 +70,9 @@ slugs like a stored column, the computed one gets `_2`.
 
 Numbers, `+ - * / %`, comparisons `< <= > >= == !=`, `&&`, `||`, `!`, and
 parentheses. Dates and datetimes are read as **milliseconds**; a checkbox is 1
-or 0. A comparison or boolean result is 1 (true) or 0 (false).
+or 0, or empty when nobody ticked it yet. `if` takes a checkbox as its test, and
+empty counts as unticked; next to `&&`, `||` and `!` write `done == 1.0`. A
+comparison or boolean result is 1 (true) or 0 (false).
 
 ## Functions
 

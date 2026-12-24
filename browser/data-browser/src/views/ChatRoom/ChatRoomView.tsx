@@ -569,7 +569,11 @@ export function ChatView({
               onKeyUp={syncCaret}
               onClick={syncCaret}
               onBlur={stopTyping}
-              placeholder={inlineComments ? 'Add a comment' : 'type a message'}
+              placeholder={
+                inlineComments
+                  ? 'Add a comment'
+                  : /* @wc-include */ 'type a message'
+              }
             />
             <SendButton
               title='Send message [enter]'

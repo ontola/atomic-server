@@ -5,6 +5,7 @@ import {
   useArray,
   useCanWrite,
   useProperty,
+  useStore,
   type Resource,
   type Server,
 } from '@tomic/react';
@@ -17,6 +18,7 @@ import type { InternalDialogProps } from '@tomic/resource-ui/components/Dialog/i
 import { Column, Row } from '@tomic/ui/components/Row';
 import InputSwitcher from '@tomic/resource-ui/components/forms/InputSwitcher';
 import { SettingsGroup, SettingsSection } from '@components/Settings';
+import { driveHasServer } from '@helpers/driveData';
 import { Tag } from '@tomic/resource-ui/components/Tag/Tag';
 import { CreateTagRow } from '@tomic/resource-ui/components/Tag/CreateTagRow';
 import { ValueFormAddButton } from '@components/forms/ValueForm/ValueFormAddButton';
@@ -55,6 +57,7 @@ function DriveSettingsBody({
 }: {
   drive: Resource<Server.Drive>;
 }): JSX.Element {
+  const store = useStore();
   const defaultOntologyProp = useProperty(server.properties.defaultOntology);
   const signalingUrlProp = useProperty(server.properties.signalingUrl);
   const canEdit = useCanWrite(drive);
@@ -100,7 +103,8 @@ function DriveSettingsBody({
       <SettingsSection label='Apps' initialState>
         <Column gap='1rem'>
           <PluginList drive={drive} />
-          {canEdit && (
+          {/* An upload is published to the server that hosts the drive. */}
+          {canEdit && driveHasServer(store, drive.subject) && (
             <Suspense fallback={null}>
               <NewPluginButton drive={drive} />
             </Suspense>

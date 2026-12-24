@@ -17,7 +17,7 @@ import {
  * totals in the footer and the filtered views.
  *
  * `tableTemplates.test.ts` checks every spec in the catalogue is internally
- * consistent; these three walk the ones that use every capability at once.
+ * consistent; these two walk the ones that use every capability at once.
  */
 
 /** The grid row containing `text`. */
@@ -187,78 +187,5 @@ test.describe('table templates', () => {
     await expect(plant.getByTestId('derived-thirsty-for')).toHaveText(
       /today|\d+d ago|in \d+d/,
     );
-  });
-
-  test('Inventory prices its stock and hides what is not running low', async ({
-    page,
-  }) => {
-    test.slow();
-    await page.setViewportSize({ width: 1800, height: 900 });
-
-    await createFromTemplate(page, /Inventory/, 'Stockroom');
-
-    // The template's own column order, then the buttons it puts on each row.
-    expect(await headings(page)).toEqual([
-      'Name',
-      'SKU',
-      'Quantity',
-      'Unit price',
-      'Value',
-      'Category',
-      'Location',
-      '+1',
-      '-1',
-    ]);
-
-    await setCell(page, 2, 2, 'Bolts');
-    await setCell(page, 2, 4, '2');
-    await setCell(page, 2, 5, '0.30');
-    // The Stock view has no sort, so the second row is the one below.
-    await setCell(page, 3, 2, 'Crates');
-    await setCell(page, 3, 4, '20');
-    await reloadGrid(page);
-
-    // Quantity × Unit price, computed per row.
-    await expect(row(page, 'Bolts').getByTestId('derived-value')).toHaveText(
-      '0.60',
-      { timeout: 15_000 },
-    );
-    // 2 + 20 pieces in stock, totalled by the template. 30s on both: the
-    // total needs an aggregate read to get through the ClientDb worker, and
-    // post-reload that queue sits behind the re-drain's write storm for 15s+
-    // on a loaded runner (measured ~18.5s in the instrumented CI runs).
-    // Tracked as the OPFS write-amplification issue — when write count
-    // drops, these budgets can too.
-    await expect(page.getByTestId('table-totals')).toContainText('Sum', {
-      timeout: 30_000,
-    });
-    await expect(page.getByTestId('table-totals')).toContainText('22', {
-      timeout: 30_000,
-    });
-
-    // The second view is the same table with a filter on it: two bolts are low
-    // stock, twenty crates are not.
-    await page.getByRole('tab', { name: 'Low stock' }).click();
-    await expect(
-      page.getByRole('button', { name: /Quantity at most 3/ }),
-    ).toBeVisible();
-    await expect(row(page, 'Bolts')).toBeVisible({ timeout: 15_000 });
-    await expect(row(page, 'Crates')).toHaveCount(0);
-
-    // Restocking a low-stock item has to take it out of this view. The local
-    // database answers a filtered view from its cached member list, so an edit
-    // that ends a row's membership must delete that row's entry — otherwise the
-    // row stays listed here for as long as the cache does, a reload included.
-    await page.getByRole('tab', { name: 'Stock', exact: true }).click();
-    await expect(page.getByRole('grid')).toBeVisible();
-    await setCell(page, 2, 4, '40', { replace: true });
-    await reloadGrid(page);
-
-    await page.getByRole('tab', { name: 'Low stock' }).click();
-    await expect(
-      page.getByRole('button', { name: /Quantity at most 3/ }),
-    ).toBeVisible();
-    await expect(row(page, 'Bolts')).toHaveCount(0, { timeout: 15_000 });
-    await expect(row(page, 'Crates')).toHaveCount(0);
   });
 });

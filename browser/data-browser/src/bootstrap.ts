@@ -12,6 +12,8 @@ import forksDefaults from '@repo-lib-defaults/forks.json';
 import i18nDefaults from '@repo-lib-defaults/i18n.json';
 import formsDefaults from '@repo-lib-defaults/forms.json';
 import pluginsDefaults from '@repo-lib-defaults/plugins.json';
+import tasksDefaults from '@repo-lib-defaults/tasks.json';
+import vocabulariesDefaults from '@repo-lib-defaults/vocabularies.json';
 
 /**
  * A bundled entry that holds no content of its own — no class, and no
@@ -116,6 +118,8 @@ export function bootstrap(store: Store): string[] {
     addBootstrapped(aiDefaults);
     addBootstrapped(meetingDefaults);
     addBootstrapped(forksDefaults);
+    addBootstrapped(tasksDefaults);
+    addBootstrapped(vocabulariesDefaults);
     addBootstrapped(i18nDefaults);
     addBootstrapped(formsDefaults);
     addBootstrapped(pluginsDefaults);

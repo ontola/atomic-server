@@ -4977,10 +4977,15 @@ export class Store {
     return ontology;
   }
 
-  /** Subjects in `drive` with this `localId`, from the local database alone. */
-  private async localSubjectsWithLocalId(
+  /**
+   * Subjects in `drive` with this property (and value, if given), from the
+   * local database alone. For a drive no server holds; throws when the database
+   * cannot answer, which is not the same as finding nothing.
+   */
+  public async localDriveSubjects(
     drive: string,
-    localId: string,
+    property?: string,
+    value?: string,
   ): Promise<string[]> {
     // An in-memory Store has no database: the Store itself holds everything.
     if (!this.clientDb && this.inMemory) {
@@ -4990,22 +4995,22 @@ export class Store {
         .filter(
           r =>
             !r.new &&
-            r.get(core.properties.localId) === localId &&
+            (property === undefined ||
+              (value === undefined
+                ? r.get(property) !== undefined
+                : [r.get(property)].flat().includes(value))) &&
             this.normalizeSubject(this.driveOf(r.subject)) === driveKey,
         )
         .map(r => r.subject);
     }
 
-    const local = await this.queryLocalDb({
-      drive,
-      property: core.properties.localId,
-      value: localId,
-      limit: 1000,
-    });
+    // On a page load this can be asked before the database is attached.
+    await this.waitForClientDb();
+    const local = await this.queryLocalDb({ drive, property, value });
 
     if (!local) {
       throw new Error(
-        'Local database unavailable; refusing to infer that nothing has this localId',
+        'Local database unavailable; refusing to infer that the drive holds nothing',
       );
     }
 
@@ -5018,25 +5023,14 @@ export class Store {
     parent: string,
     localId: string,
   ): Promise<Resource | undefined> {
-    let subjects: string[];
-    const local = this.noServer || this.isUnhostedSubject(drive);
-
-    if (local) {
-      // No server holds this drive, so none can answer `/query` for it: the
-      // local database is the authority (the host's, without a server; this
-      // device's, for an unhosted drive). Asking the origin instead reads an
-      // empty answer from a node that does not host the drive, or HTML from
-      // a static app host such as app.atomic.place.
-      subjects = await this.localSubjectsWithLocalId(drive, localId);
-    } else {
-      const { readConnectionSubjects } = await import('./plugin-connection.js');
-      subjects = await readConnectionSubjects(
-        this,
-        drive,
-        core.properties.localId,
-        localId,
-      );
-    }
+    const local = this.noServer || this.isUnhostedDrive(drive);
+    const { readConnectionSubjects } = await import('./plugin-connection.js');
+    const subjects = await readConnectionSubjects(
+      this,
+      drive,
+      core.properties.localId,
+      localId,
+    );
 
     const matches: Resource[] = [];
 
@@ -5722,6 +5716,31 @@ export class Store {
     }
   }
 
+  /**
+   * The local copy that outranks a server's "not found". Until a resource is
+   * read here nothing says its drive is unhosted, so a local read slower than
+   * its deadline, or a database still opening, sends the question to a server
+   * that cannot know the answer. Let that read finish (the worker bounds it)
+   * before believing the server.
+   */
+  private async unhostedCopy(
+    subject: string,
+    error: unknown,
+  ): Promise<Resource | undefined> {
+    if (this.unhostedDrives.size === 0 || !isNotFound(error as Error)) return;
+
+    if (!this.isUnhostedSubject(subject)) {
+      await this.waitForClientDb();
+      await this.reads.local(this.resolveSubject(subject)).catch(() => false);
+    }
+
+    const resource = this.getResolved(subject);
+
+    return resource?.isReady() && this.isUnhostedSubject(subject)
+      ? resource
+      : undefined;
+  }
+
   /** `work`, which reads `subject` from the server, or a rejection when it
    *  takes so long that the local database should be tried. */
   public async withinServerFirstDeadline<T>(
@@ -6121,8 +6140,11 @@ export class Store {
         // A hook may already have installed a loading placeholder. Settle it
         // so concurrent getResource callers receive the failure, not a timeout.
         const pending = this.getResolved(subject);
+        const unsettled = pending && !this.hasRenderableContent(pending);
+        const local = await this.unhostedCopy(subject, error);
+        if (local) return local as Resource<C>;
 
-        if (pending && !this.hasRenderableContent(pending)) {
+        if (unsettled && this.getResolved(subject) === pending) {
           this.failResource(subject, asError(error));
 
           return pending as Resource<C>;
@@ -6210,6 +6232,9 @@ export class Store {
 
         return existing as Resource<C>;
       }
+
+      const local = await this.unhostedCopy(normalizedSubject, resource.error);
+      if (local) return local as Resource<C>;
 
       // Single chokepoint: the JSONADParser already hydrated each
       // resource, so we use the `resource:` ingress on
@@ -7377,19 +7402,11 @@ export class Store {
       resource.error = undefined;
       resource.loading = true;
       this.notify(resource);
-      // On error, flip loading back so the resource isn't permanently
-      // stuck in the loading state — `fetchResourceFromServer`'s own
-      // applyIncoming path handles success.
-      this.fetchResourceFromServer(subject).catch(e => {
-        if (e instanceof RetiredSocketError) return;
-        const r = this.resources.get(subject);
-
-        if (r) {
-          r.loading = false;
-          r.setError(asError(e));
-          this.notify(r);
-        }
-      });
+      // Local first, like any other read. The first socket of a page load
+      // opens while local reads are still running, so "stuck" can mean
+      // "about to be answered here". Asking the server directly put its
+      // "not found" over resources of an unhosted drive that had just loaded.
+      this.fetchResourceWithLocalFallback(subject).catch(() => undefined);
     }
   }
 

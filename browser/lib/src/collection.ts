@@ -1182,8 +1182,12 @@ export class Collection {
       // tables without rows; the server now backfills those snapshots and
       // walks `parent`, so sync brings them. Asking the server about every
       // empty page instead cost a `/query` per table row for its comments.
+      //
+      // An unhosted drive is never asked about: its server answer is empty,
+      // and used to replace the totals this device had worked out.
       if (
         this.store.serverConnected &&
+        !this.hasUnhostedParent() &&
         !this.store.hasCompletedDriveSyncFor(
           this.params.drive ?? this.store.getDrive(),
         ) &&
@@ -1199,10 +1203,7 @@ export class Collection {
     // server-side members by definition — a `/query` can only return
     // empty while leaking local subjects. The local DB result above is
     // authoritative; when it couldn't answer, empty is the truth.
-    if (
-      typeof this.params.value === 'string' &&
-      this.store.isUnhostedSubject(this.params.value)
-    ) {
+    if (this.hasUnhostedParent()) {
       this.setEmptyPage(page);
 
       return;
@@ -1249,6 +1250,13 @@ export class Collection {
               canonicalizeScheme(drive),
         )
     );
+  }
+
+  /** Whether these are the children of something no server hosts. */
+  private hasUnhostedParent(): boolean {
+    const { value } = this.params;
+
+    return typeof value === 'string' && this.store.isUnhostedSubject(value);
   }
 
   /**
@@ -1533,11 +1541,7 @@ export class Collection {
     // deadline (a worker busy with a drive sync's writes) is no answer. An
     // unhosted parent has no server to ask, so it waits as long as it takes.
     const result =
-      this.store.serverConnected &&
-      !(
-        typeof this.params.value === 'string' &&
-        this.store.isUnhostedSubject(this.params.value)
-      )
+      this.store.serverConnected && !this.hasUnhostedParent()
         ? await withDeadline(query, this.store.localReadDeadlineMs(), null)
         : await query;
 
@@ -1598,7 +1602,9 @@ export class Collection {
       // Per-drive on purpose. Asking whether *any* sync had finished meant a
       // synced personal drive vouched for every other drive too, so browsing
       // a drive that was never synced locally showed nothing at all.
-      if (syncedWhenAsked) {
+      //
+      // An unhosted parent never syncs: this device is all there is to ask.
+      if (syncedWhenAsked || this.hasUnhostedParent()) {
         // `fetchPage` races us against `/query`. If the server already
         // populated the page with non-empty data, leave it — server is
         // authoritative for the instant of the query.

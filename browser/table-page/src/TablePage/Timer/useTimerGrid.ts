@@ -4,7 +4,12 @@ import type {
   FramePoint,
   TimerGridHost,
 } from '@tomic/resource-ui/collectionView';
-import { useStore, type AggregateFunction, type Property } from '@tomic/react';
+import {
+  getEffectiveConstraint,
+  useStore,
+  type AggregateFunction,
+  type Property,
+} from '@tomic/react';
 import { usePropertyTitles } from '../helpers/usePropertyTitles.js';
 import {
   computeDerived,
@@ -177,7 +182,12 @@ export function useTimerGrid({
           throw new Error('This row action is unavailable.');
         }
 
-        return applyRowAction(row, spec, property);
+        return applyRowAction(
+          row,
+          spec,
+          property,
+          getEffectiveConstraint(store, row.getClasses(), property.subject),
+        );
       },
       request(command, args, point) {
         const column = columns.find(candidate => candidate.key === args.key);
