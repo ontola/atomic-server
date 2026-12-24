@@ -743,7 +743,7 @@ export function SecretStep({
     void offerSecretToBrowser(username, secret);
   }
 
-  async function handleCopy(event: React.MouseEvent<HTMLElement>) {
+  async function handleCopy(event: React.MouseEvent) {
     if (await writeClipboardText(secret, event.currentTarget)) {
       toast.success('Copied to clipboard');
       onCopy();

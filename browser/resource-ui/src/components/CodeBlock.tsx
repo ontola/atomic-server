@@ -88,7 +88,7 @@ export function CodeBlock({
 /** `near` is an element where the copy starts, so it also works in a dialog. */
 export async function writeClipboardText(
   text: string,
-  near: HTMLElement | null,
+  near: Element | null,
 ): Promise<boolean> {
   if (navigator.clipboard?.writeText) {
     try {
@@ -104,7 +104,7 @@ export async function writeClipboardText(
   return copyWithTextarea(text, near);
 }
 
-function copyWithTextarea(text: string, near: HTMLElement | null): boolean {
+function copyWithTextarea(text: string, near: Element | null): boolean {
   // Everything outside an open modal dialog is inert: a textarea there cannot
   // be selected, and nothing (or an older selection) would be copied.
   const parent = near?.closest('dialog') ?? document.body;
