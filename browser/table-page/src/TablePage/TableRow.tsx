@@ -22,9 +22,9 @@ import { Cell } from '@tomic/resource-ui/chunks/TableEditor/index';
 import { TableCell } from './TableCell.js';
 import type { TableColumn } from './useTableColumns.js';
 import { styled, keyframes } from 'styled-components';
-import { useTableEditorContext } from '@tomic/table';
+import { CursorMode, useTableEditorContext } from '@tomic/table';
 import { FaTriangleExclamation } from 'react-icons/fa6';
-import { useIsUnsavedDraft } from './draftRow.js';
+import { useIsIncompleteDraft, useIsUnsavedDraft } from './draftRow.js';
 import { useMaterializeWhenDeselected } from './useMaterializeWhenDeselected.js';
 import { withRowDefaults } from './rowDefaults.js';
 
@@ -45,7 +45,7 @@ const WarningIcon = styled(FaTriangleExclamation)`
 
 const TableCellMemo = memo(TableCell);
 
-function useMarkings(row: Resource, index: number) {
+function useMarkings(row: Resource, index: number, incomplete = false) {
   const { setMarkings } = useTableEditorContext();
 
   const addMarkings = useEffectEvent(() => {
@@ -70,7 +70,7 @@ function useMarkings(row: Resource, index: number) {
   });
 
   useEffect(() => {
-    if (row.commitError) {
+    if (row.commitError || incomplete) {
       addMarkings();
     }
 
@@ -79,7 +79,7 @@ function useMarkings(row: Resource, index: number) {
     };
 
     // Markings don't need to be updated when the function address changes...
-  }, [row.commitError, index]);
+  }, [row.commitError, incomplete, index]);
 }
 
 export function TableRow({
@@ -200,8 +200,11 @@ export function TableNewRow({
   const resource = useResource(subject, resourceOpts);
 
   const isDraft = useIsUnsavedDraft(resource);
+  const { selectedRow, cursorMode } = useTableEditorContext();
+  const inUse = selectedRow === index && cursorMode === CursorMode.Edit;
 
-  useMarkings(resource, index);
+  // Not saved, so say so once the person leaves the row.
+  useMarkings(resource, index, useIsIncompleteDraft(resource) && !inUse);
   useMaterializeWhenDeselected(resource, index);
 
   // Spawn a fresh trailing placeholder the first time *this* (bottom-most) row

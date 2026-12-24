@@ -45,6 +45,15 @@ member, Reassign, a cancelled invite, and joining a drive no server hosts over
 WebRTC. The mail is tested in atomic-saas. Not covered: a real mail end to end,
 and two people claiming one invite while apart.
 
+The Contacts table. `contactsTable.test.ts` covers making it once, filing new
+invites, moving older ones (all pages, twice, a second table, one that fails,
+Trash and own folders left alone), a trashed table and the pending invite query
+after a move. `useVisibleChildSubjects.test.tsx` and `lists.rs` cover hiding a
+Contact under the drive but not in a folder. `assign-by-email.spec.ts` covers
+the sidebar, More > Contacts, editing, adding and trashing a row and the Share
+dialog, on a hosted personal drive and on one no server hosts. Not covered: two
+real devices making a table at once, and an older server.
+
 Incomplete searches (more documents than one query checks for words in a row).
 `lib/src/search/tests.rs` covers when it is reported, `server/src/tests.rs` to
 whom, `store-search-server.test.ts` and `client-db.native.test.ts` the local

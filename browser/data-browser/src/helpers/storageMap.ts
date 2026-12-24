@@ -1,4 +1,7 @@
-import { HIDDEN_CLASS_LABELS } from './hiddenFromChildLists';
+import {
+  HIDDEN_AT_ROOT_LABELS,
+  HIDDEN_CLASS_LABELS,
+} from './hiddenFromChildLists';
 
 /** One resource's share of a drive, from `GET /drive-usage/breakdown`. */
 export type ResourceUsage = {
@@ -32,13 +35,17 @@ export type StorageNode = {
 function bundleHidden(
   children: StorageNode[],
   classOf: Map<string, string>,
+  isRoot: boolean,
 ): StorageNode[] {
+  const labels = isRoot
+    ? { ...HIDDEN_CLASS_LABELS, ...HIDDEN_AT_ROOT_LABELS }
+    : HIDDEN_CLASS_LABELS;
   const groups = new Map<string, StorageNode[]>();
 
   for (const child of children) {
     const cls = classOf.get(child.subject);
 
-    if (cls && cls in HIDDEN_CLASS_LABELS) {
+    if (cls && cls in labels) {
       groups.set(cls, [...(groups.get(cls) ?? []), child]);
     }
   }
@@ -52,7 +59,7 @@ function bundleHidden(
     members.forEach(m => bundled.add(m));
     out.push({
       subject: `${members[0].subject}#bundle`,
-      name: `${HIDDEN_CLASS_LABELS[cls]} (${members.length})`,
+      name: `${labels[cls]} (${members.length})`,
       kind: members[0].kind,
       ownBytes: members.reduce((n, m) => n + m.ownBytes, 0),
       ownFileBytes: members.reduce((n, m) => n + m.ownFileBytes, 0),
@@ -147,7 +154,7 @@ export function buildStorageTree(
       node.totalFileBytes += child.totalFileBytes;
     }
 
-    node.children = bundleHidden(node.children, classOf);
+    node.children = bundleHidden(node.children, classOf, node === root);
     node.children.sort((a, b) => b.totalBytes - a.totalBytes);
   };
 
