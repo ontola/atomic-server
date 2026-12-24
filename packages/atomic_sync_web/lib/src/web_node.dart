@@ -331,6 +331,8 @@ class _NoPeers implements Peers {
   @override
   Future<String> start() async => _none();
   @override
+  Future<void> stop() async {}
+  @override
   String? get nodeId => null;
   @override
   String? get pairingCode => null;
