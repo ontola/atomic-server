@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_svg/flutter_svg.dart';
 
 import 'models.dart';
+import 'resource_row.dart' show classLabel;
 import 'sidebar_metrics.dart';
 
 /// Two short units keep a running clock readable in a narrow row
@@ -22,10 +23,43 @@ String formatElapsed(int milliseconds) {
 /// it is in; none straight in the drive, as on the web), how far a routine is
 /// and when it is due. The watch leaves the project out (`Item.details` in
 /// flutter/wear).
-List<String> taskDetails(BuildContext context, TaskItem task, {DateTime? now}) {
+List<String> taskDetails(BuildContext context, TaskItem task,
+        {DateTime? now}) =>
+    _details(context, task.parentName, task.progress, task.due, now);
+
+/// What is under a listed resource's title, for [resourceDetailLine]: what My
+/// tasks says of a task and whose it is, else its kind (the place it is in when
+/// the kind has no name here); then its [drive].
+List<String> resourceDetails(
+    BuildContext context, String className, ResourcePicture? about,
+    {String drive = '', DateTime? now}) {
+  final task = about?.task;
+  final parent = about?.parentName ?? '';
+  final kind = classLabel(className);
+  return [
+    if (task != null) ...[
+      ..._details(context, parent, task.progress, task.due, now),
+      task.assignees,
+    ] else
+      kind.isEmpty ? parent : kind,
+    drive,
+  ].where((s) => s.isNotEmpty).toList();
+}
+
+/// [resourceDetails] on one line, null when there is nothing to say.
+Widget? resourceDetailLine(List<String> details, ResourcePicture? about) =>
+    details.isEmpty
+        ? null
+        : taskDetailLine(details,
+            project: about?.task == null ? '' : about!.parentName,
+            // Names and a drive can be long: the project keeps some room.
+            restShare: 0.75);
+
+List<String> _details(BuildContext context, String parentName, String progress,
+    String dueDay, DateTime? now) {
   final t = tOf(context);
   now ??= DateTime.now();
-  final date = DateTime.tryParse(task.due);
+  final date = DateTime.tryParse(dueDay);
   final due = date == null
       ? ''
       : DateUtils.isSameDay(date, now)
@@ -33,14 +67,16 @@ List<String> taskDetails(BuildContext context, TaskItem task, {DateTime? now}) {
           : DateUtils.isSameDay(date, DateUtils.addDaysToDate(now, 1))
               ? t('Tomorrow')
               : MaterialLocalizations.of(context).formatShortMonthDay(date);
-  return [task.parentName, task.progress, due]
+  return [parentName, progress, due]
       .where((s) => s.isNotEmpty)
       .toList();
 }
 
 /// [taskDetails] on one line: `Project tasks · 1/2 · Today`. When it does not
-/// fit, the [project] is cut off and the rest stays.
-Widget taskDetailLine(List<String> details, {required String project}) {
+/// fit, the [project] is cut off and the rest stays, up to [restShare] of the
+/// line.
+Widget taskDetailLine(List<String> details,
+    {required String project, double restShare = 1}) {
   final named = project.isNotEmpty;
   final rest = details.skip(named ? 1 : 0).map((s) => ' · $s').join();
   Text text(String s) =>
@@ -49,7 +85,8 @@ Widget taskDetailLine(List<String> details, {required String project}) {
     builder: (_, box) => Row(children: [
       if (named) Flexible(child: text(project)),
       ConstrainedBox(
-        constraints: BoxConstraints(maxWidth: box.maxWidth),
+        constraints:
+            BoxConstraints(maxWidth: box.maxWidth * (named ? restShare : 1)),
         child: text(named ? rest : details.join(' · ')),
       ),
     ]),

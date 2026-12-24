@@ -20,6 +20,7 @@ msgid "Add practice tasks"
 msgstr ""
 
 #: ../../atomic_chat/lib/src/chats_screen.dart
+#: ../../atomic_chat/lib/src/search_screen.dart
 msgid "Untitled"
 msgstr "Sans titre"
 
@@ -123,6 +124,14 @@ msgstr "Demain"
 #: ../../atomic_chat/lib/src/my_tasks.dart
 msgid "Resume task timer"
 msgstr "Reprendre le minuteur de la tâche"
+
+#: ../../atomic_chat/lib/src/resource_row.dart
+msgid "Done"
+msgstr "Terminé"
+
+#: ../../atomic_chat/lib/src/resource_row.dart
+msgid "Not done"
+msgstr "Non terminé"
 
 #: ../../atomic_embed/lib/src/meeting_call_overlay.dart
 msgid "Expand call"

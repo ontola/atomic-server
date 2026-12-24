@@ -1,5 +1,11 @@
 ## Unreleased
 
+* Search, favorites and the drive picker show a task with its circle
+  (`ResourceRow.taskDone`), and search and the picker its project, progress,
+  due date and assignees (`ResourcePicture.task`, from the `task` of a host
+  row). `classLabel` is empty for an identifier; such a row names its table or
+  folder (`ResourcePicture.parentName`). Recents and hits are read again when
+  search opens and after a result was opened.
 * My tasks on the home shows a task's project before its progress and due date,
   and each row has a button for the web app's Reassign dialog
   (`showResourceMenu(reassign: true)`). A transparent page of

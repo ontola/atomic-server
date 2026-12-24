@@ -1,4 +1,4 @@
-import { FaRegCircle, FaRegCircleCheck } from 'react-icons/fa6';
+import { FaCircleCheck, FaRegCircle } from 'react-icons/fa6';
 import { styled } from 'styled-components';
 import { resourceTheme } from '../theme.js';
 
@@ -19,7 +19,7 @@ export function TaskStateIcon({
       $done={done}
       aria-label={done ? (issue ? 'Closed' : 'Done') : 'Open'}
     >
-      {done ? <FaRegCircleCheck aria-hidden /> : <FaRegCircle aria-hidden />}
+      {done ? <FaCircleCheck aria-hidden /> : <FaRegCircle aria-hidden />}
     </State>
   );
 }

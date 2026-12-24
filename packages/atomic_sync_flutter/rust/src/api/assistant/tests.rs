@@ -195,6 +195,37 @@ async fn opened_resources_are_listed_newest_first() {
 }
 
 #[tokio::test]
+async fn a_task_says_its_state_when_opened_lately_and_when_found() {
+    let drive = shared_drive().await.to_string();
+    let store = db().unwrap();
+    let mut rx = store.subscribe_events();
+    let task = store
+        .create_resource(
+            "atomic:aclassthisdevicelacks",
+            &drive,
+            "Quagga errand",
+            Some(vec![(
+                "https://atomicdata.dev/task/v1/due-date",
+                Value::Date("2026-03-24".into()),
+            )]),
+        )
+        .await
+        .unwrap();
+    pump(&mut rx).await;
+    note_resource_opened(drive.clone(), task.clone());
+
+    let recent = list_recent_resources(drive, 500).await.unwrap();
+    let found = search(None, "quagga".into(), 5, vec![]).await.unwrap();
+    for list in [recent, found] {
+        let list: Vec<Json> = serde_json::from_str(&list).unwrap();
+        let row = list.iter().find(|r| r["subject"] == task.as_str()).unwrap();
+        assert_eq!(row["task"]["done"], false);
+        assert_eq!(row["task"]["due"], "2026-03-24");
+        assert_eq!(row["parent_name"], "");
+    }
+}
+
+#[tokio::test]
 async fn favorites_come_from_the_private_drive_newest_first() {
     let a = new_chat("Fav a").await;
     let b = new_chat("Fav b").await;

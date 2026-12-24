@@ -7,8 +7,8 @@ use super::{
     profiles::{same_agent, short_agent, AgentProfiles},
     recents::{ActivityKind, RecentsIndex},
     rows::{
-        emoji_of, first_class, name_of, picture_fields, resource_row, row_resource, with_icon,
-        DriveCache, AI_CHAT,
+        emoji_of, first_class, name_of, picture_fields, resource_row, row_resource, title_of,
+        with_icon, DriveCache, AI_CHAT,
     },
     LocalWritePusher,
 };
@@ -934,7 +934,7 @@ fn hit_rows(store: &Db, query: &str, hits: impl Iterator<Item = (Subject, f32)>)
                 name
             }
         };
-        let title = name_of(&resource);
+        let title = title_of(&resource);
         let boost = OFTEN_OPENED
             .contains(&class_url.as_str())
             .then(|| name_match_rank(&title, query))
