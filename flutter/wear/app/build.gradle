@@ -3,6 +3,15 @@ plugins {
     id 'org.jetbrains.kotlin.android'
 }
 
+// The upload key of the phone app. Phone and watch share data only when both apps
+// have the same application ID and signature.
+def phoneAndroid = rootProject.file('../android')
+def keystoreProperties = new Properties()
+def keystorePropertiesFile = new File(phoneAndroid, 'key.properties')
+if (keystorePropertiesFile.exists()) {
+    keystorePropertiesFile.withInputStream { keystoreProperties.load(it) }
+}
+
 android {
     namespace 'io.ontola.atomic.wear'
     compileSdk 36
@@ -10,14 +19,38 @@ android {
         applicationId 'io.ontola.atomic'
         minSdk 30
         targetSdk 36
-        versionCode 5
-        versionName '0.5'
+        versionCode((project.findProperty('atomic.wearVersionCode') ?: '5').toInteger())
+        versionName project.findProperty('atomic.wearVersionName') ?: '0.5'
         resValue 'string', 'phone_app_name', 'atomic.place'
     }
+    signingConfigs {
+        release {
+            if (keystorePropertiesFile.exists()) {
+                // A relative path counts from android/app, as in the phone build.
+                storeFile new File(phoneAndroid, 'app').toPath().resolve(keystoreProperties['storeFile']).normalize().toFile()
+                storePassword keystoreProperties['storePassword']
+                keyAlias keystoreProperties['keyAlias']
+                keyPassword keystoreProperties['keyPassword']
+            }
+        }
+    }
+    // As in the phone app (../android/app/build.gradle): only a build signed
+    // with the Play upload key is `io.ontola.atomic`.
     buildTypes {
         debug {
             applicationIdSuffix '.debug'
             resValue 'string', 'phone_app_name', 'atomic.place (debug)'
+        }
+        release {
+            if (keystorePropertiesFile.exists()) {
+                signingConfig signingConfigs.release
+            } else if (project.hasProperty('atomic.storeRelease')) {
+                throw new GradleException('A store build needs android/key.properties (see android/PLAY.md)')
+            } else {
+                applicationIdSuffix '.debug'
+                resValue 'string', 'phone_app_name', 'atomic.place (debug)'
+                signingConfig signingConfigs.debug
+            }
         }
     }
     testOptions {

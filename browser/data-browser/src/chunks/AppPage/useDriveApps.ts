@@ -161,6 +161,7 @@ export function useDriveApps(drive: string | undefined): DriveApps {
       const members = await new CollectionBuilder(store)
         .setProperty(core.properties.isA)
         .setValue(appClass)
+        .setDrive(drive)
         .setPageSize(100)
         .build()
         .getAllMembers();

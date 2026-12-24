@@ -3,6 +3,7 @@
 //! per row.
 
 use super::{
+    blocked::BlockList,
     own_profile::own_profile,
     profiles::{same_agent, short_agent, AgentProfiles},
     recents::{ActivityKind, RecentsIndex},
@@ -201,8 +202,9 @@ pub async fn agent_name(store: &Db, profiles: &AgentProfiles, agent: &str) -> Op
 /// What other agents changed lately in the person's drives, newest first, by
 /// whom; `drive` keeps one drive's. This device's own agent's changes are
 /// left out (they are in Recents), in any spelling of its subject, and so are
-/// changes nobody can be named for (see [`super::recents`]). Read from the
-/// recents index, which the store's change events keep.
+/// changes nobody can be named for (see [`super::recents`]) or by someone this
+/// person blocked. Read from the recents index, which the store's change
+/// events keep.
 pub async fn list_activity(
     store: &Db,
     recents: &RecentsIndex,
@@ -214,14 +216,14 @@ pub async fn list_activity(
 }
 
 /// The feed's entries in paging order (newest first, ties by subject): those
-/// after `before` (an entry's `(at, subject)`), at most `limit`.
+/// after `before` (an entry's `(at, subject)`), at most `limit`, without those
+/// by an agent that is `hidden`.
 fn activity_entries(
     recents: &RecentsIndex,
-    own: Option<&str>,
+    hidden: &impl Fn(&str) -> bool,
     drive: Option<&str>,
     before: Option<(i64, &str)>,
     limit: usize,
-    include_own: bool,
     unattributed: bool,
 ) -> Vec<super::recents::Activity> {
     let mut entries: Vec<_> = recents
@@ -231,7 +233,7 @@ fn activity_entries(
             let Some(actor) = a.actor.as_deref() else {
                 return unattributed;
             };
-            if !include_own && own.is_some_and(|own| same_agent(own, actor)) {
+            if hidden(actor) {
                 return false;
             }
             drive.is_none_or(|d| drive_key(&a.drive) == d)
@@ -290,27 +292,16 @@ async fn list_activity_rows(
         .get_default_agent()
         .ok()
         .map(|a| a.subject.to_string());
+    let blocked = BlockList::read(store).await;
+    let hidden = |actor: &str| {
+        blocked.contains(actor)
+            || (!include_own && own.as_deref().is_some_and(|own| same_agent(own, actor)))
+    };
     let drive = drive.map(drive_key);
     // The window this page covers, with the entries nobody is named for yet.
-    let window = activity_entries(
-        recents,
-        own.as_deref(),
-        drive.as_deref(),
-        before,
-        limit,
-        include_own,
-        true,
-    );
+    let window = activity_entries(recents, &hidden, drive.as_deref(), before, limit, true);
     refine_with_server(recents, profiles, window).await;
-    let entries = activity_entries(
-        recents,
-        own.as_deref(),
-        drive.as_deref(),
-        before,
-        limit,
-        include_own,
-        false,
-    );
+    let entries = activity_entries(recents, &hidden, drive.as_deref(), before, limit, false);
 
     let mut names: HashMap<String, Option<String>> = Default::default();
     for a in &entries {
@@ -1656,6 +1647,35 @@ mod tests {
             9_000
         );
         assert_eq!(fetcher.calls.load(std::sync::atomic::Ordering::SeqCst), 1);
+    }
+
+    #[tokio::test]
+    async fn the_feed_leaves_out_what_a_blocked_person_did() {
+        let d = Device::new().await;
+        let agents = ["Bob", "Carol"].map(|n| {
+            let agent = crate::agents::Agent::new(Some(n)).unwrap();
+            agent.subject.to_string()
+        });
+        for (i, actor) in agents.iter().enumerate() {
+            d.recents.record_for_test(super::super::recents::Activity {
+                subject: format!("https://example.test/{i}"),
+                drive: d.drive.clone(),
+                kind: ActivityKind::Created,
+                at: 1_000,
+                actor: Some(actor.clone()),
+                name: String::new(),
+                class_name: "Folder".into(),
+                class_url: String::new(),
+                checked: true,
+            });
+        }
+        super::super::blocked::block_person(&d.node, &NoPush, &agents[0], 1)
+            .await
+            .unwrap();
+        let none = AgentProfiles::none();
+        let rows = list_activity(&d.store, &d.recents, &none, None, 50).await;
+        let actors: Vec<_> = rows.iter().map(|r| r.actor_subject.as_str()).collect();
+        assert_eq!(actors, [agents[1].as_str()]);
     }
 
     #[tokio::test]

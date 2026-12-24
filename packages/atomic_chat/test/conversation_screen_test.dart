@@ -10,6 +10,7 @@ const _minute = 60 * 1000;
 ConversationMessage _msg(String id, String who, String text, int at,
         {bool mine = false}) =>
     (
+      blocked: false,
       id: id,
       author: 'did:ad:agent:$who',
       authorName: who,
@@ -147,6 +148,7 @@ void main() {
   testWidgets('a message that cannot be opened says so', (tester) async {
     final api = _ConversationApi([
       (
+        blocked: false,
         id: '1',
         author: 'did:ad:agent:alice',
         authorName: 'alice',
@@ -258,7 +260,8 @@ void main() {
         title: 'Alice',
         classUrl: classUrl);
 
-    await tester.pumpWidget(_app(open('https://atomicdata.dev/classes/Conversation')));
+    await tester
+        .pumpWidget(_app(open('https://atomicdata.dev/classes/Conversation')));
     await tester.pumpAndSettle();
     expect(find.byType(ConversationScreen), findsOneWidget);
     expect(find.byType(ResourceView), findsNothing);
@@ -270,7 +273,8 @@ void main() {
       expect(find.byType(ConversationScreen), findsNothing, reason: other);
     }
 
-    await tester.pumpWidget(_app(open('https://atomicdata.dev/classes/Document')));
+    await tester
+        .pumpWidget(_app(open('https://atomicdata.dev/classes/Document')));
     await tester.pumpAndSettle();
     expect(find.byType(ResourceView), findsOneWidget);
     expect(find.byType(ConversationScreen), findsNothing);

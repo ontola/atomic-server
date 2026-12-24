@@ -102,7 +102,7 @@ The Connect dialog in the app shows **Connected** as soon as the agent makes its
 
 ## Revoke
 
-Open **Account → Connected apps** in the app and choose **Revoke** next to the agent.
+Open **Settings → Security → Apps and keys** in the app and choose **Revoke** next to the agent.
 That takes it off every drive it could reach, at once.
 
 ## What an agent can do
