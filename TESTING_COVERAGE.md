@@ -54,6 +54,12 @@ and when to offer creation actions.
 Partial task lists. `my-tasks.spec.ts` simulates a timeout on one of two
 drives, checks the drive name and recovery advice, and retries on a narrow
 screen without losing the other drive’s tasks. It also checks the sidebar.
+`desktop-cloud-drive.spec.ts` checks All drives in the desktop app: a drive on
+no reachable node is named instead of an empty list, a drive opened from a
+Cloud Server is asked there with signed queries, and the tasks of a restored
+drive appear without Retry. `useMyTasks.test.ts` covers routing and recovery.
+Gap: after a restart the desktop app no longer knows which server keeps a
+drive, so its tasks are missing until the drive is opened again.
 `useAssignedTasks.test.ts` covers partial failures, safe error messages and
 local or hosted retries for individual tasks. `useMyTasks.test.ts` checks
 failed reads across agent spellings, selective retries and scope changes.
