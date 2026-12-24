@@ -784,38 +784,52 @@ void main() {
       expect(find.text('Pixel'), findsOneWidget);
     });
 
-    testWidgets('the Background activity row says what runs', (tester) async {
-      tester.view.physicalSize = const Size(800, 1400);
+    testWidgets('the Background activity row shows only what no drive shows',
+        (tester) async {
+      tester.view.physicalSize = const Size(390, 2000);
       tester.view.devicePixelRatio = 1;
       addTearDown(tester.view.reset);
       var state = BackgroundState.idle;
       BackgroundActivity.instance.hostPoller = () => state;
       addTearDown(() => BackgroundActivity.instance.hostPoller = null);
+      final row = find.byKey(const Key('background-activity-row'));
+      Future<void> poll([int seconds = 1]) async {
+        await tester.pump(Duration(seconds: seconds));
+        await tester.pump();
+      }
+
       await tester.pumpWidget(_app(SyncScreen(
         backend: full(),
         loadAccount: (_) async => null,
       )));
       await tester.pumpAndSettle();
-      expect(find.text('Background activity'), findsOneWidget);
-      expect(find.text('Idle'), findsOneWidget);
+      expect(row, findsNothing);
 
-      state = const BackgroundState(total: 2, byKind: {'drives': 2});
-      await tester.pump(const Duration(seconds: 1));
-      await tester.pump();
-      expect(find.text('Syncing drives \u00b7 2 tasks'), findsOneWidget);
+      // A moment of work does not move the page; work that lasts shows.
+      state = const BackgroundState(total: 1, byKind: {'pictures': 1});
+      await poll();
+      expect(row, findsNothing);
+      await poll(2);
+      expect(find.text('Loading pictures'), findsOneWidget);
 
-      state = const BackgroundState(lastError: 'Sync timed out');
-      await tester.pump(const Duration(seconds: 1));
-      await tester.pump();
-      expect(find.text('Sync timed out'), findsOneWidget);
+      state = const BackgroundState(total: 2, byKind: {
+        'drives': 2
+      }, drives: [
+        shared.DriveSyncStatus(
+            drive: 'did:ad:a',
+            state: shared.DriveSyncState.syncing,
+            otherSide: 'MacBook'),
+      ]);
+      await poll();
+      expect(row, findsNothing);
+      expect(find.text('Syncing with MacBook'), findsOneWidget);
 
       // Why edits wait says what to do at its end: it wraps, never cut off.
       const why = '3 changes are waiting for https://home.example.org. '
           'Switch to that server to send your changes.';
-      tester.view.physicalSize = const Size(390, 1400);
       state = const BackgroundState(lastError: why);
-      await tester.pump(const Duration(seconds: 1));
-      await tester.pump();
+      await poll();
+      expect(find.text('Sync problem'), findsOneWidget);
       expect(
           tester
               .renderObject<RenderParagraph>(find.descendant(
@@ -826,7 +840,8 @@ void main() {
 
       // The activity is shared with the tests after this one.
       state = BackgroundState.idle;
-      await tester.pump(const Duration(seconds: 1));
+      await poll();
+      expect(row, findsNothing);
     });
 
     testWidgets('the device id copies on tap', (tester) async {

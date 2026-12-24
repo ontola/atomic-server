@@ -14,7 +14,7 @@
 //! immediately after `AUTH_OK` — see `encode_hello` / `decode_hello` in
 //! [`super::protocol`].
 
-use crate::{agents::ForAgent, Db, Storelike};
+use crate::{agents::ForAgent, host::drive_sync, Db, Storelike};
 use iroh::{protocol::Router, Endpoint, EndpointId as NodeId, Watcher};
 use std::sync::OnceLock;
 use tokio::io::AsyncReadExt;
@@ -862,6 +862,7 @@ fn remove_live_peer_inner(peer_id: &str, generation: Option<u64>, notify: bool) 
     };
     if let Some(peer) = removed {
         drop(peer);
+        drive_sync::link_closed(&key);
         tracing::info!("[live] removed peer {}", &key[..key.len().min(12)]);
         if notify {
             push_event(&key, 0, "disconnected");
@@ -2238,6 +2239,7 @@ fn register_live_peer(
             }
             apply_live_subscription(&read_peer_id, generation, &output);
             let responses = output.frames;
+            drive_sync::note_push(&read_peer_id, &buf, &responses);
             for response in responses {
                 if tx_for_read.send(frame_with_len(&response)).await.is_err() {
                     tracing::warn!(
@@ -2514,6 +2516,8 @@ pub async fn sync_drive_with_peer_using_outcome(
             );
         }
     };
+    // Dropped before `done`, also by a caller's timeout: a failed attempt.
+    let progress = drive_sync::begin(drive, drive_sync::Party::device(&remote_key));
     let connected =
         tokio::time::timeout(CONNECT_TIMEOUT, endpoint.connect(dial, ATOMIC_ALPN)).await;
     drop(attempt);
@@ -2538,6 +2542,7 @@ pub async fn sync_drive_with_peer_using_outcome(
         }
     };
 
+    progress.connected();
     tracing::info!("[sync] connected! Opening bi stream...");
 
     let (mut send, mut recv) = conn.open_bi().await.map_err(|e| {
@@ -2769,6 +2774,7 @@ pub async fn sync_drive_with_peer_using_outcome(
                         diff.pull.len(),
                         diff.remove.len()
                     );
+                    progress.expect(diff.push.len());
                     for subject in &diff.remove {
                         // Dial side: we chose this peer, so a remove targeting
                         // THE drive we dialed it for is honored even when the
@@ -2830,6 +2836,7 @@ pub async fn sync_drive_with_peer_using_outcome(
                         .await
                         .map_err(|rejected| format!("Dropped incoming SYNC_PUSH: {rejected}"))?;
                 total_imported += count;
+                progress.received(push.entries.len());
                 if trust_owned {
                     for request in blob_requests {
                         write_frame(&mut send, &request).await.map_err(io_err)?;
@@ -3033,6 +3040,7 @@ pub async fn sync_drive_with_peer_using_outcome(
         }
     }
 
+    progress.done();
     // The exchange completed and this is a real peer we hold a drive with —
     // stamp it so the UI can show when we last synced, and remember where it
     // lives now (relay + direct addrs) so the next dial skips discovery.
@@ -3578,6 +3586,7 @@ async fn handle_stream(
     // What the dialer listed in its HELLO, which precedes its SYNC. A dialer
     // that sends none predates the rename and is answered in `did:ad:`.
     let mut peer_caps: Vec<String> = Vec::new();
+    let mut progress: Option<drive_sync::Run> = None;
 
     while let Ok(n) = recv.read_u32().await {
         let len = n as usize;
@@ -3745,8 +3754,14 @@ async fn handle_stream(
             r.first() == Some(&tag::SYNC_DIFF)
                 && protocol::decode_sync_diff(&r[1..]).is_some_and(|diff| diff.pull.is_empty())
         });
+        if tag == tag::SYNC {
+            let name = peer_display_name.as_deref();
+            progress = drive_sync::serve(bound_drive.as_ref(), &remote_key, name, &responses);
+        }
+        drive_sync::note_push(&remote_key, &buf, &responses);
         for response in responses {
             if let Err(e) = write_frame(&mut send, &response).await {
+                progress = None;
                 tracing::warn!(
                     "[accept] failed to write response to {}: {e}",
                     &remote_key[..remote_key.len().min(12)]
@@ -3786,6 +3801,11 @@ async fn handle_stream(
                 "[accept] sync complete, transitioning to live mode with {}",
                 &remote_key[..remote_key.len().min(12)]
             );
+            match progress.take() {
+                Some(run) if no_pushback => run.done(),
+                Some(run) => run.leave_to_the_link(),
+                None => {}
+            }
             // Never introduce an unknown peer by recording an incoming sync.
             mark_known_peer_synced(&store, &remote_key, None, Some(imported as u32));
             // The AUTH-bound drive was compared with this decoded SYNC or

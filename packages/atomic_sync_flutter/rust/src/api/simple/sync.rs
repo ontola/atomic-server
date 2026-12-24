@@ -759,6 +759,7 @@ pub(crate) async fn follow_listed_drives_if_missing(store: atomic_lib::Db) {
         .iter()
         .filter(|d| !same_drive(&d.subject, &home) && !store.has_resource_locally(&d.subject))
         .count();
+    atomic_lib::host::drive_sync::set_missing(missing_drives(&store, &drives));
     log_check_once(format!(
         "[home] check: home {home}, {} drives listed, {missing} missing here: {:?}",
         drives.len(),
@@ -819,6 +820,18 @@ pub(crate) async fn follow_listed_drives_if_missing(store: atomic_lib::Db) {
     if !unreachable.is_empty() {
         retry_missing_soon();
     }
+}
+
+/// The listed drives that are not here, for their status line. A drive with a
+/// web address is on its own server and never fetched.
+fn missing_drives(store: &Db, listed: &[atomic_lib::db::DriveInfo]) -> Vec<String> {
+    let absent = |d: &&str| !d.starts_with("http") && !store.has_resource_locally(d);
+    listed
+        .iter()
+        .map(|d| d.subject.as_str())
+        .filter(absent)
+        .map(str::to_string)
+        .collect()
 }
 
 /// A device did not answer in time (asleep, or the link was being rebuilt):
