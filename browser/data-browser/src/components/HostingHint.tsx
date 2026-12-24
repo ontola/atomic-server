@@ -74,7 +74,7 @@ export function HostingHint({
       'Get a Cloud Server',
     ],
     'invited-people': [
-      'People you invite can open this drive only while one of your devices has it open.',
+      'People you invite can open this drive only while one of your devices has Atomic open.',
       'Keep it online with a Cloud Server',
     ],
   };

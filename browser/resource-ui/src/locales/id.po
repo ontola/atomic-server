@@ -17792,8 +17792,8 @@ msgid "Could not prepare your personal drive."
 msgstr "Tidak dapat menyiapkan drive pribadi Anda."
 
 #: ../data-browser/src/components/HostingHint.tsx
-msgid "People you invite can open this drive only while one of your devices has it open."
-msgstr "Orang yang Anda undang hanya dapat membuka drive ini selama salah satu perangkat Anda membukanya."
+msgid "People you invite can open this drive only while one of your devices has Atomic open."
+msgstr "Orang yang Anda undang hanya dapat membuka drive ini selama Atomic terbuka di salah satu perangkat Anda."
 
 #: ../data-browser/src/components/HostingHint.tsx
 msgid "Keep it online with a Cloud Server"

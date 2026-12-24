@@ -17805,8 +17805,8 @@ msgid "Could not prepare your personal drive."
 msgstr "Kan je persoonlijke schijf niet klaarzetten."
 
 #: ../data-browser/src/components/HostingHint.tsx
-msgid "People you invite can open this drive only while one of your devices has it open."
-msgstr "Mensen die je uitnodigt, kunnen deze drive alleen openen zolang een van je apparaten hem open heeft staan."
+msgid "People you invite can open this drive only while one of your devices has Atomic open."
+msgstr "Mensen die je uitnodigt, kunnen deze drive alleen openen zolang Atomic op een van je apparaten open staat."
 
 #: ../data-browser/src/components/HostingHint.tsx
 msgid "Keep it online with a Cloud Server"

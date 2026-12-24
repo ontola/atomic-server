@@ -17802,8 +17802,8 @@ msgid "Could not prepare your personal drive."
 msgstr "Dein persönliches Laufwerk konnte nicht vorbereitet werden."
 
 #: ../data-browser/src/components/HostingHint.tsx
-msgid "People you invite can open this drive only while one of your devices has it open."
-msgstr "Personen, die du einlädst, können dieses Laufwerk nur öffnen, solange es auf einem deiner Geräte geöffnet ist."
+msgid "People you invite can open this drive only while one of your devices has Atomic open."
+msgstr "Personen, die du einlädst, können dieses Laufwerk nur öffnen, solange Atomic auf einem deiner Geräte geöffnet ist."
 
 #: ../data-browser/src/components/HostingHint.tsx
 msgid "Keep it online with a Cloud Server"
