@@ -18533,3 +18533,21 @@ msgstr "- Assignments with your name on them are also in **My tasks**, in the me
 #: ../data-browser/src/chunks/Templates/starters/team.ts
 msgid "What is assigned to you is also in **My tasks**, in the menu (☰)."
 msgstr "What is assigned to you is also in **My tasks**, in the menu (☰)."
+
+#: ../data-browser/src/components/SideBar/AccountMenu.tsx
+msgid "Could not open Contacts"
+msgstr "Could not open Contacts"
+
+#: ../data-browser/src/components/SideBar/AccountMenu.tsx
+msgid "Contacts"
+msgstr "Contacts"
+
+#: ../data-browser/src/components/SideBar/AccountMenu.tsx
+msgid "People you invited by email"
+msgstr "People you invited by email"
+
+#: ../table-page/src/TablePage/helpers/useHandlePaste.ts
+msgid "# row misses a required value and was left out."
+msgid_plural "# rows miss a required value and were left out."
+msgstr[0] "# row misses a required value and was left out."
+msgstr[1] "# rows miss a required value and were left out."

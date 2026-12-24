@@ -17,6 +17,7 @@ import {
   LuInfo,
   LuMessageSquare,
   LuTrash2,
+  LuUsers,
 } from 'react-icons/lu';
 import {
   core,
@@ -33,11 +34,16 @@ import { toast } from 'react-hot-toast';
 import { useSettings } from '../../helpers/AppSettings';
 import { constructOpenURL } from '../../helpers/navigation';
 import { getOrCreateTrashFolder } from '../../helpers/standardLocations';
+import {
+  getOrCreateContactsTable,
+  moveLooseContacts,
+} from '../../helpers/contactsTable';
 import { paths } from '../../routes/paths';
 import { Panel, panelTitle } from './usePanelList';
 import { panelIcons } from './panelIcons';
 import { NotificationCount } from './NotificationsPanel';
 import { useNavigateWithTransition } from '../../hooks/useNavigateWithTransition';
+import { usePrivateDrive } from '../../hooks/usePrivateDrive';
 import { useHasManagedAccount } from '../../hooks/useHasManagedAccount';
 import { useIsLinkedToAccount } from '../../hooks/useIsLinkedToAccount';
 import { fallbackAccountName } from './accountRowName';
@@ -48,6 +54,7 @@ import {
   type DropdownItem,
 } from '@tomic/resource-ui/components/Dropdown/index';
 import type { DropdownTriggerProps } from '@tomic/ui/components/Dropdown/DropdownTrigger';
+import { layerClosed } from '@tomic/resource-ui/hooks/useBackToClose';
 import { IconButton } from '@tomic/ui/components/IconButton/IconButton';
 import { ResourceGlyph } from '../ResourceGlyph';
 import { useCombineRefs } from '@tomic/ui/hooks/useCombineRefs';
@@ -99,6 +106,7 @@ export function AccountMenu({
     dataBrowser.properties.trashFolder,
   );
   const agentCanWrite = useCanWrite(driveResource);
+  const { privateDrive } = usePrivateDrive();
 
   // "Give feedback" in the More menu opens this menu's feedback dialog.
   // Error pages and dialogs have their own FeedbackButton and don't listen.
@@ -130,6 +138,25 @@ export function AccountMenu({
     }
   };
 
+  // Your own contacts, so in your private drive, whichever drive is open.
+  const goToContacts = async (home: string) => {
+    try {
+      const [table] = await Promise.all([
+        getOrCreateContactsTable(store, home),
+        layerClosed(),
+      ]);
+
+      // Just made, but not by the person: don't ask them to name it.
+      store.consumeRecentlyCreated(table);
+      navigate(constructOpenURL(table));
+      onItemClick();
+      // Not waited for: rows appear in the open table as they move.
+      await moveLooseContacts(store, home, table);
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : 'Could not open Contacts');
+    }
+  };
+
   // A warning icon leads to the banner that explains it.
   const goToSync = () => {
     if (hasSyncWarning(syncStatus)) {
@@ -157,6 +184,17 @@ export function AccountMenu({
       };
     }),
     ...(hiddenPanels.length ? [DIVIDER] : []),
+    ...(privateDrive
+      ? [
+          {
+            id: 'contacts',
+            label: 'Contacts',
+            icon: <LuUsers />,
+            helper: 'People you invited by email',
+            onClick: () => goToContacts(privateDrive),
+          },
+        ]
+      : []),
     ...(showTrash
       ? [
           {

@@ -1132,6 +1132,15 @@ export const TableResource: React.FC<TableResourceProps> = ({
         return false;
       }
 
+      // The server refuses an empty row of a class that requires a value (a
+      // Contact's address). The trailing row waits until it is filled in.
+      const rowDefaults = withRowDefaults(resource, {});
+      const required = tableClass.getSubjects(core.properties.requires);
+
+      if (required.some(property => rowDefaults[property] === undefined)) {
+        return false;
+      }
+
       if (index >= memberCount) {
         const sessionIdx = index - memberCount;
 
@@ -1185,8 +1194,8 @@ export const TableResource: React.FC<TableResourceProps> = ({
           }),
         });
 
-        // Table classes only `recommend` their columns, so an empty row is
-        // valid to persist right away.
+        // Nothing is required (checked above), so an empty row is valid to
+        // persist right away.
         await row.save({ localFirst: true });
         store.notifyResourceManuallyCreated(row);
         incrementMemberCount();
@@ -1212,8 +1221,8 @@ export const TableResource: React.FC<TableResourceProps> = ({
       withSessionRow,
       collection,
       store,
-      resource.subject,
-      tableClass.subject,
+      resource,
+      tableClass,
       incrementMemberCount,
     ],
   );

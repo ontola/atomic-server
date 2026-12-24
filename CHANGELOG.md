@@ -7,6 +7,8 @@ See [STATUS.md](server/STATUS.md) to learn more about which features will remain
 
 ## UNRELEASED
 
+- People you invite by email are kept in one **Contacts** table in your private drive, instead of loose in the sidebar. A new property, `https://atomicdata.dev/properties/contactsTable`, on the drive points to it. See the [browser changelog](browser/CHANGELOG.md).
+
 - Notifications: mail and push use the addresses in the Inbox of your private drive. If you set an address in an Inbox in another drive, set it once more in your private drive; notifications in the app keep arriving.
 
 - Making a new drive asks where to keep it: on this device, or on one of your servers. It starts with your last choice, not with the server of the drive you have open. With one possible place it is made at once, as before. Cloud Server is in the list where your account service sells it: the drive is made on this device and its Sync page opens, where you decide whether to turn it on. Nothing starts and nothing is paid before that. The Flutter app offers your servers too, and says so when a server does not take the drive.

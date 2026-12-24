@@ -64,7 +64,9 @@ async function setup(constraint: object, datatype = Datatype.RESOURCEARRAY) {
   const rows: Resource[] = [];
   const save = vi.fn().mockResolvedValue('persisted');
   vi.spyOn(store, 'newResource').mockImplementation(async () => {
-    const row = await add(`${base}/row${rows.length}`, {});
+    const row = await add(`${base}/row${rows.length}`, {
+      [core.properties.isA]: [tableClass.subject],
+    });
     vi.spyOn(row, 'save').mockImplementation(save);
     rows.push(row);
 
@@ -107,7 +109,7 @@ async function setup(constraint: object, datatype = Datatype.RESOURCEARRAY) {
 
   const failNextSave = () => save.mockRejectedValueOnce(new Error('queued'));
 
-  return { crop, paste, failNextSave };
+  return { crop, paste, failNextSave, save, tableClass };
 }
 
 const roots = `${base}/roots`;
@@ -193,5 +195,24 @@ it('says once how many values did not fit the range, and pastes the others', asy
   ]);
   expect(toast.error).toHaveBeenCalledExactlyOnceWith(
     '2 values are outside the range of their column and were left out.',
+  );
+});
+
+it('saves a row of a class with required values once it has them', async () => {
+  const { crop, paste, save, tableClass } = await setup(options);
+  await tableClass.set(
+    core.properties.requires,
+    [core.properties.name, crop.subject],
+    false,
+  );
+  await paste(crop, [
+    ['A', 'Root crops'],
+    ['B', ''],
+  ]);
+
+  // The server refuses a first save that lacks a required value.
+  expect(save).toHaveBeenCalledTimes(1);
+  expect(toast.error).toHaveBeenCalledExactlyOnceWith(
+    '1 row misses a required value and was left out.',
   );
 });

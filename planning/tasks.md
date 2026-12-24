@@ -78,7 +78,8 @@ project-management module.
     marks an open invite. `id` is a hash of the token's signature, so anyone
     who reads the task can neither join with it nor see who was invited. The
     address is a Contact in the inviter's private drive, which only the
-    inviter's app opens. For a task in that same drive no address is stored,
+    inviter's app opens. It is a row of that drive's Contacts table (More >
+    Contacts, `helpers/contactsTable.ts`). For a task in that same drive no address is stored,
     because people the drive is shared with could read it, so the inviter also
     sees just "Invited". The property is not copied with a task, not restored
     from an old version and not merged from a fork.
