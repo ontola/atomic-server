@@ -23,6 +23,7 @@ import { AppFrame } from './AppFrame';
 
 const DRIVE_PROP = 'https://atomicdata.dev/properties/drive';
 const GENESIS = 'https://atomicdata.dev/properties/genesis';
+const LAST_COMMIT = 'https://atomicdata.dev/properties/lastCommit';
 const PUBLIC_AGENT = 'https://atomicdata.dev/agents/publicAgent';
 
 const bridges = vi.hoisted(() => {
@@ -31,13 +32,19 @@ const bridges = vi.hoisted(() => {
   globalThis.Uint8Array = Object.getPrototypeOf(Buffer.prototype)
     .constructor as typeof Uint8Array;
 
-  return { started: 0 };
+  return {
+    started: 0,
+    sourceRead: false,
+    source: '',
+    ready: undefined as (() => void) | undefined,
+  };
 });
 
 vi.mock('@helpers/extensions/FrameBridge', () => ({
   FrameBridge: class {
-    public constructor() {
+    public constructor(...args: unknown[]) {
       bridges.started += 1;
+      bridges.ready = args[4] as () => void;
     }
     public setStyle() {}
     public close() {}
@@ -47,6 +54,11 @@ vi.mock('@helpers/extensions/FrameBridge', () => ({
 vi.mock('@tomic/lib', async importOriginal => ({
   ...(await importOriginal<typeof import('@tomic/lib')>()),
   readSchema: async () => ({ properties: { entrypoint: 'urn:entrypoint' } }),
+  appSourceOf: async () => {
+    bridges.sourceRead = true;
+
+    return bridges.source;
+  },
 }));
 
 interface Person {
@@ -119,6 +131,8 @@ const fetched: string[] = [];
 
 beforeEach(async () => {
   bridges.started = 0;
+  bridges.sourceRead = false;
+  bridges.source = 'export function view() {}';
   fetched.length = 0;
   localStorage.clear();
   store = new Store({ serverUrl: 'http://localhost:9883' });
@@ -202,13 +216,17 @@ function expectAsks() {
   expect(button()).toBeDefined();
   expect(frame()).toBeNull();
   expect(fetched).toEqual([]);
+  expect(bridges.sourceRead).toBe(false);
   expect(bridges.started).toBe(0);
 }
 
 function expectRuns() {
   expect(button()).toBeUndefined();
-  expect(frame()?.getAttribute('src')).toContain('/plugin-ui?');
-  expect(fetched).toContain('/plugin-view-token');
+  // From the source on this device, not downloaded from the server again.
+  expect(frame()?.getAttribute('src')).toBeTruthy();
+  expect(frame()?.getAttribute('src')).not.toContain('/plugin-ui');
+  expect(bridges.sourceRead).toBe(true);
+  expect(fetched).not.toContain('/plugin-view-token');
   expect(bridges.started).toBeGreaterThan(0);
 }
 
@@ -456,4 +474,56 @@ it('asks when a parent never answers', async () => {
 
   await act(async () => vi.advanceTimersByTimeAsync(6_000));
   expectAsks();
+});
+
+it('offers a refresh when the source changed on another device', async () => {
+  const drive = await makeDrive(me);
+  const app = await makeApp(me, drive.subject);
+  await show({ app: app.subject, drive: drive.subject });
+
+  const refresh = () =>
+    [...document.querySelectorAll('button')].find(
+      b => b.textContent === 'Refresh',
+    );
+
+  // What the frame is given once it says it is ready.
+  const runs = () => {
+    const post = vi
+      .spyOn(frame()!.contentWindow!, 'postMessage')
+      .mockImplementation(() => undefined);
+    bridges.ready!();
+
+    return (post.mock.calls[0][0] as { source: string }).source;
+  };
+
+  let commits = 0;
+
+  const arrive = async () => {
+    hydrated('urn:script', {
+      [core.properties.name]: 'Script',
+      [LAST_COMMIT]: `urn:commit-${++commits}`,
+    });
+    await settle();
+  };
+
+  const first = frame();
+  const old = bridges.source;
+  expect(runs()).toBe(old);
+
+  // The entry point changed, its code did not.
+  await arrive();
+  expect(refresh()).toBeUndefined();
+
+  // What runs now stays until the person says so.
+  bridges.source = 'export function view() { /* new */ }';
+  await arrive();
+  expect(refresh()).toBeDefined();
+  expect(frame()).toBe(first);
+  expect(runs()).toBe(old);
+
+  fireEvent.click(refresh()!);
+  await settle();
+  expect(refresh()).toBeUndefined();
+  expect(frame()).not.toBe(first);
+  expect(runs()).toBe(bridges.source);
 });

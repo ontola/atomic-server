@@ -1,3 +1,4 @@
+import { isLoopbackHost } from '@tomic/lib';
 import { isDev } from '../config';
 import { isAccountServiceNode } from './managed/cloudSync';
 
@@ -63,11 +64,19 @@ export const serverURLStorage = {
    * such a node as chosen by itself (the sign-in check repointed the app to
    * the node hosting the current drive), and the embedded node syncs with it
    * anyway. Indistinguishable from choosing it by hand, so that loses too.
+   *
+   * Neither does a server on this machine in a development build. All of those
+   * share the storage of vite's origin, so it is the node of another build, or
+   * of the installed app: the window would show that app's data while the native
+   * half works in its own.
    */
   chosenOverEmbeddedNode(): string | undefined {
     const url = this.get();
 
-    return url && this.wasExplicitlyChosen() && !isAccountServiceNode(url)
+    return url &&
+      this.wasExplicitlyChosen() &&
+      !isAccountServiceNode(url) &&
+      !(isDev() && isLoopbackHost(new URL(url).hostname))
       ? url
       : undefined;
   },

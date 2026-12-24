@@ -11,6 +11,21 @@ See [STATUS.md](server/STATUS.md) to learn more about which features will remain
 - The desktop app gets what your other devices backed up to Cloud Vault by itself, files included, like the browser already did for everything but files. "Merge latest backup" is gone from the menu there. An edit you make while a backup is being merged is no longer lost.
 - If you copy a browser profile or the desktop app's data to another computer, or put an old copy back, both keep their edits in Cloud Vault. Before, a backup from one could delete edits of the other from the vault. The first backup after this update reads the drive's backup once and adds what was missing.
 
+- Calendar feeds: subscribe to resources with a date from another calendar app (Google Calendar, Outlook, Apple Calendar), on a secret link that keeps up with changes. A `CalendarFeed` in your private drive says which drives and classes to show and which properties hold the start, end and place; it shows what you may read, and only the time of what is private. You sign its settings, so a change by someone else closes the link. See `docs/src/calendar-feeds.md`. Flutter apps make one with `CalendarFeed` of `atomic_sync`.
+
+- People you invite by email are kept in one **Contacts** table in your private drive, instead of loose in the sidebar. A new property, `https://atomicdata.dev/properties/contactsTable`, on the drive points to it. See the [browser changelog](browser/CHANGELOG.md).
+
+- Installing an app from the Apps page in a drive on a server is faster, and a link to an app opens that app alone. See the [browser changelog](browser/CHANGELOG.md).
+
+- Desktop app: closing the window keeps Atomic running in the background, so sync, notifications and Option/Alt+A search go on. Open it again from the icon in the menu bar or system tray. Quit in that menu (or Cmd+Q on a Mac, Ctrl+Q on Linux) stops it. On a Mac the Dock icon goes away while the window is closed.
+- Desktop app: the window opens larger (1280 by 800 instead of 800 by 600, or smaller if your screen is), and remembers the size and place you give it.
+- Desktop app: Cmd+W on a Mac, or Ctrl+W on Linux, closes the window.
+- Desktop app: the menu of the tray icon has "Open search", which opens the same search panel as Option/Alt+A.
+- Desktop app on a Mac: the menu bar icon is white or black like the icons next to it.
+
+- The sidebar has one kind of row: your documents, Notifications, My tasks and the other sections share the same height, text and line icons, and a thin line separates them. Documents, folders and tables have line icons everywhere in the app. The native app has the same rows, icons and line. On a tablet or desktop its menu button (three lines) also closes the sidebar, instead of a separate button.
+- Pages and drives that cannot be opened yet try again by themselves, and a drive that is restored from Cloud Vault shows its progress. After signing in on a new device, your workspace is restored without asking. A drive that is still being fetched says so instead of looking empty. See the [browser changelog](browser/CHANGELOG.md).
+
 - The desktop and Android apps, and a self-hosted server's web app, let you sign in to your account with your email or with one button for every other way, **Sign in with atomic.place**. Both open your browser. See the [browser changelog](browser/CHANGELOG.md).
 
 - Someone who can read only part of a drive, such as one shared folder, now gets that part synced and updated live. Nothing about the rest of the drive is sent. (#2995)
@@ -77,7 +92,7 @@ See [STATUS.md](server/STATUS.md) to learn more about which features will remain
 - A table or list that is opened in two places at the same moment for the first time shows all its rows in both. One of them could come up empty. Rows that arrive during a sync while a list is opened for the first time are no longer missed. When preparing a list fails or is cut off, it is done again the next time instead of staying empty.
 - Repeating tasks can count from the last time they were done, also in the phone app's My tasks, and a new task can repeat from the start. See the [browser changelog](browser/CHANGELOG.md).
 
-- Flutter app: after "Get started" a phone shows the menu with "Start here" marked, instead of opening that document at once. The home button is now a menu button (three lines): tap it to see the menu, tap it again to go back to the page you were on.
+- Flutter app: after "Get started" a phone shows the menu with "Start here" marked, instead of opening that document at once. The home button is now a menu button (three lines): tap it to see the menu, and on a phone tap it again to go back to the page you were on.
 - Profile changes reach paired devices on the personal drive even while another drive is open.
 - Flutter app and SDK: every edit and deletion you make offline stays with its drive and your account, and is only sent to the server that keeps that drive. New drives are private to their creator by default. Existing access rules stay unchanged.
 - Flutter app and SDK: when you switch to another server, the drive you have open moves there: your new edits, the ones the old server refused, and what the new server still misses of the drive. Your other drives stay on their own server. The same happens when your atomic.place account says where your drive is kept. A server the app only found by itself never replaces one you picked. If the server you switch to does not have your drive, the Devices list says so.

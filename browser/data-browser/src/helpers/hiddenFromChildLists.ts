@@ -1,6 +1,7 @@
 import {
   ai,
   canonicalizeScheme,
+  contacts,
   core,
   dataBrowser,
   DEFAULT_ONTOLOGY_DESCRIPTION,
@@ -25,6 +26,15 @@ export const HIDDEN_CLASS_LABELS: Record<string, string> = {
   // The published code an Installation runs (shared by every Installation of
   // that version); its Installation page shows it.
   [server.classes.release]: 'App releases',
+};
+
+/**
+ * Classes hidden only right under a drive, with their label in Space usage. A
+ * Contact there is an invite: a copied link, or one not filed in the Contacts
+ * table yet. One that somebody put in a folder of their own shows.
+ */
+export const HIDDEN_AT_ROOT_LABELS: Record<string, string> = {
+  [contacts.classes.contact]: 'Invites',
 };
 
 /**
@@ -76,25 +86,34 @@ export const isItemTask = (child: Resource): boolean =>
 
 const STANDARD_FOLDER_NAMES = ['Trash', 'AI Chats', 'Comments'];
 
-/** A Folder named like a standard location: a copy only if it is empty. */
-export const isStandardNamedFolder = (child: Resource): boolean =>
-  child.hasClasses(dataBrowser.classes.folder) &&
-  STANDARD_FOLDER_NAMES.includes(child.get(core.properties.name) as string);
+export const CONTACTS_TABLE_NAME = 'Contacts';
+
+/** The Contacts table of a private drive, or a leftover copy of it. */
+export const isContactsTable = (child: Resource): boolean =>
+  child.hasClasses(dataBrowser.classes.table) &&
+  child.get(core.properties.classtype) === contacts.classes.contact &&
+  child.get(core.properties.name) === CONTACTS_TABLE_NAME;
+
+/** Named like a standard location: a copy of it only if it is empty. */
+export const isStandardNamedLocation = (child: Resource): boolean =>
+  isContactsTable(child) ||
+  (child.hasClasses(dataBrowser.classes.folder) &&
+    STANDARD_FOLDER_NAMES.includes(child.get(core.properties.name) as string));
 
 /**
  * A leftover copy of a standard location, not the one the drive points to
  * (older clients created one per device or race). Only copies that cannot hold
  * anything a person made: an Inbox (a system class), the default ontology
  * (its exact name and description) while it has no classes, properties or
- * instances, and a Folder named "Trash", "AI Chats" or "Comments" while it has
- * no children (`childCount` 0; unknown, `undefined`, keeps it visible).
+ * instances, and a Folder named "Trash", "AI Chats" or "Comments" or a
+ * Contacts table while it has no children (`childCount` 0; unknown, `undefined`, keeps it visible).
  */
 export function isDuplicateStandardLocation(
   child: Resource,
   childCount?: number,
 ): boolean {
   if (child.hasClasses(notifications.classes.inbox)) return true;
-  if (isStandardNamedFolder(child)) return childCount === 0;
+  if (isStandardNamedLocation(child)) return childCount === 0;
 
   return (
     child.hasClasses(core.classes.ontology) &&

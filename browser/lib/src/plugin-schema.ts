@@ -66,6 +66,8 @@ export interface EnsuredSchema {
 
 export interface SchemaResource {
   subject: string;
+  /** Why it could not be read, if so. */
+  error?: Error;
   get(property: string): unknown;
   set(property: string, value: JSONValue): Promise<void>;
   save(): Promise<unknown>;
@@ -88,6 +90,8 @@ export interface SchemaStore {
     /** Derive the subject from parent, shortname and datatype. */
     contentAddressedProperty?: boolean;
     contentAddressedLens?: boolean;
+    /** Sign the first commit at the first save, with what was set by then. */
+    deferGenesis?: boolean;
   }): Promise<SchemaResource>;
   /**
    * Makes a lens apply in this session. A real `Store` has it; a store without
@@ -442,9 +446,12 @@ async function ensureAll<T extends { shortname: string; subject?: string }>(
   // schema every term needs one; in series that was most of the wait between
   // asking for a plugin and seeing its page. They write different resources
   // and none reads another's subject, so the order they land in does not
-  // matter.
-  const resolved = await inParallel(bindings, binding =>
-    writeOne(store, ontology, drive, binding),
+  // matter. More at once than reads: the outbox sends what is queued together
+  // as one run, and limits how many of those are in flight itself.
+  const resolved = await inParallel(
+    bindings,
+    binding => writeOne(store, ontology, drive, binding),
+    32,
   );
 
   const result: Record<string, string> = {};

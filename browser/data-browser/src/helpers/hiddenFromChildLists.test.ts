@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   ai,
+  contacts,
   core,
   dataBrowser,
   DEFAULT_ONTOLOGY_DESCRIPTION,
@@ -140,6 +141,18 @@ describe('isDuplicateStandardLocation, standard-named folders', () => {
 
   it('keeps a Trash whose count is unknown (loading)', () => {
     expect(isDuplicateStandardLocation(folder('Trash'))).toBe(false);
+  });
+
+  it('hides an empty copy of the Contacts table, not a table of your own', () => {
+    const table = (name: string) =>
+      res(dataBrowser.classes.table, {
+        [core.properties.name]: name,
+        [core.properties.classtype]: contacts.classes.contact,
+      });
+
+    expect(isDuplicateStandardLocation(table('Contacts'), 0)).toBe(true);
+    expect(isDuplicateStandardLocation(table('Contacts'), 1)).toBe(false);
+    expect(isDuplicateStandardLocation(table('Leads'), 0)).toBe(false);
   });
 
   it('keeps an empty folder with another name', () => {

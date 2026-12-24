@@ -24,6 +24,7 @@ import { IconButton } from '@tomic/ui/components/IconButton/IconButton';
 import { styled } from 'styled-components';
 import { useDialog } from '@tomic/ui/components/Dialog/useDialog';
 import { FaGear } from 'react-icons/fa6';
+import { useStaysTrue } from '@hooks/useStaysTrue';
 import { lazy, Suspense, useEffect, useState, type JSX } from 'react';
 import { useVectorIndexStatus } from '@hooks/useVectorIndexStatus';
 import { useSavedDrives } from '@hooks/useSavedDrives';
@@ -56,9 +57,11 @@ function DrivePage({ resource }: ResourcePageProps<Server.Drive>): JSX.Element {
   const vectorIndexing = useVectorIndexStatus();
 
   const canEdit = useCanWrite(resource);
-  const { syncing } = useDriveActivity(resource.subject);
-  const waiting = (loading || syncing) && subResources.length === 0;
-  const empty = useSettledEmpty(!waiting && subResources.length === 0);
+  const { syncing, unreachable, fetching } = useDriveActivity(resource.subject);
+  const waiting = (loading || fetching) && subResources.length === 0;
+  // The child list is built in steps, so it reads empty for a beat while a full
+  // drive is still loading; the empty-drive start must not flash up then.
+  const empty = useStaysTrue(!waiting && subResources.length === 0, 400);
   // A starter being added: the drive has its first resource, not all of them.
   const [filling, setFilling] = useState(false);
   const showStart = canEdit && (filling || empty);
@@ -138,7 +141,12 @@ function DrivePage({ resource }: ResourcePageProps<Server.Drive>): JSX.Element {
               </Actions>
             </Header>
 
-            {waiting && !filling && <DriveLoading syncing={syncing} />}
+            {waiting && !filling && (
+              <DriveLoading
+                syncing={syncing}
+                unreachable={unreachable && !loading}
+              />
+            )}
 
             {showStart && (
               <Suspense fallback={null}>
@@ -198,29 +206,6 @@ function DrivePage({ resource }: ResourcePageProps<Server.Drive>): JSX.Element {
       />
     </>
   );
-}
-
-/**
- * Whether the drive has stayed empty for a moment. The child list is built in
- * steps, so it reads empty for a beat while a full drive is still loading;
- * the empty-drive start must not flash up then.
- */
-function useSettledEmpty(empty: boolean): boolean {
-  const [settled, setSettled] = useState(false);
-
-  useEffect(() => {
-    if (!empty) {
-      setSettled(false);
-
-      return;
-    }
-
-    const timer = setTimeout(() => setSettled(true), 400);
-
-    return () => clearTimeout(timer);
-  }, [empty]);
-
-  return empty && settled;
 }
 
 export default DrivePage;

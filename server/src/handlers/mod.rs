@@ -19,6 +19,7 @@ mod app_endpoints_test;
 #[cfg(feature = "wasm-plugins")]
 pub mod app_write;
 pub mod blob;
+pub mod calendar_feed;
 pub mod client_reports;
 pub mod client_telemetry;
 pub mod collection_frame;

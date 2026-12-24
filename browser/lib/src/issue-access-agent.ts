@@ -37,6 +37,12 @@ export interface IssueAccessAgentOpts {
   targets: string[];
   /** App keys folder — or any private parent that should own the registry row. */
   parent?: string;
+  /**
+   * Runs when the new key's own resource is published, before it gets any
+   * rights. What it changes on a target without saving goes out in the same
+   * commit as the grant.
+   */
+  beforeGrant?: () => Promise<void>;
 }
 
 export interface IssuedAccessAgent {
@@ -95,7 +101,8 @@ export async function issueAccessAgent(
   // The server accepts an Agent resource only from the key it names, so the
   // new key signs its own profile (and the targets recorded on it). The
   // grants on the targets are still the signed-in person's commits.
-  const release = store.signOwnResourceAs(Agent.fromSecret(secret, 'js'));
+  const issued = Agent.fromSecret(secret, 'js');
+  const release = store.signOwnResourceAs(issued);
 
   try {
     await publishIssuedAgentProfile(store, {
@@ -106,6 +113,18 @@ export async function issueAccessAgent(
       description: opts.description,
       targets: opts.targets,
     });
+
+    try {
+      await opts.beforeGrant?.();
+    } catch (e) {
+      // Nothing names this key yet, so its published profile can go again.
+      await store
+        .getResource(subject)
+        .then(profile => profile.destroy(issued))
+        .catch(() => undefined);
+      throw e;
+    }
+
     await grantAccessAgent(store, subject, opts.targets, opts.write);
   } catch (e) {
     // All or nothing for the new key's own resource: leave no queued commit

@@ -6,7 +6,7 @@
 //! are checked off, by the rules of `src/hooks/useOnboardingProgress.ts`.
 
 use super::{
-    lists::{drive_app_class, hidden_from_children, private_drive_list},
+    lists::{drive_app_class, hidden_from_children, is_loose_contact, private_drive_list},
     rows::AI_CHAT,
     tasks::{
         held, is_assigned_to, only_me, same, set_done, text, Clock, COMPLETED_AT,
@@ -233,6 +233,7 @@ async fn made_in(store: &Db, board: &Board) -> AtomicResult<Vec<Resource>> {
         let subject = child.get_subject().to_string();
         !(hidden.contains(&canonicalize_scheme(&subject))
             || child.has_class(AI_CHAT)
+            || is_loose_contact(&board.drive, child)
             || (!board.welcome && same(&subject, &table))
             || text(child, urls::LOCAL_ID).starts_with(TIME_TABLE_LOCAL_ID))
     });

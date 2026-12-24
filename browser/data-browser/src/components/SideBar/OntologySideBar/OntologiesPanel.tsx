@@ -7,8 +7,11 @@ import {
   useStore,
   useTitle,
 } from '@tomic/react';
-import { SideBarMenuRow } from '../SideBarMenuItem';
-import { Row } from '@tomic/ui/components/Row';
+import {
+  SideBarMenuRow,
+  SideBarMenuRowIcon,
+  SideBarMenuRowLabel,
+} from '../SideBarMenuItem';
 import { AtomicLink } from '@tomic/resource-ui/components/AtomicLink';
 import { getIconForClass } from '../../../helpers/iconMap';
 import { ErrorLook } from '../../ErrorLook';
@@ -90,7 +93,6 @@ function Item({ subject }: ItemProps): JSX.Element {
   const [title] = useTitle(resource);
 
   const Icon = getIconForClass(core.classes.ontology);
-  const { showSidebarIcons } = useSettings();
 
   if (resource.loading) {
     return <div>loading</div>;
@@ -107,10 +109,10 @@ function Item({ subject }: ItemProps): JSX.Element {
   return (
     <StyledLink subject={subject} clean>
       <SideBarMenuRow>
-        <OntologyItemRow gap='1ch' center>
-          {showSidebarIcons && <Icon />}
-          <OntologyTitle>{title}</OntologyTitle>
-        </OntologyItemRow>
+        <SideBarMenuRowIcon>
+          <Icon />
+        </SideBarMenuRowIcon>
+        <SideBarMenuRowLabel>{title}</SideBarMenuRowLabel>
       </SideBarMenuRow>
     </StyledLink>
   );
@@ -122,19 +124,5 @@ const StyledLink = styled(AtomicLink)`
   min-width: 0;
   box-sizing: border-box;
   overflow: hidden;
-  white-space: nowrap;
-`;
-
-const OntologyItemRow = styled(Row)`
-  flex: 1;
-  min-width: 0;
-  width: 100%;
-`;
-
-const OntologyTitle = styled.span`
-  flex: 1;
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
   white-space: nowrap;
 `;

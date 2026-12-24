@@ -918,7 +918,7 @@ void main() {
       await tester.pumpAndSettle();
       final header = find.byKey(const ValueKey('home-panel-tasks'));
       final icon = find.descendant(
-          of: header, matching: find.byIcon(Icons.checklist_rounded));
+          of: header, matching: find.byIcon(ClassIcons.tasks));
       final check = find.byKey(const ValueKey('task-done-a'));
       expect(icon, findsOneWidget);
       expect(tester.getSize(check).width, greaterThanOrEqualTo(44));

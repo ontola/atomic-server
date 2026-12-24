@@ -1,16 +1,17 @@
-import { FaRotateLeft } from 'react-icons/fa6';
-import { styled } from 'styled-components';
-import { Button } from '@tomic/ui/components/Button';
-import { useEffect } from 'react';
+import { useEffect, type JSX } from 'react';
 import { useStore } from '@tomic/react';
-import { useDriveVault } from '../../helpers/managed/useDriveVault';
 import {
   RESTORE_MISSING_DRIVE,
   type UseVaultBackup,
 } from '../../helpers/managed/useVaultBackup';
 import { useForgetDrive } from '../../hooks/useForgetDrive';
-
-import type { JSX } from 'react';
+import {
+  ErrorText,
+  PillButton,
+  Subtitle,
+} from '../../views/getting-started/chrome';
+import { ResourceNotice } from '../../views/ResourceNotice';
+import { RestoreProgress } from './RestoreProgress';
 
 /**
  * Subjects whose automatic restore already ran in this page session. Module
@@ -24,87 +25,103 @@ const autoRestored = new Set<string>();
 export const resetAutoRestored = (): void => autoRestored.clear();
 
 /**
- * "Restore from Cloud Vault", for a drive this device cannot open.
+ * The page for a drive this device cannot open while the vault holds a backup
+ * of exactly this drive ({@link canRestoreFromVault}): the restore, its
+ * progress, and what went wrong with it.
  *
- * Rendered on the error page, because that is where a second browser lands
- * when it is sent to a drive it has never held: "Could not open did:ad:… —
- * resource not available locally". The connect-device step makes the same
- * offer at sign-in, but not everyone arrives through sign-in — a bookmark, a
- * shared link, or a session that outlived its data all end up here instead.
- *
- * With `autoStart` it restores by itself (see the effect below); otherwise the
- * button waits for a click. Shows nothing unless the vault holds a backup of exactly this drive, so on a
- * self-hosted server or for a subject that is not a backed-up drive the page
- * is unchanged.
+ * The connect-device step makes the same offer at sign-in, but not everyone
+ * arrives through sign-in: a bookmark, a shared link, or a session that
+ * outlived its data all end up here instead.
  */
 export function VaultRestoreAction({
   subject,
-  vault: given,
+  vault,
   autoStart = false,
+  error: openError,
 }: {
   subject: string;
-  /** The caller's own {@link useDriveVault}, when it needs the state too. */
-  vault?: UseVaultBackup;
+  vault: UseVaultBackup;
   /**
-   * Restore as soon as this renders. Only for a caller that already knows the
-   * drive is unavailable (DriveUnavailable); the generic error page must not,
-   * or any error on a backed-up subject would trigger a restore.
+   * Restore as soon as this renders. Only for the drive that is open. Any
+   * other drive waits for a click: deleting a drive leaves its backup in the
+   * vault, and an old link must not bring that drive back by itself.
    */
   autoStart?: boolean;
-}): JSX.Element | null {
+  /** Why the drive could not be opened, for the technical details. */
+  error?: Error;
+}): JSX.Element {
   const store = useStore();
-  // A caller that passed its own vault does not need a second one.
-  const own = useDriveVault(given ? null : subject);
-  const vault = given ?? own;
-  const canRestore = canRestoreFromVault(vault);
   const signedIn = !!store.getAgent();
-  const { busy, error, restore } = vault;
-  const missingDrive = !!error && error.startsWith(RESTORE_MISSING_DRIVE);
+  const { busy, error, restore, restoreProgress } = vault;
+  const start = autoStart && signedIn && !busy && !error;
 
   // Someone who lands on a drive with a backup wants the drive, not a choice.
   // Once per subject: after a failure the button below offers the retry, so a
   // persistent failure cannot become a loop.
   useEffect(() => {
-    if (!autoStart || !canRestore || !signedIn || busy || error) return;
-
-    if (autoRestored.has(subject)) return;
+    if (!start || autoRestored.has(subject)) return;
 
     autoRestored.add(subject);
     void restore();
-  }, [autoStart, canRestore, signedIn, busy, error, restore, subject]);
+  }, [start, restore, subject]);
 
-  if (!canRestore) return null;
+  const name =
+    vault.status.state === 'on' ? vault.status.enrollment.drive_name : null;
 
-  const failed = !busy && !!error;
+  if (busy) {
+    return (
+      <ResourceNotice
+        busy
+        title={
+          name
+            ? `Bringing “${name}” to this device`
+            : 'Bringing this drive to this device'
+        }
+        subject={subject}
+        error={openError}
+        data-testid='vault-restore-offer'
+      >
+        <RestoreProgress fraction={restoreProgress} />
+      </ResourceNotice>
+    );
+  }
 
   return (
-    <Offer data-testid='vault-restore-offer'>
-      <p>This drive has an encrypted backup in Cloud Vault.</p>
-      {error && (
+    <ResourceNotice
+      title={
+        error
+          ? 'This drive could not be restored'
+          : name
+            ? `Drive “${name}” isn't on this device yet`
+            : "This drive isn't on this device yet"
+      }
+      subject={subject}
+      error={openError}
+      data-testid='vault-restore-offer'
+      actions={
+        <>
+          <PillButton
+            data-testid='vault-restore-now'
+            onClick={() => void restore()}
+          >
+            {error ? 'Try again' : 'Restore from Cloud Vault'}
+          </PillButton>
+          {error?.startsWith(RESTORE_MISSING_DRIVE) && (
+            <ForgetDriveButton subject={subject} />
+          )}
+        </>
+      }
+    >
+      {error ? (
         <ErrorText role='alert'>
           {/ClientDb/.test(error)
             ? "This device's storage isn't responding. Close other atomic.place windows or tabs, then try again."
             : error}
         </ErrorText>
+      ) : (
+        <Subtitle>There is an encrypted backup of it in Cloud Vault.</Subtitle>
       )}
-      {busy && (
-        <p role='status'>
-          {vault.restoreProgress !== null
-            ? `Restoring this drive… ${Math.round(vault.restoreProgress * 100)}%`
-            : 'Restoring this drive…'}
-        </p>
-      )}
-      {(failed || !busy) && (
-        <Button
-          data-testid='vault-restore-now'
-          onClick={() => void restore()}
-          disabled={busy}
-        >
-          <FaRotateLeft /> {failed ? 'Try again' : 'Restore from Cloud Vault'}
-        </Button>
-      )}
-      {failed && missingDrive && <ForgetDriveButton subject={subject} />}
-    </Offer>
+    </ResourceNotice>
   );
 }
 
@@ -117,13 +134,13 @@ function ForgetDriveButton({ subject }: { subject: string }): JSX.Element {
   const forget = useForgetDrive();
 
   return (
-    <Button
+    <PillButton
       subtle
       data-testid='vault-forget-drive'
       onClick={() => forget(subject, true)}
     >
       Remove from my drives
-    </Button>
+    </PillButton>
   );
 }
 
@@ -133,15 +150,3 @@ export function canRestoreFromVault(vault: UseVaultBackup): boolean {
     vault.status.state === 'on' && vault.status.details.confirmed_objects > 0
   );
 }
-
-const Offer = styled.div`
-  display: flex;
-  flex-direction: column;
-  gap: 0.5rem;
-  align-items: flex-start;
-`;
-
-const ErrorText = styled.p`
-  color: ${p => p.theme.colors.alert};
-  margin: 0;
-`;
