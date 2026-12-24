@@ -3321,8 +3321,6 @@ msgstr "Appliquer"
 msgid "Choose date and time"
 msgstr "Choisir une date et une heure"
 
-#: ../data-browser/src/components/MyTasks/QuickTask.tsx
-#: ../data-browser/src/components/MyTasks/QuickTask.tsx
 #: ../data-browser/src/components/MyTasks/TaskSchedule.tsx
 #: ../data-browser/src/components/MyTasks/TaskSchedule.tsx
 #: ../ui/src/components/forms/DatePicker.tsx
@@ -9915,7 +9913,6 @@ msgstr "Connecté sur un autre appareil ? Utilisez un code"
 msgid "Could not save the repeat: {0}"
 msgstr "Impossible d’enregistrer la récurrence : {0}"
 
-#: ../data-browser/src/components/MyTasks/QuickTask.tsx
 #: ../table-page/src/TablePage/Calendar/RepeatField.tsx
 #: ../table-page/src/TablePage/NewColumnButton.tsx
 #: ../table-page/src/TablePage/tableTemplates.ts
@@ -13885,7 +13882,6 @@ msgid "Later"
 msgstr "Plus tard"
 
 #: ../data-browser/src/components/MyTasks/MyTasksList.tsx
-#: ../data-browser/src/components/MyTasks/QuickTask.tsx
 msgid "No date"
 msgstr "Sans date"
 
@@ -14235,6 +14231,8 @@ msgstr "<0/> Échéance {0}"
 #: ../data-browser/src/chunks/Templates/starters/student.ts
 #: ../data-browser/src/components/DueDateChip.tsx
 #: ../data-browser/src/components/MyTasks/TaskFields.tsx
+#: ../data-browser/src/components/MyTasks/TaskSchedule.tsx
+#: ../data-browser/src/components/MyTasks/TaskSchedule.tsx
 #: ../data-browser/src/components/MyTasks/TaskSchedule.tsx
 #: ../table-page/src/TablePage/tableTemplates.ts
 #: src/helpers/sharedTermLabel.ts
@@ -15162,15 +15160,6 @@ msgstr "Ajouter une tâche pour le {0}"
 msgid "Add task without a due date"
 msgstr "Ajouter une tâche sans échéance"
 
-#: ../data-browser/src/components/MyTasks/QuickTask.tsx
-msgid "Table default"
-msgstr "Par défaut du tableau"
-
-#: ../data-browser/src/components/MyTasks/QuickTask.tsx
-#: ../data-browser/src/components/MyTasks/QuickTask.tsx
-msgid "Default due date"
-msgstr "Échéance par défaut"
-
 #: ../data-browser/src/components/Vault/VaultPanel.tsx
 msgid "Merge latest backup"
 msgstr "Fusionner la dernière sauvegarde"
@@ -15729,7 +15718,7 @@ msgstr "Aucune tâche récurrente dans cette vue."
 msgid "Add a routine or choose Repeat in a task’s calendar menu."
 msgstr "Ajoutez une routine ou choisissez Répéter dans le menu du calendrier d’une tâche."
 
-#. 0: title; 1: frequencyLabel(repeat, last && 'last')
+#. 0: title; 1: interval
 #: ../data-browser/src/components/MyTasks/TaskSchedule.tsx
 msgid "Change repeat schedule for {0} · {1}"
 msgstr "Modifier la répétition de {0} · {1}"
@@ -17733,18 +17722,14 @@ msgstr "À faire"
 msgid "· Skipped"
 msgstr "· Ignorée"
 
-#: ../data-browser/src/components/MyTasks/QuickTask.tsx
-#: ../data-browser/src/components/MyTasks/QuickTask.tsx
 #: ../data-browser/src/components/MyTasks/TaskSchedule.tsx
 msgid "Any day"
 msgstr "Jour au choix"
 
-#: ../data-browser/src/components/MyTasks/QuickTask.tsx
 #: ../data-browser/src/components/MyTasks/TaskSchedule.tsx
 msgid "Day of week"
 msgstr "Jour de la semaine"
 
-#: ../data-browser/src/components/MyTasks/QuickTask.tsx
 #: ../data-browser/src/components/MyTasks/TaskSchedule.tsx
 #: ../data-browser/src/components/MyTasks/TaskSchedule.tsx
 msgid "First due date"
@@ -17940,6 +17925,16 @@ msgstr "Trois mois après la dernière fois"
 msgid "A year after the last time"
 msgstr "Un an après la dernière fois"
 
-#: ../data-browser/src/views/Canvas/history-helpers.ts
-msgid "QuotaExceededError"
-msgstr "QuotaExceededError"
+#. 0: summary
+#: ../data-browser/src/components/MyTasks/TaskSchedule.tsx
+msgid "Repeat · {0}"
+msgstr "Répéter · {0}"
+
+#. 0: dueLabel
+#: ../data-browser/src/components/MyTasks/TaskSchedule.tsx
+msgid "Due date · {0}"
+msgstr "Date d'échéance · {0}"
+
+#: ../data-browser/src/components/MyTasks/TaskSchedule.tsx
+msgid "Do not repeat"
+msgstr "Ne pas répéter"

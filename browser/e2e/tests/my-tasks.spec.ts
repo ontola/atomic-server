@@ -10,6 +10,7 @@ import {
   newDrive,
   openNotifications,
   openTaskInput,
+  pickTaskSchedule,
   reloadReconnected,
   searchInput,
   smoke,
@@ -470,9 +471,7 @@ test.describe('My tasks', () => {
     await search.fill('   ');
     await create.click();
     await expect(field).toBeFocused();
-    await main
-      .getByRole('combobox', { name: 'Default due date' })
-      .selectOption('today');
+    await pickTaskSchedule(main, 'today');
     await create.click();
     await expect(field).toBeHidden();
 

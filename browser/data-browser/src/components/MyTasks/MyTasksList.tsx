@@ -125,10 +125,10 @@ export function MyTasksList({
     else onChange({ ...filters, status: next });
   };
 
-  const create =
+  const create: CreateTask | undefined =
     canCreate && drive && newTask
-      ? async (name: string, due?: string | null) => {
-          if (!(await newTask(name, due))) return false;
+      ? async (name, schedule) => {
+          if (!(await newTask(name, schedule))) return false;
           // The user can already be typing the next title while this saves.
           if (search.input.current?.value === search.value) search.change('');
           if (filters.status === 'done')
@@ -146,7 +146,7 @@ export function MyTasksList({
     setAdding(true);
 
     try {
-      await create(title, defaultDue);
+      await create(title, { due: defaultDue });
     } finally {
       setAdding(false);
     }
@@ -445,7 +445,7 @@ export function TaskList({
                         group={group}
                         today={today}
                         placeholder={placeholder}
-                        onCreate={(name, due) => onCreate(name, due ?? null)}
+                        onCreate={onCreate}
                       />
                     )}
                   </GroupHeader>

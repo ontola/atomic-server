@@ -265,6 +265,17 @@ export async function openTaskInput(main: Locator) {
   return field;
 }
 
+/** Picks a date or repeat in the new task form, by the ids of its menu items. */
+export async function pickTaskSchedule(main: Locator, ...items: string[]) {
+  await main
+    .locator('form')
+    .getByRole('button', { name: /^(Due date|Repeat)/ })
+    .click();
+
+  for (const item of items)
+    await main.page().getByTestId(`menu-item-${item}`).click();
+}
+
 export const currentDriveTitle = (page: Page) =>
   page.getByTestId('current-drive-title');
 /**

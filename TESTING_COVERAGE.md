@@ -625,7 +625,8 @@ date-group creation and reload, board membership, opening discussions,
 completion, searching completed rows and keeping the active tab visible on a
 phone. It also checks that quick entry remembers a due date choice across
 reloads and that section dates take precedence. `QuickTask.test.tsx` covers
-per-agent defaults, week rollover and retrying a one-off date.
+per-agent defaults, week rollover, retrying a one-off date or repeat, and
+routines; `done.test.ts` that a task made with a repeat matches setting it later.
 Repeating an interval after the last time instead of every calendar period:
 `task-routines.test.ts` and `lib/src/host/tasks.rs` hold the same rules (late,
 early, skips, undo, personal, switching both ways, malformed plans),
