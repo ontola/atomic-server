@@ -492,3 +492,17 @@ it.each([undefined, OWN])(
     expect(store.getServerUrl()).toBe(chosen ?? LOCAL);
   },
 );
+
+it('looks again for a drive that was open before its server was known', async () => {
+  nodes[LOCAL][garden] = ['atomic:water'];
+  selectDesktopDrive(store, garden);
+  connectTo(LOCAL);
+  (await allTasks()).unmount();
+  expect(store.getKnownDriveServer(garden)).toBeUndefined();
+
+  selectDesktopDrive(store, open);
+  connectTo(CLOUD);
+  await allTasks();
+  await tick('atomic:water', garden);
+  expect(commitsTo()).toEqual([LOCAL]);
+});

@@ -283,12 +283,20 @@ function desktopRouter(store: Store) {
   /** The server lately seen to hold the drive, unless its route changed. */
   function recent(drive: string, key: string) {
     const hit = located.get(key);
+    if (!hit || Date.now() - hit.at >= FRESH_MS) return;
+    if (hit.known !== store.getKnownDriveServer(drive)) return;
 
-    return hit &&
-      Date.now() - hit.at < FRESH_MS &&
-      hit.known === store.getKnownDriveServer(drive)
-      ? hit.server
-      : undefined;
+    // Found while it was open, which remembers no server. Edits need one now.
+    if (
+      !hit.known &&
+      !isActive(key) &&
+      !isPrivate(key) &&
+      !store.isUnhostedDrive(drive) &&
+      !serverURLStorage.chosenOverEmbeddedNode()
+    )
+      return;
+
+    return hit.server;
   }
 
   /** `sure` is false when the account could not say whether it hosts the
