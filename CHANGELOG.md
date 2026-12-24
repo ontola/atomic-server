@@ -7,6 +7,8 @@ See [STATUS.md](server/STATUS.md) to learn more about which features will remain
 
 ## UNRELEASED
 
+- Flutter apps can broadcast a meeting through the account service (`atomic_sync_ui`): `meetingIngress` gives the RTMP address and key for a hall's encoder, and `startMeetingRecording(live: true)` returns an HLS `liveUrl` that viewers can watch and rewind while the broadcast runs. `stopMeetingRecording` ends it. (#3174)
+
 - The browser also asks before you leave while a pasted text or new row is still being saved, and while an edit is being signed. Those edits could be lost without a question. (#2013)
 - Starting a timer with "One at a time" is faster in a table with many rows. (#2090)
 - The "Verify your secret" step after signup now says so when you paste another account's secret or something that is not a secret, and lets you try again. It used to do nothing. (#2562)
