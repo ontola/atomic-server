@@ -49,8 +49,13 @@ void main() async {
   // Android and iOS only; registers the entry point the OS starts to sync
   // while the app is closed.
   unawaited(BackgroundSync.initialize());
-  // Independent of the database, so read while it opens.
+  // Before the first frame, so the middle of the window stays where it is.
+  SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge);
+  // Independent of the database, so read while it opens. The start-up screen
+  // follows the theme as soon as it is there.
   final theme = Future.wait([AppThemeMode.load(), AppSidebarIcons.load()]);
+  WidgetsBinding.instance.waitUntilFirstFrameRasterized
+      .then((_) => Perf.mark('first frame'));
   await bootstrap(
     initRust: () => RustLib.init(externalLibrary: nativeLibrary()),
     ready: () => theme,
@@ -61,7 +66,6 @@ void main() async {
     ),
     openDb: _openDb,
     startApp: () {
-      SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge);
       defaultAttachmentPicker = const FileSelectorAttachmentPicker();
       PeerSyncHost.instance.backend = const BridgePeerLinkBackend();
       _runAtomicApp();
@@ -86,10 +90,8 @@ void _runAtomicApp() {
   runApp(AtomicApp(storeRecovery: AtomicClient.storeRecovery()));
   // The saved session (secure storage: a few hundred ms the first time),
   // read once for the sign-in screen, which builds next. Not earlier: the
-  // read competes with the first frame for the main thread.
+  // read competes with the start-up screen's first frame for the main thread.
   AtomicSession.preload();
-  WidgetsBinding.instance.waitUntilFirstFrameRasterized
-      .then((_) => Perf.mark('first frame'));
 }
 
 Future<void> _shareDamagedStore(String path) async {

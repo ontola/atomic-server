@@ -3,7 +3,6 @@ package com.ontola.atomiccanvas_flutter
 import android.content.Context
 import android.content.Intent
 import android.content.res.Configuration
-import android.graphics.Color
 import android.net.ConnectivityManager
 import android.net.Network
 import android.net.wifi.WifiManager
@@ -32,8 +31,8 @@ class MainActivity: FlutterActivity() {
     }
 
     /**
-     * The bar until Flutter's first frame: black with light buttons in dark
-     * mode, white with dark ones in light mode. From then on Flutter owns it
+     * The bar until Flutter's first frame: the launch screen's background, with
+     * light buttons in dark mode and dark ones in light mode. From then on Flutter owns it
      * (main.dart), following the app's own theme, which can differ from the
      * system's. Do not restyle it here on a configuration change: that set
      * light buttons on the light bar whenever the phone was dark and the app
@@ -42,7 +41,7 @@ class MainActivity: FlutterActivity() {
     private fun styleNavigationBar() {
         val dark = (resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) ==
             Configuration.UI_MODE_NIGHT_YES
-        window.navigationBarColor = if (dark) Color.BLACK else Color.WHITE
+        window.navigationBarColor = getColor(R.color.launch_background)
         if (Build.VERSION.SDK_INT >= 29) window.isNavigationBarContrastEnforced = false
         WindowCompat.getInsetsController(window, window.decorView).isAppearanceLightNavigationBars = !dark
     }
