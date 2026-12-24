@@ -2611,10 +2611,17 @@ pub async fn import_sync_push(
                 break 'entry;
             };
             // A staged row is subsequently authoritative for its children. Its
-            // explicit drive stamp must agree with the drive we admitted.
-            if resource
-                .get(crate::urls::DRIVE_PROP)
-                .is_ok_and(|v| normalize(&v.to_string()) != admitted_drive)
+            // explicit drive stamp must agree with the drive we admitted. One
+            // that was stored already may be behind (a folder above it moved
+            // here); the check above went by the parents.
+            let drive_stamp = |r: &crate::Resource| {
+                r.get(crate::urls::DRIVE_PROP)
+                    .ok()
+                    .map(|v| normalize(&v.to_string()))
+            };
+            let stamp = drive_stamp(&resource);
+            if stamp.as_ref().is_some_and(|s| *s != admitted_drive)
+                && stamp != existing_resource.and_then(drive_stamp)
             {
                 break 'entry;
             }
