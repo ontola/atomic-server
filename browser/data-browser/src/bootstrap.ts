@@ -48,8 +48,11 @@ function originOf(subject: string): string | undefined {
  * `resource.set()` datatype validation fetch the property from the real
  * atomicdata.dev — which doesn't host it — stalling every write to it for up
  * to 10s (the `getResource` not-ready timeout).
+ *
+ * Returns the subjects in the bundle, whatever else the store holds.
  */
-export function bootstrap(store: Store): void {
+export function bootstrap(store: Store): string[] {
+  const bundled: string[] = [];
   const parser = new JSONADParser();
   const ownOrigin = originOf(store.getServerUrl());
 
@@ -58,6 +61,11 @@ export function bootstrap(store: Store): void {
 
     for (const r of resources) {
       r.loading = false;
+      bundled.push(r.subject);
+
+      // The page can bring its own resource along (`Store.parseMetaTags`), and
+      // the server's copy is newer than the one in the bundle.
+      if (store.resources.get(r.subject)?.isReady()) continue;
 
       // Some bundled entries are pure anchors: they exist only to hold the
       // parent chain of the definitions shipped alongside them, and carry
@@ -114,4 +122,6 @@ export function bootstrap(store: Store): void {
   } catch (e) {
     console.error('Failed to bootstrap store:', e);
   }
+
+  return bundled;
 }

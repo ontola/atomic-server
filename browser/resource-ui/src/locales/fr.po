@@ -16217,3 +16217,7 @@ msgstr "Vérifiez que le secret que vous avez enregistré ouvre ce compte. Récu
 #: ../data-browser/src/components/RecoveryCheck.tsx
 msgid "Check recovery"
 msgstr "Vérifier la récupération"
+
+#: ../data-browser/src/views/getting-started/GettingStartedFlow.tsx
+msgid "Could not prepare your personal drive."
+msgstr "Impossible de préparer votre lecteur personnel."

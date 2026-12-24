@@ -157,6 +157,10 @@ const store = new Store({
   requireOnlineWrites: isRunningInTauri(),
 });
 
+// The server puts the opened resource in the page when anyone may read it.
+// First, so the drive can be adopted from it below without a request.
+const fromPage = store.parseMetaTags();
+
 if (isRunningInTauri()) {
   store.injectFetch(embeddedNodeFetch(getLocalServerOrigin()));
   const stop = installDesktopDriveRouting(store);
@@ -213,7 +217,7 @@ import { adoptDriveFromDeepLink } from './helpers/adoptDriveFromDeepLink';
 if (!locked) adoptDriveFromDeepLink(store);
 
 import { bootstrap } from './bootstrap';
-bootstrap(store);
+const bundledSubjects = bootstrap(store);
 
 // Initialize the WASM ClientDb in a background worker.
 // Non-blocking — the app works without it.
@@ -224,6 +228,7 @@ import { isClientDbEnabled } from './helpers/clientDbMode';
 
 if (isClientDbEnabled()) {
   initClientDb(store, {
+    bundledSubjects,
     // Dev drive makes an identity straight away, and that identity gets its
     // own database: opening the anonymous one first only to close it again
     // cost a second worker and WebAssembly start.
@@ -240,7 +245,9 @@ if (isClientDbEnabled()) {
   if (!locked && home) store.getResourceLoading(home);
 }
 
-store.parseMetaTags();
+// What the page brought along was read as a visitor, and may be older than an
+// edit this device still has to send.
+for (const subject of fromPage) void store.revalidate(subject);
 
 declare global {
   interface Window {

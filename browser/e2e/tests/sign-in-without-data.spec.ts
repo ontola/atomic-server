@@ -194,6 +194,23 @@ test('a restored session can initialize its missing private home from a direct l
     undefined,
     { optional: true },
   );
+  // With a new local database the server is asked first, over HTTP.
+  browserDiagnostics.expect(
+    'error',
+    /^Failed to load resource: the server responded with a status of 404 \(Not Found\)$/,
+    'The missing home is asked from the server before it is made.',
+    2,
+    new RegExp(`/(?:did|resource)\\?subject=${encodeURIComponent(home)}$`),
+    { optional: true },
+  );
+  browserDiagnostics.expect(
+    'error',
+    new RegExp(`^${home} .*Resource not found`),
+    'The missing home is asked from the server before it is made.',
+    2,
+    undefined,
+    { optional: true },
+  );
   // Seed only a supported persisted identity record, never run sign-in or
   // create the home. This remains a missing-home test after sign-in is fixed.
   await page.goto(

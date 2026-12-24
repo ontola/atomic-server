@@ -16223,3 +16223,7 @@ msgstr "Check that the secret you saved opens this account. Get it from where yo
 #: ../data-browser/src/components/RecoveryCheck.tsx
 msgid "Check recovery"
 msgstr "Check recovery"
+
+#: ../data-browser/src/views/getting-started/GettingStartedFlow.tsx
+msgid "Could not prepare your personal drive."
+msgstr "Could not prepare your personal drive."
