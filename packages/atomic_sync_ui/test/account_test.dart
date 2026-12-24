@@ -255,14 +255,15 @@ void main() {
           client: MockClient((_) async => http.Response('{}', 200)));
       await expectLater(client.loginWithLinkToken('t'), throwsStateError);
       expect(client.linked, isFalse);
-      });
+    });
   });
 
   group('livekit token', () {
-    AtomicAccountClient signedIn(MockClient http) =>
-        AtomicAccountClient('https://provider.example', client: http)
-          ..restoreSession(
-              jsonEncode({'origin': 'https://provider.example', 'token': 't1'}));
+    AtomicAccountClient signedIn(MockClient http) => AtomicAccountClient(
+        'https://provider.example',
+        client: http)
+      ..restoreSession(
+          jsonEncode({'origin': 'https://provider.example', 'token': 't1'}));
     final room = 'ab' * 32;
 
     test('posts the room and name with the bearer token', () async {
@@ -301,6 +302,106 @@ void main() {
       final client = AtomicAccountClient('https://provider.example',
           client: MockClient((r) async => fail('no request')));
       await expectLater(client.livekitToken(room), throwsStateError);
+    });
+  });
+
+  group('meeting broadcast', () {
+    AtomicAccountClient signedIn(MockClient http) => AtomicAccountClient(
+        'https://provider.example',
+        client: http)
+      ..restoreSession(
+          jsonEncode({'origin': 'https://provider.example', 'token': 't1'}));
+    final room = 'ab' * 32;
+
+    test('asks for the room\'s ingress', () async {
+      final seen = <http.Request>[];
+      final client = signedIn(MockClient((r) async {
+        seen.add(r);
+        return http.Response(
+            jsonEncode({
+              'ingressId': 'IN_1',
+              'url': 'rtmp://lk/live',
+              'streamKey': 'k1',
+              'streamUrl': 'rtmp://lk/live/k1',
+            }),
+            200);
+      }));
+      final ingress = await client.meetingIngress(room, name: 'Raadzaal');
+      expect(ingress?.url, 'rtmp://lk/live');
+      expect(ingress?.streamKey, 'k1');
+      expect(ingress?.streamUrl, 'rtmp://lk/live/k1');
+      expect(seen.single.url.path, '/api/meetings/ingress');
+      expect(jsonDecode(seen.single.body),
+          {'room': room, 'name': 'Raadzaal', 'reset': false});
+    });
+
+    test('joins url and key when the portal gives no stream url', () {
+      final ingress = AtomicMeetingIngress.fromJson(
+          {'url': 'rtmp://lk/live/', 'streamKey': 'k'});
+      expect(ingress.streamUrl, 'rtmp://lk/live/k');
+    });
+
+    test('starts a live recording and reads the broadcast', () async {
+      final seen = <http.Request>[];
+      final client = signedIn(MockClient((r) async {
+        seen.add(r);
+        return http.Response(
+            jsonEncode({
+              'egressId': 'EG_1',
+              'mediaUrl': 'https://lk/recordings/a.mp4',
+              'transcriptUrl': 'https://lk/recordings/a.vtt',
+              'liveUrl': 'https://lk/recordings/a/index.m3u8',
+              'startedAt': 1766563200000,
+            }),
+            200);
+      }));
+      final rec = await client.startMeetingRecording(room, live: true);
+      expect(rec?.egressId, 'EG_1');
+      expect(rec?.liveUrl, 'https://lk/recordings/a/index.m3u8');
+      expect(rec?.startedAt,
+          DateTime.fromMillisecondsSinceEpoch(1766563200000, isUtc: true));
+      expect(seen.single.url.path, '/api/meetings/recording/start');
+      expect(jsonDecode(seen.single.body), {'room': room, 'live': true});
+    });
+
+    test('a plain recording has no live url', () async {
+      final client = signedIn(MockClient((r) async => http.Response(
+          jsonEncode({'egressId': 'EG_1', 'mediaUrl': 'https://lk/a.mp4'}),
+          200)));
+      final rec = await client.startMeetingRecording(room);
+      expect(rec?.liveUrl, isNull);
+      expect(rec?.transcriptUrl, '');
+    });
+
+    test('no broadcast on the portal is null', () async {
+      for (final status in [401, 404, 503]) {
+        final client = signedIn(
+            MockClient((r) async => http.Response('{"error":"x"}', status)));
+        expect(await client.meetingIngress(room), isNull, reason: '$status');
+        expect(await client.startMeetingRecording(room, live: true), isNull,
+            reason: '$status');
+      }
+    });
+
+    test('a refusal throws with the portal\'s words', () async {
+      final client = signedIn(MockClient((r) async => http.Response(
+          jsonEncode({'error': 'This meeting is already being recorded.'}),
+          409)));
+      await expectLater(
+          client.startMeetingRecording(room, live: true),
+          throwsA(isA<StateError>().having((e) => e.message, 'message',
+              contains('already being recorded'))));
+    });
+
+    test('stops by egress id', () async {
+      final seen = <http.Request>[];
+      final client = signedIn(MockClient((r) async {
+        seen.add(r);
+        return http.Response(jsonEncode({'mediaUrl': 'x'}), 200);
+      }));
+      await client.stopMeetingRecording('EG_1');
+      expect(seen.single.url.path, '/api/meetings/recording/stop');
+      expect(jsonDecode(seen.single.body), {'egressId': 'EG_1'});
     });
   });
 
