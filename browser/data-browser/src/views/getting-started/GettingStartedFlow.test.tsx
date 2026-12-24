@@ -902,8 +902,9 @@ it('finishes signing in when the missing drive arrives in the recovery step', as
   });
   await signInOnDesktop();
   expect(ensureVaultBackup).not.toHaveBeenCalled();
-  state.hasData = true;
+  // `hasData` stays false: a slow server must not send the drive back here.
   await act(async () => fireEvent.click(screen.getByText('Home arrives')));
+  expect(state.restoreVault).toHaveBeenCalledOnce();
   expect(state.navigate).toHaveBeenCalledWith('/app/show?subject=did:ad:home');
   expect(state.store.ensurePrivateDrive).toHaveBeenCalledOnce();
   expect(ensureVaultBackup).toHaveBeenCalledWith(state.store, 'did:ad:home');

@@ -823,6 +823,9 @@ export function GettingStartedFlow({
     newAgent: Agent,
     outcome: SwitchOutcome,
     refresh = false,
+    /** The recovery step just read the drive. Asking again, with a deadline,
+     *  could send a slow server's drive back to that step, over and over. */
+    arrived = false,
   ) {
     let target: string | undefined;
     const current = () => store.getAgent()?.subject === newAgent.subject;
@@ -840,7 +843,7 @@ export function GettingStartedFlow({
 
       finishWorkspace.current = () => {
         setStep('opening-workspace');
-        void openWorkspace(newAgent, outcome);
+        void openWorkspace(newAgent, outcome, false, true);
       };
 
       restoringWorkspace.current = false;
@@ -929,7 +932,8 @@ export function GettingStartedFlow({
 
       let hasData =
         !!target &&
-        ((await canRead(target)) ||
+        (arrived ||
+          (await canRead(target)) ||
           (!!legacyHome &&
             legacyHome !== target &&
             (await canRead(legacyHome))));
