@@ -2037,6 +2037,10 @@ whose schema is unavailable.
   enabled policy. Deleted 128 KiB payloads put initial bloat above an 8 MiB
   floor; assertions also require ordinary post-startup growth to remain below
   that floor, modeling the separation provided by the production 256 MiB floor.
+  A 1 MiB resource written last and kept pins the dead pages in the middle of
+  the file, and the test waits until the store has closed its file before
+  copying or measuring it: `drop(store)` returns earlier when a background
+  thread still holds a handle.
   Disabled initialization
   must record no compaction, retain every resource and leave at least 30%
   reclaimable space. After the normal database open and statistics collection,

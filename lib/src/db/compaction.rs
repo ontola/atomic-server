@@ -487,6 +487,14 @@ mod tests {
     // ordinary startup growth of the compacted live data stays below it.
     const THROWAWAY_BYTES: usize = 128 * 1024;
 
+    /// Written after every throwaway and kept, so it sits behind their holes.
+    /// Bigger than any gap the overwrites leave, and it does not compress.
+    /// Without it a flush at an unlucky moment lets the small kept values move
+    /// into early gaps, the holes end up at the tail, and redb trims them by
+    /// itself when the file closes: nothing is left to compact.
+    const ANCHOR: &str = "did:ad:compaction-anchor";
+    const ANCHOR_BYTES: usize = 1024 * 1024;
+
     fn subject(i: usize) -> String {
         format!("did:ad:compaction-test-{i}")
     }
@@ -551,6 +559,17 @@ mod tests {
                     .unwrap();
             }
         }
+        let mut anchor = Resource::new(ANCHOR.into());
+        anchor
+            .set_unsafe(
+                urls::DESCRIPTION.into(),
+                Value::String(noise(ROUNDS * THROWAWAY, ANCHOR_BYTES)),
+            )
+            .unwrap();
+        store
+            .add_resource_opts(&anchor, false, false, true)
+            .await
+            .unwrap();
         for subject in &throwaways {
             store
                 .remove_resource(&crate::Subject::from_raw(subject, None))
@@ -558,8 +577,23 @@ mod tests {
                 .unwrap();
         }
         store.flush().unwrap();
-        drop(store);
+        close(store, dir);
         file_sizes(&dir.join("atomic.redb"))
+    }
+
+    /// Drops `store` and returns once its file is closed. A background thread
+    /// of the store (the rights check in `row_rights`, the durable flush) can
+    /// hold the last handle a little longer than the caller, and redb writes
+    /// and shrinks the file as it closes: a copy or a size taken in between
+    /// is of a half-written file.
+    fn close(store: crate::Db, dir: &std::path::Path) {
+        drop(store);
+        let path = dir.join("atomic.redb");
+        let deadline = Instant::now() + Duration::from_secs(30);
+        while let Err(e) = crate::db::recovery::OpenFileGuard::acquire(&path) {
+            assert!(Instant::now() < deadline, "the store never closed: {e}");
+            std::thread::sleep(Duration::from_millis(1));
+        }
     }
 
     async fn assert_intact(store: &crate::Db) {
@@ -575,6 +609,15 @@ mod tests {
                 "resource {i} must read back its last value"
             );
         }
+        let anchor = store
+            .get_resource(&crate::Subject::from_raw(ANCHOR, None))
+            .await
+            .unwrap();
+        assert!(
+            anchor.get(urls::DESCRIPTION).unwrap().to_string()
+                == noise(ROUNDS * THROWAWAY, ANCHOR_BYTES),
+            "the anchor must read back what was written"
+        );
     }
 
     /// The whole startup path: a store bloated by overwrites is compacted
@@ -605,7 +648,7 @@ mod tests {
             let store = open(&untouched, &CompactionPolicy::disabled()).await;
             assert_eq!(store.last_compaction(), None);
             assert_intact(&store).await;
-            drop(store);
+            close(store, &untouched);
             // Copying a file and opening redb need not preserve its physical
             // allocation: normal startup writes metadata and can trim free tail
             // pages. Compare the same open file only around the policy call.
@@ -661,7 +704,7 @@ mod tests {
         // can allocate its growth headroom even on filesystems with sparse
         // files. The same policy's floor must sit above this ordinary growth,
         // so reopening preserves the existing record without compacting again.
-        drop(store);
+        close(store, &dir);
         let (_, reopened_disk) = file_sizes(&dir.join("atomic.redb"));
         assert!(
             reopened_disk < policy.min_file_bytes,
