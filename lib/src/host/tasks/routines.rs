@@ -2,8 +2,8 @@
 //! (browser/lib/src/task-routines.ts). A period boundary never writes data.
 
 use super::{
-    canonicalize_scheme, frequency, period_end, AtomicResult, Clock, Resource, Value, COMPLETED_AT,
-    REPEAT,
+    canonicalize_scheme, due_after, frequency, period_end, AtomicResult, Clock, Resource, Value,
+    COMPLETED_AT, REPEAT,
 };
 use crate::utils::random_string;
 use serde_json::{json, Value as Json};
@@ -20,6 +20,14 @@ pub(super) struct Progress {
     /// The id and time of the latest check-in.
     last_check: Option<(String, i64)>,
     skipped: bool,
+    from_last: Option<FromLast>,
+}
+
+/// An interval after the last time: when that was, and the deadline.
+#[derive(Clone, Copy)]
+struct FromLast {
+    at: Option<i64>,
+    due: i64,
 }
 
 impl Progress {
@@ -40,6 +48,11 @@ impl Progress {
 
     fn measured(&self) -> bool {
         !self.unit.is_empty()
+    }
+
+    /// The deadline, unless it follows the calendar.
+    pub(super) fn due(&self) -> Option<i64> {
+        self.from_last.map(|last| last.due)
     }
 
     pub(super) fn hidden(&self) -> bool {
@@ -77,6 +90,8 @@ fn is_event(e: &Json) -> bool {
                 && target > 0.0
                 && (!unit.trim().is_empty()
                     || (target.fract() == 0.0 && target <= 9_007_199_254_740_991.0))
+                && e.get("from")
+                    .is_none_or(|from| from == "last" && target == 1.0 && unit.is_empty())
         }
         Some("start") => text("first").is_some_and(|date| {
             super::days_from_iso_date(date).is_some_and(|day| super::calendar_date(day) == date)
@@ -101,21 +116,37 @@ fn is_event(e: &Json) -> bool {
     }
 }
 
-/// The valid events, each id once (`routineState`), and how many of them are
-/// in the log. The rest is the plan that a task without one for its interval
-/// starts with, to be written on its first check. Same IDs as the browser.
-fn events(resource: &Resource, clock: Clock) -> Option<(Vec<Json>, usize)> {
-    frequency(resource)?;
-    let rule = rule(resource)?;
+/// The valid events in the log, each id once (`routineEvents`).
+fn stored(resource: &Resource) -> Vec<Json> {
     let mut seen = HashSet::new();
-    let mut events: Vec<Json> = match resource.get(LOG) {
+    match resource.get(LOG) {
         Ok(Value::Json(Json::Array(log))) => log
             .iter()
             .filter(|e| is_event(e) && seen.insert(e["id"].as_str()))
             .cloned()
             .collect(),
         _ => Vec::new(),
-    };
+    }
+}
+
+/// Whether the task repeats an interval after the last time it was done,
+/// instead of every calendar period.
+pub(super) fn from_last(resource: &Resource) -> bool {
+    stored(resource)
+        .iter()
+        .rfind(|e| e["kind"] == "plan" || e["kind"] == "stop")
+        .is_some_and(|e| {
+            e["from"] == "last" && rule(resource).is_some_and(|rule| e["rule"] == rule)
+        })
+}
+
+/// The valid events (`routineState`), and how many of them are in the log. The
+/// rest is the plan that a task without one for its interval starts with, to be
+/// written on its first check. Same IDs as the browser.
+fn events(resource: &Resource, clock: Clock) -> Option<(Vec<Json>, usize)> {
+    frequency(resource)?;
+    let rule = rule(resource)?;
+    let mut events = stored(resource);
     let stored = events.len();
     let last = events
         .iter()
@@ -163,25 +194,28 @@ pub(super) fn progress(resource: &Resource, agent: &str, clock: Clock) -> Option
         amount: 0.0,
         last_check: None,
         skipped: false,
+        from_last: None,
     };
+    let from_last = plan["from"] == "last";
     let removed: HashSet<&str> = events
         .iter()
         .filter(|e| e["kind"] == "undo")
         .filter_map(|e| e["entry"].as_str())
         .collect();
-    let end = period_end(repeat, (clock.local_day)(clock.now));
+    let today = (clock.local_day)(clock.now);
+    let end = period_end(repeat, today);
     let person = canonicalize_scheme(agent);
     let mut latest = 0;
     for event in &events {
         let skip = event["kind"] == "skip";
-        if event["plan"] != result.plan || !(skip || event["kind"] == "check") {
+        if !(from_last || event["plan"] == result.plan) || !(skip || event["kind"] == "check") {
             continue;
         }
         let (id, who) = (event["id"].as_str()?, event["agent"].as_str()?);
         let at = event["at"].as_f64()? as i64;
         if removed.contains(id)
             || (result.personal && canonicalize_scheme(who) != person)
-            || period_end(repeat, (clock.local_day)(at)) != end
+            || (!from_last && period_end(repeat, (clock.local_day)(at)) != end)
         {
             continue;
         }
@@ -199,6 +233,18 @@ pub(super) fn progress(resource: &Resource, agent: &str, clock: Clock) -> Option
             result.skipped = skip;
             latest = at;
         }
+    }
+    if from_last {
+        // Only the latest check or skip counts, under any plan.
+        let at = (latest > 0).then_some(latest);
+        let due = match at {
+            Some(at) => due_after(repeat, (clock.local_day)(at)),
+            None => (clock.local_day)(plan["at"].as_f64()? as i64),
+        };
+        let closed = at.is_some() && today < due;
+        result.amount = if closed && !result.skipped { 1.0 } else { 0.0 };
+        result.skipped &= closed;
+        result.from_last = Some(FromLast { at, due });
     }
     Some(result)
 }
@@ -272,8 +318,11 @@ pub(super) fn check(
     let personal = before.personal;
     let mut after = progress(resource, agent, clock).ok_or("Missing routine goal")?;
     // Two people can have checked the same task before their devices synced:
-    // undo the latest checks until it is open again (`reopenRoutine`).
-    while !done && after.done() {
+    // undo the latest checks until it is open again (`reopenRoutine`). For an
+    // interval after the last time, only those of that day.
+    let last_at = |p: &Progress| p.from_last.and_then(|last| last.at);
+    let day = |p: &Progress| last_at(p).map(clock.local_day);
+    while !done && after.done() && day(&after) == day(&before) {
         let (entry, _) = after.last_check.ok_or("Missing check-in")?;
         let event = json!({
             "kind": "undo", "agent": agent, "id": random_string(32),
@@ -281,6 +330,10 @@ pub(super) fn check(
         });
         resource.push_list_item(LOG, event)?;
         after = progress(resource, agent, clock).ok_or("Missing routine goal")?;
+    }
+    // After an undo an earlier check can still count.
+    if let (true, false, Some(at)) = (after.done(), personal, last_at(&after)) {
+        resource.set_unsafe(COMPLETED_AT.into(), Value::Timestamp(at))?;
     }
     Ok(if personal {
         Edit::Individual

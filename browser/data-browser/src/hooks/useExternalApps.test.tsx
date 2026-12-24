@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 // @wc-ignore-file
-import { act, renderHook, waitFor } from '@testing-library/react';
+import { act, cleanup, renderHook, waitFor } from '@testing-library/react';
 import {
   type ClientDbWorker,
   core,
@@ -9,8 +9,11 @@ import {
   StoreContext,
 } from '@tomic/react';
 import { createElement, type ReactNode } from 'react';
-import { expect, it, vi } from 'vitest';
+import { afterEach, expect, it, vi } from 'vitest';
 import { useExternalApps } from './useExternalApps';
+
+// React work left after the test runs without a window and fails the suite.
+afterEach(cleanup);
 
 it('does no reads for a closed menu and clears the previous apps while switching drives', async () => {
   const store = new Store({ connect: false, serverUrl: 'https://example.com' });

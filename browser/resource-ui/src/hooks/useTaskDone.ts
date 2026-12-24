@@ -75,27 +75,34 @@ export function useTaskProgress(resource: Resource) {
   const [agent] = useCurrentAgent();
   const today = useToday();
   const { state, at, completed } = useRoutineState(resource);
-  const progress = progressOf(state, today, agent?.subject);
+  const [repeatOn] = useValue(resource, taskSchema.properties.repeatOn);
+  const progress = progressOf(state, today, agent?.subject, repeatOn);
   // The tick of a subtask counts for one round of a repeating parent.
   const parent = useParentTask(resource, !completed || !!progress);
   const { state: parentState } = useRoutineState(parent ?? resource);
   const round = parent && progressOf(parentState, today, agent?.subject);
-  const done =
-    progress?.done ??
-    (completed && (!round || tickedThisRound(at, round, today)));
 
-  return { state, progress, done };
+  return {
+    state,
+    progress,
+    done:
+      progress?.done ??
+      (completed && (!round || tickedThisRound(at, round, today))),
+    /** Closed until `progress.due`, when it opens again. */
+    again: !!progress?.plan.from && (progress.done || progress.skipped),
+  };
 }
 
 function progressOf(
   state: ReturnType<typeof routineState> | undefined,
   day: string,
   agent?: string,
+  repeatOn?: unknown,
 ) {
   return (
     state?.plan && {
       plan: state.plan,
-      ...routineProgress(state.entries, state.plan, day, agent),
+      ...routineProgress(state.entries, state.plan, day, agent, repeatOn),
     }
   );
 }

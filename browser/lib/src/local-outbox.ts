@@ -63,7 +63,19 @@ export function isOutboxDatabase(db: unknown): db is OutboxDatabase {
   );
 }
 
-export interface OutboxEntry {
+/** Where an edit belongs, captured before its resource can be evicted or
+ * deleted. The drive decides which server gets it, at send time. */
+export interface OutboxOrigin {
+  /** Absent on a row from an older build whose drive was not found yet. */
+  drive?: string;
+  /** The drive's server when the edit was queued. Only a stand-in for a drive
+   *  whose server is not known (never confirmed yet, or that memory was lost
+   *  with localStorage). Without it such an edit would go to whichever server
+   *  is selected next, or nowhere. */
+  queuedFor?: string;
+}
+
+export interface OutboxEntry extends OutboxOrigin {
   subject: string;
   /** When this subject first became dirty since the last successful drain.
    *  Used for ordering and stale-entry detection. */
@@ -137,6 +149,9 @@ export interface OutboxEntry {
    *  after that it is parked. In memory only; cleared by a successful drain
    *  and, with the block, by a fresh edit. */
   pendingDepsRefusals?: number;
+  /** Set when the server accepted the document of the last attempt but not its
+   *  file: only the upload is still owed. In memory only. */
+  fileOwed?: boolean;
   /** Epoch ms before which this entry must not be sent: the server refused
    *  it as BUSY (or rate limited it) and said when to come back. Not a
    *  failure: it is never counted in `failures` and never persisted. */
@@ -543,7 +558,7 @@ function parseStoredEntries(raw: string | null): PersistedEntry[] {
   }
 }
 
-interface PersistedEntry {
+interface PersistedEntry extends OutboxOrigin {
   subject: string;
   enqueuedAt: number;
   signedGenesis?: unknown;
@@ -608,7 +623,24 @@ export class LocalOutbox {
   private databaseExpected = false;
   private databaseOpenError: Error | undefined;
 
-  constructor(onChange?: () => void) {
+  private createEntry(subject: string): OutboxEntry {
+    return {
+      subject,
+      enqueuedAt: Date.now(),
+      ...this.origin?.(subject),
+    };
+  }
+
+  /** An older build queued this entry without a server. A new change to the
+   *  same document is routed now, and takes the older one along. */
+  private fillServer(entry: OutboxEntry): void {
+    entry.queuedFor ??= this.origin?.(entry.subject).queuedFor;
+  }
+
+  constructor(
+    onChange?: () => void,
+    private readonly origin?: (subject: string) => OutboxOrigin,
+  ) {
     if (onChange) this.onChange = onChange;
     // One-shot: split the old shared queue into per-agent namespaces before
     // hydrating, so a later `rebind` finds each agent's migrated entries.
@@ -734,6 +766,13 @@ export class LocalOutbox {
       if (!stored) continue;
       written.set(stored.subject, raw);
       const live = this.entries.get(stored.subject);
+
+      // Prefer a new edit or delete from this session, but keep where the
+      // work queued before startup belongs.
+      if (live && stored.drive) {
+        live.drive = stored.drive;
+        live.queuedFor = stored.queuedFor;
+      }
 
       // An edit made before the rows were read (a page-load write) queued a
       // bare entry: it must not forget what was already announced.
@@ -905,7 +944,7 @@ export class LocalOutbox {
       (!!existing || opts.dirty || opts.baseVersion !== undefined);
     const staged: OutboxEntry | undefined = willExist
       ? {
-          ...(existing ?? { subject, enqueuedAt: Date.now() }),
+          ...(existing ?? this.createEntry(subject)),
           baseVersion: opts.replaceBaseVersion
             ? opts.baseVersion
             : (existing?.baseVersion ?? opts.baseVersion),
@@ -931,7 +970,9 @@ export class LocalOutbox {
     if (wrote && value !== undefined) this.written.set(subject, value);
 
     if (
-      (existing && this.entries.get(subject) !== existing) ||
+      // `reroute` replaces the entry; that is still the same queued edit.
+      (existing &&
+        this.entries.get(subject)?.enqueuedAt !== existing.enqueuedAt) ||
       this.entries.get(subject)?.signedDestroy !== staged?.signedDestroy
     ) {
       await this.flush().catch(() => undefined);
@@ -945,7 +986,12 @@ export class LocalOutbox {
       !this.entries.has(subject) &&
       opts.baseVersion !== undefined
     ) {
-      this.entries.set(subject, { subject, enqueuedAt: staged.enqueuedAt });
+      this.entries.set(subject, {
+        subject,
+        enqueuedAt: staged.enqueuedAt,
+        drive: staged.drive,
+        queuedFor: staged.queuedFor,
+      });
     }
 
     if (opts.replaceBaseVersion) {
@@ -980,16 +1026,14 @@ export class LocalOutbox {
 
       // An edit cannot make the server have the resource: not news again.
       if (!existing.serverLacks) existing.blockedNotified = undefined;
+      this.fillServer(existing);
 
       this.changed(subject);
 
       return;
     }
 
-    this.entries.set(subject, {
-      subject,
-      enqueuedAt: Date.now(),
-    });
+    this.entries.set(subject, this.createEntry(subject));
     this.changed(subject);
   }
 
@@ -1057,10 +1101,8 @@ export class LocalOutbox {
    *  dirty so the drain picks it up. Called by `store.newResource` for
    *  DID-derived subjects (the signature *is* the subject). */
   setGenesisCommit(subject: string, commit: Commit): void {
-    const entry: OutboxEntry = this.entries.get(subject) ?? {
-      subject,
-      enqueuedAt: Date.now(),
-    };
+    const entry: OutboxEntry =
+      this.entries.get(subject) ?? this.createEntry(subject);
     entry.signedGenesis = commit;
     this.entries.set(subject, entry);
     this.changed(subject);
@@ -1088,10 +1130,8 @@ export class LocalOutbox {
    *  delta left to replay for a subject that is going away. Re-arms a
    *  blocked entry: the delete is a fresh user intent worth attempting. */
   setDestroyCommit(subject: string, commit: Commit): void {
-    const entry: OutboxEntry = this.entries.get(subject) ?? {
-      subject,
-      enqueuedAt: Date.now(),
-    };
+    const entry: OutboxEntry =
+      this.entries.get(subject) ?? this.createEntry(subject);
     entry.signedDestroy = commit;
     entry.baseVersion = undefined;
 
@@ -1101,6 +1141,7 @@ export class LocalOutbox {
     }
 
     entry.blockedNotified = undefined;
+    this.fillServer(entry);
 
     this.entries.set(subject, entry);
     this.changed(subject);
@@ -1135,10 +1176,8 @@ export class LocalOutbox {
    *  successful drain happened in between), so we must not overwrite it
    *  with a newer version. */
   setBaseVersion(subject: string, baseVersion: string): void {
-    const entry: OutboxEntry = this.entries.get(subject) ?? {
-      subject,
-      enqueuedAt: Date.now(),
-    };
+    const entry: OutboxEntry =
+      this.entries.get(subject) ?? this.createEntry(subject);
 
     if (entry.baseVersion === undefined) {
       entry.baseVersion = baseVersion;
@@ -1158,6 +1197,44 @@ export class LocalOutbox {
 
   pending(): readonly OutboxEntry[] {
     return [...this.entries.values()];
+  }
+
+  /** The server the edits of a drive without a known server were made for. */
+  queuedServer(drive: string): string | undefined {
+    for (const entry of this.entries.values()) {
+      if (entry.drive === drive && entry.queuedFor) return entry.queuedFor;
+    }
+  }
+
+  /** Fill in the drive of a row an older build stored without one. */
+  setDrive(subject: string, drive: string): void {
+    const entry = this.entries.get(subject);
+    if (!entry || entry.drive) return;
+
+    entry.drive = drive;
+    this.changed(subject);
+  }
+
+  /** The entries `moved` accepts go to `queuedFor` now. Everything recorded
+   *  about their attempts is what the previous server said. */
+  reroute(moved: (entry: OutboxEntry) => boolean, queuedFor: string): void {
+    for (const [subject, entry] of this.entries) {
+      if (!moved(entry)) continue;
+
+      const { enqueuedAt, drive, signedGenesis, signedDestroy, baseVersion } =
+        entry;
+      // A new object, so a late answer from the previous server is ignored.
+      this.entries.set(subject, {
+        subject,
+        enqueuedAt,
+        drive,
+        queuedFor,
+        signedGenesis,
+        signedDestroy,
+        baseVersion,
+      });
+      this.changed(subject);
+    }
   }
 
   get size(): number {
@@ -1378,7 +1455,13 @@ export class LocalOutbox {
   ): Promise<void> {
     {
       const live = this.entries.get(entry.subject);
-      if (!live) return;
+      if (!live || live !== entry) return;
+      const generation = this.bindGeneration;
+      const destroy = live.signedDestroy;
+      const stillCurrent = () =>
+        this.bindGeneration === generation &&
+        this.entries.get(entry.subject) === live &&
+        live.signedDestroy === destroy;
 
       // Blocked: an unrecoverable failure (e.g. 401) parked this entry. It
       // waits for a fresh `markDirty` to re-arm — never retried on its own.
@@ -1397,20 +1480,23 @@ export class LocalOutbox {
 
       try {
         await ctx.drainSubject(live.subject);
+        // The successful save still holds this object after the queue
+        // removes it. Clear its error without touching a replacement row.
+        if (
+          generation !== this.bindGeneration ||
+          live.signedDestroy !== destroy
+        )
+          return;
         live.lastAttemptFailure = undefined;
         live.lastAttemptError = undefined;
         live.lastAttemptCode = undefined;
-        // Success — clear the failure counter. The entry itself is usually
-        // already removed by `drainSubject`; this handles the genesis-acked-
-        // but-still-dirty leftover case.
-        const stillLive = this.entries.get(entry.subject);
-
-        if (stillLive) {
-          stillLive.failures = 0;
-          stillLive.rebasedAfterConflict = undefined;
-          stillLive.pendingDepsRefusals = undefined;
-        }
+        live.failures = 0;
+        live.rebasedAfterConflict = undefined;
+        live.pendingDepsRefusals = undefined;
       } catch (e) {
+        // A late refusal cannot discard the next identity's write or a
+        // deletion that replaced the edit while the POST was in flight.
+        if (!stillCurrent()) return;
         // "Busy, come back in N ms": the server did not look at the commit.
         // Wait, keep every edit queued, and do not count a failure or
         // report it. The node is overloaded, so also slow the other
@@ -1785,6 +1871,8 @@ function toPersisted(e: OutboxEntry): PersistedEntry {
   return {
     subject: e.subject,
     enqueuedAt: e.enqueuedAt,
+    drive: e.drive,
+    queuedFor: e.queuedFor,
     signedGenesis: e.signedGenesis
       ? commitToJsonADObject(e.signedGenesis)
       : undefined,
@@ -1845,6 +1933,8 @@ function parseEntry(p: unknown): OutboxEntry | undefined {
   return {
     subject: obj.subject,
     enqueuedAt,
+    drive: typeof obj.drive === 'string' ? obj.drive : undefined,
+    queuedFor: typeof obj.queuedFor === 'string' ? obj.queuedFor : undefined,
     signedGenesis,
     signedDestroy,
     baseVersion:

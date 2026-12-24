@@ -1,5 +1,5 @@
 import { managedDriveTest as test, expect } from './deployment-fixtures';
-import { FRONTEND_URL } from './test-utils';
+import { FRONTEND_URL, waitForSynced } from './test-utils';
 import { mockManagedNode } from './managed-test-utils';
 
 for (const unhosted of [true, false]) {
@@ -58,8 +58,9 @@ for (const unhosted of [true, false]) {
           },
         }),
       );
+      await waitForSynced(page);
       await page.evaluate(() =>
-        window.store.registerUnhostedDrive(window.store.getDrive()!),
+        window.store.makeDriveLocal(window.store.getDrive()!),
       );
     }
 
@@ -108,10 +109,7 @@ for (const unhosted of [true, false]) {
 
     if (unhosted) {
       await expect(
-        page.getByText(
-          'Cloud Vault is on; browser sync connects your open devices.',
-          { exact: false },
-        ),
+        page.getByText('Cloud Vault is on.', { exact: false }),
       ).toBeVisible();
       await expect(
         page.getByRole('button', { name: 'Switch', exact: true }),
@@ -133,10 +131,9 @@ for (const unhosted of [true, false]) {
       // The sync summary and the per-drive toggle stay under Sync & devices.
       await page.goto(`${FRONTEND_URL}/app/settings?section=sync`);
       await expect(
-        page.getByText(
-          'This drive syncs between your devices. It is not stored on a server.',
-          { exact: true },
-        ),
+        page.getByText('Server sync is configured for this drive.', {
+          exact: false,
+        }),
       ).toBeVisible();
       await page.waitForFunction(() => {
         const status = window.store.getSyncStatus();
@@ -201,10 +198,9 @@ for (const unhosted of [true, false]) {
       });
       await page.reload();
       await expect(
-        page.getByText(
-          'Browser sync connects when another browser is available.',
-          { exact: false },
-        ),
+        page.getByText('You can sync this drive with another browser.', {
+          exact: false,
+        }),
       ).toBeVisible();
       const persisted = await page.evaluate(async subject => {
         const store = window.store;
@@ -271,7 +267,10 @@ test('a drive the managed node does not host is shown as device-only, not as a s
 
   await page.goto(`${FRONTEND_URL}/app/settings?section=sync`);
   await expect(
-    page.getByText('It is not stored on this server.', { exact: false }),
+    page.getByText(
+      'This server does not report active hosting for this drive.',
+      { exact: false },
+    ),
   ).toBeVisible();
   await expect(
     page.getByRole('checkbox', { name: 'Sync this drive with this server' }),

@@ -153,11 +153,7 @@ function SubtaskRow({
   const [title] = useTitle(resource);
   const [due] = useString(resource, taskSchema.properties.dueDate);
   const canWrite = useCanWrite(resource) && !readOnly;
-  const { toggle, saving, notice } = useTaskCompletion(
-    resource,
-    done,
-    canWrite,
-  );
+  const { toggle, notice } = useTaskCompletion(resource, done, canWrite);
   const { openResourceMenu } = useResourceContextMenu();
 
   return (
@@ -176,7 +172,7 @@ function SubtaskRow({
         title={title}
         closed={done}
         onChange={value => void toggle(value)}
-        readOnly={!canWrite || saving}
+        readOnly={!canWrite}
       />
       <Title subject={resource.subject} draggable={false} $done={done}>
         {title}

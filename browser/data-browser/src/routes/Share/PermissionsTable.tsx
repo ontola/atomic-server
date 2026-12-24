@@ -2,6 +2,7 @@ import { urls, useResourceSnapshot } from '@tomic/react';
 import { useId } from 'react';
 import { FaGlobe } from 'react-icons/fa6';
 import styled from 'styled-components';
+import { Checkbox } from '@tomic/ui/components/forms/Checkbox';
 import { Card } from '../../components/Card';
 import { ResourceInline } from '../../views/ResourceInline';
 import type { MergedRight, UpdateRights } from './useRights';
@@ -86,12 +87,11 @@ function AgentRights({
       </th>
       {(['read', 'write'] as const).map(permission => (
         <td key={permission}>
-          <input
-            type='checkbox'
+          <Checkbox
             aria-labelledby={`${tableId}-${permission} ${id}`}
             disabled={!ready || !onChange}
-            onChange={e =>
-              onChange?.(agentSubject, permission === 'write', e.target.checked)
+            onChange={checked =>
+              onChange?.(agentSubject, permission === 'write', checked)
             }
             checked={right[permission]}
           />
@@ -133,8 +133,7 @@ const Table = styled.table`
   }
 
   input {
-    width: 1.1rem;
-    height: 1.1rem;
-    vertical-align: middle;
+    display: block;
+    margin-inline: auto;
   }
 `;

@@ -308,13 +308,15 @@ opens a WebSocket to that Atomic Server, **authenticates as the node's agent**
 (a signed challenge with the same secret; no password or account), subscribes
 to `node.drive`, fetches the drive from the server if this device lacks it, then
 applies the server's changes to the local store (so `watch` and `watchChildren`
-see them) and sends every local write that is waiting, in order. Later writes
-go out as they are made. Without a drive it authenticates and sends the waiting
-writes but subscribes to nothing. Writes always succeed locally first; offline,
+see them) and sends the waiting local writes of the drives this server keeps, in
+order. Later writes go out as they are made. Writes always succeed locally first; offline,
 they wait on disk until the next `connect`. `disconnect()` stops the session.
-If the server refuses the agent or the drive, the drive fetch fails quietly
-(logged) and the node stays local-only for it; check by watching for the data.
-It does not retry or reconnect on its own: call `connect` again after a drop.
+`connect` is the person's choice: `node.drive` is sent here from now on, also
+when it went to another server before. Other drives keep their server. It throws a
+`StoreException` when the server cannot be reached or refuses the agent. With
+`StoreErrorKind.notFound` the session is open, but this server does not serve
+the node's drive, so its edits keep waiting. A dropped session reconnects by
+itself; `resume` opens a remembered server at start and never moves a drive.
 
 **A second device**, same person: open there with the same `agentSecret` and a
 new `path`, and **no `drive:`**. The secret carries the agent's private drive,
@@ -363,9 +365,12 @@ says so. Show a signed-out state then, and read nothing: a query without a drive
 searches the whole file, which holds the data of every account. The accounts are
 kept apart by the app, not by encryption: whoever can open the app can switch.
 
-`signOut()` without `keepOnDevice` and `forget(subject)` remove the secret from
-this device. Without a copy of it (`secretOf`) that account's data cannot be
-opened again. The user panel offers all of this.
+`signOut()` without `keepOnDevice` deletes the secret in use, but not a copy that
+was kept before; `forget(subject)` removes that one. Without any copy
+(`secretOf`) that account's data cannot be opened again. The user panel offers
+all of this. An app that signs out through code of its own overrides
+`signOutAndKeep`, `switchAccount` and `createAccount` of `AtomicNodeSettings`
+too, not only `signOut`.
 
 **Whoever has the secret is the agent.** `open` keeps it (see above). `signIn` makes the store work in the drive the
 secret names (`node.drive`, `node.store.drive`).

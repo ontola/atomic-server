@@ -124,7 +124,7 @@ const Map<String, Map<String, String>> kTranslations = {
     'Sync now': 'Nu synchroniseren',
     'Forget this device': 'Dit apparaat vergeten',
     'Just now': 'Zojuist',
-    'Could not connect: {why}': 'Kon geen verbinding maken: {why}',
+    'Connecting did not finish: {why}': 'Het verbinden is niet afgerond: {why}',
     'Already up to date': 'Al bijgewerkt',
     'Synced 1 resource to {server}': '1 item gesynchroniseerd naar {server}',
     'Synced {n} resources to {server}':
@@ -301,6 +301,8 @@ const Map<String, Map<String, String>> kTranslations = {
     'Agent': 'Agent',
     'Syncing…': 'Wird synchronisiert …',
     'Sync now': 'Jetzt synchronisieren',
+    'Connecting did not finish: {why}':
+        'Das Verbinden wurde nicht abgeschlossen: {why}',
     'Devices': 'Geräte',
     'Search again': 'Erneut suchen',
     'Paired': 'Gekoppelt',
@@ -379,6 +381,7 @@ const Map<String, Map<String, String>> kTranslations = {
     'Agent': 'Agent',
     'Syncing…': 'Synchronisation…',
     'Sync now': 'Synchroniser maintenant',
+    'Connecting did not finish: {why}': 'La connexion n’a pas abouti : {why}',
     'Devices': 'Appareils',
     'Search again': 'Rechercher à nouveau',
     'Paired': 'Associé',
@@ -456,6 +459,8 @@ const Map<String, Map<String, String>> kTranslations = {
     'Agent': 'Agente',
     'Syncing…': 'Sincronizando…',
     'Sync now': 'Sincronizar ahora',
+    'Connecting did not finish: {why}':
+        'La conexión no se ha completado: {why}',
     'Devices': 'Dispositivos',
     'Search again': 'Buscar de nuevo',
     'Paired': 'Vinculado',
@@ -533,6 +538,7 @@ const Map<String, Map<String, String>> kTranslations = {
     'Agent': 'Agen',
     'Syncing…': 'Menyinkronkan…',
     'Sync now': 'Sinkronkan sekarang',
+    'Connecting did not finish: {why}': 'Penyambungan tidak selesai: {why}',
     'Devices': 'Perangkat',
     'Search again': 'Cari lagi',
     'Paired': 'Dipasangkan',

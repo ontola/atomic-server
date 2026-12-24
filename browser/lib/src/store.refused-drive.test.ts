@@ -15,6 +15,11 @@ function storeWithLocalCopy() {
   vi.spyOn(store, 'getClientDb').mockReturnValue({
     isReady: true,
     waitForInit: async () => true,
+    flush: async () => {},
+    getResourceWithSnapshot: async () => ({
+      jsonAd: '{}',
+      snapshot: new Uint8Array([1]),
+    }),
   } as unknown as ClientDbWorker);
 
   return store;
@@ -58,6 +63,70 @@ describe('a drive the server refuses as not enrolled', () => {
     expect(store.isDriveRefusedByServer(DRIVE)).toBe(false);
     expect(outbox.size).toBe(0);
     expect(store.getSyncStatus().lastDriveSyncError).toBeUndefined();
+  });
+
+  it('drops a refused delete, which is already carried out here', async ({
+    expect,
+  }) => {
+    const store = storeWithLocalCopy();
+    const gone = 'atomic:gone';
+    vi.spyOn(
+      store.getClientDb()!,
+      'getResourceWithSnapshot',
+    ).mockImplementation(async subject =>
+      subject === gone
+        ? { jsonAd: null, snapshot: null }
+        : { jsonAd: '{}', snapshot: new Uint8Array([1]) },
+    );
+    store.outbox.markDirty(DRIVE);
+    store.outbox.setDestroyCommit(gone, { subject: gone } as never);
+    Object.assign(store.outbox.getEntry(gone)!, {
+      drive: store.normalizeSubject(DRIVE),
+    });
+    store.failDriveSync(DRIVE, REFUSAL);
+    await store.makeDriveLocal(DRIVE);
+    expect(store.isUnhostedDrive(DRIVE)).toBe(true);
+    expect(store.outbox.size).toBe(0);
+  });
+
+  it('retains the queue when the server refuses a drive missing locally', async ({
+    expect,
+  }) => {
+    const store = storeWithLocalCopy();
+    vi.spyOn(store.getClientDb()!, 'getResourceWithSnapshot').mockResolvedValue(
+      { jsonAd: null, snapshot: null },
+    );
+    store.outbox.markDirty(DRIVE);
+    store.outbox.markDirty(OTHER);
+    store.failDriveSync(DRIVE, REFUSAL);
+    await expect(store.makeDriveLocal(DRIVE)).rejects.toThrow('incomplete');
+    expect(store.isUnhostedDrive(DRIVE)).toBe(false);
+    expect(store.outbox.size).toBe(2);
+  });
+
+  it('keeps the queue if the local choice cannot survive a reload', async ({
+    expect,
+  }) => {
+    const store = storeWithLocalCopy();
+    store.outbox.markDirty(DRIVE);
+    store.failDriveSync(DRIVE, REFUSAL);
+    vi.stubGlobal('window', new EventTarget());
+    vi.stubGlobal('localStorage', {
+      getItem: () => null,
+      setItem: () => {
+        throw new Error('quota exceeded');
+      },
+    });
+
+    try {
+      await expect(store.makeDriveLocal(DRIVE)).rejects.toThrow(
+        'could not be stored',
+      );
+      expect(store.isUnhostedDrive(DRIVE)).toBe(true);
+      expect(store.outbox.hasPending(DRIVE)).toBe(true);
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 
   it('still verifies the local copy for a drive the server hosts', async ({
@@ -106,7 +175,7 @@ describe('a drive the server refuses as not enrolled', () => {
     notify('did:ad:b', 'Unauthorized: no write rights in parent');
 
     expect(seen).toHaveLength(2);
-    expect(seen[0]).toContain('Not retrying');
+    expect(seen[0]).toContain('could not be sent to the server');
   });
 });
 
@@ -330,6 +399,11 @@ describe('the app resolving a refused drive before it is reported', () => {
     vi.spyOn(store, 'getClientDb').mockReturnValue({
       isReady: true,
       waitForInit: async () => true,
+      flush: async () => {},
+      getResourceWithSnapshot: async () => ({
+        jsonAd: '{}',
+        snapshot: new Uint8Array([1]),
+      }),
     } as unknown as ClientDbWorker);
     const drive = await store.newResource({
       isA: 'https://atomicdata.dev/classes/Drive',

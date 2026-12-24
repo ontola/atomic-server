@@ -66,12 +66,10 @@ The same concept has been called a server, a sync hub, a connection and a node
 
 Rules of thumb:
 
-- **A data-loss warning is shown only when literally true.** "Only on this
-  device" appears only when the drive is unhosted **and** has no active Cloud
-  Vault backup **and** no paired device (a saved WebRTC peer link for this drive; Iroh peers
-  are not counted, the known-peer list records no drives). If any of
-  those is there, say nothing, or say what is there. Never scare people with a
-  warning the data does not deserve.
+- **Say what is confirmed for this drive.** Show a warning when no backup
+  is confirmed. A missing backup or a disconnected peer alone cannot prove
+  how many copies exist. An account can see another member's Cloud Vault
+  without owning a recovery point itself.
 
 - **Name what the person wants, not the mechanism.** "Where your data is",
   not "Sync hub URL". The address is the answer, not the concept.
@@ -168,9 +166,17 @@ Shared, and authoritative over all of the above:
 | Rust integration | `/server`, `/drive-usage` | `server/src/tests.rs` |
 | Dart unit | URL rules, pairing code parsing, signing parity with Rust | `flutter/test/atomic/` |
 | Browser e2e | two servers, sync between them | `browser/e2e/` |
+| Browser e2e | two tabs and two drives, one disconnected, with version checks on the server | `browser/e2e/tests/client-db-locks.spec.ts` |
+| Browser e2e | a second upload, recovery in a fresh browser context and snapshot confirmation | `browser/e2e/tests/vault-backup-restore.spec.ts` with the local portal and S3-compatible storage |
+| Native e2e | live profile updates on paired devices | `lib/src/sync/iroh_e2e.rs` |
 
-**How the suite missed the flow it exists for.** Nine of the ten Iroh e2e
-tests are built on `setup_pair`, which loads *one agent's secret into both
+A profile can travel with a checkpoint because the drive grants access to
+that identity. It has no parent in the drive tree. A snapshot rollback only
+reverts the drive and its contents. Live changes to your own profile follow
+your personal drive even when a different drive is selected.
+
+**How the original suite missed the flow it existed for.** Nine of the first ten Iroh e2e
+tests were built on `setup_pair`, which loads *one agent's secret into both
 devices*. The tenth used two agents and asserted that nothing crossed. So the
 fixture itself encoded "peers are one person's devices" — the assumption the
 identity gate was made of — and the entire two-account half of the space,
@@ -432,6 +438,104 @@ shows the exact drive address. The private drive always stays listed. Switch
 away from the active drive before removing it. The host queues signed edits
 to the private drive and legacy agent lists and clears this device’s opened
 entry. The drive, resources and backups stay intact.
+
+### Where a drive lives
+
+| Configuration | What is stored | Evidence the app uses |
+| --- | --- | --- |
+| Cloud Server on atomic.place | The managed server can read and serve the drive. The browser may cache part of it. | Per-drive enrollment and data reported by the provider |
+| Self-hosted Atomic Server | A server chosen for this drive can read and serve it. | A verified drive host or an explicit route, independent of the current selection |
+| Cloud Vault | The client encrypts a copy for cloud storage. Locally edited documents still need to be uploaded. | Enrollment and the last confirmed upload for the drive, with the owner shown separately |
+| Local storage | This device stores the drive. Optional peer links can sync it with other devices. | Local database availability and drive-specific peer activity |
+
+Vault and peer sync can coexist with either kind of hosting. An upload
+confirms that data reached Vault. On a fresh browser, sign-in restores the
+latest available history. Choosing an older snapshot rolls that drive back
+and moves newer items to Trash. The recovery test exercises both operations
+against a local account service and S3-compatible storage.
+
+A list on a local drive waits for the local index, even while a different
+drive has a server connection. On a self-hosted site without browser storage
+support, the server must acknowledge the save. Changing account or server
+while connecting cancels that attempt.
+
+A queued edit belongs to one drive, and the drive decides where it goes.
+`Store.routeOf` looks that up when the edit is sent: nowhere (a local drive),
+a server, or not known yet. When a trusted source gives the drive another
+server, its waiting edits follow and what the previous server refused is
+forgotten. An edit also records the server its drive had when it was made.
+That is used only while the drive has no known server, so choosing another
+server cannot redirect the edit. Edits from older builds without a drive get
+it from the stored documents when the local database attaches. What cannot be
+sent shows on the Sync page with the reason: another server, no known server,
+or no drive.
+
+Local choices are shared between tabs. Moving a drive to a server keeps it
+local until that server confirms every version and has every attachment. The
+app asks the server for each file by hash and uploads what it still lacks,
+without a time limit per file. A slow or missing file means "not confirmed
+yet"; a refused file, such as one that is too large, ends the attempt with
+that reason. Disconnecting checks the downloaded copy and the pending work of
+that drive. A server that refuses the drive cannot supply an inventory. The
+client can verify only its own root and pending edits in that case, and drops
+queued deletes, which are already applied here.
+
+Turning Cloud Vault off on a device also ends the enrollment. An active
+enrollment later does not lift that choice: until atomic-saas#378 is live,
+another device can create one without a click. It only confirms a choice to
+turn backup on that v0.41.5 or v0.41.6 stored without the account. A
+self-hosted app without any choice stored on the device waits for a click on
+"Turn on".
+
+### Native drive destinations
+
+Flutter keeps the active drive and recent drives per identity in the local
+database. New drives start with read and write access for their owner.
+The sync screen looks up Cloud Vault and Cloud Server independently for that
+drive. A failed lookup shows “Status unavailable”. An enrollment for a
+different drive cannot select this drive's server.
+
+The native outbox records the owning drive at write time, including before
+a delete. Which server that drive has is looked up when sending. A WebSocket
+connection must first fetch the drive from its server. Other servers and peer
+acknowledgements cannot clear writes owed to that server. A drive without a
+server can deliver pending writes to a paired device with read access for that
+drive. Pairing alone does not establish a complete backup.
+
+The server is remembered per account and drive, with how it was named
+(`Outbox::may_serve`: `chosen` or found). Who may replace it:
+
+- The person ("Switch to this", `node.connect`): for the active drive. The
+  other drives stay where they are, also when the picked server has a copy of
+  them. A server with a new address takes one switch per drive.
+- The account, when it says where it hosts the active drive: for that drive.
+- "Sync drive here": for the drive it has uploaded completely.
+- A server the app only found (discovery, a saved guess, a reconnect) is
+  recorded as found. It may replace another found server, never a chosen one.
+
+A switch that fails is returned to the caller and shown in the Devices list.
+A drive the picked server lacks keeps its server; the connection stays open so
+that "Sync drive here" can put it there.
+
+When a drive changes server, edits the old server refused are tried again on
+the new one, and the drive is compared once with the new server
+(`compare_moved`), so edits the old server had accepted get there too. Deletes
+the old server had accepted are not passed on.
+
+Someone can share one document of a drive the guest cannot read. The server
+that serves the document is then recorded, as found, for the drive the document
+names, if that drive has no server yet. A document cannot do this for a drive this device holds: that drive is
+confirmed by its own fetch.
+
+Edits that wait are named in the sync status: refused by the server, waiting
+for a server that is not connected, without a server, or without a known drive
+(an old queued delete). A new drive has no server until "Sync drive here"
+uploads it; the status says so.
+
+Between devices, one that proved this account's own agent gets every drive of
+the account. A device of someone else gets the drives followed on its link, and
+of those only what its agent may read. A pairing from before the drive list
+counts as unknown, so automatic sync still tries it.
 
 ### Drive list loading
 

@@ -1,6 +1,7 @@
 import {
   periodEnd,
   periodStart,
+  routineEntries,
   routineProgress,
   localDateKey,
   type RoutineState,
@@ -8,7 +9,19 @@ import {
   type Frequency,
 } from '@tomic/lib';
 
-export function frequencyLabel(rule: Frequency) {
+export function frequencyLabel(rule: Frequency, from?: 'last') {
+  if (from)
+    switch (rule) {
+      case 'weekly':
+        return 'A week after the last time';
+      case 'monthly':
+        return 'A month after the last time';
+      case 'quarterly':
+        return 'Three months after the last time';
+      case 'yearly':
+        return 'A year after the last time';
+    }
+
   switch (rule) {
     case 'daily':
       return 'Daily';
@@ -23,8 +36,20 @@ export function frequencyLabel(rule: Frequency) {
   }
 }
 
+/** Civil days, so a clock change costs none. */
+function daysBetween(from: number, to: number) {
+  const [a, b] = [from, to].map(at => {
+    const date = new Date(at);
+
+    return Date.UTC(date.getFullYear(), date.getMonth(), date.getDate());
+  });
+
+  return (b - a) / 86_400_000;
+}
+
 /** Walk only active calendar periods. Stopping or editing a routine closes
- * the old schedule. Never manufacture a missed day before it started. */
+ * the old schedule. Never manufacture a missed day before it started. An
+ * interval after the last time has no periods to miss, only what was logged. */
 export function historyPeriods(
   state: RoutineState,
   today: string,
@@ -32,7 +57,10 @@ export function historyPeriods(
   limit = 8,
 ) {
   const periods: Array<
-    ReturnType<typeof routineProgress> & {
+    Omit<ReturnType<typeof routineProgress>, 'due' | 'completedAt'> & {
+      id: string;
+      /** Days since the time before, for an interval after the last time. */
+      after?: number;
       plan: RoutinePlan;
       start: string;
       end: string;
@@ -46,7 +74,27 @@ export function historyPeriods(
     if (plan.kind !== 'plan' && plan.kind !== 'stop') continue;
     const since = localDateKey(new Date(plan.at));
 
-    if (plan.kind === 'plan') {
+    if (plan.kind === 'plan' && plan.from === 'last') {
+      const own = routineEntries(state.entries, plan, person);
+
+      for (let i = own.length - 1; i >= 0 && periods.length < limit; i--) {
+        const entry = own[i];
+        if (entry.plan !== plan.id) continue;
+        const day = localDateKey(new Date(entry.at));
+        periods.push({
+          id: entry.id,
+          plan,
+          start: day,
+          end: day,
+          after: i ? daysBetween(own[i - 1].at, entry.at) : undefined,
+          current: false,
+          items: [entry],
+          amount: entry.amount,
+          done: entry.kind === 'check',
+          skipped: entry.kind === 'skip',
+        });
+      }
+    } else if (plan.kind === 'plan') {
       let day = until;
 
       while (day >= since && periods.length < limit) {
@@ -69,6 +117,7 @@ export function historyPeriods(
             (current || start !== until || plan.id === state.plan?.id))
         ) {
           periods.push({
+            id: plan.id + start,
             plan,
             start,
             end: current ? periodEnd(plan.rule, day) : day,

@@ -2,9 +2,13 @@ import {
   isResourceDone,
   changeRoutineGoal,
   currentRoutine,
+  defaultGoal,
+  readRoutine,
   recordRoutineAction,
+  recordSchedule,
   reopenRoutine,
   localDateKey,
+  type Frequency,
   type RoutineAction,
   type RoutineGoal,
   type TaskWorkflow,
@@ -133,6 +137,37 @@ export async function setDone(
   await resource.save();
 }
 
+/** Sets how a task repeats, and saves: every calendar period, with an optional
+ * day in it, or an interval after the last time it was done. Switching between
+ * the two starts a new plan that counts one check. */
+export async function setRepeat(
+  resource: Resource,
+  rule: Frequency,
+  date?: string,
+  from?: 'last',
+): Promise<void> {
+  const { repeat, repeatOn } = taskSchema.properties;
+  const previous = resource.get(repeat);
+  const next = [taskSchema.intervals[rule]];
+  const { plan } = readRoutine(resource);
+
+  if (plan?.from !== from) {
+    const personal = !!plan?.personal;
+    recordSchedule(resource, previous, next, {
+      ...defaultGoal,
+      personal,
+      from,
+    });
+    await resource.set(repeat, next, false, undefined, false);
+  } else if (plan?.rule !== rule) {
+    await resource.set(repeat, next, false);
+  }
+
+  if (date) await resource.set(repeatOn, date, false);
+  else if (resource.get(repeatOn)) resource.remove(repeatOn);
+  await resource.save();
+}
+
 /**
  * Makes a repeating task an ordinary one, and saves. It stays as done or open
  * as it is now: when it is open, the check of an earlier period is cleared.
@@ -146,6 +181,8 @@ export async function stopRepeating(
     resource.get(completedAt),
     resource.get(status),
     resource.get(repeat),
+    undefined,
+    readRoutine(resource).plan?.from,
   );
   resource.remove(repeat);
 

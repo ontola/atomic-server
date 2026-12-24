@@ -450,8 +450,8 @@ msgid "Just now"
 msgstr "Zojuist"
 
 #: ../lib/src/server_settings_section.dart
-msgid "Could not connect: {why}"
-msgstr "Kon geen verbinding maken: {why}"
+msgid "Connecting did not finish: {why}"
+msgstr "Het verbinden is niet afgerond: {why}"
 
 #: ../lib/src/server_settings_section.dart
 msgid "Already up to date"
@@ -894,6 +894,9 @@ msgstr "{n} andere drives staan nog niet op dit apparaat"
 #: ../lib/src/user_panel.dart
 msgid "User"
 msgstr "Gebruiker"
+
+#~ msgid "Could not connect: {why}"
+#~ msgstr "Kon geen verbinding maken: {why}"
 
 #~ msgid "Nothing assigned to you"
 #~ msgstr "Niets aan jou toegewezen"

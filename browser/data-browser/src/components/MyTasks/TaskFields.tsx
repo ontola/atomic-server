@@ -1,7 +1,6 @@
 import { useState, type ReactNode } from 'react';
 import { LuListChecks, LuPencil, LuPlus } from 'react-icons/lu';
 import { styled } from 'styled-components';
-import { routineDue } from '@tomic/lib';
 import {
   taskSchema,
   useArray,
@@ -67,7 +66,6 @@ export default function TaskFields({
   const canWrite = !!me && writable;
   const [title] = useTitle(resource);
   const [due] = useString(resource, props.dueDate);
-  const [repeatOn] = useString(resource, props.repeatOn);
   const [legacy] = useString(resource, props.assignee);
   const [body] = useString(resource, props.body);
   const [people] = useArray(resource, props.assignees);
@@ -76,16 +74,14 @@ export default function TaskFields({
   const parent = useParentTask(resource);
   const [parentTitle] = useTitle(parent ?? resource);
   const today = useToday();
-  const { state, progress, done } = useTaskProgress(resource);
+  const { state, progress, done, again } = useTaskProgress(resource);
   const repeat = state?.plan?.rule;
   const { toggle, saving, notice } = useTaskCompletion(
     resource,
     done,
     canWrite,
   );
-  const deadline = repeat
-    ? routineDue(repeat, today, repeatOn)
-    : dueDateKey(due);
+  const deadline = progress ? progress.due : dueDateKey(due);
   const history = state ? historyPeriods(state, today, me ?? '', 3) : [];
 
   return (
@@ -97,7 +93,7 @@ export default function TaskFields({
               title={title}
               closed={done}
               onChange={toggle}
-              readOnly={!canWrite || saving}
+              readOnly={!canWrite}
             />
             <strong>
               {done ? 'Done' : progress?.skipped ? 'Skipped' : 'Still to do'}
@@ -125,7 +121,9 @@ export default function TaskFields({
         )}
         {(canWrite || deadline) && (
           <Line>
-            <span>{repeat ? frequencyLabel(repeat) : 'Due date'}</span>
+            <span>
+              {repeat ? frequencyLabel(repeat, state?.plan?.from) : 'Due date'}
+            </span>
             {canWrite ? (
               <TaskDeadline
                 resource={resource}
@@ -135,7 +133,7 @@ export default function TaskFields({
                 due={dueDateKey(due)}
               />
             ) : (
-              deadline && <DueDateChip value={deadline} />
+              deadline && <DueDateChip value={deadline} again={again} />
             )}
           </Line>
         )}
@@ -190,11 +188,7 @@ export default function TaskFields({
             )}
           </Row>
           {history.map(period => (
-            <HistoryRow
-              key={period.plan.id + period.start}
-              period={period}
-              saving={saving}
-            />
+            <HistoryRow key={period.id} period={period} saving={saving} />
           ))}
           {!history.length && <small>No check-ins yet</small>}
         </Column>

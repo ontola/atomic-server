@@ -6,7 +6,6 @@ import {
   frequency,
   currentRoutine,
   isResourceDone,
-  routineDue,
   subtaskIsDone,
   StoreEvents,
   canonicalizeScheme,
@@ -261,9 +260,7 @@ export function taskFromResource(
     subject: r.subject,
     repeat,
     onboardingStep: onboardingTaskId(r.get(core.properties.localId)),
-    due: repeat
-      ? routineDue(repeat, today, r.get(props.repeatOn))
-      : r.get(props.dueDate),
+    due: progress ? progress.due : r.get(props.dueDate),
     status: progress || stale ? undefined : status,
     skipped: progress?.skipped,
     completedAt: progress

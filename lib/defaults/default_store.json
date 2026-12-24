@@ -1698,6 +1698,18 @@
     "https://atomicdata.dev/properties/shortname": "search-chunks"
   },
   {
+    "@id": "https://atomicdata.dev/properties/search/incomplete",
+    "https://atomicdata.dev/properties/datatype": "https://atomicdata.dev/datatypes/boolean",
+    "https://atomicdata.dev/properties/description": "True when a search may have missed matches, because too many resources contain the words to check them all. Only set for someone who may read every given parent.",
+    "https://atomicdata.dev/properties/isA": [
+      "https://atomicdata.dev/classes/Property"
+    ],
+    "https://atomicdata.dev/properties/isDynamic": true,
+    "https://atomicdata.dev/properties/isLocked": true,
+    "https://atomicdata.dev/properties/parent": "https://atomicdata.dev/properties",
+    "https://atomicdata.dev/properties/shortname": "search-incomplete"
+  },
+  {
     "@id": "https://atomicdata.dev/properties/server/nodeId",
     "https://atomicdata.dev/properties/datatype": "https://atomicdata.dev/datatypes/string",
     "https://atomicdata.dev/properties/description": "The Iroh node identifier of this server, as a `did:ad:node:...` DID. Peers use it to reach this node directly. Not set if the peer-to-peer transport is not running.",

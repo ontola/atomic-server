@@ -1,7 +1,9 @@
 import type { Resource } from './resource.js';
 import {
+  dueAfter,
   frequency,
   frequencies,
+  monthsIn,
   periodEnd,
   localDateKey,
   type Frequency,
@@ -50,8 +52,10 @@ export function routineDue(rule: Frequency, today: string, repeatOn?: unknown) {
     date.setDate(date.getDate() + ((anchor.getDay() + 6) % 7));
   } else {
     // Clamp a 31st or leap day without losing the original day next time.
-    const months = { monthly: 1, quarterly: 3, yearly: 12 }[rule];
-    date.setMonth(date.getMonth() + (anchor.getMonth() % months) + 1, 0);
+    date.setMonth(
+      date.getMonth() + (anchor.getMonth() % monthsIn[rule]) + 1,
+      0,
+    );
     date.setDate(Math.min(anchor.getDate(), date.getDate()));
   }
 
@@ -69,6 +73,9 @@ export type RoutinePlan = RoutineGoal & {
   id: string;
   at: number;
   rule: Frequency;
+  /** Repeats an interval after the last time it was done. Absent: once per
+   * calendar period. Older clients ignore it. */
+  from?: 'last';
 };
 export type RoutineEntry = {
   kind: 'check' | 'skip';
@@ -97,14 +104,17 @@ export type RoutineEvent =
   | FirstPeriod
   | Stop;
 
-export function validGoal(goal: RoutineGoal) {
+/** An interval after the last time always counts one check. */
+export function validGoal(goal: RoutineGoal & Pick<RoutinePlan, 'from'>) {
   return (
     typeof goal.personal === 'boolean' &&
     typeof goal.unit === 'string' &&
     goal.unit.length <= 24 &&
     Number.isFinite(goal.target) &&
     goal.target > 0 &&
-    (goal.unit.trim() !== '' || Number.isSafeInteger(goal.target))
+    (goal.unit.trim() !== '' || Number.isSafeInteger(goal.target)) &&
+    (goal.from === undefined ||
+      (goal.from === 'last' && goal.target === 1 && !goal.unit))
   );
 }
 
@@ -221,24 +231,61 @@ export function readRoutine(resource: Resource) {
   );
 }
 
+/** The entries that count for a plan, oldest first. An interval after the last
+ * time also counts what was done before the plan, under any other. */
+export function routineEntries(
+  entries: readonly RoutineEntry[],
+  plan: RoutinePlan,
+  agent?: string,
+) {
+  return entries
+    .filter(
+      e =>
+        (plan.from === 'last' || e.plan === plan.id) &&
+        (!plan.personal ||
+          (!!agent &&
+            canonicalizeScheme(e.agent) === canonicalizeScheme(agent))),
+    )
+    .sort((a, b) => a.at - b.at);
+}
+
+/** Closed from the latest check or skip until an interval later, then open and
+ * due on that day. `items` are the entries on the day it was last done. */
+function progressFromLast(
+  entries: readonly RoutineEntry[],
+  plan: RoutinePlan,
+  day: string,
+) {
+  const last = entries.at(-1);
+  const dayOf = (e: { at: number }) => localDateKey(new Date(e.at));
+  const due = last ? dueAfter(plan.rule, dayOf(last)) : dayOf(plan);
+  const closed = !!last && day < due;
+  const done = closed && last.kind === 'check';
+
+  return {
+    items: closed ? entries.filter(e => dayOf(e) === dayOf(last)) : [],
+    amount: done ? 1 : 0,
+    done,
+    skipped: closed && !done,
+    completedAt: done ? last.at : undefined,
+    due,
+  };
+}
+
 /** The same saved checks drive both the current row and historical periods. */
 export function routineProgress(
   entries: readonly RoutineEntry[],
   plan: RoutinePlan,
   day: string,
   agent?: string,
+  repeatOn?: unknown,
 ) {
+  const own = routineEntries(entries, plan, agent);
+  if (plan.from === 'last') return progressFromLast(own, plan, day);
   const end = periodEnd(plan.rule, day);
-  const items = entries
-    .filter(
-      e =>
-        e.plan === plan.id &&
-        (!plan.personal ||
-          (!!agent &&
-            canonicalizeScheme(e.agent) === canonicalizeScheme(agent))) &&
-        periodEnd(plan.rule, localDateKey(new Date(e.at))) === end,
-    )
-    .sort((a, b) => a.at - b.at);
+  const items = own.filter(
+    e => periodEnd(plan.rule, localDateKey(new Date(e.at))) === end,
+  );
   const amount = Number(
     items.reduce((sum, e) => sum + e.amount, 0).toPrecision(12),
   );
@@ -251,6 +298,7 @@ export function routineProgress(
     done,
     skipped,
     completedAt: done ? items.findLast(e => e.kind === 'check')?.at : undefined,
+    due: routineDue(plan.rule, day, repeatOn),
   };
 }
 
@@ -263,7 +311,10 @@ export function currentRoutine(
   const { plan, entries } = readRoutine(resource);
   if (!plan) return;
 
-  return { plan, ...routineProgress(entries, plan, day, agent) };
+  return {
+    plan,
+    ...routineProgress(entries, plan, day, agent, resource.get(props.repeatOn)),
+  };
 }
 
 export function taskIsDone(resource: Resource, day: string, agent?: string) {
@@ -282,8 +333,9 @@ function persistInitial(resource: Resource, state: RoutineState) {
 
 export function changeRoutineGoal(resource: Resource, goal: RoutineGoal) {
   const state = readRoutine(resource);
-  if (!state.plan || !validGoal(goal)) throw new Error('Invalid routine goal');
-  const { rule, target, unit, personal } = state.plan;
+  if (!state.plan || !validGoal({ ...goal, from: state.plan.from }))
+    throw new Error('Invalid routine goal');
+  const { rule, from, target, unit, personal } = state.plan;
   if (
     goal.target === target &&
     goal.unit === unit &&
@@ -297,6 +349,7 @@ export function changeRoutineGoal(resource: Resource, goal: RoutineGoal) {
     at: Date.now(),
     rule,
     ...goal,
+    ...(from && { from }),
   });
 }
 
@@ -305,7 +358,8 @@ export function changeRoutineGoal(resource: Resource, goal: RoutineGoal) {
  * Keep the plan and all its check-ins, including work logged ahead of time. */
 export function recordFirstPeriod(resource: Resource, next: unknown) {
   const rule = frequency(resource.get(props.repeat));
-  if (!rule) return;
+  const state = readRoutine(resource);
+  if (!rule || state.plan?.from) return;
   const today = localDateKey(new Date());
   const first = periodStart(rule, routineDue(rule, today, next));
   const previous = periodStart(
@@ -314,7 +368,6 @@ export function recordFirstPeriod(resource: Resource, next: unknown) {
   );
   if (first === previous) return;
 
-  const state = readRoutine(resource);
   persistInitial(resource, state);
   resource.pushListItem(props.routineLog, {
     kind: 'start',
@@ -324,39 +377,54 @@ export function recordFirstPeriod(resource: Resource, next: unknown) {
   });
 }
 
-/** Called only for local edits to the repeat property, including grid edits.
- * Start the list before sharing the task, even if nobody checks in yet. */
+/** Called for local edits to the repeat property, including grid edits, and to
+ * switch between calendar periods and an interval after the last time. Start
+ * the list before sharing the task, even if nobody checks in yet. */
 export function recordSchedule(
   resource: Resource,
   previous: unknown,
   next: unknown,
-  goal?: RoutineGoal,
+  goal?: RoutineGoal & Pick<RoutinePlan, 'from'>,
 ) {
   const rule = frequency(next);
   const old = frequency(previous);
-  if (rule === old) return;
-  if (old && resource.get(props.repeatOn)) resource.remove(props.repeatOn);
   const state = routineState(
     old,
     resource.get(props.routineLog),
     resource.get(props.completedAt),
     resource.get(props.status),
   );
+  const plan: typeof goal = goal ?? state.plan ?? defaultGoal;
+  // A day after the last time is the calendar's daily.
+  const from = rule === 'daily' ? undefined : plan.from;
+  if (rule === old && (!rule || from === state.plan?.from)) return;
+  if (old && resource.get(props.repeatOn)) resource.remove(props.repeatOn);
   persistInitial(resource, state);
-  const { target, unit, personal } = goal ?? state.plan ?? defaultGoal;
+  const { target, unit, personal } = plan;
   const id = randomUUID(),
     at = Date.now();
   resource.pushListItem(
     props.routineLog,
     rule
-      ? { kind: 'plan', id, at, rule, target, unit, personal }
+      ? {
+          kind: 'plan',
+          id,
+          at,
+          rule,
+          ...(from && { from }),
+          target,
+          unit,
+          personal,
+        }
       : { kind: 'stop', id, at },
   );
 }
 
+/** `again` logs a time even if the task is closed already, which moves the next
+ * deadline of an interval after the last time. */
 export type RoutineAction =
-  | { kind: 'check'; amount: number; at?: number }
-  | { kind: 'skip'; at?: number }
+  | { kind: 'check'; amount: number; at?: number; again?: boolean }
+  | { kind: 'skip'; at?: number; again?: boolean }
   | { kind: 'undo'; entry: string };
 
 /** Mutate the pending edit. The caller saves once with the workflow projection. */
@@ -377,7 +445,7 @@ export function recordRoutineAction(
     const entry = entries.find(e => e.id === action.entry);
     if (
       !entry ||
-      entry.plan !== plan.id ||
+      (entry.plan !== plan.id && !plan.from) ||
       (plan.personal &&
         canonicalizeScheme(entry.agent) !== canonicalizeScheme(agent))
     )
@@ -386,10 +454,16 @@ export function recordRoutineAction(
   } else {
     const at = action.at ?? now;
     const day = localDateKey(new Date(at));
-    if (!validTime(at) || at > now || day < localDateKey(new Date(plan.at)))
+    // What was done before an interval was set can still start it.
+    const early = !plan.from && day < localDateKey(new Date(plan.at));
+    if (!validTime(at) || at > now || early)
       throw new Error('Choose a time within this schedule');
     const progress = routineProgress(entries, plan, day, agent);
-    if (progress.done || (action.kind === 'skip' && progress.skipped)) return;
+    if (
+      !(action.again && plan.from) &&
+      (progress.done || (action.kind === 'skip' && progress.skipped))
+    )
+      return;
     const amount = action.kind === 'skip' ? 0 : action.amount;
     if (
       action.kind === 'check' &&
@@ -412,7 +486,8 @@ export function recordRoutineAction(
 }
 
 /** Undo the latest checks until this period is open again. Two people can have
- * checked the same task before their devices synced. */
+ * checked the same task before their devices synced. For an interval after the
+ * last time those are the checks of that day; earlier ones stay. */
 export function reopenRoutine(resource: Resource, agent: string) {
   const day = localDateKey(new Date());
   const progress = currentRoutine(resource, day, agent);
