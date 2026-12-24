@@ -132,9 +132,19 @@ test('a first visit shows the sidebar before the local database opens', async ({
   const ctx2 = await browser.newContext();
   await ctx2.route('**/wasm/atomic_wasm*', () => undefined);
   const p2 = await ctx2.newPage();
+  // Only a page that knows its database is new sends the list this way.
+  // Without that it gives up on the database after a while, which also shows
+  // the sidebar, but late.
+  const rootList = p2.waitForRequest(
+    request =>
+      new URL(request.url()).pathname === '/query' &&
+      request.url().includes('include_nested=true'),
+    { timeout: 20_000 },
+  );
   await p2.goto(
     `${FRONTEND_URL}/app/show?subject=${encodeURIComponent(drive)}`,
   );
+  await rootList;
 
   await expect(
     p2.getByTestId('sidebar').getByText('FirstVisitChild'),
