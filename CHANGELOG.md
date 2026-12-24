@@ -7,6 +7,12 @@ See [STATUS.md](server/STATUS.md) to learn more about which features will remain
 
 ## UNRELEASED
 
+- Desktop app: closing the window keeps Atomic running in the background, so sync, notifications and Option/Alt+A search go on. Open it again from the icon in the menu bar or system tray. Quit in that menu (or Cmd+Q on a Mac, Ctrl+Q on Linux) stops it. On a Mac the Dock icon goes away while the window is closed.
+- Desktop app: the window opens larger (1280 by 800 instead of 800 by 600, or smaller if your screen is), and remembers the size and place you give it.
+- Desktop app: Cmd+W on a Mac, or Ctrl+W on Linux, closes the window.
+- Desktop app: the menu of the tray icon has "Open search", which opens the same search panel as Option/Alt+A.
+- Desktop app on a Mac: the menu bar icon is white or black like the icons next to it.
+
 - The sidebar has one kind of row: your documents, Notifications, My tasks and the other sections share the same height, text and line icons, and a thin line separates them. Documents, folders and tables have line icons everywhere in the app. The native app has the same rows, icons and line. On a tablet or desktop its menu button (three lines) also closes the sidebar, instead of a separate button.
 - Pages and drives that cannot be opened yet try again by themselves, and a drive that is restored from Cloud Vault shows its progress. After signing in on a new device, your workspace is restored without asking. A drive that is still being fetched says so instead of looking empty. See the [browser changelog](browser/CHANGELOG.md).
 

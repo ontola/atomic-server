@@ -520,25 +520,210 @@ fn virtual_drive_open() -> Result<(), String> {
   vfs::open_mount()
 }
 
-/// Bring the main window forward, also when it was hidden or minimized.
+/// What is remembered of the main window. Not whether it is visible: quitting
+/// from the tray while it is closed must not make the next start invisible.
+const WINDOW_STATE: tauri_plugin_window_state::StateFlags =
+  tauri_plugin_window_state::StateFlags::SIZE
+    .union(tauri_plugin_window_state::StateFlags::POSITION)
+    .union(tauri_plugin_window_state::StateFlags::MAXIMIZED);
+
+/// The main window waits for macOS to finish leaving fullscreen and is hidden
+/// after that (see `hide_main_window`).
+#[cfg(target_os = "macos")]
+static HIDE_AFTER_FULLSCREEN: std::sync::atomic::AtomicBool =
+  std::sync::atomic::AtomicBool::new(false);
+
+/// Bring the main window forward, also when it was closed (hidden) or
+/// minimized. Callable from any thread: AppKit only activates and focuses on the
+/// main one.
 fn show_main_window(app: &tauri::AppHandle) {
+  use tauri::Manager;
+  let handle = app.clone();
+  let _ = app.run_on_main_thread(move || {
+    let Some(main) = handle.get_webview_window("main") else {
+      return;
+    };
+    #[cfg(target_os = "macos")]
+    {
+      HIDE_AFTER_FULLSCREEN.store(false, std::sync::atomic::Ordering::Relaxed);
+      let _ = handle.set_activation_policy(tauri::ActivationPolicy::Regular);
+      // Undoes Cmd+H.
+      let _ = handle.show();
+      // Neither the launcher panel nor the tray makes this the active app, and
+      // `set_focus` does nothing for a window that is still minimized.
+      use objc2_app_kit::{NSApplicationActivationOptions, NSRunningApplication};
+      let _ = NSRunningApplication::currentApplication()
+        .activateWithOptions(NSApplicationActivationOptions::ActivateAllWindows);
+    }
+    let _ = main.show();
+    let _ = main.unminimize();
+    let _ = main.set_focus();
+  });
+}
+
+/// Shrinks the main window to the screen it is on. The remembered size can come
+/// from a larger monitor that is no longer connected, and on Windows the page
+/// draws the close button, which would then be out of reach.
+fn fit_main_window(app: &tauri::AppHandle) {
   use tauri::Manager;
   let Some(main) = app.get_webview_window("main") else {
     return;
   };
-  let _ = main.show();
-  let _ = main.unminimize();
-  let _ = main.set_focus();
+  if main.is_maximized().unwrap_or(false) || main.is_fullscreen().unwrap_or(false) {
+    return;
+  }
+  let (Ok(Some(monitor)), Ok(outer), Ok(inner), Ok(position)) = (
+    main
+      .current_monitor()
+      .and_then(|m| m.map_or_else(|| main.primary_monitor(), |m| Ok(Some(m)))),
+    main.outer_size(),
+    main.inner_size(),
+    main.outer_position(),
+  ) else {
+    return;
+  };
+  let area = monitor.work_area();
+  let extra_width = outer.width.saturating_sub(area.size.width);
+  let extra_height = outer.height.saturating_sub(area.size.height);
+  if extra_width == 0 && extra_height == 0 {
+    return;
+  }
+  let _ = main.set_size(tauri::PhysicalSize::new(
+    inner.width.saturating_sub(extra_width),
+    inner.height.saturating_sub(extra_height),
+  ));
+  // A side that had to shrink now fills the screen, so it starts at the edge.
+  let _ = main.set_position(tauri::PhysicalPosition::new(
+    if extra_width > 0 {
+      area.position.x
+    } else {
+      position.x
+    },
+    if extra_height > 0 {
+      area.position.y
+    } else {
+      position.y
+    },
+  ));
+}
+
+/// Closing the main window hides it. The node, sync and the tray keep running,
+/// and so does the page: the launcher asks it for its search results. WebKit
+/// suspends the page of a hidden window, so `tauri.conf.json` and
+/// `tauri.windows.conf.json` set `backgroundThrottling` to `disabled` for this
+/// window. Without that Option+A finds nothing once the window is closed.
+///
+/// On macOS the Dock icon goes too, until the window is shown again. Main
+/// thread only.
+fn hide_main_window(app: &tauri::AppHandle) {
+  use tauri::Manager;
+  let Some(main) = app.get_webview_window("main") else {
+    return;
+  };
+  #[cfg(target_os = "macos")]
+  {
+    use std::sync::atomic::Ordering;
+    // Closed again while it is still leaving fullscreen.
+    if HIDE_AFTER_FULLSCREEN.load(Ordering::Relaxed) {
+      return;
+    }
+    // Hiding a fullscreen window leaves its empty black Space behind.
+    if main.is_fullscreen().unwrap_or(false) {
+      HIDE_AFTER_FULLSCREEN.store(true, Ordering::Relaxed);
+      let _ = main.set_fullscreen(false);
+      return;
+    }
+  }
+  // The plugin itself only saves on exit, which can be weeks away now.
+  use tauri_plugin_window_state::AppHandleExt;
+  if let Err(e) = app.save_window_state(WINDOW_STATE) {
+    eprintln!("[window] could not remember the window size: {e}");
+  }
+  let _ = main.hide();
+  #[cfg(target_os = "macos")]
+  let _ = app.set_activation_policy(tauri::ActivationPolicy::Accessory);
+}
+
+/// Finishes a close that had to leave fullscreen first. Tauri has no event for
+/// the end of that transition (it already reports "not fullscreen" at the
+/// start), so listen for the one of AppKit. Main thread only.
+#[cfg(target_os = "macos")]
+fn hide_when_fullscreen_ends(app: &tauri::AppHandle) -> tauri::Result<()> {
+  use objc2_app_kit::NSWindowDidExitFullScreenNotification;
+  use tauri::Manager;
+  use tauri_nspanel::{objc2_foundation::NSNotificationCenter, AnyObject};
+
+  let main = app
+    .get_webview_window("main")
+    .ok_or(tauri::Error::WindowNotFound)?;
+  let ns_window = main.ns_window()?.cast::<AnyObject>();
+  let handle = app.clone();
+  let on_exit = block2::RcBlock::new(move |_| {
+    if HIDE_AFTER_FULLSCREEN.swap(false, std::sync::atomic::Ordering::Relaxed) {
+      hide_main_window(&handle);
+    }
+  });
+  // SAFETY: `ns_window` is the live NSWindow of the main window, which is never
+  // destroyed while the app runs. AppKit posts this on the main thread, and
+  // without a queue the block runs there.
+  unsafe {
+    // The notification center keeps the observer for as long as the app runs.
+    NSNotificationCenter::defaultCenter().addObserverForName_object_queue_usingBlock(
+      Some(NSWindowDidExitFullScreenNotification),
+      ns_window.as_ref(),
+      None,
+      &on_exit,
+    );
+  }
+  Ok(())
+}
+
+/// The port of the embedded node in a debug build. `vite-tauri.mjs` has the same
+/// number.
+#[cfg(debug_assertions)]
+const DEV_PORT: u32 = 9894;
+
+/// Whether an option was set by the environment (`.env` included) or on the
+/// command line.
+fn is_given(env: &str, flags: &[&str]) -> bool {
+  std::env::var_os(env).is_some()
+    || std::env::args().any(|arg| {
+      flags
+        .iter()
+        .any(|flag| arg == *flag || arg.starts_with(&format!("{flag}=")))
+    })
+}
+
+/// A debug build runs next to the installed app, so it gets its own port and
+/// folders. With the defaults of the installed app it would talk to that app's
+/// node, or be locked out of its database. Explicit options still win.
+#[cfg(debug_assertions)]
+fn separate_from_installed_app(opts: &mut atomic_server_lib::config::Opts) {
+  if !is_given("ATOMIC_PORT", &["--port", "-p"]) {
+    opts.port = DEV_PORT;
+  }
+  let home = atomic_lib::config::default_config_dir_path()
+    .expect("the default config folder")
+    .with_file_name("atomic-dev");
+  opts.data_dir.get_or_insert_with(|| home.join("data"));
+  opts.cache_dir.get_or_insert_with(|| home.join("cache"));
+  opts.config_dir.get_or_insert(home);
 }
 
 pub fn run() {
   let mut opts = atomic_server_lib::config::read_opts();
+  #[cfg(debug_assertions)]
+  separate_from_installed_app(&mut opts);
   // Peers reach the node over Iroh. Keep its default HTTP listener on loopback.
-  if std::env::var_os("ATOMIC_IP").is_none()
-    && !std::env::args().any(|a| a == "--ip" || a.starts_with("--ip="))
-  {
+  if !is_given("ATOMIC_IP", &["--ip"]) {
     opts.ip = std::net::IpAddr::V4(std::net::Ipv4Addr::LOCALHOST);
   }
+  #[allow(unused_mut)]
+  let mut context = tauri::generate_context!();
+  // The single-instance check goes by identifier: with the same one, a debug
+  // build would only bring the installed app forward and exit.
+  #[cfg(debug_assertions)]
+  context.config_mut().identifier.push_str(".dev");
   // The frontend constructs its Store during module evaluation, before it
   // can await IPC. Publish only the configured HTTP port before it loads.
   let embedded_port = opts.port;
@@ -562,7 +747,15 @@ pub fn run() {
     .plugin(tauri_plugin_opener::init())
     // Only the Rust side draws dialogs (the MCP server confirmation). The
     // capability file grants the webview no `dialog:*` permission on purpose.
-    .plugin(tauri_plugin_dialog::init());
+    .plugin(tauri_plugin_dialog::init())
+    // Remembers the size and place of the main window. The launcher has a fixed
+    // size and places itself.
+    .plugin(
+      tauri_plugin_window_state::Builder::new()
+        .with_state_flags(WINDOW_STATE)
+        .with_denylist(&[launcher::LABEL])
+        .build(),
+    );
 
   // The launcher window is an NSPanel (see `launcher.rs`).
   #[cfg(target_os = "macos")]
@@ -669,6 +862,13 @@ pub fn run() {
   ]);
 
   builder
+    .on_page_load(|webview, payload| {
+      use tauri::Manager;
+      // Not in `setup`: on Linux the restored size is not applied yet there.
+      if webview.label() == "main" && payload.event() == tauri::webview::PageLoadEvent::Finished {
+        fit_main_window(webview.app_handle());
+      }
+    })
     .setup(move |app| {
       {
         use tauri::Manager;
@@ -683,6 +883,8 @@ pub fn run() {
           if let Some(webview) = handle.get_webview_window("main") {
             dispatch_pair_links(|js| webview.eval(js), &state);
           }
+          // The page asks something about the link, so it has to be visible.
+          show_main_window(&handle);
         });
 
         // At-least-once delivery loop (see PairLinks doc-comment).
@@ -718,6 +920,7 @@ pub fn run() {
       let _ = node_for_server
         .config_file
         .set(config.config_file_path.clone());
+      let app_handle = app.handle().clone();
       // This is not the cleanest solution, but running actix inside the tauri / tokio runtime is not
       std::thread::spawn(move || {
         let rt = actix_rt::Runtime::new().unwrap();
@@ -730,12 +933,17 @@ pub fn run() {
           },
         ));
 
-        // Don't panic: this thread has no one to unwind to, and the window
-        // outlives it either way. Record the reason so the UI can show it.
-        if let Err(e) = result {
-          let reason = explain_startup_failure(&e.to_string());
-          eprintln!("[node] the embedded server stopped: {reason}");
-          let _ = node_for_server.stopped_because.set(reason);
+        match result {
+          // The server handles SIGTERM and SIGINT and stops. Without this the
+          // app would stay behind in the tray without its node.
+          Ok(()) => app_handle.exit(0),
+          // Don't panic: this thread has no one to unwind to, and the window
+          // outlives it either way. Record the reason so the UI can show it.
+          Err(e) => {
+            let reason = explain_startup_failure(&e.to_string());
+            eprintln!("[node] the embedded server stopped: {reason}");
+            let _ = node_for_server.stopped_because.set(reason);
+          }
         }
       });
 
@@ -752,17 +960,43 @@ pub fn run() {
           .handle()
           .on_menu_event(|app, event| crate::menu::on_event(app, event.id().as_ref()));
       }
-      system_tray::setup(app, &config)?;
-      launcher::setup(app.handle());
+      #[cfg(target_os = "macos")]
+      hide_when_fullscreen_ends(app.handle())?;
+      let search_shortcut = launcher::setup(app.handle());
+      system_tray::setup(app, &config, search_shortcut)?;
 
       Ok(())
     })
-    .build(tauri::generate_context!())
+    .build(context)
     .expect("Tauri Error.")
-    .run(move |_app, event| {
+    .run(move |app, event| match event {
       // Local MCP servers must not outlive the app.
-      if let tauri::RunEvent::Exit = event {
-        mcp_stdio_for_exit.kill_all();
+      tauri::RunEvent::Exit => mcp_stdio_for_exit.kill_all(),
+      // Quitting (Cmd+Q, the tray, a restart after an update) does not come
+      // through here: it ends the event loop without closing windows.
+      tauri::RunEvent::WindowEvent {
+        label,
+        event: tauri::WindowEvent::CloseRequested { api, .. },
+        ..
+      } if label == "main" => {
+        use tauri::Manager;
+        api.prevent_close();
+        // The node starts once per process. If it stopped, a hidden app would
+        // only come back broken, so let closing and opening start a fresh one.
+        if app
+          .state::<std::sync::Arc<EmbeddedNode>>()
+          .stopped_because
+          .get()
+          .is_some()
+        {
+          app.exit(0);
+        } else {
+          hide_main_window(app);
+        }
       }
+      // The app was opened again from the Dock, Finder or Spotlight.
+      #[cfg(target_os = "macos")]
+      tauri::RunEvent::Reopen { .. } => show_main_window(app),
+      _ => {}
     });
 }
