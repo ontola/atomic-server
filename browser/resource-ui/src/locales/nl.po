@@ -17845,6 +17845,3 @@ msgstr "Herstel controleren"
 msgid "Could not prepare your personal drive."
 msgstr "Kan je persoonlijke schijf niet klaarzetten."
 
-#: ../data-browser/src/views/Canvas/history-helpers.ts
-msgid "QuotaExceededError"
-msgstr ""

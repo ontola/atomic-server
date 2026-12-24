@@ -17832,6 +17832,3 @@ msgstr "Periksa pemulihan"
 msgid "Could not prepare your personal drive."
 msgstr "Tidak dapat menyiapkan drive pribadi Anda."
 
-#: ../data-browser/src/views/Canvas/history-helpers.ts
-msgid "QuotaExceededError"
-msgstr ""

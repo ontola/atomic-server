@@ -17839,6 +17839,3 @@ msgstr "Comprobar la recuperación"
 msgid "Could not prepare your personal drive."
 msgstr "No se ha podido preparar tu unidad personal."
 
-#: ../data-browser/src/views/Canvas/history-helpers.ts
-msgid "QuotaExceededError"
-msgstr ""

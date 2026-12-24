@@ -17845,6 +17845,3 @@ msgstr "Check recovery"
 msgid "Could not prepare your personal drive."
 msgstr "Could not prepare your personal drive."
 
-#: ../data-browser/src/views/Canvas/history-helpers.ts
-msgid "QuotaExceededError"
-msgstr "QuotaExceededError"
