@@ -12,6 +12,10 @@ This changelog covers all five packages, as they are (for now) updated as a whol
 - After signing in on a device without your data, your workspace comes back from Cloud Vault by itself, with a progress bar and without the "Restore my workspace" button. You only choose when there are several backups and none of them is of the drive that should open. A slow download is no longer cut off after 45 seconds.
 - A drive whose items are still on their way no longer looks empty. The drive and the sidebar say that they are syncing, or waiting for the server when it does not answer, and the items appear as soon as it does. While a drive that already shows some items is being restored or synced for the first time, the sidebar says so under them.
 - `@tomic/react`: `useChildren` asks again when the server connects, if its list came back empty while there was no connection.
+- A drive is restored from Cloud Vault only once at a time. Starting a second restore, also from another screen, joins the one that runs. Before, both downloaded everything and slowed each other down.
+- A restored drive opens as soon as its documents are in. The files follow in the background, and continue the next time if you close the app halfway.
+- The progress of a restore follows the size of what is downloaded, so it no longer stays at 0% while one large backup comes in.
+- If part of a backup cannot be restored, the drive still opens and a message says what is missing. Nothing is removed from the backup.
 
 - The menu of someone else's comment has **Report comment**, where the app can send feedback: you see what is sent and it goes to the Atomic team only when you press Send. The actions of a message are always visible on a touch screen.
 

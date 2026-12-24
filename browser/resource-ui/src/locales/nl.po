@@ -13692,10 +13692,6 @@ msgstr "Openen in je browser"
 msgid "This app was signed in through another device, so it cannot do this. Open the link in a browser where you are signed in to your account."
 msgstr "Deze app is ingelogd via een ander apparaat en kan dit daarom niet doen. Open de link in een browser waarin je bent ingelogd op je account."
 
-#: ../data-browser/src/helpers/managed/vaultAutoBackup.ts
-msgid "Cloud Vault could only restore part of this workspace. Some history or files could not be opened."
-msgstr "Cloud Vault kon deze werkruimte maar gedeeltelijk herstellen. Een deel van de geschiedenis of bestanden kon niet worden geopend."
-
 #. 0: syncChange.progress.done.toLocaleString(); 1: syncChange.progress.total.toLocaleString()
 #: ../data-browser/src/components/Settings/SyncSettings.tsx
 msgid "Downloading to this device: {0} of {1} items…"
@@ -18368,3 +18364,11 @@ msgstr "Een back-up uit Cloud Vault herstellen"
 #: ../data-browser/src/components/Drives/DriveLoading.tsx
 msgid "Waiting for the server. What is in this drive appears here once it answers."
 msgstr "Wachten op de server. Wat er in deze schijf staat, verschijnt hier zodra hij antwoordt."
+
+#: ../data-browser/src/helpers/managed/incompleteRestore.ts
+msgid "Some files could not be restored. Nothing was removed from your backup, and restoring again is safe."
+msgstr "Sommige bestanden konden niet worden hersteld. Er is niets uit je back-up verwijderd en je kunt veilig opnieuw herstellen."
+
+#: ../data-browser/src/helpers/managed/incompleteRestore.ts
+msgid "Part of the history of your documents could not be restored. Nothing was removed from your backup, and restoring again is safe."
+msgstr "Een deel van de geschiedenis van je documenten kon niet worden hersteld. Er is niets uit je back-up verwijderd en je kunt veilig opnieuw herstellen."

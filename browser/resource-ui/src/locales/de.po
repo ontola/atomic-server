@@ -13689,10 +13689,6 @@ msgstr "Im Browser öffnen"
 msgid "This app was signed in through another device, so it cannot do this. Open the link in a browser where you are signed in to your account."
 msgstr "Diese App wurde über ein anderes Gerät angemeldet und kann das deshalb nicht tun. Öffne den Link in einem Browser, in dem du bei deinem Konto angemeldet bist."
 
-#: ../data-browser/src/helpers/managed/vaultAutoBackup.ts
-msgid "Cloud Vault could only restore part of this workspace. Some history or files could not be opened."
-msgstr "Cloud Vault konnte diesen Arbeitsbereich nur teilweise wiederherstellen. Ein Teil des Verlaufs oder der Dateien konnte nicht geöffnet werden."
-
 #. 0: syncChange.progress.done.toLocaleString(); 1: syncChange.progress.total.toLocaleString()
 #: ../data-browser/src/components/Settings/SyncSettings.tsx
 msgid "Downloading to this device: {0} of {1} items…"
@@ -18365,3 +18361,11 @@ msgstr "Ein Backup aus Cloud Vault wiederherstellen"
 #: ../data-browser/src/components/Drives/DriveLoading.tsx
 msgid "Waiting for the server. What is in this drive appears here once it answers."
 msgstr "Warten auf den Server. Der Inhalt dieses Laufwerks erscheint hier, sobald er antwortet."
+
+#: ../data-browser/src/helpers/managed/incompleteRestore.ts
+msgid "Some files could not be restored. Nothing was removed from your backup, and restoring again is safe."
+msgstr "Einige Dateien konnten nicht wiederhergestellt werden. Aus deiner Sicherung wurde nichts entfernt, und du kannst die Wiederherstellung gefahrlos wiederholen."
+
+#: ../data-browser/src/helpers/managed/incompleteRestore.ts
+msgid "Part of the history of your documents could not be restored. Nothing was removed from your backup, and restoring again is safe."
+msgstr "Ein Teil des Verlaufs deiner Dokumente konnte nicht wiederhergestellt werden. Aus deiner Sicherung wurde nichts entfernt, und du kannst die Wiederherstellung gefahrlos wiederholen."

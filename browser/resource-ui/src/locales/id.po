@@ -13681,10 +13681,6 @@ msgstr "Buka di browsermu"
 msgid "This app was signed in through another device, so it cannot do this. Open the link in a browser where you are signed in to your account."
 msgstr "Aplikasi ini masuk melalui perangkat lain, jadi tidak bisa melakukan ini. Buka tautannya di browser tempat kamu sudah masuk ke akunmu."
 
-#: ../data-browser/src/helpers/managed/vaultAutoBackup.ts
-msgid "Cloud Vault could only restore part of this workspace. Some history or files could not be opened."
-msgstr "Cloud Vault hanya dapat memulihkan sebagian ruang kerja ini. Sebagian riwayat atau file tidak dapat dibuka."
-
 #. 0: syncChange.progress.done.toLocaleString(); 1: syncChange.progress.total.toLocaleString()
 #: ../data-browser/src/components/Settings/SyncSettings.tsx
 msgid "Downloading to this device: {0} of {1} items…"
@@ -18353,3 +18349,11 @@ msgstr "Pulihkan cadangan dari Cloud Vault"
 #: ../data-browser/src/components/Drives/DriveLoading.tsx
 msgid "Waiting for the server. What is in this drive appears here once it answers."
 msgstr "Menunggu server. Isi drive ini akan muncul di sini begitu server menjawab."
+
+#: ../data-browser/src/helpers/managed/incompleteRestore.ts
+msgid "Some files could not be restored. Nothing was removed from your backup, and restoring again is safe."
+msgstr "Beberapa file tidak dapat dipulihkan. Tidak ada yang dihapus dari cadangan Anda, dan Anda dapat memulihkan lagi dengan aman."
+
+#: ../data-browser/src/helpers/managed/incompleteRestore.ts
+msgid "Part of the history of your documents could not be restored. Nothing was removed from your backup, and restoring again is safe."
+msgstr "Sebagian riwayat dokumen Anda tidak dapat dipulihkan. Tidak ada yang dihapus dari cadangan Anda, dan Anda dapat memulihkan lagi dengan aman."

@@ -164,8 +164,8 @@ const VAULT_RESTORE_TIMEOUT_MS = 45_000;
 
 /**
  * How long a restore that did start may go without progress. Generous: the
- * import after the download reports none. Giving up on one that still runs
- * makes the connect-device step download the same backup a second time.
+ * import after the download reports none. The connect-device step then joins
+ * the one that still runs (`restoreDrive`), with a way to skip it.
  */
 const VAULT_RESTORE_STALL_MS = 180_000;
 
@@ -242,20 +242,16 @@ async function restoreHomeFromVault(
   if (restored.status === 'failed')
     return { hasData: false, restored, vaultReason: restored.error.message };
 
-  if (restored.status === 'partial') toast.error(restored.error.message);
-
   const hasData = await canRead(target);
 
   // The drives the home lists come along too, before anything shows them: a
   // guest who registered expects their Welcome drive here.
   if (hasData) {
-    const listed = await withDeadline(
+    await withDeadline(
       restoreListedDrives(store, target),
       VAULT_RESTORE_TIMEOUT_MS,
       [],
     );
-    const partial = listed.find(result => result.status === 'partial');
-    if (partial) toast.error(partial.error.message);
   }
 
   return { hasData, restored };
