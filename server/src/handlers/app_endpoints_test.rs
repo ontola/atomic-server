@@ -171,7 +171,7 @@ fn signed_as(path: &str, appstate: &AppState, agent: &Agent) -> TestRequest {
 
 /// Publishes an agent so the server can verify its signatures, and gives it
 /// `right` on `target` — which is exactly what the Share dialog does.
-async fn share(fixture: &Fixture, target: &str, agent: &Agent, right: &str) {
+pub(super) async fn share(fixture: &Fixture, target: &str, agent: &Agent, right: &str) {
     let mut profile = atomic_lib::Resource::new(agent.subject.to_string());
     profile
         .set_unsafe(
@@ -209,7 +209,7 @@ fn create_payload(fixture: &Fixture, app: &str, name: &str) -> String {
     )
 }
 
-fn body_of(response: ServiceResponse) -> String {
+pub(super) fn body_of(response: ServiceResponse) -> String {
     let bytes = response
         .into_body()
         .try_into_bytes()
@@ -932,7 +932,7 @@ async fn read_only_means_look_not_touch() {
 /// A version 2 request signature (ontola/atomic-plugins#54): covers method
 /// and body as well as the URL. `sign_body` is what the signer thinks it
 /// sent; `send_body` is what actually goes over the wire.
-fn signed_v2(
+pub(super) fn signed_v2(
     path: &str,
     appstate: &AppState,
     method: actix_web::http::Method,
@@ -1284,6 +1284,14 @@ async fn a_named_resource_on_another_host_is_never_requested() {
         (
             "/plugin-view-token",
             format!(r#"{{"drive":{drive:?},"plugin":{elsewhere:?}}}"#),
+        ),
+        (
+            "/app-document-markdown",
+            format!(r#"{{"subject":{elsewhere:?}}}"#),
+        ),
+        (
+            "/app-background",
+            format!(r#"{{"drive":{drive:?},"app":{elsewhere:?},"op":"state"}}"#),
         ),
     ] {
         let response = test::call_service(
@@ -1699,5 +1707,441 @@ async fn a_package_with_neither_module_nor_view_is_refused() {
         err.message.contains("Missing plugin.wasm"),
         "{}",
         err.message
+    );
+}
+
+/// `POST` to an app endpoint with a JSON body, signed by the node's agent.
+pub(super) async fn post_json(
+    service: &impl actix_web::dev::Service<
+        actix_http::Request,
+        Response = ServiceResponse,
+        Error = actix_web::Error,
+    >,
+    fixture: &Fixture,
+    path: &str,
+    body: serde_json::Value,
+) -> ServiceResponse {
+    let body = body.to_string();
+
+    test::call_service(
+        service,
+        signed_v2(
+            path,
+            &fixture.appstate,
+            actix_web::http::Method::POST,
+            &body,
+            &body,
+        )
+        .to_request(),
+    )
+    .await
+}
+
+/// An app writes a document's body from Markdown, as itself and on top of
+/// the body that was there, and reads it back as Markdown.
+#[actix_rt::test]
+async fn an_app_writes_and_reads_a_body_as_markdown() {
+    let (fixture, app) = app_fixture("app_markdown").await;
+    let service = test::init_service(
+        App::new()
+            .app_data(Data::new(fixture.appstate.clone()))
+            .configure(crate::routes::config_routes),
+    )
+    .await;
+
+    let created = post_json(
+        &service,
+        &fixture,
+        "/app-write",
+        serde_json::json!({
+            "drive": fixture.drive, "app": app, "op": "create",
+            "isA": [urls::DOCUMENT_V2],
+            "propVals": { urls::NAME: "Page" },
+        }),
+    )
+    .await;
+    assert_eq!(created.status(), 200, "{}", body_of(created));
+    let created: serde_json::Value = serde_json::from_str(&body_of(created)).unwrap();
+    let subject = created["subject"].as_str().unwrap().to_string();
+
+    let read = |subject: String| {
+        let service = &service;
+        let fixture = &fixture;
+        async move {
+            let response = post_json(
+                service,
+                fixture,
+                "/app-document-markdown",
+                serde_json::json!({ "subject": subject }),
+            )
+            .await;
+            assert_eq!(response.status(), 200);
+            let body: serde_json::Value = serde_json::from_str(&body_of(response)).unwrap();
+            body["markdown"].as_str().unwrap().to_string()
+        }
+    };
+    assert_eq!(read(subject.clone()).await, "", "no body yet");
+
+    for markdown in [
+        "# First\n\nA **bold** start",
+        "# Second\n\n| a | b |\n| --- | --- |\n| 1 | 2 |\n\n![x](https://e.example/x.png)",
+    ] {
+        let written = post_json(
+            &service,
+            &fixture,
+            "/app-write",
+            serde_json::json!({
+                "drive": fixture.drive, "app": app, "op": "setMarkdown",
+                "subject": subject, "markdown": markdown,
+            }),
+        )
+        .await;
+        assert_eq!(written.status(), 200, "{}", body_of(written));
+        assert_eq!(read(subject.clone()).await, markdown);
+    }
+
+    // A write that names the version it read replaces that body only. After
+    // someone else's edit it is refused as a conflict, and their text stays.
+    let version = || async {
+        let response = post_json(
+            &service,
+            &fixture,
+            "/app-document-markdown",
+            serde_json::json!({ "subject": subject }),
+        )
+        .await;
+        serde_json::from_str::<serde_json::Value>(&body_of(response)).unwrap()["version"]
+            .as_str()
+            .unwrap()
+            .to_string()
+    };
+    let write_if = |markdown: &'static str, version: String| {
+        post_json(
+            &service,
+            &fixture,
+            "/app-write",
+            serde_json::json!({
+                "drive": fixture.drive, "app": app, "op": "setMarkdown",
+                "subject": subject, "markdown": markdown, "ifVersion": version,
+            }),
+        )
+    };
+    let read_version = version().await;
+    let written = write_if("Third", read_version.clone()).await;
+    assert_eq!(written.status(), 200, "{}", body_of(written));
+    assert_ne!(version().await, read_version);
+    let mut edited = fixture
+        .appstate
+        .store
+        .get_resource(&subject.as_str().into())
+        .await
+        .unwrap();
+    edited
+        .set_unsafe(urls::NAME.into(), Value::String("Page".into()))
+        .unwrap();
+    edited.save(&fixture.appstate.store).await.unwrap();
+    let before_edit = version().await;
+    let doc = edited.live_doc().unwrap();
+    atomic_lib::document_markdown::write_document_text(doc.doc(), "Typed by a person").unwrap();
+    edited.save(&fixture.appstate.store).await.unwrap();
+    for stale in [read_version, before_edit] {
+        let refused = write_if("Fourth", stale).await;
+        assert_eq!(refused.status(), 409, "{}", body_of(refused));
+    }
+    assert_eq!(read(subject.clone()).await, "Typed by a person");
+    let written = write_if("Fourth", version().await).await;
+    assert_eq!(written.status(), 200, "{}", body_of(written));
+    assert_eq!(read(subject.clone()).await, "Fourth");
+
+    let resource = fixture
+        .appstate
+        .store
+        .get_resource(&subject.as_str().into())
+        .await
+        .unwrap();
+    // The other properties survive: the body is written on the same doc.
+    assert_eq!(resource.get(urls::NAME).unwrap().to_string(), "Page");
+    // Every edit of the body is the app's, none the person's or the node's.
+    let app_agent = fixture
+        .appstate
+        .store
+        .get_app_agent_info(&AppAgentKey::new(&fixture.drive, &app))
+        .unwrap()
+        .unwrap()
+        .agent;
+    let history = atomic_lib::envelopes::attribute_history(&fixture.appstate.store, &subject)
+        .await
+        .unwrap();
+    let history = serde_json::to_string(&history).unwrap();
+    assert!(history.contains(&app_agent), "{history}");
+    assert!(
+        !history.contains(
+            &fixture
+                .appstate
+                .store
+                .get_default_agent()
+                .unwrap()
+                .subject
+                .to_string()
+        ),
+        "{history}"
+    );
+}
+
+#[actix_rt::test]
+async fn an_app_cannot_write_a_body_outside_itself() {
+    let (fixture, app) = app_fixture("app_markdown_outside").await;
+    let service = test::init_service(
+        App::new()
+            .app_data(Data::new(fixture.appstate.clone()))
+            .configure(crate::routes::config_routes),
+    )
+    .await;
+    let outside = genesis(
+        &fixture.appstate.store,
+        vec![
+            (
+                urls::PARENT,
+                Value::AtomicUrl(fixture.drive.as_str().into()),
+            ),
+            (urls::NAME, Value::String("Not the app's".into())),
+        ],
+    )
+    .await;
+
+    let response = post_json(
+        &service,
+        &fixture,
+        "/app-write",
+        serde_json::json!({
+            "drive": fixture.drive, "app": app, "op": "setMarkdown",
+            "subject": outside, "markdown": "taken over",
+        }),
+    )
+    .await;
+
+    assert_eq!(response.status(), 400);
+    let body: serde_json::Value = serde_json::from_str(&body_of(response)).unwrap();
+    assert_eq!(body["https://atomicdata.dev/properties/errorCode"], 3);
+}
+
+/// Nothing is fetched for a parent the app may not write, and nothing that
+/// is not a public HTTPS URL is fetched at all.
+#[actix_rt::test]
+async fn a_file_import_checks_the_parent_and_the_url_before_fetching() {
+    let (fixture, app) = app_fixture("app_import_file").await;
+    let service = test::init_service(
+        App::new()
+            .app_data(Data::new(fixture.appstate.clone()))
+            .configure(crate::routes::config_routes),
+    )
+    .await;
+
+    // Would be refused as a URL too; the rights refusal has to come first.
+    let outside = post_json(
+        &service,
+        &fixture,
+        "/app-write",
+        serde_json::json!({
+            "drive": fixture.drive, "app": app, "op": "importFile",
+            "parent": fixture.drive, "url": "http://127.0.0.1/secret",
+        }),
+    )
+    .await;
+    assert_eq!(outside.status(), 400);
+    let body: serde_json::Value = serde_json::from_str(&body_of(outside)).unwrap();
+    assert_eq!(body["https://atomicdata.dev/properties/errorCode"], 3);
+
+    for url in [
+        "http://example.com/a.png",
+        "https://127.0.0.1/a.png",
+        "https://169.254.169.254/latest/meta-data/",
+        "https://localhost/a.png",
+        "https://user:pass@example.com/a.png",
+        "file:///etc/passwd",
+        "not a url",
+    ] {
+        let response = post_json(
+            &service,
+            &fixture,
+            "/app-write",
+            serde_json::json!({
+                "drive": fixture.drive, "app": app, "op": "importFile", "url": url,
+            }),
+        )
+        .await;
+        assert_eq!(response.status(), 400, "{url}");
+        let body = body_of(response);
+        assert!(
+            body.contains("HTTPS URL")
+                || body.contains("Invalid file URL")
+                || body.contains("Could not fetch"),
+            "{url}: {body}"
+        );
+    }
+}
+
+/// What a sync does with an image in a page: the bytes become a File under
+/// the row, the body shows the image through the File's download address,
+/// and the body reads back as it was written, so a second sync has nothing
+/// to import and nothing to send back. Bytes that are already someone
+/// else's File stay theirs.
+#[actix_rt::test]
+async fn an_imported_image_is_a_file_under_the_row_and_shows_in_the_body() {
+    const PNG: &[u8] = &[
+        0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00, 0x00, 0x00, 0x0d, 0x49, 0x48, 0x44,
+        0x52, 0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x01, 0x08, 0x06, 0x00, 0x00, 0x00, 0x1f,
+        0x15, 0xc4, 0x89, 0x00, 0x00, 0x00, 0x0d, 0x49, 0x44, 0x41, 0x54, 0x78, 0x9c, 0x63, 0xf8,
+        0xcf, 0xc0, 0xf0, 0x1f, 0x00, 0x05, 0x00, 0x01, 0xff, 0x89, 0x99, 0x3d, 0x1d, 0x00, 0x00,
+        0x00, 0x00, 0x49, 0x45, 0x4e, 0x44, 0xae, 0x42, 0x60, 0x82,
+    ];
+    super::app_write::TEST_FILES.with(|files| {
+        *files.borrow_mut() = Some(|url| match url {
+            url if url.starts_with("https://files.example/diagram.png") => {
+                Some((PNG.to_vec(), "image/png"))
+            }
+            "https://files.example/other.bin" => Some((b"other bytes".to_vec(), "")),
+            _ => None,
+        })
+    });
+    let (fixture, app) = app_fixture("app_import_image").await;
+    let store = &fixture.appstate.store;
+    let service = test::init_service(
+        App::new()
+            .app_data(Data::new(fixture.appstate.clone()))
+            .configure(crate::routes::config_routes),
+    )
+    .await;
+    let write = |body: serde_json::Value| {
+        let service = &service;
+        let fixture = &fixture;
+        async move {
+            let response = post_json(service, fixture, "/app-write", body).await;
+            let status = response.status();
+            let text = body_of(response);
+            assert_eq!(status, 200, "{text}");
+            serde_json::from_str::<serde_json::Value>(&text).unwrap()["subject"]
+                .as_str()
+                .unwrap()
+                .to_string()
+        }
+    };
+    let row = write(serde_json::json!({
+        "drive": fixture.drive, "app": app, "op": "create",
+        "isA": [urls::DOCUMENT_V2], "propVals": { urls::NAME: "Write the plan" },
+    }))
+    .await;
+    let import = |url: &'static str, name: &'static str| {
+        write(serde_json::json!({
+            "drive": fixture.drive, "app": app, "op": "importFile",
+            "parent": row, "url": url, "filename": name,
+        }))
+    };
+
+    // Notion's link carries a signature that changes; the bytes do not.
+    let file = import(
+        "https://files.example/diagram.png?X-Amz-Signature=a",
+        "diagram.png",
+    )
+    .await;
+    let held = store.get_resource(&file.as_str().into()).await.unwrap();
+    assert_eq!(held.get(urls::PARENT).unwrap().to_string(), row);
+    // The app chose to import it: the File is the app's in the history too.
+    let commit = held.get(urls::LAST_COMMIT).unwrap().to_string();
+    let commit = store.get_resource(&commit.as_str().into()).await.unwrap();
+    let app_agent = store
+        .get_app_agent_info(&AppAgentKey::new(&fixture.drive, &app))
+        .unwrap()
+        .unwrap()
+        .agent;
+    assert_eq!(commit.get(urls::SIGNER).unwrap().to_string(), app_agent);
+    assert_eq!(held.get(urls::FILENAME).unwrap().to_string(), "diagram.png");
+    assert_eq!(held.get(urls::MIMETYPE).unwrap().to_string(), "image/png");
+    let download = held.get(urls::DOWNLOAD_URL).unwrap().to_string();
+
+    let markdown = format!("# Plan\n\nSee the diagram:\n\n![Diagram]({download})");
+    write(serde_json::json!({
+        "drive": fixture.drive, "app": app, "op": "setMarkdown",
+        "subject": row, "markdown": markdown,
+    }))
+    .await;
+    let read = || async {
+        let response = post_json(
+            &service,
+            &fixture,
+            "/app-document-markdown",
+            serde_json::json!({ "subject": row }),
+        )
+        .await;
+        serde_json::from_str::<serde_json::Value>(&body_of(response)).unwrap()["markdown"]
+            .as_str()
+            .unwrap()
+            .to_string()
+    };
+    assert_eq!(
+        read().await,
+        markdown,
+        "the body gives the image back as written"
+    );
+    // The address in the body serves the bytes, with their type.
+    let path = download.split_once("/download/").unwrap().1;
+    let served = test::call_service(
+        &service,
+        test::TestRequest::get()
+            .uri(&format!("/download/{path}"))
+            .to_request(),
+    )
+    .await;
+    assert_eq!(served.status(), 200);
+    assert_eq!(served.headers().get("content-type").unwrap(), "image/png");
+    assert_eq!(test::read_body(served).await.as_ref(), PNG);
+
+    // The same image again (a later sync, a new signature): the same File,
+    // and nothing about it changes.
+    let again = import(
+        "https://files.example/diagram.png?X-Amz-Signature=b",
+        "renamed.png",
+    )
+    .await;
+    assert_eq!(again, file);
+    let held = store.get_resource(&file.as_str().into()).await.unwrap();
+    assert_eq!(held.get(urls::FILENAME).unwrap().to_string(), "diagram.png");
+
+    // Bytes that are someone else's File, under a parent of theirs.
+    let mut theirs = crate::handlers::upload::store_file(
+        store,
+        "http://localhost:9883",
+        &fixture.drive,
+        "theirs.bin",
+        None,
+        b"other bytes",
+    )
+    .await
+    .unwrap();
+    theirs.save(store).await.unwrap();
+    let theirs = theirs.get_subject().clone();
+    let mine = import("https://files.example/other.bin", "mine.bin").await;
+    let untouched = store.get_resource(&theirs).await.unwrap();
+    assert_eq!(
+        untouched.get(urls::PARENT).unwrap().to_string(),
+        fixture.drive
+    );
+    assert_eq!(
+        untouched.get(urls::FILENAME).unwrap().to_string(),
+        "theirs.bin"
+    );
+    let own = store.get_resource(&mine.as_str().into()).await.unwrap();
+    assert_ne!(own.get_subject(), untouched.get_subject());
+    assert_eq!(own.get(urls::PARENT).unwrap().to_string(), row);
+    assert_eq!(own.get(urls::FILENAME).unwrap().to_string(), "mine.bin");
+    assert_eq!(
+        own.get(urls::DOWNLOAD_URL).unwrap().to_string(),
+        untouched.get(urls::DOWNLOAD_URL).unwrap().to_string(),
+        "one blob, one address"
+    );
+    // And again: its own File, not a third.
+    assert_eq!(
+        import("https://files.example/other.bin", "mine.bin").await,
+        mine
     );
 }

@@ -48,6 +48,9 @@ pub struct AppState {
     /// (`plugins::lease`).
     #[cfg(feature = "wasm-plugins")]
     pub leases: Arc<crate::plugins::lease::Leases>,
+    /// The background runs of this process (`plugins::background`).
+    #[cfg(feature = "wasm-plugins")]
+    pub background: Arc<crate::plugins::background::Runner>,
     /// Per-agent and per-peer budgets for the write endpoints; see
     /// `crate::rate_limit`. Sized from `--write-rate-limit` and
     /// `--anonymous-write-rate-limit`.
@@ -287,6 +290,10 @@ impl AppState {
             config.opts.commit_hard_limit,
         );
         let captcha = Arc::new(crate::captcha::AltchaVerifier::from_store(&store));
+        #[cfg(feature = "wasm-plugins")]
+        let background = Arc::new(crate::plugins::background::Runner::new(
+            config.opts.background_slices,
+        ));
 
         Ok(AppState {
             store,
@@ -304,6 +311,8 @@ impl AppState {
             host_abi,
             #[cfg(feature = "wasm-plugins")]
             leases: Arc::new(crate::plugins::lease::Leases::system()),
+            #[cfg(feature = "wasm-plugins")]
+            background,
         })
     }
 

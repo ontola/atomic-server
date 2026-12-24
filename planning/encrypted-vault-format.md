@@ -115,6 +115,9 @@ struct Pack {
     // Optional, omitted when empty; checkpoints only. subject -> lane ->
     // segment: where each of `tombstones` is stored. See "Deletions".
     deleted_at: BTreeMap<String, BTreeMap<String, u32>>,
+    // Optional, omitted when empty. release id -> JSON: the plugin Releases
+    // that the drive's Installations pin and the writer's node has cached.
+    releases: BTreeMap<String, String>,
 }
 
 struct PackEntry {
@@ -164,6 +167,13 @@ it, from an older writer or because nothing in it was re-created, reads as
 (`a_reader_without_deleted_at_reads_a_checkpoint_that_has_it` decodes it with
 the struct that has only `recreated_after`); a checkpoint without it reads as
 before: its deletions have no name.
+
+`releases` is additive too. A Release lives in a node's release cache, not in
+the drive, so no entry carries it. A checkpoint carries every pinned one, a
+delta each one once; a restore recomputes the id, which is the content's hash,
+and leaves out what does not match. The package of a Release is stored with the
+drive's files. A browser has no release cache, so its backup carries only the
+Releases that a vault brought it.
 
 MessagePack rather than JSON because these are byte payloads, and base64ing
 every CRDT update into JSON would inflate the one thing the format exists to

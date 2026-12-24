@@ -5,17 +5,16 @@ import {
   commits,
   core,
   useStore,
-  type Collection,
 } from '@tomic/react';
 import { useCallback, type JSX } from 'react';
 import { TimerStartBar } from '@tomic/table';
 import toast from 'react-hot-toast';
 import { withTableRowDefaults } from '../rowDefaults.js';
+import { stopAllRunning } from './stopAllRunning.js';
 
 interface TimerToolbarProps {
   tableSubject: string;
   tableClass: Resource;
-  collection: Collection;
   startProp: Property;
   endProp: Property;
   exclusive: boolean;
@@ -32,7 +31,6 @@ interface TimerToolbarProps {
 export function TimerToolbar({
   tableSubject,
   tableClass,
-  collection,
   startProp,
   endProp,
   exclusive,
@@ -44,25 +42,16 @@ export function TimerToolbar({
     (trimmed: string) => {
       void (async () => {
         // Best-effort: a failure sweeping the previously-running entries must
-        // not stop the new one from starting. The sweep reads the collection,
-        // which may have been invalidated under us; losing the auto-stop is a
-        // far smaller problem than silently dropping the entry the user asked
-        // for.
+        // not stop the new one from starting: losing the auto-stop is a far
+        // smaller problem than silently dropping the entry the user asked for.
         if (exclusive) {
           try {
-            const members = await collection.getAllMembers();
-            const stamp = Date.now();
-
-            for (const subject of members) {
-              const row = store.getResourceLoading(subject);
-              const start = row.get(startProp.subject);
-              const end = row.get(endProp.subject);
-
-              if (typeof start === 'number' && typeof end !== 'number') {
-                await row.set(endProp.subject, stamp, false);
-                await row.save();
-              }
-            }
+            await stopAllRunning(
+              store,
+              tableSubject,
+              startProp.subject,
+              endProp.subject,
+            );
           } catch {
             // ignored on purpose — see above
           }
@@ -95,7 +84,6 @@ export function TimerToolbar({
     },
     [
       exclusive,
-      collection,
       store,
       startProp,
       endProp,

@@ -10,4 +10,6 @@ crate-type = ["cdylib"]
 
 [dependencies]
 rquickjs = { version = "0.12", features = ["bindgen"] }
+sha2 = "0.10"
+url = "2"
 wit-bindgen = "0.41"

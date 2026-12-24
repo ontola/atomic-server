@@ -65,6 +65,8 @@ import {
 import { CalculatedPageHeight } from '@tomic/ui/globalCssVars';
 import { goToFirstEntry } from './resetHistory';
 import { actionPages } from './actionPages';
+import { paths } from '../routes/paths';
+import { readTaskDrives, TaskDrivesContext } from './taskDrives';
 import { styled } from 'styled-components';
 import {
   createFlutterHost,
@@ -231,7 +233,11 @@ const channel: NativeChannel =
 // Only the app can open its own screens; the mock host answers nothing to that.
 setActionsHost(window.atomicHost || window.AtomicFlutter ? channel : undefined);
 
-const { store, db } = await createEmbedStore(channel);
+const initialPath = new URLSearchParams(location.search).get('path');
+const [{ store, db }, taskDrives] = await Promise.all([
+  createEmbedStore(channel),
+  readTaskDrives(channel, initialPath),
+]);
 
 const flush = createFlush(store, db);
 
@@ -503,6 +509,13 @@ const actionRoutes = actionPages.map(([path, source]) =>
     path: path as string,
     validateSearch: source.options.validateSearch,
     component: source.options.component,
+    // Opening a task adopts its own drive. Back must restore the phone's
+    // selection before a new task can be created from the list.
+    onEnter: () => {
+      if (path === paths.myTasks && taskDrives) {
+        setLocalStorageValue('drive', taskDrives[0] ?? '');
+      }
+    },
   }),
 );
 
@@ -521,7 +534,7 @@ try {
 const history = createMemoryHistory({
   initialEntries: [
     // The app opens a page of its own (notifications, settings) with `path`.
-    new URLSearchParams(location.search).get('path') ??
+    initialPath ??
       `/app/show?subject=${encodeURIComponent(
         new URLSearchParams(location.search).get('subject') ?? '',
       )}`,
@@ -640,7 +653,9 @@ enableLoro().catch(e => console.warn('Loro failed to load', e));
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
     <StoreContext.Provider value={store}>
-      <RouterProvider router={router} />
+      <TaskDrivesContext.Provider value={taskDrives}>
+        <RouterProvider router={router} />
+      </TaskDrivesContext.Provider>
     </StoreContext.Provider>
   </StrictMode>,
 );

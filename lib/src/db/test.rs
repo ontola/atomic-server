@@ -727,6 +727,7 @@ async fn destroy_clears_parent_index_count() {
         drive: None,
         aggregation: None,
         expression_filters: Vec::new(),
+        count_limit: None,
     };
 
     let before = store.query(&q).await.unwrap();
@@ -815,6 +816,7 @@ async fn unauthorized_query_count_matches_subjects() {
         drive: None,
         aggregation: None,
         expression_filters: Vec::new(),
+        count_limit: None,
     };
 
     let res = store.query(&q).await.unwrap();
@@ -868,6 +870,7 @@ fn parent_query(parent: &Subject, limit: Option<usize>, for_agent: ForAgent) -> 
         drive: None,
         aggregation: None,
         expression_filters: Vec::new(),
+        count_limit: None,
     }
 }
 
@@ -1150,6 +1153,7 @@ async fn queries() {
         drive: None,
         aggregation: None,
         expression_filters: Vec::new(),
+        count_limit: None,
     };
     let res = store.query(&q).await.unwrap();
     assert_eq!(
@@ -1296,6 +1300,7 @@ async fn query_include_external() {
         drive: None,
         aggregation: None,
         expression_filters: Vec::new(),
+        count_limit: None,
     };
     let res_include = store.query(&q).await.unwrap();
     q.include_external = false;
@@ -1448,6 +1453,7 @@ async fn test_collection_update_value(
         drive: Some(Subject::from("internal:/")),
         aggregation: None,
         expression_filters: Vec::new(),
+        count_limit: None,
     };
     let mut res = store.query(&q).await.unwrap();
     assert_eq!(
@@ -7740,7 +7746,13 @@ async fn unsorted_prop_val_query_is_scoped_to_its_drive() {
     query.drive = Some(drive_a.clone().into());
     query.include_nested = true;
 
+    store.reset_fetch_counters();
     let result = store.query(&query).await.unwrap();
+    assert_eq!(
+        store.get_resource_shallow_call_count(),
+        4,
+        "one drive lookup and one read per candidate, including the other drive"
+    );
     let mut got: Vec<String> = result.subjects.iter().map(|s| s.to_string()).collect();
     got.sort();
     in_a.sort();

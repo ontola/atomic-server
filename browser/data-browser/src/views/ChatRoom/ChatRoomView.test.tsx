@@ -1,6 +1,12 @@
 // @vitest-environment jsdom
 // @wc-ignore-file
-import { cleanup, render, screen } from '@testing-library/react';
+import {
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+} from '@testing-library/react';
 import { Agent, Store, StoreContext } from '@tomic/react';
 import { defaultUITheme } from '@tomic/ui/theme';
 import { ThemeProvider, type DefaultTheme } from 'styled-components';
@@ -51,3 +57,44 @@ it.each([
     expect(!!screen.queryByTitle('Reply to this message')).toBe(canCompose);
   },
 );
+
+it('keeps an unsent message per draft key until it is sent (#2009)', async () => {
+  const store = new Store({ serverUrl: 'https://example.com', connect: false });
+  store.setAgent(await Agent.generateNonExtractable());
+  const onSend = vi.fn().mockResolvedValue(undefined);
+  const open = (draftKey: string) =>
+    render(
+      <StoreContext value={store}>
+        <ThemeProvider theme={defaultUITheme as unknown as DefaultTheme}>
+          <ChatView
+            key={draftKey}
+            draftKey={draftKey}
+            messages={['atomic:log#1-12345678']}
+            loading={false}
+            onSend={onSend}
+          />
+        </ThemeProvider>
+      </StoreContext>,
+    );
+  const input = () => screen.getByLabelText<HTMLTextAreaElement>('Chat input');
+
+  open('a');
+  fireEvent.change(input(), { target: { value: 'Unsent' } });
+  cleanup();
+
+  open('b');
+  expect(input().value).toBe('');
+  cleanup();
+
+  open('a');
+  expect(input().value).toBe('Unsent');
+  expect(input().selectionStart).toBe('Unsent'.length);
+  fireEvent.keyDown(input(), { key: 'Enter' });
+  await waitFor(() =>
+    expect(onSend).toHaveBeenCalledWith('Unsent', undefined, undefined),
+  );
+  cleanup();
+
+  open('a');
+  expect(input().value).toBe('');
+});

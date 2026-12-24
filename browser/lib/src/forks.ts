@@ -1,6 +1,7 @@
 import { core } from './ontologies/core.js';
 import { copyResource, NON_COPIED_PROPS } from './copy.js';
 import { forks } from './ontologies/forks.js';
+import { taskSchema } from './task-schema.js';
 import type { AtomicValue } from './value.js';
 import type { JSONValue } from './value.js';
 import type { Resource } from './resource.js';
@@ -209,7 +210,11 @@ export async function mergeFork(
   const original = await store.getResource(originalSubject);
   // Three-way propval diff must be computed against the original's *current*
   // state, before any of the mutations below touch it.
-  const changes = diffFork(fork, original);
+  // A routine's log only grows by check-ins on the task itself: taking the
+  // fork's list would drop every check-in made on the original since the fork.
+  const changes = diffFork(fork, original).filter(
+    c => c.property !== taskSchema.properties.routineLog,
+  );
 
   if (onConflict === 'throw') {
     const conflicts = changes.filter(c => c.conflict);
@@ -240,7 +245,7 @@ export async function mergeFork(
     // clobber from the delta import, so a concurrent propval edit on the
     // original is preserved, not reverted.
     for (const [prop, value] of Object.entries(originalPropvals)) {
-      await original.set(prop, value as AtomicValue, false);
+      await original.set(prop, value as AtomicValue, false, undefined, false);
     }
 
     // The import also dragged the fork's own bookkeeping onto the original.

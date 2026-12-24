@@ -97,6 +97,33 @@ afterEach(() => {
 });
 
 describe('LocalOutbox in the client database', () => {
+  it.each(['before', 'during'])(
+    'keeps what was announced when an edit comes %s the attach',
+    async when => {
+      const db = new FakeDatabase();
+      const first = await reload(db);
+      first.markDirty('atomic:drive');
+      Object.assign(first.getEntry('atomic:drive')!, {
+        serverLacks: true,
+        blockedNotified: true,
+      });
+      await first.flush();
+
+      const outbox = new LocalOutbox();
+      outbox.expectDatabase();
+      outbox.rebind(AGENT);
+      if (when === 'before') outbox.markDirty('atomic:drive');
+      const attached = outbox.attachDatabase(AGENT, db.reopen());
+      if (when === 'during') outbox.markDirty('atomic:drive');
+      await attached;
+
+      expect(outbox.getEntry('atomic:drive')).toMatchObject({
+        serverLacks: true,
+        blockedNotified: true,
+      });
+    },
+  );
+
   it('cancels a checkpoint waiting on the outgoing identity before invoking persistence', async () => {
     const outbox = new LocalOutbox();
     outbox.rebind(AGENT);

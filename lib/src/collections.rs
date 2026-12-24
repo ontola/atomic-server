@@ -33,6 +33,14 @@ pub fn get_collection_class_extender() -> ClassExtender {
 
 const DEFAULT_PAGE_SIZE: usize = 30;
 
+/// A collection stops counting its members here, once its page is full, and
+/// reports `totalMembers` as at least this many
+/// ([urls::COLLECTION_TOTAL_MEMBERS_IS_LOWER_BOUND]). The count is the number
+/// of members the agent may read, so it costs a rights check per member: the
+/// `commits` collection of atomicdata.dev took about 20 s per page counting
+/// several hundred thousand of them.
+pub const COLLECTION_COUNT_LIMIT: usize = 1000;
+
 /// Used to construct a Collection. Does not contain results / members.
 /// Has to be constructed using `Collection::new()` or `storelike.new_collection()`.
 #[derive(Debug)]
@@ -235,8 +243,12 @@ pub struct Collection {
     pub page_size: usize,
     /// Current page number, defaults to 0 (first page)
     pub current_page: usize,
-    /// Total number of items
+    /// Total number of items the agent may read. A lower bound when
+    /// `total_items_is_lower_bound` is set.
     pub total_items: usize,
+    /// Counting stopped at [COLLECTION_COUNT_LIMIT]: there are at least
+    /// `total_items` members, and at least `total_pages` pages.
+    pub total_items_is_lower_bound: bool,
     /// Total number of pages
     pub total_pages: usize,
     /// Human readable name of a resource
@@ -354,6 +366,7 @@ impl Collection {
             drive: collection_builder.drive.clone(),
             aggregation: collection_builder.aggregation.clone(),
             exclude_trashed: !collection_builder.include_trashed,
+            count_limit: Some(COLLECTION_COUNT_LIMIT),
         };
 
         let query_result = store.query(&q).await?;
@@ -368,9 +381,20 @@ impl Collection {
             None
         };
         let total_items = query_result.count;
+        let total_items_is_lower_bound = query_result.count_is_lower_bound;
         let pages_fraction = total_items as f64 / collection_builder.page_size as f64;
-        let total_pages = pages_fraction.ceil() as usize;
-        if collection_builder.current_page > total_pages {
+        let mut total_pages = pages_fraction.ceil() as usize;
+        if total_items_is_lower_bound {
+            // The count stopped, the collection did not: this page exists
+            // when it has members, and a full one may well have a next.
+            // Clients page on with that, past the counted pages.
+            let reached = match members.len() {
+                0 => 0,
+                n if n >= collection_builder.page_size => collection_builder.current_page + 2,
+                _ => collection_builder.current_page + 1,
+            };
+            total_pages = total_pages.max(reached);
+        } else if collection_builder.current_page > total_pages {
             return Err(format!(
                 "Page number out of bounds, got {}, max {}",
                 collection_builder.current_page, total_pages
@@ -383,6 +407,7 @@ impl Collection {
             members,
             referenced_resources,
             total_items,
+            total_items_is_lower_bound,
             subject: collection_builder.subject,
             property: collection_builder.property,
             value: collection_builder.value,
@@ -452,6 +477,14 @@ impl Collection {
                 store,
             )
             .await?;
+        if self.total_items_is_lower_bound {
+            // `set_unsafe`, like the aggregates below: a store seeded before
+            // this property existed must still answer the query.
+            resource.set_unsafe(
+                crate::urls::COLLECTION_TOTAL_MEMBERS_IS_LOWER_BOUND.into(),
+                Value::Boolean(true),
+            )?;
+        }
         if !self.aggregates.is_empty() {
             // As JSON rather than a resource per statistic: these are a computed
             // read of the collection, not stored data anyone can address.

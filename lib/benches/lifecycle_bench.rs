@@ -44,6 +44,17 @@ fn bench_props(j: usize) -> Option<Vec<(&'static str, Value)>> {
     )])
 }
 
+// Criterion restarts its iteration counter for each sample. A background
+// task can still hold the previous redb handle when the next sample starts.
+// Keep a unique parent alive until the store drops and clean it up afterwards.
+async fn fresh_store() -> (tempfile::TempDir, Db) {
+    std::fs::create_dir_all(".temp/db").unwrap();
+    let dir = tempfile::tempdir_in(".temp/db").unwrap();
+    let name = dir.path().file_name().unwrap().to_str().unwrap();
+    let store = Db::init_temp(&format!("{name}/store")).await.unwrap();
+    (dir, store)
+}
+
 fn bench_lifecycle(c: &mut Criterion) {
     let rt = tokio::runtime::Builder::new_current_thread()
         .enable_all()
@@ -62,8 +73,8 @@ fn bench_lifecycle(c: &mut Criterion) {
         b.iter_custom(|iters| {
             rt.block_on(async {
                 let mut total = std::time::Duration::ZERO;
-                for i in 0..iters {
-                    let store = Db::init_temp(&format!("lc_create_{i}")).await.unwrap();
+                for _ in 0..iters {
+                    let (_dir, store) = fresh_store().await;
                     let (_agent, drive) = store.setup("Bench").await.unwrap();
 
                     let start = std::time::Instant::now();
@@ -91,8 +102,8 @@ fn bench_lifecycle(c: &mut Criterion) {
         b.iter_custom(|iters| {
             rt.block_on(async {
                 let mut total = std::time::Duration::ZERO;
-                for i in 0..iters {
-                    let store = Db::init_temp(&format!("lc_edit_{i}")).await.unwrap();
+                for _ in 0..iters {
+                    let (_dir, store) = fresh_store().await;
                     let (_agent, drive) = store.setup("Bench").await.unwrap();
 
                     let mut subjects = Vec::with_capacity(N);
@@ -138,8 +149,8 @@ fn bench_lifecycle(c: &mut Criterion) {
         b.iter_custom(|iters| {
             rt.block_on(async {
                 let mut total = std::time::Duration::ZERO;
-                for i in 0..iters {
-                    let store = Db::init_temp(&format!("lc_history_{i}")).await.unwrap();
+                for _ in 0..iters {
+                    let (_dir, store) = fresh_store().await;
                     let (_agent, drive) = store.setup("Bench").await.unwrap();
 
                     let mut subjects = Vec::with_capacity(100);
@@ -200,8 +211,8 @@ fn bench_lifecycle(c: &mut Criterion) {
         b.iter_custom(|iters| {
             rt.block_on(async {
                 let mut total = std::time::Duration::ZERO;
-                for i in 0..iters {
-                    let store = Db::init_temp(&format!("lc_query_{i}")).await.unwrap();
+                for _ in 0..iters {
+                    let (_dir, store) = fresh_store().await;
                     let (_agent, drive) = store.setup("Bench").await.unwrap();
 
                     for j in 0..N {
@@ -254,8 +265,8 @@ fn bench_lifecycle(c: &mut Criterion) {
         b.iter_custom(|iters| {
             rt.block_on(async {
                 let mut total = std::time::Duration::ZERO;
-                for i in 0..iters {
-                    let store = Db::init_temp(&format!("lc_query_agent_{i}")).await.unwrap();
+                for _ in 0..iters {
+                    let (_dir, store) = fresh_store().await;
                     let (agent, drive) = store.setup("Bench").await.unwrap();
 
                     for j in 0..N {

@@ -184,6 +184,33 @@ pub struct Opts {
     #[clap(long, env = "ATOMIC_SERVER_URL")]
     pub server_url: Option<String>,
 
+    /// The integration proxy this server calls for plugins that work in the
+    /// background (a sync that runs with nobody's tab open). An origin, such
+    /// as `https://integrations.example.com`. Background requests go there
+    /// and nowhere else, whatever a plugin or a person names; turning
+    /// background work on is refused when the app uses another proxy. Empty
+    /// turns background proxy access off. The default is the proxy the web
+    /// app uses by default; this server sends it nothing until a person
+    /// turns background work on for a plugin that uses it.
+    #[clap(
+        long,
+        env = "ATOMIC_INTEGRATION_PROXY",
+        default_value = "https://integrations.atomic.place"
+    )]
+    pub integration_proxy: String,
+
+    /// How many background runs of plugins work at the same time on this
+    /// server; the others wait their turn. Each may use up to
+    /// `--background-memory-mb`, and holds a file it imports (at most 50 MB)
+    /// while it stores it.
+    #[clap(long, default_value = "1", env = "ATOMIC_BACKGROUND_SLICES")]
+    pub background_slices: usize,
+
+    /// The memory one background run of a plugin may use, in MiB. A run that
+    /// needs more fails and says so; raise it for very large accounts.
+    #[clap(long, default_value = "256", env = "ATOMIC_BACKGROUND_MEMORY_MB")]
+    pub background_memory_mb: u32,
+
     /// Use HTTPS instead of HTTP.
     /// Will get certificates from LetsEncrypt fully automated.
     #[clap(long, env = "ATOMIC_HTTPS")]
@@ -398,6 +425,12 @@ pub struct Opts {
     /// the `subject` field of your saved secret.
     #[clap(long, env = "ATOMIC_OWNER_AGENT")]
     pub owner_agent: Option<String>,
+
+    /// A Drive whose members may create Drives on this node too, next to the
+    /// `--owner-agent`. A member is an Agent named in that Drive's read, write
+    /// or append rights; making the Drive public makes nobody a member.
+    #[clap(long, env = "ATOMIC_MEMBER_DRIVE")]
+    pub member_drive: Option<String>,
     /// Use the GPU (if available) for processing vector search embeddings.
     #[clap(long, env = "ATOMIC_GPU_INDEXING")]
     pub gpu_indexing: bool,
@@ -771,6 +804,11 @@ pub fn build_config(opts: Opts) -> AtomicServerResult<Config> {
     // fail here, not after the socket is open. Mirrors the `--https` without
     // `--email` refusal above.
     let host_mode = crate::host_mode::resolve(opts.host_mode, opts.owner_agent.as_deref())?;
+    let host_mode = crate::host_mode::with_member_drive(
+        host_mode,
+        opts.host_mode,
+        opts.member_drive.as_deref(),
+    )?;
 
     let base_domain = opts.base_domain.clone();
 

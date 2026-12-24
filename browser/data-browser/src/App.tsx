@@ -2,6 +2,7 @@ import { serverFromEntryUrl } from './helpers/entryServer';
 import { StoreContext, Store, enableLoro, Client } from '@tomic/react';
 
 import { isDev, isE2E } from './config';
+import { saveBeforeLeaving } from './helpers/saveBeforeLeaving';
 import { registerHandlers } from './handlers';
 import { getAgentFromIDB, saveAgentToIDB } from './helpers/agentStorage';
 import { shouldLock } from './helpers/deviceLock';
@@ -254,6 +255,7 @@ registerCustomCreateActions();
 registerCustomDeleteDialogs();
 // Register global event handlers.
 registerHandlers(store);
+saveBeforeLeaving(store);
 
 // App resources sync through the normal outbox; signing keys deliberately do
 // not. Resume their encrypted local handovers after that outbox has drained.

@@ -30,6 +30,7 @@ import {
 import { TablePageContext, type AggregateTarget } from './tablePageContext.js';
 import type { TableColumn } from './useTableColumns.js';
 import { BreakdownDialog } from './BreakdownDialog.js';
+import { useLiveOutcomes } from './useTableAggregates.js';
 import { useColumnLabel } from './helpers/useColumnLabel.js';
 import type { DerivedColumnSpec } from './derivedColumns.js';
 import {
@@ -131,7 +132,7 @@ export function TableTotalsFooter({
 }): JSX.Element {
   const {
     aggregates,
-    aggregateOutcomes,
+    aggregateOutcomes: outcomes,
     setColumnAggregate,
     removeAggregateRow,
     rowCount,
@@ -142,6 +143,7 @@ export function TableTotalsFooter({
     breakdownGranularity,
     setBreakdown,
   } = useContext(TablePageContext);
+  const aggregateOutcomes = useLiveOutcomes(outcomes);
 
   const storedRows = aggregateRowCount(aggregates);
   // A row the user just added holds nothing yet, so there is nothing to store.

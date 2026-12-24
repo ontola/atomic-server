@@ -1,0 +1,48 @@
+plugins {
+    id 'com.android.application'
+    id 'org.jetbrains.kotlin.android'
+}
+
+android {
+    namespace 'io.ontola.atomic.wear'
+    compileSdk 36
+    defaultConfig {
+        applicationId 'io.ontola.atomic'
+        minSdk 30
+        targetSdk 36
+        versionCode 4
+        versionName '0.4'
+        resValue 'string', 'phone_app_name', 'atomic.place'
+    }
+    buildTypes {
+        debug {
+            applicationIdSuffix '.debug'
+            resValue 'string', 'phone_app_name', 'atomic.place (debug)'
+        }
+    }
+    testOptions {
+        unitTests.includeAndroidResources = true
+        unitTests.all {
+            if (project.hasProperty('wearScreenshots')) {
+                systemProperty 'wear.screenshots', project.property('wearScreenshots')
+            }
+        }
+    }
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+}
+kotlin { jvmToolchain(17) }
+
+dependencies {
+    implementation 'com.google.android.gms:play-services-wearable:19.0.0'
+    implementation 'androidx.wear.tiles:tiles:1.5.0'
+    implementation 'androidx.wear.protolayout:protolayout:1.3.0'
+    implementation 'androidx.concurrent:concurrent-futures:1.2.0'
+    testImplementation 'junit:junit:4.13.2'
+    testImplementation 'org.robolectric:robolectric:4.16'
+    // The test renders ProtoLayout with the platform renderer's resources.
+    debugImplementation 'androidx.wear.tiles:tiles-renderer:1.5.0'
+    debugImplementation 'com.google.guava:guava:33.3.1-android'
+}

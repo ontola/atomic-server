@@ -1,4 +1,9 @@
-import { Resource, useCollection, properties } from '@tomic/react';
+import {
+  Resource,
+  formatMemberCount,
+  useCollection,
+  properties,
+} from '@tomic/react';
 
 import { UsageCard } from './UsageCard.js';
 import { Column } from '@tomic/ui/components/Row';
@@ -24,6 +29,15 @@ export function ClassUsage({ resource }: ClassUsageProps): JSX.Element {
   const instanceTotal = instanceOfClassCollection.totalMembers;
   const classTypeTotal = classTypeCollection.totalMembers;
   const totalUsage = instanceTotal + classTypeTotal;
+  // `1000+` when the server stopped counting.
+  const instanceCount = formatMemberCount(
+    instanceTotal,
+    instanceOfClassCollection.totalMembersIsLowerBound,
+  );
+  const classTypeCount = formatMemberCount(
+    classTypeTotal,
+    classTypeCollection.totalMembersIsLowerBound,
+  );
 
   return (
     <Column>
@@ -34,7 +48,7 @@ export function ClassUsage({ resource }: ClassUsageProps): JSX.Element {
           collection={instanceOfClassCollection}
           title={
             <span>
-              <strong>{instanceTotal}</strong> resources are an instance of{' '}
+              <strong>{instanceCount}</strong> resources are an instance of{' '}
               {resource.title}
             </span>
           }
@@ -45,7 +59,7 @@ export function ClassUsage({ resource }: ClassUsageProps): JSX.Element {
           collection={classTypeCollection}
           title={
             <span>
-              <strong>{classTypeTotal}</strong> properties have {resource.title}{' '}
+              <strong>{classTypeCount}</strong> properties have {resource.title}{' '}
               as a classtype.
             </span>
           }

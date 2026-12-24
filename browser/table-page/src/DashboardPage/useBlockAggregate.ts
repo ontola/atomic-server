@@ -6,7 +6,11 @@ import {
 } from '@tomic/react';
 import { useMemo } from 'react';
 import { localOffsetMinutes } from '../TablePage/formulaEngine.js';
-import { useTableAggregates } from '../TablePage/useTableAggregates.js';
+import { aMinuteAhead } from '../TablePage/tableAggregates.js';
+import {
+  useLiveOutcomes,
+  useTableAggregates,
+} from '../TablePage/useTableAggregates.js';
 import { dependsOnNow, toExpression } from '../TablePage/derivedColumns.js';
 import type { BlockAggregateSpec } from './dashboardBlocks.js';
 import type { BlockQuery } from './useBlockQuery.js';
@@ -27,10 +31,13 @@ export function toBlockAggregation(
     return undefined;
   }
 
+  const column =
+    spec.derived !== undefined
+      ? query.derivedColumns.find(c => c.id === spec.derived)
+      : undefined;
   let aggregate: Aggregate | undefined;
 
   if (spec.derived !== undefined) {
-    const column = query.derivedColumns.find(c => c.id === spec.derived);
     const expression = column && toExpression(column, query.derivedColumns);
 
     // The computed column it names is gone or still incomplete. Asking anyway
@@ -58,14 +65,13 @@ export function toBlockAggregation(
     return undefined;
   }
 
-  const measuresNow =
-    spec.derived !== undefined &&
-    query.derivedColumns.some(
-      c => c.id === spec.derived && dependsOnNow(c, query.derivedColumns),
-    );
+  const measuresNow = !!column && dependsOnNow(column, query.derivedColumns);
 
   return {
-    aggregates: [aggregate],
+    aggregates: [
+      aggregate,
+      ...aMinuteAhead(aggregate, column, query.derivedColumns),
+    ],
     group_by: groupBy
       ? {
           property: groupBy.property,
@@ -101,15 +107,17 @@ export function useBlockAggregate(
     [query.value, store],
   );
 
-  const outcomes = useTableAggregates({
-    property: query.property,
-    value: query.ready ? query.value : '',
-    filters: query.filters,
-    expressionFilters: query.expressionFilters,
-    aggregation,
-    drive: query.drive,
-    server: serverUrl,
-  });
+  const outcomes = useLiveOutcomes(
+    useTableAggregates({
+      property: query.property,
+      value: query.ready ? query.value : '',
+      filters: query.filters,
+      expressionFilters: query.expressionFilters,
+      aggregation,
+      drive: query.drive,
+      server: serverUrl,
+    }),
+  );
 
   return query.ready
     ? (outcomes.find(o => o.id === BLOCK_AGGREGATE_ID) ?? outcomes[0])

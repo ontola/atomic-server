@@ -165,32 +165,44 @@ pub fn value_as_number(value: &Value) -> Option<f64> {
     }
 }
 
-/// The bucket a row falls into, given the grouping. `None` means the row has no
-/// value at all for the property, which the caller renders as its own group.
-pub fn group_key(resource: &Resource, grouping: &AggregateGrouping) -> Option<String> {
-    let value = resource.get(&grouping.property).ok()?;
+/// The buckets a row falls into, given the grouping: one, unless the property
+/// holds a list. The empty key means the row has no value at all for the
+/// property, which the caller renders as its own group.
+pub fn group_keys(resource: &Resource, grouping: &AggregateGrouping) -> Vec<String> {
+    let Ok(value) = resource.get(&grouping.property) else {
+        return vec![String::new()];
+    };
 
-    match value {
-        // A select column stores tag subjects. The first one is the row's
-        // group; a multi-tag row would otherwise have to count more than once,
-        // and then the groups no longer add up to the total.
-        Value::ResourceArray(items) => items.first().map(|item| match item {
-            SubResource::Subject(subject) => subject.to_string(),
-            SubResource::Nested(_) => String::new(),
-        }),
-        Value::Timestamp(stamp) => Some(bucket_instant(
-            *stamp,
-            grouping.granularity,
-            grouping.tz_offset_minutes,
-        )),
-        Value::Date(date) => Some(match grouping.granularity {
+    let key = match value {
+        // A select or relation column. The row counts once under every value it
+        // lists, whatever their order, so the groups can add up to more than
+        // the total.
+        Value::ResourceArray(items) if !items.is_empty() => {
+            let mut keys: Vec<String> = items
+                .iter()
+                .map(|item| match item {
+                    SubResource::Subject(subject) => subject.to_string(),
+                    SubResource::Nested(_) => String::new(),
+                })
+                .collect();
+            keys.sort();
+            keys.dedup();
+            return keys;
+        }
+        Value::ResourceArray(_) => String::new(),
+        Value::Timestamp(stamp) => {
+            bucket_instant(*stamp, grouping.granularity, grouping.tz_offset_minutes)
+        }
+        Value::Date(date) => match grouping.granularity {
             GroupGranularity::Month => date.get(0..7).unwrap_or(date).to_string(),
             // A DATE has no time of day, so it is already its own day and the
             // timezone offset must not shift it.
             _ => date.to_string(),
-        }),
-        other => Some(other.to_string()),
-    }
+        },
+        other => other.to_string(),
+    };
+
+    vec![key]
 }
 
 /// Buckets an instant (millis since the epoch) into an ISO day or month in the
@@ -228,7 +240,7 @@ pub(crate) fn civil_from_days(days: i64) -> (i64, u32, u32) {
 }
 
 /// `YYYY-MM-DD` → days since the epoch. Anything else is not a date.
-fn days_from_iso_date(date: &str) -> Option<i64> {
+pub(crate) fn days_from_iso_date(date: &str) -> Option<i64> {
     let mut parts = date.split('-');
     let year: i64 = parts.next()?.parse().ok()?;
     let month: i64 = parts.next()?.parse().ok()?;
