@@ -4,6 +4,8 @@ This changelog covers all five packages, as they are (for now) updated as a whol
 
 ## UNRELEASED
 
+- A card, row, calendar item, issue, timer entry or quick-added row made in a filtered view gets the value of that filter, so it stays in view. On a board filtered on an assignee a new card is assigned to that person, and a task list filtered on someone makes tasks for them. A filter that only compares or searches, such as “more than 3”, changes nothing.
+
 - Making a new drive asks where to keep it: on this device, or on one of your servers. It starts with your last choice, not with the server of the drive you have open. With one possible place it is made at once, as before. Cloud Server is in the list where your account service sells it: the drive is made on this device and its Sync page opens, where you decide whether to turn it on. Nothing starts and nothing is paid before that. The Flutter app offers your servers too, and says so when a server does not take the drive.
 - `@tomic/lib`: `store.createDrive(name, { server })` makes a drive on that server while the store stays connected to another one. If the server does not accept it, `createDrive` throws and nothing is kept.
 

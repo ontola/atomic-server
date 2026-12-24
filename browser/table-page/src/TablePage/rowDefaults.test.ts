@@ -1,6 +1,20 @@
 import { describe, expect, it } from 'vitest';
-import { dataBrowser, type Resource } from '@tomic/react';
-import { readRowDefaults, withRowDefaults } from './rowDefaults.js';
+import {
+  commits,
+  core,
+  dataBrowser,
+  Datatype,
+  server,
+  type Property,
+  type PropVal,
+  type Resource,
+} from '@tomic/react';
+import {
+  filterRowValues,
+  readRowDefaults,
+  withRowDefaults,
+} from './rowDefaults.js';
+import { ME_VALUE } from './tableFiltering.js';
 
 const STATUS = 'https://example.com/status';
 const TODO = 'https://example.com/status/todo';
@@ -43,5 +57,94 @@ describe('row defaults', () => {
 
     (row[STATUS] as string[]).push(DOING);
     expect(stored[STATUS]).toEqual([TODO]);
+  });
+});
+
+describe('filterRowValues', () => {
+  const COLUMN = 'https://example.com/column';
+  const POLLE = 'atomic:agent:polle';
+
+  const read = (
+    datatype: Datatype,
+    filter: Partial<PropVal>,
+    column: Partial<Property> = {},
+  ) => {
+    const property = { subject: COLUMN, datatype, ...column } as Property;
+
+    return Object.values(
+      filterRowValues(
+        [{ property: property.subject, value: '', ...filter }],
+        [property],
+      ),
+    )[0];
+  };
+
+  it.each([
+    [Datatype.RESOURCEARRAY, POLLE, [POLLE]],
+    [Datatype.ATOMIC_URL, POLLE, POLLE],
+    [Datatype.BOOLEAN, 'true', true],
+    [Datatype.BOOLEAN, 'false', false],
+    [Datatype.INTEGER, '0', 0],
+    [Datatype.INTEGER, '30', 30],
+    [Datatype.FLOAT, '-1.5', -1.5],
+    [Datatype.DATE, '2026-12-18', '2026-12-18'],
+    [Datatype.STRING, 'red', 'red'],
+    [Datatype.SLUG, 'red', 'red'],
+    [Datatype.MARKDOWN, '*red*', '*red*'],
+  ])('reads a filter on a %s column: %s', (datatype, value, expected) => {
+    expect(read(datatype, { value })).toEqual(expected);
+    expect(read(datatype, { value, operator: 'eq' })).toEqual(expected);
+  });
+
+  it.each([
+    [Datatype.RESOURCEARRAY, 'no subject'],
+    [Datatype.RESOURCEARRAY, ME_VALUE],
+    [Datatype.ATOMIC_URL, 'no subject'],
+    [Datatype.ATOMIC_URL, ME_VALUE],
+    [Datatype.BOOLEAN, 'yes'],
+    [Datatype.INTEGER, '1.5'],
+    [Datatype.INTEGER, ' '],
+    [Datatype.FLOAT, '1e'],
+    [Datatype.FLOAT, 'Infinity'],
+    [Datatype.DATE, '2026-02-30'],
+    [Datatype.TIMESTAMP, '1000'],
+    [Datatype.JSON, '{}'],
+    [Datatype.STRING, ''],
+  ])('leaves a %s column alone for "%s"', (datatype, value) => {
+    expect(read(datatype, { value })).toBeUndefined();
+  });
+
+  it.each(['gt', 'gte', 'lt', 'lte', 'contains', 'starts_with'] as const)(
+    'names no value for %s',
+    operator => {
+      expect(read(Datatype.STRING, { value: '3', operator })).toBeUndefined();
+      expect(read(Datatype.INTEGER, { value: '3', operator })).toBeUndefined();
+    },
+  );
+
+  it('skips the name, values the row gets anyway, and unknown columns', () => {
+    for (const subject of [
+      core.properties.name,
+      commits.properties.createdAt,
+      commits.properties.lastCommit,
+      server.properties.createdBy,
+    ]) {
+      expect(
+        read(Datatype.STRING, { value: 'x' }, { subject }),
+      ).toBeUndefined();
+    }
+
+    expect(filterRowValues([{ property: COLUMN, value: 'red' }], [])).toEqual(
+      {},
+    );
+  });
+
+  it('skips an option the column no longer has', () => {
+    expect(
+      read(Datatype.RESOURCEARRAY, { value: DOING }, { allowsOnly: [TODO] }),
+    ).toBeUndefined();
+    expect(
+      read(Datatype.RESOURCEARRAY, { value: TODO }, { allowsOnly: [TODO] }),
+    ).toEqual([TODO]);
   });
 });
