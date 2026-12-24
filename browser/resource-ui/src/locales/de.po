@@ -18544,3 +18544,4 @@ msgstr "Apps und Dienste"
 #: ../data-browser/src/routes/NewResource/NewRoute.tsx
 msgid "Search templates, resource types and apps…"
 msgstr "Vorlagen, Ressourcentypen und Apps suchen…"
+

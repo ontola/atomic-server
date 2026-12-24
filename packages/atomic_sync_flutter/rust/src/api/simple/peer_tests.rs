@@ -266,6 +266,29 @@ async fn a_resource_syncs_to_a_second_device_through_the_bridge() {
         receipt.contains(SYNCED_VALUE),
         "the second device saw the resource, but not the value we set: {receipt}"
     );
+
+    // An app in the background that syncs another way stops the peer.
+    stop_peer().await;
+    assert!(atomic_lib::sync::peer::endpoint().is_none());
+    assert!(peer_sync(addr.node_id.clone()).await.is_err());
+    // Coming back does not search without a peer.
+    set_app_foreground(true);
+    assert!(peer_search::PEER_SEARCH.is_paused());
+
+    // It starts again under the same id, and syncs.
+    assert_eq!(start_peer().await.expect("start again"), my_node);
+    assert!(!peer_search::PEER_SEARCH.is_paused());
+    peer_sync(addr.node_id)
+        .await
+        .expect("peer_sync after a stop");
+
+    // Started from the background, it stays quiet until the app is back.
+    set_app_foreground(false);
+    stop_peer().await;
+    start_peer().await.expect("start in the background");
+    assert!(peer_search::PEER_SEARCH.is_paused());
+    set_app_foreground(true);
+    assert!(!peer_search::PEER_SEARCH.is_paused());
 }
 
 /// Known peers as `(normalised node id, name)`, decoded from the JSON the

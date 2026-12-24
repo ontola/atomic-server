@@ -251,6 +251,28 @@ pub fn read_lane_state(store: &Db, drive_pseudonym: &str, device_pubkey: &str) -
         .unwrap_or_default()
 }
 
+/// Forget which ops this lane shipped, because they are under a key that is
+/// no longer read. The next import records again what the vault holds, and the
+/// export after it brings the rest. The subjects stay known, so a deletion
+/// that was not shipped yet still is.
+pub(crate) fn forget_shipped(
+    store: &Db,
+    drive_pseudonym: &str,
+    device_pubkey: &str,
+) -> AtomicResult<()> {
+    let _guard = LANE_STATE_WRITE
+        .lock()
+        .map_err(|_| "vault lane lock poisoned")?;
+    let mut state = read_lane_state(store, drive_pseudonym, device_pubkey);
+    state.cursors.values_mut().for_each(VersionVectorMap::clear);
+    state.envelope_cursors.clear();
+    store.kv.insert(
+        crate::db::trees::Tree::PluginMeta,
+        &lane_state_key(drive_pseudonym, device_pubkey),
+        &serde_json::to_vec(&state)?,
+    )
+}
+
 /// Overwrite this lane's committed state, for tests that need a state no
 /// pass produces.
 #[cfg(test)]
@@ -638,15 +660,17 @@ pub struct RestoreSummary {
 /// data to. A vault is written by every device that has the drive key, so a
 /// pack is held to its drive rather than trusted to stay inside it.
 struct RestoreScope {
+    usage: VaultUse,
     drive: Subject,
     drive_id: String,
     base_domain: Option<String>,
 }
 
 impl RestoreScope {
-    fn new(store: &Db, drive: &Subject) -> Self {
+    fn new(store: &Db, drive: &Subject, usage: VaultUse) -> Self {
         let drive = store.normalize_subject(drive);
         Self {
+            usage,
             drive_id: crate::identifiers::canonicalize_scheme(&drive.pure_id()),
             drive,
             base_domain: store.get_base_domain(),
@@ -811,6 +835,9 @@ impl RestoreScope {
         held: &mut BTreeMap<String, PendingEntry>,
     ) -> AtomicResult<Admission> {
         let subject = Subject::from_raw(&entry.subject, None);
+        if self.usage != VaultUse::Personal && subject.is_agent_did() {
+            return Ok(Admission::Outside);
+        }
         let key = pending_key(store, &subject);
 
         // One still waiting for its parent carries on from what was read of
@@ -1086,12 +1113,60 @@ pub async fn export_vault_segment_split(
     policy: CheckpointPolicy,
     split: ObjectSplit,
 ) -> AtomicResult<Option<BackupSummary>> {
+    export_scoped(
+        store,
+        drive,
+        key,
+        vault,
+        drive_pseudonym,
+        device_pubkey,
+        segment,
+        checkpoint_n,
+        drive_has_checkpoint,
+        observed_lanes,
+        policy,
+        split,
+        VaultUse::Personal,
+    )
+    .await
+}
+
+/// A personal backup also restores agent profiles. These are outside a
+/// shared drive's authority. Only the designated publisher takes checkpoints.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum VaultUse {
+    Personal,
+    SharedPublisher,
+    SharedWriter,
+}
+
+#[allow(clippy::too_many_arguments)]
+pub(crate) async fn export_scoped(
+    store: &Db,
+    drive: &Subject,
+    key: &DriveVaultKey,
+    vault: &dyn VaultObjectStore,
+    drive_pseudonym: &str,
+    device_pubkey: &str,
+    segment: u32,
+    checkpoint_n: u64,
+    drive_has_checkpoint: bool,
+    observed_lanes: &BTreeMap<String, u32>,
+    policy: CheckpointPolicy,
+    split: ObjectSplit,
+    usage: VaultUse,
+) -> AtomicResult<Option<BackupSummary>> {
     let mut state = read_lane_state(store, drive_pseudonym, device_pubkey);
-    let full = policy.wants_checkpoint(&state, drive_has_checkpoint);
+    let full =
+        usage != VaultUse::SharedWriter && policy.wants_checkpoint(&state, drive_has_checkpoint);
 
     let mut subjects: HashSet<String> =
         crate::sync::engine::collect_drive_subjects(store, drive).await;
-    subjects.extend(drive_agent_subjects(store, drive).await);
+    if usage == VaultUse::Personal {
+        subjects.extend(drive_agent_subjects(store, drive).await);
+    } else {
+        subjects.retain(|id| !Subject::from_raw(id, None).is_agent_did());
+    }
 
     let mut entries = Vec::new();
     let mut cursors: BTreeMap<String, VersionVectorMap> = BTreeMap::new();
@@ -1943,8 +2018,29 @@ pub async fn import_vault_objects_into(
     drive_pseudonym: Option<(&str, &str)>,
     drive: Option<&Subject>,
 ) -> AtomicResult<RestoreSummary> {
+    import_scoped(
+        store,
+        key,
+        vault,
+        keys,
+        drive_pseudonym,
+        drive,
+        VaultUse::Personal,
+    )
+    .await
+}
+
+pub(crate) async fn import_scoped(
+    store: &Db,
+    key: &DriveVaultKey,
+    vault: &dyn VaultObjectStore,
+    keys: &[String],
+    drive_pseudonym: Option<(&str, &str)>,
+    drive: Option<&Subject>,
+    usage: VaultUse,
+) -> AtomicResult<RestoreSummary> {
     let mut summary = RestoreSummary::default();
-    let scope = drive.map(|drive| RestoreScope::new(store, drive));
+    let scope = drive.map(|drive| RestoreScope::new(store, drive, usage));
     // Entries whose drive is not known until their parent is read. Only
     // filled when `drive` is given.
     let mut held: BTreeMap<String, PendingEntry> = BTreeMap::new();

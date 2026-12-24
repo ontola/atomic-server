@@ -932,7 +932,7 @@ async fn fetch_drive_from_peer(
     let follows = peer::follows_live(node_id, drive);
     let transfer = async {
         let dial =
-            || peer::sync_drive_with_peer_automatically(endpoint, node_id, drive, store, follows);
+            || peer::sync_drive_with_peer_automatically(&endpoint, node_id, drive, store, follows);
         let mut answer = dial().await;
         // Being dialled for another drive: this one is next.
         while answer.as_ref().is_err_and(|e| e.to_string().contains("already connecting")) {

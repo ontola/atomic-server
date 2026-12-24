@@ -55,7 +55,7 @@ impl PeerDirectory for FileDirectory {
             if let Ok(addr) =
                 serde_json::from_slice(&std::fs::read(entry.path()).unwrap_or_default())
             {
-                atomic_lib::sync::peer::add_endpoint_addr(endpoint, addr)
+                atomic_lib::sync::peer::add_endpoint_addr(&endpoint, addr)
                     .map_err(|e| e.to_string())?;
             }
             ids.push((id, entry.metadata().and_then(|m| m.modified()).ok()));
@@ -231,7 +231,7 @@ fn child_first_device() {
             };
             let endpoint = atomic_lib::sync::peer::endpoint().unwrap();
             atomic_lib::sync::peer::sync_drive_with_peer_using(
-                endpoint, &peers[0], &shared, db, false,
+                &endpoint, &peers[0], &shared, db, false,
             )
             .await
             .unwrap();

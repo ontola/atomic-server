@@ -7069,10 +7069,10 @@ async fn a_synced_edit_that_leaves_the_properties_alone_still_adds_an_event() {
     let push = |bytes: Vec<u8>| {
         let store = store.clone();
         async move {
-            let resolved = resolve_update(&store, subject, &bytes)
-                .await
-                .expect("the state resolves");
-            persist_update(&store, subject, resolved).await.unwrap();
+            // A state this store already holds does not resolve.
+            if let Some(resolved) = resolve_update(&store, subject, &bytes).await {
+                persist_update(&store, subject, resolved).await.unwrap();
+            }
         }
     };
     let events = |store: &Db| {

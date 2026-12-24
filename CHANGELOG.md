@@ -7,6 +7,17 @@ See [STATUS.md](server/STATUS.md) to learn more about which features will remain
 
 ## UNRELEASED
 
+- The mobile app no longer dials your other devices by itself while it is in the background. Open connections, incoming ones and a sync you ask for keep working, and opening the app connects again at once.
+- The mobile app keeps your secret in a newer format on Android. It moves by itself the first time you open the app; if that fails, the secret stays where it is.
+- For Flutter apps on Atomic (`atomic_sync_flutter`): logs of small records, messages between devices, stopping the peer, invite links that name the inviter's device, and an experimental shared vault. See the package's changelog.
+- New `packages/atomic_kotlin`: Atomic Data for Kotlin apps (Android, Wear OS, JVM), with a local database, sync between devices and invites without a server.
+- The device that answers an invite remembers the device that used it, so the two find each other again by themselves whichever of them opens first. A device invited to read still cannot write.
+- An update that brings nothing new is no longer stored again or passed on to other devices.
+- Rust library, for native apps on Atomic: any resource can hold a log with one page per day (`host::log`), as chats do.
+- Rust library, for native apps on Atomic: two devices of one drive can exchange their own messages and datagrams over the peer connection (`sync::app_stream`), for example live audio. The other device must prove who it is and be allowed to read the drive.
+- Rust library, for native apps on Atomic: peer sync can be stopped and started again in one process (`peer::stop`), and an app in the background can pause dialing other devices while existing connections keep syncing (`peer::set_auto_connect_enabled`).
+- Rust library, for native apps on Atomic (experiment): the writers of one drive can keep it in one encrypted Cloud Vault, so devices that are never online together still get each other's changes (`host::shared_vault`).
+
 - `atomic_lib` no longer depends on a package under the AGPL: the formulas of computed columns run on evalexpr 11.3.1 (MIT) instead of 13 (AGPL-3.0-only), which 0.41.0 up to and including 0.42.2 used. Formulas give the same results, except that whole numbers written in binary (`0b101`) or octal (`0o17`) are no longer read. `cargo deny check licenses` reports a dependency with such a licence.
 
 - Notifications: mail and push use the addresses in the Inbox of your private drive. If you set an address in an Inbox in another drive, set it once more in your private drive; notifications in the app keep arriving.
