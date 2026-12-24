@@ -18305,14 +18305,6 @@ msgid "The backup file is saved."
 msgstr "The backup file is saved."
 
 #: ../data-browser/src/components/Vault/VaultPanel.tsx
-msgid "Get changes from the backup"
-msgstr "Get changes from the backup"
-
-#: ../data-browser/src/components/Vault/VaultPanel.tsx
-msgid "Adds what your other devices backed up and this device does not have yet. What they deleted is deleted here too."
-msgstr "Adds what your other devices backed up and this device does not have yet. What they deleted is deleted here too."
-
-#: ../data-browser/src/components/Vault/VaultPanel.tsx
 msgid "Restore an earlier version…"
 msgstr "Restore an earlier version…"
 
@@ -18351,10 +18343,6 @@ msgstr "Turn off and delete backups…"
 #: ../data-browser/src/components/Vault/VaultPanel.tsx
 msgid "Saving the backup file…"
 msgstr "Saving the backup file…"
-
-#: ../data-browser/src/components/Vault/VaultPanel.tsx
-msgid "Getting changes…"
-msgstr "Getting changes…"
 
 #: ../data-browser/src/components/Vault/VaultPanel.tsx
 msgid "More options"

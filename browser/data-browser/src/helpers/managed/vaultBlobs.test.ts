@@ -2,6 +2,7 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import {
   backupDrive,
   restoreDrive,
+  restoreDriveBlobs,
   type VaultBlobDb,
   type VaultBlobPlan,
   type VaultCapableDb,
@@ -63,6 +64,7 @@ function fakeDb(
       objectsUnreadable: 0,
     })),
     vaultCommitSegment: vi.fn(),
+    vaultPullPlan: vi.fn(),
     vaultFileHashes: vi.fn(async () => referenced),
     vaultBlobPresent: vi.fn(async (hash: string) => local.has(hash)),
     vaultBlobOpen: vi.fn(
@@ -506,6 +508,7 @@ describe('backing up file bytes', () => {
       vaultExport: vi.fn(async () => null),
       vaultImport: vi.fn(),
       vaultCommitSegment: vi.fn(),
+      vaultPullPlan: vi.fn(),
     };
     const p = portal();
 
@@ -610,6 +613,36 @@ describe('restoring file bytes', () => {
 
     expect(outcome.blobs).toMatchObject({ restored: 0, unreadable: 1 });
     expect(db.vaultBlobRestore).not.toHaveBeenCalled();
+    expect(p.calls.some(c => c.url.includes(idOf(HASH_A)))).toBe(false);
+  });
+
+  it('lists nothing when no file is missing, and downloads no file it already knows', async () => {
+    stubStorage();
+    const db = fakeDb({ [HASH_A]: new Uint8Array(4) });
+    const p = portal({
+      objects: [...objects(HASH_A, 1), ...objects(HASH_B, 1)],
+      downloads: { [key(idOf(HASH_B), 0)]: new Uint8Array(4).fill(3) },
+    });
+    const args = {
+      db,
+      driveSubject: restoreArgs.driveSubject,
+      drivePseudonym: PSEUDONYM,
+      driveKey: restoreArgs.driveKey,
+      keyEpoch: 1,
+    };
+
+    await restoreDriveBlobs(args);
+    expect(p.calls).toHaveLength(0);
+
+    // This device uploaded A, so it knows A's id.
+    await backupDrive({ db, ...PASS });
+    p.calls.length = 0;
+    db.vaultFileHashes.mockResolvedValue([HASH_A, HASH_B]);
+
+    expect(await restoreDriveBlobs(args)).toMatchObject({
+      restored: 1,
+      present: 1,
+    });
     expect(p.calls.some(c => c.url.includes(idOf(HASH_A)))).toBe(false);
   });
 

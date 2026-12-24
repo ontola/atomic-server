@@ -4168,6 +4168,9 @@ export class Store {
    * deleted resource, so it is dropped and the stored document read in its
    * place (`Resource.replaceWithStoredDocument`), an unsaved edit included:
    * a merge would bring the deleted content back, and so would the next save.
+   *
+   * In the native apps the local database is the embedded node: see
+   * {@link mergeFromEmbeddedNode}.
    */
   public async mergeFromLocalDatabase(
     subjects: string[],
@@ -4179,7 +4182,13 @@ export class Store {
     // An import filled it, so it can answer.
     this.clientDbIsNew = false;
 
-    if (!clientDb) return;
+    if (!clientDb) {
+      if (this.requireOnlineWrites)
+        await this.mergeFromEmbeddedNode(subjects, removed, replaced);
+
+      return;
+    }
+
     if (!clientDb.isReady && !(await clientDb.waitForReady())) return;
 
     for (const raw of removed) {
@@ -4187,21 +4196,7 @@ export class Store {
         this.removeResource(raw);
     }
 
-    const takeStored = new Set(replaced.map(raw => this.resolveSubject(raw)));
-
-    // Re-created after this store destroyed it, and the import admitted the
-    // re-creation: the destroy no longer describes what is stored. An unsent
-    // destroy (`hasPendingDestroy`) still wins.
-    //
-    // A queued write of the copy that is dropped goes with it: its delta was
-    // made on the deleted document, and draining it would export against that
-    // document's base.
-    for (const subject of takeStored) {
-      if (this.hasPendingDestroy(subject)) continue;
-
-      this.clearDestroyed(subject);
-      this.outbox.discard(subject);
-    }
+    const takeStored = this.admitReplaced(replaced);
 
     for (const raw of subjects) {
       const subject = this.resolveSubject(raw);
@@ -4274,6 +4269,81 @@ export class Store {
 
       this._withoutLoroHistory.delete(subject);
       this.addResource(resource, { skipCommitCompare: true });
+    }
+  }
+
+  /**
+   * Re-created after this store destroyed it, and the import admitted the
+   * re-creation: the destroy no longer describes what is stored. An unsent
+   * destroy (`hasPendingDestroy`) still wins.
+   *
+   * A queued write of the copy that is dropped goes with it: its delta was
+   * made on the deleted document, and draining it would export against that
+   * document's base.
+   */
+  private admitReplaced(replaced: string[]): Set<string> {
+    const subjects = new Set(replaced.map(raw => this.resolveSubject(raw)));
+
+    for (const subject of subjects) {
+      if (this.hasPendingDestroy(subject)) continue;
+
+      this.clearDestroyed(subject);
+      this.outbox.discard(subject);
+    }
+
+    return subjects;
+  }
+
+  /**
+   * {@link mergeFromLocalDatabase} with the embedded node as the database.
+   * The node also pushes what an import changed over the websocket. That does
+   * not cover all of it: a deletion is not announced when the push falls
+   * behind, state is refused for a subject this store destroyed, and state
+   * under the commit id the open copy already has is taken for an echo and
+   * does not re-render.
+   */
+  private async mergeFromEmbeddedNode(
+    subjects: string[],
+    removed: string[],
+    replaced: string[],
+  ): Promise<void> {
+    for (const raw of removed) this.removeResource(raw);
+
+    const refused = new Set(
+      replaced
+        .map(raw => this.resolveSubject(raw))
+        .filter(subject => this.isDestroyed(subject)),
+    );
+    const takeStored = this.admitReplaced(replaced);
+
+    for (const raw of subjects) {
+      const subject = this.resolveSubject(raw);
+      const resource = this.resources.get(subject);
+
+      if (
+        (!resource && !refused.has(subject)) ||
+        this.isDestroyed(subject) ||
+        this.hasPendingDestroy(subject)
+      ) {
+        continue;
+      }
+
+      const replacing = resource && takeStored.has(subject);
+
+      if (replacing) {
+        resource.dropDocument();
+        resource.loading = true;
+      }
+
+      try {
+        // Merged into the open copy, so an unsaved edit stays.
+        await this.fetchResourceFromServer(subject);
+        if (resource) this.notify(resource);
+      } catch (error) {
+        // One that cannot be read must not keep the others from updating.
+        if (replacing) this.failResource(subject, asError(error));
+        console.warn(`Could not refresh ${subject} from the node`, error);
+      }
     }
   }
 

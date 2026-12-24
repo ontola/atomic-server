@@ -680,19 +680,6 @@ describe('pullDrive', () => {
     expect(db.vaultImport).toHaveBeenCalledOnce();
     expect(beforeImport).toHaveBeenCalledTimes(2);
   });
-
-  it('does nothing on a database that cannot pull', async () => {
-    const db: VaultCapableDb = {
-      vaultExport: vi.fn(async () => null),
-      vaultImport: vi.fn(),
-      vaultCommitSegment: vi.fn(),
-    };
-    const calls = await acrossHttp(vaultRoutes([], {}), async () => {
-      expect((await pullDrive({ ...pullArgs, db })).status).toBe('up-to-date');
-    });
-
-    expect(calls).toEqual([]);
-  });
 });
 
 /** `navigator.locks` for one origin: holders of a name run one after another. */
@@ -786,6 +773,7 @@ describe('one Cloud Vault writer per drive across tabs', () => {
       vi.resetModules();
       const vault = await import('./vault');
       const db: VaultCapableDb = {
+        vaultPullPlan: vi.fn(),
         vaultExport: vi.fn(async (...args: unknown[]) => {
           const segment = args[5] as number;
           events.push(`${name} exports segment ${segment}`);

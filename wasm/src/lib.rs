@@ -2394,9 +2394,9 @@ impl ClientDb {
                 status: "restored",
                 hash: Some(hash),
             },
-            BlobGroupOutcome::Unreferenced => VaultBlobRestoreResult {
+            BlobGroupOutcome::Unreferenced(hash) => VaultBlobRestoreResult {
                 status: "unreferenced",
-                hash: None,
+                hash: Some(hash),
             },
             BlobGroupOutcome::Unreadable => VaultBlobRestoreResult {
                 status: "unreadable",

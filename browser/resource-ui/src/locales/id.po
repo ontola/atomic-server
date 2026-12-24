@@ -18290,14 +18290,6 @@ msgid "The backup file is saved."
 msgstr "File cadangan sudah disimpan."
 
 #: ../data-browser/src/components/Vault/VaultPanel.tsx
-msgid "Get changes from the backup"
-msgstr "Ambil perubahan dari cadangan"
-
-#: ../data-browser/src/components/Vault/VaultPanel.tsx
-msgid "Adds what your other devices backed up and this device does not have yet. What they deleted is deleted here too."
-msgstr "Menambahkan yang dicadangkan perangkat Anda yang lain dan belum ada di perangkat ini. Yang dihapus di sana juga dihapus di sini."
-
-#: ../data-browser/src/components/Vault/VaultPanel.tsx
 msgid "Restore an earlier version…"
 msgstr "Pulihkan versi sebelumnya…"
 
@@ -18336,10 +18328,6 @@ msgstr "Nonaktifkan dan hapus cadangan…"
 #: ../data-browser/src/components/Vault/VaultPanel.tsx
 msgid "Saving the backup file…"
 msgstr "Menyimpan file cadangan…"
-
-#: ../data-browser/src/components/Vault/VaultPanel.tsx
-msgid "Getting changes…"
-msgstr "Mengambil perubahan…"
 
 #: ../data-browser/src/components/Vault/VaultPanel.tsx
 msgid "More options"

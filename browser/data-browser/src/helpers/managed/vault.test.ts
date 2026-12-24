@@ -143,6 +143,7 @@ describe('backupDrive', () => {
       vaultExport: vi.fn(async () => null),
       vaultImport: vi.fn(),
       vaultCommitSegment: vi.fn(),
+      vaultPullPlan: vi.fn(),
     };
     const calls = mockFetch(() => undefined);
 
@@ -167,6 +168,7 @@ describe('backupDrive', () => {
       }),
       vaultImport: vi.fn(),
       vaultCommitSegment: vi.fn(),
+      vaultPullPlan: vi.fn(),
     };
     const calls = mockFetch(() => undefined);
     await expect(
@@ -185,6 +187,7 @@ describe('backupDrive', () => {
         .mockResolvedValueOnce(sealedCheckpoint(secondKey)),
       vaultImport: vi.fn(),
       vaultCommitSegment: vi.fn(),
+      vaultPullPlan: vi.fn(),
     };
     let request = 0;
     const calls = mockFetch(url => {
@@ -223,6 +226,7 @@ describe('backupDrive', () => {
       vaultExport: vi.fn(async () => sealedPack(PACK_KEY)),
       vaultImport: vi.fn(),
       vaultCommitSegment: vi.fn(),
+      vaultPullPlan: vi.fn(),
     };
     const calls = mockFetch(url => {
       if (url.endsWith('/upload-urls')) {
@@ -261,6 +265,7 @@ describe('backupDrive', () => {
       vaultExport: vi.fn(async () => sealedPack(PACK_KEY)),
       vaultImport: vi.fn(),
       vaultCommitSegment: vi.fn(),
+      vaultPullPlan: vi.fn(),
     };
     const calls = mockFetch(url => {
       if (url.endsWith('/upload-urls')) {
@@ -311,6 +316,7 @@ describe('backupDrive', () => {
       ),
       vaultImport: vi.fn(),
       vaultCommitSegment: vi.fn(),
+      vaultPullPlan: vi.fn(),
     };
     const bodies: Record<string, unknown> = {};
     const calls = mockFetch((url, init) => {
@@ -381,6 +387,7 @@ describe('backupDrive', () => {
       vaultExport: vi.fn(async () => sealedCheckpoint(CKPT_KEY)),
       vaultImport: vi.fn(),
       vaultCommitSegment: vi.fn(),
+      vaultPullPlan: vi.fn(),
     };
     mockFetch(url => {
       if (url.endsWith('/upload-urls')) {
@@ -430,6 +437,7 @@ describe('backupDrive', () => {
       vaultExport: vi.fn(async () => sealedPack(PACK_KEY)),
       vaultImport: vi.fn(),
       vaultCommitSegment: vi.fn(),
+      vaultPullPlan: vi.fn(),
     };
     mockFetch(url => {
       if (url.endsWith('/upload-urls')) {
@@ -472,6 +480,7 @@ describe('backupDrive', () => {
       vaultExport: vi.fn(async () => sealedPack(PACK_KEY)),
       vaultImport: vi.fn(),
       vaultCommitSegment: vi.fn(),
+      vaultPullPlan: vi.fn(),
     };
     mockFetch(url => {
       if (url.endsWith('/upload-urls')) {
@@ -505,6 +514,7 @@ describe('backupDrive', () => {
       vaultExport: vi.fn(async () => sealedPack(PACK_KEY)),
       vaultImport: vi.fn(),
       vaultCommitSegment: vi.fn(),
+      vaultPullPlan: vi.fn(),
     };
     let putHeaders: Record<string, string> | undefined;
     vi.stubGlobal(
@@ -551,6 +561,7 @@ describe('backupDrive', () => {
       vaultExport: vi.fn(async () => sealedPack(PACK_KEY)),
       vaultImport: vi.fn(),
       vaultCommitSegment: vi.fn(),
+      vaultPullPlan: vi.fn(),
     };
     mockFetch(url =>
       url.endsWith('/upload-urls')
@@ -580,6 +591,7 @@ describe('restoreDrive', () => {
     const db = {
       vaultExport: vi.fn(),
       vaultCommitSegment: vi.fn(),
+      vaultPullPlan: vi.fn(),
       vaultImport: vi.fn(),
     };
     vi.spyOn(globalThis, 'fetch').mockImplementation(async input => {
@@ -633,6 +645,7 @@ describe('restoreDrive', () => {
       vaultExport: vi.fn(),
       vaultImport: vi.fn(),
       vaultCommitSegment: vi.fn(),
+      vaultPullPlan: vi.fn(),
     };
     mockFetch(url =>
       url.endsWith('/objects')
@@ -657,6 +670,7 @@ describe('restoreDrive', () => {
     const db = {
       vaultExport: vi.fn(),
       vaultCommitSegment: vi.fn(),
+      vaultPullPlan: vi.fn(),
       vaultImport: vi.fn(async () => ({
         packsRead: 1,
         resourcesRestored: 3,
@@ -694,6 +708,7 @@ describe('restoreDrive', () => {
     const db = {
       vaultExport: vi.fn(),
       vaultCommitSegment: vi.fn(),
+      vaultPullPlan: vi.fn(),
       vaultImport: vi.fn(async () => ({
         packsRead: 1,
         resourcesRestored: 1,
@@ -751,6 +766,7 @@ describe('restoreDrive', () => {
         },
       ),
       vaultCommitSegment: vi.fn(),
+      vaultPullPlan: vi.fn(),
     };
 
     mockFetch(url => {
@@ -819,6 +835,7 @@ describe('restoreDrive', () => {
         };
       }),
       vaultCommitSegment: vi.fn(),
+      vaultPullPlan: vi.fn(),
     };
 
     mockFetch((url, init) => {
@@ -877,6 +894,7 @@ describe('restoreDrive', () => {
       vaultExport: vi.fn(),
       vaultImport: vi.fn(),
       vaultCommitSegment: vi.fn(),
+      vaultPullPlan: vi.fn(),
     };
     const download =
       Promise.withResolvers<{ objectKey: string; sealed: Uint8Array }[]>();
@@ -909,6 +927,7 @@ describe('restoreDrive', () => {
         objectsUnreadable: 0,
       })),
       vaultCommitSegment: vi.fn(),
+      vaultPullPlan: vi.fn(),
     };
     mockFetch(url => {
       if (url.endsWith('/objects')) {
@@ -962,6 +981,7 @@ describe('restoreDrive', () => {
       vaultExport: vi.fn(),
       vaultImport: vi.fn(),
       vaultCommitSegment: vi.fn(),
+      vaultPullPlan: vi.fn(),
     };
     mockFetch(url => {
       if (url.endsWith('/objects')) {
@@ -1293,6 +1313,7 @@ describe('lane bookkeeping', () => {
       vaultCommitSegment: vi.fn(() => {
         order.push('commit');
       }),
+      vaultPullPlan: vi.fn(),
     };
     mockFetch(url => {
       if (url.endsWith('/upload-urls')) {
@@ -1332,6 +1353,7 @@ describe('lane bookkeeping', () => {
       vaultExport: vi.fn(async () => sealedPack(PACK_KEY)),
       vaultImport: vi.fn(),
       vaultCommitSegment: vi.fn(),
+      vaultPullPlan: vi.fn(),
     };
     mockFetch(url => {
       if (url.endsWith('/upload-urls')) {
@@ -1370,6 +1392,7 @@ describe('lane bookkeeping', () => {
       vaultExport: vi.fn(async () => sealedPack(PACK_KEY)),
       vaultImport: vi.fn(),
       vaultCommitSegment: vi.fn(),
+      vaultPullPlan: vi.fn(),
     };
     mockFetch(url =>
       url.endsWith('/upload-urls')
@@ -1440,6 +1463,7 @@ describe('scheduling', () => {
       }),
       vaultImport: vi.fn(),
       vaultCommitSegment: vi.fn(),
+      vaultPullPlan: vi.fn(),
     };
     mockFetch(url =>
       url.endsWith('/state')
@@ -1473,6 +1497,7 @@ describe('scheduling', () => {
       }),
       vaultImport: vi.fn(),
       vaultCommitSegment: vi.fn(),
+      vaultPullPlan: vi.fn(),
     };
     mockFetch(url =>
       url.endsWith('/state')
@@ -1507,6 +1532,7 @@ describe('scheduling', () => {
       vaultExport: vi.fn(async () => pack),
       vaultImport: vi.fn(),
       vaultCommitSegment: vi.fn(),
+      vaultPullPlan: vi.fn(),
     });
     const stored = (confirmed: number): VaultDriveState => ({
       ...state({}),
@@ -1657,6 +1683,7 @@ describe('scheduling', () => {
       vaultExport: vi.fn(),
       vaultImport: vi.fn(),
       vaultCommitSegment: vi.fn(),
+      vaultPullPlan: vi.fn(),
     };
     mockFetch(url =>
       url.endsWith('/state')
@@ -1688,6 +1715,7 @@ describe('scheduling', () => {
       vaultExport: vi.fn(async () => null),
       vaultImport: vi.fn(),
       vaultCommitSegment: vi.fn(),
+      vaultPullPlan: vi.fn(),
     };
     mockFetch(url =>
       url.endsWith('/state')
@@ -1721,6 +1749,7 @@ describe('scheduling', () => {
       vaultExport: vi.fn(async () => null),
       vaultImport: vi.fn(),
       vaultCommitSegment: vi.fn(),
+      vaultPullPlan: vi.fn(),
     };
     mockFetch(url =>
       url.endsWith('/state')
@@ -1763,6 +1792,7 @@ describe('scheduling', () => {
       vaultExport: vi.fn(async () => null),
       vaultImport: vi.fn(),
       vaultCommitSegment: vi.fn(),
+      vaultPullPlan: vi.fn(),
     };
     mockFetch(url =>
       url.endsWith('/state')
@@ -2028,6 +2058,7 @@ describe('compacting the backup', () => {
       ),
       vaultImport: vi.fn(),
       vaultCommitSegment: vi.fn(),
+      vaultPullPlan: vi.fn(),
     } satisfies VaultCapableDb;
   }
 
@@ -2256,6 +2287,7 @@ it('restores a readable checkpoint alongside a missing segment', async () => {
       objectsUnreadable: 1,
     })),
     vaultCommitSegment: vi.fn(),
+    vaultPullPlan: vi.fn(),
   };
   mockFetch(url => {
     if (url.endsWith('/objects')) {
@@ -2381,6 +2413,7 @@ describe('an object in parts', () => {
       vaultExportClose: vi.fn(),
       vaultImport: vi.fn(),
       vaultCommitSegment: vi.fn(),
+      vaultPullPlan: vi.fn(),
     } satisfies VaultCapableDb;
 
     return { db, events };
@@ -2512,6 +2545,7 @@ describe('an object in parts', () => {
       vaultExportClose: vi.fn(),
       vaultImport: vi.fn(),
       vaultCommitSegment: vi.fn(),
+      vaultPullPlan: vi.fn(),
     } satisfies VaultCapableDb;
     mockFetch((url, init) => {
       if (!url.endsWith('/upload-urls')) {
@@ -2649,6 +2683,7 @@ describe('an object in parts', () => {
       })),
       vaultImport: vi.fn(),
       vaultCommitSegment: vi.fn(),
+      vaultPullPlan: vi.fn(),
     } satisfies VaultCapableDb;
     const calls = mockFetch(() => undefined);
 
@@ -2680,6 +2715,7 @@ describe('an object in parts', () => {
       })),
       vaultImport: vi.fn(),
       vaultCommitSegment: vi.fn(),
+      vaultPullPlan: vi.fn(),
     } satisfies VaultCapableDb;
     mockFetch(() => undefined);
 

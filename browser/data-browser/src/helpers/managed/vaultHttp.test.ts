@@ -72,6 +72,7 @@ it('keeps the cursor and skips cleanup when publishing the checkpoint fails', as
     })),
     vaultImport: vi.fn(),
     vaultCommitSegment: vi.fn(),
+    vaultPullPlan: vi.fn(),
   };
   let put: Buffer = Buffer.alloc(0);
   let cleanupBody: unknown;
@@ -156,6 +157,7 @@ it('takes the next checkpoint number when another device published this one firs
     }),
     vaultImport: vi.fn(),
     vaultCommitSegment: vi.fn(),
+    vaultPullPlan: vi.fn(),
   };
   const published: number[] = [];
   await acrossHttp(
@@ -221,6 +223,7 @@ it('refreshes a stale listing before fetching recovery bytes', async () => {
       objectsUnreadable: 0,
     })),
     vaultCommitSegment: vi.fn(),
+    vaultPullPlan: vi.fn(),
   };
   let listings = 0;
   let downloads = 0;

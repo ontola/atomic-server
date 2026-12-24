@@ -100,8 +100,7 @@ export const nodeVault = {
       keyEpoch,
       drivePseudonym,
       devicePubkey,
-      // The drive being restored, for an import that leaves out what is not
-      // in it. A native side that does not read it yet ignores the extra key.
+      // The import leaves out what is not in this drive.
       driveSubject,
       // The importer plans its own order from the newest checkpoint's coverage
       // and observed maps, so this list is what the vault holds rather than a
@@ -112,6 +111,28 @@ export const nodeVault = {
           sealed: encodeB64(o.sealed),
         }),
       ),
+    });
+  },
+
+  vaultPullPlan(
+    drivePseudonym,
+    devicePubkey,
+    laneHeads,
+    objectKeys,
+    publishedCheckpoint,
+    unsupersededCheckpoints,
+  ) {
+    return invoke<{
+      behind: boolean;
+      objects: string[];
+      anchor: string | null;
+    }>('vault_pull_plan', {
+      drivePseudonym,
+      devicePubkey,
+      laneHeads,
+      objectKeys,
+      publishedCheckpoint,
+      unsupersededCheckpoints,
     });
   },
 

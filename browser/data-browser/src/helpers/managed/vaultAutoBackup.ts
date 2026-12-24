@@ -19,6 +19,7 @@ import {
   pullDrive,
   recoverDriveKey,
   restoreDrive,
+  restoreDriveBlobs,
   mergeImportedIntoStore,
   runVaultBackup,
   setUpVaultForDrive,
@@ -125,6 +126,8 @@ export type VaultAutoBackupDeps = {
   getVaultState: typeof getVaultState;
   recoverDriveKey: typeof recoverDriveKey;
   restoreDrive: typeof restoreDrive;
+  /** Fetch file bytes this device lacks; see {@link fetchMissingFiles}. */
+  restoreFiles?: typeof restoreDriveBlobs;
   /** Whether the user switched backup off for this drive on purpose. */
   optedOut: (driveSubject: string, agent?: string) => boolean;
   /**
@@ -278,6 +281,7 @@ const defaultDeps: VaultAutoBackupDeps = {
   getVaultState,
   recoverDriveKey,
   restoreDrive,
+  restoreFiles: restoreDriveBlobs,
   optedOut: isVaultOptedOut,
   reopenDrive: reopenRestoredDrive,
 };
@@ -313,6 +317,62 @@ export function forgetEnrolledVaults(): void {
   ensuring.clear();
   enrolled.clear();
   backedUp.clear();
+  fileSearches.clear();
+}
+
+const FILE_SEARCH_MIN_MS = 60_000;
+const FILE_SEARCH_MAX_MS = 60 * FILE_SEARCH_MIN_MS;
+
+/** Per drive, when to look for missing files again. */
+const fileSearches = new Map<
+  string,
+  { running: boolean; wait: number; at: number }
+>();
+
+/**
+ * A pull brings File resources, not their bytes. The desktop app fetches
+ * those here: once per session, and after a pull that brought changes. While
+ * something is missing it looks again, less and less often: a device uploads
+ * a file after the history that names it.
+ *
+ * Nobody waits for it, and it runs outside the drive's lock: files can take
+ * long to arrive, and backups go on meanwhile.
+ */
+function fetchMissingFiles(
+  key: string,
+  broughtChanges: boolean,
+  restoreFiles: () => ReturnType<typeof restoreDriveBlobs>,
+): void {
+  const search = fileSearches.get(key) ?? { running: false, wait: 0, at: 0 };
+  fileSearches.set(key, search);
+
+  if (broughtChanges) search.wait = search.at = 0;
+  if (search.running || Date.now() < search.at) return;
+
+  search.running = true;
+  // A pull that brings changes meanwhile resets this.
+  search.at = Infinity;
+
+  void restoreFiles()
+    .then(
+      found => !found || found.missing + found.unreadable === 0,
+      error => {
+        console.warn('[cloud-vault] fetching files failed', error);
+
+        return false;
+      },
+    )
+    .then(complete => {
+      search.running = false;
+
+      if (complete || search.at !== Infinity) return;
+
+      search.wait = Math.min(
+        search.wait * 2 || FILE_SEARCH_MIN_MS,
+        FILE_SEARCH_MAX_MS,
+      );
+      search.at = Date.now() + search.wait;
+    });
 }
 
 export type EnsureVaultOutcome =
@@ -561,6 +621,7 @@ async function ensureVaultBackupOnce(
 
     signal.throwIfAborted();
     let held = known;
+    let broughtChanges = false;
     const agentSubject = agent.subject;
 
     // Still the account and identity this pass started for, or stop.
@@ -568,6 +629,7 @@ async function ensureVaultBackupOnce(
       signal.throwIfAborted();
 
       if (
+        store.getAgent()?.subject !== agentSubject ||
         !(await deps.hasAccount()) ||
         (accountEmail &&
           deps.accountEmail &&
@@ -635,6 +697,7 @@ async function ensureVaultBackupOnce(
         // has open are older; merge them now, so the tab shows what came in
         // and its next save builds on it. (The database itself merges a
         // snapshot that is behind it, so nothing is lost if a tab misses this.)
+        broughtChanges = pulled.changedSubjects.length > 0;
         await mergeImportedIntoStore(store, pulled);
 
         if (pulled.status === 'partial') {
@@ -666,7 +729,26 @@ async function ensureVaultBackupOnce(
 
       signal.throwIfAborted();
 
-      return backUp(lock, state);
+      try {
+        return await backUp(lock, state);
+      } finally {
+        // Also when the backup failed: a vault that is full still has files
+        // for this device.
+        if (deps.restoreFiles && isRunningInTauri() && !signal.aborted) {
+          const { restoreFiles } = deps;
+          const { drivePseudonym, driveKey, keyEpoch } = held;
+          fetchMissingFiles(cacheKey, broughtChanges, () =>
+            restoreFiles({
+              db,
+              driveSubject,
+              drivePseudonym,
+              driveKey,
+              keyEpoch,
+              beforeImport: assertSameAccount,
+            }),
+          );
+        }
+      }
     };
 
     const outcome = await (!pull || !deps.pullDrive
@@ -675,6 +757,7 @@ async function ensureVaultBackupOnce(
         ? deps.withVaultLock(held.drivePseudonym, signal, pullThenBackUp)
         : pullThenBackUp());
     signal.throwIfAborted();
+
     if (outcome.status === 'backed-up')
       backedUp.add(canonicalizeScheme(driveSubject));
     notifyVaultChanged(driveSubject);

@@ -6,6 +6,18 @@ import { commits } from './ontologies/commits.js';
 import { core } from './ontologies/core.js';
 import type { ClientDbWorker } from './client-db.js';
 
+/** A document with a history of its own, as a server answers a query. */
+const independent = async (name: string) => {
+  const other = new Resource('did:ad:any');
+  other.setStore(new Store());
+  await other.set(core.properties.name, name, false);
+  const row = other.toClientDbRow();
+
+  if (row?.kind !== 'loro') throw new Error('expected a Loro row');
+
+  return row.snapshot;
+};
+
 /**
  * A Cloud Vault pull imports other devices' ops straight into the local
  * database. The copy a tab has open is then the older one, and it is written
@@ -260,6 +272,113 @@ describe('Store.mergeFromLocalDatabase', () => {
     });
   });
 
+  /**
+   * The native apps have no database of their own: the embedded node is it.
+   * It pushes ordinary changes over the websocket; these are what that push
+   * leaves out.
+   */
+  describe('in an app on its embedded node', () => {
+    /** A store whose node answers a read of SUBJECT with `snapshot`. */
+    const onNode = async (snapshot?: Uint8Array, commitId?: string) => {
+      await enableLoro();
+      const store = new Store({ requireOnlineWrites: true });
+      const read = vi
+        .spyOn(store, 'fetchResourceFromServer')
+        .mockImplementation(async subject => {
+          store.applyIncoming({
+            subject,
+            loroBytes: snapshot!,
+            commitId,
+            source: 'ws-pending-get',
+            replaceLoroDocsFromRemote: true,
+          });
+
+          return store.getResourceLoading(subject);
+        });
+
+      return { store, read };
+    };
+
+    const open = async (store: Store, name: string) => {
+      const note = new Resource(SUBJECT);
+      store.addResource(note);
+      await note.set(core.properties.name, name, false);
+
+      return note;
+    };
+
+    it('shows a change that came in under the commit it already has', async () => {
+      const commitId = 'atomic:commit:mine';
+      await enableLoro();
+      const note = await open(new Store(), 'Shared note');
+      const stored = await editedElsewhere(note, 'Written on another device');
+      const { store } = await onNode(stored, commitId);
+      store.addResource(note);
+      note.setLastCommitValue(commitId);
+      await note.set(core.properties.name, 'Unsaved here', false);
+      const rendered = vi.fn();
+      store.subscribe(SUBJECT, rendered);
+
+      await store.mergeFromLocalDatabase([SUBJECT]);
+
+      expect(note.get(core.properties.description)).toBe(
+        'Written on another device',
+      );
+      expect(note.get(core.properties.name)).toBe('Unsaved here');
+      expect(note.hasUnsavedChanges()).toBe(true);
+      expect(rendered).toHaveBeenCalled();
+    });
+
+    it('drops what was deleted, also when no push said so', async () => {
+      const { store, read } = await onNode();
+      await open(store, 'Deleted elsewhere');
+
+      await store.mergeFromLocalDatabase([], [SUBJECT]);
+
+      expect(store.resources.has(store.normalizeSubject(SUBJECT))).toBe(false);
+      expect(store.isDestroyed(SUBJECT)).toBe(true);
+      expect(read).not.toHaveBeenCalled();
+    });
+
+    it('takes a re-created resource for the deleted one it has open', async () => {
+      const { store } = await onNode(await independent('Made again'));
+      const note = await open(store, 'Shared note');
+      await note.set(core.properties.description, 'Only before', false);
+
+      await store.mergeFromLocalDatabase([SUBJECT], [], [SUBJECT]);
+
+      expect(store.getResourceLoading(SUBJECT)).toBe(note);
+      expect(note.get(core.properties.name)).toBe('Made again');
+      expect(note.get(core.properties.description)).toBeUndefined();
+      expect(note.hasUnsavedChanges()).toBe(false);
+    });
+
+    it('reads a re-created resource it had destroyed itself', async () => {
+      const { store } = await onNode(await independent('Made again'));
+      await open(store, 'Shared note');
+      store.removeResource(SUBJECT);
+
+      await store.mergeFromLocalDatabase([SUBJECT], [], [SUBJECT]);
+
+      expect(store.getResourceLoading(SUBJECT).get(core.properties.name)).toBe(
+        'Made again',
+      );
+    });
+
+    it('leaves subjects that are not open alone, and goes on after a failure', async () => {
+      const { store, read } = await onNode();
+      await open(store, 'Shared note');
+      read.mockRejectedValue(new Error('node is busy'));
+      const warn = vi.spyOn(console, 'warn').mockReturnValue(undefined);
+
+      await store.mergeFromLocalDatabase([SUBJECT, 'did:ad:never-opened']);
+
+      expect(read).toHaveBeenCalledOnce();
+      expect(warn).toHaveBeenCalledOnce();
+      warn.mockRestore();
+    });
+  });
+
   it('does nothing without a local database', async () => {
     const store = new Store();
 
@@ -276,18 +395,6 @@ describe('Store.mergeFromLocalDatabase', () => {
  */
 describe('a write that replaces the stored document', () => {
   const SUBJECT = 'did:ad:answer';
-
-  /** A document with a history of its own, as a server answers a query. */
-  const independent = async (name: string) => {
-    const other = new Resource(SUBJECT);
-    other.setStore(new Store());
-    await other.set(core.properties.name, name, false);
-    const row = other.toClientDbRow();
-
-    if (row?.kind !== 'loro') throw new Error('expected a Loro row');
-
-    return row.snapshot;
-  };
 
   const loroRow = (resource: Resource) => {
     const row = resource.toClientDbRow();

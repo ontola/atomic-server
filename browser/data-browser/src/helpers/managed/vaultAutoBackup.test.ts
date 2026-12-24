@@ -949,6 +949,133 @@ describe('pulling before a backup', () => {
   });
 });
 
+describe('fetching missing files in the app on its own node', () => {
+  const found = { restored: 0, present: 1, missing: 0, unreadable: 0 };
+  const nothing = {
+    status: 'up-to-date' as const,
+    objects: 0,
+    changedSubjects: [],
+    removedSubjects: [],
+    replacedSubjects: [],
+  };
+  const changes = {
+    ...nothing,
+    status: 'pulled' as const,
+    objects: 1,
+    changedSubjects: ['did:ad:photo'],
+  };
+
+  async function appWith(restoreFiles: VaultAutoBackupDeps['restoreFiles']) {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    const store = await signedInStore();
+    vi.spyOn(store, 'mergeFromLocalDatabase').mockResolvedValue(undefined);
+    const deps = fakeDeps({
+      pullDrive: vi.fn(async () => nothing),
+      restoreFiles,
+    });
+    vi.stubGlobal('window', {
+      __TAURI_INTERNALS__: {},
+      addEventListener: vi.fn(),
+      removeEventListener: vi.fn(),
+    });
+
+    return {
+      deps,
+      pass: async () => {
+        const outcome = await ensureVaultBackup(store, DRIVE, deps, {
+          pull: true,
+        });
+        // The search is not awaited by the pass; let its result land.
+        await new Promise(resolve => setTimeout(resolve));
+
+        return outcome;
+      },
+    };
+  }
+
+  afterEach(() => vi.unstubAllGlobals());
+
+  it('looks once per session, and again after a pull that brought changes', async () => {
+    const restoreFiles = vi.fn(async () => found);
+    const { deps, pass } = await appWith(restoreFiles);
+
+    await pass();
+    await pass();
+    expect(restoreFiles).toHaveBeenCalledTimes(1);
+    expect(restoreFiles).toHaveBeenCalledWith(
+      expect.objectContaining({
+        driveSubject: DRIVE,
+        drivePseudonym: PSEUDONYM,
+        driveKey: KEY,
+        keyEpoch: 1,
+      }),
+    );
+
+    vi.mocked(deps.pullDrive!).mockResolvedValueOnce(changes);
+    await pass();
+    await pass();
+    expect(restoreFiles).toHaveBeenCalledTimes(2);
+  });
+
+  it('looks again after a while when a file was not in the backup yet', async () => {
+    const restoreFiles = vi
+      .fn()
+      .mockResolvedValueOnce({ ...found, missing: 1 })
+      .mockRejectedValueOnce(new Error('offline'))
+      .mockResolvedValue(found);
+    const { pass } = await appWith(restoreFiles);
+
+    await pass();
+    await pass();
+    expect(restoreFiles).toHaveBeenCalledTimes(1);
+
+    vi.setSystemTime(Date.now() + 60_000);
+    await pass();
+    expect(restoreFiles).toHaveBeenCalledTimes(2);
+
+    // The wait doubles.
+    vi.setSystemTime(Date.now() + 60_000);
+    await pass();
+    expect(restoreFiles).toHaveBeenCalledTimes(2);
+    vi.setSystemTime(Date.now() + 60_000);
+    await pass();
+    expect(restoreFiles).toHaveBeenCalledTimes(3);
+
+    vi.setSystemTime(Date.now() + 24 * 60 * 60_000);
+    await pass();
+    expect(restoreFiles).toHaveBeenCalledTimes(3);
+  });
+
+  it('does not hold up a backup, and a change during a search starts another', async () => {
+    let finish!: (result: typeof found) => void;
+    const restoreFiles = vi
+      .fn()
+      .mockReturnValueOnce(new Promise(resolve => (finish = resolve)))
+      .mockResolvedValue(found);
+    const { deps, pass } = await appWith(restoreFiles);
+
+    expect((await pass()).status).toBe('backed-up');
+    vi.mocked(deps.pullDrive!).mockResolvedValueOnce(changes);
+    expect((await pass()).status).toBe('backed-up');
+    expect(restoreFiles).toHaveBeenCalledTimes(1);
+
+    finish(found);
+    await pass();
+    await pass();
+    expect(restoreFiles).toHaveBeenCalledTimes(2);
+  });
+
+  it('leaves a browser alone', async () => {
+    const restoreFiles = vi.fn(async () => found);
+    const { deps, pass } = await appWith(restoreFiles);
+    vi.unstubAllGlobals();
+    vi.mocked(deps.pullDrive!).mockResolvedValue(changes);
+
+    await pass();
+    expect(restoreFiles).not.toHaveBeenCalled();
+  });
+});
+
 describe('restoreFromVault', () => {
   it.each(['active', 'suspended'])(
     'restores a %s legacy enrollment even when its canonical alias is empty',

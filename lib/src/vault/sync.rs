@@ -42,6 +42,7 @@ use crate::storelike::Storelike;
 use crate::Subject;
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet, HashSet};
+use tokio::sync::OwnedMutexGuard;
 
 /// A resource's Loro oplog version vector, as peer-id string → counter.
 ///
@@ -1547,7 +1548,15 @@ pub async fn import_vault_batch_into(
 /// `fresh` puts the entry in the place of what is stored instead of merging
 /// into it: the entry re-creates a subject whose deletion has not been applied
 /// here yet, so what is stored is the resource that was deleted.
-async fn apply_entry(store: &Db, entry: &PackEntry, fresh: bool) -> AtomicResult<bool> {
+///
+/// `guard` is the subject's write lock ([`lock_subject`]). The write replaces
+/// the stored document, so a commit landing after the read would be lost.
+async fn apply_entry(
+    store: &Db,
+    entry: &PackEntry,
+    fresh: bool,
+    guard: OwnedMutexGuard<()>,
+) -> AtomicResult<bool> {
     let subject = Subject::from_raw(&entry.subject, None);
 
     // Merge into whatever is already here rather than replacing it.
@@ -1569,9 +1578,13 @@ async fn apply_entry(store: &Db, entry: &PackEntry, fresh: bool) -> AtomicResult
     // Two devices may have imported the same localId independently. Keep
     // both subjects available for review, even if today's authoring rules
     // would reject a new copy or require additional properties.
-    if changed {
-        store.persist_replicated_resource(&resource).await?;
-    }
+    let written = if changed {
+        store
+            .persist_replicated_resources_prepared(vec![(resource, None)], false, None)
+            .await?
+    } else {
+        Vec::new()
+    };
 
     // The envelopes that signed this history, verified before they
     // are kept, so the restored device attributes its own past.
@@ -1595,7 +1608,24 @@ async fn apply_entry(store: &Db, entry: &PackEntry, fresh: bool) -> AtomicResult
     // resource would ride along in the next checkpoint's deletions, so
     // a restore from that checkpoint would delete it again.
     crate::sync::tombstones::clear_tombstone(store, &entry.subject);
+
+    // Finishing can write this same subject again (a lens backfill).
+    drop(guard);
+    let has_import_identity = written
+        .iter()
+        .any(|resource| crate::import_identity::identity(resource).is_some());
+    store.finish_replicated_resources(written).await;
+    if has_import_identity {
+        store.flush()?;
+    }
     Ok(pending)
+}
+
+/// The write lock of `subject`, under the name every other writer uses. Never
+/// take it while holding it: see [`crate::subject_lock`].
+async fn lock_subject(store: &Db, subject: &str) -> OwnedMutexGuard<()> {
+    let subject = Subject::from_raw(subject, store.get_base_domain().as_deref());
+    store.subject_locks.lock(&subject.pure_id()).await
 }
 
 /// Whether the document stored for `subject` (a `pure_id`) holds ops that the
@@ -1626,6 +1656,7 @@ pub fn stored_holds_ops_missing_from(store: &Db, subject: &str, snapshot: &[u8])
 /// put the older document back and drop those ops; see
 /// [`stored_holds_ops_missing_from`].
 pub async fn merge_into_stored(store: &Db, subject: &str, snapshot: &[u8]) -> AtomicResult<()> {
+    let guard = lock_subject(store, subject).await;
     apply_entry(
         store,
         &PackEntry {
@@ -1634,6 +1665,7 @@ pub async fn merge_into_stored(store: &Db, subject: &str, snapshot: &[u8]) -> At
             envelopes: Vec::new(),
         },
         false,
+        guard,
     )
     .await
     .map(|_| ())
@@ -1869,6 +1901,8 @@ async fn write_admitted(
     // The ledger and the tombstones are kept under the canonical spelling; a
     // pack from an older build may still say `did:ad:`.
     let key = Subject::from_raw(&entry.subject, None).pure_id();
+    // Before the decision, so a deletion made here meanwhile is not undone.
+    let guard = lock_subject(store, &entry.subject).await;
     let admitted = admit(store, ledger, &key, origin);
     if admitted == Admit::Drop {
         return Ok(None);
@@ -1905,7 +1939,8 @@ async fn write_admitted(
         progress.shipped.remove(&entry.subject);
         progress.replaced.insert(entry.subject.clone());
     }
-    apply_admitted(store, entry, admitted == Admit::Fresh, summary, progress).await
+    let fresh = admitted == Admit::Fresh;
+    apply_admitted(store, entry, fresh, guard, summary, progress).await
 }
 
 /// Apply one entry that may be written, and note what it proves. Gives the
@@ -1914,12 +1949,13 @@ async fn apply_admitted(
     store: &Db,
     entry: PackEntry,
     fresh: bool,
+    guard: OwnedMutexGuard<()>,
     summary: &mut RestoreSummary,
     progress: &mut ImportProgress,
 ) -> AtomicResult<Option<PackEntry>> {
     summary.removed.remove(&entry.subject);
     summary.changed.insert(entry.subject.clone());
-    if apply_entry(store, &entry, fresh).await? {
+    if apply_entry(store, &entry, fresh, guard).await? {
         return Ok(Some(entry));
     }
     summary.resources_restored += 1;
@@ -2217,12 +2253,18 @@ pub async fn import_vault_objects_into(
                     );
                 }
             }
-            match store.remove_resource(&subject).await {
-                Ok(()) => {}
-                // Already absent is the normal case when restoring into an
-                // empty store: the tombstone still has to be recorded so a
-                // later bulk sync does not pull the resource back from a peer.
-                Err(_) => crate::sync::tombstones::record_tombstone(store, &subject_str),
+            {
+                // A commit that read the resource before this removal and
+                // wrote it after would leave it stored and tombstoned, and
+                // the next checkpoint would carry both.
+                let _guard = lock_subject(store, &subject_str).await;
+                match store.remove_resource(&subject).await {
+                    Ok(()) => {}
+                    // Already absent is the normal case when restoring into an
+                    // empty store: the tombstone still has to be recorded so a
+                    // later bulk sync does not pull the resource back from a peer.
+                    Err(_) => crate::sync::tombstones::record_tombstone(store, &subject_str),
+                }
             }
             let subject = subject.pure_id();
             progress.shipped.remove(&subject);
@@ -2319,6 +2361,7 @@ pub async fn import_vault_objects_into(
         for (object_key, credit, origin, entries) in waiting {
             let mut pending_entries = Vec::new();
             for entry in entries {
+                let guard = lock_subject(store, &entry.subject).await;
                 // A later object deleted it: do not bring it back.
                 if progress.deleted.contains(&entry.subject)
                     || admit(store, &ledger, &entry.subject, &origin) == Admit::Drop
@@ -2326,7 +2369,7 @@ pub async fn import_vault_objects_into(
                     continue;
                 }
                 if let Some(entry) =
-                    apply_admitted(store, entry, false, &mut summary, &mut progress).await?
+                    apply_admitted(store, entry, false, guard, &mut summary, &mut progress).await?
                 {
                     pending_entries.push(entry);
                     continue;
@@ -2683,8 +2726,9 @@ pub enum BlobGroupOutcome {
     /// Opened, matched a wanted file and was stored.
     Restored(String),
     /// Opened fine but no File resource in the drive references it (a deleted
-    /// file still in the vault).
-    Unreferenced,
+    /// file still in the vault). Holds its hash, so a caller can remember
+    /// which file this is.
+    Unreferenced(String),
     /// Did not open, or did not reassemble into the file its id claims.
     Unreadable,
 }
@@ -2704,7 +2748,7 @@ pub async fn restore_blob_group(
         return Ok(BlobGroupOutcome::Unreadable);
     };
     if !wanted.contains(&plain) {
-        return Ok(BlobGroupOutcome::Unreferenced);
+        return Ok(BlobGroupOutcome::Unreferenced(plain));
     }
     let hash = blake3::Hash::from_hex(&plain).map_err(|e| e.to_string())?;
     store.put_blob(hash.as_bytes(), &bytes).await?;
@@ -2845,7 +2889,7 @@ pub async fn import_vault_blobs(
                 wanted.remove(&hash);
                 summary.blobs_restored += 1;
             }
-            BlobGroupOutcome::Unreferenced => {}
+            BlobGroupOutcome::Unreferenced(_) => {}
             BlobGroupOutcome::Unreadable => summary.blobs_unreadable += 1,
         }
     }

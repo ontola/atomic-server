@@ -359,6 +359,7 @@ export type VaultBlobDb = {
 
 export type VaultBlobRestoreResult = {
   status: 'restored' | 'unreferenced' | 'unreadable';
+  /** Which file it is, whenever it opened. */
   hash?: string | null;
 };
 
@@ -450,11 +451,8 @@ export type VaultCapableDb = Partial<VaultBlobDb> & {
      */
     driveSubject?: string,
   ): Promise<RestoreOutcome>;
-  /**
-   * What a pull has to download (`plan_pull` in `lib/src/vault/sync.rs`).
-   * Absent on a database that cannot pull yet (the desktop app's node).
-   */
-  vaultPullPlan?(
+  /** What a pull has to download (`plan_pull` in `lib/src/vault/sync.rs`). */
+  vaultPullPlan(
     drivePseudonym: string,
     devicePubkey: string,
     laneHeads: Record<string, number>,
@@ -1724,7 +1722,10 @@ function idCache(drivePseudonym: string, keyEpoch: number) {
 
   return {
     get: (hash: string): CachedBlob | undefined => map[hash],
-    set: (hash: string, plan: VaultBlobPlan) => {
+    /** The files whose id is known, as id to hash. */
+    byId: () =>
+      new Map(Object.entries(map).map(([hash, { id }]) => [id, hash])),
+    set: (hash: string, plan: { blobId: string; chunks: unknown[] }) => {
       map[hash] = { id: plan.blobId, chunks: plan.chunks.length };
     },
     save: () => {
@@ -2379,6 +2380,9 @@ export function warnOutOfScope(
  * file's chunks in JS, then one copy in the db, because the file store takes
  * whole values.
  *
+ * A stored file this device opened or uploaded before is known by its hash
+ * (`idCache`) and is not downloaded when that hash is not wanted.
+ *
  * `hashes` overrides which files are wanted (a snapshot restore wants the
  * snapshot's files, not the drive's current ones).
  *
@@ -2431,6 +2435,10 @@ export async function restoreDriveBlobs({
     else wanted.add(hash);
   }
 
+  if (wanted.size === 0) return outcome;
+
+  const cache = idCache(drivePseudonym, keyEpoch);
+  const known = cache.byId();
   const groups = new Map<string, { chunk: number; object: VaultObject }[]>();
 
   for (const object of await listVaultObjects(drivePseudonym)) {
@@ -2451,6 +2459,9 @@ export async function restoreDriveBlobs({
     if (wanted.size === 0) break;
 
     onProgress?.(done++, groups.size);
+    const hash = known.get(id);
+    if (hash && !wanted.has(hash)) continue;
+
     parts.sort((a, b) => a.chunk - b.chunk);
 
     // Chunks run 0.. without a gap, or the file is short.
@@ -2469,6 +2480,11 @@ export async function restoreDriveBlobs({
       const result = await db.vaultBlobRestore(driveKey, keyEpoch, id, bodies, [
         ...wanted,
       ]);
+
+      if (result.hash) {
+        cache.set(result.hash.toLowerCase(), { blobId: id, chunks: parts });
+        cache.save();
+      }
 
       if (result.status === 'restored') {
         outcome.restored++;
@@ -2874,7 +2890,8 @@ function isRetryablePullDownload(error: unknown): boolean {
  * once. The import is the restore's own (`vaultImport`).
  *
  * File bytes are not fetched here: finding one file still means scanning the
- * stored files (`restoreDriveBlobs`), which a pull must not do every time.
+ * stored files (`restoreDriveBlobs`), which a pull must not do every time. The
+ * desktop app does that apart from the pull (`fetchMissingFiles`).
  */
 export function pullDrive(args: {
   db: VaultCapableDb;
@@ -2925,8 +2942,6 @@ async function pullDriveLocked({
     removedSubjects: [],
     replacedSubjects: [],
   };
-
-  if (!db.vaultPullPlan) return outcome;
 
   signal?.throwIfAborted();
   const state = await getVaultState(drivePseudonym, signal);

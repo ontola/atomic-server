@@ -18299,14 +18299,6 @@ msgid "The backup file is saved."
 msgstr "Le fichier de sauvegarde est enregistré."
 
 #: ../data-browser/src/components/Vault/VaultPanel.tsx
-msgid "Get changes from the backup"
-msgstr "Récupérer les changements de la sauvegarde"
-
-#: ../data-browser/src/components/Vault/VaultPanel.tsx
-msgid "Adds what your other devices backed up and this device does not have yet. What they deleted is deleted here too."
-msgstr "Ajoute ce que vos autres appareils ont sauvegardé et que cet appareil n’a pas encore. Ce qu’ils ont supprimé est aussi supprimé ici."
-
-#: ../data-browser/src/components/Vault/VaultPanel.tsx
 msgid "Restore an earlier version…"
 msgstr "Restaurer une version antérieure…"
 
@@ -18345,10 +18337,6 @@ msgstr "Désactiver et supprimer les sauvegardes…"
 #: ../data-browser/src/components/Vault/VaultPanel.tsx
 msgid "Saving the backup file…"
 msgstr "Enregistrement du fichier de sauvegarde…"
-
-#: ../data-browser/src/components/Vault/VaultPanel.tsx
-msgid "Getting changes…"
-msgstr "Récupération des changements…"
 
 #: ../data-browser/src/components/Vault/VaultPanel.tsx
 msgid "More options"

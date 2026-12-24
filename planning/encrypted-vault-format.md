@@ -561,9 +561,18 @@ upload, and two minutes without a byte for a download. A request that hangs
 fails the pass with `VaultTimeoutError`, which releases the lock; the pass
 counts as failed and is retried on the normal schedule.
 
-Not done: file bytes are not fetched by a pull (finding one file still scans
-the stored files); the desktop app's node has no `vaultPullPlan` command yet,
-so it backs up without pulling; other tabs are protected from overwriting a
+The desktop app pulls the same way, into its embedded node
+(`desktop/src/vault_pull.rs`). An import holds each resource's subject lock
+from reading the stored document to writing the merged one, so a commit that
+lands meanwhile is kept. The node announces the imported changes over the
+websocket; `Store.mergeFromLocalDatabase` then settles what that can miss
+(removals, re-created resources) by asking the node. A pull does not fetch
+file bytes, so the desktop app does that apart from it (`fetchMissingFiles`):
+once per session and after a pull that brought changes, outside the lock, and
+again after a growing wait while a file is not in the vault yet.
+
+Not done: in browsers file bytes are not fetched by a pull (finding one file
+still scans the stored files); other tabs are protected from overwriting a
 pull but do not show it until they reload the resource; and a lane whose
 missing segments no checkpoint newer than the applied one covers stays
 "partial". Only the newest checkpoint is pulled: when two devices each publish

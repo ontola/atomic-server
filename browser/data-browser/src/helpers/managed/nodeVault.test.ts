@@ -162,6 +162,30 @@ describe('nodeVault', () => {
     expect(outcome.resourcesRestored).toBe(5);
   });
 
+  it('asks the node what a pull has to download', async () => {
+    const plan = { behind: true, objects: ['a/000002'], anchor: null };
+    invoke.mockResolvedValue(plan);
+
+    await expect(
+      nodeVault.vaultPullPlan(
+        'pseudo',
+        'dev',
+        { other: 2 },
+        ['a/000001', 'a/000002'],
+        4,
+        [2],
+      ),
+    ).resolves.toEqual(plan);
+    expect(invoke).toHaveBeenCalledWith('vault_pull_plan', {
+      drivePseudonym: 'pseudo',
+      devicePubkey: 'dev',
+      laneHeads: { other: 2 },
+      objectKeys: ['a/000001', 'a/000002'],
+      publishedCheckpoint: 4,
+      unsupersededCheckpoints: [2],
+    });
+  });
+
   it('moves sealed file chunks across native IPC as base64 in both directions', async () => {
     const sealed = new Uint8Array([0, 255, 128, 1]);
     const encoded = btoa(String.fromCharCode(...sealed));

@@ -352,7 +352,8 @@ Developer.
   row reads as the vault's own limit. The bar returns at 90% of the quota even
   when included. Cloud Vault shows only **Back up now** as a
   button; restore, the backup file, turning off and **Manage storage** sit in
-  its **More options** menu. Manage storage opens a
+  its **More options** menu (the apps on their own node have no restore there:
+  they get other devices' changes by themselves). Manage storage opens a
   **dialog** (`VaultStorage`), not a nested card: one stacked bar (Snapshots,
   Change history, Files and images, Other) sized by bytes, a legend with count
   and size per item ("Snapshots · 3 · 21 MB"), and, when the control plane sends

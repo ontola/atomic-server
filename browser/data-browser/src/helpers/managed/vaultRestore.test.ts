@@ -237,6 +237,7 @@ describe('restoreDriveToSnapshot', () => {
     const db: VaultCapableDb = {
       vaultExport: vi.fn(),
       vaultCommitSegment: vi.fn(),
+      vaultPullPlan: vi.fn(),
       vaultImport: vi.fn(async () => ({
         packsRead: 1,
         resourcesRestored: 1,
@@ -715,6 +716,7 @@ describe('restoreDriveToSnapshot', () => {
     const db: VaultCapableDb & VaultBlobDb = {
       vaultExport: vi.fn(),
       vaultCommitSegment: vi.fn(),
+      vaultPullPlan: vi.fn(),
       vaultImport: vi.fn(),
       vaultFileHashes: vi.fn(async () => {
         throw new Error('a snapshot restore wants the snapshot files');

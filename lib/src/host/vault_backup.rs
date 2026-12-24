@@ -715,7 +715,7 @@ impl DriveVault {
         let wanted: HashSet<String> = wanted.iter().map(|h| h.to_ascii_lowercase()).collect();
         match restore_blob_group(&self.store, &self.key, &id, &chunks, &wanted).await? {
             BlobGroupOutcome::Restored(hash) => Ok(Some(hash)),
-            BlobGroupOutcome::Unreferenced => Ok(None),
+            BlobGroupOutcome::Unreferenced(_) => Ok(None),
             BlobGroupOutcome::Unreadable => Err("A file in the backup could not be opened.".into()),
         }
     }

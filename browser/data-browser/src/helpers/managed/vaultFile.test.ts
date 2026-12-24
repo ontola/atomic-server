@@ -257,6 +257,7 @@ describe('restoreDriveFromFile', () => {
     ({
       vaultExport: vi.fn(),
       vaultCommitSegment: vi.fn(),
+      vaultPullPlan: vi.fn(),
       vaultImport: vi.fn(async () => ({
         packsRead: 2,
         resourcesRestored: 1,
