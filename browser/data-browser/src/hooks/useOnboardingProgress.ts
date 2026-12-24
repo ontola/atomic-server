@@ -229,13 +229,19 @@ function useOnlyOnThisDevice(drive: string): boolean {
  * one behind a connected service), or one of its apps came from the catalog.
  * The catalog is only asked about while the drive has apps at all.
  */
-function useHasConnectedApp(drive: string, appCount: number): boolean {
+function useHasConnectedApp(
+  drive: string,
+  appCount: number,
+  watch: boolean,
+): boolean {
   const store = useStore();
   const installations = useInstallations(drive);
   const [fromCatalog, setFromCatalog] = useState(false);
 
   useEffect(() => {
-    if (!appCount) return;
+    // Only boards with a "Connect an app" row need this, so other drives
+    // with apps don't read their installed catalog apps on every load.
+    if (!watch || !appCount) return;
     let current = true;
 
     readInstalledCatalogApps(store, drive, property =>
@@ -248,7 +254,7 @@ function useHasConnectedApp(drive: string, appCount: number): boolean {
     return () => {
       current = false;
     };
-  }, [store, drive, appCount]);
+  }, [store, drive, appCount, watch]);
 
   return installations.length > 0 || (appCount > 0 && fromCatalog);
 }
@@ -308,6 +314,7 @@ export function useOnboardingProgress(
   driveName?: string,
   practice?: { table: string; inDocument: boolean },
   editedDocument = false,
+  watchConnect = false,
 ) {
   const [agent] = useCurrentAgent();
   const profile = useResource(agent?.subject ?? unknownSubject);
@@ -418,7 +425,7 @@ export function useOnboardingProgress(
   };
   // Practice tasks are independent, so an app may be created before an invite.
   const { apps } = useDriveApps(drive);
-  const hasConnectedApp = useHasConnectedApp(drive, apps.length);
+  const hasConnectedApp = useHasConnectedApp(drive, apps.length, watchConnect);
   const input: OnboardingInput = {
     ...basics,
     // The Welcome template's Tasks table is not the person's own.
