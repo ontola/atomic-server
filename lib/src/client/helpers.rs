@@ -291,15 +291,44 @@ pub(crate) fn http_client_builder() -> reqwest::ClientBuilder {
     reqwest::Client::builder()
 }
 
+/// Where a guarded fetch may be redirected to. Every hop must be public.
+#[cfg(not(target_arch = "wasm32"))]
+#[derive(Clone, Copy, PartialEq)]
+enum Redirects {
+    AnyPublicHost,
+    /// For a document that is stored under the URL that was asked: another
+    /// host may not answer for it.
+    SameHost,
+}
+
+/// Same origin, or the usual upgrade from http to https on the default ports.
+#[cfg(not(target_arch = "wasm32"))]
+fn stays_on_host(from: &url::Url, to: &url::Url) -> bool {
+    from.origin() == to.origin()
+        || (from.scheme() == "http"
+            && to.scheme() == "https"
+            && from.port().is_none()
+            && to.port().is_none()
+            && from.host() == to.host())
+}
+
 /// Same as `http_client_builder`, but with the SSRF guard wired in — for
 /// fetching URLs that came from an unauthenticated, external caller (see
 /// `fetch_body_untrusted`).
 #[cfg(not(target_arch = "wasm32"))]
 #[allow(clippy::disallowed_methods)] // this is the guarded builder: it adds the destination-address check
-fn untrusted_http_client_builder() -> reqwest::ClientBuilder {
-    let redirect_policy = reqwest::redirect::Policy::custom(|attempt| {
+fn untrusted_http_client_builder(redirects: Redirects) -> reqwest::ClientBuilder {
+    let redirect_policy = reqwest::redirect::Policy::custom(move |attempt| {
         if attempt.previous().len() >= 10 {
             return attempt.error("too many redirects");
+        }
+        if redirects == Redirects::SameHost
+            && !attempt
+                .previous()
+                .last()
+                .is_some_and(|from| stays_on_host(from, attempt.url()))
+        {
+            return attempt.error("the redirect leaves the requested host");
         }
         match ssrf_guard::check_url(attempt.url()) {
             Ok(()) => attempt.follow(),
@@ -556,7 +585,8 @@ pub(crate) fn allow_private_fetch_on_this_thread() {
     ssrf_guard::TEST_ALLOW_PRIVATE.with(|c| c.set(true));
 }
 
-/// [`fetch_body`] through the address guard and with a size cap.
+/// [`fetch_body`] through the address guard and with a size cap. Redirects may
+/// not leave the requested host: the caller stores the body under that URL.
 async fn fetch_body_guarded(
     url: &str,
     content_type: &str,
@@ -564,7 +594,7 @@ async fn fetch_body_guarded(
 ) -> AtomicResult<String> {
     #[cfg(not(target_arch = "wasm32"))]
     {
-        let client = untrusted_client_for(url)?;
+        let client = untrusted_client_for(url, Redirects::SameHost)?;
         fetch_body_with_client(
             &client,
             url,
@@ -769,7 +799,7 @@ pub const UNTRUSTED_BODY_MAX_BYTES: usize = 10 * 1024 * 1024;
 pub async fn fetch_body_untrusted(url: &str, content_type: &str) -> AtomicResult<String> {
     #[cfg(not(target_arch = "wasm32"))]
     {
-        let client = untrusted_client_for(url)?;
+        let client = untrusted_client_for(url, Redirects::AnyPublicHost)?;
         fetch_body_with_client(
             &client,
             url,
@@ -794,7 +824,7 @@ pub async fn fetch_body_untrusted(url: &str, content_type: &str) -> AtomicResult
 #[tracing::instrument(skip_all)]
 pub async fn fetch_bytes_untrusted(url: &str, max_bytes: usize) -> AtomicResult<Vec<u8>> {
     #[cfg(not(target_arch = "wasm32"))]
-    let client = untrusted_client_for(url)?;
+    let client = untrusted_client_for(url, Redirects::AnyPublicHost)?;
     #[cfg(target_arch = "wasm32")]
     #[allow(clippy::disallowed_methods)] // wasm: the browser enforces its own network policy
     let client = http_client_builder()
@@ -903,16 +933,155 @@ async fn public_html_fetch_rejects_loopback_dns() {
     assert!(fetch_public_html("http://localhost/").await.is_err());
 }
 
+/// A file fetched for someone else: see [`fetch_public_file`].
+#[cfg(not(target_arch = "wasm32"))]
+#[derive(Debug)]
+pub struct PublicFile {
+    pub bytes: Vec<u8>,
+    /// The response's `Content-Type`, without parameters. Empty when absent.
+    pub content_type: String,
+    /// Where the bytes came from, after redirects.
+    pub url: url::Url,
+}
+
+/// Downloads a file from a public HTTPS URL that a caller supplied, into
+/// memory, refusing more than `max_bytes`.
+///
+/// HTTPS only, the default port, no credentials in the URL. Every address the
+/// host resolves to must be public (no loopback, private, link-local or
+/// metadata address), and the same holds for each of at most four redirects.
+/// No proxy, so nothing resolves the name a second time. `ATOMIC_ALLOW_PRIVATE_FETCH`
+/// does not lift this guard. The whole transfer has 45 seconds, less than a
+/// view waits for its host.
+#[cfg(not(target_arch = "wasm32"))]
+#[tracing::instrument(skip_all)]
+pub async fn fetch_public_file(url: &str, max_bytes: usize) -> AtomicResult<PublicFile> {
+    let url = url::Url::parse(url).map_err(|_| "Invalid file URL")?;
+    check_public_file_url(&url)?;
+    #[allow(clippy::disallowed_methods)]
+    // Guarded builder: no proxy, public-only DNS and validated redirect destinations.
+    let client = http_client_builder()
+        .no_proxy()
+        .timeout(std::time::Duration::from_secs(45))
+        .dns_resolver(std::sync::Arc::new(ssrf_guard::PublicOnlyResolver {
+            allow_private: false,
+        }))
+        .redirect(reqwest::redirect::Policy::custom(|attempt| {
+            if attempt.previous().len() >= 4 {
+                return attempt.error("too many redirects");
+            }
+            match check_public_file_url(attempt.url()) {
+                Ok(()) => attempt.follow(),
+                Err(error) => attempt.error(error.to_string()),
+            }
+        }))
+        .build()
+        .map_err(|_| "Could not initialize the file import")?;
+    let response = client
+        .get(url)
+        .send()
+        .await
+        .map_err(|_| "Could not fetch a file at this URL")?;
+    if !response.status().is_success() {
+        return Err(format!(
+            "The URL did not return a file (HTTP {})",
+            response.status().as_u16()
+        )
+        .into());
+    }
+    let content_type = response
+        .headers()
+        .get(reqwest::header::CONTENT_TYPE)
+        .and_then(|value| value.to_str().ok())
+        .and_then(|value| value.split(';').next())
+        .unwrap_or_default()
+        .trim()
+        .to_ascii_lowercase();
+    let final_url = response.url().clone();
+    let bytes = read_body_bounded(response, "the file", max_bytes).await?;
+    crate::metrics::external_fetch();
+    Ok(PublicFile {
+        bytes,
+        content_type,
+        url: final_url,
+    })
+}
+
+/// The URL rule of [`fetch_public_file`], for the first request and for each
+/// redirect. A domain name's addresses are checked when it is resolved.
+#[cfg(not(target_arch = "wasm32"))]
+pub fn check_public_file_url(url: &url::Url) -> AtomicResult<()> {
+    if url.scheme() != "https"
+        || url.host().is_none()
+        || url.port().is_some()
+        || !url.username().is_empty()
+        || url.password().is_some()
+    {
+        return Err("Expected a public HTTPS URL without credentials or a custom port".into());
+    }
+    ssrf_guard::preflight(url, false).map_err(|_| "Expected a public HTTPS URL".into())
+}
+
+#[cfg(all(test, not(target_arch = "wasm32")))]
+#[test]
+fn public_file_fetch_rejects_nonpublic_insecure_and_credentialed_urls() {
+    for url in [
+        "file:///etc/passwd",
+        "ftp://example.com/file",
+        "http://example.com/file.png",
+        "https://example.com:8443/file.png",
+        "https://user:secret@example.com/file.png",
+        "https://127.0.0.1/",
+        "https://10.0.0.8/",
+        "https://192.168.1.1/",
+        "https://169.254.169.254/latest/meta-data/",
+        "https://100.64.0.1/",
+        "https://0.0.0.0/",
+        "https://[::1]/",
+        "https://[::ffff:127.0.0.1]/",
+        "https://[fd00::1]/",
+        "https://[fe80::1]/",
+    ] {
+        assert!(
+            check_public_file_url(&url::Url::parse(url).unwrap()).is_err(),
+            "{url} should be refused"
+        );
+    }
+    for url in [
+        "https://example.com/file.png",
+        "https://files.example.com/a/b?signature=abc",
+        "https://93.184.216.34/file",
+    ] {
+        assert!(
+            check_public_file_url(&url::Url::parse(url).unwrap()).is_ok(),
+            "{url} should be allowed"
+        );
+    }
+}
+
+#[cfg(all(test, not(target_arch = "wasm32")))]
+#[tokio::test]
+async fn public_file_fetch_rejects_names_that_resolve_to_this_machine() {
+    // The name passes the URL check; the resolver refuses its addresses.
+    assert!(check_public_file_url(&url::Url::parse("https://localhost/").unwrap()).is_ok());
+    assert!(fetch_public_file("https://localhost/x.png", 1024)
+        .await
+        .is_err());
+    assert!(fetch_public_file("http://example.com/x.png", 1024)
+        .await
+        .is_err());
+}
+
 /// Runs the pre-flight part of the SSRF guard on `url` and returns a client
 /// whose resolver and redirect policy enforce the rest.
 #[cfg(not(target_arch = "wasm32"))]
-fn untrusted_client_for(url: &str) -> AtomicResult<reqwest::Client> {
+fn untrusted_client_for(url: &str, redirects: Redirects) -> AtomicResult<reqwest::Client> {
     let parsed = url::Url::parse(url).map_err(|e| format!("Invalid URL '{url}': {e}"))?;
     if let Err(e) = ssrf_guard::check_url(&parsed) {
         return Err(e.into());
     }
 
-    untrusted_http_client_builder()
+    untrusted_http_client_builder(redirects)
         .build()
         .map_err(|e| format!("Could not build HTTP client: {}", e).into())
 }
@@ -1588,6 +1757,48 @@ mod content_type_tests {
             resource.get(crate::urls::SHORTNAME).unwrap().to_string(),
             "draft"
         );
+    }
+
+    /// Answers one request with a redirect to `location`. Returns its URL.
+    fn redirect_once(location: String) -> String {
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let url = format!("http://{}/doc", listener.local_addr().unwrap());
+        std::thread::spawn(move || {
+            let (mut stream, _) = listener.accept().unwrap();
+            let _ = stream.read(&mut [0u8; 4096]);
+            let _ = stream.write_all(
+                format!("HTTP/1.1 302 Found\r\nLocation: {location}\r\nContent-Length: 0\r\nConnection: close\r\n\r\n")
+                    .as_bytes(),
+            );
+        });
+        url
+    }
+
+    #[tokio::test]
+    async fn another_host_may_not_answer_for_the_requested_url() {
+        super::allow_private_fetch_on_this_thread();
+        let store = crate::Store::init().await.unwrap();
+        let other = serve_once("application/ad+json", class_doc);
+        let url = redirect_once(other);
+
+        let error = super::fetch_resource_guarded(&url, &store, None)
+            .await
+            .err()
+            .unwrap()
+            .to_string();
+        assert!(error.contains("redirect"), "{error}");
+    }
+
+    #[test]
+    fn a_redirect_stays_on_the_host_or_upgrades_to_https() {
+        let stays = |from: &str, to: &str| {
+            super::stays_on_host(&from.parse().unwrap(), &to.parse().unwrap())
+        };
+        assert!(stays("https://a.example/x", "https://a.example/y"));
+        assert!(stays("http://a.example/x", "https://a.example/x"));
+        assert!(!stays("https://a.example/x", "http://a.example/x"));
+        assert!(!stays("https://a.example/x", "https://b.example/x"));
+        assert!(!stays("http://a.example/x", "https://a.example:8443/x"));
     }
 
     #[tokio::test]

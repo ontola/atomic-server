@@ -109,11 +109,17 @@ export interface OutboxEntry {
    *  `blocked`: a reload retries the entry, it blocks again for the same
    *  reason, and without this it was announced again on every page load. The
    *  entry still retries each session; only the announcement is once. Cleared
-   *  by a fresh edit (`markDirty`), so a new failed attempt is announced. */
+   *  by a fresh edit (`markDirty`), so a new failed attempt is announced,
+   *  except while {@link serverLacks} is set. */
   blockedNotified?: boolean;
+  /** The server said it does not have this resource, or its parent. No edit
+   *  changes that, so `markDirty` retries but keeps `blockedNotified`.
+   *  Persisted. Cleared once the server accepts a commit for the resource or
+   *  refuses one for another reason. */
+  serverLacks?: boolean;
   /** Set once a finished drive resync has re-armed this entry after the server
-   *  refused it for a missing parent. One automatic re-arm per entry: if the
-   *  resync did not deliver the parent, a second block is final until the next
+   *  lacked the resource or its parent. One automatic re-arm per entry: if the
+   *  resync did not deliver it, a second block is final until the next
    *  edit, instead of a retry round on every reconnect. Cleared with the block
    *  by a fresh edit. */
   rearmedAfterResync?: boolean;
@@ -544,6 +550,13 @@ interface PersistedEntry {
   signedDestroy?: unknown;
   baseVersion?: string;
   blockedNotified?: boolean;
+  serverLacks?: boolean;
+}
+
+interface CheckpointOptions {
+  baseVersion?: string;
+  replaceBaseVersion?: boolean;
+  dirty: boolean;
 }
 
 export class LocalOutbox {
@@ -720,9 +733,16 @@ export class LocalOutbox {
 
       if (!stored) continue;
       written.set(stored.subject, raw);
-      if (touched.has(stored.subject)) continue;
-
       const live = this.entries.get(stored.subject);
+
+      // An edit made before the rows were read (a page-load write) queued a
+      // bare entry: it must not forget what was already announced.
+      if (live && stored.serverLacks) {
+        live.serverLacks = true;
+        live.blockedNotified = stored.blockedNotified;
+      }
+
+      if (touched.has(stored.subject)) continue;
 
       if (live) {
         live.enqueuedAt = Math.min(live.enqueuedAt, stored.enqueuedAt);
@@ -834,17 +854,41 @@ export class LocalOutbox {
    *
    * `baseVersion` is the last-synced save cursor (see
    * {@link OutboxEntry.baseVersion}); `dirty` marks the subject for the drain.
+   *
+   * Checkpoints of one subject run one after another: a local-first save
+   * and the drain's own pre-send checkpoint can overlap, and the newer
+   * snapshot must land last.
    */
   async recordOfflineSave(
     subject: string,
-    opts: {
-      baseVersion?: string;
-      replaceBaseVersion?: boolean;
-      dirty: boolean;
-    },
+    opts: CheckpointOptions,
     persist: (outbox: ClientDbOutboxWrite | undefined) => Promise<boolean>,
   ): Promise<void> {
     const generation = this.bindGeneration;
+    const previous = this.checkpoints.get(subject);
+    const run = () => this.writeCheckpoint(subject, opts, persist, generation);
+    const write = previous ? previous.then(run) : run();
+    const settled = write.catch(() => undefined);
+    this.checkpoints.set(subject, settled);
+
+    try {
+      await write;
+    } finally {
+      if (this.checkpoints.get(subject) === settled) {
+        this.checkpoints.delete(subject);
+      }
+    }
+  }
+
+  /** The last checkpoint of each subject, settled either way. */
+  private checkpoints = new Map<string, Promise<void>>();
+
+  private async writeCheckpoint(
+    subject: string,
+    opts: CheckpointOptions,
+    persist: (outbox: ClientDbOutboxWrite | undefined) => Promise<boolean>,
+    generation: number,
+  ): Promise<void> {
     // Capture the database and row only after binding has loaded the old
     // queue. Otherwise a slow open writes a snapshot without its outbox row.
     // Include attach (5s), short init (17s) and write-open (30s) budgets.
@@ -876,12 +920,21 @@ export class LocalOutbox {
 
     const wrote = await persist(write);
 
+    if (generation !== this.bindGeneration || db !== this.database) {
+      throw new RequestCancelledError('Save queue changed during persistence');
+    }
+
+    // The row is in the database now, even if the entry changed meanwhile
+    // (an acknowledgement settled it, or it was discarded). Record it, so the
+    // flush below replaces or deletes it instead of leaving a stale row that
+    // the next open would replay.
+    if (wrote && value !== undefined) this.written.set(subject, value);
+
     if (
-      generation !== this.bindGeneration ||
-      db !== this.database ||
       (existing && this.entries.get(subject) !== existing) ||
       this.entries.get(subject)?.signedDestroy !== staged?.signedDestroy
     ) {
+      await this.flush().catch(() => undefined);
       throw new RequestCancelledError('Save queue changed during persistence');
     }
 
@@ -904,10 +957,6 @@ export class LocalOutbox {
     }
 
     if (opts.dirty) this.markDirty(subject);
-
-    if (wrote && value !== undefined && this.database === db) {
-      this.written.set(subject, value);
-    }
   }
 
   /** Mark a subject as having local Loro edits that need to drain.
@@ -929,7 +978,8 @@ export class LocalOutbox {
         existing.pendingDepsRefusals = undefined;
       }
 
-      existing.blockedNotified = undefined;
+      // An edit cannot make the server have the resource: not news again.
+      if (!existing.serverLacks) existing.blockedNotified = undefined;
 
       this.changed(subject);
 
@@ -944,11 +994,11 @@ export class LocalOutbox {
   }
 
   /**
-   * Re-arm the entries parked because the server lacked their parent, for the
-   * subjects `inDrive` accepts. A drive resync is what delivers a parent the
-   * server never received (a drive root, after switching a drive to a node),
-   * so once one has finished the same commit can succeed. Each entry is
-   * re-armed once: a resync that did not deliver the parent leaves it parked
+   * Re-arm the entries parked because the server lacked the resource or its
+   * parent, for the subjects `inDrive` accepts. A drive resync is what delivers
+   * a resource the server never received (a drive root, after switching a drive
+   * to a node), so once one has finished the same commit can succeed. Each entry
+   * is re-armed once: a resync that did not deliver it leaves it parked
    * until the next edit. Returns how many entries were re-armed.
    */
   rearmParentBlocked(inDrive: (subject: string) => boolean): number {
@@ -958,9 +1008,12 @@ export class LocalOutbox {
       if (
         !entry.blocked ||
         entry.rearmedAfterResync ||
-        !isMissingParentRefusal(
-          entry.lastAttemptError ?? '',
-          entry.lastAttemptCode,
+        !(
+          entry.serverLacks ||
+          isMissingParentRefusal(
+            entry.lastAttemptError ?? '',
+            entry.lastAttemptCode,
+          )
         ) ||
         !inDrive(entry.subject)
       ) {
@@ -970,6 +1023,8 @@ export class LocalOutbox {
       entry.blocked = false;
       entry.failures = 0;
       entry.rearmedAfterResync = true;
+      entry.rebasedAfterConflict = undefined;
+      entry.pendingDepsRefusals = undefined;
       rearmed++;
       this.changed(entry.subject);
     }
@@ -1738,6 +1793,7 @@ function toPersisted(e: OutboxEntry): PersistedEntry {
       : undefined,
     baseVersion: e.baseVersion,
     blockedNotified: e.blockedNotified ? true : undefined,
+    serverLacks: e.serverLacks ? true : undefined,
   };
 }
 
@@ -1794,6 +1850,7 @@ function parseEntry(p: unknown): OutboxEntry | undefined {
     baseVersion:
       typeof obj.baseVersion === 'string' ? obj.baseVersion : undefined,
     blockedNotified: obj.blockedNotified === true ? true : undefined,
+    serverLacks: obj.serverLacks === true ? true : undefined,
   };
 }
 

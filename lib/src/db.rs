@@ -49,6 +49,8 @@ pub fn chat_migration_drive_set(drives: Vec<String>) -> std::collections::HashSe
 // `PropVal` is half of `QueryFilter`'s public surface: without it a caller
 // outside this crate can read `filters` but cannot build one.
 pub use query_index::{drive_prefix_from_subject, query_id, PropVal, QueryFilter};
+#[cfg(test)]
+mod collection_perf_test;
 #[cfg(feature = "db-sled")]
 pub mod sled_store;
 #[cfg(test)]
@@ -1321,6 +1323,23 @@ impl Db {
             .unwrap_or_else(|_| Arc::new(crate::sync::policy::OpenPolicy))
     }
 
+    /// Whether `drive_subject` names `agent` itself in its `read`, `write` or
+    /// `append` rights. Granting the public a right names nobody.
+    fn is_named_on(&self, drive_subject: &str, agent: &crate::agents::ForAgent) -> bool {
+        let crate::agents::ForAgent::AgentSubject(agent) = agent else {
+            return false;
+        };
+        let agent = crate::hierarchy::normalize_agent(self, agent.as_str());
+        let Ok((_, propvals)) = self.get_propvals_canonical(drive_subject) else {
+            return false;
+        };
+        [urls::READ, urls::WRITE, urls::APPEND]
+            .iter()
+            .filter_map(|right| propvals.get(*right)?.to_subjects(None).ok())
+            .flatten()
+            .any(|named| crate::hierarchy::normalize_agent(self, &named) == agent)
+    }
+
     /// Record that the server asked a peer for `hash` while importing a
     /// `SYNC_PUSH` for `drive` (already admission-checked at that point).
     /// Consulted by the `BLOB_RESPONSE` handler (planning/unified-sync.md
@@ -1577,7 +1596,8 @@ impl Db {
     /// idle (`RedbStore::flush` returns early unless something was written)
     /// and blocks on fsync when not, hence a dedicated OS thread rather than
     /// a tokio task. It holds only a `Weak` to the store and exits once the
-    /// last `Db` clone is dropped.
+    /// last `Db` clone is dropped, or once the store refuses writes for good
+    /// ([`Self::write_failure`], which the host watches).
     #[cfg(not(target_arch = "wasm32"))]
     pub fn spawn_durable_flush(&self, interval: std::time::Duration) {
         let kv: std::sync::Weak<dyn KvStore> = Arc::downgrade(&self.kv);
@@ -1588,6 +1608,9 @@ impl Db {
                 let Some(kv) = kv.upgrade() else { break };
                 if let Err(e) = kv.flush() {
                     tracing::warn!("periodic durable flush failed: {e}");
+                }
+                if kv.write_failure().is_some() {
+                    break;
                 }
             })
             .expect("spawn durable-flush thread");
@@ -2855,7 +2878,8 @@ impl Db {
     pub fn list_drive_mappings(&self) -> AtomicResult<Vec<(String, String)>> {
         let mut out = Vec::new();
 
-        for (key, value) in self.kv.scan_prefix(Tree::DriveMapping, b"").flatten() {
+        for row in self.kv.scan_prefix(Tree::DriveMapping, b"") {
+            let (key, value) = row?;
             let (Ok(host), Ok(did)) = (std::str::from_utf8(&key), std::str::from_utf8(&value))
             else {
                 continue;
@@ -3011,11 +3035,11 @@ impl Db {
     ) -> AtomicResult<Vec<(String, Vec<ReplicationTarget>)>> {
         let mut out = Vec::new();
 
-        for (key, value) in self
+        for row in self
             .kv
             .scan_prefix(Tree::PluginMeta, REPLICATION_PREFIX.as_bytes())
-            .flatten()
         {
+            let (key, value) = row?;
             let Ok(key) = std::str::from_utf8(&key) else {
                 continue;
             };
@@ -3529,6 +3553,12 @@ impl Db {
     /// Flushes the current state to disk.
     pub fn flush(&self) -> AtomicResult<()> {
         self.kv.flush()
+    }
+
+    /// Why this store refuses all further writes until it is opened again, if
+    /// it does. A host that keeps running then only looks healthy.
+    pub fn write_failure(&self) -> Option<kv_store::WriteFailure> {
+        self.kv.write_failure()
     }
 
     /// Removes the DB and all content from disk.
@@ -4249,13 +4279,7 @@ impl Db {
     pub(crate) fn populate_watched_queries_cache(&self) -> AtomicResult<()> {
         let mut new_map: HashMap<String, DriveFilters> = HashMap::new();
         for entry in self.kv.iter_tree(crate::db::trees::Tree::WatchedQueries) {
-            let (k, _v) = match entry {
-                Ok(pair) => pair,
-                Err(e) => {
-                    tracing::warn!("populate_watched_queries_cache: skipping bad entry: {e}");
-                    continue;
-                }
-            };
+            let (k, _v) = entry?;
             let qf = match query_index::QueryFilter::from_bytes(&k) {
                 Ok(qf) => qf,
                 Err(e) => {
@@ -4476,11 +4500,12 @@ impl Db {
     pub(crate) async fn resolve_query_member(
         &self,
         subject: &Subject,
+        scoped_row: Option<Resource>,
         q: &Query,
         rights_cache: &std::sync::Mutex<RightsCache>,
         trash: Option<&std::sync::Mutex<crate::trash::TrashLookup<'_>>>,
     ) -> Option<Option<Resource>> {
-        let mut resource = match self.get_resource_shallow(subject) {
+        let mut resource = match scoped_row.map_or_else(|| self.get_resource_shallow(subject), Ok) {
             Ok(resource) => resource,
             Err(_) => {
                 // No materialized row — take the slow, complete path.
@@ -4599,13 +4624,14 @@ impl Db {
     pub(crate) async fn query_member_counts(
         &self,
         subject: &Subject,
+        scoped_row: Option<Resource>,
         q: &Query,
         rights_cache: &std::sync::Mutex<RightsCache>,
     ) -> bool {
         if q.for_agent == ForAgent::Sudo {
             return true;
         }
-        let Ok(resource) = self.get_resource_shallow(subject) else {
+        let Ok(resource) = scoped_row.map_or_else(|| self.get_resource_shallow(subject), Ok) else {
             return false;
         };
 
@@ -4647,24 +4673,6 @@ impl Db {
         )
     }
 
-    /// Whether `subject` belongs to the DID drive `root`, by the same rule
-    /// the indexed path uses (`filter_accepts_resource_drive`): a DID row's
-    /// `drive` stamp must name the root. A non-DID row, or one without a
-    /// stamp, is not excluded: a missing stamp is no proof of a leak, and read
-    /// rights still apply. The drive root itself is a member of its drive.
-    fn subject_in_drive(&self, subject: &Subject, root: &Subject) -> bool {
-        if !crate::identifiers::is_atomic_identifier(subject.as_str()) {
-            return true;
-        }
-        let Ok(resource) = self.get_resource_shallow(subject) else {
-            return true;
-        };
-        match resource.get_drive() {
-            Some(stamp) => stamp.pure_id() == root.pure_id(),
-            None => true,
-        }
-    }
-
     async fn query_basic(&self, q: &Query) -> AtomicResult<QueryResult> {
         let mut subjects: Vec<Subject> = vec![];
         let mut resources: Vec<Resource> = vec![];
@@ -4673,13 +4681,24 @@ impl Db {
         let rights_cache = std::sync::Mutex::new(RightsCache::default());
         let trash = crate::trash::filter_for_query(self, q).map(std::sync::Mutex::new);
         let base_domain = self.get_base_domain();
-        let drive_root = self.basic_query_drive_root(q);
+        let drive_root = self.basic_query_drive_root(q).map(|root| root.pure_id());
         // Position among the rows that passed the drive scope, for paging.
         let mut matched = 0;
 
-        let atoms = self.get_index_iterator_for_query(q);
+        // Counting stops at `count_limit` once the page is full; see
+        // `Query::count_limit`.
+        let mut count = query_index::CountLimit::new(q);
 
-        for atom_res in atoms {
+        let mut atoms = self.get_index_iterator_for_query(q).peekable();
+
+        loop {
+            if count.done(total_count, subjects.len()) {
+                count.stop_before(atoms.peek().is_some());
+                break;
+            }
+            let Some(atom_res) = atoms.next() else {
+                break;
+            };
             let atom = atom_res?;
             if !q.include_external && !self.hosts_subject(&atom.subject) {
                 continue;
@@ -4689,11 +4708,23 @@ impl Db {
                 continue;
             }
             let subject = Subject::from_raw(&identity, base_domain.as_deref());
-            if let Some(root) = &drive_root {
-                if !self.subject_in_drive(&subject, root) {
+            // Reuse the drive check's row for rights, counts and nested bodies.
+            // As on the indexed path, only a conflicting stamp excludes a DID.
+            let scoped_row = if let Some(root) = &drive_root {
+                let row = crate::identifiers::is_atomic_identifier(subject.as_str())
+                    .then(|| self.get_resource_shallow(&subject).ok())
+                    .flatten();
+                if row
+                    .as_ref()
+                    .and_then(Resource::get_drive)
+                    .is_some_and(|stamp| stamp.pure_id() != *root)
+                {
                     continue;
                 }
-            }
+                row
+            } else {
+                None
+            };
             let index = matched;
             matched += 1;
 
@@ -4703,7 +4734,14 @@ impl Db {
             let in_page =
                 q.offset <= index && (q.limit.is_none() || subjects.len() < q.limit.unwrap());
             if !in_page {
-                if self.query_member_counts(&subject, q, &rights_cache).await {
+                if count.reached(total_count) {
+                    // Before a deep page, with the limit already counted: this
+                    // row needs no rights check, but now the count is short.
+                    count.skip();
+                } else if self
+                    .query_member_counts(&subject, scoped_row, q, &rights_cache)
+                    .await
+                {
                     total_count += 1;
                 }
                 continue;
@@ -4721,7 +4759,7 @@ impl Db {
                 }
 
                 if let Some(body) = self
-                    .resolve_query_member(&subject, q, &rights_cache, trash.as_ref())
+                    .resolve_query_member(&subject, scoped_row, q, &rights_cache, trash.as_ref())
                     .await
                 {
                     // Members the agent can't resolve (auth-filtered,
@@ -4737,11 +4775,14 @@ impl Db {
             }
         }
 
+        let (total_count, count_is_lower_bound) = count.result(total_count);
+
         Ok(QueryResult {
             subjects,
             resources,
             aggregates: Vec::new(),
             count: total_count,
+            count_is_lower_bound,
         })
     }
 
@@ -4786,6 +4827,7 @@ impl Db {
             aggregation: None,
             expression_filters: Vec::new(),
             exclude_trashed: q.exclude_trashed,
+            count_limit: None,
         };
 
         let subjects = if requires_query_index(&scan) {
@@ -4908,6 +4950,7 @@ impl Db {
             resources,
             aggregates: Vec::new(),
             count,
+            count_is_lower_bound: false,
         })
     }
 
@@ -4953,9 +4996,11 @@ impl Db {
                 continue;
             };
 
-            let group = aggregation.group_by.as_ref().map(|grouping| {
-                crate::aggregate::group_key(&resource, grouping).unwrap_or_default()
-            });
+            let groups = aggregation
+                .group_by
+                .as_ref()
+                .map(|grouping| crate::aggregate::group_keys(&resource, grouping))
+                .unwrap_or_default();
 
             // A computed value stands in for a stored one: `Some(None)` means
             // "this row has nothing to contribute", which is exactly how a
@@ -5014,7 +5059,7 @@ impl Db {
 
                 accumulate(&mut totals[index]);
 
-                if let Some(group) = &group {
+                for group in &groups {
                     accumulate(per_group[index].entry(group.clone()).or_default());
                 }
             }
@@ -5078,7 +5123,9 @@ impl Db {
         if q.expression_filters.is_empty() && requires_query_index(q) {
             let q_filter = QueryFilter::try_from_query(q)?;
             if q_filter.is_watched(self) {
-                return Ok(query_sorted_indexed_page(self, q, &q_filter).await?.0);
+                return Ok(query_sorted_indexed_page(self, q, &q_filter)
+                    .await?
+                    .subjects);
             }
         }
         Ok(self.query(q).await?.subjects)
@@ -5086,8 +5133,7 @@ impl Db {
 
     async fn query_complex(&self, q: &Query) -> AtomicResult<QueryResult> {
         let q_filter = QueryFilter::try_from_query(q)?;
-        let (mut subjects, mut resources, mut total_count) =
-            query_sorted_indexed(self, q, &q_filter).await?;
+        let mut result = query_sorted_indexed(self, q, &q_filter).await?;
 
         // Rebuild whenever the filter is not watched, whatever the index
         // currently holds.
@@ -5182,15 +5228,10 @@ impl Db {
             self.apply_transaction(&mut transaction)?;
 
             // Query through the new indexes.
-            (subjects, resources, total_count) = query_sorted_indexed(self, q, &q_filter).await?;
+            result = query_sorted_indexed(self, q, &q_filter).await?;
         }
 
-        Ok(QueryResult {
-            subjects,
-            resources,
-            aggregates: Vec::new(),
-            count: total_count,
-        })
+        Ok(result)
     }
 
     #[instrument(skip_all)]
@@ -5421,145 +5462,21 @@ impl Db {
 // Drop is handled by SledStore's own Drop impl which flushes on drop.
 // No explicit Drop needed for Db since Arc<dyn KvStore> handles cleanup.
 
-#[cfg_attr(target_arch = "wasm32", async_trait(?Send))]
-#[cfg_attr(not(target_arch = "wasm32"), async_trait)]
-impl Storelike for Db {
-    fn normalize_subject(&self, subject: &Subject) -> Subject {
-        Subject::from_raw(subject.as_str(), self.get_base_domain().as_deref())
-    }
+/// What a compare-and-set asks of the stored resource; see
+/// [`Db::apply_commit_if`].
+pub type Precondition<'a> = dyn Fn(&mut Resource) -> AtomicResult<()> + Send + Sync + 'a;
 
-    fn sync_policy(&self) -> Arc<dyn crate::sync::policy::SyncPolicy> {
-        // The installed policy (managed) or the permissive default. Reads the
-        // field directly to avoid resolving against the inherent method of the
-        // same name.
-        self.sync_policy
-            .read()
-            .map(|guard| guard.clone())
-            .unwrap_or_else(|_| Arc::new(crate::sync::policy::OpenPolicy))
-    }
-
-    fn get_active_drive(&self) -> Option<String> {
-        self.get_active_drive()
-    }
-
-    fn set_active_drive(&self, drive: &str) -> AtomicResult<()> {
-        self.set_active_drive(drive)
-    }
-
-    fn clear_tombstone(&self, subject: &str) {
-        crate::sync::tombstones::clear_tombstone(self, subject)
-    }
-
-    fn destroyed_at(&self, subject: &str) -> Option<i64> {
-        crate::sync::tombstones::destroyed_at(self, subject)
-    }
-
-    fn clear_default_agent(&self) {
-        self.clear_default_agent()
-    }
-
-    /// Adds Atoms to the store.
-    /// Will replace existing Atoms that share Subject / Property combination.
-    /// Validates datatypes and required props presence.
-    #[instrument(skip_all)]
-    async fn add_atoms(&self, atoms: Vec<Atom>) -> AtomicResult<()> {
-        // Start with a nested HashMap, containing only strings.
-        let mut map: HashMap<Subject, Resource> = HashMap::new();
-        for atom in atoms {
-            match map.get_mut(&atom.subject) {
-                // Resource exists in map
-                Some(resource) => {
-                    resource
-                        .set_string(atom.property.clone(), &atom.value.to_string(), self)
-                        .await
-                        .map_err(|e| format!("Failed adding attom {}. {}", atom, e))?;
-                }
-                // Resource does not exist
-                None => {
-                    let mut resource = Resource::new(atom.subject.to_string());
-                    resource
-                        .set_string(atom.property.clone(), &atom.value.to_string(), self)
-                        .await
-                        .map_err(|e| format!("Failed adding attom {}. {}", atom, e))?;
-                    map.insert(atom.subject, resource);
-                }
-            }
-        }
-        for resource in map.values() {
-            self.add_resource(resource).await?
-        }
-        self.kv.flush()?;
-        Ok(())
-    }
-
-    /// Maps a host (domain/subdomain) to a Drive DID.
-    fn add_drive_mapping(&self, host: &str, drive_did: &Value) -> AtomicResult<()> {
-        self.add_drive_mapping(host, drive_did)
-    }
-
-    /// Removes the drive mapping for a given host.
-    fn remove_drive_mapping(&self, host: &str) -> AtomicResult<()> {
-        self.remove_drive_mapping(host)
-    }
-
-    /// Returns the base domain of the store, e.g. "https://atomicdata.dev".
-    fn get_base_domain(&self) -> Option<String> {
-        self.base_domain.clone()
-    }
-
-    fn set_base_url(&self, _url: &str) {
-        // Since Db is mostly immutable and cloned per-request in multi-tenant mode,
-        // setting base_url on the original instance might not be what's intended
-        // in all cases, but for CLI usage it is.
-        // However, we don't have a Mutex for base_domain in Db.
-        // Let's just say it's not supported for Db yet if it's not a clone.
-        // Actually, for CLI it's usually just initialized once.
-        tracing::warn!(
-            "set_base_url called on Db, but it is not supported to change it after initialization. Use clone_with_url instead."
-        );
-    }
-
-    #[instrument(skip_all)]
-    async fn add_resource_opts(
-        &self,
-        resource: &Resource,
-        check_required_props: bool,
-        update_index: bool,
-        overwrite_existing: bool,
-    ) -> AtomicResult<()> {
-        let _import_guard = if let Some((parent, id)) = crate::import_identity::identity(resource) {
-            let guard = self
-                .subject_locks
-                .lock(&crate::import_identity::lock_key(&parent, &id))
-                .await;
-            if let Some(found) = crate::import_identity::find_existing(self, &parent, &id).await? {
-                if Subject::from(found).pure_id() != resource.get_subject().pure_id() {
-                    return Err("Import identity already exists; preview again instead of creating a duplicate".into());
-                }
-            }
-            Some(guard)
-        } else {
-            None
-        };
-        self.persist_resource_projection(
-            resource,
-            check_required_props,
-            update_index,
-            overwrite_existing,
-            None,
-        )
-        .await
-    }
-
-    /// Apply a single signed Commit to the Db.
-    /// Creates, edits or destroys a resource.
-    /// Allows for control over which validations should be performed.
-    /// Returns the generated Commit, the old Resource and the new Resource.
+impl Db {
+    /// [`Storelike::apply_commit`], refused with the error of `holds` when it
+    /// does not accept the resource as it is stored. It is asked under the
+    /// subject's lock, so the answer still holds when the commit is applied.
+    /// Not asked about a resource that does not exist yet.
     #[tracing::instrument(skip_all)]
-    async fn apply_commit(
+    pub async fn apply_commit_if(
         &self,
         commit: Commit,
         opts: &CommitOpts,
+        holds: &Precondition<'_>,
     ) -> AtomicResult<CommitResponse> {
         // A validator or extender may itself write a resource. Give it a
         // normal store so only this explicit local commit enters the outbox.
@@ -5580,6 +5497,11 @@ impl Storelike for Db {
         // whole span is exclusive per subject. See `subject_lock` for why this is
         // a lock rather than a merge, and for the no-reentrancy invariant.
         let subject_guard = store.subject_locks.lock(&commit.subject.pure_id()).await;
+        // A compare-and-set: against what is stored now, which stays so until
+        // this commit is applied or refused.
+        if let Ok(mut stored) = store.get_resource(&commit.subject).await {
+            holds(&mut stored)?;
+        }
 
         // A signed destroy is durable (tombstone envelope, re-sent by bulk
         // sync). If this exact commit is already stored here and the subject
@@ -5871,6 +5793,7 @@ impl Storelike for Db {
                 if let Some(old) = &commit_response.resource_old {
                     if !removal_queued {
                         query_index::refile_sort_order_entries(store, old, new, &mut transaction)?;
+                        query_index::refile_drive_entries(store, old, new, &mut transaction)?;
                     }
                 }
                 crate::search::index_resource(store, new, &mut transaction)?;
@@ -6049,6 +5972,157 @@ impl Storelike for Db {
             }
         }
         Ok(commit_response)
+    }
+}
+
+#[cfg_attr(target_arch = "wasm32", async_trait(?Send))]
+#[cfg_attr(not(target_arch = "wasm32"), async_trait)]
+impl Storelike for Db {
+    fn normalize_subject(&self, subject: &Subject) -> Subject {
+        Subject::from_raw(subject.as_str(), self.get_base_domain().as_deref())
+    }
+
+    fn sync_policy(&self) -> Arc<dyn crate::sync::policy::SyncPolicy> {
+        // The installed policy (managed) or the permissive default. Reads the
+        // field directly to avoid resolving against the inherent method of the
+        // same name.
+        self.sync_policy
+            .read()
+            .map(|guard| guard.clone())
+            .unwrap_or_else(|_| Arc::new(crate::sync::policy::OpenPolicy))
+    }
+
+    fn may_enroll_drive(&self, drive_subject: &str, agent: &crate::agents::ForAgent) -> bool {
+        let policy = self.sync_policy();
+        policy.may_enroll_drive(drive_subject, agent)
+            || policy
+                .member_drive()
+                .is_some_and(|members| self.is_named_on(members, agent))
+    }
+
+    fn get_active_drive(&self) -> Option<String> {
+        self.get_active_drive()
+    }
+
+    fn set_active_drive(&self, drive: &str) -> AtomicResult<()> {
+        self.set_active_drive(drive)
+    }
+
+    fn clear_tombstone(&self, subject: &str) {
+        crate::sync::tombstones::clear_tombstone(self, subject)
+    }
+
+    fn destroyed_at(&self, subject: &str) -> Option<i64> {
+        crate::sync::tombstones::destroyed_at(self, subject)
+    }
+
+    fn clear_default_agent(&self) {
+        self.clear_default_agent()
+    }
+
+    /// Adds Atoms to the store.
+    /// Will replace existing Atoms that share Subject / Property combination.
+    /// Validates datatypes and required props presence.
+    #[instrument(skip_all)]
+    async fn add_atoms(&self, atoms: Vec<Atom>) -> AtomicResult<()> {
+        // Start with a nested HashMap, containing only strings.
+        let mut map: HashMap<Subject, Resource> = HashMap::new();
+        for atom in atoms {
+            match map.get_mut(&atom.subject) {
+                // Resource exists in map
+                Some(resource) => {
+                    resource
+                        .set_string(atom.property.clone(), &atom.value.to_string(), self)
+                        .await
+                        .map_err(|e| format!("Failed adding attom {}. {}", atom, e))?;
+                }
+                // Resource does not exist
+                None => {
+                    let mut resource = Resource::new(atom.subject.to_string());
+                    resource
+                        .set_string(atom.property.clone(), &atom.value.to_string(), self)
+                        .await
+                        .map_err(|e| format!("Failed adding attom {}. {}", atom, e))?;
+                    map.insert(atom.subject, resource);
+                }
+            }
+        }
+        for resource in map.values() {
+            self.add_resource(resource).await?
+        }
+        self.kv.flush()?;
+        Ok(())
+    }
+
+    /// Maps a host (domain/subdomain) to a Drive DID.
+    fn add_drive_mapping(&self, host: &str, drive_did: &Value) -> AtomicResult<()> {
+        self.add_drive_mapping(host, drive_did)
+    }
+
+    /// Removes the drive mapping for a given host.
+    fn remove_drive_mapping(&self, host: &str) -> AtomicResult<()> {
+        self.remove_drive_mapping(host)
+    }
+
+    /// Returns the base domain of the store, e.g. "https://atomicdata.dev".
+    fn get_base_domain(&self) -> Option<String> {
+        self.base_domain.clone()
+    }
+
+    fn set_base_url(&self, _url: &str) {
+        // Since Db is mostly immutable and cloned per-request in multi-tenant mode,
+        // setting base_url on the original instance might not be what's intended
+        // in all cases, but for CLI usage it is.
+        // However, we don't have a Mutex for base_domain in Db.
+        // Let's just say it's not supported for Db yet if it's not a clone.
+        // Actually, for CLI it's usually just initialized once.
+        tracing::warn!(
+            "set_base_url called on Db, but it is not supported to change it after initialization. Use clone_with_url instead."
+        );
+    }
+
+    #[instrument(skip_all)]
+    async fn add_resource_opts(
+        &self,
+        resource: &Resource,
+        check_required_props: bool,
+        update_index: bool,
+        overwrite_existing: bool,
+    ) -> AtomicResult<()> {
+        let _import_guard = if let Some((parent, id)) = crate::import_identity::identity(resource) {
+            let guard = self
+                .subject_locks
+                .lock(&crate::import_identity::lock_key(&parent, &id))
+                .await;
+            if let Some(found) = crate::import_identity::find_existing(self, &parent, &id).await? {
+                if Subject::from(found).pure_id() != resource.get_subject().pure_id() {
+                    return Err("Import identity already exists; preview again instead of creating a duplicate".into());
+                }
+            }
+            Some(guard)
+        } else {
+            None
+        };
+        self.persist_resource_projection(
+            resource,
+            check_required_props,
+            update_index,
+            overwrite_existing,
+            None,
+        )
+        .await
+    }
+
+    /// Apply a single signed Commit to the Db.
+    /// Creates, edits or destroys a resource.
+    /// Allows for control over which validations should be performed.
+    /// Returns the generated Commit, the old Resource and the new Resource.
+    async fn apply_commit(
+        &self,
+        commit: Commit,
+        opts: &CommitOpts,
+    ) -> AtomicResult<CommitResponse> {
+        self.apply_commit_if(commit, opts, &|_| Ok(())).await
     }
 
     fn get_default_agent(&self) -> AtomicResult<crate::agents::Agent> {
@@ -6231,14 +6305,8 @@ impl Storelike for Db {
                         resolved_url
                     )));
                 }
-
-                return self
-                    .handle_not_found(
-                        &resolved_url,
-                        format!("Resource {} not found locally", resolved_url).into(),
-                        self.get_default_agent().ok().as_ref(),
-                    )
-                    .await;
+                // Any other URL is judged below by its host. Its path is the
+                // caller's choice and must not pick a different fetch.
             }
 
             // Only attempt a network fetch for external subjects.
@@ -7250,6 +7318,19 @@ mod remote_not_found_tests {
             }
         });
         (url, hits)
+    }
+
+    /// The path of a URL on another host never decides how it is fetched.
+    #[tokio::test]
+    async fn an_identifier_like_path_goes_through_the_address_guard() {
+        let db = Db::init_temp("identifier_path_guard").await.unwrap();
+        let (server, hits) = serve("200 OK");
+
+        for path in ["x", "atomic:x", "did:ad:x", "did", "resource?subject=x"] {
+            let url = format!("{server}/{path}");
+            assert!(db.get_resource(&url.as_str().into()).await.is_err());
+            assert_eq!(hits.load(Ordering::SeqCst), 0, "{url} was requested");
+        }
     }
 
     #[tokio::test]

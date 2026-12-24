@@ -6,6 +6,7 @@ import {
   formatAggregateValue,
   formatGroupKey,
   isGroupableProperty,
+  outcomesAt,
   parseAggregates,
   propertiesForFunction,
   toAggregation,
@@ -127,7 +128,79 @@ describe('toAggregation', () => {
             vars: { start: START.subject, end: 'https://example.com/end' },
           },
         },
+        {
+          id: '__ahead:sum-duration-0',
+          function: 'sum',
+          expression: {
+            kind: 'formula',
+            formula: 'coalesce(end, (now() + 60000)) - start',
+            vars: { start: START.subject, end: 'https://example.com/end' },
+          },
+        },
       ]);
+    });
+
+    describe('while a timer runs', () => {
+      const END = 'https://example.com/end';
+      const T0 = Math.floor(Date.now() / 60_000) * 60_000;
+      const SECOND = 1000;
+      /** One entry of 5 seconds, and one started 13 seconds after the total was
+       *  last read: a fresh timer, before the whole minute of the query. */
+      const rows = [
+        { [START.subject]: T0 - 60 * SECOND, [END]: T0 - 55 * SECOND },
+        { [START.subject]: T0 + 13 * SECOND },
+      ].map(row => (prop: string) => (row as Record<string, JSONValue>)[prop]);
+
+      const totalAt = (fn: 'sum' | 'avg' | 'min' | 'max', now: number) => {
+        const aggregation = toAggregation(
+          [{ ...sumDuration, function: fn }],
+          undefined,
+          'day',
+          [duration],
+          T0,
+        )!;
+        const outcomes = outcomesAt(aggregateRows(rows, aggregation), now);
+
+        expect(outcomes).toHaveLength(1);
+
+        return outcomes[0].value;
+      };
+
+      it('does not drop when it starts, and follows the clock from there', () => {
+        const start = T0 + 13 * SECOND;
+
+        expect(totalAt('sum', start)).toBe(5 * SECOND);
+        expect(totalAt('sum', start + SECOND)).toBe(6 * SECOND);
+        expect(totalAt('sum', start + 90 * SECOND)).toBe(95 * SECOND);
+        expect(totalAt('avg', start + 15 * SECOND)).toBe(10 * SECOND);
+      });
+
+      it('keeps the longest and shortest right as the timer passes them', () => {
+        const start = T0 + 13 * SECOND;
+
+        expect(totalAt('max', start + 2 * SECOND)).toBe(5 * SECOND);
+        expect(totalAt('max', start + 20 * SECOND)).toBe(20 * SECOND);
+        expect(totalAt('min', start + 2 * SECOND)).toBe(2 * SECOND);
+        expect(totalAt('min', start + 20 * SECOND)).toBe(5 * SECOND);
+      });
+
+      it('moves each group of a breakdown by its own running rows', () => {
+        const aggregation = toAggregation(
+          [sumDuration],
+          END,
+          'exact',
+          [duration],
+          T0,
+        )!;
+        const [sum] = outcomesAt(
+          aggregateRows(rows, aggregation),
+          T0 + 20 * SECOND,
+        );
+
+        expect(sum.groups?.map(group => group.value)).toEqual(
+          expect.arrayContaining([5 * SECOND, 7 * SECOND]),
+        );
+      });
     });
 
     it('measures a live value against a whole minute, not this instant', () => {
@@ -309,15 +382,15 @@ describe('aggregateRows', () => {
     expect(count.value).toBe(0);
   });
 
-  it('breaks down by the first tag, and by month', () => {
+  it('breaks down by every tag, and by month', () => {
     const [byTag] = aggregateRows(rows, {
       aggregates: [{ property: Q, function: 'sum' }],
       group_by: { property: TAG },
     });
 
     expect(byTag.groups).toEqual([
+      { key: 'a', value: 5, count: 2 },
       { key: 'b', value: 3, count: 1 },
-      { key: 'a', value: 2, count: 1 },
     ]);
 
     const [byMonth] = aggregateRows(rows, {
@@ -330,6 +403,21 @@ describe('aggregateRows', () => {
       { key: '2026-08', value: 1, count: 1 },
     ]);
   });
+});
+
+it('counts a row once under each value it lists, and an empty list under none', () => {
+  const TAG = 'https://example.com/property/tag';
+  const [count] = aggregateRows(
+    [['a', 'b'], ['b', 'b'], [], undefined].map(tags => () => tags),
+    { aggregates: [{ function: 'count' }], group_by: { property: TAG } },
+  );
+
+  expect(count.value).toBe(4);
+  expect(count.groups).toEqual([
+    { key: '', value: 2, count: 2 },
+    { key: 'b', value: 2, count: 2 },
+    { key: 'a', value: 1, count: 1 },
+  ]);
 });
 
 describe('formatAggregateValue for an empty answer', () => {

@@ -3,18 +3,20 @@ import {
   CollectionBuilder,
   StoreEvents,
   useStore,
-  type AggregateOutcome,
   type Aggregation,
   type ExpressionFilter,
   type PropVal,
   type Resource,
   isCommitSubject,
 } from '@tomic/react';
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
+import { outcomesAt, type TimedOutcome } from './tableAggregates.js';
+import { NOW_QUANTUM_MS, quantizedNow } from './tableFiltering.js';
+import { useNow } from './useDerivedColumns.js';
 
 /** How long to wait after the last edit before re-reading the totals. */
 const REFRESH_DEBOUNCE_MS = 500;
-const NO_OUTCOMES: AggregateOutcome[] = [];
+const NO_OUTCOMES: TimedOutcome[] = [];
 
 /**
  * The longest a pending re-read may be pushed back by further triggers. A
@@ -46,16 +48,21 @@ export function useTableAggregates(opts: {
   server?: string;
   /** Undefined when the view asks for no totals — then nothing is fetched. */
   aggregation: Aggregation | undefined;
-}): AggregateOutcome[] {
+}): TimedOutcome[] {
   const store = useStore();
   const [result, setResult] = useState<{
     key: string;
-    outcomes: AggregateOutcome[];
+    outcomes: TimedOutcome[];
   }>();
 
   // Serialized deps: these are rebuilt every render, and the fetch must only
   // re-run when the question actually changed.
-  const aggregationKey = JSON.stringify(opts.aggregation ?? null);
+  // `now_ms` only says that the answer depends on the clock: each read fills in
+  // its own instant, so a new minute doesn't blank the totals.
+  const live = opts.aggregation?.now_ms !== undefined;
+  const aggregationKey = JSON.stringify(
+    opts.aggregation ? { ...opts.aggregation, now_ms: undefined } : null,
+  );
   const filtersKey = JSON.stringify(opts.filters ?? []);
   const expressionFiltersKey = JSON.stringify(opts.expressionFilters ?? []);
   const { property, value, drive, server } = opts;
@@ -65,6 +72,7 @@ export function useTableAggregates(opts: {
     filtersKey,
     expressionFiltersKey,
     aggregationKey,
+    live,
     drive,
     server,
   ]);
@@ -90,7 +98,10 @@ export function useTableAggregates(opts: {
       // One member is enough — the rows come from the grid's own query. The
       // totals cover every matching row regardless of this page size.
       builder.setPageSize(1);
-      builder.setAggregation(aggregation);
+      const asOf = live ? quantizedNow() : undefined;
+      builder.setAggregation(
+        live ? { ...aggregation, now_ms: asOf } : aggregation,
+      );
 
       if (drive) {
         builder.setDrive(drive);
@@ -99,7 +110,10 @@ export function useTableAggregates(opts: {
       const collection = await builder.buildAndFetch();
 
       if (!cancelled) {
-        setResult({ key, outcomes: collection.aggregates });
+        setResult({
+          key,
+          outcomes: collection.aggregates.map(o => ({ ...o, asOf })),
+        });
       }
     };
 
@@ -151,6 +165,9 @@ export function useTableAggregates(opts: {
     });
     const offRemoved = store.on(StoreEvents.ResourceRemoved, refresh);
 
+    // A minute is as far ahead as a live total is known (`outcomesAt`).
+    const reread = live ? setInterval(runRead, NOW_QUANTUM_MS) : undefined;
+
     // ...but a member can also change WITHOUT a local save: a live push from
     // another client, or the drive re-sync repairing a stale local-db copy
     // after a reload. Those only fire `ResourceUpdated` — the same signal that
@@ -195,6 +212,7 @@ export function useTableAggregates(opts: {
     return () => {
       cancelled = true;
       clearTimeout(timer);
+      clearInterval(reread);
       offSaved();
       offRemoved();
       offUpdated();
@@ -206,10 +224,27 @@ export function useTableAggregates(opts: {
     filtersKey,
     expressionFiltersKey,
     aggregationKey,
+    live,
     drive,
     server,
     key,
   ]);
 
   return result?.key === key ? result.outcomes : NO_OUTCOMES;
+}
+
+/**
+ * The outcomes as of this second, on the tick the live cells use. Ticks only
+ * while a total moves, and asks the store nothing.
+ */
+export function useLiveOutcomes(outcomes: TimedOutcome[]): TimedOutcome[] {
+  const moving = useMemo(
+    () =>
+      JSON.stringify(outcomesAt(outcomes, 0)) !==
+      JSON.stringify(outcomesAt(outcomes, Number.MAX_SAFE_INTEGER)),
+    [outcomes],
+  );
+  const now = useNow(moving);
+
+  return useMemo(() => outcomesAt(outcomes, now), [outcomes, now]);
 }

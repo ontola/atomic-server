@@ -322,6 +322,7 @@ impl Storelike for Store {
         Ok(QueryResult {
             aggregates: Vec::new(),
             count: atoms.len(),
+            count_is_lower_bound: false,
             subjects,
             resources,
         })

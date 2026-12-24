@@ -1,6 +1,7 @@
 import 'package:atomic_sync_ui/atomic_sync_ui.dart'
     show ErrorText, AtomicSpinner;
 import 'dart:async';
+import 'dart:convert';
 import 'dart:math' as math;
 
 import 'package:atomic_sync_ui/atomic_sync_ui.dart'
@@ -874,8 +875,22 @@ class _ChatsScreenState extends State<ChatsScreen> {
         (_) => ResourceView(
             api: widget.api,
             drive: _drive,
-            path: panelPagePath(page, _drive, query)));
+            path: panelPagePath(page, _drive, query),
+            call: _pageCall));
     if (mounted) _reload();
+  }
+
+  /// The calls of a section's page. `taskDrives` is what My tasks looks
+  /// through on "all drives", the open one first: "New task" writes there.
+  Future<String> _pageCall(String method, String args) async {
+    if (method != 'taskDrives') return widget.api.embedCall(method, args);
+    final drive = _drive;
+    final drives = await _drives.catchError((_) => _driveList);
+    return jsonEncode([
+      if (drive.isNotEmpty) drive,
+      for (final d in drives)
+        if (d.subject.isNotEmpty && d.subject != drive) d.subject,
+    ]);
   }
 
   Widget? _driveStatus(AsyncSnapshot<List<DriveInfo>> snapshot) {

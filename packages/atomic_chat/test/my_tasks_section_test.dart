@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 
 import 'package:atomic_chat/atomic_chat.dart';
 import 'package:flutter/material.dart';
@@ -55,7 +56,11 @@ class TasksApi extends FakeApi {
   List<TaskItem> tasks;
   final List<(String, bool)> done = [];
   Completer<void>? saving;
-  TasksApi(this.tasks, {this.timer, this.hasTable = true});
+  TasksApi(this.tasks, {this.timer, this.hasTable = true})
+      : super(driveList: const [
+          (subject: 'did:ad:shared', name: 'Team', emoji: null, picture: null),
+          (subject: 'did:ad:drive', name: 'Home', emoji: null, picture: null),
+        ]);
 
   TaskTimer? timer;
 
@@ -179,6 +184,9 @@ void main() {
       await tester.pumpAndSettle();
       expect(_controller(tester).topKind, ShellPage.listOf('tasks'));
       expect(_path(tester), '/app/my-tasks?drive=did%3Aad%3Adrive');
+      final page = tester.widget<ResourceView>(find.byType(ResourceView));
+      expect(jsonDecode(await page.call!('taskDrives', '[]')),
+          ['did:ad:drive', 'did:ad:shared']);
       await _done(tester);
     });
 
@@ -457,6 +465,24 @@ void main() {
       await tester.tap(showAll);
       await tester.pumpAndSettle();
       expect(_controller(tester).topKind, ShellPage.listOf('tasks'));
+      await _done(tester);
+    });
+
+    testWidgets('returning from the web editor refreshes the native preview',
+        (tester) async {
+      HomeLayout.fresh = HomeLayout.closed.openOnly(HomeSection.tasks);
+      final api = TasksApi([task('a'), task('b')]);
+      await tester.pumpWidget(_shell(api));
+      await tester.pumpAndSettle();
+      expect(find.text('Task a'), findsOneWidget);
+      _controller(tester).openHomeSection(HomeSection.tasks);
+      await tester.pumpAndSettle();
+      expect(_controller(tester).topKind, ShellPage.listOf('tasks'));
+      api.tasks = [task('b'), task('c')];
+      _controller(tester).goHome();
+      await tester.pumpAndSettle();
+      expect(find.text('Task a'), findsNothing);
+      expect(find.text('Task c'), findsOneWidget);
       await _done(tester);
     });
 

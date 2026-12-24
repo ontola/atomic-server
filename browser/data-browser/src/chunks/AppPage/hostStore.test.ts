@@ -428,6 +428,293 @@ describe('writing as the app', () => {
   });
 });
 
+describe('a document body as Markdown', () => {
+  it('asks the node to replace the body as the app, then re-reads it', async () => {
+    const fetchResourceFromServer = vi.fn(async () => undefined);
+    const store = {
+      ...fakeStore({ 'did:ad:page': APP }),
+      fetchResourceFromServer,
+    } as unknown as Store;
+
+    const result = await handleRequest(
+      store,
+      APP,
+      DRIVE,
+      req('setMarkdown', { subject: 'did:ad:page', markdown: '# Hi' }),
+    );
+
+    expect(result).toEqual({ subject: 'did:ad:page' });
+    expect(fetch).toHaveBeenCalledExactlyOnceWith(
+      'https://node.test/app-write',
+      expect.objectContaining({ method: 'POST' }),
+    );
+    expect(sent).toEqual([
+      {
+        drive: DRIVE,
+        app: APP,
+        op: 'setMarkdown',
+        subject: 'did:ad:page',
+        markdown: '# Hi',
+      },
+    ]);
+    expect(fetchResourceFromServer).toHaveBeenCalledWith('did:ad:page', {
+      forceOverride: true,
+    });
+  });
+
+  it('refuses a body outside the app, or one that is not text, before anything leaves', async () => {
+    const store = fakeStore({ 'did:ad:theirs': DRIVE, 'did:ad:page': APP });
+
+    await expect(
+      handleRequest(
+        store,
+        APP,
+        DRIVE,
+        req('setMarkdown', { subject: 'did:ad:theirs', markdown: 'x' }),
+      ),
+    ).rejects.toThrow('only write its own data');
+    await expect(
+      handleRequest(
+        store,
+        APP,
+        DRIVE,
+        req('setMarkdown', { subject: 'did:ad:page', markdown: { a: 1 } }),
+      ),
+    ).rejects.toThrow('markdown is required');
+    await expect(
+      handleRequest(store, APP, DRIVE, req('setMarkdown', { markdown: 'x' })),
+    ).rejects.toThrow('subject is required');
+    expect(sent).toEqual([]);
+  });
+
+  it('reads the body from the node, signed by the person', async () => {
+    vi.mocked(fetch).mockImplementation((async (
+      url: string,
+      init: RequestInit,
+    ) => {
+      sent.push({ url, ...JSON.parse(init.body as string) });
+
+      return {
+        ok: true,
+        json: async () => ({ markdown: '# Hi\n\ntext' }),
+        text: async () => '',
+      } as unknown as Response;
+    }) as never);
+
+    expect(
+      await handleRequest(
+        fakeStore(),
+        APP,
+        DRIVE,
+        req('getMarkdown', { subject: 'did:ad:anywhere-readable' }),
+      ),
+    ).toBe('# Hi\n\ntext');
+    expect(sent).toEqual([
+      {
+        url: 'https://node.test/app-document-markdown',
+        subject: 'did:ad:anywhere-readable',
+      },
+    ]);
+    expect(signRequest).toHaveBeenLastCalledWith(
+      'https://node.test/app-document-markdown',
+      expect.anything(),
+      {},
+      { method: 'POST', body: '{"subject":"did:ad:anywhere-readable"}' },
+    );
+  });
+
+  it('reads a body with its version, and writes only over that version', async () => {
+    const store = {
+      ...fakeStore({ 'did:ad:page': APP }),
+      fetchResourceFromServer: vi.fn(async () => undefined),
+    } as unknown as Store;
+    let status = 200;
+
+    vi.mocked(fetch).mockImplementation((async (
+      _url: string,
+      init: RequestInit,
+    ) => {
+      sent.push(JSON.parse(init.body as string));
+
+      return {
+        ok: status === 200,
+        status,
+        json: async () => ({ markdown: 'text', version: 'v1' }),
+        text: async () => 'edited since it was read',
+      } as unknown as Response;
+    }) as never);
+
+    expect(
+      await handleRequest(
+        store,
+        APP,
+        DRIVE,
+        req('readMarkdown', { subject: 'did:ad:page' }),
+      ),
+    ).toEqual({ markdown: 'text', version: 'v1' });
+
+    const write = req('setMarkdown', {
+      subject: 'did:ad:page',
+      markdown: 'new',
+      ifVersion: 'v1',
+    });
+
+    await handleRequest(store, APP, DRIVE, write);
+    expect(sent.at(-1)).toMatchObject({ op: 'setMarkdown', ifVersion: 'v1' });
+
+    // The node says the body moved on: the app gets a code it can act on.
+    status = 409;
+    await expect(handleRequest(store, APP, DRIVE, write)).rejects.toMatchObject(
+      { code: 'conflict' },
+    );
+  });
+
+  it('does not read the body of something this person cannot read', async () => {
+    const store = {
+      ...fakeStore(),
+      getResource: async (subject: string) => ({
+        subject,
+        error: new Error('Unauthorized'),
+      }),
+    } as unknown as Store;
+
+    await expect(
+      handleRequest(store, APP, DRIVE, req('getMarkdown', { subject: 'x' })),
+    ).rejects.toThrow('Unauthorized');
+    expect(sent).toEqual([]);
+  });
+
+  it.each(['getMarkdown', 'setMarkdown'])(
+    'says a drive without a node cannot do %s, rather than guessing',
+    async op => {
+      const store = {
+        ...fakeStore({ 'did:ad:page': APP }),
+        isUnhostedDrive: () => true,
+      } as unknown as Store;
+
+      await expect(
+        handleRequest(
+          store,
+          APP,
+          DRIVE,
+          req(op, { subject: 'did:ad:page', markdown: 'x' }),
+        ),
+      ).rejects.toMatchObject({ code: 'unsupported' });
+      expect(sent).toEqual([]);
+    },
+  );
+});
+
+describe('importing a file from a URL', () => {
+  it('has the node download it into the app, and answers the new File', async () => {
+    const fetchResourceFromServer = vi.fn(async () => undefined);
+    const store = {
+      ...fakeStore(),
+      fetchResourceFromServer,
+    } as unknown as Store;
+
+    expect(
+      await handleRequest(
+        store,
+        APP,
+        DRIVE,
+        req('importFile', {
+          url: 'https://files.example/a%20b.png?sig=1',
+          filename: 'a b.png',
+          mimeType: 'image/png',
+        }),
+      ),
+    ).toEqual({ subject: 'did:ad:written' });
+    expect(sent).toEqual([
+      {
+        drive: DRIVE,
+        app: APP,
+        op: 'importFile',
+        parent: APP,
+        url: 'https://files.example/a%20b.png?sig=1',
+        filename: 'a b.png',
+        mimeType: 'image/png',
+      },
+    ]);
+    // Only the node fetched; this page asked the node and nothing else.
+    expect(fetch).toHaveBeenCalledExactlyOnceWith(
+      'https://node.test/app-write',
+      expect.anything(),
+    );
+    expect(fetchResourceFromServer).toHaveBeenCalledWith('did:ad:written', {
+      forceOverride: true,
+    });
+  });
+
+  it('puts it under a parent the app may write, and nowhere else', async () => {
+    const store = fakeStore({ 'did:ad:mine': APP, 'did:ad:theirs': DRIVE });
+
+    await handleRequest(
+      store,
+      APP,
+      DRIVE,
+      req('importFile', { url: 'https://e.example/x', parent: 'did:ad:mine' }),
+    );
+    expect(sent[0]).toMatchObject({ op: 'importFile', parent: 'did:ad:mine' });
+
+    await expect(
+      handleRequest(
+        store,
+        APP,
+        DRIVE,
+        req('importFile', {
+          url: 'https://e.example/x',
+          parent: 'did:ad:theirs',
+        }),
+      ),
+    ).rejects.toThrow('only write its own data');
+    expect(sent).toHaveLength(1);
+  });
+
+  it('refuses anything but a plain https URL before asking the node', async () => {
+    for (const url of [
+      'http://e.example/x.png',
+      'file:///etc/passwd',
+      'https://user:pass@e.example/x.png',
+      'javascript:alert(1)',
+      'not a url',
+      undefined,
+      { href: 'https://e.example' },
+    ]) {
+      await expect(
+        handleRequest(fakeStore(), APP, DRIVE, req('importFile', { url })),
+      ).rejects.toThrow('Only a public https URL can be imported');
+    }
+
+    await expect(
+      handleRequest(
+        fakeStore(),
+        APP,
+        DRIVE,
+        req('importFile', { url: 'https://e.example/x', filename: 7 }),
+      ),
+    ).rejects.toThrow('filename is a short text');
+    expect(sent).toEqual([]);
+  });
+
+  it('says a drive without a node cannot import', async () => {
+    const store = {
+      ...fakeStore(),
+      isUnhostedDrive: () => true,
+    } as unknown as Store;
+
+    await expect(
+      handleRequest(
+        store,
+        APP,
+        DRIVE,
+        req('importFile', { url: 'https://e.example/x' }),
+      ),
+    ).rejects.toMatchObject({ code: 'unsupported' });
+    expect(sent).toEqual([]);
+  });
+});
+
 describe('isHostRequest', () => {
   it('ignores messages that are not ours', () => {
     expect(isHostRequest({ type: '__atomic_plugin_ready' })).toBe(false);

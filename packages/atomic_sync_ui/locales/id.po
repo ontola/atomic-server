@@ -218,7 +218,26 @@ msgid "That code expired. Start again."
 msgstr ""
 
 #: ../lib/src/account/link_dialog.dart
+msgid "This is not a whole secret key. Copy it again and paste it here."
+msgstr ""
+
+#: ../lib/src/account/link_dialog.dart
+#: ../lib/src/user_panel.dart
+msgid "Secret key"
+msgstr ""
+
+#: ../lib/src/account/link_dialog.dart
+#: ../lib/src/user_panel.dart
+msgid "Sign in"
+msgstr "Masuk"
+
+#: ../lib/src/account/link_dialog.dart
 msgid "Too many attempts. Wait a minute, then try again."
+msgstr ""
+
+#: ../lib/src/account/link_dialog.dart
+#: ../lib/src/user_panel.dart
+msgid "Sign in with a secret key"
 msgstr ""
 
 #: ../lib/src/account/link_dialog.dart
@@ -645,10 +664,6 @@ msgid "Could not switch drive"
 msgstr ""
 
 #: ../lib/src/user_panel.dart
-msgid "Secret key"
-msgstr ""
-
-#: ../lib/src/user_panel.dart
 msgid "Could not copy the secret key"
 msgstr ""
 
@@ -753,16 +768,8 @@ msgid "Linked to {provider}"
 msgstr ""
 
 #: ../lib/src/user_panel.dart
-msgid "Sign in with a secret key"
-msgstr ""
-
-#: ../lib/src/user_panel.dart
 msgid "What you made on this device is added to it."
 msgstr ""
-
-#: ../lib/src/user_panel.dart
-msgid "Sign in"
-msgstr "Masuk"
 
 #: ../lib/src/user_panel.dart
 msgid "No drive"

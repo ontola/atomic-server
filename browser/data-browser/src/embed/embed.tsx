@@ -78,6 +78,7 @@ import { constructURL } from '../helpers/navigation';
 import { paths } from '../routes/paths';
 import { goToFirstEntry } from './resetHistory';
 import { actionPages, driveOfPath } from './actionPages';
+import { readTaskDrives, TaskDrivesContext } from './taskDrives';
 import { styled } from 'styled-components';
 import {
   createFlutterHost,
@@ -256,7 +257,11 @@ const channel: NativeChannel =
 // Only the app can open its own screens; the mock host answers nothing to that.
 setActionsHost(window.atomicHost || window.AtomicFlutter ? channel : undefined);
 
-const { store, db } = await createEmbedStore(channel);
+const initialPath = startParams.get('path');
+const [{ store, db }, taskDrives] = await Promise.all([
+  createEmbedStore(channel),
+  readTaskDrives(channel, initialPath),
+]);
 
 if (startDrive) store.setDrive(startDrive);
 
@@ -583,6 +588,13 @@ const actionRoutes = actionPages.map(([path, source]) =>
     path: path as string,
     validateSearch: source.options.validateSearch,
     component: source.options.component,
+    // Opening a task adopts its own drive. Back must restore the phone's
+    // selection before a new task can be created from the list.
+    onEnter: () => {
+      if (path === paths.myTasks && taskDrives) {
+        setLocalStorageValue('drive', taskDrives[0] ?? '');
+      }
+    },
   }),
 );
 
@@ -609,7 +621,7 @@ try {
 const history = createMemoryHistory({
   initialEntries: [
     // The app opens a page of its own (notifications, settings) with `path`.
-    startParams.get('path') ??
+    initialPath ??
       constructURL(
         paths.show,
         shown(startParams.get('subject') ?? '', startTask, startShare),
@@ -739,7 +751,9 @@ function start() {
   createRoot(document.getElementById('root')!).render(
     <StrictMode>
       <StoreContext.Provider value={store}>
-        <RouterProvider router={router} />
+        <TaskDrivesContext.Provider value={taskDrives}>
+          <RouterProvider router={router} />
+        </TaskDrivesContext.Provider>
       </StoreContext.Provider>
     </StrictMode>,
   );

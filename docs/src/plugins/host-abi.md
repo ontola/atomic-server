@@ -294,6 +294,52 @@ Values cross as `{tag, val}` (the WIT variant case: `string`, `integer`, `link`,
 A run plugin lists `uses` in its manifest like an app does. Its calls are limited to `read` exports, as for a frame. `store.apply` is `needs-approval`: a run plugin proposes writes by returning intents, which the host plans and applies after review. `subscribe`, `undo`, `search` and `events` are `unsupported`.
 `ctx.http`, `ctx.read` and `ctx.query` keep their shapes and are shims over `net.fetch` (which also takes the URL form `{method, url, headers, body}` there), `store.get` and `store.query`; `ctx.integration` is unchanged.
 
+## Background runs
+
+A view-only package can also work with nobody's tab open. Its `ui.js` exports `run(ctx)` next to `view`, and its `plugin.json` declares the work:
+
+```json
+"background": {
+  "intervalSeconds": 300,
+  "reason": "It keeps the tables in sync while nobody has the page open.",
+  "proxy": {
+    "writeReason": "It sends your edits to the service."
+  }
+}
+```
+
+The server validates the field when the package is published. A server that does not know it ignores it and shows the view as before. `intervalSeconds` is at least 60 on any node. `proxy` is only for packages that call the integration proxy, and `writeReason` says why it wants to change things at the service.
+
+A package does not say which requests are reads. Until the person also allows changes at the service, the server marks every request of the run with `x-atomic-read-only`, and the integration proxy refuses whatever its catalog does not declare as a read: a `GET`, or a `POST` that is the read of a collection (`listMethod: POST`, a search or a query). An older proxy ignores the header, so the server sends such a `POST` only to a proxy whose `/catalog/apps` lists the feature `read-only-requests`; to any other it sends `GET` and nothing else.
+
+**Nothing runs until a person turns it on**, for one resource (the *target*, an account for instance). A view asks with `store.execution('enable', { platform?, connectionId? })`; the host shows its own dialog with the declared reason, and a separate, unticked choice for changes at the connected service. The person's signed request (`POST /app-background`) is checked for `write` on the Installation and on the target, and stored as a grant that names them, the release they approved, and the proxy access they handed over.
+
+From then on the node that holds the [lease](#background-work-on-several-nodes-leases) calls `run(ctx)` on the interval, in the QuickJS runtime that runs `run` plugins:
+
+- `ctx.store` is the store a frame gets (`getResource`, `getMany`, `query`, `newResource`, a resource's `get`/`set`/`save`/`destroy`, `documents.getMarkdown`/`read`/`setMarkdown`, `files.importFromUrl`, `proxy.request`/`connections`/`platforms`/`document`), answered by the functions behind `/app-write` and `/app-document-markdown`. Writes, bodies and imported Files are made directly, signed by the Installation's agent.
+- Every call is checked again: the grant still stands, the person who gave it may still write, and the Installation's agent may too, within its scopes. Turning it off, pausing or removing the plugin, or losing a right stops the run at its next call.
+- `proxy.request` goes to the proxy the server is configured for (`--integration-proxy`, `ATOMIC_INTEGRATION_PROXY`) and nowhere else. The server signs it as the Installation's agent and adds the connection's key grant, which it keeps as a secret of the Installation; the module sees neither. A request that is not a `GET` or a declared read is refused unless the person allowed changes at the service. It is the same egress code as `net.fetch`, pinned to that one origin. `net.fetch` itself is `unsupported` in a background run, so nothing a module can call carries the key grant anywhere else.
+- Writes count against the write rate limit (`--write-rate-limit`) of the person who turned it on, the same budget their own edits use, and a slice imports at most 100 files or 250 MB. A call over a budget fails with `rate-limited`. However that slice ends, the run is called again once the budget is back and no failure is recorded; until then its state is `queued`. Treat `rate-limited` as "save where you are and stop", not as an error to record: after the import budget, other writes still work.
+- The clock is real, and `sleep(ms)` and `setTimeout` wait without holding a thread. The usual web APIs are there: `URL`, `URLSearchParams`, `TextEncoder`/`TextDecoder`, `structuredClone`, `crypto.getRandomValues`/`randomUUID`/`subtle.digest('SHA-256')`, `console`, next to what QuickJS has itself (`queueMicrotask`, `performance.now`). `URL` and SHA-256 are the Rust `url` and `sha2` crates behind small wrappers; a bundle that needs more (`AbortController`, `atob`) brings its own. Other runs keep the frozen clock, and `crypto.getRandomValues` and `randomUUID` throw there instead of answering predictable values.
+- `run` may be async. A promise that nothing can settle (no pending job, no timer) ends the run with an error that says so.
+
+A run works in **slices**. `ctx.deadline` (Unix ms) is about 50 seconds after the start; a slice still going 80 seconds after it started is stopped. Return `{ continue: true }` to be called again a second later, and save as you go: a slice that is stopped or killed with the server loses nothing that was saved. One slice runs at a time on a node (`--background-slices`, `ATOMIC_BACKGROUND_SLICES`), each in a runtime with at most 256 MiB of memory (`--background-memory-mb`, `ATOMIC_BACKGROUND_MEMORY_MB`), and a long job waits its turn again before every slice. Raise both on a node with room; the defaults fit a small one. `{ status: {...} }` is kept as the last result; a thrown error is kept as `lastError`, and the next run waits twice as long each time, up to six hours.
+
+`--integration-proxy` defaults to `https://integrations.atomic.place`, the same default the web app has. The server contacts it only for a run a person turned on with a connection; a node that should never call it sets the option to an empty value, and `enable` with a connection is then refused.
+
+`store.execution(action, args?)` in a view:
+
+| action | what it does |
+| --- | --- |
+| `state` | `{ declared?, enabled, actor?, running, queued, foreground, lastStartedAt?, lastSucceededAt?, lastError?, nextRunAt?, paused?, result?, externalWrites, intervalSeconds? }` |
+| `enable` | asks the person in host UI; resolves to the state (`enabled` stays false when they say no) |
+| `disable` | removes the grant and the stored key grants |
+| `start` | runs now; `args.request` reaches the run as `ctx.request`, but only from the person who turned it on. Anyone else who may write there can start a run without one |
+| `cancel` | do not continue after the current slice |
+| `claim`, `release` | around the same work run in the frame: `claimed` is false while a slice runs or another open view holds a claim, and no slice starts during a claim (`ttlMs`, at most ten minutes; claim again to renew it). `release` ends only this view's claim. All decide under one lock, so on one node only one of them runs |
+
+A **new release** is not the one the person approved: runs pause ("a new version of this plugin was installed") until someone turns background work on again. The same holds for every pause (a lost right, an Installation that was paused): it does not resume by itself when the cause is gone, only with a fresh consent, and the dialog says so. Without a grant a `run` plugin stays proposal-only: `store.apply` remains `needs-approval`.
+
 ## A server module: hooks in the commit and read path
 
 A class extender is a **server module**: a component of world `server-module`. It has the same `store`, `net` and `calls` as an app, from the same code, and it exports `hooks` instead of `app`. It is installed by the operator (manifest `world: "server-extension"`) and extends the classes `hooks.classes` names.

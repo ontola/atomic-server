@@ -9,6 +9,7 @@ import { openClientDb, isStorageBlockedDbError } from './client-db-open.js';
 import { wasmBinaryUrl } from './wasm-url.js';
 import { shellSigner, type ClientDbShellRun } from './shell-signer.js';
 import type {
+  ClientDbCsvExport,
   ClientDbOutboxWrite,
   ClientDbQueryOpts,
   ClientDbQueryResult,
@@ -209,6 +210,10 @@ export interface ClientDbRpc {
   importAllResources: [{ jsonArray: string }, number];
   getLoroSnapshot: [{ subject: string }, Uint8Array | null];
   historyAttribution: [{ subject: string }, unknown];
+  exportCsv: [
+    { subject: string; displayRefsAsName: boolean },
+    ClientDbCsvExport,
+  ];
   envelopesFor: [{ subjects: string[] }, string];
   importEnvelopes: [{ envelopes: string }, unknown];
   putBlob: [{ hash: Uint8Array; data: Uint8Array }, void];
@@ -513,6 +518,7 @@ const handlers: Handlers = {
     return count;
   },
   getLoroSnapshot: m => db!.getLoroSnapshot(m.subject),
+  exportCsv: m => db!.exportCsv(m.subject, m.displayRefsAsName),
   historyAttribution: async m =>
     (await db!.historyAttribution(m.subject)) as string,
   envelopesFor: m => db!.envelopesFor(JSON.stringify(m.subjects)) as string,

@@ -51,6 +51,12 @@ import { isUnauthorized, RequestCancelledError } from './error.js';
 import { commits } from './ontologies/commits.js';
 import { core } from './ontologies/core.js';
 import { server } from './ontologies/server.js';
+import {
+  recordFirstPeriod,
+  recordSchedule,
+  recordRoutineStatus,
+  routineState,
+} from './task-routines.js';
 import { frequency, isResourceDone, taskSchema } from './task-schema.js';
 
 import {
@@ -125,7 +131,9 @@ export const unknownSubject = 'unknown-subject';
  * Outcome of {@link Resource.save}:
  *  - `'persisted'` — the server acknowledged the commit (or an unhosted
  *                    resource was durably saved to the local database, or,
- *                    in a Store with `inMemory`, kept in memory).
+ *                    in a Store with `inMemory`, kept in memory, or, for a
+ *                    `localFirst` save, the edit and its outbox entry are in
+ *                    the local database and delivery runs in the background).
  *  - `'offline'`   — server unreachable; saved locally, drain retries
  *                    on reconnect.
  *  - `'queued'`    — waiting for an unsaved parent; no persistence claim.
@@ -135,12 +143,27 @@ export const unknownSubject = 'unknown-subject';
  */
 export type SaveResult = 'persisted' | 'offline' | 'queued' | 'noop';
 
+export interface SaveOptions {
+  /** Spaced to the server's commit pace like the outbox's own drains. */
+  background?: boolean;
+  /**
+   * Resolve once the edit and its outbox entry are stored together in the
+   * durable local database (receipt boundary `local-checkpoint`), and let the
+   * outbox deliver it in the background, in its usual parent-before-child
+   * order. A server refusal then shows in the save state instead of
+   * rejecting this call. Without durable local storage (memory stores, a
+   * database that is not attached yet) this is an ordinary save.
+   */
+  localFirst?: boolean;
+}
+
 /** The boundary reached by this save call. Server acceptance does not attest
  * to durable server storage. A receipt is not a reusable replica proof. */
 export type SaveReceipt =
   | {
       status: 'persisted';
       boundary:
+        | 'local-checkpoint'
         | 'server-accepted'
         | 'host-accepted'
         | 'local-write'
@@ -340,6 +363,9 @@ export class Resource<C extends OptionalClass = any> {
    *  must replace the stored document rather than merge into it; see
    *  {@link toClientDbRow}. */
   private _loroDocSwapped = false;
+
+  /** Loro version of the last completed {@link persistToClientDb} write. */
+  private _storedVersion?: VersionVector;
 
   /**
    * The id of the most recently applied commit (`did:ad:commit:{sig}`).
@@ -2435,6 +2461,23 @@ export class Resource<C extends OptionalClass = any> {
     return this._dirty || this._pendingLocalCommits.length > 0;
   }
 
+  /** Whether an unsaved user edit exists only in this page: the server has not
+   *  acknowledged it and it is not in the local database either. */
+  public hasUnstoredChanges(): boolean {
+    // A running save has signed the edit, and so cleared it as unsaved, before
+    // it is stored anywhere.
+    if (!this.hasUnsavedChanges() && !this.isSaving) return false;
+    if (!this._loroDoc || !this._storedVersion) return true;
+
+    // Only this page's own ops: someone else's edit is not ours to lose.
+    const own = this._loroDoc.peerIdStr;
+
+    return (
+      this._loroDoc.oplogVersion().toJSON().get(own) !==
+      this._storedVersion.toJSON().get(own)
+    );
+  }
+
   /** Whether replacing this resource's Loro doc would discard local work the
    *  server may not have: unsaved edits, ops past the save cursor, or a
    *  pending outbox entry. */
@@ -2998,18 +3041,44 @@ export class Resource<C extends OptionalClass = any> {
    * either checkout the historical frontiers and re-export, or import a
    * targeted snapshot of each container — distinct work from this view-side
    * fix.
+   *
+   * A routine's check-ins are never restored: the log stays, and while the
+   * version repeats so do the status and `completed-at` that follow from it.
+   * Another interval is a new schedule, with the goal of that version.
    */
   public async setVersion(version: Version): Promise<void> {
+    const { repeat, routineLog, status, completedAt } = taskSchema.properties;
+    const next = version.propvals.get(repeat);
+    const rule = frequency(next);
+    const keep = new Set<string>([
+      routineLog,
+      ...(rule ? [status, completedAt] : []),
+    ]);
+
+    // Before anything else, so the plan starts from the state as it is now.
+    if (rule && rule !== frequency(this.get(repeat))) {
+      const { plan } = routineState(
+        rule,
+        version.propvals.get(routineLog),
+        undefined,
+        undefined,
+      );
+      recordSchedule(this, this.get(repeat), next, plan);
+      await this.set(repeat, next, true, undefined, false);
+    } else if (!rule && this.get(repeat)) {
+      this.remove(repeat);
+    }
+
     // Remove any prop that doesn't exist in this version
     for (const [prop] of this.getEntries()) {
-      if (!version.propvals.has(prop)) {
+      if (!version.propvals.has(prop) && !keep.has(prop)) {
         this.remove(prop);
       }
     }
 
     // Set all properties from the version
     for (const [key, value] of version.propvals.entries()) {
-      if (value === undefined) continue;
+      if (value === undefined || keep.has(key)) continue;
       await this.set(key, value);
     }
 
@@ -3343,12 +3412,13 @@ export class Resource<C extends OptionalClass = any> {
    */
   public pushListItem(propUrl: string, item: JSONValue): void {
     propUrl = canonicalPropKey(propUrl);
+    // Before the cache is written: a new Loro doc is seeded from the cache, so
+    // the first item would be in the list twice.
+    const map = this.getLoroMap();
     const propVal = (this.get(propUrl) as JSONArray) ?? [];
     this.#cache[propUrl] = [...propVal, item];
     this.#cacheDirty = true;
     this._dirty = true;
-
-    const map = this.getLoroMap();
 
     if (!map) {
       return;
@@ -3676,14 +3746,15 @@ export class Resource<C extends OptionalClass = any> {
     return this._loroUndoManager?.canRedo() ?? false;
   }
 
-  /** Removes a property value combination from the resource */
-  public remove(propertyUrl: string): void {
+  /** Removes a property value combination from the resource. `isEdit` as in
+   * {@link set}. */
+  public remove(propertyUrl: string, isEdit = true): void {
     propertyUrl = canonicalPropKey(propertyUrl);
-    this.reopenBeforeRepeatEnds(propertyUrl, undefined);
+    if (isEdit) this.prepareRepeatEdit(propertyUrl, undefined);
     this.removeUnsafe(propertyUrl);
     this._dirty = true;
     this.eventManager.emit(ResourceEvents.LocalChange, propertyUrl, undefined);
-    this.stampCompletedAt(propertyUrl, undefined);
+    if (isEdit) this.stampCompletedAt(propertyUrl, undefined);
   }
 
   /**
@@ -4051,38 +4122,52 @@ export class Resource<C extends OptionalClass = any> {
    * Background saves (`ScheduledSave`, debounced hooks) pass `background` and
    * are spaced to the pace like the outbox's own drains.
    */
-  public async save(opts: { background?: boolean } = {}): Promise<SaveResult> {
+  public async save(opts: SaveOptions = {}): Promise<SaveResult> {
     return (await this.saveWithReceipt(opts)).status;
   }
 
   /** Save using the normal queue and report the boundary reached. */
-  public async saveWithReceipt(
-    opts: { background?: boolean } = {},
-  ): Promise<SaveReceipt> {
+  public async saveWithReceipt(opts: SaveOptions = {}): Promise<SaveReceipt> {
     const release = opts.background
       ? undefined
       : this.store.outbox.holdExplicit(this.subject);
 
     try {
-      return await this.saveSerialized();
+      return await this.saveSerialized(!!opts.localFirst);
     } finally {
       release?.();
     }
   }
 
-  private async saveSerialized(): Promise<SaveReceipt> {
+  /** Whether a local-first save can stop at the local checkpoint: the
+   *  outbox lives in the attached, durable client database. */
+  private canCheckpointLocally(): boolean {
+    if (this.store.requireOnlineWrites) return false;
+    const db = this.store.getClientDb();
+
+    return (
+      db?.supportsDurablePersistence === true &&
+      db.openState !== 'unavailable' &&
+      this.store.outbox.isStoredIn(db)
+    );
+  }
+
+  private async saveSerialized(localFirst: boolean): Promise<SaveReceipt> {
     // Two saves running at once each sign their own commit from the same
     // state. For a draft that is two genesis certificates, so two subjects
     // for one resource: the second rename evicts the first, and every alias
     // that pointed at it dangles. Queue behind the running save instead; the
     // second pass finds nothing left to sign and reports `noop`.
     if (this._inflightSave) {
+      // A local-first save behind a strict one waits for its delivery too;
+      // local-first saves themselves end at the local write, so a run of
+      // them never waits for the server.
       await this._inflightSave.catch(() => undefined);
 
-      return this.saveSerialized();
+      return this.saveSerialized(localFirst);
     }
 
-    this._inflightSave = this.saveOnce();
+    this._inflightSave = this.saveOnce(localFirst);
 
     try {
       return await this._inflightSave;
@@ -4091,7 +4176,7 @@ export class Resource<C extends OptionalClass = any> {
     }
   }
 
-  private async saveOnce(): Promise<SaveReceipt> {
+  private async saveOnce(localFirst: boolean): Promise<SaveReceipt> {
     const hasChanges = this.hasUnsavedChanges();
 
     if (
@@ -4109,7 +4194,7 @@ export class Resource<C extends OptionalClass = any> {
     const closeSave = perfSpan('resource.save');
 
     try {
-      return await this._saveInner(hasChanges);
+      return await this._saveInner(hasChanges, localFirst);
     } catch (error) {
       // Unhosted saves and failed offline fallbacks also need an observable
       // error: neither may appear idle or safely queued after a failed write.
@@ -4127,7 +4212,10 @@ export class Resource<C extends OptionalClass = any> {
     }
   }
 
-  private async _saveInner(hasChanges: boolean): Promise<SaveReceipt> {
+  private async _saveInner(
+    hasChanges: boolean,
+    localFirst = false,
+  ): Promise<SaveReceipt> {
     const agent = this.store.getAgent();
 
     if (!agent) {
@@ -4216,6 +4304,16 @@ export class Resource<C extends OptionalClass = any> {
 
           throw e;
         }
+      }
+
+      if (
+        localFirst &&
+        this.store.canCommitSubject(this.subject) &&
+        this.canCheckpointLocally()
+      ) {
+        const receipt = await this.checkpointForDelivery(hasChanges);
+        if (receipt) return receipt;
+        // Not durable after all: wait for the server like a strict save.
       }
 
       if (!this.store.canCommitSubject(this.subject)) {
@@ -4420,7 +4518,10 @@ export class Resource<C extends OptionalClass = any> {
    *    both or neither. The entry changes in memory only after that write,
    *    so `pendingDirtyCount > 0` still means the edit is durable.
    */
-  private async saveOffline(markDirty = false): Promise<boolean> {
+  private async saveOffline(
+    markDirty = false,
+    deliveringOnline = false,
+  ): Promise<boolean> {
     // Server sets createdAt on apply; we need it locally for sort.
     if (this.get(commits.properties.createdAt) === undefined) {
       this.setCreatedAtValue(Date.now());
@@ -4468,10 +4569,60 @@ export class Resource<C extends OptionalClass = any> {
 
     this.commitError = undefined;
     this.loading = false;
-    this.applyToStore('offline-replay');
-    this.store.notifyResourceSaved(this);
+    this.applyToStore(deliveringOnline ? 'local-pre-push' : 'offline-replay');
+    // Online, the drain announces the save once the server has it: hosted
+    // listeners (file uploads, for one) need the remote resource to exist.
+    if (!deliveringOnline) this.store.notifyResourceSaved(this);
 
     return checkpointed;
+  }
+
+  /**
+   * The local half of a `localFirst` save while online: the same atomic
+   * snapshot + outbox write as an offline save, after which marking the
+   * entry dirty schedules the outbox drain. Returns no receipt when the
+   * write did not reach the durable database; the caller then waits for
+   * delivery like a strict save.
+   *
+   * A drain acknowledgement can settle the outbox entry while this write is
+   * in flight, which cancels it ("Save queue changed during persistence").
+   * When the acknowledgement covered this edit there is nothing left to
+   * store; otherwise the write is repeated once against the current entry.
+   */
+  private async checkpointForDelivery(
+    hasChanges: boolean,
+  ): Promise<SaveReceipt | undefined> {
+    const identity = this.store.getAgent()?.subject;
+
+    for (let attempt = 0; ; attempt++) {
+      try {
+        return (await this.saveOffline(hasChanges, true))
+          ? { status: 'persisted', boundary: 'local-checkpoint' }
+          : undefined;
+      } catch (e) {
+        if (
+          !(e instanceof RequestCancelledError) ||
+          this.store.getAgent()?.subject !== identity
+        ) {
+          throw e;
+        }
+
+        if (
+          !this.store.outbox.hasPending(this.subject) &&
+          !this.hasOpsPastSaveCursor()
+        ) {
+          // Delivered while the checkpoint was written.
+          this.commitError = undefined;
+
+          return {
+            status: 'persisted',
+            boundary: this.store.getSaveAcceptance(this)?.boundary ?? 'none',
+          };
+        }
+
+        if (attempt > 0) throw e;
+      }
+    }
   }
 
   /** @internal Checkpoint the pending save before the outbox sends it. */
@@ -4575,6 +4726,8 @@ export class Resource<C extends OptionalClass = any> {
 
     if (!row) return false;
 
+    const version = this._loroDoc?.oplogVersion();
+
     // Await the OPFS write — when `save()` resolves the edit MUST survive a
     // reload. A non-awaited write left a reload reading OPFS before the
     // write landed and silently losing the edit.
@@ -4588,6 +4741,7 @@ export class Resource<C extends OptionalClass = any> {
         exact: true,
         outbox: withOutbox,
       });
+      this._storedVersion = version;
       closePersist();
 
       return !!withOutbox;
@@ -4622,13 +4776,18 @@ export class Resource<C extends OptionalClass = any> {
     validate = true,
     /** A trusted built-in datatype: validate and tag without fetching Property metadata. */
     knownDatatype?: Datatype,
+    /**
+     * `false` for data copied from elsewhere: the value is written as it is,
+     * and does not check off, reopen or reschedule a task.
+     */
+    isEdit = true,
   ): Promise<void> {
     prop = canonicalPropKey(prop) as Prop;
 
     if (value === undefined) {
       // Removal is not a value to validate or a reason to fetch Property metadata.
       // `remove` emits the `LocalChange` for this property.
-      this.remove(prop);
+      this.remove(prop, isEdit);
 
       return;
     }
@@ -4689,11 +4848,11 @@ export class Resource<C extends OptionalClass = any> {
       }
     }
 
-    this.reopenBeforeRepeatEnds(prop, value);
+    if (isEdit) this.prepareRepeatEdit(prop, value);
 
     // Write to Loro only — cache is rebuilt lazily on next get()
     this.loroSetProperty(prop, value as JSONValue);
-    this.stampCompletedAt(prop, value);
+    if (isEdit) this.stampCompletedAt(prop, value);
 
     tagDatatype ??= this._store?.resources
       .get(prop)
@@ -4726,7 +4885,11 @@ export class Resource<C extends OptionalClass = any> {
     const { completedAt, repeat } = taskSchema.properties;
     const stamp = this.get(completedAt);
 
-    if ([status].flat().includes(taskSchema.tags.Done)) {
+    const done = [status].flat().includes(taskSchema.tags.Done);
+    const actor = this._store?.getAgent()?.subject;
+    if (actor && this.get(repeat)) recordRoutineStatus(this, actor, done);
+
+    if (done) {
       if (!isResourceDone(stamp, undefined, this.get(repeat)))
         this.writeLocal(completedAt, Date.now());
     } else if (stamp !== undefined) {
@@ -4739,9 +4902,13 @@ export class Resource<C extends OptionalClass = any> {
    * period. Without its `repeat` that check would mark it done, so a local edit
    * that ends the repetition clears it first.
    */
-  private reopenBeforeRepeatEnds(prop: string, next: unknown): void {
+  private prepareRepeatEdit(prop: string, next: unknown): void {
     const { repeat, status, completedAt } = taskSchema.properties;
-    if (prop !== repeat || frequency(next)) return;
+    if (prop === taskSchema.properties.repeatOn)
+      return recordFirstPeriod(this, next);
+    if (prop !== repeat) return;
+    recordSchedule(this, this.get(repeat), next);
+    if (frequency(next)) return;
 
     const rule = this.get(repeat);
     const state = this.get(status);

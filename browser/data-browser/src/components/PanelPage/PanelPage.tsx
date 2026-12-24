@@ -37,6 +37,7 @@ function searchLabel(panel: Panel) {
 interface PanelPageProps {
   panel: Panel;
   search?: PanelSearch;
+  onSearchSubmit?: () => void;
   placeholder?: string;
   action?: ReactNode;
   create?: ReactNode;
@@ -47,6 +48,7 @@ interface PanelPageProps {
 export function PanelPage({
   panel,
   search,
+  onSearchSubmit,
   placeholder,
   action,
   create,
@@ -68,6 +70,7 @@ export function PanelPage({
         <Tools>
           <SearchField
             search={search}
+            onSubmit={onSearchSubmit}
             label={label}
             placeholder={placeholder}
           />
@@ -81,10 +84,12 @@ export function PanelPage({
 
 function SearchField({
   search: { input, value, change, clear },
+  onSubmit,
   label,
   placeholder,
 }: {
   search: PanelSearch;
+  onSubmit?: () => void;
   label: string;
   placeholder?: string;
 }) {
@@ -93,6 +98,7 @@ function SearchField({
       <LuSearch aria-hidden />
       <InputStyled
         type='search'
+        enterKeyHint={onSubmit ? 'done' : undefined}
         ref={input}
         aria-label={label}
         placeholder={placeholder ?? label}
@@ -100,11 +106,20 @@ function SearchField({
         value={value}
         onChange={event => change(event.target.value)}
         onKeyDown={event => {
+          if (event.nativeEvent.isComposing) return;
+
           if (
-            event.key === 'Escape' &&
-            value &&
-            !event.nativeEvent.isComposing
+            event.key === 'Enter' &&
+            onSubmit &&
+            !event.altKey &&
+            !event.ctrlKey &&
+            !event.metaKey &&
+            !event.shiftKey
           ) {
+            event.preventDefault();
+            event.stopPropagation();
+            if (!event.repeat) onSubmit();
+          } else if (event.key === 'Escape' && value) {
             event.preventDefault();
             event.stopPropagation();
             clear();

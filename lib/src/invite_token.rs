@@ -307,17 +307,17 @@ impl InviteToken {
 
         self.check_expiry(crate::utils::now())?;
 
-        let signer_resource = store
-            .get_resource(&self.signer)
-            .await
-            .map_err(|e| format!("Could not fetch invite issuer ({}): {}", self.signer, e))?;
-        let public_key = match signer_resource.get(urls::PUBLIC_KEY) {
-            Ok(pk) => pk.to_string(),
-            Err(e) => match self.signer_public_key() {
-                Some(pk) => pk.to_string(),
-                None => return Err(e),
-            },
-        };
+        // The key that signed is the identity being claimed. A `did:ad:agent:`
+        // subject and a legacy `https://host/agents/{key}` URL both carry it, and
+        // rights checks treat either as that same agent, so it is taken from the
+        // subject itself: a resource stored or fetched at such a URL may carry
+        // any `publicKey`, and must not decide whose invite this is. A signer
+        // that names no key is refused, not looked up.
+        let public_key = self
+            .signer_public_key()
+            .map(str::to_string)
+            .or_else(|| crate::agents::legacy_agent_pubkey(self.signer.as_str()))
+            .ok_or_else(|| format!("Invite issuer ({}) names no public key", self.signer))?;
         self.verify_signature(&public_key)?;
 
         self.check_signer_may_write(store).await
@@ -497,6 +497,55 @@ mod test {
         assert!(decoded
             .verify_signature(&Agent::new(None).unwrap().public_key)
             .is_err());
+    }
+
+    /// An invite names its issuer by a legacy `https://host/agents/{key}` URL.
+    /// Whoever controls a resource at that URL could put their own `publicKey`
+    /// in it, so the key must come from the URL, never from the resource.
+    #[tokio::test]
+    async fn a_legacy_signer_url_is_verified_against_the_key_in_the_url() {
+        let alice = agent();
+        let bob = Agent::new(Some("bob")).unwrap();
+        let mut token = InviteToken::new(
+            "https://example.com/drive".into(),
+            true,
+            4_102_444_800_000,
+            &bob,
+            None,
+        )
+        .unwrap();
+        token.signer = Subject::from(format!(
+            "https://attacker.example/agents/{}",
+            alice.public_key
+        ));
+        // Bob signs a token that names alice's URL as its issuer.
+        token.signature = crate::commit::sign_message(
+            &token.signable_string().unwrap(),
+            bob.private_key.as_ref().unwrap(),
+            &bob.public_key,
+        )
+        .unwrap();
+
+        let store = crate::Store::init().await.unwrap();
+        let error = token.verify(&store).await.unwrap_err().to_string();
+        assert!(error.contains("Invalid signature"), "{error}");
+    }
+
+    #[tokio::test]
+    async fn a_signer_that_names_no_key_is_refused_without_a_lookup() {
+        let mut token = InviteToken::new(
+            "https://example.com/drive".into(),
+            true,
+            4_102_444_800_000,
+            &agent(),
+            None,
+        )
+        .unwrap();
+        token.signer = Subject::from("https://attacker.example/someone".to_string());
+
+        let store = crate::Store::init().await.unwrap();
+        let error = token.verify(&store).await.unwrap_err().to_string();
+        assert!(error.contains("names no public key"), "{error}");
     }
 
     #[test]

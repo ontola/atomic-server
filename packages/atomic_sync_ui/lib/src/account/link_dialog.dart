@@ -10,6 +10,7 @@ import '../click_cursor.dart';
 import '../copyable_error.dart';
 import '../strings.dart';
 import 'client.dart';
+import 'pasted_secret.dart';
 
 /// Connect this app to a hosted account, as the web app does: a short code is
 /// shown, approved at the account's `/link` page on a device where the person
@@ -34,6 +35,11 @@ class AtomicAccountLinkDialog extends StatefulWidget {
   /// page that mails it a link once its bot check is done.
   final String? email;
 
+  /// Offers "Sign in with a secret key" below the code, for a person who has
+  /// the key at hand. Called with a key that is whole; the dialog then pops
+  /// with false, since no account was linked. Null: not offered.
+  final void Function(String secret)? onSecret;
+
   const AtomicAccountLinkDialog({
     super.key,
     required this.client,
@@ -42,6 +48,7 @@ class AtomicAccountLinkDialog extends StatefulWidget {
     this.openInBrowser,
     this.handback = false,
     this.email,
+    this.onSecret,
   });
 
   @override
@@ -56,6 +63,10 @@ class _LinkState extends State<AtomicAccountLinkDialog> {
   Timer? _timer;
   int _generation = 0;
 
+  final _secretField = TextEditingController();
+  bool _secretOpen = false;
+  String? _secretError;
+
   @override
   void initState() {
     super.initState();
@@ -66,6 +77,7 @@ class _LinkState extends State<AtomicAccountLinkDialog> {
   void dispose() {
     _generation++;
     _timer?.cancel();
+    _secretField.dispose();
     super.dispose();
   }
 
@@ -104,7 +116,9 @@ class _LinkState extends State<AtomicAccountLinkDialog> {
           setState(() => _error = t('That code expired. Start again.'));
         case AtomicLinkProgress.approved:
           await widget.save(widget.client.exportSession());
-          if (mounted) Navigator.pop(context, true);
+          if (mounted && generation == _generation) {
+            Navigator.pop(context, true);
+          }
       }
     } catch (e) {
       if (!mounted || generation != _generation) return;
@@ -117,6 +131,47 @@ class _LinkState extends State<AtomicAccountLinkDialog> {
       }
     }
   }
+
+  /// Also stops waiting for the code: an approval must not close the dialog
+  /// under someone who is pasting a key.
+  void _openSecret() {
+    _generation++;
+    _timer?.cancel();
+    setState(() => _secretOpen = true);
+  }
+
+  void _submitSecret() {
+    final found = parsePastedSecret(_secretField.text);
+    if (found == null) {
+      setState(() => _secretError = t(
+          'This is not a whole secret key. Copy it again and paste it here.'));
+      return;
+    }
+    widget.onSecret!(found.secret);
+    Navigator.pop(context, false);
+  }
+
+  List<Widget> _secretFields() => [
+        TextField(
+          key: const ValueKey('account-link-secret'),
+          controller: _secretField,
+          autofocus: true,
+          obscureText: true,
+          enableSuggestions: false,
+          autocorrect: false,
+          onChanged: (_) {
+            if (_secretError != null) setState(() => _secretError = null);
+          },
+          onSubmitted: (_) => _submitSecret(),
+          decoration: InputDecoration(
+            labelText: t('Secret key'),
+            errorText: _secretError,
+            errorMaxLines: 3,
+          ),
+        ),
+        const SizedBox(height: 8),
+        FilledButton(onPressed: _submitSecret, child: Text(t('Sign in'))),
+      ];
 
   Uri _url(AtomicDeviceLink request) {
     final email = widget.email;
@@ -146,7 +201,9 @@ class _LinkState extends State<AtomicAccountLinkDialog> {
     final request = _request;
     final theme = Theme.of(context);
     return AlertDialog(
-      title: Text(t('Connect to {host}', {'host': widget.client.origin.host})),
+      title: Text(_secretOpen
+          ? t('Sign in with a secret key')
+          : t('Connect to {host}', {'host': widget.client.origin.host})),
       content: SizedBox(
         width: 380,
         child: SingleChildScrollView(
@@ -154,7 +211,11 @@ class _LinkState extends State<AtomicAccountLinkDialog> {
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              if (request == null && _error == null)
+              // The field takes the place of the code: below it, on a phone,
+              // it would open out of sight.
+              if (_secretOpen)
+                ..._secretFields()
+              else if (request == null && _error == null)
                 const LinearProgressIndicator()
               else if (request != null) ...[
                 if (widget.email case final email?)
@@ -225,10 +286,18 @@ class _LinkState extends State<AtomicAccountLinkDialog> {
                   ),
                 ],
               ],
-              if (_error != null) ...[
+              if (!_secretOpen && _error != null) ...[
                 const SizedBox(height: 12),
                 ErrorText(_error!),
                 TextButton(onPressed: _start, child: Text(t('Try again'))),
+              ],
+              if (!_secretOpen && widget.onSecret != null) ...[
+                const SizedBox(height: 12),
+                TextButton.icon(
+                  icon: const Icon(Icons.key, size: 18),
+                  label: Text(t('Sign in with a secret key')),
+                  onPressed: _openSecret,
+                ),
               ],
             ],
           ),

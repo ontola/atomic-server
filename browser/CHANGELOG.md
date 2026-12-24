@@ -6,6 +6,51 @@ This changelog covers all five packages, as they are (for now) updated as a whol
 
 - Sharing a drive that is on no server no longer offers a usage limit, which made copying the link fail. The invite page says the inviter needs Atomic open, since that can now be the Flutter app as well as a browser.
 - New forms no longer show the identifier the app made or fields the server calculates, and a resource made from a link with `parentSubject` (a new chat room in the Flutter app) lands in that drive instead of outside it.
+- The browser also asks before you leave while a pasted text or new row is still being saved, and while an edit is being signed. Those edits could be lost without a question. (#2013)
+- Starting a timer with "One at a time" is faster in a table with many rows. (#2090)
+- The "Verify your secret" step after signup now says so when you paste another account's secret or something that is not a secret, and lets you try again. It used to do nothing. (#2562)
+- Settings > Security has "Check recovery": paste the secret you saved to test that it opens this account. It is only compared in your browser, and the date of the last successful check is shown. (#2562)
+
+- The Flutter app now opens the full My tasks page with the drives on your device. New tasks go to the drive selected on Home, even after you view a task from another drive.
+
+- Reloading or closing the page right after typing no longer silently drops your last edit. It is saved straight away, and the browser asks first when the edit is not stored yet. (#2013)
+- Closing and reopening the Comments panel keeps your unsent comment. (#2009)
+- Pasting, cutting, deleting or typing in a selected cell of a table inside a document no longer changes the document or replaces the table. (#2097)
+- Pasting rows into a table fills Select columns when a cell holds the name of an existing option. (#2107)
+- A computed duration whose end is before its start shows as negative (for example `-1:00:00`) instead of `0:00:00`, so the rows match the total. (#2024)
+- Charts and breakdowns by a column with several values count a row under each of its values, not only the first. The groups can therefore add up to more than the number of rows. (#2026)
+- Small results in computed columns no longer show as `0.00`: `0.003518` now shows as `0.00352`, in the row and in its totals. (#2030)
+- "One at a time" in the Timer view also stops a running entry that a filter hides. (#2090)
+- Totals of a live duration include running timers and count along with the clock, instead of dropping when a timer starts. (#2091)
+- `@tomic/lib`: `store.hasUnstoredEdits()` and `resource.hasUnstoredChanges()` tell whether an edit exists only in this page's memory.
+
+- Table edits no longer wait for the server. Closing a cell editor (Enter, Escape or moving to another cell) saves the edit right away instead of after the 200 ms typing pause, and new rows, pasted and cleared cells are done once they are stored on this device; the server receives them in the background, parents before children. If the server refuses one, the save status shows it. Without durable local storage the app still waits for the server. (replaces the local-first save part of #2857)
+- `resource.save({ localFirst: true })` resolves once the edit and its outbox entry are stored together in the durable local database (receipt boundary `local-checkpoint`) and lets the outbox deliver it in the background; without durable storage it is an ordinary save. `store.createSaveScheduler` takes a `localFirst` option. A local checkpoint that overlaps the outbox's own checkpoint of the same resource now lands in order, and one cancelled by an acknowledgement no longer leaves a stale queue row that a reload would replay. (replaces part of #2857)
+
+- Signing in no longer hangs in a browser that never shows the passkey prompt, such as one built into another app. After a few seconds you can cancel, after a minute it stops by itself, and you get the other ways to sign in, like your recovery code or secret. When you are signing in on another device, the code that device shows then works too, if your account can open the backup.
+
+- In My Tasks, type a title in the search bar and press Enter or click New task to add it. With an empty search, New task still opens the form.
+- My Tasks looks up the parent of a task on its own drive. If that fails, the task keeps its status and shows a single message with a Retry button.
+- My Tasks and the sidebar show tasks from available drives first, with any loading errors and the Retry button below the list.
+- A direct link to a task or chore opens the same controls as its table row. Review recent check-ins and edit the schedule without opening the underlying property list.
+- Set Repeat from a task’s calendar or add the Repeat column to a task table. Choose a weekday for weekly tasks or set a date for monthly, quarterly and yearly tasks. Leave it on Any day for a flexible deadline. Add a Routines view to see recurring rows together, or start with the Household chores template. Open Check-ins on a routine to see who did it, record a skip or add an earlier time. Goals count visits or quantities together or separately for each person. A new period starts fresh and keeps the history. A check made in an older version of the app does not count once a task has this history. If two devices each make the first check-in on an existing repeating task before they sync, one of the two entries is lost.
+
+- `@tomic/plugin`: a view can read and control its plugin's background work with `store.execution('state' | 'enable' | 'disable' | 'start' | 'cancel' | 'claim' | 'release', args?)`. `enable` is asked of the person in the app's own dialog, which says what the plugin may do unattended. The dialog names the connected service ("Notion") rather than the package, keeps the choice to change things at the service in view on a phone, and is translated (nl, de, fr, es, id). See [Host ABI: Background runs](../docs/src/plugins/host-abi.md#background-runs).
+- `@tomic/plugin`: a view can write and read a document's body as Markdown with `store.documents.setMarkdown(subject, markdown)` and `store.documents.getMarkdown(subject)`, and have the drive's server download a public `https:` URL into a File with `store.files.importFromUrl({ url, parent?, filename?, mimeType? })`. `store.documents.read(subject)` answers `{ markdown, version }`, and `setMarkdown(subject, markdown, { ifVersion })` fails with the code `conflict` when the body changed since. Images, tables and note blocks (`> [!NOTE]`) survive; other tags stay text. They need a drive hosted on a server. See [Custom Views](../docs/src/plugins/custom-views.md#documents-and-files-from-elsewhere).
+
+- Export to CSV works on a drive no server hosts (a Cloud Vault drive): Download saves a file made on the device instead of opening an error page. `@tomic/lib`: `store.exportCsv(subject)` makes a Table's CSV in the local database (`ClientDb.exportCsv`), and `store.exportsCsvLocally(subject)` says when the export dialog uses it. (#1978)
+- `@tomic/lib`: `store.semanticSearch` on a drive no server hosts searches the local text index and returns the matching text as the chunk, with no `/vector_search` request; a question that has no single resource holding all its words is ranked by how many of them a resource holds. `store.semanticSearchIsLocal(parents)` tells when; the assistant's `semantic_search` tool then describes itself as a word search. (#3136)
+
+- Large lists show "1000+" when the server stopped counting them (`totalMembersIsLowerBound`), in the usage cards and the page count of a collection page ("1 / 34+"), and next still pages on past the counted items. `@tomic/lib`: `Collection.totalMembersIsLowerBound`, `formatMemberCount` and `lowerBoundTotal` (a list grows past the count as it loads pages, and ends at the last member).
+
+- When this device has a drive or item that the server does not have, a change to it no longer shows the same error toast after every edit and page load. It is said once, in plain words: the change is kept on this device, and the Sync page offers to connect the device that has it or to discard the change. `@tomic/lib`: new persisted `OutboxEntry.serverLacks`.
+
+## [v0.42.2] - 2026-12-23
+
+## [v0.42.1] - 2026-12-23
+
+This release also contains everything under v0.42.0 below, which was never published.
+
 - Set Repeat from a task’s calendar or add the Repeat column to a task table. Add a Routines view to see recurring rows together, or start with the Household chores template. One check completes the period for everyone assigned.
 - `@tomic/lib`: `isResourceDone` takes a task's `repeat` value as an optional third argument, so a repeating task is only done in the period it was checked in. `frequency`, `frequencies`, `periodEnd` and `localDateKey` are exported too.
 

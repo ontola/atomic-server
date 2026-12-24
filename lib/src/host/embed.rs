@@ -193,6 +193,7 @@ async fn query(store: &Db, opts: &Json) -> Result<Json, String> {
         exclude_trashed: !flag("includeTrashed"),
         for_agent: ForAgent::Sudo,
         drive: text("drive").map(|d| Subject::from_raw(&d, base.as_deref())),
+        count_limit: None,
     };
     let result = store.query(&q).await.map_err(err)?;
     let origin = origin(store);
