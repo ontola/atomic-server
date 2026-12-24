@@ -216,6 +216,8 @@ async function setup(
     hideColumn: noop,
     showColumn: noop,
     columnsLoading: false,
+    columnsState: 'ready',
+    retryColumns: async () => undefined,
     schemaLoading: false,
     ...initial,
   };
@@ -382,4 +384,30 @@ it('shows the table anyway when the schema never finishes loading', async () => 
   } finally {
     vi.useRealTimers();
   }
+});
+
+it('says what is going on instead of drawing a grid without columns', async () => {
+  // Seen in the phone app: only the row numbers, on a grey page.
+  const retryColumns = vi.fn(async () => undefined);
+  const { change } = await setup(undefined, { schemaLoading: true });
+  const { columns, allColumns } = query.current!;
+
+  change({ schemaLoading: false, columnsState: 'loading' });
+  expect(screen.getByRole('grid')).toBeTruthy();
+
+  change({ columns: [], allColumns: [] });
+  expect(screen.queryByRole('grid')).toBeNull();
+  expect(screen.getByRole('status').textContent).toContain('Loading columns');
+
+  change({ columnsState: 'failed', retryColumns });
+  expect(screen.queryByRole('grid')).toBeNull();
+  expect(screen.getByRole('status').textContent).toContain(
+    'could not be loaded',
+  );
+  fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
+  expect(retryColumns).toHaveBeenCalledOnce();
+
+  change({ columns, allColumns, columnsState: 'ready' });
+  expect(await screen.findByRole('grid')).toBeTruthy();
+  expect(screen.queryByRole('button', { name: 'Retry' })).toBeNull();
 });

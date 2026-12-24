@@ -912,6 +912,7 @@ msgstr "Ik heb al een account"
 #: ../data-browser/src/views/File/ConvertToDocumentButton.tsx
 #: ../data-browser/src/views/Meeting/MeetingAudio.tsx
 #: ../data-browser/src/views/PeerInvitePage.tsx
+#: ../table-page/src/TablePage/TableResource.tsx
 msgid "Retry"
 msgstr "Opnieuw proberen"
 
@@ -17944,3 +17945,15 @@ msgstr "Deadline · {0}"
 #: ../data-browser/src/components/MyTasks/TaskSchedule.tsx
 msgid "Do not repeat"
 msgstr "Niet herhalen"
+
+#: ../table-page/src/TablePage/TableResource.tsx
+msgid "The columns of this table could not be loaded. They appear here as soon as they are available."
+msgstr "De kolommen van deze tabel konden niet worden geladen. Ze verschijnen hier zodra ze beschikbaar zijn."
+
+#: ../table-page/src/TablePage/TableResource.tsx
+msgid "Some columns of this table could not be loaded."
+msgstr "Sommige kolommen van deze tabel konden niet worden geladen."
+
+#: ../table-page/src/TablePage/TableResource.tsx
+msgid "Loading columns…"
+msgstr "Kolommen laden…"

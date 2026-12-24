@@ -912,6 +912,7 @@ msgstr "Ich habe bereits ein Konto"
 #: ../data-browser/src/views/File/ConvertToDocumentButton.tsx
 #: ../data-browser/src/views/Meeting/MeetingAudio.tsx
 #: ../data-browser/src/views/PeerInvitePage.tsx
+#: ../table-page/src/TablePage/TableResource.tsx
 msgid "Retry"
 msgstr "Erneut versuchen"
 
@@ -17941,3 +17942,15 @@ msgstr "Fälligkeitsdatum · {0}"
 #: ../data-browser/src/components/MyTasks/TaskSchedule.tsx
 msgid "Do not repeat"
 msgstr "Nicht wiederholen"
+
+#: ../table-page/src/TablePage/TableResource.tsx
+msgid "The columns of this table could not be loaded. They appear here as soon as they are available."
+msgstr "Die Spalten dieser Tabelle konnten nicht geladen werden. Sie erscheinen hier, sobald sie verfügbar sind."
+
+#: ../table-page/src/TablePage/TableResource.tsx
+msgid "Some columns of this table could not be loaded."
+msgstr "Einige Spalten dieser Tabelle konnten nicht geladen werden."
+
+#: ../table-page/src/TablePage/TableResource.tsx
+msgid "Loading columns…"
+msgstr "Spalten werden geladen…"

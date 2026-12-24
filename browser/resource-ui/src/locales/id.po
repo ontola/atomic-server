@@ -912,6 +912,7 @@ msgstr "Saya sudah memiliki akun"
 #: ../data-browser/src/views/File/ConvertToDocumentButton.tsx
 #: ../data-browser/src/views/Meeting/MeetingAudio.tsx
 #: ../data-browser/src/views/PeerInvitePage.tsx
+#: ../table-page/src/TablePage/TableResource.tsx
 msgid "Retry"
 msgstr "Coba lagi"
 
@@ -17931,3 +17932,15 @@ msgstr "Tanggal tenggat · {0}"
 #: ../data-browser/src/components/MyTasks/TaskSchedule.tsx
 msgid "Do not repeat"
 msgstr "Jangan ulangi"
+
+#: ../table-page/src/TablePage/TableResource.tsx
+msgid "The columns of this table could not be loaded. They appear here as soon as they are available."
+msgstr "Kolom tabel ini tidak dapat dimuat. Kolom akan muncul di sini begitu tersedia."
+
+#: ../table-page/src/TablePage/TableResource.tsx
+msgid "Some columns of this table could not be loaded."
+msgstr "Beberapa kolom tabel ini tidak dapat dimuat."
+
+#: ../table-page/src/TablePage/TableResource.tsx
+msgid "Loading columns…"
+msgstr "Memuat kolom…"

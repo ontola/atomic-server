@@ -504,6 +504,12 @@ PostgreSQL, run by hand until its pinned server has background runs.
 
 # Testing coverage map
 
+Columns that arrive late: `table-page/src/TablePage/useTableColumns.test.tsx`
+covers a row class or property that comes in after the table asked for it, and
+the retry. `embed/embedStore.test.ts` covers the phone page asking its host again
+for what was missing, and `changes_between_two_polls_are_told_too` (Flutter
+bridge) the store events the app relies on. No test opens the app during a sync.
+
 First saved-view drafts: `useTableView.debounce.test.tsx` holds initial view
 creation/table linking while later filter edits arrive, then verifies the latest
 owned draft is saved. It also covers coalesced creation, table/view navigation,
