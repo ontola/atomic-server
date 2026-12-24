@@ -13781,6 +13781,7 @@ msgid "Delete drive"
 msgstr "Delete drive"
 
 #: ../data-browser/src/components/Drives/DriveMenu.tsx
+#: ../data-browser/src/components/Drives/ForgetDrivesDialog.tsx
 msgid "Remove from my list"
 msgstr "Remove from my list"
 
@@ -15073,7 +15074,7 @@ msgstr "More loading issues ({0})"
 msgid "<0/> Retry"
 msgstr "<0/> Retry"
 
-#. 0: driveName(drive)
+#. 0: shown
 #: ../data-browser/src/components/MyTasks/useAssignedTasks.ts
 msgid "Couldn’t load tasks from {0}"
 msgstr "Couldn’t load tasks from {0}"
@@ -18715,3 +18716,78 @@ msgid_plural "# rows miss a required value and were left out."
 msgstr[0] "# row misses a required value and was left out."
 msgstr[1] "# rows miss a required value and were left out."
 
+
+#: ../data-browser/src/helpers/driveLoadReason.ts
+msgid "This drive isn’t on this device yet. Open it to restore or sync it."
+msgstr "This drive isn’t on this device yet. Open it to restore or sync it."
+
+#. 0: shown; 1: more
+#: ../data-browser/src/components/MyTasks/useAssignedTasks.ts
+msgid "Couldn’t load tasks from {0} and {1} more"
+msgstr "Couldn’t load tasks from {0} and {1} more"
+
+#: ../data-browser/src/helpers/driveLoadReason.ts
+msgid "This account doesn’t have access. Ask the owners to share them with you."
+msgstr "This account doesn’t have access. Ask the owners to share them with you."
+
+#: ../data-browser/src/helpers/driveLoadReason.ts
+msgid "These drives aren’t on this device yet. Open them to restore or sync them."
+msgstr "These drives aren’t on this device yet. Open them to restore or sync them."
+
+#: ../data-browser/src/helpers/driveLoadReason.ts
+msgid "This server isn’t set up to sync these drives. Check your sync settings."
+msgstr "This server isn’t set up to sync these drives. Check your sync settings."
+
+#: ../data-browser/src/helpers/driveLoadReason.ts
+msgid "Open the drives to check whether their data is available."
+msgstr "Open the drives to check whether their data is available."
+
+#: ../data-browser/src/components/Drives/DriveLoadNotice.tsx
+msgid "<0/> Remove from my list"
+msgstr "<0/> Remove from my list"
+
+#: ../data-browser/src/components/Drives/ForgetDrivesDialog.tsx
+msgid "Only the entry in your list goes. Nothing in the drive is deleted."
+msgstr "Only the entry in your list goes. Nothing in the drive is deleted."
+
+#: ../data-browser/src/components/Drives/ForgetDrivesDialog.tsx
+msgid "Only the entries in your list go. Nothing in the drives is deleted."
+msgstr "Only the entries in your list go. Nothing in the drives is deleted."
+
+#: ../data-browser/src/components/Drives/ForgetDrivesDialog.tsx
+msgid "Remove this drive from your list?"
+msgstr "Remove this drive from your list?"
+
+#. 0: count
+#: ../data-browser/src/components/Drives/ForgetDrivesDialog.tsx
+msgid "Remove {0} drives from your list?"
+msgstr "Remove {0} drives from your list?"
+
+#. 0: host
+#: ../data-browser/src/components/MyTasks/useAssignedTasks.ts
+msgid "Couldn’t reach {0}"
+msgstr "Couldn’t reach {0}"
+
+#. 0: count
+#: ../data-browser/src/components/MyTasks/useAssignedTasks.ts
+msgid "{0} drives there"
+msgstr "{0} drives there"
+
+#. 0: count; 1: shown; 2: more
+#: ../data-browser/src/components/MyTasks/useAssignedTasks.ts
+msgid "{0} drives there: {1} and {2} more"
+msgstr "{0} drives there: {1} and {2} more"
+
+#. 0: count; 1: shown
+#: ../data-browser/src/components/MyTasks/useAssignedTasks.ts
+msgid "{0} drives there: {1}"
+msgstr "{0} drives there: {1}"
+
+#. 0: shown
+#: ../data-browser/src/components/MyTasks/useAssignedTasks.ts
+msgid "One drive there: {0}"
+msgstr "One drive there: {0}"
+
+#: ../data-browser/src/components/MyTasks/useAssignedTasks.ts
+msgid "One drive there"
+msgstr "One drive there"

@@ -2777,8 +2777,8 @@ export async function proxyEmbeddedNode(target: Page | BrowserContext) {
       const response = await route.fetch({
         url: request.url().replace(embeddedOrigin, realOrigin),
         headers: { ...headers, 'x-forwarded-host': forwardedHost },
-        // A kept-alive connection can close just as it is used again.
-        maxRetries: 1,
+        // The node closes an idle connection just as Playwright reuses it.
+        maxRetries: 2,
       });
       await route.fulfill({ response });
     });
