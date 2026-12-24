@@ -12,7 +12,10 @@ import { ContainerNarrow } from '../../components/Containers';
 import { Column, Row } from '@tomic/ui/components/Row';
 import { ReferenceUsage } from '@tomic/resource-ui/components/ResourceUsage/ReferenceUsage';
 import { PalettePicker } from '@tomic/ui/components/PalettePicker';
-import { tagColours } from '@tomic/resource-ui/components/Tag/tagColours';
+import {
+  tagColourName,
+  tagColours,
+} from '@tomic/resource-ui/components/Tag/tagColours';
 import { Card } from '../../components/Card';
 import { Tag } from '@tomic/resource-ui/components/Tag/index';
 import { EmojiInput } from '@tomic/resource-ui/components/forms/EmojiInput';
@@ -21,7 +24,7 @@ import InputSwitcher from '@tomic/resource-ui/components/forms/InputSwitcher';
 import { TagPropertyCard } from './TagPropertyCard';
 
 export function TagPage({ resource }: ResourcePageProps<DataBrowser.Tag>) {
-  const [, setColor] = useString(resource, dataBrowser.properties.color, {
+  const [color, setColor] = useString(resource, dataBrowser.properties.color, {
     commit: true,
   });
   const [emoji, setEmoji] = useString(resource, dataBrowser.properties.emoji, {
@@ -64,7 +67,12 @@ export function TagPage({ resource }: ResourcePageProps<DataBrowser.Tag>) {
                   commitDebounceInterval={1000}
                 />
               </Row>
-              <PalettePicker palette={tagColours} onChange={setColor} />
+              <PalettePicker
+                palette={tagColours}
+                value={color}
+                getColorName={tagColourName}
+                onChange={setColor}
+              />
             </Column>
           </Card>
         )}

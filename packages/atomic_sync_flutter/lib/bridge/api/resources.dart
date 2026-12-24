@@ -91,6 +91,10 @@ abstract class AtomicStore implements RustOpaqueInterface {
   Future<String> appendChatEntry(
       {required String chat, required String role, required String partsJson});
 
+  /// Block `agent`: their DMs, messages and notifications are hidden on every
+  /// device of this person. Nobody else can see it.
+  Future<void> blockPerson({required String agent});
+
   /// Marks a task done for a tap at `at` (ms) on a watch. `id` names the tap,
   /// so it counts once. False when there was nothing to write.
   Future<bool> checkOffTask(
@@ -254,6 +258,10 @@ abstract class AtomicStore implements RustOpaqueInterface {
   /// The apps of `drive`, its own first, then the installed ones, as JSON
   /// rows like [`Self::list_favorites`].
   Future<String> listApps({required String drive});
+
+  /// The people this person blocked, newest first, as JSON `[{subject, name,
+  /// blocked_at, picture?}]`. Read from the local store.
+  Future<String> listBlockedPeople();
 
   /// The children of `parent` in the web sidebar's order, as JSON `{total,
   /// children: [{subject, title, class_name, expandable, emoji?, icon_file?,
@@ -443,8 +451,8 @@ abstract class AtomicStore implements RustOpaqueInterface {
 
   /// The comments about `about` (every comment, when `None`), in `drive` or in
   /// every drive this store holds, oldest first, as JSON `[{id, page, drive,
-  /// about, author, mine, text, c, reply_to?, edited?, mentions}]`. `drive` of
-  /// a comment is the drive its page lives in: who can read it. Read from the
+  /// about, author, mine, text, c, reply_to?, edited?, mentions, blocked?}]`.
+  /// `drive` of a comment is the drive its page lives in: who can read it. Read from the
   /// local store, never waiting on the network.
   Future<String> readComments({String? about, String? drive});
 
@@ -618,6 +626,9 @@ abstract class AtomicStore implements RustOpaqueInterface {
   /// started_at, ended_at, paused, done}` (ms, `ended_at` null while it
   /// runs), or `null` when no timer was ever started or without an agent.
   Future<String> taskTimer();
+
+  /// Take `agent` off the list again.
+  Future<void> unblockPerson({required String agent});
 
   /// Take back this handle's last [`AtomicStore::edit_list`] on `subject`
   /// (not another device's), as a signed commit like any edit. False when

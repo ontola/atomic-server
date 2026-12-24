@@ -21,9 +21,9 @@ See [AI chat](../app/ai-chat.md).
 An AtomicServer has an `/mcp` endpoint.
 Claude, ChatGPT, Claude Code, Codex, Cursor, Gemini CLI and other clients connect to it directly, or through the [`@tomic/mcp`](https://www.npmjs.com/package/@tomic/mcp) bridge for clients that only run a local process.
 The first time one connects, an approval screen in the app asks which drives it may reach and whether it may only read or also edit.
-It shows up under *Connected apps* in your account settings, where you can revoke it.
+It shows up under *Apps and keys* in your account settings, where you can revoke it.
 The tools read, search and query resources, find and create classes from a JSON Schema, and create, edit and delete resources (never a whole drive).
-Choose **Connect an app or agent** in the app's AI settings or under *Connected apps* for the steps for your server, or follow [Connect AI agents (MCP)](../app/connect-ai-agents.md).
+Choose **Connect an app or agent** in the app's AI settings or under *Apps and keys* for the steps for your server, or follow [Connect AI agents (MCP)](../app/connect-ai-agents.md).
 
 **A skill for coding agents.**
 The [Atomic drive skill](../atomicserver/atomic-drive-skill.md) lets an agent that can run local commands read and edit resources over signed HTTP, as your colleague's own identity rather than a shared account.

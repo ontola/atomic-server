@@ -1,6 +1,6 @@
 import { Collection, core, type JSONValue, type Store } from '@tomic/react';
 import { readInstant } from '../derivedColumns.js';
-import { getTableDrive } from '../tableDrive.js';
+import { loadedOwningDrive } from '@tomic/resource-ui/helpers/owningDrive';
 
 /**
  * Every row of a table, whatever the view filters out. Queried on demand: the
@@ -20,7 +20,7 @@ export async function allTableRows(
     {
       property: core.properties.parent,
       value: tableSubject,
-      drive: getTableDrive(store, table),
+      drive: loadedOwningDrive(store, table),
       page_size: '100',
       include_nested: false,
     },

@@ -6,7 +6,7 @@ The Flutter app stays on `codex/atomic-flutter-testflight` while development con
 Run **Atomic Flutter Android** on that branch to produce `atomic-place-aab`.
 The workflow builds the embedded renderer, compiles the arm64 Rust/Flutter app,
 uses the existing Atomic PKCS12 upload key, and checks every native ELF library
-for 16 KB page alignment. The workflow run number is the Android version code.
+for 16 KB page alignment. The Android version code is the number of minutes since 1970.
 Initial distribution is Google Play **internal testing**.
 
 Signing uses existing repository secrets `ANDROID_KEYSTORE_BASE64`,
@@ -24,6 +24,33 @@ flutter build appbundle --release --target-platform android-arm64 --build-number
 ```
 
 Upload `build/app/outputs/bundle/release/app-release.aab` to Play Console.
+
+## Watch app
+
+The same workflow builds the Wear OS app in [`wear`](../wear/README.md) and
+attaches it as `atomic-tasks-wear-aab`. It has the same application ID and
+upload key as the phone app, but its own track: `wear:qa`, internal testing for
+Wear OS.
+
+Google allows each version code only once per application ID. The phone app
+uses the minutes since 1970 (about 30 million), the watch app 100,000,000 plus
+that number.
+
+The `wear:qa` track exists only after Wear OS has been added to the app in
+the Play Console. So the first time:
+
+1. Add the Wear OS form factor in the Play Console.
+2. Download `atomic-tasks-wear-aab` from a workflow run and upload it by hand
+   to the internal testing track for Wear OS.
+3. Set the repository variable `PLAY_WEAR_UPLOAD` to `true`. From then on the
+   workflow uploads the watch app itself, after the phone app.
+
+If the watch app fails to build or upload, the run turns red, but the phone app
+has already been uploaded.
+
+The phone app talks to the watch only when it is built with
+`--dart-define=ATOMIC_WEAR=true`. The workflow does this. Add it yourself to a
+release you build outside GitHub.
 
 ## First build
 
