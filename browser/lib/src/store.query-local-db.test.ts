@@ -63,3 +63,40 @@ describe('queryLocalDb while the database is replaced', () => {
     expect(first.query).not.toHaveBeenCalled();
   });
 });
+
+describe('computeDriveSyncState while the database opens', () => {
+  it('lets the reads that waited for the database go before its scan', async ({
+    expect,
+  }) => {
+    const store = new Store({ connect: false });
+    const { db, open } = openingDb('atomic:row');
+    const asked: string[] = [];
+    Object.assign(db, {
+      query: async () => {
+        asked.push('query');
+
+        return answer('atomic:row');
+      },
+      getVersionVectorsForDrive: async () => {
+        asked.push('scan');
+
+        return {};
+      },
+    });
+    store.setClientDb(db);
+
+    const sync = store.computeDriveSyncState('atomic:drive');
+    // A list has more steps than the sync between "open" and its query.
+    const list = (async () => {
+      await db.waitForReady();
+      for (let i = 0; i < 20; i++) await Promise.resolve();
+
+      return store.queryLocalDb({ property: 'https://example.com/p' });
+    })();
+    Object.assign(db, { isReady: true });
+    open(true);
+    await Promise.all([sync, list]);
+
+    expect(asked).toEqual(['query', 'scan']);
+  });
+});

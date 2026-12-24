@@ -3510,8 +3510,17 @@ export class Store {
 
     if (this.clientDb) {
       try {
-        if (!this.clientDb.isReady && !(await this.clientDb.waitForReady())) {
-          throw new Error('Local database is not ready');
+        if (!this.clientDb.isReady) {
+          if (!(await this.clientDb.waitForReady())) {
+            throw new Error('Local database is not ready');
+          }
+
+          // The page's first reads waited for the same moment. The worker
+          // answers in order, and behind this scan they miss the short
+          // deadline a read has during a sync.
+          await new Promise(resolve => setTimeout(resolve, 0));
+
+          if (!this.clientDb) throw new Error('Local database was detached');
         }
 
         // Scoped to THIS drive via the same parent-index walk the server uses
