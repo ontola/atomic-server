@@ -824,11 +824,13 @@ test.describe('data-browser', async () => {
     await expect(sidebarParent).toHaveCount(0);
     await openSubject(page, nestedResource);
 
-    // ErrorPage renders `Could not open <subject>` for missing resources.
+    // The error page says so for missing resources, after one more try.
     // The destroy + cascade may take a moment to propagate over WS, so allow
     // a longer poll than the default.
     await expect(
-      page.getByRole('heading').filter({ hasText: /Could not open/ }),
+      page
+        .getByRole('heading')
+        .filter({ hasText: /This page could not be found/ }),
       'Nested resource not deleted',
     ).toBeVisible({ timeout: 15000 });
   });

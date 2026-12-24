@@ -46,7 +46,7 @@ for (const retry of [false, true]) {
         // Checking just the final drive misses the flash of recovery UI.
         new MutationObserver(() => {
           const prompt = document.body?.innerText.match(
-            /Find your workspace|Fetch workspace|Restore my workspace|Bring your data back|Could not open Drive/,
+            /Find your workspace|Fetch workspace|Restore my workspace|Bring your data back|(?:drive|page) could not be|isn't on this device yet|The server did not answer/,
           );
 
           if (

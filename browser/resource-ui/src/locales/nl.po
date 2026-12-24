@@ -698,10 +698,6 @@ msgstr "Geen `subject`, `path` of `href` meegegeven aan deze AtomicLink."
 msgid "Still loading…"
 msgstr "Nog aan het laden…"
 
-#: ../data-browser/src/views/ResourcePage.tsx
-msgid "Check the browser console for details, or try navigating back."
-msgstr "Bekijk de browserconsole voor details of probeer terug te navigeren."
-
 #: ../data-browser/src/routes/RootRoutes.tsx
 msgid "404 Not found"
 msgstr "404 Niet gevonden"
@@ -907,7 +903,7 @@ msgid "I already have an account"
 msgstr "Ik heb al een account"
 
 #: ../data-browser/src/components/MyTasks/useTaskCompletion.tsx
-#: ../data-browser/src/views/ErrorPage.tsx
+#: ../data-browser/src/views/DriveUnavailable.tsx
 #: ../data-browser/src/views/ErrorPage.tsx
 #: ../data-browser/src/views/File/ConvertToDocumentButton.tsx
 #: ../data-browser/src/views/Meeting/MeetingAudio.tsx
@@ -915,19 +911,9 @@ msgstr "Ik heb al een account"
 msgid "Retry"
 msgstr "Opnieuw proberen"
 
-#. 0: label
-#: ../data-browser/src/views/ErrorPage.tsx
-msgid "Could not open {0}"
-msgstr "Kan {0} niet openen"
-
-#: ../data-browser/src/views/ErrorPage.tsx
+#: ../data-browser/src/views/ResourceNotice.tsx
 msgid "Use proxy"
 msgstr "Proxy gebruiken"
-
-#. 0: store.getServerUrl()
-#: ../data-browser/src/views/ErrorPage.tsx
-msgid "Fetches the URL from your current Atomic-Server ({0}), instead of from the actual URL itself. Can be useful if the URL is down, but the resource is cached in your server."
-msgstr "Haalt de URL op via je huidige Atomic-Server ({0}) in plaats van rechtstreeks via de URL. Dit kan handig zijn als de URL niet beschikbaar is, maar de resource in de cache van je server staat."
 
 #: ../data-browser/src/views/Card/MessageCard.tsx
 #: ../data-browser/src/views/MessagePage.tsx
@@ -1449,7 +1435,6 @@ msgstr "Fout: atomic:node:<node-id> verwacht"
 #: ../data-browser/src/components/Settings/AccountSettings.tsx
 #: ../data-browser/src/components/Settings/SyncSettings.tsx
 #: ../data-browser/src/helpers/managed/deviceLink.ts
-#: ../data-browser/src/views/DriveUnavailable.tsx
 msgid "This device"
 msgstr "Dit apparaat"
 
@@ -3512,10 +3497,6 @@ msgstr "Atomic Data Browser"
 #: ../data-browser/src/routes/PruneTestsRoute.tsx
 msgid "This removes drives created for automated tests or local dev: names containing <0/> (E2E), or descriptions containing{0} <1/> (from{1} <2/>)."
 msgstr "Dit verwijdert schijven die voor geautomatiseerde tests of lokale ontwikkeling zijn gemaakt: namen met <0/> (E2E), of beschrijvingen met{0} <1/> (van{1} <2/>)."
-
-#: ../data-browser/src/views/ResourcePage.tsx
-msgid "The resource at <0/> hasn't loaded after 15 seconds. It may not exist, or the server may be unreachable."
-msgstr "De resource op <0/> is na 15 seconden nog niet geladen. Deze bestaat mogelijk niet of de server is onbereikbaar."
 
 #: ../data-browser/src/chunks/AI/AISetupPanel.tsx
 msgid "This pre-selects a model for built-in agents and new custom agents. You can change each agent's model individually later."
@@ -5650,10 +5631,6 @@ msgstr "Cloudstatus onbekend"
 #: ../data-browser/src/hooks/useDriveHostingStates.ts
 msgid "Checking cloud…"
 msgstr "Cloud controleren…"
-
-#: ../data-browser/src/views/DriveUnavailable.tsx
-msgid "Server"
-msgstr "Server"
 
 #: ../data-browser/src/helpers/managed/driveHostingState.ts
 msgid "Vault"
@@ -9848,46 +9825,16 @@ msgid "This device can't reach the drive's server, and it hasn't kept a copy of 
 msgstr "Dit apparaat kan de server van de schijf niet bereiken en heeft geen kopie bewaard. De schijf opent zodra de server antwoordt."
 
 #: ../data-browser/src/views/DriveUnavailable.tsx
-msgid "No server"
-msgstr "Geen server"
-
-#: ../data-browser/src/views/DriveUnavailable.tsx
-msgid "Your other devices"
-msgstr "Je andere apparaten"
-
-#: ../data-browser/src/views/DriveUnavailable.tsx
-msgid "No device with this drive is reachable."
-msgstr "Geen apparaat met deze schijf is bereikbaar."
-
-#: ../data-browser/src/views/DriveUnavailable.tsx
-msgid "The server isn't reachable."
-msgstr "De server is niet bereikbaar."
-
-#: ../data-browser/src/views/DriveUnavailable.tsx
-#: ../data-browser/src/views/DriveUnavailable.tsx
 msgid "Retrying…"
 msgstr "Opnieuw proberen…"
 
-#: ../data-browser/src/views/DriveUnavailable.tsx
-#: ../data-browser/src/views/DriveUnavailable.tsx
-msgid "Retry now"
-msgstr "Nu opnieuw proberen"
-
-#. 0: ' '
-#: ../data-browser/src/views/DriveUnavailable.tsx
-msgid "<0/>{0} Retrying automatically every 10 seconds."
-msgstr "<0/>{0} Automatisch elke 10 seconden opnieuw proberen."
-
+#: ../data-browser/src/components/Vault/VaultRestoreAction.tsx
 #: ../data-browser/src/views/DriveUnavailable.tsx
 msgid "This drive isn't on this device yet"
 msgstr "Deze schijf staat nog niet op dit apparaat"
 
-#: ../data-browser/src/views/DriveUnavailable.tsx
-msgid "<0>Sync anytime with a server.</0> Once the drive's owner connects it to a server, it opens on any device, even when the others are closed."
-msgstr "<0>Synchroniseer op elk moment met een server.</0> Zodra de eigenaar de schijf verbindt met een server, opent deze op elk apparaat, ook wanneer de andere apparaten gesloten zijn."
-
 #: ../data-browser/src/views/AgentPage.tsx
-#: ../data-browser/src/views/DriveUnavailable.tsx
+#: ../data-browser/src/views/ResourceNotice.tsx
 msgid "Technical details"
 msgstr "Technische details"
 
@@ -11729,10 +11676,6 @@ msgstr "Dit item heeft dit apparaat nog niet bereikt"
 msgid "This device hasn't kept a copy of the drive and isn't connected to its server yet. It will open as soon as the server answers."
 msgstr "Dit apparaat heeft geen kopie van de schijf bewaard en is nog niet verbonden met de server ervan. De schijf opent zodra de server antwoordt."
 
-#: ../data-browser/src/views/DriveUnavailable.tsx
-msgid "Not connected to the server yet."
-msgstr "Nog niet verbonden met de server."
-
 #: ../data-browser/src/actions/resourceActions.tsx
 msgid "Move to Trash"
 msgstr "Naar prullenbak verplaatsen"
@@ -12042,22 +11985,9 @@ msgstr "Geen resultaten"
 msgid "Removed from your messages"
 msgstr "Uit je berichten verwijderd"
 
-#: ../data-browser/src/views/DriveUnavailable.tsx
+#: ../data-browser/src/components/Vault/VaultRestoreAction.tsx
 msgid "Bringing this drive to this device"
 msgstr "Deze schijf naar dit apparaat overbrengen"
-
-#. 0: Math.round(vault.restoreProgress * 100)
-#: ../data-browser/src/components/Vault/VaultRestoreAction.tsx
-msgid "Restoring this drive… {0}%"
-msgstr "Deze schijf herstellen… {0}%"
-
-#: ../data-browser/src/components/Vault/VaultRestoreAction.tsx
-msgid "Restoring this drive…"
-msgstr "Deze schijf herstellen…"
-
-#: ../data-browser/src/components/Vault/VaultRestoreAction.tsx
-msgid "This drive has an encrypted backup in Cloud Vault."
-msgstr "Deze schijf heeft een versleutelde back-up in Cloud Vault."
 
 #: ../data-browser/src/views/AgentPage.tsx
 msgid "Opening..."
@@ -14012,7 +13942,6 @@ msgstr "atomic.place controleren op een cloudserver of back-up."
 
 #: ../data-browser/src/components/Drives/DriveRow.tsx
 #: ../data-browser/src/components/SideBar/SideBarDrive.tsx
-#: ../data-browser/src/views/DriveUnavailable.tsx
 msgid "This drive could not be loaded."
 msgstr "Deze schijf kon niet worden geladen."
 
@@ -15180,10 +15109,6 @@ msgstr "Standaarddeadline"
 #: ../data-browser/src/components/Vault/VaultPanel.tsx
 msgid "Merge latest backup"
 msgstr "Nieuwste back-up samenvoegen"
-
-#: ../data-browser/src/views/DriveUnavailable.tsx
-msgid "Retrying automatically every 10 seconds."
-msgstr "Automatisch elke 10 seconden opnieuw proberen."
 
 #: ../data-browser/src/components/Notifications/useOpenNotification.ts
 msgid "This item was not found in the current drive. Open its drive and try again."
@@ -17946,6 +17871,75 @@ msgstr "Drie maanden na de laatste keer"
 msgid "A year after the last time"
 msgstr "Een jaar na de laatste keer"
 
-#: ../data-browser/src/views/Canvas/history-helpers.ts
-msgid "QuotaExceededError"
-msgstr "QuotaExceededError"
+#: ../data-browser/src/views/DriveUnavailable.tsx
+msgid "This drive could not be loaded"
+msgstr "Deze schijf kon niet worden geladen"
+
+#: ../data-browser/src/views/DriveUnavailable.tsx
+msgid "It opens as soon as its server answers."
+msgstr "Deze opent zodra de server antwoordt."
+
+#: ../data-browser/src/views/DriveUnavailable.tsx
+msgid "The server did not answer"
+msgstr "De server gaf geen antwoord"
+
+#: ../data-browser/src/views/DriveUnavailable.tsx
+msgid "This page is not stored on this device, and its server could not be reached. The app keeps trying, and the page opens as soon as the server answers."
+msgstr "Deze pagina staat niet op dit apparaat en de server is niet bereikbaar. De app blijft het proberen en de pagina opent zodra de server antwoordt."
+
+#: ../data-browser/src/views/DriveUnavailable.tsx
+#: ../data-browser/src/views/DriveUnavailable.tsx
+msgid "This page could not be found"
+msgstr "Deze pagina is niet gevonden"
+
+#: ../data-browser/src/views/DriveUnavailable.tsx
+msgid "It may have been deleted, or it has not been synced to this device yet. The app keeps looking, and the page opens as soon as it is found."
+msgstr "De pagina is misschien verwijderd, of nog niet gesynchroniseerd met dit apparaat. De app blijft zoeken en de pagina opent zodra die gevonden is."
+
+#: ../data-browser/src/views/DriveUnavailable.tsx
+msgid "It may have been deleted or moved to another address."
+msgstr "De pagina is misschien verwijderd of naar een ander adres verplaatst."
+
+#: ../data-browser/src/views/DriveUnavailable.tsx
+msgid "This page could not be opened"
+msgstr "Deze pagina kon niet worden geopend"
+
+#: ../data-browser/src/views/DriveUnavailable.tsx
+msgid "Something went wrong while loading it. The app keeps trying. You can report the error under Technical details."
+msgstr "Er ging iets mis bij het laden. De app blijft het proberen. Je kunt de fout melden onder Technische details."
+
+#. 0: store.getServerUrl()
+#: ../data-browser/src/views/ResourceNotice.tsx
+msgid "Asks your server ({0}) for its copy of this page, instead of the address itself."
+msgstr "Vraagt je server ({0}) om zijn kopie van deze pagina, in plaats van het adres zelf."
+
+#: ../data-browser/src/views/ResourcePage.tsx
+msgid "This page has not loaded after 15 seconds. It may not exist, or the server may be unreachable. It opens by itself once it arrives."
+msgstr "Deze pagina is na 15 seconden nog niet geladen. Misschien bestaat die niet of is de server niet bereikbaar. De pagina opent vanzelf zodra die binnen is."
+
+#. 0: percentage
+#: ../data-browser/src/components/Vault/VaultRestoreAction.tsx
+msgid "Restoring from Cloud Vault: {0}%"
+msgstr "Herstellen vanuit Cloud Vault: {0}%"
+
+#: ../data-browser/src/components/Vault/VaultRestoreAction.tsx
+msgid "It opens by itself when it is ready."
+msgstr "De schijf opent vanzelf als die klaar is."
+
+#. 0: name
+#: ../data-browser/src/components/Vault/VaultRestoreAction.tsx
+msgid "Bringing “{0}” to this device"
+msgstr "“{0}” wordt naar dit apparaat gehaald"
+
+#: ../data-browser/src/components/Vault/VaultRestoreAction.tsx
+msgid "There is an encrypted backup of it in Cloud Vault."
+msgstr "Er staat een versleutelde back-up van in Cloud Vault."
+
+#: ../data-browser/src/components/Vault/VaultRestoreAction.tsx
+msgid "This drive could not be restored"
+msgstr "Deze schijf kon niet worden hersteld"
+
+#. 0: name
+#: ../data-browser/src/components/Vault/VaultRestoreAction.tsx
+msgid "Drive “{0}” isn't on this device yet"
+msgstr "Schijf “{0}” staat nog niet op dit apparaat"

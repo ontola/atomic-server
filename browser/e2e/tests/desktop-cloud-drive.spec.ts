@@ -387,7 +387,7 @@ async function preparePrivateHome(page: Page, httpOnly = false) {
       // Polling the settled page missed errors which disappeared on their own.
       const observer = new MutationObserver(() => {
         const error = document.body?.innerText.match(
-          /WebSocket closed by client|Resource with error|Stale replica|Could not open Drive|Could not reach|Restore from Cloud Vault|not retrying until/i,
+          /WebSocket closed by client|Resource with error|Stale replica|(?:drive|page) could not be|isn't on this device yet|The server did not answer|Could not reach|Restore from Cloud Vault|not retrying until/i,
         );
 
         if (error) {
