@@ -4,6 +4,9 @@ This changelog covers all five packages, as they are (for now) updated as a whol
 
 ## UNRELEASED
 
+- Opening a link to an app, or to a table with an app tab, works while another drive is open. The app looked for its data in the open drive, so it could not find it.
+- An app from someone else's drive asks once before it opens.
+
 - `@tomic/lib`: `queryLocalDb` asks the database that is attached now when the local database was replaced or detached while it was opening. It failed with a warning before, for instance right after creating a drive.
 - Repeating tasks can count from the last time they were done: choose **A week after the last time** (or a month, three months, a year) under Repeat. Water the plants on Sunday and the task is back next Sunday, not on Monday. A completed one shows when it returns, and its history the days between check-ins. Doing it early or late moves the next date, and you can log a time from before the task repeated. Existing tasks keep following the calendar. An older version of the app treats such a task as a calendar one.
 - `@tomic/lib`: `isResourceDone` takes `from: 'last'` for a task that repeats an interval after the last time, `routineProgress` and `currentRoutine` return `due`, and `dueAfter` and `routineEntries` are new.

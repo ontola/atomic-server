@@ -17892,6 +17892,15 @@ msgstr "<0/> Vorhandenen Zeilentyp verwenden"
 msgid "Could not prepare your personal drive."
 msgstr "Dein persönliches Laufwerk konnte nicht vorbereitet werden."
 
+#: ../data-browser/src/chunks/AppPage/OpenAppGate.tsx
+msgid "Open app"
+msgstr "App öffnen"
+
+#. 0: title
+#: ../data-browser/src/chunks/AppPage/OpenAppGate.tsx
+msgid "Open “{0}”?"
+msgstr "„{0}“ öffnen?"
+
 #: ../data-browser/src/components/HostingHint.tsx
 msgid "People you invite can open this drive only while one of your devices has Atomic open."
 msgstr "Personen, die du einlädst, können dieses Laufwerk nur öffnen, solange Atomic auf einem deiner Geräte geöffnet ist."
@@ -17946,3 +17955,12 @@ msgstr "Ein Jahr nach dem letzten Mal"
 #: ../data-browser/src/views/Canvas/history-helpers.ts
 msgid "QuotaExceededError"
 msgstr "QuotaExceededError"
+
+#. 0: driveName
+#: ../data-browser/src/chunks/AppPage/OpenAppGate.tsx
+msgid "From the drive “{0}”"
+msgstr "Aus dem Laufwerk „{0}“"
+
+#: ../data-browser/src/chunks/AppPage/OpenAppGate.tsx
+msgid "Someone else may have made this app. Once open, it can read everything you can read, also in your other drives. Only open it if you trust who made it."
+msgstr "Vielleicht hat jemand anderes diese App erstellt. Sobald sie geöffnet ist, kann sie alles lesen, was du lesen kannst, auch in deinen anderen Laufwerken. Öffne sie nur, wenn du der Person vertraust, die sie erstellt hat."

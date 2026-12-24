@@ -93,7 +93,9 @@ import { useRowActions } from './useRowActions.js';
 import { rowActionKey, type RowActionSpec } from './rowActions.js';
 import { QuickAddBar } from './QuickAddBar.js';
 import { useTableAggregates } from './useTableAggregates.js';
-import { getTableDrive } from './tableDrive.js';
+import { loadedOwningDrive } from '@tomic/resource-ui/helpers/owningDrive';
+import { useOwningOrOpenDrive } from '@tomic/resource-ui/hooks/useOwningDrive';
+import { LoaderBlock } from '@tomic/ui/components/Loader';
 import { TableTotalsFooter } from './TableTotalsFooter.js';
 import { stringToSlug } from '@tomic/resource-ui/helpers/stringToSlug';
 import { orderColumns, reorderColumnKeys } from './columnOrder.js';
@@ -368,6 +370,8 @@ export const TableResource: React.FC<TableResourceProps> = ({
     [activeView],
   );
 
+  // The app's own drive, not the open one: its token and agent live there.
+  const appDrive = useOwningOrOpenDrive(appView);
   // A dashboard or an app shows no rows of its own, so there's nothing to narrow.
   const showsRows = appView === undefined && viewKind !== 'dashboard';
   const ActiveTaskList =
@@ -704,7 +708,7 @@ export const TableResource: React.FC<TableResourceProps> = ({
     filters: queryFilters,
     expressionFilters: queryExpressionFilters,
     aggregation,
-    drive: getTableDrive(store, resource) ?? store.getDrive(),
+    drive: loadedOwningDrive(store, resource) ?? store.getDrive(),
     server: resource.subject.startsWith('http')
       ? new URL(resource.subject).origin
       : undefined,
@@ -1815,12 +1819,16 @@ export const TableResource: React.FC<TableResourceProps> = ({
             // rather than in place of it: adding a way to look at rows never
             // takes one away, and the table is always one tab over.
             <AppViewWrapper>
-              <AppFrame
-                app={appView}
-                drive={store.getDrive()!}
-                table={resource.subject}
-                view={activeView}
-              />
+              {appDrive ? (
+                <AppFrame
+                  app={appView}
+                  drive={appDrive}
+                  table={resource.subject}
+                  view={activeView}
+                />
+              ) : (
+                <LoaderBlock />
+              )}
             </AppViewWrapper>
           ) : ready &&
             bundle &&

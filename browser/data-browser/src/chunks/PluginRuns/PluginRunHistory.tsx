@@ -25,11 +25,12 @@ interface RunSummary {
 
 export function PluginRunHistory({
   resource,
+  drive,
 }: {
   resource: Resource;
+  drive: string;
 }): React.JSX.Element | null {
   const store = useStore();
-  const drive = store.getDrive();
   const pluginClass = usePluginClass(drive);
   const [runs, setRuns] = useState<RunSummary[]>();
 
