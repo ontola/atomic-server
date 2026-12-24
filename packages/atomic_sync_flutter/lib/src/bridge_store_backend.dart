@@ -158,7 +158,7 @@ class BridgeStoreBackend
   final bridge.AtomicStore? _handle;
 
   /// Comments, files and server search need a handle.
-  bridge.AtomicStore get _comments =>
+  bridge.AtomicStore get _requireHandle =>
       _handle ??
       (throw const StoreException(
           StoreErrorKind.invalid, 'This needs an AtomicStore handle'));
@@ -166,7 +166,7 @@ class BridgeStoreBackend
   @override
   Future<String> uploadFile(
           String parent, String filename, String mimetype, Uint8List bytes) =>
-      _guard(() => _comments.uploadFile(
+      _guard(() => _requireHandle.uploadFile(
           parent: parent,
           filename: filename,
           mimetype: mimetype,
@@ -174,14 +174,14 @@ class BridgeStoreBackend
 
   @override
   Future<Uint8List?> readFile(String file) =>
-      _guard(() => _comments.readFile(file: file));
+      _guard(() => _requireHandle.readFile(file: file));
 
   @override
   Future<void> editList(String subject, String property,
           {Map<int, Object?> replace = const {},
           List<int> delete = const [],
           List<Object?> push = const []}) =>
-      _guard(() => _comments.editList(
+      _guard(() => _requireHandle.editList(
           subject: subject,
           property: property,
           replace: [
@@ -193,16 +193,17 @@ class BridgeStoreBackend
 
   @override
   Future<bool> undo(String subject) =>
-      _guard(() => _comments.undo(subject: subject));
+      _guard(() => _requireHandle.undo(subject: subject));
 
   @override
   Future<bool> redo(String subject) =>
-      _guard(() => _comments.redo(subject: subject));
+      _guard(() => _requireHandle.redo(subject: subject));
 
   @override
   Future<List<Comment>> readComments({String? about, String? drive}) =>
       _guard(() async {
-        final raw = await _comments.readComments(about: about, drive: drive);
+        final raw =
+            await _requireHandle.readComments(about: about, drive: drive);
         return [
           for (final c in jsonDecode(raw) as List)
             Comment.fromJson((c as Map).cast<String, dynamic>())
@@ -213,7 +214,7 @@ class BridgeStoreBackend
   Future<String> postComment(String about, String text,
           {String? drive, String? replyTo, String? anchor}) =>
       _guard(
-          () => _comments.postComment(
+          () => _requireHandle.postComment(
               about: about,
               drive: drive,
               text: text,
@@ -223,11 +224,11 @@ class BridgeStoreBackend
 
   @override
   Future<void> editComment(String id, String text) =>
-      _guard(() => _comments.editComment(id: id, text: text));
+      _guard(() => _requireHandle.editComment(id: id, text: text));
 
   @override
   Future<void> deleteComment(String id) =>
-      _guard(() => _comments.deleteComment(id: id));
+      _guard(() => _requireHandle.deleteComment(id: id));
 
   @override
   Future<ResourceSnapshot> getResource(String subject) => _guard(() async {
@@ -258,7 +259,7 @@ class BridgeStoreBackend
   Future<List<SearchResult>> searchServer(String query,
           {String? drive, String? isA, int limit = 20}) =>
       _guard(() async {
-        final hits = await _comments.searchServer(
+        final hits = await _requireHandle.searchServer(
             query: query, drive: drive, limit: limit, isA: isA);
         return hits.map(_searchResult).toList();
       });

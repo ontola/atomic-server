@@ -227,7 +227,9 @@ way. A resource in the drive's Trash is hidden by the real index only.
 `store.serverSearch?.searchServer(query, drive: ..., isA: ..., limit: ...)`
 asks the server the node is connected to: it ranks, returns only what the agent
 may read (`score` is 0), and every hit can be read with `store.getResource`
-afterwards. Without a connection it throws a `StoreException` of kind
+afterwards. A hit from a drive this device does not sync is a copy from the
+moment of the search: nothing updates it afterwards, also when access is
+withdrawn. Without a connection it throws a `StoreException` of kind
 `network`. In tests, put what only the server has in `InMemoryBackend.server`.
 
 **`InMemoryBackend` differs on purpose:** it matches title and `description`
