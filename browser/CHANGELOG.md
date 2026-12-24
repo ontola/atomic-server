@@ -4,6 +4,9 @@ This changelog covers all five packages, as they are (for now) updated as a whol
 
 ## UNRELEASED
 
+- Choosing a template on the New page makes the table at once, without a dialog. Rename it on its own page. The descriptions and the AI suggestions on that page are in the language of the app, no longer always in English.
+- The Household chores template opens on Routines, which is now its first tab.
+
 - Opening a link to an app, or to a table with an app tab, works while another drive is open. The app looked for its data in the open drive, so it could not find it.
 - An app from someone else's drive asks once before it opens.
 

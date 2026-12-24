@@ -683,6 +683,8 @@ msgid "Ontologies"
 msgstr "Ontologies"
 
 #: ../data-browser/src/chunks/AppPage/AppFrame.tsx
+#: ../data-browser/src/routes/NewResource/creationCatalog.ts
+#: ../data-browser/src/routes/NewResource/creationCatalog.ts
 msgid "App"
 msgstr "Application"
 
@@ -4978,6 +4980,7 @@ msgid "A button on every row: \"Watered\", \"Mark done\", \"+1\"."
 msgstr "Un bouton sur chaque ligne : « Arrosé », « Marquer comme terminé », « +1 »."
 
 #: ../data-browser/src/components/forms/NewForm/CustomCreateActions/CustomForms/NewTableDialog.tsx
+#: ../data-browser/src/routes/NewResource/NewRoute.tsx
 msgid "Creating table…"
 msgstr "Création de la table…"
 
@@ -5062,6 +5065,7 @@ msgstr "Décrivez l’action du bouton"
 msgid "That table has no row class yet"
 msgstr "Cette table n’a pas encore de classe de ligne"
 
+#: ../data-browser/src/routes/NewResource/creationCatalog.ts
 #: ../data-browser/src/routes/NewResource/creationCatalog.ts
 #: ../table-page/src/TablePage/useTableView.ts
 msgid "Dashboard"
@@ -6074,10 +6078,6 @@ msgstr "Saisissez votre code de récupération pour déverrouiller votre sauvega
 #: ../data-browser/src/components/Settings/SyncSettings.tsx
 msgid "Checking local copy…"
 msgstr "Vérification de la copie locale…"
-
-#: ../data-browser/src/components/forms/NewForm/CustomCreateActions/CustomForms/NewTableDialog.tsx
-msgid "Change template"
-msgstr "Changer de modèle"
 
 #: ../data-browser/src/routes/NewResource/NewRoute.tsx
 msgid "In"
@@ -17949,10 +17949,6 @@ msgstr "Trois mois après la dernière fois"
 msgid "A year after the last time"
 msgstr "Un an après la dernière fois"
 
-#: ../data-browser/src/views/Canvas/history-helpers.ts
-msgid "QuotaExceededError"
-msgstr "QuotaExceededError"
-
 #. 0: driveName
 #: ../data-browser/src/chunks/AppPage/OpenAppGate.tsx
 msgid "From the drive “{0}”"
@@ -17961,3 +17957,84 @@ msgstr "Du lecteur « {0} »"
 #: ../data-browser/src/chunks/AppPage/OpenAppGate.tsx
 msgid "Someone else may have made this app. Once open, it can read everything you can read, also in your other drives. Only open it if you trust who made it."
 msgstr "Cette application a peut-être été créée par quelqu’un d’autre. Une fois ouverte, elle peut lire tout ce que vous pouvez lire, y compris dans vos autres lecteurs. Ne l’ouvrez que si vous faites confiance à la personne qui l’a créée."
+
+#: ../data-browser/src/routes/NewResource/creationCatalog.ts
+msgid "Organize data in rows, boards and other views."
+msgstr "Organisez vos données en lignes, tableaux et autres vues."
+
+#: ../data-browser/src/routes/NewResource/creationCatalog.ts
+msgid "Write notes, plans or something worth sharing."
+msgstr "Écrivez des notes, des plans ou quelque chose à partager."
+
+#: ../data-browser/src/routes/NewResource/creationCatalog.ts
+msgid "Keep related work together."
+msgstr "Gardez ensemble ce qui va ensemble."
+
+#: ../data-browser/src/routes/NewResource/creationCatalog.ts
+msgid "Bring tables, charts and resources together."
+msgstr "Réunissez tableaux, graphiques et autres contenus."
+
+#: ../data-browser/src/routes/NewResource/creationCatalog.ts
+msgid "Capture a conversation and its notes."
+msgstr "Gardez une trace d’une conversation et de ses notes."
+
+#: ../data-browser/src/routes/NewResource/creationCatalog.ts
+msgid "Start a conversation with your team."
+msgstr "Lancez une conversation avec votre équipe."
+
+#: ../data-browser/src/routes/NewResource/creationCatalog.ts
+msgid "Arrange ideas on a shared canvas."
+msgstr "Disposez vos idées sur un canevas partagé."
+
+#: ../data-browser/src/routes/NewResource/creationCatalog.ts
+msgid "Define reusable resource types and properties."
+msgstr "Définissez des types de données et des propriétés réutilisables."
+
+#: ../data-browser/src/routes/NewResource/creationCatalog.ts
+msgid "Collect answers from anyone with a link, into a table."
+msgstr "Recueillez dans un tableau les réponses de toute personne ayant le lien."
+
+#: ../data-browser/src/routes/NewResource/creationCatalog.ts
+msgid "Start a dedicated conversation with an assistant."
+msgstr "Lancez une conversation à part avec un assistant."
+
+#: ../data-browser/src/routes/NewResource/creationCatalog.ts
+msgid "Plugin"
+msgstr "Plugin"
+
+#: ../data-browser/src/routes/NewResource/creationCatalog.ts
+msgid "Create a script or automation and review its proposed changes."
+msgstr "Créez un script ou une automatisation et vérifiez les modifications proposées."
+
+#: ../data-browser/src/routes/NewResource/creationCatalog.ts
+#: ../data-browser/src/routes/NewResource/creationCatalog.ts
+msgid "Website"
+msgstr "Site web"
+
+#: ../data-browser/src/routes/NewResource/creationCatalog.ts
+msgid "Build a website from your documents and tables."
+msgstr "Créez un site web à partir de vos documents et tableaux."
+
+#: ../data-browser/src/routes/NewResource/creationCatalog.ts
+msgid "Create an interactive app backed by its own data."
+msgstr "Créez une application interactive avec ses propres données."
+
+#: ../data-browser/src/routes/NewResource/creationCatalog.ts
+msgid "Build an app that "
+msgstr "Crée une application qui "
+
+#: ../data-browser/src/routes/NewResource/creationCatalog.ts
+msgid "Build a website for "
+msgstr "Crée un site web pour "
+
+#: ../data-browser/src/routes/NewResource/creationCatalog.ts
+msgid "Build a dashboard showing "
+msgstr "Crée un tableau de bord qui affiche "
+
+#: ../data-browser/src/routes/NewResource/creationCatalog.ts
+msgid "Custom table"
+msgstr "Tableau sur mesure"
+
+#: ../data-browser/src/routes/NewResource/creationCatalog.ts
+msgid "Build a table for tracking "
+msgstr "Crée un tableau pour suivre "

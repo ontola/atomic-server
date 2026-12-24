@@ -2731,7 +2731,7 @@ Clockify), with 567 client tests, native checks and offline certifications passi
 ### Searchable creation catalog (2026-09-08)
 
 `new-resource-catalog.spec.ts` verifies searchable table and website templates in
-folders, selection passed to table setup, server-confirmed nesting for table and
+folders, a chosen template made at once without a dialog, server-confirmed nesting for table and
 website imports (both parent URL parameters), and the minimal assistant prompt
 on a 390px viewport. It checks that the request remains editable when a model
 needs connecting; it does not send a live model request. The blank-table setup
