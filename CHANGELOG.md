@@ -25,6 +25,8 @@ See [STATUS.md](server/STATUS.md) to learn more about which features will remain
 - Community apps and **Upload App** are hidden in a drive that no server hosts: they put the app on a server that does not have the drive.
 - Apps you made or installed in a drive that is not on a server now open in the web app. They stayed blank, because the page's Content-Security-Policy blocked their code.
 - Apps you made in a drive that was not on a server can save again after the drive moves to one. The app gets a new identity at its first change there, and the earlier one loses its rights when the server takes the new key right away. If the key arrives later, the earlier identity stays listed in the app's rights (its secret was never kept, so nobody can use it) and an open app reloads once.
+- Tables whose columns are defined on another server, such as the ones Syncables makes, show their columns again instead of none.
+- A filter on a field that is not a column of the table shows the name of that field instead of "Unavailable column".
 - The browser also asks before you leave while a pasted text or new row is still being saved, and while an edit is being signed. Those edits could be lost without a question. (#2013)
 - Starting a timer with "One at a time" is faster in a table with many rows. (#2090)
 - The "Verify your secret" step after signup now says so when you paste another account's secret or something that is not a secret, and lets you try again. It used to do nothing. (#2562)

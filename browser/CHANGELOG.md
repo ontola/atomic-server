@@ -26,6 +26,8 @@ This changelog covers all five packages, as they are (for now) updated as a whol
 - Apps you made in a drive that was not on a server can save again after the drive moves to one. The app gets a new identity at its first change there, and the earlier one loses its rights when the server takes the new key right away. If the key arrives later, the earlier identity stays listed in the app's rights (its secret was never kept, so nobody can use it) and an open app reloads once.
 - `@tomic/lib`: `publishCatalogPackage`, `installCatalogPackage` and `updateCatalogPackage` handle a drive no server hosts (`Store.isUnhostedDrive`): they store the view-only package as a `Release` in the drive. New exports: `deviceReleaseSource` and `deviceViewClasses` (both only for an active Installation), `requireActive` and `removeDeviceRelease`.
 - `@tomic/lib`: `readConnectionSubjects` reads a drive no server hosts from this device (new: `Store.localDriveSubjects`), and throws when the local database cannot answer instead of returning an empty list.
+- Tables whose columns are defined on another server, such as the ones Syncables makes, show their columns again instead of none.
+- A filter on a field that is not a column of the table shows the name of that field instead of "Unavailable column".
 - The browser also asks before you leave while a pasted text or new row is still being saved, and while an edit is being signed. Those edits could be lost without a question. (#2013)
 - Starting a timer with "One at a time" is faster in a table with many rows. (#2090)
 - The "Verify your secret" step after signup now says so when you paste another account's secret or something that is not a secret, and lets you try again. It used to do nothing. (#2562)
