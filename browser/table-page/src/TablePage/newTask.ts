@@ -10,7 +10,7 @@ import {
 import { buildTableFromSpec } from './createTableFromSpec.js';
 import { attachPropertiesToClass } from './Kanban/createSelectProperty.js';
 import { withTableRowDefaults } from './rowDefaults.js';
-import { TABLE_TEMPLATES } from './tableTemplates.js';
+import { tableTemplate } from './tableTemplates.js';
 
 /** A separate private practice table is excluded from quick add. Welcome's
  * Tasks table, in contrast, is the ordinary task table for that drive. */
@@ -110,7 +110,7 @@ export async function createAssignedTask(
   let picked = pickTaskTable(await taskTableCandidates(store, opts.drive));
 
   if (!picked) {
-    const template = TABLE_TEMPLATES.find(t => t.id === 'project-tasks')!;
+    const template = tableTemplate('project-tasks')!;
     const built = await buildTableFromSpec(
       store,
       {

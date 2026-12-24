@@ -398,6 +398,33 @@ it('caps retries when successive leaders close during the same file operation', 
   ).toBe(false);
 });
 
+it('does not steal its own lock while opening the database after a handoff', async () => {
+  const leader = await openTab();
+  const follower = await openTab();
+  const request = vi.spyOn(navigator.locks, 'request');
+
+  // The old tab stops answering, then closes while the ping is in flight.
+  // The follower wins its queued lock, but opening OPFS takes longer than
+  // both the ping and a point read. Neither timeout should steal that lock.
+  [...channels][0].close();
+  const flush = follower.flush();
+  const read = expect(
+    follower.getResourceWithSnapshot('did:ad:a'),
+  ).rejects.toThrow('timed out');
+  await vi.advanceTimersByTimeAsync(1_500);
+  heldNewWorkers = 'init';
+  leader.destroy();
+  await vi.advanceTimersByTimeAsync(10_000);
+  await read;
+
+  const worker = workers[1];
+  expect(worker.messages[0].type).toBe('init');
+  worker.onmessage?.({ data: { id: worker.messages[0].id, type: 'result' } });
+  await vi.advanceTimersByTimeAsync(10);
+  await expect(flush).resolves.toBeUndefined();
+  expect(request).not.toHaveBeenCalled();
+});
+
 it('takes the database over from a leader that holds the lock but answers nothing', async () => {
   const leader = await openTab();
   const follower = await openTab();

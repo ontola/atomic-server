@@ -9,6 +9,7 @@ import {
 } from '@tomic/ui/components/forms/InputStyles';
 import { Column } from '@tomic/ui/components/Row';
 import { Tag } from '@tomic/resource-ui/components/Tag/Tag';
+import { termsShowing } from '@tomic/resource-ui/helpers/termLabel';
 import { useStore, type Resource } from '@tomic/react';
 import { ScrollArea } from '@tomic/ui/components/ScrollArea';
 import { useSelectedIndex } from '@tomic/resource-ui/hooks/useSelectedIndex';
@@ -56,14 +57,7 @@ export const TagSelectPopover: React.FC<TagSelectPopoverProps> = ({
   const popoverOpen = isControlled ? externalOpen : internalOpen;
   const setPopoverOpen = isControlled ? externalOnOpenChange! : setInternalOpen;
 
-  const filteredTags = tags
-    .map(subject => {
-      const tag = store.getResourceLoading(subject);
-
-      return { subject, title: tag.title };
-    })
-    .filter(tag => tag.title.includes(filterValue))
-    .map(t => t.subject);
+  const filteredTags = termsShowing(store, tags, filterValue);
 
   const updateSelectedTags = (nextTags: string[]) => {
     selectedTagsRef.current = nextTags;

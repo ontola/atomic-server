@@ -1,10 +1,15 @@
 import { taskSchema } from '@tomic/lib';
 import { describe, expect, it } from 'vitest';
 import { ME_VALUE } from './tableFiltering.js';
-import { TABLE_TEMPLATES } from './tableTemplates.js';
+import { tableTemplates } from './tableTemplates.js';
 import { VIEW_KINDS } from './tableViewKinds.js';
 import { bindFormula, columnSlugs } from './derivedColumns.js';
-import type { TableColumnType, TableViewSpec } from './createTableFromSpec.js';
+import type {
+  TableColumnSpec,
+  TableColumnType,
+  TableOptionSpec,
+  TableViewSpec,
+} from './createTableFromSpec.js';
 
 /**
  * The templates are pure configuration, which means a typo in one of them is a
@@ -31,21 +36,27 @@ const GROUPABLE: TableColumnType[] = [
   'relation',
 ];
 
-const templatesWithSpec = TABLE_TEMPLATES.filter(template => template.spec);
+/** Templates write every option and column with a key; the rest uses the keys. */
+const keyOf = (item: TableOptionSpec | TableColumnSpec | undefined) =>
+  typeof item === 'object' ? item.key : undefined;
+
+const templatesWithSpec = tableTemplates().filter(template => template.spec);
 
 describe('table templates', () => {
   it('has a blank starting point and no other specless template', () => {
-    const blank = TABLE_TEMPLATES.find(template => template.id === 'blank');
+    const blank = tableTemplates().find(template => template.id === 'blank');
     expect(blank).toBeDefined();
     expect(blank?.spec).toBeUndefined();
 
     expect(
-      TABLE_TEMPLATES.filter(template => !template.spec).map(t => t.id),
+      tableTemplates()
+        .filter(template => !template.spec)
+        .map(t => t.id),
     ).toEqual(['blank']);
   });
 
   it('has unique ids', () => {
-    const ids = TABLE_TEMPLATES.map(template => template.id);
+    const ids = tableTemplates().map(template => template.id);
     expect(new Set(ids).size).toBe(ids.length);
   });
 
@@ -54,7 +65,7 @@ describe('table templates', () => {
     (_id, template) => {
       const spec = template.spec!;
       const typeByColumn = new Map<string, TableColumnType>(
-        spec.columns.map(column => [column.name, column.type]),
+        spec.columns.map(column => [column.key!, column.type]),
       );
 
       /** The type of a column a view refers to. `name` is the row's title. */
@@ -66,7 +77,11 @@ describe('table templates', () => {
       it('names its rows and columns', () => {
         expect(template.rowName).not.toBe('');
         expect(spec.columns.length).toBeGreaterThan(0);
+        expect(typeByColumn.has(undefined!)).toBe(false);
         expect(new Set(typeByColumn.keys()).size).toBe(spec.columns.length);
+        expect(new Set(spec.columns.map(c => c.name)).size).toBe(
+          spec.columns.length,
+        );
 
         for (const column of spec.columns) {
           // `name` is the row title, always present — a second one would shadow it.
@@ -80,8 +95,35 @@ describe('table templates', () => {
 
           // A select default is one of its options, or the table can't be built.
           if (column.type === 'select' && column.default !== undefined) {
-            expect(column.options).toContain(column.default);
+            expect(column.options!.map(keyOf)).toContain(column.default);
           }
+        }
+      });
+
+      it('has sample rows of its own columns and options', () => {
+        const rows = template.sampleRows ?? [];
+        expect(rows.length).toBeGreaterThanOrEqual(3);
+
+        for (const { name, ...cells } of rows) {
+          expect(name).toBeTruthy();
+
+          for (const [key, value] of Object.entries(cells)) {
+            const column = spec.columns.find(c => c.key === key);
+            expect(column, `"${key}" is not a column`).toBeDefined();
+            if (column!.type === 'select')
+              expect(column!.options!.map(keyOf)).toContain(value);
+            if (column!.type === 'date')
+              expect(value).toMatch(/^\d{4}-\d\d-\d\d$/);
+            if (['number', 'decimal', 'datetime'].includes(column!.type))
+              expect(typeof value).toBe('number');
+          }
+        }
+      });
+
+      it('gives a shared column the shortname of its property as key', () => {
+        for (const { key, propertySubject } of spec.columns) {
+          if (propertySubject)
+            expect(key).toBe(propertySubject.split('/').at(-1));
         }
       });
 
@@ -90,14 +132,14 @@ describe('table templates', () => {
         // Todo lane, not in "No status". Boards over a workflow (a Status or
         // Stage column) say where new rows start.
         for (const view of spec.views ?? []) {
-          const column = spec.columns.find(c => c.name === view.groupByColumn);
+          const column = spec.columns.find(c => c.key === view.groupByColumn);
 
           if (
             view.kind === 'kanban' &&
             column &&
-            /^(status|stage|rsvp)$/i.test(column.name)
+            /^(status|reading-status|stage)$/.test(column.key!)
           ) {
-            expect(column.default).toBe(column.options?.[0]);
+            expect(column.default).toBe(keyOf(column.options?.[0]));
           }
         }
       });
@@ -117,7 +159,7 @@ describe('table templates', () => {
         'view %s',
         (_name, view: TableViewSpec) => {
           const derivedNames = (view.derivedColumns ?? []).map(
-            derived => derived.name,
+            derived => derived.key!,
           );
 
           it('arranges its rows by a column that can carry it', () => {
@@ -230,7 +272,7 @@ describe('table templates', () => {
 
           it('computes its derived columns from columns that hold numbers', () => {
             const slugs = columnSlugs(
-              spec.columns.map(column => [column.name, column.name]),
+              spec.columns.map(column => [column.key!, column.key!]),
             );
 
             for (const derived of view.derivedColumns ?? []) {
@@ -294,9 +336,10 @@ describe('table templates', () => {
                 // On a select column the value has to be one of its options,
                 // or the button writes a tag that doesn't exist.
                 if (type === 'select') {
-                  const options =
-                    spec.columns.find(c => c.name === action.column)?.options ??
-                    [];
+                  const options = (
+                    spec.columns.find(c => c.key === action.column)?.options ??
+                    []
+                  ).map(keyOf);
                   expect(
                     options,
                     `${action.label} sets "${action.value}", not an option of ${action.column}`,
@@ -381,8 +424,8 @@ describe('table templates', () => {
 });
 
 it('task templates reuse the same semantic properties rather than generating copies', () => {
-  const issues = TABLE_TEMPLATES.find(t => t.id === 'issue-tracker')!.spec!;
-  const tasks = TABLE_TEMPLATES.find(t => t.id === 'project-tasks')!.spec!;
+  const issues = tableTemplates().find(t => t.id === 'issue-tracker')!.spec!;
+  const tasks = tableTemplates().find(t => t.id === 'project-tasks')!.spec!;
 
   for (const name of ['Status', 'Assignees', 'Description']) {
     const issue = issues.columns.find(c => c.name === name)!;
@@ -394,23 +437,39 @@ it('task templates reuse the same semantic properties rather than generating cop
 
 it('task templates have an "Assigned to me" view next to the board', () => {
   for (const id of ['issue-tracker', 'project-tasks']) {
-    const views = TABLE_TEMPLATES.find(t => t.id === id)!.spec!.views!;
+    const views = tableTemplates().find(t => t.id === id)!.spec!.views!;
     const board = views.findIndex(v => v.name === 'Board');
     const mine = views[board + 1];
     expect(mine.name).toBe('Assigned to me');
     // The viewer marker, not anyone's subject.
-    expect(mine.filters).toEqual([{ column: 'Assignees', value: ME_VALUE }]);
+    expect(mine.filters).toEqual([{ column: 'assignees', value: ME_VALUE }]);
   }
 });
 
 it('starts household chores with the shared Repeat and Assignees columns and no workflow', () => {
-  const chores = TABLE_TEMPLATES.find(t => t.id === 'household-chores')!.spec!;
+  const chores = tableTemplates().find(t => t.id === 'household-chores')!.spec!;
   const { repeat, assignees } = taskSchema.properties;
   expect(chores.columns.map(column => column.propertySubject)).toEqual([
     repeat,
     assignees,
   ]);
-  expect(chores.columns[0].default).toBe('Weekly');
+  expect(chores.columns[0].default).toBe('weekly');
   expect(chores.views?.find(v => v.default)?.kind).toBe('table');
   expect(chores.views?.some(v => v.kind === 'routines')).toBe(true);
+});
+
+it('opens the issue tracker on its issue list, with the board next to it', () => {
+  const { views } = tableTemplates().find(t => t.id === 'issue-tracker')!.spec!;
+
+  expect(views!.filter(v => v.default).map(v => v.kind)).toEqual(['issues']);
+  expect(views!.map(v => v.name).slice(0, 2)).toEqual(['Issues', 'Board']);
+});
+
+it('records who owns a CRM deal as a person, in the shared assignees property', () => {
+  const crm = tableTemplates().find(t => t.id === 'crm')!.spec!;
+
+  expect(crm.columns.map(c => c.propertySubject)).toContain(
+    taskSchema.properties.assignees,
+  );
+  expect(crm.columns.map(c => c.name)).not.toContain('Owner');
 });

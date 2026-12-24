@@ -16,7 +16,9 @@ struct CountingKv {
     inner: super::redb_store::RedbStore,
     flushes: AtomicUsize,
     applies: AtomicUsize,
+    search_reads: AtomicUsize,
     fail_flush: AtomicBool,
+    fail_batch: AtomicBool,
     /// Pages of keys that were read.
     key_pages: AtomicUsize,
     /// Reading a page of keys waits while this is set.
@@ -29,7 +31,9 @@ impl CountingKv {
             inner: super::redb_store::RedbStore::new_memory().unwrap(),
             flushes: AtomicUsize::new(0),
             applies: AtomicUsize::new(0),
+            search_reads: AtomicUsize::new(0),
             fail_flush: AtomicBool::new(false),
+            fail_batch: AtomicBool::new(false),
             key_pages: AtomicUsize::new(0),
             hold_key_pages: AtomicBool::new(false),
         }
@@ -37,6 +41,7 @@ impl CountingKv {
     fn reset(&self) {
         self.flushes.store(0, Ordering::SeqCst);
         self.applies.store(0, Ordering::SeqCst);
+        self.search_reads.store(0, Ordering::SeqCst);
     }
 }
 
@@ -46,6 +51,9 @@ impl super::kv_store::KvStore for CountingKv {
         tree: super::trees::Tree,
         key: &[u8],
     ) -> crate::errors::AtomicResult<Option<Vec<u8>>> {
+        if matches!(tree, super::trees::Tree::SearchDocs) {
+            self.search_reads.fetch_add(1, Ordering::SeqCst);
+        }
         self.inner.get(tree, key)
     }
     fn insert(
@@ -126,6 +134,9 @@ impl super::kv_store::KvStore for CountingKv {
         operations: &[super::trees::Operation],
     ) -> crate::errors::AtomicResult<()> {
         self.applies.fetch_add(1, Ordering::SeqCst);
+        if self.fail_batch.swap(false, Ordering::SeqCst) {
+            return Err("injected write failure".into());
+        }
         self.inner.apply_batch(operations)
     }
     fn flush(&self) -> crate::errors::AtomicResult<()> {
@@ -1516,12 +1527,9 @@ async fn test_collection_update_value(
     );
 }
 
-/// sled holds its directory lock until its background threads have let go of
-/// the handle, which is a moment after `drop`. Opening the same directory right
-/// away fails with "could not acquire lock" on a slow host (develop run 5385,
-/// `test_migration_v2_to_v3`), so wait for the lock, bounded, and let any other
-/// error through at once.
-#[cfg(feature = "db-sled")]
+/// The background flush can still hold redb's open-file guard just after
+/// dropping a store. sled also holds its directory lock until its background
+/// threads let go. Retry only these transient lock errors during restart tests.
 async fn open_when_unlocked<T, F, Fut>(mut open: F) -> T
 where
     F: FnMut() -> Fut,
@@ -1533,7 +1541,8 @@ where
         match open().await {
             Ok(opened) => return opened,
             Err(error)
-                if error.to_string().contains("could not acquire lock")
+                if (error.to_string().contains("could not acquire lock")
+                    || error.to_string().contains("already open"))
                     && std::time::Instant::now() < deadline =>
             {
                 tokio::time::sleep(std::time::Duration::from_millis(100)).await;
@@ -1541,6 +1550,13 @@ where
             Err(error) => panic!("{error}"),
         }
     }
+}
+
+pub(crate) async fn open_test_store(dir: impl AsRef<std::path::Path>) -> Db {
+    let path = dir.as_ref();
+    let uploads = path.join("uploads");
+    open_when_unlocked(|| Db::init_redb_file(path, Some("https://localhost".into()), &uploads))
+        .await
 }
 
 #[cfg(feature = "db-sled")]
@@ -4748,6 +4764,117 @@ async fn commit_resource_blob_keeps_loro_update_and_is_not_indexed() {
     );
 }
 
+/// Changing the boundaries of a pull must not drop an earlier edit to the
+/// same document. The two spellings name a single stored snapshot.
+#[tokio::test]
+async fn apply_state_updates_merges_repeated_subjects() {
+    use crate::{loro::AtomicLoroDoc, sync::ws_apply::apply_state_updates};
+    let store = Db::init_temp("batch_same_subject").await.unwrap();
+    let base = AtomicLoroDoc::new();
+    base.set_property(urls::SHORTNAME, &Value::String("original".into()))
+        .unwrap();
+    base.commit();
+    let version = base.oplog_vv();
+    let snapshot = base.export_snapshot();
+    let a = AtomicLoroDoc::from_snapshot(&snapshot).unwrap();
+    let b = AtomicLoroDoc::from_snapshot(&snapshot).unwrap();
+    a.set_peer_id(1001).unwrap();
+    b.set_peer_id(1002).unwrap();
+    a.set_property(urls::NAME, &Value::String("alpha".into()))
+        .unwrap();
+    b.set_property(urls::DESCRIPTION, &Value::String("beta".into()))
+        .unwrap();
+    a.commit();
+    b.commit();
+    for delta in [true, false] {
+        let encode = |doc: &AtomicLoroDoc| {
+            if delta {
+                doc.export_updates_since(&version)
+            } else {
+                doc.export_snapshot()
+            }
+        };
+        for reversed in [true, false] {
+            for size in [1, 2] {
+                let key = format!("batch-{delta}-{reversed}-{size}");
+                let id = format!("atomic:{key}");
+                apply_state_updates(&store, &[(id.clone(), snapshot.clone())], true)
+                    .await
+                    .unwrap();
+                let mut updates = [
+                    (id.clone(), encode(&a)),
+                    (format!("did:ad:{key}"), encode(&b)),
+                ];
+                if reversed {
+                    updates.reverse();
+                }
+                for chunk in updates.chunks(size) {
+                    assert_eq!(
+                        apply_state_updates(&store, chunk, true).await.unwrap(),
+                        chunk.len()
+                    );
+                }
+                let row = store.get_resource(&Subject::from(id)).await.unwrap();
+                assert_eq!(row.get(urls::NAME).unwrap().to_string(), "alpha");
+                assert_eq!(row.get(urls::DESCRIPTION).unwrap().to_string(), "beta");
+            }
+        }
+    }
+}
+
+#[tokio::test]
+async fn apply_state_updates_replays_dependent_edits_after_reopen() {
+    use crate::{loro::AtomicLoroDoc, sync::ws_apply::apply_state_updates_skipped};
+    let (store, kv) = counting_db().await;
+    let doc = AtomicLoroDoc::new();
+    doc.set_property(urls::NAME, &Value::String("first".into()))
+        .unwrap();
+    doc.commit();
+    let snapshot = doc.export_snapshot();
+    let version = doc.oplog_vv();
+    doc.set_property(urls::DESCRIPTION, &Value::String("second".into()))
+        .unwrap();
+    doc.commit();
+    let delta = doc.export_updates_since(&version);
+    let mut subjects = Vec::new();
+    for reversed in [true, false] {
+        for size in [1, 2] {
+            let key = format!("dependent-{reversed}-{size}");
+            let id = format!("atomic:{key}");
+            let mut updates = [
+                (id.clone(), snapshot.clone()),
+                (format!("did:ad:{key}"), delta.clone()),
+            ];
+            if reversed {
+                updates.reverse();
+            }
+            for (i, chunk) in updates.chunks(size).enumerate() {
+                let skipped = apply_state_updates_skipped(&store, chunk, true)
+                    .await
+                    .unwrap();
+                assert_eq!(skipped, if reversed && i == 0 { vec![0] } else { vec![] });
+            }
+            subjects.push(id);
+        }
+    }
+    store.flush().unwrap();
+    drop(store);
+    let reopened = Db::from_kv(Default::default(), kv, None)
+        .open()
+        .await
+        .unwrap();
+    for id in subjects {
+        let bytes = reopened.get_loro_snapshot_bytes(&id).unwrap();
+        assert_eq!(
+            AtomicLoroDoc::from_snapshot(&bytes).unwrap().oplog_vv(),
+            doc.oplog_vv()
+        );
+        let row = reopened.get_resource(&Subject::from(id)).await.unwrap();
+        assert_eq!(row.get(urls::NAME).unwrap().to_string(), "first");
+        assert_eq!(row.get(urls::DESCRIPTION).unwrap().to_string(), "second");
+    }
+}
+
 /// A pulled batch is merged and stored in one write, and a state that does not
 /// decode is skipped without failing the rest.
 #[tokio::test]
@@ -4798,7 +4925,7 @@ async fn apply_state_updates_stores_a_batch_and_skips_garbage() {
 #[tokio::test]
 #[timeout(120000)]
 async fn deferred_search_entries_are_added_by_index_pending() {
-    let store = Db::init_temp("deferred_search").await.unwrap();
+    let (store, kv) = counting_db().await;
     let drive =
         "did:ad:driveDEFERaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa==";
     let subj = "did:ad:defer00000000000000000000000000000000000000000000000000000000000000000==";
@@ -4822,12 +4949,36 @@ async fn deferred_search_entries_are_added_by_index_pending() {
         .await
         .unwrap();
 
+    assert_eq!(kv.search_reads.load(Ordering::SeqCst), 0);
     let opts = crate::client::search::SearchOpts::default();
     assert!(store.search_hits("zebrafish", &opts).unwrap().is_empty());
 
     assert_eq!(crate::search::index_pending(&store, 10).await.unwrap(), 1);
     assert_eq!(crate::search::index_pending(&store, 10).await.unwrap(), 0);
     assert_eq!(store.search_hits("zebrafish", &opts).unwrap().len(), 1);
+}
+
+#[tokio::test]
+async fn interrupted_search_rebuild_restarts_and_commits_in_chunks() {
+    use crate::db::snapshot_backfill::SEARCH_REBUILD_PENDING_KEY;
+    let (store, kv) = counting_db().await;
+    let before = store.kv.len(Tree::SearchDocs).unwrap();
+    assert!(before > 1);
+    kv.fail_batch.store(true, Ordering::SeqCst);
+    assert!(crate::search::rebuild_search_index(&store).is_err());
+    assert!(store
+        .kv
+        .contains_key(Tree::PluginMeta, SEARCH_REBUILD_PENDING_KEY)
+        .unwrap());
+    kv.reset();
+    crate::search::maybe_rebuild_search_index(&store).unwrap();
+    assert_eq!(store.kv.len(Tree::SearchDocs).unwrap(), before);
+    assert!(!store
+        .kv
+        .contains_key(Tree::PluginMeta, SEARCH_REBUILD_PENDING_KEY)
+        .unwrap());
+    let writes = kv.applies.load(Ordering::SeqCst);
+    assert!(writes > 0 && writes < before);
 }
 
 /// An index an older build left incomplete is rebuilt once per marker, and
@@ -5832,9 +5983,7 @@ mod lenses {
         let mut transaction = Transaction::new();
         db.build_projection_tx(
             &Resource::from_propvals(row, subject.clone()),
-            false,
-            true,
-            true,
+            crate::db::ProjectionOptions::REPLICA,
             db.get_loro_snapshot_bytes(subject.as_str()),
             &mut transaction,
         )
@@ -6030,27 +6179,7 @@ mod lenses {
             let dir = format!(".temp/db/lens_rows_{removed}");
             let _ = std::fs::remove_dir_all(&dir);
             std::fs::create_dir_all(format!("{dir}/uploads")).unwrap();
-            let uploads = format!("{dir}/uploads");
-            // redb's lock outlives a dropped handle for a moment.
-            let open = || async {
-                let mut tries = 0;
-                loop {
-                    match Db::init_redb_file(
-                        std::path::Path::new(&dir),
-                        Some("https://localhost".into()),
-                        std::path::Path::new(&uploads),
-                    )
-                    .await
-                    {
-                        Err(_) if tries < 50 => {
-                            tries += 1;
-                            tokio::time::sleep(std::time::Duration::from_millis(200)).await;
-                        }
-                        result => break result.unwrap(),
-                    }
-                }
-            };
-            let db = open().await;
+            let db = open_test_store(&dir).await;
             let (agent, drive) = db.setup("Alice").await.unwrap();
             let bob = ForAgent::from(Agent::new(Some("bob")).unwrap());
             let carol = ForAgent::from(Agent::new(Some("carol")).unwrap());
@@ -6099,7 +6228,7 @@ mod lenses {
             db.flush().unwrap();
             drop(db);
 
-            let db = open().await;
+            let db = open_test_store(&dir).await;
             let state = row_check_done(&db).await;
             assert_eq!((state.refreshed, state.failed), (1, 0));
             assert_eq!(rights(&db, &child, &bob).await, (false, false));
@@ -6401,15 +6530,7 @@ async fn drive_events_survive_a_restart_exactly_once() {
     let dir = ".temp/db/drive_events_restart";
     let _ = std::fs::remove_dir_all(dir);
     std::fs::create_dir_all(format!("{dir}/uploads")).unwrap();
-    let uploads = format!("{dir}/uploads");
-    let open = || {
-        Db::init_redb_file(
-            std::path::Path::new(dir),
-            Some("https://localhost".into()),
-            std::path::Path::new(&uploads),
-        )
-    };
-    let store = open().await.unwrap();
+    let store = open_test_store(dir).await;
     let agent = store.create_agent(None).await.unwrap();
     store.set_default_agent(agent);
     store.populate().await.unwrap();
@@ -6456,7 +6577,7 @@ async fn drive_events_survive_a_restart_exactly_once() {
     let agent = store.get_default_agent().unwrap();
     drop(store);
 
-    let store = open().await.unwrap();
+    let store = open_test_store(dir).await;
     store.set_default_agent(agent);
     let c = genesis_child(&store, &drive).await;
     let checkpoint = store.event_checkpoint(drive.as_str(), "app");
@@ -6480,27 +6601,7 @@ async fn a_trigger_misses_no_edge_across_a_reopen() {
     let dir = ".temp/db/trigger_edges_reopen";
     let _ = std::fs::remove_dir_all(dir);
     std::fs::create_dir_all(format!("{dir}/uploads")).unwrap();
-    let uploads = format!("{dir}/uploads");
-    // redb's lock outlives a dropped handle for a moment.
-    let open = || async {
-        let mut tries = 0;
-        loop {
-            match Db::init_redb_file(
-                std::path::Path::new(dir),
-                Some("https://localhost".into()),
-                std::path::Path::new(&uploads),
-            )
-            .await
-            {
-                Err(_) if tries < 50 => {
-                    tries += 1;
-                    tokio::time::sleep(std::time::Duration::from_millis(200)).await;
-                }
-                result => break result,
-            }
-        }
-    };
-    let store = open().await.unwrap();
+    let store = open_test_store(dir).await;
     let agent = store.create_agent(None).await.unwrap();
     store.set_default_agent(agent.clone());
     store.populate().await.unwrap();
@@ -6527,7 +6628,7 @@ async fn a_trigger_misses_no_edge_across_a_reopen() {
     let b = genesis_child(&store, &drive).await;
     drop(store);
 
-    let store = open().await.unwrap();
+    let store = open_test_store(dir).await;
     store.set_default_agent(agent.clone());
     let first = store.next_trigger_event(&key, &trigger).unwrap().unwrap();
     assert_eq!(
@@ -6540,7 +6641,7 @@ async fn a_trigger_misses_no_edge_across_a_reopen() {
     let c = genesis_child(&store, &drive).await;
     drop(store);
 
-    let store = open().await.unwrap();
+    let store = open_test_store(dir).await;
     let mut seen = Vec::new();
     while let Some(event) = store.next_trigger_event(&key, &trigger).unwrap() {
         seen.push(event.subject.clone());

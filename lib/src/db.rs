@@ -579,6 +579,26 @@ fn default_sync_policy() -> Arc<RwLock<Arc<dyn crate::sync::policy::SyncPolicy>>
     Arc::new(RwLock::new(Arc::new(crate::sync::policy::OpenPolicy)))
 }
 
+struct ProjectionOptions {
+    check_required_props: bool,
+    overwrite_existing: bool,
+    index: ProjectionIndex,
+}
+
+enum ProjectionIndex {
+    Skip,
+    Immediate,
+    DeferSearch,
+}
+
+impl ProjectionOptions {
+    const REPLICA: Self = Self {
+        check_required_props: false,
+        overwrite_existing: true,
+        index: ProjectionIndex::Immediate,
+    };
+}
+
 impl Db {
     fn is_remote_not_found(&self, subject: &str) -> bool {
         let Ok(mut map) = self.remote_not_found.lock() else {
@@ -866,7 +886,12 @@ impl Db {
             let snapshot = self.get_loro_snapshot_bytes(&subject.pure_id());
             let mut transaction = Transaction::new();
             let built = self
-                .build_projection_tx(&resource, false, true, true, snapshot, &mut transaction)
+                .build_projection_tx(
+                    &resource,
+                    ProjectionOptions::REPLICA,
+                    snapshot,
+                    &mut transaction,
+                )
                 .await;
             match built.and_then(|_| self.apply_transaction(&mut transaction)) {
                 Ok(()) => {}
@@ -1048,16 +1073,17 @@ impl Db {
                 if last.get(&key) != Some(&i) {
                     continue;
                 }
-                let before = transaction.len();
+                let options = ProjectionOptions {
+                    index: if defer_search {
+                        ProjectionIndex::DeferSearch
+                    } else {
+                        ProjectionIndex::Immediate
+                    },
+                    ..ProjectionOptions::REPLICA
+                };
                 let changed = self
-                    .build_projection_tx(&resource, false, true, true, snapshot, &mut transaction)
+                    .build_projection_tx(&resource, options, snapshot, &mut transaction)
                     .await?;
-                if defer_search {
-                    let mut added = transaction.split_off(before);
-                    added.retain(|op| !crate::search::is_search_op(op));
-                    transaction.extend(added);
-                    transaction.push(crate::search::pending_marker(&key));
-                }
                 if let Some(changed) = changed {
                     events.extend(
                         drive_events::PendingEvent::new_for_drive(
@@ -1126,9 +1152,15 @@ impl Db {
         let changed = self
             .build_projection_tx(
                 resource,
-                check_required_props,
-                update_index,
-                overwrite_existing,
+                ProjectionOptions {
+                    check_required_props,
+                    overwrite_existing,
+                    index: if update_index {
+                        ProjectionIndex::Immediate
+                    } else {
+                        ProjectionIndex::Skip
+                    },
+                },
                 snapshot,
                 &mut transaction,
             )
@@ -1166,9 +1198,7 @@ impl Db {
     async fn build_projection_tx(
         &self,
         resource: &Resource,
-        check_required_props: bool,
-        update_index: bool,
-        overwrite_existing: bool,
+        options: ProjectionOptions,
         snapshot: Option<Vec<u8>>,
         transaction: &mut Transaction,
     ) -> AtomicResult<Option<std::collections::BTreeSet<String>>> {
@@ -1198,7 +1228,7 @@ impl Db {
             .get_propvals_canonical(&subject_str)
             .ok()
             .map(|(_, pv)| pv);
-        if !overwrite_existing && existing.is_some() {
+        if !options.overwrite_existing && existing.is_some() {
             return Err(format!(
                 "Failed to add: '{}', already exists, should not be overwritten.",
                 resource.get_subject()
@@ -1213,38 +1243,39 @@ impl Db {
         // state of its own (it would be seeded from its properties, with a
         // fresh peer id each time) is compared by its properties instead.
         // Which properties differ is listed either way, as extra information.
-        let differing: std::collections::BTreeSet<String> = match &existing {
+        let differing = || match &existing {
             None => replicated_props(resource),
             Some(old) => {
                 let new = resource.get_propvals();
                 new.iter()
-                    .filter(|(prop, value)| {
-                        // `Value` has no equality; its debug form names the
-                        // variant and the content.
-                        old.get(*prop).map(|v| format!("{v:?}")) != Some(format!("{value:?}"))
-                    })
+                    .filter(|(prop, value)| old.get(*prop) != Some(*value))
                     .map(|(prop, _)| prop.clone())
                     .chain(old.keys().filter(|prop| !new.contains_key(*prop)).cloned())
                     .collect()
             }
         };
-        let incoming = snapshot.clone().or_else(|| resource.materialized_state());
+        let materialized;
+        let incoming = if existing.is_some() && snapshot.is_none() {
+            materialized = resource.materialized_state();
+            materialized.as_deref()
+        } else {
+            snapshot.as_deref()
+        };
         let changed = match (&existing, incoming) {
-            (None, _) => Some(differing),
+            (None, _) => Some(differing()),
             (Some(_), Some(incoming)) => {
-                // Both versions come from a header: the stored one from its
-                // `VersionVectors` row, the incoming one from the snapshot's.
+                // Both versions come from headers. Replays need no property diff.
                 let stored = version_vectors::read(&*self.kv, subject_str.as_bytes());
                 let same = stored.is_some()
-                    && stored == crate::loro::AtomicLoroDoc::vv_map_from_snapshot(&incoming).ok();
-                (!same).then_some(differing)
+                    && stored == crate::loro::AtomicLoroDoc::vv_map_from_snapshot(incoming).ok();
+                (!same).then(differing)
             }
-            (Some(_), None) => (!differing.is_empty()).then_some(differing),
+            (Some(_), None) => Some(differing()).filter(|props| !props.is_empty()),
         };
-        if check_required_props {
+        if options.check_required_props {
             resource.check_required_props(self).await?;
         }
-        if update_index {
+        if !matches!(options.index, ProjectionIndex::Skip) {
             // Every atom is removed and filed again, not only the changed
             // ones. Identical re-puts from a tab are already skipped before
             // they reach here (`Store.persistState`).
@@ -1265,7 +1296,11 @@ impl Db {
                 self.add_atom_to_index(&atom, resource, transaction)
                     .map_err(|e| format!("Failed to add atom to index {}. {}", atom, e))?;
             }
-            crate::search::index_resource(self, resource, transaction)?;
+            if matches!(options.index, ProjectionIndex::DeferSearch) {
+                transaction.push(crate::search::pending_marker(&subject_str));
+            } else {
+                crate::search::index_resource(self, resource, transaction)?;
+            }
         }
         // The snapshot in `Tree::LoroSnapshots` is the authoritative CRDT
         // state. Store it for every CRDT resource in the same transaction as

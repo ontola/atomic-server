@@ -167,8 +167,7 @@ class TaskTile : TileService() {
 
     private fun row(item: Item, width: Float, offset: Int, link: LaunchAction): Row {
         val title = item.title.ifBlank { getString(R.string.noTitle) }
-        val due = item.dueLabel(this)
-        val spoken = listOf(getString(R.string.mark, title), due).filter { it.isNotBlank() }.joinToString(", ")
+        val spoken = listOf(getString(R.string.mark, title), item.details(this)).filter { it.isNotBlank() }.joinToString(", ")
         val square = Box.Builder().setWidth(dp(18f)).setHeight(dp(18f))
             .setModifiers(Modifiers.Builder()
                 .setBorder(Border.Builder().setWidth(dp(2f)).setColor(argb(accent)).build())
@@ -180,7 +179,12 @@ class TaskTile : TileService() {
         val label = Box.Builder().setWidth(dp(width - 60f)).setHeight(dp(48f))
             .setModifiers(tap("open/${item.action}", title, link))
             .setHorizontalAlignment(HORIZONTAL_ALIGN_START)
-            .addContent(text(title, 14f, Color.WHITE, 2)).build()
+            .addContent(if (item.progress.isBlank()) text(title, 14f, Color.WHITE, 2)
+                // Always visible: a second check looks different from the first.
+                else Column.Builder().setHorizontalAlignment(HORIZONTAL_ALIGN_START)
+                    .addContent(text(title, 14f, Color.WHITE))
+                    .addContent(text(item.progress, 12f, accent)).build())
+            .build()
         val background = Background.Builder().setColor(argb(surface))
             .setCorner(Corner.Builder().setRadius(dp(19f)).build()).build()
         return Row.Builder().setWidth(dp(width)).setHeight(dp(48f))

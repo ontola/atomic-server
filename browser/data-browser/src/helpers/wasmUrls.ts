@@ -31,24 +31,30 @@ export function wasmBinaryUrl(origin: string = window.location.origin): string {
 
 let compiled: Promise<WebAssembly.Module> | undefined;
 
+type EarlyWindow = { __atomicWasmModule?: Promise<WebAssembly.Module> };
+
+/** Whether the download of the binary has started, here or in index.html. */
+export function atomicWasmRequested(): boolean {
+  return !!compiled || !!(window as EarlyWindow).__atomicWasmModule;
+}
+
 /**
  * The binary behind {@link wasmBinaryUrl}, fetched and compiled once per page.
  *
  * Three places instantiate it: the ClientDb worker, and on the main thread the
  * key wrapping a new identity's database needs and the recovery KDF. Each used
  * to download the 7 MB file for itself, so a first visit fetched it
- * twice over a connection that was busy with everything else. index.html starts
- * this compile before the app's JavaScript has even loaded; everyone shares it,
- * and a compiled module can be handed to a worker as is.
+ * twice over a connection that was busy with everything else. On a returning
+ * visit index.html starts this compile before the app's JavaScript has even
+ * loaded, on a first visit it starts here. Everyone shares it, and a compiled
+ * module can be handed to a worker as is.
  *
  * Resolves `undefined` when it cannot be compiled this way (an old browser, or
  * a server sending the wrong MIME type); callers then pass the url instead.
  */
 export function compiledAtomicWasm(): Promise<WebAssembly.Module | undefined> {
   if (!compiled) {
-    const early = (
-      window as { __atomicWasmModule?: Promise<WebAssembly.Module> }
-    ).__atomicWasmModule;
+    const early = (window as EarlyWindow).__atomicWasmModule;
 
     compiled =
       early ??

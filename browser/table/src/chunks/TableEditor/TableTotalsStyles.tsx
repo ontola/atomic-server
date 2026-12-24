@@ -80,7 +80,11 @@ export const TotalsValue = styled.span`
   white-space: nowrap;
 `;
 
+/** Gives way in a narrow column: half a number reads as another number. */
 export const TotalsLabel = styled.span`
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
   font-size: 0.7rem;
   text-transform: uppercase;
   letter-spacing: 0.03em;
@@ -90,6 +94,7 @@ export const TotalsLabel = styled.span`
 `;
 
 export const TotalsAmount = styled.span`
+  flex: none;
   font-variant-numeric: tabular-nums;
   font-weight: bold;
   color: ${p => tableTheme(p.theme).colors.text};

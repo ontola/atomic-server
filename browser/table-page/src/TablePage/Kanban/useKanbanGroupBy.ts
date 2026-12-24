@@ -108,6 +108,7 @@ export function useKanbanGroupBy(
           {
             name: 'Status',
             tags: DEFAULT_STATUS_TAGS,
+            max: 1,
           },
         );
         setViewGroupBy(subject);

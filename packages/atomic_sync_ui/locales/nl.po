@@ -33,6 +33,22 @@ msgstr "Te laat"
 msgid "Today"
 msgstr "Vandaag"
 
+#: ../../atomic_embed/lib/src/meeting_call_overlay.dart
+msgid "Expand call"
+msgstr "Gesprek vergroten"
+
+#: ../../atomic_embed/lib/src/meeting_call_overlay.dart
+msgid "Minimize call"
+msgstr "Gesprek verkleinen"
+
+#: ../../atomic_embed/lib/src/meeting_call_overlay.dart
+msgid "Full screen"
+msgstr "Volledig scherm"
+
+#: ../../atomic_embed/lib/src/meeting_call_overlay.dart
+msgid "Leave call"
+msgstr "Gesprek verlaten"
+
 #: ../../atomic_sync_flutter/lib/src/settings_backend.dart
 #: ../lib/src/user_panel.dart
 msgid "Account"

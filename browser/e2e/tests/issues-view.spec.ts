@@ -16,16 +16,12 @@ test.describe('issues view', () => {
   test.beforeEach(before);
 
   test('an issue can be opened, closed and reopened', async ({ page }) => {
-    // Named "Bugs", which the new-table dialog singularizes to "Bug".
+    // Renaming the table keeps the template's word for one row, "Issue".
     await createTableFromDialog(page, {
       template: /Issue Tracker/,
       name: 'Bugs',
     });
-    await expect(page.getByTestId('kanban-board')).toBeVisible();
-
-    // The template no longer ships an Issues tab; add the view like any other.
-    await page.getByRole('button', { name: 'Add view' }).click();
-    await page.getByTestId('menu-item-issues').click();
+    // The template opens on its issue list.
     const view = page.getByTestId('issues-view');
     await expect(view).toBeVisible();
 
@@ -34,8 +30,8 @@ test.describe('issues view', () => {
     await expect(openFilter).toHaveAttribute('aria-pressed', 'true');
 
     const title = 'Login button does nothing';
-    await view.getByRole('button', { name: 'New bug' }).click();
-    const input = view.getByRole('textbox', { name: 'New bug title' });
+    await view.getByRole('button', { name: 'New issue' }).click();
+    const input = view.getByRole('textbox', { name: 'New issue title' });
     await input.fill(title);
     await input.press('Enter');
 

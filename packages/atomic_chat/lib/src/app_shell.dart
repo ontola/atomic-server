@@ -959,24 +959,34 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
         ),
         // Android back pops the pages first and leaves the app on the home.
         child: Stack(fit: StackFit.expand, children: [
-          NavigatorPopHandler(
-            onPopWithResult: (_) {
-              // Back closes an open New (or Search) list before a page.
-              if (HoldFan.dismissOpenMenu()) return;
-              _shell.navigatorKey.currentState?.maybePop();
-            },
-            child: layout == ShellLayout.split
-                // The bar is under the list pane only (see _SplitPanes).
-                ? pages
-                : Column(children: [
-                    // The bar stays laid out at full height; the keyboard
-                    // covers it and the pages get the keyboard minus the
-                    // bar's height.
-                    Expanded(
-                        child: _PagesInset(
-                            barHeight: _barHeight, child: pages)),
-                    _bar,
-                  ]),
+          // Under the full-screen call the pages are out of sight, so the
+          // keyboard and a screen reader skip them too.
+          ListenableBuilder(
+            listenable: _call,
+            builder: (context, child) => ExcludeFocus(
+              excluding: _call.expanded,
+              child:
+                  ExcludeSemantics(excluding: _call.expanded, child: child!),
+            ),
+            child: NavigatorPopHandler(
+              onPopWithResult: (_) {
+                // Back closes an open New (or Search) list before a page.
+                if (HoldFan.dismissOpenMenu()) return;
+                _shell.navigatorKey.currentState?.maybePop();
+              },
+              child: layout == ShellLayout.split
+                  // The bar is under the list pane only (see _SplitPanes).
+                  ? pages
+                  : Column(children: [
+                      // The bar stays laid out at full height; the keyboard
+                      // covers it and the pages get the keyboard minus the
+                      // bar's height.
+                      Expanded(
+                          child: _PagesInset(
+                              barHeight: _barHeight, child: pages)),
+                      _bar,
+                    ]),
+            ),
           ),
           // The call floats over every page and survives their being
           // replaced.

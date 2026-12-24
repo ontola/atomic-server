@@ -1,5 +1,5 @@
 import { resourceTheme } from '@tomic/resource-ui/theme';
-import { core, JSONValue, Store, useResources, useStore } from '@tomic/react';
+import { JSONValue, useResources, useStore } from '@tomic/react';
 import { useMemo, useRef, useState, type JSX } from 'react';
 import { styled } from 'styled-components';
 import { IconButton } from '@tomic/ui/components/IconButton/IconButton';
@@ -9,6 +9,7 @@ import {
   InputStyled,
   InputWrapper,
 } from '@tomic/ui/components/forms/InputStyles';
+import { termsShowing } from '@tomic/resource-ui/helpers/termLabel';
 import { Row } from '@tomic/ui/components/Row';
 import { loopingIndex } from '@tomic/ui/helpers/loopingIndex';
 import { fadeIn } from '@tomic/resource-ui/helpers/commonAnimations';
@@ -24,25 +25,6 @@ import { optionSubjects, useRowConstraint } from '../useColumnConstraint.js';
 const TAG_SPACING = '0.5rem';
 
 const emptyArray: string[] = [];
-
-function buildListWithTitles(
-  store: Store,
-  subjects: string[],
-  ignore: string[],
-): { subject: string; title: string }[] {
-  return subjects
-    .filter(v => !ignore.includes(v))
-    .map(subject => {
-      const resource = store.getResourceLoading(subject);
-      // Same precedence as `useTitle`: the free-text name, else the slug.
-      const title =
-        resource?.get(core.properties.name) ??
-        resource?.get(core.properties.shortname) ??
-        subject;
-
-      return { subject, title: title as string };
-    });
-}
 
 function SelectCellEdit({
   value,
@@ -70,9 +52,13 @@ function SelectCellEdit({
   // resourceArray. Form questions of a single-pick type set `maxItems: 1`.
   const max = constraint.maxItems;
 
-  const filteredTags = buildListWithTitles(store, allowsOnly, val)
-    .filter(v => v.title.toLowerCase().includes(query.toLowerCase()))
-    .map(ft => ft.subject);
+  const matchingTags = () =>
+    termsShowing(
+      store,
+      allowsOnly.filter(v => !val.includes(v)),
+      query,
+    );
+  const filteredTags = matchingTags();
 
   const { triggerProps, popoverProps } = usePopover({
     defaultOpen: true,
@@ -114,9 +100,7 @@ function SelectCellEdit({
       );
     }
 
-    const subject = buildListWithTitles(store, allowsOnly, val)
-      .filter(v => v.title.toLowerCase().includes(query.toLowerCase()))
-      .map(ft => ft.subject)[selectedIndex];
+    const subject = matchingTags()[selectedIndex];
 
     if (subject) {
       handleAddTag(subject);

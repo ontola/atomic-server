@@ -14,7 +14,7 @@ import {
   ONBOARDING_BOARD_ID,
   WELCOME_TASKS_ID,
 } from '@tomic/table-page/TablePage/newTask';
-import { TABLE_TEMPLATES } from '@tomic/table-page/TablePage/tableTemplates';
+import { tableTemplate } from '@tomic/table-page/TablePage/tableTemplates';
 import type { OnboardingStepId } from '../../hooks/useOnboardingProgress';
 import { setDone } from './done';
 import { isAssignedTo } from './myTasks';
@@ -238,7 +238,7 @@ async function createBoard(
 }
 
 async function createPrivateBoard(store: Store, drive: string, title: string) {
-  const template = TABLE_TEMPLATES.find(t => t.id === 'project-tasks');
+  const template = tableTemplate('project-tasks');
   if (!template?.spec)
     throw new Error('The project tasks template is missing.');
   // Keep the template's default Kanban and canonical Todo → Doing → Done
