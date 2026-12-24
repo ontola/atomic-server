@@ -692,9 +692,11 @@ mod tests {
 
     #[test]
     fn a_missing_drive_waits_unless_it_is_being_fetched_or_nobody_answers() {
-        let mut r = Registry::default();
         // The list may spell a drive otherwise.
-        r.missing = vec!["atomic:one?at=x".into()];
+        let mut r = Registry {
+            missing: vec!["atomic:one?at=x".into()],
+            ..Default::default()
+        };
         assert_eq!(see(&r, 0).state, State::Waiting);
         let id = connected(&mut r, &Party::device("mac"), 0);
         assert_eq!(see(&r, 1).state, State::Syncing);
@@ -737,7 +739,13 @@ mod tests {
         let push = |last| encode_sync_push("did:ad:served", &[("did:ad:a", b"x")], last);
         let at = || global("did:ad:served").map(|s| (s.state, s.received, s.expected));
 
-        let run = serve(Some(&drive), "phone", Some("Phone"), &[diff.clone()]).unwrap();
+        let run = serve(
+            Some(&drive),
+            "phone",
+            Some("Phone"),
+            std::slice::from_ref(&diff),
+        )
+        .unwrap();
         assert_eq!(at(), Some((State::Syncing, 0, Some(2))));
         note_push("phone", &push(false), &ok);
         run.leave_to_the_link();
