@@ -1,16 +1,21 @@
 // @wc-ignore-file
 import {
+  asError,
+  AtomicError,
   canonicalizeScheme,
   Client,
+  ErrorType,
   isAtomicIdentifier,
   isLoopbackHost,
   isNotFound,
   isTransportError,
+  isUnauthorized,
   schemeAlias,
   StoreEvents,
   server,
   toPublicHttpsOrigin,
   withDeadline,
+  withinTime,
   type Store,
 } from '@tomic/lib';
 import {
@@ -38,6 +43,10 @@ const routers = new WeakMap<
   ReturnType<typeof desktopRouter>
 >();
 const FRESH_MS = 30_000;
+// A failed account read is not asked again for every drive in a list.
+const FAILED_READ_MS = 5_000;
+// A plain HTTP request has no time limit of its own.
+const HOLDER_DEADLINE_MS = 10_000;
 
 function nodeOrigin(value: unknown, api: string): string | undefined {
   if (typeof value !== 'string') return;
@@ -108,6 +117,17 @@ function desktopRouter(store: Store) {
     | undefined;
   let active: Route | undefined;
   const shared = new Map<string, { origin: string; at: number }>();
+  // Servers seen to hold a drive that is not open. Edits go there without
+  // switching the session, as long as it is still the drive's own server.
+  const companions = new Map<string, string>();
+  const located = new Map<
+    string,
+    { server: string; known?: string; at: number }
+  >();
+  const locating = new Map<string, Promise<string>>();
+  let accountRead:
+    | { scope: string; at: number; servers: ReturnType<typeof readPlacements> }
+    | undefined;
   const listeners = new Set<() => void>();
   const notify = () => listeners.forEach(fn => fn());
 
@@ -130,15 +150,27 @@ function desktopRouter(store: Store) {
       : undefined;
   }
 
+  const isActive = (key: string) =>
+    !!active?.drive && canonicalizeScheme(active.drive) === key;
+
+  const isPrivate = (key: string) => {
+    const personal = store.getAgent()?.privateDrive;
+
+    return !!personal && canonicalizeScheme(personal) === key;
+  };
+
   // The timer remains available when the user visits another drive. Its
   // private log must stay on the personal node, even during a socket switch.
-  function serverForDrive(drive: string) {
+  // My tasks edits tasks of any drive: those go to the server seen to hold it.
+  function serverForDrive(drive: string, remembered?: string) {
     const agent = store.getAgent();
-    if (!agent?.privateDrive) return;
+    if (!agent) return;
     const key = canonicalizeScheme(drive);
-    if (canonicalizeScheme(agent.privateDrive) !== key) return;
-    if (serverURLStorage.chosenOverEmbeddedNode()) return;
-    if (active?.drive && canonicalizeScheme(active.drive) === key) return;
+    const companion = companions.get(key);
+    if (!companion && !isPrivate(key)) return;
+    if (serverURLStorage.chosenOverEmbeddedNode() || isActive(key)) return;
+    if (!isPrivate(key))
+      return companion === remembered ? remembered : undefined;
 
     const api = hasManagedApi() ? getManagedApiBase() : '';
     const personal =
@@ -149,8 +181,210 @@ function desktopRouter(store: Store) {
     return (personal ? host(personal, api) : shared.get(key)?.origin) ?? home();
   }
 
+  async function readPlacements(agent: string, api: string) {
+    if (!(await getManagedAccount().catch(() => null))) return;
+    const servers = await getManagedEnrollments(true).catch(() => undefined);
+    if (!servers) return;
+    if (store.getAgent()?.subject === agent && getManagedApiBase() === api)
+      placements = { agent, api, at: Date.now(), servers };
+
+    return servers;
+  }
+
+  /** Where the account keeps `key`. One read answers a whole list of drives. */
+  async function enrolledHost(key: string) {
+    const agent = store.getAgent()?.subject;
+    const api = hasManagedApi() ? getManagedApiBase() : '';
+    if (!agent || !api) return;
+
+    if (
+      placements?.agent === agent &&
+      placements.api === api &&
+      Date.now() - placements.at < FRESH_MS
+    ) {
+      const known = placement(placements.servers, key);
+
+      return known && host(known, api);
+    }
+
+    const scope = JSON.stringify([agent, api]);
+
+    if (
+      accountRead?.scope !== scope ||
+      Date.now() - accountRead.at >= FAILED_READ_MS
+    ) {
+      const servers = readPlacements(agent, api);
+      const read = { scope, at: Infinity, servers };
+      accountRead = read;
+      void servers.finally(() => {
+        read.at = Date.now();
+      });
+    }
+
+    const owned = placement((await accountRead.servers) ?? [], key);
+
+    return owned && host(owned, api);
+  }
+
+  /** Whether `origin` itself has the drive: what it answers now, never a copy
+   * in the store, which may have come from another server. */
+  async function readRootAt(origin: string, drive: string) {
+    const root = await withinTime(
+      store.fetchResourceFromServer(drive, {
+        drive,
+        trustedServer: origin,
+        noWebSocket: true,
+        transient: true,
+      }),
+      HOLDER_DEADLINE_MS,
+    );
+    if (root.error) throw root.error;
+  }
+
+  /** The server lately seen to hold the drive, unless its route changed. */
+  function recent(drive: string, key: string) {
+    const hit = located.get(key);
+
+    return hit &&
+      Date.now() - hit.at < FRESH_MS &&
+      hit.known === store.getKnownDriveServer(drive)
+      ? hit.server
+      : undefined;
+  }
+
+  async function findHolder(drive: string, key: string): Promise<string> {
+    const agent = store.getAgent();
+    // The open drive has a search of its own. Don't race it.
+    if (isActive(key)) await active?.pending;
+    const answered = recent(drive, key);
+    if (answered) return answered;
+    const chosen = serverURLStorage.chosenOverEmbeddedNode();
+    const known = store.getKnownDriveServer(drive);
+    const asked = new Map<string, Error | undefined>();
+
+    const holds = async (origin: string | undefined) => {
+      if (!origin) return false;
+
+      if (!asked.has(origin)) {
+        const error = await readRootAt(origin, drive).then(
+          () => undefined,
+          asError,
+        );
+        asked.set(origin, error);
+      }
+
+      return !asked.get(origin);
+    };
+
+    let enrolled: string | undefined;
+    let found = (await holds(known)) ? known : undefined;
+
+    if (!found) {
+      if (!chosen) enrolled = await enrolledHost(key).catch(() => undefined);
+
+      for (const origin of [enrolled, home(), store.getServerUrl()]) {
+        if (await holds(origin)) {
+          found = origin;
+          break;
+        }
+      }
+    }
+
+    const silent = (origin?: string) => {
+      const error = origin && asked.get(origin);
+
+      return error && !isNotFound(error) && !isUnauthorized(error)
+        ? error
+        : undefined;
+    };
+
+    if (!found) {
+      // The directory of shared drives is not asked. That is for the one
+      // drive someone opens: asking it here would hand it the saved list.
+      const refused = [known, enrolled]
+        .map(origin => origin && asked.get(origin))
+        .find(error => error && isUnauthorized(error));
+
+      throw (
+        silent(enrolled) ??
+        silent(known) ??
+        refused ??
+        silent(home()) ??
+        new AtomicError(
+          `DID Resource ${drive} not found locally`,
+          ErrorType.NotFound,
+        )
+      );
+    }
+
+    // Opening a drive and the personal drive have routes of their own.
+    if (
+      !chosen &&
+      agent === store.getAgent() &&
+      !isActive(key) &&
+      !isPrivate(key) &&
+      !store.isUnhostedDrive(drive)
+    ) {
+      // Edits follow the account's placement, also while that host is down:
+      // they wait for it. Without one, a drive whose server was unknown gets
+      // the one that holds it, and a server it already has stays. A copy
+      // elsewhere is no reason to send its edits there.
+      const placed =
+        enrolled && (found === enrolled || silent(enrolled))
+          ? enrolled
+          : undefined;
+      const destination = placed ?? known ?? found;
+      store.setDriveServer(drive, destination);
+
+      if (!asked.get(destination) || silent(destination)) {
+        companions.set(key, destination);
+        // Opening it goes there at once, instead of taking the copy of its
+        // root in the store for a drive on this device.
+        if (destination !== home())
+          shared.set(key, { origin: destination, at: Date.now() });
+      } else {
+        companions.delete(key);
+      }
+    }
+
+    return found;
+  }
+
+  /** The first server that holds the drive, of those this app already trusts:
+   * the drive's own, the host its account names, the embedded node, the
+   * connected server. Rejects when none does, with why. */
+  function locate(drive: string): Promise<string> {
+    const key = canonicalizeScheme(drive);
+    const hit = recent(drive, key);
+    if (hit) return Promise.resolve(hit);
+    const pending = locating.get(key);
+    if (pending) return pending;
+
+    const search = findHolder(drive, key)
+      .then(holder => {
+        if (locating.get(key) === search)
+          located.set(key, {
+            server: holder,
+            known: store.getKnownDriveServer(drive),
+            at: Date.now(),
+          });
+
+        return holder;
+      })
+      .finally(() => {
+        if (locating.get(key) === search) locating.delete(key);
+      });
+    locating.set(key, search);
+
+    return search;
+  }
+
   function reset() {
     placements = undefined;
+    accountRead = undefined;
+    companions.clear();
+    located.clear();
+    locating.clear();
     shared.clear();
     if (active?.origin && store.getServerUrl() === active.origin)
       store.setServerUrl(home());
@@ -234,13 +468,21 @@ function desktopRouter(store: Store) {
 
       // Bypass a cached local miss and any in-flight request against the
       // previous node. HTTP works while the live socket is still connecting.
+      const setLoading = !cachedDrive();
+
       return store
-        .fetchResourceFromServer(drive, {
-          noWebSocket: true,
-          setLoading: !cachedDrive(),
-        })
+        .fetchResourceFromServer(drive, { noWebSocket: true, setLoading })
         .then(
-          () => undefined,
+          root => {
+            // It has the drive, so My tasks need not ask that again. A root
+            // that was here before may be another server's.
+            if (setLoading && root.isReady() && !root.error && current())
+              located.set(key, {
+                server: origin,
+                known: store.getKnownDriveServer(drive),
+                at: Date.now(),
+              });
+          },
           () => undefined,
         );
     };
@@ -372,6 +614,7 @@ function desktopRouter(store: Store) {
 
   return {
     select,
+    locate,
     serverForDrive,
     async connectForSignIn(drive: string) {
       if (
@@ -458,6 +701,18 @@ export function watchMissingDesktopPage(
   return () => {
     if (route.missingPage === page) route.missingPage = undefined;
   };
+}
+
+/** The server whose answer about `drive` counts: one that holds it. A server
+ * answers a query about a drive it does not have with an empty list. Undefined
+ * outside the desktop app. */
+export function locateDesktopDrive(
+  store: Store,
+  drive: string,
+): Promise<string> | undefined {
+  return isAtomicIdentifier(drive)
+    ? routers.get(store)?.locate(drive)
+    : undefined;
 }
 
 export function subscribeDesktopDrives(store: Store, listener: () => void) {

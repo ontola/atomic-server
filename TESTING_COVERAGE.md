@@ -57,9 +57,17 @@ screen without losing the other drive’s tasks. It also checks the sidebar.
 `desktop-cloud-drive.spec.ts` checks All drives in the desktop app: a drive on
 no reachable node is named instead of an empty list, a drive opened from a
 Cloud Server is asked there with signed queries, and the tasks of a restored
-drive appear without Retry. `useMyTasks.test.ts` covers routing and recovery.
-Gap: after a restart the desktop app no longer knows which server keeps a
-drive, so its tasks are missing until the drive is opened again.
+drive appear without Retry. It also restarts with a Cloud Server drive that was
+never opened, reads and edits a local drive's task while connected to the cloud
+node (the commit must reach the local node), and removes the drives of dead
+servers from the list in one go, also after a reload. `useMyTasks.test.ts`
+covers routing and recovery; `useMyTasks.desktop.test.ts` covers which server is
+asked, in what order, how often, and where an edit then goes.
+`DriveLoadNotice.test.tsx` and `useForgetDrive.test.tsx` cover the remove button,
+its confirmation and removing several drives as one write.
+Gap: a team drive that is not in the person's own account and was not opened
+since the restart is still named as not on this device, because the app does not
+send the list of drives to a public lookup.
 `useAssignedTasks.test.ts` covers partial failures, safe error messages and
 local or hosted retries for individual tasks. `useMyTasks.test.ts` checks
 failed reads across agent spellings, selective retries and scope changes.

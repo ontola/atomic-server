@@ -18,6 +18,7 @@ const work = 'atomic:work';
 const resources = new Map<string, Resource>();
 const driveBySubject = new Map<string, string>();
 const failures: TaskDriveFailure[] = [];
+const names = new Map<string, string>();
 const retry = vi.fn();
 let store: Store;
 
@@ -33,7 +34,9 @@ vi.mock('../../hooks/useMyTasks', () => ({
     driveBySubject,
     failures,
     loading: false,
-    catalogName: (drive: string) => (drive === home ? 'Home' : undefined),
+    catalogName: (drive: string) =>
+      drive === home ? 'Home' : names.get(drive),
+    canForget: (drive: string) => drive !== home,
     retry,
   }),
 }));
@@ -54,6 +57,8 @@ afterEach(() => {
   resources.clear();
   driveBySubject.clear();
   failures.length = 0;
+  names.clear();
+  vi.restoreAllMocks();
   retry.mockClear();
 });
 
@@ -105,9 +110,74 @@ it('names many missing drives in one line instead of one per drive', () => {
   expect(result.current.loadNotice?.issues).toMatchObject([
     {
       summary: expect.stringMatching(/from Home, .+ and 2 more$/),
-      reason: expect.stringContaining('isn’t on this device yet'),
+      reason: expect.stringMatching(/^These drives aren’t .+ Open them /),
     },
   ]);
+
+  failures.length = 1;
+  const one = renderHook(() => useAssignedTasks('atomic:me', 'all'));
+  expect(one.result.current.loadNotice?.issues).toMatchObject([
+    {
+      summary: 'Couldn’t load tasks from Home',
+      reason: expect.stringMatching(/^This drive isn’t .+ Open it /),
+    },
+  ]);
+});
+
+it('gives one line per server that cannot be reached, with names and never an address as a name', () => {
+  const down = new AtomicError('Failed to fetch', ErrorType.Transport);
+  const old = Array.from(
+    { length: 9 },
+    (_, i) => `http://localhost:9883/drive/2ttt7w46e${i}`,
+  );
+  for (const drive of old) failures.push({ drive, error: down });
+  names.set(old[4], 'Recipes').set(old[7], 'Test drive');
+  failures.push({ drive: 'http://dawdawd/drive/a', error: down });
+  failures.push({ drive: 'http://dawdawd/drive/b', error: down });
+  failures.push({ drive: 'https://old.example/x', error: down });
+
+  const { result } = renderHook(() => useAssignedTasks('atomic:me', 'all'));
+  const issues = result.current.loadNotice!.issues;
+  expect(issues.map(({ summary, reason }) => [summary, reason])).toEqual([
+    [
+      'Couldn’t reach localhost:9883',
+      '9 drives there: Recipes, Test drive and 7 more',
+    ],
+    ['Couldn’t reach dawdawd', '2 drives there'],
+    ['Couldn’t reach old.example', 'One drive there'],
+  ]);
+  expect(issues.map(({ removable }) => removable?.length)).toEqual([9, 2, 1]);
+  // In the confirmation the address does tell unnamed drives apart.
+  expect(issues[0].removable?.slice(3, 5)).toEqual([
+    { subject: old[3], label: old[3] },
+    { subject: old[4], label: 'Recipes' },
+  ]);
+
+  vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(false);
+  const offline = renderHook(() => useAssignedTasks('atomic:me', 'all'));
+  expect(
+    offline.result.current.loadNotice!.issues.some(issue => issue.removable),
+  ).toBe(false);
+});
+
+it.each([
+  ['no access', new AtomicError('no', ErrorType.Unauthorized)],
+  ['slow', new Error('No answer in time')],
+  [
+    'an atomic drive’s server is down',
+    new AtomicError('x', 'Transport' as ErrorType),
+  ],
+  ['a server error', new AtomicError('x', ErrorType.Server)],
+  // It may still be in Cloud Vault or on a team's server.
+  [
+    'a drive that is not here',
+    new Error('DID Resource atomic:x not found locally'),
+  ],
+])('offers no removal for %s', (_name, error) => {
+  failures.push({ drive: 'atomic:other', error });
+  const { result } = renderHook(() => useAssignedTasks('atomic:me', 'all'));
+  expect(result.current.loadNotice?.issues).toHaveLength(1);
+  expect(result.current.loadNotice?.issues[0].removable).toBeUndefined();
 });
 
 it('retries hosted tasks on their original drive and keeps unhosted retries local', async () => {

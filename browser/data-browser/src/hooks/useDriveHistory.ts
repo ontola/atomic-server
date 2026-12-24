@@ -1,6 +1,6 @@
 import { useCallback, useMemo } from 'react';
 import { useSettings } from '../helpers/AppSettings';
-import { distinctDrives, sameDrive } from '../helpers/driveSubjects';
+import { distinctDrives } from '../helpers/driveSubjects';
 import { useLocalStorage } from '@tomic/resource-ui/hooks/useLocalStorage';
 
 const MAX_DRIVE_HISTORY = 5;
@@ -26,7 +26,7 @@ export function useDriveHistory(
 ): [
   driveHistory: string[],
   addDriveToHistory: (drive: string) => void,
-  removeFromHistory: (drive: string) => void,
+  removeFromHistory: (drives: string | string[]) => void,
 ] {
   const { agent } = useSettings();
   const agentSubject = agent?.subject;
@@ -55,12 +55,12 @@ export function useDriveHistory(
   );
 
   const removeFromHistory = useCallback(
-    (drive: string) => {
+    (drives: string | string[]) => {
       if (!agentSubject) {
         return;
       }
 
-      setDriveHistory(prev => prev.filter(d => !sameDrive(d, drive)));
+      setDriveHistory(prev => distinctDrives(prev, [drives].flat()));
     },
     [setDriveHistory, agentSubject],
   );

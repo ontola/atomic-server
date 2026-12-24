@@ -615,7 +615,26 @@ it('reports a drive the connected server does not hold, and not an empty one it 
   const empty = renderHook(() => useMyTasks('drive'));
   await waitFor(() => expect(empty.result.current.loading).toBe(false));
   expect(empty.result.current).toMatchObject({ subjects: [], failed: false });
-  expect(requests.roots()).toHaveLength(before);
+  // Once, not once per agent spelling.
+  expect(requests.roots()).toHaveLength(before + 1);
+});
+
+it('does not take a root another server delivered for proof that the connected one has the drive', async () => {
+  store.hydrateResourceFromJsonAd(
+    home,
+    JSON.stringify({ '@id': home, [core.properties.name]: 'Seen elsewhere' }),
+  );
+  serve(
+    () => ({}),
+    () => [],
+  );
+  const { result } = renderHook(() => useMyTasks('drive'));
+  await waitFor(() => expect(result.current.loading).toBe(false));
+  expect(result.current.failures).toMatchObject([
+    { drive: home, error: { message: ROOT_MISSING } },
+  ]);
+  // The copy itself stays usable, with its name for the notice.
+  expect(store.resources.get(home)?.title).toBe('Seen elsewhere');
 });
 
 it.each(['atomic:home', 'did:ad:home'])(
@@ -713,4 +732,20 @@ it('never asks a server about an unhosted drive, not even a server it once had',
   await waitFor(() => expect(result.current.loading).toBe(false));
   expect(result.current).toMatchObject({ subjects: [], failed: false });
   expect(fetch).not.toHaveBeenCalled();
+});
+
+it('lists failed drives in the order of the list, whichever answers first', async () => {
+  store.injectFetch(async input => {
+    const drive = new URL(String(input)).searchParams.get('drive');
+    if (drive === home) await new Promise(done => setTimeout(done, 30));
+
+    return new Response('Broken', { status: 500 });
+  });
+  const { result } = renderHook(() => useMyTasks('all'));
+
+  await waitFor(() => expect(result.current.loading).toBe(false));
+  expect(result.current.failures.map(({ drive }) => drive)).toEqual([
+    home,
+    work,
+  ]);
 });

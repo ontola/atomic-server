@@ -306,6 +306,13 @@ export type DriveRoute =
   | { at: 'server'; url: string }
   | { at: 'unknown' };
 
+/** The companion server of a drive, or undefined for the server in use.
+ *  `remembered` is the server this store keeps for the drive. */
+export type DriveServerResolver = (
+  drive: string,
+  remembered?: string,
+) => string | undefined;
+
 type Fetch = typeof fetch;
 type CreateResourceOptions = {
   /** Optional subject of the new resource, if not given the store will generate a random subject */
@@ -6410,11 +6417,16 @@ export class Store {
       fromProxy?: boolean;
       /** Drive owning this read, including members not yet cached here. */
       drive?: string;
+      /** Ask this server instead of the drive's own, and sign the read for it.
+       * Only for an origin the app itself trusts (its embedded node, a host the
+       * account names): never one that a resource or a query names. */
+      trustedServer?: string;
       /** Overwrites the existing resource and sets it to loading. */
       setLoading?: boolean;
       /** Do not use WebSockets, use HTTP(S) */
       noWebSocket?: boolean;
-      /** @internal Skip publishing the primary HTTP query result. */
+      /** @internal Skip publishing the primary HTTP query result. Returns what
+       * the server answered, never a copy this store already had. */
       transient?: boolean;
       /** HTTP Method, defaults to GET */
       method?: 'GET' | 'POST';
@@ -6437,7 +6449,7 @@ export class Store {
     // Without a server the client database is the authority: "refresh from
     // the server" is a read from it.
     if (
-      !this.canFetch(normalizedSubject, opts.drive) ||
+      (!opts.trustedServer && !this.canFetch(normalizedSubject, opts.drive)) ||
       (!!opts.drive && this.isUnhostedDrive(opts.drive)) ||
       this.isUnhostedSubject(normalizedSubject)
     ) {
@@ -6528,9 +6540,11 @@ export class Store {
     normalizedSubject: string,
     opts: NonNullable<Parameters<Store['fetchResourceFromServer']>[1]>,
   ): Promise<Resource<C>> {
-    const serverURL = opts.drive
-      ? this.serverForDriveRead(normalizedSubject, opts.drive)
-      : this.serverForSubject(normalizedSubject);
+    const serverURL =
+      opts.trustedServer ??
+      (opts.drive
+        ? this.serverForDriveRead(normalizedSubject, opts.drive)
+        : this.serverForSubject(normalizedSubject));
 
     // Never ask the network for a loopback subject a hosted page cannot reach:
     // it only triggers a local-network prompt and a CORS error.
@@ -6652,7 +6666,7 @@ export class Store {
 
       if (cancelled) {
         const cached = this.resources.get(normalizedSubject);
-        if (cached?.isReady()) return cached as Resource<C>;
+        if (cached?.isReady() && !opts.transient) return cached as Resource<C>;
 
         throw new RequestCancelledError(`Resource fetch cancelled: ${subject}`);
       }
@@ -6666,6 +6680,7 @@ export class Store {
       // server is no evidence about the resource: keep what we have and
       // let the reconnect refetch settle it.
       if (
+        !opts.transient &&
         isTransportError(resource.error) &&
         this.hasRenderableContent(this.resources.get(normalizedSubject))
       ) {
@@ -6901,7 +6916,7 @@ export class Store {
     if (!drive || this.isUnhostedDrive(drive)) return undefined;
     const key = this.normalizeSubject(drive);
 
-    return this.driveServerResolver?.(key) ?? this.rememberedDriveServer(key);
+    return this.companionServer(key) ?? this.rememberedDriveServer(key);
   }
 
   private rememberedDriveServer(key: string): string | undefined {
@@ -6965,21 +6980,28 @@ export class Store {
     this.emitSyncStatus();
   }
 
-  private driveServerResolver?: (drive: string) => string | undefined;
+  private driveServerResolver?: DriveServerResolver;
+
+  private companionServer(drive: string): string | undefined {
+    if (!this.driveServerResolver) return undefined;
+
+    return this.driveServerResolver(
+      drive,
+      this.rememberedDriveServer(this.normalizeSubject(drive)),
+    );
+  }
 
   /** Resolve a drive to a trusted companion without switching the active drive.
    * Only the host app supplies origins here: resource fields identify a drive,
    * not an endpoint for signed requests. `grants` on the person's own home
    * drive is an exception: `revokeAgent` asks the servers named there. */
-  public setDriveServerResolver(
-    resolve?: (drive: string) => string | undefined,
-  ) {
+  public setDriveServerResolver(resolve?: DriveServerResolver) {
     this.driveServerResolver = resolve;
   }
 
   /** Returns the base URL of the companion server for this drive. */
   public getServerUrl(drive?: string): string {
-    return (drive && this.driveServerResolver?.(drive)) || this.serverUrl;
+    return (drive && this.companionServer(drive)) || this.serverUrl;
   }
 
   public serverForSubject(subject: string): string {

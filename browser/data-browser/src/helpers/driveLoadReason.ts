@@ -9,13 +9,32 @@ import {
 } from '@tomic/react';
 import { isDidMissingLocally } from './isDriveNotOnThisDevice';
 
+const isTimeout = (error: Error): boolean =>
+  error.name === /* @wc-ignore */ 'TimeoutError' ||
+  /timed? out|timeout|no answer in time/i.test(error.message);
+
+/** Whether the server could not be reached. Not when it was slow, or when only
+ * this device was asked. */
+export const isDriveServerDown = (error: Error): boolean =>
+  isServerUnreachable(error) ||
+  (isTransportError(error) &&
+    !isNotAvailableLocally(error) &&
+    !isTimeout(error));
+
 /** Give the user a next step without exposing request URLs or server payloads.
- * `of` is what failed to load: a whole drive, or one item in it. */
+ * `of` is what failed to load: a whole drive, several of them, or one item in
+ * a drive. */
 export function driveLoadReason(
   error: Error,
-  of: 'drive' | 'item' = 'drive',
+  of: 'drive' | 'drives' | 'item' = 'drive',
 ): string {
+  const several = of === 'drives';
+
   if (isUnauthorized(error)) {
+    if (several) {
+      return 'This account doesn’t have access. Ask the owners to share them with you.';
+    }
+
     return 'This account doesn’t have access. Ask the owner to share it with you.';
   }
 
@@ -24,23 +43,24 @@ export function driveLoadReason(
   }
 
   if (isNotAvailableLocally(error) || isDidMissingLocally(error)) {
-    if (of === 'drive') {
-      return 'This drive isn’t on this device yet. Open it to restore or sync it.';
+    if (of === 'item') {
+      return 'The data isn’t available on this device. Check your sync settings.';
     }
 
-    return 'The data isn’t available on this device. Check your sync settings.';
+    return several
+      ? 'These drives aren’t on this device yet. Open them to restore or sync them.'
+      : 'This drive isn’t on this device yet. Open it to restore or sync it.';
   }
 
   if (/not enrolled for sync/i.test(error.message)) {
-    return 'This server isn’t set up to sync this drive. Check your sync settings.';
+    return several
+      ? 'This server isn’t set up to sync these drives. Check your sync settings.'
+      : 'This server isn’t set up to sync this drive. Check your sync settings.';
   }
 
   if (isNotFound(error)) return 'The requested data couldn’t be found.';
 
-  if (
-    error.name === /* @wc-ignore */ 'TimeoutError' ||
-    /timed? out|timeout|no answer in time/i.test(error.message)
-  ) {
+  if (isTimeout(error)) {
     return 'The request timed out. Try again in a moment.';
   }
 
@@ -51,5 +71,7 @@ export function driveLoadReason(
     return 'The server couldn’t complete the request. Try again later.';
   }
 
-  return 'Open the drive to check whether its data is available.';
+  return several
+    ? 'Open the drives to check whether their data is available.'
+    : 'Open the drive to check whether its data is available.';
 }
