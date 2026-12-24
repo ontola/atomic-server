@@ -28,10 +28,11 @@ struct CountingKv {
     held_build: Mutex<Option<HeldBuild>>,
 }
 
-/// Stops an index build after it read the members it replaces and before it
-/// writes the new ones: it says so on `reached`, then waits until the other
-/// end of `release` is used or dropped.
+/// Stops an index build right before or right after it reads the members it
+/// replaces: it says so on `reached`, then waits until the other end of
+/// `release` is used or dropped.
 struct HeldBuild {
+    before_read: bool,
     reached: std::sync::mpsc::Sender<()>,
     release: std::sync::mpsc::Receiver<()>,
 }
@@ -91,15 +92,16 @@ impl super::kv_store::KvStore for CountingKv {
         if self.fail_scan.load(Ordering::SeqCst) {
             return Box::new(std::iter::once(Err("scan failed".into())));
         }
-        let rows = self.inner.scan_prefix(tree, prefix);
-        if tree == Tree::QueryMembers {
-            let held = self.held_build.lock().unwrap().take();
-            if let Some(held) = held {
-                held.reached.send(()).unwrap();
-                let _ = held.release.recv();
-            }
-        }
-        rows
+        let held = (tree == Tree::QueryMembers)
+            .then(|| self.held_build.lock().unwrap().take())
+            .flatten();
+        let Some(held) = held else {
+            return self.inner.scan_prefix(tree, prefix);
+        };
+        let rows = (!held.before_read).then(|| self.inner.scan_prefix(tree, prefix));
+        held.reached.send(()).unwrap();
+        let _ = held.release.recv();
+        rows.unwrap_or_else(|| self.inner.scan_prefix(tree, prefix))
     }
     fn range(
         &self,
@@ -4035,17 +4037,28 @@ async fn add_table_row(store: &Db, i: usize) {
 /// the answer: a table with columns and no rows.
 ///
 /// The first query is stopped halfway its build, so the second always runs in
-/// the middle of it. A row written at that moment must
-/// be in both answers too: the filter has to be maintained during the build.
+/// the middle of it. A row written at that moment must be in both answers too,
+/// whether the build has read the old members yet or not: a sync writes rows
+/// while the table is opened for the first time.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 #[timeout(120000)]
 async fn a_query_during_the_index_build_of_an_identical_one_sees_every_row() {
+    for before_read in [false, true] {
+        query_during_an_index_build(before_read).await;
+    }
+}
+
+async fn query_during_an_index_build(before_read: bool) {
     let (store, kv) = counting_db().await;
     let query = Arc::new(unindexed_table(&store, 40).await);
 
     let (reached, build_reached) = std::sync::mpsc::channel();
     let (release_build, release) = std::sync::mpsc::channel();
-    *kv.held_build.lock().unwrap() = Some(HeldBuild { reached, release });
+    *kv.held_build.lock().unwrap() = Some(HeldBuild {
+        before_read,
+        reached,
+        release,
+    });
 
     let first = tokio::spawn({
         let (store, query) = (store.clone(), query.clone());

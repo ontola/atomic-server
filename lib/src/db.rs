@@ -5256,7 +5256,6 @@ impl Db {
     fn build_query_index(&self, q: &Query, q_filter: &QueryFilter) -> AtomicResult<()> {
         info!(filter = ?q_filter, "Building query index");
         crate::metrics::query_indexed();
-        let (atoms, chosen) = self.plan_candidate_iterator(q, q_filter);
         q_filter.maintain(self)?;
 
         let mut transaction = Transaction::new();
@@ -5275,6 +5274,9 @@ impl Db {
                 val: None,
             });
         }
+        // Listed last: a row written from the start of the build on is either
+        // a candidate, or in the index and not among the members deleted above.
+        let (atoms, chosen) = self.plan_candidate_iterator(q, q_filter);
         // Every candidate is verified against ALL of the filter's
         // constraints on its materialized row (no Loro decode), so the
         // member index only holds true AND-matches — including for
