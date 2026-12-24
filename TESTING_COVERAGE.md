@@ -934,6 +934,10 @@ server's results, and a pasted URL is still selected directly. The server search
 is mocked. There is no E2E. A class the store has not fetched (after a reload,
 say) is only reachable by its URL.
 
+## Calendar feeds
+
+`lib/src/calendar_feed/tests.rs` covers the calendar text (escaping, folding, whole days), a moved, cancelled and deleted event, a wrong, replaced and too short token, a feed in a shared drive, a setting that its owner did not sign, whoever changed it and however it arrived, the signed text, the server's agent, a feed that arrives by sync, lost read rights, private drives and rules, and the `include` rules. `server/src/handlers/calendar_feed.rs` fetches the link over the real routes without an agent, with `ETag` and 404. `packages/atomic_sync/test/calendar_feed_test.dart` covers making, changing, signing and renewing one. The bridge test in `packages/atomic_sync_flutter/rust/src/api/resources.rs` opens a feed that was signed through the bridge. Not covered: subscribing in Google Calendar, Outlook or Apple Calendar.
+
 ## Trash
 
 `browser/data-browser/src/actions/trashActions.test.ts` checks which actions

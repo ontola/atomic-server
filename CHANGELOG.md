@@ -7,6 +7,8 @@ See [STATUS.md](server/STATUS.md) to learn more about which features will remain
 
 ## UNRELEASED
 
+- Calendar feeds: subscribe to resources with a date from another calendar app (Google Calendar, Outlook, Apple Calendar), on a secret link that keeps up with changes. A `CalendarFeed` in your private drive says which drives and classes to show and which properties hold the start, end and place; it shows what you may read, and only the time of what is private. You sign its settings, so a change by someone else closes the link. See `docs/src/calendar-feeds.md`. Flutter apps make one with `CalendarFeed` of `atomic_sync`.
+
 - People you invite by email are kept in one **Contacts** table in your private drive, instead of loose in the sidebar. A new property, `https://atomicdata.dev/properties/contactsTable`, on the drive points to it. See the [browser changelog](browser/CHANGELOG.md).
 
 - Installing an app from the Apps page in a drive on a server is faster, and a link to an app opens that app alone. See the [browser changelog](browser/CHANGELOG.md).

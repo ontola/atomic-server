@@ -4,6 +4,8 @@ This changelog covers all five packages, as they are (for now) updated as a whol
 
 ## UNRELEASED
 
+- `@tomic/lib`: exports the `calendar` ontology (`CalendarFeed`), for a read-only calendar link served by AtomicServer.
+
 - People you invite by email no longer show up loose in the sidebar. They are in one table: **Contacts** in the More menu at the bottom of the sidebar. Invites you sent earlier move there by themselves. In any table, a new row that misses a required value now shows a warning that it is not saved yet.
 
 - A link to an app (`/app/apps?app=…`) shows only that app, also when it is experimental, with **All apps** to see the rest. Without an account it offers **Get started**, which comes back to the app.

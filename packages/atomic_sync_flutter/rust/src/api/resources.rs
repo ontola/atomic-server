@@ -116,6 +116,16 @@ pub struct ResourceData {
     pub props: Vec<PropValue>,
 }
 
+/// What the owner of a calendar feed signs ([`AtomicStore::sign_calendar_feed`]).
+#[derive(Debug, Clone)]
+pub struct CalendarFeedSettings {
+    pub token: String,
+    pub sources: Vec<String>,
+    pub private_sources: Vec<String>,
+    pub classes: Vec<String>,
+    pub mapping: String,
+}
+
 /// What [`AtomicStore::install_ontology_bundle`] did, by subject.
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct OntologyInstall {
@@ -714,6 +724,28 @@ impl AtomicStore {
         })
     }
 
+    /// This agent's signature over the settings of the calendar feed `feed`,
+    /// for its `feedSignature`: without it a server does not serve the feed.
+    /// `mapping` is JSON. The same settings give the same signature. See
+    /// [`atomic_lib::calendar_feed::sign`].
+    pub async fn sign_calendar_feed(
+        &self,
+        feed: String,
+        settings: CalendarFeedSettings,
+    ) -> Result<String, AtomicError> {
+        let agent = self.db.get_default_agent()?;
+        let mapping = serde_json::from_str(&settings.mapping)
+            .map_err(|_| AtomicError::invalid("The mapping of a calendar feed must be JSON"))?;
+        let settings = atomic_lib::calendar_feed::Settings::new(
+            settings.token,
+            &settings.sources,
+            &settings.private_sources,
+            &settings.classes,
+            mapping,
+        );
+        Ok(atomic_lib::calendar_feed::sign(&agent, &feed, &settings).await?)
+    }
+
     /// Destroy `subject` and, recursively, its children: a signed destroy
     /// commit by this handle's agent, queued for the server like any write.
     /// [`AtomicError::NotFound`] when this device does not have it.
@@ -1099,6 +1131,14 @@ pub async fn install_ontology_bundle(bundle: String) -> Result<OntologyInstall, 
     AtomicStore::global()?.install_ontology_bundle(bundle).await
 }
 
+/// [`AtomicStore::sign_calendar_feed`] on the default store.
+pub async fn sign_calendar_feed(
+    feed: String,
+    settings: CalendarFeedSettings,
+) -> Result<String, AtomicError> {
+    AtomicStore::global()?.sign_calendar_feed(feed, settings).await
+}
+
 /// [`AtomicStore::wait_for_resource_event`] on the default store.
 pub async fn wait_for_resource_event(
     subject: String,
@@ -1351,6 +1391,62 @@ mod tests {
         AtomicStore::open(dir.to_string_lossy().into_owned(), None, None, None)
             .await
             .unwrap()
+    }
+
+    /// Signed over what the app says, checked over what the store holds.
+    #[tokio::test]
+    async fn a_calendar_feed_opens_with_the_signature_of_the_handle() {
+        use atomic_lib::calendar_feed::*;
+        let dir = temp_dir("feed");
+        let a = open(&dir).await;
+        let me = a.setup("Alice".into()).await.unwrap();
+        let class = "https://example.com/classes/Task";
+        let mapping = r#"{"start":"https://example.com/start","defaultMinutes":60}"#;
+        let token = "t".repeat(43);
+        let link = |s: &str| scalar(Datatype::Link, s);
+        let links = |property: &str, to: &[&str]| PropValue {
+            property: property.into(),
+            value: AtomicValue {
+                items: to.iter().map(|s| link(s)).collect(),
+                ..scalar(Datatype::Array, "")
+            },
+        };
+        let feed = a
+            .create_resource_with_values(vec![
+                links(urls::IS_A, &[CALENDAR_FEED]),
+                text(urls::NAME, "Mine"),
+                PropValue { property: urls::PARENT.into(), value: link(&me.drive) },
+                text(FEED_TOKEN, &token),
+                links(FEED_SOURCES, &[&me.drive]),
+                links(FEED_PRIVATE_SOURCES, &[]),
+                links(FEED_CLASSES, &[class]),
+                PropValue {
+                    property: CALENDAR_MAPPING.into(),
+                    value: scalar(Datatype::Json, mapping),
+                },
+            ])
+            .await
+            .unwrap();
+        let signature = a
+            .sign_calendar_feed(
+                feed.clone(),
+                CalendarFeedSettings {
+                    token: token.clone(),
+                    sources: vec![me.drive.clone()],
+                    private_sources: vec![],
+                    classes: vec![class.into()],
+                    mapping: mapping.into(),
+                },
+            )
+            .await
+            .unwrap();
+        // A server serves it, with an agent of its own.
+        let server = atomic_lib::agents::Agent::new(Some("Server")).unwrap();
+        let changes = vec![text(FEED_SIGNATURE, &signature)];
+        assert!(render(&a.db, &feed, &token, 0).await.is_none());
+        a.save_resource_changes(feed.clone(), changes, vec![]).await.unwrap();
+        a.db.set_default_agent(server);
+        assert!(render(&a.db, &feed, &token, 0).await.is_some());
     }
 
     #[tokio::test]

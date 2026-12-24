@@ -129,6 +129,23 @@ class InMemoryBackend
     _emit(subject, ResourceEventKind.destroyed);
   }
 
+  /// No signature, only text that differs when [agent], [feed] or [settings]
+  /// does.
+  @override
+  Future<String> signCalendarFeed(
+      String feed, CalendarFeedSettings settings) async {
+    _enter('signCalendarFeed $feed');
+    return jsonEncode([
+      agent,
+      feed,
+      settings.token,
+      settings.sources,
+      settings.privateSources,
+      settings.classes,
+      settings.mapping,
+    ]);
+  }
+
   /// Stores each resource of the bundle under its `@id`, converting JSON
   /// values with [Value.of]. It validates nothing: the real backend refuses a
   /// changed meaning (`atomic_lib::ontology_bundle`); a resource that is
