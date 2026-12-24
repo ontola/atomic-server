@@ -9,8 +9,12 @@ import {
 } from '@tomic/react';
 import { isDidMissingLocally } from './isDriveNotOnThisDevice';
 
-/** Give the user a next step without exposing request URLs or server payloads. */
-export function driveLoadReason(error: Error): string {
+/** Give the user a next step without exposing request URLs or server payloads.
+ * `of` is what failed to load: a whole drive, or one item in it. */
+export function driveLoadReason(
+  error: Error,
+  of: 'drive' | 'item' = 'drive',
+): string {
   if (isUnauthorized(error)) {
     return 'This account doesn’t have access. Ask the owner to share it with you.';
   }
@@ -20,6 +24,10 @@ export function driveLoadReason(error: Error): string {
   }
 
   if (isNotAvailableLocally(error) || isDidMissingLocally(error)) {
+    if (of === 'drive') {
+      return 'This drive isn’t on this device yet. Open it to restore or sync it.';
+    }
+
     return 'The data isn’t available on this device. Check your sync settings.';
   }
 
@@ -31,7 +39,7 @@ export function driveLoadReason(error: Error): string {
 
   if (
     error.name === /* @wc-ignore */ 'TimeoutError' ||
-    /timed? out|timeout/i.test(error.message)
+    /timed? out|timeout|no answer in time/i.test(error.message)
   ) {
     return 'The request timed out. Try again in a moment.';
   }

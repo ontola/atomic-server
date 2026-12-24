@@ -94,6 +94,22 @@ it('distinguishes a failed drive from unreadable tasks grouped by cause without 
   expect(JSON.stringify(issues)).not.toContain('private');
 });
 
+it('names many missing drives in one line instead of one per drive', () => {
+  for (let i = 0; i < 5; i++)
+    failures.push({
+      drive: i === 0 ? home : `atomic:drive${i}`,
+      error: new Error('DID Resource atomic:x not found locally'),
+    });
+
+  const { result } = renderHook(() => useAssignedTasks('atomic:me', 'all'));
+  expect(result.current.loadNotice?.issues).toMatchObject([
+    {
+      summary: expect.stringMatching(/from Home, .+ and 2 more$/),
+      reason: expect.stringContaining('isn’t on this device yet'),
+    },
+  ]);
+});
+
 it('retries hosted tasks on their original drive and keeps unhosted retries local', async () => {
   store.registerUnhostedDrive(home);
   const error = new Error('read failed');

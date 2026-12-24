@@ -148,6 +148,46 @@ describe('routing in a store with several drives', () => {
     expect(fetch).not.toHaveBeenCalled();
   });
 
+  it('signs a read of a drive on another server for that server, and nothing else', async () => {
+    const { store } = await testStore({ serverUrl: own });
+    store.setDriveServer(A, cloud);
+    const requests: { url: string; signed: boolean }[] = [];
+    store.injectFetch(async (input, init) => {
+      const url = String(input);
+      requests.push({
+        url,
+        signed: 'x-atomic-signature' in (init?.headers ?? {}),
+      });
+
+      return new Response(JSON.stringify({ '@id': url }));
+    });
+    const read = (subject: string, drive: string) =>
+      store.fetchResourceFromServer(subject, { drive });
+
+    await read(`${cloud}/query?drive=${A}`, 'did:ad:drive-a');
+    await read('atomic:task', A);
+    await read(A, A);
+    // The connected server's own URL stays there, whatever the drive.
+    await read(`${own}/query?drive=${A}`, A);
+    await read('atomic:other', B);
+    // Not a server this store keeps for the drive.
+    await read('https://elsewhere.example/query?drive=x', A);
+
+    expect(requests).toEqual([
+      { url: `${cloud}/query?drive=${A}`, signed: true },
+      { url: `${cloud}/resource?subject=atomic%3Atask`, signed: true },
+      { url: `${cloud}/resource?subject=atomic%3Adrive-a`, signed: true },
+      { url: `${own}/query?drive=${A}`, signed: true },
+      { url: `${own}/resource?subject=atomic%3Aother`, signed: true },
+      { url: 'https://elsewhere.example/query?drive=x', signed: false },
+    ]);
+
+    // Without the drive a read cannot know that server, and stays here.
+    requests.length = 0;
+    await expect(store.fetchResourceFromServer(A)).rejects.toThrow('Not found');
+    expect(requests).toEqual([]);
+  });
+
   it('waits for a verified destination when an older queue has no route', async () => {
     const { store, agentDID } = await testStore({ serverUrl: own });
     localStorage.setItem(

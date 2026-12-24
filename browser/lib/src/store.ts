@@ -1266,15 +1266,18 @@ export class Store {
    * Whether a read of `subject` can go to the network. Without a server of
    * its own a Store can still read an `https` subject from its own origin,
    * but an `atomic:` or `did:ad:` subject has nowhere to go: what is in
-   * memory or in the client database is all there is.
+   * memory or in the client database is all there is. Neither has one whose
+   * drive another server keeps, unless the read names a `drive` with a known
+   * server: it then goes to that one.
    */
-  private canFetch(subject: string): boolean {
+  private canFetch(subject: string, drive?: string): boolean {
     if (this.noServer) return false;
 
     if (
       isAtomicIdentifier(subject) &&
       !this.driveServerResolver &&
-      this.livesElsewhere(this.driveOfSubject(subject))
+      this.livesElsewhere(this.driveOfSubject(subject)) &&
+      !(drive && this.routeOf(drive).at === 'server')
     )
       return false;
 
@@ -6432,7 +6435,7 @@ export class Store {
     // Without a server the client database is the authority: "refresh from
     // the server" is a read from it.
     if (
-      !this.canFetch(normalizedSubject) ||
+      !this.canFetch(normalizedSubject, opts.drive) ||
       (!!opts.drive && this.isUnhostedDrive(opts.drive)) ||
       this.isUnhostedSubject(normalizedSubject)
     ) {
@@ -6524,7 +6527,7 @@ export class Store {
     opts: NonNullable<Parameters<Store['fetchResourceFromServer']>[1]>,
   ): Promise<Resource<C>> {
     const serverURL = opts.drive
-      ? this.getServerUrl(opts.drive)
+      ? this.serverForDriveRead(normalizedSubject, opts.drive)
       : this.serverForSubject(normalizedSubject);
 
     // Never ask the network for a loopback subject a hosted page cannot reach:
@@ -6980,6 +6983,20 @@ export class Store {
     if (!this.driveServerResolver) return this.serverUrl;
 
     return this.getServerUrl(this.driveOfSubject(subject));
+  }
+
+  /** The server a read of `subject` in `drive` goes to, and is signed for: the
+   * one this store keeps for the drive. Without it a request to that server
+   * counts as foreign and goes out unsigned, and a query answers unsigned
+   * requests with an empty list. A URL on another host is not signed for it. */
+  private serverForDriveRead(subject: string, drive: string): string {
+    const route = this.routeOf(drive);
+
+    return route.at === 'server' &&
+      (!/^https?:/.test(subject) ||
+        new URL(subject).origin === new URL(route.url).origin)
+      ? route.url
+      : this.getServerUrl(drive);
   }
 
   // During an explicit transfer, only matching signed writes already in

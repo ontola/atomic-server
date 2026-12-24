@@ -15289,7 +15289,7 @@ msgstr "More loading issues ({0})"
 msgid "<0/> Retry"
 msgstr "<0/> Retry"
 
-#. 0: driveName(drive)
+#. 0: shown
 #: ../data-browser/src/components/MyTasks/useAssignedTasks.ts
 msgid "Couldn’t load tasks from {0}"
 msgstr "Couldn’t load tasks from {0}"
@@ -17946,6 +17946,11 @@ msgstr "Three months after the last time"
 msgid "A year after the last time"
 msgstr "A year after the last time"
 
-#: ../data-browser/src/views/Canvas/history-helpers.ts
-msgid "QuotaExceededError"
-msgstr "QuotaExceededError"
+#: ../data-browser/src/helpers/driveLoadReason.ts
+msgid "This drive isn’t on this device yet. Open it to restore or sync it."
+msgstr "This drive isn’t on this device yet. Open it to restore or sync it."
+
+#. 0: shown; 1: more
+#: ../data-browser/src/components/MyTasks/useAssignedTasks.ts
+msgid "Couldn’t load tasks from {0} and {1} more"
+msgstr "Couldn’t load tasks from {0} and {1} more"

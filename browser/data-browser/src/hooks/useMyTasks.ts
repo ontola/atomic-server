@@ -9,6 +9,8 @@ import {
   StoreEvents,
   taskSchema,
   useStore,
+  withDeadline,
+  withinTime,
   type Store,
 } from '@tomic/react';
 import { useContext, useEffect, useMemo, useState } from 'react';
@@ -30,6 +32,17 @@ interface AssignmentRead {
   value: string;
 }
 
+/** What was known of the drive when a read of it began, and why it failed. */
+interface Rejection extends Availability {
+  error: Error;
+}
+
+interface Availability {
+  /** The root is in the store. */
+  loaded: boolean;
+  synced: boolean;
+}
+
 interface TaskSnapshot {
   /** Rows whose assignees name the current agent, done or not. */
   subjects: string[];
@@ -47,6 +60,9 @@ export interface MyTasksResult extends TaskSnapshot {
 
 const DRIVE = 'https://atomicdata.dev/properties/drive';
 const PARALLEL_QUERIES = 4;
+// A plain HTTP request to another server has no time limit of its own.
+const OWN_SERVER_DEADLINE_MS = 15_000;
+const LOCAL_DEADLINE_MS = 3000;
 
 // The sidebar and full page can ask for the same drive simultaneously, even
 // with different scopes. Share reads in progress; settled results live in
@@ -90,6 +106,29 @@ function settledFor(store: Store) {
   return cache;
 }
 
+const rootOf = (store: Store, drive: string) =>
+  store.resources.get(store.normalizeSubject(drive));
+
+const availability = (store: Store, drive: string): Availability => ({
+  loaded: !!rootOf(store, drive)?.isReady(),
+  synced: store.hasCompletedDriveSyncFor(drive),
+});
+
+/** A server answers a query about a drive it does not hold with an empty list.
+ * Its root tells that apart from a drive without tasks. */
+async function requireDriveRoot(store: Store, drive: string, own: boolean) {
+  const cached = rootOf(store, drive);
+  if (cached?.isReady()) return;
+
+  // An error in the store can be old, or come from another server than the
+  // drive's own. Ask again, or a retry would keep repeating it.
+  const root =
+    own || cached?.error
+      ? await store.fetchResourceFromServer(drive, { drive })
+      : await store.getResource(drive);
+  if (root.error) throw root.error;
+}
+
 /** Read the whole local index for synced drives, without a page limit.
  * The collection can also ask the server for drives not yet synced and
  * on desktop. Never send an unhosted drive's query to a server. */
@@ -105,17 +144,20 @@ async function readAssignments(store: Store, drive: string, value: string) {
       throw new AtomicError(NOT_AVAILABLE_LOCALLY_MESSAGE, ErrorType.Transport);
   }
 
-  const subjects = await new CollectionBuilder(store)
-    .setDrive(drive)
-    .setProperty(property)
-    .setValue(value)
-    .setPageSize(100)
+  const route = store.routeOf(drive);
+
+  if (route.at === 'server' && store.isForeignOriginSubject(route.url)) {
+    return readFromOwnServer(store, route.url, drive, value);
+  }
+
+  const subjects = await assignmentQuery(store, drive, value)
     .build({ throwOnError: true })
     .getAllMembers();
 
+  if (subjects.length) return subjects;
+
   // A collection also resolves empty when its connection wait expires.
   if (
-    !subjects.length &&
     !store.serverConnected &&
     !store.getClientDb() &&
     store.isLiveSyncedDrive(drive)
@@ -123,7 +165,64 @@ async function readAssignments(store: Store, drive: string, value: string) {
     throw new AtomicError('Task server unavailable', ErrorType.Transport);
   }
 
+  await requireDriveRoot(store, drive, false);
+
   return subjects;
+}
+
+function assignmentQuery(
+  store: Store,
+  drive: string,
+  value: string,
+  server?: string,
+) {
+  return new CollectionBuilder(store, server)
+    .setDrive(drive)
+    .setProperty(taskSchema.properties.assignees)
+    .setValue(value)
+    .setPageSize(100);
+}
+
+/** The drive is kept by another server than the connected one, which cannot
+ * answer for it. The rows come along: reading them one by one would ask the
+ * connected server. */
+async function readFromOwnServer(
+  store: Store,
+  server: string,
+  drive: string,
+  value: string,
+) {
+  const property = taskSchema.properties.assignees;
+  // What this device holds of the drive, such as a task that waits to be sent.
+  const local = withDeadline(
+    store.queryLocalDb({ drive, property, value }),
+    LOCAL_DEADLINE_MS,
+    null,
+  ).then(result => result?.subjects ?? []);
+
+  try {
+    const remote = await withinTime(
+      assignmentQuery(store, drive, value, server)
+        .setIncludeNested(true)
+        .build({ throwOnError: true })
+        .getAllMembers(),
+      OWN_SERVER_DEADLINE_MS,
+    );
+    const subjects = [...new Set([...remote, ...(await local)])];
+
+    if (!subjects.length) {
+      await withinTime(
+        requireDriveRoot(store, drive, true),
+        OWN_SERVER_DEADLINE_MS,
+      );
+    }
+
+    return subjects;
+  } catch (error) {
+    const subjects = await local;
+    if (subjects.length) return subjects;
+    throw error;
+  }
 }
 
 /** One listener for the whole selection. In-flight queries and live changes
@@ -139,14 +238,34 @@ function watchTasks(
   );
   const driveBySubject = new Map<string, string>();
   // Retry only failed spellings, but show one problem per distinct drive.
-  const rejected = new Map<AssignmentRead, Error>();
+  const rejected = new Map<AssignmentRead, Rejection>();
+  const queue: AssignmentRead[] = [];
+  const active = new Set<AssignmentRead>();
   const values = agentSpellings(me);
-  let pending = 0;
+  let workers = 0;
+  let done: ReturnType<typeof perfSpan> | undefined;
   let cancelled = false;
 
   function retry() {
-    if (cancelled || pending || !rejected.size) return;
+    if (cancelled || active.size || !rejected.size) return;
     run([...rejected.keys()]);
+    report();
+  }
+
+  /** Ask again for a drive that failed and has become available since: its
+   * root loaded, or its sync finished. Each counts only when it was not so
+   * yet as the failed read began, so a read that keeps failing cannot start
+   * itself again. */
+  function recover() {
+    if (cancelled || !rejected.size) return;
+    const ready = [...rejected].filter(([job, before]) => {
+      if (active.has(job)) return false;
+      const now = availability(store, job.drive);
+
+      return (now.loaded && !before.loaded) || (now.synced && !before.synced);
+    });
+    if (!ready.length) return;
+    run(ready.map(([job]) => job));
     report();
   }
 
@@ -161,14 +280,14 @@ function watchTasks(
       if (cancelled) return;
       const failures = new Map<string, TaskDriveFailure>();
 
-      for (const [{ drive }, error] of rejected) {
+      for (const [{ drive }, { error }] of rejected) {
         failures.set(drive, { drive, error });
       }
 
       publish({
         subjects: [...driveBySubject.keys()],
         driveBySubject: new Map(driveBySubject),
-        loading: pending > 0,
+        loading: active.size > 0,
         failures: [...failures.values()],
         retry,
       });
@@ -181,6 +300,7 @@ function watchTasks(
 
   const offUpdate = store.on(StoreEvents.ResourceUpdated, resource => {
     if (resource.loading || resource.error || resource.new) return;
+    recover();
     const subject = canonicalizeScheme(resource.subject);
     const assigned = isAssignedTo(
       resource.get(taskSchema.properties.assignees),
@@ -202,39 +322,52 @@ function watchTasks(
     }
   });
   const offRemove = store.on(StoreEvents.ResourceRemoved, remove);
+  const offSync = store.on(StoreEvents.SyncStatusChanged, recover);
 
   // Limit server requests even with a long list of saved drives, and show
   // results as they arrive instead of waiting for the slowest drive.
-  function run(queue: AssignmentRead[]) {
-    const done = perfSpan('myTasks.query');
-    pending = queue.length;
+  function run(jobs: AssignmentRead[]) {
+    if (!active.size) done = perfSpan('myTasks.query');
 
-    const worker = async () => {
-      while (!cancelled) {
-        const job = queue.shift();
-        if (!job) return;
+    for (const job of jobs) {
+      active.add(job);
+      queue.push(job);
+    }
 
-        try {
-          const rows = await assignedSubjects(store, job.drive, job.value);
-          if (cancelled) return;
-          rejected.delete(job);
+    const free = Math.min(PARALLEL_QUERIES - workers, queue.length);
+    for (let i = 0; i < free; i++) void work();
+  }
 
-          for (const subject of rows) {
-            driveBySubject.set(canonicalizeScheme(subject), job.drive);
-          }
-        } catch (error) {
-          if (cancelled) return;
-          rejected.set(job, asError(error));
+  async function work() {
+    workers++;
+
+    while (!cancelled) {
+      const job = queue.shift();
+      if (!job) break;
+      const before = availability(store, job.drive);
+
+      try {
+        const rows = await assignedSubjects(store, job.drive, job.value);
+        if (cancelled) return;
+        rejected.delete(job);
+
+        for (const subject of rows) {
+          driveBySubject.set(canonicalizeScheme(subject), job.drive);
         }
-
-        pending--;
-        report();
-        if (!pending)
-          done({ count: driveBySubject.size, failed: rejected.size > 0 });
+      } catch (error) {
+        if (cancelled) return;
+        rejected.set(job, { error: asError(error), ...before });
       }
-    };
 
-    for (let i = 0; i < PARALLEL_QUERIES; i++) void worker();
+      active.delete(job);
+      report();
+      if (!active.size)
+        done?.({ count: driveBySubject.size, failed: rejected.size > 0 });
+      // It may have become available while this read was still failing.
+      recover();
+    }
+
+    workers--;
   }
 
   run(drives.flatMap(drive => values.map(value => ({ drive, value }))));
@@ -243,6 +376,7 @@ function watchTasks(
     cancelled = true;
     offUpdate();
     offRemove();
+    offSync();
   };
 }
 

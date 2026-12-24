@@ -3,8 +3,11 @@ import { act, cleanup, renderHook, waitFor } from '@testing-library/react';
 import { createElement, type ReactNode } from 'react';
 import { TaskDrivesContext } from '../embed/taskDrives';
 import {
+  Agent,
   collections,
+  core,
   ErrorType,
+  JSCryptoProvider,
   Resource,
   Store,
   taskSchema,
@@ -206,6 +209,10 @@ it('distinguishes a failed assignment query from a successful empty drive', asyn
     const url = new URL(String(input));
     if (url.searchParams.get('drive') === work)
       return new Response('Access denied', { status: 401 });
+    if (!url.searchParams.has('drive'))
+      return new Response(
+        JSON.stringify({ '@id': home, [core.properties.name]: 'Root' }),
+      );
 
     return new Response(
       JSON.stringify({
@@ -444,4 +451,266 @@ it('does not reuse tasks across scopes, or tasks the store no longer holds', asy
   const all = renderHook(() => useMyTasks('all'));
   expect(all.result.current).toMatchObject({ loading: true, subjects: [] });
   await act(async () => gate.resolve());
+});
+
+const cloud = 'https://cloud.example';
+const ROOT_MISSING = 'DID Resource atomic:home not found locally';
+
+/** Answers queries with `tasks` per drive, and roots with `roots`. */
+function serve(
+  tasks: () => Partial<Record<string, string[]>>,
+  roots: () => string[],
+) {
+  const requests: { url: URL; signed: boolean }[] = [];
+  store.injectFetch(async (input, init) => {
+    const url = new URL(String(input));
+    requests.push({
+      url,
+      signed: 'x-atomic-signature' in (init?.headers ?? {}),
+    });
+    const drive = url.searchParams.get('drive');
+
+    if (drive) {
+      const members = tasks()[drive] ?? [];
+
+      return new Response(
+        JSON.stringify({
+          '@id': url.href,
+          [collections.properties.members]: members,
+          [collections.properties.totalMembers]: members.length,
+        }),
+      );
+    }
+
+    const subject = url.searchParams.get('subject')!;
+
+    return roots().includes(subject)
+      ? new Response(
+          JSON.stringify({ '@id': subject, [core.properties.name]: 'Root' }),
+        )
+      : new Response(ROOT_MISSING, { status: 404 });
+  });
+
+  return {
+    queries: () => requests.filter(r => r.url.searchParams.has('drive')),
+    roots: () => requests.filter(r => !r.url.searchParams.has('drive')),
+  };
+}
+
+it('asks the server that keeps a drive, signed for that server', async () => {
+  const keys = await Agent.generateKeyPair();
+  store.setAgent(
+    new Agent(
+      new JSCryptoProvider(keys.privateKey),
+      `did:ad:agent:${keys.publicKey}`,
+    ),
+  );
+  store.setDriveServer(work, cloud);
+  const requests = serve(
+    () => ({ [home]: ['atomic:first'], [work]: ['atomic:second'] }),
+    () => [home, work],
+  );
+  const { result } = renderHook(() => useMyTasks('all'));
+
+  await waitFor(() => expect(result.current.loading).toBe(false));
+  expect([...result.current.subjects].sort()).toEqual([
+    'atomic:first',
+    'atomic:second',
+  ]);
+  expect(result.current.failures).toEqual([]);
+  const own = requests
+    .queries()
+    .filter(r => r.url.searchParams.get('drive') === work);
+  expect(own.map(r => [r.url.origin, r.signed])).toEqual([
+    [cloud, true],
+    [cloud, true],
+  ]);
+  // One by one the rows would be asked from the connected server.
+  expect(own[0].url.searchParams.get('include_nested')).toBe('true');
+});
+
+it('tells an empty drive on another server from one that server does not hold', async () => {
+  store.setDriveServer(work, cloud);
+  let roots = [home, work];
+  const requests = serve(
+    () => ({}),
+    () => roots,
+  );
+  const empty = renderHook(() => useMyTasks('all'));
+  await waitFor(() => expect(empty.result.current.loading).toBe(false));
+  expect(empty.result.current.failures).toEqual([]);
+  expect(
+    requests
+      .roots()
+      .filter(r => r.url.searchParams.get('subject') === work)
+      .map(r => r.url.origin),
+  ).toEqual([cloud]);
+  empty.unmount();
+
+  roots = [home];
+  store.evictResource(work);
+  const missing = renderHook(() => useMyTasks('all'));
+  await waitFor(() =>
+    expect(missing.result.current.failures).toMatchObject([{ drive: work }]),
+  );
+});
+
+it('reports a drive whose own server is unreachable, unless this device holds tasks of it', async () => {
+  store.setDriveServer(work, cloud);
+  store.injectFetch(async input => {
+    const url = new URL(String(input));
+    if (url.origin === cloud) throw new TypeError('Failed to fetch');
+
+    return new Response(
+      JSON.stringify({
+        '@id': url.href,
+        [collections.properties.members]: ['atomic:first'],
+        [collections.properties.totalMembers]: 1,
+      }),
+    );
+  });
+  const { result, unmount } = renderHook(() => useMyTasks('all'));
+  await waitFor(() => expect(result.current.loading).toBe(false));
+  expect(result.current.subjects).toEqual(['atomic:first']);
+  expect(result.current.failures).toMatchObject([
+    { drive: work, error: { type: ErrorType.Transport } },
+  ]);
+  unmount();
+
+  vi.spyOn(store, 'queryLocalDb').mockImplementation(async ({ drive }) =>
+    drive === work
+      ? { subjects: ['atomic:kept'], count: 1, resources: [] }
+      : null,
+  );
+  const offline = renderHook(() => useMyTasks('all'));
+  await waitFor(() => expect(offline.result.current.loading).toBe(false));
+  expect([...offline.result.current.subjects].sort()).toEqual([
+    'atomic:first',
+    'atomic:kept',
+  ]);
+  expect(offline.result.current.failures).toEqual([]);
+});
+
+it('reports a drive the connected server does not hold, and not an empty one it does', async () => {
+  let roots: string[] = [];
+  const requests = serve(
+    () => ({}),
+    () => roots,
+  );
+  const missing = renderHook(() => useMyTasks('drive'));
+  await waitFor(() => expect(missing.result.current.loading).toBe(false));
+  expect(missing.result.current.subjects).toEqual([]);
+  expect(missing.result.current.failures).toMatchObject([
+    { drive: home, error: { message: ROOT_MISSING } },
+  ]);
+
+  // The error in the store is not proof: a retry asks again.
+  roots = [home];
+  await act(async () => missing.result.current.retry());
+  await waitFor(() => expect(missing.result.current.failures).toEqual([]));
+  expect(missing.result.current.loading).toBe(false);
+  missing.unmount();
+
+  const before = requests.roots().length;
+  const empty = renderHook(() => useMyTasks('drive'));
+  await waitFor(() => expect(empty.result.current.loading).toBe(false));
+  expect(empty.result.current).toMatchObject({ subjects: [], failed: false });
+  expect(requests.roots()).toHaveLength(before);
+});
+
+it.each(['atomic:home', 'did:ad:home'])(
+  'asks again by itself once the missing drive %s is loaded',
+  async spelling => {
+    let restored = false;
+    const requests = serve(
+      () => (restored ? { [home]: ['atomic:task'] } : {}),
+      () => (restored ? [home, 'did:ad:home'] : []),
+    );
+    const { result } = renderHook(() => useMyTasks('drive'));
+    await waitFor(() => expect(result.current.failed).toBe(true));
+    await waitFor(() => expect(result.current.loading).toBe(false));
+
+    // Failing again, and other changes, start nothing.
+    await act(async () => {
+      await store.reloadResource(spelling);
+      update('atomic:other', work);
+      await new Promise(resolve => setTimeout(resolve, 50));
+    });
+    expect(requests.queries()).toHaveLength(2);
+    expect(result.current.failed).toBe(true);
+
+    restored = true;
+    await act(() => store.reloadResource(spelling));
+    await waitFor(() => expect(result.current.failed).toBe(false));
+    expect(result.current.subjects).toEqual(['atomic:task']);
+    expect(requests.queries()).toHaveLength(4);
+  },
+);
+
+it('asks again once after the sync of a failed drive, without looping when that fails too', async () => {
+  const requests = serve(
+    () => ({}),
+    () => [],
+  );
+  const { result } = renderHook(() => useMyTasks('drive'));
+  await waitFor(() => expect(result.current.failed).toBe(true));
+  await waitFor(() => expect(result.current.loading).toBe(false));
+  expect(requests.queries()).toHaveLength(2);
+
+  await act(async () => {
+    store.finishDriveSync('did:ad:home', 1, Date.now());
+    await new Promise(resolve => setTimeout(resolve, 50));
+    store.startScheduledSave();
+    store.finishScheduledSave();
+    await new Promise(resolve => setTimeout(resolve, 50));
+  });
+  await waitFor(() => expect(result.current.loading).toBe(false));
+  expect(result.current.failed).toBe(true);
+  expect(requests.queries()).toHaveLength(4);
+});
+
+it('does not loop when the drive loads but its query keeps failing', async () => {
+  let queries = 0;
+  store.injectFetch(async input => {
+    const url = new URL(String(input));
+
+    if (url.searchParams.has('drive')) {
+      queries++;
+
+      return new Response('Broken', { status: 500 });
+    }
+
+    return new Response(
+      JSON.stringify({ '@id': home, [core.properties.name]: 'Root' }),
+    );
+  });
+  const { result } = renderHook(() => useMyTasks('drive'));
+  await waitFor(() => expect(result.current.failed).toBe(true));
+  await waitFor(() => expect(result.current.loading).toBe(false));
+  expect(queries).toBe(2);
+
+  await act(async () => {
+    await store.getResource(home);
+    await new Promise(resolve => setTimeout(resolve, 50));
+    store.notifyResourceUpdated(store.resources.get(home)!);
+    await new Promise(resolve => setTimeout(resolve, 50));
+  });
+  expect(queries).toBe(4);
+  expect(result.current.failed).toBe(true);
+});
+
+it('never asks a server about an unhosted drive, not even a server it once had', async () => {
+  store.setDriveServer(home, cloud);
+  store.registerUnhostedDrive(home);
+  const fetch = vi.fn();
+  store.injectFetch(fetch);
+  vi.spyOn(store, 'queryLocalDb').mockResolvedValue({
+    subjects: [],
+    count: 0,
+    resources: [],
+  });
+  const { result } = renderHook(() => useMyTasks('drive'));
+  await waitFor(() => expect(result.current.loading).toBe(false));
+  expect(result.current).toMatchObject({ subjects: [], failed: false });
+  expect(fetch).not.toHaveBeenCalled();
 });

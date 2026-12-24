@@ -49,11 +49,29 @@ export function useAssignedTasks(
     );
   }
 
-  const issues: DriveLoadIssue[] = failures.map(({ drive, error }) => ({
-    key: drive,
-    summary: `Couldn’t load tasks from ${driveName(drive)}`,
-    reason: driveLoadReason(error),
-  }));
+  // Dozens of drives can be missing on a new device: one line per reason.
+  const failedDrives = new Map<string, string[]>();
+
+  for (const { drive, error } of failures) {
+    const reason = driveLoadReason(error);
+    const names = failedDrives.get(reason);
+    if (names) names.push(driveName(drive));
+    else failedDrives.set(reason, [driveName(drive)]);
+  }
+
+  const issues: DriveLoadIssue[] = [...failedDrives].map(([reason, names]) => {
+    const shown = names.slice(0, 3).join(', ');
+    const more = names.length - 3;
+
+    return {
+      key: reason,
+      summary:
+        more > 0
+          ? `Couldn’t load tasks from ${shown} and ${more} more`
+          : `Couldn’t load tasks from ${shown}`,
+      reason,
+    };
+  });
   // A single unreadable item doesn't mean its whole drive failed.
   const groups = new Map<
     string,
@@ -61,7 +79,7 @@ export function useAssignedTasks(
   >();
 
   for (const { drive, error } of missing) {
-    const reason = driveLoadReason(error);
+    const reason = driveLoadReason(error, 'item');
     const key = JSON.stringify([drive, reason]);
     const group = groups.get(key);
     if (group) group.count++;

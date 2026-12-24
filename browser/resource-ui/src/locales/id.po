@@ -15278,7 +15278,7 @@ msgstr "Masalah pemuatan lainnya ({0})"
 msgid "<0/> Retry"
 msgstr "<0/> Coba lagi"
 
-#. 0: driveName(drive)
+#. 0: shown
 #: ../data-browser/src/components/MyTasks/useAssignedTasks.ts
 msgid "Couldn’t load tasks from {0}"
 msgstr "Tugas dari {0} tidak dapat dimuat"
@@ -17933,6 +17933,11 @@ msgstr "Tiga bulan setelah terakhir kali"
 msgid "A year after the last time"
 msgstr "Setahun setelah terakhir kali"
 
-#: ../data-browser/src/views/Canvas/history-helpers.ts
-msgid "QuotaExceededError"
-msgstr "QuotaExceededError"
+#: ../data-browser/src/helpers/driveLoadReason.ts
+msgid "This drive isn’t on this device yet. Open it to restore or sync it."
+msgstr "Drive ini belum ada di perangkat ini. Buka untuk memulihkan atau menyinkronkannya."
+
+#. 0: shown; 1: more
+#: ../data-browser/src/components/MyTasks/useAssignedTasks.ts
+msgid "Couldn’t load tasks from {0} and {1} more"
+msgstr "Tugas dari {0} dan {1} lainnya tidak dapat dimuat"
