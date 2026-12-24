@@ -714,6 +714,12 @@ const groceryList = (): TableTemplate => ({
     columns: [
       { key: 'quantity', name: 'Quantity', type: 'number', min: 0 },
       {
+        key: 'unit',
+        name: 'Unit',
+        type: 'text',
+        description: 'Such as g or ml. Empty for pieces.',
+      },
+      {
         key: 'price',
         name: 'Price',
         type: 'decimal',
@@ -730,8 +736,8 @@ const groceryList = (): TableTemplate => ({
         default: true,
         // One tap: the tick is the first, always visible control (a narrow
         // column, so it stays on screen on a phone). Bought, Price stay as columns.
-        columns: ['name', 'quantity'],
-        columnOrder: ['got-it', 'name', 'quantity'],
+        columns: ['name', 'quantity', 'unit'],
+        columnOrder: ['got-it', 'name', 'quantity', 'unit'],
         rowActions: [
           { id: 'got-it', label: 'Got it', kind: 'toggle', column: 'bought' },
         ],
@@ -745,7 +751,7 @@ const groceryList = (): TableTemplate => ({
     ],
   },
   sampleRows: [
-    { name: 'Tomatoes', quantity: 6, price: 0.35, bought: false },
+    { name: 'Onions', quantity: 1, price: 0.35, bought: false },
     { name: 'Bread', quantity: 1, price: 2.6, bought: false },
     { name: 'Coffee', quantity: 2, price: 5.5, bought: false },
     { name: 'Milk', quantity: 2, price: 1.2, bought: true },
@@ -967,7 +973,7 @@ const plantCare = (): TableTemplate => ({
 const guestList = (): TableTemplate => ({
   id: 'guest-list',
   title: 'Guest list',
-  description: 'Who is coming, plus-ones included, totalled per answer.',
+  description: 'Who is coming and with how many people, totalled per answer.',
   rowName: 'Guest',
   icon: FaUserGroup,
   spec: {
@@ -977,29 +983,42 @@ const guestList = (): TableTemplate => ({
         // One word in every language, and all capitals is never extracted.
         name: 'RSVP',
         type: 'select',
+        // Empty until somebody answers. There is no option for that,
+        // because the form offers every option as an answer.
         options: [
-          { key: 'invited', name: 'Invited' },
           { key: 'yes', name: 'Yes' },
           { key: 'no', name: 'No' },
           { key: 'maybe', name: 'Maybe' },
         ],
-        default: 'invited',
       },
-      { key: 'plus-ones', name: 'Plus ones', type: 'number', min: 0 },
+      {
+        key: 'party-size',
+        name: 'Number of people',
+        type: 'number',
+        description: 'The guest included',
+        min: 1,
+      },
+      {
+        key: 'checked-in',
+        name: 'Checked in',
+        type: 'checkbox',
+      },
+      { key: 'dietary-needs', name: 'Dietary needs', type: 'text' },
       {
         key: 'email',
         name: 'Email',
         type: 'text',
         propertySubject: contactSchema.properties.email,
       },
-      { key: 'dietary-needs', name: 'Dietary needs', type: 'text' },
     ],
     views: [
       {
         key: 'guests',
-        name: 'Guests',
+        name: 'All guests',
         kind: 'table',
-        aggregates: [{ function: 'sum', column: 'plus-ones' }],
+        sortByColumn: 'name',
+        sortDesc: false,
+        aggregates: [{ function: 'sum', column: 'party-size' }],
         breakdownColumn: 'rsvp',
         breakdownGranularity: 'exact',
         default: true,
@@ -1016,24 +1035,37 @@ const guestList = (): TableTemplate => ({
     {
       name: PEOPLE.noor,
       rsvp: 'yes',
-      'plus-ones': 1,
-      email: 'noor@example.com',
+      'party-size': 2,
       'dietary-needs': 'Vegetarian',
+      'checked-in': true,
+      email: 'noor@example.com',
     },
     {
       name: PEOPLE.sam,
       rsvp: 'yes',
-      'plus-ones': 0,
+      'party-size': 1,
       email: 'sam@example.com',
+    },
+    {
+      name: PEOPLE.zoe,
+      rsvp: 'yes',
+      'party-size': 4,
+      'dietary-needs': 'No nuts',
+      email: 'zoe@example.com',
     },
     {
       name: PEOPLE.mila,
       rsvp: 'maybe',
-      'plus-ones': 2,
+      'party-size': 2,
       email: 'mila@example.com',
-      'dietary-needs': 'No nuts',
     },
-    { name: PEOPLE.jonas, rsvp: 'invited', email: 'jonas@example.com' },
+    {
+      name: PEOPLE.daan,
+      rsvp: 'no',
+      'party-size': 1,
+      email: 'daan@example.com',
+    },
+    { name: PEOPLE.jonas, 'party-size': 1, email: 'jonas@example.com' },
   ],
 });
 
@@ -1057,6 +1089,8 @@ const SPECIES = {
 const PEOPLE = {
   noor: 'Noor Bakker',
   sam: 'Sam de Vries',
+  zoe: 'Zoë Smit',
   mila: 'Mila Jansen',
+  daan: 'Daan Visser',
   jonas: 'Jonas Meijer',
 };

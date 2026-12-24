@@ -179,6 +179,31 @@ export function isRowActionComplete(spec: RowActionSpec): boolean {
 }
 
 /**
+ * What pressing the action writes. A number that is outside the column's range
+ * already (or empty, under a minimum above 0) could not be stepped back into it
+ * one at a time, so a step towards the range goes to its nearest bound.
+ */
+function nextValue(
+  current: JSONValue | undefined,
+  spec: RowActionSpec,
+  constraint: Constraint,
+  property?: Property,
+): JSONValue | undefined {
+  const next = ROW_ACTION_GENERATORS[spec.kind]?.next(current, spec, property);
+
+  if (spec.kind !== 'increment' || !rangeProblem(constraint, next)) return next;
+
+  const { minimum = -Infinity, maximum = Infinity } = constraint;
+  const from = toNumber(current);
+  const to = toNumber(next);
+
+  if (from < minimum && to > from) return minimum;
+  if (from > maximum && to < from) return maximum;
+
+  return next;
+}
+
+/**
  * Why pressing the action would write a number outside the column's range (one
  * fewer than the minimum), or undefined when it can be pressed.
  */
@@ -190,7 +215,7 @@ export function rowActionProblem(
 ): string | undefined {
   return rangeProblem(
     constraint,
-    ROW_ACTION_GENERATORS[spec.kind]?.next(current, spec, property),
+    nextValue(current, spec, constraint, property),
   );
 }
 
@@ -220,7 +245,7 @@ export async function applyRowAction(
     throw new Error(problem);
   }
 
-  const next = generator.next(current, spec, property);
+  const next = nextValue(current, spec, constraint, property);
 
   if (next === undefined) {
     row.remove(spec.property);

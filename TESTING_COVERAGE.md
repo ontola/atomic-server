@@ -3021,20 +3021,21 @@ use the public server URL for generated configuration and signed requests.
 `chunks/Templates/model.test.ts` tests that every mistake in a starter (duplicate
 or unknown keys, tables that link in a circle, a sample row that points nowhere) is
 an error before the first write. `EmptyDriveStart.test.tsx` checks
-that Ask AI hands the assistant the drive, and is absent when AI is off.
-`instantiate.test.ts` builds every starter and `fixtures/testStarter.ts` (all kinds
-of part) in a real in-memory `Store` on a device-only drive: tables under their app,
+that Ask AI hands the assistant the drive, is absent when AI is off, and that a starter
+that failed gives the page back.
+`instantiate.test.ts` builds `fixtures/testStarter.ts` (all kinds of part) in a real in-memory `Store` on a device-only drive: tables under their app,
 rows linked to rows, `hours * project.rate` through the real formula engine, the
 dashboard and form bound to the right columns, and the app's own source run in jsdom
-over the host's `getData`, in English and Dutch. It also covers waiting for an app's
+through the frame's own client, in English and Dutch. It also covers waiting for an app's
 key on a hosted drive (the delivery itself is mocked), refusing without a server, and
 the document markup, including `- [ ]` / `- [x]` task lists.
 `tableTemplates.test.ts` checks the keys, options and sample rows of every table
 template. Each starter has its own test in `Templates/starters/`: the dashboards of
 Team and Freelancer show the right numbers on the real local database, and the
-Flashcards, Week menu and Check-in apps are operated through the frame's own client.
+Flashcards, Week menu and Check-in apps are operated through the frame's own client;
+`apps/languages.test.ts` checks that each has every text in all six languages.
 Vitest does not run the translation plugin; `starters/dutch.test.ts` looks every line
-up in the Dutch catalog instead, builds the starter with that, and fails on a line the
+up in the Dutch catalog instead, builds each starter with that, and fails on a line the
 extractor skipped or a word left in English. The other languages are only checked by
 `pnpm check:translations`. Of the starters' apps only Flashcards is opened in a browser
 (`drive-template-onboarding.spec.ts`), in a hosted drive and in one without a server.
@@ -3048,11 +3049,15 @@ A column's minimum and maximum are tested per way in: `TableCell.test.tsx` (typi
 cell), `rowActions.test.ts` (row actions) and `InputNumber.test.tsx` (the form input).
 `InputResourceArray.test.tsx` checks that a choice in the form replaces the old one in
 a select that takes one, with the search field replaced by plain buttons.
-Pasting uses the same check but has no test of its own. `tableFiltering.test.ts` runs the
+`useHandlePaste.test.tsx` checks that a paste leaves those values out and says how many. `tableFiltering.test.ts` runs the
 "is false" filter of a checkbox through the real formula engine, for a row that never
 held a value. That the store returns those rows is not covered end to end.
 `if_chooses_by_a_checkbox_or_a_comparison` (`lib/src/expression.rs`) covers `if` on a
 checkbox that is on, off or never ticked.
+
+`table-views-filters.spec.ts` edits a number so that its row leaves a saved numeric
+filter, and checks that it stays away after a reload. `sharedTermSearch.test.tsx`
+searches shared options by their translated label.
 
 ## Starting a drive
 
@@ -4030,6 +4035,14 @@ localId durability contract still uses one flush.
 Manual acceptance measurements and their limits are recorded in PR #2361.
 The private-dataset harness is kept outside the repository; it is not a CI
 speed assertion. Crash durability is covered by the abort test above.
+
+An app whose key is gone (2026-12-24): `missingAppKey.test.ts` covers an app made in a
+drive without a server, once a server hosts it: a new key at the first refused write
+and one retry, one key for writes at the same time, losing to another device, and
+nothing for a reader, a packaged app or a revoked key. `plugin-app.test.ts` checks which
+earlier identities it replaces. The server's answers are faked there. The whole route
+(guest, Student starter, `promoteLocalDrive`, an answer, reload) was run by hand on a
+real build and is not in CI.
 
 App identity handover recovery (2026-10-30):
 `browser/data-browser/src/chunks/AppPage/appKeyHandover.test.ts` reproduces a

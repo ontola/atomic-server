@@ -3,6 +3,7 @@ import {
   createApp,
   createAppShell,
   describeApp,
+  reissueAppKey,
   setAppTables,
   updateApp,
 } from './plugin-app.js';
@@ -440,5 +441,51 @@ describe('describeApp / updateApp', () => {
     expect(after.name).toBe('Daily habits');
     expect(after.emoji).toBe('✅');
     expect(after.source).toBe(SOURCE);
+  });
+});
+
+describe('reissueAppKey', () => {
+  it("makes a new identity and names only the app's earlier ones", async () => {
+    const { store, resources } = fakeStore();
+    const made = await createApp(store, {
+      drive: 'drive',
+      name: 'Flashcards',
+      source: SOURCE,
+    });
+    // A key a person made in Settings, which lives in another folder.
+    resources.set('did:ad:agent:token', {
+      [core.properties.parent]: 'app-keys',
+      [dataBrowser.properties.resources]: [made.app],
+    });
+    const app = await store.getResource(made.app);
+    app.push!(core.properties.write, ['did:ad:agent:me', 'did:ad:agent:token']);
+
+    const key = await reissueAppKey(store, { drive: 'drive', app: made.app });
+
+    expect(key!.previous).toEqual([made.agent]);
+    expect(key!.agent).not.toBe(made.agent);
+    expect(resources.get(made.app)![core.properties.write]).toContain(
+      key!.agent,
+    );
+    expect(resources.get(key!.agent)).toMatchObject({
+      [core.properties.name]: 'Flashcards (app)',
+      [core.properties.parent]: resources.get(made.agent)![
+        core.properties.parent
+      ],
+    });
+  });
+
+  it('leaves anything but an app of the drive alone', async () => {
+    const { store, resources } = fakeStore();
+    await createApp(store, { drive: 'drive', name: 'A', source: SOURCE });
+    resources.set('packaged', {
+      [core.properties.isA]: [server.classes.installation],
+    });
+    const before = resources.size;
+
+    expect(
+      await reissueAppKey(store, { drive: 'drive', app: 'packaged' }),
+    ).toBeUndefined();
+    expect(resources.size).toBe(before);
   });
 });

@@ -53,50 +53,8 @@ export const householdStarter = (): TemplateDefinition => {
       {
         key: 'groceries',
         kind: 'table',
+        catalogId: 'grocery-list',
         name: 'Groceries',
-        rowName: 'Item',
-        // The grocery list template, with a unit for what recipes need.
-        spec: {
-          columns: [
-            { key: 'quantity', name: 'Quantity', type: 'number' },
-            {
-              key: 'unit',
-              name: 'Unit',
-              type: 'text',
-              description: 'Such as g or ml. Empty for pieces.',
-            },
-            { key: 'bought', name: 'Bought', type: 'checkbox' },
-          ],
-          views: [
-            {
-              key: 'list',
-              name: 'List',
-              kind: 'table',
-              default: true,
-              columns: ['name', 'quantity', 'unit'],
-              columnOrder: ['got-it', 'name', 'quantity', 'unit'],
-              rowActions: [
-                {
-                  id: 'got-it',
-                  label: 'Got it',
-                  kind: 'toggle',
-                  column: 'bought',
-                },
-              ],
-              quickAdd: {
-                label: 'Add item',
-                field: 'name',
-                placeholder: 'What do you need?',
-              },
-            },
-          ],
-        },
-        rows: [
-          { name: 'Bread', quantity: 1, bought: false },
-          { name: 'Coffee', quantity: 2, bought: false },
-          { name: 'Onions', quantity: 1, bought: false },
-          { name: 'Dish soap', quantity: 1, bought: true },
-        ],
       },
       {
         key: 'recipes',

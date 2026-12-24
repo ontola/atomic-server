@@ -39,6 +39,70 @@ const TEXT = {
     noAnswer: 'Nog geen antwoord',
     noName: 'Zonder naam',
   },
+  de: {
+    loading: 'Gäste werden geladen…',
+    failedLoad: 'Die Gästeliste konnte nicht geladen werden.',
+    retry: 'Erneut versuchen',
+    failedSave: name =>
+      `${name} wurde nicht gespeichert. Vielleicht darfst du diese Liste nur lesen.`,
+    counter: all => `von ${all} Personen da`,
+    search: 'Nach Name suchen',
+    empty: 'Es gibt noch keine Gäste. Füge sie in der Tabelle Gäste hinzu.',
+    noMatch: text => `Kein Gast für „${text}“ gefunden.`,
+    checkIn: 'Einchecken',
+    here: 'Da',
+    people: n => `${n} Personen`,
+    noAnswer: 'Noch keine Antwort',
+    noName: 'Ohne Namen',
+  },
+  es: {
+    loading: 'Cargando los invitados…',
+    failedLoad: 'No se pudo cargar la lista de invitados.',
+    retry: 'Volver a intentar',
+    failedSave: name =>
+      `No se guardó a ${name}. Quizá solo puedas leer esta lista.`,
+    counter: all => `de ${all} personas han llegado`,
+    search: 'Buscar por nombre',
+    empty: 'Todavía no hay invitados. Añádelos a la tabla Invitados.',
+    noMatch: text => `Ningún invitado coincide con «${text}».`,
+    checkIn: 'Registrar',
+    here: 'Ha llegado',
+    people: n => `${n} personas`,
+    noAnswer: 'Sin respuesta todavía',
+    noName: 'Sin nombre',
+  },
+  fr: {
+    loading: 'Chargement des invités…',
+    failedLoad: "La liste des invités n'a pas pu être chargée.",
+    retry: 'Réessayer',
+    failedSave: name =>
+      `${name} n'a pas été enregistré. Vous pouvez peut-être seulement lire cette liste.`,
+    counter: all => `personnes arrivées sur ${all}`,
+    search: 'Rechercher par nom',
+    empty: "Il n'y a pas encore d'invités. Ajoutez-les au tableau Invités.",
+    noMatch: text => `Aucun invité ne correspond à « ${text} ».`,
+    checkIn: 'Pointer',
+    here: 'Arrivé',
+    people: n => `${n} personnes`,
+    noAnswer: 'Pas encore de réponse',
+    noName: 'Sans nom',
+  },
+  id: {
+    loading: 'Memuat tamu…',
+    failedLoad: 'Daftar tamu tidak dapat dimuat.',
+    retry: 'Coba lagi',
+    failedSave: name =>
+      `${name} tidak tersimpan. Mungkin Anda hanya dapat membaca daftar ini.`,
+    counter: all => `dari ${all} orang sudah tiba`,
+    search: 'Cari berdasarkan nama',
+    empty: 'Belum ada tamu. Tambahkan di tabel Tamu.',
+    noMatch: text => `Tidak ada tamu yang cocok dengan “${text}”.`,
+    checkIn: 'Check-in',
+    here: 'Sudah tiba',
+    people: n => `${n} orang`,
+    noAnswer: 'Belum ada jawaban',
+    noName: 'Tanpa nama',
+  },
 };
 
 const CSS = `
@@ -83,41 +147,6 @@ const plain = text =>
     .replace(/\p{Diacritic}/gu, '')
     .toLowerCase()
     .trim();
-
-/** The columns of a table, by their key: `column.rsvp` is a property subject. */
-async function columnsOf(store, rowClass) {
-  const cls = await store.getResource(rowClass);
-  const properties = await store.getMany([
-    ...(cls.get(`${P}requires`) ?? []),
-    ...(cls.get(`${P}recommends`) ?? []),
-  ]);
-
-  return Object.fromEntries(
-    properties
-      .filter(p => !p.error)
-      .map(p => [p.get(`${P}shortname`), p.subject]),
-  );
-}
-
-/** Every row of a table, a page at a time: a query without one stops at 500. */
-async function rowsOf(store, { table, rowClass }) {
-  const rows = [];
-
-  for (let page = 0; ; page++) {
-    const subjects = await store.query({
-      property: `${P}parent`,
-      value: table,
-      filters: [{ property: `${P}isA`, value: rowClass }],
-      page,
-      pageSize: PAGE,
-    });
-    rows.push(...(await store.getMany(subjects)));
-    if (subjects.length < PAGE) break;
-  }
-
-  // A row somebody just deleted cannot be read anymore.
-  return rows.filter(row => !row.error && row.hasClasses(rowClass));
-}
 
 export async function view({ root, store }) {
   const { locale = 'en' } = await store.ui.environment().catch(() => ({}));
@@ -168,7 +197,7 @@ export async function view({ root, store }) {
 
   /** The guests as they are now, by name. */
   async function read() {
-    const rows = await rowsOf(store, source);
+    const rows = await store.getRows(source);
     const unknown = [
       ...new Set(rows.flatMap(row => row.get(column.rsvp) ?? [])),
     ].filter(subject => !options.has(subject));
@@ -318,7 +347,7 @@ export async function view({ root, store }) {
 
     try {
       source = (await store.getData()).tables.guests;
-      column = await columnsOf(store, source.rowClass);
+      column = await store.getColumns(source.rowClass);
       if (!column['checked-in']) throw new Error('No column "checked-in"');
       guests = await read();
     } catch (e) {

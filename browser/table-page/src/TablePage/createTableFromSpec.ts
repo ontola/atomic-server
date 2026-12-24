@@ -1,8 +1,4 @@
-import {
-  ensureSchema,
-  resumableInstallation,
-  type SchemaSpec,
-} from '@tomic/lib';
+import { resumableInstallation } from '@tomic/lib';
 import {
   Client,
   Datatype,
@@ -81,8 +77,6 @@ export interface TableColumnSpec {
    * property (`propertySubject`) it has to be that property's own shortname.
    */
   key?: string;
-  /** Resolve a property from the template schema, reusing it within this drive. */
-  schemaProperty?: string;
   /** Reuse an existing property without modifying its definition. */
   propertySubject?: string;
   name: string;
@@ -247,7 +241,6 @@ export interface TableFilterSpec {
 }
 
 export interface TableSpec {
-  schema?: SchemaSpec;
   name: string;
   /** What a single row is called ("Issue", "Employee"); names the row class.
    *  Falls back to "Row". */
@@ -1092,9 +1085,6 @@ export async function buildTableFromSpec(
   await opts.addToOntology(rowClass);
   closeClass();
 
-  const reusable = spec.schema
-    ? await ensureSchema(store, opts.driveSubject, spec.schema)
-    : undefined;
   const columns: Record<string, string> = {};
   const tags: Record<string, Record<string, string>> = {};
 
@@ -1110,17 +1100,7 @@ export async function buildTableFromSpec(
     // `true`: hold off registering each column on the ontology and the row
     // class — those are the same two resources for every column, so one
     // attach at the end costs two commits instead of two per column.
-    const propertySubject = column.schemaProperty
-      ? reusable?.properties[column.schemaProperty]
-      : column.propertySubject;
-    if (column.schemaProperty && !propertySubject)
-      throw new Error(`Unknown schema property ${column.schemaProperty}`);
-    const created = await createColumnOnClass(
-      store,
-      rowClass,
-      { ...column, propertySubject },
-      true,
-    );
+    const created = await createColumnOnClass(store, rowClass, column, true);
     closeColumn();
     columns[column.name] = created.subject;
     columnSubjects.push(created.subject);

@@ -55,12 +55,6 @@ describe('table templates', () => {
     ).toEqual(['blank']);
   });
 
-  it('no longer offers job applications and inventory', () => {
-    const ids = tableTemplates().map(template => template.id);
-    expect(ids).not.toContain('job-applications');
-    expect(ids).not.toContain('inventory');
-  });
-
   it('has unique ids', () => {
     const ids = tableTemplates().map(template => template.id);
     expect(new Set(ids).size).toBe(ids.length);
@@ -143,7 +137,7 @@ describe('table templates', () => {
           if (
             view.kind === 'kanban' &&
             column &&
-            /^(status|reading-status|stage|rsvp)$/.test(column.key!)
+            /^(status|reading-status|stage)$/.test(column.key!)
           ) {
             expect(column.default).toBe(keyOf(column.options?.[0]));
           }

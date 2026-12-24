@@ -1,4 +1,3 @@
-import { contactSchema } from '@tomic/react';
 import { sampleDay } from '@tomic/table-page/TablePage/tableTemplates';
 import { ME_VALUE } from '@tomic/table-page/TablePage/tableFiltering';
 import type { TemplateDefinition } from '../model';
@@ -36,103 +35,7 @@ export const eventStarter = (): TemplateDefinition => ({
       source: checkin,
       tables: ['guests'],
     },
-    {
-      key: 'guests',
-      kind: 'table',
-      name: 'Guests',
-      rowName: 'Guest',
-      spec: {
-        columns: [
-          {
-            key: 'rsvp',
-            // One word in every language, and all capitals is never extracted.
-            name: 'RSVP',
-            type: 'select',
-            // Empty until somebody answers. There is no option for that,
-            // because the form offers every option as an answer.
-            options: [
-              { key: 'yes', name: 'Yes' },
-              { key: 'no', name: 'No' },
-              { key: 'maybe', name: 'Maybe' },
-            ],
-          },
-          {
-            key: 'party-size',
-            name: 'Number of people',
-            type: 'number',
-            description: 'The guest included',
-            min: 1,
-          },
-          {
-            key: 'checked-in',
-            name: 'Checked in',
-            type: 'checkbox',
-          },
-          { key: 'dietary-needs', name: 'Dietary needs', type: 'text' },
-          {
-            key: 'email',
-            name: 'Email',
-            type: 'text',
-            propertySubject: contactSchema.properties.email,
-          },
-        ],
-        views: [
-          {
-            key: 'guests',
-            name: 'All guests',
-            kind: 'table',
-            sortByColumn: 'name',
-            sortDesc: false,
-            aggregates: [{ function: 'sum', column: 'party-size' }],
-            breakdownColumn: 'rsvp',
-            breakdownGranularity: 'exact',
-            default: true,
-          },
-          {
-            key: 'by-answer',
-            name: 'By answer',
-            kind: 'kanban',
-            groupByColumn: 'rsvp',
-          },
-        ],
-      },
-      rows: [
-        {
-          name: PEOPLE.noor,
-          rsvp: 'yes',
-          'party-size': 2,
-          'dietary-needs': 'Vegetarian',
-          'checked-in': true,
-          email: 'noor@example.com',
-        },
-        {
-          name: PEOPLE.sam,
-          rsvp: 'yes',
-          'party-size': 1,
-          email: 'sam@example.com',
-        },
-        {
-          name: PEOPLE.zoe,
-          rsvp: 'yes',
-          'party-size': 4,
-          'dietary-needs': 'No nuts',
-          email: 'zoe@example.com',
-        },
-        {
-          name: PEOPLE.mila,
-          rsvp: 'maybe',
-          'party-size': 2,
-          email: 'mila@example.com',
-        },
-        {
-          name: PEOPLE.daan,
-          rsvp: 'no',
-          'party-size': 1,
-          email: 'daan@example.com',
-        },
-        { name: PEOPLE.jonas, 'party-size': 1, email: 'jonas@example.com' },
-      ],
-    },
+    { key: 'guests', kind: 'table', catalogId: 'guest-list', name: 'Guests' },
     {
       key: 'rsvp',
       kind: 'form',
@@ -214,13 +117,3 @@ export const eventStarter = (): TemplateDefinition => ({
     },
   ],
 });
-
-// Names, the same in every language. Outside a function, so never extracted.
-const PEOPLE = {
-  noor: 'Noor Bakker',
-  sam: 'Sam de Vries',
-  zoe: 'Zoë Smit',
-  mila: 'Mila Jansen',
-  daan: 'Daan Visser',
-  jonas: 'Jonas Meijer',
-};

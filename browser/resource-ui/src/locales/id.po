@@ -3382,7 +3382,6 @@ msgstr "Hari ini"
 msgid "Next month"
 msgstr "Bulan berikutnya"
 
-#: ../data-browser/src/chunks/Templates/starters/household.ts
 #: ../table-page/src/TablePage/Calendar/CalendarDay.tsx
 #: ../table-page/src/TablePage/tableTemplates.ts
 msgid "Add item"
@@ -7637,7 +7636,6 @@ msgid "Revoke installation"
 msgstr "Cabut instalasi"
 
 #: ../data-browser/src/chunks/FormBuilder/Summary/SummaryTab.tsx
-#: ../data-browser/src/chunks/Templates/starters/event.ts
 #: ../table-page/src/TablePage/tableTemplates.ts
 msgid "No"
 msgstr "Tidak"
@@ -9549,7 +9547,6 @@ msgid "{0} answered"
 msgstr "{0} menjawab"
 
 #: ../data-browser/src/chunks/FormBuilder/Summary/SummaryTab.tsx
-#: ../data-browser/src/chunks/Templates/starters/event.ts
 #: ../table-page/src/TablePage/tableTemplates.ts
 msgid "Yes"
 msgstr "Ya"
@@ -12398,7 +12395,6 @@ msgid "A drive"
 msgstr "Sebuah drive"
 
 #: ../data-browser/src/components/Share/PeopleWithAccess.tsx
-#: ../table-page/src/TablePage/tableTemplates.ts
 msgid "Invited"
 msgstr "Diundang"
 
@@ -12668,7 +12664,6 @@ msgstr "Sunting kolom"
 msgid "Add view"
 msgstr "Tambahkan tampilan"
 
-#: ../data-browser/src/chunks/Templates/starters/event.ts
 #: ../data-browser/src/components/SideBar/accountRowName.ts
 #: ../table-page/src/TablePage/tableTemplates.ts
 msgid "Guest"
@@ -16402,12 +16397,10 @@ msgstr "Daftar belanja"
 msgid "Quick add, tick off what you bought."
 msgstr "Tambah cepat, centang yang sudah dibeli."
 
-#: ../data-browser/src/chunks/Templates/starters/household.ts
 #: ../table-page/src/TablePage/tableTemplates.ts
 msgid "Item"
 msgstr "Barang"
 
-#: ../data-browser/src/chunks/Templates/starters/household.ts
 #: ../table-page/src/TablePage/tableTemplates.ts
 msgid "Quantity"
 msgstr "Jumlah"
@@ -16420,39 +16413,32 @@ msgstr "Harga"
 msgid "Per item"
 msgstr "Per barang"
 
-#: ../data-browser/src/chunks/Templates/starters/household.ts
 #: ../table-page/src/TablePage/tableTemplates.ts
 msgid "Bought"
 msgstr "Dibeli"
 
-#: ../data-browser/src/chunks/Templates/starters/household.ts
 #: ../table-page/src/TablePage/tableTemplates.ts
 msgid "List"
 msgstr "Daftar"
 
-#: ../data-browser/src/chunks/Templates/starters/household.ts
 #: ../table-page/src/TablePage/tableTemplates.ts
 msgid "Got it"
 msgstr "Sudah dibeli"
 
-#: ../data-browser/src/chunks/Templates/starters/household.ts
 #: ../table-page/src/TablePage/tableTemplates.ts
 msgid "What do you need?"
 msgstr "Apa yang Anda butuhkan?"
 
 #: ../data-browser/src/chunks/Templates/starters/household.ts
 #: ../data-browser/src/chunks/Templates/starters/household.ts
-#: ../table-page/src/TablePage/tableTemplates.ts
 msgid "Tomatoes"
 msgstr "Tomat"
 
-#: ../data-browser/src/chunks/Templates/starters/household.ts
 #: ../data-browser/src/chunks/Templates/starters/household.ts
 #: ../table-page/src/TablePage/tableTemplates.ts
 msgid "Bread"
 msgstr "Roti"
 
-#: ../data-browser/src/chunks/Templates/starters/household.ts
 #: ../table-page/src/TablePage/tableTemplates.ts
 msgid "Coffee"
 msgstr "Kopi"
@@ -16640,46 +16626,31 @@ msgid "Guest list"
 msgstr "Daftar tamu"
 
 #: ../table-page/src/TablePage/tableTemplates.ts
-msgid "Who is coming, plus-ones included, totalled per answer."
-msgstr "Siapa yang datang, termasuk pendamping, dijumlahkan per jawaban."
-
-#: ../data-browser/src/chunks/Templates/starters/event.ts
-#: ../table-page/src/TablePage/tableTemplates.ts
 msgid "Maybe"
 msgstr "Mungkin"
 
-#: ../table-page/src/TablePage/tableTemplates.ts
-msgid "Plus ones"
-msgstr "Pendamping"
-
-#: ../data-browser/src/chunks/Templates/starters/event.ts
 #: ../data-browser/src/chunks/Templates/starters/freelancer.ts
 #: ../table-page/src/TablePage/tableTemplates.ts
 #: src/helpers/sharedTermLabel.ts
 msgid "Email"
 msgstr "Email"
 
-#: ../data-browser/src/chunks/Templates/starters/event.ts
 #: ../table-page/src/TablePage/tableTemplates.ts
 msgid "Dietary needs"
 msgstr "Kebutuhan diet"
 
 #: ../data-browser/src/chunks/Templates/starters/event.ts
-#: ../table-page/src/TablePage/tableTemplates.ts
 msgid "Guests"
 msgstr "Tamu"
 
-#: ../data-browser/src/chunks/Templates/starters/event.ts
 #: ../table-page/src/TablePage/tableTemplates.ts
 msgid "By answer"
 msgstr "Per jawaban"
 
-#: ../data-browser/src/chunks/Templates/starters/event.ts
 #: ../table-page/src/TablePage/tableTemplates.ts
 msgid "Vegetarian"
 msgstr "Vegetarian"
 
-#: ../data-browser/src/chunks/Templates/starters/event.ts
 #: ../table-page/src/TablePage/tableTemplates.ts
 msgid "No nuts"
 msgstr "Tanpa kacang"
@@ -16786,19 +16757,19 @@ msgstr "Check-in"
 msgid "Find a guest by name and check them in."
 msgstr "Cari tamu berdasarkan nama dan catat kedatangannya."
 
-#: ../data-browser/src/chunks/Templates/starters/event.ts
+#: ../table-page/src/TablePage/tableTemplates.ts
 msgid "Number of people"
 msgstr "Jumlah orang"
 
-#: ../data-browser/src/chunks/Templates/starters/event.ts
+#: ../table-page/src/TablePage/tableTemplates.ts
 msgid "The guest included"
 msgstr "Termasuk tamu itu sendiri"
 
-#: ../data-browser/src/chunks/Templates/starters/event.ts
+#: ../table-page/src/TablePage/tableTemplates.ts
 msgid "Checked in"
 msgstr "Sudah tiba"
 
-#: ../data-browser/src/chunks/Templates/starters/event.ts
+#: ../table-page/src/TablePage/tableTemplates.ts
 msgid "All guests"
 msgstr "Semua tamu"
 
@@ -17089,24 +17060,20 @@ msgstr "Rencanakan satu resep per hari dan masukkan bahannya ke daftar."
 msgid "Groceries"
 msgstr "Belanjaan"
 
-#: ../data-browser/src/chunks/Templates/starters/household.ts
+#: ../table-page/src/TablePage/tableTemplates.ts
 msgid "Unit"
 msgstr "Satuan"
 
-#: ../data-browser/src/chunks/Templates/starters/household.ts
+#: ../table-page/src/TablePage/tableTemplates.ts
 msgid "Such as g or ml. Empty for pieces."
 msgstr "Misalnya g atau ml. Kosong jika per buah."
 
 #: ../data-browser/src/chunks/Templates/starters/household.ts
 #: ../data-browser/src/chunks/Templates/starters/household.ts
 #: ../data-browser/src/chunks/Templates/starters/household.ts
-#: ../data-browser/src/chunks/Templates/starters/household.ts
+#: ../table-page/src/TablePage/tableTemplates.ts
 msgid "Onions"
 msgstr "Bawang bombai"
-
-#: ../data-browser/src/chunks/Templates/starters/household.ts
-msgid "Dish soap"
-msgstr "Sabun cuci piring"
 
 #: ../data-browser/src/chunks/Templates/starters/household.ts
 msgid "Recipes"
@@ -17609,3 +17576,12 @@ msgstr "Dibuat pada"
 #: src/helpers/sharedTermLabel.ts
 msgid "Created by"
 msgstr "Dibuat oleh"
+
+#: ../table-page/src/TablePage/tableTemplates.ts
+msgid "Who is coming and with how many people, totalled per answer."
+msgstr "Siapa yang datang dan dengan berapa orang, dijumlahkan per jawaban."
+
+#: ../table-page/src/TablePage/helpers/useHandlePaste.ts
+msgid "# value is outside the range of its column and was left out."
+msgid_plural "# values are outside the range of their column and were left out."
+msgstr[0] "# nilai berada di luar rentang kolomnya dan tidak dimasukkan."

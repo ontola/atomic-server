@@ -79,7 +79,7 @@ describe('the Flashcards app', () => {
       ['Opnieuw', 'Goed', 'Makkelijk'],
     ],
     // A language the app does not have.
-    ['de', '4 cards to review', 'Show answer', ['Again', 'Good', 'Easy']],
+    ['sv', '4 cards to review', 'Show answer', ['Again', 'Good', 'Easy']],
   ])('shows a due card and then its answer in %s', async (...expected) => {
     const [locale, due, show, grades] = expected;
     const app = await open(undefined, { locale });

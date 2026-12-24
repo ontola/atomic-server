@@ -3,7 +3,6 @@ import { useStore } from '@tomic/react';
 import { styled } from 'styled-components';
 import { Button } from '@tomic/ui/components/Button';
 import { Card } from '@tomic/ui/components/Card';
-import { ErrorBlock } from '@tomic/resource-ui/components/ErrorLook';
 import { Column, Row } from '@tomic/ui/components/Row';
 import { AIIcon } from '@tomic/resource-ui/components/AI/AIIcon';
 import { useAISettings } from '../../components/AI/AISettingsContext';
@@ -24,12 +23,12 @@ import { QuickCreateCards, SectionTitle } from './DriveHome';
  * the drive with a starter (its parts are made right here, no preview), or
  * ask the assistant. The drive page hides this once the drive has content.
  */
-export function EmptyDriveStart({
+export default function EmptyDriveStart({
   drive,
   onActive,
 }: {
   drive: string;
-  /** True from the moment a starter is chosen until it is in; the page keeps
+  /** True from the moment a starter is chosen until it is done; the page keeps
    *  this block up meanwhile, though the drive already has a first resource. */
   onActive: (active: boolean) => void;
 }): JSX.Element {
@@ -37,12 +36,10 @@ export function EmptyDriveStart({
   const { enableAI } = useAISettings();
   const { askAI } = useAISidebar();
   const [busy, setBusy] = useState<string>();
-  const [error, setError] = useState<Error>();
 
   async function fill(template: TemplateDefinition) {
     if (busy) return;
     setBusy(template.id);
-    setError(undefined);
     onActive(true);
 
     try {
@@ -52,12 +49,14 @@ export function EmptyDriveStart({
         parent: drive,
         drive,
       });
-      onActive(false);
     } catch (e) {
-      setError(e instanceof Error ? e : new Error(String(e)));
-    } finally {
-      setBusy(undefined);
+      store.notifyError(e instanceof Error ? e : new Error(String(e)));
     }
+
+    // Also after an error: what was made shows on the drive page, and a retry
+    // on top of it would make every part again.
+    setBusy(undefined);
+    onActive(false);
   }
 
   return (
@@ -68,7 +67,6 @@ export function EmptyDriveStart({
       </section>
       <section>
         <SectionTitle>Or fill this drive with a starter</SectionTitle>
-        {error && <ErrorBlock error={error} />}
         <Column gap='0.5rem'>
           {starterTemplates().map(template => (
             <Card key={template.id}>

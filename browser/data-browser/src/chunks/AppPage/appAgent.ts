@@ -24,7 +24,8 @@ export async function handOverAppKey(
   }
 
   // No node holds a device-only drive; its apps write as the person (see
-  // `writeAsApp`), so there is no key to hand over.
+  // `writeAsApp`), so there is no key to hand over. Once a server does host
+  // the drive, `giveMissingAppKey` makes a new one.
   if (store.isUnhostedDrive(options.drive)) return;
 
   await handOverServerAppKey(store, options);

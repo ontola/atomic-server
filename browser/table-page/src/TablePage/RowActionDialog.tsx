@@ -9,7 +9,7 @@ import {
   useDialog,
 } from '@tomic/resource-ui/components/Dialog/index';
 import { Button } from '@tomic/ui/components/Button';
-import { sharedTermLabel } from '@tomic/resource-ui/helpers/sharedTermLabel';
+import { termLabel } from '@tomic/resource-ui/helpers/termLabel';
 import { ErrorChip } from '@tomic/resource-ui/components/forms/ErrorChip';
 import { useDialogSave } from './helpers/useDialogSave.js';
 import { parseFloatText, parseInteger } from './EditorCells/numberInput.js';
@@ -186,5 +186,5 @@ export function TagOption({ subject }: { subject: string }): JSX.Element {
   const tag = useResource(subject);
   const [title] = useTitle(tag);
 
-  return <option value={subject}>{sharedTermLabel(subject) ?? title}</option>;
+  return <option value={subject}>{termLabel(subject, title)}</option>;
 }

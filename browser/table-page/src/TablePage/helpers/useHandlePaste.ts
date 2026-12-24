@@ -7,6 +7,8 @@ import {
   getEffectiveConstraint,
 } from '@tomic/react';
 import { useCallback } from 'react';
+import toast from 'react-hot-toast';
+import { plural } from '@tomic/resource-ui/helpers/plural';
 import { CellPasteData } from '@tomic/resource-ui/chunks/TableEditor/index';
 import { resolvePasteValue } from '../dataTypeMaps.js';
 import { rangeProblem } from '../useColumnConstraint.js';
@@ -35,6 +37,7 @@ export function useHandlePaste(
 
       const resourceMemos = new Map<number, Resource>();
       let shouldInvalidate = false;
+      let outsideRange = 0;
 
       for (const cell of pasteData) {
         // One cell that cannot be written must not abort the rest of the paste.
@@ -66,6 +69,8 @@ export function useHandlePaste(
 
               historyItemBatch.push(createResourceCreatedHistoryItem(row));
             }
+
+            resourceMemos.set(cell.index[0], row);
           }
 
           const { property, languageTag } = cell.index[1];
@@ -108,7 +113,10 @@ export function useHandlePaste(
                 paste.value,
               );
 
-              if (problem) throw new Error(problem);
+              if (problem) {
+                outsideRange++;
+                continue;
+              }
 
               await row.set(property.subject, paste.value);
             } else if (paste.action === 'clear') {
@@ -117,10 +125,18 @@ export function useHandlePaste(
           }
 
           await row.save();
-          resourceMemos.set(cell.index[0], row);
         } catch (e) {
           console.warn('[paste] Could not paste into cell', cell.index, e);
         }
+      }
+
+      if (outsideRange > 0) {
+        toast.error(
+          plural(outsideRange, [
+            '# value is outside the range of its column and was left out.',
+            '# values are outside the range of their column and were left out.',
+          ]),
+        );
       }
 
       addHistoryItemBatchToStack(historyItemBatch);

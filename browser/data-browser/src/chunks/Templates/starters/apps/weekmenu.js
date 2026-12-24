@@ -7,7 +7,6 @@ const COLUMNS = {
   recipes: ['servings', 'ingredients'],
   groceries: ['quantity', 'unit', 'bought'],
 };
-const PAGE = 100;
 /** The value of a day with a meal that is not one of the recipes. */
 const OTHER = 'other';
 
@@ -22,7 +21,7 @@ const TEXT = {
     next: 'Next week',
     serves: n => `Serves ${n}`,
     add: 'Add ingredients to groceries',
-    hint: 'From today on. What is already on the list is not added again.',
+    hint: 'From today to the end of this week. What is already on the list is not added again.',
     added: (added, raised, kept) =>
       `Groceries: ${[
         added && `${added} added`,
@@ -52,7 +51,7 @@ const TEXT = {
     next: 'Volgende week',
     serves: n => (n === 1 ? 'Voor 1 persoon' : `Voor ${n} personen`),
     add: 'Zet ingrediënten bij de boodschappen',
-    hint: 'Vanaf vandaag. Wat al op de lijst staat, komt er niet nog eens bij.',
+    hint: 'Van vandaag tot het einde van deze week. Wat al op de lijst staat, komt er niet nog eens bij.',
     added: (added, raised, kept) =>
       `Boodschappen: ${[
         added && `${added} toegevoegd`,
@@ -69,6 +68,118 @@ const TEXT = {
     readOnly: 'Je kunt dit alleen bekijken, niet wijzigen.',
     loadFailed: reason => `Je menu kon niet worden geladen. ${reason}`,
     missing: names => `Deze app kan dit niet vinden: ${names}.`,
+  },
+  de: {
+    loading: 'Dein Menü wird geladen…',
+    pick: 'Rezept wählen',
+    none: 'Kein Rezept',
+    range: (a, b, format) => format.formatRange(a, b),
+    now: 'Diese Woche',
+    prev: 'Vorherige Woche',
+    next: 'Nächste Woche',
+    serves: n => (n === 1 ? 'Für 1 Person' : `Für ${n} Personen`),
+    add: 'Zutaten zu den Einkäufen hinzufügen',
+    hint: 'Von heute bis zum Ende dieser Woche. Was schon auf der Liste steht, kommt nicht noch einmal dazu.',
+    added: (added, raised, kept) =>
+      `Einkäufe: ${[
+        added && `${added} hinzugefügt`,
+        raised && `${raised} erhöht`,
+        kept && `${kept} schon auf der Liste`,
+      ]
+        .filter(Boolean)
+        .join(', ')}.`,
+    noIngredients: 'Diese Rezepte haben noch keine Zutaten.',
+    noRecipes: 'Füge zuerst deine Rezepte hinzu, dann planst du sie hier ein.',
+    openRecipes: 'Rezepte öffnen',
+    openGroceries: 'Einkäufe öffnen',
+    failed: reason => `Dies wurde nicht gespeichert. ${reason}`,
+    readOnly: 'Du kannst dies nur ansehen, nicht ändern.',
+    loadFailed: reason => `Dein Menü konnte nicht geladen werden. ${reason}`,
+    missing: names => `Diese App kann dies nicht finden: ${names}.`,
+  },
+  es: {
+    loading: 'Cargando tu menú…',
+    pick: 'Elige una receta',
+    none: 'Sin receta',
+    range: (a, b, format) => format.formatRange(a, b),
+    now: 'Esta semana',
+    prev: 'Semana anterior',
+    next: 'Semana siguiente',
+    serves: n => (n === 1 ? 'Para 1 persona' : `Para ${n} personas`),
+    add: 'Añadir los ingredientes a la compra',
+    hint: 'Desde hoy hasta el final de esta semana. Lo que ya está en la lista no se vuelve a añadir.',
+    added: (added, raised, kept) =>
+      `Lista de la compra: ${[
+        added && `${added} añadidos`,
+        raised && `${raised} aumentados`,
+        kept && `${kept} ya en la lista`,
+      ]
+        .filter(Boolean)
+        .join(', ')}.`,
+    noIngredients: 'Estas recetas todavía no tienen ingredientes.',
+    noRecipes: 'Añade primero tus recetas y después planifícalas aquí.',
+    openRecipes: 'Abrir recetas',
+    openGroceries: 'Abrir la lista de la compra',
+    failed: reason => `Esto no se guardó. ${reason}`,
+    readOnly: 'Solo puedes ver esto, no cambiarlo.',
+    loadFailed: reason => `No se pudo cargar tu menú. ${reason}`,
+    missing: names => `Esta app no encuentra: ${names}.`,
+  },
+  fr: {
+    loading: 'Chargement de votre menu…',
+    pick: 'Choisir une recette',
+    none: 'Aucune recette',
+    range: (a, b, format) => format.formatRange(a, b),
+    now: 'Cette semaine',
+    prev: 'Semaine précédente',
+    next: 'Semaine suivante',
+    serves: n => (n === 1 ? 'Pour 1 personne' : `Pour ${n} personnes`),
+    add: 'Ajouter les ingrédients aux courses',
+    hint: "D'aujourd'hui à la fin de cette semaine. Ce qui est déjà sur la liste n'est pas ajouté une deuxième fois.",
+    added: (added, raised, kept) =>
+      `Courses : ${[
+        added && `${added} ajouté(s)`,
+        raised && `${raised} augmenté(s)`,
+        kept && `${kept} déjà sur la liste`,
+      ]
+        .filter(Boolean)
+        .join(', ')}.`,
+    noIngredients: "Ces recettes n'ont pas encore d'ingrédients.",
+    noRecipes: "Ajoutez d'abord vos recettes, puis planifiez-les ici.",
+    openRecipes: 'Ouvrir les recettes',
+    openGroceries: 'Ouvrir les courses',
+    failed: reason => `Ceci n'a pas été enregistré. ${reason}`,
+    readOnly: 'Vous pouvez seulement consulter ceci, pas le modifier.',
+    loadFailed: reason => `Votre menu n'a pas pu être chargé. ${reason}`,
+    missing: names => `Cette app ne trouve pas : ${names}.`,
+  },
+  id: {
+    loading: 'Memuat menu Anda…',
+    pick: 'Pilih resep',
+    none: 'Tanpa resep',
+    range: (a, b, format) => format.formatRange(a, b),
+    now: 'Minggu ini',
+    prev: 'Minggu sebelumnya',
+    next: 'Minggu berikutnya',
+    serves: n => `Untuk ${n} orang`,
+    add: 'Tambahkan bahan ke belanjaan',
+    hint: 'Dari hari ini sampai akhir minggu ini. Yang sudah ada di daftar tidak ditambahkan lagi.',
+    added: (added, raised, kept) =>
+      `Belanjaan: ${[
+        added && `${added} ditambahkan`,
+        raised && `${raised} dinaikkan`,
+        kept && `${kept} sudah ada di daftar`,
+      ]
+        .filter(Boolean)
+        .join(', ')}.`,
+    noIngredients: 'Resep ini belum punya bahan.',
+    noRecipes: 'Tambahkan resep Anda dulu, lalu rencanakan di sini.',
+    openRecipes: 'Buka resep',
+    openGroceries: 'Buka belanjaan',
+    failed: reason => `Ini tidak tersimpan. ${reason}`,
+    readOnly: 'Anda hanya dapat melihat ini, tidak mengubahnya.',
+    loadFailed: reason => `Menu Anda tidak dapat dimuat. ${reason}`,
+    missing: names => `App ini tidak dapat menemukan: ${names}.`,
   },
 };
 
@@ -135,40 +246,6 @@ function weekFrom(weeks) {
     { length: 7 },
     (_, i) => new Date(now.getFullYear(), now.getMonth(), monday + i, 12),
   );
-}
-
-/** The columns of a table, by their key. */
-async function columnsOf(store, rowClass) {
-  const cls = await store.getResource(rowClass);
-  const properties = await store.getMany([
-    ...(cls.get(`${P}requires`) ?? []),
-    ...(cls.get(`${P}recommends`) ?? []),
-  ]);
-
-  return Object.fromEntries(
-    properties
-      .filter(p => !p.error)
-      .map(p => [p.get(`${P}shortname`), p.subject]),
-  );
-}
-
-/** The rows of a table. Its views are its children too. */
-async function rowsOf(store, { table, rowClass }) {
-  const query = { property: `${P}parent`, value: table };
-  const subjects = await store.query(query);
-
-  // Without a page, a query stops at 500.
-  for (let page = 500 / PAGE; subjects.length >= page * PAGE; page++) {
-    subjects.push(...(await store.query({ ...query, page, pageSize: PAGE })));
-  }
-
-  const rows = [];
-
-  for (let i = 0; i < subjects.length; i += PAGE) {
-    rows.push(...(await store.getMany(subjects.slice(i, i + PAGE))));
-  }
-
-  return rows.filter(row => !row.error && row.hasClasses(rowClass));
 }
 
 /** Units that can be added up, as [the unit to count in, how many of it]. */
@@ -396,8 +473,8 @@ export async function view({ root, store }) {
 
   async function load() {
     const [allRecipes, allMeals] = await Promise.all([
-      rowsOf(store, tables.recipes),
-      rowsOf(store, tables.meals),
+      store.getRows(tables.recipes),
+      store.getRows(tables.meals),
     ]);
     recipes = allRecipes
       .filter(recipe => recipe.get(NAME))
@@ -476,16 +553,23 @@ export async function view({ root, store }) {
     }
   }
 
-  /** The planned recipes of the week shown that are still to be cooked. */
-  const toCook = () => {
-    const today = dayOf(new Date());
+  /**
+   * The recipes still to be cooked, up to the end of the week shown: `from`
+   * today, or only in that week. The groceries are for all of them, or an item
+   * that is on the list for the days before counts as enough for this week.
+   */
+  function toCook(from = dayOf(new Date())) {
+    const recipesBySubject = new Map(recipes.map(r => [r.subject, r]));
+    const last = dayOf(weekFrom(week)[6]);
+    const found = [];
 
-    return weekFrom(week)
-      .map(dayOf)
-      .filter(date => date >= today)
-      .map(date => recipes.find(r => r.subject === chosenOn(date)))
-      .filter(Boolean);
-  };
+    for (const d = new Date(); dayOf(d) <= last; d.setDate(d.getDate() + 1)) {
+      const recipe = recipesBySubject.get(chosenOn(dayOf(d)));
+      if (recipe && dayOf(d) >= from) found.push(recipe);
+    }
+
+    return found;
+  }
 
   function addGroceries() {
     if (running) return;
@@ -494,7 +578,7 @@ export async function view({ root, store }) {
     run(async () => {
       if (!ingredients.length) return;
       const { quantity, unit, bought } = col.groceries;
-      const items = (await rowsOf(store, tables.groceries))
+      const items = (await store.getRows(tables.groceries))
         .filter(item => !item.get(bought) && item.get(NAME))
         .map(item => ({
           subject: item.subject,
@@ -593,7 +677,7 @@ export async function view({ root, store }) {
     range.textContent = t.range(days[0], days[6], longDate);
     thisWeek.hidden = week === 0;
     hint.hidden = !!status.textContent;
-    add.disabled = toCook().length === 0;
+    add.disabled = toCook(dayOf(days[0])).length === 0;
     top.hidden = foot.hidden = recipes.length === 0;
 
     if (recipes.length === 0) {
@@ -621,7 +705,7 @@ export async function view({ root, store }) {
 
     for (const [key, wanted] of Object.entries(COLUMNS)) {
       if (!tables[key]) throw new Error(t.missing(key));
-      col[key] = await columnsOf(store, tables[key].rowClass);
+      col[key] = await store.getColumns(tables[key].rowClass);
       const missing = wanted.filter(column => !col[key][column]);
       if (missing.length) throw new Error(t.missing(missing.join(', ')));
     }

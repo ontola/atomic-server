@@ -5432,8 +5432,9 @@ export class Store {
   /**
    * The local copy that outranks a server's "not found". Until a resource is
    * read here nothing says its drive is unhosted, so a local read slower than
-   * its deadline sends the question to a server that cannot know the answer.
-   * Let that read finish (the worker bounds it) before believing the server.
+   * its deadline, or a database still opening, sends the question to a server
+   * that cannot know the answer. Let that read finish (the worker bounds it)
+   * before believing the server.
    */
   private async unhostedCopy(
     subject: string,
@@ -5442,6 +5443,7 @@ export class Store {
     if (this.unhostedDrives.size === 0 || !isNotFound(error as Error)) return;
 
     if (!this.isUnhostedSubject(subject)) {
+      await this.waitForClientDb();
       await this.reads.local(this.resolveSubject(subject)).catch(() => false);
     }
 

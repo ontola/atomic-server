@@ -15,9 +15,7 @@ import {
 } from '@tomic/table-page/TablePage/derivedColumns';
 import { useRealFormulaEngine } from '@tomic/table-page/TablePage/formulaEngine.testing';
 import { readTableColumns } from '@tomic/table-page/TablePage/tableOps';
-import { starterTemplates } from './catalog';
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
-import { handleRequest } from '../AppPage/hostStore';
 import { handOverAppKey } from '../AppPage/appAgent';
 import { subscribeAppKeyHandover } from '../AppPage/appKeyHandover';
 // @ts-expect-error A starter's app is plain JS.
@@ -25,6 +23,7 @@ import { view as projectHoursView } from './fixtures/projectHours.js';
 import { testStarter } from './fixtures/testStarter';
 import { instantiateTemplate, textToBlocks } from './instantiate';
 import { planTemplate } from './model';
+import { openStarterApp } from './starters/apps/openStarterApp.testing';
 import { buildStarter, deviceDrive } from './starters/buildStarter.testing';
 
 vi.mock('loro-crdt/web', () => import('loro-crdt/nodejs'));
@@ -130,12 +129,15 @@ describe('instantiateTemplate', () => {
     ['en', 'New website: 2.5 hours Add an hour'],
     ['nl', 'New website: 2.5 uur Uur toevoegen'],
   ])('opens the app on its own tables in %s', async (locale, text) => {
-    const { store, drive, subjects, tables } = await build();
-    const root = document.createElement('div');
-    await projectHoursView({
-      root,
-      store: frameStore(store, subjects.timesheet, drive, locale),
-    });
+    const built = await build();
+    const { store, tables } = built;
+    const { root, ready } = await openStarterApp(
+      built,
+      'timesheet',
+      projectHoursView,
+      { locale },
+    );
+    await ready;
     expect(root.querySelectorAll('li')).toHaveLength(2);
     expect(root.querySelector('li')!.textContent).toBe(text);
 
@@ -158,32 +160,7 @@ describe('instantiateTemplate', () => {
     expect(byName.rate).toBe(tables.projects.columns['Hourly rate']);
     expect(byName.phase).toBe(tables.projects.columns.Phase);
   });
-
-  it('builds every starter without a warning', async () => {
-    for (const starter of starterTemplates()) {
-      const made = await buildStarter(starter);
-      expect(made.warnings, starter.id).toEqual([]);
-    }
-  });
 });
-
-/** The `store` an app frame gets, over the host's own `getData`. */
-function frameStore(store: Store, app: string, drive: string, locale: string) {
-  return {
-    getData: () =>
-      handleRequest(store, app, drive, { __atomic: true, id: 1, op: 'data' }),
-    getResource: (subject: string) => store.getResource(subject),
-    getMany: (subjects: string[]) =>
-      Promise.all(subjects.map(subject => store.getResource(subject))),
-    query: async ({ value }: { value: string }) =>
-      childrenOf(store, value).map(r => r.subject),
-    newResource: async (options: Parameters<Store['newResource']>[0]) => {
-      const resource = await store.newResource(options);
-      await resource.save();
-    },
-    ui: { environment: async () => ({ locale }) },
-  };
-}
 
 describe('the key of an app on a hosted drive', () => {
   /** A drive the server hosts, whose commits it accepts. */

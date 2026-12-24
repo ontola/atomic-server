@@ -4,6 +4,7 @@ import {
   ROW_ACTION_GENERATORS,
   ROW_ACTION_KINDS,
   applyRowAction,
+  rowActionProblem,
   isRowActionComplete,
   parseRowActions,
   propertiesForRowAction,
@@ -203,7 +204,7 @@ describe('a number column with a range (#1984)', () => {
     value: -1,
   });
 
-  const row = (quantity: number) => {
+  const row = (quantity?: number) => {
     const values = new Map<string, unknown>([[QTY.subject, quantity]]);
 
     return {
@@ -234,5 +235,37 @@ describe('a number column with a range (#1984)', () => {
     });
     expect(atOne.get(QTY.subject)).toBe(0);
     expect(atOne.save).toHaveBeenCalledOnce();
+  });
+
+  it.each([
+    [150, -1, 100],
+    [undefined, 1, 10],
+    [5, 7, 12],
+    [5, 500, 10],
+  ])(
+    'brings %s back into 10 to 100 with a step of %s',
+    async (from, by, to) => {
+      const outside = row(from);
+      const step = { ...decrement, value: by };
+      const range = { minimum: 10, maximum: 100 };
+      expect(rowActionProblem(from, step, range, QTY)).toBeUndefined();
+      await applyRowAction(outside as unknown as Resource, step, QTY, range);
+      expect(outside.get(QTY.subject)).toBe(to);
+    },
+  );
+
+  it.each([
+    [150, 1, 'Must be at most 100.'],
+    [5, -1, 'Must be at least 10.'],
+    [98, 5, 'Must be at most 100.'],
+  ])('refuses to move %s by %s', (from, by, problem) => {
+    expect(
+      rowActionProblem(
+        from,
+        { ...decrement, value: by },
+        { minimum: 10, maximum: 100 },
+        QTY,
+      ),
+    ).toBe(problem);
   });
 });

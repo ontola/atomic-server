@@ -10,6 +10,7 @@ import {
 import { parseViewQuery, runViewQuery } from '@helpers/extensions/viewQuery';
 import { noServerHost } from './noServer';
 import { appAgentOf, refuseInactive } from './appAgent';
+import { giveMissingAppKey } from './missingAppKey';
 import { appUploadFile, readViewFile } from './viewFiles';
 import { ViewChanges } from '@helpers/extensions/viewApply';
 import { parseViewSearch, runViewSearch } from '@helpers/extensions/viewSearch';
@@ -560,6 +561,7 @@ async function writeAsApp(
   drive: string,
   app: string,
   request: NativeAppWrite,
+  mayGiveKey = true,
 ): Promise<{ subject: string }> {
   // No server: the device's host holds the app's key and signs the write.
   if (store.noServer) {
@@ -595,13 +597,30 @@ async function writeAsApp(
   });
 
   if (!response.ok) {
-    throw new Error(
-      errorMessageFromResponse(await response.text(), response.status),
+    const message = errorMessageFromResponse(
+      await response.text(),
+      response.status,
     );
+
+    // The app was made before a server hosted this drive. Nothing was written,
+    // so once it has a key the same write can go again, still as this person.
+    if (
+      mayGiveKey &&
+      message.includes(NO_KEY) &&
+      (await giveMissingAppKey(store, { drive, app }).catch(() => false)) &&
+      store.getAgent() === agent
+    ) {
+      return await writeAsApp(store, drive, app, request, false);
+    }
+
+    throw new Error(message);
   }
 
   return (await response.json()) as { subject: string };
 }
+
+/** From the server's `app_write.rs`, for an app it holds no key for. */
+const NO_KEY = 'This app has no key of its own';
 
 const RIGHTS: string[] = [
   core.properties.write,

@@ -150,9 +150,9 @@ describe('the Check-in app', () => {
       'Inchecken',
       'Zoek op naam',
     ],
-    // No German words: English rather than keys or nothing.
+    // A language the app does not have: English rather than keys or nothing.
     [
-      'de',
+      'sv',
       '2 of 7 people arrived',
       'Jonas MeijerNo answer yet',
       'Check in',

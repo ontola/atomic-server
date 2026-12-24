@@ -18,8 +18,9 @@ const row = {
 };
 
 /** A connected store whose local database answers after `delay` ms, next to a
- * server that never heard of the subject. */
-function coldLoad(delay: number, stored = true) {
+ * server that never heard of the subject. With `attachAfter` the database is
+ * still opening when the first read comes. */
+function coldLoad(delay: number, stored = true, attachAfter?: number) {
   vi.useFakeTimers();
   const store = new Store({
     serverUrl: 'https://app.example.com',
@@ -27,7 +28,7 @@ function coldLoad(delay: number, stored = true) {
   });
   (store as unknown as { _serverConnected: boolean })._serverConnected = true;
   store.registerUnhostedDrive(drive);
-  store.setClientDb({
+  const db = {
     isReady: true,
     isInitialized: true,
     waitForInit: async () => {},
@@ -39,7 +40,14 @@ function coldLoad(delay: number, stored = true) {
         ),
       ),
     putResourceWithSnapshot: async () => {},
-  } as unknown as ClientDbWorker);
+  } as unknown as ClientDbWorker;
+
+  if (attachAfter === undefined) store.setClientDb(db);
+  else {
+    store.expectClientDb();
+    setTimeout(() => store.setClientDb(db), attachAfter);
+  }
+
   const fetch = vi.fn(
     async () => new Response('Resource not found', { status: 404 }),
   );
@@ -93,6 +101,16 @@ describe('Cold load of an unhosted drive', () => {
       { status: 'fulfilled', value: { shortname: 'priority' } },
       { status: 'fulfilled', value: { shortname: 'priority' } },
     ]);
+    expect(store.getResourceLoading(subject).error).toBeUndefined();
+  });
+
+  it('waits for a database that is still opening before believing the server', async () => {
+    const { store, fetch } = coldLoad(10, true, 1_000);
+    const column = store.fetchResourceFromServer(subject);
+    await vi.advanceTimersByTimeAsync(2_000);
+
+    expect(fetch).toHaveBeenCalled();
+    expect((await column).get(core.properties.shortname)).toBe('priority');
     expect(store.getResourceLoading(subject).error).toBeUndefined();
   });
 });

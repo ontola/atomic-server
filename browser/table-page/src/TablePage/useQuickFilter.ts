@@ -17,6 +17,7 @@ import {
   useSettings,
   useResourceUIHost,
 } from '@tomic/resource-ui/ResourceUIHost';
+import { termLabel } from '@tomic/resource-ui/helpers/termLabel';
 import { usePropertyTitles } from './helpers/usePropertyTitles.js';
 import { aggregateRows } from './tableAggregates.js';
 import {
@@ -166,9 +167,12 @@ export function useQuickFilter(
           return undefined;
         }
 
-        return (resource.get(core.properties.name) ??
-          resource.get(core.properties.shortname) ??
-          resource.get(server.properties.filename)) as string | undefined;
+        return termLabel(
+          subject,
+          (resource.get(core.properties.name) ??
+            resource.get(core.properties.shortname) ??
+            resource.get(server.properties.filename)) as string | undefined,
+        );
       },
     }),
     [contentLanguage, referenceResources],

@@ -3384,7 +3384,6 @@ msgstr "Today"
 msgid "Next month"
 msgstr "Next month"
 
-#: ../data-browser/src/chunks/Templates/starters/household.ts
 #: ../table-page/src/TablePage/Calendar/CalendarDay.tsx
 #: ../table-page/src/TablePage/tableTemplates.ts
 msgid "Add item"
@@ -7639,7 +7638,6 @@ msgid "Revoke installation"
 msgstr "Revoke installation"
 
 #: ../data-browser/src/chunks/FormBuilder/Summary/SummaryTab.tsx
-#: ../data-browser/src/chunks/Templates/starters/event.ts
 #: ../table-page/src/TablePage/tableTemplates.ts
 msgid "No"
 msgstr "No"
@@ -9552,7 +9550,6 @@ msgid "{0} answered"
 msgstr "{0} answered"
 
 #: ../data-browser/src/chunks/FormBuilder/Summary/SummaryTab.tsx
-#: ../data-browser/src/chunks/Templates/starters/event.ts
 #: ../table-page/src/TablePage/tableTemplates.ts
 msgid "Yes"
 msgstr "Yes"
@@ -12401,7 +12398,6 @@ msgid "A drive"
 msgstr "A drive"
 
 #: ../data-browser/src/components/Share/PeopleWithAccess.tsx
-#: ../table-page/src/TablePage/tableTemplates.ts
 msgid "Invited"
 msgstr "Invited"
 
@@ -12676,7 +12672,6 @@ msgstr "Edit column"
 msgid "Add view"
 msgstr "Add view"
 
-#: ../data-browser/src/chunks/Templates/starters/event.ts
 #: ../data-browser/src/components/SideBar/accountRowName.ts
 #: ../table-page/src/TablePage/tableTemplates.ts
 msgid "Guest"
@@ -16413,12 +16408,10 @@ msgstr "Grocery list"
 msgid "Quick add, tick off what you bought."
 msgstr "Quick add, tick off what you bought."
 
-#: ../data-browser/src/chunks/Templates/starters/household.ts
 #: ../table-page/src/TablePage/tableTemplates.ts
 msgid "Item"
 msgstr "Item"
 
-#: ../data-browser/src/chunks/Templates/starters/household.ts
 #: ../table-page/src/TablePage/tableTemplates.ts
 msgid "Quantity"
 msgstr "Quantity"
@@ -16431,39 +16424,32 @@ msgstr "Price"
 msgid "Per item"
 msgstr "Per item"
 
-#: ../data-browser/src/chunks/Templates/starters/household.ts
 #: ../table-page/src/TablePage/tableTemplates.ts
 msgid "Bought"
 msgstr "Bought"
 
-#: ../data-browser/src/chunks/Templates/starters/household.ts
 #: ../table-page/src/TablePage/tableTemplates.ts
 msgid "List"
 msgstr "List"
 
-#: ../data-browser/src/chunks/Templates/starters/household.ts
 #: ../table-page/src/TablePage/tableTemplates.ts
 msgid "Got it"
 msgstr "Got it"
 
-#: ../data-browser/src/chunks/Templates/starters/household.ts
 #: ../table-page/src/TablePage/tableTemplates.ts
 msgid "What do you need?"
 msgstr "What do you need?"
 
 #: ../data-browser/src/chunks/Templates/starters/household.ts
 #: ../data-browser/src/chunks/Templates/starters/household.ts
-#: ../table-page/src/TablePage/tableTemplates.ts
 msgid "Tomatoes"
 msgstr "Tomatoes"
 
-#: ../data-browser/src/chunks/Templates/starters/household.ts
 #: ../data-browser/src/chunks/Templates/starters/household.ts
 #: ../table-page/src/TablePage/tableTemplates.ts
 msgid "Bread"
 msgstr "Bread"
 
-#: ../data-browser/src/chunks/Templates/starters/household.ts
 #: ../table-page/src/TablePage/tableTemplates.ts
 msgid "Coffee"
 msgstr "Coffee"
@@ -16651,46 +16637,31 @@ msgid "Guest list"
 msgstr "Guest list"
 
 #: ../table-page/src/TablePage/tableTemplates.ts
-msgid "Who is coming, plus-ones included, totalled per answer."
-msgstr "Who is coming, plus-ones included, totalled per answer."
-
-#: ../data-browser/src/chunks/Templates/starters/event.ts
-#: ../table-page/src/TablePage/tableTemplates.ts
 msgid "Maybe"
 msgstr "Maybe"
 
-#: ../table-page/src/TablePage/tableTemplates.ts
-msgid "Plus ones"
-msgstr "Plus ones"
-
-#: ../data-browser/src/chunks/Templates/starters/event.ts
 #: ../data-browser/src/chunks/Templates/starters/freelancer.ts
 #: ../table-page/src/TablePage/tableTemplates.ts
 #: src/helpers/sharedTermLabel.ts
 msgid "Email"
 msgstr "Email"
 
-#: ../data-browser/src/chunks/Templates/starters/event.ts
 #: ../table-page/src/TablePage/tableTemplates.ts
 msgid "Dietary needs"
 msgstr "Dietary needs"
 
 #: ../data-browser/src/chunks/Templates/starters/event.ts
-#: ../table-page/src/TablePage/tableTemplates.ts
 msgid "Guests"
 msgstr "Guests"
 
-#: ../data-browser/src/chunks/Templates/starters/event.ts
 #: ../table-page/src/TablePage/tableTemplates.ts
 msgid "By answer"
 msgstr "By answer"
 
-#: ../data-browser/src/chunks/Templates/starters/event.ts
 #: ../table-page/src/TablePage/tableTemplates.ts
 msgid "Vegetarian"
 msgstr "Vegetarian"
 
-#: ../data-browser/src/chunks/Templates/starters/event.ts
 #: ../table-page/src/TablePage/tableTemplates.ts
 msgid "No nuts"
 msgstr "No nuts"
@@ -16797,19 +16768,19 @@ msgstr "Check-in"
 msgid "Find a guest by name and check them in."
 msgstr "Find a guest by name and check them in."
 
-#: ../data-browser/src/chunks/Templates/starters/event.ts
+#: ../table-page/src/TablePage/tableTemplates.ts
 msgid "Number of people"
 msgstr "Number of people"
 
-#: ../data-browser/src/chunks/Templates/starters/event.ts
+#: ../table-page/src/TablePage/tableTemplates.ts
 msgid "The guest included"
 msgstr "The guest included"
 
-#: ../data-browser/src/chunks/Templates/starters/event.ts
+#: ../table-page/src/TablePage/tableTemplates.ts
 msgid "Checked in"
 msgstr "Checked in"
 
-#: ../data-browser/src/chunks/Templates/starters/event.ts
+#: ../table-page/src/TablePage/tableTemplates.ts
 msgid "All guests"
 msgstr "All guests"
 
@@ -17100,24 +17071,20 @@ msgstr "Plan a recipe per day and put the ingredients on the list."
 msgid "Groceries"
 msgstr "Groceries"
 
-#: ../data-browser/src/chunks/Templates/starters/household.ts
+#: ../table-page/src/TablePage/tableTemplates.ts
 msgid "Unit"
 msgstr "Unit"
 
-#: ../data-browser/src/chunks/Templates/starters/household.ts
+#: ../table-page/src/TablePage/tableTemplates.ts
 msgid "Such as g or ml. Empty for pieces."
 msgstr "Such as g or ml. Empty for pieces."
 
 #: ../data-browser/src/chunks/Templates/starters/household.ts
 #: ../data-browser/src/chunks/Templates/starters/household.ts
 #: ../data-browser/src/chunks/Templates/starters/household.ts
-#: ../data-browser/src/chunks/Templates/starters/household.ts
+#: ../table-page/src/TablePage/tableTemplates.ts
 msgid "Onions"
 msgstr "Onions"
-
-#: ../data-browser/src/chunks/Templates/starters/household.ts
-msgid "Dish soap"
-msgstr "Dish soap"
 
 #: ../data-browser/src/chunks/Templates/starters/household.ts
 msgid "Recipes"
@@ -17621,3 +17588,13 @@ msgstr "Created at"
 #: src/helpers/sharedTermLabel.ts
 msgid "Created by"
 msgstr "Created by"
+
+#: ../table-page/src/TablePage/tableTemplates.ts
+msgid "Who is coming and with how many people, totalled per answer."
+msgstr "Who is coming and with how many people, totalled per answer."
+
+#: ../table-page/src/TablePage/helpers/useHandlePaste.ts
+msgid "# value is outside the range of its column and was left out."
+msgid_plural "# values are outside the range of their column and were left out."
+msgstr[0] "# value is outside the range of its column and was left out."
+msgstr[1] "# values are outside the range of their column and were left out."

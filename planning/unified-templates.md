@@ -29,11 +29,11 @@ installed catalog app.
 
 ## Open
 
-- [ ] On a hosted drive an app opens before the server has its key, if that takes
-      longer than 15 seconds. It cannot write until then, and does not say why.
+- [ ] An app the server has no key for gets one at its first write
+      (`missingAppKey.ts`), but only from somebody who may also write the drive: its
+      identity lives in a folder there. Others keep the server's refusal until then.
 - [ ] A starter that fails halfway leaves the parts it made. There is no resume and
-      no rollback, and after a reload the drive is no longer empty, so the starters
-      are gone.
+      no rollback, and the drive is no longer empty, so the starters are gone.
 - [ ] The names of an app's own parts ("Source", "Data", "App identities") and of a
       drive's ontology come from `@tomic/lib` and are English in every language.
 - [ ] A portable format, below.

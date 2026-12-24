@@ -106,7 +106,7 @@ describe('the Week menu app', () => {
       'Zet ingrediënten bij de boodschappen',
     ],
     [
-      'de',
+      'sv',
       ['March 8 – 14', 'Monday 8', 'Serves 4', 'Choose a recipe'],
       'Add ingredients to groceries',
     ],
@@ -220,6 +220,28 @@ describe('the Week menu app', () => {
     expect(values(app.built, 'groceries').map(i => i.bought)).toEqual(
       Array(4).fill(false),
     );
+  });
+
+  it('counts what the days before need too, a week further on', async () => {
+    const app = await open({
+      groceries: [],
+      recipes: [recipe('A', '- 2 Onions')],
+      meals: [meal('2027-03-10', 'A'), meal('2027-03-16', 'A')],
+    });
+
+    const add = async (message: string) => {
+      app.button('Add ingredients to groceries').click();
+      await vi.waitFor(() => expect(app.status()).toBe(message));
+    };
+
+    await add('Groceries: 1 added.');
+    expect(toBuy(app.built)).toEqual(['Onions 2']);
+    app.root.querySelector<HTMLElement>('[aria-label="Next week"]')!.click();
+    await add('Groceries: 1 topped up.');
+    expect(toBuy(app.built)).toEqual(['Onions 4']);
+    app.button('This week').click();
+    await add('Groceries: 1 already on the list.');
+    expect(toBuy(app.built)).toEqual(['Onions 4']);
   });
 
   it.each([

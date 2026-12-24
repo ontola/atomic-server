@@ -300,12 +300,14 @@ export {
   createApp,
   createAppShell,
   describeApp,
+  reissueAppKey,
   setAppTables,
   updateApp,
   type AppDescription,
   type CreateAppOptions,
   type CreatedApp,
   type CreatedAppShell,
+  type ReissuedAppKey,
 } from './plugin-app.js';
 export {
   catalogAppProperties,

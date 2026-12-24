@@ -269,6 +269,82 @@ async function issueAppKey(
   });
 }
 
+/** An app's new key, and the app keys it replaces. */
+export interface ReissuedAppKey {
+  agent: string;
+  secret: string;
+  /** Earlier identities of this app that still have rights on it. */
+  previous: string[];
+}
+
+/**
+ * Gives an existing app a new identity, for one whose key is gone: an app made
+ * in a drive no server hosted. The earlier ones keep their rights, so the
+ * caller takes those back (`revokeAccessAgent`) once a server holds this key.
+ * Undefined for anything but an app of this drive, such as a packaged app's
+ * Installation, whose identity the server makes.
+ */
+export async function reissueAppKey(
+  store: SchemaStore,
+  { drive, app }: { drive: string; app: string },
+): Promise<ReissuedAppKey | undefined> {
+  const found = await readSchema(store, drive);
+  const resource = await store.getResource(app);
+  const isA = resource.get(core.properties.isA);
+
+  if (
+    !found.classes?.app ||
+    !Array.isArray(isA) ||
+    !isA.includes(found.classes.app) ||
+    isA.includes(server.classes.installation)
+  )
+    return undefined;
+
+  const schema = await ensureSchema(store, drive, pluginSchema());
+  const folder = await appIdentitiesFolder(store, drive, schema);
+  const previous = await identitiesOf(store, resource, folder);
+  const { subject, secret } = await issueAppKey(
+    store,
+    {
+      drive,
+      name: asString(resource.get(core.properties.name)) || 'App',
+    },
+    app,
+    schema,
+  );
+
+  return { agent: subject, secret, previous };
+}
+
+/**
+ * The agents with rights on `app` that were made as its identity. People, and
+ * keys a person made in Settings, are kept elsewhere.
+ */
+async function identitiesOf(
+  store: SchemaStore,
+  app: SchemaResource,
+  folder: string,
+): Promise<string[]> {
+  const agents = [core.properties.read, core.properties.write]
+    .flatMap(property => app.get(property) ?? [])
+    .filter((agent): agent is string => typeof agent === 'string');
+  const found: string[] = [];
+
+  for (const agent of new Set(agents)) {
+    const profile = await store.getResource(agent).catch(() => undefined);
+    const targets = profile?.get(dataBrowser.properties.resources);
+
+    if (
+      profile?.get(core.properties.parent) === folder &&
+      Array.isArray(targets) &&
+      targets.includes(app.subject)
+    )
+      found.push(agent);
+  }
+
+  return found;
+}
+
 /** The app, its ontology and its entry point, without anything pointing at them. */
 async function createParts(
   store: SchemaStore,

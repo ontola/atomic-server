@@ -54,6 +54,95 @@ const TEXT = {
     loadFailed: reason => `Je kaarten konden niet worden geladen. ${reason}`,
     missing: names => `Deze app kan dit niet vinden: ${names}.`,
   },
+  de: {
+    loading: 'Deine Karten werden geladen…',
+    due: n => (n === 1 ? '1 Karte zu üben' : `${n} Karten zu üben`),
+    course: 'Kurs',
+    all: 'Alle Kurse',
+    show: 'Antwort zeigen',
+    noAnswer: 'Diese Karte hat noch keine Antwort.',
+    again: 'Nochmal',
+    good: 'Gut',
+    easy: 'Leicht',
+    days: n => (n === 0 ? 'heute' : n === 1 ? '1 Tag' : `${n} Tage`),
+    done: 'Fertig für heute',
+    next: date => `Nächste Karte: ${date}`,
+    empty: 'Noch keine Karten',
+    addHint:
+      'Füge der Kartentabelle eine Zeile hinzu: Die Frage ist der Name, die Antwort kommt in die Spalte Antwort.',
+    open: 'Kartentabelle öffnen',
+    failed: reason => `Deine Antwort wurde nicht gespeichert. ${reason}`,
+    readOnly: 'Du kannst dies nur ansehen, nicht ändern.',
+    loadFailed: reason =>
+      `Deine Karten konnten nicht geladen werden. ${reason}`,
+    missing: names => `Diese App kann dies nicht finden: ${names}.`,
+  },
+  es: {
+    loading: 'Cargando tus tarjetas…',
+    due: n => (n === 1 ? '1 tarjeta por repasar' : `${n} tarjetas por repasar`),
+    course: 'Asignatura',
+    all: 'Todas las asignaturas',
+    show: 'Mostrar respuesta',
+    noAnswer: 'Esta tarjeta todavía no tiene respuesta.',
+    again: 'Otra vez',
+    good: 'Bien',
+    easy: 'Fácil',
+    days: n => (n === 0 ? 'hoy' : n === 1 ? '1 día' : `${n} días`),
+    done: 'Listo por hoy',
+    next: date => `Próxima tarjeta: ${date}`,
+    empty: 'Todavía no hay tarjetas',
+    addHint:
+      'Añade una fila a la tabla de tarjetas: la pregunta es el nombre y la respuesta va en la columna Respuesta.',
+    open: 'Abrir la tabla de tarjetas',
+    failed: reason => `Tu respuesta no se guardó. ${reason}`,
+    readOnly: 'Solo puedes ver esto, no cambiarlo.',
+    loadFailed: reason => `No se pudieron cargar tus tarjetas. ${reason}`,
+    missing: names => `Esta app no encuentra: ${names}.`,
+  },
+  fr: {
+    loading: 'Chargement de vos cartes…',
+    due: n => (n === 1 ? '1 carte à réviser' : `${n} cartes à réviser`),
+    course: 'Matière',
+    all: 'Toutes les matières',
+    show: 'Afficher la réponse',
+    noAnswer: "Cette carte n'a pas encore de réponse.",
+    again: 'À revoir',
+    good: 'Bien',
+    easy: 'Facile',
+    days: n => (n === 0 ? "aujourd'hui" : n === 1 ? '1 jour' : `${n} jours`),
+    done: "Terminé pour aujourd'hui",
+    next: date => `Prochaine carte : ${date}`,
+    empty: 'Pas encore de cartes',
+    addHint:
+      'Ajoutez une ligne au tableau des cartes : la question est le nom, la réponse va dans la colonne Réponse.',
+    open: 'Ouvrir le tableau des cartes',
+    failed: reason => `Votre réponse n'a pas été enregistrée. ${reason}`,
+    readOnly: 'Vous pouvez seulement consulter ceci, pas le modifier.',
+    loadFailed: reason => `Vos cartes n'ont pas pu être chargées. ${reason}`,
+    missing: names => `Cette app ne trouve pas : ${names}.`,
+  },
+  id: {
+    loading: 'Memuat kartu Anda…',
+    due: n => `${n} kartu untuk dipelajari`,
+    course: 'Mata kuliah',
+    all: 'Semua mata kuliah',
+    show: 'Tampilkan jawaban',
+    noAnswer: 'Kartu ini belum punya jawaban.',
+    again: 'Ulangi',
+    good: 'Bagus',
+    easy: 'Mudah',
+    days: n => (n === 0 ? 'hari ini' : `${n} hari`),
+    done: 'Selesai untuk hari ini',
+    next: date => `Kartu berikutnya: ${date}`,
+    empty: 'Belum ada kartu',
+    addHint:
+      'Tambahkan baris ke tabel kartu: pertanyaan adalah namanya, jawaban ada di kolom Jawaban.',
+    open: 'Buka tabel kartu',
+    failed: reason => `Jawaban Anda tidak tersimpan. ${reason}`,
+    readOnly: 'Anda hanya dapat melihat ini, tidak mengubahnya.',
+    loadFailed: reason => `Kartu Anda tidak dapat dimuat. ${reason}`,
+    missing: names => `App ini tidak dapat menemukan: ${names}.`,
+  },
 };
 
 const CSS = `
@@ -102,40 +191,6 @@ function day(days = 0) {
   ].join('-');
 }
 
-/** The columns of a table, by their key. */
-async function columnsOf(store, rowClass) {
-  const cls = await store.getResource(rowClass);
-  const properties = await store.getMany([
-    ...(cls.get(`${P}requires`) ?? []),
-    ...(cls.get(`${P}recommends`) ?? []),
-  ]);
-
-  return Object.fromEntries(
-    properties
-      .filter(p => !p.error)
-      .map(p => [p.get(`${P}shortname`), p.subject]),
-  );
-}
-
-/** The rows of a table. Its views are its children too. */
-async function rowsOf(store, { table, rowClass }) {
-  const query = { property: `${P}parent`, value: table };
-  const subjects = await store.query(query);
-
-  // Without a page, a query stops at 500.
-  for (let page = 500 / PAGE; subjects.length >= page * PAGE; page++) {
-    subjects.push(...(await store.query({ ...query, page, pageSize: PAGE })));
-  }
-
-  const rows = [];
-
-  for (let i = 0; i < subjects.length; i += PAGE) {
-    rows.push(...(await store.getMany(subjects.slice(i, i + PAGE))));
-  }
-
-  return rows.filter(row => !row.error && row.hasClasses(rowClass));
-}
-
 /** Why a change was refused, in words for the person who made it. */
 const reasonOf = (error, t) =>
   /unauthorized/i.test(error.message) ? t.readOnly : error.message;
@@ -176,7 +231,7 @@ export async function view({ root, store }) {
   const current = () => cards.find(card => card.subject === queue[0]);
 
   async function load() {
-    const rows = (await rowsOf(store, source)).filter(row => row.get(NAME));
+    const rows = (await store.getRows(source)).filter(row => row.get(NAME));
     const unknown = new Set(
       rows.flatMap(row => row.get(col.course) ?? []).filter(c => !courses[c]),
     );
@@ -381,7 +436,7 @@ export async function view({ root, store }) {
   try {
     source = (await store.getData())?.tables?.cards;
     if (!source) throw new Error(t.missing('cards'));
-    col = await columnsOf(store, source.rowClass);
+    col = await store.getColumns(source.rowClass);
     const missing = COLUMNS.filter(key => !col[key]);
     if (missing.length) throw new Error(t.missing(missing.join(', ')));
     await load();

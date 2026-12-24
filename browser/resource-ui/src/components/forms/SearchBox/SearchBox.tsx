@@ -28,7 +28,7 @@ import {
   SB_HIGHLIGHT,
   SB_TOP_RADIUS,
 } from './searchboxVars.js';
-import { sharedTermLabel } from '../../../helpers/sharedTermLabel.js';
+import { termLabel } from '../../../helpers/termLabel.js';
 import { useDialogTreeContext } from '@tomic/ui/components/Dialog/dialogContext';
 import { useResourceFormContext } from '../ResourceFormContext.js';
 import clsx from 'clsx';
@@ -171,7 +171,7 @@ export function SearchBox({
 
   const title = selectedResource.error
     ? selectedResource.subject
-    : (sharedTermLabel(selectedResource.subject) ?? selectedResource.title);
+    : termLabel(selectedResource.subject, selectedResource.title);
 
   return (
     <RadixPopover.Root open={open}>
