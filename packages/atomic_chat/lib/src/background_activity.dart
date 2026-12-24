@@ -22,16 +22,15 @@ class BackgroundState {
   /// When a task last succeeded (ms since the epoch).
   final int? lastOkMs;
 
-  /// Requests this device made to the public device directory in the last
-  /// hour; null when the host does not count them.
-  final int? directoryLookups;
+  /// How each drive's sync stands, when the host says so.
+  final List<DriveSyncStatus> drives;
 
   const BackgroundState({
     this.total = 0,
     this.byKind = const {},
     this.lastError,
     this.lastOkMs,
-    this.directoryLookups,
+    this.drives = const [],
   });
 
   static const idle = BackgroundState();
@@ -47,37 +46,23 @@ class BackgroundState {
   bool get problem => !busy && lastError != null && lastError!.isNotEmpty;
 
   static const _captions = {
-    'sync': 'Syncing with your devices',
-    'drives': 'Syncing drives',
     'pictures': 'Loading pictures',
     'history': 'Catching up on activity',
     'scan': 'Catching up on activity',
     'upload': 'Uploading',
   };
 
-  /// One line for what runs, e.g. `Syncing drives · Loading pictures`.
-  String get caption {
-    final lines = <String>[];
-    for (final kind in _captions.keys) {
-      if ((byKind[kind] ?? 0) > 0 && !lines.contains(_captions[kind])) {
-        lines.add(_captions[kind]!);
-      }
-    }
-    return lines.isEmpty ? 'Syncing…' : lines.join(' · ');
-  }
-
-  /// The line of the Sync page's "Background activity" row.
-  String get summary {
-    final lookups = directoryLookups;
-    final suffix = lookups == null
-        ? ''
-        : ' · $lookups directory ${lookups == 1 ? 'lookup' : 'lookups'} '
-            'in the last hour';
-    if (busy) {
-      return '$caption · $total ${total == 1 ? 'task' : 'tasks'}$suffix';
-    }
-    if (problem) return lastError!;
-    return 'Idle$suffix';
+  /// The line of the User page's "Background activity" row, null when there is
+  /// nothing to say: a failure, or work that no drive's own status shows.
+  String? get otherWork {
+    if (problem) return lastError;
+    if (!busy) return null;
+    final lines = {
+      if (syncingDrives && !drives.any((d) => d.busy)) 'Looking for your devices',
+      for (final MapEntry(key: kind, value: caption) in _captions.entries)
+        if ((byKind[kind] ?? 0) > 0) caption,
+    };
+    return lines.isEmpty ? null : lines.join(' · ');
   }
 
   BackgroundState plus(Map<String, int> dart) {
@@ -93,7 +78,7 @@ class BackgroundState {
       byKind: merged,
       lastError: lastError,
       lastOkMs: lastOkMs,
-      directoryLookups: directoryLookups,
+      drives: drives,
     );
   }
 
@@ -103,11 +88,12 @@ class BackgroundState {
       other.total == total &&
       other.lastError == lastError &&
       other.lastOkMs == lastOkMs &&
-      other.directoryLookups == directoryLookups &&
+      listEquals(other.drives, drives) &&
       mapEquals(other.byKind, byKind);
 
   @override
-  int get hashCode => Object.hash(total, lastError, lastOkMs, byKind.length, directoryLookups);
+  int get hashCode => Object.hash(
+      total, lastError, lastOkMs, byKind.length, drives.length);
 }
 
 /// Holds one Dart-side task in the count until [end] (safe to call twice).

@@ -114,6 +114,46 @@ export async function driveIsOnServer(drive: string): Promise<boolean> {
   }
 }
 
+/** Whether a server takes a new drive from this person, or did not say. */
+export type ServerAnswer = 'open' | 'closed' | 'silent';
+
+/**
+ * The servers the app knows, with whether each takes a new drive, and the one
+ * it is connected to. The page cannot ask them itself. Null when there is no
+ * app or it does not know the call: then a new drive stays on the device.
+ */
+export async function newDriveServersOnHost(): Promise<{
+  servers: { url: string; answer: ServerAnswer }[];
+  inUse?: string;
+} | null> {
+  if (!host) return null;
+
+  try {
+    const found = (await host.call('newDriveServers', [])) as {
+      servers?: { url: string; answer: ServerAnswer }[];
+      inUse?: string | null;
+    } | null;
+
+    return Array.isArray(found?.servers)
+      ? { servers: found.servers, inUse: found.inUse ?? undefined }
+      : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Has the app copy `drive`, which it holds, to `server`. Resolves once that
+ * server has the whole drive, and rejects with the reason when it does not.
+ */
+export async function putDriveOnServer(
+  drive: string,
+  server: string,
+): Promise<void> {
+  if ((await host?.call('putDriveOnServer', [drive, server])) !== true)
+    throw new Error('The app could not put the drive there.');
+}
+
 /** Puts `text` on the clipboard: through the app, whose web view may refuse. */
 export async function copyText(text: string): Promise<void> {
   if (host) await host.call('copyText', [text]);

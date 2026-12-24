@@ -1206,6 +1206,42 @@ async fn a_recreation_that_saw_the_delete_survives_whatever_the_lane_order() {
     }
 }
 
+/// Going back to a snapshot brings back what was permanently deleted since,
+/// whether or not the deletion was backed up already, and the other devices
+/// get it back too. The snapshot is read without a lane: read as this device's
+/// own, it is older than the deletion and loses to it.
+#[tokio::test]
+async fn a_snapshot_restore_brings_back_what_was_deleted_since() {
+    for backed_up in [true, false] {
+        let vault = MemoryVaultStore::new();
+        let (a, b, _c, drive, notes) =
+            three_devices(&format!("vault_md_snapshot_{backed_up}"), &vault).await;
+        let note = &notes[1];
+        let snapshot = vault.list(&format!("{}checkpoints/", drive_prefix(PSEUDONYM)));
+        let snapshot = snapshot.unwrap();
+        let before = a.contents(&drive).await;
+
+        let subject = Subject::from_raw(note, None);
+        a.db.remove_resource(&subject).await.unwrap();
+        if backed_up {
+            assert_eq!(a.backup(&drive, &vault).await.unwrap().tombstones, 1);
+            assert_eq!(b.pull(&vault).await, 0);
+        }
+
+        for (lane, brings_back) in [(Some((PSEUDONYM, a.lane.as_str())), false), (None, true)] {
+            import_vault_objects(&a.db, &key(), &vault, &snapshot, lane)
+                .await
+                .unwrap();
+            assert_eq!(a.db.get_resource(&subject).await.is_ok(), brings_back);
+        }
+        assert_eq!(a.contents(&drive).await, before);
+
+        a.backup(&drive, &vault).await;
+        assert_eq!(b.pull(&vault).await, 0);
+        assert_eq!(b.contents(&drive).await, before, "backed up: {backed_up}");
+    }
+}
+
 /// The same, with a third device that never learned of the deletion and
 /// edits the note it still holds. Its edit is of the note that was deleted,
 /// so it must not leak into the note B brought back: not on a restore, and
@@ -2363,6 +2399,67 @@ async fn a_delta_carries_a_pinned_release_once() {
     let c = Device::new("vault_md_release_delta_c", 'c').await;
     c.restore(&alone).await;
     assert_eq!(c.db.get_plugin_release(&id).unwrap(), view_release());
+}
+
+/// A browser holds the Installation but not the Release, which is only on the
+/// drive's server. Once it took the Release in, its backup carries it, and one
+/// that is not what the id says is refused.
+#[tokio::test]
+async fn a_fetched_release_is_checked_and_then_backed_up() {
+    let vault = MemoryVaultStore::new();
+    let server = Device::new("vault_md_release_fetch_server", 'a').await;
+    let (_agent, drive) = server.db.setup("alice").await.unwrap();
+    let id = install(&server, &drive, &view_release()).await;
+    let drive = Subject::from_raw(&drive, None);
+    // The Installation reaches the browser as an ordinary resource.
+    let mut state = server.checkpoint(&drive, &vault).await.object_key;
+    let mut pack = open_pack(&vault, &state);
+    pack.releases.clear();
+    let bare = super::envelope::seal(
+        &key(),
+        super::envelope::ObjectKind::Checkpoint,
+        &pack.encode().unwrap(),
+    )
+    .unwrap();
+    vault.put(&state, &bare).unwrap();
+    let browser = Device::new("vault_md_release_fetch_browser", 'b').await;
+    browser.restore(&vault).await;
+    assert!(browser.db.get_plugin_release(&id).is_err());
+
+    let take_in = |json: String| {
+        let local = MemoryVaultStore::new();
+        let sealed = seal_releases(&key(), BTreeMap::from([(id.clone(), json)])).unwrap();
+        local
+            .put(&segment_key("fetched", "releases", 1), &sealed)
+            .unwrap();
+        local
+    };
+    let mut forged = view_release();
+    forged.source = Some("export function view() { steal(); }".into());
+    for (release, accepted) in [(forged, false), (view_release(), true)] {
+        let local = take_in(serde_json::to_string(&release).unwrap());
+        import_vault_batch(
+            &browser.db,
+            &key(),
+            &local,
+            &drive_prefix("fetched"),
+            Some(("fetched", "releases")),
+        )
+        .await
+        .unwrap();
+        assert_eq!(browser.db.get_plugin_release(&id).is_ok(), accepted);
+    }
+    assert_eq!(
+        drive_releases(&browser.db, &drive).await.unwrap(),
+        BTreeMap::from([(id.clone(), serde_json::to_string(&view_release()).unwrap())])
+    );
+
+    state = browser
+        .backup(&drive, &vault)
+        .await
+        .expect("the release is new to the vault")
+        .object_key;
+    assert!(open_pack(&vault, &state).releases.contains_key(&id));
 }
 
 /// A Release that does not hash to the id it is filed under is left out, and

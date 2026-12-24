@@ -1,8 +1,9 @@
 import AxeBuilder from '@axe-core/playwright';
 import { before } from './session-fixtures';
-import { test, expect } from './session-fixtures';
+import { test, expect, type Locator } from './session-fixtures';
 import {
   createTableFromDialog,
+  currentDialog,
   editableTitle,
   waitForGridInteractive,
 } from './test-utils';
@@ -92,5 +93,88 @@ test.describe('row dialog', () => {
       .click();
     await expect.poll(() => page.url()).not.toBe(url);
     await expect(editableTitle(page)).toHaveText(/^price$/i);
+  });
+
+  test('fits a phone with the keyboard open, also with a long title', async ({
+    page,
+  }) => {
+    await createTableFromDialog(page, {
+      template: /Issue Tracker/,
+      name: 'Tasks',
+    });
+    await page.getByRole('tab', { name: 'Board' }).click();
+    const title =
+      'Prepare the quarterly presentation for the municipality and agree on the invitations with everyone who takes part';
+    const todo = page.getByTestId('kanban-column').filter({ hasText: 'todo' });
+    await todo.getByRole('button', { name: 'Add Issue' }).first().click();
+
+    const input = todo.getByPlaceholder('Issue title…');
+    await input.fill(title);
+    await input.press('Enter');
+    await input.press('Escape');
+
+    // The keyboard either shrinks the page (Chrome) or covers it (a web view,
+    // where `useKeyboardInset` publishes how much).
+    await page.setViewportSize({ width: 360, height: 380 });
+    await todo
+      .getByTestId('kanban-card')
+      .getByRole('button', { name: 'Open', exact: true })
+      .click();
+
+    const dialog = currentDialog(page);
+
+    const expectInside = async (element: Locator, height: number) => {
+      await expect
+        .poll(async () => {
+          const box = await element.boundingBox();
+
+          return (
+            !!box &&
+            box.x >= 0 &&
+            box.y >= 0 &&
+            box.x + box.width <= 360 &&
+            box.y + box.height <= height
+          );
+        })
+        .toBe(true);
+    };
+
+    const expectRowDialogFits = async () => {
+      await expectInside(dialog, 380);
+      const heading = dialog.getByRole('heading', { name: title });
+      await expectInside(heading, 380);
+      await expectInside(dialog.getByRole('button', { name: 'close' }), 380);
+      await expectInside(dialog.getByRole('button', { name: 'More' }), 380);
+
+      // Nothing of the title is scrolled away or cut off, and the content
+      // still has a usable height.
+      expect(
+        await dialog
+          .locator('header')
+          .evaluate(el => el.scrollHeight - el.clientHeight),
+      ).toBeLessThanOrEqual(1);
+      expect(
+        await dialog.locator('main').evaluate(el => el.clientHeight),
+      ).toBeGreaterThan(80);
+    };
+
+    await expectRowDialogFits();
+    await page.setViewportSize({ width: 360, height: 740 });
+    await page.evaluate(() => {
+      Object.defineProperty(window.visualViewport, 'height', { value: 380 });
+      window.visualViewport!.dispatchEvent(new Event('resize'));
+    });
+    await expectRowDialogFits();
+
+    // A dialog on top of it, with a footer.
+    await dialog.getByRole('button', { name: 'More' }).click();
+    await page.getByRole('menuitem', { name: 'Assign…' }).click();
+    await expect(
+      dialog.getByRole('heading', { name: 'Assign', exact: true }),
+    ).toBeVisible();
+    await expectInside(dialog, 380);
+    await dialog.getByRole('button', { name: 'Invite someone else' }).click();
+    await expectInside(dialog.getByRole('textbox'), 380);
+    await expectInside(dialog.getByRole('button', { name: 'Back' }), 380);
   });
 });

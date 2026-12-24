@@ -2,6 +2,7 @@ import {
   Agent,
   NativeClientDb,
   NativeCryptoProvider,
+  isNotFound,
   Store,
   type ClientDbWorker,
   server,
@@ -100,9 +101,15 @@ const MAX_NEW_PER_CHANGE = 64;
  * A resource the page does not hold yet is read too: a list sees a new
  * member only through the store. The first message of a meeting chat starts
  * a new ChatLog page, and the other device never listed it.
+ *
+ * What the host did not have when the page asked is asked for again on every
+ * change: a page opened during a sync reads a table before its row class is
+ * there, and the host does not name every change of a large sync.
  */
 export function applyHostChanges(
-  store: Pick<Store, 'applyIncoming'> & { resources: Map<string, unknown> },
+  store: Pick<Store, 'applyIncoming'> & {
+    resources: Map<string, { error?: Error }>;
+  },
   db: Pick<NativeClientDb, 'getLoroSnapshot'>,
   subjects: string[],
 ): Promise<void> {
@@ -111,9 +118,12 @@ export function applyHostChanges(
     unheld.length > MAX_NEW_PER_CHANGE
       ? subjects.filter(s => store.resources.has(s))
       : subjects;
+  const missing = [...store.resources].flatMap(([subject, resource]) =>
+    isNotFound(resource.error) ? [subject] : [],
+  );
 
   return Promise.all(
-    read.map(subject =>
+    [...new Set([...read, ...missing])].map(subject =>
       db
         .getLoroSnapshot(subject)
         .then(loroBytes => {

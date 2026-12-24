@@ -11,11 +11,16 @@ const state = vi.hoisted(() => ({
   cookie: true,
   toast: vi.fn(),
   panelAgent: undefined as unknown,
+  inTauri: false,
 }));
 const fakeAgent = { subject: 'atomic:agent:test' } as Agent;
 const fakeStore = { getAgent: () => fakeAgent } as unknown as Store;
 
 vi.mock('react-hot-toast', () => ({ toast: { success: state.toast } }));
+vi.mock('../../helpers/tauri', async original => ({
+  ...(await original<typeof import('../../helpers/tauri')>()),
+  isRunningInTauri: () => state.inTauri,
+}));
 vi.mock('../../helpers/managed/deviceLink', async original => ({
   ...(await original<typeof import('../../helpers/managed/deviceLink')>()),
   canHoldProviderCookie: () => state.cookie,
@@ -32,8 +37,16 @@ vi.mock('../../views/getting-started/AccountSignInPanel', () => ({
 
     return <button onClick={onSignedIn}>panel</button>;
   },
-  AccountSignInViaBrowser: ({ onSignedIn }: { onSignedIn: () => void }) => (
-    <button onClick={onSignedIn}>browser</button>
+  AccountSignInViaBrowser: ({
+    onSignedIn,
+    offerSecret,
+  }: {
+    onSignedIn: () => void;
+    offerSecret?: boolean;
+  }) => (
+    <button onClick={onSignedIn}>
+      {offerSecret ? 'browser or secret' : 'browser'}
+    </button>
   ),
 }));
 
@@ -57,6 +70,7 @@ const renderContent = (portalUrl: string | null, onDone = vi.fn()) => {
 
 beforeEach(() => {
   state.cookie = true;
+  state.inTauri = false;
   clearManagedAccountBinding();
 });
 afterEach(() => {
@@ -126,6 +140,14 @@ it('uses the browser sign-in where the app cannot hold the cookie', () => {
   renderContent('https://portal.example');
 
   expect(screen.getByText('browser')).toBeTruthy();
+});
+
+it('offers the secret next to it only in an app', () => {
+  state.cookie = false;
+  state.inTauri = true;
+  renderContent('https://portal.example');
+
+  expect(screen.getByText('browser or secret')).toBeTruthy();
 });
 
 it('closes with a toast once the account has adopted this identity', () => {

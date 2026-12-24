@@ -21,7 +21,7 @@ use std::sync::{Arc, Mutex, MutexGuard};
 
 use serde::{Deserialize, Serialize};
 
-use super::{conversations::vault_proof, profiles::same_agent, rows};
+use super::{conversations::vault_proof, profiles::same_agent, rows, shared_vault};
 use crate::db::trees::Tree;
 use crate::vault::{
     dek::DriveVaultKey,
@@ -120,7 +120,12 @@ pub async fn own_drives(store: &Db) -> AtomicResult<Vec<OwnDrive>> {
                 .map(|v| v.to_string())
                 .unwrap_or_default(),
             emoji: row["emoji"].as_str().map(str::to_string),
-            choice: backup_choice(store, &agent, &subject),
+            // Both use the one vault the account has for a drive, each with a
+            // key of its own: a shared one takes the place of the backup.
+            choice: match shared_vault::client::link(store, &subject.as_str().into())? {
+                Some(_) => BackupChoice::Off,
+                None => backup_choice(store, &agent, &subject),
+            },
             subject,
         });
     }

@@ -83,6 +83,12 @@ function validateAppsSearch(search: Record<string, unknown>) {
     app: typeof search.app === 'string' ? search.app : undefined,
     marketplace:
       typeof search.marketplace === 'string' ? search.marketplace : undefined,
+    // Experimental apps in view for this visit only, as the Get started task
+    // "Connect an app" opens the page. The setting is left as it is.
+    experimental:
+      search.experimental === true || search.experimental === 'true'
+        ? true
+        : undefined,
   };
 }
 
@@ -110,10 +116,14 @@ function IntegrationStore(): React.JSX.Element {
   const store = useStore();
   const { drive } = useSettings();
   // Opened from a workspace: new automations can belong to it.
-  const { workspace, app, marketplace } = IntegrationStoreRoute.useSearch();
+  const { workspace, app, marketplace, experimental } =
+    IntegrationStoreRoute.useSearch();
+  const setSearch = IntegrationStoreRoute.useNavigate();
   const marketplaceUrls = useMarketplaceUrls();
-  const { showExperimentalPlugins, showApiPlugins, setVisibility } =
-    useIntegrationVisibility();
+  const visibility = useIntegrationVisibility();
+  const { showApiPlugins, setVisibility } = visibility;
+  const showExperimentalPlugins =
+    visibility.showExperimentalPlugins || !!experimental;
   const {
     entries: catalogEntries,
     ready: catalogReady,
@@ -408,9 +418,17 @@ function IntegrationStore(): React.JSX.Element {
               <CheckboxLabel>
                 <Checkbox
                   checked={showExperimentalPlugins}
-                  onChange={value =>
-                    setVisibility('show-experimental-plugins', value)
-                  }
+                  onChange={value => {
+                    setVisibility('show-experimental-plugins', value);
+                    if (!value && experimental)
+                      void setSearch({
+                        search: previous => ({
+                          ...previous,
+                          experimental: undefined,
+                        }),
+                        replace: true,
+                      });
+                  }}
                 />
                 Show experimental apps
               </CheckboxLabel>

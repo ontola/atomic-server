@@ -3,6 +3,9 @@ abstract final class Props {
   static const isA = 'https://atomicdata.dev/properties/isA';
   static const name = 'https://atomicdata.dev/properties/name';
   static const description = 'https://atomicdata.dev/properties/description';
+
+  /// The text of a `File`, as a client read it: indexed for search.
+  static const textContent = 'https://atomicdata.dev/properties/textContent';
   static const parent = 'https://atomicdata.dev/properties/parent';
   static const sortOrder = 'https://atomicdata.dev/properties/sortOrder';
   static const shortname = 'https://atomicdata.dev/properties/shortname';

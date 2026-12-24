@@ -22,6 +22,18 @@ pub fn name_of(resource: &Resource) -> String {
         .unwrap_or_default()
 }
 
+/// What a list calls a resource: its name, else the start of its text (a
+/// message has no name), else "". Never its subject.
+pub fn title_of(resource: &Resource) -> String {
+    match name_of(resource) {
+        name if !name.trim().is_empty() => name,
+        _ => resource
+            .get(urls::DESCRIPTION)
+            .map(|text| super::tasks::text_snippet(&text.to_string(), 80))
+            .unwrap_or_default(),
+    }
+}
+
 /// A resource for a list row: the stored propvals only (`get_resource_shallow`),
 /// which skips decoding the whole Loro history that `get_resource` does per
 /// call. Rows need a title and a class, which the last commit materialized, so
@@ -157,7 +169,7 @@ pub async fn resource_row(
         store,
         json!({
             "subject": subject,
-            "title": name_of(resource),
+            "title": title_of(resource),
             "class_name": class_name_of(store, resource).await,
             "class_url": first_class(resource),
             extra.0: extra.1,

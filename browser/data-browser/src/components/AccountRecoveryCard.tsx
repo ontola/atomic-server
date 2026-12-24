@@ -853,10 +853,11 @@ export function AccountRecoveryCard({
       {secret ? (
         <Column gap='0.5rem'>
           <p>
-            This <strong>is</strong> your account — anyone holding it is you, on
-            any device, forever. It can&apos;t be changed or revoked, and
-            it&apos;s the only thing that still works if {PRODUCT_NAME}{' '}
-            disappears. Store it like a passport, not a password.
+            <strong>Copy this and save it in your password manager.</strong>
+          </p>
+          <p>
+            This is your secret. You use it to sign in on other devices. Anyone
+            who has it can use your account, so never share it.
           </p>
           <SecretCodeBlock className='revealed-agent-secret' content={secret} />
           <Row>

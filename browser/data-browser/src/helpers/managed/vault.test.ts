@@ -163,6 +163,33 @@ describe('backupDrive', () => {
     expect(calls).toHaveLength(0);
   });
 
+  it('brings in what the backup needs before sealing it', async () => {
+    const steps: string[] = [];
+    const db: VaultCapableDb = {
+      vaultExport: vi.fn(async () => {
+        steps.push('export');
+
+        return null;
+      }),
+      vaultImport: vi.fn(),
+      vaultCommitSegment: vi.fn(),
+      vaultLane,
+      vaultPullPlan: vi.fn(),
+    };
+    mockFetch(() => undefined);
+
+    await backupDrive({
+      db,
+      ...PASS,
+      beforeExport: async () => {
+        await Promise.resolve();
+        steps.push('fetched');
+      },
+    });
+
+    expect(steps).toEqual(['fetched', 'export']);
+  });
+
   /**
    * The object is confirmed only after storage accepted it. Confirming first
    * would make quota drift upward on every dropped connection — usage the user
