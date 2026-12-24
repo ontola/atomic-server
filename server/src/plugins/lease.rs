@@ -351,7 +351,7 @@ impl Leases {
 fn has_peers(db: &Db, drive: &str) -> bool {
     peer::get_known_peers(db)
         .iter()
-        .any(|p| p.drives.iter().any(|d| d == drive))
+        .any(|p| p.syncs_drive(db, drive))
 }
 
 /// The highest generation that can exist at `now`. A generation only goes up

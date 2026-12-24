@@ -27,6 +27,8 @@ export interface AppCode {
    * Installation, which pins it by hash.
    */
   resource: string;
+  /** The same for a drive app, whose code can change while it runs. */
+  script?: string;
   src?: string;
   srcDoc?: string;
   /** The code itself, when `src` is this build's own frame, which waits for it. */
@@ -55,9 +57,11 @@ export async function loadAppCode(
   if (!entrypoint) return { problem: null };
 
   try {
-    // No node holds an unhosted drive either, so its apps run from the source
-    // this device has.
-    return store.noServer || store.isUnhostedDrive(drive)
+    // A drive app's source is an ordinary property that this device already
+    // has, so it runs from there: asking the server would download it again
+    // on every visit. A packaged one's code comes from the server, except on
+    // a drive that no server holds.
+    return entrypoint !== app || store.noServer || store.isUnhostedDrive(drive)
       ? await localCode(store, app, drive, entrypoint)
       : await servedCode(store, drive, entrypoint);
   } catch (e) {
@@ -114,6 +118,7 @@ async function localCode(
   const code = {
     hash: hashAppCode(source),
     resource: typeof release === 'string' ? release : entrypoint,
+    script: packaged ? undefined : entrypoint,
   };
 
   if (!store.noServer) return { ...code, source, src: appFrameUrl };

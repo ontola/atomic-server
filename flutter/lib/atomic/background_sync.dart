@@ -167,7 +167,8 @@ class BackgroundSync {
       weOpenedTheSession = !await _storeAlreadyLive();
       await _resume(session);
       await _waitUntilQuiet();
-      // While the session is open: a check drains the outbox before it returns.
+      // While the session is open: a check waits briefly for its delivery. One
+      // that takes longer stays in the outbox for the next run.
       try {
         await _watch().timeout(maxWait);
       } catch (e) {

@@ -1,5 +1,25 @@
 ## Unreleased
 
+* `signCalendarFeed` signs the settings of a calendar feed; `CalendarFeed` of
+  `atomic_sync` uses it.
+* **Changed:** needs `flutter_secure_storage` 10 or 11. Coming from 9, ship your
+  app with 10 first; see "Identity, restart and sync" in the README. A secret
+  that cannot be read is reported, never wiped.
+* `node.log`: many small records under a resource, as entries of a log.
+* `node.apps`: an app's own messages and datagrams to another device of the
+  drive.
+* `node.sharedVault` (experiment): one Cloud Vault for the writers of a drive,
+  for devices that are never online together. The owner can remove the others,
+  and is told who may no longer write the drive.
+* Pairing with a device that first came in through an invite (`peers.pair`)
+  makes it a device you chose: it may pass on changes to that drive.
+* `node.peers.stop()` closes every connection; `start()` opens them again under
+  the same node id. `setForeground(false)` also stops automatic dials to paired
+  devices. **Changed:** a `Peers` of your own has to implement `stop`.
+* An invite link without a server can name the inviter's devices:
+  `inviteLink(null, target, nodes: [...])`. Opening it tries those first.
+* `backgroundActivity().drives`: with which device or server each drive syncs,
+  how many items arrived, and whether the last attempt completed.
 * `VaultBackup` backs the signed-in person's own drives, with their files, up to
   their account's Cloud Vault and restores them: after every change, for the
   work of their other devices, and when the app is put away. Off until the app

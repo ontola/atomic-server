@@ -15,6 +15,7 @@ import {
 } from '@tomic/lib';
 import { taskSchema, type Resource, type Store } from '@tomic/react';
 import { applyTaskCompletion } from '@tomic/table-page/TablePage/taskCompletion';
+import { isTaskDone, loadedRowClass } from './subtasks';
 import { loadTaskWorkflow } from './workflow';
 
 async function projectCompletion(
@@ -124,7 +125,14 @@ export async function setDone(
   }
 
   const workflow = await loadTaskWorkflow(store, resource, options?.drive);
+  const { completedAt } = taskSchema.properties;
+  const ticked = done && resource.get(completedAt) !== undefined;
+  if (ticked) await loadedRowClass(store, resource);
   options?.onReady?.();
+  // The tick of a subtask from an earlier round of its repeating parent is
+  // still on it. It is open now, so this one needs its own time.
+  if (ticked && !isTaskDone(store, resource))
+    await resource.set(completedAt, Date.now(), false);
   await projectCompletion(resource, done, workflow);
   await resource.save();
 }

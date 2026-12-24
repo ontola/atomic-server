@@ -18,8 +18,8 @@
 //!
 //! - rights add up along the parent chain, so a folder inside a drive can
 //!   never be narrower than the drive;
-//! - a device syncs whole drives, and a drive whose root the agent cannot
-//!   read is refused as a whole, even when a folder inside grants it read.
+//! - a device syncs what its agent can read: of a drive whose root is closed
+//!   to it, a folder inside that grants it read, and nothing else.
 //!
 //! Run: cargo test -p atomic-server --test it drive_audiences
 
@@ -145,8 +145,8 @@ async fn sub_refused(ws_url: &str, agent: &Agent, drive: &str) -> bool {
     .unwrap_or(false)
 }
 
-/// What `agent` gets when its device syncs `drive`: `None` when the whole
-/// drive is refused, else the subjects it receives.
+/// What `agent` gets when its device syncs `drive`: `None` when it can read
+/// nothing in it and is refused, else the subjects it receives.
 async fn sync_inventory(
     store: &atomic_lib::Db,
     agent: &Agent,
@@ -431,33 +431,34 @@ async fn a_folder_is_never_narrower_than_its_drive() {
     );
 }
 
-/// A device syncs whole drives. When the drive root is not readable for an
-/// agent, the server refuses the drive as a whole, even if a folder inside
-/// grants that agent read. The agent can still `GET` the folder's documents
-/// one by one, but its device never receives them through sync.
+/// A folder that grants an agent read inside a drive that does not: the
+/// agent's device syncs that folder, and learns nothing of the rest.
 #[tokio::test]
-async fn a_folder_grant_inside_an_unreadable_drive_does_not_sync() {
-    let (port, store) = start_server_with_store("drive_audiences_unsyncable", &[]);
+async fn a_folder_grant_inside_an_unreadable_drive_syncs_that_folder_only() {
+    let (port, store) = start_server_with_store("drive_audiences_folder_sync", &[]);
     wait_for_server(port).await;
     let server_url = format!("http://localhost:{port}");
     let client = Client::new(&server_url).await.unwrap();
 
     let owner = client.new_agent("Owner").await.unwrap();
     let m1 = client.new_agent("Member 1").await.unwrap();
+    let outsider = client.new_agent("Outsider").await.unwrap();
 
     let (drive, _) = drive_for(&client, &owner, "Vertrouwelijk", &[]).await;
     let folder = folder_in(&client, &owner, &drive, &[&m1]).await;
     let doc = doc_in(&client, &owner, &folder, "fret").await;
     let doc = doc.get_subject().to_string();
+    doc_in(&client, &owner, &drive, "gems").await;
 
     assert!(
         http_get(&client, &m1, &doc).await,
         "the folder grant reaches the document"
     );
-    assert!(
-        sync_inventory(&store, &m1, &drive).await.is_none(),
-        "the drive now syncs per readable subject: apps may put audiences in folders again"
+    assert_eq!(
+        sync_inventory(&store, &m1, &drive).await,
+        Some(HashSet::from([folder, doc]))
     );
+    assert!(sync_inventory(&store, &outsider, &drive).await.is_none());
 }
 
 /// `append` on one resource lets the agents listed create children of it

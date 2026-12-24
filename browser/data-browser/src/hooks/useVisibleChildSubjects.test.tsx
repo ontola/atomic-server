@@ -2,7 +2,14 @@
 // @wc-ignore-file
 import { renderHook, waitFor } from '@testing-library/react';
 import { createElement, type ReactNode } from 'react';
-import { core, dataBrowser, Resource, server, Store } from '@tomic/lib';
+import {
+  contacts,
+  core,
+  dataBrowser,
+  Resource,
+  server,
+  Store,
+} from '@tomic/lib';
 import { StoreContext } from '@tomic/react';
 import { expect, it, vi } from 'vitest';
 import { useVisibleChildSubjects } from './useVisibleDriveChildren';
@@ -51,4 +58,27 @@ it('hides an installed plugin: its Installation, Release and package zip', async
   await waitFor(() =>
     expect(result.current).toEqual(['https://node.example/github']),
   );
+});
+
+it('hides a Contact right under a drive, not one in a folder', async () => {
+  const store = new Store({
+    serverUrl: 'https://node.example',
+    connect: false,
+  });
+  const contact = 'https://node.example/marit';
+  add(store, contact, [
+    [core.properties.isA, [contacts.classes.contact]],
+    [contacts.properties.email, 'marit@example.com'],
+  ]);
+  const wrapper = ({ children }: { children: ReactNode }) =>
+    createElement(StoreContext.Provider, { value: store }, children);
+  const visible = (drive?: string) =>
+    renderHook(() => useVisibleChildSubjects(subjects, { drive }), { wrapper })
+      .result;
+  const subjects = [contact];
+  const inFolder = visible();
+  const atRoot = visible('https://node.example/drive');
+
+  await waitFor(() => expect(atRoot.current).toEqual([]));
+  expect(inFolder.current).toEqual([contact]);
 });

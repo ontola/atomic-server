@@ -1,4 +1,6 @@
 import 'package:atomic_chat/atomic_chat.dart';
+import 'package:atomic_sync_ui/atomic_sync_ui.dart'
+    show DriveSyncState, DriveSyncStatus;
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -154,9 +156,8 @@ void main() {
             of: find.byKey(const Key('background-activity')),
             matching: find.byType(InkResponse)),
         findsNothing);
-    expect(activity.value.caption, 'Syncing drives · Loading pictures');
-    expect(
-        activity.value.summary, 'Syncing drives · Loading pictures · 3 tasks');
+    expect(activity.value.otherWork,
+        'Looking for your devices · Loading pictures');
   });
 
   testWidgets('reduced motion: a still dot, no rotation', (tester) async {
@@ -189,18 +190,30 @@ void main() {
     expect(reads, stopped);
   });
 
-  test('summary: idle, error', () {
-    expect(BackgroundState.idle.summary, 'Idle');
-    expect(const BackgroundState(lastError: 'Offline').summary, 'Offline');
-    // The directory lookups of the last hour, when the host counts them.
-    expect(const BackgroundState(directoryLookups: 12).summary,
-        'Idle · 12 directory lookups in the last hour');
-    expect(const BackgroundState(directoryLookups: 1).summary,
-        'Idle · 1 directory lookup in the last hour');
+  test('the other work: what no status of a drive shows, and failures', () {
+    expect(BackgroundState.idle.otherWork, isNull);
+    expect(const BackgroundState(lastError: 'Offline').otherWork, 'Offline');
+    const syncing = [
+      DriveSyncStatus(drive: 'did:ad:a', state: DriveSyncState.syncing)
+    ];
+    expect(_busy({'sync': 1, 'drives': 1}).otherWork,
+        'Looking for your devices');
     expect(
         const BackgroundState(
-                total: 2, byKind: {'drives': 2}, directoryLookups: 0)
-            .summary,
-        'Syncing drives · 2 tasks · 0 directory lookups in the last hour');
+                total: 2, byKind: {'sync': 1, 'drives': 1}, drives: syncing)
+            .otherWork,
+        isNull);
+    expect(
+        const BackgroundState(
+                total: 3,
+                byKind: {'sync': 1, 'history': 1, 'scan': 1},
+                drives: syncing)
+            .otherWork,
+        'Catching up on activity');
+    // A changed status is a changed state, also with a Dart task on top.
+    expect(const BackgroundState(drives: syncing), isNot(BackgroundState.idle));
+    expect(
+        const BackgroundState(drives: syncing).plus({'pictures': 1}).drives,
+        syncing);
   });
 }

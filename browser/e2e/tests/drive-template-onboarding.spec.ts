@@ -1,10 +1,10 @@
 import { test, expect, type Page } from '@playwright/test';
 import { installEmptyDiscoveryRoom } from './fixtures';
 import {
+  confirmNewDrivePlace,
   devDrive,
   FRONTEND_URL,
   makeDrivePublic,
-  sideBarDriveSwitcher,
   useUnhostedDrive,
   waitForSynced,
 } from './test-utils';
@@ -46,7 +46,7 @@ async function answerFlashcard(page: Page) {
   return app;
 }
 
-test('a new drive is made without asking and opens empty, with ways to start', async ({
+test('a new drive asks only where to keep it and opens empty, with ways to start', async ({
   page,
 }) => {
   test.setTimeout(120000);
@@ -54,7 +54,9 @@ test('a new drive is made without asking and opens empty, with ways to start', a
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto(`${FRONTEND_URL}/app/new-drive`);
 
-  // No form: the drive is made on load, and no gallery or preview is offered.
+  await confirmNewDrivePlace(page);
+
+  // No name, gallery or preview is offered.
   await expect(page).not.toHaveURL(/new-drive/, { timeout: 60000 });
   await expect(page.getByLabel('Drive name')).toHaveCount(0);
   await expect(
@@ -86,6 +88,7 @@ test('a starter fills the empty drive it is chosen in, with checklists', async (
   test.setTimeout(120000);
   await devDrive(page);
   await page.goto(`${FRONTEND_URL}/app/new-drive`);
+  await confirmNewDrivePlace(page);
   await expect(page).not.toHaveURL(/new-drive/, { timeout: 60000 });
   const drive = await page.evaluate(() => window.store.getDrive()!);
 
@@ -144,6 +147,7 @@ test('an app opened from a link works while another drive is open, read-only', a
   test.setTimeout(180000);
   await devDrive(page);
   await page.goto(`${FRONTEND_URL}/app/new-drive`);
+  await confirmNewDrivePlace(page);
   await expect(page).not.toHaveURL(/new-drive/, { timeout: 60000 });
   await useFirstStarter(page);
   await makeDrivePublic(page);
@@ -255,19 +259,4 @@ test("a starter's app works in a drive without a server", async ({ page }) => {
   });
   expect(asked).toEqual([]);
   expect(blocked).toEqual([]);
-});
-
-test('the drive switcher makes a drive straight away, without a dialog', async ({
-  page,
-}) => {
-  await devDrive(page);
-  await sideBarDriveSwitcher(page).click();
-  await page.getByTestId('menu-item-new-drive').click();
-  await expect(page.getByRole('dialog')).toHaveCount(0);
-  await expect(page.getByTestId('current-drive-title')).toHaveText('My drive', {
-    timeout: 30000,
-  });
-  await expect(page.getByLabel('Start this drive')).toBeVisible({
-    timeout: 30000,
-  });
 });

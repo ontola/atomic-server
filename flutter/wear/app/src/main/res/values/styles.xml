@@ -1,0 +1,6 @@
+<resources>
+    <!-- The watch's own app font differs from the font of tiles: both use Roboto. -->
+    <style name="App" parent="@android:style/Theme.DeviceDefault.NoActionBar">
+        <item name="android:fontFamily">roboto-regular</item>
+    </style>
+</resources>

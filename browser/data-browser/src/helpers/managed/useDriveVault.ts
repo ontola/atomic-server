@@ -1,6 +1,6 @@
 import { driveDisplayMetadata } from './driveDisplayMetadata';
 import { useCallback, useEffect, useState } from 'react';
-import { useStore } from '@tomic/react';
+import { useStore, type Store } from '@tomic/react';
 import {
   embeddedNodeHasDrive,
   keepUnhostedRestoreLocal,
@@ -11,7 +11,25 @@ import { vaultLaneId, type VaultKeyOps } from './vault';
 import { getOrCreateDeviceId } from './devices';
 import { nodeVault } from './nodeVault';
 import { isRunningInTauri } from '../tauri';
+import { startDriveTransfer } from '../driveTransfers';
 import { useVaultBackup, type UseVaultBackup } from './useVaultBackup';
+
+/** Runs a restore; the drive counts as still being fetched until it is done. */
+async function asTransfer<T>(
+  store: Store,
+  drive: string | null,
+  run: () => Promise<T>,
+): Promise<T> {
+  const finish = drive
+    ? startDriveTransfer(store.getAgent()?.subject, drive)
+    : undefined;
+
+  try {
+    return await run();
+  } finally {
+    finish?.();
+  }
+}
 
 /**
  * Cloud Vault for one drive, with its prerequisites resolved.
@@ -101,35 +119,37 @@ export function useDriveVault(driveSubject: string | null): UseVaultBackup {
   // forget.
   const { restore: importFromVault } = vault;
   const restore = useCallback(
-    async (snapshotId?: string) => {
-      const outcome = await importFromVault(snapshotId);
+    (snapshotId?: string) =>
+      asTransfer(store, driveSubject, async () => {
+        const outcome = await importFromVault(snapshotId);
 
-      // A snapshot restore edits resources the store already holds. Only what
-      // it had to import from the vault needs the store to look again.
-      if (outcome && driveSubject && (!snapshotId || outcome.packsRead > 0)) {
-        if (outcome.resourcesRestored > 0) {
-          await keepUnhostedRestoreLocal(store, driveSubject);
+        // A snapshot restore edits resources the store already holds. Only what
+        // it had to import from the vault needs the store to look again.
+        if (outcome && driveSubject && (!snapshotId || outcome.packsRead > 0)) {
+          if (outcome.resourcesRestored > 0) {
+            await keepUnhostedRestoreLocal(store, driveSubject);
+          }
+
+          await reopenRestoredDrive(store, driveSubject);
         }
 
-        await reopenRestoredDrive(store, driveSubject);
-      }
-
-      return outcome;
-    },
+        return outcome;
+      }),
     [importFromVault, driveSubject, store],
   );
 
   const { restoreFromFile: importFromFile } = vault;
   const restoreFromFile = useCallback(
-    async (file: File) => {
-      const outcome = await importFromFile(file);
+    (file: File) =>
+      asTransfer(store, driveSubject, async () => {
+        const outcome = await importFromFile(file);
 
-      if (outcome && driveSubject) {
-        await reopenRestoredDrive(store, driveSubject);
-      }
+        if (outcome && driveSubject) {
+          await reopenRestoredDrive(store, driveSubject);
+        }
 
-      return outcome;
-    },
+        return outcome;
+      }),
     [importFromFile, driveSubject, store],
   );
 

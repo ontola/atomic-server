@@ -27,6 +27,7 @@ pub const ONTOLOGY: &str = "https://atomicdata.dev/class/ontology";
 pub const ENDPOINT_RESPONSE: &str =
     "https://atomicdata.dev/ontology/server/class/endpoint-response";
 pub const TABLE: &str = "https://atomicdata.dev/classes/Table";
+pub const CONTACT: &str = "https://atomicdata.dev/classes/Contact";
 pub const PLUGIN: &str = "https://atomicdata.dev/classes/Plugin";
 pub const RELEASE: &str = "https://atomicdata.dev/classes/Release";
 pub const INSTALLATION: &str = "https://atomicdata.dev/classes/Installation";
@@ -250,6 +251,8 @@ pub const REPLY_TO: &str = "https://atomicdata.dev/properties/replyTo";
 pub const COMMENTS_FOLDER: &str = "https://atomicdata.dev/properties/commentsFolder";
 pub const TRASH_FOLDER: &str = "https://atomicdata.dev/properties/trashFolder";
 pub const TRASHED_FROM: &str = "https://atomicdata.dev/properties/trashedFrom";
+/// The Table with a person's Contacts, on their private drive.
+pub const CONTACTS_TABLE: &str = "https://atomicdata.dev/properties/contactsTable";
 pub const MEETINGS_FOLDER: &str = "https://atomicdata.dev/properties/meetingsFolder";
 pub const FOLLOW_SESSIONS_CHATROOM: &str =
     "https://atomicdata.dev/properties/followSessionsChatroom";
@@ -390,3 +393,5 @@ pub const TASK_COMPLETED_AT: &str = "https://atomicdata.dev/task/v1/completed-at
 pub const TASK_REPEAT: &str = "https://atomicdata.dev/task/v1/repeat";
 /// Who checked in or skipped a period of a repeating task.
 pub const ROUTINE_LOG: &str = "https://atomicdata.dev/task/v1/routine-log";
+/// Who is assigned to a task once they accept their emailed invitation.
+pub const TASK_INVITED: &str = "https://atomicdata.dev/task/v1/invited";

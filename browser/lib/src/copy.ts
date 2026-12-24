@@ -2,6 +2,7 @@ import { core } from './ontologies/core.js';
 import { server } from './ontologies/server.js';
 import type { Resource } from './resource.js';
 import type { Store } from './store.js';
+import { taskSchema } from './task-schema.js';
 import type { AtomicValue, JSONValue } from './value.js';
 
 const P = 'https://atomicdata.dev/properties/';
@@ -33,6 +34,8 @@ export const NON_COPIED_PROPS: ReadonlySet<string> = new Set<string>([
   ...RIGHTS_PROPS,
   core.properties.isA,
   core.properties.localId,
+  // An invitation gives access to the original only.
+  taskSchema.properties.invited,
 ]);
 
 export interface CopyResourceOptions {

@@ -388,6 +388,29 @@ describe('issuing a key that cannot reach the server', () => {
     expect(posted).toEqual([]);
   });
 
+  it('takes the published profile back when what precedes the grant fails', async () => {
+    const { store, agentDID, posted } = await testStore();
+    const drive = await createWorkspace(store, agentDID, 'Apps');
+    const created = watchNewAgent(store);
+
+    await expect(
+      issueAccessAgent(store, {
+        name: 'Tracker (app)',
+        write: true,
+        targets: [drive.subject],
+        beforeGrant: async () => {
+          throw new Error('a part failed');
+        },
+      }),
+    ).rejects.toThrow('a part failed');
+
+    expect(created).toHaveLength(1);
+    expectNothingLeftFor(store, agentDID, created[0]);
+    const own = posted.filter(c => c.subject === created[0]);
+    expect(own.at(-1)).toMatchObject({ destroy: true, signer: created[0] });
+    expect(drive.get(core.properties.write) as string[]).toEqual([agentDID]);
+  });
+
   it('drops the queued profile when the connection goes during the save', async () => {
     const { store, agentDID, posted } = await testStore();
     const drive = await createWorkspace(store, agentDID, 'Apps');

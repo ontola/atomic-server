@@ -34,13 +34,17 @@ const bridges = vi.hoisted(() => {
   globalThis.Uint8Array = Object.getPrototypeOf(Buffer.prototype)
     .constructor as typeof Uint8Array;
 
-  return { started: 0 };
+  return {
+    started: 0,
+    ready: undefined as (() => void) | undefined,
+  };
 });
 
 vi.mock('@helpers/extensions/FrameBridge', () => ({
   FrameBridge: class {
-    public constructor() {
+    public constructor(...args: unknown[]) {
       bridges.started += 1;
+      bridges.ready = args[4] as () => void;
     }
     public setStyle() {}
     public close() {}
@@ -139,6 +143,19 @@ function change(resource: Resource, values: Record<string, unknown>) {
 
 const scriptOf = (app: Resource) =>
   store.resources.get(app.get('urn:entrypoint') as string)!;
+
+/** A packaged app of `by`, whose code comes from the server. */
+const makePackage = (by: Person, drive: string) =>
+  made(
+    by,
+    {
+      [core.properties.isA]: [server.classes.installation],
+      [core.properties.name]: 'Notes',
+      [core.properties.parent]: drive,
+      [SOURCE]: 'first',
+    },
+    { parent: drive, drive },
+  );
 
 const changeCode = (app: Resource, code: string) =>
   change(scriptOf(app), { [SOURCE]: code });
@@ -239,6 +256,10 @@ const button = () =>
   [...document.querySelectorAll('button')].find(
     b => b.textContent === 'Open app',
   );
+const refresh = () =>
+  [...document.querySelectorAll('button')].find(
+    b => b.textContent === 'Refresh',
+  );
 const frame = () => document.querySelector('iframe');
 
 async function press() {
@@ -261,9 +282,22 @@ const asksAgain = () =>
 
 function expectRuns() {
   expect(button()).toBeUndefined();
-  expect(frame()?.getAttribute('src')).toContain('/plugin-ui?');
-  expect(fetched).toContain('/plugin-view-token');
+  // From the source on this device, not downloaded from the server again.
+  expect(frame()?.getAttribute('src')).toBeTruthy();
+  expect(frame()?.getAttribute('src')).not.toContain('/plugin-ui');
+  expect(fetched).not.toContain('/plugin-view-token');
   expect(bridges.started).toBeGreaterThan(0);
+}
+
+/** The code the frame of an app that runs from this device is given. */
+function runs() {
+  const post = vi
+    .spyOn(frame()!.contentWindow!, 'postMessage')
+    .mockImplementation(() => undefined);
+  post.mockClear();
+  bridges.ready!();
+
+  return (post.mock.calls[0][0] as { source: string }).source;
 }
 
 it('starts an app of my own drive at once, in either spelling', async () => {
@@ -436,7 +470,7 @@ it('asks again for another account, also on an open page', async () => {
 
   act(() => store.setAgent(undefined));
   await settle();
-  expect(document.body.textContent).toContain('Sign in to open this app.');
+  expect(button()).toBeDefined();
   expect(frame()).toBeNull();
 
   act(() => store.setAgent(me.agent));
@@ -444,10 +478,10 @@ it('asks again for another account, also on an open page', async () => {
   expect(frame()).not.toBeNull();
 });
 
-it('tells a signed-out visitor of a hosted drive to sign in, then asks', async () => {
+it('tells a signed-out visitor to sign in for a package of a hosted drive, then asks', async () => {
   store.setAgent(undefined);
   const drive = await makeDrive(other);
-  const app = await makeApp(other, drive.subject);
+  const app = await makePackage(other, drive.subject);
   await show({ app: app.subject, drive: drive.subject });
   expect(document.body.textContent).toContain('Sign in to open this app.');
   expect(frame()).toBeNull();
@@ -561,7 +595,7 @@ it('starts code I agreed to, and asks again when it changed', async () => {
     'The code of this app changed since you last opened it.',
   );
   await press();
-  expect(frame()!.getAttribute('src')).toContain('token=second');
+  expect(runs()).toBe('second');
   cleanup();
 
   await show(props);
@@ -692,14 +726,14 @@ it('starts my own app that only I and the app itself can write', async () => {
   expectRuns();
 });
 
-it('asks every time when the server does not tell which code it is', async () => {
+it('asks every time when the server does not tell which code a package has', async () => {
   sendsHash = false;
   const theirs = await makeDrive(other);
   const mine = await makeDrive(me);
 
   for (const [app, drive] of [
-    [await makeApp(other, theirs.subject), theirs],
-    [await makeApp(me, mine.subject), mine],
+    [await makePackage(other, theirs.subject), theirs],
+    [await makePackage(me, mine.subject), mine],
   ]) {
     for (let time = 0; time < 2; time++) {
       await show({ app: app.subject, drive: drive.subject });
@@ -734,13 +768,13 @@ it('asks the ordinary question for an answer from before the code was kept', asy
 
 it('gets a new token when the question stood longer than the first one lasts', async () => {
   const drive = await makeDrive(other);
-  const app = await makeApp(other, drive.subject);
+  const app = await makePackage(other, drive.subject);
   const now = vi.spyOn(Date, 'now');
   await show({ app: app.subject, drive: drive.subject });
   const start = Date.now();
 
   now.mockReturnValue(start + 5 * 60_000);
-  changeCode(app, 'second');
+  change(app, { [SOURCE]: 'second' });
   await press();
   // I agreed to the first code, and this is another one.
   expect(asksAgain()).toBe(true);
@@ -768,7 +802,8 @@ it('does the same in a drive no server hosts, without a token', async () => {
   // What is asked about is what runs, whatever arrives meanwhile.
   changeCode(app, 'second');
   await press();
-  expect(frame()).not.toBeNull();
+  expect(runs()).toBe('first');
+  expect(refresh()).toBeDefined();
   expect(localStorage.getItem('atomic.openedApps')).toContain(
     hashAppCode('first'),
   );
@@ -871,7 +906,7 @@ it('does not ask after I edit code I agreed to, also twice in a row', async () =
   await Promise.all([edit(app, 'third'), edit(app, 'fourth')]);
   await show(props);
   expectRuns();
-  expect(frame()!.getAttribute('src')).toContain('token=fourth');
+  expect(runs()).toBe('fourth');
 });
 
 it('asks after I edit an app I never opened', async () => {
@@ -952,5 +987,74 @@ it('reads who made the last edit on this device in a drive no server hosts', asy
   hydrated(commit, { [commits.properties.signer]: other.agent.subject });
   await show(props);
   expect(button()).toBeDefined();
+  expect(frame()).toBeNull();
+});
+
+it('offers a refresh when the code changed, which asks as a new open does', async () => {
+  const drive = await makeDrive(me);
+  const app = await makeApp(me, drive.subject);
+  await show({ app: app.subject, drive: drive.subject });
+  const first = frame();
+  expect(runs()).toBe('first');
+
+  // The entry point changed, its code did not.
+  await act(async () =>
+    change(scriptOf(app), { [core.properties.name]: 'View' }),
+  );
+  await settle();
+  expect(refresh()).toBeUndefined();
+
+  // What runs now stays until the person says so.
+  await act(async () => changeCode(app, 'second'));
+  await settle();
+  expect(refresh()).toBeDefined();
+  expect(frame()).toBe(first);
+  expect(runs()).toBe('first');
+
+  fireEvent.click(refresh()!);
+  await settle();
+  expect(asksAgain()).toBe(true);
+  expect(frame()).toBeNull();
+  await press();
+  expect(refresh()).toBeUndefined();
+  expect(runs()).toBe('second');
+
+  // My own edit of what I agreed to needs no answer.
+  await act(async () => edit(app, 'third'));
+  await settle();
+  fireEvent.click(refresh()!);
+  await settle();
+  expect(button()).toBeUndefined();
+  expect(runs()).toBe('third');
+});
+
+it('runs what I agreed to when other code arrives while it asks', async () => {
+  const drive = await makeDrive(other);
+  const app = await makeApp(other, drive.subject);
+  await show({ app: app.subject, drive: drive.subject });
+  await act(async () => changeCode(app, 'second'));
+  await settle();
+  await press();
+  expect(runs()).toBe('first');
+
+  fireEvent.click(refresh()!);
+  await settle();
+  expect(asksAgain()).toBe(true);
+  expect(frame()).toBeNull();
+});
+
+it('gives a package of a hosted drive the code its token is for', async () => {
+  const drive = await makeDrive(other);
+  const app = await makePackage(other, drive.subject);
+  const props = { app: app.subject, drive: drive.subject };
+  await show(props);
+  expectAsks();
+  await press();
+  expect(frame()!.getAttribute('src')).toContain('token=first');
+  cleanup();
+
+  change(app, { [SOURCE]: 'second' });
+  await show(props);
+  expect(asksAgain()).toBe(true);
   expect(frame()).toBeNull();
 });

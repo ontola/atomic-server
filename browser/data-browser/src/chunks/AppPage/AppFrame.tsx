@@ -1,4 +1,5 @@
 import { HostError, isViewRequest } from '@tomic/plugin';
+import { appSourceOf } from '@tomic/lib';
 import { viewSession } from '@helpers/extensions/viewSession';
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { styled } from 'styled-components';
@@ -36,6 +37,7 @@ import { NO_SERVER_APP_MESSAGE } from './noServer';
 import VIEW_CLIENT_SOURCE from './viewClient.js?raw';
 import { appFrameSources } from './appFrameDocument';
 import { loadAppCode, type AppCode, type NoAppCode } from './appCode';
+import { hashAppCode } from './openedApps';
 import { appAgentOf, refuseInactive } from './appAgent';
 import { subscribeAppKeyHandover } from './appKeyHandover';
 import { ConnectDialog } from './ConnectDialog';
@@ -103,12 +105,13 @@ export function AppFrame(props: AppFrameProps | CollectionAppFrameProps) {
 function InstalledAppFrame(props: AppFrameProps) {
   const store = useStore();
   const [actor] = useCurrentAgent();
-  const [identityRevision, setIdentityRevision] = useState(0);
+  // Another one starts the app again: with its new key, or its new source.
+  const [revision, setRevision] = useState(0);
   useEffect(
     () =>
       subscribeAppKeyHandover(store, recovered => {
         if (recovered.app === props.app && recovered.drive === props.drive)
-          setIdentityRevision(revision => revision + 1);
+          setRevision(current => current + 1);
       }),
     [store, props.app, props.drive],
   );
@@ -121,16 +124,22 @@ function InstalledAppFrame(props: AppFrameProps) {
         props.table,
         props.view,
         props.resource,
-        identityRevision,
+        revision,
         actor?.subject,
       ])}
       {...props}
+      onRefresh={() => setRevision(current => current + 1)}
     />
   );
 }
 
+interface RefreshProps {
+  /** Start over with the code this device has by then, through the gate again. */
+  onRefresh: () => void;
+}
+
 /** Finds the app's code, then runs exactly that once the gate lets it. */
-function LoadedAppFrame(props: AppFrameProps) {
+function LoadedAppFrame(props: AppFrameProps & RefreshProps) {
   const { app, drive, onOutcome } = props;
   const store = useStore();
   const [actor] = useCurrentAgent();
@@ -233,10 +242,13 @@ function AppFrameSession({
   onOutcome,
   silent,
   withoutData,
-  code: { src, srcDoc, source: ownSource },
-}: AppFrameProps & { code: AppCode }): React.JSX.Element {
+  code: { hash, script, src, srcDoc, source: ownSource },
+  onRefresh,
+}: AppFrameProps & RefreshProps & { code: AppCode }): React.JSX.Element {
   const store = useStore();
   const [actor] = useCurrentAgent();
+  // This device got other code for the app than what is running.
+  const [outdated, setOutdated] = useState(false);
   const [appError, setAppError] = useState<AppError>();
   // An app asking to connect a proxy platform. Drawn by this page, not the
   // frame, so only a click the person makes here can navigate away.
@@ -275,6 +287,32 @@ function AppFrameSession({
   });
   const { handle: handleUI, forwardKey } = hostUI;
   const colorScheme = useFrameColorScheme();
+
+  // The copy here can be behind, or the app changed on another device
+  // meanwhile. The person decides when to start over: the page cannot see
+  // what they were typing in the frame.
+  useEffect(() => {
+    if (!script) return;
+
+    let cancelled = false;
+
+    const compare = () => {
+      appSourceOf(store, drive, script)
+        .then(source => {
+          if (!cancelled && source) setOutdated(hashAppCode(source) !== hash);
+        })
+        .catch(() => undefined);
+    };
+
+    // It may also have changed while the question stood.
+    compare();
+    const unfollow = store.subscribe(script, compare);
+
+    return () => {
+      cancelled = true;
+      unfollow();
+    };
+  }, [store, drive, script, hash]);
 
   // A layout effect: the bridge has to listen before the frame's document can
   // say anything, because the first ready message decides how it is heard.
@@ -630,9 +668,9 @@ function AppFrameSession({
     <Wrapper>
       {appError && !silent && (
         <ErrorBar role='alert'>
-          <ErrorText>
+          <BarText>
             <strong>This app hit an error.</strong> {appError.message}
-          </ErrorText>
+          </BarText>
           <Row gap='0.5rem'>
             <Button onClick={fixIt}>Fix it</Button>
             <Button subtle onClick={() => setAppError(undefined)}>
@@ -640,6 +678,14 @@ function AppFrameSession({
             </Button>
           </Row>
         </ErrorBar>
+      )}
+      {outdated && !silent && (
+        <Bar role='status'>
+          <BarText>
+            This app was updated. Refresh to use the new version.
+          </BarText>
+          <Button onClick={onRefresh}>Refresh</Button>
+        </Bar>
       )}
       {hostUI.element}
       {connectAsk && (
@@ -855,7 +901,7 @@ const Frame = styled.iframe`
   background: ${p => p.theme.colors.bg};
 `;
 
-/** Keeps the frame filling whatever is left once the error bar has taken its height. */
+/** Keeps the frame filling whatever is left once a bar has taken its height. */
 const Wrapper = styled.div`
   display: flex;
   flex-direction: column;
@@ -868,20 +914,24 @@ const Wrapper = styled.div`
  * is usually still readable, and throwing away what the user can see is a
  * worse trade than showing a bar over it.
  */
-const ErrorBar = styled.div`
+const Bar = styled.div`
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 1rem;
   flex-wrap: wrap;
   padding: 0.5rem 0.75rem;
-  border: 1px solid ${p => p.theme.colors.alert};
+  border: 1px solid ${p => p.theme.colors.bg2};
   border-radius: ${p => p.theme.radius};
   background-color: ${p => p.theme.colors.bg1};
   margin-bottom: 0.5rem;
 `;
 
-const ErrorText = styled.span`
+const ErrorBar = styled(Bar)`
+  border-color: ${p => p.theme.colors.alert};
+`;
+
+const BarText = styled.span`
   color: ${p => p.theme.colors.textLight};
   overflow-wrap: anywhere;
   min-width: 0;

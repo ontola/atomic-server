@@ -222,6 +222,8 @@ async function setup(
     hideColumn: noop,
     showColumn: noop,
     columnsLoading: false,
+    columnsState: 'ready',
+    retryColumns: async () => undefined,
     schemaLoading: false,
     ...initial,
   };
@@ -355,6 +357,58 @@ it.each(['filter', 'sort'])(
   },
 );
 
+it('gives a new row the filter value once it has content, unless that was typed', async () => {
+  const COLOR = 'https://example.com/properties/color';
+  const color: Property = {
+    subject: COLOR,
+    datatype: Datatype.STRING,
+    shortname: 'color',
+    description: '',
+  };
+  const { store, row, change } = await setup(undefined, {
+    columns: [properties[0], color].map(property => ({
+      key: property.subject,
+      property,
+    })),
+    allColumns: [properties[0], color],
+  });
+
+  const filterOn = (value: string) =>
+    change({
+      filters: [{ property: COLOR, operator: 'eq', value }],
+      queryFilters: [{ property: COLOR, value }],
+    });
+
+  const draft = async (previous: Resource) => {
+    await waitFor(() =>
+      expect(screen.getByTestId('row-subject-0').textContent).not.toBe(
+        previous.subject,
+      ),
+    );
+
+    return store.getResourceLoading(
+      screen.getByTestId('row-subject-0').textContent!,
+    );
+  };
+
+  filterOn('red');
+  const first = await draft(row);
+  expect(first.get(COLOR)).toBeUndefined();
+  const input = edit(2);
+  fireEvent.change(input, { target: { value: 'r1' } });
+  await waitFor(() => expect(first.get(COLOR)).toBe('red'));
+  expect(first.new).toBe(true);
+  expect(document.activeElement).toBe(input);
+
+  filterOn('blue');
+  const second = await draft(first);
+  fireEvent.change(edit(3), { target: { value: 'green' } });
+  await waitFor(() =>
+    expect(second.get(dataBrowser.properties.sortOrder)).toBeDefined(),
+  );
+  expect(second.get(COLOR)).toBe('green');
+});
+
 it('shows one loader while the schema loads, then the grid without waiting for rows', async () => {
   // It used to draw the grid with no columns, an empty entry row and a
   // "Loading" row, under view tabs named "...".
@@ -424,4 +478,30 @@ it("runs an app tab in the app's own drive, not in the open one", async () => {
 
   await screen.findByText('the app');
   expect(new Set(drives)).toEqual(new Set([HOME]));
+});
+
+it('says what is going on instead of drawing a grid without columns', async () => {
+  // Seen in the phone app: only the row numbers, on a grey page.
+  const retryColumns = vi.fn(async () => undefined);
+  const { change } = await setup(undefined, { schemaLoading: true });
+  const { columns, allColumns } = query.current!;
+
+  change({ schemaLoading: false, columnsState: 'loading' });
+  expect(screen.getByRole('grid')).toBeTruthy();
+
+  change({ columns: [], allColumns: [] });
+  expect(screen.queryByRole('grid')).toBeNull();
+  expect(screen.getByRole('status').textContent).toContain('Loading columns');
+
+  change({ columnsState: 'failed', retryColumns });
+  expect(screen.queryByRole('grid')).toBeNull();
+  expect(screen.getByRole('status').textContent).toContain(
+    'could not be loaded',
+  );
+  fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
+  expect(retryColumns).toHaveBeenCalledOnce();
+
+  change({ columns, allColumns, columnsState: 'ready' });
+  expect(await screen.findByRole('grid')).toBeTruthy();
+  expect(screen.queryByRole('button', { name: 'Retry' })).toBeNull();
 });

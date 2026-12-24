@@ -38,8 +38,8 @@
 use std::collections::BTreeMap;
 
 use evalexpr::{
-    ContextWithMutableFunctions, ContextWithMutableVariables, DefaultNumericTypes, EvalexprError,
-    Function, HashMapContext, Node, Value as EvalValue,
+    ContextWithMutableFunctions, ContextWithMutableVariables, EvalexprError, Function,
+    HashMapContext, Node, Value as EvalValue,
 };
 
 use crate::{
@@ -48,8 +48,6 @@ use crate::{
 };
 
 const DAY_MS: f64 = 86_400_000.0;
-
-type Num = DefaultNumericTypes;
 
 /// One side of a legacy expression: a property to read off the row, or a fixed
 /// number so a rate needs no column of its own.
@@ -109,7 +107,7 @@ pub const MAX_FORMULA_TOKENS: usize = 512;
 
 /// Parses `formula`, refusing one that is too long or has too many tokens
 /// before `evalexpr` sees it.
-fn parse_formula(formula: &str) -> Result<Node<Num>, String> {
+fn parse_formula(formula: &str) -> Result<Node, String> {
     if formula.len() > MAX_FORMULA_LEN {
         return Err(format!(
             "The formula is too long (at most {MAX_FORMULA_LEN} characters)"
@@ -120,7 +118,7 @@ fn parse_formula(formula: &str) -> Result<Node<Num>, String> {
             "The formula is too complex (at most {MAX_FORMULA_TOKENS} names, numbers and operators)"
         ));
     }
-    evalexpr::build_operator_tree::<Num>(formula).map_err(|e| e.to_string())
+    evalexpr::build_operator_tree(formula).map_err(|e| e.to_string())
 }
 
 /// An upper bound on the tokens `evalexpr` makes of `formula`: a run of name
@@ -303,13 +301,11 @@ impl From<ExpressionSpec> for Expression {
     }
 }
 
-type Context = HashMapContext<Num>;
-
 /// A formula parsed once, to evaluate against many rows at one instant.
 pub struct Compiled {
-    tree: Node<Num>,
+    tree: Node,
     vars: Vec<(String, Input)>,
-    base: Context,
+    base: HashMapContext,
     tz_ms: f64,
 }
 
@@ -320,12 +316,9 @@ enum Input {
 }
 
 /// A function over numbers. An empty argument makes the result empty.
-fn numeric(
-    arity: usize,
-    f: impl Fn(&[f64]) -> f64 + Clone + Send + Sync + 'static,
-) -> Function<Num> {
+fn numeric(arity: usize, f: impl Fn(&[f64]) -> f64 + Clone + Send + Sync + 'static) -> Function {
     Function::new(move |argument| {
-        let args: Vec<&EvalValue<Num>> = match argument {
+        let args: Vec<&EvalValue> = match argument {
             EvalValue::Tuple(items) => items.iter().collect(),
             single => vec![single],
         };
@@ -393,11 +386,11 @@ impl From<i64> for Clock {
     }
 }
 
-fn base_context(clock: Clock) -> Context {
+fn base_context(clock: Clock) -> HashMapContext {
     let now = clock.now_ms as f64;
     let tz_ms = (clock.tz_offset_minutes * 60_000) as f64;
-    let mut ctx = Context::new();
-    let mut set = |name: &str, function: Function<Num>| {
+    let mut ctx = HashMapContext::new();
+    let mut set = |name: &str, function: Function| {
         ctx.set_function(name.to_string(), function)
             .expect("functions can be set on a HashMapContext")
     };
@@ -1264,6 +1257,69 @@ mod tests {
         let row = row(&[(PROJECT, Value::AtomicUrl("https://example.com/p1".into()))]);
         assert!(filter.matches_with(&row, &load));
         assert!(!filter.matches(&row));
+    }
+
+    /// Stored formulas rely on how the formula engine reads them, so changing
+    /// its version must not change any of these.
+    #[test]
+    fn formula_language_results_are_pinned() {
+        let resource = row(&[(START, Value::Float(7.0)), (QTY, Value::Float(2.5))]);
+        let vars = [("a", START), ("b", QTY), ("missing", END)];
+        let table: &[(&str, Option<f64>)] = &[
+            ("7 / 2", Some(3.0)),
+            ("-7 / 2", Some(-3.0)),
+            ("7.0 / 2", Some(3.5)),
+            ("a / 2", Some(3.5)),
+            ("7 % 3", Some(1.0)),
+            ("-7 % 3", Some(-1.0)),
+            ("a % b", Some(2.0)),
+            ("2 ^ 3", Some(8.0)),
+            ("2 ^ 3 ^ 2", Some(64.0)),
+            ("-2 ^ 2", Some(-4.0)),
+            ("2 ^ -1", Some(0.5)),
+            ("-a + b", Some(-4.5)),
+            ("2 + 3 * 4", Some(14.0)),
+            ("a > b", Some(1.0)),
+            ("a <= b", Some(0.0)),
+            ("2 == 2.0", Some(0.0)),
+            ("a != b && !(a < b)", Some(1.0)),
+            ("a < b || false", Some(0.0)),
+            ("min(3, 2.5, a)", Some(2.5)),
+            ("max(3, 2.5, a)", Some(7.0)),
+            ("min(3, 4) / 2", Some(1.0)),
+            // `min` and `max` give back the winning argument, an int stays one.
+            ("max(3, 2.5) / 2", Some(1.0)),
+            ("floor(-b)", Some(-3.0)),
+            ("round(b)", Some(3.0)),
+            ("round(-b)", Some(-3.0)),
+            ("ceil(b)", Some(3.0)),
+            ("math::abs(-a)", Some(7.0)),
+            ("math::sqrt(a + 2)", Some(3.0)),
+            ("0x10 + 1", Some(17.0)),
+            ("1e3", Some(1000.0)),
+            ("1e3 / 3", Some(333.3333333333333)),
+            ("a /* per week */ * 2", Some(14.0)),
+            ("9223372036854775807 + 1", None),
+            ("9223372036854775807 * 2", None),
+            ("1 / 0", None),
+            ("1 % 0", None),
+            ("a / 0", None),
+            ("nope + 1", None),
+            ("missing", None),
+            ("missing + 1", None),
+            ("-missing", None),
+            ("missing > 1", None),
+        ];
+
+        let wrong: Vec<String> = table
+            .iter()
+            .filter_map(|(text, expected)| {
+                let actual = formula(text, &vars).evaluate(&resource, 0);
+                (actual != *expected)
+                    .then(|| format!("{text}: expected {expected:?}, got {actual:?}"))
+            })
+            .collect();
+        assert!(wrong.is_empty(), "{wrong:#?}");
     }
 
     fn days_to_millis(date: &str) -> i64 {

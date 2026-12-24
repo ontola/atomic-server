@@ -448,7 +448,7 @@ Devices sync via [Iroh](https://iroh.computer) QUIC connections. The transport i
 
 ### Key details
 
-- The `Router` must be kept alive globally (`ROUTER` static) — dropping it stops incoming connections.
+- `peer.rs` keeps the `Router` and its endpoint alive in the `RUNNING` static from `peer::start()` until `peer::stop()`; dropping the `Router` stops incoming connections. A later `start()` opens a new endpoint under the same NodeID.
 - After its final SYNC_PUSH the dialer keeps the stream for live mode and waits there for the responder's per-chunk `SYNC_OK` / `ERROR` before reporting the sync; a stream that ends before the exchange's last frame is an incomplete sync, not a success.
 - Loro snapshots are stored in `Tree::LoroSnapshots` keyed by `Subject::pure_id()` (strips query params/drive hints).
 - `collect_drive_subjects()` and `build_drive_vvs()` must use `pure_id()` consistently to match snapshot keys.
@@ -482,6 +482,7 @@ cargo test -p atomic_lib --features db-redb,iroh --test cross_process_sync   # t
 cargo test -p atomic-server --test it iroh_pairing  # two servers pair via POST /iroh-sync
 cd wasm && wasm-pack test --node --test vault --test shell --test panic   # Cloud Vault, the agent shell and the panic hook through the WASM bindings (Dagger: `wasmTest`)
 cargo test --manifest-path packages/atomic_sync_flutter/rust/Cargo.toml  # Flutter bridge (workspace-excluded, needs --manifest-path)
+cargo test --manifest-path packages/atomic_kotlin/rust/Cargo.toml  # Kotlin/UniFFI binding (workspace-excluded); `cd packages/atomic_kotlin/jvm && gradle test` checks the generated Kotlin
 node tools/flutter-i18n.mjs --check            # Flutter package translations (locales/*.po + translations.g.dart); without --check it updates them
 cd browser/lib && pnpm test                      # JS unit tests
 cd browser && pnpm run -r build                  # Full workspace build

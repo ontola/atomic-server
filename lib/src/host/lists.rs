@@ -8,8 +8,8 @@ use super::{
     profiles::{same_agent, short_agent, AgentProfiles},
     recents::{ActivityKind, RecentsIndex},
     rows::{
-        emoji_of, first_class, name_of, picture_fields, resource_row, row_resource, with_icon,
-        DriveCache, AI_CHAT,
+        emoji_of, first_class, name_of, picture_fields, resource_row, row_resource, title_of,
+        with_icon, DriveCache, AI_CHAT,
     },
     LocalWritePusher,
 };
@@ -443,6 +443,8 @@ pub async fn forget_drive(
     // Older clients saved their list on the Agent. A device can have both
     // lists, and may have opened a drive before its private drive arrived.
     let agent = store.get_default_agent()?;
+    let one_at_a_time = crate::db::bring_along::lock_drive_lists().await;
+    let mut changed = Vec::new();
     for owner in [Subject::from(home.as_str()), agent.subject] {
         if !store.has_resource_locally(&owner.pure_id()) {
             continue;
@@ -457,8 +459,12 @@ pub async fn forget_drive(
             continue;
         }
         resource.set_unsafe(urls::DRIVES.into(), Value::ResourceArray(kept))?;
-        let response = node.save_locally(&mut resource).await?;
-        pusher.push(&response).await;
+        changed.push(node.save_locally(&mut resource).await?);
+    }
+    store.change_waiting_drives(&home, |w| w.retain(|d| drive_key(d) != target))?;
+    drop(one_at_a_time);
+    for response in &changed {
+        pusher.push(response).await;
     }
     store.retain_opened_drives(|d| drive_key(d) != target)
 }
@@ -490,13 +496,14 @@ pub async fn list_recent_resources(
 
 /// What the web sidebar leaves out of a drive's child list: the standard
 /// folders a drive points at (default ontology, Comments, AI Chats, Inbox,
-/// Trash), AI chats (the AI sidebar reaches them) and a private
+/// Trash, Contacts), AI chats (the AI sidebar reaches them) and a private
 /// note about an agent. `browser/data-browser/src/hooks/useVisibleDriveChildren.ts`.
 pub(super) fn hidden_from_children(parent: &Resource) -> std::collections::HashSet<String> {
     [
         urls::DEFAULT_ONTOLOGY,
         urls::COMMENTS_FOLDER,
         urls::TRASH_FOLDER,
+        urls::CONTACTS_TABLE,
         AI_CHATS_FOLDER,
         super::notifications::INBOX,
     ]
@@ -505,6 +512,12 @@ pub(super) fn hidden_from_children(parent: &Resource) -> std::collections::HashS
     .filter(|s| !s.is_empty())
     .map(|s| crate::identifiers::canonicalize_scheme(&s))
     .collect()
+}
+
+/// Is it a Contact right under a drive? Those are invites not filed in the
+/// Contacts table; one in a folder of the user's own is listed.
+pub(super) fn is_loose_contact(parent: &Resource, child: &Resource) -> bool {
+    child.has_class(urls::CONTACT) && parent.has_class(urls::DRIVE)
 }
 
 /// `ai.properties.aiChatsFolder` (`browser/lib/src/ontologies/ai.ts`).
@@ -566,7 +579,11 @@ pub async fn list_children(store: &Db, parent: &str, limit: usize) -> AtomicResu
         let Some(resource) = row_resource(store, &Subject::from(subject.as_str())).await else {
             continue;
         };
-        if resource.has_class(AI_CHAT) {
+        if resource.has_class(AI_CHAT)
+            || parent_resource
+                .as_ref()
+                .is_some_and(|p| is_loose_contact(p, &resource))
+        {
             continue;
         }
         let about = resource
@@ -574,6 +591,13 @@ pub async fn list_children(store: &Db, parent: &str, limit: usize) -> AtomicResu
             .map(|v| v.to_string())
             .unwrap_or_default();
         if resource.has_class(urls::PLAIN_TEXT) && about.starts_with("did:ad:agent:") {
+            continue;
+        }
+        // The task of a checklist item or comment, shown there (`isItemTask`).
+        if !about.is_empty()
+            && resource.get_subjects(urls::IS_A).is_empty()
+            && resource.get(super::tasks::ASSIGNEES).is_ok()
+        {
             continue;
         }
         let mut row = resource_row(store, &subject, &resource, ("expandable", json!(false))).await;
@@ -925,7 +949,7 @@ fn hit_rows(store: &Db, query: &str, hits: impl Iterator<Item = (Subject, f32)>)
                 name
             }
         };
-        let title = name_of(&resource);
+        let title = title_of(&resource);
         let boost = OFTEN_OPENED
             .contains(&class_url.as_str())
             .then(|| name_match_rank(&title, query))
@@ -1069,6 +1093,31 @@ mod tests {
         let third = make("Mango third", urls::CHATROOM).await;
         let chat = d.new_chat("A chat").await;
         let meeting = make("Standup", MEETING).await;
+        let contacts = make("Contacts", urls::TABLE).await;
+        let add_contact = |parent: String| {
+            let d = &d;
+            async move {
+                let name = "marit@example.com";
+                d.store
+                    .create_resource(urls::CONTACT, &parent, name, None)
+                    .await
+                    .unwrap()
+            }
+        };
+        let loose = add_contact(d.drive.clone()).await;
+        let filed = add_contact(first.clone()).await;
+        let mut drive = d
+            .store
+            .get_resource(&d.drive.as_str().into())
+            .await
+            .unwrap();
+        drive
+            .set_unsafe(
+                urls::CONTACTS_TABLE.into(),
+                crate::Value::AtomicUrl(contacts.as_str().into()),
+            )
+            .unwrap();
+        drive.save_locally(&d.store).await.unwrap();
         // The user drags the third one to the top.
         let mut r = d.store.get_resource(&third.as_str().into()).await.unwrap();
         r.set_unsafe(urls::SORT_ORDER.into(), crate::Value::Float(1.0))
@@ -1083,6 +1132,10 @@ mod tests {
         assert!(at(&first) < at(&second), "{order:?}");
         assert!(!order.contains(&chat.as_str()), "AI chats are hidden");
         assert!(order.contains(&meeting.as_str()), "meetings are listed");
+        assert!(!order.contains(&contacts.as_str()), "opens from the menu");
+        assert!(!order.contains(&loose.as_str()), "an invite not filed yet");
+        let folder = list_children(&d.store, &first, 50).await.unwrap();
+        assert_eq!(folder["children"][0]["subject"], filed.as_str());
         assert_eq!(find(rows, &third)["expandable"], false);
         assert_eq!(find(rows, &first)["expandable"], true);
         assert_eq!(find(rows, &first)["title"], "Zebra first");

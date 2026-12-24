@@ -2,6 +2,8 @@ import { websiteVersionName } from '@chunks/Website/websiteVersionName';
 import { forwardRef, memo, useState, type Ref } from 'react';
 import { styled, keyframes } from 'styled-components';
 import { SideBarItem } from '../SideBarItem';
+import { SideBarMenuRowIcon, SideBarMenuRowLabel } from '../SideBarMenuItem';
+import { SIDEBAR_ROW_HEIGHT } from '../SidebarCSSVars';
 import { FloatingActions, floatingHoverStyles } from './FloatingActions';
 import { useResource, useTitle } from '@tomic/react';
 import { ResourceGlyph } from '../../ResourceGlyph';
@@ -66,10 +68,10 @@ export const SidebarItemTitle = memo(
       // class icon (the precedence lives in ResourceGlyph).
       // With "Show icons in the sidebar" off there is no glyph at all: the
       // title starts at the row's own padding.
-      const glyph = showSidebarIcons && (
-        <GlyphSlot aria-hidden>
+      const glyph = (
+        <SideBarMenuRowIcon>
           <ResourceGlyph resource={resource} />
-        </GlyphSlot>
+        </SideBarMenuRowIcon>
       );
       // Reactive title via `useTitle` (subscribes to `name`/`shortname`/
       // `filename` LocalChange events through `useValue`'s
@@ -87,8 +89,8 @@ export const SidebarItemTitle = memo(
 
       const label = (
         <TextWrapper>
-          {!onToggleExpand && glyph && <LeadingSlot>{glyph}</LeadingSlot>}
-          <TreeRowTitle>{title}</TreeRowTitle>
+          {!onToggleExpand && glyph}
+          <SideBarMenuRowLabel>{title}</SideBarMenuRowLabel>
           {!dragPreview && <SidebarPresence subject={subject} />}
         </TextWrapper>
       );
@@ -180,41 +182,15 @@ const DragHandle = styled(IconButton)`
   }
 `;
 
-/** Wraps the resource glyph; sized to line up with the svg class icons. */
-const GlyphSlot = styled.span`
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  font-size: 0.9rem;
-  line-height: 1;
-`;
-
-/** Same width as expand control so class icons line up with carets. */
-const LeadingSlot = styled.span`
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  flex-shrink: 0;
-  width: 1.5rem;
-`;
-
-const TreeRowTitle = styled.span`
-  flex: 1;
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-`;
-
-/** Same box model as {@link SideBarItem}: padded cell for the 1.5rem leading slot. */
+/** Same box model as {@link SideBarItem}: padded cell for the icon column. */
 const ExpandToggleButton = styled.button`
   box-sizing: border-box;
   display: inline-flex;
   align-items: center;
   justify-content: center;
   flex-shrink: 0;
-  min-height: ${p => p.theme.margin * 0.5 + 1}rem;
-  width: calc(1.5rem + 0.4rem);
+  min-height: ${SIDEBAR_ROW_HEIGHT.var()};
+  width: 1.9rem;
   margin: 0;
   padding: 0.2rem;
   border: none;
@@ -257,7 +233,7 @@ const GlyphWithCaret = styled.span`
 /** The caret on a row's icon: a small disc in its bottom-right corner. */
 const CaretBadge = styled.span`
   position: absolute;
-  right: -0.3rem;
+  right: -0.05rem;
   bottom: -0.25rem;
   display: inline-flex;
   align-items: center;

@@ -1,16 +1,19 @@
 import { describe, expect, it } from 'vitest';
 import {
   ai,
+  contacts,
   core,
   dataBrowser,
   DEFAULT_ONTOLOGY_DESCRIPTION,
   notifications,
   server,
+  taskSchema,
   type Resource,
 } from '@tomic/lib';
 import {
   isDuplicateStandardLocation,
   isHiddenFromChildLists,
+  isItemTask,
   releasePackageFiles,
 } from './hiddenFromChildLists';
 
@@ -55,6 +58,24 @@ const res = (cls: string, props: Record<string, unknown> = {}) =>
     hasClasses: (c: string) => c === cls,
     get: (p: string) => props[p],
   }) as unknown as Resource;
+
+describe('isItemTask', () => {
+  const task = (classes: string[], ...props: string[]) =>
+    ({
+      getClasses: () => classes,
+      get: (p: string) => (props.includes(p) ? 'x' : undefined),
+    }) as unknown as Resource;
+  const { about } = dataBrowser.properties;
+  const { assignees } = taskSchema.properties;
+
+  it('is only the bare assignment of a checklist item or comment', () => {
+    expect(isItemTask(task([], about, assignees))).toBe(true);
+    expect(isItemTask(task([], about))).toBe(false);
+    expect(
+      isItemTask(task([dataBrowser.classes.documentV2], about, assignees)),
+    ).toBe(false);
+  });
+});
 
 describe('isDuplicateStandardLocation', () => {
   it('hides an Inbox copy', () => {
@@ -120,6 +141,18 @@ describe('isDuplicateStandardLocation, standard-named folders', () => {
 
   it('keeps a Trash whose count is unknown (loading)', () => {
     expect(isDuplicateStandardLocation(folder('Trash'))).toBe(false);
+  });
+
+  it('hides an empty copy of the Contacts table, not a table of your own', () => {
+    const table = (name: string) =>
+      res(dataBrowser.classes.table, {
+        [core.properties.name]: name,
+        [core.properties.classtype]: contacts.classes.contact,
+      });
+
+    expect(isDuplicateStandardLocation(table('Contacts'), 0)).toBe(true);
+    expect(isDuplicateStandardLocation(table('Contacts'), 1)).toBe(false);
+    expect(isDuplicateStandardLocation(table('Leads'), 0)).toBe(false);
   });
 
   it('keeps an empty folder with another name', () => {

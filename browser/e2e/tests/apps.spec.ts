@@ -1,5 +1,4 @@
 import { readFileSync } from 'node:fs';
-import { resolve } from 'node:path';
 import { test, expect } from '@playwright/test';
 import {
   createFromCatalog,
@@ -15,7 +14,7 @@ import {
  * Everything underneath has cheaper tests: the token's scope and expiry, the
  * subtree rule, what `createApp` builds, that a write is signed by the app and
  * refused outside it — all unit or handler tests. What none of them can reach
- * is whether a null-origin iframe actually loads the module the server served,
+ * is whether a null-origin iframe actually loads the module from the drive,
  * renders it, and can talk back through postMessage well enough to write.
  *
  * So this walks exactly that: make an app, open it, click the thing, see the
@@ -24,88 +23,67 @@ import {
 test.describe('apps', () => {
   test.beforeEach(before);
 
-  for (const client of ['served', 'v1 fixture'] as const) {
-    test(`an app renders in its frame and writes its own data (${client})`, async ({
-      page,
-    }) => {
-      let fixtureServed = false;
-
-      if (client === 'v1 fixture') {
-        // Exercise this checkout's embedded SDK even when the dev server binary
-        // predates it. Only the JS asset is replaced; all writes use the server.
-        const body = readFileSync(
-          resolve(
-            __dirname,
-            '../../data-browser/src/chunks/AppPage/viewClient.js',
-          ),
-          'utf8',
-        );
-        await page.route(
-          url =>
-            url.pathname === '/plugin-ui' &&
-            url.searchParams.get('format') === 'client',
-          route => {
-            fixtureServed = true;
-
-            return route.fulfill({
-              body,
-              contentType: 'application/javascript',
-              headers: { 'Access-Control-Allow-Origin': '*' },
-            });
-          },
-        );
-      }
-
-      const main = page.getByRole('main');
-
-      // `New app` is search-only: it creates the drive's plugin schema on first
-      // use, so it stays out of the default listing.
-      // An app page is the app: no chrome of its own, just the frame.
-      // A server-backed app can render while its persisted identity handover
-      // is completing. Its first write needs the node to acknowledge the key.
-      await Promise.all([
-        page.waitForResponse(
-          response =>
-            new URL(response.url()).pathname === '/app-agent' &&
-            response.request().method() === 'POST' &&
-            response.ok(),
-          { timeout: 90_000 },
-        ),
-        newApp(page),
-      ]);
-
-      // And the frame is the page. An iframe never grows to fit its document,
-      // so a box shorter than the page does not scroll — it clips the app and
-      // leaves dead space underneath. Only the container's own padding should
-      // sit between the bottom of the frame and the bottom of the page.
-      const pageBox = (await main.boundingBox())!;
-      const frameBox = (await main
-        .locator('iframe[title="App"]')
-        .boundingBox())!;
-      expect(frameBox.y + frameBox.height).toBeGreaterThan(
-        pageBox.y + pageBox.height - 48,
-      );
-
-      // Null-origin, so Playwright reaches it as a frame rather than through
-      // the parent's DOM — which is the isolation doing its job.
-      const app = page.frameLocator('iframe[title="App"]');
-
-      await expect(app.getByRole('heading', { name: 'New app' })).toBeVisible();
-
-      const add = app.getByRole('button', { name: 'Add an item' });
-      await expect(add).toBeVisible();
-
-      // The click is the whole chain: the app's code calls store.newResource,
-      // that crosses postMessage to the host, the host asks the server to write
-      // as the app, and the app re-reads what landed.
-      await add.click();
-      await expect(app.getByRole('listitem').first()).toBeVisible();
-
-      await add.click();
-      await expect(app.getByRole('listitem')).toHaveCount(2);
-      if (client === 'v1 fixture') expect(fixtureServed).toBe(true);
+  test('an app renders in its frame and writes its own data', async ({
+    page,
+  }) => {
+    const downloads: string[] = [];
+    page.on('request', request => {
+      const { pathname } = new URL(request.url());
+      if (/^\/plugin-(ui|view-token)$/.test(pathname)) downloads.push(pathname);
     });
-  }
+
+    const main = page.getByRole('main');
+
+    // `New app` is search-only: it creates the drive's plugin schema on first
+    // use, so it stays out of the default listing.
+    // An app page is the app: no chrome of its own, just the frame.
+    // A server-backed app can render while its persisted identity handover
+    // is completing. Its first write needs the node to acknowledge the key.
+    await Promise.all([
+      page.waitForResponse(
+        response =>
+          new URL(response.url()).pathname === '/app-agent' &&
+          response.request().method() === 'POST' &&
+          response.ok(),
+        { timeout: 90_000 },
+      ),
+      newApp(page),
+    ]);
+
+    // And the frame is the page. An iframe never grows to fit its document,
+    // so a box shorter than the page does not scroll — it clips the app and
+    // leaves dead space underneath. Only the container's own padding should
+    // sit between the bottom of the frame and the bottom of the page.
+    const pageBox = (await main.boundingBox())!;
+    const frameBox = (await main.locator('iframe[title="App"]').boundingBox())!;
+    expect(frameBox.y + frameBox.height).toBeGreaterThan(
+      pageBox.y + pageBox.height - 48,
+    );
+
+    // Null-origin, so Playwright reaches it as a frame rather than through
+    // the parent's DOM — which is the isolation doing its job.
+    const app = page.frameLocator('iframe[title="App"]');
+
+    await expect(app.getByRole('heading', { name: 'New app' })).toBeVisible();
+
+    const add = app.getByRole('button', { name: 'Add an item' });
+    await expect(add).toBeVisible();
+
+    // The click is the whole chain: the app's code calls store.newResource,
+    // that crosses postMessage to the host, the host asks the server to write
+    // as the app, and the app re-reads what landed.
+    await add.click();
+    await expect(app.getByRole('listitem').first()).toBeVisible();
+
+    await add.click();
+    await expect(app.getByRole('listitem')).toHaveCount(2);
+
+    // Coming back runs the copy on this device: the code of an app is not
+    // downloaded from the server on every visit.
+    await page.reload();
+    await expect(app.getByRole('listitem')).toHaveCount(2);
+    expect(downloads).toEqual([]);
+  });
 
   test('rows an app adds are in its table, editable without the app', async ({
     page,

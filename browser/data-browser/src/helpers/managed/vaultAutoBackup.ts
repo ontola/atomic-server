@@ -22,6 +22,7 @@ import {
   mergeImportedIntoStore,
   runVaultBackup,
   setUpVaultForDrive,
+  setVaultBackupProblem,
   vaultLaneId,
   VaultObjectTooLargeError,
   withVaultLock,
@@ -34,6 +35,7 @@ import {
   type VaultLockHold,
 } from './vault';
 import { loadVaultKeyOps } from './vaultKeyOps';
+import { fetchPinnedReleases } from './vaultReleases';
 import { getOrCreateDeviceId } from './devices';
 import {
   getManagedAccount,
@@ -187,7 +189,12 @@ export function setVaultOptOut(
 
   // Re-enabling a deleted vault creates a new key.
   enrolled.delete(key);
-  if (optedOut) backedUp.delete(canonicalizeScheme(driveSubject));
+
+  if (optedOut) {
+    backedUp.delete(canonicalizeScheme(driveSubject));
+    setVaultBackupProblem(driveSubject, undefined);
+  }
+
   notifyVaultChanged(driveSubject);
 }
 
@@ -409,6 +416,17 @@ function notifyVaultChanged(driveSubject: string): void {
   for (const listener of vaultChangeListeners) listener(driveSubject);
 }
 
+/** Tell those screens that a pass went through, automatic or by hand. */
+export function noteVaultBackup(
+  driveSubject: string,
+  outcome: BackupOutcome,
+): void {
+  if (outcome.status === 'backed-up')
+    backedUp.add(canonicalizeScheme(driveSubject));
+
+  notifyVaultChanged(driveSubject);
+}
+
 /**
  * Whether the account this pass started for is no longer the one signed in.
  * Another tab can sign in as a different account mid-pass; the shared cookie
@@ -605,6 +623,7 @@ async function ensureVaultBackupOnce(
         driveKey: held.driveKey,
         driveKeyEpoch: held.keyEpoch,
         beforeNetworkWrite: assertSameAccount,
+        beforeExport: pass => fetchPinnedReleases(store, driveSubject, pass),
         refreshDriveKey,
         ...(lock ? { lock, state } : {}),
       });
@@ -675,9 +694,7 @@ async function ensureVaultBackupOnce(
         ? deps.withVaultLock(held.drivePseudonym, signal, pullThenBackUp)
         : pullThenBackUp());
     signal.throwIfAborted();
-    if (outcome.status === 'backed-up')
-      backedUp.add(canonicalizeScheme(driveSubject));
-    notifyVaultChanged(driveSubject);
+    noteVaultBackup(driveSubject, outcome);
     clearVaultFull(store, driveSubject);
 
     return outcome;
@@ -709,6 +726,11 @@ async function ensureVaultBackupOnce(
 
       return { status: 'too-large', error };
     }
+
+    // The screens that show this drive's backup re-read on this too: what they
+    // show may date from before it was enrolled, or the service answered.
+    setVaultBackupProblem(driveSubject, { kind: 'failed' });
+    notifyVaultChanged(driveSubject);
 
     if (/quota exceeded/i.test(String((error as Error)?.message))) {
       announceVaultFull(store, driveSubject);
@@ -811,6 +833,11 @@ export async function restoreFromVault(
   store: Store,
   driveSubject: string,
   deps: VaultAutoBackupDeps = defaultDeps,
+  /**
+   * How much of the backup is downloaded, 0 to 1. Called again with the same
+   * number while its files come in, so a caller can tell slow from stuck.
+   */
+  onProgress?: (fraction: number) => void,
 ): Promise<VaultRestoreOutcome> {
   const agent = store.getAgent();
   const agentSubject = agent?.subject;
@@ -928,6 +955,7 @@ export async function restoreFromVault(
       agentSecret: await agentVaultProof(agent, keys.proofMessage),
     });
     await assertCurrentSession();
+    let downloaded = 0;
     const outcome = await deps.restoreDrive({
       db,
       driveSubject,
@@ -935,7 +963,15 @@ export async function restoreFromVault(
       devicePubkey: lane,
       driveKey,
       keyEpoch,
-      beforeImport: assertCurrentSession,
+      onProgress: (done, total) => {
+        downloaded = total === 0 ? 1 : done / total;
+        onProgress?.(downloaded);
+      },
+      beforeImport: () => {
+        onProgress?.(downloaded);
+
+        return assertCurrentSession();
+      },
     });
     await assertCurrentSession();
 

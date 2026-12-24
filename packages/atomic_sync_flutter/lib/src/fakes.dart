@@ -68,7 +68,20 @@ class FakePeers implements Peers {
   String deviceName;
 
   @override
-  Future<String> start() async => _nodeId ??= _startId;
+  Future<String> start() async {
+    running = true;
+    return _nodeId ??= _startId;
+  }
+
+  /// Whether [start] ran since the last [stop].
+  bool running = false;
+
+  @override
+  Future<void> stop() async {
+    running = false;
+    _live.clear();
+    _changed.add(null);
+  }
 
   @override
   String? get nodeId => _nodeId;

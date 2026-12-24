@@ -26,7 +26,7 @@ ShellController _controller(WidgetTester tester) =>
 
 Future<TestGesture> _holdHome(WidgetTester tester) async {
   final gesture = await tester.startGesture(tester.getCenter(
-      find.byWidgetPredicate((w) => w is HoldFan && w.tooltip == 'Home')));
+      find.byWidgetPredicate((w) => w is HoldFan<HomeSection>)));
   await tester.pump(const Duration(milliseconds: 400));
   await tester.pump(const Duration(milliseconds: 200));
   return gesture;
@@ -178,14 +178,14 @@ void main() {
         lessThanOrEqualTo(420));
   });
 
-  testWidgets('a tap on Home goes home', (tester) async {
+  testWidgets('a tap on Menu goes home', (tester) async {
     await tester.pumpWidget(_shell(api));
     await tester.pumpAndSettle();
     _controller(tester).openPage<void>(
         ShellPage.settings, (_) => const Scaffold(body: Text('a page')));
     await tester.pump(const Duration(milliseconds: 600));
     expect(_controller(tester).atHome, isFalse);
-    await tester.tap(find.byTooltip('Home'));
+    await tester.tap(find.byTooltip('Menu'));
     await tester.pumpAndSettle();
     expect(_controller(tester).atHome, isTrue);
     expect(find.text('Starred doc'), findsOneWidget);

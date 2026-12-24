@@ -72,7 +72,7 @@ void main() {
       // A hold opens the dialog.
       await tester.longPressAt(Offset(r.right - 80, r.center.dy));
       await tester.pumpAndSettle();
-      expect(find.text('Home sections'), findsOneWidget);
+      expect(find.text('Menu sections'), findsOneWidget);
     });
   });
 }

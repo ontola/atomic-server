@@ -13,6 +13,7 @@ import {
 } from './plugin-schema.js';
 import { pluginSchema } from './plugin-log.js';
 import type { DestinationTable } from './plugin-destination.js';
+import type { JSONValue } from './value.js';
 
 /**
  * An app is a parent whose children are its parts.
@@ -50,6 +51,8 @@ export interface CreateAppOptions {
    * about what the app holds.
    */
   rowName?: { singular: string; plural: string };
+  /** More values for the app itself, such as where it was installed from. */
+  values?: Record<string, JSONValue>;
 }
 
 export interface CreatedApp {
@@ -106,10 +109,8 @@ export async function createApp(
     }
   }
 
-  const { schema, app, ontology, entrypoint } = await createParts(
-    store,
-    options,
-  );
+  const base = await createBase(store, options);
+  const { schema, app } = base;
 
   // The app's rows are a Table, not a folder. Structurally they are the same
   // thing — a table's rows are its children — but a Table carries a row class
@@ -118,6 +119,7 @@ export async function createApp(
   // the data rather than the app can just open it.
   const rows = options.rowName ?? { singular: 'Item', plural: 'Items' };
 
+  const { ontology, entrypoint } = await newParts(store, options, base);
   const rowClass =
     sharedClass ??
     (await store.newResource({
@@ -130,13 +132,9 @@ export async function createApp(
         [core.properties.recommends]: [core.properties.name],
       },
     }));
-  if (!sharedClass) await rowClass.save();
-
   // Registered on the ontology, or it is a class the app's own vocabulary
   // does not list — and nothing that reads the ontology would find it.
-  const ontologyResource = await store.getResource(ontology.subject);
-  await ontologyResource.set(core.properties.classes, [rowClass.subject]);
-  await ontologyResource.save();
+  await ontology.set(core.properties.classes, [rowClass.subject]);
 
   const data = await store.newResource({
     parent: app.subject,
@@ -151,22 +149,24 @@ export async function createApp(
       [core.properties.classtype]: rowClass.subject,
     },
   });
-  await data.save();
 
-  // Pointed at last, so an app never briefly names a view that is not saved
-  // yet — a reader between the two writes would open nothing and be told the
-  // app is broken.
-  const saved = await store.getResource(app.subject);
-  await saved.set(server.properties.defaultOntology, ontology.subject);
-  await saved.set(schema.properties.entrypoint, entrypoint.subject);
-  await saved.set(schema.properties['app-data'], data.subject);
-  // What it can show. Its own rows to begin with — an author who wants it
-  // offered on someone else's table adds that class deliberately, rather than
-  // every app being offered for every table.
-  await saved.set(schema.properties.renders, [rowClass.subject]);
-  await saved.save();
+  const parts = Promise.all([
+    // The class is under the ontology, so it can only follow it.
+    ontology.save().then(() => (sharedClass ? undefined : rowClass.save())),
+    entrypoint.save(),
+    data.save(),
+  ]);
 
-  const key = await issueAppKey(store, options, app.subject, schema);
+  const key = await finishApp(store, options, base, parts, {
+    [server.properties.defaultOntology]: ontology.subject,
+    [schema.properties.entrypoint]: entrypoint.subject,
+    [schema.properties['app-data']]: data.subject,
+    // What it can show. Its own rows to begin with — an author who wants it
+    // offered on someone else's table adds that class deliberately, rather than
+    // every app being offered for every table.
+    [schema.properties.renders]: [rowClass.subject],
+    ...options.values,
+  });
 
   return {
     app: app.subject,
@@ -191,15 +191,19 @@ export async function createAppShell(
     'drive' | 'name' | 'source' | 'description' | 'emoji'
   >,
 ): Promise<CreatedAppShell> {
-  const { schema, app, ontology, entrypoint } = await createParts(
+  const base = await createBase(store, options);
+  const { schema, app } = base;
+  const { ontology, entrypoint } = await newParts(store, options, base);
+  const key = await finishApp(
     store,
     options,
+    base,
+    Promise.all([ontology.save(), entrypoint.save()]),
+    {
+      [server.properties.defaultOntology]: ontology.subject,
+      [schema.properties.entrypoint]: entrypoint.subject,
+    },
   );
-  const saved = await store.getResource(app.subject);
-  await saved.set(server.properties.defaultOntology, ontology.subject);
-  await saved.set(schema.properties.entrypoint, entrypoint.subject);
-  await saved.save();
-  const key = await issueAppKey(store, options, app.subject, schema);
 
   return {
     app: app.subject,
@@ -243,9 +247,11 @@ export async function setAppTables(
 /** Gives an app an identity of its own, which may write everything under it. */
 async function issueAppKey(
   store: SchemaStore,
-  options: Pick<CreateAppOptions, 'drive' | 'name'>,
+  options: Pick<CreateAppOptions, 'name'>,
   app: string,
-  schema: EnsuredSchema,
+  /** Where the identity is kept, see {@link appIdentitiesFolder}. */
+  folder: string,
+  beforeGrant?: () => Promise<void>,
 ) {
   // The app's own identity, and the only thing that decides what it may
   // write. An Agent already is a token: the DID is the principal, `read` and
@@ -265,7 +271,8 @@ async function issueAppKey(
     // Not under the app: an app may write its own subtree, so its agent
     // resource kept there would be a public key the app could replace.
     // A folder beside the apps instead — see appIdentitiesFolder.
-    parent: await appIdentitiesFolder(store, options.drive, schema),
+    parent: folder,
+    beforeGrant,
   });
 }
 
@@ -305,12 +312,9 @@ export async function reissueAppKey(
   const previous = await identitiesOf(store, resource, folder);
   const { subject, secret } = await issueAppKey(
     store,
-    {
-      drive,
-      name: asString(resource.get(core.properties.name)) || 'App',
-    },
+    { name: asString(resource.get(core.properties.name)) || 'App' },
     app,
-    schema,
+    folder,
   );
 
   return { agent: subject, secret, previous };
@@ -345,15 +349,33 @@ async function identitiesOf(
   return found;
 }
 
-/** The app, its ontology and its entry point, without anything pointing at them. */
-async function createParts(
+type NewAppOptions = Pick<
+  CreateAppOptions,
+  'drive' | 'name' | 'source' | 'description' | 'emoji'
+>;
+
+/** What the parts of a new app hang on. */
+interface AppBase {
+  schema: EnsuredSchema;
+  app: SchemaResource;
+  /** Still being made: only the app's key waits for it. */
+  folder: Promise<string>;
+}
+
+// Every save is a round trip to the server that hosts the drive. So what does
+// not depend on each other is saved together, and what belongs to one resource
+// goes in one commit (`plugin-app.test.ts` counts them). The order that does
+// matter: a parent before its children, and the app names its parts last.
+
+/** The app itself, saved without anything it points at. */
+async function createBase(
   store: SchemaStore,
-  options: Pick<
-    CreateAppOptions,
-    'drive' | 'name' | 'source' | 'description' | 'emoji'
-  >,
-) {
+  options: NewAppOptions,
+): Promise<AppBase> {
   const schema = await ensureSchema(store, options.drive, pluginSchema());
+  const folder = appIdentitiesFolder(store, options.drive, schema);
+  // Reported by `finishApp`, which awaits it.
+  folder.catch(() => undefined);
 
   const app = await store.newResource({
     parent: options.drive,
@@ -370,6 +392,15 @@ async function createParts(
   });
   await app.save();
 
+  return { schema, app, folder };
+}
+
+/** An app's ontology and entry point, not saved yet. */
+async function newParts(
+  store: SchemaStore,
+  options: NewAppOptions,
+  { schema, app }: AppBase,
+) {
   const ontology = await store.newResource({
     parent: app.subject,
     isA: [core.classes.ontology],
@@ -384,8 +415,9 @@ async function createParts(
       [core.properties.classes]: [],
       [core.properties.properties]: [],
     },
+    // Its class is added before it is saved, in the same commit.
+    deferGenesis: true,
   });
-  await ontology.save();
 
   const entrypoint = await store.newResource({
     parent: app.subject,
@@ -395,10 +427,59 @@ async function createParts(
       [schema.properties['plugin-source']]: options.source,
     },
   });
-  await entrypoint.save();
-  await store.notifyAppCodeSaved?.(app.subject, options.source);
 
-  return { schema, app, ontology, entrypoint };
+  return { ontology, entrypoint };
+}
+
+/**
+ * Gives a new app its key and, in the commit that grants it, `values`: what
+ * the app points at. Those are set only once `parts` are saved, so an app
+ * never briefly names a view that is not saved yet — a reader between the two
+ * writes would open nothing and be told the app is broken.
+ */
+async function finishApp(
+  store: SchemaStore,
+  options: NewAppOptions,
+  { app, folder }: AppBase,
+  parts: Promise<unknown>,
+  values: Record<string, JSONValue>,
+) {
+  // Reported where it is awaited, below.
+  parts.catch(() => undefined);
+  let pointed = false;
+
+  const point = async () => {
+    await parts;
+    await store.notifyAppCodeSaved?.(app.subject, options.source);
+    const saved = await store.getResource(app.subject);
+
+    for (const [property, value] of Object.entries(values))
+      await saved.set(property, value);
+
+    pointed = true;
+
+    return saved;
+  };
+
+  try {
+    return await issueAppKey(
+      store,
+      options,
+      app.subject,
+      await folder,
+      async () => void (await point()),
+    );
+  } catch (error) {
+    // An app without a key still opens, and can be given one later. One that
+    // names no view does not, so finish it before reporting what failed.
+    if (!pointed) {
+      await point()
+        .then(saved => saved.save())
+        .catch(() => undefined);
+    }
+
+    throw error;
+  }
 }
 
 /**
@@ -443,7 +524,8 @@ export interface AppDescription {
 
 /**
  * The source of an app's entry point (its `plugin-source`), or undefined when
- * the drive has no plugin schema or the entry point has none.
+ * the drive has no plugin schema or the entry point has none. Throws when the
+ * entry point could not be read.
  */
 export async function appSourceOf(
   store: SchemaStore,
@@ -452,8 +534,13 @@ export async function appSourceOf(
 ): Promise<string | undefined> {
   const schema = await readSchema(store, drive);
   const script = await store.getResource(entrypoint);
+  const source = asString(
+    await schemaValue(store, schema, script, 'plugin-source'),
+  );
 
-  return asString(await schemaValue(store, schema, script, 'plugin-source'));
+  if (source === undefined && script.error) throw script.error;
+
+  return source;
 }
 
 /** The drive's plugin schema, or none when the drive's ontology can't be read. */

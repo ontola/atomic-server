@@ -16,9 +16,9 @@ import { IntegrationStoreRoute } from '../routes/IntegrationStore';
 
 /** The pages the app opens by `path`, and the resource menu leads to: the web
  * app's own route components, mounted under the embed's root (they are made
- * for the app's root, which the embed does not use). `paths.newDrive` is the
- * template picker + name step; it creates the drive through the store (signed
- * and saved by the host) and then shows it, which reports `opened`. The full
+ * for the app's root, which the embed does not use). `paths.newDrive` asks
+ * where to keep the drive, creates it through the store (signed and saved by
+ * the host) and then shows it, which reports `opened`. The full
  * pages of the app's sidebar panels list one drive: the app names it in the
  * route ({@link driveOfPath}). */
 export const actionPages = [

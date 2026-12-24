@@ -88,6 +88,21 @@ abstract class AssistantApi {
   /// Marks [subject] done (or open again), as the web app's My tasks does.
   Future<void> setTaskDone(String subject, bool done) async {}
 
+  /// Adds a subtask named [title] at the end of the task [parent].
+  Future<void> addSubtask(String parent, String title) async {}
+
+  /// Moves the due date (`YYYY-MM-DD`, '' for none) of [subject] when it is
+  /// still [from]. False when nothing was written: someone else moved it.
+  Future<bool> snoozeTask(String subject,
+          {required String from, required String to}) async =>
+      false;
+
+  /// Leaves out the current period of a repeating task. [id] names this skip,
+  /// for [undoSkipTask]. False when nothing was written.
+  Future<bool> skipTask(String subject, String id) async => false;
+
+  Future<bool> undoSkipTask(String subject, String id) async => false;
+
   /// The task timer: the newest interval of the person's Task time table,
   /// running or paused; null when nothing was ever timed.
   Future<TaskTimer?> taskTimer() async => null;

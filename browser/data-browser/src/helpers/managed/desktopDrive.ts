@@ -90,6 +90,32 @@ export async function sharedHost(api: string, drive: string) {
   }
 }
 
+const DRIVE_SERVERS_KEY = 'desktopDriveServers';
+
+function savedDriveServers(): Record<string, string> {
+  try {
+    return JSON.parse(localStorage.getItem(DRIVE_SERVERS_KEY) ?? '{}') ?? {};
+  } catch {
+    return {};
+  }
+}
+
+/** The person put this drive on `origin` when they made it. Without `origin`
+ *  the usual routing applies to it again. */
+function saveDriveServer(drive: string, origin?: string) {
+  const servers = savedDriveServers();
+  const key = canonicalizeScheme(drive);
+  if (servers[key] === origin) return;
+  if (origin) servers[key] = origin;
+  else delete servers[key];
+
+  try {
+    localStorage.setItem(DRIVE_SERVERS_KEY, JSON.stringify(servers));
+  } catch {
+    // The drive then opens through the usual routing after a restart.
+  }
+}
+
 type Route = {
   drive: string;
   origin?: string;
@@ -137,7 +163,10 @@ function desktopRouter(store: Store) {
     if (!agent?.privateDrive) return;
     const key = canonicalizeScheme(drive);
     if (canonicalizeScheme(agent.privateDrive) !== key) return;
-    if (serverURLStorage.chosenOverEmbeddedNode()) return;
+    const chosen = serverURLStorage.chosenOverEmbeddedNode();
+    // The store is on the chosen server, except while a drive that was made
+    // on another one is open.
+    if (chosen) return store.getServerUrl() === chosen ? undefined : chosen;
     if (active?.drive && canonicalizeScheme(active.drive) === key) return;
 
     const api = hasManagedApi() ? getManagedApiBase() : '';
@@ -166,6 +195,15 @@ function desktopRouter(store: Store) {
     if (drive && Client.isBareHttpOrigin(drive)) return;
     const agent = store.getAgent();
     const chosen = serverURLStorage.chosenOverEmbeddedNode();
+    const madeOn = drive && savedDriveServers()[canonicalizeScheme(drive)];
+
+    if (madeOn && agent?.subject) {
+      route.origin = madeOn;
+      store.setDriveServer(drive, madeOn);
+      if (store.getServerUrl() !== madeOn) store.setServerUrl(madeOn);
+
+      return;
+    }
 
     const local = () => {
       if (
@@ -373,6 +411,10 @@ function desktopRouter(store: Store) {
   return {
     select,
     serverForDrive,
+    /** Only a drive away from this app's usual server needs remembering. */
+    rememberServer(drive: string, origin: string) {
+      saveDriveServer(drive, origin === home() ? undefined : origin);
+    },
     async connectForSignIn(drive: string) {
       if (
         !hasManagedApi() ||
@@ -407,7 +449,13 @@ function desktopRouter(store: Store) {
       };
     },
     remember(agent: string, servers: ManagedEnrollmentSummary[]) {
-      placements = { agent, api: getManagedApiBase(), at: Date.now(), servers };
+      const api = getManagedApiBase();
+      placements = { agent, api, at: Date.now(), servers };
+
+      // The account hosts it now, so where it was made no longer counts.
+      for (const e of servers)
+        if (typeof e?.drive_subject === 'string' && host(e, api))
+          saveDriveServer(e.drive_subject);
     },
   };
 }
@@ -419,6 +467,16 @@ export function rememberDesktopHosting(
 ) {
   if (agent && agent === store.getAgent()?.subject)
     routers.get(store)?.remember(agent, servers);
+}
+
+/** Keep opening a new drive on the server it was made on, also after a restart.
+ * A no-op outside the desktop app. */
+export function rememberDesktopDriveServer(
+  store: Store,
+  drive: string,
+  origin: string,
+) {
+  routers.get(store)?.rememberServer(drive, origin);
 }
 
 /** Set the temporary destination before React builds the next drive's queries. */
@@ -472,7 +530,8 @@ export async function prepareDesktopDrive(store: Store, drive: string) {
   if (
     !agent?.subject ||
     !isAtomicIdentifier(drive) ||
-    serverURLStorage.chosenOverEmbeddedNode()
+    (serverURLStorage.chosenOverEmbeddedNode() &&
+      !savedDriveServers()[canonicalizeScheme(drive)])
   )
     return;
   const personal = await agent.privateDriveSubject().catch(() => undefined);

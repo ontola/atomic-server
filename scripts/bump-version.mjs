@@ -16,6 +16,7 @@
  * - Lockfiles (Cargo.lock, pnpm-lock.yaml) — regenerate separately:
  *     cargo update --workspace
  *     cargo update -p atomic_lib --manifest-path packages/atomic_sync_flutter/rust/Cargo.toml
+ *     cargo update -p atomic_lib --manifest-path packages/atomic_kotlin/rust/Cargo.toml
  *     cd browser && pnpm install --lockfile-only
  *   NOT `cargo metadata --no-deps`, which CONTRIBUTING.md used to recommend:
  *   it skips dependency resolution and so leaves the workspace members' own
@@ -213,5 +214,6 @@ console.log(`\n${changedFiles} file(s) updated.`);
 console.log('\nNext steps:');
 console.log('  cargo update --workspace');
 console.log('  cargo update -p atomic_lib --manifest-path packages/atomic_sync_flutter/rust/Cargo.toml');
+console.log('  cargo update -p atomic_lib --manifest-path packages/atomic_kotlin/rust/Cargo.toml');
 console.log('  cd browser && pnpm install --lockfile-only');
 console.log('  Update CHANGELOG.md and browser/CHANGELOG.md by hand.');

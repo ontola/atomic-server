@@ -9,6 +9,7 @@ import 'package:flutter/material.dart';
 import 'assistant_api.dart';
 import 'chat_parts.dart';
 import 'models.dart';
+import 'my_tasks.dart' show resourceDetailLine, resourceDetails;
 import 'resource_row.dart';
 
 /// A file the person picked: its name, media type and bytes.
@@ -282,6 +283,20 @@ class _DrivePickerState extends State<_DrivePicker> {
         emoji: emoji,
       ));
 
+  Widget _row(String subject, String title, String className, String? emoji,
+      ResourcePicture? about) {
+    final details = resourceDetails(context, className, about);
+    return ResourceRow(
+      emoji: emoji,
+      icon: iconForClass(className),
+      taskDone: about?.task?.done,
+      title: title.isEmpty ? 'Untitled' : title,
+      detail: details.join(' · '),
+      detailWidget: resourceDetailLine(details, about),
+      onTap: () => _pick(subject, title, className, emoji),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final c = context.appColors;
@@ -290,13 +305,7 @@ class _DrivePickerState extends State<_DrivePicker> {
       if (_query.isEmpty) ...[
         if (widget.recent.isNotEmpty) _heading(c, 'Recent'),
         for (final r in widget.recent)
-          ResourceRow(
-            emoji: r.emoji,
-            icon: iconForClass(r.className),
-            title: r.title.isEmpty ? 'Untitled' : r.title,
-            detail: classLabel(r.className),
-            onTap: () => _pick(r.subject, r.title, r.className, r.emoji),
-          ),
+          _row(r.subject, r.title, r.className, r.emoji, r.picture),
       ] else if (hits == null)
         const Padding(
           padding: EdgeInsets.all(24),
@@ -311,13 +320,7 @@ class _DrivePickerState extends State<_DrivePicker> {
         )
       else
         for (final h in hits)
-          ResourceRow(
-            emoji: h.emoji,
-            icon: iconForClass(h.className),
-            title: h.title.isEmpty ? 'Untitled' : h.title,
-            detail: classLabel(h.className),
-            onTap: () => _pick(h.subject, h.title, h.className, h.emoji),
-          ),
+          _row(h.subject, h.title, h.className, h.emoji, h.picture),
     ];
     return Padding(
       padding: EdgeInsets.only(bottom: MediaQuery.viewInsetsOf(context).bottom),

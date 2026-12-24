@@ -3,6 +3,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { ThemeProvider } from 'styled-components';
 import { buildTheme } from '../../styling';
+import type { UseVaultBackup } from '../../helpers/managed/useVaultBackup';
 import { VaultRestoreAction, resetAutoRestored } from './VaultRestoreAction';
 
 const mocks = vi.hoisted(() => ({
@@ -28,10 +29,6 @@ vi.mock('@tomic/react', async importOriginal => ({
   ...(await importOriginal<typeof import('@tomic/react')>()),
   useStore: () => ({ getAgent: () => mocks.agent }),
 }));
-vi.mock('../../helpers/managed/useDriveVault', () => ({
-  useDriveVault: () => mocks.vault,
-}));
-
 vi.mock('../../hooks/useSavedDrives', () => ({
   useSavedDrives: () => [mocks.saved, vi.fn(), mocks.unsave],
 }));
@@ -49,10 +46,11 @@ vi.mock('../../helpers/AppSettings', () => ({
 }));
 
 const restore = vi.fn();
+const vault = () => mocks.vault as unknown as UseVaultBackup;
 
 function setVault(over: Record<string, unknown> = {}) {
   mocks.vault = {
-    status: { state: 'on', details: { confirmed_objects: 2 } },
+    status: { state: 'on', enrollment: {}, details: { confirmed_objects: 2 } },
     busy: false,
     error: null,
     restoreProgress: null,
@@ -64,7 +62,11 @@ function setVault(over: Record<string, unknown> = {}) {
 function show(subject = 'atomic:drive1', autoStart = true) {
   return render(
     <ThemeProvider theme={buildTheme(false, '#1b50d8')}>
-      <VaultRestoreAction subject={subject} autoStart={autoStart} />
+      <VaultRestoreAction
+        subject={subject}
+        vault={vault()}
+        autoStart={autoStart}
+      />
     </ThemeProvider>,
   );
 }
@@ -92,11 +94,11 @@ describe('VaultRestoreAction', () => {
     const { rerender } = show();
 
     expect(restore).toHaveBeenCalledTimes(1);
-    expect(screen.getByText(/This drive has an encrypted backup/)).toBeTruthy();
+    expect(screen.getByText(/There is an encrypted backup/)).toBeTruthy();
 
     rerender(
       <ThemeProvider theme={buildTheme(false, '#1b50d8')}>
-        <VaultRestoreAction subject='atomic:drive1' autoStart />
+        <VaultRestoreAction subject='atomic:drive1' vault={vault()} autoStart />
       </ThemeProvider>,
     );
     expect(restore).toHaveBeenCalledTimes(1);
@@ -126,15 +128,32 @@ describe('VaultRestoreAction', () => {
     setVault({ busy: true, restoreProgress: 0.25 });
     show();
 
-    expect(screen.getByText('Restoring this drive… 25%')).toBeTruthy();
+    expect(screen.getByText('Restoring from Cloud Vault: 25%')).toBeTruthy();
+    expect(screen.getByRole('progressbar').getAttribute('value')).toBe('25');
+    expect(
+      screen.queryByRole('button', { name: /Retry|Try again/ }),
+    ).toBeNull();
   });
 
-  it('does not start without a backup or a signed-in agent', () => {
-    setVault({ status: { state: 'on', details: { confirmed_objects: 0 } } });
+  it('names the drive when the account knows its name', () => {
+    setVault({
+      busy: true,
+      status: {
+        state: 'on',
+        enrollment: { drive_name: 'Holiday' },
+        details: { confirmed_objects: 2 },
+      },
+    });
     show();
-    expect(restore).not.toHaveBeenCalled();
-    cleanup();
 
+    expect(
+      screen.getByRole('heading', {
+        name: 'Bringing “Holiday” to this device',
+      }),
+    ).toBeTruthy();
+  });
+
+  it('does not start without a signed-in agent', () => {
     setVault();
     mocks.agent = undefined;
     show();
