@@ -9,10 +9,12 @@ import 'package:webview_flutter/webview_flutter.dart' show WebViewCookie;
 import 'package:atomic_chat/atomic_chat.dart'
     show
         AppTopBar,
+        BlockedPeopleScreen,
         HomeSection,
         ProfileAvatar,
         ShellScope,
         readableHorizontalPadding,
+        mayLinkToPurchases,
         openFromList,
         ResourceView,
         ResourceWebView,
@@ -26,6 +28,8 @@ import 'package:atomic_chat/atomic_chat.dart'
 import '../assistant/atomic_assistant_api.dart';
 import '../atomic/account_store.dart';
 import '../atomic/background_sync.dart';
+import '../atomic/device_data.dart';
+import '../atomic/session.dart';
 import '../atomic/settings_backend.dart';
 import 'ai_settings_screen.dart';
 import 'edit_profile_screen.dart';
@@ -98,6 +102,15 @@ class _BackgroundSyncRowState extends State<_BackgroundSyncRow> {
       );
 }
 
+/// In the system browser: it is where the emailed sign-in link will open, and
+/// where a passkey lives.
+Future<void> _openInBrowser(BuildContext context, Uri url) async {
+  final opened = await launchUrl(url, mode: LaunchMode.externalApplication);
+  if (!opened && context.mounted) {
+    shared.showErrorSnack(context, 'Could not open the browser: ${url.host}');
+  }
+}
+
 /// The circle for an identity: its picture, else emoji, else initial.
 Widget agentAvatar(shared.AtomicIdentity? agent, {double radius = 16}) =>
     ProfileAvatar(
@@ -167,8 +180,24 @@ class SyncScreen extends StatefulWidget {
   @visibleForTesting
   final Widget Function(VoidCallback onLoggedIn)? signInPage;
 
+  /// Called once this device's identity and data are gone; the app then has
+  /// nothing left to show.
+  final VoidCallback? onDeviceDataRemoved;
+
+  /// Removes them; [DeviceData.remove] by default.
+  @visibleForTesting
+  final Future<void> Function()? removeDeviceData;
+
+  /// Asks for the mail that confirms deleting the account;
+  /// [AccountStore.requestDeletion] by default.
+  @visibleForTesting
+  final Future<void> Function(String address)? requestDeletion;
+
   const SyncScreen({
     super.key,
+    this.onDeviceDataRemoved,
+    this.removeDeviceData,
+    this.requestDeletion,
     this.onSignedInAsOther,
     this.signInPage,
     this.backend,
@@ -236,6 +265,29 @@ class _SyncScreenState extends State<SyncScreen> {
             ),
       ));
     }
+  }
+
+  Future<void> _removeDeviceData() async {
+    final removed = await shared.showRemoveDeviceDataDialog(
+      context,
+      exportSecret: _backend.exportSecret,
+      otherSecrets: AtomicSession.previousSecrets,
+      remove: widget.removeDeviceData ?? DeviceData.remove,
+    );
+    if (removed) widget.onDeviceDataRemoved?.call();
+  }
+
+  Future<void> _deleteAccount(AccountSummary account) async {
+    final alsoDevice = await shared.showDeleteAccountDialog(
+      context,
+      address: account.address,
+      provider: account.portal.host,
+      request: widget.requestDeletion ?? AccountStore.requestDeletion,
+      // Delete account is at the bottom of the dashboard.
+      openInBrowser: () =>
+          _openInBrowser(context, account.portal.resolve('/dashboard')),
+    );
+    if (alsoDevice && mounted) await _removeDeviceData();
   }
 
   /// The web app's settings page, like the storage page: in the detail pane
@@ -321,49 +373,74 @@ class _SyncScreenState extends State<SyncScreen> {
       body: LayoutBuilder(
         builder: (context, box) {
           Widget panel() => shared.AtomicUserPanel(
-            key: ValueKey(shell?.drive.value),
-            backend: _backend,
-            syncingDrives: _syncingDrives,
-            openDrives: shell == null
-                ? null
-                : () => shell.openHomeSection(HomeSection.drives),
-            avatarBuilder: (agent, radius) =>
-                agentAvatar(agent, radius: radius),
-            openProfile: _openProfile,
-            signInAsOther: _signInAsOther,
-            onSignedOut: () => Navigator.of(context).pop(true),
-            onCopied: _copied,
-            accountBuilder: (context, info) => _AccountSection(
-              backend: _backend,
-              info: info,
-              loadAccount: widget.loadAccount,
-              linkAccount: widget.linkAccount,
-              loadCredits: widget.loadCredits,
-              loadUsage: widget.loadUsage,
-              loadModels: widget.loadModels,
-              portalCookie: widget.portalCookie,
-              portalPage: widget.portalPage,
-            ),
-            thisDeviceBuilder: (context, info) => shared.ThisDeviceCard(
-              backend: _backend,
-              deviceName: info.deviceName,
-              peerId: info.peerId,
-              identity: info.agent?.subject,
-              driveNames: info.driveNames,
-              onRename: info.rename,
-              onOpenStorage: _openStorage,
-              extraRows: [
-                const _BackgroundActivityRow(),
-                if (BackgroundSync.supported) const _BackgroundSyncRow(),
-              ],
-              loadExpanded: () async =>
-                  (await SharedPreferences.getInstance())
-                      .getBool(_storageExpandedKey) ??
-                  false,
-              saveExpanded: (v) async => (await SharedPreferences.getInstance())
-                  .setBool(_storageExpandedKey, v),
-            ),
-          );
+                key: ValueKey(shell?.drive.value),
+                backend: _backend,
+                syncingDrives: _syncingDrives,
+                openDrives: shell == null
+                    ? null
+                    : () => shell.openHomeSection(HomeSection.drives),
+                avatarBuilder: (agent, radius) =>
+                    agentAvatar(agent, radius: radius),
+                openProfile: _openProfile,
+                signInAsOther: _signInAsOther,
+                onSignedOut: () => Navigator.of(context).pop(true),
+                onCopied: _copied,
+                accountBuilder: (context, info) => Column(children: [
+                  _AccountSection(
+                    backend: _backend,
+                    info: info,
+                    loadAccount: widget.loadAccount,
+                    linkAccount: widget.linkAccount,
+                    loadCredits: widget.loadCredits,
+                    loadUsage: widget.loadUsage,
+                    loadModels: widget.loadModels,
+                    portalCookie: widget.portalCookie,
+                    portalPage: widget.portalPage,
+                    deleteAccount: _deleteAccount,
+                  ),
+                  shared.SyncSection(title: 'Privacy', children: [
+                    shared.SyncRow(
+                      key: const Key('blocked-people'),
+                      icon: Icons.block,
+                      title: shared.tOf(context)('Blocked people'),
+                      onTap: () => Navigator.of(context).push(
+                          MaterialPageRoute<void>(
+                              builder: (_) => const BlockedPeopleScreen(
+                                  api: AtomicAssistantApi()))),
+                    ),
+                    // Also for the identity the app made by itself, without
+                    // an account.
+                    if (info.agent != null)
+                      shared.SyncRow(
+                        key: const Key('remove-device-data'),
+                        icon: Icons.phonelink_erase,
+                        destructive: true,
+                        title: shared.tOf(context)("Remove this device's data"),
+                        onTap: _removeDeviceData,
+                      ),
+                  ]),
+                ]),
+                thisDeviceBuilder: (context, info) => shared.ThisDeviceCard(
+                  backend: _backend,
+                  deviceName: info.deviceName,
+                  peerId: info.peerId,
+                  identity: info.agent?.subject,
+                  driveNames: info.driveNames,
+                  onRename: info.rename,
+                  onOpenStorage: _openStorage,
+                  extraRows: [
+                    const _BackgroundActivityRow(),
+                    if (BackgroundSync.supported) const _BackgroundSyncRow(),
+                  ],
+                  loadExpanded: () async =>
+                      (await SharedPreferences.getInstance())
+                          .getBool(_storageExpandedKey) ??
+                      false,
+                  saveExpanded: (v) async =>
+                      (await SharedPreferences.getInstance())
+                          .setBool(_storageExpandedKey, v),
+                ),
+              );
           // On a tablet the sidebar can change drives while User stays open.
           return Padding(
             padding: readableHorizontalPadding(box.maxWidth),
@@ -405,8 +482,10 @@ class _AccountSection extends StatefulWidget {
   final Future<List<shared.AtomicAiModel>?> Function()? loadModels;
   final Future<String?> Function(Uri portal)? portalCookie;
   final Widget Function(ResourceWebView page)? portalPage;
+  final void Function(AccountSummary account) deleteAccount;
 
   const _AccountSection({
+    required this.deleteAccount,
     required this.backend,
     required this.info,
     this.loadAccount,
@@ -547,13 +626,6 @@ class _AccountSectionState extends State<_AccountSection> {
     ));
   }
 
-  /// In the system browser: it is where the emailed sign-in link will open,
-  /// and where a passkey lives.
-  Future<void> _openInBrowser(Uri url) async {
-    final opened = await launchUrl(url, mode: LaunchMode.externalApplication);
-    if (!opened && mounted) _fail('Could not open the browser', url.host);
-  }
-
   Future<void> _link(String portal) async {
     try {
       if (widget.linkAccount != null) {
@@ -568,7 +640,7 @@ class _AccountSectionState extends State<_AccountSection> {
                 ? 'atomic.place'
                 : widget.info.deviceName,
             save: AccountStore.save,
-            openInBrowser: _openInBrowser,
+            openInBrowser: (url) => _openInBrowser(context, url),
           ),
         );
       }
@@ -642,17 +714,27 @@ class _AccountSectionState extends State<_AccountSection> {
                 : _serverLine(server),
       ),
       _aiSettingsRow,
-      shared.SyncRow(
-        icon: Icons.open_in_new,
-        title: 'Manage in the portal',
-        trailing: _openingPortal ? const shared.SyncSpinner() : null,
-        onTap: () => _openPortal(account.portal),
-      ),
+      // The portal's dashboard sells credits and servers.
+      if (mayLinkToPurchases)
+        shared.SyncRow(
+          icon: Icons.open_in_new,
+          title: 'Manage in the portal',
+          trailing: _openingPortal ? const shared.SyncSpinner() : null,
+          onTap: () => _openPortal(account.portal),
+        ),
       shared.SyncRow(
         icon: Icons.link_off,
         iconColor: c.textSecondary,
         title: 'Unlink this device',
         onTap: _unlink,
+      ),
+      // On every platform: on iOS there is no link to the portal.
+      shared.SyncRow(
+        key: const Key('delete-account'),
+        icon: Icons.delete_outline,
+        destructive: true,
+        title: shared.tOf(context)('Delete account'),
+        onTap: () => widget.deleteAccount(account),
       ),
     ]);
   }

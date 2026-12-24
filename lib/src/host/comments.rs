@@ -10,6 +10,7 @@
 //! drives they can read.
 
 use super::{
+    blocked::BlockList,
     chats::{append_to_log, count_page_decode, Log},
     own_commit_opts,
     profiles::same_agent,
@@ -193,8 +194,8 @@ pub fn mentions(text: &str) -> Vec<String> {
 /// `<page>#<key>`, `drive` the drive the page lives in (its audience),
 /// `reply_to` the `id` answered, `edited` the time of the last edit (ms) and
 /// `mentions` the subjects mentioned in the text, and `anchor` where in `about`
-/// the comment is placed, when it is (see [`post_comment`]). Read from the
-/// local store.
+/// the comment is placed, when it is (see [`post_comment`]). `blocked` is true
+/// for a comment by someone this person blocked. Read from the local store.
 pub async fn read_comments(
     store: &Db,
     about: Option<&str>,
@@ -208,6 +209,7 @@ pub async fn read_comments(
         .get_default_agent()
         .map(|a| a.subject.to_string())
         .unwrap_or_default();
+    let blocked = BlockList::read(store).await;
     let mut out: Vec<(i64, String, Json)> = Vec::new();
     for page in pages {
         let Ok(resource) = store.get_resource_shallow(&Subject::from(page.as_str())) else {
@@ -244,6 +246,9 @@ pub async fn read_comments(
             });
             if let Some(r) = &entry.reply_to {
                 comment["reply_to"] = json!(r);
+            }
+            if blocked.contains(&entry.author) {
+                comment["blocked"] = json!(true);
             }
             if let Some(e) = entry.edited_at {
                 comment["edited"] = json!(e);

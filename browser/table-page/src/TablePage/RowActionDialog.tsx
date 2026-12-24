@@ -1,5 +1,5 @@
 import { Datatype, useResource, useTitle, type Property } from '@tomic/react';
-import { useEffect, useState, type JSX } from 'react';
+import { useContext, useEffect, useState, type JSX } from 'react';
 import { TableRowActionFields } from '@tomic/table';
 import {
   Dialog,
@@ -10,6 +10,7 @@ import {
 } from '@tomic/resource-ui/components/Dialog/index';
 import { Button } from '@tomic/ui/components/Button';
 import { termLabel } from '@tomic/resource-ui/helpers/termLabel';
+import { OptionOverridesContext } from '@tomic/resource-ui/components/Tag/optionOverrides';
 import { ErrorChip } from '@tomic/resource-ui/components/forms/ErrorChip';
 import { useDialogSave } from './helpers/useDialogSave.js';
 import { parseFloatText, parseInteger } from './EditorCells/numberInput.js';
@@ -185,6 +186,9 @@ export function RowActionDialog({
 export function TagOption({ subject }: { subject: string }): JSX.Element {
   const tag = useResource(subject);
   const [title] = useTitle(tag);
+  const { overrides } = useContext(OptionOverridesContext);
 
-  return <option value={subject}>{termLabel(subject, title)}</option>;
+  return (
+    <option value={subject}>{termLabel(subject, title, overrides)}</option>
+  );
 }

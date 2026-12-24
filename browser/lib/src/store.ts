@@ -6343,11 +6343,13 @@ export class Store {
    * Use when confirming a reviewed operation, not for ordinary cached reads. */
   public async readServerSnapshot(
     subject: string,
+    /** Signed requests go here: only pass a server the person uses. */
+    serverURL = this.getServerUrl(),
   ): Promise<Readonly<ReturnType<Resource['getPropVals']>>> {
     const agent = this.getAgent();
     const { resource } = await this.client.fetchResourceHTTP(subject, {
-      signInfo: agent ? { agent, serverURL: this.getServerUrl() } : undefined,
-      serverURL: this.getServerUrl(),
+      signInfo: agent ? { agent, serverURL } : undefined,
+      serverURL,
     });
     if (resource.error) throw resource.error;
 
@@ -6967,8 +6969,9 @@ export class Store {
   private driveServerResolver?: (drive: string) => string | undefined;
 
   /** Resolve a drive to a trusted companion without switching the active drive.
-   * Only the host app supplies origins. Resource fields identify a drive,
-   * never an endpoint to which we would send signed requests. */
+   * Only the host app supplies origins here: resource fields identify a drive,
+   * not an endpoint for signed requests. `grants` on the person's own home
+   * drive is an exception: `revokeAgent` asks the servers named there. */
   public setDriveServerResolver(
     resolve?: (drive: string) => string | undefined,
   ) {

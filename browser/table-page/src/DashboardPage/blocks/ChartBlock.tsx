@@ -1,7 +1,17 @@
 import { resourceTheme } from '@tomic/resource-ui/theme';
 import { useMemo, type JSX } from 'react';
 import { styled } from 'styled-components';
-import { useProperty, isAtomicIdentifier } from '@tomic/react';
+import {
+  core,
+  isAtomicIdentifier,
+  useProperty,
+  useResource,
+  useString,
+} from '@tomic/react';
+import {
+  OptionOverridesContext,
+  useOptionOverrides,
+} from '@tomic/resource-ui/components/Tag/optionOverrides';
 import {
   formatAggregateValue,
   formatGroupKey,
@@ -52,6 +62,12 @@ export function ChartBlock({ block, config }: BlockProps): JSX.Element {
   );
 
   const outcome = useBlockAggregate(query, aggregation);
+  // Groups are named the way the table itself shows its options.
+  const [classSubject] = useString(
+    useResource(config.source),
+    core.properties.classtype,
+  );
+  const optionOverrides = useOptionOverrides(useResource(classSubject));
   // A Property, not a plain Resource: the formatter needs its datatype to know
   // whether a min/max is an instant to render as a date.
   const property = useProperty(spec?.property ?? '');
@@ -83,10 +99,12 @@ export function ChartBlock({ block, config }: BlockProps): JSX.Element {
           {groups.map(group => (
             <Bar key={group.key}>
               <Label title={group.key}>
-                <BucketLabel
-                  bucketKey={group.key}
-                  granularity={chart.granularity ?? 'exact'}
-                />
+                <OptionOverridesContext value={optionOverrides}>
+                  <BucketLabel
+                    bucketKey={group.key}
+                    granularity={chart.granularity ?? 'exact'}
+                  />
+                </OptionOverridesContext>
               </Label>
               <Track>
                 <Fill
