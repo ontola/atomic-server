@@ -1,13 +1,18 @@
 import { verifiedInviteServer } from '@tomic/lib';
 import { PeerInvitePage } from '../views/PeerInvitePage';
 import { createRoute, useNavigate } from '@tanstack/react-router';
-import { server, useServerURL, useResource, useStore } from '@tomic/react';
+import { useServerURL, useResource, useStore } from '@tomic/react';
 import { useEffect, useMemo, useState, type JSX } from 'react';
 import {
   alreadyHasInviteAccess,
   readInviteGrant,
 } from '../helpers/inviteAccess';
 import { useSettings } from '../helpers/AppSettings';
+import {
+  bookmarkDrive,
+  inviteHostDrive,
+  stampedDrive,
+} from '../helpers/inviteHostDrive';
 import { constructOpenURL } from '../helpers/navigation';
 import { isDev } from '../config';
 import { inviteNodeCandidates, pickInviteNode } from '../helpers/inviteNode';
@@ -119,10 +124,24 @@ function OpenIfAlreadyShared({
         return;
       }
 
-      // A shared drive becomes the active one, as accepting would make it.
-      const target = await store.getResource(grant.target).catch(() => {});
+      // The invite's drive becomes the active one and is saved, as accepting
+      // would make it: also for an invite to a folder (#3162).
+      const hostDrive = await (
+        browserInvite
+          ? store
+              .getResource(grant.target)
+              .then(target => (target.error ? undefined : stampedDrive(target)))
+          : inviteHostDrive(store, grant.target)
+      ).catch(() => undefined);
       if (!active) return;
-      if (target?.hasClasses(server.classes.drive)) setDrive(grant.target);
+
+      if (hostDrive) {
+        setDrive(hostDrive);
+        void bookmarkDrive(store, hostDrive).catch(e =>
+          console.warn('[invite] could not save the drive:', e),
+        );
+      }
+
       navigate({ to: constructOpenURL(grant.target), replace: true });
     })();
 

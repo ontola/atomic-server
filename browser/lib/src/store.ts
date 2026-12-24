@@ -1020,9 +1020,10 @@ export class Store {
    *  {@link wasReadFromServer}. Keyed by resolved subject. */
   private _readFromServer = new Set<string>();
 
-  /** Agent subjects already re-checked against the server this session — see
-   *  the agent branch in {@link fetchResourceWithLocalFallback}. */
-  private _revalidatedAgents: Set<string> = new Set();
+  /** Cached subjects already re-checked against the server this session:
+   *  agents, and resources of a drive this device does not sync. See
+   *  {@link fetchResourceWithLocalFallback}. */
+  private _revalidated: Set<string> = new Set();
 
   /**
    * Subjects this store has destroyed — the in-memory half of the tombstone
@@ -5545,16 +5546,17 @@ export class Store {
 
       if (local) {
         // Live drive subscriptions update cached resources. Agents belong
-        // to no drive, so revalidate each profile once per online session.
+        // to no drive, and a drive this device does not sync gets no live
+        // updates either, so revalidate those once per online session.
         if (
           awaitingSocket ||
-          !isAgentSubject(subject) ||
-          this._revalidatedAgents.has(subject)
+          this._revalidated.has(subject) ||
+          !(isAgentSubject(subject) || (await this.inUnsyncedDrive(subject)))
         ) {
           return;
         }
 
-        this._revalidatedAgents.add(subject);
+        this._revalidated.add(subject);
       } else if (awaitingSocket && !(await this.waitForServerConnected(5000))) {
         // Someone else may have created or restored this resource while
         // we waited. Never replace that answer with an offline error.
@@ -5610,6 +5612,33 @@ export class Store {
         e instanceof Error ? e : new Error('Resource fetch failed'),
       );
     }
+  }
+
+  /**
+   * Whether `subject` is stamped with a drive this device does not sync. A
+   * drive is synced and subscribed only for someone who can read its root, so
+   * someone who can read just a folder of it never gets the root, here or in
+   * the local database, and nothing but a read from the server updates
+   * their cached copy (#2995).
+   */
+  private async inUnsyncedDrive(subject: string): Promise<boolean> {
+    const drive = this.getResolved(subject)?.get(
+      'https://atomicdata.dev/properties/drive',
+    );
+    if (typeof drive !== 'string' || !drive) return false;
+    const normalized = this.normalizeSubject(drive);
+
+    if (normalized === subject || this.isUnhostedDrive(normalized)) {
+      return false;
+    }
+
+    if (this.getResolved(normalized)?.isReady()) return false;
+
+    const row = await this.clientDb
+      ?.getResourceWithSnapshot(normalized)
+      .catch(() => undefined);
+
+    return !!row && !row.jsonAd && !row.snapshot;
   }
 
   private missingLocalResource(subject: string): AtomicError {

@@ -48,3 +48,25 @@ export async function inviteHostDrive(
 
   return stampedDrive(target);
 }
+
+/**
+ * Save `drive` on the signed-in agent's private drive, the list behind the
+ * drive switcher and Settings → drives. For someone who opens an invite they
+ * already accepted, e.g. on another device: accepting saves it, this path
+ * skips accepting.
+ */
+export async function bookmarkDrive(
+  store: Store,
+  drive: string,
+): Promise<void> {
+  const home = await store.getResource(await store.privateDriveSubject());
+
+  if (home.error || home.subject === drive) return;
+
+  const saved =
+    (home.get(server.properties.drives) as string[] | undefined) ?? [];
+  if (saved.includes(drive)) return;
+
+  home.push(server.properties.drives, [drive], true);
+  await home.save();
+}

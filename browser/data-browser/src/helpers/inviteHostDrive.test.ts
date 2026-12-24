@@ -1,10 +1,10 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { Store } from '@tomic/react';
-import { inviteHostDrive } from './inviteHostDrive';
+import { bookmarkDrive, inviteHostDrive } from './inviteHostDrive';
 
 vi.mock('@tomic/react', () => ({
   core: { properties: { parent: 'parent' } },
-  server: { classes: { drive: 'Drive' } },
+  server: { classes: { drive: 'Drive' }, properties: { drives: 'drives' } },
 }));
 
 const DRIVE_PROP = 'https://atomicdata.dev/properties/drive';
@@ -78,5 +78,42 @@ describe('the drive an invite lands in', () => {
     await expect(inviteHostDrive(store, 'did:ad:folder')).resolves.toBe(
       undefined,
     );
+  });
+});
+
+describe('saving the drive of an invite already accepted', () => {
+  function storeWithHome(drives: string[]) {
+    const home = {
+      subject: 'did:ad:home',
+      error: undefined,
+      get: (p: string) => (p === 'drives' ? drives : undefined),
+      push: vi.fn((_p: string, values: string[]) => drives.push(...values)),
+      save: vi.fn().mockResolvedValue(undefined),
+    };
+    const store = {
+      privateDriveSubject: vi.fn().mockResolvedValue('did:ad:home'),
+      getResource: vi.fn().mockResolvedValue(home),
+    } as unknown as Store;
+
+    return { store, home };
+  }
+
+  it('adds the drive to the saved drives once', async () => {
+    const { store, home } = storeWithHome([]);
+
+    await bookmarkDrive(store, 'did:ad:drive');
+    await bookmarkDrive(store, 'did:ad:drive');
+
+    expect(home.push).toHaveBeenCalledTimes(1);
+    expect(home.push).toHaveBeenCalledWith('drives', ['did:ad:drive'], true);
+    expect(home.save).toHaveBeenCalledTimes(1);
+  });
+
+  it('never lists the private drive itself', async () => {
+    const { store, home } = storeWithHome([]);
+
+    await bookmarkDrive(store, 'did:ad:home');
+
+    expect(home.push).not.toHaveBeenCalled();
   });
 });
