@@ -3,6 +3,7 @@ import 'dart:math' as math;
 import 'dart:convert';
 
 import 'package:atomic_chat/atomic_chat.dart';
+import 'package:atomic_chat/src/sidebar_metrics.dart' show SidebarMetrics;
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -1105,11 +1106,12 @@ void main() {
       // The Activity filter is the full page's, not the section's.
       expect(find.byType(ShowMineChip), findsNothing);
       expect(find.widgetWithText(FilterChip, 'Show mine'), findsNothing);
-      // The Show all row is a 48 dp row at the rows' 16 dp inset.
+      // The Show all row is a 48 dp row in line with the rows' titles.
       final row = find.byKey(const ValueKey('section-show-all-chats'));
       await tester.ensureVisible(row);
       expect(tester.getSize(row).height, 48);
-      expect(tester.getTopLeft(find.text('Show all (6)')).dx, 16);
+      expect(tester.getTopLeft(find.text('Show all (6)')).dx,
+          SidebarMetrics.touch.titleX(1));
     });
 
     testWidgets('a deleted entry is not tappable, a changed one opens',
@@ -2806,7 +2808,7 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.text('Today'), findsOneWidget);
       expect(find.text('Earlier'), findsOneWidget);
-      expect(find.byIcon(Icons.auto_awesome), findsNWidgets(5));
+      expect(find.byIcon(ClassIcons.aiChat), findsNWidgets(5));
     });
   });
 

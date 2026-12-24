@@ -1023,7 +1023,7 @@ class DriveTreeState extends State<DriveTree> {
       mouseCursor: WidgetStateMouseCursor.clickable,
       onTap: widget.onNew,
       child: ConstrainedBox(
-        constraints: const BoxConstraints(minHeight: 48),
+        constraints: BoxConstraints(minHeight: m.rowHeight),
         child: Padding(
           padding: EdgeInsets.symmetric(horizontal: m.hPad),
           child: Row(children: [
