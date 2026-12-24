@@ -283,7 +283,7 @@ export function VaultPanel({
           id: 'vault-restore',
           label: 'Get changes from the backup',
           helper:
-            'Adds what your other devices backed up and this device does not have yet. Nothing here is removed.',
+            'Adds what your other devices backed up and this device does not have yet. What they deleted is deleted here too.',
           icon: <FaCloudArrowDown />,
           onClick: () => void handleRestoreClick(),
           disabled: busy || empty,

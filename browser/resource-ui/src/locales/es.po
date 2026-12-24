@@ -18303,8 +18303,8 @@ msgid "Get changes from the backup"
 msgstr "Obtener cambios de la copia de seguridad"
 
 #: ../data-browser/src/components/Vault/VaultPanel.tsx
-msgid "Adds what your other devices backed up and this device does not have yet. Nothing here is removed."
-msgstr "Añade lo que tus otros dispositivos han guardado en la copia y este aún no tiene. Aquí no se elimina nada."
+msgid "Adds what your other devices backed up and this device does not have yet. What they deleted is deleted here too."
+msgstr "Añade lo que tus otros dispositivos han guardado en la copia y este aún no tiene. Lo que ellos eliminaron también se elimina aquí."
 
 #: ../data-browser/src/components/Vault/VaultPanel.tsx
 msgid "Restore an earlier version…"
