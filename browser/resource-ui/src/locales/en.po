@@ -2189,10 +2189,6 @@ msgstr "Drop files or click here to upload."
 msgid "Initializing Resource"
 msgstr "Initializing Resource"
 
-#: ../data-browser/src/routes/NewResource/BaseButtons.tsx
-msgid "Base classes"
-msgstr "Base classes"
-
 #: src/components/forms/ResourceForm.tsx
 msgid "Loading resource..."
 msgstr "Loading resource..."
@@ -2525,8 +2521,6 @@ msgid "More"
 msgstr "More"
 
 #. 0: shortcuts.menu
-#. 0: shortcuts.menu
-#: ../data-browser/src/components/ResourceContextMenu/MenuBarDropdownTrigger.tsx
 #: ../data-browser/src/components/ResourceContextMenu/ParentContextMenuTrigger.tsx
 msgid "Open menu ({0})"
 msgstr "Open menu ({0})"
@@ -3047,10 +3041,6 @@ msgstr "Row is incomplete or has invalid data"
 #: src/chunks/TableEditor/AtomicTable.tsx
 msgid "Open resource"
 msgstr "Open resource"
-
-#: ../data-browser/src/components/ResourceUsage/UsageRow.tsx
-msgid "Insufficient rights to view resource"
-msgstr "Insufficient rights to view resource"
 
 #: ../data-browser/src/components/MetaSetter.tsx
 #: ../data-browser/src/components/NavBar.tsx
@@ -3807,7 +3797,6 @@ msgstr "Could not copy — select and copy the code manually."
 #: ../data-browser/src/chunks/AppPage/ConnectDialog.tsx
 #: ../data-browser/src/chunks/PluginRuns/ProxyCatalogApps.tsx
 #: ../data-browser/src/components/ConnectDevice.tsx
-#: ../data-browser/src/components/ConnectServerDialog.tsx
 #: ../data-browser/src/components/ConnectToDeviceForm.tsx
 #: ../data-browser/src/views/getting-started/ConnectDeviceStep.tsx
 msgid "Connect"
@@ -3868,10 +3857,6 @@ msgstr "Syncing…"
 msgid "Sync now"
 msgstr "Sync now"
 
-#: ../data-browser/src/components/ConnectServerDialog.tsx
-msgid "Embedded (this device)"
-msgstr "Embedded (this device)"
-
 #: ../data-browser/src/components/Settings/SyncSettings.tsx
 msgid "Node ID"
 msgstr "Node ID"
@@ -3905,14 +3890,6 @@ msgstr "Only on this device"
 #: ../data-browser/src/views/getting-started/ConnectDeviceStep.tsx
 msgid "Your data is on another device"
 msgstr "Your data is on another device"
-
-#: ../data-browser/src/components/ConnectServerDialog.tsx
-msgid "A server keeps your workspaces online and backed up, and lets you share them with other people."
-msgstr "A server keeps your workspaces online and backed up, and lets you share them with other people."
-
-#: ../data-browser/src/components/ConnectServerDialog.tsx
-msgid "Switch to"
-msgstr "Switch to"
 
 #: ../data-browser/src/views/getting-started/ConnectDeviceStep.tsx
 msgid "Skip for now"
@@ -4147,7 +4124,6 @@ msgstr "Copy {0}"
 msgid "Your data lives on the device you’re connected to."
 msgstr "Your data lives on the device you’re connected to."
 
-#: ../data-browser/src/components/ConnectServerDialog.tsx
 #: ../data-browser/src/components/SaveWork/SaveWorkDialog.tsx
 #: ../data-browser/src/components/Settings/SyncSettings.tsx
 #: ../data-browser/src/components/SyncProblemBanner.tsx
@@ -10690,12 +10666,7 @@ msgstr "A recovery code is a spare key for when your passkey isn't available. Yo
 msgid "You can get back in with:{0} {1}"
 msgstr "You can get back in with:{0} {1}"
 
-#: ../data-browser/src/components/ConnectServerDialog.tsx
-msgid "Add a server"
-msgstr "Add a server"
-
 #: ../data-browser/src/components/ConnectDevice.tsx
-#: ../data-browser/src/components/ConnectServerDialog.tsx
 msgid "How to run your own server"
 msgstr "How to run your own server"
 
