@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:atomic_sync_ui/atomic_sync_ui.dart' show AppColorsExt, tOf;
 import 'package:flutter/material.dart';
+import 'package:flutter/semantics.dart' show CustomSemanticsAction;
 
 import 'models.dart';
 import 'sidebar_metrics.dart';
@@ -32,6 +33,62 @@ String? taskDetails(BuildContext context, TaskItem task, {DateTime? now}) {
               : MaterialLocalizations.of(context).formatShortMonthDay(date);
   final line = [task.progress, due].where((s) => s.isNotEmpty).join(' · ');
   return line.isEmpty ? null : line;
+}
+
+/// Where a snooze of one day leads (`dateChoices` in the web app): a later
+/// date keeps its lead time, an overdue or undated task goes to tomorrow.
+DateTime dayLater(String due, {DateTime? now}) {
+  final today = DateUtils.dateOnly(now ?? DateTime.now());
+  final date = DateTime.tryParse(due);
+  return DateUtils.addDaysToDate(
+      date != null && date.isAfter(today) ? date : today, 1);
+}
+
+/// A row of My tasks that a swipe to the left puts off. The row itself stays:
+/// the list moves it once that is saved.
+class PostponeSwipe extends StatelessWidget {
+  final String subject;
+
+  /// What the swipe does, shown behind the row.
+  final String label;
+  final VoidCallback onPostpone;
+  final Widget child;
+
+  const PostponeSwipe(
+      {super.key,
+      required this.subject,
+      required this.label,
+      required this.onPostpone,
+      required this.child});
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.appColors;
+    return Semantics(
+      customSemanticsActions: {CustomSemanticsAction(label: label): onPostpone},
+      child: Dismissible(
+        key: ValueKey('task-postpone-$subject'),
+        direction: DismissDirection.endToStart,
+        confirmDismiss: (_) async {
+          onPostpone();
+          return false;
+        },
+        background: ColoredBox(
+          color: c.mainSelectedBg,
+          child: Align(
+            alignment: AlignmentDirectional.centerEnd,
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 16),
+              child: Text(label,
+                  style: TextStyle(
+                      color: c.mainSelectedFg, fontWeight: FontWeight.w500)),
+            ),
+          ),
+        ),
+        child: child,
+      ),
+    );
+  }
 }
 
 /// The time on [timer]. Only this widget ticks, on the interval's own full

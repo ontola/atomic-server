@@ -28,6 +28,31 @@ msgid "Mark done"
 msgstr "Markeer als afgerond"
 
 #: ../../atomic_chat/lib/src/chats_screen.dart
+msgid "Skip this time"
+msgstr "Deze keer overslaan"
+
+#: ../../atomic_chat/lib/src/chats_screen.dart
+#: ../../atomic_chat/lib/src/my_tasks.dart
+msgid "Tomorrow"
+msgstr "Morgen"
+
+#: ../../atomic_chat/lib/src/chats_screen.dart
+msgid "1 day later"
+msgstr "1 dag later"
+
+#: ../../atomic_chat/lib/src/chats_screen.dart
+msgid "Skipped"
+msgstr "Overgeslagen"
+
+#: ../../atomic_chat/lib/src/chats_screen.dart
+msgid "Moved to {date}"
+msgstr "Verplaatst naar {date}"
+
+#: ../../atomic_chat/lib/src/chats_screen.dart
+msgid "Undo"
+msgstr "Ongedaan maken"
+
+#: ../../atomic_chat/lib/src/chats_screen.dart
 #: ../../atomic_chat/lib/src/my_tasks.dart
 msgid "Pause task timer"
 msgstr "Taaktimer pauzeren"
@@ -111,10 +136,6 @@ msgstr "Apps"
 #: ../../atomic_chat/lib/src/my_tasks.dart
 msgid "Today"
 msgstr "Vandaag"
-
-#: ../../atomic_chat/lib/src/my_tasks.dart
-msgid "Tomorrow"
-msgstr "Morgen"
 
 #: ../../atomic_chat/lib/src/my_tasks.dart
 msgid "Resume task timer"
