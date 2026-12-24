@@ -80,7 +80,7 @@ class CalendarMapping {
 }
 
 /// A calendar that other calendar apps subscribe to. The server that holds
-/// the private drive it is in makes it from what the owner may read at that
+/// the private drive it is in ([worksIn]) makes it from what the owner may read at that
 /// moment, so changes reach those apps by themselves.
 ///
 /// ```dart
@@ -95,6 +95,27 @@ class CalendarFeed {
   CalendarFeed._(this.resource);
 
   final Resource resource;
+
+  /// Whether a feed of [agent] can work in [drive]: a server only makes one
+  /// from the private drive whose id follows from the agent's key. An older
+  /// personal drive is not that one. `null` while [drive] is not here.
+  static Future<bool?> worksIn(Store store, String drive, String agent) async {
+    final r = await store.getResourceOrNull(drive);
+    if (r == null) return null;
+    final key = _bytes(agent.split(':').last);
+    final made = _bytes(r.getString(_genesis) ?? '');
+    if (key == null || key.length != 32 || made == null || made.isEmpty) {
+      return false;
+    }
+    // Everything in the certificate of that drive is known beforehand:
+    // `GenesisCert::for_private_drive`, version 1 or 2.
+    final want = [
+      made.first, 0, ...key, //
+      ...List.filled(8, 0), ..._privateDriveNonce, 0, 0, 0, 0,
+    ];
+    return (made.first == 1 || made.first == 2) &&
+        base64Url.encode(made) == base64Url.encode(want);
+  }
 
   /// The feed called [key] in [privateDrive], if there is one.
   static Future<CalendarFeed?> find(Store store, String privateDrive,
@@ -163,6 +184,23 @@ class CalendarFeed {
   }
 
   Future<void> remove() => resource.destroy();
+}
+
+const _genesis = 'https://atomicdata.dev/properties/genesis';
+
+/// The start of SHA-256("atomic-personal-drive-v1").
+const _privateDriveNonce = [
+  95, 98, 57, 121, 128, 220, 52, 166, //
+  133, 229, 238, 87, 250, 10, 192, 88,
+];
+
+/// Base64 in either alphabet, with or without padding.
+List<int>? _bytes(String text) {
+  try {
+    return base64Url.decode(base64Url.normalize(text));
+  } on FormatException {
+    return null;
+  }
 }
 
 String _newToken() {

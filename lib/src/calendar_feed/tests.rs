@@ -108,7 +108,7 @@ impl World {
                 .await
             }
         };
-        let home = drive("Anna's drive", anna.clone(), agents(&[&anna])).await;
+        let home = store.ensure_private_drive_for(&anna).await.unwrap();
         let team = drive("Team", bert.clone(), agents(&[&anna, &bert])).await;
         let closed = drive("Closed", bert.clone(), agents(&[&anna, &bert])).await;
         World {
@@ -302,6 +302,115 @@ async fn a_feed_opens_only_when_its_owner_made_and_signed_it() {
     assert_eq!(render(&w.store, &own, TOKEN, NOW).await, None);
 }
 
+/// The changes that make a feed of an existing resource.
+async fn into_feed(w: &World, by: &Agent, subject: &str) {
+    for (property, value) in [
+        (FEED_TOKEN, Value::String(TOKEN.into())),
+        (FEED_CLASSES, links(&[MEETING])),
+        (FEED_SOURCES, links(&[&w.team])),
+        (CALENDAR_MAPPING, mapping(serde_json::json!({}))),
+        // Last: the class needs the others.
+        (urls::IS_A, links(&[CALENDAR_FEED])),
+    ] {
+        edit(&w.store, by, subject, property, value).await;
+    }
+}
+
+async fn only_anna(w: &World, by: &Agent, subject: &str) {
+    for property in [urls::READ, urls::WRITE] {
+        edit(&w.store, by, subject, property, agents(&[&w.anna])).await;
+    }
+}
+
+/// A drive of `by` that Anna and Bert both write, with a folder of Anna's.
+async fn shared_folder(w: &World, by: &Agent) -> (String, String) {
+    let both = || agents(&[&w.anna, &w.bert]);
+    let rights = vec![(urls::WRITE, both()), (urls::READ, both())];
+    let drive = create(&w.store, by, urls::DRIVE, None, "Shared", rights).await;
+    let folder = create(
+        &w.store,
+        &w.anna,
+        urls::FOLDER,
+        Some(&drive),
+        "Notes",
+        vec![],
+    )
+    .await;
+    (drive, folder)
+}
+
+/// Only what was made as a feed, in the private drive, is one.
+#[tokio::test]
+async fn a_feed_has_to_be_made_in_the_private_drive() {
+    let w = World::new().await;
+    w.meeting(&w.team, "Plan", vec![]).await;
+    let mine = || Value::String("Mine".into());
+
+    // Whoever made the shared drive.
+    for maker in [&w.bert, &w.anna] {
+        let (drive, folder) = shared_folder(&w, maker).await;
+        into_feed(&w, &w.bert, &folder).await;
+        edit(&w.store, &w.anna, &folder, urls::NAME, mine()).await;
+        only_anna(&w, maker, &drive).await;
+        assert_eq!(render(&w.store, &folder, TOKEN, NOW).await, None);
+
+        // Moving it to the private drive afterwards changes nothing.
+        let home = || Value::AtomicUrl(w.home.as_str().into());
+        edit(&w.store, &w.anna, &folder, urls::PARENT, home()).await;
+        edit(&w.store, &w.anna, &folder, urls::DRIVE_PROP, home()).await;
+        assert_eq!(render(&w.store, &folder, TOKEN, NOW).await, None);
+    }
+
+    // Any other drive that only Anna reads and writes, and a folder.
+    let rights = vec![
+        (urls::WRITE, agents(&[&w.anna])),
+        (urls::READ, agents(&[&w.anna])),
+    ];
+    let other = create(&w.store, &w.anna, urls::DRIVE, None, "Other", rights).await;
+    let feed = w.feed_in(&other, &w.anna, serde_json::json!({})).await;
+    assert_eq!(render(&w.store, &feed, TOKEN, NOW).await, None);
+
+    // Its parents say where it is, not its `drive`.
+    let home = Value::AtomicUrl(w.home.as_str().into());
+    edit(&w.store, &w.anna, &feed, urls::DRIVE_PROP, home).await;
+    assert_eq!(render(&w.store, &feed, TOKEN, NOW).await, None);
+}
+
+/// The same, for changes that arrive by sync without their commits.
+#[tokio::test]
+async fn a_synced_change_makes_no_feed() {
+    use crate::sync::{engine, protocol};
+    let w = World::new().await;
+    w.meeting(&w.team, "Plan", vec![]).await;
+    let (drive, folder) = shared_folder(&w, &w.bert).await;
+
+    // Bert's own copy of the folder, changed there.
+    let pure = Subject::from(folder.as_str()).pure_id();
+    let bytes = w.store.get_loro_snapshot_bytes(&pure).unwrap();
+    let doc = crate::loro::AtomicLoroDoc::from_snapshot(&bytes).unwrap();
+    for (property, value) in [
+        (urls::IS_A, links(&[CALENDAR_FEED])),
+        (FEED_TOKEN, Value::String(TOKEN.into())),
+        (FEED_CLASSES, links(&[MEETING])),
+        (FEED_SOURCES, links(&[&w.team])),
+        (CALENDAR_MAPPING, mapping(serde_json::json!({}))),
+    ] {
+        doc.set_property(property, &value).unwrap();
+    }
+    let changed = doc.export_snapshot();
+    for frame in protocol::encode_sync_push_chunks(&drive, &[(pure.as_str(), &changed[..])]) {
+        let push = protocol::decode_sync_push(&frame[1..]).unwrap();
+        let taken =
+            engine::import_sync_push(&push, &w.store, &ForAgent::from(&w.bert), false).await;
+        assert!(taken.is_ok());
+    }
+    let stored = w.store.get_resource(&folder.as_str().into()).await.unwrap();
+    assert_eq!(stored.get(FEED_TOKEN).unwrap().to_string(), TOKEN);
+
+    only_anna(&w, &w.bert, &drive).await;
+    assert_eq!(render(&w.store, &folder, TOKEN, NOW).await, None);
+}
+
 #[tokio::test]
 async fn the_agent_of_the_server_has_no_feed() {
     let w = World::new().await;
@@ -310,18 +419,7 @@ async fn the_agent_of_the_server_has_no_feed() {
     let feed = handed_over(&w, &server).await;
     assert_eq!(render(&w.store, &feed, TOKEN, NOW).await, None);
 
-    let home = create(
-        &w.store,
-        &server,
-        urls::DRIVE,
-        None,
-        "Server's",
-        vec![
-            (urls::WRITE, agents(&[&server])),
-            (urls::READ, agents(&[&server])),
-        ],
-    )
-    .await;
+    let home = w.store.ensure_private_drive_for(&server).await.unwrap();
     let own = w.feed_in(&home, &server, serde_json::json!({})).await;
     assert_eq!(render(&w.store, &own, TOKEN, NOW).await, None);
 }
@@ -501,4 +599,14 @@ async fn a_feed_that_was_synced_opens_with_its_commits() {
             assert_eq!(opened.is_some(), signed, "changed: {changed}");
         }
     }
+}
+
+/// `packages/atomic_sync/test/calendar_feed_test.dart` has the same bytes.
+#[test]
+fn the_certificate_of_a_private_drive_is_known_beforehand() {
+    let cert = crate::genesis::GenesisCert::for_private_drive([7; 32]).encode();
+    assert_eq!(
+        crate::agents::encode_base64(&cert),
+        "AQAHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwAAAAAAAAAAX2I5eYDcNKaF5e5X-grAWAAAAAA"
+    );
 }

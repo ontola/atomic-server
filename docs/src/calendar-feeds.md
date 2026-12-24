@@ -9,7 +9,7 @@ Your server has to hold the feed and the events; there is no feed for a drive th
 
 ## Making one
 
-A feed is a resource with the class `https://atomicdata.dev/classes/CalendarFeed` in **your private drive**: the server only serves a feed from a drive that exactly one agent can read and write.
+A feed is a resource with the class `https://atomicdata.dev/classes/CalendarFeed` directly in **your private drive**, the one whose id follows from your key. The server serves no feed from any other drive (see [below](#who-sees-what)).
 
 | Property (`https://atomicdata.dev/properties/…`) | Meaning |
 | --- | --- |
@@ -50,7 +50,8 @@ Flutter apps can use `CalendarFeed` of `atomic_sync`, which makes the feed, its 
 ## Who sees what
 
 - Whoever has the link reads the calendar, without signing in. Treat it as a password. A new `feedToken` ends the old link, and so does deleting the feed.
-- A feed belongs to the one agent that reads and writes the drive it is in. That agent also has to have made the feed and signed its last change; otherwise the link answers 404. The agent of the server itself has no feeds.
+- A feed works only when its owner made it directly in their private drive, the drive whose id follows from their key (`GenesisCert::for_private_drive`). Only the owner may read and write that drive, and they have to have signed the last change of the feed. In any other drive, also an older personal drive with another id, the link answers 404. The agent of the server itself has no feeds.
+- If you ever let someone else write in your private drive, check the settings of the feed after you take that right back, and give it a new `feedToken`: they may know the old one.
 - A feed shows what its owner may read at that moment. Events in a drive they lose access to disappear.
 - An event that is private, by its drive or by a rule, leaves only its time, under `privateTitle`. A `private` rule that cannot be checked, because something in its path is missing or not readable, counts as a match.
 - Events that ended more than a year ago are left out.

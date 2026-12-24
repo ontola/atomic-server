@@ -851,7 +851,7 @@ say) is only reachable by its URL.
 
 ## Calendar feeds
 
-`lib/src/calendar_feed/tests.rs` covers the calendar text (escaping, folding, whole days), a moved, cancelled and deleted event, a wrong, replaced and too short token, a feed in a shared drive, a feed its owner did not make or sign, the server's agent, a feed that arrives by sync, lost read rights, private drives and rules, and the `include` rules. `server/src/handlers/calendar_feed.rs` fetches the link over the real routes without an agent, with `ETag` and 404. `packages/atomic_sync/test/calendar_feed_test.dart` covers making, changing and renewing one. Not covered: subscribing in Google Calendar, Outlook or Apple Calendar.
+`lib/src/calendar_feed/tests.rs` covers the calendar text (escaping, folding, whole days), a moved, cancelled and deleted event, a wrong, replaced and too short token, a feed in a shared drive, a feed its owner did not make or sign, or that was not made in the private drive, the server's agent, a feed that arrives by sync, lost read rights, private drives and rules, and the `include` rules. `server/src/handlers/calendar_feed.rs` fetches the link over the real routes without an agent, with `ETag` and 404. `packages/atomic_sync/test/calendar_feed_test.dart` covers making, changing and renewing one. Not covered: subscribing in Google Calendar, Outlook or Apple Calendar.
 
 ## Trash
 

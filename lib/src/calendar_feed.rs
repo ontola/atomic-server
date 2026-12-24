@@ -8,10 +8,10 @@
 //! cannot. The calendar app fetches the link again by itself, so what changes
 //! here changes there.
 //!
-//! - A feed shows what its owner may read **now**. The owner is the one agent
-//!   that reads and writes the drive the feed is in, and has to have made the
-//!   feed and signed its last change ([`feed_owner`]), so nobody can make a
-//!   feed of what someone else reads. The agent of the server has no feeds.
+//! - A feed shows what its owner may read **now**. The owner is the agent
+//!   whose private drive the feed was made in, and only they may read and
+//!   write there ([`feed_owner`]), so nobody can make a feed of what someone
+//!   else reads. The agent of the server has no feeds.
 //! - What another calendar should not know leaves only its time: everything
 //!   from `feedPrivateSources`, and what matches a `private` rule.
 //! - A new `feedToken` ends the old link.
@@ -194,9 +194,10 @@ pub async fn render(store: &Db, feed: &str, token: &str, now: i64) -> Option<Str
 }
 
 /// The agent whose calendar `feed` is. Rights alone do not say so, because
-/// others can give them: the agent also has to have made the feed and signed
-/// every change of it that is kept, the last one included. When that is not
-/// known, the feed stays closed.
+/// others can give them: the agent also has to have made the feed, in the
+/// private drive derived from their key ([`Resource::private_drive_owner`]),
+/// and signed every change of it that is kept, the last one included. When
+/// that is not known, the feed stays closed.
 async fn feed_owner(store: &Db, feed: &Resource) -> Option<String> {
     let owner = Notifier::new(store.clone()).owner_of(feed).await?;
     let is_owner = |agent: &str| identity(store, agent) == owner;
@@ -205,6 +206,26 @@ async fn feed_owner(store: &Db, feed: &Resource) -> Option<String> {
         return None;
     }
     if !is_owner(&feed.genesis_signer()?) {
+        return None;
+    }
+    // Made in the owner's private drive, and still directly in it, by its
+    // parents. Anywhere else others may have had a hand in it, also when the
+    // rights no longer show that.
+    let parent = feed.get(urls::PARENT).ok()?.to_string();
+    let above = store.event_ancestors(Some(&parent)).await?;
+    let [drive] = above.as_slice() else {
+        return None;
+    };
+    let place = |subject: &str| key(&Subject::from(subject).pure_id());
+    if place(&feed.genesis_parent()?) != place(drive)
+        || place(&feed.get_drive()?.pure_id()) != place(drive)
+    {
+        return None;
+    }
+    let drive = store
+        .get_resource_shallow(&Subject::from(drive.as_str()))
+        .ok()?;
+    if !is_owner(&drive.private_drive_owner()?) {
         return None;
     }
     // Not from the stored row: one that was synced has no `lastCommit`.

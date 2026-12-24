@@ -81,7 +81,6 @@ mod tests {
             .add_resource(&me.to_resource().unwrap())
             .await
             .unwrap();
-        let only_me = Value::ResourceArray(vec![me.subject.to_string().into()]);
         let create = |props: Vec<(&'static str, Value)>| {
             let (store, me) = (store.clone(), me.clone());
             async move {
@@ -103,13 +102,7 @@ mod tests {
         };
         let class = "https://example.test/Event";
         let start = "https://example.test/start";
-        let drive = create(vec![
-            (urls::IS_A, Value::ResourceArray(vec![urls::DRIVE.into()])),
-            (urls::NAME, Value::String("Mine".into())),
-            (urls::READ, only_me.clone()),
-            (urls::WRITE, only_me),
-        ])
-        .await;
+        let drive = store.ensure_private_drive_for(&me).await.unwrap();
         create(vec![
             (urls::IS_A, Value::ResourceArray(vec![class.into()])),
             (urls::PARENT, Value::AtomicUrl(drive.as_str().into())),
