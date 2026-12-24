@@ -274,9 +274,9 @@ pub(crate) async fn authorize_plugin_write(
 ) -> AtomicServerResult<ForAgent> {
     use atomic_lib::Storelike;
     let store = &appstate.store;
-    let resource = store.get_resource(&plugin.into()).await?;
-
+    // First who is asking: loading the plugin can fetch a URL from the body.
     let agent = authenticate(req, appstate, context, body).await?;
+    let resource = store.get_resource(&plugin.into()).await?;
     atomic_lib::hierarchy::check_write(store, &resource, &agent).await?;
 
     Ok(agent)

@@ -6231,14 +6231,8 @@ impl Storelike for Db {
                         resolved_url
                     )));
                 }
-
-                return self
-                    .handle_not_found(
-                        &resolved_url,
-                        format!("Resource {} not found locally", resolved_url).into(),
-                        self.get_default_agent().ok().as_ref(),
-                    )
-                    .await;
+                // Any other URL is judged below by its host. Its path is the
+                // caller's choice and must not pick a different fetch.
             }
 
             // Only attempt a network fetch for external subjects.
@@ -7250,6 +7244,19 @@ mod remote_not_found_tests {
             }
         });
         (url, hits)
+    }
+
+    /// The path of a URL on another host never decides how it is fetched.
+    #[tokio::test]
+    async fn an_identifier_like_path_goes_through_the_address_guard() {
+        let db = Db::init_temp("identifier_path_guard").await.unwrap();
+        let (server, hits) = serve("200 OK");
+
+        for path in ["x", "atomic:x", "did:ad:x", "did", "resource?subject=x"] {
+            let url = format!("{server}/{path}");
+            assert!(db.get_resource(&url.as_str().into()).await.is_err());
+            assert_eq!(hits.load(Ordering::SeqCst), 0, "{url} was requested");
+        }
     }
 
     #[tokio::test]

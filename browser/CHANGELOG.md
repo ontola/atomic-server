@@ -5,8 +5,11 @@ This changelog covers all five packages, as they are (for now) updated as a whol
 ## UNRELEASED
 
 - A first visit shows the sidebar and the page sooner. In a browser with no local database yet, reads and lists go straight to the server instead of waiting until that new, empty database has opened, and the sidebar takes one request. The app's own code is downloaded before the database's WebAssembly. Nothing changes for a browser that has been here before: its local database still answers first.
+- After signing in, the drive opens before the personal drive is prepared, and signing in no longer saves the list of drives when nothing changed. A drive that arrived before a new local database had opened is stored in batches: 1 second instead of 12 for 300 resources.
 - Signing in on a link to a private resource opens the drive that resource lives in. The resource itself was taken for the drive, so the sidebar listed only what was inside it.
 - `@tomic/lib`: `Store.setClientDbIsNew` declares that the local database did not exist before this page load, `Store.serverAnswersFirst` says whether a read asks the server first, and `Store.revalidate` brings a resource that is already shown up to date. `Store.parseMetaTags` returns the subjects it added. A nested resource in an HTTP answer without its Loro history is no longer added to the store, and the `incomplete` mark of a partial copy no longer ends up in a resource's Loro document.
+
+## [v0.42.2] - 2026-12-23
 
 ## [v0.42.1] - 2026-12-23
 

@@ -11,6 +11,12 @@ See [STATUS.md](server/STATUS.md) to learn more about which features will remain
 - `GET /query` with `include_nested=true` can answer with the members too: ask with `Accept: application/ad+json;nested=array` and the answer is an array, the members and then the query itself. The members were looked up but dropped. With a plain `Accept: application/ad+json` the answer is one object, as before.
 - The first visit to a drive in a browser with nothing stored is faster: see the [browser changelog](browser/CHANGELOG.md).
 
+## [v0.42.2] - 2026-12-23
+
+- Hardened authentication on Iroh peer-to-peer links ([#3152](https://github.com/ontola/atomic-server/pull/3152)). The wire format does not change. Devices on v0.40 or older must update before they can sync directly with other devices again. We recommend updating everywhere.
+- Tighten which host a fetched resource may come from, and check who is asking before a plugin is loaded ([#3158](https://github.com/ontola/atomic-server/pull/3158)). We recommend updating.
+- The precompiled Flutter library is built again on release, and precompiled releases no longer become the latest release on GitHub ([#3145](https://github.com/ontola/atomic-server/pull/3145)).
+
 ## [v0.42.1] - 2026-12-23
 
 This release also contains everything under v0.42.0 below, which was never published. That includes the fix for invites to a folder of a drive you cannot read ([#2992](https://github.com/ontola/atomic-server/issues/2992)).
