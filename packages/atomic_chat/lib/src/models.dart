@@ -192,6 +192,9 @@ typedef TaskItem = ({
   String status,
   String due,
   String progress,
+
+  /// Whether it repeats: there is no due date to move, only a period to skip.
+  bool repeat,
   int createdAt,
   String open,
   String drive,
@@ -509,6 +512,7 @@ abstract final class AssistantJson {
             status: e['status'] as String? ?? '',
             due: e['due'] as String? ?? '',
             progress: e['progress'] as String? ?? '',
+            repeat: e['repeat'] as bool? ?? false,
             createdAt: (e['created_at'] as num?)?.toInt() ?? 0,
             open: e['open'] as String? ?? '',
             drive: e['drive'] as String? ?? '',

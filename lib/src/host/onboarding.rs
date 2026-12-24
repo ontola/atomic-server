@@ -21,7 +21,7 @@ use crate::{
 
 /// `ONBOARDING_BOARD_ID` and `WELCOME_TASKS_ID` in
 /// `browser/table-page/src/TablePage/newTask.ts`.
-const BOARD_ID: &str = "atomic.onboarding.v1";
+pub(super) const BOARD_ID: &str = "atomic.onboarding.v1";
 const WELCOME_TASKS_ID: &str = "atomic.welcome.tasks.v1";
 const WELCOME_DRIVE: &str = "https://atomicdata.dev/preferences/v1/welcome-drive";
 /// `contacts.properties.invitedTo`.

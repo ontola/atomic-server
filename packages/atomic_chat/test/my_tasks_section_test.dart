@@ -13,6 +13,7 @@ TaskItem task(String id,
         {String status = '',
         String due = '',
         String progress = '',
+        bool repeat = false,
         String open = '',
         String parent = 'Sprint',
         String drive = 'did:ad:drive',
@@ -25,6 +26,7 @@ TaskItem task(String id,
       status: status,
       due: due,
       progress: progress,
+      repeat: repeat,
       createdAt: 0,
       open: open.isEmpty ? id : open,
       drive: drive,
@@ -91,6 +93,39 @@ class TasksApi extends FakeApi {
 
   @override
   Future<List<TaskItem>> myTasks() async => tasks;
+
+  final List<String> later = [];
+
+  /// Someone else moved the task meanwhile.
+  bool moved = false;
+
+  @override
+  Future<bool> snoozeTask(String subject,
+      {required String from, required String to}) async {
+    later.add('$subject $from > $to');
+    if (moved) return false;
+    tasks = [
+      for (final t in tasks) t.subject == subject ? task(subject, due: to) : t
+    ];
+    return true;
+  }
+
+  final _skipped = <String, TaskItem>{};
+
+  @override
+  Future<bool> skipTask(String subject, String id) async {
+    later.add('skip $subject');
+    _skipped[id] = tasks.firstWhere((t) => t.subject == subject);
+    tasks = tasks.where((t) => t.subject != subject).toList();
+    return true;
+  }
+
+  @override
+  Future<bool> undoSkipTask(String subject, String id) async {
+    later.add('undo $subject');
+    tasks = [...tasks, _skipped.remove(id)!];
+    return true;
+  }
 
   @override
   Future<void> setTaskDone(String subject, bool isDone) async {
@@ -163,6 +198,18 @@ Future<void> _done(WidgetTester tester) async {
 }
 
 void main() {
+  test('a day later, as the web app counts it', () {
+    String later(String today, String due) =>
+        dayLater(due, now: DateTime.parse('$today 15:00'))
+            .toIso8601String()
+            .substring(0, 10);
+    expect(later('2026-12-31', ''), '2027-01-01');
+    expect(later('2026-12-31', '2026-12-01'), '2027-01-01');
+    expect(later('2028-02-28', '2028-02-28'), '2028-02-29');
+    // A 25-hour day in Amsterdam.
+    expect(later('2026-10-22', '2026-10-25'), '2026-10-26');
+  });
+
   test('the running clock keeps two units', () {
     expect(formatElapsed(-1), '0s');
     expect(formatElapsed(5999), '5s');
@@ -235,6 +282,92 @@ void main() {
       expect(find.text(' · Tomorrow'), findsOneWidget);
       expect(find.text('Jan 5'), findsOneWidget);
       expect(find.textContaining('Team'), findsNothing);
+      await _done(tester);
+    });
+
+    Widget withToasts(FakeApi api) => app(ToastHost(
+          controller: ToastController(),
+          child: AppShell(
+            api: api,
+            drive: 'did:ad:drive',
+            warmPool: (_) => null,
+            home: ChatsScreen(drive: 'did:ad:drive', api: api),
+          ),
+        ));
+
+    testWidgets('a swipe to the left snoozes by a day, with an undo',
+        (tester) async {
+      final api = TasksApi([task('a', due: '2099-12-24'), task('b')]);
+      await tester.pumpWidget(withToasts(api));
+      await tester.pumpAndSettle();
+      // Too short, the wrong way and a scroll: nothing.
+      await tester.drag(find.text('Task a'), const Offset(-60, 0));
+      await tester.drag(find.text('Task a'), const Offset(600, 0));
+      await tester.drag(find.text('Task a'), const Offset(-10, -200));
+      await tester.pumpAndSettle();
+      expect(api.later, isEmpty);
+
+      await tester.drag(find.text('Task a'), const Offset(-600, 0));
+      await tester.pumpAndSettle();
+      expect(api.later, ['a 2099-12-24 > 2099-12-25']);
+      expect(find.text(' · Dec 25'), findsOneWidget);
+      expect(find.text('Moved to Dec 25 · Task a'), findsOneWidget);
+      await tester.tap(find.text('Undo'));
+      await tester.pumpAndSettle();
+      expect(api.later.last, 'a 2099-12-25 > 2099-12-24');
+      expect(find.text(' · Dec 24'), findsOneWidget);
+      expect(find.text('Undo'), findsNothing);
+
+      // Moved by someone else since: the list is read again, no undo.
+      api.moved = true;
+      await tester.drag(find.text('Task a'), const Offset(-600, 0));
+      await tester.pumpAndSettle();
+      expect(find.text('Undo'), findsNothing);
+      await _done(tester);
+    });
+
+    testWidgets('a swipe skips a repeating task, and leaves a practice task',
+        (tester) async {
+      final api = TasksApi([
+        task('gym', due: '2099-12-24', repeat: true),
+        task('table', onboarding: 'table'),
+      ]);
+      await tester.pumpWidget(withToasts(api));
+      await tester.pumpAndSettle();
+      await tester.drag(find.text('Task table'), const Offset(-600, 0));
+      await tester.pumpAndSettle();
+      expect(api.later, isEmpty);
+      await tester.drag(find.text('Task gym'), const Offset(-600, 0));
+      await tester.pumpAndSettle();
+      expect(find.text('Task gym'), findsNothing);
+      expect(find.text('Skipped · Task gym'), findsOneWidget);
+      await tester.tap(find.text('Undo'));
+      await tester.pumpAndSettle();
+      expect(api.later, ['skip gym', 'undo gym']);
+      expect(find.text('Task gym'), findsOneWidget);
+      await _done(tester);
+    });
+
+    testWidgets('a link from the watch opens one of my tasks, as a tap does',
+        (tester) async {
+      final link = ValueNotifier<String?>('b');
+      addTearDown(link.dispose);
+      final api = TasksApi([task('a'), task('b', open: 'did:ad:doc')]);
+      Widget home() => app(AppShell(
+            api: api,
+            drive: 'did:ad:drive',
+            warmPool: (_) => null,
+            home: ChatsScreen(drive: 'did:ad:drive', api: api, openTask: link),
+          ));
+      await tester.pumpWidget(home());
+      await tester.pumpAndSettle();
+      final view = tester.widget<ResourceView>(find.byType(ResourceView));
+      expect((view.subject, view.task), ('did:ad:doc', 'b'));
+      expect(link.value, isNull);
+      // Somebody else's link names nothing of mine.
+      link.value = 'did:ad:stranger';
+      await tester.pumpAndSettle();
+      expect(find.byType(ResourceView, skipOffstage: false), findsOneWidget);
       await _done(tester);
     });
 

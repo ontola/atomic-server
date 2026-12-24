@@ -3,6 +3,7 @@ import 'dart:convert';
 
 import 'package:atomic_app/atomic/get_started.dart';
 import 'package:atomic_app/atomic/account_store.dart';
+import 'package:atomic_app/atomic/session.dart';
 import 'package:atomic_app/screens/login_screen.dart';
 import 'package:atomic_app/theme.dart';
 import 'package:atomic_sync_ui/atomic_sync_ui.dart' as shared;
@@ -239,6 +240,28 @@ void main() {
         (tester) async {
       expect(await signIn(tester, hosted: null), ['']);
     });
+  });
+
+  testWidgets('says that nobody was signed in, not that a sign-in was lost',
+      (tester) async {
+    AtomicSession.resetForTest();
+    addTearDown(AtomicSession.resetForTest);
+    var none = 0;
+    Future<void> start() => tester.pumpWidget(MaterialApp(
+          key: UniqueKey(),
+          theme: ThemeData(extensions: const [AppColors.light]),
+          home: LoginScreen(onLoggedIn: () {}, onNoSession: () => none++),
+        ));
+    await start();
+    await tester.pumpAndSettle();
+    expect(none, 1);
+
+    SharedPreferences.setMockInitialValues(
+        {'atomic_server_url': 'https://atomic.place'});
+    await start();
+    await tester.pumpAndSettle();
+    expect(AtomicSession.lastLoadProblem, SecretProblem.missing);
+    expect(none, 1);
   });
 
   testWidgets('the welcome screen shows the wordmark, not the brush icon',
