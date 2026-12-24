@@ -173,7 +173,8 @@ test.describe('row dialog', () => {
       dialog.getByRole('heading', { name: 'Assign', exact: true }),
     ).toBeVisible();
     await expectInside(dialog, 380);
-    await expectInside(dialog.getByPlaceholder('Search people'), 380);
-    await expectInside(dialog.getByRole('button', { name: 'Cancel' }), 380);
+    await dialog.getByRole('button', { name: 'Invite someone else' }).click();
+    await expectInside(dialog.getByRole('textbox'), 380);
+    await expectInside(dialog.getByRole('button', { name: 'Back' }), 380);
   });
 });
