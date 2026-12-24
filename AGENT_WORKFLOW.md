@@ -16,12 +16,12 @@ more.
   `CONTRIBUTING.md`), in squash batches. It also rebases stale PRs itself, so
   don't rebase or merge `develop` into your PR just to keep it fresh (#1869).
 - **PR branches get no CI by themselves.** `.github/workflows/main.yml` runs
-  on pushes to `develop`, `v*` tags and `workflow_dispatch` only. To test a PR
+  on pushes to `develop` and on `workflow_dispatch` only. To test a PR
   branch, dispatch it: `gh workflow run main.yml --ref <branch>` (or the
   equivalent GitHub API call). A docs-only change needs no dispatch.
   A dispatch on an ordinary branch is a *light* gate: unit tests, lint,
   builds and the `@smoke` plus `@signin` Playwright subset. The full e2e suite runs on
-  `develop`, `v*` tags and `trekmeester/combined-*` branches. To force it on
+  `develop` and `trekmeester/combined-*` branches. To force it on
   a PR branch: `gh workflow run main.yml --ref <branch> -f e2e=full`
   (`-f e2e=light` forces light on a full-by-default ref).
 - **One-run hosted CI.** When the self-hosted runner is unavailable, explicitly
