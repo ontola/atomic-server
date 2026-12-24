@@ -534,6 +534,88 @@ describe('WSClient handshake', () => {
     client.close();
   });
 
+  it('opens a resource whose answer arrives after the GET timed out', async ({
+    expect,
+  }) => {
+    await LoroLoader.initializeLoro();
+    const { client, socket, store } = await connectedClient();
+    vi.spyOn(client, 'authenticate').mockResolvedValue(undefined);
+    vi.spyOn(store, 'getWebSocketForSubject').mockReturnValue(client);
+    vi.useFakeTimers();
+
+    const subject = 'atomic:slow-document';
+    const read = store.getResource(subject);
+    await vi.advanceTimersByTimeAsync(10_000);
+    expect((await read).error).toMatchObject({ type: ErrorType.Transport });
+
+    const notified = vi.fn();
+    store.subscribe(subject, notified);
+    const [get] = framesWithTag(socket, Tag.GET);
+    const doc = new LoroLoader.Loro.LoroDoc();
+    const name = 'https://atomicdata.dev/properties/name';
+    doc.getMap('properties').set(name, 'Late');
+    doc.commit();
+    socket.receive(
+      updateFrame(requestIdOf(get), subject, doc.export({ mode: 'snapshot' })),
+    );
+
+    const resource = store.getResourceLoading(subject);
+    expect(resource.error).toBeUndefined();
+    expect(resource.loading).toBe(false);
+    expect(resource.get(name)).toBe('Late');
+    expect(notified).toHaveBeenCalled();
+    client.close();
+  });
+
+  it('keeps a "not found" across a reconnect until it is asked again', async ({
+    expect,
+  }) => {
+    await LoroLoader.initializeLoro();
+    const { client, socket, store } = await connectedClient();
+    vi.spyOn(client, 'authenticate').mockResolvedValue(undefined);
+    vi.spyOn(store, 'getWebSocketForSubject').mockReturnValue(client);
+
+    const subject = 'atomic:not-synced-yet';
+    const read = store.getResource(subject);
+    await vi.waitFor(() =>
+      expect(framesWithTag(socket, Tag.GET)).toHaveLength(1),
+    );
+    socket.receive(
+      encodeError(
+        requestIdOf(framesWithTag(socket, Tag.GET)[0]),
+        ErrorCode.UNKNOWN,
+        `Resource not found. DID Resource ${subject} not found locally`,
+      ),
+    );
+    expect((await read).error).toMatchObject({ type: ErrorType.NotFound });
+
+    // This pass repeats transport errors only; the app's page asks again.
+    store.refetchOfflineErroredResources();
+    await new Promise(resolve => setTimeout(resolve, 20));
+    expect(framesWithTag(socket, Tag.GET)).toHaveLength(1);
+
+    const again = store.fetchResourceFromServer(subject);
+    expect(store.getResourceLoading(subject).loading).toBe(false);
+    await vi.waitFor(() =>
+      expect(framesWithTag(socket, Tag.GET)).toHaveLength(2),
+    );
+    const doc = new LoroLoader.Loro.LoroDoc();
+    const name = 'https://atomicdata.dev/properties/name';
+    doc.getMap('properties').set(name, 'Synced');
+    doc.commit();
+    socket.receive(
+      updateFrame(
+        requestIdOf(framesWithTag(socket, Tag.GET)[1]),
+        subject,
+        doc.export({ mode: 'snapshot' }),
+      ),
+    );
+    await again;
+    expect(store.getResourceLoading(subject).error).toBeUndefined();
+    expect(store.getResourceLoading(subject).get(name)).toBe('Synced');
+    client.close();
+  });
+
   it('shows a refusal that arrives after the GET timed out', async ({
     expect,
   }) => {

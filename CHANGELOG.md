@@ -8,6 +8,7 @@ See [STATUS.md](server/STATUS.md) to learn more about which features will remain
 ## UNRELEASED
 
 - The sidebar has one kind of row: your documents, Notifications, My tasks and the other sections share the same height, text and line icons, and a thin line separates them. Documents, folders and tables have line icons everywhere in the app. The native app has the same rows, icons and line. On a tablet or desktop its menu button (three lines) also closes the sidebar, instead of a separate button.
+- Pages and drives that cannot be opened yet try again by themselves, and a drive that is restored from Cloud Vault shows its progress. After signing in on a new device, your workspace is restored without asking. A drive that is still being fetched says so instead of looking empty. See the [browser changelog](browser/CHANGELOG.md).
 
 - The desktop and Android apps, and a self-hosted server's web app, let you sign in to your account with your email or with one button for every other way, **Sign in with atomic.place**. Both open your browser. See the [browser changelog](browser/CHANGELOG.md).
 
@@ -77,7 +78,7 @@ See [STATUS.md](server/STATUS.md) to learn more about which features will remain
 - A table or list that is opened in two places at the same moment for the first time shows all its rows in both. One of them could come up empty. Rows that arrive during a sync while a list is opened for the first time are no longer missed. When preparing a list fails or is cut off, it is done again the next time instead of staying empty.
 - Repeating tasks can count from the last time they were done, also in the phone app's My tasks, and a new task can repeat from the start. See the [browser changelog](browser/CHANGELOG.md).
 
-- Flutter app: after "Get started" a phone shows the menu with "Start here" marked, instead of opening that document at once. The home button is now a menu button (three lines): tap it to see the menu, tap it again to go back to the page you were on.
+- Flutter app: after "Get started" a phone shows the menu with "Start here" marked, instead of opening that document at once. The home button is now a menu button (three lines): tap it to see the menu, and on a phone tap it again to go back to the page you were on.
 - Profile changes reach paired devices on the personal drive even while another drive is open.
 - Flutter app and SDK: every edit and deletion you make offline stays with its drive and your account, and is only sent to the server that keeps that drive. New drives are private to their creator by default. Existing access rules stay unchanged.
 - Flutter app and SDK: when you switch to another server, the drive you have open moves there: your new edits, the ones the old server refused, and what the new server still misses of the drive. Your other drives stay on their own server. The same happens when your atomic.place account says where your drive is kept. A server the app only found by itself never replaces one you picked. If the server you switch to does not have your drive, the Devices list says so.

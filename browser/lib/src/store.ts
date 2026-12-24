@@ -6533,6 +6533,8 @@ export class Store {
             normalizedSubject,
             fetch,
             opts.setLoading ||
+              // Asked of another host than the read it would join.
+              (opts.fromProxy && !isEmbeddedVocabulary(subject)) ||
               // The socket can answer what a hanging request does not.
               // Without one there is only that request to wait for.
               (this._serverConnected &&
@@ -9958,7 +9960,8 @@ export class Store {
     }
 
     const update = this._commitLogUpdates.get(entry.id);
-    if (!update) return undefined;
+    // Before Loro loads there is no answer yet, so do not remember one.
+    if (!update || !LoroLoader.isLoaded()) return undefined;
     const summaries = this.diffCommitProperties(entry.subject, update);
     this._commitLogSummaries.set(entry.id, summaries);
 

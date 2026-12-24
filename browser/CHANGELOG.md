@@ -5,6 +5,11 @@ This changelog covers all five packages, as they are (for now) updated as a whol
 ## UNRELEASED
 
 - The sidebar has one kind of row: your documents, Notifications, My tasks and the other sections share the same height, text and line icons, and a thin line separates them. Documents, folders and tables have line icons everywhere in the app.
+- A page or drive that cannot be opened yet tries again by itself: once before it shows anything, then with growing pauses, and at once when the server connects. You no longer have to press Retry for something that was only late. These pages now look like the other loading screens, say in plain words what is going on, and keep the id, the raw error and "Report this error" under Technical details.
+- A drive that comes back from Cloud Vault shows its name and a progress bar instead of "Could not open" and an error.
+- After signing in on a device without your data, your workspace comes back from Cloud Vault by itself, with a progress bar and without the "Restore my workspace" button. You only choose when there are several backups and none of them is of the drive that should open. A slow download is no longer cut off after 45 seconds.
+- A drive whose items are still on their way no longer looks empty. The drive and the sidebar say that they are syncing, or waiting for the server when it does not answer, and the items appear as soon as it does. While a drive that already shows some items is being restored or synced for the first time, the sidebar says so under them.
+- `@tomic/react`: `useChildren` asks again when the server connects, if its list came back empty while there was no connection.
 
 - In the desktop and Android apps and on a self-hosted server, signing in to your account is an email field, or one button, **Sign in with atomic.place**, instead of a button for each option that all opened the browser. You choose a passkey, Google or another way there. Both also work for a new account. **Sign in with secret** stays inside the app.
 

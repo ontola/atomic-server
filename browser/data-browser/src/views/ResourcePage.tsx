@@ -21,13 +21,14 @@ import { useSettings } from '../helpers/AppSettings';
 import { addRecentResource } from '../helpers/recentResources';
 import { isDrivePlaceholder } from '../components/Drives/useDrivePresentation';
 
-import { ContainerNarrow } from '../components/Containers';
 import Collection from '../views/CollectionPage';
 import EndpointPage from './EndpointPage';
 import DrivePage from './Drive/DrivePage';
 import InvitePage from './InvitePage';
 import { DocumentPage } from './DocumentPage';
 import ErrorPage, { ErrorBoundary } from './ErrorPage';
+import { ResourceNotice } from './ResourceNotice';
+import { Subtitle } from './getting-started/chrome';
 import { ClassPage } from './ClassPage';
 import { FilePage } from './File/FilePage';
 import AgentPage from './AgentPage';
@@ -229,14 +230,12 @@ function ResourceContent({
 
   if (resourceLoading && loadingExceeded) {
     return (
-      <ContainerNarrow>
-        <h2>Still loading…</h2>
-        <p>
-          The resource at <code>{subject}</code> hasn't loaded after 15 seconds.
-          It may not exist, or the server may be unreachable.
-        </p>
-        <p>Check the browser console for details, or try navigating back.</p>
-      </ContainerNarrow>
+      <ResourceNotice busy title='Still loading…' subject={subject}>
+        <Subtitle>
+          This page has not loaded after 15 seconds. It may not exist, or the
+          server may be unreachable. It opens by itself once it arrives.
+        </Subtitle>
+      </ResourceNotice>
     );
   }
 
