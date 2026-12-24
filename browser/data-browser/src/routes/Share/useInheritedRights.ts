@@ -1,12 +1,29 @@
-import { type Resource, type Right, urls, RightType } from '@tomic/react';
+import {
+  APPEND_RIGHT,
+  core,
+  type Resource,
+  type Right,
+  type Store,
+  urls,
+  RightType,
+  useStore,
+} from '@tomic/react';
 import { useState, useEffect } from 'react';
 import type { MergedRight } from './useRights';
 
 export const useInheritedRights = (resource: Resource): MergedRight[] => {
+  const store = useStore();
   const [inheritedRights, setInheritedRights] = useState<MergedRight[]>([]);
 
   useEffect(() => {
-    resource.getRights().then(allRights => {
+    let cancelled = false;
+
+    Promise.all([
+      resource.getRights(),
+      inheritedAppend(store, resource).catch(() => []),
+    ]).then(([allRights, append]) => {
+      if (cancelled) return;
+
       const rights = allRights
         .filter(r => r.setIn !== resource.subject)
         // Make sure the public agent is always the top of the list
@@ -14,16 +31,45 @@ export const useInheritedRights = (resource: Resource): MergedRight[] => {
           return a.for === urls.instances.publicAgent ? -1 : 1;
         });
 
-      setInheritedRights(toMergedRights(rights));
+      setInheritedRights(toMergedRights(rights, append));
     });
-  }, [resource]);
+
+    return () => {
+      cancelled = true;
+    };
+  }, [resource, store]);
 
   return inheritedRights;
 };
 
-const buildKey = (right: Right) => `${right.for}::${right.setIn}`;
+type AppendRight = Pick<Right, 'for' | 'setIn'>;
 
-function toMergedRights(rights: Right[]): MergedRight[] {
+/** Who may add below a parent. `Resource.getRights` has read and write only. */
+async function inheritedAppend(
+  store: Store,
+  resource: Resource,
+): Promise<AppendRight[]> {
+  const rights: AppendRight[] = [];
+  const seen = new Set([resource.subject]);
+  let parent = resource.get(core.properties.parent) as string | undefined;
+
+  while (parent && !seen.has(parent)) {
+    seen.add(parent);
+    const ancestor = await store.getResource(parent);
+
+    for (const agent of ancestor.getSubjects(APPEND_RIGHT)) {
+      rights.push({ for: agent, setIn: ancestor.subject });
+    }
+
+    parent = ancestor.get(core.properties.parent) as string | undefined;
+  }
+
+  return rights;
+}
+
+const buildKey = (right: AppendRight) => `${right.for}::${right.setIn}`;
+
+function toMergedRights(rights: Right[], append: AppendRight[]): MergedRight[] {
   const rightsMap = new Map<string, MergedRight>();
 
   rights.forEach(right => {
@@ -40,6 +86,19 @@ function toMergedRights(rights: Right[]): MergedRight[] {
 
     rightsMap.set(key, existing);
   });
+
+  for (const right of append) {
+    const key = buildKey(right);
+
+    rightsMap.set(key, {
+      read: false,
+      write: false,
+      agentSubject: right.for,
+      setIn: right.setIn,
+      ...rightsMap.get(key),
+      append: true,
+    });
+  }
 
   return Array.from(rightsMap.values());
 }

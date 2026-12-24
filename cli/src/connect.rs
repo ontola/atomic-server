@@ -1,7 +1,7 @@
 //! `atomic-cli connect`: sign in with a key made on this machine instead of
 //! pasting your agent secret. It prints a link to the app, where you pick what
 //! the key may reach and whether it may edit, and waits for you to click
-//! Allow. You can revoke it later under Connected apps in account settings.
+//! Allow. You can revoke it later under Apps and keys in account settings.
 //!
 //! Same flow as `@tomic/mcp connect` and `connectAgentUrl` in `@tomic/lib`:
 //! the grant is the key being added to `read` (and `write`) on the shared
@@ -69,7 +69,7 @@ pub async fn connect(store: &atomic_lib::Store, opts: ConnectOpts) -> AtomicResu
     store.set_default_agent(agent.clone());
 
     // Only an agent may edit its own Agent resource, so this is the one place
-    // the name the person sees in Connected apps can be set.
+    // the name the person sees in Apps and keys can be set.
     if let Err(e) = publish_name(store, &subject, &opts.name).await {
         eprintln!("Could not publish this key's name ({e}); it will show as a key.");
     }

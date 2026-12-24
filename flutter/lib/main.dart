@@ -24,6 +24,7 @@ import 'atomic/bridge_peer_link_backend.dart';
 import 'atomic/sign_in_link.dart';
 import 'bootstrap.dart';
 import 'perf_seed.dart';
+import 'screens/device_data_removed_screen.dart';
 import 'screens/login_screen.dart';
 import 'screens/pair_screen.dart';
 import 'screens/store_recovery_screen.dart';
@@ -34,6 +35,7 @@ import 'package:atomic_sync_ui/atomic_sync_ui.dart'
 import 'theme.dart';
 import 'atomic/atomic_client.dart';
 import 'atomic/background_sync.dart';
+import 'atomic/device_data.dart';
 import 'atomic/get_started.dart';
 import 'atomic/peer_sync_host.dart';
 import 'atomic/session.dart';
@@ -83,6 +85,10 @@ void main() async {
   );
 }
 
+/// The data of this device was removed, but this process still has the old
+/// store open: the app has to be closed first.
+bool _removed = false;
+
 /// Reports how long this start takes, to a server that asks for it.
 void _timeTheStart() {
   final timings = StartupTimings.current = StartupTimings();
@@ -95,6 +101,10 @@ void _timeTheStart() {
 
 /// Open the store; the error as text, or null once it is open.
 Future<String?> _openDb(String path) async {
+  // Outside the try: a removal that fails is not a store that will not open.
+  // `bootstrap` catches it and shows the startup failure screen.
+  _removed = !await DeviceData.finishRemoval(path);
+  if (_removed) return null;
   try {
     final allowCompaction = !await BackgroundSync().compactsTheStore();
     final opening = Stopwatch()..start();
@@ -110,7 +120,10 @@ Future<String?> _openDb(String path) async {
 
 void _runAtomicApp() {
   Perf.mark('runApp');
-  runApp(AtomicApp(storeRecovery: AtomicClient.storeRecovery()));
+  runApp(AtomicApp(
+      storeRecovery: _removed ? null : AtomicClient.storeRecovery(),
+      removed: _removed));
+  if (_removed) return;
   // The saved session (secure storage: a few hundred ms the first time),
   // read once for the sign-in screen, which builds next. Not earlier: the
   // read competes with the start-up screen's first frame for the main thread.
@@ -126,7 +139,10 @@ Future<void> _shareDamagedStore(String path) async {
 }
 
 class AtomicApp extends StatefulWidget {
-  const AtomicApp({super.key, this.storeRecovery});
+  const AtomicApp({super.key, this.storeRecovery, this.removed = false});
+
+  /// The device's data was removed and the app must be closed.
+  final bool removed;
 
   /// Set when the local store was damaged and replaced at this start: the
   /// app says so before anything else.
@@ -139,6 +155,7 @@ class AtomicApp extends StatefulWidget {
 class _AtomicAppState extends State<AtomicApp> with WidgetsBindingObserver {
   final _loginKey = GlobalKey<LoginScreenState>();
   bool _loggedIn = false;
+  late bool _removed = widget.removed;
   final _watch = WatchTasks();
 
   /// What "Get started" just made: the app opens on its Welcome document.
@@ -488,6 +505,13 @@ class _AtomicAppState extends State<AtomicApp> with WidgetsBindingObserver {
     });
   }
 
+  /// The person removed this device's data: nothing of the app is left to show.
+  void _deviceDataRemoved() {
+    _navKey.currentState?.popUntil((route) => route.isFirst);
+    _removed = true;
+    _signedOut();
+  }
+
   void _themeChanged() {
     if (mounted) setState(() {});
   }
@@ -544,7 +568,9 @@ class _AtomicAppState extends State<AtomicApp> with WidgetsBindingObserver {
         ),
         ink: AppColors.dark.textPrimary,
       ),
-      home: _storeRecovery != null
+      home: _removed
+          ? const DeviceDataRemovedScreen()
+          : _storeRecovery != null
           ? StoreRecoveryScreen(
               notice: _storeRecovery!,
               onContinue: () => setState(() => _storeRecovery = null),
@@ -567,7 +593,9 @@ class _AtomicAppState extends State<AtomicApp> with WidgetsBindingObserver {
                           title: 'Welcome to Atomic'
                         ),
                   profile: (_) =>
-                      SyncScreen(onSignedInAsOther: _signedInAsOther),
+                      SyncScreen(
+                          onSignedInAsOther: _signedInAsOther,
+                          onDeviceDataRemoved: _deviceDataRemoved),
                   editProfile: editOwnProfile,
                   home: ChatsScreen(
                     api: const AtomicAssistantApi(),

@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:atomic_app/atomic/device_data.dart' show UnfinishedRemoval;
 import 'package:atomic_app/bootstrap.dart';
 import 'package:atomic_app/screens/startup_screen.dart';
 import 'package:atomic_app/theme.dart';
@@ -206,6 +207,25 @@ void main() {
     expect(started, 0);
     await tester.pumpWidget(shown.last);
     expect(find.text('The app could not open its local data'), findsOneWidget);
+  });
+
+  testWidgets('a removal that keeps failing says so and can be tried again',
+      (tester) async {
+    var fail = true;
+    await boot(tester, openDb: (_) async {
+      if (fail) throw const UnfinishedRemoval('file in use');
+      return null;
+    });
+    await tester.pumpWidget(shown.last);
+    expect(find.textContaining('not finished'), findsOneWidget);
+    expect(find.textContaining('Nothing was changed'), findsNothing);
+    expect(find.textContaining('file in use'), findsOneWidget);
+    expect(started, 0);
+
+    fail = false;
+    await tester.tap(find.byKey(const Key('startup-retry')));
+    await tester.pumpAndSettle();
+    expect(started, 1);
   });
 
   testWidgets('everything fine starts the app', (tester) async {

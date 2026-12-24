@@ -278,7 +278,7 @@
   {
     "@id": "https://atomicdata.dev/properties/grants",
     "https://atomicdata.dev/properties/datatype": "https://atomicdata.dev/datatypes/json",
-    "https://atomicdata.dev/properties/description": "The capabilities the installer approved for an Installation, as JSON.",
+    "https://atomicdata.dev/properties/description": "What was granted, as JSON. On an Installation: the capabilities the installer approved. On a person's private Drive: per app or key (its Agent), the places it was given access to, each with the server that holds it.",
     "https://atomicdata.dev/properties/isA": [
       "https://atomicdata.dev/classes/Property"
     ],

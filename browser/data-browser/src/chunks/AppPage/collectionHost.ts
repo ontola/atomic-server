@@ -1,4 +1,8 @@
 // @wc-ignore-file
+import {
+  optionOverrideOf,
+  readOptionOverrides,
+} from '@tomic/resource-ui/components/Tag/optionOverrides';
 import { termLabel } from '@tomic/resource-ui/helpers/termLabel';
 import {
   canonicalizeScheme,
@@ -271,13 +275,18 @@ export async function collectionRequest(
 
     const bound = [...new Set(Object.values(context.bindings))];
 
+    const overrides = readOptionOverrides(context.tableClass);
+
     const describe = async (subject: string) => {
       const tag = await store.getResource(subject);
+      const override = optionOverrideOf(overrides, subject);
 
       return {
         subject,
-        title: tag.error ? '' : tag.title,
-        color: tag.error ? undefined : tag.get(dataBrowser.properties.color),
+        title: override?.name ?? (tag.error ? '' : tag.title),
+        color:
+          override?.color ??
+          (tag.error ? undefined : tag.get(dataBrowser.properties.color)),
       };
     };
 
