@@ -7,6 +7,7 @@ See [STATUS.md](server/STATUS.md) to learn more about which features will remain
 
 ## UNRELEASED
 
+- Flutter app: the list of the + button has New task. It opens My tasks with the form for a new task.
 - Flutter app: the keyboard always comes up with search and goes away when you leave it, also when a web page had the keyboard before.
 - Flutter app: a link to a website in a page (and buttons such as "Read more" in the Share dialog) opens in your browser. It did nothing.
 - Flutter app: you can invite people to a drive that is on no server. The link opens in their browser, which connects to your device directly, so Atomic has to be open on it while they join. The Share dialog says so, and hides the usage limit, which only a server can enforce.

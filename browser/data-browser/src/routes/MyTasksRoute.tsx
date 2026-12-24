@@ -42,6 +42,8 @@ export const MyTasksRoute = createRoute({
       search.status === 'done' || search.status === 'all'
         ? search.status
         : undefined,
+    // The Flutter app's "New task" writes `new=true`.
+    new: search.new === true || search.new === 'true' || undefined,
   }),
   component: MyTasksPage,
   getParentRoute: () => appRoute,

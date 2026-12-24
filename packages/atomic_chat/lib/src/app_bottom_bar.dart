@@ -21,7 +21,7 @@ import 'search_keyboard.dart';
 import 'search_screen.dart';
 
 /// What the New button's list offers.
-enum NewChoice { aiChat, aiVoice, document, chatRoom, drive, other }
+enum NewChoice { task, aiChat, aiVoice, document, chatRoom, drive, other }
 
 /// The web app's full "New" page, in [drive] when given.
 String newResourcePath(String? drive) => drive == null || drive.isEmpty
@@ -264,6 +264,19 @@ class ShellActions {
     );
   }
 
+  /// My tasks with its form for a new task open: the same form, so the date,
+  /// the repeat and the drive it goes to work as they do there.
+  Future<void> newTask() {
+    final drive = shell.drive.value;
+    return shell.openNewPage((_) => ResourceView(
+        api: api,
+        drive: drive,
+        path: panelPagePath('my-tasks', drive, const {'new': 'true'}),
+        call: (method, args) => panelPageCall(api, method, args,
+            drive: drive,
+            drives: () => api.drives().catchError((_) => <DriveInfo>[]))));
+  }
+
   Future<void> newOther() async {
     final drive = await lastNewResourceDrive() ?? shell.drive.value;
     await shell.openNewPage((_) =>
@@ -292,6 +305,8 @@ class ShellActions {
 
   void newOf(BuildContext context, NewChoice choice) {
     switch (choice) {
+      case NewChoice.task:
+        newTask();
       case NewChoice.aiChat:
         newChat();
       case NewChoice.aiVoice:
@@ -364,8 +379,9 @@ class ShellActions {
       };
 }
 
-/// What New offers, the most used first.
+/// What New offers.
 const newItems = [
+  HoldFanItem('New task', NewChoice.task, icon: Icons.check_box_outlined),
   HoldFanItem('AI chat', NewChoice.aiChat, icon: Icons.chat_bubble_outline),
   HoldFanItem('AI voice', NewChoice.aiVoice, icon: Icons.mic_none),
   HoldFanItem('Document', NewChoice.document, icon: Icons.description_outlined),

@@ -89,6 +89,8 @@ const model = selectStatusModel(taskSchema.properties.status, [
 export interface TaskFilters {
   scope?: 'all';
   status?: 'done' | 'all';
+  /** Opens with the form for a new task. */
+  new?: true;
 }
 
 interface MyTasksListProps {
@@ -106,7 +108,7 @@ export function MyTasksList({
   const { drive } = useSettings();
   const all = filters.scope === 'all';
   const [week, setWeek] = useState(false);
-  const [creating, setCreating] = useState(false);
+  const [creating, setCreating] = useState(!!filters.new);
   const [adding, setAdding] = useState(false);
   const { defaultDue } = useQuickTaskSchedule(me);
   const trigger = useRef<HTMLButtonElement>(null);

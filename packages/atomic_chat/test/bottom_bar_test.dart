@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 
 import 'package:atomic_chat/atomic_chat.dart';
 import 'package:flutter/material.dart';
@@ -267,6 +268,7 @@ void main() {
       expect(find.byType(ChatScreen), findsNothing);
       final rows = [
         for (final t in [
+          'New task',
           'AI chat',
           'AI voice',
           'Document',
@@ -330,6 +332,7 @@ void main() {
       await tester.pumpAndSettle();
       final gesture = await _hold(tester, 'New');
       for (final t in [
+        'New task',
         'AI chat',
         'AI voice',
         'Document',
@@ -449,6 +452,19 @@ void main() {
       expect(find.text('Drive is read-only'), findsOneWidget);
       expect(find.text('New document'), findsOneWidget);
       expect(find.byType(ResourceView), findsNothing);
+    });
+
+    testWidgets('New task opens My tasks with its form, in the open drive',
+        (tester) async {
+      await tester.pumpWidget(_shell(_BarApi()));
+      await tester.pumpAndSettle();
+      await _pick(tester, await _hold(tester, 'New'), 'New task');
+      final view = tester.widget<ResourceView>(find.byType(ResourceView));
+      expect(view.path,
+          panelPagePath('my-tasks', 'did:ad:home', const {'new': 'true'}));
+      // What the page asks for the drive a new task goes to, the first one.
+      expect(jsonDecode(await view.call!('taskDrives', '[]')),
+          ['did:ad:home', 'did:ad:work']);
     });
 
     testWidgets('New chat room and New drive open the web forms',

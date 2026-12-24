@@ -36,6 +36,20 @@ String panelPagePath(String page, String drive,
       if (drive.isNotEmpty) 'drive': drive,
     }).toString();
 
+/// Answers the calls of such a page. `taskDrives` is what My tasks looks
+/// through on "all drives", the open one first: "New task" writes there.
+Future<String> panelPageCall(AssistantApi api, String method, String args,
+    {required String drive,
+    required Future<List<DriveInfo>> Function() drives}) async {
+  if (method != 'taskDrives') return api.embedCall(method, args);
+  final all = await drives();
+  return jsonEncode([
+    if (drive.isNotEmpty) drive,
+    for (final d in all)
+      if (d.subject.isNotEmpty && d.subject != drive) d.subject,
+  ]);
+}
+
 /// A resource as the web app draws it, without the web app around it: the
 /// bundled renderer (`assets/embed`) in a web view, reading from this device's
 /// store through a JavaScript channel. No server, no sign-in, no second copy of
