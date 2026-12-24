@@ -835,9 +835,8 @@ mod tests {
         let mut previous = get;
         for _ in 0..2 {
             // Each newly started drain gives the transport a local id of 1.
-            let (ack, id) = tokio::join!(
-                CommitTransport::post_commit(&mut transport, "{}"),
-                async {
+            let (ack, id) =
+                tokio::join!(CommitTransport::post_commit(&mut transport, "{}"), async {
                     let frame = peer.next().await.unwrap().unwrap().into_data();
                     let id = protocol::decode_commit(&frame[1..]).unwrap().request_id;
                     assert_ne!(id, previous);
@@ -846,8 +845,7 @@ mod tests {
                         peer.send(Message::Binary(reply.into())).await.unwrap();
                     }
                     id
-                }
-            );
+                });
             assert_eq!(ack.unwrap(), "current");
             previous = id;
         }
