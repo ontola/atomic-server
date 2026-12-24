@@ -145,6 +145,9 @@ class LiveCall extends ChangeNotifier {
   /// Null while the call is on.
   LiveEnd? get end => _end;
   bool get active => _begun && _end == null;
+
+  /// The voice service took the call: there was something to end.
+  bool get started => _started;
   bool get muted => _muted;
 
   /// Work it handed over goes on, also after the end.

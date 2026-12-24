@@ -26,9 +26,9 @@ final class LiveAudio: NSObject, FlutterStreamHandler {
   private var observers: [NSObjectProtocol] = []
   private var before: (AVAudioSession.Category, AVAudioSession.Mode, AVAudioSession.CategoryOptions)?
   private let speech = AVAudioFormat(
-    commonFormat: .pcmFormatFloat32, sampleRate: rate, channels: 1, interleaved: false)!
+    commonFormat: .pcmFormatFloat32, sampleRate: LiveAudio.rate, channels: 1, interleaved: false)!
   private let wire = AVAudioFormat(
-    commonFormat: .pcmFormatInt16, sampleRate: rate, channels: 1, interleaved: true)!
+    commonFormat: .pcmFormatInt16, sampleRate: LiveAudio.rate, channels: 1, interleaved: true)!
 
   init(messenger: FlutterBinaryMessenger) {
     methods = FlutterMethodChannel(name: "atomic_chat/live_audio", binaryMessenger: messenger)
@@ -139,7 +139,7 @@ final class LiveAudio: NSObject, FlutterStreamHandler {
       let mono = AVAudioFormat(
         commonFormat: .pcmFormatFloat32, sampleRate: heard.sampleRate, channels: 1,
         interleaved: false),
-      let converter = AVAudioConverter(from: mono, to: wire)
+      let converter = AVAudioConverter(from: mono, to: self.wire)
     else { throw NoInput() }
     let wire = self.wire
     var pending = Data()
