@@ -507,6 +507,29 @@ async fn what_the_first_checkpoint_after_a_rotation_lacks_is_sent_again() -> Ato
     Ok(())
 }
 
+/// The account has one vault per drive: a backup beside a shared vault would
+/// write to it with another key.
+#[tokio::test]
+async fn a_shared_vault_replaces_the_backup_of_the_drive() -> AtomicResult<()> {
+    use crate::host::vault_backup::{own_drives, set_backup_choice, BackupChoice};
+    let f = family("vault_client_backup").await?;
+    let drive = f.drive.to_string();
+    set_backup_choice(&f.a, &drive, BackupChoice::On)?;
+    let choice = async || -> AtomicResult<_> {
+        let own = own_drives(&f.a).await?;
+        Ok(own
+            .into_iter()
+            .find(|d| d.subject == drive)
+            .map(|d| d.choice))
+    };
+    assert_eq!(choice().await?, Some(BackupChoice::On));
+    f.pair().await?;
+    assert_eq!(choice().await?, Some(BackupChoice::Off));
+    unlink(&f.a, &f.drive)?;
+    assert_eq!(choice().await?, Some(BackupChoice::On));
+    Ok(())
+}
+
 #[tokio::test]
 async fn an_unlink_during_a_pass_stays() -> AtomicResult<()> {
     let f = family("vault_client_unlink").await?;
