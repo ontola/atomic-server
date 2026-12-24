@@ -18,6 +18,8 @@ This changelog covers all five packages, as they are (for now) updated as a whol
 - Cloud Vault keeps the choice to back up that was made in v0.41.5 and v0.41.6 on self-hosted sites. One document that was moved from another drive no longer stops a rollback to a snapshot; it stays as it is.
 - The drive menu and Sync settings distinguish local storage, server hosting, paired devices and confirmed Cloud Vault uploads. Backup scheduling follows the drive that changed, even when another drive is open.
 
+- Checkboxes look the same everywhere, also in the Flutter app and on the watch: round and green for completing a task, square and blue for everything else.
+
 - The search page says so when matches may be missing, because very many items contain the words you put in quotes or left out, and suggests adding a word. `@tomic/react`: `useServerSearch` returns `incomplete`; `@tomic/lib`: `Store.search` has an `onIncomplete` callback.
 
 - The tasks in Get started open what they are about in one click: Register with email opens the register dialog, Invite someone the Share dialog, and Make a table, Make a form and Send a message their own dialog or page. They used to point at a button to click next. Registering now comes before inviting.

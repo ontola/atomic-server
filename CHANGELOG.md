@@ -15,6 +15,8 @@ See [STATUS.md](server/STATUS.md) to learn more about which features will remain
 - Two of your own devices keep all your drives up to date with each other, not only the drive they were connected for. Someone else's device still only gets what it may read. Devices paired with an older version keep syncing by themselves.
 - A server that works with its own agent keeps its active drive after an upgrade.
 
+- Checkboxes look the same everywhere, also in the Flutter app and on the watch: round and green for completing a task, square and blue for everything else.
+
 - Search reports when matches may be missing, because very many documents contain the words in quotes or left out: `/search` sets `search-incomplete` on its answer, only when `parents` is given and you may read all of them.
 
 - The tasks in Get started open what they are about in one click: Register with email opens the register dialog, Invite someone the Share dialog, and Make a table, Make a form and Send a message their own dialog or page. They used to point at a button to click next. Registering now comes before inviting.

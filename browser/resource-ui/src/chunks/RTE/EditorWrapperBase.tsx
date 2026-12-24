@@ -1,5 +1,6 @@
 import { resourceTheme } from '../../theme.js';
 import { styled } from 'styled-components';
+import { checkboxStyles } from '@tomic/ui/components/forms/Checkbox';
 
 export const EditorWrapperBase = styled.div<{ hideEditor: boolean }>`
   position: relative;
@@ -137,7 +138,11 @@ export const EditorWrapperBase = styled.div<{ hideEditor: boolean }>`
         display: flex;
 
         > label {
+          /* As tall as the first line of text. */
+          display: flex;
+          align-items: center;
           flex: 0 0 auto;
+          height: 1lh;
           margin-right: 0.5rem;
           user-select: none;
         }
@@ -148,8 +153,12 @@ export const EditorWrapperBase = styled.div<{ hideEditor: boolean }>`
       }
 
       input[type='checkbox'] {
-        cursor: pointer;
-        accent-color: ${p => resourceTheme(p.theme).colors.success};
+        ${checkboxStyles(true)}
+      }
+
+      /* No hover or press where the item can't be checked. */
+      &:is([contenteditable='false'] *) input[type='checkbox'] {
+        pointer-events: none;
       }
 
       ul[data-type='taskList'] {

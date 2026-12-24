@@ -514,7 +514,7 @@ function MyTaskRow({
   // Stamped on every row the drive holds; the parent chain is not loaded.
   const [stamp] = useString(resource, TASK_DRIVE);
   const driveSubject = stamp || assignedDrive;
-  const { toggle, saving, notice } = useTaskCompletion(
+  const { toggle, notice } = useTaskCompletion(
     resource,
     done,
     canWrite,
@@ -556,7 +556,7 @@ function MyTaskRow({
       subject={subject}
       model={model}
       numberProp={undefined}
-      readOnly={!canWrite || saving}
+      readOnly={!canWrite}
       onToggleClosed={(_, value) => toggle(value)}
       taskDone={done}
       completing={completing}
