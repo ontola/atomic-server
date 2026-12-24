@@ -26,6 +26,7 @@ use crate::{
     agents::{Agent, ForAgent},
     errors::AtomicResult,
     storelike::Query,
+    sync::first_transfer,
     urls, Storelike, Value,
 };
 use std::{collections::BTreeMap, sync::LazyLock};
@@ -87,25 +88,11 @@ impl Db {
     /// `home` was handed to the device `node_id`, which did not have it. That
     /// the two are level later says nothing about the real one.
     pub fn private_drive_given_to(&self, home: &str, node_id: &str) -> AtomicResult<()> {
-        let key = unsynced_home_key(home);
-        let Some(given) = self.kv.get(Tree::PluginMeta, &key)? else {
-            return Ok(());
-        };
-        let given = String::from_utf8_lossy(&given);
-        if given.lines().any(|id| id == node_id) {
-            return Ok(());
-        }
-        let given = format!("{given}\n{node_id}");
-        self.kv.insert(Tree::PluginMeta, &key, given.as_bytes())
+        first_transfer::given_to(self, &unsynced_home_key(home), node_id)
     }
 
     pub fn private_drive_was_given_to(&self, home: &str, node_id: &str) -> bool {
-        let given = self.kv.get(Tree::PluginMeta, &unsynced_home_key(home));
-        given.ok().flatten().is_some_and(|given| {
-            String::from_utf8_lossy(&given)
-                .lines()
-                .any(|id| id == node_id)
-        })
+        first_transfer::was_given_to(self, &unsynced_home_key(home), node_id)
     }
 
     /// A sync of `home` with another device completed, or its agent was made

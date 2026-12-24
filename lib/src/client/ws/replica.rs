@@ -72,9 +72,13 @@ impl ServerReplica {
             if let Some(run) = runs.remove(&key) {
                 run.done();
             }
-            if let Err(e) = first_transfer::completed(store, drive) {
-                tracing::warn!("[ws_sync] {drive}: {e}");
-            }
+        }
+    }
+
+    /// The server, which holds `drive`, sent all it has of it.
+    fn arrived(store: &Db, drive: &str) {
+        if let Err(e) = first_transfer::completed(store, drive, "", true) {
+            tracing::warn!("[ws_sync] {drive}: {e}");
         }
     }
 
@@ -123,13 +127,17 @@ impl ServerReplica {
                     }
                 }
                 self.progress(store, &drive, entries.len(), last);
+                if last {
+                    Self::arrived(store, &drive);
+                }
             }
             WsMessage::SyncDiff {
                 drive,
+                pull,
                 push,
                 remove,
                 remove_commits,
-                ..
+                pull_from,
             } => {
                 // A catch-up is download only. Local edits leave via the
                 // signed outbox, even if the server asks for a raw push.
@@ -137,10 +145,19 @@ impl ServerReplica {
                     ws_apply::apply_server_removals(store, drive, remove, &remove_commits).await;
                 }
                 self.expecting(store, &drive, push.len());
+                // Nothing to send can also mean that the server lacks the drive.
+                let key = Subject::from_raw(&drive, store.get_base_domain().as_deref()).pure_id();
+                let is_drive = |s: &str| Subject::from(s).pure_id() == key;
+                if push.is_empty()
+                    && !first_transfer::sender_lacks_drive(is_drive, &pull, &push, &pull_from)
+                {
+                    Self::arrived(store, &drive);
+                }
             }
             WsMessage::SyncOk { drive } => {
                 self.take(store, &drive);
                 self.progress(store, &drive, 0, true);
+                Self::arrived(store, &drive);
             }
             WsMessage::Destroy { subject } => {
                 ws_apply::apply_destroy(store, &subject).await?;
@@ -228,6 +245,28 @@ mod tests {
         assert!(!db.has_resource_locally(&child));
         assert!(tombstones::destroy_envelope(&db, &child).is_some());
         assert_eq!(replica.take(&db, &drive), None);
+    }
+
+    /// A drive that arrived halfway is only finished by a server that has it.
+    #[tokio::test]
+    async fn a_server_without_the_drive_does_not_finish_its_first_transfer() {
+        let db = Db::init_temp("ws_half_drive").await.unwrap();
+        let (_, drive) = db.setup("Alice").await.unwrap();
+        first_transfer::started(&db, &drive).unwrap();
+        let replica = ServerReplica::default();
+        let answer = |pull_from: HashMap<String, HashMap<String, i32>>| WsMessage::SyncDiff {
+            drive: drive.clone(),
+            pull: vec![drive.clone()],
+            push: vec![],
+            remove: vec![],
+            remove_commits: HashMap::new(),
+            pull_from,
+        };
+        replica.apply(&db, answer(HashMap::new())).await.unwrap();
+        assert!(first_transfer::is_unfinished(&db, &drive));
+        let has_some = HashMap::from([(drive.clone(), HashMap::from([("1".to_string(), 3)]))]);
+        replica.apply(&db, answer(has_some)).await.unwrap();
+        assert!(!first_transfer::is_unfinished(&db, &drive));
     }
 
     #[tokio::test]

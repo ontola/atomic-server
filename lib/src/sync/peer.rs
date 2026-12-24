@@ -2748,7 +2748,7 @@ async fn dial_and_sync(
     let mut not_taken: Vec<drive_sync::Change> = Vec::new();
     // Whether the peer lacks the drive's own resource.
     let mut drive_not_at_peer = false;
-    let is_drive = |subject: &String| same_drive(store, subject, drive);
+    let is_drive = |subject: &str| same_drive(store, subject, drive);
     let drive_subjects = super::engine::collect_drive_subjects(store, &drive_subject).await;
     let vvs = super::engine::build_drive_vvs(store, &drive_subjects);
     let sparse = peer_caps
@@ -2908,12 +2908,12 @@ async fn dial_and_sync(
                         diff.remove.len()
                     );
                     progress.expect(diff.push.len());
-                    drive_not_at_peer = !diff.push.iter().any(is_drive)
-                        && diff.pull.iter().any(is_drive)
-                        && !diff
-                            .pull_from
-                            .iter()
-                            .any(|(subject, vv)| is_drive(subject) && !vv.is_empty());
+                    drive_not_at_peer = super::first_transfer::sender_lacks_drive(
+                        is_drive,
+                        &diff.pull,
+                        &diff.push,
+                        &diff.pull_from,
+                    );
                     for subject in &diff.remove {
                         // Dial side: a remove targeting THE drive we dialed
                         // this peer for is honored when the peer is paired for
@@ -3225,7 +3225,7 @@ async fn dial_and_sync(
 
     if let Some(progress) = progress {
         progress.done();
-        super::first_transfer::completed(store, drive)?;
+        super::first_transfer::completed(store, drive, &remote_key, !drive_not_at_peer)?;
         if let Ok(home) = store.private_drive_subject() {
             if same_drive(store, &home, drive) {
                 if drive_not_at_peer {

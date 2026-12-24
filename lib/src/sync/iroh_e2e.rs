@@ -2168,6 +2168,23 @@ async fn e2e_a_first_transfer_that_was_cut_off_is_finished() {
     assert!(!first_transfer::is_unfinished(&link.db_bob, &drive));
 }
 
+/// Half a drive arrived on Bob's phone. A device without that drive takes the
+/// half, but it can't finish the transfer, also not once the two are level.
+#[tokio::test]
+async fn e2e_a_device_without_the_drive_does_not_finish_its_first_transfer() {
+    use crate::sync::first_transfer;
+    let link = dialed_link("half_given").await;
+    let drive = link.db_bob.create_drive("Half").await.unwrap();
+    link.db_node.set_default_agent(link.bob.clone());
+    first_transfer::started(&link.db_bob, &drive).unwrap();
+
+    link.dial_automatically(&drive).await;
+    assert!(link.db_node.has_resource_locally(&drive));
+    assert!(first_transfer::is_unfinished(&link.db_bob, &drive));
+    assert!(link.dial_automatically(&drive).await.in_sync);
+    assert!(first_transfer::is_unfinished(&link.db_bob, &drive));
+}
+
 /// Bob's phone made his private drive itself. A device that did not have one
 /// either says nothing about the real one, also once the two are level.
 #[tokio::test]
