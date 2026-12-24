@@ -18012,10 +18012,6 @@ msgid "It has no cards."
 msgstr "It has no cards."
 
 #: ../table-page/src/TablePage/DeleteOptionDialog.tsx
-msgid "The label itself is deleted too."
-msgstr "The label itself is deleted too."
-
-#: ../table-page/src/TablePage/DeleteOptionDialog.tsx
 msgid "Are you sure you want to delete <0/>?"
 msgstr "Are you sure you want to delete <0/>?"
 

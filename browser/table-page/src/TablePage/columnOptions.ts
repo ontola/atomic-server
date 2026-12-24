@@ -154,7 +154,7 @@ const optionsOf = (row: Resource, property: string): string[] =>
   [row.get(property) ?? []].flat() as string[];
 
 /** Every row that has the option, also the ones a filter hides. */
-async function rowsWithOption(
+export async function rowsWithOption(
   store: Store,
   { table, property, option }: OptionTarget,
 ): Promise<Resource[]> {
@@ -173,41 +173,10 @@ async function rowsWithOption(
   return found;
 }
 
-/** Whether the tag goes too: it is the user's own and no other class has it. */
-async function deletesTag(
-  store: Store,
-  { tableClass, option }: OptionTarget,
-): Promise<boolean> {
-  const usedElsewhere = store.clientSideQuery(
-    resource =>
-      resource.subject !== tableClass.subject &&
-      resource.hasClasses(core.classes.class) &&
-      JSON.stringify(resource.get(core.properties.constraints) ?? '').includes(
-        JSON.stringify(option),
-      ),
-  );
-
-  return (
-    usedElsewhere.length === 0 &&
-    isOwnTerm(store, await store.getResource(option))
-  );
-}
-
-/** What {@link deleteColumnOption} would do, to say so before it happens. */
-export async function previewOptionDeletion(
-  store: Store,
-  target: OptionTarget,
-): Promise<{ rows: number; tagDeleted: boolean }> {
-  return {
-    rows: (await rowsWithOption(store, target)).length,
-    tagDeleted: await deletesTag(store, target),
-  };
-}
-
 /**
- * Takes an option out of a column. Rows that have it are cleared first and the
- * tag itself goes last, so a failure halfway never leaves a row pointing at
- * something that is gone: at worst the column stays, to be deleted again.
+ * Takes an option out of a column. Rows that have it are cleared first, so a
+ * failure halfway leaves the column in place, to be deleted again. The tag
+ * itself is kept: another table may use it, also one that is not loaded here.
  */
 export async function deleteColumnOption(
   store: Store,
@@ -238,13 +207,6 @@ export async function deleteColumnOption(
 
   await clearTaskRole(table, property, option);
 
-  // Asked before the tag leaves the list, while everything is still loaded.
-  const tagDeleted = await deletesTag(store, target);
-
   await editColumnOptions(store, tableClass, property, without);
   await updateOptionOverride(tableClass, option, undefined);
-
-  if (tagDeleted) {
-    await (await store.getResource(option)).destroy();
-  }
 }

@@ -17997,10 +17997,6 @@ msgid "It has no cards."
 msgstr "Tidak ada kartu di dalamnya."
 
 #: ../table-page/src/TablePage/DeleteOptionDialog.tsx
-msgid "The label itself is deleted too."
-msgstr "Labelnya sendiri juga dihapus."
-
-#: ../table-page/src/TablePage/DeleteOptionDialog.tsx
 msgid "Are you sure you want to delete <0/>?"
 msgstr "Yakin ingin menghapus <0/>?"
 

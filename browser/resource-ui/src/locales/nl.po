@@ -18012,10 +18012,6 @@ msgid "It has no cards."
 msgstr "Er staan geen kaarten in."
 
 #: ../table-page/src/TablePage/DeleteOptionDialog.tsx
-msgid "The label itself is deleted too."
-msgstr "Het label zelf wordt ook verwijderd."
-
-#: ../table-page/src/TablePage/DeleteOptionDialog.tsx
 msgid "Are you sure you want to delete <0/>?"
 msgstr "Weet je zeker dat je <0/> wilt verwijderen?"
 

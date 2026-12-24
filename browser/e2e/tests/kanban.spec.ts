@@ -540,10 +540,12 @@ test.describe('kanban', () => {
     });
     expect(await names()).toEqual(['waiting', ...initial]);
 
+    const tag = await waiting
+      .getByTestId('kanban-column-body')
+      .getAttribute('data-kanban-column-id');
     await pick(waiting, 'Delete column');
     const dialog = page.getByRole('dialog');
     await expect(dialog).toContainText('It has 1 card.');
-    await expect(dialog).toContainText('The label itself is deleted too.');
     await dialog.getByRole('button', { name: 'Delete' }).click();
     await expect(
       cardIn(column(page, 'No status'), 'Order new screens'),
@@ -556,6 +558,13 @@ test.describe('kanban', () => {
     await expect(
       cardIn(column(page, 'No status'), 'Order new screens'),
     ).toBeVisible({ timeout: 30_000 });
+    // Another table may use the label, so it outlives the column.
+    expect(
+      await page.evaluate(
+        async subject => (await window.store.getResource(subject!)).title,
+        tag,
+      ),
+    ).toBe('Waiting');
   });
 
   test('clicking a card opens it in the expanded modal (not full-screen)', async ({
