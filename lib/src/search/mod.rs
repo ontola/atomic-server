@@ -51,6 +51,10 @@ const BM25_B: f32 = 0.75;
 /// still length-normalizes. Good enough that we don't need a `SearchMeta` tree.
 const AVGDL: f32 = 32.0;
 const DEFAULT_LIMIT: u32 = 30;
+/// Stored texts one query reads to check words in a row. A read decodes the
+/// whole document, about 0.8 ms at 1650 words, so this many take a quarter of
+/// a second (`bench_words_in_a_row_in_document_bodies`).
+const MAX_PHRASE_READS: usize = 300;
 const MAX_PARENT_WALK: usize = crate::hierarchy::MAX_PARENT_DEPTH;
 /// Generate the full 1-edit neighborhood (and prefix-scan it) up to this
 /// token length. Longer tokens use trigrams + verify.
@@ -473,11 +477,17 @@ pub fn query_timed(
         .collect();
 
     let mut excluded: HashSet<DocId> = HashSet::new();
-    let mut excluded_phrases: Vec<Vec<String>> = Vec::new();
+    let mut phrases = PhraseCheck {
+        store,
+        excluded: Vec::new(),
+        reads_left: MAX_PHRASE_READS,
+    };
     for words in none {
-        match words.as_slice() {
-            [word] => excluded.extend(docs_with_word(store, word)?),
-            _ => excluded_phrases.push(words),
+        let docs = docs_with_words(store, &words)?;
+        if words.len() == 1 {
+            excluded.extend(docs);
+        } else {
+            phrases.excluded.push((words, docs));
         }
     }
 
@@ -485,13 +495,10 @@ pub fn query_timed(
         let Some(mut allowed) = filter_set else {
             return Ok((Vec::new(), timings));
         };
-        allowed.retain(|subject| {
-            !excluded.contains(&doc_id(subject))
-                && (excluded_phrases.is_empty()
-                    || !StoredText::read(store, subject).has_any(&excluded_phrases))
-        });
+        allowed.retain(|subject| !excluded.contains(&doc_id(subject)));
+        let trashed = opts.include_trashed;
         return Ok((
-            filter_only_hits(store, allowed, &parents, limit, opts.include_trashed)?,
+            filter_only_hits(store, allowed, &parents, limit, trashed, phrases)?,
             timings,
         ));
     }
@@ -542,26 +549,14 @@ pub fn query_timed(
             .unwrap_or(std::cmp::Ordering::Equal)
             .then_with(|| a.1.cmp(b.1))
     });
-    // The index has no word positions, so words in a row are looked up in the
-    // text itself: best first, and only until there are enough hits.
-    let mut texts: HashMap<DocId, StoredText> = HashMap::new();
     let mut taken: HashSet<DocId> = HashSet::new();
     let mut hits: Vec<SearchHit> = Vec::new();
     for (score, subject, alternative, id) in scored {
         if hits.len() >= limit {
             break;
         }
-        if taken.contains(&id) {
+        if taken.contains(&id) || !phrases.allow(id, subject, &any_of[alternative].exact) {
             continue;
-        }
-        let in_a_row = || any_of[alternative].exact.iter().filter(|e| e.len() > 1);
-        if !excluded_phrases.is_empty() || in_a_row().next().is_some() {
-            let text = texts
-                .entry(id)
-                .or_insert_with(|| StoredText::read(store, subject));
-            if text.has_any(&excluded_phrases) || !in_a_row().all(|words| text.has(words)) {
-                continue;
-            }
         }
         taken.insert(id);
         hits.push(SearchHit {
@@ -607,26 +602,66 @@ fn score_words(
         per_token.push(score_token(store, token, n_docs, fields, candidates)?);
     }
     // Quoted words count only as they are spelled.
-    for word in words.exact.iter().flatten() {
-        let spelled = docs_with_word(store, word)?;
+    for phrase in &words.exact {
+        let spelled = docs_with_words(store, phrase)?;
         per_token[0].retain(|id, _| spelled.contains(id));
     }
     Ok(per_token)
 }
 
-/// The documents with exactly `word`, in any field.
-fn docs_with_word(store: &Db, word: &str) -> AtomicResult<HashSet<DocId>> {
-    let mut ids = HashSet::new();
+/// The documents with exactly these `words`, all in the same field.
+fn docs_with_words(store: &Db, words: &[String]) -> AtomicResult<HashSet<DocId>> {
+    let mut found = HashSet::new();
     for field in Field::ALL {
-        for pair in store
-            .kv
-            .scan_prefix(Tree::SearchPostings, &posting_prefix(field, word))
-        {
-            let (key, _) = pair?;
-            ids.extend(posting_from_key(&key, field).map(|(_, id)| id));
+        let mut in_field: Option<HashSet<DocId>> = None;
+        for word in words {
+            let mut ids = HashSet::new();
+            for pair in store
+                .kv
+                .scan_prefix(Tree::SearchPostings, &posting_prefix(field, word))
+            {
+                let (key, _) = pair?;
+                ids.extend(posting_from_key(&key, field).map(|(_, id)| id));
+            }
+            if let Some(so_far) = &in_field {
+                ids.retain(|id| so_far.contains(id));
+            }
+            in_field = Some(ids);
         }
+        found.extend(in_field.unwrap_or_default());
     }
-    Ok(ids)
+    Ok(found)
+}
+
+/// The index has no word positions, so words in a row are looked up in the
+/// text itself, for as many documents as one query may read.
+struct PhraseCheck<'a> {
+    store: &'a Db,
+    /// Words left out, with the documents that may have them in a row.
+    excluded: Vec<(Vec<String>, HashSet<DocId>)>,
+    reads_left: usize,
+}
+
+impl PhraseCheck<'_> {
+    /// Whether the document has all `required` phrases and none of the
+    /// excluded ones. No when that takes a read and none are left.
+    fn allow(&mut self, id: DocId, subject: &str, required: &[Vec<String>]) -> bool {
+        let mut required = required.iter().filter(|words| words.len() > 1).peekable();
+        let mut excluded = self
+            .excluded
+            .iter()
+            .filter(|(_, docs)| docs.contains(&id))
+            .peekable();
+        if required.peek().is_none() && excluded.peek().is_none() {
+            return true;
+        }
+        if self.reads_left == 0 {
+            return false;
+        }
+        self.reads_left -= 1;
+        let text = StoredText::read(self.store, subject);
+        required.all(|words| text.has(words)) && !excluded.any(|(words, _)| text.has(words))
+    }
 }
 
 /// Give a resource read from its stored row what [`body_text`] reads: a
@@ -654,10 +689,6 @@ impl StoredText {
         self.0
             .iter()
             .any(|field| field.windows(words.len()).any(|w| w == words))
-    }
-
-    fn has_any(&self, phrases: &[Vec<String>]) -> bool {
-        phrases.iter().any(|words| self.has(words))
     }
 }
 
@@ -887,6 +918,7 @@ fn filter_only_hits(
     parents: &[String],
     limit: usize,
     include_trashed: bool,
+    mut phrases: PhraseCheck,
 ) -> AtomicResult<Vec<SearchHit>> {
     let mut doc_cache: HashMap<DocId, SearchDoc> = HashMap::new();
     let scope_ids: HashSet<DocId> = parents.iter().map(|p| doc_id(p)).collect();
@@ -935,6 +967,9 @@ fn filter_only_hits(
                 continue;
             }
         }
+        if !ranked && !phrases.allow(doc_id(&subject), &subject, &[]) {
+            continue;
+        }
         found.push((rank, subject));
         if !ranked && found.len() >= limit {
             break;
@@ -944,6 +979,8 @@ fn filter_only_hits(
     found.sort_by_key(|(rank, _)| *rank);
     Ok(found
         .into_iter()
+        // Several parents: only now is it known which come first.
+        .filter(|(_, subject)| !ranked || phrases.allow(doc_id(subject), subject, &[]))
         .take(limit)
         .map(|(_, subject)| SearchHit {
             subject: Subject::from(subject),

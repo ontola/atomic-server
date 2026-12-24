@@ -9,6 +9,8 @@ All words in the query must match. Someone who searches can also type:
 - `-draft` or `-"old version"` to leave something out
 - `budget OR costs` when one of them is enough
 
+Quoted words that occur in very many documents may not turn up every match, because only the best few hundred candidates are checked. Adding another word helps.
+
 Here we build a component that renders a search input and shows a list of results as you type.
 
 ```jsx

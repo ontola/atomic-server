@@ -72,8 +72,10 @@ Fuzzy:
 Query syntax (`lib/src/search/syntax.rs`): `"words in a row"`, `-word`,
 `-"some words"` and `OR` between alternatives. Quoted and left-out words match
 as spelled, without typos or prefixes. The index stores no word positions:
-words in a row are checked in the stored text of the hits, best first, until
-there are enough. An unclosed quote is ignored, so typing one is harmless.
+words in a row are checked in the stored text, best hits first, until there are
+enough. Only documents with all those words in one field are read, and at most
+`MAX_PHRASE_READS` per query; past that, a document that needs a read is not
+returned. An unclosed quote is ignored, so typing one is harmless.
 
 Not in this engine: distance 2, stemming, phrase positions, brackets, Lucene
 query language. Table `contains` still planned via this index.
