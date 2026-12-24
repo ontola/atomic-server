@@ -16,6 +16,7 @@ import 'app_shell.dart';
 import 'assistant_api.dart';
 import 'resource_row.dart';
 import 'row_leading.dart';
+import 'search_keyboard.dart';
 import 'native_views.dart';
 import 'list_and_field.dart';
 import 'new_document_sheet.dart';
@@ -467,7 +468,18 @@ class _SearchScreenState extends State<SearchScreen> {
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted && !_focus.hasFocus) _focus.requestFocus();
     });
+    FocusManager.instance.addListener(_keepKeyboard);
+    _keyboardCheck = Timer(const Duration(milliseconds: 400), () {
+      if (_wasCurrent) SearchKeyboard.ensureShown(_focus);
+    });
     if (widget.initialQuery.trim().isNotEmpty) _changed(widget.initialQuery);
+  }
+
+  /// Runs once the page has come in.
+  Timer? _keyboardCheck;
+
+  void _keepKeyboard() {
+    if (mounted && _wasCurrent) SearchKeyboard.keep(_focus);
   }
 
   /// The Search button while this search is the one shown: an empty field
@@ -483,20 +495,7 @@ class _SearchScreenState extends State<SearchScreen> {
     } else if (wasEmpty && _model.scope != null) {
       _clearScope();
     }
-    _showKeyboard();
-  }
-
-  /// Focus on the field and the keyboard up, also when the field kept the
-  /// focus but the keyboard was put away (Android's back).
-  void _showKeyboard() {
-    _focus.requestFocus();
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted && _focus.hasFocus) {
-        unawaited(SystemChannels.textInput
-            .invokeMethod<void>('TextInput.show')
-            .catchError((_) {}));
-      }
-    });
+    SearchKeyboard.show(_focus);
   }
 
   /// Whether this search's page was on top when last looked at.
@@ -505,9 +504,11 @@ class _SearchScreenState extends State<SearchScreen> {
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
-    // Back to the search (a page opened from it was closed): ready to type.
+    // Left (closed, or a page opened from it): the keyboard goes too. Back to
+    // it (that page was closed): ready to type.
     final current = ModalRoute.of(context)?.isCurrent ?? true;
-    if (current && !_wasCurrent) _showKeyboard();
+    if (current && !_wasCurrent) SearchKeyboard.show(_focus, again: true);
+    if (!current && _wasCurrent) SearchKeyboard.hide();
     _wasCurrent = current;
   }
 
@@ -741,6 +742,9 @@ class _SearchScreenState extends State<SearchScreen> {
   @override
   void dispose() {
     _shell?.searchReset.removeListener(_startOver);
+    FocusManager.instance.removeListener(_keepKeyboard);
+    _keyboardCheck?.cancel();
+    SearchKeyboard.hide();
     _model.dispose();
     _hintKind.dispose();
     _text.dispose();

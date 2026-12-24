@@ -17,6 +17,7 @@ import 'profile_avatar.dart';
 import 'new_document_sheet.dart';
 import 'resource_row.dart' show driveIcon;
 import 'resource_view.dart';
+import 'search_keyboard.dart';
 import 'search_screen.dart';
 
 /// What the New button's list offers.
@@ -315,6 +316,7 @@ class ShellActions {
   /// up ([ShellController.resetSearch]); a new one never has an old query.
   Future<void> search({String? scope, SearchKind of = SearchKind.any}) async {
     final kind = ShellPage.searchFor(scope: scope, kind: of);
+    if (shell.topKind != kind) SearchKeyboard.beforeOpen();
     if (shell.split) {
       // A card over the window; the sidebar and the page stay as they are.
       return showSearchPalette(shell: shell, api: api, scope: scope, kind: of);
