@@ -109,7 +109,6 @@ export const InstallationPage: React.FC<
   const [configEdited, setConfigEdited] = useState(false);
   const [formRevision, setFormRevision] = useState(0);
   const saveState = useSaveState(resource);
-  const [changing, setChanging] = useState(false);
   // The status shown until the server confirms a change: the new one is set
   // locally first, and a reload before the confirmation would show the old.
   const [savingFrom, setSavingFrom] = useState<InstallationStatus>();
@@ -133,6 +132,7 @@ export const InstallationPage: React.FC<
   const title = `${namespace ? `${namespace}/` : ''}${name ?? ''}`;
   const currentStatus = (status as InstallationStatus | undefined) ?? 'draft';
   const shownStatus = savingFrom ?? currentStatus;
+  const changing = savingFrom !== undefined;
   const declared = capabilitiesFromPermissions(permissions);
   const hasFullDriveAccess = declared.some(
     c => c.title === 'full-drive-access',
@@ -161,7 +161,6 @@ export const InstallationPage: React.FC<
   };
 
   const changeStatus = async (next: InstallationStatus) => {
-    setChanging(true);
     setSavingFrom(currentStatus);
 
     try {
@@ -171,7 +170,6 @@ export const InstallationPage: React.FC<
     } catch (err) {
       toast.error(err instanceof Error ? err.message : String(err));
     } finally {
-      setChanging(false);
       setSavingFrom(undefined);
     }
   };
@@ -272,7 +270,7 @@ export const InstallationPage: React.FC<
             <Row justify='flex-end' wrapItems>
               <StatusButton
                 status={currentStatus}
-                saving={savingFrom !== undefined}
+                saving={changing}
                 onChange={changeStatus}
               />
               {currentStatus !== 'revoked' && canUpload && (
