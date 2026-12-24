@@ -1,5 +1,9 @@
 import { expect, it } from 'vitest';
-import { inviteSignupUrl, resumeInviteUrl } from './inviteSignup';
+import {
+  inviteSignInUrl,
+  inviteSignupUrl,
+  resumeInviteUrl,
+} from './inviteSignup';
 import type { ManagedInfo } from './managedServer';
 
 it('sends managed invitees to email signup and preserves the opaque token', () => {
@@ -29,4 +33,7 @@ it('resumes at the local invite route, never an arbitrary destination', () => {
   expect(resumeInviteUrl('https://evil.example')).toBe(
     '/app/invite?token=https%3A%2F%2Fevil.example&accept=true',
   );
+});
+it('signs in with the invitation in hand, so the welcome flow returns to it', () => {
+  expect(inviteSignInUrl('a+b/=')).toBe('/app/welcome?invite=a%2Bb%2F%3D');
 });

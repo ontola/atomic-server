@@ -4,6 +4,10 @@ This changelog covers all five packages, as they are (for now) updated as a whol
 
 ## UNRELEASED
 
+- On a server without an account portal, "I already have an account" on an invite now asks you to sign in and then accepts the invite. It used to open account settings and drop the invite. (#3163)
+- Opening an invite you already accepted, for example on another device, opens and saves the drive it belongs to, also for an invite to a folder. Before, only an invite to a drive itself was opened, and the drive was not saved to your list. (#3162)
+- Someone who can read part of a drive but not the drive itself now sees the current version of those resources after a reload. The copy stored in the browser was never refreshed, because that drive gets no live updates. (#2995)
+
 - Switching drives updates the sidebar and open lists from the same selection. Collection queries in React now respect the option to include trashed items.
 - `@tomic/react`: `useCanWrite` rechecks when the write rights, parent or drive that it consulted change. It keeps its last answer during that recheck, never for another resource or agent. `useCollectionPage` returns no rows for a new query or page until they have loaded, instead of those of the previous one, and accepts `undefined` while a query loads. New: `useAllMembers`, with the same rule. `useCollection` also reloads when the agent or the current drive changes and follows `include_trashed`.
 - Opening an older document stops before editing it if a referenced block could not load. Editing controls follow the current agent’s write access.
