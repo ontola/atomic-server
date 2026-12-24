@@ -11,7 +11,7 @@ See [STATUS.md](server/STATUS.md) to learn more about which features will remain
 - The desktop app gets what your other devices backed up to Cloud Vault by itself, files included, like the browser already did for everything but files. "Merge latest backup" is gone from the menu there. An edit you make while a backup is being merged is no longer lost.
 - If you copy a browser profile or the desktop app's data to another computer, or put an old copy back, both keep their edits in Cloud Vault. Before, a backup from one could delete edits of the other from the vault. The first backup after this update reads the drive's backup once and adds what was missing.
 - Pages and drives that cannot be opened yet try again by themselves, and a drive that is restored from Cloud Vault shows its progress. After signing in on a new device, your workspace is restored without asking. A drive that is still being fetched says so instead of looking empty. See the [browser changelog](browser/CHANGELOG.md).
-- Restoring a drive from Cloud Vault is about three times faster. One damaged or unusable entry no longer stops the whole restore.
+- Reading in a drive from Cloud Vault, after the download, is about three times faster. One damaged or unusable entry no longer stops the whole restore.
 - A full backup that lacks something, because a document could not be read or another device's backup was not fetched yet, no longer makes Cloud Vault delete the older history that has it.
 - A drive is restored from Cloud Vault only once at a time, and opens before all its files are in. If something could not be restored, a message says so. See the [browser changelog](browser/CHANGELOG.md).
 
