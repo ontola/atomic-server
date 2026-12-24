@@ -1021,9 +1021,11 @@ export function GettingStartedFlow({
           store
             .ensurePrivateDrive()
             .then(() => undefined)
-            // The drive this sign-in opens is there and works.
+            // Without a link, the personal drive is the one that just opened:
+            // only the update of its list of drives failed, and the next
+            // sign-in does that again. With a link there may be none yet.
             .catch(cause => {
-              if (!current()) return;
+              if (!current() || !nextDrive) return;
               store.notifyError(
                 new Error('Could not prepare your personal drive.', { cause }),
               );

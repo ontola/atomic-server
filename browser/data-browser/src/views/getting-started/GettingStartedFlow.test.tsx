@@ -643,6 +643,14 @@ it('stays on the opened link when the personal drive cannot be written', async (
   );
 });
 
+it('reports no failure about the personal drive that just opened', async () => {
+  state.store.notifyError.mockClear();
+  state.store.ensurePrivateDrive.mockRejectedValueOnce(new Error('offline'));
+  await signInFromLink('?step=signin');
+  expect(state.navigate).toHaveBeenCalledOnce();
+  expect(state.store.notifyError).not.toHaveBeenCalled();
+});
+
 it('waits for the personal drive before listing what was brought along', async () => {
   state.prepareIdentitySwitch.mockResolvedValue('brought');
   const home = Promise.withResolvers<undefined>();

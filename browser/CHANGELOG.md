@@ -8,7 +8,7 @@ This changelog covers all five packages, as they are (for now) updated as a whol
 - After signing in, the drive opens before the personal drive is prepared, and signing in no longer saves the list of drives when nothing changed. A drive that arrived before a new local database had opened is stored in batches: 1 second instead of 12 for 300 resources.
 - Signing in on a link to a private resource opens the drive that resource lives in. The resource itself was taken for the drive, so the sidebar listed only what was inside it.
 - `@tomic/lib`: `Store.setClientDbIsNew` declares that the local database did not exist before this page load, `Store.serverAnswersFirst` says whether a read asks the server first, and `Store.revalidate` brings a resource that is already shown up to date. `Store.parseMetaTags` returns the subjects it added. A nested resource in an HTTP answer without its Loro history is no longer added to the store, and the `incomplete` mark of a partial copy no longer ends up in a resource's Loro document.
-- Signing in on a link to somebody else's drive no longer turns on a Cloud Vault backup of that drive, and a personal drive that cannot be made is reported on screen. A first visit falls back to the local database when the server does not answer within 5 seconds.
+- Signing in on a link to somebody else's drive no longer turns on a Cloud Vault backup of that drive, and it now reports a personal drive that cannot be made. A first visit falls back to the local database when the server does not answer within 5 seconds.
 
 ## [v0.42.2] - 2026-12-23
 
