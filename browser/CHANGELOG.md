@@ -4,6 +4,10 @@ This changelog covers all five packages, as they are (for now) updated as a whol
 
 ## UNRELEASED
 
+- The menu of a column on a board now does everything you expect of a column: give it another name, color or emoji, move it left or right, add a column next to it, and delete it. Deleting a column keeps its cards: they move to “No status”. On boards with the shared statuses (Todo, Doing, Blocked, Done) a new name or color applies to that table only, in every view of it. Todo, Doing and Done cannot be deleted there, because completing and timing a task use them.
+- “New tasks start here by default” in that menu is a choice with a check mark, instead of “Stop starting new tasks here”.
+- Deleting an option of a select column asks first, says how many rows have it, and clears it from those rows. Before, they kept pointing at a deleted option.
+
 - `@tomic/lib`: `queryLocalDb` asks the database that is attached now when the local database was replaced or detached while it was opening. It failed with a warning before, for instance right after creating a drive.
 - Repeating tasks can count from the last time they were done: choose **A week after the last time** (or a month, three months, a year) under Repeat. Water the plants on Sunday and the task is back next Sunday, not on Monday. A completed one shows when it returns, and its history the days between check-ins. Doing it early or late moves the next date, and you can log a time from before the task repeated. Existing tasks keep following the calendar. An older version of the app treats such a task as a calendar one.
 - `@tomic/lib`: `isResourceDone` takes `from: 'last'` for a task that repeats an interval after the last time, `routineProgress` and `currentRoutine` return `due`, and `dueAfter` and `routineEntries` are new.

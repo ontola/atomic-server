@@ -7,6 +7,8 @@ See [STATUS.md](server/STATUS.md) to learn more about which features will remain
 
 ## UNRELEASED
 
+- Columns on a board can be renamed, recolored, moved, added and deleted from their menu. The new `option-overrides` term lets a table show a shared status, such as Doing, under its own name and color. See the [browser changelog](browser/CHANGELOG.md).
+
 - atomicdata.dev no longer imports the syncables terms (`https://atomicdata.dev/syncables/v1/...`) from a copy built into the server at startup. A GitHub Action in ontola/atomic-plugins publishes them instead, add-only, so the server binary no longer carries them.
 
 - Repeating tasks can count from the last time they were done, also in the phone app's My tasks. See the [browser changelog](browser/CHANGELOG.md).

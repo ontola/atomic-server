@@ -11,6 +11,7 @@ import {
   type JSONValue,
   type Property,
 } from '@tomic/react';
+import type { OptionOverrides } from '@tomic/resource-ui/components/Tag/optionOverrides';
 import { useEffect, useMemo, useState } from 'react';
 import {
   useSettings,
@@ -64,6 +65,8 @@ export function useQuickFilter(
   collection: Collection,
   columns: QuickFilterSource[],
   query: string,
+  /** How this table shows its options, which is what people search for. */
+  overrides?: OptionOverrides,
 ): QuickFilterResult {
   const normalized = normalizeQuickFilter(query);
   const active = normalized !== '';
@@ -171,10 +174,11 @@ export function useQuickFilter(
           (resource.get(core.properties.name) ??
             resource.get(core.properties.shortname) ??
             resource.get(server.properties.filename)) as string | undefined,
+          overrides,
         );
       },
     }),
-    [contentLanguage, referenceResources],
+    [contentLanguage, referenceResources, overrides],
   );
 
   // What each row shows, rebuilt when a row, a column or a title changes — not
