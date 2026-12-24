@@ -11,7 +11,10 @@ export 'src/agent_secrets.dart'
 export 'src/atomic_flutter.dart' show AtomicFlutter, AtomicNode, AtomicParts;
 export 'src/log.dart' show AtomicLog;
 export 'src/app_streams.dart' show AppStreams;
+export 'src/shared_vault.dart' show SharedVault;
 export 'bridge/api/app_stream.dart' show AppStream;
+export 'bridge/api/shared_vault.dart'
+    show SharedVaultInfo, SharedVaultReport, VaultSession;
 export 'src/drives.dart' show Drives, DriveInfo, BridgeDrives, drivesFromBridge;
 export 'src/identity.dart' show Identity, Profile, SignIn, BridgeIdentity;
 export 'src/pairing.dart' show PairingCode;

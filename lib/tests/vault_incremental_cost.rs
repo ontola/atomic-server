@@ -72,7 +72,7 @@ async fn pass_with(
         summary.kind,
         summary.resources,
         summary.unchanged,
-        summary.sealed_bytes,
+        summary.sealed_bytes as usize,
     ))
 }
 

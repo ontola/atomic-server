@@ -44,12 +44,16 @@ fn take_frames() -> String {
     s
 }
 
-/// Writes the line every [`EVERY`] until the endpoint is gone.
-pub fn spawn(endpoint: iroh::Endpoint) {
+/// Writes the line every [`EVERY`] until the endpoint is gone. The task holds
+/// the endpoint, and with it its sockets: abort it when the endpoint closes.
+pub fn spawn(endpoint: iroh::Endpoint) -> tokio::task::JoinHandle<()> {
     tokio::spawn(async move {
         let mut last: BTreeMap<&'static str, u64> = BTreeMap::new();
         loop {
             tokio::time::sleep(EVERY).await;
+            if endpoint.is_closed() {
+                return;
+            }
             let m = endpoint.metrics();
             let ms = &m.magicsock;
             let nr = &m.net_report;
@@ -102,5 +106,5 @@ pub fn spawn(endpoint: iroh::Endpoint) {
                 take_frames(),
             );
         }
-    });
+    })
 }

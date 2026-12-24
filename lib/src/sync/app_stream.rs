@@ -169,7 +169,7 @@ pub async fn dial(
     channel: &str,
 ) -> AtomicResult<AppConnection> {
     let endpoint = super::peer::endpoint().ok_or("Iroh is not running on this device")?;
-    dial_using(endpoint, store, remote_node_id, drive, channel).await
+    dial_using(&endpoint, store, remote_node_id, drive, channel).await
 }
 
 /// [`dial`] from a given endpoint (tests, or a host with its own).

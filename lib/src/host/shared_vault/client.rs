@@ -575,6 +575,7 @@ pub enum Auth {
 impl HttpTransport {
     /// `origin` is the account service, `https://host`. Plain HTTP only
     /// reaches this machine, for tests.
+    #[allow(clippy::disallowed_methods)] // the app's configured account service, never an address from data
     pub fn new(origin: &str, auth: Auth) -> AtomicResult<Self> {
         let origin = url::Url::parse(origin).map_err(|e| format!("Invalid origin: {e}"))?;
         let local = matches!(origin.host_str(), Some("localhost" | "127.0.0.1"));

@@ -140,7 +140,7 @@ pub fn advertise_on(endpoint: &Endpoint, drives: &[String]) {
 pub fn advertise(drives: &[String]) {
     *ADVERTISED.lock().unwrap() = drives.to_vec();
     if let Some(endpoint) = super::peer::endpoint() {
-        advertise_on(endpoint, drives);
+        advertise_on(&endpoint, drives);
     }
 }
 

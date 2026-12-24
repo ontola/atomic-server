@@ -453,7 +453,7 @@ impl AtomicNode {
     /// id. From then on it connects to the known peers by itself and pushes
     /// every local write to the ones that are connected.
     pub async fn start_peer(&self, device_name: String) -> Result<String> {
-        if let Some(id) = peer::get_node_id() {
+        if let (Some(id), true) = (peer::get_node_id(), peer::endpoint().is_some()) {
             return Ok(id.to_string());
         }
         if !device_name.is_empty() {
@@ -593,7 +593,7 @@ impl AtomicNode {
         let endpoint =
             peer::endpoint().ok_or_else(|| AtomicError::invalid("Start the peer first."))?;
         let granted =
-            atomic_lib::sync::invite::redeem_at(endpoint, &self.db, &inviter_node_id, token.trim())
+            atomic_lib::sync::invite::redeem_at(&endpoint, &self.db, &inviter_node_id, token.trim())
                 .await
                 .map_err(AtomicError::network)?;
         self.db.set_active_drive(&granted.drive)?;

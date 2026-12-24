@@ -1,7 +1,7 @@
 use super::*;
 use crate::invite_token::grant_rights;
 use crate::vault::{envelope, store::MemoryVaultStore, sync::SegmentKind};
-use std::cell::Cell;
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering::Relaxed};
 
 const ID: &str = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
 
@@ -57,26 +57,26 @@ async fn pair(
 #[derive(Default)]
 struct Meter {
     objects: MemoryVaultStore,
-    lists: Cell<usize>,
-    gets: Cell<usize>,
-    puts: Cell<usize>,
-    fail: Cell<bool>,
+    lists: AtomicUsize,
+    gets: AtomicUsize,
+    puts: AtomicUsize,
+    fail: AtomicBool,
 }
 
 impl VaultObjectStore for Meter {
     fn list(&self, prefix: &str) -> AtomicResult<Vec<String>> {
-        self.lists.set(self.lists.get() + 1);
+        self.lists.fetch_add(1, Relaxed);
         self.objects.list(prefix)
     }
     fn put(&self, key: &str, bytes: &[u8]) -> AtomicResult<()> {
-        self.puts.set(self.puts.get() + 1);
-        if self.fail.replace(false) {
+        self.puts.fetch_add(1, Relaxed);
+        if self.fail.swap(false, Relaxed) {
             return Err("Offline".into());
         }
         self.objects.put(key, bytes)
     }
     fn get(&self, key: &str) -> AtomicResult<Vec<u8>> {
-        self.gets.set(self.gets.get() + 1);
+        self.gets.fetch_add(1, Relaxed);
         self.objects.get(key)
     }
 }
@@ -140,21 +140,21 @@ async fn separate_accounts_offline_writes_idle_and_rotation() -> AtomicResult<()
         .is_err());
     assert!(Pairing::issue(&b, &drive, 3, &[], ID).await.is_err());
 
-    let lists = vault.lists.get();
+    let lists = vault.lists.load(Relaxed);
     for _ in 0..1440 {
         assert!(left.flush(&vault, &heads).await?.is_none());
         assert!(right.flush(&vault, &heads).await?.is_none());
     }
-    assert_eq!(vault.lists.get(), lists);
-    assert_eq!(vault.gets.get(), 1);
-    assert_eq!(vault.puts.get(), 1);
+    assert_eq!(vault.lists.load(Relaxed), lists);
+    assert_eq!(vault.gets.load(Relaxed), 1);
+    assert_eq!(vault.puts.load(Relaxed), 1);
 
     let one = add(&a, &drive, "nap without network").await;
     let two = add(&b, &drive, "milk without network").await;
     left.signal();
     left.signal();
     right.signal();
-    vault.fail.set(true);
+    vault.fail.store(true, Relaxed);
     assert!(left.flush(&vault, &heads).await.is_err());
     let delta = left.flush(&vault, &heads).await?.unwrap();
     assert_eq!(delta.kind, SegmentKind::Pack);
@@ -165,7 +165,7 @@ async fn separate_accounts_offline_writes_idle_and_rotation() -> AtomicResult<()
     let mut resumed = Session::connect(&a, drive.clone(), &owner, 2, ID, &grant, [1; 32])?;
     assert!(resumed.flush(&vault, &heads).await?.is_none());
     assert!(a.get_resource_shallow(&two).is_ok());
-    assert_eq!(vault.gets.get(), 3);
+    assert_eq!(vault.gets.load(Relaxed), 3);
     assert_eq!(vault.objects.len(), 3);
     eprintln!(
         "sealed bytes: checkpoint {}, edits {} and {}",

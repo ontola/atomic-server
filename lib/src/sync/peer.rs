@@ -172,6 +172,7 @@ async fn start_with_builder(
     builder: iroh::endpoint::Builder,
 ) -> anyhow::Result<(NodeId, Router)> {
     crate::client::install_default_crypto_provider();
+    let _turn = LIFECYCLE.lock().await;
     let secret_key = load_or_create_secret_key(&store);
     let endpoint: Endpoint = builder
         .secret_key(secret_key)
@@ -188,11 +189,10 @@ async fn start_with_builder(
 
     let node_id = endpoint.node_id();
     NODE_ID.set(node_id.to_string()).ok();
-    ENDPOINT.set(endpoint.clone()).ok();
     // Offline discovery of the devices that hold a drive: listen to the tags
     // other devices advertise on the local network, and advertise ours.
-    super::local_directory::listen(&endpoint);
-    super::traffic::spawn(endpoint.clone());
+    let directory = super::local_directory::listen(&endpoint);
+    let traffic = super::traffic::spawn(endpoint.clone());
     super::local_directory::advertise_on(&endpoint, &super::local_directory::advertised_drives());
 
     // Wait for relay connection so discovery_n0 can find us
@@ -207,7 +207,7 @@ async fn start_with_builder(
     }
 
     let bg_store = store.clone();
-    let router = Router::builder(endpoint)
+    let router = Router::builder(endpoint.clone())
         .accept(
             super::app_stream::APP_ALPN,
             super::app_stream::AppHandler {
@@ -225,7 +225,22 @@ async fn start_with_builder(
         .spawn();
 
     // Keep router alive globally — dropping it stops incoming connections
-    ROUTER.set(router.clone()).ok();
+    {
+        let mut running = running();
+        if running.is_none() {
+            *running = Some(Running {
+                endpoint,
+                router: router.clone(),
+                tasks: [directory, traffic],
+            });
+        }
+    }
+
+    // The loops below outlive the endpoint: they use whichever one runs, so a
+    // start after a `stop` must not add a second set.
+    if !first_start_of(&bg_store) {
+        return Ok((node_id, router));
+    }
 
     // Start live sync — watches for local changes, pushes to connected peers
     start_live_sync(bg_store.clone());
@@ -379,16 +394,64 @@ impl iroh::protocol::ProtocolHandler for AtomicHandler {
     }
 }
 
-/// Global endpoint, set once on startup. Needed for outgoing connections.
-static ENDPOINT: OnceLock<Endpoint> = OnceLock::new();
-
-/// The endpoint started by [`start`], for dialing out.
-pub fn endpoint() -> Option<&'static Endpoint> {
-    ENDPOINT.get()
+/// The endpoint of this process while it runs.
+struct Running {
+    endpoint: Endpoint,
+    /// Must be kept alive or incoming connections stop working.
+    router: Router,
+    /// The tasks that hold a clone of the endpoint, and with it the sockets.
+    tasks: [tokio::task::JoinHandle<()>; 2],
 }
 
-/// Global router, must be kept alive or incoming connections stop working.
-static ROUTER: OnceLock<Router> = OnceLock::new();
+/// Held during a start or a stop: a stop that comes while the endpoint still
+/// starts waits for it, instead of finding nothing to close.
+static LIFECYCLE: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+
+static RUNNING: std::sync::Mutex<Option<Running>> = std::sync::Mutex::new(None);
+
+fn running() -> std::sync::MutexGuard<'static, Option<Running>> {
+    RUNNING.lock().unwrap_or_else(|e| e.into_inner())
+}
+
+/// The endpoint started by [`start`], for dialing out. `None` before the start
+/// and after [`stop`].
+pub fn endpoint() -> Option<Endpoint> {
+    running().as_ref().map(|r| r.endpoint.clone())
+}
+
+/// Close every connection and the endpoint itself, so that this device sends
+/// nothing at all: no keepalives, relay pings or address probes. For a phone
+/// in the background whose changes travel another way. The node id stays, and
+/// [`start`] (or [`start_mobile`]) opens a new endpoint under it.
+pub async fn stop() {
+    let _turn = LIFECYCLE.lock().await;
+    let Some(old) = running().take() else {
+        return;
+    };
+    for peer in live_peer_ids() {
+        remove_live_peer_any(&peer);
+    }
+    for task in &old.tasks {
+        task.abort();
+    }
+    if let Err(e) = old.router.shutdown().await {
+        tracing::warn!("Iroh did not stop cleanly: {e}");
+        old.endpoint.close().await;
+    }
+    tracing::info!("Iroh stopped");
+}
+
+/// Whether the background loops for `store` still have to be started.
+fn first_start_of(store: &Db) -> bool {
+    static STARTED: std::sync::Mutex<Vec<usize>> = std::sync::Mutex::new(Vec::new());
+    let key = std::sync::Arc::as_ptr(&store.kv) as *const () as usize;
+    let mut started = STARTED.lock().unwrap_or_else(|e| e.into_inner());
+    let first = !started.contains(&key);
+    if first {
+        started.push(key);
+    }
+    first
+}
 
 // ── Live sync (persistent connections) ──────────────────────────────────
 
@@ -1817,8 +1880,8 @@ pub async fn inspect_workspace_peer(
     drive: &str,
     store: &Db,
 ) -> crate::errors::AtomicResult<super::discover::WorkspacePeer> {
-    let endpoint = ENDPOINT.get().ok_or("Iroh peer has not started")?;
-    super::discover::inspect_workspace(endpoint, node_id, drive, store).await
+    let endpoint = endpoint().ok_or("Iroh peer has not started")?;
+    super::discover::inspect_workspace(&endpoint, node_id, drive, store).await
 }
 
 /// Sync a drive with a remote peer over the global endpoint (set by
@@ -1834,10 +1897,8 @@ pub async fn sync_drive_with_peer_outcome(
     drive: &str,
     store: &Db,
 ) -> crate::errors::AtomicResult<PeerSyncOutcome> {
-    let endpoint = ENDPOINT
-        .get()
-        .ok_or("Iroh peer not started. Call start() first.")?;
-    sync_drive_with_peer_using_outcome(endpoint, remote_node_id, drive, store, true).await
+    let endpoint = endpoint().ok_or("Iroh peer not started. Call start() first.")?;
+    sync_drive_with_peer_using_outcome(&endpoint, remote_node_id, drive, store, true).await
 }
 
 /// Bulk sync only when there is no healthy live stream to this peer
@@ -1847,10 +1908,8 @@ pub async fn sync_drive_with_peer_if_needed(
     drive: &str,
     store: &Db,
 ) -> crate::errors::AtomicResult<usize> {
-    let endpoint = ENDPOINT
-        .get()
-        .ok_or("Iroh peer not started. Call start() first.")?;
-    sync_drive_with_peer_using(endpoint, remote_node_id, drive, store, false).await
+    let endpoint = endpoint().ok_or("Iroh peer not started. Call start() first.")?;
+    sync_drive_with_peer_using(&endpoint, remote_node_id, drive, store, false).await
 }
 
 /// Rich result for a peer sync round-trip. `peer_name` is whatever the

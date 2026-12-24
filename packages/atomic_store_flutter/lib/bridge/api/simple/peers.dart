@@ -14,6 +14,11 @@ import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 Future<String> startPeer() =>
     RustLib.instance.api.crateApiSimplePeersStartPeer();
 
+/// Stop the peer: close every connection and send nothing any more, not even
+/// keepalives. For an app in the background that syncs another way (a shared
+/// vault). [`start_peer`] opens it again under the same node id.
+Future<void> stopPeer() => RustLib.instance.api.crateApiSimplePeersStopPeer();
+
 /// What the search for this account's other devices is doing, as JSON:
 /// `{"state": "starting" | "searching" | "no_peers_yet" | "connected" |
 /// "failed", "message": "…", "detail": "…" | null, "retry_in_secs"?,

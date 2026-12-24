@@ -458,7 +458,7 @@ impl AtomicStore {
         }
 
         let (granted, node_id) =
-            invite::redeem_at_any(endpoint, &self.db, &nodes, token.trim())
+            invite::redeem_at_any(&endpoint, &self.db, &nodes, token.trim())
                 .await
                 .map_err(|e| AtomicError::network(e.message))?;
 

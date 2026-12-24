@@ -41,7 +41,10 @@ pub(crate) async fn start_peer_for(store: std::sync::Arc<atomic_lib::Db>) -> Res
     let node_id = peer_search::PEER_SEARCH
         .start_with(|| async {
             tracing::info!("[start_peer] called");
-            if let Some(existing) = atomic_lib::sync::peer::get_node_id() {
+            if let (Some(existing), true) = (
+                atomic_lib::sync::peer::get_node_id(),
+                atomic_lib::sync::peer::endpoint().is_some(),
+            ) {
                 tracing::info!("[start_peer] already running: {existing}");
                 return Ok(existing.to_string());
             }
@@ -64,6 +67,15 @@ pub(crate) async fn start_peer_for(store: std::sync::Arc<atomic_lib::Db>) -> Res
     // Returns at once when the loop already runs.
     peer_search::spawn(store.as_ref().clone(), node_id.clone());
     Ok(node_id)
+}
+
+/// Stop the peer: close every connection and send nothing any more, not even
+/// keepalives. For an app in the background that syncs another way (a shared
+/// vault). [`start_peer`] opens it again under the same node id.
+pub async fn stop_peer() {
+    set_app_foreground(false);
+    atomic_lib::sync::peer::stop().await;
+    peer_search::PEER_SEARCH.stopped().await;
 }
 
 /// What the search for this account's other devices is doing, as JSON:

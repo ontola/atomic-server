@@ -7,6 +7,8 @@ See [STATUS.md](server/STATUS.md) to learn more about which features will remain
 
 ## UNRELEASED
 
+- `atomic_store_flutter`: `node.vault`, a shared Cloud Vault for a drive. Devices that are never online together get each other's changes through sealed objects at the account service, which cannot read them; a pass without news is one small request. The drive's creator lets other devices in over an app stream. Needs an account service that offers shared vaults.
+- `atomic_store_flutter`: `node.peers.stop()` closes every connection and the Iroh endpoint, so a phone in the background sends nothing at all; `start()` opens it again under the same node id (`atomic_lib::sync::peer::stop`).
 - Flutter apps pause automatic retries to paired devices while in the background. Existing connections, incoming sync and explicit requests stay available. Opening the app resumes retries. Android and iOS also send fewer QUIC keepalives on idle links.
 - App streams (`atomic_lib::sync::app_stream`, Dart `node.apps`): an app's own messages and datagrams to another device of a drive, on the Iroh endpoint the sync already runs (ALPN `atomic-app/1`). The dialer proves its agent with the usual `AUTH` for `drive#nodeId`; only agents that may read the drive reach the app, and only on a channel it listens on. For live media such as a baby monitor's sound, which should not go through the store.
 - New `packages/atomic_kotlin`: Atomic Data for Kotlin (Android, Wear OS, JVM) over UniFFI. A local `atomic_lib` node with an agent, drives, typed reads and writes, queries, trash, a change watcher, Iroh peers and server-less invites. Apps with their own Rust code depend on the crate and ship one native library.

@@ -12,6 +12,7 @@ import 'drives.dart';
 import 'identity.dart';
 import 'peers.dart';
 import 'server_sync.dart';
+import 'shared_vault.dart';
 import 'sharing.dart';
 import 'init_native.dart' if (dart.library.js_interop) 'init_web.dart' as impl;
 import '../bridge/api/error.dart' as bridge;
@@ -297,6 +298,10 @@ class AtomicNode implements AtomicParts {
 
   /// An app's own messages and datagrams to other devices of the drive.
   late final AppStreams apps = AppStreams(handle);
+
+  /// Changes for devices that are not online together, sealed, through the
+  /// account service.
+  late final SharedVault vault = SharedVault(handle);
 
   /// The Dart `Store`, working in [drive].
   @override
