@@ -293,6 +293,8 @@ msgid "Choose a default model"
 msgstr "Kies een standaardmodel"
 
 #: ../data-browser/src/chunks/AI/AISetupPanel.tsx
+#: ../data-browser/src/components/Assign/AssignDialogHost.tsx
+#: ../data-browser/src/components/Assign/InviteByEmail.tsx
 #: ../data-browser/src/views/getting-started/AccountSignInPanel.tsx
 msgid "Back"
 msgstr "Terug"
@@ -626,6 +628,7 @@ msgid "Thinking"
 msgstr "Nadenken"
 
 #: ../data-browser/src/chunks/AI/ModelSelect/OllamaModelSelector.tsx
+#: ../data-browser/src/components/Assign/AssigneePicker.tsx
 #: ../data-browser/src/components/MyTasks/TaskWork.tsx
 #: ../data-browser/src/routes/DataRoute.tsx
 #: ../data-browser/src/views/File/FilePreview.tsx
@@ -7167,6 +7170,7 @@ msgstr "{0} van {1} bewerkersplaatsen beschikbaar op deze schijf."
 msgid "Editor seat availability for this drive is unavailable."
 msgstr "Beschikbaarheid van bewerkersplaatsen voor deze schijf is niet beschikbaar."
 
+#: ../data-browser/src/components/Assign/InviteByEmail.tsx
 #: ../data-browser/src/components/Share/ShareDialog.tsx
 msgid "Preparing invite…"
 msgstr "Uitnodiging voorbereiden…"
@@ -7490,6 +7494,7 @@ msgid "Published releases. Open one to review what it can do before installing i
 msgstr "Gepubliceerde releases. Open er een om te bekijken wat deze kan doen voordat je deze op deze schijf installeert, of maak een concept om de code aan te passen."
 
 #: ../data-browser/src/routes/IntegrationStore.tsx
+#: ../data-browser/src/views/PeerInvitePage.tsx
 msgid "Opening…"
 msgstr "Openen…"
 
@@ -7863,6 +7868,7 @@ msgid "<0/> Copy link"
 msgstr "<0/> Link kopiëren"
 
 #: ../data-browser/src/chunks/FormBuilder/ConditionsEditor.tsx
+#: ../data-browser/src/components/Assign/InviteByEmail.tsx
 #: ../data-browser/src/components/CreateKeyDialog.tsx
 #: ../data-browser/src/components/LauncherResourcePreview.tsx
 #: ../data-browser/src/components/MyTasks/TaskBar.tsx
@@ -8079,7 +8085,9 @@ msgstr "van {0}"
 msgid "Share {0}"
 msgstr "{0} delen"
 
+#. 0: email
 #. 0: emails[0]
+#: ../data-browser/src/components/Assign/InviteByEmail.tsx
 #: ../data-browser/src/components/Share/ShareDialog.tsx
 msgid "Invite sent to {0}"
 msgstr "Uitnodiging verzonden naar {0}"
@@ -8121,6 +8129,7 @@ msgid "Role for people who join with the link"
 msgstr "Rol voor mensen die deelnemen via de link"
 
 #: ../data-browser/src/chunks/FormBuilder/FormAccessSection.tsx
+#: ../data-browser/src/components/Assign/InviteByEmail.tsx
 #: ../data-browser/src/components/Share/ShareDialog.tsx
 #: ../data-browser/src/components/Share/ShareDialog.tsx
 msgid "Copy invite link"
@@ -11776,6 +11785,7 @@ msgstr "Server via welke leden elkaar vinden voor gratis browsersynchronisatie."
 msgid "Browser sync server"
 msgstr "Browsersynchronisatieserver"
 
+#: ../data-browser/src/components/MyTasks/MyTasksList.tsx
 #: ../data-browser/src/components/SideBar/DriveSwitcher.tsx
 msgid "View all drives"
 msgstr "Alle schijven bekijken"
@@ -12248,7 +12258,9 @@ msgstr "Kan {0} geen toegang geven tot {1}: {2}"
 msgid "A drive"
 msgstr "Een schijf"
 
+#: ../data-browser/src/components/Assign/InvitedPeople.tsx
 #: ../data-browser/src/components/Share/PeopleWithAccess.tsx
+#: src/components/InviteLabel.tsx
 msgid "Invited"
 msgstr "Uitgenodigd"
 
@@ -12550,6 +12562,7 @@ msgstr "Je bent ingelogd, maar het opslaan van je werk in je account is niet gel
 msgid "Register with email"
 msgstr "Registreren met e-mail"
 
+#: ../data-browser/src/components/Assign/InviteByEmail.tsx
 #: ../data-browser/src/components/Share/PeopleWithAccess.tsx
 #: ../data-browser/src/components/Share/ShareDialog.tsx
 msgid "Invite link"
@@ -17876,7 +17889,9 @@ msgid "Again on {0}"
 msgstr "Weer op {0}"
 
 #. 0: date
+#. 0: formatDueDate(due)
 #: ../data-browser/src/components/DueDateChip.tsx
+#: src/hooks/useTaskDetails.ts
 msgid "Due {0}"
 msgstr "Deadline {0}"
 
@@ -18210,10 +18225,6 @@ msgstr "Apps en sleutels"
 msgid "Can add"
 msgstr "Mag toevoegen"
 
-#: ../data-browser/src/views/Canvas/history-helpers.ts
-msgid "QuotaExceededError"
-msgstr "QuotaExceededError"
-
 #. 0: ' '
 #: ../data-browser/src/components/CreateKeyDialog.tsx
 msgid "The name could not be saved. Your list calls this key{0} <0/>."
@@ -18329,3 +18340,128 @@ msgstr "{0} deblokkeren"
 #: ../data-browser/src/views/ChatRoom/commentPeople.tsx
 msgid "Block {0}"
 msgstr "{0} blokkeren"
+
+#: src/components/InviteLabel.tsx
+msgid "Invite expired"
+msgstr "Uitnodiging verlopen"
+
+#: src/components/InviteLabel.tsx
+msgid "· invite expired"
+msgstr "· uitnodiging verlopen"
+
+#: src/components/InviteLabel.tsx
+msgid "· invited"
+msgstr "· uitgenodigd"
+
+#. 0: email
+#: ../data-browser/src/components/Assign/AssigneePicker.tsx
+msgid "Invite {0}"
+msgstr "Nodig {0} uit"
+
+#: ../data-browser/src/components/Assign/InviteElsewhere.tsx
+msgid "You cannot invite someone by email to one comment or checklist item. Share the page with them first, then assign it to them here."
+msgstr "Je kunt iemand niet per e-mail uitnodigen voor één reactie of checklistitem. Deel eerst de pagina met diegene en wijs het daarna hier toe."
+
+#: ../data-browser/src/components/Assign/InviteElsewhere.tsx
+msgid "You cannot invite someone here, because you may not edit this. Ask someone who can to share the page with them first, then assign it."
+msgstr "Je kunt hier niemand uitnodigen, omdat je dit niet mag bewerken. Vraag iemand die dat wel mag om de pagina eerst met diegene te delen en wijs het daarna toe."
+
+#: ../data-browser/src/components/Assign/InviteElsewhere.tsx
+msgid "You cannot invite someone to your personal drive. It would share your AI chats, notifications and favourites too. Move this to another drive first, then assign it."
+msgstr "Je kunt niemand uitnodigen voor je persoonlijke drive. Dan deel je ook je AI-chats, meldingen en favorieten. Verplaats dit eerst naar een andere drive en wijs het daarna toe."
+
+#: ../data-browser/src/components/Assign/InvitedPeople.tsx
+msgid "If you cancel, accepting no longer assigns this. The link itself keeps giving access until it expires."
+msgstr "Als je annuleert, wordt dit bij accepteren niet meer toegewezen. De link zelf blijft toegang geven tot hij verloopt."
+
+#. 0: address
+#: ../data-browser/src/components/Assign/InvitedPeople.tsx
+msgid "Cancel the invite of {0}"
+msgstr "Annuleer de uitnodiging van {0}"
+
+#: ../data-browser/src/components/Assign/InvitedPeople.tsx
+msgid "Cancel invite"
+msgstr "Uitnodiging annuleren"
+
+#: ../data-browser/src/components/Assign/InviteByEmail.tsx
+msgid "Send the link"
+msgstr "Stuur de link"
+
+#: ../data-browser/src/components/Assign/InviteByEmail.tsx
+msgid "Send this link to <0/> yourself. They are assigned once they open it and accept."
+msgstr "Stuur deze link zelf naar <0/>. Diegene krijgt de taak toegewezen na het openen en accepteren."
+
+#: ../data-browser/src/components/Assign/InviteByEmail.tsx
+msgid "Invite by email"
+msgstr "Uitnodigen per e-mail"
+
+#: ../data-browser/src/components/Assign/InviteByEmail.tsx
+msgid "Not only this task. This drive lives only on the devices of its members, so it can only be shared as a whole."
+msgstr "Niet alleen deze taak. Deze drive staat alleen op de apparaten van de leden en kan daarom alleen in zijn geheel worden gedeeld."
+
+#: ../data-browser/src/components/Assign/InviteByEmail.tsx
+msgid "Anyone with the link can join until it expires after 30 days."
+msgstr "Iedereen met de link kan meedoen tot die na 30 dagen verloopt."
+
+#: ../data-browser/src/components/Assign/InviteByEmail.tsx
+msgid "The invitation works for one person and expires after 30 days."
+msgstr "De uitnodiging werkt voor één persoon en verloopt na 30 dagen."
+
+#: ../data-browser/src/components/Assign/InviteByEmail.tsx
+msgid "They are assigned once they accept."
+msgstr "De taak wordt toegewezen zodra diegene accepteert."
+
+#: ../data-browser/src/components/Assign/InviteByEmail.tsx
+msgid "This app cannot send mail here, so you send them the link yourself."
+msgstr "De app kan hier geen e-mail versturen, dus je stuurt de link zelf."
+
+#: ../data-browser/src/components/Assign/InviteByEmail.tsx
+msgid "Share the drive and send invite"
+msgstr "Deel de drive en stuur uitnodiging"
+
+#: ../data-browser/src/components/Assign/InviteByEmail.tsx
+msgid "Send invite"
+msgstr "Stuur uitnodiging"
+
+#: ../data-browser/src/components/Assign/InviteByEmail.tsx
+msgid "Share the drive and copy link"
+msgstr "Deel de drive en kopieer link"
+
+#: ../data-browser/src/components/Assign/InviteByEmail.tsx
+msgid "This device is offline. Try again when it is connected."
+msgstr "Dit apparaat is offline. Probeer het opnieuw zodra het verbonden is."
+
+#: ../data-browser/src/components/Assign/AssigneePicker.tsx
+msgid "Invite someone else"
+msgstr "Iemand anders uitnodigen"
+
+#. 0: title
+#: ../data-browser/src/components/Assign/InviteByEmail.tsx
+msgid "<0/> can open and edit “{0}” and what is inside it. They get no access to the rest of the drive."
+msgstr "<0/> kan “{0}” openen en bewerken, en wat erin staat. Diegene krijgt geen toegang tot de rest van de drive."
+
+#: ../data-browser/src/components/Assign/InviteByEmail.tsx
+msgid "You stay assigned until they accept."
+msgstr "Jij blijft toegewezen tot de ander accepteert."
+
+#: ../data-browser/src/components/Assign/InviteElsewhere.tsx
+msgid "Next"
+msgstr "Volgende"
+
+#: ../data-browser/src/components/Assign/InviteElsewhere.tsx
+msgid "This person is already assigned."
+msgstr "Deze persoon is al toegewezen."
+
+#: ../data-browser/src/components/Assign/InviteElsewhere.tsx
+msgid "Email address or Atomic ID"
+msgstr "E-mailadres of Atomic ID"
+
+#. 0: targetTitle
+#: ../data-browser/src/components/Assign/InviteByEmail.tsx
+msgid "<0/> gets to edit the whole drive “{0}”"
+msgstr "<0/> kan de hele drive “{0}” bewerken"
+
+#. 0: targetTitle
+#: ../data-browser/src/components/Assign/InviteByEmail.tsx
+msgid "<0/> can open and edit the whole drive “{0}”, with everything in it."
+msgstr "<0/> kan de hele drive “{0}” openen en bewerken, met alles wat erin staat."

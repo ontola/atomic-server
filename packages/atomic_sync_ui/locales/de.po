@@ -46,12 +46,17 @@ msgid "Add practice tasks"
 msgstr ""
 
 #: ../../atomic_chat/lib/src/chats_screen.dart
+#: ../../atomic_chat/lib/src/search_screen.dart
 msgid "Untitled"
 msgstr "Unbenannt"
 
 #: ../../atomic_chat/lib/src/chats_screen.dart
 msgid "Mark done"
 msgstr "Als erledigt markieren"
+
+#: ../../atomic_chat/lib/src/chats_screen.dart
+msgid "Reassign"
+msgstr "Neu zuweisen"
 
 #: ../../atomic_chat/lib/src/chats_screen.dart
 #: ../../atomic_chat/lib/src/my_tasks.dart
@@ -328,6 +333,18 @@ msgstr "Chatverlauf (bearbeitbar)"
 #: ../../atomic_chat/lib/src/report_chat_dialog.dart
 msgid "{count} earlier messages were omitted to fit the report. The most recent messages are included."
 msgstr "{count} frühere Nachrichten wurden weggelassen, damit die Meldung passt. Die neuesten Nachrichten sind enthalten."
+
+#: ../../atomic_chat/lib/src/resource_row.dart
+msgid "Done"
+msgstr "Fertig"
+
+#: ../../atomic_chat/lib/src/resource_row.dart
+msgid "Not done"
+msgstr "Nicht fertig"
+
+#: ../../atomic_chat/lib/src/resource_view.dart
+msgid "Could not open this"
+msgstr ""
 
 #: ../../atomic_chat/lib/src/send_to_team_dialog.dart
 msgid "Email for a reply (optional)"

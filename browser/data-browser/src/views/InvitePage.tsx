@@ -26,6 +26,7 @@ import {
 import { constructOpenURL } from '../helpers/navigation';
 import { useSettings } from '../helpers/AppSettings';
 import { ResourcePageProps } from './ResourcePage';
+import { claimInvitedTask } from '../helpers/tasks/inviteTask';
 import { useWelcomeLayoutEffect } from '../hooks/useWelcomeLayoutEffect';
 import {
   ButtonStack,
@@ -347,6 +348,15 @@ function InvitePage({ resource }: ResourcePageProps): JSX.Element {
 
       return;
     }
+
+    // Someone invited for a task gets it now, before anything navigates away.
+    // They have the access either way, so a failure does not stop them.
+    const token = inviteURL.searchParams.get('token');
+
+    if (token)
+      await claimInvitedTask(store, token, { peer: false }).catch(error =>
+        store.notifyError(error as Error),
+      );
 
     if (keys) {
       const newAgentSubject = mintAgentSubject(keys.real.publicKey);

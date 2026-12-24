@@ -14,6 +14,20 @@
     ]
   },
   {
+    "@id": "https://atomicdata.dev/task/v1/invited",
+    "https://atomicdata.dev/properties/isA": [
+      "https://atomicdata.dev/classes/Property"
+    ],
+    "https://atomicdata.dev/properties/name": "Invited",
+    "https://atomicdata.dev/properties/shortname": "invited",
+    "https://atomicdata.dev/properties/description": "Open invitations for this task: who is assigned once they accept. Each entry has a hash of the invitation (id), who invited (by), when (at) and until when (expires, ms), the inviter's private contact (contact) and the agent to replace (replaces). It never holds an email address or the invitation itself.",
+    "https://atomicdata.dev/properties/datatype": "https://atomicdata.dev/datatypes/json",
+    "https://atomicdata.dev/properties/parent": "https://atomicdata.dev/task/v1",
+    "https://atomicdata.dev/properties/read": [
+      "https://atomicdata.dev/agents/publicAgent"
+    ]
+  },
+  {
     "@id": "https://atomicdata.dev/task/v1/repeat",
     "https://atomicdata.dev/properties/isA": [
       "https://atomicdata.dev/classes/Property",
@@ -344,7 +358,8 @@
       "https://atomicdata.dev/task/v1/activity-key",
       "https://atomicdata.dev/task/v1/repeat",
       "https://atomicdata.dev/task/v1/repeat-on",
-      "https://atomicdata.dev/task/v1/routine-log"
+      "https://atomicdata.dev/task/v1/routine-log",
+      "https://atomicdata.dev/task/v1/invited"
     ],
     "https://atomicdata.dev/properties/read": [
       "https://atomicdata.dev/agents/publicAgent"

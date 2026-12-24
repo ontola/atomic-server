@@ -293,6 +293,8 @@ msgid "Choose a default model"
 msgstr "Standardmodell auswählen"
 
 #: ../data-browser/src/chunks/AI/AISetupPanel.tsx
+#: ../data-browser/src/components/Assign/AssignDialogHost.tsx
+#: ../data-browser/src/components/Assign/InviteByEmail.tsx
 #: ../data-browser/src/views/getting-started/AccountSignInPanel.tsx
 msgid "Back"
 msgstr "Zurück"
@@ -626,6 +628,7 @@ msgid "Thinking"
 msgstr "Denkt nach"
 
 #: ../data-browser/src/chunks/AI/ModelSelect/OllamaModelSelector.tsx
+#: ../data-browser/src/components/Assign/AssigneePicker.tsx
 #: ../data-browser/src/components/MyTasks/TaskWork.tsx
 #: ../data-browser/src/routes/DataRoute.tsx
 #: ../data-browser/src/views/File/FilePreview.tsx
@@ -7164,6 +7167,7 @@ msgstr "{0} von {1} Bearbeitungsplätzen auf diesem Laufwerk verfügbar."
 msgid "Editor seat availability for this drive is unavailable."
 msgstr "Die Verfügbarkeit von Bearbeitungsplätzen für dieses Laufwerk ist unbekannt."
 
+#: ../data-browser/src/components/Assign/InviteByEmail.tsx
 #: ../data-browser/src/components/Share/ShareDialog.tsx
 msgid "Preparing invite…"
 msgstr "Einladung wird vorbereitet …"
@@ -7487,6 +7491,7 @@ msgid "Published releases. Open one to review what it can do before installing i
 msgstr "Veröffentlichte Versionen. Öffne eine, um ihre Funktionen vor der Installation auf diesem Laufwerk zu prüfen, oder erstelle einen Entwurf, um ihren Code anzupassen."
 
 #: ../data-browser/src/routes/IntegrationStore.tsx
+#: ../data-browser/src/views/PeerInvitePage.tsx
 msgid "Opening…"
 msgstr "Wird geöffnet …"
 
@@ -7860,6 +7865,7 @@ msgid "<0/> Copy link"
 msgstr "<0/> Link kopieren"
 
 #: ../data-browser/src/chunks/FormBuilder/ConditionsEditor.tsx
+#: ../data-browser/src/components/Assign/InviteByEmail.tsx
 #: ../data-browser/src/components/CreateKeyDialog.tsx
 #: ../data-browser/src/components/LauncherResourcePreview.tsx
 #: ../data-browser/src/components/MyTasks/TaskBar.tsx
@@ -8076,7 +8082,9 @@ msgstr "von {0}"
 msgid "Share {0}"
 msgstr "{0} teilen"
 
+#. 0: email
 #. 0: emails[0]
+#: ../data-browser/src/components/Assign/InviteByEmail.tsx
 #: ../data-browser/src/components/Share/ShareDialog.tsx
 msgid "Invite sent to {0}"
 msgstr "Einladung an {0} gesendet"
@@ -8118,6 +8126,7 @@ msgid "Role for people who join with the link"
 msgstr "Rolle für Personen, die über den Link beitreten"
 
 #: ../data-browser/src/chunks/FormBuilder/FormAccessSection.tsx
+#: ../data-browser/src/components/Assign/InviteByEmail.tsx
 #: ../data-browser/src/components/Share/ShareDialog.tsx
 #: ../data-browser/src/components/Share/ShareDialog.tsx
 msgid "Copy invite link"
@@ -11773,6 +11782,7 @@ msgstr "Server, über den Mitglieder für die kostenlose Browser-Synchronisierun
 msgid "Browser sync server"
 msgstr "Browser-Synchronisierungsserver"
 
+#: ../data-browser/src/components/MyTasks/MyTasksList.tsx
 #: ../data-browser/src/components/SideBar/DriveSwitcher.tsx
 msgid "View all drives"
 msgstr "Alle Laufwerke anzeigen"
@@ -12245,7 +12255,9 @@ msgstr "{0} konnte kein Zugriff auf {1} gegeben werden: {2}"
 msgid "A drive"
 msgstr "Ein Laufwerk"
 
+#: ../data-browser/src/components/Assign/InvitedPeople.tsx
 #: ../data-browser/src/components/Share/PeopleWithAccess.tsx
+#: src/components/InviteLabel.tsx
 msgid "Invited"
 msgstr "Eingeladen"
 
@@ -12547,6 +12559,7 @@ msgstr "Du bist angemeldet, aber das Speichern deiner Arbeit in deinem Konto wur
 msgid "Register with email"
 msgstr "Mit E-Mail registrieren"
 
+#: ../data-browser/src/components/Assign/InviteByEmail.tsx
 #: ../data-browser/src/components/Share/PeopleWithAccess.tsx
 #: ../data-browser/src/components/Share/ShareDialog.tsx
 msgid "Invite link"
@@ -17873,7 +17886,9 @@ msgid "Again on {0}"
 msgstr "Wieder am {0}"
 
 #. 0: date
+#. 0: formatDueDate(due)
 #: ../data-browser/src/components/DueDateChip.tsx
+#: src/hooks/useTaskDetails.ts
 msgid "Due {0}"
 msgstr "Fällig {0}"
 
@@ -18207,10 +18222,6 @@ msgstr "Apps und Schlüssel"
 msgid "Can add"
 msgstr "Darf hinzufügen"
 
-#: ../data-browser/src/views/Canvas/history-helpers.ts
-msgid "QuotaExceededError"
-msgstr "QuotaExceededError"
-
 #. 0: ' '
 #: ../data-browser/src/components/CreateKeyDialog.tsx
 msgid "The name could not be saved. Your list calls this key{0} <0/>."
@@ -18326,3 +18337,128 @@ msgstr "Blockierung von {0} aufheben"
 #: ../data-browser/src/views/ChatRoom/commentPeople.tsx
 msgid "Block {0}"
 msgstr "{0} blockieren"
+
+#: src/components/InviteLabel.tsx
+msgid "Invite expired"
+msgstr "Einladung abgelaufen"
+
+#: src/components/InviteLabel.tsx
+msgid "· invite expired"
+msgstr "· Einladung abgelaufen"
+
+#: src/components/InviteLabel.tsx
+msgid "· invited"
+msgstr "· eingeladen"
+
+#. 0: email
+#: ../data-browser/src/components/Assign/AssigneePicker.tsx
+msgid "Invite {0}"
+msgstr "{0} einladen"
+
+#: ../data-browser/src/components/Assign/InviteElsewhere.tsx
+msgid "You cannot invite someone by email to one comment or checklist item. Share the page with them first, then assign it to them here."
+msgstr "Du kannst niemanden per E-Mail zu einem einzelnen Kommentar oder Checklistenpunkt einladen. Teile zuerst die Seite mit der Person und weise es ihr dann hier zu."
+
+#: ../data-browser/src/components/Assign/InviteElsewhere.tsx
+msgid "You cannot invite someone here, because you may not edit this. Ask someone who can to share the page with them first, then assign it."
+msgstr "Du kannst hier niemanden einladen, weil du dies nicht bearbeiten darfst. Bitte jemanden, der das darf, die Seite zuerst mit der Person zu teilen, und weise es dann zu."
+
+#: ../data-browser/src/components/Assign/InviteElsewhere.tsx
+msgid "You cannot invite someone to your personal drive. It would share your AI chats, notifications and favourites too. Move this to another drive first, then assign it."
+msgstr "Du kannst niemanden zu deinem persönlichen Laufwerk einladen. Damit würdest du auch deine KI-Chats, Benachrichtigungen und Favoriten teilen. Verschiebe dies zuerst in ein anderes Laufwerk und weise es dann zu."
+
+#: ../data-browser/src/components/Assign/InvitedPeople.tsx
+msgid "If you cancel, accepting no longer assigns this. The link itself keeps giving access until it expires."
+msgstr "Wenn du abbrichst, wird dies beim Annehmen nicht mehr zugewiesen. Der Link selbst gibt weiter Zugriff, bis er abläuft."
+
+#. 0: address
+#: ../data-browser/src/components/Assign/InvitedPeople.tsx
+msgid "Cancel the invite of {0}"
+msgstr "Einladung von {0} zurückziehen"
+
+#: ../data-browser/src/components/Assign/InvitedPeople.tsx
+msgid "Cancel invite"
+msgstr "Einladung zurückziehen"
+
+#: ../data-browser/src/components/Assign/InviteByEmail.tsx
+msgid "Send the link"
+msgstr "Link senden"
+
+#: ../data-browser/src/components/Assign/InviteByEmail.tsx
+msgid "Send this link to <0/> yourself. They are assigned once they open it and accept."
+msgstr "Sende diesen Link selbst an <0/>. Die Zuweisung erfolgt, sobald die Person ihn öffnet und annimmt."
+
+#: ../data-browser/src/components/Assign/InviteByEmail.tsx
+msgid "Invite by email"
+msgstr "Per E-Mail einladen"
+
+#: ../data-browser/src/components/Assign/InviteByEmail.tsx
+msgid "Not only this task. This drive lives only on the devices of its members, so it can only be shared as a whole."
+msgstr "Nicht nur diese Aufgabe. Dieses Laufwerk liegt nur auf den Geräten seiner Mitglieder und kann daher nur als Ganzes geteilt werden."
+
+#: ../data-browser/src/components/Assign/InviteByEmail.tsx
+msgid "Anyone with the link can join until it expires after 30 days."
+msgstr "Alle mit dem Link können beitreten, bis er nach 30 Tagen abläuft."
+
+#: ../data-browser/src/components/Assign/InviteByEmail.tsx
+msgid "The invitation works for one person and expires after 30 days."
+msgstr "Die Einladung gilt für eine Person und läuft nach 30 Tagen ab."
+
+#: ../data-browser/src/components/Assign/InviteByEmail.tsx
+msgid "They are assigned once they accept."
+msgstr "Die Aufgabe wird zugewiesen, sobald die Person annimmt."
+
+#: ../data-browser/src/components/Assign/InviteByEmail.tsx
+msgid "This app cannot send mail here, so you send them the link yourself."
+msgstr "Die App kann hier keine E-Mails senden, daher sendest du den Link selbst."
+
+#: ../data-browser/src/components/Assign/InviteByEmail.tsx
+msgid "Share the drive and send invite"
+msgstr "Laufwerk teilen und Einladung senden"
+
+#: ../data-browser/src/components/Assign/InviteByEmail.tsx
+msgid "Send invite"
+msgstr "Einladung senden"
+
+#: ../data-browser/src/components/Assign/InviteByEmail.tsx
+msgid "Share the drive and copy link"
+msgstr "Laufwerk teilen und Link kopieren"
+
+#: ../data-browser/src/components/Assign/InviteByEmail.tsx
+msgid "This device is offline. Try again when it is connected."
+msgstr "Dieses Gerät ist offline. Versuche es erneut, sobald es verbunden ist."
+
+#: ../data-browser/src/components/Assign/AssigneePicker.tsx
+msgid "Invite someone else"
+msgstr "Jemand anderen einladen"
+
+#. 0: title
+#: ../data-browser/src/components/Assign/InviteByEmail.tsx
+msgid "<0/> can open and edit “{0}” and what is inside it. They get no access to the rest of the drive."
+msgstr "<0/> kann „{0}“ und alles darin öffnen und bearbeiten. Auf den Rest des Laufwerks erhält die Person keinen Zugriff."
+
+#: ../data-browser/src/components/Assign/InviteByEmail.tsx
+msgid "You stay assigned until they accept."
+msgstr "Du bleibst zugewiesen, bis die Person annimmt."
+
+#: ../data-browser/src/components/Assign/InviteElsewhere.tsx
+msgid "Next"
+msgstr "Weiter"
+
+#: ../data-browser/src/components/Assign/InviteElsewhere.tsx
+msgid "This person is already assigned."
+msgstr "Diese Person ist bereits zugewiesen."
+
+#: ../data-browser/src/components/Assign/InviteElsewhere.tsx
+msgid "Email address or Atomic ID"
+msgstr "E-Mail-Adresse oder Atomic-ID"
+
+#. 0: targetTitle
+#: ../data-browser/src/components/Assign/InviteByEmail.tsx
+msgid "<0/> gets to edit the whole drive “{0}”"
+msgstr "<0/> kann das ganze Laufwerk „{0}“ bearbeiten"
+
+#. 0: targetTitle
+#: ../data-browser/src/components/Assign/InviteByEmail.tsx
+msgid "<0/> can open and edit the whole drive “{0}”, with everything in it."
+msgstr "<0/> kann das ganze Laufwerk „{0}“ mit allem darin öffnen und bearbeiten."

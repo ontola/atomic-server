@@ -1,6 +1,13 @@
-import { useMemo, useRef, useState, type JSX, type KeyboardEvent } from 'react';
-import { FaMagnifyingGlass } from 'react-icons/fa6';
-import { styled } from 'styled-components';
+import {
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type JSX,
+  type KeyboardEvent,
+} from 'react';
+import { FaEnvelope, FaMagnifyingGlass, FaUserPlus } from 'react-icons/fa6';
+import { css, styled } from 'styled-components';
 import {
   core,
   sameAgent,
@@ -8,8 +15,8 @@ import {
   unknownSubject,
   useArray,
   useCurrentAgent,
-  useResource,
   useResources,
+  useResourceSnapshot,
   useServerSearch,
   useStore,
 } from '@tomic/react';
@@ -20,6 +27,11 @@ import {
 import { AgentAvatar } from '@tomic/resource-ui/components/Presence/AgentAvatar';
 import { useAgentOptions } from '@tomic/resource-ui/hooks/useAgentOptions';
 import { isAgentAddress } from '../../helpers/agentId';
+import { isEmailAddress } from '../Share/EmailInviteInput';
+import { Group } from './Group';
+import { CannotInvite, InviteElsewhere } from './InviteElsewhere';
+import { InvitedPeople } from './InvitedPeople';
+import type { InviteTarget, SharedTarget } from './useInviteTarget';
 import {
   includesAgent,
   isIssuedAgent,
@@ -30,24 +42,47 @@ import {
   suggestPeople,
 } from '../../helpers/tasks/recentPeople';
 
+/** Up to this many people fit a phone at once, so there is nothing to search. */
+const FEW = 6;
+const none: string[] = [];
+
+/**
+ * Who to assign. A few people are simply listed, more get a search field, and
+ * someone who is not in the drive can be typed in (`elsewhere`), which is all
+ * there is when there is nobody to choose from.
+ */
 export function AssigneePicker({
   subject,
   drive,
   replace,
+  invite,
+  initialAddress = '',
+  elsewhere,
+  onElsewhere,
   onPick,
+  onInvite,
 }: {
   subject?: string;
   drive?: string;
   replace?: string;
+  /** What someone who is not in the drive would get access to. */
+  invite?: InviteTarget;
+  /** What was typed before the invite step, when going back from it. */
+  initialAddress?: string;
+  /** Show the field for someone who is not in the list. */
+  elsewhere: boolean;
+  onElsewhere: () => void;
   onPick: (person: string) => void;
+  /** An email address was chosen. Asks first: it must not send anything. */
+  onInvite: (email: string, target: SharedTarget) => void;
 }): JSX.Element {
-  const [query, setQuery] = useState('');
+  const [query, setQuery] = useState(elsewhere ? '' : initialAddress);
   const picker = useRef<HTMLDivElement>(null);
   const term = query.trim();
   const store = useStore();
   const [agent] = useCurrentAgent();
   const me = agent?.subject;
-  const task = useResource(subject);
+  const { resource: task, ready: taskReady } = useResourceSnapshot(subject);
   const [assigned] = useArray(task, taskSchema.properties.assignees);
   const history = useMemo(() => {
     if (!drive || !me) return [];
@@ -57,9 +92,7 @@ export function AssigneePicker({
       : recentAssignees(me, drive);
   }, [store, me, drive, replace]);
 
-  // Keep the search input mounted while we discover the task's drive. The
-  // dialog can focus it immediately, even before suggestions are available.
-  const { results, loading } = useServerSearch(
+  const { results, loading: searching } = useServerSearch(
     drive && term ? term : undefined,
     {
       parents: drive,
@@ -67,33 +100,73 @@ export function AssigneePicker({
       resetOnChange: true,
     },
   );
-  const members = useAgentOptions(
+  const everyone = useAgentOptions(
+    drive ?? unknownSubject,
+    core.classes.agent,
+    '',
+    none,
+  );
+  const found = useAgentOptions(
     drive ?? unknownSubject,
     core.classes.agent,
     term,
     results,
   );
-  const profiles = useResources(members);
+  const { loading: driveLoading } = useResourceSnapshot(drive);
+  const profiles = useResources([...new Set([...everyone, ...found])]);
   const ready =
-    drive &&
-    me &&
+    !!drive &&
+    !driveLoading &&
+    !!me &&
     (!replace || sameAgent(replace, me)) &&
-    (!subject || task.isReady());
-  const people = ready
-    ? members.filter(s => {
-        const profile = profiles.get(s);
+    (!subject || taskReady);
 
-        return (
-          profile?.isReady() &&
-          profile.hasClasses(core.classes.agent) &&
-          (term || !isIssuedAgent(profile))
-        );
-      })
-    : [];
+  const isAgent = (s: string) => {
+    const profile = profiles.get(s);
+
+    return !!profile?.isReady() && profile.hasClasses(core.classes.agent);
+  };
+
   const excluded = replace ? [replace, ...assigned] : assigned;
-  const { recent, others } = term
-    ? { recent: [], others: people.filter(s => !includesAgent(excluded, s)) }
-    : suggestPeople(people, history, excluded);
+  const candidates = ready
+    ? everyone.filter(s => !includesAgent(excluded, s))
+    : none;
+  const people = candidates.filter(
+    s => isAgent(s) && !isIssuedAgent(profiles.get(s)),
+  );
+  // Someone who cannot be loaded is not loading any more, so this ends.
+  const loading = candidates.filter(s => profiles.get(s)?.loading !== false);
+  // Never take the search field away from someone who is typing in it.
+  const [many, setMany] = useState(false);
+  const fitting = many
+    ? 'search'
+    : pickerView(ready, people.length, loading.length);
+  if (fitting === 'search' && !many) setMany(true);
+  const view = elsewhere ? 'elsewhere' : fitting;
+
+  const { recent, others } =
+    view === 'search' && term
+      ? {
+          recent: none,
+          others: found.filter(s => isAgent(s) && !includesAgent(excluded, s)),
+        }
+      : suggestPeople(
+          people,
+          history,
+          excluded,
+          view === 'list' ? FEW : undefined,
+        );
+
+  // The dialog does this when it opens, but the people can come in later. The
+  // first person rather than a field: on a phone that opens the keyboard.
+  useEffect(() => {
+    picker.current
+      ?.querySelector<HTMLElement>('[data-dialog-autofocus]')
+      ?.focus();
+  }, [view]);
+
+  const email = isEmailAddress(term) ? term : undefined;
+  const shared = email && invite?.kind !== 'blocked' ? invite : undefined;
 
   const navigate = (
     event: KeyboardEvent<HTMLInputElement | HTMLButtonElement>,
@@ -103,11 +176,19 @@ export function AssigneePicker({
     if (
       event.key === 'Enter' &&
       event.currentTarget.tagName === 'INPUT' &&
-      term &&
-      others.length > 0
+      term
     ) {
-      event.preventDefault();
-      onPick(others[0]);
+      // Search is fuzzy, and a pick assigns at once. So a whole address only
+      // picks the person who goes by it; anyone else it finds takes a click.
+      const [first] = email
+        ? others.filter(id =>
+            profiles.get(id)?.title.toLowerCase().includes(email.toLowerCase()),
+          )
+        : others;
+
+      if (first || shared) event.preventDefault();
+      if (first) onPick(first);
+      else if (email && shared) onInvite(email, shared);
     }
 
     if (event.key !== 'ArrowDown' && event.key !== 'ArrowUp') return;
@@ -131,6 +212,9 @@ export function AssigneePicker({
       <Person
         key={id}
         type='button'
+        data-dialog-autofocus={
+          view === 'list' && id === (recent[0] ?? others[0]) ? '' : undefined
+        }
         aria-label={name}
         data-testid={replace ? 'reassign-person' : 'assign-person'}
         onClick={() => onPick(id)}
@@ -141,6 +225,42 @@ export function AssigneePicker({
       </Person>
     );
   };
+
+  const invited = <InvitedPeople task={task} />;
+  const someoneElse = (
+    <Person type='button' onClick={onElsewhere} onKeyDown={navigate}>
+      <SomeoneElseIcon aria-hidden />
+      <Name>Invite someone else</Name>
+    </Person>
+  );
+
+  if (view === 'loading') return <p role='status'>Loading...</p>;
+
+  if (view === 'elsewhere' || view === 'nobody')
+    return (
+      <div ref={picker}>
+        <InviteElsewhere
+          initialAddress={initialAddress}
+          invite={invite}
+          assigned={excluded}
+          onPick={onPick}
+          onInvite={onInvite}
+        />
+        {view === 'nobody' && invited}
+      </div>
+    );
+
+  if (view === 'list')
+    return (
+      <div ref={picker}>
+        <Results data-testid='searchbox-results'>
+          {recent.map(person)}
+          {others.map(person)}
+          {someoneElse}
+          {invited}
+        </Results>
+      </div>
+    );
 
   return (
     <div ref={picker}>
@@ -158,7 +278,7 @@ export function AssigneePicker({
             // Preserve direct assignment by pasted Atomic ID or legacy agent URL.
             const id = event.clipboardData.getData('text').trim();
 
-            if (ready && isAgentAddress(id) && !includesAgent(excluded, id)) {
+            if (isAgentAddress(id) && !includesAgent(excluded, id)) {
               event.preventDefault();
               onPick(id);
             }
@@ -179,10 +299,40 @@ export function AssigneePicker({
             {others.map(person)}
           </Group>
         )}
-        {term && ready && !loading && others.length === 0 && <p>No matches</p>}
+        {term && !searching && others.length === 0 && !email && (
+          <p>No matches</p>
+        )}
+        {email && shared && (
+          <Person
+            type='button'
+            data-testid='assign-invite-row'
+            onClick={() => onInvite(email, shared)}
+            onKeyDown={navigate}
+          >
+            <InviteIcon aria-hidden />
+            <Name>Invite {email}</Name>
+          </Person>
+        )}
+        {email && invite?.kind === 'blocked' && (
+          <CannotInvite reason={invite.reason} />
+        )}
+        {!email && someoneElse}
+        {!term && invited}
       </Results>
     </div>
   );
+}
+
+/**
+ * Which layout fits, once that is certain: people whose profile is still
+ * loading may turn out to be apps, which are not listed.
+ */
+function pickerView(ready: boolean, people: number, loading: number) {
+  if (!ready) return 'loading';
+  if (people > FEW) return 'search';
+  if (people > 0 && people + loading <= FEW) return 'list';
+
+  return loading > 0 ? 'loading' : people > 0 ? 'list' : 'nobody';
 }
 
 const SearchField = styled(InputWrapper)`
@@ -200,17 +350,6 @@ const Results = styled.div`
     max(5rem, var(--dialog-max-height, 100vh) - 13rem)
   );
   overflow-y: auto;
-`;
-
-const Group = styled.section`
-  margin-top: 0.6rem;
-  h2 {
-    margin: 0 0 0.3rem;
-    font: inherit;
-    font-weight: 600;
-    font-size: 0.85rem;
-    color: ${p => p.theme.colors.textLight};
-  }
 `;
 
 const Person = styled.button`
@@ -236,4 +375,18 @@ const Name = styled.span`
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
+`;
+
+const rowIcon = css`
+  flex-shrink: 0;
+  width: 1.75rem;
+  color: ${p => p.theme.colors.textLight};
+`;
+
+const InviteIcon = styled(FaEnvelope)`
+  ${rowIcon}
+`;
+
+const SomeoneElseIcon = styled(FaUserPlus)`
+  ${rowIcon}
 `;
