@@ -27,6 +27,7 @@
 
 use super::dek::DriveVaultKey;
 use super::envelope::{self, ObjectKind};
+use super::lane::OwnLane;
 pub use super::object_key::{
     blob_object_key, blob_prefix, checkpoint_key, checkpoint_prefix, drive_prefix, lane_prefix,
     parse_blob_key, parse_checkpoint_key, parse_segment_key, segment_key,
@@ -42,6 +43,7 @@ use crate::storelike::Storelike;
 use crate::Subject;
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet, HashSet};
+use tokio::sync::OwnedMutexGuard;
 
 /// A resource's Loro oplog version vector, as peer-id string → counter.
 ///
@@ -131,6 +133,12 @@ pub struct LaneState {
     /// ([`Pack::releases`]), so a delta carries each one once.
     #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
     pub releases: BTreeSet<String>,
+    /// Lanes this store wrote before it kept a lane of its own. Copies of the
+    /// data on other computers may still write such a lane, and their
+    /// checkpoints cover segments they never read. So what is read from these
+    /// lanes does not count as stored: this device ships it again in its own.
+    #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
+    pub unsure_lanes: BTreeSet<String>,
 }
 
 /// How many earlier checkpoints one checkpoint declares it contains
@@ -193,7 +201,7 @@ impl LaneState {
     /// incremental. The alternative would be inventing version vectors for
     /// history we never recorded, which would silently skip ops that were never
     /// backed up.
-    fn decode(bytes: &[u8]) -> Self {
+    pub(super) fn decode(bytes: &[u8]) -> Self {
         if let Ok(state) = serde_json::from_slice::<LaneState>(bytes) {
             return state;
         }
@@ -221,8 +229,20 @@ impl LaneState {
     }
 }
 
-fn lane_state_key(drive_pseudonym: &str, device_pubkey: &str) -> Vec<u8> {
-    format!("vault-lane:{drive_pseudonym}:{device_pubkey}").into_bytes()
+pub(super) fn lane_state_prefix(drive_pseudonym: &str) -> Vec<u8> {
+    format!("vault-lane:{drive_pseudonym}:").into_bytes()
+}
+
+pub(super) fn lane_state_key(drive_pseudonym: &str, device_pubkey: &str) -> Vec<u8> {
+    [
+        lane_state_prefix(drive_pseudonym),
+        device_pubkey.as_bytes().to_vec(),
+    ]
+    .concat()
+}
+
+pub(super) fn pending_lane_state_prefix(drive_pseudonym: &str) -> Vec<u8> {
+    format!("vault-lane-pending:{drive_pseudonym}:").into_bytes()
 }
 
 /// Where a not-yet-uploaded export parks its lane state.
@@ -235,7 +255,11 @@ fn lane_state_key(drive_pseudonym: &str, device_pubkey: &str) -> Vec<u8> {
 /// fill. So the export writes here, and [`commit_lane_state`] promotes it once
 /// the upload is confirmed.
 fn pending_lane_state_key(drive_pseudonym: &str, device_pubkey: &str, segment: u32) -> Vec<u8> {
-    format!("vault-lane-pending:{drive_pseudonym}:{device_pubkey}:{segment}").into_bytes()
+    [
+        pending_lane_state_prefix(drive_pseudonym),
+        format!("{device_pubkey}:{segment}").into_bytes(),
+    ]
+    .concat()
 }
 
 pub fn read_lane_state(store: &Db, drive_pseudonym: &str, device_pubkey: &str) -> LaneState {
@@ -296,6 +320,12 @@ pub(crate) fn write_lane_state(
 // only across synchronous metadata operations, never while replaying packs.
 static LANE_STATE_WRITE: std::sync::Mutex<()> = std::sync::Mutex::new(());
 
+pub(super) fn lock_lane_state() -> AtomicResult<std::sync::MutexGuard<'static, ()>> {
+    Ok(LANE_STATE_WRITE
+        .lock()
+        .map_err(|_| "vault lane lock poisoned")?)
+}
+
 /// Promote a parked export to this lane's committed state.
 ///
 /// Call once the segment is durably in the vault. Until then the previous
@@ -303,7 +333,8 @@ static LANE_STATE_WRITE: std::sync::Mutex<()> = std::sync::Mutex::new(());
 /// has been backed up rather than one that assumed success.
 ///
 /// A no-op when nothing was parked for that segment, so a caller that
-/// double-confirms does no harm.
+/// double-confirms does no harm. A segment is recorded in [`OwnLane`] in the
+/// same step; a checkpoint takes no segment number.
 pub fn commit_lane_state(
     store: &Db,
     drive_pseudonym: &str,
@@ -312,9 +343,7 @@ pub fn commit_lane_state(
 ) -> AtomicResult<()> {
     use crate::db::trees::{Method, Operation, Tree};
 
-    let _guard = LANE_STATE_WRITE
-        .lock()
-        .map_err(|_| "vault lane lock poisoned")?;
+    let _guard = lock_lane_state()?;
     let pending_key = pending_lane_state_key(drive_pseudonym, device_pubkey, segment);
     let Some(bytes) = store.kv.get(Tree::PluginMeta, &pending_key)? else {
         return Ok(());
@@ -359,7 +388,7 @@ pub fn commit_lane_state(
         }
     }
     state.remember_tombstones(store, committed.checkpoint_tombstones);
-    store.kv.apply_batch(&[
+    let mut operations = vec![
         Operation {
             tree: Tree::PluginMeta,
             method: Method::Insert,
@@ -372,7 +401,16 @@ pub fn commit_lane_state(
             key: pending_key,
             val: None,
         },
-    ])
+    ];
+    // A checkpoint pass sets this to 0, a segment raises it.
+    let wrote_segment = state.segments_since_checkpoint > 0;
+    if let Some(mut own) = OwnLane::read(store, drive_pseudonym)
+        .filter(|own| wrote_segment && own.lane == device_pubkey)
+    {
+        own.segment = segment;
+        operations.push(own.write(drive_pseudonym)?);
+    }
+    store.kv.apply_batch(&operations)
 }
 
 /// Raise `cursor` to at least `to`, peer by peer.
@@ -383,7 +421,7 @@ fn raise_cursor(cursor: &mut VersionVectorMap, to: &VersionVectorMap) {
     }
 }
 
-fn raise_deletion(deletions: &mut Deletions, lane: &str, segment: u32) {
+pub(super) fn raise_deletion(deletions: &mut Deletions, lane: &str, segment: u32) {
     let at = deletions.entry(lane.to_string()).or_default();
     *at = (*at).max(segment);
 }
@@ -470,9 +508,7 @@ fn record_restore_progress(
 ) -> AtomicResult<()> {
     use crate::db::trees::Tree;
 
-    let _guard = LANE_STATE_WRITE
-        .lock()
-        .map_err(|_| "vault lane lock poisoned")?;
+    let _guard = lock_lane_state()?;
     let mut state = read_lane_state(store, drive_pseudonym, device_pubkey);
     for (lane, segment) in progress.checkpoint {
         let covered = state.imported_lanes.entry(lane).or_default();
@@ -1649,7 +1685,15 @@ pub async fn import_vault_batch_into(
 /// `fresh` puts the entry in the place of what is stored instead of merging
 /// into it: the entry re-creates a subject whose deletion has not been applied
 /// here yet, so what is stored is the resource that was deleted.
-async fn apply_entry(store: &Db, entry: &PackEntry, fresh: bool) -> AtomicResult<bool> {
+///
+/// `guard` is the subject's write lock ([`lock_subject`]). The write replaces
+/// the stored document, so a commit landing after the read would be lost.
+async fn apply_entry(
+    store: &Db,
+    entry: &PackEntry,
+    fresh: bool,
+    guard: OwnedMutexGuard<()>,
+) -> AtomicResult<bool> {
     let subject = Subject::from_raw(&entry.subject, None);
 
     // Merge into whatever is already here rather than replacing it.
@@ -1671,9 +1715,13 @@ async fn apply_entry(store: &Db, entry: &PackEntry, fresh: bool) -> AtomicResult
     // Two devices may have imported the same localId independently. Keep
     // both subjects available for review, even if today's authoring rules
     // would reject a new copy or require additional properties.
-    if changed {
-        store.persist_replicated_resource(&resource).await?;
-    }
+    let written = if changed {
+        store
+            .persist_replicated_resources_prepared(vec![(resource, None)], false, None)
+            .await?
+    } else {
+        Vec::new()
+    };
 
     // The envelopes that signed this history, verified before they
     // are kept, so the restored device attributes its own past.
@@ -1697,7 +1745,24 @@ async fn apply_entry(store: &Db, entry: &PackEntry, fresh: bool) -> AtomicResult
     // resource would ride along in the next checkpoint's deletions, so
     // a restore from that checkpoint would delete it again.
     crate::sync::tombstones::clear_tombstone(store, &entry.subject);
+
+    // Finishing can write this same subject again (a lens backfill).
+    drop(guard);
+    let has_import_identity = written
+        .iter()
+        .any(|resource| crate::import_identity::identity(resource).is_some());
+    store.finish_replicated_resources(written).await;
+    if has_import_identity {
+        store.flush()?;
+    }
     Ok(pending)
+}
+
+/// The write lock of `subject`, under the name every other writer uses. Never
+/// take it while holding it: see [`crate::subject_lock`].
+async fn lock_subject(store: &Db, subject: &str) -> OwnedMutexGuard<()> {
+    let subject = Subject::from_raw(subject, store.get_base_domain().as_deref());
+    store.subject_locks.lock(&subject.pure_id()).await
 }
 
 /// Whether the document stored for `subject` (a `pure_id`) holds ops that the
@@ -1728,6 +1793,7 @@ pub fn stored_holds_ops_missing_from(store: &Db, subject: &str, snapshot: &[u8])
 /// put the older document back and drop those ops; see
 /// [`stored_holds_ops_missing_from`].
 pub async fn merge_into_stored(store: &Db, subject: &str, snapshot: &[u8]) -> AtomicResult<()> {
+    let guard = lock_subject(store, subject).await;
     apply_entry(
         store,
         &PackEntry {
@@ -1736,6 +1802,7 @@ pub async fn merge_into_stored(store: &Db, subject: &str, snapshot: &[u8]) -> At
             envelopes: Vec::new(),
         },
         false,
+        guard,
     )
     .await
     .map(|_| ())
@@ -1766,6 +1833,9 @@ struct Origin {
     /// to catch up ([`plan_pull`]). It takes the place [`plan_restore`] would
     /// give it, before everything this device holds: see [`admit`].
     late: bool,
+    /// From a segment that may be deleted without anybody holding it: see
+    /// [`LaneState::unsure_lanes`].
+    unsure: bool,
 }
 
 impl Origin {
@@ -1971,6 +2041,8 @@ async fn write_admitted(
     // The ledger and the tombstones are kept under the canonical spelling; a
     // pack from an older build may still say `did:ad:`.
     let key = Subject::from_raw(&entry.subject, None).pure_id();
+    // Before the decision, so a deletion made here meanwhile is not undone.
+    let guard = lock_subject(store, &entry.subject).await;
     let admitted = admit(store, ledger, &key, origin);
     if admitted == Admit::Drop {
         return Ok(None);
@@ -2007,7 +2079,8 @@ async fn write_admitted(
         progress.shipped.remove(&entry.subject);
         progress.replaced.insert(entry.subject.clone());
     }
-    apply_admitted(store, entry, admitted == Admit::Fresh, summary, progress).await
+    let fresh = admitted == Admit::Fresh;
+    apply_admitted(store, entry, origin, fresh, guard, summary, progress).await
 }
 
 /// Apply one entry that may be written, and note what it proves. Gives the
@@ -2015,17 +2088,19 @@ async fn write_admitted(
 async fn apply_admitted(
     store: &Db,
     entry: PackEntry,
+    origin: &Origin,
     fresh: bool,
+    guard: OwnedMutexGuard<()>,
     summary: &mut RestoreSummary,
     progress: &mut ImportProgress,
 ) -> AtomicResult<Option<PackEntry>> {
     summary.removed.remove(&entry.subject);
     summary.changed.insert(entry.subject.clone());
-    if apply_entry(store, &entry, fresh).await? {
+    if apply_entry(store, &entry, fresh, guard).await? {
         return Ok(Some(entry));
     }
     summary.resources_restored += 1;
-    if let Some(reached) = reached_by(&entry.update) {
+    if let Some(reached) = reached_by(&entry.update).filter(|_| !origin.unsure) {
         raise_cursor(
             progress.shipped.entry(entry.subject.clone()).or_default(),
             &reached,
@@ -2177,8 +2252,12 @@ pub(crate) async fn import_scoped(
         };
         let object = read.len();
         read.push((object_key.clone(), credit, Vec::new()));
+        let seat = parse_segment_key(object_key);
         origins.push(Origin {
-            seat: parse_segment_key(object_key),
+            unsure: seat
+                .as_ref()
+                .is_some_and(|(lane, _)| lane_state.unsure_lanes.contains(lane)),
+            seat,
             recreated_after: pack.recreated_after,
             observed: pack.observed,
             deleted_at: pack.deleted_at,
@@ -2340,12 +2419,18 @@ pub(crate) async fn import_scoped(
                     );
                 }
             }
-            match store.remove_resource(&subject).await {
-                Ok(()) => {}
-                // Already absent is the normal case when restoring into an
-                // empty store: the tombstone still has to be recorded so a
-                // later bulk sync does not pull the resource back from a peer.
-                Err(_) => crate::sync::tombstones::record_tombstone(store, &subject_str),
+            {
+                // A commit that read the resource before this removal and
+                // wrote it after would leave it stored and tombstoned, and
+                // the next checkpoint would carry both.
+                let _guard = lock_subject(store, &subject_str).await;
+                match store.remove_resource(&subject).await {
+                    Ok(()) => {}
+                    // Already absent is the normal case when restoring into an
+                    // empty store: the tombstone still has to be recorded so a
+                    // later bulk sync does not pull the resource back from a peer.
+                    Err(_) => crate::sync::tombstones::record_tombstone(store, &subject_str),
+                }
             }
             let subject = subject.pure_id();
             progress.shipped.remove(&subject);
@@ -2442,14 +2527,23 @@ pub(crate) async fn import_scoped(
         for (object_key, credit, origin, entries) in waiting {
             let mut pending_entries = Vec::new();
             for entry in entries {
+                let guard = lock_subject(store, &entry.subject).await;
                 // A later object deleted it: do not bring it back.
                 if progress.deleted.contains(&entry.subject)
                     || admit(store, &ledger, &entry.subject, &origin) == Admit::Drop
                 {
                     continue;
                 }
-                if let Some(entry) =
-                    apply_admitted(store, entry, false, &mut summary, &mut progress).await?
+                if let Some(entry) = apply_admitted(
+                    store,
+                    entry,
+                    &origin,
+                    false,
+                    guard,
+                    &mut summary,
+                    &mut progress,
+                )
+                .await?
                 {
                     pending_entries.push(entry);
                     continue;
@@ -2806,8 +2900,9 @@ pub enum BlobGroupOutcome {
     /// Opened, matched a wanted file and was stored.
     Restored(String),
     /// Opened fine but no File resource in the drive references it (a deleted
-    /// file still in the vault).
-    Unreferenced,
+    /// file still in the vault). Holds its hash, so a caller can remember
+    /// which file this is.
+    Unreferenced(String),
     /// Did not open, or did not reassemble into the file its id claims.
     Unreadable,
 }
@@ -2827,7 +2922,7 @@ pub async fn restore_blob_group(
         return Ok(BlobGroupOutcome::Unreadable);
     };
     if !wanted.contains(&plain) {
-        return Ok(BlobGroupOutcome::Unreferenced);
+        return Ok(BlobGroupOutcome::Unreferenced(plain));
     }
     let hash = blake3::Hash::from_hex(&plain).map_err(|e| e.to_string())?;
     store.put_blob(hash.as_bytes(), &bytes).await?;
@@ -2968,7 +3063,7 @@ pub async fn import_vault_blobs(
                 wanted.remove(&hash);
                 summary.blobs_restored += 1;
             }
-            BlobGroupOutcome::Unreferenced => {}
+            BlobGroupOutcome::Unreferenced(_) => {}
             BlobGroupOutcome::Unreadable => summary.blobs_unreadable += 1,
         }
     }

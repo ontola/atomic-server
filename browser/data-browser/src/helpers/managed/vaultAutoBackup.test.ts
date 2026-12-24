@@ -92,7 +92,6 @@ function fakeDeps(overrides: Partial<VaultAutoBackupDeps> = {}) {
   const deps: VaultAutoBackupDeps = {
     hasAccount: vi.fn(async () => true),
     loadKeys: vi.fn(async () => keys),
-    laneId: vi.fn(async () => LANE),
     db: vi.fn(async () => ({}) as never),
     setUpVaultForDrive: vi.fn(async () => ({
       enrollment,
@@ -205,7 +204,6 @@ describe('ensureVaultBackup', () => {
       expect.objectContaining({
         driveSubject: DRIVE,
         drivePseudonym: PSEUDONYM,
-        devicePubkey: LANE,
         driveKey: KEY,
       }),
     );
@@ -617,7 +615,7 @@ describe('ensureVaultBackup', () => {
 
     expect(outcome).toEqual({
       status: 'skipped',
-      reason: 'no local database or device id',
+      reason: 'no local database',
     });
     expect(deps.setUpVaultForDrive).not.toHaveBeenCalled();
   });
@@ -747,7 +745,6 @@ describe('pulling before a backup', () => {
       expect.objectContaining({
         driveSubject: DRIVE,
         drivePseudonym: PSEUDONYM,
-        devicePubkey: LANE,
         driveKey: KEY,
         driveKeyEpoch: 1,
       }),
@@ -996,6 +993,145 @@ describe('pulling before a backup', () => {
     await vi.advanceTimersByTimeAsync(20);
     expect(deps.pullDrive).toHaveBeenCalledTimes(1);
     stop();
+  });
+});
+
+describe('fetching missing files in the app on its own node', () => {
+  const found = { restored: 0, present: 1, missing: 0, unreadable: 0 };
+  const nothing = {
+    status: 'up-to-date' as const,
+    objects: 0,
+    changedSubjects: [],
+    removedSubjects: [],
+    replacedSubjects: [],
+  };
+  const changes = {
+    ...nothing,
+    status: 'pulled' as const,
+    objects: 1,
+    changedSubjects: ['did:ad:photo'],
+  };
+
+  async function appWith(
+    restoreFiles: VaultAutoBackupDeps['restoreFiles'],
+    nodeHasDrive = true,
+  ) {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    const store = await signedInStore();
+    vi.spyOn(store, 'mergeFromLocalDatabase').mockResolvedValue(undefined);
+    const deps = fakeDeps({
+      pullDrive: vi.fn(async () => nothing),
+      restoreFiles,
+      nodeHasDrive: vi.fn(async () => nodeHasDrive),
+    });
+    vi.stubGlobal('window', {
+      __TAURI_INTERNALS__: {},
+      addEventListener: vi.fn(),
+      removeEventListener: vi.fn(),
+    });
+
+    return {
+      deps,
+      pass: async () => {
+        const outcome = await ensureVaultBackup(store, DRIVE, deps, {
+          pull: true,
+        });
+        // The search is not awaited by the pass; let its result land.
+        await new Promise(resolve => setTimeout(resolve));
+
+        return outcome;
+      },
+    };
+  }
+
+  afterEach(() => vi.unstubAllGlobals());
+
+  it('looks once per session, and again after a pull that brought changes', async () => {
+    const restoreFiles = vi.fn(async () => found);
+    const { deps, pass } = await appWith(restoreFiles);
+
+    await pass();
+    await pass();
+    expect(restoreFiles).toHaveBeenCalledTimes(1);
+    expect(restoreFiles).toHaveBeenCalledWith(
+      expect.objectContaining({
+        driveSubject: DRIVE,
+        drivePseudonym: PSEUDONYM,
+        driveKey: KEY,
+        keyEpoch: 1,
+      }),
+    );
+
+    vi.mocked(deps.pullDrive!).mockResolvedValueOnce(changes);
+    await pass();
+    await pass();
+    expect(restoreFiles).toHaveBeenCalledTimes(2);
+  });
+
+  it('looks again after a while when a file was not in the backup yet', async () => {
+    const restoreFiles = vi
+      .fn()
+      .mockResolvedValueOnce({ ...found, missing: 1 })
+      .mockRejectedValueOnce(new Error('offline'))
+      .mockResolvedValue({ ...found, unreadable: 1 });
+    const { pass } = await appWith(restoreFiles);
+
+    await pass();
+    await pass();
+    expect(restoreFiles).toHaveBeenCalledTimes(1);
+
+    vi.setSystemTime(Date.now() + 10 * 60_000);
+    await pass();
+    await pass();
+    expect(restoreFiles).toHaveBeenCalledTimes(2);
+
+    vi.setSystemTime(Date.now() + 10 * 60_000);
+    await pass();
+    expect(restoreFiles).toHaveBeenCalledTimes(3);
+
+    // A file that cannot be read is not downloaded over and over.
+    vi.setSystemTime(Date.now() + 24 * 60 * 60_000);
+    await pass();
+    expect(restoreFiles).toHaveBeenCalledTimes(3);
+  });
+
+  it('does not hold up a backup, and a change during a search starts another', async () => {
+    let finish!: (result: typeof found) => void;
+    const restoreFiles = vi
+      .fn()
+      .mockReturnValueOnce(new Promise(resolve => (finish = resolve)))
+      .mockResolvedValue(found);
+    const { deps, pass } = await appWith(restoreFiles);
+
+    expect((await pass()).status).toBe('backed-up');
+    vi.mocked(deps.pullDrive!).mockResolvedValueOnce(changes);
+    expect((await pass()).status).toBe('backed-up');
+    expect(restoreFiles).toHaveBeenCalledTimes(1);
+
+    finish(found);
+    await pass();
+    await pass();
+    expect(restoreFiles).toHaveBeenCalledTimes(2);
+  });
+
+  it('does not copy a drive to the computer that its node does not hold', async () => {
+    const restoreFiles = vi.fn(async () => found);
+    const { deps, pass } = await appWith(restoreFiles, false);
+
+    expect((await pass()).status).toBe('skipped');
+    expect(deps.pullDrive).not.toHaveBeenCalled();
+    expect(deps.runVaultBackup).not.toHaveBeenCalled();
+    expect(restoreFiles).not.toHaveBeenCalled();
+  });
+
+  it('leaves a browser alone', async () => {
+    const restoreFiles = vi.fn(async () => found);
+    const { deps, pass } = await appWith(restoreFiles);
+    vi.unstubAllGlobals();
+    vi.mocked(deps.pullDrive!).mockResolvedValue(changes);
+
+    await pass();
+    expect(restoreFiles).not.toHaveBeenCalled();
   });
 });
 

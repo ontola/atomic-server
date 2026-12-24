@@ -6,13 +6,11 @@ import {
   enrollVault,
   getVaultUsage,
   freeUpVaultStorage,
-  vaultLaneId,
   backupDrive,
   restoreDrive,
   mergeImportedIntoStore,
   setUpVaultForDrive,
   recoverDriveKey,
-  nextSegmentFor,
   runVaultBackup,
   compactVaultBackup,
   forgetVaultBackupProblems,
@@ -59,6 +57,12 @@ it('sends name and emoji as optional enrollment metadata', async () => {
 });
 
 const DEVICE = '03'.repeat(32);
+
+/** A database that writes `DEVICE` and has seen all the vault reports of it. */
+const vaultLane: VaultCapableDb['vaultLane'] = (_drive, lanes) => ({
+  lane: DEVICE,
+  segment: lanes[DEVICE] ?? 0,
+});
 const PSEUDONYM = 'testpseudonym';
 const KEY = new Uint8Array(32).fill(7);
 
@@ -124,6 +128,11 @@ function mockFetch(handler: (url: string, init?: RequestInit) => unknown) {
     calls.push({ url, method: init?.method ?? 'GET' });
     const result = handler(url, init);
 
+    // A vault without lanes, unless the test says otherwise.
+    if (url.endsWith('/state') && !(result as Response | undefined)?.json) {
+      return Response.json({ lanes: {} });
+    }
+
     return (
       result ?? {
         ok: true,
@@ -143,6 +152,8 @@ describe('backupDrive', () => {
       vaultExport: vi.fn(async () => null),
       vaultImport: vi.fn(),
       vaultCommitSegment: vi.fn(),
+      vaultLane,
+      vaultPullPlan: vi.fn(),
     };
     const calls = mockFetch(() => undefined);
 
@@ -162,6 +173,8 @@ describe('backupDrive', () => {
       }),
       vaultImport: vi.fn(),
       vaultCommitSegment: vi.fn(),
+      vaultLane,
+      vaultPullPlan: vi.fn(),
     };
     mockFetch(() => undefined);
 
@@ -192,6 +205,8 @@ describe('backupDrive', () => {
       }),
       vaultImport: vi.fn(),
       vaultCommitSegment: vi.fn(),
+      vaultLane,
+      vaultPullPlan: vi.fn(),
     };
     const calls = mockFetch(() => undefined);
     await expect(
@@ -210,6 +225,8 @@ describe('backupDrive', () => {
         .mockResolvedValueOnce(sealedCheckpoint(secondKey)),
       vaultImport: vi.fn(),
       vaultCommitSegment: vi.fn(),
+      vaultLane,
+      vaultPullPlan: vi.fn(),
     };
     let request = 0;
     const calls = mockFetch(url => {
@@ -248,6 +265,8 @@ describe('backupDrive', () => {
       vaultExport: vi.fn(async () => sealedPack(PACK_KEY)),
       vaultImport: vi.fn(),
       vaultCommitSegment: vi.fn(),
+      vaultLane,
+      vaultPullPlan: vi.fn(),
     };
     const calls = mockFetch(url => {
       if (url.endsWith('/upload-urls')) {
@@ -286,6 +305,8 @@ describe('backupDrive', () => {
       vaultExport: vi.fn(async () => sealedPack(PACK_KEY)),
       vaultImport: vi.fn(),
       vaultCommitSegment: vi.fn(),
+      vaultLane,
+      vaultPullPlan: vi.fn(),
     };
     const calls = mockFetch(url => {
       if (url.endsWith('/upload-urls')) {
@@ -336,6 +357,8 @@ describe('backupDrive', () => {
       ),
       vaultImport: vi.fn(),
       vaultCommitSegment: vi.fn(),
+      vaultLane,
+      vaultPullPlan: vi.fn(),
     };
     const bodies: Record<string, unknown> = {};
     const calls = mockFetch((url, init) => {
@@ -406,6 +429,8 @@ describe('backupDrive', () => {
       vaultExport: vi.fn(async () => sealedCheckpoint(CKPT_KEY)),
       vaultImport: vi.fn(),
       vaultCommitSegment: vi.fn(),
+      vaultLane,
+      vaultPullPlan: vi.fn(),
     };
     mockFetch(url => {
       if (url.endsWith('/upload-urls')) {
@@ -455,6 +480,8 @@ describe('backupDrive', () => {
       vaultExport: vi.fn(async () => sealedPack(PACK_KEY)),
       vaultImport: vi.fn(),
       vaultCommitSegment: vi.fn(),
+      vaultLane,
+      vaultPullPlan: vi.fn(),
     };
     mockFetch(url => {
       if (url.endsWith('/upload-urls')) {
@@ -497,6 +524,8 @@ describe('backupDrive', () => {
       vaultExport: vi.fn(async () => sealedPack(PACK_KEY)),
       vaultImport: vi.fn(),
       vaultCommitSegment: vi.fn(),
+      vaultLane,
+      vaultPullPlan: vi.fn(),
     };
     mockFetch(url => {
       if (url.endsWith('/upload-urls')) {
@@ -530,6 +559,8 @@ describe('backupDrive', () => {
       vaultExport: vi.fn(async () => sealedPack(PACK_KEY)),
       vaultImport: vi.fn(),
       vaultCommitSegment: vi.fn(),
+      vaultLane,
+      vaultPullPlan: vi.fn(),
     };
     let putHeaders: Record<string, string> | undefined;
     vi.stubGlobal(
@@ -576,6 +607,8 @@ describe('backupDrive', () => {
       vaultExport: vi.fn(async () => sealedPack(PACK_KEY)),
       vaultImport: vi.fn(),
       vaultCommitSegment: vi.fn(),
+      vaultLane,
+      vaultPullPlan: vi.fn(),
     };
     mockFetch(url =>
       url.endsWith('/upload-urls')
@@ -605,10 +638,13 @@ describe('restoreDrive', () => {
     const db = {
       vaultExport: vi.fn(),
       vaultCommitSegment: vi.fn(),
+      vaultLane,
+      vaultPullPlan: vi.fn(),
       vaultImport: vi.fn(),
     };
     vi.spyOn(globalThis, 'fetch').mockImplementation(async input => {
       const url = String(input);
+      if (url.endsWith('/state')) return Response.json({ lanes: {} });
       if (url.endsWith('/objects'))
         return new Response(JSON.stringify(objects));
       if (url.endsWith('/download-urls'))
@@ -630,7 +666,6 @@ describe('restoreDrive', () => {
     const restoring = restoreDrive({
       db,
       drivePseudonym: PSEUDONYM,
-      devicePubkey: DEVICE,
       driveKey: KEY,
     });
     await vi.waitFor(() => expect(releases.length).toBeGreaterThan(1));
@@ -658,6 +693,8 @@ describe('restoreDrive', () => {
       vaultExport: vi.fn(),
       vaultImport: vi.fn(),
       vaultCommitSegment: vi.fn(),
+      vaultLane,
+      vaultPullPlan: vi.fn(),
     };
     mockFetch(url =>
       url.endsWith('/objects')
@@ -668,7 +705,6 @@ describe('restoreDrive', () => {
     const outcome = await restoreDrive({
       db,
       drivePseudonym: PSEUDONYM,
-      devicePubkey: DEVICE,
       driveKey: KEY,
     });
 
@@ -677,11 +713,14 @@ describe('restoreDrive', () => {
   });
 
   it('scopes the import to the drive being restored', async () => {
+    mockFetch(() => undefined);
     const drive = 'did:ad:drive-being-restored';
     const sealed = { objectKey: 'k1', sealed: new Uint8Array([1]) };
     const db = {
       vaultExport: vi.fn(),
       vaultCommitSegment: vi.fn(),
+      vaultLane,
+      vaultPullPlan: vi.fn(),
       vaultImport: vi.fn(async () => ({
         packsRead: 1,
         resourcesRestored: 3,
@@ -697,7 +736,6 @@ describe('restoreDrive', () => {
       db,
       driveSubject: drive,
       drivePseudonym: PSEUDONYM,
-      devicePubkey: DEVICE,
       driveKey: KEY,
       source: async () => [sealed],
     });
@@ -716,9 +754,12 @@ describe('restoreDrive', () => {
   });
 
   it('leaves the import unscoped when the drive is not known', async () => {
+    mockFetch(() => undefined);
     const db = {
       vaultExport: vi.fn(),
       vaultCommitSegment: vi.fn(),
+      vaultLane,
+      vaultPullPlan: vi.fn(),
       vaultImport: vi.fn(async () => ({
         packsRead: 1,
         resourcesRestored: 1,
@@ -732,7 +773,6 @@ describe('restoreDrive', () => {
     await restoreDrive({
       db,
       drivePseudonym: PSEUDONYM,
-      devicePubkey: DEVICE,
       driveKey: KEY,
       source: async () => [{ objectKey: 'k1', sealed: new Uint8Array([1]) }],
     });
@@ -776,6 +816,8 @@ describe('restoreDrive', () => {
         },
       ),
       vaultCommitSegment: vi.fn(),
+      vaultLane,
+      vaultPullPlan: vi.fn(),
     };
 
     mockFetch(url => {
@@ -814,7 +856,6 @@ describe('restoreDrive', () => {
     const outcome = await restoreDrive({
       db,
       drivePseudonym: PSEUDONYM,
-      devicePubkey: DEVICE,
       driveKey: KEY,
     });
 
@@ -844,6 +885,8 @@ describe('restoreDrive', () => {
         };
       }),
       vaultCommitSegment: vi.fn(),
+      vaultLane,
+      vaultPullPlan: vi.fn(),
     };
 
     mockFetch((url, init) => {
@@ -889,7 +932,6 @@ describe('restoreDrive', () => {
     await restoreDrive({
       db,
       drivePseudonym: PSEUDONYM,
-      devicePubkey: DEVICE,
       driveKey: KEY,
     });
 
@@ -898,10 +940,13 @@ describe('restoreDrive', () => {
   });
 
   it('checks the session after downloading history and before importing it', async () => {
+    mockFetch(() => undefined);
     const db: VaultCapableDb = {
       vaultExport: vi.fn(),
       vaultImport: vi.fn(),
       vaultCommitSegment: vi.fn(),
+      vaultLane,
+      vaultPullPlan: vi.fn(),
     };
     const download =
       Promise.withResolvers<{ objectKey: string; sealed: Uint8Array }[]>();
@@ -909,7 +954,6 @@ describe('restoreDrive', () => {
     const restore = restoreDrive({
       db,
       drivePseudonym: PSEUDONYM,
-      devicePubkey: DEVICE,
       driveKey: KEY,
       source: () => download.promise,
       beforeImport: () => {
@@ -934,6 +978,8 @@ describe('restoreDrive', () => {
         objectsUnreadable: 0,
       })),
       vaultCommitSegment: vi.fn(),
+      vaultLane,
+      vaultPullPlan: vi.fn(),
     };
     mockFetch(url => {
       if (url.endsWith('/objects')) {
@@ -971,7 +1017,6 @@ describe('restoreDrive', () => {
     await restoreDrive({
       db,
       drivePseudonym: PSEUDONYM,
-      devicePubkey: DEVICE,
       driveKey: KEY,
       onProgress: (done, total) => seen.push([done, total]),
     });
@@ -987,6 +1032,8 @@ describe('restoreDrive', () => {
       vaultExport: vi.fn(),
       vaultImport: vi.fn(),
       vaultCommitSegment: vi.fn(),
+      vaultLane,
+      vaultPullPlan: vi.fn(),
     };
     mockFetch(url => {
       if (url.endsWith('/objects')) {
@@ -1008,7 +1055,6 @@ describe('restoreDrive', () => {
       restoreDrive({
         db,
         drivePseudonym: PSEUDONYM,
-        devicePubkey: DEVICE,
         driveKey: KEY,
       }),
     ).rejects.toThrow(/No download URL/i);
@@ -1318,6 +1364,8 @@ describe('lane bookkeeping', () => {
       vaultCommitSegment: vi.fn(() => {
         order.push('commit');
       }),
+      vaultLane,
+      vaultPullPlan: vi.fn(),
     };
     mockFetch(url => {
       if (url.endsWith('/upload-urls')) {
@@ -1357,6 +1405,8 @@ describe('lane bookkeeping', () => {
       vaultExport: vi.fn(async () => sealedPack(PACK_KEY)),
       vaultImport: vi.fn(),
       vaultCommitSegment: vi.fn(),
+      vaultLane,
+      vaultPullPlan: vi.fn(),
     };
     mockFetch(url => {
       if (url.endsWith('/upload-urls')) {
@@ -1395,6 +1445,8 @@ describe('lane bookkeeping', () => {
       vaultExport: vi.fn(async () => sealedPack(PACK_KEY)),
       vaultImport: vi.fn(),
       vaultCommitSegment: vi.fn(),
+      vaultLane,
+      vaultPullPlan: vi.fn(),
     };
     mockFetch(url =>
       url.endsWith('/upload-urls')
@@ -1432,24 +1484,6 @@ describe('scheduling', () => {
     };
   }
 
-  it('starts at segment 1 on a lane that has never been written', () => {
-    expect(nextSegmentFor(state({}), DEVICE)).toBe(1);
-  });
-
-  /**
-   * Taken from the server, not from memory: a device that cleared its storage
-   * would otherwise restart at 1 and overwrite a pack that is still the only
-   * copy of some history.
-   */
-  it('continues after the last segment the server saw', () => {
-    expect(nextSegmentFor(state({ [DEVICE]: 7 }), DEVICE)).toBe(8);
-  });
-
-  it('numbers each device lane independently', () => {
-    const other = 'ff'.repeat(32);
-    expect(nextSegmentFor(state({ [other]: 9 }), DEVICE)).toBe(1);
-  });
-
   /**
    * Two passes at once would both read the same "next" segment and race to
    * write it; the loser's history would be silently overwritten.
@@ -1465,6 +1499,8 @@ describe('scheduling', () => {
       }),
       vaultImport: vi.fn(),
       vaultCommitSegment: vi.fn(),
+      vaultLane,
+      vaultPullPlan: vi.fn(),
     };
     mockFetch(url =>
       url.endsWith('/state')
@@ -1498,6 +1534,8 @@ describe('scheduling', () => {
       }),
       vaultImport: vi.fn(),
       vaultCommitSegment: vi.fn(),
+      vaultLane,
+      vaultPullPlan: vi.fn(),
     };
     mockFetch(url =>
       url.endsWith('/state')
@@ -1532,6 +1570,8 @@ describe('scheduling', () => {
       vaultExport: vi.fn(async () => pack),
       vaultImport: vi.fn(),
       vaultCommitSegment: vi.fn(),
+      vaultLane,
+      vaultPullPlan: vi.fn(),
     });
     const stored = (confirmed: number): VaultDriveState => ({
       ...state({}),
@@ -1682,6 +1722,8 @@ describe('scheduling', () => {
       vaultExport: vi.fn(),
       vaultImport: vi.fn(),
       vaultCommitSegment: vi.fn(),
+      vaultLane,
+      vaultPullPlan: vi.fn(),
     };
     mockFetch(url =>
       url.endsWith('/state')
@@ -1693,7 +1735,6 @@ describe('scheduling', () => {
       db,
       driveSubject: 'did:ad:drive',
       drivePseudonym: PSEUDONYM,
-      devicePubkey: DEVICE,
       driveKey: KEY,
     });
 
@@ -1713,6 +1754,8 @@ describe('scheduling', () => {
       vaultExport: vi.fn(async () => null),
       vaultImport: vi.fn(),
       vaultCommitSegment: vi.fn(),
+      vaultLane,
+      vaultPullPlan: vi.fn(),
     };
     mockFetch(url =>
       url.endsWith('/state')
@@ -1728,7 +1771,6 @@ describe('scheduling', () => {
       db,
       driveSubject: 'did:ad:drive',
       drivePseudonym: PSEUDONYM,
-      devicePubkey: DEVICE,
       driveKey: KEY,
       driveKeyEpoch: 1,
       refreshDriveKey,
@@ -1746,6 +1788,8 @@ describe('scheduling', () => {
       vaultExport: vi.fn(async () => null),
       vaultImport: vi.fn(),
       vaultCommitSegment: vi.fn(),
+      vaultLane,
+      vaultPullPlan: vi.fn(),
     };
     mockFetch(url =>
       url.endsWith('/state')
@@ -1758,7 +1802,6 @@ describe('scheduling', () => {
         db,
         driveSubject: 'did:ad:drive',
         drivePseudonym: PSEUDONYM,
-        devicePubkey: DEVICE,
         driveKey: KEY,
         driveKeyEpoch: 1,
       }),
@@ -1772,7 +1815,6 @@ describe('scheduling', () => {
         db,
         driveSubject: 'did:ad:drive',
         drivePseudonym: PSEUDONYM,
-        devicePubkey: DEVICE,
         driveKey: KEY,
         driveKeyEpoch: 1,
         refreshDriveKey: async () => ({ driveKey: KEY, keyEpoch: 1 }),
@@ -1788,6 +1830,8 @@ describe('scheduling', () => {
       vaultExport: vi.fn(async () => null),
       vaultImport: vi.fn(),
       vaultCommitSegment: vi.fn(),
+      vaultLane,
+      vaultPullPlan: vi.fn(),
     };
     mockFetch(url =>
       url.endsWith('/state')
@@ -1800,7 +1844,6 @@ describe('scheduling', () => {
       db,
       driveSubject: 'did:ad:drive',
       drivePseudonym: PSEUDONYM,
-      devicePubkey: DEVICE,
       driveKey: KEY,
       refreshDriveKey,
     });
@@ -1943,21 +1986,6 @@ describe('agentVaultProof', () => {
   });
 });
 
-describe('vaultLaneId', () => {
-  /** The control plane validates the shape: 64 lowercase hex characters. */
-  it('produces the shape the control plane accepts', async () => {
-    const id = await vaultLaneId('device-a');
-    expect(id).toMatch(/^[0-9a-f]{64}$/);
-  });
-
-  it('is stable for one install and distinct between installs', async () => {
-    expect(await vaultLaneId('device-a')).toBe(await vaultLaneId('device-a'));
-    expect(await vaultLaneId('device-a')).not.toBe(
-      await vaultLaneId('device-b'),
-    );
-  });
-});
-
 describe('storage routes the control plane does not have yet', () => {
   afterEach(() => vi.restoreAllMocks());
 
@@ -2053,6 +2081,8 @@ describe('compacting the backup', () => {
       ),
       vaultImport: vi.fn(),
       vaultCommitSegment: vi.fn(),
+      vaultLane,
+      vaultPullPlan: vi.fn(),
     } satisfies VaultCapableDb;
   }
 
@@ -2281,6 +2311,8 @@ it('restores a readable checkpoint alongside a missing segment', async () => {
       objectsUnreadable: 1,
     })),
     vaultCommitSegment: vi.fn(),
+    vaultLane,
+    vaultPullPlan: vi.fn(),
   };
   mockFetch(url => {
     if (url.endsWith('/objects')) {
@@ -2312,7 +2344,6 @@ it('restores a readable checkpoint alongside a missing segment', async () => {
     restoreDrive({
       db,
       drivePseudonym: PSEUDONYM,
-      devicePubkey: DEVICE,
       driveKey: KEY,
     }),
   ).resolves.toMatchObject({ packsRead: 1, objectsUnreadable: 1 });
@@ -2406,6 +2437,8 @@ describe('an object in parts', () => {
       vaultExportClose: vi.fn(),
       vaultImport: vi.fn(),
       vaultCommitSegment: vi.fn(),
+      vaultLane,
+      vaultPullPlan: vi.fn(),
     } satisfies VaultCapableDb;
 
     return { db, events };
@@ -2537,6 +2570,8 @@ describe('an object in parts', () => {
       vaultExportClose: vi.fn(),
       vaultImport: vi.fn(),
       vaultCommitSegment: vi.fn(),
+      vaultLane,
+      vaultPullPlan: vi.fn(),
     } satisfies VaultCapableDb;
     mockFetch((url, init) => {
       if (!url.endsWith('/upload-urls')) {
@@ -2674,6 +2709,8 @@ describe('an object in parts', () => {
       })),
       vaultImport: vi.fn(),
       vaultCommitSegment: vi.fn(),
+      vaultLane,
+      vaultPullPlan: vi.fn(),
     } satisfies VaultCapableDb;
     const calls = mockFetch(() => undefined);
 
@@ -2705,6 +2742,8 @@ describe('an object in parts', () => {
       })),
       vaultImport: vi.fn(),
       vaultCommitSegment: vi.fn(),
+      vaultLane,
+      vaultPullPlan: vi.fn(),
     } satisfies VaultCapableDb;
     mockFetch(() => undefined);
 

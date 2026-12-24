@@ -6,7 +6,7 @@
 use super::error::AtomicError;
 use super::resources::AtomicStore;
 use atomic_lib::host::vault_backup::{self as host, DriveVault};
-use atomic_lib::{errors::AtomicResult, Storelike};
+use atomic_lib::{errors::AtomicResult, sync::outbox::Outbox, Storelike};
 use flutter_rust_bridge::frb;
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -130,10 +130,20 @@ fn small(n: impl TryInto<u32>) -> Result<u32, AtomicError> {
 }
 
 impl AtomicStore {
-    /// The drives of the signed-in agent that are its own to back up.
+    /// The drives of the signed-in agent that are its own to back up, the
+    /// private drive first. Any other drive that has a server is left out until
+    /// something was decided about its backup here.
     pub async fn own_vault_drives(&self) -> Result<Vec<OwnVaultDrive>, AtomicError> {
-        Ok(host::own_drives(&self.db)
-            .await?
+        let mut own = Vec::new();
+        for (i, drive) in host::own_drives(&self.db).await?.into_iter().enumerate() {
+            if i == 0
+                || drive.choice != host::BackupChoice::Undecided
+                || Outbox::drive_server(&self.db, &drive.subject)?.is_none()
+            {
+                own.push(drive);
+            }
+        }
+        Ok(own
             .into_iter()
             .map(|d| OwnVaultDrive {
                 subject: d.subject,
@@ -440,6 +450,190 @@ mod tests {
         assert_eq!(vault.import_downloaded().await.unwrap().unreadable, 0);
         assert!(vault.has_drive().await);
         assert!(other.get_resource_data(note).await.is_ok());
+        std::fs::remove_dir_all(&root).ok();
+    }
+    /// The portal and its storage in memory: sealed objects by key, and the
+    /// heads the portal would report.
+    #[derive(Default)]
+    struct Portal {
+        objects: std::collections::BTreeMap<String, Vec<u8>>,
+        lanes: HashMap<String, u32>,
+        checkpoint: u32,
+    }
+
+    impl Portal {
+        fn heads(&self) -> VaultHeads {
+            VaultHeads {
+                lanes: self.lanes.clone(),
+                newest_checkpoint: self.checkpoint,
+                max_parts: 32,
+                ..Default::default()
+            }
+        }
+
+        /// What `VaultBackup._pull` does. Returns the objects it downloaded.
+        async fn pull(&self, vault: &AtomicVault) -> (Vec<String>, VaultImported) {
+            let first = vault.plan_pull(self.heads(), Vec::new()).await.unwrap();
+            assert!(first.behind, "there is work of another device");
+            let keys = self.objects.keys().cloned().collect();
+            let plan = vault.plan_pull(self.heads(), keys).await.unwrap();
+            for key in &plan.objects {
+                let sealed = self.objects[key].clone();
+                vault.add_downloaded(key.clone(), sealed).await.unwrap();
+            }
+            (plan.objects, vault.import_downloaded().await.unwrap())
+        }
+
+        /// What `VaultBackup._send` does. None when there was nothing to send.
+        async fn back_up(&mut self, vault: &AtomicVault) -> Option<SealedBackup> {
+            let next = self.checkpoint + 1;
+            let pass = vault.seal(self.heads(), next).await.unwrap()?;
+            for object in &pass.objects {
+                let sealed = vault.take_sealed(object.key.clone()).await.unwrap();
+                assert!(self.objects.insert(object.key.clone(), sealed).is_none());
+            }
+            if pass.checkpoint {
+                self.checkpoint = pass.checkpoint_n;
+                self.lanes.extend(pass.coverage.clone());
+            } else {
+                self.lanes.insert(pass.lane.clone(), pass.segment);
+            }
+            vault.commit().await.unwrap();
+            Some(pass)
+        }
+    }
+
+    async fn add(store: &AtomicStore, drive: &str, name: &str) -> String {
+        let made = store.db.create_resource(urls::FOLDER, drive, name, None);
+        made.await.unwrap()
+    }
+
+    async fn set(store: &AtomicStore, subject: &str, property: &str, text: &str) {
+        let value = crate::api::resources::PropValue {
+            property: property.into(),
+            value: crate::api::resources::value_to_atomic(&atomic_lib::Value::String(text.into())),
+        };
+        store
+            .save_resource_changes(subject.into(), vec![value], Vec::new())
+            .await
+            .unwrap();
+    }
+
+    async fn get(store: &AtomicStore, subject: &str, property: &str) -> Option<String> {
+        let data = store.get_resource_data(subject.into()).await.ok()?;
+        let prop = data.props.into_iter().find(|p| p.property == property)?;
+        Some(prop.value.text)
+    }
+
+    /// Two devices that both have the drive already. One edits, creates and
+    /// deletes; the other has an edit of its own that was never sent.
+    #[tokio::test]
+    async fn a_device_with_an_unsent_edit_catches_up_and_then_sends_it() {
+        let pseudonym = "cd".repeat(32);
+        let root = std::env::temp_dir().join(format!("vault-two-{}", std::process::id()));
+        std::fs::remove_dir_all(&root).ok();
+        let mut portal = Portal::default();
+
+        let a = device(&root.join("a"), None).await;
+        let made = a.setup("Vault".into()).await.unwrap();
+        let shared = add(&a, &made.drive, "Shared").await;
+        let doomed = add(&a, &made.drive, "Doomed").await;
+        let envelope = a.new_vault_key().await.unwrap();
+        let open = |store: AtomicStore| {
+            let (drive, pseudonym) = (made.drive.clone(), pseudonym.clone());
+            let envelope = envelope.clone();
+            async move {
+                let vault = store.open_vault(drive, pseudonym, envelope, 1).await;
+                (store, vault.unwrap())
+            }
+        };
+        let (a, vault_a) = open(a).await;
+        assert!(portal.back_up(&vault_a).await.unwrap().checkpoint);
+
+        // B gets the drive as it is now.
+        let b = device(&root.join("b"), Some(made.agent_secret.clone())).await;
+        let (b, vault_b) = open(b).await;
+        portal.pull(&vault_b).await;
+        assert_eq!(
+            get(&b, &doomed, urls::NAME).await.as_deref(),
+            Some("Doomed")
+        );
+        portal.back_up(&vault_b).await;
+
+        // B edits, and has not sent it. A goes on.
+        set(&b, &shared, urls::DESCRIPTION, "Written by B").await;
+        let before: Vec<String> = portal.objects.keys().cloned().collect();
+        set(&a, &shared, urls::NAME, "Renamed by A").await;
+        let fresh = add(&a, &made.drive, "New from A").await;
+        a.destroy_resource(doomed.clone()).await.unwrap();
+        let sent = portal.back_up(&vault_a).await.unwrap();
+        assert!(!sent.checkpoint);
+
+        // The app's screens listen on another handle of the same open file.
+        let screens = device(&root.join("b"), None).await;
+        let listening = tokio::spawn(async move { screens.wait_for_store_event(5000).await });
+        tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+        let (downloaded, imported) = portal.pull(&vault_b).await;
+        let event = listening.await.unwrap().unwrap();
+        assert_ne!(event.kind, crate::api::resources::ResourceEvent::Timeout);
+        let new: Vec<String> = sent.objects.iter().map(|o| o.key.clone()).collect();
+        assert_eq!(downloaded, new, "only the new segment");
+        assert!(downloaded.iter().all(|key| !before.contains(key)));
+        assert_eq!((imported.unreadable, imported.deletions), (0, 1));
+
+        assert_eq!(
+            get(&b, &shared, urls::NAME).await.as_deref(),
+            Some("Renamed by A")
+        );
+        let own = get(&b, &shared, urls::DESCRIPTION).await;
+        assert_eq!(own.as_deref(), Some("Written by B"), "its own edit is kept");
+        assert_eq!(
+            get(&b, &fresh, urls::NAME).await.as_deref(),
+            Some("New from A")
+        );
+        assert!(b.get_resource_data(doomed.clone()).await.is_err());
+
+        // And B's edit goes up after it, to A.
+        let sent = portal
+            .back_up(&vault_b)
+            .await
+            .expect("the unsent edit is sealed");
+        assert!(!sent.objects.is_empty());
+        portal.pull(&vault_a).await;
+        let there = get(&a, &shared, urls::DESCRIPTION).await;
+        assert_eq!(there.as_deref(), Some("Written by B"));
+        assert_eq!(
+            get(&a, &shared, urls::NAME).await.as_deref(),
+            Some("Renamed by A")
+        );
+        assert!(a.get_resource_data(doomed).await.is_err());
+        std::fs::remove_dir_all(&root).ok();
+    }
+
+    /// A drive on a self-hosted server, which the account knows nothing about.
+    #[tokio::test]
+    async fn a_drive_with_a_server_is_not_offered_until_asked() {
+        let root = std::env::temp_dir().join(format!("vault-server-{}", std::process::id()));
+        std::fs::remove_dir_all(&root).ok();
+        let store = device(&root, None).await;
+        let home = store.setup("Vault".into()).await.unwrap().drive;
+        let second = store.new_drive("Second".into()).await.unwrap();
+        let own = || async {
+            let own = store.own_vault_drives().await.unwrap();
+            own.into_iter().map(|d| d.subject).collect::<Vec<_>>()
+        };
+        assert_eq!(own().await, [home.clone(), second.clone()]);
+        for drive in [&home, &second] {
+            Outbox::confirm_server(&store.db, drive, "https://mine.example", false)
+                .await
+                .unwrap();
+        }
+        assert_eq!(own().await, [home.clone()], "the private drive always is");
+        store
+            .set_vault_choice(second.clone(), VaultChoice::Enabled)
+            .await
+            .unwrap();
+        assert_eq!(own().await, [home, second]);
         std::fs::remove_dir_all(&root).ok();
     }
 }
