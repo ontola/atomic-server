@@ -360,8 +360,15 @@ impl RedbStore {
         }
 
         self.write("batch", durable, |tx| {
+            // Index updates interleave writes to the same few trees. Keep
+            // their handles until commit without reordering any operations.
+            use std::collections::hash_map::Entry;
+            let mut tables = HashMap::new();
             for op in operations {
-                let mut table = tx.open_table(table_def(op.tree))?;
+                let table = match tables.entry(op.tree) {
+                    Entry::Occupied(entry) => entry.into_mut(),
+                    Entry::Vacant(entry) => entry.insert(tx.open_table(table_def(op.tree))?),
+                };
                 match op.method {
                     Method::Insert => {
                         table.insert(op.key.as_slice(), op.val.as_deref().unwrap_or(b""))?;
@@ -831,6 +838,32 @@ mod tests {
         ));
         std::fs::create_dir_all(&dir).unwrap();
         dir.join("atomic.redb")
+    }
+
+    #[test]
+    fn interleaved_writes_keep_operation_order_per_table() {
+        let op = |tree, method, value: Option<&[u8]>| Operation {
+            tree,
+            method,
+            key: b"shared".to_vec(),
+            val: value.map(Vec::from),
+        };
+        let operations = [
+            op(Tree::Resources, Method::Insert, Some(b"first")),
+            op(Tree::PluginMeta, Method::Insert, Some(b"other")),
+            op(Tree::Resources, Method::Delete, None),
+            op(Tree::PluginMeta, Method::Delete, None),
+            op(Tree::Resources, Method::Insert, Some(b"last")),
+        ];
+        for durable in [false, true] {
+            let store = RedbStore::new_memory().unwrap();
+            store.write_batch(&operations, durable).unwrap();
+            assert_eq!(
+                store.get(Tree::Resources, b"shared").unwrap(),
+                Some(b"last".to_vec())
+            );
+            assert_eq!(store.get(Tree::PluginMeta, b"shared").unwrap(), None);
+        }
     }
 
     #[test]

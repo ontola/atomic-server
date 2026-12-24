@@ -126,6 +126,7 @@ msgstr "AI-agenten"
 #: ../data-browser/src/components/MyTasks/RoutineCheckIns.tsx
 #: ../data-browser/src/components/MyTasks/TaskGroupCreate.tsx
 #: ../data-browser/src/components/ParentPicker/ParentPickerDialog.tsx
+#: ../data-browser/src/components/RecoveryCheck.tsx
 #: ../data-browser/src/components/Settings/DriveSettings.tsx
 #: ../data-browser/src/components/Settings/DriveSettings.tsx
 #: ../data-browser/src/components/Settings/GuestSignOutConfirm.tsx
@@ -2442,10 +2443,6 @@ msgstr "Kopieer de geheime sleutel of sla het back-upbestand op om door te gaan"
 #: ../data-browser/src/components/NewIdentitySection.tsx
 msgid "Verify your secret"
 msgstr "Controleer je geheime sleutel"
-
-#: ../data-browser/src/components/NewIdentitySection.tsx
-msgid "Paste your secret here"
-msgstr "Plak je geheime sleutel hier"
 
 #: ../data-browser/src/components/NewIdentitySection.tsx
 msgid "Enter your Agent Secret"
@@ -5385,10 +5382,12 @@ msgid "Set up email recovery"
 msgstr "Herstel via e-mail instellen"
 
 #: ../data-browser/src/components/AccountRecoveryCard.tsx
+#: ../data-browser/src/components/RecoveryCheck.tsx
 msgid "That does not look like an agent secret."
 msgstr "Dat lijkt geen geheime agentsleutel te zijn."
 
 #: ../data-browser/src/components/AccountRecoveryCard.tsx
+#: ../data-browser/src/components/RecoveryCheck.tsx
 msgid "That secret belongs to a different account than the one signed in here."
 msgstr "Die geheime sleutel hoort bij een ander account dan het account waarmee je hier bent ingelogd."
 
@@ -16202,3 +16201,25 @@ msgstr "Log in voordat je iets registreert."
 #: ../data-browser/src/helpers/tasks/done.ts
 msgid "The active schedule or account changed. Please try again."
 msgstr "Het schema of het account is gewijzigd. Probeer het opnieuw."
+
+#. 0: phase.link.deviceName
+#: ../data-browser/src/routes/SendIdentityRoute.tsx
+msgid "Type the code that {0} shows or your recovery code, or paste your secret."
+msgstr "Typ de code die {0} toont of je herstelcode, of plak je geheime sleutel."
+
+#: ../data-browser/src/routes/SendIdentityRoute.tsx
+msgid "Code or secret"
+msgstr "Code of geheime sleutel"
+
+#. 0: new Date(checkedAt).toLocaleDateString()
+#: ../data-browser/src/components/RecoveryCheck.tsx
+msgid "Your saved secret opens this account. Last checked in this browser on {0}."
+msgstr "Je bewaarde geheime sleutel opent dit account. Laatst gecontroleerd in deze browser op {0}."
+
+#: ../data-browser/src/components/RecoveryCheck.tsx
+msgid "Check that the secret you saved opens this account. Get it from where you keep it. It is only compared in this browser, not stored or sent."
+msgstr "Controleer of de geheime sleutel die je hebt bewaard dit account opent. Haal hem op van de plek waar je hem bewaart. Hij wordt alleen in deze browser vergeleken, niet opgeslagen of verstuurd."
+
+#: ../data-browser/src/components/RecoveryCheck.tsx
+msgid "Check recovery"
+msgstr "Herstel controleren"

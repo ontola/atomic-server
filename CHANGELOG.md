@@ -10,6 +10,33 @@ See [STATUS.md](server/STATUS.md) to learn more about which features will remain
 - Sync keeps all edits when a batch contains several updates to the same resource, including an edit that arrives before its base. Subscribing to a resource and its drive delivers each change once.
 - Bulk sync defers full-text indexing until the search worker runs. An interrupted index rebuild resumes on the next open.
 - The desktop filesystem reads the latest file after a successful flush and preserves edits made during the write.
+- The browser also asks before you leave while a pasted text or new row is still being saved, and while an edit is being signed. Those edits could be lost without a question. (#2013)
+- Starting a timer with "One at a time" is faster in a table with many rows. (#2090)
+- The "Verify your secret" step after signup now says so when you paste another account's secret or something that is not a secret, and lets you try again. It used to do nothing. (#2562)
+- Settings > Security has "Check recovery": paste the secret you saved to test that it opens this account. It is only compared in your browser, and the date of the last successful check is shown. (#2562)
+- Restoring a drive from a Cloud Vault backup made by the desktop app also restores the plugins it uses, so their views load again. (#3017)
+- Saving and opening a resource that has been edited many times is much faster: after 2,000 edits a server-side save takes about 45 ms instead of 310 ms. (#1874)
+
+- Commits on redb reuse open index tables within each transaction. Single-filter queries scoped to a drive reuse the rows read for the drive check.
+
+- Flutter apps that sign in with `signInWithAccountProvider` (`atomic_sync_ui`) now also offer "Sign in with a secret key" in that dialog, so signing in works without the browser or when the account service is unreachable. An app with its own field passes `offerSecret: false`. `parsePastedSecret` checks a pasted key first.
+
+- On the phone, open My tasks from Home to search, create, schedule and check off tasks across drives. The compact checklist remains on Home.
+
+- Reloading or closing the page right after typing no longer silently drops your last edit. It is saved straight away, and the browser asks first when the edit is not stored yet. (#2013)
+- Closing and reopening the Comments panel keeps your unsent comment. (#2009)
+- Pasting, cutting, deleting or typing in a selected cell of a table inside a document no longer changes the document or replaces the table. (#2097)
+- Pasting rows into a table fills Select columns when a cell holds the name of an existing option. (#2107)
+- A computed duration whose end is before its start shows as negative (for example `-1:00:00`) instead of `0:00:00`, so the rows match the total. (#2024)
+- Charts and breakdowns by a column with several values count a row under each of its values, not only the first. The groups can therefore add up to more than the number of rows. (#2026)
+- Small results in computed columns no longer show as `0.00`: `0.003518` now shows as `0.00352`, in the row and in its totals. (#2030)
+- "One at a time" in the Timer view also stops a running entry that a filter hides. (#2090)
+- Totals of a live duration include running timers and count along with the clock, instead of dropping when a timer starts. (#2091)
+
+- Table edits no longer wait for the server. Closing a cell editor (Enter, Escape or moving to another cell) saves the edit right away instead of after the 200 ms typing pause, and new rows, pasted and cleared cells are done once they are stored on this device; the server receives them in the background, parents before children. If the server refuses one, the save status shows it. Without durable local storage the app still waits for the server. (replaces the local-first save part of #2857)
+
+- Signing in no longer hangs in a browser that never shows the passkey prompt, such as one built into another app. After a few seconds you can cancel, after a minute it stops by itself, and you get the other ways to sign in, like your recovery code or secret. When you are signing in on another device, the code that device shows then works too, if your account can open the backup.
+
 - In My Tasks, type a title in the search bar and press Enter or click New task to add it. With an empty search, New task still opens the form.
 - My Tasks looks up the parent of a task on its own drive. If that fails, the task keeps its status and shows a single message with a Retry button.
 - My Tasks and the sidebar show tasks from available drives first, with any loading errors and the Retry button below the list.
@@ -23,8 +50,6 @@ See [STATUS.md](server/STATUS.md) to learn more about which features will remain
 - Export to CSV works on a drive no server hosts, such as a Cloud Vault drive on atomic.place: the file is made on the device, by the same exporter the server's `/export` uses (now `atomic_lib::export`). It used to open an error page. Exporting a Table with an `atomic:` subject from a server failed too, with "Wrong requested subject in auth token": `/export` now checks the session cookie or signature against the request URL, as `/history-attribution` does. (#1978)
 - The assistant's search works on a drive no server hosts: it falls back to a word search of the device's own database, and its tool description says so, instead of asking a server for a vector search it cannot answer. The context an agent with RAG adds to the first message comes from there too. (#3136)
 
-- Signing in no longer hangs in a browser that never shows the passkey prompt, such as one built into another app. After a few seconds you can cancel, after a minute it stops by itself, and you get the other ways to sign in, like your recovery code or secret.
-
 - Large lists, such as all commits on atomicdata.dev (~20 s before), now load in a fraction of a second (a first page of 200 000 commits: 30 ms instead of 3.9 s in a benchmark): the server stops counting at 1000 items once the page is full, so above 1000 items the count shows 1000+. A collection then carries the new `totalMembersIsLowerBound` property (absent when the count is exact), and pages past the first 1000 items still open. Each commit's resource is now checked once instead of once per commit.
 
 - When this device has a drive or item that the server does not have, a change to it no longer shows the same error toast after every edit and page load. It is said once, in plain words: the change is kept on this device, and the Sync page offers to connect the device that has it or to discard the change.
@@ -35,6 +60,12 @@ See [STATUS.md](server/STATUS.md) to learn more about which features will remain
 
 - Updated redb to 4.6.0, which fixes the read and write race of v0.42.1 in the database library itself.
 - When the database can no longer save changes (after a disk error or a crash inside the database), the server now logs the reason and stops with an error, so that systemd or Docker restarts it, which repairs the database file. It used to keep running while every save failed. When the disk is full it keeps running, because a restart would not help: every 10 minutes it logs that you need to free up space and restart. The database now reports a part it cannot read as an error, instead of leaving those items out of a list. In the desktop app, features that need the local node show the reason.
+
+## [v0.42.2] - 2026-12-23
+
+- Hardened authentication on Iroh peer-to-peer links ([#3152](https://github.com/ontola/atomic-server/pull/3152)). The wire format does not change. Devices on v0.40 or older must update before they can sync directly with other devices again. We recommend updating everywhere.
+- Tighten which host a fetched resource may come from, and check who is asking before a plugin is loaded ([#3158](https://github.com/ontola/atomic-server/pull/3158)). We recommend updating.
+- The precompiled Flutter library is built again on release, and precompiled releases no longer become the latest release on GitHub ([#3145](https://github.com/ontola/atomic-server/pull/3145)).
 
 ## [v0.42.1] - 2026-12-23
 

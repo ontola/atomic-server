@@ -11,7 +11,10 @@ import {
 import { randomUUID } from './uuid.js';
 import type { ScheduledSave, ResourceSaveState } from './scheduled-save.js';
 import { ResourceReads } from './resource-reads.js';
-import { SaveStatusCoordinator } from './save-status-coordinator.js';
+import {
+  SaveStatusCoordinator,
+  type SaveSchedulerOptions,
+} from './save-status-coordinator.js';
 import { completeLocalDriveCopy } from './local-drive-copy.js';
 import {
   encodeCommit as encodePeerCommit,
@@ -7195,10 +7198,7 @@ export class Store {
   /** One owner per debounce slot. Resource identity survives genesis renaming. */
   public createSaveScheduler(
     resource: Resource,
-    options: {
-      shouldSave?: () => boolean;
-      onError?: (error: Error) => void;
-    } = {},
+    options: SaveSchedulerOptions = {},
   ): ScheduledSave {
     return this.saveStatus.createScheduler(resource, options);
   }
@@ -7210,6 +7210,18 @@ export class Store {
    */
   public flushScheduledSaves(): Promise<void> {
     return this.saveStatus.flushAll();
+  }
+
+  /**
+   * Whether an edit waiting for its scheduled save, or being saved, exists
+   * only in this page's memory: leaving the page now loses it.
+   */
+  public hasUnstoredEdits(): boolean {
+    return [...this.resources.values()].some(
+      resource =>
+        resource.hasUnstoredChanges() &&
+        (resource.isSaving || this.getSaveState(resource).scheduledCount > 0),
+    );
   }
 
   /** Read status is separate: a queued offline edit can still be fully readable. */

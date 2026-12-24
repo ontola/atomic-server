@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import 'client.dart';
 import 'link_dialog.dart';
+import 'pasted_secret.dart';
 import 'session_store.dart';
 
 /// How people know an account provider: its host, unless the app names it.
@@ -19,6 +20,10 @@ String accountProviderName(Uri provider, [String? label]) =>
 /// With [email] the browser opens by itself at the provider's page that mails
 /// that address a sign-in link, for when only that page may send it.
 ///
+/// The dialog also offers to paste a secret key, which signs in without the
+/// account: the identity returned then has an empty address and [store] is not
+/// touched. Pass [offerSecret] false in an app that has its own field for it.
+///
 /// [client] is closed when done; pass one only in tests.
 Future<AtomicRecoveredIdentity?> signInWithAccountProvider(
   BuildContext context, {
@@ -27,9 +32,11 @@ Future<AtomicRecoveredIdentity?> signInWithAccountProvider(
   required Future<void> Function(Uri url) openUrl,
   String deviceName = 'App',
   String? email,
+  bool offerSecret = true,
   AtomicAccountClient? client,
 }) async {
   final c = client ?? AtomicAccountClient(provider.toString());
+  String? pasted;
   try {
     final linked = await showDialog<bool>(
       context: context,
@@ -42,8 +49,17 @@ Future<AtomicRecoveredIdentity?> signInWithAccountProvider(
         handback: email == null,
         email: email,
         openInBrowser: openUrl,
+        onSecret: offerSecret ? (secret) => pasted = secret : null,
       ),
     );
+    if (pasted case final text?) {
+      final found = parsePastedSecret(text)!;
+      return AtomicRecoveredIdentity(
+          subject: found.subject,
+          secret: found.secret,
+          address: '',
+          drive: found.drive);
+    }
     if (linked != true) return null;
     try {
       return c.takeHandedBackIdentity() ?? await c.recoverIdentity();

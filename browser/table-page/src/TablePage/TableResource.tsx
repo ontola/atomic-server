@@ -1,6 +1,5 @@
 import { resourceTheme } from '@tomic/resource-ui/theme';
 import {
-  Collection,
   core,
   dataBrowser,
   taskSchema,
@@ -86,6 +85,7 @@ import { useTimerGrid } from './Timer/useTimerGrid.js';
 import { TimerGridMenus } from './Timer/TimerGridMenus.js';
 import { TimerToolbar } from './Timer/TimerToolbar.js';
 import { TimerTableTools } from './Timer/TimerTableTools.js';
+import { allTableRows } from './Timer/stopAllRunning.js';
 import { useTimerColumns } from './Timer/useTimerColumns.js';
 import { useDerivedColumns } from './useDerivedColumns.js';
 import { useRowActions } from './useRowActions.js';
@@ -467,7 +467,6 @@ export const TableResource: React.FC<TableResourceProps> = ({
     resource.subject,
     tableClass,
     allColumns,
-    collection,
     viewGroupBy,
     setViewGroupBy,
     viewEndProp,
@@ -1069,7 +1068,7 @@ export const TableResource: React.FC<TableResourceProps> = ({
       const row = store.getResourceLoading(subject);
 
       if (isDraftReadyToSave(row, store)) {
-        void row.save().catch(() => undefined);
+        void row.save({ localFirst: true }).catch(() => undefined);
       }
     }
 
@@ -1171,7 +1170,7 @@ export const TableResource: React.FC<TableResourceProps> = ({
 
         // Table classes only `recommend` their columns, so an empty row is
         // valid to persist right away.
-        await row.save();
+        await row.save({ localFirst: true });
         store.notifyResourceManuallyCreated(row);
         incrementMemberCount();
         // No refresh here: `notifyResourceManuallyCreated` already put the row
@@ -1860,25 +1859,8 @@ export const TableResource: React.FC<TableResourceProps> = ({
                       viewKind === 'timer' && activeView
                         ? {
                             exclusive: viewTimerExclusive,
-                            members: async () => {
-                              const allRows = new Collection(
-                                store,
-                                resource.subject.startsWith('http')
-                                  ? new URL(resource.subject).origin
-                                  : store.getServerUrl(),
-                                {
-                                  property: core.properties.parent,
-                                  value: resource.subject,
-                                  drive: getTableDrive(store, resource),
-                                  page_size: '100',
-                                  include_nested: false,
-                                },
-                                true,
-                              );
-                              await allRows.refresh();
-
-                              return allRows.getAllMembers();
-                            },
+                            members: () =>
+                              allTableRows(store, resource.subject),
                             setExclusive: async exclusive => {
                               const view = await store.getResource(activeView);
                               const agent = store.getAgent();
@@ -2021,7 +2003,6 @@ export const TableResource: React.FC<TableResourceProps> = ({
                 <TimerToolbar
                   tableSubject={resource.subject}
                   tableClass={tableClass}
-                  collection={collection}
                   startProp={timer.startProp}
                   endProp={timer.endProp}
                   exclusive={viewTimerExclusive}

@@ -126,6 +126,7 @@ msgstr "AI Agents"
 #: ../data-browser/src/components/MyTasks/RoutineCheckIns.tsx
 #: ../data-browser/src/components/MyTasks/TaskGroupCreate.tsx
 #: ../data-browser/src/components/ParentPicker/ParentPickerDialog.tsx
+#: ../data-browser/src/components/RecoveryCheck.tsx
 #: ../data-browser/src/components/Settings/DriveSettings.tsx
 #: ../data-browser/src/components/Settings/DriveSettings.tsx
 #: ../data-browser/src/components/Settings/GuestSignOutConfirm.tsx
@@ -2442,10 +2443,6 @@ msgstr "Copy the secret or save the backup file to continue"
 #: ../data-browser/src/components/NewIdentitySection.tsx
 msgid "Verify your secret"
 msgstr "Verify your secret"
-
-#: ../data-browser/src/components/NewIdentitySection.tsx
-msgid "Paste your secret here"
-msgstr "Paste your secret here"
 
 #: ../data-browser/src/components/NewIdentitySection.tsx
 msgid "Enter your Agent Secret"
@@ -5385,10 +5382,12 @@ msgid "Set up email recovery"
 msgstr "Set up email recovery"
 
 #: ../data-browser/src/components/AccountRecoveryCard.tsx
+#: ../data-browser/src/components/RecoveryCheck.tsx
 msgid "That does not look like an agent secret."
 msgstr "That does not look like an agent secret."
 
 #: ../data-browser/src/components/AccountRecoveryCard.tsx
+#: ../data-browser/src/components/RecoveryCheck.tsx
 msgid "That secret belongs to a different account than the one signed in here."
 msgstr "That secret belongs to a different account than the one signed in here."
 
@@ -16202,3 +16201,25 @@ msgstr "Sign in before recording a check-in."
 #: ../data-browser/src/helpers/tasks/done.ts
 msgid "The active schedule or account changed. Please try again."
 msgstr "The active schedule or account changed. Please try again."
+
+#. 0: phase.link.deviceName
+#: ../data-browser/src/routes/SendIdentityRoute.tsx
+msgid "Type the code that {0} shows or your recovery code, or paste your secret."
+msgstr "Type the code that {0} shows or your recovery code, or paste your secret."
+
+#: ../data-browser/src/routes/SendIdentityRoute.tsx
+msgid "Code or secret"
+msgstr "Code or secret"
+
+#. 0: new Date(checkedAt).toLocaleDateString()
+#: ../data-browser/src/components/RecoveryCheck.tsx
+msgid "Your saved secret opens this account. Last checked in this browser on {0}."
+msgstr "Your saved secret opens this account. Last checked in this browser on {0}."
+
+#: ../data-browser/src/components/RecoveryCheck.tsx
+msgid "Check that the secret you saved opens this account. Get it from where you keep it. It is only compared in this browser, not stored or sent."
+msgstr "Check that the secret you saved opens this account. Get it from where you keep it. It is only compared in this browser, not stored or sent."
+
+#: ../data-browser/src/components/RecoveryCheck.tsx
+msgid "Check recovery"
+msgstr "Check recovery"

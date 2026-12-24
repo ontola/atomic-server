@@ -11,7 +11,8 @@ import {
   useStore,
   type Store,
 } from '@tomic/react';
-import { useEffect, useMemo, useState } from 'react';
+import { useContext, useEffect, useMemo, useState } from 'react';
+import { TaskDrivesContext } from '../embed/taskDrives';
 import { useSettings } from '../helpers/AppSettings';
 import { distinctDrives } from '../helpers/driveSubjects';
 import { agentSpellings, isAssignedTo } from '../helpers/tasks/myTasks';
@@ -94,7 +95,7 @@ function settledFor(store: Store) {
  * on desktop. Never send an unhosted drive's query to a server. */
 async function readAssignments(store: Store, drive: string, value: string) {
   const property = taskSchema.properties.assignees;
-  const localOnly = store.isUnhostedDrive(drive);
+  const localOnly = store.noServer || store.isUnhostedDrive(drive);
 
   if (localOnly || store.hasCompletedDriveSyncFor(drive)) {
     await store.waitForClientDb();
@@ -250,10 +251,13 @@ export function useMyTasks(scope: TaskScope): MyTasksResult {
   const store = useStore();
   const { agent, drive } = useSettings();
   const { drives, loading, catalogName } = useAllDrives();
+  const taskDrives = useContext(TaskDrivesContext);
   const me = agent?.subject;
   const active = drive ? [drive] : [];
   const selected =
-    scope === 'all' ? distinctDrives([...active, ...drives]) : active;
+    scope === 'all'
+      ? distinctDrives([...active, ...(taskDrives ?? drives)])
+      : active;
   const key = JSON.stringify([me, ...selected]);
   // Not the drive list: it grows while 'all' discovers drives.
   const cacheKey = JSON.stringify([me, scope, drive]);
@@ -269,7 +273,7 @@ export function useMyTasks(scope: TaskScope): MyTasksResult {
   }, [store, key]);
 
   // Don't paint results from a previous agent or scope while switching.
-  const discovering = scope === 'all' && loading;
+  const discovering = scope === 'all' && !taskDrives && loading;
   const fresh = me && state?.key === key ? state : undefined;
   const settled =
     !!fresh && !fresh.loading && !discovering && !fresh.failures.length;

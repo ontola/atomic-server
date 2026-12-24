@@ -119,6 +119,14 @@ pub struct Pack {
     /// ignores the key, and a checkpoint without it contains nothing.
     #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
     pub contains: BTreeSet<u64>,
+    /// The plugin Releases that Installations in the drive pin, as JSON by
+    /// release id. They live in a node's release cache and not in the drive
+    /// (`db::plugin_release`), so no entry carries them. Kept as JSON so that
+    /// a Release this build cannot read does not make the pack unreadable.
+    ///
+    /// Added 2026-12-23. Optional and additive like `recreated_after`.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub releases: BTreeMap<String, String>,
 }
 
 /// Deletions of one subject, each named by the lane segment that stores its
@@ -137,6 +145,7 @@ impl Pack {
             recreated_after: BTreeMap::new(),
             deleted_at: BTreeMap::new(),
             contains: BTreeSet::new(),
+            releases: BTreeMap::new(),
         }
     }
 
@@ -158,13 +167,14 @@ impl Pack {
             recreated_after: BTreeMap::new(),
             deleted_at: BTreeMap::new(),
             contains: BTreeSet::new(),
+            releases: BTreeMap::new(),
         }
     }
 
     /// Nothing changed since the last segment — worth checking before sealing,
     /// so an idle device does not upload an object per backup tick.
     pub fn is_empty(&self) -> bool {
-        self.entries.is_empty() && self.tombstones.is_empty()
+        self.entries.is_empty() && self.tombstones.is_empty() && self.releases.is_empty()
     }
 
     /// MessagePack rather than JSON: these are byte payloads, and base64ing

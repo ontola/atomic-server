@@ -1,5 +1,7 @@
 // @vitest-environment jsdom
 import { act, cleanup, renderHook, waitFor } from '@testing-library/react';
+import { createElement, type ReactNode } from 'react';
+import { TaskDrivesContext } from '../embed/taskDrives';
 import {
   collections,
   ErrorType,
@@ -122,6 +124,39 @@ it('reads the full synced index for this drive, including tasks past 1,000', asy
   await waitFor(() => expect(result.current.loading).toBe(false));
   expect(result.current.subjects).toEqual(rows);
   expect(local.mock.calls.map(([opts]) => opts.drive)).toEqual([home, home]);
+});
+
+it('uses the phone index for all its drives before a browser sync, then only the selected one', async () => {
+  store = new Store({ serverUrl: 'https://embed.invalid', noServer: true });
+  store.setDrive(home);
+  const local = vi
+    .spyOn(store, 'queryLocalDb')
+    .mockImplementation(async ({ drive }) => ({
+      subjects: [drive + '-task'],
+      count: 1,
+      resources: [],
+    }));
+  const { result, rerender } = renderHook(
+    (scope: TaskScope) => useMyTasks(scope),
+    {
+      initialProps: 'all' as TaskScope,
+      wrapper: ({ children }: { children: ReactNode }) =>
+        createElement(
+          TaskDrivesContext.Provider,
+          { value: ['did:ad:home', 'atomic:shared'] },
+          children,
+        ),
+    },
+  );
+  await waitFor(() => expect(result.current.loading).toBe(false));
+  expect(result.current.subjects.sort()).toEqual([
+    'atomic:home-task',
+    'atomic:shared-task',
+  ]);
+  expect(local).toHaveBeenCalledTimes(4);
+  rerender('drive');
+  await waitFor(() => expect(result.current.loading).toBe(false));
+  expect(result.current.subjects).toEqual(['atomic:home-task']);
 });
 
 it('shares overlapping panel and page reads only while they are pending', async () => {

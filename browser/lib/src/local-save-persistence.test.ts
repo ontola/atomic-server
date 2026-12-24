@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { CommitBuilder } from './commit.js';
 import { core } from './ontologies/core.js';
 import { server } from './ontologies/server.js';
 import { LoroLoader } from './loro-loader.js';
@@ -161,6 +162,103 @@ describe('required local save persistence', () => {
       'Newer edit',
     );
     expect(doc.hasUnsavedChanges()).toBe(false);
+  });
+
+  it.each(['unhosted', 'offline'])(
+    'reports an edit as unstored until its %s write has finished (#2013)',
+    async kind => {
+      const { store } = await testStore();
+      store.setServerConnected(false);
+      const doc = await store.newResource({
+        isA: server.classes.drive,
+        noParent: true,
+      });
+      if (kind === 'unhosted') store.registerUnhostedDrive(doc.subject);
+      const write = mockLocalPersistence(store);
+      await doc.save();
+      expect(store.hasUnstoredEdits()).toBe(false);
+
+      // Edited, but no save is on its way: a form not submitted, for example.
+      await doc.set(core.properties.name, 'Typed', false);
+      expect(store.hasUnstoredEdits()).toBe(false);
+
+      let finishWrite!: () => void;
+      write.mockClear();
+      write.mockImplementationOnce(
+        () => new Promise<void>(resolve => (finishWrite = resolve)),
+      );
+      store.createSaveScheduler(doc).schedule(60_000);
+      expect(store.hasUnstoredEdits()).toBe(true);
+
+      const flushed = store.flushScheduledSaves();
+      await vi.waitFor(() => expect(write).toHaveBeenCalledTimes(1));
+      expect(store.hasUnstoredEdits()).toBe(true);
+      finishWrite();
+      await flushed;
+      expect(store.hasUnstoredEdits()).toBe(false);
+
+      // Stored on this device, though still queued for the server.
+      store.createSaveScheduler(doc).schedule(60_000);
+      expect(store.hasUnstoredEdits()).toBe(false);
+      await store.flushScheduledSaves();
+    },
+  );
+
+  it('reports a direct save as unstored while it runs (#2013)', async () => {
+    const { store } = await testStore();
+    store.setServerConnected(false);
+    const doc = await store.newResource({
+      isA: server.classes.drive,
+      noParent: true,
+    });
+    store.registerUnhostedDrive(doc.subject);
+    const write = mockLocalPersistence(store);
+    await doc.save();
+
+    let finishWrite!: () => void;
+    write.mockClear();
+    write.mockImplementationOnce(
+      () => new Promise<void>(resolve => (finishWrite = resolve)),
+    );
+    await doc.set(core.properties.name, 'Pasted', false);
+    const saved = doc.save();
+    await vi.waitFor(() => expect(write).toHaveBeenCalledTimes(1));
+    expect(store.hasUnstoredEdits()).toBe(true);
+    finishWrite();
+    await saved;
+    expect(store.hasUnstoredEdits()).toBe(false);
+  });
+
+  it('reports an edit as unstored while it is being signed (#2013)', async () => {
+    const { store } = await testStore();
+    store.setServerConnected(false);
+    const doc = await store.newResource({
+      isA: server.classes.drive,
+      noParent: true,
+    });
+    store.registerUnhostedDrive(doc.subject);
+    mockLocalPersistence(store);
+    await doc.save();
+
+    const sign = CommitBuilder.prototype.sign;
+    let finishSigning!: () => void;
+    const gate = new Promise<void>(resolve => (finishSigning = resolve));
+    const signing = vi
+      .spyOn(CommitBuilder.prototype, 'sign')
+      .mockImplementationOnce(async function (this: CommitBuilder, agent) {
+        await gate;
+
+        return sign.call(this, agent);
+      });
+
+    await doc.set(core.properties.name, 'Typed', false);
+    const saved = doc.save();
+    await vi.waitFor(() => expect(signing).toHaveBeenCalledTimes(1));
+    expect(store.hasUnstoredEdits()).toBe(true);
+    finishSigning();
+    await saved;
+    expect(store.hasUnstoredEdits()).toBe(false);
+    signing.mockRestore();
   });
 
   it.each(['logUnhostedCommitSettled', 'publishPeerCommit'] as const)(
