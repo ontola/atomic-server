@@ -1,7 +1,7 @@
 import 'dart:math' as math;
 
 import 'package:atomic_sync_ui/atomic_sync_ui.dart'
-    show AppColorsExt, HoldFan, HoldFanItem, HoldMenuStyle;
+    show AppColorsExt, HoldFan, HoldFanItem, HoldMenuStyle, tOf;
 import 'package:flutter/material.dart';
 
 import 'app_shell.dart';
@@ -151,7 +151,8 @@ class AppBottomBar extends StatelessWidget {
                             onTap: onHome,
                             items: [
                               for (final e in shell.homeSections.value)
-                                HoldFanItem(e.section.title, e.section,
+                                HoldFanItem(
+                                    e.section.label(tOf(context)), e.section,
                                     icon: homeSectionIcon(e.section),
                                     muted: e.hidden || e.count == 0,
                                     hint: e.hidden

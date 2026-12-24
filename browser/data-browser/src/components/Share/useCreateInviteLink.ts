@@ -10,6 +10,8 @@ import {
 } from '../../helpers/browserPeerSync';
 import { getManagedAccount } from '../../helpers/managed/session';
 import { isOriginWithoutNode } from '../../helpers/originNode';
+import { isEmbedded } from '../../helpers/embedMode';
+import { createInviteLinkOnHost } from '../../embed/hostActions';
 
 export interface InviteLinkOptions {
   write: boolean;
@@ -34,6 +36,14 @@ export function useCreateInviteLink(
     if (!agent) {
       throw new Error('No agent found');
     }
+
+    if (isEmbedded())
+      return createInviteLinkOnHost(
+        target.subject,
+        store.driveOfSubject(target.subject),
+        write,
+        maxUsages,
+      );
 
     const isDrive = target.hasClasses(server.classes.drive);
     let browserPeer = isDrive && store.isUnhostedDrive(target.subject);

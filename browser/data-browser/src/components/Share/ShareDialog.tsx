@@ -45,6 +45,8 @@ import {
   getManagedAccount,
 } from '../../helpers/managed/session';
 import { useIsLinkedToAccount } from '@hooks/useIsLinkedToAccount';
+import { isEmbedded } from '../../helpers/embedMode';
+import { driveIsOnServer } from '../../embed/hostActions';
 import { openSaveWorkDialog } from '../SaveWork/saveWorkDialogState';
 import { sendShareInvites } from '../../helpers/managed/shareInvites';
 import { EmailInviteInput, parseRecipients } from './EmailInviteInput';
@@ -213,10 +215,9 @@ function ShareOverview({
   const accountLinked = useIsLinkedToAccount();
   const isPrivateDrive = useIsPrivateDrive(resource.subject);
   const store = useStore();
-  const isUnhostedDrive =
-    canWrite &&
-    resource.hasClasses(server.classes.drive) &&
-    store.isUnhostedDrive(resource.subject);
+  const isDrive = resource.hasClasses(server.classes.drive);
+  const onlyOnDevices = useDriveOnlyOnDevices(resource.subject, isDrive);
+  const isUnhostedDrive = canWrite && onlyOnDevices;
   const [agent] = useCurrentAgent();
   const [title] = useTitle(resource);
   const [rights, setRole] = useShareRights(resource);
@@ -375,6 +376,7 @@ function ShareOverview({
             <InviteLinkField
               createInviteLink={createInviteLink}
               onCopied={pending.recordLink}
+              canLimit={!onlyOnDevices}
             />
           )}
           {composing && agents.length > 0 && (
@@ -539,9 +541,12 @@ function CopyInviteLinkSplit({
 function InviteLinkField({
   createInviteLink,
   onCopied,
+  canLimit,
 }: {
   createInviteLink: CreateInviteLink;
   onCopied: (role: ShareRole) => Promise<void>;
+  /** Only a server can count how many people used the link. */
+  canLimit: boolean;
 }): JSX.Element {
   const store = useStore();
   const [role, setRole] = useState<ShareRole>('write');
@@ -555,7 +560,7 @@ function InviteLinkField({
     setErr(undefined);
 
     try {
-      const maxUsages = parseMaxUsages(limit);
+      const maxUsages = canLimit ? parseMaxUsages(limit) : undefined;
       setLink(
         await copyInviteLink(createInviteLink, role, maxUsages, onCopied),
       );
@@ -576,7 +581,10 @@ function InviteLinkField({
             $muted={!link}
             title={link}
           >
-            {link ?? inviteLinkPrefix(store.getServerUrl())}
+            {link ??
+              (isEmbedded()
+                ? 'Invite link'
+                : inviteLinkPrefix(store.getServerUrl()))}
           </LinkText>
           <RoleSwitch
             value={role}
@@ -591,17 +599,44 @@ function InviteLinkField({
           {busy ? 'Preparing invite…' : 'Copy invite link'}
         </Button>
       </LinkRow>
-      <UsageLimitField
-        limit={limit}
-        onChange={next => {
-          setLimit(next);
-          setLink(undefined);
-        }}
-        disabled={busy}
-      />
+      {canLimit ? (
+        <UsageLimitField
+          limit={limit}
+          onChange={next => {
+            setLimit(next);
+            setLink(undefined);
+          }}
+          disabled={busy}
+        />
+      ) : (
+        <SeatsNote>
+          Anyone with this link can join. It expires after 30 days.
+        </SeatsNote>
+      )}
       {err && <ErrorLook>{err.message}</ErrorLook>}
     </>
   );
+}
+
+/**
+ * True for a drive no server hosts: people reach it only through a device
+ * that has it open. The app knows this for its own drives, so ask it there.
+ */
+function useDriveOnlyOnDevices(subject: string, isDrive: boolean): boolean {
+  const store = useStore();
+  const [askedApp, setAskedApp] = useState(false);
+
+  useEffect(() => {
+    if (!isDrive || !isEmbedded()) return;
+    let live = true;
+    void driveIsOnServer(subject).then(on => live && setAskedApp(!on));
+
+    return () => {
+      live = false;
+    };
+  }, [subject, isDrive]);
+
+  return isDrive && (askedApp || store.isUnhostedDrive(subject));
 }
 
 /**
@@ -668,7 +703,7 @@ function UnhostedDriveNotice({
       <UnhostedBody>
         <span>
           This drive is not on a server. People you invite can open it only
-          while one of your devices has it open in a browser.
+          while one of your devices has Atomic open.
         </span>
         {offerHosting && <UpgradePitch subject={subject} onDone={onDone} />}
       </UnhostedBody>
@@ -690,7 +725,7 @@ function UpgradePitch({
       <span>
         <strong>
           A Cloud Server keeps this drive online for everyone, so nobody has to
-          keep a browser open.
+          keep a device on.
         </strong>
       </span>
       <UpgradeButton

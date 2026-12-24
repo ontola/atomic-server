@@ -281,6 +281,10 @@ JSON tags for grants and config. `embedded-vocabulary-routing.test.ts` covers
 host routing for plugin classes, while `plugin.spec.ts` installs a release and
 verifies the active plugin in Chromium.
 
+`property-class-host.test.ts` covers reading a content-addressed Property from
+the host of the Class that lists it, and refusing a definition that does not
+match its ID. No e2e covers a table whose Class is on another host.
+
 JSON property values: `browser/lib/src/json-value.test.ts` checks that an
 object set on a JSON property reads back as an object before the save drains
 (validated and unvalidated `set()`), after a commit round trip, and from legacy

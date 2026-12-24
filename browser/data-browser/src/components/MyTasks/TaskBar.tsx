@@ -60,7 +60,9 @@ export function TaskBar({ subject, target, onClose }: Props) {
     !task.loading &&
     !task.error &&
     assignees.length > 0 &&
-    canonicalizeScheme(linkTo ?? subject) === page;
+    (canonicalizeScheme(linkTo ?? subject) === page ||
+      // A lesson about the drive itself ("Name your drive") is done on its page.
+      (!!practice && !!drive && canonicalizeScheme(drive) === page));
   const item = docItem ? subject : undefined;
   const focus = useEffectEvent(() => {
     if (comment) void openComment(comment, { navigated: true });

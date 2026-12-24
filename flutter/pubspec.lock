@@ -32,6 +32,13 @@ packages:
       relative: true
     source: path
     version: "0.1.0"
+  atomic_embed:
+    dependency: transitive
+    description:
+      path: "../packages/atomic_embed"
+      relative: true
+    source: path
+    version: "0.1.0"
   atomic_sync:
     dependency: "direct main"
     description:

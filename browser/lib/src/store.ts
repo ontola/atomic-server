@@ -150,7 +150,7 @@ import {
   blobSubject,
   ATOMIC_AGENT_PREFIX,
 } from './subject.js';
-import { propertyId } from './property-identity.js';
+import { propertyId, verifyPropertyId } from './property-identity.js';
 import {
   LensIndex,
   lensId,
@@ -1027,9 +1027,10 @@ export class Store {
    *  {@link wasReadFromServer}. Keyed by resolved subject. */
   private _readFromServer = new Set<string>();
 
-  /** Agent subjects already re-checked against the server this session — see
-   *  the agent branch in {@link fetchResourceWithLocalFallback}. */
-  private _revalidatedAgents: Set<string> = new Set();
+  /** Cached subjects already re-checked against the server this session:
+   *  agents, and resources of a drive this device does not sync. See
+   *  {@link fetchResourceWithLocalFallback}. */
+  private _revalidated: Set<string> = new Set();
 
   /**
    * Subjects this store has destroyed — the in-memory half of the tombstone
@@ -5644,16 +5645,17 @@ export class Store {
 
       if (local) {
         // Live drive subscriptions update cached resources. Agents belong
-        // to no drive, so revalidate each profile once per online session.
+        // to no drive, and a drive this device does not sync gets no live
+        // updates either, so revalidate those once per online session.
         if (
           awaitingSocket ||
-          !isAgentSubject(subject) ||
-          this._revalidatedAgents.has(subject)
+          this._revalidated.has(subject) ||
+          !(isAgentSubject(subject) || (await this.inUnsyncedDrive(subject)))
         ) {
           return;
         }
 
-        this._revalidatedAgents.add(subject);
+        this._revalidated.add(subject);
       } else if (
         awaitingSocket &&
         !(await this.unlessServerFirst(
@@ -5820,6 +5822,33 @@ export class Store {
     } catch {
       // What is shown stays; a reconnect or a later read tries again.
     }
+  }
+
+  /**
+   * Whether `subject` is stamped with a drive this device does not sync. A
+   * drive is synced and subscribed only for someone who can read its root, so
+   * someone who can read just a folder of it never gets the root, here or in
+   * the local database, and nothing but a read from the server updates
+   * their cached copy (#2995).
+   */
+  private async inUnsyncedDrive(subject: string): Promise<boolean> {
+    const drive = this.getResolved(subject)?.get(
+      'https://atomicdata.dev/properties/drive',
+    );
+    if (typeof drive !== 'string' || !drive) return false;
+    const normalized = this.normalizeSubject(drive);
+
+    if (normalized === subject || this.isUnhostedDrive(normalized)) {
+      return false;
+    }
+
+    if (this.getResolved(normalized)?.isReady()) return false;
+
+    const row = await this.clientDb
+      ?.getResourceWithSnapshot(normalized)
+      .catch(() => undefined);
+
+    return !!row && !row.jsonAd && !row.snapshot;
   }
 
   private missingLocalResource(subject: string): AtomicError {
@@ -6040,7 +6069,10 @@ export class Store {
       return local;
     }
 
-    const fetch = () =>
+    const fetch = async () =>
+      ((await this.fetchPropertyFromClassHost(normalizedSubject)) as
+        | Resource<C>
+        | undefined) ??
       this._fetchResourceFromServerImpl<C>(subject, normalizedSubject, opts);
     // Writes and explicit loading refreshes each need their own round trip.
     const request =
@@ -6290,6 +6322,66 @@ export class Store {
     // so a fetch by the address-bar URL returns the resource stored under
     // its canonical `@id`.
     return this.resources.get(this.resolveSubject(normalizedSubject))!;
+  }
+
+  /**
+   * A content-addressed Property names no host, and the own server refuses to
+   * look elsewhere for it. When a loaded Class of another host lists it, that
+   * host has it. Its ID is a hash of its definition, so any host's answer can
+   * be checked. Undefined when no such host answers with a valid definition.
+   */
+  private async fetchPropertyFromClassHost(
+    subject: string,
+  ): Promise<Resource | undefined> {
+    if (!isPropertySubject(subject)) return undefined;
+    const id = canonicalizeScheme(subject);
+    const hosts = new Set<string>();
+
+    for (const resource of this.resources.values()) {
+      const host = this.foreignHttpOrigin(resource.subject);
+      if (!host || hosts.has(host)) continue;
+
+      const listed = [
+        core.properties.requires,
+        core.properties.recommends,
+      ].flatMap(property => {
+        const value = resource.get(property);
+
+        return Array.isArray(value) ? value : [];
+      });
+
+      if (
+        listed.some(
+          item => typeof item === 'string' && canonicalizeScheme(item) === id,
+        )
+      ) {
+        hosts.add(host);
+      }
+    }
+
+    for (const host of hosts) {
+      const { resource, cancelled } = await this.client.fetchResourceHTTP(
+        `${host}/${id}`,
+      );
+      if (cancelled || resource.error) continue;
+
+      const [parent, shortname, datatype] = [
+        core.properties.parent,
+        core.properties.shortname,
+        core.properties.datatype,
+      ].map(property => String(resource.get(property)));
+      if (
+        canonicalizeScheme(resource.subject) !== id ||
+        !verifyPropertyId(id, parent, shortname, datatype)
+      )
+        continue;
+
+      this.applyIncoming({ subject: id, resource, source: 'http-fetch' });
+
+      return this.getResolved(id);
+    }
+
+    return undefined;
   }
 
   /** The origin of an http(s) `subject` that the own server does not serve,
@@ -7998,6 +8090,9 @@ export class Store {
     if (this.agent?.subject !== agent?.subject) {
       this.resetDriveSyncs();
       this.clientDbIsNew = false;
+      // Each account has its own local database: revalidate once per session
+      // for the next account too.
+      this._revalidated.clear();
     }
 
     if (this.agent && this.agent.subject !== agent?.subject) {
