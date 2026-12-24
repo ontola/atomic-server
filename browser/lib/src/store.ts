@@ -6481,6 +6481,8 @@ export class Store {
             normalizedSubject,
             fetch,
             opts.setLoading ||
+              // Asked of another host than the read it would join.
+              (opts.fromProxy && !isEmbeddedVocabulary(subject)) ||
               // The socket can answer what a hanging request does not.
               // Without one there is only that request to wait for.
               (this._serverConnected &&
