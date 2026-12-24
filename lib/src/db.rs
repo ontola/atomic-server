@@ -1861,12 +1861,14 @@ impl Db {
         format!("put_away_drives:{}", agent.subject).into_bytes()
     }
 
-    /// Before the signed-in agent signs out: remember its open drives under its
-    /// name and leave none open, so the next agent on this device neither
+    /// Signs the agent out: remember its open drives under its name and leave
+    /// none open, so the next agent on this device neither
     /// starts in one of them nor sees them in its drive list. The drives
     /// themselves stay stored. [`Db::take_back_drives`] undoes it.
     pub fn put_away_drives(&self) -> AtomicResult<()> {
         let agent = self.get_default_agent()?;
+        // First, so a sync that ends now does not open its drive again.
+        self.clear_default_agent();
         let put_away = (self.get_active_drive(), self.opened_drives());
         self.kv.insert(
             trees::Tree::PluginMeta,

@@ -2903,11 +2903,7 @@ pub async fn sync_drive_with_peer_using_outcome(
     // survived the reconcile, so the value is one we're willing to dial again
     // unattended. Last drive synced wins, matching `create_drive` and
     // `load_agent_from_secret`.
-    if store.get_active_drive().as_deref() != Some(drive) {
-        if let Err(e) = store.set_active_drive(drive) {
-            tracing::warn!("[sync] could not remember the drive to reconnect to: {e}");
-        }
-    }
+    remember_synced_drive(store, &agent.subject, drive);
 
     Ok(PeerSyncOutcome {
         count: total_imported,
@@ -2916,6 +2912,21 @@ pub async fn sync_drive_with_peer_using_outcome(
         probe_hit: acked_in_sync && probed && !full_sync_sent,
         peer_name: peer_display_name,
     })
+}
+
+/// Makes `drive` the active one after `agent` synced it. Not when someone else is
+/// signed in by now, or nobody: signing out during a sync would otherwise put
+/// the drive back in front of the next account on this device.
+fn remember_synced_drive(store: &Db, agent: &crate::Subject, drive: &str) {
+    let still_signed_in = store
+        .get_default_agent()
+        .is_ok_and(|now| now.subject == *agent);
+    if !still_signed_in || store.get_active_drive().as_deref() == Some(drive) {
+        return;
+    }
+    if let Err(e) = store.set_active_drive(drive) {
+        tracing::warn!("[sync] could not remember the drive to reconnect to: {e}");
+    }
 }
 
 // ── Known peers (persisted in DB) ────────────────────────────────────────
@@ -5700,5 +5711,23 @@ mod identity_format_tests {
         assert_eq!(ips.len(), 2);
         assert!(ips.contains(&"192.168.1.8:4433".to_string()));
         assert!(ips.contains(&"[fe80::1]:4433".to_string()));
+    }
+
+    /// Signing out while a sync runs: its end must not open the drive again.
+    #[tokio::test]
+    async fn a_sync_that_ends_after_signing_out_leaves_no_drive_open() {
+        let db = Db::init_temp("sync_ends_after_sign_out").await.unwrap();
+        let agent = db.get_default_agent().unwrap().subject;
+        remember_synced_drive(&db, &agent, "atomic:mine");
+        assert_eq!(db.get_active_drive().as_deref(), Some("atomic:mine"));
+
+        db.put_away_drives().unwrap();
+        remember_synced_drive(&db, &agent, "atomic:mine");
+        assert_eq!(db.get_active_drive(), None, "nobody is signed in");
+
+        let next = db.create_agent(None).await.unwrap();
+        db.set_default_agent(next);
+        remember_synced_drive(&db, &agent, "atomic:mine");
+        assert_eq!(db.get_active_drive(), None, "someone else is signed in");
     }
 }
