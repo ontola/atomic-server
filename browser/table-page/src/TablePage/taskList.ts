@@ -2,10 +2,9 @@ import {
   taskSchema,
   type JSONValue,
   type Property,
-  type PropVal,
   type Resource,
 } from '@tomic/react';
-import { filterRowValues, readRowDefaults } from './rowDefaults.js';
+import { readRowDefaults } from './rowDefaults.js';
 
 const { status, assignees, repeat } = taskSchema.properties;
 
@@ -27,7 +26,7 @@ export function hasTaskColumns(
  */
 export function taskListPresets(
   table: Resource,
-  filters: readonly PropVal[],
+  filterValues: Record<string, JSONValue>,
   columns: readonly Property[],
   viewer: string | undefined,
 ): Record<string, JSONValue> {
@@ -41,5 +40,5 @@ export function taskListPresets(
 
   if (viewer) presets[assignees] = [viewer];
 
-  return { ...presets, ...filterRowValues(filters, columns) };
+  return { ...presets, ...filterValues };
 }

@@ -5,6 +5,7 @@ import {
   dataBrowser,
   Datatype,
   server,
+  type Constraint,
   type Property,
   type PropVal,
   type Resource,
@@ -68,6 +69,7 @@ describe('filterRowValues', () => {
     datatype: Datatype,
     filter: Partial<PropVal>,
     column: Partial<Property> = {},
+    constraint: Constraint = {},
   ) => {
     const property = { subject: COLUMN, datatype, ...column } as Property;
 
@@ -75,6 +77,7 @@ describe('filterRowValues', () => {
       filterRowValues(
         [{ property: property.subject, value: '', ...filter }],
         [property],
+        () => constraint,
       ),
     )[0];
   };
@@ -110,6 +113,7 @@ describe('filterRowValues', () => {
     [Datatype.TIMESTAMP, '1000'],
     [Datatype.JSON, '{}'],
     [Datatype.STRING, ''],
+    [Datatype.SLUG, 'My Thing'],
   ])('leaves a %s column alone for "%s"', (datatype, value) => {
     expect(read(datatype, { value })).toBeUndefined();
   });
@@ -134,17 +138,32 @@ describe('filterRowValues', () => {
       ).toBeUndefined();
     }
 
-    expect(filterRowValues([{ property: COLUMN, value: 'red' }], [])).toEqual(
-      {},
-    );
+    expect(
+      filterRowValues([{ property: COLUMN, value: 'red' }], [], () => ({})),
+    ).toEqual({});
   });
 
   it('skips an option the column no longer has', () => {
     expect(
-      read(Datatype.RESOURCEARRAY, { value: DOING }, { allowsOnly: [TODO] }),
+      read(Datatype.RESOURCEARRAY, { value: DOING }, {}, { enum: [TODO] }),
     ).toBeUndefined();
     expect(
-      read(Datatype.RESOURCEARRAY, { value: TODO }, { allowsOnly: [TODO] }),
+      read(Datatype.RESOURCEARRAY, { value: TODO }, {}, { enum: [TODO] }),
     ).toEqual([TODO]);
+  });
+
+  it.each<[Datatype, string, Constraint, boolean]>([
+    [Datatype.INTEGER, '5', { minimum: 1, maximum: 5 }, true],
+    [Datatype.INTEGER, '6', { maximum: 5 }, false],
+    [Datatype.FLOAT, '0.5', { minimum: 1 }, false],
+    [Datatype.INTEGER, '2', { enum: [1, 3] }, false],
+    [Datatype.STRING, 'red', { enum: ['red'] }, true],
+    [Datatype.STRING, 'red', { maxLength: 2 }, false],
+    [Datatype.STRING, 'red', { minLength: 4 }, false],
+    [Datatype.STRING, 'red', { pattern: /^b/ }, false],
+    [Datatype.STRING, 'red', { pattern: /^r/ }, true],
+    [Datatype.RESOURCEARRAY, POLLE, { minItems: 2 }, false],
+  ])('on a %s column, %s under %j: %s', (datatype, value, limits, taken) => {
+    expect(read(datatype, { value }, {}, limits) !== undefined).toBe(taken);
   });
 });

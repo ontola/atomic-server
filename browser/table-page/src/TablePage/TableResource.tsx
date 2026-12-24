@@ -116,7 +116,7 @@ import {
   withRowDefaults,
 } from './rowDefaults.js';
 import { useCreateRow } from './helpers/useCreateRow.js';
-import type { JSONValue } from '@tomic/react';
+import { getEffectiveConstraint, type JSONValue } from '@tomic/react';
 import {
   loadViewCatalog,
   resolveView,
@@ -465,16 +465,15 @@ export const TableResource: React.FC<TableResourceProps> = ({
   }, [invalidateCollection]);
   // Read through a ref when a row is added: a getter with a new identity would
   // remount the grid's rows (see `Row`) and drop what is being typed.
-  const rowFiltersRef = useRef({ queryFilters, allColumns });
-  rowFiltersRef.current = { queryFilters, allColumns };
-  const getFilterValues = useCallback(
-    () =>
-      filterRowValues(
-        rowFiltersRef.current.queryFilters,
-        rowFiltersRef.current.allColumns,
-      ),
-    [],
-  );
+  const rowFiltersRef = useRef({ queryFilters, allColumns, tableClass });
+  rowFiltersRef.current = { queryFilters, allColumns, tableClass };
+  const getFilterValues = useCallback(() => {
+    const latest = rowFiltersRef.current;
+
+    return filterRowValues(latest.queryFilters, latest.allColumns, property =>
+      getEffectiveConstraint(store, [latest.tableClass.subject], property),
+    );
+  }, [store]);
   const createCollectionRow = useCreateRow(
     resource.subject,
     tableClass,
@@ -2036,7 +2035,7 @@ export const TableResource: React.FC<TableResourceProps> = ({
                   createNamedRow({
                     ...taskListPresets(
                       resource,
-                      queryFilters,
+                      getFilterValues(),
                       allColumns,
                       store.getAgent()?.subject,
                     ),

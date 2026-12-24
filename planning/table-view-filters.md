@@ -24,7 +24,8 @@ A row added in a filtered view gets the values its filters name, so it does not
 vanish. One rule for every way of adding a row: `filterRowValues` in
 `rowDefaults.ts`. Table defaults come first, then filter values, then what is
 set explicitly (board lane, calendar day, typed text). Only equality on a
-stored column names a value; the name is never filled in. The value goes in the
+stored column names a value; the name is never filled in, nor a value the
+column refuses (its range, options, length). The value goes in the
 row's first save, so an assignee gets one notification.
 
 ## Backend reality (operators)

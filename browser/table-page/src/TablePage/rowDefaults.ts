@@ -1,10 +1,13 @@
 import {
+  canonicalizeScheme,
   commits,
   core,
   dataBrowser,
   Datatype,
   isValidSubject,
   server,
+  validateDatatype,
+  type Constraint,
   type JSONObject,
   type JSONValue,
   type Property,
@@ -14,6 +17,7 @@ import {
 } from '@tomic/react';
 import { isCalendarDate } from '@tomic/ui/helpers/dates/isCalendarDate';
 import { ME_VALUE } from './tableFiltering.js';
+import { rangeProblem } from './useColumnConstraint.js';
 
 /**
  * The values a new row of a table starts with, keyed by property subject — a
@@ -87,12 +91,14 @@ const NEVER_PREFILLED = new Set<string>([
  * The values a row needs to match a view's filters, so a row added in a
  * filtered view stays in it. They win over the table's defaults, and lose to
  * what the caller sets. Only equality names a value: a comparison or a text
- * search is left out. `filters` are resolved ones (`queryFilters`), in which
- * "me" is already the viewer.
+ * search is left out, and so is a value the column refuses, since the row could
+ * then not be saved. `filters` are resolved ones (`queryFilters`), in which "me"
+ * is already the viewer.
  */
 export function filterRowValues(
   filters: readonly PropVal[],
   columns: readonly Property[],
+  constraintOf: (property: string) => Constraint,
 ): Record<string, JSONValue> {
   const values: Record<string, JSONValue> = {};
 
@@ -103,19 +109,65 @@ export function filterRowValues(
       !column ||
       !value ||
       (operator && operator !== 'eq') ||
-      NEVER_PREFILLED.has(column.subject) ||
-      // A saved filter can outlive the option it names.
-      (column.allowsOnly?.length && !column.allowsOnly.includes(value))
+      NEVER_PREFILLED.has(column.subject)
     ) {
       continue;
     }
 
     const parsed = parseFilterValue(value, column.datatype);
 
-    if (parsed !== undefined) values[column.subject] = parsed;
+    if (
+      parsed !== undefined &&
+      isAccepted(parsed, column.datatype, constraintOf(column.subject))
+    ) {
+      values[column.subject] = parsed;
+    }
   }
 
   return values;
+}
+
+const canonical = (value: JSONValue) =>
+  typeof value === 'string' ? canonicalizeScheme(value) : value;
+
+/** Whether saving takes this value for a column with these constraints. */
+function isAccepted(
+  value: NonNullable<JSONValue>,
+  datatype: Datatype,
+  constraint: Constraint,
+): boolean {
+  try {
+    validateDatatype(value, datatype);
+  } catch {
+    return false;
+  }
+
+  // A saved filter can outlive the option it names.
+  const options = constraint.enum?.map(canonical);
+  const items = Array.isArray(value) ? value : [value];
+
+  if (options?.length && !items.every(i => options.includes(canonical(i)))) {
+    return false;
+  }
+
+  if (Array.isArray(value)) {
+    const { minItems = 0, maxItems = Infinity } = constraint;
+
+    return value.length >= minItems && value.length <= maxItems;
+  }
+
+  if (typeof value === 'string') {
+    const { minLength = 0, maxLength = Infinity, pattern } = constraint;
+    const length = [...value].length;
+
+    return (
+      length >= minLength &&
+      length <= maxLength &&
+      (!pattern || pattern.test(value))
+    );
+  }
+
+  return !rangeProblem(constraint, value);
 }
 
 function parseFilterValue(value: string, datatype: Datatype): JSONValue {

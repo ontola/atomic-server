@@ -5,8 +5,10 @@ import {
   dataBrowser,
   taskSchema,
   type Property,
+  type PropVal,
 } from '@tomic/react';
 import { expect, it } from 'vitest';
+import { filterRowValues } from './rowDefaults.js';
 import { taskListPresets } from './taskList.js';
 
 const { dueDate, status, assignees, repeat } = taskSchema.properties;
@@ -26,18 +28,31 @@ const tasks = [
   column(dueDate, Datatype.DATE),
 ];
 
+const presets = (
+  table: Resource,
+  filters: PropVal[],
+  columns: Property[],
+  viewer: string | undefined,
+) =>
+  taskListPresets(
+    table,
+    filterRowValues(filters, columns, () => ({})),
+    columns,
+    viewer,
+  );
+
 it('falls back to Todo while leaving table defaults intact', () => {
   const table = new Resource('https://example.com/table');
-  expect(taskListPresets(table, [], tasks, ME)).toEqual({
+  expect(presets(table, [], tasks, ME)).toEqual({
     [status]: [Todo],
     [assignees]: [ME],
   });
   table.applyHydratedValues([
     [dataBrowser.properties.tableRowDefaults, { [status]: [Doing] }],
   ]);
-  expect(taskListPresets(table, [], tasks, ME)).toEqual({ [assignees]: [ME] });
+  expect(presets(table, [], tasks, ME)).toEqual({ [assignees]: [ME] });
   expect(
-    taskListPresets(
+    presets(
       table,
       [
         { property: status, operator: 'eq', value: Blocked },
@@ -56,7 +71,7 @@ it('falls back to Todo while leaving table defaults intact', () => {
 it('assigns the person the list is filtered on instead of the viewer', () => {
   const table = new Resource('https://example.com/table');
   expect(
-    taskListPresets(
+    presets(
       table,
       [
         { property: assignees, value: POLLE },
@@ -72,7 +87,7 @@ it('keeps household rows status-free', () => {
   const table = new Resource('https://example.com/table');
   const { monthly } = taskSchema.intervals;
   expect(
-    taskListPresets(
+    presets(
       table,
       [
         { property: repeat, value: monthly },
