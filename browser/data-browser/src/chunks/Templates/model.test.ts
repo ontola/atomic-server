@@ -106,13 +106,12 @@ function app(key: string, ...tables: [string, ...string[]]): TemplatePart {
 describe('welcome template', () => {
   const welcome = welcomeTemplate();
 
-  it('plans the Start here document and a canvas, in order', () => {
+  it('plans only the Start here document', () => {
     const { title, parts } = planTemplate(welcome);
 
     expect(title).toBe('Welcome to Atomic');
     expect(parts.map(p => [p.kind, p.name])).toEqual([
       ['document', 'Start here'],
-      ['canvas', 'Sketch'],
     ]);
   });
 

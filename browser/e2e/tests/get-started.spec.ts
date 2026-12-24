@@ -195,7 +195,7 @@ journeyTest(
 
     await expect(sidebarResourceLink(page, 'Start here')).toBeVisible();
     const items = page.locator('[data-sidebar-id]');
-    await expect(items).toHaveText(['Start here', 'Sketch']);
+    await expect(items).toHaveText(['Start here']);
 
     // Not a disposable guest: the agent has a personal drive of its own.
     await expect

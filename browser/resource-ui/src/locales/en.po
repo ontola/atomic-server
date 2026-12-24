@@ -13000,10 +13000,6 @@ msgstr "Start here"
 msgid "Tasks"
 msgstr "Tasks"
 
-#: ../data-browser/src/chunks/Templates/welcome.ts
-msgid "Sketch"
-msgstr "Sketch"
-
 #: ../data-browser/src/views/Canvas/CanvasPage.tsx
 msgid "Shape: drag to draw a block with text (tap again to switch between rectangle and ellipse)"
 msgstr "Shape: drag to draw a block with text (tap again to switch between rectangle and ellipse)"
@@ -17946,11 +17942,6 @@ msgstr "Pick a task below to open it. Most tasks check themselves off when you a
 #: ../data-browser/src/chunks/Templates/welcome.ts
 msgid "Lost? Open the menu (☰) and choose **Start here** to come back to this page."
 msgstr "Lost? Open the menu (☰) and choose **Start here** to come back to this page."
-
-#. 0: SKETCH_LINK
-#: ../data-browser/src/chunks/Templates/welcome.ts
-msgid "Rather draw something? There is a {0} too."
-msgstr "Rather draw something? There is a {0} too."
 
 #: ../data-browser/src/chunks/Templates/welcome.ts
 msgid "First steps"

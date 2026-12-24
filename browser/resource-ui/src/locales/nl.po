@@ -13000,10 +13000,6 @@ msgstr "Begin hier"
 msgid "Tasks"
 msgstr "Taken"
 
-#: ../data-browser/src/chunks/Templates/welcome.ts
-msgid "Sketch"
-msgstr "Schets"
-
 #: ../data-browser/src/views/Canvas/CanvasPage.tsx
 msgid "Shape: drag to draw a block with text (tap again to switch between rectangle and ellipse)"
 msgstr "Vorm: sleep om een blok met tekst te tekenen (tik nogmaals om te wisselen tussen rechthoek en ellips)"
@@ -17946,11 +17942,6 @@ msgstr "Kies hieronder een taak om die te openen. De meeste taken vinken zichzel
 #: ../data-browser/src/chunks/Templates/welcome.ts
 msgid "Lost? Open the menu (☰) and choose **Start here** to come back to this page."
 msgstr "Kwijt waar je was? Open het menu (☰) en kies **Begin hier** om terug te gaan naar deze pagina."
-
-#. 0: SKETCH_LINK
-#: ../data-browser/src/chunks/Templates/welcome.ts
-msgid "Rather draw something? There is a {0} too."
-msgstr "Liever iets tekenen? Er is ook een {0}."
 
 #: ../data-browser/src/chunks/Templates/welcome.ts
 msgid "First steps"

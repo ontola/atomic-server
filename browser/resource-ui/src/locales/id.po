@@ -12989,10 +12989,6 @@ msgstr "Mulai di sini"
 msgid "Tasks"
 msgstr "Tugas"
 
-#: ../data-browser/src/chunks/Templates/welcome.ts
-msgid "Sketch"
-msgstr "Sketsa"
-
 #: ../data-browser/src/views/Canvas/CanvasPage.tsx
 msgid "Shape: drag to draw a block with text (tap again to switch between rectangle and ellipse)"
 msgstr "Bentuk: seret untuk menggambar blok dengan teks (ketuk lagi untuk beralih antara persegi panjang dan elips)"
@@ -17933,11 +17929,6 @@ msgstr "Pilih tugas di bawah untuk membukanya. Sebagian besar tugas tercentang s
 #: ../data-browser/src/chunks/Templates/welcome.ts
 msgid "Lost? Open the menu (☰) and choose **Start here** to come back to this page."
 msgstr "Tersesat? Buka menu (☰) dan pilih **Mulai di sini** untuk kembali ke halaman ini."
-
-#. 0: SKETCH_LINK
-#: ../data-browser/src/chunks/Templates/welcome.ts
-msgid "Rather draw something? There is a {0} too."
-msgstr "Lebih suka menggambar? Ada juga {0}."
 
 #: ../data-browser/src/chunks/Templates/welcome.ts
 msgid "First steps"

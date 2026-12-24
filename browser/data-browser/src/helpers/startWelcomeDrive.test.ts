@@ -4,7 +4,7 @@ import type { Store } from '@tomic/react';
 
 vi.mock('../chunks/Templates/instantiate', () => ({
   instantiateTemplate: vi.fn(async () => ({
-    subjects: { welcome: 'w', sketch: 's' },
+    subjects: { welcome: 'w' },
   })),
   textToBlocks: vi.fn(() => ['text']),
   writeDocument: vi.fn(),
@@ -44,7 +44,7 @@ it('lands on the welcome drive without arming the title editor', async () => {
   expect(store.consumeRecentlyCreated(drive.subject)).toBe(false);
 });
 
-it('makes the drive, document and canvas from the template as it is now', async () => {
+it('makes the drive and document from the template as it is now', async () => {
   const { instantiateTemplate } =
     await import('../chunks/Templates/instantiate');
   const store = {
@@ -68,7 +68,7 @@ it('makes the drive, document and canvas from the template as it is now', async 
   );
   const plan = vi.mocked(instantiateTemplate).mock.calls.at(-1)![1];
 
-  expect(plan.parts.map(p => p.kind)).toEqual(['document', 'canvas']);
+  expect(plan.parts.map(p => p.kind)).toEqual(['document']);
   expect(installWelcomeTasks.mock.lastCall!.slice(1, 4)).toEqual([
     'did:ad:me',
     { drive: 'did:ad:drive', document: 'w' },

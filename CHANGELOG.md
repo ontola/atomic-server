@@ -26,7 +26,7 @@ See [STATUS.md](server/STATUS.md) to learn more about which features will remain
 
 - Search reports when matches may be missing, because very many documents contain the words in quotes or left out: `/search` sets `search-incomplete` on its answer, only when `parents` is given and you may read all of them.
 
-- Get started: the tasks to try are now a checklist in the "Start here" document instead of a separate Tasks table. Press one to open it. They are the same tasks as in My tasks, also in the Flutter app. Existing accounts keep their list.
+- Get started: the tasks to try are now a checklist in the "Start here" document instead of a separate Tasks table. Press one to open it. They are the same tasks as in My tasks, also in the Flutter app. The Welcome drive no longer comes with a Sketch canvas. Existing accounts keep what they have.
 - The tasks in Get started open what they are about in one click: Register with email opens the register dialog, Invite someone the Share dialog, and Make a table, Make a form and Send a message their own dialog or page. They used to point at a button to click next. Registering now comes before inviting.
 - Making a form no longer checks off "Make a table", and your name no longer disappears from the sidebar after a reload before you have an account.
 - "New message" says so when nobody else is in the drive, with a button to invite someone. The drive label "Local" is now "On this device", the New Table dialog and the step that asks your name have clearer labels, and the AI panel says to set up a model instead of naming an API key.

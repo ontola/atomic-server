@@ -26,10 +26,10 @@ const WELCOME_TASKS_ID: &str = "atomic.welcome.tasks.v1";
 const WELCOME_DRIVE: &str = "https://atomicdata.dev/preferences/v1/welcome-drive";
 /// `contacts.properties.invitedTo`.
 const INVITED_TO: &str = "https://atomicdata.dev/properties/invitedTo";
-/// What the Welcome template puts in its drive: a document and a canvas
-/// (`WELCOME_PART_COUNT`), before that also the Tasks table
+/// What the Welcome template puts in its drive: a document
+/// (`WELCOME_PART_COUNT`), before that also a canvas and the Tasks table
 /// (`WELCOME_WITH_TABLE_PART_COUNT`).
-const WELCOME_PARTS: usize = 2;
+const WELCOME_PARTS: usize = 1;
 const WELCOME_WITH_TABLE_PARTS: usize = 3;
 /// The name an app gives an identity made without asking for one.
 const PLACEHOLDER_NAME: &str = "Me";
@@ -459,7 +459,6 @@ mod tests {
         let welcome_drive = Value::AtomicUrl(welcome.as_str().into());
         set(&d, &d.drive, WELCOME_DRIVE, welcome_drive).await;
         let doc = make(&d, urls::DOCUMENT_V2, &welcome, "Begin hier").await;
-        make(&d, urls::FOLDER, &welcome, "Schets").await;
         // Only the marked document counts.
         assert!(!has_onboarding_board(&d.store).await.unwrap());
         set(

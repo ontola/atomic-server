@@ -1,13 +1,11 @@
 import type { OnboardingTask } from '../../helpers/tasks/onboardingBoard';
 import type { TemplateDefinition } from './model';
 
-/** Parts the Welcome template plans: the document and the Sketch canvas. */
-export const WELCOME_PART_COUNT = 2;
+/** Parts the Welcome template plans: only the document. */
+export const WELCOME_PART_COUNT = 1;
 /** Welcome drives made before the tasks were in the document have a Tasks
- * table too. */
+ * table and a Sketch canvas too. */
 export const WELCOME_WITH_TABLE_PART_COUNT = 3;
-
-const SKETCH_LINK = '{{sketch}}';
 
 /** The Welcome drive's title, in the language the app is in right now. */
 export function welcomeDriveTitle(): string {
@@ -34,10 +32,8 @@ export function welcomeTemplate(): TemplateDefinition {
           'Welcome to Atomic. This drive is yours to play in: change or delete anything you like, including this page. Only you can read it.',
           'Pick a task below to open it. Most tasks check themselves off when you are done.',
           'Lost? Open the menu (☰) and choose **Start here** to come back to this page.',
-          `Rather draw something? There is a ${SKETCH_LINK} too.`,
         ].join('\n'),
       },
-      { key: 'sketch', kind: 'canvas', name: 'Sketch' },
     ],
   };
 }
