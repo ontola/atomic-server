@@ -19,6 +19,7 @@ export const calendar = {
     feedPrivateSources: 'https://atomicdata.dev/properties/feedPrivateSources',
     feedClasses: 'https://atomicdata.dev/properties/feedClasses',
     calendarMapping: 'https://atomicdata.dev/properties/calendarMapping',
+    feedSignature: 'https://atomicdata.dev/properties/feedSignature',
   },
   __classDefs: {
     ['https://atomicdata.dev/classes/CalendarFeed']: [
@@ -28,6 +29,7 @@ export const calendar = {
       'https://atomicdata.dev/properties/calendarMapping',
       'https://atomicdata.dev/properties/feedSources',
       'https://atomicdata.dev/properties/feedPrivateSources',
+      'https://atomicdata.dev/properties/feedSignature',
     ],
   },
 } as const satisfies OntologyBaseObject;
@@ -48,7 +50,8 @@ declare module '../index.js' {
         | typeof calendar.properties.calendarMapping;
       recommends:
         | typeof calendar.properties.feedSources
-        | typeof calendar.properties.feedPrivateSources;
+        | typeof calendar.properties.feedPrivateSources
+        | typeof calendar.properties.feedSignature;
     };
   }
 
@@ -58,6 +61,7 @@ declare module '../index.js' {
     [calendar.properties.feedPrivateSources]: string[];
     [calendar.properties.feedClasses]: string[];
     [calendar.properties.calendarMapping]: JSONValue;
+    [calendar.properties.feedSignature]: string;
   }
 
   interface PropSubjectToNameMapping {
@@ -66,5 +70,6 @@ declare module '../index.js' {
     [calendar.properties.feedPrivateSources]: 'feedPrivateSources';
     [calendar.properties.feedClasses]: 'feedClasses';
     [calendar.properties.calendarMapping]: 'calendarMapping';
+    [calendar.properties.feedSignature]: 'feedSignature';
   }
 }

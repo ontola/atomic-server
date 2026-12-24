@@ -1,6 +1,7 @@
 import 'dart:convert';
 import 'dart:math';
 
+import 'backend.dart';
 import 'resource.dart';
 import 'store.dart';
 import 'urls.dart';
@@ -16,6 +17,7 @@ abstract final class CalendarNs {
   static const feedPrivateSources = '${_p}feedPrivateSources';
   static const feedClasses = '${_p}feedClasses';
   static const calendarMapping = '${_p}calendarMapping';
+  static const feedSignature = '${_p}feedSignature';
 }
 
 /// Which events a calendar feed shows, or which it shows differently.
@@ -80,8 +82,10 @@ class CalendarMapping {
 }
 
 /// A calendar that other calendar apps subscribe to. The server that holds
-/// the private drive it is in ([worksIn]) makes it from what the owner may read at that
-/// moment, so changes reach those apps by themselves.
+/// the private drive it is in makes it from what the owner may read at that
+/// moment, so changes reach those apps by themselves. It does so only with the
+/// owner's signature over the settings of the feed, which [save] and [renew]
+/// add: a change by anyone else closes the link.
 ///
 /// ```dart
 /// final feed = await CalendarFeed.save(store, privateDrive,
@@ -92,46 +96,30 @@ class CalendarMapping {
 /// final link = feed.url('https://example.com');
 /// ```
 class CalendarFeed {
-  CalendarFeed._(this.resource);
+  CalendarFeed._(this._store, this.resource);
 
+  final Store _store;
   final Resource resource;
 
-  /// Whether a feed of [agent] can work in [drive]: a server only makes one
-  /// from the private drive whose id follows from the agent's key. An older
-  /// personal drive is not that one. `null` while [drive] is not here.
-  static Future<bool?> worksIn(Store store, String drive, String agent) async {
-    final r = await store.getResourceOrNull(drive);
-    if (r == null) return null;
-    final key = _bytes(agent.split(':').last);
-    final made = _bytes(r.getString(_genesis) ?? '');
-    if (key == null || key.length != 32 || made == null || made.isEmpty) {
-      return false;
-    }
-    // Everything in the certificate of that drive is known beforehand:
-    // `GenesisCert::for_private_drive`, version 1 or 2.
-    final want = [
-      made.first, 0, ...key, //
-      ...List.filled(8, 0), ..._privateDriveNonce, 0, 0, 0, 0,
-    ];
-    return (made.first == 1 || made.first == 2) &&
-        base64Url.encode(made) == base64Url.encode(want);
-  }
-
-  /// The feed called [key] in [privateDrive], if there is one.
+  /// The feed called [key] in [privateDrive], if there is one that the agent
+  /// signed. One that someone else changed, or made, is passed over: they may
+  /// know its link.
   static Future<CalendarFeed?> find(Store store, String privateDrive,
       {String? key}) async {
     final drive = await store.getResourceOrNull(privateDrive);
     if (drive == null) return null;
     for (final r in await drive.children()) {
-      if (r.isA(CalendarNs.calendarFeed) && (key == null || r.name == key)) {
-        return CalendarFeed._(r);
+      if (r.isA(CalendarNs.calendarFeed) &&
+          (key == null || r.name == key) &&
+          r.getString(CalendarNs.feedSignature) == await _signature(store, r)) {
+        return CalendarFeed._(store, r);
       }
     }
     return null;
   }
 
-  /// Makes the feed [name] in [privateDrive], or changes the one there is;
-  /// its link stays the same. Writes nothing when nothing changed.
+  /// Makes the feed [name] in [privateDrive], or changes the one [find]
+  /// finds; its link stays the same. Writes nothing when nothing changed.
   static Future<CalendarFeed> save(
     Store store,
     String privateDrive, {
@@ -164,9 +152,31 @@ class CalendarFeed {
     if (_canonical(r.getJson(CalendarNs.calendarMapping)) != _canonical(json)) {
       r.setJson(CalendarNs.calendarMapping, json);
     }
-    if (r.isDirty) await r.save();
-    return CalendarFeed._(r);
+    // The signature is also over the subject, which a new one gets now.
+    if (r.isNew) await r.save();
+    final feed = CalendarFeed._(store, r);
+    await feed._sign();
+    return feed;
   }
+
+  Future<void> _sign() async {
+    final signature = await _signature(_store, resource);
+    if (resource.getString(CalendarNs.feedSignature) != signature) {
+      resource.set(CalendarNs.feedSignature, StringValue(signature));
+    }
+    if (resource.isDirty) await resource.save();
+  }
+
+  static Future<String> _signature(Store store, Resource r) =>
+      store.backend.signCalendarFeed(
+          r.subject,
+          CalendarFeedSettings(
+            token: r.getString(CalendarNs.feedToken) ?? '',
+            sources: r.getLinks(CalendarNs.feedSources),
+            privateSources: r.getLinks(CalendarNs.feedPrivateSources),
+            classes: r.getLinks(CalendarNs.feedClasses),
+            mapping: _canonical(r.getJson(CalendarNs.calendarMapping)),
+          ));
 
   /// The link to subscribe to, on the server at [origin]. Whoever has it can
   /// read the calendar.
@@ -180,27 +190,10 @@ class CalendarFeed {
   /// A new link; the old one stops working once the server has this.
   Future<void> renew() async {
     resource.set(CalendarNs.feedToken, StringValue(_newToken()));
-    await resource.save();
+    await _sign();
   }
 
   Future<void> remove() => resource.destroy();
-}
-
-const _genesis = 'https://atomicdata.dev/properties/genesis';
-
-/// The start of SHA-256("atomic-personal-drive-v1").
-const _privateDriveNonce = [
-  95, 98, 57, 121, 128, 220, 52, 166, //
-  133, 229, 238, 87, 250, 10, 192, 88,
-];
-
-/// Base64 in either alphabet, with or without padding.
-List<int>? _bytes(String text) {
-  try {
-    return base64Url.decode(base64Url.normalize(text));
-  } on FormatException {
-    return null;
-  }
 }
 
 String _newToken() {

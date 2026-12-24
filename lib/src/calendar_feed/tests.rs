@@ -128,7 +128,7 @@ impl World {
     }
 
     async fn feed_in(&self, drive: &str, by: &Agent, extra: serde_json::Value) -> String {
-        create(
+        let feed = create(
             &self.store,
             by,
             CALENDAR_FEED,
@@ -142,7 +142,27 @@ impl World {
                 (CALENDAR_MAPPING, mapping(extra)),
             ],
         )
-        .await
+        .await;
+        self.sign(by, &feed).await;
+        feed
+    }
+
+    /// `by` signs the settings that `feed` has now.
+    async fn sign(&self, by: &Agent, feed: &str) {
+        let r = self.store.get_resource(&feed.into()).await.unwrap();
+        let signature = sign(by, feed, &Settings::of(&r).unwrap()).await.unwrap();
+        edit(
+            &self.store,
+            by,
+            feed,
+            FEED_SIGNATURE,
+            Value::String(signature),
+        )
+        .await;
+    }
+
+    async fn closed(&self, feed: &str) -> bool {
+        render(&self.store, feed, TOKEN, NOW).await.is_none()
     }
 
     async fn feed(&self, extra: serde_json::Value) -> String {
@@ -237,6 +257,9 @@ async fn only_the_token_of_a_private_feed_opens_it() {
         Value::String(other.clone()),
     )
     .await;
+    // Not before its owner signed the new token.
+    assert_eq!(render(&w.store, &feed, &other, NOW).await, None);
+    w.sign(&w.anna, &feed).await;
     assert_eq!(render(&w.store, &feed, TOKEN, NOW).await, None);
     assert!(render(&w.store, &feed, &other, NOW).await.is_some());
     // Too short to be a secret.
@@ -248,6 +271,7 @@ async fn only_the_token_of_a_private_feed_opens_it() {
         Value::String("1".into()),
     )
     .await;
+    w.sign(&w.anna, &feed).await;
     assert_eq!(render(&w.store, &feed, "1", NOW).await, None);
 
     // In a drive that others read, a feed has no owner to read as.
@@ -255,54 +279,7 @@ async fn only_the_token_of_a_private_feed_opens_it() {
     assert_eq!(render(&w.store, &shared, TOKEN, NOW).await, None);
 }
 
-/// A feed that Bert made in a drive of his own, in a drive that now only `to`
-/// reads and writes.
-async fn handed_over(w: &World, to: &Agent) -> String {
-    let drive = create(
-        &w.store,
-        &w.bert,
-        urls::DRIVE,
-        None,
-        "Bert's",
-        vec![
-            (urls::WRITE, agents(&[&w.bert])),
-            (urls::READ, agents(&[&w.bert])),
-        ],
-    )
-    .await;
-    let feed = w.feed_in(&drive, &w.bert, serde_json::json!({})).await;
-    for subject in [&feed, &drive] {
-        edit(&w.store, &w.bert, subject, urls::READ, agents(&[to])).await;
-        edit(&w.store, &w.bert, subject, urls::WRITE, agents(&[to])).await;
-    }
-    feed
-}
-
-#[tokio::test]
-async fn a_feed_opens_only_when_its_owner_made_and_signed_it() {
-    let w = World::new().await;
-    w.meeting(&w.team, "Plan", vec![]).await;
-    let feed = handed_over(&w, &w.anna).await;
-    assert_eq!(render(&w.store, &feed, TOKEN, NOW).await, None);
-    // A later change by the new owner does not make it theirs.
-    let name = || Value::String("Mine".into());
-    edit(&w.store, &w.anna, &feed, urls::NAME, name()).await;
-    assert_eq!(render(&w.store, &feed, TOKEN, NOW).await, None);
-
-    // Their own, last changed by someone else, until they change it again.
-    let own = w.feed(serde_json::json!({})).await;
-    assert!(w.read(&own).await.contains("SUMMARY:Plan"));
-    edit(&w.store, &w.bert, &own, urls::NAME, name()).await;
-    assert_eq!(render(&w.store, &own, TOKEN, NOW).await, None);
-    edit(&w.store, &w.anna, &own, urls::NAME, name()).await;
-    assert!(w.read(&own).await.contains("SUMMARY:Plan"));
-
-    // The last commit is not kept, so who signed it is not known.
-    envelopes::clear_envelopes(&w.store, &own);
-    assert_eq!(render(&w.store, &own, TOKEN, NOW).await, None);
-}
-
-/// The changes that make a feed of an existing resource.
+/// The changes that make a feed of an existing resource, signed by `by`.
 async fn into_feed(w: &World, by: &Agent, subject: &str) {
     for (property, value) in [
         (FEED_TOKEN, Value::String(TOKEN.into())),
@@ -314,11 +291,21 @@ async fn into_feed(w: &World, by: &Agent, subject: &str) {
     ] {
         edit(&w.store, by, subject, property, value).await;
     }
+    w.sign(by, subject).await;
 }
 
-async fn only_anna(w: &World, by: &Agent, subject: &str) {
+/// `by` gives `subject` to `to` alone.
+async fn give(w: &World, by: &Agent, subject: &str, to: &Agent) {
     for property in [urls::READ, urls::WRITE] {
-        edit(&w.store, by, subject, property, agents(&[&w.anna])).await;
+        edit(&w.store, by, subject, property, agents(&[to])).await;
+    }
+}
+
+/// `by` lets Bert read and write `subject`, or no longer.
+async fn share(w: &World, by: &Agent, subject: &str, on: bool) {
+    let with = if on { vec![&w.bert] } else { vec![] };
+    for property in [urls::READ, urls::WRITE] {
+        edit(&w.store, by, subject, property, agents(&with)).await;
     }
 }
 
@@ -327,53 +314,113 @@ async fn shared_folder(w: &World, by: &Agent) -> (String, String) {
     let both = || agents(&[&w.anna, &w.bert]);
     let rights = vec![(urls::WRITE, both()), (urls::READ, both())];
     let drive = create(&w.store, by, urls::DRIVE, None, "Shared", rights).await;
-    let folder = create(
-        &w.store,
-        &w.anna,
-        urls::FOLDER,
-        Some(&drive),
-        "Notes",
-        vec![],
-    )
-    .await;
+    let class = urls::FOLDER;
+    let folder = create(&w.store, &w.anna, class, Some(&drive), "Notes", vec![]).await;
     (drive, folder)
 }
 
-/// Only what was made as a feed, in the private drive, is one.
 #[tokio::test]
-async fn a_feed_has_to_be_made_in_the_private_drive() {
+async fn a_feed_opens_only_with_the_signature_of_its_owner() {
+    let w = World::new().await;
+    w.meeting(&w.team, "Plan", vec![]).await;
+    let name = || Value::String("Mine".into());
+
+    // In a drive that someone else made and gave away.
+    let rights = vec![
+        (urls::WRITE, agents(&[&w.bert])),
+        (urls::READ, agents(&[&w.bert])),
+    ];
+    let drive = create(&w.store, &w.bert, urls::DRIVE, None, "Theirs", rights).await;
+    let feed = w.feed_in(&drive, &w.bert, serde_json::json!({})).await;
+    assert!(!w.closed(&feed).await);
+    give(&w, &w.bert, &feed, &w.anna).await;
+    give(&w, &w.bert, &drive, &w.anna).await;
+    assert!(w.closed(&feed).await);
+    edit(&w.store, &w.anna, &feed, urls::NAME, name()).await;
+    assert!(w.closed(&feed).await);
+
+    // A signature is for one feed.
+    let own = w.feed(serde_json::json!({})).await;
+    assert!(w.read(&own).await.contains("SUMMARY:Plan"));
+    let r = w.store.get_resource(&own.as_str().into()).await.unwrap();
+    let signature = r.get(FEED_SIGNATURE).unwrap().clone();
+    edit(&w.store, &w.anna, &feed, FEED_SIGNATURE, signature).await;
+    assert!(w.closed(&feed).await);
+
+    // What it does not cover, may change.
+    edit(&w.store, &w.anna, &own, urls::NAME, name()).await;
+    assert!(w.read(&own).await.contains("X-WR-CALNAME:Mine"));
+}
+
+#[tokio::test]
+async fn a_changed_setting_closes_a_feed_until_its_owner_signs() {
+    let w = World::new().await;
+    w.meeting(&w.team, "Plan", vec![]).await;
+    let feed = w.feed(serde_json::json!({})).await;
+    for (property, value) in [
+        (FEED_SOURCES, links(&[&w.team, &w.home])),
+        (FEED_PRIVATE_SOURCES, links(&[])),
+        (FEED_CLASSES, links(&[MEETING, urls::DRIVE])),
+        (CALENDAR_MAPPING, mapping(serde_json::json!({"end": START}))),
+    ] {
+        share(&w, &w.anna, &feed, true).await;
+        assert!(w.closed(&feed).await, "{property}");
+        edit(&w.store, &w.bert, &feed, property, value).await;
+        w.sign(&w.bert, &feed).await;
+        share(&w, &w.anna, &feed, false).await;
+        assert!(w.closed(&feed).await, "{property}");
+        w.sign(&w.anna, &feed).await;
+        assert!(w.read(&feed).await.contains("SUMMARY:Plan"), "{property}");
+    }
+
+    // The order of a list is no change.
+    edit(
+        &w.store,
+        &w.anna,
+        &feed,
+        FEED_SOURCES,
+        links(&[&w.home, &w.team]),
+    )
+    .await;
+    assert!(!w.closed(&feed).await);
+}
+
+/// Whoever has the rights to it, and wherever it is.
+#[tokio::test]
+async fn a_resource_that_others_changed_is_no_feed() {
     let w = World::new().await;
     w.meeting(&w.team, "Plan", vec![]).await;
     let mine = || Value::String("Mine".into());
 
-    // Whoever made the shared drive.
+    // A note in the private drive, shared for a while.
+    let home = Some(w.home.as_str());
+    let note = create(&w.store, &w.anna, urls::FOLDER, home, "Note", vec![]).await;
+    share(&w, &w.anna, &note, true).await;
+    into_feed(&w, &w.bert, &note).await;
+    assert!(w.closed(&note).await);
+    share(&w, &w.anna, &note, false).await;
+    assert!(w.closed(&note).await);
+    // Nothing else kept it closed.
+    w.sign(&w.anna, &note).await;
+    assert!(!w.closed(&note).await);
+
+    // A folder in a shared drive, whoever made that.
     for maker in [&w.bert, &w.anna] {
         let (drive, folder) = shared_folder(&w, maker).await;
         into_feed(&w, &w.bert, &folder).await;
         edit(&w.store, &w.anna, &folder, urls::NAME, mine()).await;
-        only_anna(&w, maker, &drive).await;
-        assert_eq!(render(&w.store, &folder, TOKEN, NOW).await, None);
+        give(&w, maker, &drive, &w.anna).await;
+        assert!(w.closed(&folder).await);
 
-        // Moving it to the private drive afterwards changes nothing.
         let home = || Value::AtomicUrl(w.home.as_str().into());
         edit(&w.store, &w.anna, &folder, urls::PARENT, home()).await;
         edit(&w.store, &w.anna, &folder, urls::DRIVE_PROP, home()).await;
-        assert_eq!(render(&w.store, &folder, TOKEN, NOW).await, None);
+        assert!(w.closed(&folder).await);
+
+        // It is hers to open.
+        w.sign(&w.anna, &folder).await;
+        assert!(!w.closed(&folder).await);
     }
-
-    // Any other drive that only Anna reads and writes, and a folder.
-    let rights = vec![
-        (urls::WRITE, agents(&[&w.anna])),
-        (urls::READ, agents(&[&w.anna])),
-    ];
-    let other = create(&w.store, &w.anna, urls::DRIVE, None, "Other", rights).await;
-    let feed = w.feed_in(&other, &w.anna, serde_json::json!({})).await;
-    assert_eq!(render(&w.store, &feed, TOKEN, NOW).await, None);
-
-    // Its parents say where it is, not its `drive`.
-    let home = Value::AtomicUrl(w.home.as_str().into());
-    edit(&w.store, &w.anna, &feed, urls::DRIVE_PROP, home).await;
-    assert_eq!(render(&w.store, &feed, TOKEN, NOW).await, None);
 }
 
 /// The same, for changes that arrive by sync without their commits.
@@ -407,8 +454,9 @@ async fn a_synced_change_makes_no_feed() {
     let stored = w.store.get_resource(&folder.as_str().into()).await.unwrap();
     assert_eq!(stored.get(FEED_TOKEN).unwrap().to_string(), TOKEN);
 
-    only_anna(&w, &w.bert, &drive).await;
-    assert_eq!(render(&w.store, &folder, TOKEN, NOW).await, None);
+    w.sign(&w.bert, &folder).await;
+    give(&w, &w.bert, &drive, &w.anna).await;
+    assert!(w.closed(&folder).await);
 }
 
 #[tokio::test]
@@ -416,12 +464,9 @@ async fn the_agent_of_the_server_has_no_feed() {
     let w = World::new().await;
     w.meeting(&w.team, "Plan", vec![]).await;
     let server = w.store.get_default_agent().unwrap();
-    let feed = handed_over(&w, &server).await;
-    assert_eq!(render(&w.store, &feed, TOKEN, NOW).await, None);
-
     let home = w.store.ensure_private_drive_for(&server).await.unwrap();
     let own = w.feed_in(&home, &server, serde_json::json!({})).await;
-    assert_eq!(render(&w.store, &own, TOKEN, NOW).await, None);
+    assert!(w.closed(&own).await);
 }
 
 #[tokio::test]
@@ -557,56 +602,59 @@ fn long_lines_fold_and_text_cannot_add_lines() {
     assert_eq!(escape("a\r\nBEGIN:VEVENT\rb\u{7}"), "a\\nBEGIN:VEVENT\\nb");
 }
 
-/// An app that was offline sends its feed later, with the other changes.
+/// An app that was offline sends its feed later, with the other changes. It
+/// opens on the signature it carries, with or without its commits.
 #[tokio::test]
-async fn a_feed_that_was_synced_opens_with_its_commits() {
+async fn a_feed_that_was_synced_opens() {
     use crate::sync::{engine, protocol};
     let w = World::new().await;
     let feed = w.feed(serde_json::json!({})).await;
-    for changed in [false, true] {
-        if changed {
-            let name = Value::String("Mine".into());
-            edit(&w.store, &w.anna, &feed, urls::NAME, name).await;
+    let entries: Vec<(String, Vec<u8>)> = [&w.home, &feed]
+        .iter()
+        .map(|s| {
+            let pure = Subject::from(s.as_str()).pure_id();
+            let bytes = w.store.get_loro_snapshot_bytes(&pure).unwrap();
+            (pure, bytes)
+        })
+        .collect();
+    let refs: Vec<(&str, &[u8])> = entries.iter().map(|(s, b)| (s.as_str(), &b[..])).collect();
+    for signed in [true, false] {
+        let sink = Db::init_redb(None).await.unwrap();
+        sink.setup("Other server").await.unwrap();
+        sink.add_resource(&w.anna.to_resource().unwrap())
+            .await
+            .unwrap();
+        let commits = if signed {
+            crate::envelopes::for_subjects(&w.store, refs.iter().map(|(s, _)| *s))
+        } else {
+            HashMap::new()
+        };
+        for frame in protocol::encode_sync_push_chunks_with_envelopes(&w.home, &refs, &commits) {
+            let push = protocol::decode_sync_push(&frame[1..]).unwrap();
+            let taken =
+                engine::import_sync_push(&push, &sink, &ForAgent::from(&w.anna), true).await;
+            assert!(taken.is_ok());
         }
-        let entries: Vec<(String, Vec<u8>)> = [&w.home, &feed]
-            .iter()
-            .map(|s| {
-                let pure = Subject::from(s.as_str()).pure_id();
-                let bytes = w.store.get_loro_snapshot_bytes(&pure).unwrap();
-                (pure, bytes)
-            })
-            .collect();
-        let refs: Vec<(&str, &[u8])> = entries.iter().map(|(s, b)| (s.as_str(), &b[..])).collect();
-        for signed in [true, false] {
-            let sink = Db::init_redb(None).await.unwrap();
-            sink.setup("Other server").await.unwrap();
-            sink.add_resource(&w.anna.to_resource().unwrap())
-                .await
-                .unwrap();
-            let commits = if signed {
-                envelopes::for_subjects(&w.store, refs.iter().map(|(s, _)| *s))
-            } else {
-                HashMap::new()
-            };
-            for frame in protocol::encode_sync_push_chunks_with_envelopes(&w.home, &refs, &commits)
-            {
-                let push = protocol::decode_sync_push(&frame[1..]).unwrap();
-                let taken =
-                    engine::import_sync_push(&push, &sink, &ForAgent::from(&w.anna), true).await;
-                assert!(taken.is_ok());
-            }
-            let opened = render(&sink, &feed, TOKEN, NOW).await;
-            assert_eq!(opened.is_some(), signed, "changed: {changed}");
-        }
+        assert!(render(&sink, &feed, TOKEN, NOW).await.is_some());
     }
 }
 
-/// `packages/atomic_sync/test/calendar_feed_test.dart` has the same bytes.
-#[test]
-fn the_certificate_of_a_private_drive_is_known_beforehand() {
-    let cert = crate::genesis::GenesisCert::for_private_drive([7; 32]).encode();
+/// The signed bytes are a format that other clients write too.
+#[tokio::test]
+async fn the_signed_text_stays_the_same() {
+    let settings = Settings::new(
+        "token".into(),
+        &["did:ad:b".into(), "atomic:a?drive=x".into()],
+        &[],
+        &[MEETING.into()],
+        serde_json::json!({"start": START, "defaultMinutes": 60}),
+    );
+    let text = String::from_utf8(settings.statement("did:ad:feed").unwrap()).unwrap();
     assert_eq!(
-        crate::agents::encode_base64(&cert),
-        "AQAHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwAAAAAAAAAAX2I5eYDcNKaF5e5X-grAWAAAAAA"
+        text,
+        "atomic-calendar-feed-v1\n{\"classes\":[\"https://example.test/classes/Meeting\"],\
+         \"feed\":\"atomic:feed\",\"mapping\":{\"defaultMinutes\":60,\
+         \"start\":\"https://example.test/properties/start\"},\"privateSources\":[],\
+         \"sources\":[\"atomic:a\",\"atomic:b\"],\"token\":\"token\"}"
     );
 }

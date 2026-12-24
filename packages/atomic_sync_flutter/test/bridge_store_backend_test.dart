@@ -112,6 +112,19 @@ void main() {
       expect(api.waitedStoreMs, 3000);
     });
 
+    test('signCalendarFeed hands the settings to the bridge', () async {
+      expect(
+          await backend.signCalendarFeed(
+              'did:ad:feed',
+              const CalendarFeedSettings(
+                  token: 't',
+                  sources: ['a'],
+                  privateSources: ['b'],
+                  classes: ['c'],
+                  mapping: '{}')),
+          'did:ad:feed t [a] [b] [c] {}');
+    });
+
     test('installOntology hands the bundle to the bridge and maps the report',
         () async {
       final done = await backend.installOntology('[]');
@@ -223,4 +236,9 @@ class _FakeApi implements BridgeResourceApi {
             updated: [],
             unchanged: []);
       });
+  @override
+  Future<String> signCalendarFeed(
+          String feed, bridge.CalendarFeedSettings settings) =>
+      _run(() => '$feed ${settings.token} ${settings.sources} '
+          '${settings.privateSources} ${settings.classes} ${settings.mapping}');
 }

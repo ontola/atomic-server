@@ -11,7 +11,7 @@ import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 import 'vault.dart';
 
 // These functions are ignored because they are not marked as `pub`: `atomic_to_sub_resource`, `atomic_to_value`, `build`, `edit`, `forget_agent`, `from_row`, `global`, `list_to_propvals`, `new_default`, `node`, `parse`, `pin_drive`, `propvals_to_list`, `pusher`, `scalar`, `sub_resource_to_value`, `switch_agent`, `value_to_atomic`
-// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`
+// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`
 
 /// [`AtomicStore::get_resource_data`] on the default store.
 Future<ResourceData> getResourceData({required String subject}) =>
@@ -52,6 +52,12 @@ Future<String> newDrive({required String name}) =>
 /// [`AtomicStore::install_ontology_bundle`] on the default store.
 Future<OntologyInstall> installOntologyBundle({required String bundle}) =>
     RustLib.instance.api.crateApiResourcesInstallOntologyBundle(bundle: bundle);
+
+/// [`AtomicStore::sign_calendar_feed`] on the default store.
+Future<String> signCalendarFeed(
+        {required String feed, required CalendarFeedSettings settings}) =>
+    RustLib.instance.api
+        .crateApiResourcesSignCalendarFeed(feed: feed, settings: settings);
 
 /// [`AtomicStore::wait_for_resource_event`] on the default store.
 Future<ResourceEvent> waitForResourceEvent(
@@ -575,6 +581,13 @@ abstract class AtomicStore implements RustOpaqueInterface {
   /// Whether both handles are on the same open store.
   bool sharesStoreWith({required AtomicStore other});
 
+  /// This agent's signature over the settings of the calendar feed `feed`,
+  /// for its `feedSignature`: without it a server does not serve the feed.
+  /// `mapping` is JSON. The same settings give the same signature. See
+  /// [`atomic_lib::calendar_feed::sign`].
+  Future<String> signCalendarFeed(
+      {required String feed, required CalendarFeedSettings settings});
+
   /// Sign in as the agent of `secret` like [`AtomicStore::load_agent`], and
   /// when this handle was signed in as a different agent that has work, bring
   /// that work along: the old agent adds the new one to `write` on every drive
@@ -702,6 +715,42 @@ class AtomicValue {
           items == other.items &&
           props == other.props &&
           unsupportedDatatype == other.unsupportedDatatype;
+}
+
+/// What the owner of a calendar feed signs ([`AtomicStore::sign_calendar_feed`]).
+class CalendarFeedSettings {
+  final String token;
+  final List<String> sources;
+  final List<String> privateSources;
+  final List<String> classes;
+  final String mapping;
+
+  const CalendarFeedSettings({
+    required this.token,
+    required this.sources,
+    required this.privateSources,
+    required this.classes,
+    required this.mapping,
+  });
+
+  @override
+  int get hashCode =>
+      token.hashCode ^
+      sources.hashCode ^
+      privateSources.hashCode ^
+      classes.hashCode ^
+      mapping.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is CalendarFeedSettings &&
+          runtimeType == other.runtimeType &&
+          token == other.token &&
+          sources == other.sources &&
+          privateSources == other.privateSources &&
+          classes == other.classes &&
+          mapping == other.mapping;
 }
 
 /// The datatype of an [`AtomicValue`]; says which of its fields is filled.

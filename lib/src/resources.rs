@@ -275,22 +275,6 @@ impl Resource {
     /// than trusted. Callers that check this per rights-decision should cache
     /// the result per subject (the cert never changes for a resource).
     pub fn genesis_signer(&self) -> Option<String> {
-        Some(self.genesis_cert()?.signer_did())
-    }
-
-    /// The agent whose derived private drive this is (see
-    /// [`GenesisCert::for_private_drive`]), proven like [`Self::genesis_signer`].
-    /// Nobody else can make a drive with that id.
-    ///
-    /// [`GenesisCert::for_private_drive`]: crate::genesis::GenesisCert::for_private_drive
-    pub fn private_drive_owner(&self) -> Option<String> {
-        let cert = self.genesis_cert()?;
-        let private = crate::genesis::GenesisCert::for_private_drive(cert.signer_pubkey);
-        (cert == private).then(|| cert.signer_did())
-    }
-
-    /// The genesis certificate, when it proves this subject.
-    fn genesis_cert(&self) -> Option<crate::genesis::GenesisCert> {
         let subject = self.get_subject().to_string();
         // Agent identifiers are identity-based (`atomic:agent:<pubkey>`), not
         // cert-based; plain URL resources have no cert binding at all.
@@ -307,7 +291,7 @@ impl Resource {
         // Binds the cert (and thus its signer) to this exact subject.
         // Verify the stored bytes: re-encoding would rewrite a v2 header.
         cert.verify_signed_bytes(&cert_bytes, signature).ok()?;
-        Some(cert)
+        Some(cert.signer_did())
     }
 
     /// Derive `createdAt` / `createdBy` from the genesis oplog change and write
@@ -380,12 +364,6 @@ impl Resource {
                 }
             }
         }
-    }
-
-    /// Where this was made, by its genesis certificate. Its parent now may be
-    /// another one.
-    pub(crate) fn genesis_parent(&self) -> Option<String> {
-        Some(self.genesis_cert()?.parent)
     }
 
     pub fn build_state_doc(&self) -> AtomicResult<crate::loro::AtomicLoroDoc> {

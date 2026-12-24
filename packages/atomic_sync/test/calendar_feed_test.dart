@@ -1,5 +1,3 @@
-import 'dart:convert';
-
 import 'package:atomic_sync/atomic_sync.dart';
 import 'package:atomic_sync/testing.dart';
 import 'package:test/test.dart';
@@ -62,22 +60,15 @@ void main() {
     expect(await CalendarFeed.find(store, home), isNull);
   });
 
-  test('only the drive that follows from the key can hold a feed', () async {
-    const genesis = 'https://atomicdata.dev/properties/genesis';
-    // As in `lib/src/calendar_feed/tests.rs`, for a key of 32 times 7.
-    const certificate =
-        'AQAHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwAAAAAAAAAAX2I5eYDcNKaF5e5X-grAWAAAAAA';
-    final agent =
-        'atomic:agent:${base64Url.encode(List.filled(32, 7)).replaceAll('=', '')}';
-    final other =
-        'atomic:agent:${base64Url.encode(List.filled(32, 8)).replaceAll('=', '')}';
-    expect(await CalendarFeed.worksIn(store, home, agent), isFalse);
-    expect(await CalendarFeed.worksIn(store, 'did:ad:gone', agent), isNull);
-    final drive = await store.getResource(home);
-    drive.set(genesis, const StringValue(certificate));
-    await drive.save();
-    expect(await CalendarFeed.worksIn(store, home, agent), isTrue);
-    expect(await CalendarFeed.worksIn(store, home, other), isFalse);
-    expect(await CalendarFeed.worksIn(store, home, 'nobody'), isFalse);
+  test('a feed that someone else changed gets another link', () async {
+    final feed = await save();
+    final link = feed.url('https://example.com');
+    final r = feed.resource;
+    r.set(CalendarNs.feedSources, const ArrayValue([LinkValue(home)]));
+    await r.save();
+    expect(await CalendarFeed.find(store, home, key: 'Team'), isNull);
+    final again = await save();
+    expect(again.url('https://example.com'), isNot(link));
+    expect(again.resource.getLinks(CalendarNs.feedSources), ['did:ad:a']);
   });
 }

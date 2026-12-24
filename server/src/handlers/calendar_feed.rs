@@ -127,6 +127,19 @@ mod tests {
             ),
         ])
         .await;
+        let mut signed = store.get_resource(&feed.as_str().into()).await.unwrap();
+        let settings = Settings::new(
+            token.clone(),
+            std::slice::from_ref(&drive),
+            &[],
+            &[class.into()],
+            serde_json::json!({ "start": start }),
+        );
+        let signature = sign(&me, &feed, &settings).await.unwrap();
+        signed
+            .set_unsafe(FEED_SIGNATURE.into(), Value::String(signature))
+            .unwrap();
+        signed.save_as(&me, &store).await.unwrap();
 
         let app = test::init_service(
             App::new()

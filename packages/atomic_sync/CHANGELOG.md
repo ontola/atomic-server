@@ -1,8 +1,8 @@
 ## Unreleased
 
 * `CalendarFeed`: a calendar that other calendar apps subscribe to, made by
-  the server from resources with a date. `CalendarFeed.worksIn` says whether
-  it can be made in the drive you have: only in your private drive.
+  the server from resources with a date.
+  `StoreBackend.signCalendarFeed` is new: implementers must add it.
 * Renamed from `atomic_store` to `atomic_sync` and published on pub.dev
   (`dart pub add atomic_sync`). Change `package:atomic_store/atomic_store.dart`
   to `package:atomic_sync/atomic_sync.dart`.

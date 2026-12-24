@@ -9,7 +9,7 @@ Your server has to hold the feed and the events; there is no feed for a drive th
 
 ## Making one
 
-A feed is a resource with the class `https://atomicdata.dev/classes/CalendarFeed` directly in **your private drive**, the one whose id follows from your key. The server serves no feed from any other drive (see [below](#who-sees-what)).
+A feed is a resource with the class `https://atomicdata.dev/classes/CalendarFeed` in **your private drive**, or another drive that only you read and write. It works once you [signed its settings](#signing-the-settings).
 
 | Property (`https://atomicdata.dev/properties/…`) | Meaning |
 | --- | --- |
@@ -19,6 +19,7 @@ A feed is a resource with the class `https://atomicdata.dev/classes/CalendarFeed
 | `feedSources` | The drives to take them from |
 | `feedPrivateSources` | Drives whose events show only their time |
 | `calendarMapping` | Which properties hold what, as JSON (below) |
+| `feedSignature` | Your signature over the settings above, except `name` |
 
 The link is `https://<server>/calendar/<id>/<feedToken>.ics`, where `<id>` is the subject of the feed without `atomic:`.
 
@@ -45,13 +46,34 @@ Only `start` is required: a timestamp, or a date for something that takes the wh
 - `path` and `values`: follow the properties from the event, and compare what is at the end.
 - `listedIn` and `property`: the event is one of the links in that property of that resource.
 
-Flutter apps can use `CalendarFeed` of `atomic_sync`, which makes the feed, its token and its link.
+Flutter apps can use `CalendarFeed` of `atomic_sync`, which makes the feed, its token, its signature and its link.
+
+### Signing the settings
+
+The server reads events with your rights, so it wants to know that the settings are yours.
+`feedSignature` is an Ed25519 signature by your agent, in base64url without padding, over this UTF-8 text: the line `atomic-calendar-feed-v1`, a newline, and this JSON in canonical form ([RFC 8785](https://www.rfc-editor.org/rfc/rfc8785)):
+
+```json
+{
+  "classes": ["https://example.com/classes/Meeting"],
+  "feed": "atomic:<id of the feed>",
+  "mapping": { "start": "https://example.com/properties/startsAt" },
+  "privateSources": [],
+  "sources": ["atomic:<id of a drive>"],
+  "token": "<feedToken>"
+}
+```
+
+The three lists are sorted, without duplicates, and an absent property is an empty list.
+Subjects are written with `atomic:`, not `did:ad:`, and those of the feed and the drives without a query string.
+Sign again after every change of a setting.
+In Rust, `atomic_lib::calendar_feed::sign` does this.
 
 ## Who sees what
 
 - Whoever has the link reads the calendar, without signing in. Treat it as a password. A new `feedToken` ends the old link, and so does deleting the feed.
-- A feed works only when its owner made it directly in their private drive, the drive whose id follows from their key (`GenesisCert::for_private_drive`). Only the owner may read and write that drive, and they have to have signed the last change of the feed. In any other drive, also an older personal drive with another id, the link answers 404. The agent of the server itself has no feeds.
-- If you ever let someone else write in your private drive, check the settings of the feed after you take that right back, and give it a new `feedToken`: they may know the old one.
+- A feed works only while the one agent that reads and writes its drive has signed its settings. When someone else changes a setting, the link answers 404 until the owner signs again. The agent of the server itself has no feeds.
+- Whoever could read the feed knows its link, and whoever could write it can put back settings that you signed before. If you shared a feed, give it a new `feedToken` after you stop sharing it.
 - A feed shows what its owner may read at that moment. Events in a drive they lose access to disappear.
 - An event that is private, by its drive or by a rule, leaves only its time, under `privateTitle`. A `private` rule that cannot be checked, because something in its path is missing or not readable, counts as a match.
 - Events that ended more than a year ago are left out.

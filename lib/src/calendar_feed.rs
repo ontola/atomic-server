@@ -8,10 +8,11 @@
 //! cannot. The calendar app fetches the link again by itself, so what changes
 //! here changes there.
 //!
-//! - A feed shows what its owner may read **now**. The owner is the agent
-//!   whose private drive the feed was made in, and only they may read and
-//!   write there ([`feed_owner`]), so nobody can make a feed of what someone
-//!   else reads. The agent of the server has no feeds.
+//! - A feed shows what its owner may read **now**. The owner is the one agent
+//!   that reads and writes the drive it is in, and signs its settings
+//!   ([`sign`], `feedSignature`). Without that signature over exactly these
+//!   settings the feed stays closed, whoever wrote them and however they got
+//!   here. The agent of the server has no feeds.
 //! - What another calendar should not know leaves only its time: everything
 //!   from `feedPrivateSources`, and what matches a `private` rule.
 //! - A new `feedToken` ends the old link.
@@ -19,13 +20,14 @@
 //! This module makes the text; `atomic-server` serves it at
 //! `/calendar/{feed}/{token}.ics`.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeSet, HashMap, HashSet};
 
+use ed25519_dalek::{Signature, VerifyingKey};
 use serde::Deserialize;
 
 use crate::{
-    agents::{migrate_legacy_agent_subject, ForAgent},
-    envelopes,
+    agents::{decode_base64, sign_as, Agent, ForAgent},
+    errors::AtomicResult,
     export::rfc3339_from_millis,
     hierarchy,
     identifiers::canonicalize_scheme,
@@ -33,7 +35,7 @@ use crate::{
     storelike::Query,
     urls,
     values::SubResource,
-    Commit, Db, Resource, Storelike, Subject, Value,
+    Db, Resource, Storelike, Subject, Value,
 };
 
 pub const CALENDAR_FEED: &str = "https://atomicdata.dev/classes/CalendarFeed";
@@ -42,6 +44,7 @@ pub const FEED_SOURCES: &str = "https://atomicdata.dev/properties/feedSources";
 pub const FEED_PRIVATE_SOURCES: &str = "https://atomicdata.dev/properties/feedPrivateSources";
 pub const FEED_CLASSES: &str = "https://atomicdata.dev/properties/feedClasses";
 pub const CALENDAR_MAPPING: &str = "https://atomicdata.dev/properties/calendarMapping";
+pub const FEED_SIGNATURE: &str = "https://atomicdata.dev/properties/feedSignature";
 
 /// A shorter token is no secret, so its feed stays closed.
 pub const MIN_TOKEN_LENGTH: usize = 32;
@@ -53,6 +56,70 @@ const MAX_EVENTS: usize = 2000;
 const MAX_SOURCES: usize = 100;
 const MAX_CLASSES: usize = 20;
 const MAX_PATH: usize = 4;
+
+/// What a feed shows and on which link: what its owner signs.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Settings {
+    token: String,
+    sources: BTreeSet<String>,
+    private_sources: BTreeSet<String>,
+    classes: BTreeSet<String>,
+    mapping: serde_json::Value,
+}
+
+impl Settings {
+    pub fn new(
+        token: String,
+        sources: &[String],
+        private_sources: &[String],
+        classes: &[String],
+        mapping: serde_json::Value,
+    ) -> Self {
+        let place = |s: &String| key(&Subject::from(s.as_str()).pure_id());
+        Self {
+            token,
+            sources: sources.iter().map(place).collect(),
+            private_sources: private_sources.iter().map(place).collect(),
+            classes: classes.iter().map(|c| key(c)).collect(),
+            mapping,
+        }
+    }
+
+    fn of(feed: &Resource) -> Option<Self> {
+        let mapping = match feed.get(CALENDAR_MAPPING).ok()? {
+            Value::Json(j) => j.clone(),
+            other => serde_json::from_str(&other.to_string()).ok()?,
+        };
+        Some(Self::new(
+            feed.get(FEED_TOKEN).ok()?.to_string(),
+            &feed.get_subjects(FEED_SOURCES),
+            &feed.get_subjects(FEED_PRIVATE_SOURCES),
+            &feed.get_subjects(FEED_CLASSES),
+            mapping,
+        ))
+    }
+
+    /// The bytes to sign for `feed`. The first line keeps them apart from
+    /// everything else an agent signs.
+    fn statement(&self, feed: &str) -> AtomicResult<Vec<u8>> {
+        let json = serde_jcs::to_string(&serde_json::json!({
+            "feed": key(&Subject::from(feed).pure_id()),
+            "token": self.token,
+            "sources": self.sources,
+            "privateSources": self.private_sources,
+            "classes": self.classes,
+            "mapping": self.mapping,
+        }))
+        .map_err(|e| format!("Failed to serialize the settings of a feed: {e}"))?;
+        Ok(format!("atomic-calendar-feed-v1\n{json}").into_bytes())
+    }
+}
+
+/// The `feedSignature` with which `agent` opens `feed` with these `settings`.
+/// The same settings always give the same signature.
+pub async fn sign(agent: &Agent, feed: &str, settings: &Settings) -> AtomicResult<String> {
+    sign_as(agent, &settings.statement(feed)?).await
+}
 
 /// Which properties make a resource an event, and which events to show.
 #[derive(Debug, Clone, Deserialize)]
@@ -129,15 +196,13 @@ pub async fn render(store: &Db, feed: &str, token: &str, now: i64) -> Option<Str
     {
         return None;
     }
-    let secret = feed.get(FEED_TOKEN).ok()?.to_string();
-    if secret.len() < MIN_TOKEN_LENGTH || !same(secret.as_bytes(), token.as_bytes()) {
+    let settings = Settings::of(&feed)?;
+    if settings.token.len() < MIN_TOKEN_LENGTH || !same(settings.token.as_bytes(), token.as_bytes())
+    {
         return None;
     }
-    let owner = feed_owner(store, &feed).await?;
-    let mapping: Mapping = match feed.get(CALENDAR_MAPPING).ok()? {
-        Value::Json(j) => serde_json::from_value(j.clone()).ok()?,
-        other => serde_json::from_str(&other.to_string()).ok()?,
-    };
+    let owner = feed_owner(store, &feed, &settings).await?;
+    let mapping: Mapping = serde_json::from_value(settings.mapping.clone()).ok()?;
     let name = feed
         .get(urls::NAME)
         .map(|n| n.to_string())
@@ -148,18 +213,13 @@ pub async fn render(store: &Db, feed: &str, token: &str, now: i64) -> Option<Str
         seen: HashMap::new(),
     };
 
-    let private: HashSet<String> = sources(&feed, FEED_PRIVATE_SOURCES);
-    let mut drives: Vec<String> = sources(&feed, FEED_SOURCES)
-        .union(&private)
-        .cloned()
-        .collect();
-    drives.sort();
-    drives.truncate(MAX_SOURCES);
+    let private = &settings.private_sources;
+    let drives = settings.sources.union(private).take(MAX_SOURCES);
 
     let mut events = Vec::new();
     let mut done = HashSet::new();
-    for drive in &drives {
-        for class in feed.get_subjects(FEED_CLASSES).iter().take(MAX_CLASSES) {
+    for drive in drives {
+        for class in settings.classes.iter().take(MAX_CLASSES) {
             for r in reader.events_in(drive, class).await {
                 if !done.insert(key(r.get_subject().as_str())) {
                     continue;
@@ -193,63 +253,31 @@ pub async fn render(store: &Db, feed: &str, token: &str, now: i64) -> Option<Str
     Some(lines.iter().map(|l| fold(l) + "\r\n").collect())
 }
 
-/// The agent whose calendar `feed` is. Rights alone do not say so, because
-/// others can give them: the agent also has to have made the feed, in the
-/// private drive derived from their key ([`Resource::private_drive_owner`]),
-/// and signed every change of it that is kept, the last one included. When
-/// that is not known, the feed stays closed.
-async fn feed_owner(store: &Db, feed: &Resource) -> Option<String> {
+/// The agent whose calendar `feed` is. Rights do not say so, because others
+/// can give them, and neither does who made or changed it: the agent has to
+/// have signed these very settings.
+async fn feed_owner(store: &Db, feed: &Resource, settings: &Settings) -> Option<String> {
     let owner = Notifier::new(store.clone()).owner_of(feed).await?;
-    let is_owner = |agent: &str| identity(store, agent) == owner;
     // It may read everything here, which is not what anyone wants in a link.
-    if is_owner(store.get_default_agent().ok()?.subject.as_str()) {
+    let server = store.get_default_agent().ok()?.subject;
+    if store.normalize_subject(&server) == owner {
         return None;
     }
-    if !is_owner(&feed.genesis_signer()?) {
-        return None;
-    }
-    // Made in the owner's private drive, and still directly in it, by its
-    // parents. Anywhere else others may have had a hand in it, also when the
-    // rights no longer show that.
-    let parent = feed.get(urls::PARENT).ok()?.to_string();
-    let above = store.event_ancestors(Some(&parent)).await?;
-    let [drive] = above.as_slice() else {
-        return None;
-    };
-    let place = |subject: &str| key(&Subject::from(subject).pure_id());
-    if place(&feed.genesis_parent()?) != place(drive)
-        || place(&feed.get_drive()?.pure_id()) != place(drive)
-    {
-        return None;
-    }
-    let drive = store
-        .get_resource_shallow(&Subject::from(drive.as_str()))
+    let agent = Subject::from(owner.as_str());
+    let public_key: [u8; 32] = decode_base64(agent.agent_public_key()?)
+        .ok()?
+        .try_into()
         .ok()?;
-    if !is_owner(&drive.private_drive_owner()?) {
-        return None;
-    }
-    // Not from the stored row: one that was synced has no `lastCommit`.
-    let served = store.get_resource(feed.get_subject()).await.ok()?;
-    let last = served.get(urls::LAST_COMMIT).ok()?.to_string();
-    let kept = envelopes::envelopes_checked(store, feed.get_subject().as_str());
-    if kept.unreadable > 0 || key(&kept.rows.last()?.commit_id()) != key(&last) {
-        return None;
-    }
-    for envelope in &kept.rows {
-        let commit = Commit::from_json_ad(&envelope.json).ok()?;
-        commit.validate_signature(store).await.ok()?;
-        if !is_owner(commit.signer.as_str()) {
-            return None;
-        }
-    }
+    let signature: [u8; 64] = decode_base64(&feed.get(FEED_SIGNATURE).ok()?.to_string())
+        .ok()?
+        .try_into()
+        .ok()?;
+    let statement = settings.statement(feed.get_subject().as_str()).ok()?;
+    VerifyingKey::from_bytes(&public_key)
+        .ok()?
+        .verify_strict(&statement, &Signature::from_bytes(&signature))
+        .ok()?;
     Some(owner)
-}
-
-/// An agent in the spelling [`Notifier::owner_of`] gives.
-fn identity(store: &Db, agent: &str) -> String {
-    store
-        .normalize_subject(&Subject::from(migrate_legacy_agent_subject(agent)))
-        .to_string()
 }
 
 /// Reads as the owner of the feed, each linked resource once.
@@ -438,13 +466,6 @@ impl Reader<'_> {
 }
 
 /// The drives in `property`, in one spelling.
-fn sources(feed: &Resource, property: &str) -> HashSet<String> {
-    feed.get_subjects(property)
-        .iter()
-        .map(|s| key(&Subject::from(s.as_str()).pure_id()))
-        .collect()
-}
-
 /// A subject or value in one spelling, to compare.
 fn key(s: &str) -> String {
     canonicalize_scheme(s)

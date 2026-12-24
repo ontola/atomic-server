@@ -1,5 +1,7 @@
 ## Unreleased
 
+* `signCalendarFeed` signs the settings of a calendar feed; `CalendarFeed` of
+  `atomic_sync` uses it.
 * `VaultBackup` backs the signed-in person's own drives, with their files, up to
   their account's Cloud Vault and restores them: after every change, for the
   work of their other devices, and when the app is put away. Off until the app

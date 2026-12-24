@@ -122,6 +122,10 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   AgentInfo dco_decode_box_autoadd_agent_info(dynamic raw);
 
   @protected
+  CalendarFeedSettings dco_decode_box_autoadd_calendar_feed_settings(
+      dynamic raw);
+
+  @protected
   PlatformInt64 dco_decode_box_autoadd_i_64(dynamic raw);
 
   @protected
@@ -135,6 +139,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   VaultHeads dco_decode_box_autoadd_vault_heads(dynamic raw);
+
+  @protected
+  CalendarFeedSettings dco_decode_calendar_feed_settings(dynamic raw);
 
   @protected
   Datatype dco_decode_datatype(dynamic raw);
@@ -409,6 +416,10 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   AgentInfo sse_decode_box_autoadd_agent_info(SseDeserializer deserializer);
 
   @protected
+  CalendarFeedSettings sse_decode_box_autoadd_calendar_feed_settings(
+      SseDeserializer deserializer);
+
+  @protected
   PlatformInt64 sse_decode_box_autoadd_i_64(SseDeserializer deserializer);
 
   @protected
@@ -424,6 +435,10 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   VaultHeads sse_decode_box_autoadd_vault_heads(SseDeserializer deserializer);
+
+  @protected
+  CalendarFeedSettings sse_decode_calendar_feed_settings(
+      SseDeserializer deserializer);
 
   @protected
   Datatype sse_decode_datatype(SseDeserializer deserializer);
@@ -712,6 +727,10 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
       AgentInfo self, SseSerializer serializer);
 
   @protected
+  void sse_encode_box_autoadd_calendar_feed_settings(
+      CalendarFeedSettings self, SseSerializer serializer);
+
+  @protected
   void sse_encode_box_autoadd_i_64(
       PlatformInt64 self, SseSerializer serializer);
 
@@ -729,6 +748,10 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   void sse_encode_box_autoadd_vault_heads(
       VaultHeads self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_calendar_feed_settings(
+      CalendarFeedSettings self, SseSerializer serializer);
 
   @protected
   void sse_encode_datatype(Datatype self, SseSerializer serializer);
