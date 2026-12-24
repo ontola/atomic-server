@@ -121,6 +121,7 @@ msgstr "Agen AI"
 #: ../data-browser/src/components/Assign/AssignDialogHost.tsx
 #: ../data-browser/src/components/Cloud/DriveAddress.tsx
 #: ../data-browser/src/components/ConnectAppForm.tsx
+#: ../data-browser/src/components/CreateKeyDialog.tsx
 #: ../data-browser/src/components/HostUI/hostUIDialogs.tsx
 #: ../data-browser/src/components/MoveResourceDialog.tsx
 #: ../data-browser/src/components/MyTasks/RoutineCheckIns.tsx
@@ -180,6 +181,7 @@ msgstr "Nama agen"
 #: ../data-browser/src/chunks/AI/MCPConfigTab.tsx
 #: ../data-browser/src/chunks/AI/SkillsConfigTab.tsx
 #: ../data-browser/src/chunks/FormBuilder/PageSettingsPanel.tsx
+#: ../data-browser/src/components/CreateKeyDialog.tsx
 #: ../data-browser/src/components/forms/NewForm/CustomCreateActions/CustomForms/NewDashboardDialog.tsx
 #: ../data-browser/src/components/forms/NewForm/CustomCreateActions/CustomForms/NewTableDialog.tsx
 #: ../table-page/src/TablePage/DerivedColumnDialog.tsx
@@ -3940,6 +3942,7 @@ msgstr "Buka ruang kerja"
 
 #: ../data-browser/src/chunks/AI/ReportAIChatDialog.tsx
 #: ../data-browser/src/chunks/PluginRuns/RunPluginDialog.tsx
+#: ../data-browser/src/components/CreateKeyDialog.tsx
 #: ../data-browser/src/components/SideBar/FeedbackButton.tsx
 #: ../data-browser/src/components/Vault/VaultStorage.tsx
 #: ../data-browser/src/components/WindowControls.tsx
@@ -5701,6 +5704,7 @@ msgstr "Status cloud tidak diketahui"
 msgid "Checking cloud…"
 msgstr "Memeriksa cloud…"
 
+#: ../data-browser/src/components/CreateKeyDialog.tsx
 #: ../data-browser/src/views/DriveUnavailable.tsx
 msgid "Server"
 msgstr "Server"
@@ -5836,6 +5840,7 @@ msgstr "Instans baru"
 
 #: ../data-browser/src/chunks/AI/AIChatMessageParts/MessageToolPart.tsx
 #: ../data-browser/src/chunks/AI/AIChatMessageParts/MessageToolPart.tsx
+#: ../data-browser/src/components/CreateKeyDialog.tsx
 #: ../data-browser/src/components/forms/NewForm/CustomCreateActions/CustomForms/CreateResourceDialog.tsx
 msgid "Creating"
 msgstr "Membuat"
@@ -6311,8 +6316,7 @@ msgstr "Cabut {0}"
 msgid "Store"
 msgstr "Simpan"
 
-#: ../data-browser/src/chunks/PluginRuns/PluginSchedule.tsx
-#: ../data-browser/src/chunks/PluginRuns/PluginSecrets.tsx
+#: ../data-browser/src/chunks/PluginRuns/pluginRequest.ts
 #: ../data-browser/src/components/Cloud/SyncProviderAccount.tsx
 msgid "Not signed in"
 msgstr "Belum masuk"
@@ -7944,6 +7948,7 @@ msgid "<0/> Copy link"
 msgstr "<0/> Salin tautan"
 
 #: ../data-browser/src/chunks/FormBuilder/ConditionsEditor.tsx
+#: ../data-browser/src/components/CreateKeyDialog.tsx
 #: ../data-browser/src/components/LauncherResourcePreview.tsx
 #: ../data-browser/src/components/MyTasks/TaskBar.tsx
 #: ../data-browser/src/components/MyTasks/TaskFields.tsx
@@ -11250,12 +11255,8 @@ msgstr "Tidak boleh kurang dari minimum kolom tabel ({0})."
 msgid "Invite people and manage who has access."
 msgstr "Undang orang dan kelola siapa yang memiliki akses."
 
-#: ../data-browser/src/components/ConnectedAppsCard.tsx
-msgid "No apps yet. An AI assistant connected through the Atomic MCP server shows up here."
-msgstr "Belum ada aplikasi. Asisten AI yang terhubung melalui server MCP Atomic muncul di sini."
-
-#. 0: subject.slice(-8)
-#: ../data-browser/src/components/ConnectedAppsCard.tsx
+#. 0: agent.slice(-8)
+#: ../data-browser/src/helpers/connectedApps.ts
 msgid "App {0}"
 msgstr "Aplikasi {0}"
 
@@ -11401,10 +11402,12 @@ msgid "Sign in first, then open this link again."
 msgstr "Masuk terlebih dahulu, lalu buka tautan ini lagi."
 
 #: ../data-browser/src/components/ConnectAppForm.tsx
+#: ../data-browser/src/components/CreateKeyDialog.tsx
 msgid "Read only"
 msgstr "Hanya baca"
 
 #: ../data-browser/src/components/ConnectAppForm.tsx
+#: ../data-browser/src/components/CreateKeyDialog.tsx
 msgid "Read and edit"
 msgstr "Baca dan sunting"
 
@@ -11446,10 +11449,6 @@ msgstr "Pengaturan akun"
 #: ../data-browser/src/routes/ConnectAgentRoute.tsx
 msgid "<0/> asks to use your Atomic data. It has its own key, so your secret stays with you, and you can revoke it at any time."
 msgstr "<0/> meminta untuk menggunakan data Atomic Anda. Aplikasi memiliki kunci sendiri, sehingga kunci rahasia tetap pada Anda, dan Anda dapat mencabut aksesnya kapan saja."
-
-#: ../data-browser/src/components/Settings/AccountSettings.tsx
-msgid "Connected apps"
-msgstr "Aplikasi terhubung"
 
 #: ../data-browser/src/components/Settings/SyncSettings.tsx
 msgid "Cloud Server setup: no portal configured"
@@ -13923,11 +13922,6 @@ msgstr "Salin tautan ke sumber daya ini."
 msgid "Open Atomic"
 msgstr "Buka Atomic"
 
-#. 0: name; 1: write ? 'read and edit' \\: 'read'
-#: ../data-browser/src/routes/ConnectAgentRoute.tsx
-msgid "{0} can now {1} what you shared. To stop it, revoke it under Connected apps in your account settings."
-msgstr "{0} sekarang dapat {1} data yang Anda bagikan. Untuk menghentikannya, cabut akses di Aplikasi terhubung pada pengaturan akun Anda."
-
 #. 0: ' '
 #: ../table-page/src/TablePage/DerivedColumnDialog.tsx
 msgid "Read a column through a link with a dot, like{0} <0/>, or use another computed column by its name. <1>How formulas work</1>"
@@ -14097,10 +14091,6 @@ msgstr "Nama, avatar, masuk dan keluar."
 #: ../data-browser/src/actions/appActions.ts
 msgid "Security settings"
 msgstr "Pengaturan keamanan"
-
-#: ../data-browser/src/actions/appActions.ts
-msgid "Recovery, connected apps and this device."
-msgstr "Pemulihan, aplikasi terhubung, dan perangkat ini."
 
 #: ../data-browser/src/actions/appActions.ts
 msgid "All your drives, and removing them."
@@ -14669,10 +14659,6 @@ msgid "Assign someone"
 msgstr "Tugaskan seseorang"
 
 #: ../data-browser/src/components/AI/AISettings.tsx
-msgid "Let Claude, ChatGPT, Claude Code, Codex and other agents read and edit your drives. You approve each one and can revoke it under Connected apps."
-msgstr "Izinkan Claude, ChatGPT, Claude Code, Codex, dan agen lain membaca dan mengedit drive Anda. Anda menyetujui masing-masing dan dapat mencabutnya di Aplikasi terhubung."
-
-#: ../data-browser/src/components/AI/AISettings.tsx
 msgid "Connect other agents"
 msgstr "Hubungkan agen lain"
 
@@ -14701,11 +14687,6 @@ msgstr "{0} terhubung dari internet, jadi tidak dapat menjangkau{1} <0/>. Hubung
 #: ../data-browser/src/components/ConnectAgents/ConnectAgentsDialog.tsx
 msgid "Add Atomic to {0}"
 msgstr "Tambahkan Atomic ke {0}"
-
-#. 0: client.name
-#: ../data-browser/src/components/ConnectAgents/ConnectAgentsDialog.tsx
-msgid "{0} opens Atomic in your browser. Choose the drives it may use and whether it may edit them. You can revoke it at any time under Connected apps."
-msgstr "{0} membuka Atomic di browser Anda. Pilih drive yang boleh digunakannya dan apakah boleh mengeditnya. Anda dapat mencabutnya kapan saja di Aplikasi terhubung."
 
 #: ../data-browser/src/components/ConnectAgents/ConnectAgentsDialog.tsx
 msgid "Sign in and approve"
@@ -17832,3 +17813,153 @@ msgstr "Periksa pemulihan"
 msgid "Could not prepare your personal drive."
 msgstr "Tidak dapat menyiapkan drive pribadi Anda."
 
+#: ../data-browser/src/components/ConnectedAppsCard.tsx
+msgid "No apps or keys yet. An AI assistant connected through the Atomic MCP server, or a key you make for a script, shows up here."
+msgstr "Belum ada aplikasi atau kunci. Asisten AI yang terhubung melalui server MCP Atomic, atau kunci yang Anda buat untuk skrip, muncul di sini."
+
+#: ../data-browser/src/components/ConnectedAppsCard.tsx
+msgid "Some access may be left: there was more than one search could show. Revoke again to continue."
+msgstr "Mungkin masih ada akses tersisa: jumlahnya melebihi yang dapat ditampilkan satu pencarian. Cabut lagi untuk melanjutkan."
+
+#: ../data-browser/src/components/CreateKeyDialog.tsx
+msgid "You have not copied the key yet, and it cannot be shown again. If you close now, revoke it and make a new one."
+msgstr "Anda belum menyalin kunci ini, dan kunci tidak dapat ditampilkan lagi. Jika Anda menutup sekarang, cabut kunci ini dan buat yang baru."
+
+#: ../data-browser/src/components/CreateKeyDialog.tsx
+msgid "Close without copying?"
+msgstr "Tutup tanpa menyalin?"
+
+#: ../data-browser/src/components/CreateKeyDialog.tsx
+msgid "<0/> Create key"
+msgstr "<0/> Buat kunci"
+
+#: ../data-browser/src/components/CreateKeyDialog.tsx
+#: ../data-browser/src/components/CreateKeyDialog.tsx
+msgid "Create key"
+msgstr "Buat kunci"
+
+#: ../data-browser/src/components/CreateKeyDialog.tsx
+msgid "For example: GitHub Action"
+msgstr "Contoh: GitHub Action"
+
+#: ../data-browser/src/components/CreateKeyDialog.tsx
+msgid "Where"
+msgstr "Di mana"
+
+#: ../data-browser/src/components/CreateKeyDialog.tsx
+msgid "No server hosts this drive, so a script cannot reach it. A key only works in a drive that a server hosts."
+msgstr "Tidak ada server yang menampung drive ini, jadi skrip tidak dapat menjangkaunya. Kunci hanya berfungsi di drive yang ditampung server."
+
+#: ../data-browser/src/components/CreateKeyDialog.tsx
+msgid "You can only make a key for a place you can edit."
+msgstr "Anda hanya dapat membuat kunci untuk tempat yang dapat Anda edit."
+
+#: ../data-browser/src/components/CreateKeyDialog.tsx
+msgid "The key works here and in everything below it."
+msgstr "Kunci ini berlaku di sini dan di semua yang ada di bawahnya."
+
+#: ../data-browser/src/components/CreateKeyDialog.tsx
+msgid "Read and add"
+msgstr "Baca dan tambah"
+
+#: ../data-browser/src/components/CreateKeyDialog.tsx
+msgid "Cannot change or delete what is already there. It can change and delete what it added itself."
+msgstr "Tidak dapat mengubah atau menghapus yang sudah ada. Kunci dapat mengubah dan menghapus yang ditambahkannya sendiri."
+
+#: ../data-browser/src/components/CreateKeyDialog.tsx
+msgid "Can also change and delete everything there, and change who has access."
+msgstr "Juga dapat mengubah dan menghapus semuanya di sana, serta mengubah siapa yang memiliki akses."
+
+#: ../data-browser/src/components/CreateKeyDialog.tsx
+msgid "What can the key do?"
+msgstr "Apa yang dapat dilakukan kunci ini?"
+
+#: ../data-browser/src/components/CreateKeyDialog.tsx
+msgid "For a script or service that works in one place. This makes a new key, separate from your own account."
+msgstr "Untuk skrip atau layanan yang bekerja di satu tempat. Ini membuat kunci baru, terpisah dari akun Anda sendiri."
+
+#: ../data-browser/src/components/CreateKeyDialog.tsx
+msgid "Copy your key"
+msgstr "Salin kunci Anda"
+
+#: ../data-browser/src/components/CreateKeyDialog.tsx
+msgid "Key"
+msgstr "Kunci"
+
+#. 0: title
+#: ../data-browser/src/components/CreateKeyDialog.tsx
+msgid "Address of {0}"
+msgstr "Alamat {0}"
+
+#: ../data-browser/src/components/CreateKeyDialog.tsx
+msgid "This server runs on this computer, so only scripts on this computer can reach it."
+msgstr "Server ini berjalan di komputer ini, jadi hanya skrip di komputer ini yang dapat menjangkaunya."
+
+#: ../data-browser/src/components/CreateKeyDialog.tsx
+msgid "<0>You will see this key only once.</0> It is not the key of your own account."
+msgstr "<0>Anda hanya akan melihat kunci ini sekali.</0> Ini bukan kunci akun Anda sendiri."
+
+#: ../data-browser/src/components/CreateKeyDialog.tsx
+msgid "Lost or leaked? Revoke it under Apps and keys in your account settings and make a new one."
+msgstr "Hilang atau bocor? Cabut di Aplikasi dan kunci pada pengaturan akun Anda, lalu buat yang baru."
+
+#: ../data-browser/src/actions/appActions.ts
+msgid "Recovery, apps and keys, and this device."
+msgstr "Pemulihan, aplikasi dan kunci, serta perangkat ini."
+
+#. 0: name; 1: write ? 'read and edit' \\: 'read'
+#: ../data-browser/src/routes/ConnectAgentRoute.tsx
+msgid "{0} can now {1} what you shared. To stop it, revoke it under Apps and keys in your account settings."
+msgstr "{0} sekarang dapat {1} data yang Anda bagikan. Untuk menghentikannya, cabut akses di Aplikasi dan kunci pada pengaturan akun Anda."
+
+#: ../data-browser/src/components/AI/AISettings.tsx
+msgid "Let Claude, ChatGPT, Claude Code, Codex and other agents read and edit your drives. You approve each one and can revoke it under Apps and keys."
+msgstr "Izinkan Claude, ChatGPT, Claude Code, Codex, dan agen lain membaca dan mengedit drive Anda. Anda menyetujui masing-masing dan dapat mencabutnya di Aplikasi dan kunci."
+
+#. 0: client.name
+#: ../data-browser/src/components/ConnectAgents/ConnectAgentsDialog.tsx
+msgid "{0} opens Atomic in your browser. Choose the drives it may use and whether it may edit them. You can revoke it at any time under Apps and keys."
+msgstr "{0} membuka Atomic di browser Anda. Pilih drive yang boleh digunakannya dan apakah boleh mengeditnya. Anda dapat mencabutnya kapan saja di Aplikasi dan kunci."
+
+#: ../data-browser/src/components/Settings/AccountSettings.tsx
+msgid "Apps and keys"
+msgstr "Aplikasi dan kunci"
+
+#: ../data-browser/src/components/Share/RoleSelect.tsx
+#: ../data-browser/src/components/Share/RoleSelect.tsx
+msgid "Can add"
+msgstr "Dapat menambahkan"
+
+#: ../data-browser/src/views/Canvas/history-helpers.ts
+msgid "QuotaExceededError"
+msgstr "QuotaExceededError"
+
+#. 0: ' '
+#: ../data-browser/src/components/CreateKeyDialog.tsx
+msgid "The name could not be saved. Your list calls this key{0} <0/>."
+msgstr "Nama tidak dapat disimpan. Di daftar Anda, kunci ini bernama{0} <0/>."
+
+#: ../data-browser/src/components/ConnectedAppsCard.tsx
+msgid "can edit"
+msgstr "baca dan sunting"
+
+#: ../data-browser/src/components/ConnectedAppsCard.tsx
+msgid "can add"
+msgstr "baca dan tambah"
+
+#: ../data-browser/src/components/ConnectedAppsCard.tsx
+msgid "read only"
+msgstr "hanya baca"
+
+#: ../data-browser/src/helpers/createKey.ts
+msgid "No server hosts this place, so a key cannot reach it."
+msgstr "Tidak ada server yang menampung tempat ini, jadi kunci tidak dapat menjangkaunya."
+
+#. 0: reason
+#: ../data-browser/src/helpers/createKey.ts
+msgid "No key was made, because it could not be added to your list of keys: {0}"
+msgstr "Tidak ada kunci yang dibuat, karena tidak dapat ditambahkan ke daftar kunci Anda: {0}"
+
+#: ../data-browser/src/helpers/createKey.ts
+msgid "Making a key needs a connection to the server."
+msgstr "Membuat kunci memerlukan koneksi ke server."

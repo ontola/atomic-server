@@ -8,7 +8,7 @@ the one implementation of the tools (the same endpoint claude.ai connects to).
 You connect once: you pick in the app what the connection may reach and whether
 it may edit, and you can revoke it at any time. Your own secret is never
 involved, and every edit is a signed commit by an identity of its own that is
-shown under **Connected apps**, so you can see what it did.
+shown under **Apps and keys**, so you can see what it did.
 
 ## Setup
 
@@ -46,7 +46,7 @@ If you skip step 1, the tools answer with the command to run instead, so the
 assistant can hand it to you.
 
 To see or revoke what you connected, open your account settings in the app
-(`/app/settings?section=account`), under **Connected apps**. Revoking takes the connection off
+(`/app/settings?section=account`), under **Apps and keys**. Revoking takes the connection off
 every drive it could reach.
 
 The token is stored in `~/.config/atomic-mcp/<server>.json` (or under

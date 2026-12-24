@@ -104,6 +104,19 @@ Full-page sidebar panels. `sidebar-shortcuts.spec.ts`, `ai-chat-discovery.spec.t
 
 `initClientDb.handoff.test.ts` checks same-account worker handoff during reload. `useMyTasks.test.ts` verifies simultaneous panels only query once per drive and agent spelling.
 
+Access keys. `agent-grants.test.ts` checks the three levels, that `append` is
+reported and revoked, that revoking goes past one page of search results, and
+that it stops when a resource fails or the index lags. `createKey.test.ts`
+checks the order (grant, list, then name), that a failed grant or list entry
+leaves no key, and that a failed name keeps it. `CreateKeyDialog.test.tsx`
+checks that a failure shows no secret, the copy failure, a drive without a
+server, and that the secret reaches no storage, URL, console or toast.
+`useShareRights.test.ts` covers `append` when a role changes or is removed.
+`access-keys.spec.ts` makes a "Read and add" key in the app and proves with
+`@tomic/lib` and the shown secret what the server allows, before and after
+Revoke. Not covered: the "Read and edit" key end to end, more than 500 real
+resources, and a key made while the search index of a loaded server is behind.
+
 Background reads. `browser/lib/src/store.test.ts` holds a shared load open
 through a second reader’s ten-second deadline. It checks subscription cleanup,
 a private error result without an internal ID, and a late success with one GET.

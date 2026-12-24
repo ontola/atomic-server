@@ -399,7 +399,7 @@ enum Commands {
     #[command(after_help = "\
         Makes a key on this machine and prints a link to your Atomic app. There \
         you pick which drives it may reach and whether it may edit, and click \
-        Allow. Revoke it any time under Connected apps in your account settings. \n\n\
+        Allow. Revoke it any time under Apps and keys in your account settings. \n\n\
         Examples: \n\n\
         $ atomic-cli connect --server https://atomicdata.dev\n\
         $ atomic-cli connect --server http://localhost:9883 --write --name laptop\
@@ -924,7 +924,7 @@ async fn connect_command(
     .await?;
     config.save(&path)?;
     println!(
-        "\nConnected. The key is stored in {:?}.\nRevoke it any time under Connected apps in your account settings.",
+        "\nConnected. The key is stored in {:?}.\nRevoke it any time under Apps and keys in your account settings.",
         path
     );
     Ok(())

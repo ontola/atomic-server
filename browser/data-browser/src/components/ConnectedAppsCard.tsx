@@ -2,24 +2,30 @@ import { useCallback, useEffect, useState } from 'react';
 import {
   core,
   grantsTo,
+  isGivenGrant,
+  levelOfGrant,
   revokeAgent,
   useResource,
   useStore,
   type AgentGrant,
+  type GrantLevel,
 } from '@tomic/react';
 import { styled } from 'styled-components';
 import { Button } from '@tomic/ui/components/Button';
 import { Card } from '@tomic/ui/components/Card';
 import { ErrorLook } from '@tomic/resource-ui/components/ErrorLook';
+import { CreateKeyDialog } from './CreateKeyDialog';
 import {
   forgetConnectedApp,
   listConnectedApps,
+  unnamedAppLabel,
 } from '../helpers/connectedApps';
 
 /**
- * The apps the person let use their data (see ConnectAgentRoute), each with
- * what it can reach and a Revoke button. What it can reach is read from the
- * ACLs, so the list cannot drift from what the app can actually open.
+ * The apps the person let use their data (see ConnectAgentRoute) and the keys
+ * they made (see CreateKeyDialog), each with what it can reach and a Revoke
+ * button. What it can reach is read from the ACLs, so the list cannot drift
+ * from what the app can actually open.
  */
 export function ConnectedAppsCard({ home }: { home: string }) {
   const store = useStore();
@@ -41,8 +47,8 @@ export function ConnectedAppsCard({ home }: { home: string }) {
     <List>
       {apps.length === 0 ? (
         <Muted data-test='connected-apps-empty'>
-          No apps yet. An AI assistant connected through the Atomic MCP server
-          shows up here.
+          No apps or keys yet. An AI assistant connected through the Atomic MCP
+          server, or a key you make for a script, shows up here.
         </Muted>
       ) : (
         <Card data-test='connected-apps'>
@@ -58,6 +64,9 @@ export function ConnectedAppsCard({ home }: { home: string }) {
           </List>
         </Card>
       )}
+      <div>
+        <CreateKeyDialog onCreated={refresh} />
+      </div>
     </List>
   );
 }
@@ -81,7 +90,7 @@ function ConnectedApp({
     // Only what the person shared. What the app created itself it can also
     // edit, and revoking takes that away too, but listing it here is noise.
     grantsTo(store, subject)
-      .then(all => setGrants(all.filter(grant => grant.read)))
+      .then(all => setGrants(all.filter(isGivenGrant)))
       .catch(() => setGrants([]));
 
     // The app names itself on its own Agent resource. Ask the server: a copy
@@ -108,6 +117,10 @@ function ConnectedApp({
             ? `Still has access to 1 resource: ${reasons}`
             : `Still has access to ${report.failed.length} resources: ${reasons}`,
         );
+      } else if (!report.complete) {
+        setError(
+          'Some access may be left: there was more than one search could show. Revoke again to continue.',
+        );
       } else {
         await forgetConnectedApp(store, home, subject);
         onRevoked();
@@ -119,8 +132,7 @@ function ConnectedApp({
     setBusy(false);
   }
 
-  const label = name ?? `App ${subject.slice(-8)}`;
-  const canEdit = grants?.some(grant => grant.write);
+  const label = name ?? unnamedAppLabel(subject);
 
   return (
     <Item>
@@ -135,9 +147,10 @@ function ConnectedApp({
                   <span key={grant.subject}>
                     {i > 0 && ', '}
                     <TargetName subject={grant.subject} />
+                    {' · '}
+                    <Level level={levelOfGrant(grant)} />
                   </span>
                 ))}
-          {canEdit ? ' · can edit' : grants?.length ? ' · read only' : ''}
         </Muted>
         {error && <ErrorLook>{error}</ErrorLook>}
       </Details>
@@ -152,6 +165,14 @@ function ConnectedApp({
       </Button>
     </Item>
   );
+}
+
+/** Markup, because a lowercase string in code is not offered for translation. */
+function Level({ level }: { level: GrantLevel }) {
+  if (level === 'write') return <>can edit</>;
+  if (level === 'append') return <>can add</>;
+
+  return <>read only</>;
 }
 
 function TargetName({ subject }: { subject: string }) {
@@ -171,6 +192,10 @@ const Item = styled.div`
   align-items: center;
   justify-content: space-between;
   gap: 1rem;
+
+  & > button {
+    flex-shrink: 0;
+  }
 `;
 
 const Details = styled.div`

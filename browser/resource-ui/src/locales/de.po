@@ -121,6 +121,7 @@ msgstr "KI-Agenten"
 #: ../data-browser/src/components/Assign/AssignDialogHost.tsx
 #: ../data-browser/src/components/Cloud/DriveAddress.tsx
 #: ../data-browser/src/components/ConnectAppForm.tsx
+#: ../data-browser/src/components/CreateKeyDialog.tsx
 #: ../data-browser/src/components/HostUI/hostUIDialogs.tsx
 #: ../data-browser/src/components/MoveResourceDialog.tsx
 #: ../data-browser/src/components/MyTasks/RoutineCheckIns.tsx
@@ -180,6 +181,7 @@ msgstr "Name des Agenten"
 #: ../data-browser/src/chunks/AI/MCPConfigTab.tsx
 #: ../data-browser/src/chunks/AI/SkillsConfigTab.tsx
 #: ../data-browser/src/chunks/FormBuilder/PageSettingsPanel.tsx
+#: ../data-browser/src/components/CreateKeyDialog.tsx
 #: ../data-browser/src/components/forms/NewForm/CustomCreateActions/CustomForms/NewDashboardDialog.tsx
 #: ../data-browser/src/components/forms/NewForm/CustomCreateActions/CustomForms/NewTableDialog.tsx
 #: ../table-page/src/TablePage/DerivedColumnDialog.tsx
@@ -3939,6 +3941,7 @@ msgstr "Arbeitsbereich öffnen"
 
 #: ../data-browser/src/chunks/AI/ReportAIChatDialog.tsx
 #: ../data-browser/src/chunks/PluginRuns/RunPluginDialog.tsx
+#: ../data-browser/src/components/CreateKeyDialog.tsx
 #: ../data-browser/src/components/SideBar/FeedbackButton.tsx
 #: ../data-browser/src/components/Vault/VaultStorage.tsx
 #: ../data-browser/src/components/WindowControls.tsx
@@ -5700,6 +5703,7 @@ msgstr "Cloud-Status unbekannt"
 msgid "Checking cloud…"
 msgstr "Cloud wird geprüft …"
 
+#: ../data-browser/src/components/CreateKeyDialog.tsx
 #: ../data-browser/src/views/DriveUnavailable.tsx
 msgid "Server"
 msgstr "Server"
@@ -5835,6 +5839,7 @@ msgstr "Neue Instanz"
 
 #: ../data-browser/src/chunks/AI/AIChatMessageParts/MessageToolPart.tsx
 #: ../data-browser/src/chunks/AI/AIChatMessageParts/MessageToolPart.tsx
+#: ../data-browser/src/components/CreateKeyDialog.tsx
 #: ../data-browser/src/components/forms/NewForm/CustomCreateActions/CustomForms/CreateResourceDialog.tsx
 msgid "Creating"
 msgstr "Wird erstellt"
@@ -6310,8 +6315,7 @@ msgstr "{0} widerrufen"
 msgid "Store"
 msgstr "Speichern"
 
-#: ../data-browser/src/chunks/PluginRuns/PluginSchedule.tsx
-#: ../data-browser/src/chunks/PluginRuns/PluginSecrets.tsx
+#: ../data-browser/src/chunks/PluginRuns/pluginRequest.ts
 #: ../data-browser/src/components/Cloud/SyncProviderAccount.tsx
 msgid "Not signed in"
 msgstr "Nicht angemeldet"
@@ -7943,6 +7947,7 @@ msgid "<0/> Copy link"
 msgstr "<0/> Link kopieren"
 
 #: ../data-browser/src/chunks/FormBuilder/ConditionsEditor.tsx
+#: ../data-browser/src/components/CreateKeyDialog.tsx
 #: ../data-browser/src/components/LauncherResourcePreview.tsx
 #: ../data-browser/src/components/MyTasks/TaskBar.tsx
 #: ../data-browser/src/components/MyTasks/TaskFields.tsx
@@ -11250,12 +11255,8 @@ msgstr "Das Minimum der Tabellenspalte ({0}) darf nicht unterschritten werden."
 msgid "Invite people and manage who has access."
 msgstr "Personen einladen und Zugriffsrechte verwalten."
 
-#: ../data-browser/src/components/ConnectedAppsCard.tsx
-msgid "No apps yet. An AI assistant connected through the Atomic MCP server shows up here."
-msgstr "Noch keine Apps. Ein über den Atomic-MCP-Server verbundener KI-Assistent erscheint hier."
-
-#. 0: subject.slice(-8)
-#: ../data-browser/src/components/ConnectedAppsCard.tsx
+#. 0: agent.slice(-8)
+#: ../data-browser/src/helpers/connectedApps.ts
 msgid "App {0}"
 msgstr "App {0}"
 
@@ -11401,10 +11402,12 @@ msgid "Sign in first, then open this link again."
 msgstr "Melde dich zuerst an und öffne dann diesen Link erneut."
 
 #: ../data-browser/src/components/ConnectAppForm.tsx
+#: ../data-browser/src/components/CreateKeyDialog.tsx
 msgid "Read only"
 msgstr "Nur lesen"
 
 #: ../data-browser/src/components/ConnectAppForm.tsx
+#: ../data-browser/src/components/CreateKeyDialog.tsx
 msgid "Read and edit"
 msgstr "Lesen und bearbeiten"
 
@@ -11446,10 +11449,6 @@ msgstr "Kontoeinstellungen"
 #: ../data-browser/src/routes/ConnectAgentRoute.tsx
 msgid "<0/> asks to use your Atomic data. It has its own key, so your secret stays with you, and you can revoke it at any time."
 msgstr "<0/> möchte deine Atomic-Daten verwenden. Die App hat einen eigenen Schlüssel, dein Geheimnis bleibt bei dir und du kannst den Zugriff jederzeit widerrufen."
-
-#: ../data-browser/src/components/Settings/AccountSettings.tsx
-msgid "Connected apps"
-msgstr "Verbundene Apps"
 
 #: ../data-browser/src/components/Settings/SyncSettings.tsx
 msgid "Cloud Server setup: no portal configured"
@@ -13931,11 +13930,6 @@ msgstr "Den Link zu dieser Ressource kopieren."
 msgid "Open Atomic"
 msgstr "Atomic öffnen"
 
-#. 0: name; 1: write ? 'read and edit' \\: 'read'
-#: ../data-browser/src/routes/ConnectAgentRoute.tsx
-msgid "{0} can now {1} what you shared. To stop it, revoke it under Connected apps in your account settings."
-msgstr "{0} kann jetzt die von dir geteilten Inhalte {1}. Um den Zugriff zu beenden, widerrufe ihn unter „Verbundene Apps“ in deinen Kontoeinstellungen."
-
 #. 0: ' '
 #: ../table-page/src/TablePage/DerivedColumnDialog.tsx
 msgid "Read a column through a link with a dot, like{0} <0/>, or use another computed column by its name. <1>How formulas work</1>"
@@ -14105,10 +14099,6 @@ msgstr "Dein Name, Avatar, An- und Abmelden."
 #: ../data-browser/src/actions/appActions.ts
 msgid "Security settings"
 msgstr "Sicherheitseinstellungen"
-
-#: ../data-browser/src/actions/appActions.ts
-msgid "Recovery, connected apps and this device."
-msgstr "Wiederherstellung, verbundene Apps und dieses Gerät."
 
 #: ../data-browser/src/actions/appActions.ts
 msgid "All your drives, and removing them."
@@ -14677,10 +14667,6 @@ msgid "Assign someone"
 msgstr "Jemanden zuweisen"
 
 #: ../data-browser/src/components/AI/AISettings.tsx
-msgid "Let Claude, ChatGPT, Claude Code, Codex and other agents read and edit your drives. You approve each one and can revoke it under Connected apps."
-msgstr "Lass Claude, ChatGPT, Claude Code, Codex und andere Agenten deine Drives lesen und bearbeiten. Du genehmigst jeden einzeln und kannst ihn unter Verbundene Apps widerrufen."
-
-#: ../data-browser/src/components/AI/AISettings.tsx
 msgid "Connect other agents"
 msgstr "Andere Agenten verbinden"
 
@@ -14709,11 +14695,6 @@ msgstr "{0} verbindet sich aus dem Internet und kann daher{1} <0/> nicht erreich
 #: ../data-browser/src/components/ConnectAgents/ConnectAgentsDialog.tsx
 msgid "Add Atomic to {0}"
 msgstr "Atomic zu {0} hinzufügen"
-
-#. 0: client.name
-#: ../data-browser/src/components/ConnectAgents/ConnectAgentsDialog.tsx
-msgid "{0} opens Atomic in your browser. Choose the drives it may use and whether it may edit them. You can revoke it at any time under Connected apps."
-msgstr "{0} öffnet Atomic in deinem Browser. Wähle die Drives, die er nutzen darf, und ob er sie bearbeiten darf. Du kannst das jederzeit unter Verbundene Apps widerrufen."
 
 #: ../data-browser/src/components/ConnectAgents/ConnectAgentsDialog.tsx
 msgid "Sign in and approve"
@@ -17842,3 +17823,153 @@ msgstr "Wiederherstellung prüfen"
 msgid "Could not prepare your personal drive."
 msgstr "Dein persönliches Laufwerk konnte nicht vorbereitet werden."
 
+#: ../data-browser/src/components/ConnectedAppsCard.tsx
+msgid "No apps or keys yet. An AI assistant connected through the Atomic MCP server, or a key you make for a script, shows up here."
+msgstr "Noch keine Apps oder Schlüssel. Ein über den Atomic-MCP-Server verbundener KI-Assistent oder ein Schlüssel, den du für ein Skript erstellst, erscheint hier."
+
+#: ../data-browser/src/components/ConnectedAppsCard.tsx
+msgid "Some access may be left: there was more than one search could show. Revoke again to continue."
+msgstr "Es kann noch Zugriff übrig sein: Es gab mehr, als eine Suche anzeigen konnte. Widerrufe erneut, um fortzufahren."
+
+#: ../data-browser/src/components/CreateKeyDialog.tsx
+msgid "You have not copied the key yet, and it cannot be shown again. If you close now, revoke it and make a new one."
+msgstr "Du hast den Schlüssel noch nicht kopiert, und er kann nicht noch einmal angezeigt werden. Wenn du jetzt schließt, widerrufe ihn und erstelle einen neuen."
+
+#: ../data-browser/src/components/CreateKeyDialog.tsx
+msgid "Close without copying?"
+msgstr "Schließen, ohne zu kopieren?"
+
+#: ../data-browser/src/components/CreateKeyDialog.tsx
+msgid "<0/> Create key"
+msgstr "<0/> Schlüssel erstellen"
+
+#: ../data-browser/src/components/CreateKeyDialog.tsx
+#: ../data-browser/src/components/CreateKeyDialog.tsx
+msgid "Create key"
+msgstr "Schlüssel erstellen"
+
+#: ../data-browser/src/components/CreateKeyDialog.tsx
+msgid "For example: GitHub Action"
+msgstr "Zum Beispiel: GitHub Action"
+
+#: ../data-browser/src/components/CreateKeyDialog.tsx
+msgid "Where"
+msgstr "Wo"
+
+#: ../data-browser/src/components/CreateKeyDialog.tsx
+msgid "No server hosts this drive, so a script cannot reach it. A key only works in a drive that a server hosts."
+msgstr "Kein Server hostet dieses Laufwerk, daher kann ein Skript es nicht erreichen. Ein Schlüssel funktioniert nur in einem Laufwerk, das ein Server hostet."
+
+#: ../data-browser/src/components/CreateKeyDialog.tsx
+msgid "You can only make a key for a place you can edit."
+msgstr "Du kannst nur für einen Ort, den du bearbeiten darfst, einen Schlüssel erstellen."
+
+#: ../data-browser/src/components/CreateKeyDialog.tsx
+msgid "The key works here and in everything below it."
+msgstr "Der Schlüssel gilt hier und für alles darunter."
+
+#: ../data-browser/src/components/CreateKeyDialog.tsx
+msgid "Read and add"
+msgstr "Lesen und hinzufügen"
+
+#: ../data-browser/src/components/CreateKeyDialog.tsx
+msgid "Cannot change or delete what is already there. It can change and delete what it added itself."
+msgstr "Kann nicht ändern oder löschen, was schon da ist. Was er selbst hinzugefügt hat, kann er ändern und löschen."
+
+#: ../data-browser/src/components/CreateKeyDialog.tsx
+msgid "Can also change and delete everything there, and change who has access."
+msgstr "Kann dort auch alles ändern und löschen und festlegen, wer Zugriff hat."
+
+#: ../data-browser/src/components/CreateKeyDialog.tsx
+msgid "What can the key do?"
+msgstr "Was darf der Schlüssel?"
+
+#: ../data-browser/src/components/CreateKeyDialog.tsx
+msgid "For a script or service that works in one place. This makes a new key, separate from your own account."
+msgstr "Für ein Skript oder einen Dienst, der an einem Ort arbeitet. Das erstellt einen neuen Schlüssel, getrennt von deinem eigenen Konto."
+
+#: ../data-browser/src/components/CreateKeyDialog.tsx
+msgid "Copy your key"
+msgstr "Kopiere deinen Schlüssel"
+
+#: ../data-browser/src/components/CreateKeyDialog.tsx
+msgid "Key"
+msgstr "Schlüssel"
+
+#. 0: title
+#: ../data-browser/src/components/CreateKeyDialog.tsx
+msgid "Address of {0}"
+msgstr "Adresse von {0}"
+
+#: ../data-browser/src/components/CreateKeyDialog.tsx
+msgid "This server runs on this computer, so only scripts on this computer can reach it."
+msgstr "Dieser Server läuft auf diesem Computer, daher können ihn nur Skripte auf diesem Computer erreichen."
+
+#: ../data-browser/src/components/CreateKeyDialog.tsx
+msgid "<0>You will see this key only once.</0> It is not the key of your own account."
+msgstr "<0>Du siehst diesen Schlüssel nur einmal.</0> Es ist nicht der Schlüssel deines eigenen Kontos."
+
+#: ../data-browser/src/components/CreateKeyDialog.tsx
+msgid "Lost or leaked? Revoke it under Apps and keys in your account settings and make a new one."
+msgstr "Verloren oder durchgesickert? Widerrufe ihn unter Apps und Schlüssel in deinen Kontoeinstellungen und erstelle einen neuen."
+
+#: ../data-browser/src/actions/appActions.ts
+msgid "Recovery, apps and keys, and this device."
+msgstr "Wiederherstellung, Apps und Schlüssel sowie dieses Gerät."
+
+#. 0: name; 1: write ? 'read and edit' \\: 'read'
+#: ../data-browser/src/routes/ConnectAgentRoute.tsx
+msgid "{0} can now {1} what you shared. To stop it, revoke it under Apps and keys in your account settings."
+msgstr "{0} kann jetzt die von dir geteilten Inhalte {1}. Um den Zugriff zu beenden, widerrufe ihn unter „Apps und Schlüssel“ in deinen Kontoeinstellungen."
+
+#: ../data-browser/src/components/AI/AISettings.tsx
+msgid "Let Claude, ChatGPT, Claude Code, Codex and other agents read and edit your drives. You approve each one and can revoke it under Apps and keys."
+msgstr "Lass Claude, ChatGPT, Claude Code, Codex und andere Agenten deine Drives lesen und bearbeiten. Du genehmigst jeden einzeln und kannst ihn unter Apps und Schlüssel widerrufen."
+
+#. 0: client.name
+#: ../data-browser/src/components/ConnectAgents/ConnectAgentsDialog.tsx
+msgid "{0} opens Atomic in your browser. Choose the drives it may use and whether it may edit them. You can revoke it at any time under Apps and keys."
+msgstr "{0} öffnet Atomic in deinem Browser. Wähle die Drives, die er nutzen darf, und ob er sie bearbeiten darf. Du kannst das jederzeit unter Apps und Schlüssel widerrufen."
+
+#: ../data-browser/src/components/Settings/AccountSettings.tsx
+msgid "Apps and keys"
+msgstr "Apps und Schlüssel"
+
+#: ../data-browser/src/components/Share/RoleSelect.tsx
+#: ../data-browser/src/components/Share/RoleSelect.tsx
+msgid "Can add"
+msgstr "Darf hinzufügen"
+
+#: ../data-browser/src/views/Canvas/history-helpers.ts
+msgid "QuotaExceededError"
+msgstr "QuotaExceededError"
+
+#. 0: ' '
+#: ../data-browser/src/components/CreateKeyDialog.tsx
+msgid "The name could not be saved. Your list calls this key{0} <0/>."
+msgstr "Der Name konnte nicht gespeichert werden. In deiner Liste heißt dieser Schlüssel{0} <0/>."
+
+#: ../data-browser/src/components/ConnectedAppsCard.tsx
+msgid "can edit"
+msgstr "lesen und bearbeiten"
+
+#: ../data-browser/src/components/ConnectedAppsCard.tsx
+msgid "can add"
+msgstr "lesen und hinzufügen"
+
+#: ../data-browser/src/components/ConnectedAppsCard.tsx
+msgid "read only"
+msgstr "nur lesen"
+
+#: ../data-browser/src/helpers/createKey.ts
+msgid "No server hosts this place, so a key cannot reach it."
+msgstr "Kein Server hostet diesen Ort, daher kann ein Schlüssel ihn nicht erreichen."
+
+#. 0: reason
+#: ../data-browser/src/helpers/createKey.ts
+msgid "No key was made, because it could not be added to your list of keys: {0}"
+msgstr "Es wurde kein Schlüssel erstellt, weil er nicht zu deiner Schlüsselliste hinzugefügt werden konnte: {0}"
+
+#: ../data-browser/src/helpers/createKey.ts
+msgid "Making a key needs a connection to the server."
+msgstr "Zum Erstellen eines Schlüssels ist eine Verbindung zum Server nötig."

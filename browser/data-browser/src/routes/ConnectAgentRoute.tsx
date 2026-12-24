@@ -134,7 +134,7 @@ function ConnectAgentPage() {
         <h1>Connected</h1>
         <p data-test='connect-agent-done'>
           {name} can now {write ? 'read and edit' : 'read'} what you shared. To
-          stop it, revoke it under Connected apps in your account settings.
+          stop it, revoke it under Apps and keys in your account settings.
         </p>
         <Row>
           <Button
@@ -163,7 +163,12 @@ function ConnectAgentPage() {
       }
 
       try {
-        await grantAgent(store, keySubject!, selected, write);
+        await grantAgent(
+          store,
+          keySubject!,
+          selected,
+          write ? 'write' : 'read',
+        );
       } catch (e) {
         if (!(e instanceof GrantAgentError)) throw e;
 

@@ -1,18 +1,22 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { Agent } from './agent.js';
 import {
+  APPEND_RIGHT,
   connectAgentUrl,
   grantAgent,
   GrantAgentError,
   grantsTo,
+  isGivenGrant,
+  levelOfGrant,
+  publishKeyName,
   revokeAgent,
   sharedWith,
   waitForGrant,
 } from './agent-grants.js';
 import { core } from './ontologies/core.js';
 import { server } from './ontologies/server.js';
-import { agentSubject } from './subject.js';
-import { testStore } from './test-store.js';
+import { agentSubject, sameAgent } from './subject.js';
+import { mockLocalPersistence, testStore } from './test-store.js';
 
 type TestStore = Awaited<ReturnType<typeof testStore>>['store'];
 
@@ -27,7 +31,8 @@ function searchFromMemory(store: TestStore) {
           value,
         ),
       )
-      .map(resource => resource.subject);
+      .map(resource => resource.subject)
+      .slice(0, opts.limit);
   };
 }
 
@@ -72,7 +77,7 @@ describe('agent grants', () => {
       store,
       app,
       [first.subject, refused.subject, last.subject],
-      false,
+      'read',
     ).catch(e => e);
 
     expect(error).toBeInstanceOf(GrantAgentError);
@@ -92,10 +97,10 @@ describe('agent grants', () => {
     const notes = await workspace(store, agentDID, 'Notes');
     const other = await workspace(store, agentDID, 'Other');
 
-    await grantAgent(store, app, [notes.subject], false);
+    await grantAgent(store, app, [notes.subject], 'read');
 
     expect(await grantsTo(store, app)).toEqual([
-      { subject: notes.subject, read: true, write: false },
+      { subject: notes.subject, read: true, append: false, write: false },
     ]);
     expect(other.get(core.properties.read)).toEqual([agentDID]);
 
@@ -105,6 +110,7 @@ describe('agent grants', () => {
     expect(await grantsTo(store, app)).toContainEqual({
       subject: other.subject,
       read: false,
+      append: false,
       write: true,
     });
 
@@ -150,8 +156,158 @@ describe('agent grants', () => {
     expect(await sharedWith(store, app)).toEqual([]);
 
     const waiting = waitForGrant(store, app, { intervalMs: 5 });
-    await grantAgent(store, app, [notes.subject], true);
+    await grantAgent(store, app, [notes.subject], 'write');
 
     expect(await waiting).toEqual([notes.subject]);
+  });
+
+  it('grants each level with the ones before it, and revokes all of them', async () => {
+    const { store, agentDID } = await testStore();
+    searchFromMemory(store);
+    const { read, write } = core.properties;
+    const given = {
+      read: [read],
+      append: [read, APPEND_RIGHT],
+      write: [read, write],
+    };
+
+    for (const level of ['read', 'append', 'write'] as const) {
+      const key = agentSubject((await Agent.generateKeyPair()).publicKey);
+      const notes = await workspace(store, agentDID, level);
+
+      expect(await grantAgent(store, key, [notes.subject], level)).toEqual({
+        undelivered: [],
+      });
+
+      for (const right of [read, APPEND_RIGHT, write]) {
+        expect(notes.getSubjects(right).includes(key)).toBe(
+          given[level].includes(right),
+        );
+      }
+
+      const [grant] = await grantsTo(store, key);
+      expect(levelOfGrant(grant)).toBe(level);
+      expect(isGivenGrant(grant)).toBe(true);
+
+      expect(await revokeAgent(store, key)).toEqual({
+        revoked: [notes.subject],
+        failed: [],
+        complete: true,
+      });
+      expect(await grantsTo(store, key)).toEqual([]);
+      expect(notes.getSubjects(write)).toEqual([agentDID]);
+    }
+  });
+
+  it('says a grant is undelivered while offline, and never calls it revoked', async () => {
+    const { store, agentDID } = await testStore();
+    searchFromMemory(store);
+    const key = agentSubject((await Agent.generateKeyPair()).publicKey);
+    const notes = await workspace(store, agentDID, 'Notes');
+    mockLocalPersistence(store);
+    store.setServerConnected(false);
+
+    expect(await grantAgent(store, key, [notes.subject], 'append')).toEqual({
+      undelivered: [notes.subject],
+    });
+
+    const report = await revokeAgent(store, key);
+    expect(report.revoked).toEqual([]);
+    expect(report.failed.map(f => f.subject)).toEqual([notes.subject]);
+  });
+
+  it('revokes more than one page of search, what was given first', async () => {
+    const { store, agentDID } = await testStore();
+    searchFromMemory(store);
+    const key = agentSubject((await Agent.generateKeyPair()).publicKey);
+
+    for (let i = 0; i < 520; i++) {
+      const made = store.getResourceLoading(`https://example.com/made/${i}`, {
+        newResource: true,
+      });
+      made.push(core.properties.write, [agentDID, key]);
+      made.save = async () => 'persisted';
+    }
+
+    const place = await workspace(store, agentDID, 'Place');
+    await grantAgent(store, key, [place.subject], 'append');
+
+    const report = await revokeAgent(store, key);
+
+    expect(report.failed).toEqual([]);
+    expect(report.complete).toBe(true);
+    expect(report.revoked).toHaveLength(521);
+    expect(report.revoked[0]).toBe(place.subject);
+    expect(await grantsTo(store, key)).toEqual([]);
+  });
+
+  it('stops when a full page never changes, and says it is not complete', async () => {
+    const { store, agentDID } = await testStore();
+    const key = agentSubject((await Agent.generateKeyPair()).publicKey);
+    const refused = await workspace(store, agentDID, 'Refused');
+    await grantAgent(store, key, [refused.subject], 'read');
+
+    refused.save = async () => {
+      throw new Error('refused');
+    };
+
+    store.search = async () => Array<string>(500).fill(refused.subject);
+
+    const report = await revokeAgent(store, key, { retryMs: 1 });
+
+    expect(report.complete).toBe(false);
+    expect(report.revoked).toEqual([]);
+    expect(report.failed).toEqual([
+      { subject: refused.subject, reason: 'refused' },
+    ]);
+  });
+
+  it('asks the server when the copy here does not show the right yet', async () => {
+    const { store, agentDID } = await testStore();
+    const key = agentSubject((await Agent.generateKeyPair()).publicKey);
+    // The server added the creator to `write`; the commit it relayed did not.
+    const made = await workspace(store, agentDID, 'Made by the key');
+    let searches = 0;
+    store.search = async () => (searches++ < 3 ? [made.subject] : []);
+    const fetched = vi
+      .spyOn(store, 'fetchResourceFromServer')
+      .mockImplementation(async () => {
+        made.push(core.properties.write, [key]);
+
+        return made as never;
+      });
+
+    const report = await revokeAgent(store, key);
+
+    expect(fetched).toHaveBeenCalledOnce();
+    expect(report.revoked).toEqual([made.subject]);
+    expect(made.getSubjects(core.properties.write)).toEqual([agentDID]);
+  });
+
+  it('names a new key signed by that key, without changing the session', async () => {
+    const { store, agentDID, posted } = await testStore();
+    const keys = await Agent.generateKeyPair();
+    const subject = agentSubject(keys.publicKey);
+    const secret = Agent.buildSecret(keys.privateKey, subject);
+
+    await publishKeyName(store, secret, 'GitHub Action');
+
+    const commits = posted.filter(c => c.subject === subject);
+    expect(commits.length).toBeGreaterThan(0);
+    expect(commits.every(c => sameAgent(c.signer, subject))).toBe(true);
+    expect(store.getAgent()?.subject).toBe(agentDID);
+    expect(store.signerFor(subject)?.subject).toBe(agentDID);
+
+    const other = await Agent.generateKeyPair();
+    const otherSubject = agentSubject(other.publicKey);
+    store.setServerConnected(false);
+    await expect(
+      publishKeyName(
+        store,
+        Agent.buildSecret(other.privateKey, otherSubject),
+        'Offline',
+      ),
+    ).rejects.toThrow();
+    expect(store.outbox.hasPending(otherSubject)).toBe(false);
   });
 });
