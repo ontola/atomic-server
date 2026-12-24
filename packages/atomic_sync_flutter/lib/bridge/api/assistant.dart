@@ -35,6 +35,14 @@ Future<void> setTaskDone({required String subject, required bool done}) =>
     RustLib.instance.api
         .crateApiAssistantSetTaskDone(subject: subject, done: done);
 
+/// [`AtomicStore::check_off_task`] on the default store.
+Future<bool> checkOffTask(
+        {required String subject,
+        required String id,
+        required PlatformInt64 at}) =>
+    RustLib.instance.api
+        .crateApiAssistantCheckOffTask(subject: subject, id: id, at: at);
+
 /// [`AtomicStore::task_timer`] on the default store.
 Future<String> taskTimer() => RustLib.instance.api.crateApiAssistantTaskTimer();
 

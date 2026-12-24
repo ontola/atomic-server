@@ -1014,6 +1014,13 @@ packages:
       url: "https://pub.dev"
     source: hosted
     version: "14.2.1"
+  wear_sync:
+    dependency: "direct main"
+    description:
+      path: wear_sync
+      relative: true
+    source: path
+    version: "0.1.0"
   web:
     dependency: transitive
     description:

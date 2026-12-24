@@ -109,6 +109,14 @@ msgid "Apps"
 msgstr "Apps"
 
 #: ../../atomic_chat/lib/src/my_tasks.dart
+msgid "Today"
+msgstr "Vandaag"
+
+#: ../../atomic_chat/lib/src/my_tasks.dart
+msgid "Tomorrow"
+msgstr "Morgen"
+
+#: ../../atomic_chat/lib/src/my_tasks.dart
 msgid "Resume task timer"
 msgstr "Taaktimer hervatten"
 
@@ -887,6 +895,3 @@ msgstr "Gebruiker"
 
 #~ msgid "Overdue"
 #~ msgstr "Te laat"
-
-#~ msgid "Today"
-#~ msgstr "Vandaag"

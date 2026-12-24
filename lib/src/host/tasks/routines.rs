@@ -17,7 +17,8 @@ pub(super) struct Progress {
     target: f64,
     unit: String,
     amount: f64,
-    last_check: Option<String>,
+    /// The id and time of the latest check-in.
+    last_check: Option<(String, i64)>,
     skipped: bool,
 }
 
@@ -171,7 +172,6 @@ pub(super) fn progress(resource: &Resource, agent: &str, clock: Clock) -> Option
     let end = period_end(repeat, (clock.local_day)(clock.now));
     let person = canonicalize_scheme(agent);
     let mut latest = 0;
-    let mut last_check = 0;
     for event in &events {
         let skip = event["kind"] == "skip";
         if event["plan"] != result.plan || !(skip || event["kind"] == "check") {
@@ -187,9 +187,12 @@ pub(super) fn progress(resource: &Resource, agent: &str, clock: Clock) -> Option
         }
         if !skip {
             result.amount += event["amount"].as_f64()?;
-            if at >= last_check {
-                result.last_check = Some(id.to_owned());
-                last_check = at;
+            if result
+                .last_check
+                .as_ref()
+                .is_none_or(|(_, last)| at >= *last)
+            {
+                result.last_check = Some((id.to_owned(), at));
             }
         }
         if at >= latest {
@@ -203,22 +206,53 @@ pub(super) fn progress(resource: &Resource, agent: &str, clock: Clock) -> Option
 pub(super) enum Edit {
     Unchanged,
     Individual,
-    Shared(bool),
+    /// When this period's goal was reached, `None` while it is open.
+    Shared(Option<i64>),
+}
+
+/// The id a check-in gets in the log, and when it happened (ms).
+pub(super) struct CheckIn<'a> {
+    pub(super) id: &'a str,
+    pub(super) at: i64,
+}
+
+/// Whether a late check-in can be logged: only once, and not before the day
+/// the schedule started, as on the web.
+pub(super) fn accepts(resource: &Resource, check: &CheckIn, clock: Clock) -> bool {
+    let then = Clock {
+        now: check.at,
+        ..clock
+    };
+    let Some((events, _)) = events(resource, then) else {
+        return false;
+    };
+    let day = |at: i64| (clock.local_day)(at);
+    let start = events.iter().rfind(|e| e["kind"] == "plan");
+    !events.iter().any(|e| e["id"] == check.id)
+        && start
+            .and_then(|plan| plan["at"].as_f64())
+            .is_some_and(|at| day(at as i64) <= day(check.at))
 }
 
 /// One tap counts one visit. For a quantity, checking the box confirms the
-/// remaining balance. Only shared goals update the table's global status.
+/// remaining balance. Only shared goals update the table's global status, to
+/// that of the period of `clock`: a check-in can belong to an earlier one.
 pub(super) fn check(
     resource: &mut Resource,
     agent: &str,
     clock: Clock,
+    check: &CheckIn,
     done: bool,
 ) -> AtomicResult<Edit> {
-    let before = progress(resource, agent, clock).ok_or("Missing routine goal")?;
+    let then = Clock {
+        now: check.at,
+        ..clock
+    };
+    let before = progress(resource, agent, then).ok_or("Missing routine goal")?;
     if done == before.done() {
         return Ok(Edit::Unchanged);
     }
-    let (events, stored) = events(resource, clock).ok_or("Missing repeat interval")?;
+    let (events, stored) = events(resource, then).ok_or("Missing repeat interval")?;
     for event in &events[stored..] {
         resource.push_list_item(LOG, event.clone())?;
     }
@@ -229,8 +263,8 @@ pub(super) fn check(
             1.0
         };
         let event = json!({
-            "kind": "check", "agent": agent, "id": random_string(32),
-            "plan": before.plan, "at": clock.now, "recordedAt": clock.now,
+            "kind": "check", "agent": agent, "id": check.id,
+            "plan": before.plan, "at": check.at, "recordedAt": clock.now,
             "amount": amount,
         });
         resource.push_list_item(LOG, event)?;
@@ -240,7 +274,7 @@ pub(super) fn check(
     // Two people can have checked the same task before their devices synced:
     // undo the latest checks until it is open again (`reopenRoutine`).
     while !done && after.done() {
-        let entry = after.last_check.ok_or("Missing check-in")?;
+        let (entry, _) = after.last_check.ok_or("Missing check-in")?;
         let event = json!({
             "kind": "undo", "agent": agent, "id": random_string(32),
             "at": clock.now, "entry": entry,
@@ -251,6 +285,12 @@ pub(super) fn check(
     Ok(if personal {
         Edit::Individual
     } else {
-        Edit::Shared(after.done())
+        Edit::Shared(
+            after
+                .last_check
+                .as_ref()
+                .filter(|_| after.done())
+                .map(|(_, at)| *at),
+        )
     })
 }

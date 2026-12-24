@@ -1,0 +1,4 @@
+<selector xmlns:android="http://schemas.android.com/apk/res/android">
+    <item android:state_checked="true" android:drawable="@drawable/task_done"/>
+    <item android:drawable="@drawable/task_open"/>
+</selector>

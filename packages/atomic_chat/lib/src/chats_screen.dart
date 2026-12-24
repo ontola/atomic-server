@@ -1097,6 +1097,7 @@ class _ChatsScreenState extends State<ChatsScreen> {
             ),
           ),
           title: title,
+          detail: taskDetails(context, task),
           trailing: TaskTimerButton(
             key: ValueKey('task-timer-${task.subject}'),
             timer: timer,
