@@ -1,13 +1,25 @@
 import { describe, expect, it, vi } from 'vitest';
 import { Agent } from './agent.js';
 import { CollectionBuilder } from './collectionBuilder.js';
+import { LoroLoader } from './loro-loader.js';
 import { collections } from './ontologies/collections.js';
+import { commits } from './ontologies/commits.js';
 import { core } from './ontologies/core.js';
 import { Store } from './store.js';
 
 const HOME = 'https://node.example.com';
 const DRIVE = 'atomic:drive';
 const CHILD = 'atomic:folder';
+
+/** The Loro history the server sends along with a nested member. */
+function childHistory(): string {
+  const doc = new LoroLoader.Loro.LoroDoc();
+  doc.getMap('properties').set(core.properties.name, 'Folder');
+  doc.getMap('properties').set(core.properties.parent, DRIVE);
+  doc.commit();
+
+  return Buffer.from(doc.export({ mode: 'snapshot' })).toString('base64');
+}
 
 describe('desktop drive root', () => {
   it.each([false, true])(
@@ -33,6 +45,7 @@ describe('desktop drive root', () => {
             '@id': CHILD,
             [core.properties.name]: 'Folder',
             [core.properties.parent]: DRIVE,
+            [commits.properties.loroUpdate]: childHistory(),
           },
           {
             '@id': String(input),
@@ -60,6 +73,10 @@ describe('desktop drive root', () => {
       );
       expect(requests).toHaveLength(1);
       expect(requests[0]?.get('x-atomic-signature')).toBeTruthy();
+      // Without it the server leaves the children out.
+      expect(requests[0]?.get('accept')).toBe(
+        'application/ad+json;nested=array',
+      );
     },
   );
 

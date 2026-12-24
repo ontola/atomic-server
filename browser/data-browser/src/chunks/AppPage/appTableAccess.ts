@@ -60,7 +60,7 @@ export async function revokeAppTable(
 
   if (!Array.isArray(writers)) return;
 
-  const agent = await appAgentOf(store, options);
+  const agent = await appAgentOf(store, { ...options, evenInactive: true });
   const kept = writers.filter(
     writer => !(typeof writer === 'string' && sameAgentKey(writer, agent)),
   );

@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { test, expect, type Page } from '@playwright/test';
-import { before } from './test-utils';
+import { before, useUnhostedDrive } from './test-utils';
 
 /**
  * The real Syncables package (ontola/atomic-plugins
@@ -119,6 +119,7 @@ async function shoot(page: Page, name: string) {
   await page.waitForTimeout(500);
   await page.screenshot({ path: join(SHOTS, `${name}-mobile.png`) });
   await page.setViewportSize(desktop);
+  await page.waitForTimeout(500);
 }
 
 /**
@@ -129,9 +130,15 @@ async function shoot(page: Page, name: string) {
  * plugin then writes a Principal and its Collections under the Platform,
  * which only the grant core's Connect gave its agent allows.
  */
-test('Syncables: connect GitHub, add an account, and get its collections', async ({
-  page,
-}) => {
+for (const hosted of [true, false]) {
+  test(`Syncables: connect GitHub, add an account, and get its collections (${hosted ? 'hosted drive' : 'drive without a server'})`, async ({
+    page,
+  }) => {
+    await connectGitHub(page, hosted);
+  });
+}
+
+async function connectGitHub(page: Page, hosted: boolean) {
   test.skip(
     !ZIP_PATH || !existsSync(ZIP_PATH),
     'Set SYNCABLES_ZIP to the atomic-plugins Syncables package',
@@ -172,6 +179,22 @@ test('Syncables: connect GitHub, add an account, and get its collections', async
   );
   const proxy = await mockProxy(page, document);
 
+  if (!hosted) await useUnhostedDrive(page);
+
+  // The published terms, from the same checkout as the package. The server
+  // reads them itself for the hosted drive, so that run needs atomicdata.dev.
+  await page.route('https://atomicdata.dev/syncables/v1/**', route =>
+    route.fulfill({
+      headers: CORS,
+      contentType: 'application/ad+json',
+      path: join(
+        ZIP_PATH!,
+        '../../../../ontology',
+        new URL(route.request().url()).pathname,
+      ),
+    }),
+  );
+
   await page.goto(new URL('/app/apps', page.url()).href);
   await page.getByRole('checkbox', { name: 'Show experimental apps' }).check();
   await page
@@ -200,7 +223,7 @@ test('Syncables: connect GitHub, add an account, and get its collections', async
   const frame = page.frameLocator('iframe[title="App"]');
   const addAccount = frame.getByRole('button', { name: 'Add account' });
   await expect(addAccount).toBeVisible({ timeout: 30_000 });
-  await shoot(page, 'platform');
+  await shoot(page, hosted ? 'platform' : 'platform-no-server');
 
   await addAccount.click();
   await expect(
@@ -216,10 +239,12 @@ test('Syncables: connect GitHub, add an account, and get its collections', async
   expect(proxy.apiCalls).toContain('/user');
   const principal = new URL(page.url()).searchParams.get('subject')!;
   const tree = await page.evaluate(
-    async ({ accountSubject }) => {
+    async ({ accountSubject, onServer }) => {
       const store = window.store!;
       const read = (subject: string) =>
-        store.fetchResourceFromServer(subject, { noWebSocket: true });
+        onServer
+          ? store.fetchResourceFromServer(subject, { noWebSocket: true })
+          : store.getResource(subject);
       const account = await read(accountSubject);
       const children = await account.getChildrenCollection();
       await children.waitForReady();
@@ -246,7 +271,7 @@ test('Syncables: connect GitHub, add an account, and get its collections', async
         ),
       };
     },
-    { accountSubject: principal },
+    { accountSubject: principal, onServer: hosted },
   );
   expect(tree.parent).toBe(platform);
   expect(tree.isA).toEqual([`${S}classes/principal`]);
@@ -263,10 +288,12 @@ test('Syncables: connect GitHub, add an account, and get its collections', async
       page.url(),
     ).href,
   );
+  await expect(page.getByRole('columnheader').nth(1)).toBeVisible();
+  await shoot(page, hosted ? 'collection' : 'collection-no-server');
   await page.getByRole('tab', { name: /Sync/ }).click();
   await expect(
     frame.getByRole('heading').or(frame.getByRole('alert')).first(),
   ).toBeVisible({ timeout: 30_000 });
   await page.waitForTimeout(1000);
-  await shoot(page, 'collection-sync');
-});
+  await shoot(page, hosted ? 'collection-sync' : 'collection-sync-no-server');
+}

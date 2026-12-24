@@ -8,7 +8,6 @@
 //! That symmetry is the point. The placement changes; the contract does not.
 
 use actix_web::{web, HttpResponse};
-use atomic_lib::{hierarchy::check_write, Storelike};
 
 use crate::{
     appstate::AppState,
@@ -50,10 +49,9 @@ pub async fn handle_plugin_run(
 ) -> AtomicServerResult<HttpResponse> {
     let body: RunBody = crate::helpers::parse_json(&raw)?;
     let store = &appstate.store;
-    let resource = store.get_resource(&body.plugin.clone().into()).await?;
-
-    let agent = crate::helpers::authenticate(&req, &appstate, &context, &raw).await?;
-    check_write(store, &resource, &agent).await?;
+    let agent =
+        crate::helpers::authorize_plugin_write(&appstate, &req, &context, &raw, &body.plugin)
+            .await?;
 
     // Taken once the caller is known to be allowed, and before any of the
     // source runs: reading the manifest evaluates it too.

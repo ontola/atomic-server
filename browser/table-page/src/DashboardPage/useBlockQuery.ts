@@ -59,11 +59,16 @@ export function useBlockQuery(
     dataBrowser.properties.viewDerivedColumns,
   );
   const timer = normalizeViewKind(viewKind) === 'timer';
-  const columns = useClassProperties(timer ? classSubject : undefined);
 
   const derivedKey = JSON.stringify(storedDerived ?? null);
   const viewFiltersKey = JSON.stringify(storedFilters ?? null);
   const blockFiltersKey = JSON.stringify(blockQuery ?? null);
+  // A filter on an unticked checkbox needs to know it is one.
+  const columns = useClassProperties(
+    timer || `${viewFiltersKey}${blockFiltersKey}`.includes('"false"')
+      ? classSubject
+      : undefined,
+  );
   const derivedColumns = useMemo(() => {
     const stored = JSON.parse(derivedKey) as JSONValue;
 
@@ -91,8 +96,17 @@ export function useBlockQuery(
         derivedColumns,
         now,
         me,
+        columns,
       ),
-    [classSubject, viewFiltersKey, blockFiltersKey, derivedColumns, now, me],
+    [
+      classSubject,
+      viewFiltersKey,
+      blockFiltersKey,
+      derivedColumns,
+      now,
+      me,
+      columns,
+    ],
   );
   const viewReady = !viewSubject || (view.isReady() && owner === sourceSubject);
   const unavailable =

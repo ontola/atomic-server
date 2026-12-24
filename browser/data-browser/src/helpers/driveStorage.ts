@@ -8,9 +8,25 @@ export const driveStorage = {
     try {
       const val = localStorage.getItem(DriveStorageKEY);
 
-      return JSON.parse(val as string);
+      const drive = val && JSON.parse(val);
+
+      return typeof drive === 'string' ? drive : undefined;
     } catch (e) {
       return undefined;
     }
+  },
+  /** Another tab (or the desktop launcher) changed or cleared the selection. */
+  subscribe(select: (drive: string) => void) {
+    const onStorage = (event: StorageEvent) => {
+      if (event.storageArea !== localStorage) return;
+
+      if (event.key === DriveStorageKEY || event.key === null) {
+        select(driveStorage.get() ?? '');
+      }
+    };
+
+    window.addEventListener('storage', onStorage);
+
+    return () => window.removeEventListener('storage', onStorage);
   },
 };

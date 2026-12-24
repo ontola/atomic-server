@@ -3951,7 +3951,8 @@ mod tests {
 
         for case in file["cases"].as_array().unwrap() {
             let (field_type, value) = (case["type"].as_str().unwrap(), &case["value"]);
-            let verdict = coerce_value(field_type, &json!({}), false, value).is_ok();
+            let options = case.get("options").cloned().unwrap_or_else(|| json!({}));
+            let verdict = coerce_value(field_type, &options, false, value).is_ok();
             assert_eq!(
                 verdict, case["valid"],
                 "{field_type} answer {value} should be valid: {}",

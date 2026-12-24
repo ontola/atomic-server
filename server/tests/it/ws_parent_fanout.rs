@@ -168,9 +168,8 @@ async fn update(
     Ok(())
 }
 
-/// Alice's own control resource, posted on a second connection of hers so
-/// her subscriber connection receives it: anything queued for her before it
-/// has arrived by the time it does.
+/// Post a control resource on a separate connection to the subscriber's own
+/// drive. Anything queued before the control has arrived by the time it does.
 async fn control(
     client: &Client,
     agent: &atomic_lib::agents::Agent,
@@ -220,25 +219,35 @@ async fn a_connection_on_both_child_and_parent_gets_one_frame() -> AtomicResult<
     ws_a.subscribe_resource(&message).await?;
     ws_a.subscribe_drive(&drive_a).await?;
     let mut rx_a = ws_a.subscribe();
+
+    // Bob's second connection also has a *matching* drive subscription.
+    // The edit reaches it through the message, its parent and its drive.
+    let observer_b = WsClient::connect(&ws_url).await?;
+    observer_b.authenticate(&agent_b).await?;
+    observer_b.subscribe_resource(&message).await?;
+    observer_b.subscribe_resource(&room).await?;
+    observer_b.subscribe_drive(&drive_b).await?;
+    let mut rx_b = observer_b.subscribe();
     tokio::time::sleep(Duration::from_millis(300)).await;
 
     update(&client_b, &agent_b, &ws_b, 3, &message, |r| {
         r.set_name("Edited Message").map(|_| ())
     })
     .await?;
-    let control = control(&client_a, &agent_a, &ws_url, &drive_a).await?;
-
-    let (arrived, seen) = drain_until(&mut rx_a, &control).await;
-    assert!(
-        arrived,
-        "inconclusive: Alice's control never arrived. Seen: {seen:?}"
-    );
-    let frames = seen.iter().filter(|s| **s == message).count();
-    assert_eq!(
-        frames, 1,
-        "Alice subscribed to both the message and its room; the edit should reach \
-         her once, not {frames} times. Seen: {seen:?}"
-    );
+    let control_a = control(&client_a, &agent_a, &ws_url, &drive_a).await?;
+    let control_b = control(&client_b, &agent_b, &ws_url, &drive_b).await?;
+    for (name, rx, marker) in [
+        ("Alice", &mut rx_a, control_a),
+        ("Bob", &mut rx_b, control_b),
+    ] {
+        let (arrived, seen) = drain_until(rx, &marker).await;
+        assert!(arrived, "{name}'s control never arrived. Seen: {seen:?}");
+        assert_eq!(
+            seen.iter().filter(|s| **s == message).count(),
+            1,
+            "{name}'s overlapping subscriptions should deliver one edit. Seen: {seen:?}"
+        );
+    }
 
     Ok(())
 }

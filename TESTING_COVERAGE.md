@@ -575,6 +575,20 @@ covers PKCE, signed redemption and delegation, one-time handoff consumption,
 and frame-bound capabilities. `hostStore.test.ts` checks that the host relays
 requests only to the configured proxy origin and proxy routes.
 
+Packaged apps in a drive no server hosts: `device-package.test.ts` (lib) covers
+reading the zip, server-only permissions, storing the Release and the view's
+classes, that only an `active` Installation runs, and that an update or a failed
+install leaves no old Release. `hostStore.test.ts` covers the grant and rights
+bounds the page enforces there, since the person signs the app's writes, that an
+open frame stops when its Installation is paused, revoked, a draft or gone, and
+that an app cannot change what is installed; `appFrameDocument.test.ts` the frame file's CSP hashes and that it
+takes no code outside a sandbox. `service-connect.spec.ts` installs and connects
+in such a drive, reloads, connects a second service, pauses and uninstalls, and
+checks that no plugin, app or commit request reaches the server. `syncables-connect.spec.ts` does the
+same with the real Syncables package, but only when `SYNCABLES_ZIP` is set, so
+not in CI. Not covered: a Cloud Vault restore of an installed app, and moving the
+drive to a server, which breaks its apps (see `planning/app-marketplace.md`).
+
 The generic snapshot mapper and shared integration proxy mock are tested in
 the [Atomic Plugins repository](https://github.com/ontola/atomic-plugins/tree/main/integrations/localthought).
 The mapper tests cover import proposals and stable identities. The mock tests
@@ -1389,6 +1403,7 @@ Not covered: the export dialog's Blob download and the assistant's `semantic_sea
 | Sync page status renders | `browser/e2e/tests/sync.spec.ts` |
 | Offline edits persist and sync on reconnect | `sync.spec.ts` |
 | Second device cold-loads a drive from the server | `second-device-load.spec.ts` |
+| First visit shows the sidebar while the local database cannot open | `second-device-load.spec.ts` |
 | Property reads stay pending through loading-placeholder notifications until hydration completes | `browser/lib/src/store.test.ts` |
 | Single and list reads share the same local lookup across DID spellings. Worker and socket batches split at 200 in order. A busy batch accepts no new misses after dispatch, a failed local read is a miss, and a database switch cancels a stale list read. On an account switch while offline, a render sharing that lookup retries on the replacement database. A render sharing that batch follows successive database switches and resolves from the replacement database or the server, even if the old worker fails. A missing or unauthorized GET affects only its own list entry. Cancellation interrupts the list and settles a render waiting for the same request. | `browser/lib/src/store.read-policy.test.ts` |
 
@@ -1741,6 +1756,9 @@ stubbed; the real portal page and its bot check are not covered here.
 - `cloudSync.test.ts` verifies that a standalone local agent profile is not
   promoted as an unenrolled drive. `unhosted-drive.test.ts` verifies that
   copy verification waits for a readable root before requesting inventory.
+  `unhosted-cold-load.test.ts` checks that a server's "not found" never
+  replaces a local copy: when the socket opens during a local read, and when
+  that read outlives its deadline.
   WebSocket rejection tests retain complete atomic, DID and HTTP drive IDs.
 - `managedServer.test.ts` keeps public metadata requests free of cookies
   that belong to a different server on the same localhost hostname.
@@ -3056,17 +3074,58 @@ use the public server URL for generated configuration and signed requests.
 
 ## Unified templates and create-drive setup
 
-`chunks/Templates/model.test.ts` tests version-pinned composition, duplicate keys,
-missing dependencies and dependency cycles. `aiProposal.test.ts` tests catalog-only
-AI references, size limits and removal of undeclared authority/executable fields.
-`instantiate.test.ts` tests the document markup, including `- [ ]` / `- [x]` task
-lists, and that every starter and the welcome document carry a checklist.
+`chunks/Templates/model.test.ts` tests that every mistake in a starter (duplicate
+or unknown keys, tables that link in a circle, a sample row that points nowhere) is
+an error before the first write. `EmptyDriveStart.test.tsx` checks
+that Ask AI hands the assistant the drive, is absent when AI is off, and that a starter
+that failed gives the page back.
+`instantiate.test.ts` builds `fixtures/testStarter.ts` (all kinds of part) in a real in-memory `Store` on a device-only drive: tables under their app,
+rows linked to rows, `hours * project.rate` through the real formula engine, the
+dashboard and form bound to the right columns, and the app's own source run in jsdom
+through the frame's own client, in English and Dutch. It also covers waiting for an app's
+key on a hosted drive (the delivery itself is mocked), refusing without a server, and
+the document markup, including `- [ ]` / `- [x]` task lists.
+`tableTemplates.test.ts` checks the keys, options and sample rows of every table
+template. Each starter has its own test in `Templates/starters/`: the dashboards of
+Team and Freelancer show the right numbers on the real local database, and the
+Flashcards, Week menu and Check-in apps are operated through the frame's own client;
+`apps/languages.test.ts` checks that each has every text in all six languages.
+Vitest does not run the translation plugin; `starters/dutch.test.ts` looks every line
+up in the Dutch catalog instead, builds each starter with that, and fails on a line the
+extractor skipped or a word left in English. The other languages are only checked by
+`pnpm check:translations`. Of the starters' apps only Flashcards is opened in a browser
+(`drive-template-onboarding.spec.ts`), in a hosted drive and in one without a server.
+`sharedVocabulary.test.ts` checks the limits a template puts on its row class (one
+answer per select, a rating from 1 to 5) and `NewTableDialog.test.tsx` that renaming
+the table keeps the template's row name.
+
+## Column limits and checkbox filters
+
+A column's minimum and maximum are tested per way in: `TableCell.test.tsx` (typing in a
+cell), `rowActions.test.ts` (row actions) and `InputNumber.test.tsx` (the form input).
+`InputResourceArray.test.tsx` checks that a choice in the form replaces the old one in
+a select that takes one, with the search field replaced by plain buttons.
+`useHandlePaste.test.tsx` checks that a paste leaves those values out and says how many. `tableFiltering.test.ts` runs the
+"is false" filter of a checkbox through the real formula engine, for a row that never
+held a value. That the store returns those rows is not covered end to end.
+`if_chooses_by_a_checkbox_or_a_comparison` (`lib/src/expression.rs`) covers `if` on a
+checkbox that is on, off or never ticked.
+
+`table-views-filters.spec.ts` edits a number so that its row leaves a saved numeric
+filter, and checks that it stays away after a reload. `sharedTermSearch.test.tsx`
+searches shared options by their translated label.
+
+## Starting a drive
+
 `drive-template-onboarding.spec.ts` creates a drive from a name alone on a phone
 (no gallery, preview or blank-drive choice; the feedback footer cannot cover the
-button), checks the empty drive offers Document, Table, Canvas and the Student,
-Team and Personal starters (not the welcome template), and that a starter fills
+button), checks the empty drive offers Document, Table, Canvas and the five
+starters (not the welcome template), and that the Student starter fills
 the drive it was chosen in, the block then disappears, and its document shows a
-task list. `template-recovery.spec.ts` covers drive creation on a managed build
+task list, and that an answer in its Flashcards app is written and survives a reload,
+also in a drive without a server. That last test needs the page to come from
+atomic-server (`pnpm test-e2e:local`), whose CSP is what left such apps blank.
+`template-recovery.spec.ts` covers drive creation on a managed build
 with an unenrolled home, and reporting a failed create.
 Existing `table-templates.spec.ts` exercises the same table adapter.
 The scripted demo (`/app/demo`, `demo-chat.spec.ts`, `integration-demo.spec.ts`,
@@ -4049,6 +4108,14 @@ localId durability contract still uses one flush.
 Manual acceptance measurements and their limits are recorded in PR #2361.
 The private-dataset harness is kept outside the repository; it is not a CI
 speed assertion. Crash durability is covered by the abort test above.
+
+An app whose key is gone (2026-12-24): `missingAppKey.test.ts` covers an app made in a
+drive without a server, once a server hosts it: a new key at the first refused write
+and one retry, one key for writes at the same time, losing to another device, and
+nothing for a reader, a packaged app or a revoked key. `plugin-app.test.ts` checks which
+earlier identities it replaces. The server's answers are faked there. The whole route
+(guest, Student starter, `promoteLocalDrive`, an answer, reload) was run by hand on a
+real build and is not in CI.
 
 App identity handover recovery (2026-10-30):
 `browser/data-browser/src/chunks/AppPage/appKeyHandover.test.ts` reproduces a

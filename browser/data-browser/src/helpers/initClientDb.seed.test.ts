@@ -91,6 +91,7 @@ function fakeResource(
     get: (prop: string) => props[prop],
     getEntries: () => Object.entries(props),
     hasLoroDoc: () => !!history,
+    receivedLoroSnapshot: () => undefined as Uint8Array | undefined,
     getLoroDoc: () =>
       history && {
         oplogVersion: () => ({ toJSON: () => new Map([['7', 24]]) }),
@@ -127,7 +128,7 @@ it('seeds a resource that has Loro history with its snapshot, not rebuilt from p
     notifyError: vi.fn(),
   };
   const { initClientDb } = await import('./initClientDb');
-  initClientDb(store as unknown as Store);
+  initClientDb(store as unknown as Store, { bundledSubjects: [] });
   await vi.waitFor(() => expect(state.workers).toHaveLength(1));
   state.workers[0].ready.resolve();
 
@@ -142,6 +143,40 @@ it('seeds a resource that has Loro history with its snapshot, not rebuilt from p
   // history is not also written without its snapshot.
   const batched = state.batches.flat().map(json => JSON.parse(json)['@id']);
   expect(batched).toEqual(['https://example.com/p']);
+});
+
+it('seeds what arrived before Loro had loaded with the history it came with', async () => {
+  vi.stubGlobal('Worker', class {});
+  const received = new Uint8Array([4, 5, 6]);
+  const embedded = {
+    ...fakeResource('atomic:embedded', { name: 'from the page' }),
+    receivedLoroSnapshot: () => received,
+  };
+  const partial = fakeResource('atomic:partial', {
+    name: 'half',
+    'https://atomicdata.dev/properties/incomplete': true,
+  });
+  const store = {
+    expectClientDb() {},
+    getAgent: () => undefined,
+    on: () => () => {},
+    getServerUrl: () => 'http://localhost',
+    resources: new Map<string, unknown>([
+      [partial.subject, partial],
+      [embedded.subject, embedded],
+    ]),
+    setClientDb: vi.fn(),
+    notifyError: vi.fn(),
+  };
+  const { initClientDb } = await import('./initClientDb');
+  initClientDb(store as unknown as Store, { bundledSubjects: [] });
+  await vi.waitFor(() => expect(state.workers).toHaveLength(1));
+  state.workers[0].ready.resolve();
+
+  await vi.waitFor(() => expect(state.withSnapshot).toHaveLength(1));
+  expect(state.withSnapshot[0].snapshot).toBe(received);
+  // A partial copy is not stored: its own read brings the rest.
+  expect(state.batches.flat()).toEqual([]);
 });
 
 it.each(['open', 'failure', 'late-failure'] as const)(
@@ -160,7 +195,7 @@ it.each(['open', 'failure', 'late-failure'] as const)(
       notifyError: vi.fn(),
     };
     const { initClientDb } = await import('./initClientDb');
-    initClientDb(store as unknown as Store);
+    initClientDb(store as unknown as Store, { bundledSubjects: [] });
     await vi.waitFor(() => expect(state.workers).toHaveLength(1));
     const worker = state.workers[0];
     worker.open = Promise.withResolvers<boolean>();
@@ -195,3 +230,48 @@ it.each(['open', 'failure', 'late-failure'] as const)(
     }
   },
 );
+
+it('does not seed again because the page brought another resource along', async () => {
+  vi.stubGlobal('Worker', class {});
+  const stored = new Map<string, string>();
+  vi.stubGlobal('localStorage', {
+    getItem: (key: string) => stored.get(key) ?? null,
+    setItem: (key: string, value: string) => stored.set(key, value),
+  });
+
+  const visit = async (
+    linked: string,
+    bundledSubjects = ['https://example.com/p'],
+  ) => {
+    vi.resetModules();
+    const bundled = fakeResource('https://example.com/p', { shortname: 'p' });
+    const store = {
+      expectClientDb() {},
+      getAgent: () => undefined,
+      on: () => () => {},
+      getServerUrl: () => 'http://localhost',
+      resources: new Map<string, unknown>([[bundled.subject, bundled]]),
+      setClientDb: vi.fn(),
+      notifyError: vi.fn(),
+    } as unknown as Store;
+    const { initClientDb } = await import('./initClientDb');
+
+    store.resources.set(
+      linked,
+      fakeResource(linked, { shortname: 'l' }) as never,
+    );
+    state.batches.splice(0);
+    initClientDb(store, { bundledSubjects });
+    await vi.waitFor(() => expect(state.workers.length).toBeGreaterThan(0));
+    state.workers.pop()!.ready.resolve();
+    // Detached, attached, and attached again when the seed is over.
+    await vi.waitFor(() => expect(store.setClientDb).toHaveBeenCalledTimes(3));
+
+    return state.batches.flat().length;
+  };
+
+  expect(await visit('atomic:one')).toBe(2);
+  expect(await visit('atomic:two')).toBe(0);
+  // A bundle that did change is written again.
+  expect(await visit('atomic:two', ['https://example.com/new'])).toBe(2);
+});

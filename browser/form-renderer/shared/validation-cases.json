@@ -1,6 +1,36 @@
 {
   "_comment": "Answers whose verdict must be identical in the browser (src/validation.ts) and on the server (server/src/forms.rs). Both test suites read this file, so a rule changed on one side fails on the other. Only cases both sides agree on belong here: the renderer is deliberately stricter on half-typed international phone numbers.",
   "cases": [
+    {
+      "type": "short-text",
+      "options": { "maxLength": 2 },
+      "value": "abc",
+      "valid": false
+    },
+    {
+      "type": "short-text",
+      "options": { "maxLength": "2" },
+      "value": "abc",
+      "valid": true
+    },
+    {
+      "type": "short-text",
+      "options": { "maxLength": 1.5 },
+      "value": "abc",
+      "valid": true
+    },
+    {
+      "type": "long-text",
+      "options": { "minLength": 2 },
+      "value": "😀",
+      "valid": true
+    },
+    {
+      "type": "long-text",
+      "options": { "maxLength": 1 },
+      "value": "😀",
+      "valid": false
+    },
     { "type": "email", "value": "a@b.co", "valid": true },
     {
       "type": "email",

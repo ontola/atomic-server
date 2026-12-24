@@ -30,6 +30,7 @@ import {
   usePeerLinkStatus,
 } from '../../components/BrowserPeerPanel';
 import { parseConnectedPeers } from '../../helpers/browserPeerSync';
+import { useSyncStatus } from '../SideBar/syncStatus';
 import { HostingHint } from '../../components/HostingHint';
 import { HostingPaymentRequiredError } from '../../helpers/managed/enrollment';
 import { DiscoverWorkspace } from '../../views/getting-started/DiscoverWorkspace';
@@ -702,9 +703,7 @@ function sameInfo(prev: ManagedInfo, next: ManagedInfo): ManagedInfo {
  *  page's `?drive=`: the drive this section shows. */
 export function SyncSettings({ requestedDrive }: { requestedDrive?: string }) {
   const store = useStore();
-  const [status, setStatus] = useState<StoreSyncStatus>(() =>
-    store.getSyncStatus(),
-  );
+  const status = useSyncStatus();
   const desktopRoute = useDesktopDriveRoute(status.drive ?? '');
   const [commitLog, setCommitLog] = useState<CommitLogEntry[]>(() =>
     store.getCommitLog(),
@@ -1199,26 +1198,10 @@ export function SyncSettings({ requestedDrive }: { requestedDrive?: string }) {
     };
   }, [status.drive, status.serverUrl, managedInfo, managedAccount]);
 
-  useEffect(() => {
-    const refresh = () => setStatus(store.getSyncStatus());
-    const unsubConnection = store.on(StoreEvents.ConnectionChanged, refresh);
-    const unsubSync = store.on(StoreEvents.SyncStatusChanged, next =>
-      setStatus(next),
-    );
-    const unsubCommitLog = store.on(StoreEvents.CommitLogChanged, next =>
-      setCommitLog(next),
-    );
-    const unsubDrive = store.on(StoreEvents.DriveChanged, refresh);
-    const unsubServer = store.on(StoreEvents.ServerURLChanged, refresh);
-
-    return () => {
-      unsubConnection();
-      unsubSync();
-      unsubCommitLog();
-      unsubDrive();
-      unsubServer();
-    };
-  }, [store]);
+  useEffect(
+    () => store.on(StoreEvents.CommitLogChanged, next => setCommitLog(next)),
+    [store],
+  );
 
   const nodes = deriveNodeStatuses(status);
 

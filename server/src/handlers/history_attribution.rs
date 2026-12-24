@@ -11,7 +11,6 @@ use crate::{
     appstate::AppState, errors::AtomicServerResult, helpers::get_client_agent_for_signed_url,
 };
 use actix_web::{web, HttpRequest, HttpResponse};
-use atomic_lib::{Storelike, Subject};
 use serde::Deserialize;
 
 #[derive(Debug, Deserialize)]
@@ -33,7 +32,7 @@ pub async fn handle_history_attribution(
     // A destroyed subject has no resource to check against; its drive is the
     // rights anchor, the same gate `SYNC_DIFF.removeCommits` uses. Only a
     // live resource is answered here; destroyed ones are the sync layer's.
-    let resource = store.get_resource(&Subject::from(subject.as_str())).await?;
+    let resource = crate::helpers::get_own_resource(store, &subject).await?;
     atomic_lib::hierarchy::check_read(store, &resource, &for_agent).await?;
 
     let report = atomic_lib::envelopes::attribute_history(store, &subject).await?;

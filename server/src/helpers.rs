@@ -256,6 +256,23 @@ pub async fn get_client_agent(
     get_client_agent_checked(headers, None, appstate, requested_subject).await
 }
 
+/// Loads a resource that a request names, without ever fetching it: a subject
+/// on another host that this node does not hold is a 404, where a plain
+/// `get_resource` would request that URL.
+pub(crate) async fn get_own_resource(
+    store: &atomic_lib::Db,
+    subject: &str,
+) -> AtomicServerResult<atomic_lib::Resource> {
+    use atomic_lib::Storelike;
+    let subject = store.normalize_subject(&subject.into());
+    if !subject.is_local() && !store.has_stored_resource(&subject) {
+        return Err(
+            atomic_lib::AtomicError::not_found(format!("{subject} is not on this server")).into(),
+        );
+    }
+    Ok(store.get_resource(&subject).await?)
+}
+
 /// The caller must be allowed to write the plugin: that is what makes it their
 /// schedule, trigger or secret to set, and what lets them spend the plugin's
 /// secrets unattended.
@@ -272,11 +289,9 @@ pub(crate) async fn authorize_plugin_write(
     body: &[u8],
     plugin: &str,
 ) -> AtomicServerResult<ForAgent> {
-    use atomic_lib::Storelike;
     let store = &appstate.store;
-    // First who is asking: loading the plugin can fetch a URL from the body.
     let agent = authenticate(req, appstate, context, body).await?;
-    let resource = store.get_resource(&plugin.into()).await?;
+    let resource = get_own_resource(store, plugin).await?;
     atomic_lib::hierarchy::check_write(store, &resource, &agent).await?;
 
     Ok(agent)

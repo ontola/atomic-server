@@ -229,7 +229,10 @@ export interface ClientDbRpc {
     { subject: string },
     { ontology: string; shortname: string; datatype: string } | null,
   ];
-  applyStateUpdates: [{ subjects: string[]; states: Uint8Array[] }, number];
+  applyStateUpdates: [
+    { subjects: string[]; states: Uint8Array[]; skipped?: number[] },
+    number,
+  ];
   getVersionVectorsForSubjects: [{ subjects: string[] }, unknown];
   indexPendingSearch: [{ limit: number }, number];
   createPeerSession: [
@@ -626,7 +629,12 @@ const handlers: Handlers = {
   // Search entries are about three quarters of a pulled resource's index
   // writes; they are added afterwards by `indexPendingSearch`.
   applyStateUpdates: async m => {
-    const applied = await db!.applyStateUpdates(m.subjects, m.states, true);
+    const applied = await db!.applyStateUpdates(
+      m.subjects,
+      m.states,
+      true,
+      m.skipped,
+    );
 
     dirty = true;
 
@@ -1086,13 +1094,36 @@ async function applyStates(first: ApplyStatesRequest): Promise<void> {
   }
 
   try {
-    await handleMessage({
+    const skipped: number[] = [];
+    const applied = await handleMessage({
       id: first.id,
       type: 'applyStateUpdates',
+      skipped,
       subjects: msgs.flatMap(m => m.subjects),
       states: msgs.flatMap(m => m.states),
     });
-    msgs.forEach(m => respond(m.id, { data: m.subjects.length }));
+
+    if (msgs.length === 1) {
+      respond(first.id, { data: applied });
+
+      return;
+    }
+
+    // The Rust writer lists skipped positions in input order. Do not
+    // attribute a parked or malformed update to a neighbouring request.
+    if (count - skipped.length !== applied) {
+      throw new Error('The database did not report which updates were skipped');
+    }
+
+    let offset = 0;
+    let cursor = 0;
+
+    for (const msg of msgs) {
+      const start = cursor;
+      offset += msg.subjects.length;
+      while (cursor < skipped.length && skipped[cursor]! < offset) cursor++;
+      respond(msg.id, { data: msg.subjects.length - (cursor - start) });
+    }
   } catch (error) {
     msgs.forEach(m => respond(m.id, { error }));
     reportTrap(error);
@@ -1125,6 +1156,17 @@ function scheduleBackground(): void {
 
 self.onmessage = (event: MessageEvent<WorkerRequest>) => {
   const msg = event.data;
+
+  // Validate each pair of arrays before combining requests. An unmatched
+  // subject would otherwise receive the next caller's document.
+  if (
+    msg.type === 'applyStateUpdates' &&
+    msg.subjects.length !== msg.states.length
+  ) {
+    respond(msg.id, { error: 'Expected one state per subject' });
+
+    return;
+  }
 
   if (
     msg.type === 'applyStateUpdates' ||

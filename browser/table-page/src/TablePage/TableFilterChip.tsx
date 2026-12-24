@@ -48,14 +48,15 @@ export function TableFilterChip({
     column?.subject ?? filter.property ?? unknownSubject,
   );
   const [name] = useString(propResource, core.properties.name);
+  const [shortname] = useString(propResource, core.properties.shortname);
   const key = filterKey(filter);
 
   const unavailable = !column && !derived;
   const label = derived
     ? derived.label
     : column
-      ? columnLabel(name, column.shortname)
-      : (name ?? 'Unavailable column');
+      ? columnLabel(name, column.shortname, column.subject)
+      : (name ?? shortname ?? 'Unavailable column');
   const operators = derived
     ? DERIVED_FILTER_OPERATORS
     : column

@@ -1,4 +1,5 @@
 // @wc-ignore-file
+import { termLabel } from '@tomic/resource-ui/helpers/termLabel';
 import {
   canonicalizeScheme,
   commits,
@@ -324,7 +325,7 @@ export async function collectionRequest(
 
           return [
             subject,
-            typeof name === 'string' ? name : undefined,
+            termLabel(subject, typeof name === 'string' ? name : undefined),
           ] as const;
         }),
       ),

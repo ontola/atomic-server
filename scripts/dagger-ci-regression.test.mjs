@@ -101,6 +101,23 @@ test('Flutter repairs official Ubuntu mirrors in both APT source formats', async
   }
 });
 
+test('a reused batch publishes both live sites and propagates publication failures', async () => {
+  const pipeline = new AtomicServer(source());
+  const published = [];
+  for (const name of ['docsPublish', 'typedocPublish']) {
+    pipeline[name] = async (...args) => published.push([name, ...args]);
+  }
+  await pipeline.publishCiDocs('token');
+  assert.deepEqual(published, [
+    ['docsPublish', 'token', true],
+    ['typedocPublish', 'token', true],
+  ]);
+  pipeline.typedocPublish = async () => {
+    throw new Error('TypeDoc failed');
+  };
+  await assert.rejects(pipeline.publishCiDocs('token'), /TypeDoc failed/);
+});
+
 test('ci validates E2E overrides before work and forwards all budget arguments', async () => {
   const pipeline = new AtomicServer(source());
   const calls = [];
@@ -325,6 +342,26 @@ function stubCi(pipeline) {
     pipeline[name] = async () => '';
   }
 }
+
+test('only a successful full suite can return its environment', async () => {
+  const pipeline = new AtomicServer(source());
+  stubCi(pipeline);
+  const run = mode =>
+    pipeline.ci('token', false, 'mancave', mode, 0, 0, -1, false, 'run', false, true);
+  let recorded = 0;
+  pipeline.ciEnvironment = async () => {
+    recorded++;
+    return 'tested environment';
+  };
+  await run('light');
+  assert.equal(recorded, 0);
+  assert.equal(await run('full'), 'tested environment');
+  pipeline.endToEnd = async () => {
+    throw new Error('red suite');
+  };
+  await assert.rejects(run('full'), /red suite/);
+  assert.equal(recorded, 1);
+});
 
 test('build-job limits reject invalid counts before any work', () => {
   for (const limit of [-1, 0.5, NaN, Infinity, Number.MAX_SAFE_INTEGER + 1]) {
@@ -610,7 +647,7 @@ for (const sequential of [false, true]) {
     }
 
     const args = ['token', false, 'hosted', 'full', 0, 0, -1, false, 'run'];
-    // Omitting the final argument also checks that existing callers stay parallel.
+    // Omitting the scheduling option checks that existing callers stay parallel.
     const result = sequential
       ? await pipeline.ci(...args, true)
       : await pipeline.ci(...args);

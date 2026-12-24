@@ -23,6 +23,8 @@ describe('deep links before sign-in', () => {
       getServerUrl: vi.fn().mockReturnValue('https://app.example'),
       getDrive: vi.fn().mockReturnValue(undefined),
       serverConnected: true,
+      resources: new Map<string, unknown>(),
+      normalizeSubject: (subject: string) => subject,
       getResource: vi.fn().mockResolvedValue({
         get: () => undefined,
         getClasses: () => ['Drive'],
@@ -43,5 +45,17 @@ describe('deep links before sign-in', () => {
     await adoptDriveFromDeepLink(store as unknown as Store);
     expect(store.getResource).toHaveBeenCalledWith('did:ad:drive');
     expect(store.setDrive).toHaveBeenCalledWith('did:ad:drive');
+  });
+
+  it('takes the drive of a resource that came with the page at once', () => {
+    const store = setup(false);
+    store.resources.set('did:ad:drive', {
+      isReady: () => true,
+      get: () => 'did:ad:stamped',
+      getClasses: () => [],
+    });
+    void adoptDriveFromDeepLink(store as unknown as Store);
+    expect(store.setDrive).toHaveBeenCalledWith('did:ad:stamped');
+    expect(store.getResource).not.toHaveBeenCalled();
   });
 });

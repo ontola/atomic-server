@@ -45,7 +45,10 @@ background worker or offline write queue.
 
 The phone uses the local Atomic store and normal sync, including the same
 routine check-in path as My Tasks.
-The list sends pages of 24 titles and due dates with opaque one-use actions.
+The list sends pages of 24 titles, due dates and progress with opaque one-use
+actions. A routine of several check-ins shows its progress, such as 1/2. If a
+reply was lost, refresh and compare it before tapping again. A button from
+before the check is refused.
 The tile requests a refresh after four minutes. If a list has expired,
 refresh and check the title before tapping again.
 Each action expires after five minutes, at midnight or on a session change.
