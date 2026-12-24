@@ -1,10 +1,10 @@
 # @tomic/service-ui
 
 Shared Cloud Vault / Cloud Server presentation for the SaaS portal and Sync page.
-Owns product copy, service icons, row/body/title/description layout, group surface,
-and primary action styling. Import `@tomic/service-ui/styles.css` once per host.
-Hosts can map `--service-accent`, `--service-muted`, `--service-neutral` and
-`--service-text` to their theme.
+Owns product copy, service icons, row/body/title/description layout and group
+surface; buttons come from `@tomic/ui`. Import `@tomic/service-ui/styles.css` once per host.
+Hosts map their theme to the `--service-*` variables; `themeVars` from
+`@tomic/ui/globalStyles` does that.
 
 This package has no account, billing, routing, or cryptography dependencies.
 Hosts supply real state and actions. The portal must link to Sync for operations
