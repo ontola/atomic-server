@@ -16,4 +16,21 @@
     <string name="next">Volgende pagina</string>
     <string name="today">Vandaag</string>
     <string name="tomorrow">Morgen</string>
+    <string name="finish">Klaar</string>
+    <string name="dayLater">1 dag later</string>
+    <string name="weekLater">1 week later</string>
+    <string name="nextWeek">Volgende week</string>
+    <string name="skip">Deze keer overslaan</string>
+    <string name="movedTo">Naar %1$s</string>
+    <string name="skipped">Overgeslagen</string>
+    <string name="undo">Herstel</string>
+    <string name="openOnPhone">Open op telefoon</string>
+    <string name="lookAtPhone">Kijk op je telefoon</string>
+    <string name="noPhone">Geen verbinding met je telefoon</string>
+    <string name="add">Nieuwe taak</string>
+    <string name="type">Nieuwe taak typen</string>
+    <string name="waiting">Wacht op je telefoon</string>
+    <string name="notSaved">Niet bewaard. Tik om het opnieuw te proberen.</string>
+    <string name="remove">%1$s weghalen</string>
+    <string name="removed">Weggehaald</string>
 </resources>

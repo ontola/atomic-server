@@ -1,0 +1,4 @@
+<resources>
+    <item name="postpone" type="id"/>
+    <item name="postpone_longer" type="id"/>
+</resources>

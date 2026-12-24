@@ -402,33 +402,8 @@ class HostedAi {
     ]);
     final prompt = 'Generate a title for the following conversation:\n'
         '```json\n$conversation\n```';
-    final text = StringBuffer();
-    final completions = _completions;
-    if (completions != null) {
-      await for (final chunk in _complete([
-        {'role': 'system', 'content': _titlePrompt},
-        {'role': 'user', 'content': prompt},
-      ], null, chat)) {
-        final choices = chunk['choices'];
-        if (choices is! List || choices.isEmpty) continue;
-        final delta = (choices.first as Map)['delta'];
-        final content = delta is Map ? delta['content'] : null;
-        if (content is String) text.write(content);
-      }
-    } else {
-      await for (final piece in _stream!([
-        {'role': 'system', 'content': _titlePrompt},
-        {'role': 'user', 'content': prompt},
-      ], model)) {
-        text.write(piece);
-      }
-    }
-    final line = text
-        .toString()
-        .replaceAll(
-            RegExp(r'<think>[\s\S]*?</think>', caseSensitive: false), '')
-        .replaceAll(RegExp(r'```\w*'), '')
-        .trim()
+    final title = await ask(_titlePrompt, prompt, chat: chat);
+    final line = title.text
         .replaceAll(RegExp(r'''^["'`]+|["'`]+$'''), '')
         .trim()
         .split(RegExp(r'\r?\n'))
@@ -437,6 +412,42 @@ class HostedAi {
     return line.isEmpty
         ? null
         : (line.length > 80 ? line.substring(0, 80) : line);
+  }
+
+  /// The answer to one [prompt], outside any conversation and without tools,
+  /// less the model's thinking and code fences. [chat] is only whose usage it
+  /// counts as.
+  Future<({String text, AiUsage? usage})> ask(String system, String prompt,
+      {String? chat}) async {
+    final messages = [
+      {'role': 'system', 'content': system},
+      {'role': 'user', 'content': prompt},
+    ];
+    final text = StringBuffer();
+    AiUsage? usage;
+    if (_completions != null) {
+      await for (final chunk in _complete(messages, null, chat)) {
+        if (chunk['usage'] case final Map used) {
+          usage = AiUsage.fromJson(used) ?? usage;
+        }
+        final choices = chunk['choices'];
+        if (choices is! List || choices.isEmpty) continue;
+        final delta = (choices.first as Map)['delta'];
+        final content = delta is Map ? delta['content'] : null;
+        if (content is String) text.write(content);
+      }
+    } else {
+      await _stream!(messages, model).forEach(text.write);
+    }
+    return (
+      text: text
+          .toString()
+          .replaceAll(
+              RegExp(r'<think>[\s\S]*?</think>', caseSensitive: false), '')
+          .replaceAll(RegExp(r'```\w*'), '')
+          .trim(),
+      usage: usage
+    );
   }
 
   /// Accepts the terms; the AI can be used afterwards.

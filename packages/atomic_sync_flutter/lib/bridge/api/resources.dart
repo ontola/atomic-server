@@ -81,6 +81,12 @@ abstract class AtomicStore implements RustOpaqueInterface {
   /// Remember a paired device. A non-empty `name` renames a known one.
   void addKnownPeer({required String nodeId, required String name});
 
+  /// Adds a task that was said on a watch at `at` (ms) to the person's own
+  /// drive. `id` names it, so it is added once. False when it was there
+  /// already, an error when it can't be added yet.
+  Future<bool> addTask(
+      {required String text, required String id, required PlatformInt64 at});
+
   /// The subject of the agent that signs, if one is set.
   String? agentSubject();
 
@@ -283,8 +289,9 @@ abstract class AtomicStore implements RustOpaqueInterface {
   /// My tasks: the open resources whose `task/v1/assignees` name this
   /// device's agent, in every drive on this device, by due date (none last)
   /// then oldest first, as the web app's My tasks lists them. JSON
-  /// `[{subject, title, class_name, class_url, status, due, created_at, open,
-  /// drive, drive_name, parent_name, emoji?, icon_file?, image_url?}]`.
+  /// `[{subject, title, class_name, class_url, status, due, repeat,
+  /// created_at, open, drive, drive_name, parent_name, emoji?, icon_file?,
+  /// image_url?}]`.
   /// Empty without an agent.
   Future<String> listMyTasks();
 
@@ -475,6 +482,16 @@ abstract class AtomicStore implements RustOpaqueInterface {
   /// Do again what [`AtomicStore::undo`] took back on `subject`.
   Future<bool> redo({required String subject});
 
+  /// Gives the task that `add_task` made of `text` a better `title`, a `due`
+  /// date and a `repeat` interval ("" is none). False and nothing written when
+  /// someone changed the task since.
+  Future<bool> refineTask(
+      {required String text,
+      required String id,
+      required String title,
+      required String due,
+      required String repeat});
+
   /// Forget a paired device.
   void removeKnownPeer({required String nodeId});
 
@@ -586,6 +603,16 @@ abstract class AtomicStore implements RustOpaqueInterface {
   /// the server session.
   Future<void> signOut();
 
+  /// Leaves out the period of a repeating task that `at` (ms) is in. `id`
+  /// names the tap, so it counts once. False when there was nothing to write.
+  Future<bool> skipTask(
+      {required String subject, required String id, required PlatformInt64 at});
+
+  /// Moves the due date (`YYYY-MM-DD`, "" for none) of an open task. False,
+  /// and nothing written, when it is no longer `from`.
+  Future<bool> snoozeTask(
+      {required String subject, required String from, required String to});
+
   /// Start the Iroh peer (once per process) and return this device's node
   /// id. The peer serves this handle's store when it is the first to start
   /// one; later handles on other stores get an `Other` error. Search for the
@@ -623,6 +650,9 @@ abstract class AtomicStore implements RustOpaqueInterface {
   /// (not another device's), as a signed commit like any edit. False when
   /// there is nothing to undo, also after the app restarted.
   Future<bool> undo({required String subject});
+
+  /// Takes back the skip `id`. False when there is none.
+  Future<bool> undoSkipTask({required String subject, required String id});
 
   /// Keep `bytes` as a blob (named by its BLAKE3 hash) and create a `File`
   /// for them under `parent`, as the web app does: the data browser shows

@@ -13,7 +13,10 @@
 //! the private Task time table, of which at most one is open. The web creates
 //! that table on the first Play; until then there is nothing to start here.
 
+mod add;
 mod routines;
+
+pub use add::{add_task, refine_task, Refinement};
 
 use super::{
     create::{child_builder, create_and_push},
@@ -23,6 +26,7 @@ use super::{
 use crate::{
     agents::ForAgent,
     aggregate::{civil_from_days, days_from_civil, days_from_iso_date},
+    datatype::DataType,
     errors::AtomicResult,
     identifiers::{canonicalize_scheme, to_legacy_scheme},
     runtime::AtomicNode,
@@ -354,12 +358,14 @@ async fn assigned_subjects(store: &Db, agent: &str) -> AtomicResult<Vec<String>>
 
 /// The open tasks of `agent` across every drive on this device, in the web's
 /// order: by due date (none last), then the oldest first. A repeating task is
-/// due on its chosen day, at period end or an interval after the last time, and has no status until checked. Each is
-/// `{subject, title, class_name, class_url, status, due, progress, created_at,
-/// open, drive, drive_name, parent_name, onboarding, emoji?, icon_file?,
-/// image_url?}`:
+/// due on its chosen day, at period end or an interval after the last time, and
+/// has no status until checked. Each is
+/// `{subject, title, class_name, class_url, status, due, progress, repeat,
+/// created_at, open, drive, drive_name, parent_name, onboarding, emoji?,
+/// icon_file?, image_url?}`:
 /// `status` the tag's subject ("" without one), `due` `YYYY-MM-DD` ("" without
 /// one), `progress` how far a routine of several check-ins is (`1/2`, else ""),
+/// `repeat` whether it repeats, so that its due date cannot be moved,
 /// `open` what a tap shows (the commented resource or the chat of a comment,
 /// the document of a checklist item; see [`task_link`]), `parent_name` the name
 /// of its parent when that is not the drive (the table of a row), `onboarding`
@@ -433,6 +439,7 @@ pub async fn my_tasks(store: &Db, agent: &str, clock: Clock) -> AtomicResult<Vec
                 "status": status,
                 "due": due,
                 "progress": progress.map(|p| p.label()).unwrap_or_default(),
+                "repeat": repeat.is_some(),
                 "created_at": created_at,
                 "open": link.open,
                 "drive": drive,
@@ -491,6 +498,7 @@ pub async fn set_done(
     let check = routines::CheckIn {
         id: &random_string(32),
         at: clock.now,
+        skip: false,
     };
     write_done(node, pusher, resource, done, check, clock).await
 }
@@ -508,22 +516,100 @@ pub async fn check_off(
     at: i64,
     clock: Clock,
 ) -> AtomicResult<bool> {
-    let store = node.db();
-    let subject = Subject::from(subject);
-    // Asked first: a full read of a task this device lacks goes to the network.
-    if !store.has_stored_resource(&subject) {
-        return Ok(false);
-    }
-    let resource = store.get_resource(&subject).await?;
-    let agent = store.get_default_agent()?.subject.to_string();
+    let at = at.clamp(1, clock.now);
     let check = routines::CheckIn {
         id,
-        at: at.clamp(1, clock.now),
+        at,
+        skip: false,
     };
+    late_check(node, pusher, subject, check, clock).await
+}
+
+/// Leaves out the period of a repeating task that `at` is in, as Skip does on
+/// the web. `id` names the tap, as in [`check_off`]. Returns false when there
+/// is nothing to write, also when the task does not repeat.
+pub async fn skip(
+    node: &AtomicNode,
+    pusher: &dyn LocalWritePusher,
+    subject: &str,
+    id: &str,
+    at: i64,
+    clock: Clock,
+) -> AtomicResult<bool> {
+    let at = at.clamp(1, clock.now);
+    let check = routines::CheckIn { id, at, skip: true };
+    late_check(node, pusher, subject, check, clock).await
+}
+
+/// Takes back the [`skip`] `id`.
+pub async fn undo_skip(
+    node: &AtomicNode,
+    pusher: &dyn LocalWritePusher,
+    subject: &str,
+    id: &str,
+    clock: Clock,
+) -> AtomicResult<bool> {
+    let Some(mut resource) = held(node.db(), subject).await? else {
+        return Ok(false);
+    };
+    let agent = node.db().get_default_agent()?.subject.to_string();
+    if !routines::undo_skip(&mut resource, &agent, id, clock)? {
+        return Ok(false);
+    }
+    super::save_and_push(node, pusher, &mut resource).await?;
+    Ok(true)
+}
+
+/// Moves the shared due date of an open task from `from` to `to` ("" is no
+/// date), as `setDueDate` on the web. Returns false and writes nothing when
+/// the date is no longer `from`: someone moved it since, or this was applied
+/// before. A repeating task has no date to move.
+pub async fn snooze(
+    node: &AtomicNode,
+    pusher: &dyn LocalWritePusher,
+    subject: &str,
+    from: &str,
+    to: &str,
+    clock: Clock,
+) -> AtomicResult<bool> {
+    let store = node.db();
+    let Some(mut resource) = held(store, subject).await? else {
+        return Ok(false);
+    };
+    let agent = store.get_default_agent()?.subject.to_string();
+    if from == to
+        || due_key(&resource) != from
+        || frequency(&resource).is_some()
+        || is_done(&resource, clock)
+        || !is_assigned_to(&resource, &agent)
+    {
+        return Ok(false);
+    }
+    if to.is_empty() {
+        resource.remove_propval(DUE_DATE)?;
+    } else {
+        resource.set_unsafe(DUE_DATE.into(), Value::new(to, &DataType::Date)?)?;
+    }
+    super::save_and_push(node, pusher, &mut resource).await?;
+    Ok(true)
+}
+
+async fn late_check(
+    node: &AtomicNode,
+    pusher: &dyn LocalWritePusher,
+    subject: &str,
+    check: routines::CheckIn<'_>,
+    clock: Clock,
+) -> AtomicResult<bool> {
+    let store = node.db();
+    let Some(resource) = held(store, subject).await? else {
+        return Ok(false);
+    };
+    let agent = store.get_default_agent()?.subject.to_string();
     let refused = if frequency(&resource).is_some() {
         !routines::accepts(&resource, &check, clock)
     } else {
-        is_done(&resource, clock)
+        check.skip || is_done(&resource, clock)
     };
     if refused || !is_assigned_to(&resource, &agent) {
         return Ok(false);
@@ -561,7 +647,7 @@ async fn write_done(
     if changed {
         super::save_and_push(node, pusher, &mut resource).await?;
     }
-    if done {
+    if done && !check.skip {
         let subject = resource.get_subject().to_string();
         // The task is done whatever happens to its timer.
         if let Err(e) = pause_timer_of(node, pusher, Some(&subject), check.at, clock).await {
@@ -1272,6 +1358,30 @@ mod tests {
         assert_eq!(stamp(&d, &key).await, Some(sunday + 9 * DAY));
     }
 
+    /// A skip counts as the last time, from its own day. A tap that arrives
+    /// late, from before it, changes nothing.
+    #[tokio::test]
+    async fn a_skip_moves_a_task_an_interval_after_the_skip() {
+        let d = Device::new().await;
+        let sunday = day(2026, 12, 27) * DAY;
+        let (key, mut r) = weekly(&d, &[after_last(false, sunday - 2 * DAY)]).await;
+        d.node.save_locally(&mut r).await.unwrap();
+        let now = at(sunday + DAY);
+        let skip = |id, tap| skip(&d.node, &NoPush, key.as_str(), id, tap, now);
+        assert!(skip("skip", sunday).await.unwrap());
+        assert!(!skip("late", sunday - DAY).await.unwrap());
+        assert_eq!(due(&d, sunday + 6 * DAY).await, None);
+        assert_eq!(
+            due(&d, sunday + 7 * DAY).await.as_deref(),
+            Some("2027-01-03")
+        );
+        assert_eq!(stamp(&d, &key).await, None);
+        assert!(undo_skip(&d.node, &NoPush, key.as_str(), "skip", now)
+            .await
+            .unwrap());
+        assert_eq!(due(&d, sunday + DAY).await.as_deref(), Some("2026-12-25"));
+    }
+
     /// Unchecking undoes the last day only. A check of the day before still
     /// counts, and so does one from before the task got this kind of repeat.
     #[tokio::test]
@@ -1633,6 +1743,116 @@ mod tests {
             completed_at(&d, &Subject::from(theirs.as_str())).await,
             None
         );
+    }
+
+    #[tokio::test]
+    async fn a_skip_counts_once_for_the_period_of_the_tap() {
+        let today = at(day(2026, 12, 23) * DAY + DAY / 2);
+        let yesterday = today.now - DAY;
+        // With and without a log: a new routine has none yet.
+        for events in [
+            vec![plan("goal", "daily", 2, false, today.now - 3 * DAY)],
+            vec![],
+        ] {
+            let d = Device::new().await;
+            let agent = me(&d);
+            let (key, mut r) = routine(&d, "daily", &events).await;
+            d.node.save_locally(&mut r).await.unwrap();
+            let skip = |id, tap| skip(&d.node, &NoPush, key.as_str(), id, tap, today);
+            let open = |clock| {
+                let (d, agent) = (&d, &agent);
+                async move { my_tasks(&d.store, agent, clock).await.unwrap().len() }
+            };
+            assert!(skip("late", yesterday).await.unwrap());
+            assert_eq!((open(at(yesterday)).await, open(today).await), (0, 1));
+            assert_eq!(
+                my_tasks(&d.store, &agent, today).await.unwrap()[0]["repeat"],
+                true
+            );
+            let length = log(&d, &key).await.len();
+            // The same tap again, and another one for a day already left out.
+            assert!(!skip("late", yesterday).await.unwrap());
+            assert!(!skip("late", today.now).await.unwrap());
+            assert!(!skip("again", yesterday).await.unwrap());
+            assert_eq!(log(&d, &key).await.len(), length);
+
+            assert!(skip("today", today.now).await.unwrap());
+            assert_eq!(open(today).await, 0);
+            assert_eq!(open(at(today.now + DAY)).await, 1);
+            // It is left out, not done.
+            assert_eq!(completed_at(&d, &key).await, None);
+            let event = log(&d, &key).await.pop().unwrap();
+            assert_eq!(event["kind"], "skip");
+            assert_eq!(event["amount"].as_f64(), Some(0.0));
+
+            let undo = |id| undo_skip(&d.node, &NoPush, key.as_str(), id, today);
+            assert!(!undo("unknown").await.unwrap());
+            assert!(undo("today").await.unwrap());
+            assert!(!undo("today").await.unwrap());
+            assert_eq!(open(today).await, 1);
+        }
+    }
+
+    #[tokio::test]
+    async fn a_done_period_is_not_skipped() {
+        let d = Device::new().await;
+        let today = at(day(2026, 12, 23) * DAY);
+        let goal = plan("goal", "weekly", 1, false, today.now - DAY);
+        let (key, mut r) = weekly(&d, &[goal]).await;
+        d.node.save_locally(&mut r).await.unwrap();
+        assert!(set_done(&d.node, &NoPush, key.as_str(), true, today)
+            .await
+            .unwrap());
+        assert!(!skip(&d.node, &NoPush, key.as_str(), "s", today.now, today)
+            .await
+            .unwrap());
+        assert_eq!(completed_at(&d, &key).await, Some(today.now));
+        // Nor is there a date to move.
+        assert!(
+            !snooze(&d.node, &NoPush, key.as_str(), "", "2026-12-24", today)
+                .await
+                .unwrap()
+        );
+    }
+
+    #[tokio::test]
+    async fn a_snooze_moves_the_date_it_was_made_for() {
+        let d = Device::new().await;
+        let me = me(&d);
+        let now = at(9_000);
+        let call = task(&d, &d.drive, "Call", &[&me], Some(TODO), Some("2026-12-23")).await;
+        let undated = task(&d, &d.drive, "Undated", &[&me], None, None).await;
+        let done = task(&d, &d.drive, "Done", &[&me], None, None).await;
+        let theirs = task(&d, &d.drive, "Theirs", &["did:ad:agent:other"], None, None).await;
+        set_done(&d.node, &NoPush, &done, true, now).await.unwrap();
+        for (subject, from, to, written) in [
+            (call.as_str(), "2026-12-23", "2026-12-25", true),
+            // The same tap again: the date is no longer the one it was for.
+            (call.as_str(), "2026-12-23", "2026-12-25", false),
+            // A second tap on the row as the first left it.
+            (call.as_str(), "2026-12-25", "2027-01-01", true),
+            // Someone else moved it meanwhile.
+            (call.as_str(), "2026-12-25", "2026-12-26", false),
+            (undated.as_str(), "", "2026-12-28", true),
+            (undated.as_str(), "2026-12-28", "", true),
+            (undated.as_str(), "", "", false),
+            (done.as_str(), "", "2026-12-28", false),
+            (theirs.as_str(), "", "2026-12-28", false),
+            ("https://example.com/never-seen", "", "2026-12-28", false),
+        ] {
+            let wrote = snooze(&d.node, &NoPush, subject, from, to, now)
+                .await
+                .unwrap();
+            assert_eq!(wrote, written, "{subject} {from} {to}");
+        }
+        assert!(snooze(&d.node, &NoPush, &undated, "", "soon", now)
+            .await
+            .is_err());
+        let list = my_tasks(&d.store, &me, now).await.unwrap();
+        assert_eq!(titles(&list), vec!["Call", "Undated"]);
+        assert_eq!(list[0]["due"], "2027-01-01");
+        assert_eq!(list[0]["repeat"], false);
+        assert_eq!(list[1]["due"], "");
     }
 
     fn titles(list: &[Json]) -> Vec<&str> {

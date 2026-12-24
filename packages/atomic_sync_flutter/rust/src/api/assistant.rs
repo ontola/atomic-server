@@ -14,6 +14,7 @@ use super::error::AtomicError;
 use super::resources::AtomicStore;
 use super::simple::state::default_store;
 use super::simple::ws_sync::SyncSession;
+use crate::host::ShortWaitPusher;
 use atomic_lib::host::{chats, lists, notifications, onboarding, shell, tasks};
 use flutter_rust_bridge::frb;
 use std::sync::Arc;
@@ -141,8 +142,9 @@ impl AtomicStore {
     /// My tasks: the open resources whose `task/v1/assignees` name this
     /// device's agent, in every drive on this device, by due date (none last)
     /// then oldest first, as the web app's My tasks lists them. JSON
-    /// `[{subject, title, class_name, class_url, status, due, created_at, open,
-    /// drive, drive_name, parent_name, emoji?, icon_file?, image_url?}]`.
+    /// `[{subject, title, class_name, class_url, status, due, repeat,
+    /// created_at, open, drive, drive_name, parent_name, emoji?, icon_file?,
+    /// image_url?}]`.
     /// Empty without an agent.
     pub async fn list_my_tasks(&self) -> Result<String, AtomicError> {
         use atomic_lib::Storelike;
@@ -181,10 +183,107 @@ impl AtomicStore {
     ) -> Result<bool, AtomicError> {
         tasks::check_off(
             &self.node(),
-            self.pusher().as_ref(),
+            &ShortWaitPusher(self.pusher()),
             &subject,
             &id,
             at,
+            local_clock(),
+        )
+        .await
+        .map_err(AtomicError::from)
+    }
+
+    /// Adds a task that was said on a watch at `at` (ms) to the person's own
+    /// drive. `id` names it, so it is added once. False when it was there
+    /// already, an error when it can't be added yet.
+    pub async fn add_task(&self, text: String, id: String, at: i64) -> Result<bool, AtomicError> {
+        tasks::add_task(
+            &self.node(),
+            &ShortWaitPusher(self.pusher()),
+            &text,
+            &id,
+            at,
+            local_clock(),
+        )
+        .await
+        .map_err(AtomicError::from)
+    }
+
+    /// Gives the task that `add_task` made of `text` a better `title`, a `due`
+    /// date and a `repeat` interval ("" is none). False and nothing written when
+    /// someone changed the task since.
+    pub async fn refine_task(
+        &self,
+        text: String,
+        id: String,
+        title: String,
+        due: String,
+        repeat: String,
+    ) -> Result<bool, AtomicError> {
+        let to = tasks::Refinement {
+            title: &title,
+            due: &due,
+            repeat: &repeat,
+        };
+        tasks::refine_task(
+            &self.node(),
+            &ShortWaitPusher(self.pusher()),
+            &text,
+            &id,
+            to,
+            local_clock(),
+        )
+        .await
+        .map_err(AtomicError::from)
+    }
+
+    /// Leaves out the period of a repeating task that `at` (ms) is in. `id`
+    /// names the tap, so it counts once. False when there was nothing to write.
+    pub async fn skip_task(
+        &self,
+        subject: String,
+        id: String,
+        at: i64,
+    ) -> Result<bool, AtomicError> {
+        tasks::skip(
+            &self.node(),
+            &ShortWaitPusher(self.pusher()),
+            &subject,
+            &id,
+            at,
+            local_clock(),
+        )
+        .await
+        .map_err(AtomicError::from)
+    }
+
+    /// Takes back the skip `id`. False when there is none.
+    pub async fn undo_skip_task(&self, subject: String, id: String) -> Result<bool, AtomicError> {
+        tasks::undo_skip(
+            &self.node(),
+            &ShortWaitPusher(self.pusher()),
+            &subject,
+            &id,
+            local_clock(),
+        )
+        .await
+        .map_err(AtomicError::from)
+    }
+
+    /// Moves the due date (`YYYY-MM-DD`, "" for none) of an open task. False,
+    /// and nothing written, when it is no longer `from`.
+    pub async fn snooze_task(
+        &self,
+        subject: String,
+        from: String,
+        to: String,
+    ) -> Result<bool, AtomicError> {
+        tasks::snooze(
+            &self.node(),
+            &ShortWaitPusher(self.pusher()),
+            &subject,
+            &from,
+            &to,
             local_clock(),
         )
         .await
@@ -978,6 +1077,40 @@ pub async fn set_task_done(subject: String, done: bool) -> Result<(), String> {
 /// [`AtomicStore::check_off_task`] on the default store.
 pub async fn check_off_task(subject: String, id: String, at: i64) -> Result<bool, String> {
     store()?.check_off_task(subject, id, at).await.map_err(msg)
+}
+
+/// [`AtomicStore::add_task`] on the default store.
+pub async fn add_task(text: String, id: String, at: i64) -> Result<bool, String> {
+    store()?.add_task(text, id, at).await.map_err(msg)
+}
+
+/// [`AtomicStore::refine_task`] on the default store.
+pub async fn refine_task(
+    text: String,
+    id: String,
+    title: String,
+    due: String,
+    repeat: String,
+) -> Result<bool, String> {
+    store()?
+        .refine_task(text, id, title, due, repeat)
+        .await
+        .map_err(msg)
+}
+
+/// [`AtomicStore::skip_task`] on the default store.
+pub async fn skip_task(subject: String, id: String, at: i64) -> Result<bool, String> {
+    store()?.skip_task(subject, id, at).await.map_err(msg)
+}
+
+/// [`AtomicStore::undo_skip_task`] on the default store.
+pub async fn undo_skip_task(subject: String, id: String) -> Result<bool, String> {
+    store()?.undo_skip_task(subject, id).await.map_err(msg)
+}
+
+/// [`AtomicStore::snooze_task`] on the default store.
+pub async fn snooze_task(subject: String, from: String, to: String) -> Result<bool, String> {
+    store()?.snooze_task(subject, from, to).await.map_err(msg)
 }
 
 /// [`AtomicStore::task_timer`] on the default store.

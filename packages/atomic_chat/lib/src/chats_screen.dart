@@ -36,6 +36,7 @@ import 'chat_screen.dart';
 import 'drive_home.dart';
 import 'resource_row.dart';
 import 'row_leading.dart';
+import 'toast.dart';
 import 'sidebar_metrics.dart';
 import 'resource_view.dart';
 import 'native_views.dart';
@@ -89,12 +90,18 @@ class ChatsScreen extends StatefulWidget {
   /// pops with `true` when the person signed out there.
   final WidgetBuilder? profile;
 
+  /// A task to open as a tap on its row does: a link from the watch. Only the
+  /// person's own tasks, as any page can make such a link. Read once, then
+  /// null again.
+  final ValueNotifier<String?>? openTask;
+
   const ChatsScreen({
     super.key,
     required this.drive,
     required this.api,
     this.onSignOut,
     this.profile,
+    this.openTask,
   });
 
   @override
@@ -175,6 +182,7 @@ class _ChatsScreenState extends State<ChatsScreen> {
         status: '',
         due: '',
         progress: '',
+        repeat: false,
         createdAt: 0,
         open: timer.task,
         drive: '',
@@ -341,6 +349,7 @@ class _ChatsScreenState extends State<ChatsScreen> {
     WidgetsBinding.instance.addPostFrameCallback((_) {
       widget.api.warmSearch().catchError((Object _) {});
       _checkPractice();
+      _openLinkedTask();
     });
     HomeLayout.load().then((layout) {
       if (mounted) setState(() => _layout = layout);
@@ -349,6 +358,7 @@ class _ChatsScreenState extends State<ChatsScreen> {
     _loadMine();
     widget.api.storeChanges?.addListener(_storeChanged);
     BackgroundActivity.instance.addListener(_syncChanged);
+    widget.openTask?.addListener(_openLinkedTask);
   }
 
   void _syncChanged() {
@@ -701,6 +711,7 @@ class _ChatsScreenState extends State<ChatsScreen> {
   void dispose() {
     widget.api.storeChanges?.removeListener(_storeChanged);
     BackgroundActivity.instance.removeListener(_syncChanged);
+    widget.openTask?.removeListener(_openLinkedTask);
     _driveRefresh?.cancel();
     _driveSearch.dispose();
     _shell?.drive.removeListener(_onShellDrive);
@@ -1090,7 +1101,7 @@ class _ChatsScreenState extends State<ChatsScreen> {
         final t = tOf(context);
         final title = task.title.isEmpty ? t('Untitled') : task.title;
         final timer = _timer?.task == task.subject ? _timer : null;
-        return ResourceRow(
+        final row = ResourceRow(
           key: ValueKey('task-${task.subject}'),
           // The task, not what it opens: two comments on one document are
           // two rows.
@@ -1117,7 +1128,97 @@ class _ChatsScreenState extends State<ChatsScreen> {
           ),
           onTap: () => _openTaskRow(task),
         );
+        // Not a practice task, nor a timed one that is not mine.
+        if (task.onboarding != null ||
+            !_assigned.any((t) => t.subject == task.subject)) {
+          return row;
+        }
+        return PostponeSwipe(
+          subject: task.subject,
+          label: _postponeLabel(task),
+          onPostpone: () => _postpone(task),
+          child: row,
+        );
       });
+
+  Future<void> _openLinkedTask() async {
+    final subject = widget.openTask?.value;
+    if (subject == null) return;
+    widget.openTask!.value = null;
+    try {
+      final tasks = await widget.api.myTasks();
+      final task = tasks.where((t) => t.subject == subject).firstOrNull;
+      if (task != null && mounted) await _openTaskRow(task);
+    } catch (e) {
+      debugPrint('Linked task not opened: $e');
+    }
+  }
+
+  String _postponeLabel(TaskItem task) {
+    final t = tOf(context);
+    if (task.repeat) return t('Skip this time');
+    final tomorrow = DateUtils.addDaysToDate(DateTime.now(), 1);
+    return DateUtils.isSameDay(dayLater(task.due), tomorrow)
+        ? t('Tomorrow')
+        : t('1 day later');
+  }
+
+  /// Puts a task off by a day, or skips this time of a repeating one, with a
+  /// few seconds to undo it.
+  Future<void> _postpone(TaskItem task) async {
+    final to = dayLater(task.due);
+    final date = to.toIso8601String().substring(0, 10);
+    final id = '${DateTime.now().microsecondsSinceEpoch}'
+        '-${math.Random().nextInt(1 << 32)}';
+    HapticFeedback.lightImpact();
+    final t = tOf(context);
+    try {
+      final changed = task.repeat
+          ? await widget.api.skipTask(task.subject, id)
+          : await widget.api.snoozeTask(task.subject, from: task.due, to: date);
+      if (!mounted) return;
+      setState(() {
+        _tasks = _loadTasks();
+      });
+      if (!changed) return;
+      final what = task.repeat
+          ? t('Skipped')
+          : t('Moved to {date}', {
+              'date': MaterialLocalizations.of(context).formatShortMonthDay(to)
+            });
+      ToastScope.maybeOf(context)?.show(
+        'task-postponed-$id',
+        '$what · ${task.title.isEmpty ? t('Untitled') : task.title}',
+        icon: Icons.schedule,
+        actionLabel: t('Undo'),
+        onAction: () => _undoPostpone(task, date, id),
+      );
+    } catch (e) {
+      debugPrint('Task not put off: $e');
+      if (mounted) {
+        _retry(
+            '${_postponeLabel(task)} · ${task.title}', () => _postpone(task));
+      }
+    }
+  }
+
+  Future<void> _undoPostpone(TaskItem task, String date, String id) async {
+    try {
+      await (task.repeat
+          ? widget.api.undoSkipTask(task.subject, id)
+          : widget.api.snoozeTask(task.subject, from: date, to: task.due));
+      if (!mounted) return;
+      setState(() {
+        _tasks = _loadTasks();
+      });
+    } catch (e) {
+      debugPrint('Task not put back: $e');
+      if (mounted) {
+        _retry('${tOf(context)('Undo')} · ${task.title}',
+            () => _undoPostpone(task, date, id));
+      }
+    }
+  }
 
   /// A practice task leads to the part of the app it teaches, any other task
   /// to what it is about.
