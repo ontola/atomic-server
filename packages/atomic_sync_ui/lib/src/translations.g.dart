@@ -5,12 +5,81 @@
 /// without an entry stays English.
 const Map<String, Map<String, String>> kTranslations = {
   'nl': {
+    'That did not work': 'Dat is niet gelukt',
+    'Blocked people': 'Geblokkeerde personen',
+    'You have not blocked anyone. Press and hold a message to block who wrote it.':
+        'Je hebt niemand geblokkeerd. Houd een bericht ingedrukt om de schrijver te blokkeren.',
+    'What they write is hidden and they send you no notifications. Only you can see this list.':
+        'Wat zij schrijven is verborgen en je krijgt geen meldingen van hen. Alleen jij kunt deze lijst zien.',
+    'Unknown member': 'Onbekend lid',
+    'Unblock': 'Deblokkeren',
     'Nothing assigned to you': 'Niets aan jou toegewezen',
     'Untitled': 'Naamloos',
     'Mark done': 'Markeer als afgerond',
     'Try again': 'Opnieuw proberen',
+    'Report or block': 'Melden of blokkeren',
+    'Send feedback': 'Feedback verzenden',
+    'Report a bug or suggest an improvement. Your message and optional email go to the Atomic team through Sentry. Please leave out private content.':
+        'Meld een fout of stel een verbetering voor. Je bericht en je e-mailadres (optioneel) gaan via Sentry naar het Atomic-team. Laat privégegevens weg.',
+    'Thank you. Your feedback has been received.':
+        'Bedankt. Je feedback is ontvangen.',
+    'Feedback reporting is unavailable on this installation. Email info@ontola.io.':
+        'Feedback verzenden kan niet op deze installatie. Mail naar info@ontola.io.',
+    'Your feedback could not be sent. Your text is still here; try again.':
+        'Je feedback kon niet worden verzonden. Je tekst staat er nog; probeer het opnieuw.',
+    'Send': 'Verzenden',
+    'Sending': 'Verzenden',
+    'Feedback': 'Feedback',
     'Overdue': 'Te laat',
     'Today': 'Vandaag',
+    'Copy message': 'Bericht kopiëren',
+    'Copied': 'Gekopieerd',
+    'Report {name}': '{name} melden',
+    'Report message': 'Bericht melden',
+    'Unblock {name}': '{name} deblokkeren',
+    'Block {name}': '{name} blokkeren',
+    '{name} is blocked': '{name} is geblokkeerd',
+    'Block {name}?': '{name} blokkeren?',
+    'Your direct messages with them leave your lists, what they write in chats is hidden, and you get no notifications about them. They are not told. They can still write where you both have access. You can unblock them on the User page, under Blocked people.':
+        'Jullie directe berichten verdwijnen uit je lijsten, wat deze persoon in chats schrijft is verborgen en je krijgt er geen meldingen over. De persoon krijgt hier geen bericht van en kan nog steeds schrijven waar jullie allebei toegang hebben. Deblokkeren kan op de gebruikerspagina, onder Geblokkeerde personen.',
+    'Cancel': 'Annuleren',
+    'Block': 'Blokkeren',
+    'The text below goes to the Atomic team through Sentry, also when the chat is encrypted. Nothing is sent before you press Send.':
+        'De tekst hieronder gaat via Sentry naar het Atomic-team, ook als de chat versleuteld is. Er wordt niets verzonden voordat je op Verzenden drukt.',
+    'Thank you. Your report has been sent.':
+        'Bedankt. Je melding is verzonden.',
+    'Reporting is unavailable on this installation. Email info@ontola.io.':
+        'Melden kan niet op deze installatie. Mail naar info@ontola.io.',
+    'The report could not be sent. Your text is still here; try again.':
+        'De melding kon niet worden verzonden. Je tekst staat er nog; probeer het opnieuw.',
+    'Reason': 'Reden',
+    'What is sent': 'Wat er wordt verzonden',
+    'Details (optional)': 'Toelichting (optioneel)',
+    'Harassment or hate': 'Intimidatie of haat',
+    'Threat or violence': 'Bedreiging of geweld',
+    'Sexual content': 'Seksuele inhoud',
+    'Spam or scam': 'Spam of oplichting',
+    'Something else': 'Iets anders',
+    'Message from a blocked person': 'Bericht van een geblokkeerd persoon',
+    'Show': 'Tonen',
+    'Report AI chat': 'AI-chat melden',
+    'Pressing Send report shares the reviewed chat text, error messages, and your optional description and email with the Atomic team through Sentry. Attachments, tool payloads, and reasoning are excluded. Remove private information before sending.':
+        'Met Melding verzenden deel je de nagekeken chattekst, foutmeldingen en je optionele beschrijving en e-mailadres via Sentry met het Atomic-team. Bijlagen, gegevens van tools en redeneringen gaan niet mee. Haal privégegevens weg voordat je verzendt.',
+    'Thank you. Your AI chat report has been sent.':
+        'Bedankt. Je AI-chatmelding is verzonden.',
+    'Feedback reporting is unavailable on this installation. You can copy the report instead.':
+        'Feedback verzenden kan niet op deze installatie. Je kunt de melding wel kopiëren.',
+    'Send report': 'Melding verzenden',
+    'Sending report': 'Melding verzenden',
+    'What went wrong?': 'Wat ging er mis?',
+    'Chat transcript (editable)': 'Chattekst (aan te passen)',
+    '{count} earlier messages were omitted to fit the report. The most recent messages are included.':
+        '{count} eerdere berichten zijn weggelaten omdat ze niet in de melding passen. De nieuwste berichten staan erin.',
+    'Email for a reply (optional)': 'E-mailadres voor een antwoord (optioneel)',
+    'Enter a valid email address': 'Vul een geldig e-mailadres in',
+    'Report copied to clipboard.': 'Melding naar klembord gekopieerd.',
+    'Close': 'Sluiten',
+    'Copy report': 'Melding kopiëren',
     'Expand call': 'Gesprek vergroten',
     'Minimize call': 'Gesprek verkleinen',
     'Full screen': 'Volledig scherm',
@@ -47,7 +116,6 @@ const Map<String, Map<String, String>> kTranslations = {
         'Typ deze code op je andere apparaat, of scan hem, om zonder server te synchroniseren.',
     'Copy code': 'Code kopiëren',
     'Code from another device': 'Code van een ander apparaat',
-    'Close': 'Sluiten',
     'Add device': 'Apparaat toevoegen',
     'That code expired. Start again.': 'Deze code is verlopen. Begin opnieuw.',
     'This is not a whole secret key. Copy it again and paste it here.':
@@ -66,11 +134,9 @@ const Map<String, Map<String, String>> kTranslations = {
         'Of scan hem met een telefoon waarop je bent ingelogd.',
     'Waiting for approval…': 'Wachten op goedkeuring…',
     'Open in your browser': 'Open in je browser',
-    'Cancel': 'Annuleren',
     'Loading': 'Laden',
     'Show less': 'Minder tonen',
     'Show more': 'Meer tonen',
-    'Copied': 'Gekopieerd',
     'Copy': 'Kopiëren',
     '{count} resource': '{count} item',
     '{count} resources': '{count} items',
@@ -207,11 +273,80 @@ const Map<String, Map<String, String>> kTranslations = {
     'User': 'Gebruiker',
   },
   'de': {
+    'That did not work': 'Das hat nicht geklappt',
+    'Blocked people': 'Blockierte Personen',
+    'You have not blocked anyone. Press and hold a message to block who wrote it.':
+        'Du hast niemanden blockiert. Halte eine Nachricht gedrückt, um die Person zu blockieren, die sie geschrieben hat.',
+    'What they write is hidden and they send you no notifications. Only you can see this list.':
+        'Was sie schreiben, ist ausgeblendet, und du bekommst keine Benachrichtigungen von ihnen. Nur du kannst diese Liste sehen.',
+    'Unknown member': 'Unbekanntes Mitglied',
+    'Unblock': 'Freigeben',
     'Untitled': 'Unbenannt',
     'Mark done': 'Als erledigt markieren',
     'Try again': 'Erneut versuchen',
+    'Report or block': 'Melden oder blockieren',
+    'Send feedback': 'Feedback senden',
+    'Report a bug or suggest an improvement. Your message and optional email go to the Atomic team through Sentry. Please leave out private content.':
+        'Melde einen Fehler oder schlage eine Verbesserung vor. Deine Nachricht und deine E-Mail-Adresse (optional) gehen über Sentry an das Atomic-Team. Bitte lass private Inhalte weg.',
+    'Thank you. Your feedback has been received.':
+        'Danke. Dein Feedback ist eingegangen.',
+    'Feedback reporting is unavailable on this installation. Email info@ontola.io.':
+        'Feedback ist auf dieser Installation nicht verfügbar. Schreib an info@ontola.io.',
+    'Your feedback could not be sent. Your text is still here; try again.':
+        'Dein Feedback konnte nicht gesendet werden. Dein Text ist noch da; versuche es erneut.',
+    'Send': 'Senden',
+    'Sending': 'Wird gesendet',
+    'Feedback': 'Feedback',
     'Overdue': 'Überfällig',
     'Today': 'Heute',
+    'Copy message': 'Nachricht kopieren',
+    'Copied': 'Kopiert',
+    'Report {name}': '{name} melden',
+    'Report message': 'Nachricht melden',
+    'Unblock {name}': '{name} freigeben',
+    'Block {name}': '{name} blockieren',
+    '{name} is blocked': '{name} ist blockiert',
+    'Block {name}?': '{name} blockieren?',
+    'Your direct messages with them leave your lists, what they write in chats is hidden, and you get no notifications about them. They are not told. They can still write where you both have access. You can unblock them on the User page, under Blocked people.':
+        'Eure Direktnachrichten verschwinden aus deinen Listen, was die Person in Chats schreibt, wird ausgeblendet, und du bekommst keine Benachrichtigungen über sie. Die Person erfährt nichts davon. Sie kann weiterhin dort schreiben, wo ihr beide Zugriff habt. Freigeben kannst du sie auf der Benutzerseite unter Blockierte Personen.',
+    'Cancel': 'Abbrechen',
+    'Block': 'Blockieren',
+    'The text below goes to the Atomic team through Sentry, also when the chat is encrypted. Nothing is sent before you press Send.':
+        'Der Text unten geht über Sentry an das Atomic-Team, auch wenn der Chat verschlüsselt ist. Nichts wird gesendet, bevor du auf Senden drückst.',
+    'Thank you. Your report has been sent.':
+        'Danke. Deine Meldung wurde gesendet.',
+    'Reporting is unavailable on this installation. Email info@ontola.io.':
+        'Melden ist auf dieser Installation nicht verfügbar. Schreib an info@ontola.io.',
+    'The report could not be sent. Your text is still here; try again.':
+        'Die Meldung konnte nicht gesendet werden. Dein Text ist noch da; versuche es erneut.',
+    'Reason': 'Grund',
+    'What is sent': 'Was gesendet wird',
+    'Details (optional)': 'Details (optional)',
+    'Harassment or hate': 'Belästigung oder Hass',
+    'Threat or violence': 'Drohung oder Gewalt',
+    'Sexual content': 'Sexuelle Inhalte',
+    'Spam or scam': 'Spam oder Betrug',
+    'Something else': 'Etwas anderes',
+    'Message from a blocked person': 'Nachricht einer blockierten Person',
+    'Show': 'Anzeigen',
+    'Report AI chat': 'KI-Chat melden',
+    'Pressing Send report shares the reviewed chat text, error messages, and your optional description and email with the Atomic team through Sentry. Attachments, tool payloads, and reasoning are excluded. Remove private information before sending.':
+        'Mit Meldung senden teilst du den geprüften Chattext, Fehlermeldungen sowie deine optionale Beschreibung und E-Mail-Adresse über Sentry mit dem Atomic-Team. Anhänge, Werkzeugdaten und Überlegungen sind nicht enthalten. Entferne private Angaben vor dem Senden.',
+    'Thank you. Your AI chat report has been sent.':
+        'Danke. Dein KI-Chat-Bericht wurde gesendet.',
+    'Feedback reporting is unavailable on this installation. You can copy the report instead.':
+        'Feedback ist auf dieser Installation nicht verfügbar. Du kannst die Meldung stattdessen kopieren.',
+    'Send report': 'Bericht senden',
+    'Sending report': 'Bericht wird gesendet',
+    'What went wrong?': 'Was ist schiefgelaufen?',
+    'Chat transcript (editable)': 'Chatverlauf (bearbeitbar)',
+    '{count} earlier messages were omitted to fit the report. The most recent messages are included.':
+        '{count} frühere Nachrichten wurden weggelassen, damit die Meldung passt. Die neuesten Nachrichten sind enthalten.',
+    'Email for a reply (optional)': 'E-Mail für eine Antwort (optional)',
+    'Enter a valid email address': 'Gib eine gültige E-Mail-Adresse ein',
+    'Report copied to clipboard.': 'Bericht in die Zwischenablage kopiert.',
+    'Close': 'Schließen',
+    'Copy report': 'Bericht kopieren',
     'Expand call': 'Anruf vergrößern',
     'Minimize call': 'Anruf verkleinern',
     'Full screen': 'Vollbild',
@@ -221,14 +356,11 @@ const Map<String, Map<String, String>> kTranslations = {
     'Invitation accepted.': 'Einladung angenommen.',
     'Add a device': 'Gerät hinzufügen',
     'Copy code': 'Code kopieren',
-    'Close': 'Schließen',
     'Sign in': 'Anmelden',
     'Finish signing in with your browser. It checks that you are not a bot, then emails {email} a link. Approve this code there:':
         'Schließe die Anmeldung in deinem Browser ab. Dort wird geprüft, dass du kein Bot bist, danach erhält {email} einen Link. Genehmige dort diesen Code:',
-    'Cancel': 'Abbrechen',
     'Loading': 'Wird geladen',
     'Show less': 'Weniger anzeigen',
-    'Copied': 'Kopiert',
     'Copy': 'Kopieren',
     'Connected': 'Verbunden',
     'Offline': 'Offline',
@@ -262,11 +394,80 @@ const Map<String, Map<String, String>> kTranslations = {
     'User': 'Benutzer',
   },
   'fr': {
+    'That did not work': 'Cela n\'a pas fonctionné',
+    'Blocked people': 'Personnes bloquées',
+    'You have not blocked anyone. Press and hold a message to block who wrote it.':
+        'Vous n\'avez bloqué personne. Appuyez longuement sur un message pour bloquer son auteur.',
+    'What they write is hidden and they send you no notifications. Only you can see this list.':
+        'Ce qu\'elles écrivent est masqué et vous ne recevez pas de notifications de leur part. Vous seul voyez cette liste.',
+    'Unknown member': 'Membre inconnu',
+    'Unblock': 'Débloquer',
     'Untitled': 'Sans titre',
     'Mark done': 'Marquer comme terminé',
     'Try again': 'Réessayer',
+    'Report or block': 'Signaler ou bloquer',
+    'Send feedback': 'Envoyer un commentaire',
+    'Report a bug or suggest an improvement. Your message and optional email go to the Atomic team through Sentry. Please leave out private content.':
+        'Signalez un problème ou proposez une amélioration. Votre message et votre e-mail (facultatif) sont envoyés à l\'équipe Atomic via Sentry. N\'incluez pas de contenu privé.',
+    'Thank you. Your feedback has been received.':
+        'Merci. Votre commentaire a bien été reçu.',
+    'Feedback reporting is unavailable on this installation. Email info@ontola.io.':
+        'L\'envoi de commentaires n\'est pas disponible sur cette installation. Écrivez à info@ontola.io.',
+    'Your feedback could not be sent. Your text is still here; try again.':
+        'Vos commentaires n\'ont pas pu être envoyés. Votre texte est toujours là ; réessayez.',
+    'Send': 'Envoyer',
+    'Sending': 'Envoi',
+    'Feedback': 'Commentaires',
     'Overdue': 'En retard',
     'Today': 'Aujourd’hui',
+    'Copy message': 'Copier le message',
+    'Copied': 'Copié',
+    'Report {name}': 'Signaler {name}',
+    'Report message': 'Signaler le message',
+    'Unblock {name}': 'Débloquer {name}',
+    'Block {name}': 'Bloquer {name}',
+    '{name} is blocked': '{name} est bloqué',
+    'Block {name}?': 'Bloquer {name} ?',
+    'Your direct messages with them leave your lists, what they write in chats is hidden, and you get no notifications about them. They are not told. They can still write where you both have access. You can unblock them on the User page, under Blocked people.':
+        'Vos messages directs avec cette personne quittent vos listes, ce qu\'elle écrit dans les discussions est masqué et vous ne recevez plus de notifications à son sujet. Elle n\'en est pas informée. Elle peut toujours écrire là où vous avez tous deux accès. Vous pouvez la débloquer sur la page Utilisateur, sous Personnes bloquées.',
+    'Cancel': 'Annuler',
+    'Block': 'Bloquer',
+    'The text below goes to the Atomic team through Sentry, also when the chat is encrypted. Nothing is sent before you press Send.':
+        'Le texte ci-dessous est envoyé à l\'équipe Atomic via Sentry, même si la discussion est chiffrée. Rien n\'est envoyé avant que vous n\'appuyiez sur Envoyer.',
+    'Thank you. Your report has been sent.':
+        'Merci. Votre signalement a été envoyé.',
+    'Reporting is unavailable on this installation. Email info@ontola.io.':
+        'Le signalement n\'est pas disponible sur cette installation. Écrivez à info@ontola.io.',
+    'The report could not be sent. Your text is still here; try again.':
+        'Le signalement n\'a pas pu être envoyé. Votre texte est toujours là ; réessayez.',
+    'Reason': 'Motif',
+    'What is sent': 'Ce qui est envoyé',
+    'Details (optional)': 'Précisions (facultatif)',
+    'Harassment or hate': 'Harcèlement ou haine',
+    'Threat or violence': 'Menace ou violence',
+    'Sexual content': 'Contenu sexuel',
+    'Spam or scam': 'Spam ou arnaque',
+    'Something else': 'Autre chose',
+    'Message from a blocked person': 'Message d\'une personne bloquée',
+    'Show': 'Afficher',
+    'Report AI chat': 'Signaler une discussion avec l’IA',
+    'Pressing Send report shares the reviewed chat text, error messages, and your optional description and email with the Atomic team through Sentry. Attachments, tool payloads, and reasoning are excluded. Remove private information before sending.':
+        'Envoyer le signalement partage le texte relu de la discussion, les messages d\'erreur, ainsi que votre description et votre e-mail facultatifs avec l\'équipe Atomic via Sentry. Les pièces jointes, les données des outils et le raisonnement sont exclus. Retirez les informations privées avant l\'envoi.',
+    'Thank you. Your AI chat report has been sent.':
+        'Merci. Votre rapport de discussion avec l’IA a été envoyé.',
+    'Feedback reporting is unavailable on this installation. You can copy the report instead.':
+        'L\'envoi de commentaires n\'est pas disponible sur cette installation. Vous pouvez copier le signalement.',
+    'Send report': 'Envoyer le rapport',
+    'Sending report': 'Envoi du rapport',
+    'What went wrong?': 'Que s\'est-il passé ?',
+    'Chat transcript (editable)': 'Transcription de la discussion (modifiable)',
+    '{count} earlier messages were omitted to fit the report. The most recent messages are included.':
+        '{count} messages plus anciens ont été omis pour tenir dans le signalement. Les plus récents sont inclus.',
+    'Email for a reply (optional)': 'E-mail pour une réponse (facultatif)',
+    'Enter a valid email address': 'Saisissez une adresse e-mail valide',
+    'Report copied to clipboard.': 'Rapport copié dans le presse-papiers.',
+    'Close': 'Fermer',
+    'Copy report': 'Copier le rapport',
     'Expand call': 'Agrandir l’appel',
     'Minimize call': 'Réduire l’appel',
     'Full screen': 'Plein écran',
@@ -276,14 +477,11 @@ const Map<String, Map<String, String>> kTranslations = {
     'Invitation accepted.': 'Invitation acceptée.',
     'Add a device': 'Ajouter un appareil',
     'Copy code': 'Copier le code',
-    'Close': 'Fermer',
     'Sign in': 'Se connecter',
     'Finish signing in with your browser. It checks that you are not a bot, then emails {email} a link. Approve this code there:':
         'Terminez la connexion dans votre navigateur. Il vérifie que vous n’êtes pas un robot, puis {email} reçoit un lien. Approuvez-y ce code :',
-    'Cancel': 'Annuler',
     'Loading': 'Chargement',
     'Show less': 'Afficher moins',
-    'Copied': 'Copié',
     'Copy': 'Copier',
     'Connected': 'Connecté',
     'Offline': 'Hors ligne',
@@ -317,11 +515,80 @@ const Map<String, Map<String, String>> kTranslations = {
     'User': 'Utilisateur',
   },
   'es': {
+    'That did not work': 'Eso no funcionó',
+    'Blocked people': 'Personas bloqueadas',
+    'You have not blocked anyone. Press and hold a message to block who wrote it.':
+        'No has bloqueado a nadie. Mantén pulsado un mensaje para bloquear a quien lo escribió.',
+    'What they write is hidden and they send you no notifications. Only you can see this list.':
+        'Lo que escriben está oculto y no recibes notificaciones suyas. Solo tú puedes ver esta lista.',
+    'Unknown member': 'Miembro desconocido',
+    'Unblock': 'Desbloquear',
     'Untitled': 'Sin título',
     'Mark done': 'Marcar como hecho',
     'Try again': 'Volver a intentarlo',
+    'Report or block': 'Denunciar o bloquear',
+    'Send feedback': 'Enviar comentarios',
+    'Report a bug or suggest an improvement. Your message and optional email go to the Atomic team through Sentry. Please leave out private content.':
+        'Informa de un error o sugiere una mejora. Tu mensaje y tu correo (opcional) se envían al equipo de Atomic a través de Sentry. No incluyas contenido privado.',
+    'Thank you. Your feedback has been received.':
+        'Gracias. Hemos recibido tus comentarios.',
+    'Feedback reporting is unavailable on this installation. Email info@ontola.io.':
+        'El envío de comentarios no está disponible en esta instalación. Escribe a info@ontola.io.',
+    'Your feedback could not be sent. Your text is still here; try again.':
+        'No se pudieron enviar tus comentarios. Tu texto sigue aquí; inténtalo de nuevo.',
+    'Send': 'Enviar',
+    'Sending': 'Enviando',
+    'Feedback': 'Comentarios',
     'Overdue': 'Atrasadas',
     'Today': 'Hoy',
+    'Copy message': 'Copiar mensaje',
+    'Copied': 'Copiado',
+    'Report {name}': 'Denunciar a {name}',
+    'Report message': 'Denunciar mensaje',
+    'Unblock {name}': 'Desbloquear a {name}',
+    'Block {name}': 'Bloquear a {name}',
+    '{name} is blocked': '{name} está en tu lista de bloqueo',
+    'Block {name}?': '¿Bloquear a {name}?',
+    'Your direct messages with them leave your lists, what they write in chats is hidden, and you get no notifications about them. They are not told. They can still write where you both have access. You can unblock them on the User page, under Blocked people.':
+        'Vuestros mensajes directos desaparecen de tus listas, lo que esa persona escribe en los chats se oculta y no recibes notificaciones sobre ella. No se le avisa. Puede seguir escribiendo donde ambos tenéis acceso. Puedes desbloquearla en la página de usuario, en Personas bloqueadas.',
+    'Cancel': 'Cancelar',
+    'Block': 'Bloquear',
+    'The text below goes to the Atomic team through Sentry, also when the chat is encrypted. Nothing is sent before you press Send.':
+        'El texto de abajo se envía al equipo de Atomic a través de Sentry, también si el chat está cifrado. No se envía nada antes de que pulses Enviar.',
+    'Thank you. Your report has been sent.':
+        'Gracias. Tu denuncia se ha enviado.',
+    'Reporting is unavailable on this installation. Email info@ontola.io.':
+        'Las denuncias no están disponibles en esta instalación. Escribe a info@ontola.io.',
+    'The report could not be sent. Your text is still here; try again.':
+        'No se pudo enviar la denuncia. Tu texto sigue aquí; inténtalo de nuevo.',
+    'Reason': 'Motivo',
+    'What is sent': 'Lo que se envía',
+    'Details (optional)': 'Detalles (opcional)',
+    'Harassment or hate': 'Acoso u odio',
+    'Threat or violence': 'Amenaza o violencia',
+    'Sexual content': 'Contenido sexual',
+    'Spam or scam': 'Spam o estafa',
+    'Something else': 'Otra cosa',
+    'Message from a blocked person': 'Mensaje de una persona bloqueada',
+    'Show': 'Mostrar',
+    'Report AI chat': 'Informar sobre el chat de IA',
+    'Pressing Send report shares the reviewed chat text, error messages, and your optional description and email with the Atomic team through Sentry. Attachments, tool payloads, and reasoning are excluded. Remove private information before sending.':
+        'Al pulsar Enviar informe compartes el texto revisado del chat, los mensajes de error y tu descripción y correo opcionales con el equipo de Atomic a través de Sentry. No se incluyen adjuntos, datos de herramientas ni razonamientos. Quita la información privada antes de enviar.',
+    'Thank you. Your AI chat report has been sent.':
+        'Gracias. Se ha enviado tu informe del chat de IA.',
+    'Feedback reporting is unavailable on this installation. You can copy the report instead.':
+        'El envío de comentarios no está disponible en esta instalación. Puedes copiar el informe.',
+    'Send report': 'Enviar informe',
+    'Sending report': 'Enviando informe',
+    'What went wrong?': '¿Qué salió mal?',
+    'Chat transcript (editable)': 'Transcripción del chat (editable)',
+    '{count} earlier messages were omitted to fit the report. The most recent messages are included.':
+        'Se omitieron {count} mensajes anteriores para que quepa el informe. Se incluyen los más recientes.',
+    'Email for a reply (optional)': 'Correo para recibir respuesta (opcional)',
+    'Enter a valid email address': 'Introduce un correo electrónico válido',
+    'Report copied to clipboard.': 'Informe copiado al portapapeles.',
+    'Close': 'Cerrar',
+    'Copy report': 'Copiar informe',
     'Expand call': 'Ampliar la llamada',
     'Minimize call': 'Minimizar la llamada',
     'Full screen': 'Pantalla completa',
@@ -331,14 +598,11 @@ const Map<String, Map<String, String>> kTranslations = {
     'Invitation accepted.': 'Invitación aceptada.',
     'Add a device': 'Añadir un dispositivo',
     'Copy code': 'Copiar código',
-    'Close': 'Cerrar',
     'Sign in': 'Iniciar sesión',
     'Finish signing in with your browser. It checks that you are not a bot, then emails {email} a link. Approve this code there:':
         'Termina de iniciar sesión en tu navegador. Allí se comprueba que no eres un bot y después {email} recibe un enlace. Aprueba allí este código:',
-    'Cancel': 'Cancelar',
     'Loading': 'Cargando',
     'Show less': 'Mostrar menos',
-    'Copied': 'Copiado',
     'Copy': 'Copiar',
     'Connected': 'Conectado',
     'Offline': 'Sin conexión',
@@ -372,11 +636,80 @@ const Map<String, Map<String, String>> kTranslations = {
     'User': 'Usuario',
   },
   'id': {
+    'That did not work': 'Itu tidak berhasil',
+    'Blocked people': 'Orang yang diblokir',
+    'You have not blocked anyone. Press and hold a message to block who wrote it.':
+        'Anda belum memblokir siapa pun. Tekan lama sebuah pesan untuk memblokir penulisnya.',
+    'What they write is hidden and they send you no notifications. Only you can see this list.':
+        'Tulisan mereka disembunyikan dan Anda tidak menerima notifikasi dari mereka. Hanya Anda yang dapat melihat daftar ini.',
+    'Unknown member': 'Anggota tidak dikenal',
+    'Unblock': 'Buka blokir',
     'Untitled': 'Tanpa judul',
     'Mark done': 'Tandai selesai',
     'Try again': 'Coba lagi',
+    'Report or block': 'Laporkan atau blokir',
+    'Send feedback': 'Kirim masukan',
+    'Report a bug or suggest an improvement. Your message and optional email go to the Atomic team through Sentry. Please leave out private content.':
+        'Laporkan bug atau sarankan perbaikan. Pesan dan email Anda (opsional) dikirim ke tim Atomic melalui Sentry. Jangan sertakan isi pribadi.',
+    'Thank you. Your feedback has been received.':
+        'Terima kasih. Masukan Anda telah diterima.',
+    'Feedback reporting is unavailable on this installation. Email info@ontola.io.':
+        'Umpan balik tidak tersedia di instalasi ini. Kirim email ke info@ontola.io.',
+    'Your feedback could not be sent. Your text is still here; try again.':
+        'Umpan balik Anda tidak dapat dikirim. Teks Anda masih ada; coba lagi.',
+    'Send': 'Kirim',
+    'Sending': 'Mengirim',
+    'Feedback': 'Masukan',
     'Overdue': 'Terlambat',
     'Today': 'Hari ini',
+    'Copy message': 'Salin pesan',
+    'Copied': 'Disalin',
+    'Report {name}': 'Laporkan {name}',
+    'Report message': 'Laporkan pesan',
+    'Unblock {name}': 'Buka blokir {name}',
+    'Block {name}': 'Blokir {name}',
+    '{name} is blocked': '{name} diblokir',
+    'Block {name}?': 'Blokir {name}?',
+    'Your direct messages with them leave your lists, what they write in chats is hidden, and you get no notifications about them. They are not told. They can still write where you both have access. You can unblock them on the User page, under Blocked people.':
+        'Pesan langsung Anda dengan orang ini hilang dari daftar, tulisannya di obrolan disembunyikan, dan Anda tidak menerima notifikasi tentangnya. Orang ini tidak diberi tahu dan masih dapat menulis di tempat yang dapat Anda berdua akses. Buka blokir di halaman Pengguna, pada Orang yang diblokir.',
+    'Cancel': 'Batal',
+    'Block': 'Blokir',
+    'The text below goes to the Atomic team through Sentry, also when the chat is encrypted. Nothing is sent before you press Send.':
+        'Teks di bawah dikirim ke tim Atomic melalui Sentry, juga bila obrolan terenkripsi. Tidak ada yang dikirim sebelum Anda menekan Kirim.',
+    'Thank you. Your report has been sent.':
+        'Terima kasih. Laporan Anda telah dikirim.',
+    'Reporting is unavailable on this installation. Email info@ontola.io.':
+        'Pelaporan tidak tersedia di instalasi ini. Kirim email ke info@ontola.io.',
+    'The report could not be sent. Your text is still here; try again.':
+        'Laporan tidak dapat dikirim. Teks Anda masih ada; coba lagi.',
+    'Reason': 'Alasan',
+    'What is sent': 'Yang dikirim',
+    'Details (optional)': 'Rincian (opsional)',
+    'Harassment or hate': 'Pelecehan atau kebencian',
+    'Threat or violence': 'Ancaman atau kekerasan',
+    'Sexual content': 'Konten seksual',
+    'Spam or scam': 'Spam atau penipuan',
+    'Something else': 'Lainnya',
+    'Message from a blocked person': 'Pesan dari orang yang diblokir',
+    'Show': 'Tampilkan',
+    'Report AI chat': 'Laporkan obrolan AI',
+    'Pressing Send report shares the reviewed chat text, error messages, and your optional description and email with the Atomic team through Sentry. Attachments, tool payloads, and reasoning are excluded. Remove private information before sending.':
+        'Menekan Kirim laporan membagikan teks obrolan yang sudah ditinjau, pesan kesalahan, serta deskripsi dan email opsional Anda kepada tim Atomic melalui Sentry. Lampiran, data alat, dan penalaran tidak disertakan. Hapus informasi pribadi sebelum mengirim.',
+    'Thank you. Your AI chat report has been sent.':
+        'Terima kasih. Laporan obrolan AI Anda telah dikirim.',
+    'Feedback reporting is unavailable on this installation. You can copy the report instead.':
+        'Umpan balik tidak tersedia di instalasi ini. Anda dapat menyalin laporannya.',
+    'Send report': 'Kirim laporan',
+    'Sending report': 'Mengirim laporan',
+    'What went wrong?': 'Apa yang salah?',
+    'Chat transcript (editable)': 'Transkrip obrolan (dapat diedit)',
+    '{count} earlier messages were omitted to fit the report. The most recent messages are included.':
+        '{count} pesan sebelumnya dihilangkan agar laporan muat. Pesan terbaru disertakan.',
+    'Email for a reply (optional)': 'Email untuk balasan (opsional)',
+    'Enter a valid email address': 'Masukkan alamat email yang valid',
+    'Report copied to clipboard.': 'Laporan disalin ke papan klip.',
+    'Close': 'Tutup',
+    'Copy report': 'Salin laporan',
     'Expand call': 'Perbesar panggilan',
     'Minimize call': 'Perkecil panggilan',
     'Full screen': 'Layar penuh',
@@ -386,14 +719,11 @@ const Map<String, Map<String, String>> kTranslations = {
     'Invitation accepted.': 'Undangan diterima.',
     'Add a device': 'Tambahkan perangkat',
     'Copy code': 'Salin kode',
-    'Close': 'Tutup',
     'Sign in': 'Masuk',
     'Finish signing in with your browser. It checks that you are not a bot, then emails {email} a link. Approve this code there:':
         'Selesaikan proses masuk di browser Anda. Di sana diperiksa bahwa Anda bukan bot, lalu {email} menerima tautan. Setujui kode ini di sana:',
-    'Cancel': 'Batal',
     'Loading': 'Memuat',
     'Show less': 'Tampilkan lebih sedikit',
-    'Copied': 'Disalin',
     'Copy': 'Salin',
     'Connected': 'Terhubung',
     'Offline': 'Offline',

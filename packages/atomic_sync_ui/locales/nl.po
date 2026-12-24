@@ -7,6 +7,32 @@ msgstr ""
 "Content-Type: text/plain; charset=utf-8\n"
 "Content-Transfer-Encoding: 8bit\n"
 
+#: ../../atomic_chat/lib/src/blocked_people_screen.dart
+#: ../../atomic_chat/lib/src/people_actions.dart
+msgid "That did not work"
+msgstr "Dat is niet gelukt"
+
+#: ../../atomic_chat/lib/src/blocked_people_screen.dart
+msgid "Blocked people"
+msgstr "Geblokkeerde personen"
+
+#: ../../atomic_chat/lib/src/blocked_people_screen.dart
+msgid "You have not blocked anyone. Press and hold a message to block who wrote it."
+msgstr "Je hebt niemand geblokkeerd. Houd een bericht ingedrukt om de schrijver te blokkeren."
+
+#: ../../atomic_chat/lib/src/blocked_people_screen.dart
+msgid "What they write is hidden and they send you no notifications. Only you can see this list."
+msgstr "Wat zij schrijven is verborgen en je krijgt geen meldingen van hen. Alleen jij kunt deze lijst zien."
+
+#: ../../atomic_chat/lib/src/blocked_people_screen.dart
+#: ../../atomic_chat/lib/src/people_actions.dart
+msgid "Unknown member"
+msgstr "Onbekend lid"
+
+#: ../../atomic_chat/lib/src/blocked_people_screen.dart
+msgid "Unblock"
+msgstr "Deblokkeren"
+
 #: ../../atomic_chat/lib/src/chats_screen.dart
 msgid "Nothing assigned to you"
 msgstr "Niets aan jou toegewezen"
@@ -25,6 +51,44 @@ msgstr "Markeer als afgerond"
 msgid "Try again"
 msgstr "Opnieuw proberen"
 
+#: ../../atomic_chat/lib/src/conversation_screen.dart
+msgid "Report or block"
+msgstr "Melden of blokkeren"
+
+#: ../../atomic_chat/lib/src/feedback_dialog.dart
+msgid "Send feedback"
+msgstr "Feedback verzenden"
+
+#: ../../atomic_chat/lib/src/feedback_dialog.dart
+msgid "Report a bug or suggest an improvement. Your message and optional email go to the Atomic team through Sentry. Please leave out private content."
+msgstr "Meld een fout of stel een verbetering voor. Je bericht en je e-mailadres (optioneel) gaan via Sentry naar het Atomic-team. Laat privégegevens weg."
+
+#: ../../atomic_chat/lib/src/feedback_dialog.dart
+msgid "Thank you. Your feedback has been received."
+msgstr "Bedankt. Je feedback is ontvangen."
+
+#: ../../atomic_chat/lib/src/feedback_dialog.dart
+msgid "Feedback reporting is unavailable on this installation. Email info@ontola.io."
+msgstr "Feedback verzenden kan niet op deze installatie. Mail naar info@ontola.io."
+
+#: ../../atomic_chat/lib/src/feedback_dialog.dart
+msgid "Your feedback could not be sent. Your text is still here; try again."
+msgstr "Je feedback kon niet worden verzonden. Je tekst staat er nog; probeer het opnieuw."
+
+#: ../../atomic_chat/lib/src/feedback_dialog.dart
+#: ../../atomic_chat/lib/src/people_actions.dart
+msgid "Send"
+msgstr "Verzenden"
+
+#: ../../atomic_chat/lib/src/feedback_dialog.dart
+#: ../../atomic_chat/lib/src/people_actions.dart
+msgid "Sending"
+msgstr "Verzenden"
+
+#: ../../atomic_chat/lib/src/feedback_dialog.dart
+msgid "Feedback"
+msgstr "Feedback"
+
 #: ../../atomic_chat/lib/src/my_tasks.dart
 msgid "Overdue"
 msgstr "Te laat"
@@ -32,6 +96,170 @@ msgstr "Te laat"
 #: ../../atomic_chat/lib/src/my_tasks.dart
 msgid "Today"
 msgstr "Vandaag"
+
+#: ../../atomic_chat/lib/src/people_actions.dart
+msgid "Copy message"
+msgstr "Bericht kopiëren"
+
+#: ../../atomic_chat/lib/src/people_actions.dart
+#: ../lib/src/copyable_error.dart
+msgid "Copied"
+msgstr "Gekopieerd"
+
+#: ../../atomic_chat/lib/src/people_actions.dart
+msgid "Report {name}"
+msgstr "{name} melden"
+
+#: ../../atomic_chat/lib/src/people_actions.dart
+msgid "Report message"
+msgstr "Bericht melden"
+
+#: ../../atomic_chat/lib/src/people_actions.dart
+msgid "Unblock {name}"
+msgstr "{name} deblokkeren"
+
+#: ../../atomic_chat/lib/src/people_actions.dart
+msgid "Block {name}"
+msgstr "{name} blokkeren"
+
+#: ../../atomic_chat/lib/src/people_actions.dart
+msgid "{name} is blocked"
+msgstr "{name} is geblokkeerd"
+
+#: ../../atomic_chat/lib/src/people_actions.dart
+msgid "Block {name}?"
+msgstr "{name} blokkeren?"
+
+#: ../../atomic_chat/lib/src/people_actions.dart
+msgid "Your direct messages with them leave your lists, what they write in chats is hidden, and you get no notifications about them. They are not told. They can still write where you both have access. You can unblock them on the User page, under Blocked people."
+msgstr "Jullie directe berichten verdwijnen uit je lijsten, wat deze persoon in chats schrijft is verborgen en je krijgt er geen meldingen over. De persoon krijgt hier geen bericht van en kan nog steeds schrijven waar jullie allebei toegang hebben. Deblokkeren kan op de gebruikerspagina, onder Geblokkeerde personen."
+
+#: ../../atomic_chat/lib/src/people_actions.dart
+#: ../../atomic_chat/lib/src/send_to_team_dialog.dart
+#: ../lib/src/account/link_dialog.dart
+#: ../lib/src/server_settings_section.dart
+#: ../lib/src/user_panel.dart
+msgid "Cancel"
+msgstr "Annuleren"
+
+#: ../../atomic_chat/lib/src/people_actions.dart
+msgid "Block"
+msgstr "Blokkeren"
+
+#: ../../atomic_chat/lib/src/people_actions.dart
+msgid "The text below goes to the Atomic team through Sentry, also when the chat is encrypted. Nothing is sent before you press Send."
+msgstr "De tekst hieronder gaat via Sentry naar het Atomic-team, ook als de chat versleuteld is. Er wordt niets verzonden voordat je op Verzenden drukt."
+
+#: ../../atomic_chat/lib/src/people_actions.dart
+msgid "Thank you. Your report has been sent."
+msgstr "Bedankt. Je melding is verzonden."
+
+#: ../../atomic_chat/lib/src/people_actions.dart
+msgid "Reporting is unavailable on this installation. Email info@ontola.io."
+msgstr "Melden kan niet op deze installatie. Mail naar info@ontola.io."
+
+#: ../../atomic_chat/lib/src/people_actions.dart
+#: ../../atomic_chat/lib/src/report_chat_dialog.dart
+msgid "The report could not be sent. Your text is still here; try again."
+msgstr "De melding kon niet worden verzonden. Je tekst staat er nog; probeer het opnieuw."
+
+#: ../../atomic_chat/lib/src/people_actions.dart
+msgid "Reason"
+msgstr "Reden"
+
+#: ../../atomic_chat/lib/src/people_actions.dart
+msgid "What is sent"
+msgstr "Wat er wordt verzonden"
+
+#: ../../atomic_chat/lib/src/people_actions.dart
+msgid "Details (optional)"
+msgstr "Toelichting (optioneel)"
+
+#: ../../atomic_chat/lib/src/people_actions.dart
+msgid "Harassment or hate"
+msgstr "Intimidatie of haat"
+
+#: ../../atomic_chat/lib/src/people_actions.dart
+msgid "Threat or violence"
+msgstr "Bedreiging of geweld"
+
+#: ../../atomic_chat/lib/src/people_actions.dart
+msgid "Sexual content"
+msgstr "Seksuele inhoud"
+
+#: ../../atomic_chat/lib/src/people_actions.dart
+msgid "Spam or scam"
+msgstr "Spam of oplichting"
+
+#: ../../atomic_chat/lib/src/people_actions.dart
+msgid "Something else"
+msgstr "Iets anders"
+
+#: ../../atomic_chat/lib/src/people_actions.dart
+msgid "Message from a blocked person"
+msgstr "Bericht van een geblokkeerd persoon"
+
+#: ../../atomic_chat/lib/src/people_actions.dart
+msgid "Show"
+msgstr "Tonen"
+
+#: ../../atomic_chat/lib/src/report_chat_dialog.dart
+msgid "Report AI chat"
+msgstr "AI-chat melden"
+
+#: ../../atomic_chat/lib/src/report_chat_dialog.dart
+msgid "Pressing Send report shares the reviewed chat text, error messages, and your optional description and email with the Atomic team through Sentry. Attachments, tool payloads, and reasoning are excluded. Remove private information before sending."
+msgstr "Met Melding verzenden deel je de nagekeken chattekst, foutmeldingen en je optionele beschrijving en e-mailadres via Sentry met het Atomic-team. Bijlagen, gegevens van tools en redeneringen gaan niet mee. Haal privégegevens weg voordat je verzendt."
+
+#: ../../atomic_chat/lib/src/report_chat_dialog.dart
+msgid "Thank you. Your AI chat report has been sent."
+msgstr "Bedankt. Je AI-chatmelding is verzonden."
+
+#: ../../atomic_chat/lib/src/report_chat_dialog.dart
+msgid "Feedback reporting is unavailable on this installation. You can copy the report instead."
+msgstr "Feedback verzenden kan niet op deze installatie. Je kunt de melding wel kopiëren."
+
+#: ../../atomic_chat/lib/src/report_chat_dialog.dart
+msgid "Send report"
+msgstr "Melding verzenden"
+
+#: ../../atomic_chat/lib/src/report_chat_dialog.dart
+msgid "Sending report"
+msgstr "Melding verzenden"
+
+#: ../../atomic_chat/lib/src/report_chat_dialog.dart
+msgid "What went wrong?"
+msgstr "Wat ging er mis?"
+
+#: ../../atomic_chat/lib/src/report_chat_dialog.dart
+msgid "Chat transcript (editable)"
+msgstr "Chattekst (aan te passen)"
+
+#: ../../atomic_chat/lib/src/report_chat_dialog.dart
+msgid "{count} earlier messages were omitted to fit the report. The most recent messages are included."
+msgstr "{count} eerdere berichten zijn weggelaten omdat ze niet in de melding passen. De nieuwste berichten staan erin."
+
+#: ../../atomic_chat/lib/src/send_to_team_dialog.dart
+msgid "Email for a reply (optional)"
+msgstr "E-mailadres voor een antwoord (optioneel)"
+
+#: ../../atomic_chat/lib/src/send_to_team_dialog.dart
+msgid "Enter a valid email address"
+msgstr "Vul een geldig e-mailadres in"
+
+#: ../../atomic_chat/lib/src/send_to_team_dialog.dart
+msgid "Report copied to clipboard."
+msgstr "Melding naar klembord gekopieerd."
+
+#: ../../atomic_chat/lib/src/send_to_team_dialog.dart
+#: ../../atomic_sync_flutter/lib/src/settings_backend.dart
+#: ../lib/src/user_panel.dart
+msgid "Close"
+msgstr "Sluiten"
+
+#: ../../atomic_chat/lib/src/send_to_team_dialog.dart
+msgid "Copy report"
+msgstr "Melding kopiëren"
 
 #: ../../atomic_embed/lib/src/meeting_call_overlay.dart
 msgid "Expand call"
@@ -142,11 +370,6 @@ msgid "Code from another device"
 msgstr "Code van een ander apparaat"
 
 #: ../../atomic_sync_flutter/lib/src/settings_backend.dart
-#: ../lib/src/user_panel.dart
-msgid "Close"
-msgstr "Sluiten"
-
-#: ../../atomic_sync_flutter/lib/src/settings_backend.dart
 msgid "Add device"
 msgstr "Apparaat toevoegen"
 
@@ -205,12 +428,6 @@ msgstr "Wachten op goedkeuring…"
 msgid "Open in your browser"
 msgstr "Open in je browser"
 
-#: ../lib/src/account/link_dialog.dart
-#: ../lib/src/server_settings_section.dart
-#: ../lib/src/user_panel.dart
-msgid "Cancel"
-msgstr "Annuleren"
-
 #: ../lib/src/atomic_spinner.dart
 #: ../lib/src/user_panel.dart
 msgid "Loading"
@@ -223,10 +440,6 @@ msgstr "Minder tonen"
 #: ../lib/src/copyable_error.dart
 msgid "Show more"
 msgstr "Meer tonen"
-
-#: ../lib/src/copyable_error.dart
-msgid "Copied"
-msgstr "Gekopieerd"
 
 #: ../lib/src/copyable_error.dart
 #: ../lib/src/error_snack.dart

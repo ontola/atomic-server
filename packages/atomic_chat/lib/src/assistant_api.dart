@@ -214,6 +214,21 @@ abstract class AssistantApi {
           {required String message, String? email, String source = 'app'}) =>
       throw UnsupportedError('AssistantApi.sendFeedback');
 
+  /// Whether this host keeps a list of blocked people ([blockPerson]).
+  bool get canBlock => false;
+
+  /// The people this person blocked, newest first.
+  Future<List<BlockedPerson>> blockedPeople() async => const [];
+
+  /// Blocks [agent] on every device of this person: their direct messages
+  /// leave [conversations], their messages come back marked `blocked` and
+  /// they are not in [notifications]. Only this person can see the list.
+  Future<void> blockPerson(String agent) =>
+      throw UnsupportedError('AssistantApi.blockPerson');
+
+  Future<void> unblockPerson(String agent) =>
+      throw UnsupportedError('AssistantApi.unblockPerson');
+
   /// Starts an AI chat named [name]; returns its subject.
   Future<String> newChat(String name);
 

@@ -12,10 +12,8 @@ import '../atomic/atomic_client.dart';
 import '../atomic/own_ai.dart';
 import '../atomic/own_profile.dart';
 import '../screens/ai_settings_screen.dart';
-import 'package:atomic_sync_flutter/bridge/api/assistant.dart'
-    as ffi_assistant;
-import 'package:atomic_sync_flutter/bridge/api/simple/drive.dart'
-    as ffi_simple;
+import 'package:atomic_sync_flutter/bridge/api/assistant.dart' as ffi_assistant;
+import 'package:atomic_sync_flutter/bridge/api/simple/drive.dart' as ffi_simple;
 import 'fake_ai.dart';
 import 'sentry_feedback.dart';
 
@@ -91,6 +89,14 @@ class AtomicAssistantApi extends AssistantApi {
   @override
   Future<void> followConversation(String subject) =>
       AtomicClient.followConversation(subject);
+  @override
+  bool get canBlock => true;
+  @override
+  Future<List<BlockedPerson>> blockedPeople() => AtomicClient.blockedPeople();
+  @override
+  Future<void> blockPerson(String agent) => AtomicClient.blockPerson(agent);
+  @override
+  Future<void> unblockPerson(String agent) => AtomicClient.unblockPerson(agent);
   @override
   Listenable? get storeChanges => AtomicClient.storeRevision;
   @override

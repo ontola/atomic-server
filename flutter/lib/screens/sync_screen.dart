@@ -9,10 +9,12 @@ import 'package:webview_flutter/webview_flutter.dart' show WebViewCookie;
 import 'package:atomic_chat/atomic_chat.dart'
     show
         AppTopBar,
+        BlockedPeopleScreen,
         HomeSection,
         ProfileAvatar,
         ShellScope,
         readableHorizontalPadding,
+        mayLinkToPurchases,
         openFromList,
         ResourceView,
         ResourceWebView,
@@ -307,49 +309,63 @@ class _SyncScreenState extends State<SyncScreen> {
       body: LayoutBuilder(
         builder: (context, box) {
           Widget panel() => shared.AtomicUserPanel(
-            key: ValueKey(shell?.drive.value),
-            backend: _backend,
-            syncingDrives: _syncingDrives,
-            openDrives: shell == null
-                ? null
-                : () => shell.openHomeSection(HomeSection.drives),
-            avatarBuilder: (agent, radius) =>
-                agentAvatar(agent, radius: radius),
-            openProfile: _openProfile,
-            signInAsOther: _signInAsOther,
-            onSignedOut: () => Navigator.of(context).pop(true),
-            onCopied: _copied,
-            accountBuilder: (context, info) => _AccountSection(
-              backend: _backend,
-              info: info,
-              loadAccount: widget.loadAccount,
-              linkAccount: widget.linkAccount,
-              loadCredits: widget.loadCredits,
-              loadUsage: widget.loadUsage,
-              loadModels: widget.loadModels,
-              portalCookie: widget.portalCookie,
-              portalPage: widget.portalPage,
-            ),
-            thisDeviceBuilder: (context, info) => shared.ThisDeviceCard(
-              backend: _backend,
-              deviceName: info.deviceName,
-              peerId: info.peerId,
-              identity: info.agent?.subject,
-              driveNames: info.driveNames,
-              onRename: info.rename,
-              onOpenStorage: _openStorage,
-              extraRows: [
-                const _BackgroundActivityRow(),
-                if (BackgroundSync.supported) const _BackgroundSyncRow(),
-              ],
-              loadExpanded: () async =>
-                  (await SharedPreferences.getInstance())
-                      .getBool(_storageExpandedKey) ??
-                  false,
-              saveExpanded: (v) async => (await SharedPreferences.getInstance())
-                  .setBool(_storageExpandedKey, v),
-            ),
-          );
+                key: ValueKey(shell?.drive.value),
+                backend: _backend,
+                syncingDrives: _syncingDrives,
+                openDrives: shell == null
+                    ? null
+                    : () => shell.openHomeSection(HomeSection.drives),
+                avatarBuilder: (agent, radius) =>
+                    agentAvatar(agent, radius: radius),
+                openProfile: _openProfile,
+                signInAsOther: _signInAsOther,
+                onSignedOut: () => Navigator.of(context).pop(true),
+                onCopied: _copied,
+                accountBuilder: (context, info) => Column(children: [
+                  _AccountSection(
+                    backend: _backend,
+                    info: info,
+                    loadAccount: widget.loadAccount,
+                    linkAccount: widget.linkAccount,
+                    loadCredits: widget.loadCredits,
+                    loadUsage: widget.loadUsage,
+                    loadModels: widget.loadModels,
+                    portalCookie: widget.portalCookie,
+                    portalPage: widget.portalPage,
+                  ),
+                  shared.SyncSection(title: 'Privacy', children: [
+                    shared.SyncRow(
+                      key: const Key('blocked-people'),
+                      icon: Icons.block,
+                      title: shared.tOf(context)('Blocked people'),
+                      onTap: () => Navigator.of(context).push(
+                          MaterialPageRoute<void>(
+                              builder: (_) => const BlockedPeopleScreen(
+                                  api: AtomicAssistantApi()))),
+                    ),
+                  ]),
+                ]),
+                thisDeviceBuilder: (context, info) => shared.ThisDeviceCard(
+                  backend: _backend,
+                  deviceName: info.deviceName,
+                  peerId: info.peerId,
+                  identity: info.agent?.subject,
+                  driveNames: info.driveNames,
+                  onRename: info.rename,
+                  onOpenStorage: _openStorage,
+                  extraRows: [
+                    const _BackgroundActivityRow(),
+                    if (BackgroundSync.supported) const _BackgroundSyncRow(),
+                  ],
+                  loadExpanded: () async =>
+                      (await SharedPreferences.getInstance())
+                          .getBool(_storageExpandedKey) ??
+                      false,
+                  saveExpanded: (v) async =>
+                      (await SharedPreferences.getInstance())
+                          .setBool(_storageExpandedKey, v),
+                ),
+              );
           // On a tablet the sidebar can change drives while User stays open.
           return Padding(
             padding: readableHorizontalPadding(box.maxWidth),
@@ -613,12 +629,14 @@ class _AccountSectionState extends State<_AccountSection> {
             server == null ? 'Off for ${_driveLabel()}' : _serverLine(server),
       ),
       _aiSettingsRow,
-      shared.SyncRow(
-        icon: Icons.open_in_new,
-        title: 'Manage in the portal',
-        trailing: _openingPortal ? const shared.SyncSpinner() : null,
-        onTap: () => _openPortal(account.portal),
-      ),
+      // The portal's dashboard sells credits and servers.
+      if (mayLinkToPurchases)
+        shared.SyncRow(
+          icon: Icons.open_in_new,
+          title: 'Manage in the portal',
+          trailing: _openingPortal ? const shared.SyncSpinner() : null,
+          onTap: () => _openPortal(account.portal),
+        ),
       shared.SyncRow(
         icon: Icons.link_off,
         iconColor: c.textSecondary,

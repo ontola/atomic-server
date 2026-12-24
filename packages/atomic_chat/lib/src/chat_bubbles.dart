@@ -50,6 +50,9 @@ class MessageRow extends StatelessWidget {
   final String? time;
   final bool sending;
 
+  /// Opens the message's menu: a long press, or a right click.
+  final VoidCallback? onMenu;
+
   /// The width the list has for rows.
   final double listWidth;
 
@@ -63,6 +66,7 @@ class MessageRow extends StatelessWidget {
     required this.content,
     this.time,
     this.sending = false,
+    this.onMenu,
     required this.listWidth,
   });
 
@@ -143,7 +147,11 @@ class MessageRow extends StatelessWidget {
             ),
             const SizedBox(width: ChatTextStyles.avatarGap),
           ],
-          bubble,
+          if (onMenu == null)
+            bubble
+          else
+            GestureDetector(
+                onLongPress: onMenu, onSecondaryTap: onMenu, child: bubble),
         ],
       ),
     );

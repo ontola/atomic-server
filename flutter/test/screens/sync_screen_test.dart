@@ -15,6 +15,8 @@ import 'package:atomic_chat/atomic_chat.dart'
 import 'package:atomic_app/atomic/account_store.dart';
 import 'package:atomic_app/screens/sync_screen.dart';
 import 'package:atomic_app/theme.dart';
+import 'package:flutter/foundation.dart'
+    show debugDefaultTargetPlatformOverride;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -551,6 +553,30 @@ void main() {
     final page = await openPortal(tester, (_) async => null);
     expect(find.text('portal page'), findsOneWidget);
     expect(page!.cookies, isEmpty);
+  });
+
+  testWidgets('iOS shows no way to the portal, which sells credits',
+      (tester) async {
+    debugDefaultTargetPlatformOverride = TargetPlatform.iOS;
+    try {
+      await tester.pumpWidget(_app(SyncScreen(
+        backend: _Backend(servers: _Servers(managed: true)),
+        loadAccount: (_) async => AccountSummary(
+          address: 'joep@example.org',
+          portal: Uri.parse('https://portal.example'),
+        ),
+        loadCredits: () async => null,
+      )));
+      await tester.pumpAndSettle();
+      expect(
+          find.text('Unlink this device', skipOffstage: false), findsOneWidget);
+      expect(
+          find.text('Manage in the portal', skipOffstage: false), findsNothing);
+      expect(find.byKey(const Key('blocked-people'), skipOffstage: false),
+          findsOneWidget);
+    } finally {
+      debugDefaultTargetPlatformOverride = null;
+    }
   });
 
   group('AI settings row', () {

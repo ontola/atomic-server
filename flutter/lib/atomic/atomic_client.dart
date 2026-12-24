@@ -5,6 +5,7 @@ import 'package:atomic_chat/atomic_chat.dart'
     show
         ActivityEntry,
         BackgroundState,
+        BlockedPerson,
         AssistantJson,
         ChatEntry,
         ChatMessage,
@@ -251,6 +252,17 @@ class AtomicClient {
   /// synced like any edit); returns the message's subject.
   static Future<String> sendConversationMessage(String subject, String text) =>
       assistant.sendConversationMessage(subject: subject, text: text);
+
+  /// The people this person blocked, newest first.
+  static Future<List<BlockedPerson>> blockedPeople() async =>
+      AssistantJson.parseBlockedPeople(await assistant.listBlockedPeople());
+
+  /// Blocks [agent] for this person, on all their devices.
+  static Future<void> blockPerson(String agent) =>
+      assistant.blockPerson(agent: agent);
+
+  static Future<void> unblockPerson(String agent) =>
+      assistant.unblockPerson(agent: agent);
 
   /// The chat of a meeting or chat room, oldest first, from the local store.
   static Future<List<ChatRoomMessage>> readChatRoom(String subject) async =>
