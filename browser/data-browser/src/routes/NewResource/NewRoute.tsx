@@ -16,12 +16,7 @@ import {
   type JSX,
 } from 'react';
 import { styled } from 'styled-components';
-import {
-  FaArrowUp,
-  FaGlobe,
-  FaMagnifyingGlass,
-  FaXmark,
-} from 'react-icons/fa6';
+import { FaArrowUp, FaMagnifyingGlass, FaXmark } from 'react-icons/fa6';
 import { createRoute } from '@tanstack/react-router';
 import { appRoute } from '../RootRoutes';
 import { pathNames } from '../paths';
@@ -46,18 +41,13 @@ import { useNavigateWithTransition } from '../../hooks/useNavigateWithTransition
 import { useAISidebar } from '../../components/AI/AISidebarContext';
 import { useAISettings } from '../../components/AI/AISettingsContext';
 import { useMarkNewActionDiscovered } from '../../hooks/useNewActionDiscovered';
-import { ApplyTemplateDialog } from '../../components/Template/ApplyTemplateDialog';
-import type {
-  Template,
-  TemplateDescriptor,
-} from '../../components/Template/template';
+import { WebsiteTemplateDialog } from '../../components/Template/WebsiteTemplateDialog';
 import { creationAssistantAsk } from './creationAssistant';
 import {
   AI_BUILD_SUGGESTIONS,
   BASIC_CREATIONS,
   DRIVE_CREATIONS,
-  CREATION_TABLE_TEMPLATES,
-  CREATION_PAGE_TEMPLATES,
+  creationTableTemplates,
   isUntouchedSuggestion,
   matchesCreationSearch,
 } from './creationCatalog';
@@ -69,6 +59,8 @@ export interface NewRouteSearchParams {
   newSubject: string | undefined;
   /** Starts making this at once, as a click on its card does. */
   create?: 'table' | 'form';
+  /** `website` offers the content that `npm create @tomic/template` builds on. */
+  template?: string;
 }
 
 export const NewRoute = createRoute({
@@ -84,6 +76,7 @@ export const NewRoute = createRoute({
       search.create === 'table' || search.create === 'form'
         ? search.create
         : undefined,
+    template: (search.template as string) ?? undefined,
   }),
 });
 
@@ -105,7 +98,7 @@ function NewRoutePage(): JSX.Element {
 }
 
 function NewResourceSelector() {
-  const { parentSubject, parent, create } = NewRoute.useSearch();
+  const { parentSubject, parent, create, template } = NewRoute.useSearch();
   const { drive, hideTemplates } = useSettings();
   const destination = parentSubject || parent || drive;
   const parentResource = useResource(destination);
@@ -121,10 +114,6 @@ function NewResourceSelector() {
   const promptRef = useRef<HTMLTextAreaElement>(null);
   const [query, setQuery] = useState('');
   const [prompt, setPrompt] = useState('');
-  const [template, setTemplate] = useState<Template>();
-  const [templateOpen, setTemplateOpen] = useState(false);
-  const [loadingTemplate, setLoadingTemplate] = useState('');
-  const [templateError, setTemplateError] = useState('');
   const [creating, setCreating] = useState(false);
   const clearCreate = NewRoute.useNavigate();
   const started = useRef(false);
@@ -168,17 +157,16 @@ function NewResourceSelector() {
         'blank',
       ),
   );
-  const tables = (hideTemplates ? [] : CREATION_TABLE_TEMPLATES).filter(item =>
+  const tables = (hideTemplates ? [] : creationTableTemplates()).filter(item =>
     matchesCreationSearch(
       query,
       item.title,
       item.description,
+      // The English id too, like the English titles of the starters above.
+      item.id,
       'table template',
       ...(item.spec?.views ?? []).map(v => v.kind),
     ),
-  );
-  const pages = (hideTemplates ? [] : CREATION_PAGE_TEMPLATES).filter(item =>
-    matchesCreationSearch(query, item.title, item.description, 'template'),
   );
   const custom = customClasses.filter(
     subject =>
@@ -192,7 +180,7 @@ function NewResourceSelector() {
   const showUpload = matchesCreationSearch(query, 'files upload');
   const noMatches =
     !showUpload &&
-    basic.length + tables.length + pages.length + custom.length === 0 &&
+    basic.length + tables.length + custom.length === 0 &&
     !loading;
 
   const onUploadComplete = useCallback(
@@ -201,21 +189,6 @@ function NewResourceSelector() {
     },
     [destination, navigate],
   );
-
-  const openTemplate = async (descriptor: TemplateDescriptor) => {
-    setLoadingTemplate(descriptor.id);
-    setTemplateError('');
-
-    try {
-      const load = await descriptor.load();
-      setTemplate(load({ driveURL: drive, serverURL: store.getServerUrl() }));
-      setTemplateOpen(true);
-    } catch (e) {
-      setTemplateError(String(e));
-    } finally {
-      setLoadingTemplate('');
-    }
-  };
 
   /**
    * Hands a half-written request to the composer rather than sending it.
@@ -452,7 +425,7 @@ function NewResourceSelector() {
             />
           </div>
         )}
-        {(tables.length > 0 || pages.length > 0) && (
+        {tables.length > 0 && (
           <section aria-label='Templates'>
             <TemplateSectionHeading />
             <TemplateGrid>
@@ -476,33 +449,7 @@ function NewResourceSelector() {
                   <CardDescription>{item.description}</CardDescription>
                 </TemplateChoice>
               ))}
-              {pages.map((item, index) => (
-                <TemplateChoice
-                  data-creation-result
-                  data-selected={
-                    selectedIndex === basic.length + tables.length + index
-                  }
-                  key={item.id}
-                  subtle
-                  aria-label={`Use ${item.title} template`}
-                  data-testid='template-button'
-                  disabled={!!loadingTemplate}
-                  onClick={() => void openTemplate(item)}
-                >
-                  <CardHeading>
-                    <FaGlobe aria-hidden />
-                    <strong>{item.title}</strong>
-                  </CardHeading>
-                  <CardDescription>{item.description}</CardDescription>
-                  <Kind>
-                    {loadingTemplate === item.id
-                      ? 'Loading…'
-                      : 'Website template'}
-                  </Kind>
-                </TemplateChoice>
-              ))}
             </TemplateGrid>
-            {templateError && <p role='alert'>{templateError}</p>}
           </section>
         )}
         {custom.length > 0 && (
@@ -513,8 +460,7 @@ function NewResourceSelector() {
                 <CustomChoice
                   key={subject}
                   selected={
-                    selectedIndex ===
-                    basic.length + tables.length + pages.length + index
+                    selectedIndex === basic.length + tables.length + index
                   }
                   subject={subject}
                   onClick={() => showNewResourceUI(subject, destination)}
@@ -538,12 +484,9 @@ function NewResourceSelector() {
             </Advanced>
           </details>
         )}
-        <ApplyTemplateDialog
-          template={template}
-          parent={destination}
-          open={templateOpen}
-          bindOpen={setTemplateOpen}
-        />
+        {template === 'website' && (
+          <WebsiteTemplateDialog parent={destination} />
+        )}
       </Column>
     </CatalogContainer>
   );
@@ -757,13 +700,6 @@ const CardDescription = styled.span`
   color: ${p => p.theme.colors.textLight};
   line-height: 1.5;
   font-size: 0.9rem;
-`;
-const Kind = styled.span`
-  font-size: 0.75rem;
-  color: ${p => p.theme.colors.textLight};
-  font-weight: normal;
-  margin-top: auto;
-  padding-top: 0.25rem;
 `;
 const Advanced = styled.div`
   padding-top: 1rem;

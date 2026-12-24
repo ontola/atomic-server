@@ -83,7 +83,33 @@ jobs:
       # uploaded as this run's.
       - name: Clear e2e traces from a previous run
         run: rm -rf e2e-test-results
+      # Only a green full dispatch of the exact merged batch can cover a
+      # develop push. A manual dispatch on develop or a rerun always tests.
+      - name: Resolve Dagger version, platform and CI image digests
+        id: environment
+        if: >-
+          inputs.host-profile == 'mancave' && inputs.e2e-mode == 'full' &&
+          github.run_attempt == '1' && github.event_name == 'push' &&
+          github.ref == 'refs/heads/develop'
+        timeout-minutes: 3
+        continue-on-error: true
+        uses: dagger/dagger-for-github@8.0.0
+        with:
+          version: "latest"
+          engine-stop: "false"
+          args: ci-environment
+      - name: Identify equivalent full batch
+        id: batch
+        if: steps.environment.outcome == 'success'
+        continue-on-error: true
+        env:
+          CI_ENVIRONMENT: ${{ steps.environment.outputs.output }}
+          CI_RUNNER: ${{ inputs.runner }}
+          GH_TOKEN: ${{ github.token }}
+        run: node scripts/ci-reuse.mjs
       - name: Dagger CI (test, lint, build, e2e ${{ inputs.e2e-mode }})
+        id: suite
+        if: steps.batch.outputs.run == ''
         uses: dagger/dagger-for-github@8.0.0
         with:
           version: "latest"
@@ -104,7 +130,39 @@ jobs:
           # branches, light for other dispatched branches unless overridden.
           # Not `--e2e-mode`: Dagger maps that kebab to `e2EMode` and misses
           # the argument.
-          args: --cache-namespace ${{ runner.environment == 'self-hosted' && runner.name || 'hosted' }} ci --netlify-auth-token env://NETLIFY_TOKEN --host-profile ${{ inputs.host-profile }} --playwright-mode ${{ inputs.e2e-mode }} --results-key ${{ github.run_id }}-${{ github.run_attempt }} ${{ github.ref == 'refs/heads/develop' && '--publish-docs' || '' }}
+          args: >-
+            --cache-namespace ${{ runner.environment == 'self-hosted' && runner.name || 'hosted' }}
+            ci --netlify-auth-token env://NETLIFY_TOKEN --host-profile ${{ inputs.host-profile }}
+            --playwright-mode ${{ inputs.e2e-mode }} --results-key ${{ github.run_id }}-${{ github.run_attempt }}
+            ${{ github.ref == 'refs/heads/develop' && '--publish-docs' || '' }}
+            ${{ github.event_name == 'workflow_dispatch' && inputs.e2e-mode == 'full' && '--record-environment' || '' }}
+      - name: Publish live docs and TypeDoc after reusing full batch tests
+        if: steps.batch.outputs.run != ''
+        uses: dagger/dagger-for-github@8.0.0
+        with:
+          version: "latest"
+          engine-stop: "false"
+          cloud-token: ${{ secrets.DAGGER_CLOUD_TOKEN }}
+          args: --cache-namespace ${{ runner.name }} publish-ci-docs --netlify-auth-token env://NETLIFY_TOKEN
+      - name: Prepare full CI environment receipt
+        id: tested
+        if: >-
+          github.event_name == 'workflow_dispatch' && github.ref_type == 'branch' &&
+          github.run_attempt == '1' && inputs.host-profile == 'mancave' &&
+          inputs.e2e-mode == 'full' && steps.suite.outcome == 'success'
+        continue-on-error: true
+        env:
+          CI_ENVIRONMENT: ${{ steps.suite.outputs.output }}
+          CI_RUNNER: ${{ inputs.runner }}
+        run: node scripts/ci-reuse.mjs
+      - name: Record full CI environment
+        if: steps.tested.outputs.receipt != ''
+        continue-on-error: true
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ steps.tested.outputs.receipt }}
+          path: ${{ runner.temp }}/ci-environment.json
+          retention-days: 1
       # Traces, screenshots and page snapshots of failed e2e tests. The `ci`
       # call keeps them in a Dagger cache volume under this run's key (it
       # fails, so it cannot return them); this second call hands them back.

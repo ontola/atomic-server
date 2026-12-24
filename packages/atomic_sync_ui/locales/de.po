@@ -112,6 +112,22 @@ msgstr "Apps"
 msgid "Resume task timer"
 msgstr "Aufgaben-Timer fortsetzen"
 
+#: ../../atomic_embed/lib/src/meeting_call_overlay.dart
+msgid "Expand call"
+msgstr "Anruf vergrößern"
+
+#: ../../atomic_embed/lib/src/meeting_call_overlay.dart
+msgid "Minimize call"
+msgstr "Anruf verkleinern"
+
+#: ../../atomic_embed/lib/src/meeting_call_overlay.dart
+msgid "Full screen"
+msgstr "Vollbild"
+
+#: ../../atomic_embed/lib/src/meeting_call_overlay.dart
+msgid "Leave call"
+msgstr "Anruf verlassen"
+
 #: ../../atomic_sync_flutter/lib/src/settings_backend.dart
 msgid "Account"
 msgstr "Konto"

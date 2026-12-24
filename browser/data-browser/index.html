@@ -74,11 +74,15 @@
         true,
       );
     </script>
-    <!-- The local database's WebAssembly is the largest thing a first visit
-         downloads, and the ClientDb worker only asks for it once the app's
-         JavaScript has loaded and the worker has started. Start fetching and
-         compiling it here, in parallel with everything else; the worker
-         instantiates the compiled module it is handed (initClientDb.ts).
+    <!-- The local database's WebAssembly is the largest download of all, and
+         the ClientDb worker only asks for it once the app's JavaScript has
+         loaded and the worker has started. On a returning visit that database
+         answers first, so start fetching and compiling it here, in parallel
+         with everything else; the worker instantiates the compiled module it
+         is handed (initClientDb.ts). On a first visit it is still empty and
+         the server answers, so its download must not hold up the app's: then
+         `compiledAtomicWasm()` starts it. initClientDb.ts writes the key this
+         looks for once it has filled a database.
          Skipped where the database is off: Tauri by default, or by choice. -->
     <script>
       (function () {
@@ -89,6 +93,10 @@
             /^(tauri:|https?:\/\/tauri\.localhost)/.test(location.origin);
           if (disabled === '1' || (tauri && disabled !== '0')) return;
           if (!WebAssembly.compileStreaming || !window.isSecureContext) return;
+          var returning = Object.keys(localStorage).some(function (key) {
+            return key.indexOf('atomic.client-db.') === 0;
+          });
+          if (!returning) return;
           var compiled = WebAssembly.compileStreaming(
             fetch('/wasm/atomic_wasm_bg.wasm?v=__WASM_VERSION__'),
           );

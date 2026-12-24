@@ -15,6 +15,7 @@
 let nextId = 0;
 /** The host refuses larger `getMany` batches; say so before asking. */
 const MAX_GET_MANY = 100;
+const PROPERTIES = 'https://atomicdata.dev/properties/';
 const pending = new Map();
 const collectionPort = globalThis.__atomicCollectionPort;
 const collectionListeners = new Set();
@@ -292,7 +293,10 @@ function makeResource(subject, propVals, title = subject) {
         ...(remove.length ? { remove } : {}),
       });
       for (const property of remove) removed.delete(property);
-      for (const property of Object.keys(changedVals)) changed.delete(property);
+
+      // Unless it was set again meanwhile: that is still to be saved.
+      for (const [property, value] of Object.entries(changedVals))
+        if (props[property] === value) changed.delete(property);
 
       return this;
     },
@@ -434,6 +438,46 @@ export const store = {
         ? makeResource(entry.subject, entry.props, entry.title)
         : { subject: entry.subject, error: entry.error },
     );
+  },
+
+  /**
+   * The columns of a table by their key (the property's shortname), as
+   * property subjects: `row.get((await store.getColumns(rowClass)).rate)`.
+   */
+  async getColumns(rowClass) {
+    const cls = await store.getResource(rowClass);
+    const columns = {};
+
+    for (const list of ['requires', 'recommends']) {
+      const properties = await store.getMany(cls.get(`${PROPERTIES}${list}`));
+
+      for (const property of properties)
+        if (!property.error)
+          columns[property.get(`${PROPERTIES}shortname`)] = property.subject;
+    }
+
+    return columns;
+  },
+
+  /** Every row of a table, given as `getData()` names it, without its views. */
+  async getRows({ table, rowClass }) {
+    const rows = [];
+
+    // In pages: a query without one stops at 500.
+    for (let page = 0; ; page++) {
+      const subjects = await store.query({
+        property: `${PROPERTIES}parent`,
+        value: table,
+        filters: [{ property: `${PROPERTIES}isA`, value: rowClass }],
+        page,
+        pageSize: MAX_GET_MANY,
+      });
+      rows.push(...(await store.getMany(subjects)));
+      if (subjects.length < MAX_GET_MANY) break;
+    }
+
+    // One that was just deleted cannot be read anymore.
+    return rows.filter(row => !row.error && row.hasClasses(rowClass));
   },
 
   /**

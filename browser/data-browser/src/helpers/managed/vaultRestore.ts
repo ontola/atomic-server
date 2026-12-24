@@ -370,17 +370,11 @@ async function revertResource(
 
   resource.sealPendingEdits();
 
-  // Rehearsed first by `revertDocToSnapshot`; marking dirty afterwards keeps a
-  // refused revert from leaving an unsaved edit behind.
-  const probe = new LoroDoc();
+  const { changed, imported } = revertDocToSnapshot(doc, snapshot);
 
-  probe.import(snapshot);
-
-  if (sameState(doc, probe)) return false;
+  if (!changed) return false;
 
   resource.markDirty();
-
-  const { imported } = revertDocToSnapshot(doc, snapshot);
 
   // Ops that arrived by import are not ours to sign; send the whole doc, which
   // the server accepts idempotently.

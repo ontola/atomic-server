@@ -1,10 +1,4 @@
-import {
-  core,
-  Datatype,
-  useResource,
-  useString,
-  type Property,
-} from '@tomic/react';
+import { Datatype, useResource, useTitle, type Property } from '@tomic/react';
 import { useEffect, useState, type JSX } from 'react';
 import { TableRowActionFields } from '@tomic/table';
 import {
@@ -15,6 +9,7 @@ import {
   useDialog,
 } from '@tomic/resource-ui/components/Dialog/index';
 import { Button } from '@tomic/ui/components/Button';
+import { termLabel } from '@tomic/resource-ui/helpers/termLabel';
 import { ErrorChip } from '@tomic/resource-ui/components/forms/ErrorChip';
 import { useDialogSave } from './helpers/useDialogSave.js';
 import { parseFloatText, parseInteger } from './EditorCells/numberInput.js';
@@ -189,7 +184,7 @@ export function RowActionDialog({
 /** A tag's name, for the value picker of a select column. */
 export function TagOption({ subject }: { subject: string }): JSX.Element {
   const tag = useResource(subject);
-  const [shortname] = useString(tag, core.properties.shortname);
+  const [title] = useTitle(tag);
 
-  return <option value={subject}>{shortname ?? tag.title}</option>;
+  return <option value={subject}>{termLabel(subject, title)}</option>;
 }

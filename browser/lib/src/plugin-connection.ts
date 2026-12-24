@@ -175,31 +175,24 @@ export function readExternalOperation(
   return post(store, '/plugin-external-read', request, transport);
 }
 
-/** Complete server-authoritative membership for sync. Unlike UI collections,
- * failures and incomplete pages must never masquerade as an empty collection. */
+/** Complete authoritative membership: from the server, or from this device for
+ * a drive no server hosts. Unlike UI collections, failures and incomplete pages
+ * must never masquerade as an empty collection. */
 export async function readConnectionSubjects(
-  store: Pick<Store, 'getServerUrl' | 'fetchResourceFromServer'> &
-    Partial<Pick<Store, 'noServer' | 'queryLocalDb'>>,
+  store: Pick<
+    Store,
+    | 'getServerUrl'
+    | 'fetchResourceFromServer'
+    | 'isUnhostedDrive'
+    | 'noServer'
+    | 'localDriveSubjects'
+  >,
   drive: string,
   property?: string,
   value?: string,
 ): Promise<string[]> {
-  // Without a server the host's database is the authority: there is no
-  // `/query` to ask, and it answers for everything it holds at once.
-  if (store.noServer) {
-    const local = await store.queryLocalDb?.({
-      drive,
-      property,
-      value,
-      limit: 10_000,
-    });
-    if (!local)
-      throw new Error(
-        'Local database unavailable; refusing to infer an empty collection',
-      );
-
-    return local.subjects;
-  }
+  if (store.noServer || store.isUnhostedDrive(drive))
+    return store.localDriveSubjects(drive, property, value);
 
   const { collections } = await import('./ontologies/collections.js');
   const { enableLoro } = await import('./loro-loader.js');

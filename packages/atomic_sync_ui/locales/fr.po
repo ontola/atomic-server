@@ -112,6 +112,22 @@ msgstr "Applications"
 msgid "Resume task timer"
 msgstr "Reprendre le minuteur de la tâche"
 
+#: ../../atomic_embed/lib/src/meeting_call_overlay.dart
+msgid "Expand call"
+msgstr "Agrandir l’appel"
+
+#: ../../atomic_embed/lib/src/meeting_call_overlay.dart
+msgid "Minimize call"
+msgstr "Réduire l’appel"
+
+#: ../../atomic_embed/lib/src/meeting_call_overlay.dart
+msgid "Full screen"
+msgstr "Plein écran"
+
+#: ../../atomic_embed/lib/src/meeting_call_overlay.dart
+msgid "Leave call"
+msgstr "Quitter l’appel"
+
 #: ../../atomic_sync_flutter/lib/src/settings_backend.dart
 msgid "Account"
 msgstr "Compte"

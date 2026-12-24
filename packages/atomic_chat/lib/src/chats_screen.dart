@@ -165,6 +165,7 @@ class _ChatsScreenState extends State<ChatsScreen> {
         classUrl: '',
         status: '',
         due: '',
+        progress: '',
         createdAt: 0,
         open: timer.task,
         drive: '',

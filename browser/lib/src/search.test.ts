@@ -4,6 +4,7 @@ import {
   removeCachedSearchResults,
   SearchOpts,
 } from './search.js';
+import { server } from './ontologies/server.js';
 import { Store } from './store.js';
 import { Resource } from './resource.js';
 
@@ -54,4 +55,31 @@ it('invalidating search projections does not delete persisted resources or leave
   expect(store.resources.has(subject)).toBe(false);
   expect(removeResource).not.toHaveBeenCalled();
   expect(store.getSyncStatus().pendingDirtyCount).toBe(0);
+});
+
+it('keeps server search results fresh without caching query resources', async ({
+  expect,
+}) => {
+  const store = new Store({ serverUrl: 'https://example.com', connect: false });
+  let calls = 0;
+  store.injectFetch(
+    async url =>
+      new Response(
+        JSON.stringify({
+          '@id': String(url),
+          [server.properties.results]: ['atomic:hit' + ++calls],
+        }),
+        { headers: { 'Content-Type': 'application/ad+json' } },
+      ),
+  );
+
+  for (const query of ['red', 'red', 'blue']) {
+    const hits = await store.search(query, { serverOnly: true });
+    expect(hits).toEqual(['atomic:hit' + calls]);
+  }
+
+  expect(calls).toBe(3);
+  expect(
+    [...store.resources.keys()].filter(id => id.includes('/search?')),
+  ).toEqual([]);
 });

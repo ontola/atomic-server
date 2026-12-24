@@ -91,7 +91,17 @@ async function encryptionKey(raw: Uint8Array): Promise<CryptoKey> {
 /** Never a synced resource: only encrypted, owner-bound browser storage. */
 export async function handOverAppKey(
   store: Store,
-  options: { drive: string; app: string; secret: string },
+  options: {
+    drive: string;
+    app: string;
+    secret: string;
+    /**
+     * Do not tell the subscribers, who reload an open app: it is in the middle
+     * of the write that this key is for. Only for this first attempt: a key that
+     * is delivered later does reload an open app, once.
+     */
+    quiet?: boolean;
+  },
 ): Promise<void> {
   const owner = store.getAgent()?.subject;
   if (!owner) throw new Error('Sign in to give an app its key');
@@ -116,10 +126,45 @@ export async function handOverAppKey(
   await set(pending.id, pending);
 
   try {
-    await deliver(store, pending, options.secret, true);
+    await deliver(store, pending, options.secret, true, options.quiet);
   } finally {
     wakeups.get(store)?.();
   }
+}
+
+interface Handover {
+  handover?: string;
+  state?: 'missing' | 'active' | 'revoked';
+  agent?: string;
+}
+
+async function probe(
+  store: Store,
+  { drive, app }: Delivered,
+): Promise<Handover | null> {
+  const query = new URL(endpoint(store));
+  query.searchParams.set('drive', drive);
+  query.searchParams.set('app', app);
+  query.searchParams.set('handover', 'true');
+  const response = await fetch(query.href, {
+    headers: await signRequest(query.href, store.getAgent()!, {}),
+    redirect: 'error',
+    signal: AbortSignal.timeout(15_000),
+  });
+  if (!response.ok)
+    throw new Error('App identity handover is waiting for this node.');
+
+  return await response.json();
+}
+
+/** Whether the server has a key for this app. Undefined when it cannot say. */
+export async function appKeyState(
+  store: Store,
+  app: Delivered,
+): Promise<Pick<Handover, 'state' | 'agent'> | undefined> {
+  const answer = await probe(store, app);
+
+  return answer?.handover === PROTOCOL ? answer : undefined;
 }
 
 async function deliver(
@@ -127,21 +172,11 @@ async function deliver(
   pending: PendingKey,
   secret: string,
   initial = false,
+  quiet = false,
 ): Promise<boolean> {
   if (!contextMatches(store, pending) || !ready(store)) return false;
   const agent = store.getAgent()!;
-  const query = new URL(pending.endpoint);
-  query.searchParams.set('drive', pending.drive);
-  query.searchParams.set('app', pending.app);
-  query.searchParams.set('handover', 'true');
-  const probe = await fetch(query.href, {
-    headers: await signRequest(query.href, agent, {}),
-    redirect: 'error',
-    signal: AbortSignal.timeout(15_000),
-  });
-  if (!probe.ok)
-    throw new Error('App identity handover is waiting for this node.');
-  const capability = await probe.json();
+  const capability = await probe(store, pending);
   // Old nodes silently ignore unknown POST fields. Never replay a secret to
   // one: it could overwrite a replacement or resurrect a revoked identity.
   if (capability?.handover !== PROTOCOL && !initial)
@@ -191,7 +226,7 @@ async function deliver(
     );
   await del(pending.id);
 
-  if (contextMatches(store, pending)) {
+  if (!quiet && contextMatches(store, pending)) {
     for (const listener of listeners.get(store) ?? []) listener(pending);
   }
 

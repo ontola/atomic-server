@@ -29,7 +29,7 @@ import {
 import { ResourceSelector } from '@tomic/resource-ui/components/forms/ResourceSelector/ResourceSelector';
 import {
   AGGREGATE_FUNCTIONS,
-  AGGREGATE_FUNCTION_LABELS,
+  aggregateFunctionLabel,
   isGroupableProperty,
   propertiesForFunction,
   functionsForDerived,
@@ -328,7 +328,7 @@ export function BlockConfigDialog({
                 >
                   {AGGREGATE_FUNCTIONS.map(f => (
                     <option key={f} value={f}>
-                      {AGGREGATE_FUNCTION_LABELS[f]}
+                      {aggregateFunctionLabel(f)}
                     </option>
                   ))}
                 </StyledSelect>

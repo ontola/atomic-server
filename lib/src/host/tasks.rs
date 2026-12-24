@@ -190,11 +190,10 @@ pub fn is_done(resource: &Resource, clock: Clock) -> bool {
     true
 }
 
-/// Whether there is nothing left to do on a task for `agent` now: it is done,
-/// or its repeating goal is met or skipped for this period.
-fn is_closed(resource: &Resource, agent: &str, clock: Clock) -> bool {
-    routines::progress(resource, agent, clock)
-        .map_or_else(|| is_done(resource, clock), |p| p.hidden())
+/// Whether there is nothing left to do on a task now: it is done, or the goal
+/// of a repeating one (`progress`) is met or skipped for this period.
+fn is_closed(resource: &Resource, progress: Option<&routines::Progress>, clock: Clock) -> bool {
+    progress.map_or_else(|| is_done(resource, clock), |p| p.hidden())
 }
 
 /// Whether `completed-at` counts today: it is there, and in the current period
@@ -335,14 +334,16 @@ async fn assigned_subjects(store: &Db, agent: &str) -> AtomicResult<Vec<String>>
 /// The open tasks of `agent` across every drive on this device, in the web's
 /// order: by due date (none last), then the oldest first. A repeating task is
 /// due on its chosen day or at period end, and has no status until checked. Each is
-/// `{subject, title, class_name, class_url, status, due, created_at, open,
-/// drive, drive_name, parent_name, onboarding, emoji?, icon_file?,
+/// `{subject, title, class_name, class_url, status, due, progress, created_at,
+/// open, drive, drive_name, parent_name, onboarding, emoji?, icon_file?,
 /// image_url?}`:
 /// `status` the tag's subject ("" without one), `due` `YYYY-MM-DD` ("" without
-/// one), `open` what a tap shows (the commented resource or the chat of a
-/// comment, the document of a checklist item; see [`task_link`]), `parent_name` the name of its parent when that is not the
-/// drive (the table of a row), `onboarding` the step a practice task is about
-/// (null for any other task; see [`super::onboarding`]). Done ones are left out, as on the web.
+/// one), `progress` how far a routine of several check-ins is (`1/2`, else ""),
+/// `open` what a tap shows (the commented resource or the chat of a comment,
+/// the document of a checklist item; see [`task_link`]), `parent_name` the name
+/// of its parent when that is not the drive (the table of a row), `onboarding`
+/// the step a practice task is about (null for any other task; see
+/// [`super::onboarding`]). Done ones are left out, as on the web.
 pub async fn my_tasks(store: &Db, agent: &str, clock: Clock) -> AtomicResult<Vec<Json>> {
     let mut drives = DriveCache::default();
     let mut names: HashMap<String, String> = HashMap::new();
@@ -352,7 +353,8 @@ pub async fn my_tasks(store: &Db, agent: &str, clock: Clock) -> AtomicResult<Vec
             continue;
         };
         // The index can lag a change that unassigned it.
-        if !is_assigned_to(&resource, agent) || is_closed(&resource, agent, clock) {
+        let progress = routines::progress(&resource, agent, clock);
+        if !is_assigned_to(&resource, agent) || is_closed(&resource, progress.as_ref(), clock) {
             continue;
         }
         let link = task_link(store, &resource, &subject).await;
@@ -407,6 +409,7 @@ pub async fn my_tasks(store: &Db, agent: &str, clock: Clock) -> AtomicResult<Vec
                 "class_url": super::rows::first_class(&resource),
                 "status": status,
                 "due": due,
+                "progress": progress.map(|p| p.label()).unwrap_or_default(),
                 "created_at": created_at,
                 "open": link.open,
                 "drive": drive,
@@ -671,7 +674,7 @@ async fn timer_json(store: &Db, row: &Resource, clock: Clock) -> Option<Json> {
     let (title, done) = match row_resource(store, &Subject::from(task.as_str())).await {
         Some(r) => {
             let me = store.get_default_agent().ok()?.subject.to_string();
-            let done = is_closed(&r, &me, clock);
+            let done = is_closed(&r, routines::progress(&r, &me, clock).as_ref(), clock);
             (task_link(store, &r, &task).await.title, done)
         }
         None => (String::new(), false),
@@ -948,6 +951,7 @@ mod tests {
             let list = my_tasks(&d.store, &me, at(day(2027, 1, 4) * DAY))
                 .await
                 .unwrap();
+            assert_eq!(list[0]["progress"], "");
             assert_eq!(
                 list[0]["due"],
                 if status.is_none() {
@@ -1010,7 +1014,9 @@ mod tests {
         )
         .unwrap();
         d.node.save_locally(&mut r).await.unwrap();
-        assert_eq!(my_tasks(&d.store, &agent, today).await.unwrap().len(), 1);
+        let list = my_tasks(&d.store, &agent, today).await.unwrap();
+        assert_eq!(list.len(), 1);
+        assert_eq!(list[0]["progress"], "1/2");
         assert!(set_done(&d.node, &NoPush, &subject, true, today)
             .await
             .unwrap());
@@ -1076,7 +1082,9 @@ mod tests {
         .unwrap();
         d.node.save_locally(&mut r).await.unwrap();
         assert!(my_tasks(&d.store, other, today).await.unwrap().is_empty());
-        assert_eq!(my_tasks(&d.store, &agent, today).await.unwrap().len(), 1);
+        let list = my_tasks(&d.store, &agent, today).await.unwrap();
+        assert_eq!(list.len(), 1);
+        assert_eq!(list[0]["progress"], "0.25/1 L");
         assert!(set_done(&d.node, &NoPush, &subject, true, today)
             .await
             .unwrap());

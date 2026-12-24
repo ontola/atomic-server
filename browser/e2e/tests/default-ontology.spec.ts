@@ -18,7 +18,7 @@ test.describe('default ontology', () => {
     // template title). Its Row class must be filed under the drive's default
     // ontology (created by `store.createDrive`) instead of under the drive.
     await createTableFromDialog(page, { template: /Issue Tracker/ });
-    await expect(page.getByTestId('kanban-board')).toBeVisible();
+    await expect(page.getByTestId('issues-view')).toBeVisible();
 
     // The sidebar shows the table, but NOT the default ontology — it's schema
     // plumbing, hidden from the tree.

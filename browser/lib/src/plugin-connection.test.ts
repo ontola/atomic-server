@@ -10,6 +10,12 @@ vi.mock('./authentication.js', () => ({
   signRequest: async () => ({ authorization: 'signed' }),
 }));
 
+const hosted = {
+  noServer: false,
+  isUnhostedDrive: () => false,
+  localDriveSubjects: vi.fn(),
+};
+
 describe('external approval transport', () => {
   const approval = {
     drive: 'drive',
@@ -109,6 +115,7 @@ describe('connection recovery transport', () => {
 describe('strict connection queries', () => {
   it('refuses a failed query instead of treating it as empty', async () => {
     const store = {
+      ...hosted,
       getServerUrl: () => 'https://atomic.test',
       fetchResourceFromServer: vi
         .fn()
@@ -118,28 +125,9 @@ describe('strict connection queries', () => {
       readConnectionSubjects(store, 'drive', 'property', 'value'),
     ).rejects.toThrow('refusing');
   });
-  it('asks the local database when there is no server', async () => {
-    const fetchResourceFromServer = vi.fn();
-    const queryLocalDb = vi
-      .fn()
-      .mockResolvedValueOnce({ subjects: ['a', 'b'] })
-      .mockResolvedValueOnce(undefined);
-    const store = {
-      noServer: true,
-      getServerUrl: () => 'https://embed.invalid',
-      fetchResourceFromServer,
-      queryLocalDb,
-    };
-    await expect(
-      readConnectionSubjects(store, 'drive', 'property', 'value'),
-    ).resolves.toEqual(['a', 'b']);
-    await expect(
-      readConnectionSubjects(store, 'drive', 'property', 'value'),
-    ).rejects.toThrow('refusing');
-    expect(fetchResourceFromServer).not.toHaveBeenCalled();
-  });
   it('refuses incomplete pages before an adapter can create duplicates', async () => {
     const store = {
+      ...hosted,
       getServerUrl: () => 'https://atomic.test',
       fetchResourceFromServer: vi.fn().mockResolvedValue({
         error: undefined,
@@ -151,4 +139,26 @@ describe('strict connection queries', () => {
       readConnectionSubjects(store, 'drive', 'property', 'value'),
     ).rejects.toThrow('Incomplete');
   });
+  it.each([{ isUnhostedDrive: () => true }, { noServer: true }])(
+    'reads a drive no server hosts from this device, and says when it cannot',
+    async where => {
+      const local = vi.fn().mockResolvedValueOnce(['one']);
+      const store = {
+        ...hosted,
+        ...where,
+        localDriveSubjects: local,
+        getServerUrl: () => 'https://atomic.test',
+        fetchResourceFromServer: vi.fn(),
+      };
+      expect(await readConnectionSubjects(store, 'drive', 'p', 'v')).toEqual([
+        'one',
+      ]);
+      expect(local).toHaveBeenCalledWith('drive', 'p', 'v');
+      local.mockRejectedValueOnce(new Error('Local database unavailable'));
+      await expect(readConnectionSubjects(store, 'drive', 'p')).rejects.toThrow(
+        'unavailable',
+      );
+      expect(store.fetchResourceFromServer).not.toHaveBeenCalled();
+    },
+  );
 });

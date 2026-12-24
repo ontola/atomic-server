@@ -14,12 +14,12 @@ import {
   ResourceEvents,
   strokeToJson,
   type CanvasStroke,
-  type Resource,
 } from '@tomic/lib';
 import type { ResourcePageProps } from '@views/ResourcePage';
 import {
   useCallback,
   useEffect,
+  useLayoutEffect,
   useRef,
   useState,
   type CSSProperties,
@@ -492,22 +492,25 @@ export const CanvasPage: React.FC<ResourcePageProps> = ({ resource }) => {
     };
   }, []);
 
-  scaleRef.current = scale;
-  offsetRef.current = offset;
-  strokesRef.current = strokes;
-  currentStrokeRef.current = currentStroke;
-  previewStrokesRef.current = previewStrokes;
-  eraserModeRef.current = eraserMode;
-  toolRef.current = tool;
-  hoverIdRef.current = hoverId;
-  selectionRef.current = selection;
-  lassoPathRef.current = lassoPath;
-  textEditRef.current = textEdit;
-  penDetectedRef.current = penDetected;
+  // Pointer and keyboard listeners should only see committed renders.
+  useLayoutEffect(() => {
+    scaleRef.current = scale;
+    offsetRef.current = offset;
+    strokesRef.current = strokes;
+    currentStrokeRef.current = currentStroke;
+    previewStrokesRef.current = previewStrokes;
+    eraserModeRef.current = eraserMode;
+    toolRef.current = tool;
+    hoverIdRef.current = hoverId;
+    selectionRef.current = selection;
+    lassoPathRef.current = lassoPath;
+    textEditRef.current = textEdit;
+    penDetectedRef.current = penDetected;
+  });
 
-  const reloadStrokesFromResource = useCallback((res: Resource) => {
-    setStrokes(parseCanvasStrokes(res.get(canvas.properties.strokeData)));
-  }, []);
+  // The committed document for which these local undo steps are valid.
+  // Pointer previews may temporarily differ from this snapshot.
+  const historyBase = useRef<CanvasStroke[]>([]);
 
   const persistTimerRef = useRef<number | undefined>(undefined);
 
@@ -517,18 +520,20 @@ export const CanvasPage: React.FC<ResourcePageProps> = ({ resource }) => {
       persistTimerRef.current = undefined;
     }
 
-    saveCanvasHistory(resource.subject, {
-      undo: undoStackRef.current,
-      redo: redoStackRef.current,
-      branches: branchesRef.current,
-      bootstrapped: bootstrappedRef.current,
-    });
+    saveCanvasHistory(
+      resource.subject,
+      {
+        undo: undoStackRef.current,
+        redo: redoStackRef.current,
+        branches: branchesRef.current,
+        bootstrapped: bootstrappedRef.current,
+      },
+      historyBase.current,
+    );
   }, [resource.subject]);
 
   /** Persist the undo / redo stacks + branches under the canvas subject.
-   *  Serializing up to 400 full stroke snapshots is the expensive part of an
-   *  undo, so it runs once things settle instead of on every press; it is
-   *  flushed when the page is hidden or the canvas closes. */
+   *  Pack the history once things settle, or flush it when the page hides. */
   const persistHistory = useCallback(() => {
     if (persistTimerRef.current !== undefined) {
       window.clearTimeout(persistTimerRef.current);
@@ -562,10 +567,13 @@ export const CanvasPage: React.FC<ResourcePageProps> = ({ resource }) => {
     canvasMountedAtRef.current = performance.now();
     viewTouchedRef.current = false;
 
-    reloadStrokesFromResource(resource);
+    const current = parseCanvasStrokes(
+      resource.get(canvas.properties.strokeData),
+    );
+    historyBase.current = current;
+    setStrokes(current);
 
-    // Load the persistent undo state for THIS canvas.
-    const stored = loadCanvasHistory(resource.subject);
+    const stored = loadCanvasHistory(resource.subject, current);
     undoStackRef.current = stored.undo;
     redoStackRef.current = stored.redo;
     branchesRef.current = stored.branches;
@@ -621,7 +629,31 @@ export const CanvasPage: React.FC<ResourcePageProps> = ({ resource }) => {
         prop === '' ||
         prop === undefined
       ) {
-        reloadStrokesFromResource(resource);
+        const next = parseCanvasStrokes(
+          resource.get(canvas.properties.strokeData),
+        );
+        const previous = historyBase.current;
+
+        if (
+          prop !== canvas.properties.strokeData &&
+          (undoStackRef.current.length ||
+            redoStackRef.current.length ||
+            scrubRef.current) &&
+          !strokesEqual(previous, next)
+        ) {
+          // A remote merge changed the list. Replacing it with an older
+          // local snapshot would discard the other writer's strokes.
+          undoStackRef.current = [];
+          redoStackRef.current = [];
+          bootstrappedRef.current = true;
+          scrubRef.current = null;
+          setPreviewStrokes(null);
+          setCanUndo(false);
+          setCanRedo(false);
+        }
+
+        historyBase.current = cloneStrokes(next, previous);
+        setStrokes(historyBase.current);
       }
     });
 
@@ -629,7 +661,7 @@ export const CanvasPage: React.FC<ResourcePageProps> = ({ resource }) => {
       cancelled = true;
       unsub();
     };
-  }, [resource, reloadStrokesFromResource]);
+  }, [resource]);
 
   const paint = useCallback(() => {
     const el = canvasRef.current;
@@ -861,8 +893,17 @@ export const CanvasPage: React.FC<ResourcePageProps> = ({ resource }) => {
       setSaving(true);
       setSaveError(undefined);
 
+      const base = historyBase.current;
+
       try {
         await enableLoro();
+        if (
+          !strokesEqual(
+            base,
+            parseCanvasStrokes(resource.get(canvas.properties.strokeData)),
+          )
+        )
+          return;
         resource.replaceListItems(
           canvas.properties.strokeData,
           target.map(strokeToJson),
@@ -1764,7 +1805,9 @@ export const CanvasPage: React.FC<ResourcePageProps> = ({ resource }) => {
     });
   };
 
-  startShapeTextRef.current = startShapeText;
+  useLayoutEffect(() => {
+    startShapeTextRef.current = startShapeText;
+  });
 
   // ──────────────── Image tool ─────────────────────────────────────────────
 
@@ -2813,7 +2856,9 @@ export const CanvasPage: React.FC<ResourcePageProps> = ({ resource }) => {
 
   // Mirror the latest `handleZoomToFit` into the ref so the zoom button's
   // tap path always sees fresh strokes (see `handleZoomToFitRef` above).
-  handleZoomToFitRef.current = handleZoomToFit;
+  useLayoutEffect(() => {
+    handleZoomToFitRef.current = handleZoomToFit;
+  }, [handleZoomToFit]);
 
   // Initial fit-to-drawing: the drawing may extend past the default
   // viewport (it was made on another device, or at another zoom), so

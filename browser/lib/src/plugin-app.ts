@@ -12,6 +12,7 @@ import {
   type SchemaStore,
 } from './plugin-schema.js';
 import { pluginSchema } from './plugin-log.js';
+import type { DestinationTable } from './plugin-destination.js';
 
 /**
  * An app is a parent whose children are its parts.
@@ -73,6 +74,8 @@ export interface CreatedApp {
   secret: string;
 }
 
+export type CreatedAppShell = Omit<CreatedApp, 'data' | 'rowClass'>;
+
 /**
  * Creates an app, its own ontology, and the plugin it opens to.
  *
@@ -103,39 +106,10 @@ export async function createApp(
     }
   }
 
-  const schema = await ensureSchema(store, options.drive, pluginSchema());
-
-  const app = await store.newResource({
-    parent: options.drive,
-    isA: [schema.classes.app],
-    propVals: {
-      [core.properties.name]: options.name,
-      ...(options.emoji
-        ? { [dataBrowser.properties.emoji]: options.emoji }
-        : {}),
-      ...(options.description
-        ? { [core.properties.description]: options.description }
-        : {}),
-    },
-  });
-  await app.save();
-
-  const ontology = await store.newResource({
-    parent: app.subject,
-    isA: [core.classes.ontology],
-    propVals: {
-      // Not the app's own name. Two sidebar rows reading "Breastfeed Tracker"
-      // under a third reading "Breastfeed Tracker" is a puzzle the reader has
-      // to solve every time they look at it.
-      [core.properties.name]: `${options.name} schema`,
-      [core.properties.shortname]: slug(options.name),
-      [core.properties.description]:
-        `Classes and properties belonging to ${options.name}.`,
-      [core.properties.classes]: [],
-      [core.properties.properties]: [],
-    },
-  });
-  await ontology.save();
+  const { schema, app, ontology, entrypoint } = await createParts(
+    store,
+    options,
+  );
 
   // The app's rows are a Table, not a folder. Structurally they are the same
   // thing — a table's rows are its children — but a Table carries a row class
@@ -179,16 +153,6 @@ export async function createApp(
   });
   await data.save();
 
-  const entrypoint = await store.newResource({
-    parent: app.subject,
-    isA: [schema.classes['plugin-script']],
-    propVals: {
-      [core.properties.name]: `${options.name} view`,
-      [schema.properties['plugin-source']]: options.source,
-    },
-  });
-  await entrypoint.save();
-
   // Pointed at last, so an app never briefly names a view that is not saved
   // yet — a reader between the two writes would open nothing and be told the
   // app is broken.
@@ -202,26 +166,7 @@ export async function createApp(
   await saved.set(schema.properties.renders, [rowClass.subject]);
   await saved.save();
 
-  // The app's own identity, and the only thing that decides what it may
-  // write. An Agent already is a token: the DID is the principal, `read` and
-  // `write` on resources are the scopes, and revoking means taking the DID
-  // off those lists. A second permission model beside that one would be
-  // enforced only wherever someone remembered to check it — see
-  // planning/issued-agents.md.
-  //
-  // Granted on the app itself, so rights inherit to everything under it.
-  // "An app may write its own data" is then something the ordinary rights
-  // walk says, not a rule this codebase has to keep restating.
-  const key = await issueAccessAgent(store as unknown as Store, {
-    name: `${options.name} (app)`,
-    description: `The identity ${options.name} writes as.`,
-    write: true,
-    targets: [app.subject],
-    // Not under the app: an app may write its own subtree, so its agent
-    // resource kept there would be a public key the app could replace.
-    // A folder beside the apps instead — see appIdentitiesFolder.
-    parent: await appIdentitiesFolder(store, options.drive, schema),
-  });
+  const key = await issueAppKey(store, options, app.subject, schema);
 
   return {
     app: app.subject,
@@ -232,6 +177,227 @@ export async function createApp(
     agent: key.subject,
     secret: key.secret,
   };
+}
+
+/**
+ * Creates an app that has no table yet. For an app made together with several
+ * tables: they go under it (an app may write its own subtree without asking),
+ * so it has to exist before they do. {@link setAppTables} then names them.
+ */
+export async function createAppShell(
+  store: SchemaStore,
+  options: Pick<
+    CreateAppOptions,
+    'drive' | 'name' | 'source' | 'description' | 'emoji'
+  >,
+): Promise<CreatedAppShell> {
+  const { schema, app, ontology, entrypoint } = await createParts(
+    store,
+    options,
+  );
+  const saved = await store.getResource(app.subject);
+  await saved.set(server.properties.defaultOntology, ontology.subject);
+  await saved.set(schema.properties.entrypoint, entrypoint.subject);
+  await saved.save();
+  const key = await issueAppKey(store, options, app.subject, schema);
+
+  return {
+    app: app.subject,
+    ontology: ontology.subject,
+    entrypoint: entrypoint.subject,
+    agent: key.subject,
+    secret: key.secret,
+  };
+}
+
+/**
+ * Names the tables an app works with. The first is the one the app opens with;
+ * its view finds all of them as `(await store.getData()).tables[key]`, stored
+ * where a packaged plugin's Set up stores the tables it made
+ * (`destinationTablesFor`).
+ */
+export async function setAppTables(
+  store: SchemaStore,
+  drive: string,
+  app: string,
+  tables: Record<string, DestinationTable>,
+): Promise<void> {
+  const [main] = Object.values(tables);
+  if (!main) throw new Error('An app needs at least one table');
+
+  const schema = await ensureSchema(store, drive, pluginSchema());
+  const resource = await store.getResource(app);
+  await resource.set(schema.properties['app-data'], main.table);
+  await resource.set(schema.properties.renders, [main.rowClass]);
+  await resource.set(schema.properties['plugin-schemas'], {
+    tables: Object.fromEntries(
+      Object.entries(tables).map(([key, { table, rowClass }]) => [
+        key,
+        { table, rowClass },
+      ]),
+    ),
+  });
+  await resource.save();
+}
+
+/** Gives an app an identity of its own, which may write everything under it. */
+async function issueAppKey(
+  store: SchemaStore,
+  options: Pick<CreateAppOptions, 'drive' | 'name'>,
+  app: string,
+  schema: EnsuredSchema,
+) {
+  // The app's own identity, and the only thing that decides what it may
+  // write. An Agent already is a token: the DID is the principal, `read` and
+  // `write` on resources are the scopes, and revoking means taking the DID
+  // off those lists. A second permission model beside that one would be
+  // enforced only wherever someone remembered to check it — see
+  // planning/issued-agents.md.
+  //
+  // Granted on the app itself, so rights inherit to everything under it.
+  // "An app may write its own data" is then something the ordinary rights
+  // walk says, not a rule this codebase has to keep restating.
+  return issueAccessAgent(store as unknown as Store, {
+    name: `${options.name} (app)`,
+    description: `The identity ${options.name} writes as.`,
+    write: true,
+    targets: [app],
+    // Not under the app: an app may write its own subtree, so its agent
+    // resource kept there would be a public key the app could replace.
+    // A folder beside the apps instead — see appIdentitiesFolder.
+    parent: await appIdentitiesFolder(store, options.drive, schema),
+  });
+}
+
+/** An app's new key, and the app keys it replaces. */
+export interface ReissuedAppKey {
+  agent: string;
+  secret: string;
+  /** Earlier identities of this app that still have rights on it. */
+  previous: string[];
+}
+
+/**
+ * Gives an existing app a new identity, for one whose key is gone: an app made
+ * in a drive no server hosted. The earlier ones keep their rights, so the
+ * caller takes those back (`revokeAccessAgent`) once a server holds this key.
+ * Undefined for anything but an app of this drive, such as a packaged app's
+ * Installation, whose identity the server makes.
+ */
+export async function reissueAppKey(
+  store: SchemaStore,
+  { drive, app }: { drive: string; app: string },
+): Promise<ReissuedAppKey | undefined> {
+  const found = await readSchema(store, drive);
+  const resource = await store.getResource(app);
+  const isA = resource.get(core.properties.isA);
+
+  if (
+    !found.classes?.app ||
+    !Array.isArray(isA) ||
+    !isA.includes(found.classes.app) ||
+    isA.includes(server.classes.installation)
+  )
+    return undefined;
+
+  const schema = await ensureSchema(store, drive, pluginSchema());
+  const folder = await appIdentitiesFolder(store, drive, schema);
+  const previous = await identitiesOf(store, resource, folder);
+  const { subject, secret } = await issueAppKey(
+    store,
+    {
+      drive,
+      name: asString(resource.get(core.properties.name)) || 'App',
+    },
+    app,
+    schema,
+  );
+
+  return { agent: subject, secret, previous };
+}
+
+/**
+ * The agents with rights on `app` that were made as its identity. People, and
+ * keys a person made in Settings, are kept elsewhere.
+ */
+async function identitiesOf(
+  store: SchemaStore,
+  app: SchemaResource,
+  folder: string,
+): Promise<string[]> {
+  const agents = [core.properties.read, core.properties.write]
+    .flatMap(property => app.get(property) ?? [])
+    .filter((agent): agent is string => typeof agent === 'string');
+  const found: string[] = [];
+
+  for (const agent of new Set(agents)) {
+    const profile = await store.getResource(agent).catch(() => undefined);
+    const targets = profile?.get(dataBrowser.properties.resources);
+
+    if (
+      profile?.get(core.properties.parent) === folder &&
+      Array.isArray(targets) &&
+      targets.includes(app.subject)
+    )
+      found.push(agent);
+  }
+
+  return found;
+}
+
+/** The app, its ontology and its entry point, without anything pointing at them. */
+async function createParts(
+  store: SchemaStore,
+  options: Pick<
+    CreateAppOptions,
+    'drive' | 'name' | 'source' | 'description' | 'emoji'
+  >,
+) {
+  const schema = await ensureSchema(store, options.drive, pluginSchema());
+
+  const app = await store.newResource({
+    parent: options.drive,
+    isA: [schema.classes.app],
+    propVals: {
+      [core.properties.name]: options.name,
+      ...(options.emoji
+        ? { [dataBrowser.properties.emoji]: options.emoji }
+        : {}),
+      ...(options.description
+        ? { [core.properties.description]: options.description }
+        : {}),
+    },
+  });
+  await app.save();
+
+  const ontology = await store.newResource({
+    parent: app.subject,
+    isA: [core.classes.ontology],
+    propVals: {
+      // Not the app's own name. Two sidebar rows reading "Breastfeed Tracker"
+      // under a third reading "Breastfeed Tracker" is a puzzle the reader has
+      // to solve every time they look at it.
+      [core.properties.name]: `${options.name} schema`,
+      [core.properties.shortname]: slug(options.name),
+      [core.properties.description]:
+        `Classes and properties belonging to ${options.name}.`,
+      [core.properties.classes]: [],
+      [core.properties.properties]: [],
+    },
+  });
+  await ontology.save();
+
+  const entrypoint = await store.newResource({
+    parent: app.subject,
+    isA: [schema.classes['plugin-script']],
+    propVals: {
+      [core.properties.name]: `${options.name} view`,
+      [schema.properties['plugin-source']]: options.source,
+    },
+  });
+  await entrypoint.save();
+
+  return { schema, app, ontology, entrypoint };
 }
 
 /**

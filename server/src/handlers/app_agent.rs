@@ -13,8 +13,6 @@ use actix_web::{web, HttpResponse};
 use atomic_lib::{
     agents::{Agent, ForAgent},
     db::app_agent::{AppAgent, AppAgentKey, AppAgentState},
-    hierarchy::check_write,
-    Storelike,
 };
 
 use crate::{
@@ -166,11 +164,5 @@ async fn authorize(
     context: &crate::context::RequestContext,
     app: &str,
 ) -> AtomicServerResult<ForAgent> {
-    let store = &appstate.store;
-    let resource = store.get_resource(&app.into()).await?;
-
-    let agent = crate::helpers::authenticate(req, appstate, context, body).await?;
-    check_write(store, &resource, &agent).await?;
-
-    Ok(agent)
+    crate::helpers::authorize_plugin_write(appstate, req, context, body, app).await
 }

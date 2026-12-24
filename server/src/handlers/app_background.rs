@@ -7,10 +7,7 @@
 //! on. The state is for anyone who may read the Installation and the target.
 
 use actix_web::{web, HttpResponse};
-use atomic_lib::{
-    hierarchy::{check_read, check_write},
-    Storelike,
-};
+use atomic_lib::hierarchy::{check_read, check_write};
 
 use crate::{
     appstate::AppState,
@@ -54,8 +51,8 @@ pub async fn handle_app_background(
         &body.app,
         body.target.as_deref().unwrap_or(&body.app),
     );
-    let installation = store.get_resource(&key.app.as_str().into()).await?;
-    let target = store.get_resource(&key.target.as_str().into()).await?;
+    let installation = crate::helpers::get_own_resource(store, &key.app).await?;
+    let target = crate::helpers::get_own_resource(store, &key.target).await?;
     let bad = |message: String| AtomicServerError::bad_request(message);
 
     // The target is in the drive the request names, and so is the

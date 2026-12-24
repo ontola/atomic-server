@@ -24,7 +24,7 @@ import { IconButton } from '@tomic/ui/components/IconButton/IconButton';
 import { styled } from 'styled-components';
 import { useDialog } from '@tomic/ui/components/Dialog/useDialog';
 import { FaGear } from 'react-icons/fa6';
-import { useEffect, useState, type JSX } from 'react';
+import { lazy, Suspense, useEffect, useState, type JSX } from 'react';
 import { useVectorIndexStatus } from '@hooks/useVectorIndexStatus';
 import { useSavedDrives } from '@hooks/useSavedDrives';
 import { useDriveHistory } from '@hooks/useDriveHistory';
@@ -33,7 +33,6 @@ import { VectorIndexingIndicator } from '@components/VectorIndexingIndicator';
 import { ValueFormAddButton } from '@components/forms/ValueForm/ValueFormAddButton';
 import { FileDropZone } from '@components/forms/FileDropzone/FileDropzone';
 import { DriveSettingsDialog } from './DriveSettingsDialog';
-import { EmptyDriveStart } from './EmptyDriveStart';
 import {
   ActivityFeed,
   DrivePeople,
@@ -41,6 +40,9 @@ import {
   ResourceList,
   SectionTitle,
 } from './DriveHome';
+
+// Brings the starters and the source of their apps with it.
+const EmptyDriveStart = lazy(() => import('./EmptyDriveStart'));
 
 /** A View for Drives, which function similar to a homepage or dashboard. */
 function DrivePage({ resource }: ResourcePageProps<Server.Drive>): JSX.Element {
@@ -139,7 +141,12 @@ function DrivePage({ resource }: ResourcePageProps<Server.Drive>): JSX.Element {
             {waiting && !filling && <DriveLoading syncing={syncing} />}
 
             {showStart && (
-              <EmptyDriveStart drive={resource.subject} onActive={setFilling} />
+              <Suspense fallback={null}>
+                <EmptyDriveStart
+                  drive={resource.subject}
+                  onActive={setFilling}
+                />
+              </Suspense>
             )}
 
             <ValueFormAddButton

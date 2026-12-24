@@ -1,6 +1,6 @@
 import { useCallback, useSyncExternalStore } from 'react';
 import { Agent, StoreEvents } from '@tomic/lib';
-import { useStore } from './index.js';
+import { useStore } from './hooks.js';
 
 /**
  * A hook for using and adjusting the Agent in the store.

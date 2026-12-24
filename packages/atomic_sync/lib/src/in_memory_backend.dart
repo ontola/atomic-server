@@ -7,6 +7,7 @@ import 'comments.dart';
 import 'exceptions.dart';
 import 'files.dart';
 import 'lists.dart';
+import 'server_search.dart';
 import 'urls.dart';
 import 'value.dart';
 
@@ -31,7 +32,12 @@ import 'value.dart';
 /// Comments ([CommentsBackend]) are kept in [comments], written by [agent],
 /// without the bridge's rules. Posting one announces a change of its page.
 class InMemoryBackend
-    implements StoreBackend, CommentsBackend, FilesBackend, ListsBackend {
+    implements
+        StoreBackend,
+        CommentsBackend,
+        FilesBackend,
+        ListsBackend,
+        ServerSearchBackend {
   InMemoryBackend([Map<String, Map<String, Value>> resources = const {}]) {
     resources
         .forEach((subject, props) => this.resources[subject] = Map.of(props));
@@ -42,6 +48,10 @@ class InMemoryBackend
   /// edit once you call [touch] (or [destroy] for a delete) for the subject.
   /// Writes through the [Store] (`save`, `destroy`) announce themselves.
   final Map<String, Map<String, Value>> resources = {};
+
+  /// What the server holds and this device does not. [searchServer] looks
+  /// here too and moves its hits to [resources]. Null: no connection.
+  Map<String, Map<String, Value>>? server;
 
   /// Every call made, as `method subject-or-query`.
   final List<String> calls = [];
@@ -189,6 +199,35 @@ class InMemoryBackend
   Future<List<SearchResult>> search(String query,
       {String? drive, String? isA, int limit = 20}) async {
     _enter('search $query');
+    return _search(query, drive, isA, limit);
+  }
+
+  @override
+  Future<List<SearchResult>> searchServer(String query,
+      {String? drive, String? isA, int limit = 20}) async {
+    _enter('searchServer $query');
+    final remote = server;
+    if (remote == null) {
+      throw const StoreException(StoreErrorKind.network, 'WS session not open');
+    }
+    final here = resources.keys.toSet();
+    remote.forEach((s, props) => resources.putIfAbsent(s, () => Map.of(props)));
+    final hits = [
+      for (final h in _search(query, drive, isA, limit))
+        SearchResult(
+            subject: h.subject,
+            title: h.title,
+            className: h.className,
+            drive: h.drive)
+    ];
+    final found = {for (final h in hits) h.subject};
+    resources.removeWhere((s, _) => !here.contains(s) && !found.contains(s));
+    found.difference(here).forEach((s) => _emit(s, ResourceEventKind.changed));
+    return hits;
+  }
+
+  List<SearchResult> _search(
+      String query, String? drive, String? isA, int limit) {
     final needle = query.toLowerCase();
     final hits = <SearchResult>[];
     for (final e in resources.entries) {

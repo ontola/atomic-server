@@ -1,7 +1,6 @@
 import { useState } from 'react';
 import {
   dataBrowser,
-  signRequest,
   useStore,
   ensureSchema,
   pluginSchema,
@@ -19,6 +18,7 @@ import { ResourceInline } from '@tomic/resource-ui/views/ResourceInline/Resource
 import { useNavigateWithTransition } from '@hooks/useNavigateWithTransition';
 import { constructOpenURL } from '../../helpers/navigation';
 import { createPlugin } from './runScript';
+import { fetchPlugin } from './pluginRequest';
 import {
   eventAutomationSource,
   type IntegrationEvent,
@@ -77,20 +77,8 @@ export function CreateEventAutomation({
         onLeave: false,
         autoApply: false,
       });
-      const response = await fetch(url, {
+      const response = await fetchPlugin(store.getAgent()!, url, {
         method: 'POST',
-        headers: {
-          ...(await signRequest(
-            url,
-            store.getAgent()!,
-            {},
-            {
-              method: 'POST',
-              body: payload,
-            },
-          )),
-          'Content-Type': 'application/json',
-        },
         body: payload,
       });
       if (!response.ok) throw new Error(await response.text());

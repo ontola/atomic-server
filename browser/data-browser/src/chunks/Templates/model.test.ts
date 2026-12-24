@@ -1,109 +1,134 @@
 import { describe, expect, it } from 'vitest';
-import { TEMPLATE_CATALOG } from './catalog';
+import { starterTemplates } from './catalog';
+import { testStarter } from './fixtures/testStarter';
+import { planTemplate, type TemplatePart } from './model';
 import { WELCOME_PART_COUNT, welcomeTemplate } from './welcome';
-import { planTemplate, type TemplateDefinition } from './model';
-import { TABLE_TEMPLATES } from '@tomic/table-page/TablePage/tableTemplates';
-describe('shared template planning', () => {
-  it('composes the exact table catalog into a workspace without copying schemas', () => {
-    const workspace = TEMPLATE_CATALOG.find(t => t.id === 'student')!;
-    const before = JSON.stringify(TEMPLATE_CATALOG);
-    const plan = planTemplate(workspace, TEMPLATE_CATALOG);
-    expect(plan.parts[0]).toEqual({
-      key: 'project-tasks/table',
+
+const plan = (...parts: TemplatePart[]) =>
+  planTemplate({ id: 'x', title: 'X', description: '', icon: '', parts });
+
+const table = (
+  key: string,
+  columns: NonNullable<
+    Extract<TemplatePart, { kind: 'table' }>['spec']
+  >['columns'],
+  rows?: Extract<TemplatePart, { kind: 'table' }>['rows'],
+): TemplatePart => ({
+  key,
+  kind: 'table',
+  name: key,
+  rowName: 'Row',
+  spec: { columns },
+  rows,
+});
+
+describe('planTemplate', () => {
+  it('accepts every starter and the worked example', () => {
+    for (const starter of [...starterTemplates(), testStarter()])
+      expect(() => planTemplate(starter), starter.id).not.toThrow();
+  });
+
+  it('takes the sample rows of a table template, unless told otherwise', () => {
+    const tasks = {
+      key: 'tasks',
       kind: 'table',
       catalogId: 'project-tasks',
-      name: 'Assignments',
+      name: 'Tasks',
+    } as const;
+    expect(plan(tasks).parts[0]).toMatchObject({
+      name: 'Tasks',
+      rowName: 'Task',
+      rows: expect.arrayContaining([
+        expect.objectContaining({ status: 'doing' }),
+      ]),
     });
-    expect(plan.examples).toBe(false);
-    expect(JSON.stringify(TEMPLATE_CATALOG)).toBe(before);
-    const single = planTemplate(
-      TEMPLATE_CATALOG.find(t => t.id === 'table/project-tasks')!,
-      TEMPLATE_CATALOG,
-    );
-    expect(single.parts[0]).toMatchObject({
-      kind: 'table',
-      catalogId: 'project-tasks',
-    });
+    expect(plan({ ...tasks, rows: [] }).parts[0]).toMatchObject({ rows: [] });
   });
-  it('resolves every built-in workspace and table against the existing catalog', () => {
-    for (const template of TEMPLATE_CATALOG) {
-      for (const part of planTemplate(template, TEMPLATE_CATALOG).parts) {
-        if (part.kind === 'table')
-          expect(
-            TABLE_TEMPLATES.find(t => t.id === part.catalogId)?.spec,
-          ).toBeDefined();
-      }
-    }
-  });
-  it('keeps examples a mode of the same release', () => {
-    const source = TEMPLATE_CATALOG.find(t => t.id === 'student')!;
-    expect(planTemplate(source, TEMPLATE_CATALOG, true)).toEqual({
-      ...planTemplate(source, TEMPLATE_CATALOG),
-      examples: true,
-    });
-  });
-  it('rejects cycles, duplicate keys and unavailable pinned versions before writes', () => {
-    const source: TemplateDefinition = {
-      id: 'cycle',
-      version: '1',
-      title: '',
-      description: '',
-      icon: '',
-      entryPoints: ['workspace'],
-      parts: [
-        { kind: 'template', key: 'child', template: 'cycle', version: '1' },
+
+  const text = { key: 'note', name: 'Note', type: 'text' } as const;
+  const link = (relatesTo: string) =>
+    ({ key: 'to', name: 'To', type: 'relation', relatesTo }) as const;
+
+  it.each<[string, TemplatePart[]]>([
+    ['Duplicate', [table('a', [text]), table('a', [text])]],
+    [
+      'Unknown table template',
+      [{ key: 'a', kind: 'table', name: '', catalogId: 'inventory' }],
+    ],
+    ['has no key', [table('a', [{ name: 'Note', type: 'text' }])]],
+    ['unknown table: b', [table('a', [link('b')])]],
+    ['in a circle', [table('a', [link('b')]), table('b', [link('a')])]],
+    ['unknown column: nope', [table('a', [text], [{ name: 'x', nope: 1 }])]],
+    [
+      'unknown row of "a"',
+      [
+        table('a', [text], [{ _id: 'x', name: 'x' }]),
+        table('b', [link('a')], [{ name: 'y', to: 'z' }]),
       ],
-    };
-    expect(() => planTemplate(source, [source])).toThrow('Circular');
-    expect(() => planTemplate({ ...source, version: '2' }, [])).toThrow(
-      'Missing',
-    );
-    expect(() =>
-      planTemplate(
+    ],
+    [
+      'something else in another table',
+      [table('a', [text]), table('b', [{ ...text, type: 'number' }])],
+    ],
+    [
+      'more than one app',
+      [table('a', [text]), app('one', 'a'), app('two', 'a')],
+    ],
+    [
+      'unknown view of "a"',
+      [
+        table('a', [text]),
         {
-          ...source,
-          parts: [
-            { key: 'x', kind: 'document', name: '', text: '' },
-            { key: 'x', kind: 'document', name: '', text: '' },
-          ],
+          key: 'd',
+          kind: 'dashboard',
+          name: '',
+          blocks: [{ kind: 'view', title: '', table: 'a', view: 'nope' }],
         },
-        [],
-      ),
-    ).toThrow('Duplicate');
+      ],
+    ],
+    [
+      'links to an unknown part',
+      [{ key: 'd', kind: 'document', name: '', text: 'See {{nope}}' }],
+    ],
+    [
+      'unknown table: a',
+      [{ key: 'f', kind: 'form', name: '', table: 'a', pages: [] }],
+    ],
+  ])('refuses before the first write: %s', (message, parts) => {
+    expect(() => plan(...parts)).toThrow(message);
   });
 });
+
+function app(key: string, ...tables: [string, ...string[]]): TemplatePart {
+  return { key, kind: 'app', name: key, emoji: '', source: '', tables };
+}
 
 describe('welcome template', () => {
   const welcome = welcomeTemplate();
 
-  it('plans the Start here document, the tasks table and a canvas, in order', () => {
-    const plan = planTemplate(welcome, TEMPLATE_CATALOG, true);
+  it('plans the Start here document, an empty tasks table and a canvas, in order', () => {
+    const { title, parts } = planTemplate(welcome);
 
-    expect(plan.title).toBe('Welcome to Atomic');
-    expect(plan.parts.map(p => [p.kind, p.name])).toEqual([
+    expect(title).toBe('Welcome to Atomic');
+    expect(parts.map(p => [p.kind, p.name])).toEqual([
       ['document', 'Start here'],
       ['table', 'Tasks'],
       ['canvas', 'Sketch'],
     ]);
+    expect(parts[1]).toMatchObject({ rows: [] });
   });
 
-  it('keeps the welcome text short and links only to planned parts', () => {
+  it('keeps the welcome text short', () => {
     const doc = welcome.parts[0];
     if (doc.kind !== 'document') throw new Error('not a document');
-    const lines = doc.text.split('\n');
-    const keys = planTemplate(welcome, TEMPLATE_CATALOG, true).parts.map(
-      p => p.key,
-    );
-    const links = [...doc.text.matchAll(/\{\{([\w/-]+)\}\}/g)].map(m => m[1]);
 
-    expect(lines.length).toBeLessThanOrEqual(6);
+    expect(doc.text.split('\n').length).toBeLessThanOrEqual(6);
     expect(doc.text).not.toContain('- [ ]');
+    expect(doc.text).toContain('{{tasks}}');
     expect(welcome.parts).toHaveLength(WELCOME_PART_COUNT);
-    expect(links.length).toBeGreaterThan(0);
-    expect(links.every(k => keys.includes(k))).toBe(true);
   });
 
-  it('is not offered by the gallery or the table chat', () => {
-    expect(welcome.entryPoints).toEqual([]);
+  it('is not offered as a starter', () => {
+    expect(starterTemplates().map(t => t.id)).not.toContain(welcome.id);
   });
 });
