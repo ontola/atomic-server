@@ -2198,10 +2198,6 @@ msgstr "Letakkan beberapa file atau klik di sini untuk mengunggah."
 msgid "Initializing Resource"
 msgstr "Menginisialisasi sumber daya"
 
-#: ../data-browser/src/routes/NewResource/BaseButtons.tsx
-msgid "Base classes"
-msgstr "Kelas dasar"
-
 #: src/components/forms/ResourceForm.tsx
 msgid "Loading resource..."
 msgstr "Memuat sumber daya..."
@@ -2533,8 +2529,6 @@ msgid "More"
 msgstr "Lainnya"
 
 #. 0: shortcuts.menu
-#. 0: shortcuts.menu
-#: ../data-browser/src/components/ResourceContextMenu/MenuBarDropdownTrigger.tsx
 #: ../data-browser/src/components/ResourceContextMenu/ParentContextMenuTrigger.tsx
 msgid "Open menu ({0})"
 msgstr "Buka menu ({0})"
@@ -3058,10 +3052,6 @@ msgstr "Baris tidak lengkap atau berisi data tidak valid"
 #: src/chunks/TableEditor/AtomicTable.tsx
 msgid "Open resource"
 msgstr "Buka sumber daya"
-
-#: ../data-browser/src/components/ResourceUsage/UsageRow.tsx
-msgid "Insufficient rights to view resource"
-msgstr "Hak akses tidak cukup untuk melihat sumber daya"
 
 #: ../data-browser/src/components/MetaSetter.tsx
 #: ../data-browser/src/components/NavBar.tsx
@@ -3823,7 +3813,6 @@ msgstr "Tidak dapat menyalin — pilih dan salin kode secara manual."
 #: ../data-browser/src/chunks/AppPage/ConnectDialog.tsx
 #: ../data-browser/src/chunks/PluginRuns/ProxyCatalogApps.tsx
 #: ../data-browser/src/components/ConnectDevice.tsx
-#: ../data-browser/src/components/ConnectServerDialog.tsx
 #: ../data-browser/src/components/ConnectToDeviceForm.tsx
 #: ../data-browser/src/views/getting-started/ConnectDeviceStep.tsx
 msgid "Connect"
@@ -3867,10 +3856,6 @@ msgstr "Menyinkronkan…"
 msgid "Sync now"
 msgstr "Sinkronkan sekarang"
 
-#: ../data-browser/src/components/ConnectServerDialog.tsx
-msgid "Embedded (this device)"
-msgstr "Tersemat (perangkat ini)"
-
 #: ../data-browser/src/components/Settings/SyncSettings.tsx
 msgid "Node ID"
 msgstr "ID node"
@@ -3899,14 +3884,6 @@ msgstr "Menghubungkan…"
 #: ../data-browser/src/views/getting-started/ConnectDeviceStep.tsx
 msgid "Your data is on another device"
 msgstr "Data Anda ada di perangkat lain"
-
-#: ../data-browser/src/components/ConnectServerDialog.tsx
-msgid "A server keeps your workspaces online and backed up, and lets you share them with other people."
-msgstr "Server menjaga ruang kerja Anda tetap online dan dicadangkan, serta memungkinkan Anda membagikannya dengan orang lain."
-
-#: ../data-browser/src/components/ConnectServerDialog.tsx
-msgid "Switch to"
-msgstr "Beralih ke"
 
 #: ../data-browser/src/views/getting-started/ConnectDeviceStep.tsx
 msgid "Skip for now"
@@ -4142,7 +4119,6 @@ msgstr "ID node disalin"
 msgid "Copy {0}"
 msgstr "Salin {0}"
 
-#: ../data-browser/src/components/ConnectServerDialog.tsx
 #: ../data-browser/src/components/SaveWork/SaveWorkDialog.tsx
 #: ../data-browser/src/components/Settings/SyncSettings.tsx
 #: ../data-browser/src/components/SyncProblemBanner.tsx
@@ -10667,12 +10643,7 @@ msgstr "Kode pemulihan adalah kunci cadangan saat kunci sandi tidak tersedia. An
 msgid "You can get back in with:{0} {1}"
 msgstr "Anda dapat masuk kembali dengan:{0} {1}"
 
-#: ../data-browser/src/components/ConnectServerDialog.tsx
-msgid "Add a server"
-msgstr "Tambahkan server"
-
 #: ../data-browser/src/components/ConnectDevice.tsx
-#: ../data-browser/src/components/ConnectServerDialog.tsx
 msgid "How to run your own server"
 msgstr "Cara menjalankan server sendiri"
 
