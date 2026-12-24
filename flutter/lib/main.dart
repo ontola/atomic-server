@@ -37,6 +37,7 @@ import 'atomic/atomic_client.dart';
 import 'atomic/background_sync.dart';
 import 'atomic/device_data.dart';
 import 'atomic/get_started.dart';
+import 'atomic/network_meter.dart';
 import 'atomic/peer_sync_host.dart';
 import 'atomic/session.dart';
 import 'atomic/startup_timings.dart';
@@ -167,7 +168,6 @@ class _AtomicAppState extends State<AtomicApp> with WidgetsBindingObserver {
 
   /// Android says when the network changed (MainActivity): look for the
   /// other devices again at once instead of at the next backoff step.
-  static const _networkChannel = MethodChannel('app.atomicdata.app/network');
   bool _backgroundSyncRunning = false;
   final _toasts = ToastController();
   int _syncFailures = 0;
@@ -210,10 +210,10 @@ class _AtomicAppState extends State<AtomicApp> with WidgetsBindingObserver {
     }, onError: (Object e) => debugPrint('Reading the notice time failed: $e'));
     _linkChannel.setMethodCallHandler(_handleLinkCall);
     _handleInitialLink();
-    _networkChannel.setMethodCallHandler((call) async {
+    networkChannel.setMethodCallHandler((call) async {
       if (call.method != 'changed') return;
       AtomicClient.peerSearchAgain();
-      VaultBackupHost.instance.networkChanged();
+      unawaited(VaultBackupHost.instance.networkChanged());
     });
     // A cold start resumes in the sign-in screen (`_tryAutoLogin`); this one
     // is for coming back from the background.

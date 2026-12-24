@@ -32,6 +32,7 @@ import '../assistant/atomic_assistant_api.dart';
 import '../atomic/account_store.dart';
 import '../atomic/background_sync.dart';
 import '../atomic/device_data.dart';
+import '../atomic/network_meter.dart';
 import '../atomic/session.dart';
 import '../atomic/settings_backend.dart';
 import '../atomic/vault_backup_host.dart';
@@ -723,7 +724,16 @@ class _AccountSectionState extends State<_AccountSection> {
                   title: 'Cloud Vault',
                   subtitle: line,
                 )
-              : VaultBackupRows(backup: backup, drive: drive, otherwise: line);
+              : VaultBackupRows(
+                  backup: backup,
+                  drive: drive,
+                  otherwise: line,
+                  filesOnlyOnWifi: networkCanBeMetered
+                      ? VaultBackupHost.instance.filesOnlyOnWifi
+                      : null,
+                  onFilesOnlyOnWifi:
+                      VaultBackupHost.instance.setFilesOnlyOnWifi,
+                );
         },
       ),
       shared.SyncRow(

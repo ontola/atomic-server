@@ -7,6 +7,9 @@
 * `VaultBackupRows`: the state of that backup for one drive, a switch and "Back
   up now". `VaultBackup.forHandle` for an app without an `AtomicNode`, and
   `VaultBackup.tryAgain` for when the network is back.
+* `VaultBackup(startOnlyWhenAsked:)` uses the vaults the account has and starts
+  a new one only after `setEnabled(drive, true)`; `maySendFiles` holds back the
+  contents of files (`VaultBackupStatus.filesWaiting`).
 * Renamed from `atomic_store_flutter` to `atomic_sync_flutter` and published on
   pub.dev (`flutter pub add atomic_sync_flutter atomic_sync`). Change
   `package:atomic_store_flutter/atomic_store_flutter.dart` to

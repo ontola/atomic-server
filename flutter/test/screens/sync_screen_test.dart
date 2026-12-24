@@ -15,6 +15,7 @@ import 'package:atomic_chat/atomic_chat.dart'
         ShellLayout,
         ShellScope;
 import 'package:atomic_app/atomic/account_store.dart';
+import 'package:atomic_app/atomic/vault_backup_host.dart';
 import 'package:atomic_app/screens/sync_screen.dart';
 import 'package:atomic_app/theme.dart';
 import 'package:flutter/foundation.dart'
@@ -549,6 +550,19 @@ void main() {
         matching: find.byType(Switch)));
     await tester.pumpAndSettle();
     expect(backup.asked, ['now', ('did:ad:a', false)]);
+
+    // The tests run as Android, which has mobile data.
+    final setting = VaultBackupHost.instance.filesOnlyOnWifi;
+    expect(setting.value, isTrue);
+    await tester.ensureVisible(find.text('Send files only on wifi'));
+    await tester.tap(find.text('Send files only on wifi'));
+    await tester.pumpAndSettle();
+    expect(setting.value, isFalse);
+    expect(
+        (await SharedPreferences.getInstance())
+            .getBool(vaultFilesOnlyOnWifiKey),
+        isFalse);
+    await VaultBackupHost.instance.setFilesOnlyOnWifi(true);
 
     // Signed out.
     running.value = null;

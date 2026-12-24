@@ -85,7 +85,7 @@ It builds the arm64 release APK (cargokit builds the Rust library with `--releas
 
 ### Cloud Vault
 
-With a linked account the app backs the person's own drives up to Cloud Vault and gets the changes of their other devices from it: every minute while it is open, on resume, and after edits. `lib/atomic/vault_backup_host.dart` runs one `VaultBackup` (see the [package README](../packages/atomic_sync_flutter/README.md)) for whoever is signed in. The background sync task does not. Not in the web build.
+With a linked account the app takes part in the Cloud Vault backups that the account has of the person's own drives: it sends changes and gets those of their other devices, every minute while it is open, on resume, and after edits. A drive without a backup is off until the person switches it on on the User page, because they may have declined it on another device. The contents of files go only over a network that is not metered, unless **Send files only on wifi** is off; `lib/atomic/network_meter.dart` asks Android or iOS, a phone that does not say counts as metered and a computer never does. `lib/atomic/vault_backup_host.dart` runs one `VaultBackup` (see the [package README](../packages/atomic_sync_flutter/README.md)) for whoever is signed in. The background sync task does not. Not in the web build.
 
 ### Sync / Pairing
 

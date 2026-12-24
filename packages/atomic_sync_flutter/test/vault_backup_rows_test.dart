@@ -77,7 +77,9 @@ void main() {
       'now',
       ('atomic:mine?drive=https://node.example', false),
     ]);
-    backup.say(of(VaultBackupState.off));
+    backup.say(const VaultBackupStatus(VaultBackupState.off, drives: {
+      drive: VaultBackupStatus(VaultBackupState.off, inVault: true),
+    }));
     await tester.pump();
     await tester.pump();
     expect(find.text('Off on this device'), findsOneWidget);
@@ -85,6 +87,43 @@ void main() {
     await tester.tap(find.byType(Switch));
     await tester.pump();
     expect(backup.asked.last, ('atomic:mine?drive=https://node.example', true));
+  });
+
+  testWidgets('a drive without a backup is off, with a switch', (tester) async {
+    final backup = FakeBackup(of(VaultBackupState.off));
+    await show(tester, backup);
+    expect(find.text('Off'), findsOneWidget);
+    expect(tester.widget<Switch>(find.byType(Switch)).value, isFalse);
+    expect(find.text('Back up now'), findsNothing);
+  });
+
+  testWidgets('files that wait for wifi, and the setting', (tester) async {
+    final at = DateTime.now().subtract(const Duration(minutes: 5));
+    final only = ValueNotifier(true);
+    addTearDown(only.dispose);
+    await tester.pumpWidget(MaterialApp(
+      home: Scaffold(
+        body: VaultBackupRows(
+          backup: FakeBackup(VaultBackupStatus(
+            VaultBackupState.backedUp,
+            drives: {
+              drive: VaultBackupStatus(VaultBackupState.backedUp,
+                  at: at, filesWaiting: 3),
+            },
+          )),
+          drive: drive,
+          otherwise: '',
+          filesOnlyOnWifi: only,
+          onFilesOnlyOnWifi: (on) => only.value = on,
+        ),
+      ),
+    ));
+    expect(find.text('Backed up: 5m ago\nFiles waiting for wifi: 3'),
+        findsOneWidget);
+    await tester.tap(find.text('Send files only on wifi'));
+    await tester.pump();
+    expect(only.value, isFalse);
+    expect(tester.widget<Switch>(find.byType(Switch).last).value, isFalse);
   });
 
   testWidgets('a drive that is not ours to back up has no switch',

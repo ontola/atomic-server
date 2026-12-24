@@ -2,13 +2,16 @@ import 'dart:async';
 import 'dart:convert';
 
 import 'package:atomic_app/atomic/account_store.dart';
+import 'package:atomic_app/atomic/network_meter.dart';
 import 'package:atomic_app/atomic/vault_backup_host.dart';
 import 'package:atomic_sync_flutter/atomic_sync_flutter.dart';
 import 'package:atomic_sync_flutter/bridge/api/vault.dart';
 import 'package:atomic_sync_ui/atomic_sync_ui.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 /// A store with an agent and nothing to back up.
 class _Node extends Fake implements VaultNode {
@@ -35,8 +38,13 @@ class _Backup extends VaultBackup {
               ..restoreSession(session),
           ),
         );
-  var starts = 0;
+  var starts = 0, again = 0;
   var closed = false;
+  VaultBackupStatus? says;
+  @override
+  VaultBackupStatus get status => says ?? super.status;
+  @override
+  void tryAgain() => again++;
   @override
   void start() {
     starts++;
@@ -59,6 +67,8 @@ void main() {
   late List<String> calls;
   late String? agent;
   late VaultBackupHost host;
+  late bool metered;
+  late Future<bool> Function() maySendFiles;
   var ended = <String>{};
   Future<bool> Function() renew = () async => false;
 
@@ -67,6 +77,8 @@ void main() {
 
   setUp(() {
     AccountStore.store = MemoryAccountSessionStore();
+    SharedPreferences.setMockInitialValues({});
+    metered = true;
     opened = [];
     calls = [];
     ended = {};
@@ -87,7 +99,9 @@ void main() {
       supported: true,
       agent: () async =>
           agent == null ? null : (subject: agent!, secret: 'secret of $agent'),
-      open: (secret) async {
+      isMetered: () async => metered,
+      open: (secret, may) async {
+        maySendFiles = may;
         final backup =
             _Backup(secret.replaceFirst('secret of ', ''), portal);
         opened.add(backup);
@@ -171,6 +185,71 @@ void main() {
     await settle();
     expect(asked, 1);
     expect(host.service.value!.status.state, VaultBackupState.off);
+  });
+
+  test('files go on wifi only, until the person changes that', () async {
+    host.start();
+    await settle();
+    final backup = opened.single
+      ..says = const VaultBackupStatus(VaultBackupState.backedUp,
+          filesWaiting: 2);
+    expect(host.filesOnlyOnWifi.value, isTrue);
+    expect(await maySendFiles(), isFalse);
+    await host.networkChanged();
+    expect(backup.again, 0);
+    metered = false;
+    await host.networkChanged();
+    expect((backup.again, await maySendFiles()), (1, true));
+
+    metered = true;
+    await host.setFilesOnlyOnWifi(false);
+    expect((backup.again, await maySendFiles()), (2, true));
+
+    // After a restart.
+    final next = VaultBackupHost(
+      delay: Duration.zero,
+      supported: true,
+      agent: () async => (subject: agent!, secret: ''),
+      isMetered: () async => true,
+      open: (_, may) async {
+        maySendFiles = may;
+        return backup;
+      },
+    )..start();
+    addTearDown(next.stop);
+    await settle();
+    expect(next.filesOnlyOnWifi.value, isFalse);
+    expect(await maySendFiles(), isTrue);
+  });
+
+  test('a phone that does not say is metered, a computer is not', () async {
+    final messenger =
+        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+    addTearDown(() {
+      debugDefaultTargetPlatformOverride = null;
+      messenger.setMockMethodCallHandler(networkChannel, null);
+    });
+    for (final (platform, answer, expected) in [
+      (TargetPlatform.android, null, true),
+      (TargetPlatform.android, false, false),
+      (TargetPlatform.iOS, true, true),
+      (TargetPlatform.linux, true, false),
+    ]) {
+      debugDefaultTargetPlatformOverride = platform;
+      messenger.setMockMethodCallHandler(networkChannel, (call) async {
+        expect(call.method, 'isMetered');
+        return answer;
+      });
+      expect(await networkIsMetered(), expected, reason: '$platform $answer');
+    }
+    debugDefaultTargetPlatformOverride = TargetPlatform.iOS;
+    messenger.setMockMethodCallHandler(networkChannel, null);
+    expect(await networkIsMetered(), isTrue);
+  });
+
+  test('requests are kept', () async {
+    await const VaultRequestPrefs().write({'a', 'b'});
+    expect(await const VaultRequestPrefs().read(), {'a', 'b'});
   });
 
   test('the web build has no service', () async {

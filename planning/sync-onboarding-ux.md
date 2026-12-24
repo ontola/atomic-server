@@ -373,8 +373,9 @@ Developer.
   synced elsewhere are lost, and that the workspace is not touched. Compress and
   Discard cannot free another device's history, because a snapshot only covers
   the devices its author imported; the device rows are the way to remove it.
-  The Flutter app backs up and catches up by itself (`vault_backup_host.dart`,
-  `VaultBackupRows`) but has no storage view yet, so it
+  The Flutter app keeps the backups the account has going, and starts one only
+  when its switch is turned on; files wait for wifi (`vault_backup_host.dart`,
+  `VaultBackupRows`). It has no storage view yet, so it
   has no twin for this dialog. Cloud Server, once on, shows
   `CloudServerDetails`: the usage meter with "(see where space goes)", a line
   "N resources · Synced <ago>", and the drive's web address

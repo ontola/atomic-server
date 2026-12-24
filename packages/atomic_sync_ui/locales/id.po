@@ -478,12 +478,24 @@ msgid "Back up now"
 msgstr "Cadangkan sekarang"
 
 #: ../../atomic_sync_flutter/lib/src/vault_backup_rows.dart
+msgid "Send files only on wifi"
+msgstr "Kirim file hanya lewat Wi-Fi"
+
+#: ../../atomic_sync_flutter/lib/src/vault_backup_rows.dart
+msgid "Other changes also use mobile data."
+msgstr "Perubahan lain juga memakai data seluler."
+
+#: ../../atomic_sync_flutter/lib/src/vault_backup_rows.dart
 msgid "Last backup: {ago}"
 msgstr "Cadangan terakhir: {ago}"
 
 #: ../../atomic_sync_flutter/lib/src/vault_backup_rows.dart
 msgid "Switched off on another device"
 msgstr "Dinonaktifkan di perangkat lain"
+
+#: ../../atomic_sync_flutter/lib/src/vault_backup_rows.dart
+msgid "Off"
+msgstr "Nonaktif"
 
 #: ../../atomic_sync_flutter/lib/src/vault_backup_rows.dart
 msgid "Paused: sign in to your account again"
@@ -512,6 +524,10 @@ msgstr "Dicadangkan: {ago}"
 #: ../../atomic_sync_flutter/lib/src/vault_backup_rows.dart
 msgid "Changes from another device are missing: {reason}"
 msgstr "Perubahan dari perangkat lain belum ada: {reason}"
+
+#: ../../atomic_sync_flutter/lib/src/vault_backup_rows.dart
+msgid "Files waiting for wifi: {n}"
+msgstr "File menunggu Wi-Fi: {n}"
 
 #: ../../atomic_sync_flutter/lib/src/vault_backup_rows.dart
 msgid "Files too large to back up: {n}"

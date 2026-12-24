@@ -478,12 +478,24 @@ msgid "Back up now"
 msgstr "Nu een back-up maken"
 
 #: ../../atomic_sync_flutter/lib/src/vault_backup_rows.dart
+msgid "Send files only on wifi"
+msgstr "Bestanden alleen via wifi versturen"
+
+#: ../../atomic_sync_flutter/lib/src/vault_backup_rows.dart
+msgid "Other changes also use mobile data."
+msgstr "Andere wijzigingen gaan ook via mobiele data."
+
+#: ../../atomic_sync_flutter/lib/src/vault_backup_rows.dart
 msgid "Last backup: {ago}"
 msgstr "Laatste back-up: {ago}"
 
 #: ../../atomic_sync_flutter/lib/src/vault_backup_rows.dart
 msgid "Switched off on another device"
 msgstr "Uitgezet op een ander apparaat"
+
+#: ../../atomic_sync_flutter/lib/src/vault_backup_rows.dart
+msgid "Off"
+msgstr "Uit"
 
 #: ../../atomic_sync_flutter/lib/src/vault_backup_rows.dart
 msgid "Paused: sign in to your account again"
@@ -512,6 +524,10 @@ msgstr "Back-up gemaakt: {ago}"
 #: ../../atomic_sync_flutter/lib/src/vault_backup_rows.dart
 msgid "Changes from another device are missing: {reason}"
 msgstr "Wijzigingen van een ander apparaat ontbreken: {reason}"
+
+#: ../../atomic_sync_flutter/lib/src/vault_backup_rows.dart
+msgid "Files waiting for wifi: {n}"
+msgstr "Bestanden die op wifi wachten: {n}"
 
 #: ../../atomic_sync_flutter/lib/src/vault_backup_rows.dart
 msgid "Files too large to back up: {n}"

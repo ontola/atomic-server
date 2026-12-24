@@ -143,8 +143,12 @@ const Map<String, Map<String, String>> kTranslations = {
     'Back up this drive from this device':
         'Back-up van deze drive maken vanaf dit apparaat',
     'Back up now': 'Nu een back-up maken',
+    'Send files only on wifi': 'Bestanden alleen via wifi versturen',
+    'Other changes also use mobile data.':
+        'Andere wijzigingen gaan ook via mobiele data.',
     'Last backup: {ago}': 'Laatste back-up: {ago}',
     'Switched off on another device': 'Uitgezet op een ander apparaat',
+    'Off': 'Uit',
     'Paused: sign in to your account again':
         'Gepauzeerd: log opnieuw in op je account',
     'Off: the linked account belongs to someone else':
@@ -155,6 +159,7 @@ const Map<String, Map<String, String>> kTranslations = {
     'Backed up: {ago}': 'Back-up gemaakt: {ago}',
     'Changes from another device are missing: {reason}':
         'Wijzigingen van een ander apparaat ontbreken: {reason}',
+    'Files waiting for wifi: {n}': 'Bestanden die op wifi wachten: {n}',
     'Files too large to back up: {n}':
         'Bestanden te groot voor de back-up: {n}',
     'Your backup is full': 'Je back-up is vol',
@@ -498,8 +503,12 @@ const Map<String, Map<String, String>> kTranslations = {
     'Back up this drive from this device':
         'Dieses Drive von diesem Gerät aus sichern',
     'Back up now': 'Jetzt sichern',
+    'Send files only on wifi': 'Dateien nur über WLAN senden',
+    'Other changes also use mobile data.':
+        'Andere Änderungen nutzen auch mobile Daten.',
     'Last backup: {ago}': 'Letztes Backup: {ago}',
     'Switched off on another device': 'Auf einem anderen Gerät ausgeschaltet',
+    'Off': 'Aus',
     'Paused: sign in to your account again':
         'Pausiert: melde dich erneut bei deinem Konto an',
     'Off: the linked account belongs to someone else':
@@ -510,6 +519,7 @@ const Map<String, Map<String, String>> kTranslations = {
     'Backed up: {ago}': 'Gesichert: {ago}',
     'Changes from another device are missing: {reason}':
         'Änderungen eines anderen Geräts fehlen: {reason}',
+    'Files waiting for wifi: {n}': 'Dateien, die auf WLAN warten: {n}',
     'Files too large to back up: {n}': 'Dateien zu groß für das Backup: {n}',
     'Your backup is full': 'Dein Backup ist voll',
     'This drive is too large for Cloud Vault':
@@ -666,8 +676,12 @@ const Map<String, Map<String, String>> kTranslations = {
     'Back up this drive from this device':
         'Sauvegarder ce drive depuis cet appareil',
     'Back up now': 'Sauvegarder maintenant',
+    'Send files only on wifi': 'Envoyer les fichiers uniquement en Wi-Fi',
+    'Other changes also use mobile data.':
+        'Les autres modifications utilisent aussi les données mobiles.',
     'Last backup: {ago}': 'Dernière sauvegarde : {ago}',
     'Switched off on another device': 'Désactivé sur un autre appareil',
+    'Off': 'Désactivé',
     'Paused: sign in to your account again':
         'En pause : reconnectez-vous à votre compte',
     'Off: the linked account belongs to someone else':
@@ -678,6 +692,7 @@ const Map<String, Map<String, String>> kTranslations = {
     'Backed up: {ago}': 'Sauvegardé : {ago}',
     'Changes from another device are missing: {reason}':
         'Il manque des modifications d\'un autre appareil : {reason}',
+    'Files waiting for wifi: {n}': 'Fichiers en attente du Wi-Fi : {n}',
     'Files too large to back up: {n}':
         'Fichiers trop volumineux pour la sauvegarde : {n}',
     'Your backup is full': 'Votre sauvegarde est pleine',
@@ -833,8 +848,12 @@ const Map<String, Map<String, String>> kTranslations = {
     'Back up this drive from this device':
         'Hacer copia de seguridad de este drive desde este dispositivo',
     'Back up now': 'Hacer copia de seguridad ahora',
+    'Send files only on wifi': 'Enviar archivos solo por wifi',
+    'Other changes also use mobile data.':
+        'Los demás cambios también usan datos móviles.',
     'Last backup: {ago}': 'Última copia de seguridad: {ago}',
     'Switched off on another device': 'Desactivado en otro dispositivo',
+    'Off': 'Apagado',
     'Paused: sign in to your account again':
         'En pausa: vuelve a iniciar sesión en tu cuenta',
     'Off: the linked account belongs to someone else':
@@ -845,6 +864,7 @@ const Map<String, Map<String, String>> kTranslations = {
     'Backed up: {ago}': 'Copia de seguridad hecha: {ago}',
     'Changes from another device are missing: {reason}':
         'Faltan cambios de otro dispositivo: {reason}',
+    'Files waiting for wifi: {n}': 'Archivos en espera de wifi: {n}',
     'Files too large to back up: {n}':
         'Archivos demasiado grandes para la copia de seguridad: {n}',
     'Your backup is full': 'Tu copia de seguridad está llena',
@@ -1002,8 +1022,12 @@ const Map<String, Map<String, String>> kTranslations = {
     'Back up this drive from this device':
         'Cadangkan drive ini dari perangkat ini',
     'Back up now': 'Cadangkan sekarang',
+    'Send files only on wifi': 'Kirim file hanya lewat Wi-Fi',
+    'Other changes also use mobile data.':
+        'Perubahan lain juga memakai data seluler.',
     'Last backup: {ago}': 'Cadangan terakhir: {ago}',
     'Switched off on another device': 'Dinonaktifkan di perangkat lain',
+    'Off': 'Nonaktif',
     'Paused: sign in to your account again': 'Dijeda: masuk lagi ke akun Anda',
     'Off: the linked account belongs to someone else':
         'Nonaktif: akun yang ditautkan milik orang lain',
@@ -1013,6 +1037,7 @@ const Map<String, Map<String, String>> kTranslations = {
     'Backed up: {ago}': 'Dicadangkan: {ago}',
     'Changes from another device are missing: {reason}':
         'Perubahan dari perangkat lain belum ada: {reason}',
+    'Files waiting for wifi: {n}': 'File menunggu Wi-Fi: {n}',
     'Files too large to back up: {n}':
         'File terlalu besar untuk dicadangkan: {n}',
     'Your backup is full': 'Cadangan Anda penuh',

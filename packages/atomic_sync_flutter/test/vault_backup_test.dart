@@ -420,6 +420,14 @@ class FakeVaultNode implements VaultNode {
   Future<bool> nextChange(Duration timeout) => _change.future;
 }
 
+class MemoryRequests implements VaultRequests {
+  Set<String> kept = {};
+  @override
+  Future<Set<String>> read() async => kept;
+  @override
+  Future<void> write(Set<String> drives) async => kept = drives;
+}
+
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   late FakePortal portal;
@@ -433,11 +441,17 @@ void main() {
     exit: Duration(milliseconds: 100),
   );
 
-  VaultBackup service([VaultBackupTiming timing = timing]) {
+  VaultBackup service([
+    VaultBackupTiming timing = timing,
+    VaultRequests? requests,
+    Future<bool> Function()? maySendFiles,
+  ]) {
     final backup = VaultBackup(
       node: node,
       session: session,
       timing: timing,
+      startOnlyWhenAsked: requests,
+      maySendFiles: maySendFiles,
       client: (saved) => AtomicVaultClient(
         AtomicAccountClient('https://portal.example', client: portal.client)
           ..restoreSession(saved),
@@ -959,6 +973,199 @@ void main() {
       expect(node.imported, contains('vault/$pseudonym/check/1'));
     },
   );
+
+  group('only backups that are on already', () {
+    late MemoryRequests requests;
+    setUp(() => requests = MemoryRequests());
+    VaultBackup joining([VaultBackupTiming t = timing]) => service(t, requests);
+    Iterable<String> starting() => portal.calls
+        .where((c) => c.contains('enroll') && c.startsWith('POST'))
+        .followedBy(portal.calls.where((c) => c.contains('eligibility')));
+
+    test('a vault of the account is used without asking', () async {
+      portal.enroll(home);
+      expect((await joining().backUpNow()).state, VaultBackupState.backedUp);
+      expect(portal.stored, isNotEmpty);
+      expect(starting(), isEmpty);
+      expect(node.choices[home], VaultChoice.enabled);
+    });
+
+    test('without one it is off, and that is no failure', () async {
+      final backup = joining(
+        const VaultBackupTiming(
+          idle: Duration(milliseconds: 10),
+          interval: Duration(milliseconds: 50),
+        ),
+      )..start();
+      final seen = <VaultBackupState>{};
+      backup.watch.listen((s) => seen.add(s.state));
+      await Future<void>.delayed(const Duration(milliseconds: 180));
+      node.edit('more');
+      await Future<void>.delayed(const Duration(milliseconds: 60));
+      final off = backup.status.drives[home]!;
+      expect((off.state, off.message, off.inVault),
+          (VaultBackupState.off, null, false));
+      expect(seen, {VaultBackupState.waiting, VaultBackupState.off});
+      expect(portal.calls.where((c) => !c.startsWith('GET')), isEmpty);
+
+      // Nor is it one without a connection.
+      portal.broken['/api/'] = () => http.Response('', 502);
+      await backup.backUpNow();
+      expect(backup.status.state, VaultBackupState.off);
+      expect(backup.status.drives[home]!.state, VaultBackupState.off);
+      portal.broken.clear();
+
+      // Another device starts one: from then on this one takes part.
+      portal.enroll(home);
+      await backup.watch
+          .firstWhere((s) => s.state == VaultBackupState.backedUp)
+          .timeout(const Duration(seconds: 3));
+      expect(starting(), isEmpty);
+    });
+
+    test('a drive that is off does not hide the state of the others', () async {
+      node.drives.add(const OwnVaultDrive(
+        subject: 'did:ad:other',
+        name: 'Other',
+        choice: VaultChoice.undecided,
+      ));
+      portal.enroll(home);
+      final status = await joining().backUpNow();
+      expect(status.state, VaultBackupState.backedUp);
+      expect(status.drives['did:ad:other']!.state, VaultBackupState.off);
+    });
+
+    test('an account that names nobody has it off too, until asked', () async {
+      portal.recoveryAgent = null;
+      final backup = joining();
+      await backup.backUpNow();
+      await backup.flush();
+      expect(backup.status.state, VaultBackupState.off);
+      expect(backup.status.drives.keys, [home]);
+      await backup.setEnabled(home, true);
+      expect(backup.status.state, VaultBackupState.otherIdentity);
+      expect(starting(), isEmpty);
+    });
+
+    test('switched off here or ended in the account, it stays off', () async {
+      portal.enroll(home);
+      final backup = joining();
+      await backup.setEnabled(home, false);
+      expect(backup.status.drives[home]!.inVault, isTrue);
+      expect((await joining().backUpNow()).state, VaultBackupState.off);
+
+      node.choices.clear();
+      portal.enroll(home, status: 'disabled');
+      final again = joining();
+      expect((await again.backUpNow()).state, VaultBackupState.off);
+      expect(starting(), isEmpty);
+      expect(portal.stored, isEmpty);
+      await again.setEnabled(home, true);
+      expect(again.status.state, VaultBackupState.backedUp);
+      expect(starting(), hasLength(2));
+    });
+
+    test('the switch counts without a connection, also after a restart',
+        () async {
+      final backup = joining();
+      await backup.backUpNow();
+      portal.broken['/api/'] = () => http.Response('', 502);
+      await backup.setEnabled(home, true);
+      expect(backup.status.drives[home]!.state, VaultBackupState.failed);
+      expect(portal.enrollments, isEmpty);
+      await backup.dispose();
+
+      portal.broken.clear();
+      expect((await joining().backUpNow()).state, VaultBackupState.backedUp);
+      expect(portal.enrollments.keys, [home]);
+      expect(requests.kept, isEmpty);
+
+      // Answered once: what the account does with it later is not undone.
+      portal.enrollments.clear();
+      final ended = await joining().backUpNow();
+      expect(ended.state, VaultBackupState.off);
+      expect(ended.message, contains('elsewhere'));
+      expect(portal.enrollments, isEmpty);
+    });
+
+    test('switching off again takes the request back', () async {
+      portal.broken['/api/'] = () => http.Response('', 502);
+      final backup = joining();
+      await backup.setEnabled(home, true);
+      expect(requests.kept, isNotEmpty);
+      await backup.setEnabled(home, false);
+      portal.broken.clear();
+      expect((await joining().backUpNow()).state, VaultBackupState.off);
+      expect(starting(), isEmpty);
+    });
+  });
+
+  group('files wait for a network that may carry them', () {
+    late bool wifi;
+    setUp(() {
+      wifi = false;
+      node.files.addAll({
+        'a': ['one', 'two'],
+        'b': ['three'],
+      });
+    });
+    VaultBackup waiting([VaultBackupTiming t = timing]) =>
+        service(t, null, () async => wifi);
+    int blobs() =>
+        portal.stored.keys.where((k) => k.contains('/blobs/')).length;
+    int reservations() =>
+        portal.calls.where((c) => c.contains('upload-urls')).length;
+
+    test('the rest goes, and it says how many wait', () async {
+      final backup = waiting();
+      final status = await backup.backUpNow();
+      expect((status.state, status.filesWaiting, status.pending),
+          (VaultBackupState.backedUp, 2, false));
+      expect(status.at, isNotNull);
+      expect(status.drives[home]!.filesWaiting, 2);
+      expect(node.commits, 1);
+      expect((blobs(), reservations()), (0, 1));
+      expect(await backup.flush(), isTrue);
+
+      wifi = true;
+      backup.start();
+      backup.tryAgain();
+      await backup.watch
+          .firstWhere((s) =>
+              s.state == VaultBackupState.backedUp && s.filesWaiting == 0)
+          .timeout(const Duration(seconds: 3));
+      expect(blobs(), 3);
+
+      // What is in the vault does not wait, also after a restart.
+      wifi = false;
+      expect((await waiting().backUpNow()).filesWaiting, 0);
+    });
+
+    test('it stops between two pieces when the network changes', () async {
+      wifi = true;
+      var puts = 0;
+      portal.before = (call) async {
+        // The history, then the first piece.
+        if (call.startsWith('PUT /id') && ++puts == 2) wifi = false;
+      };
+      final backup = waiting();
+      final status = await backup.backUpNow();
+      expect((status.state, status.message, status.filesWaiting),
+          (VaultBackupState.backedUp, null, 2));
+      expect(blobs(), 1);
+      portal.before = null;
+      wifi = true;
+      expect((await backup.backUpNow()).filesWaiting, 0);
+      expect(blobs(), 3);
+    });
+
+    test('an answer that fails is a no', () async {
+      final status =
+          await service(timing, null, () => throw StateError('?')).backUpNow();
+      expect(
+          (status.state, status.filesWaiting), (VaultBackupState.backedUp, 2));
+    });
+  });
 
   group('restore', () {
     setUp(() {

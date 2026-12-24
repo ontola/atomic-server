@@ -1,4 +1,5 @@
 import 'package:atomic_sync_ui/atomic_sync_ui.dart';
+import 'package:flutter/foundation.dart' show ValueListenable;
 import 'package:flutter/material.dart';
 
 import 'vault_backup.dart';
@@ -7,18 +8,24 @@ import 'vault_backup.dart';
 /// a switch for this device, and "Back up now".
 ///
 /// A drive the service does not look after (somebody else's, or one a server
-/// keeps) has no switch; its row says [otherwise].
+/// keeps) has no switch; its row says [otherwise]. With [filesOnlyOnWifi] there
+/// is a switch for that setting too, which is the app's to keep and to apply
+/// ([VaultBackup.maySendFiles]).
 class VaultBackupRows extends StatefulWidget {
   const VaultBackupRows({
     super.key,
     required this.backup,
     required this.drive,
     required this.otherwise,
+    this.filesOnlyOnWifi,
+    this.onFilesOnlyOnWifi,
   });
 
   final VaultBackup backup;
   final String drive;
   final String otherwise;
+  final ValueListenable<bool>? filesOnlyOnWifi;
+  final ValueChanged<bool>? onFilesOnlyOnWifi;
 
   @override
   State<VaultBackupRows> createState() => _VaultBackupRowsState();
@@ -96,6 +103,21 @@ class _VaultBackupRowsState extends State<VaultBackupRows> {
                 trailing: busy ? const SyncSpinner() : null,
                 onTap: busy ? null : widget.backup.backUpNow,
               ),
+            if (widget.filesOnlyOnWifi case final setting? when !settled && on)
+              ValueListenableBuilder<bool>(
+                valueListenable: setting,
+                builder: (context, only, _) {
+                  final set = widget.onFilesOnlyOnWifi;
+                  return SyncRow(
+                    key: const Key('vault-files-on-wifi'),
+                    icon: Icons.wifi,
+                    title: t('Send files only on wifi'),
+                    subtitle: t('Other changes also use mobile data.'),
+                    trailing: Switch(value: only, onChanged: set),
+                    onTap: set == null ? null : () => set(!only),
+                  );
+                },
+              ),
           ]);
         },
       );
@@ -111,9 +133,11 @@ List<String> vaultBackupLines(VaultBackupStatus status, Translate t) {
   final why = status.message;
   return switch (status.state) {
     VaultBackupState.off => [
-        why == null
-            ? t('Off on this device')
-            : t('Switched off on another device'),
+        why != null
+            ? t('Switched off on another device')
+            : status.inVault
+                ? t('Off on this device')
+                : t('Off'),
       ],
     VaultBackupState.signedOut => [
         t('Paused: sign in to your account again'),
@@ -129,6 +153,8 @@ List<String> vaultBackupLines(VaultBackupStatus status, Translate t) {
         if (why != null)
           t('Changes from another device are missing: {reason}',
               {'reason': why}),
+        if (status.filesWaiting > 0)
+          t('Files waiting for wifi: {n}', {'n': status.filesWaiting}),
         if (status.filesTooLarge > 0)
           t('Files too large to back up: {n}', {'n': status.filesTooLarge}),
       ],

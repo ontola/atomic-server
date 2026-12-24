@@ -59,6 +59,7 @@ export 'src/vault_backup.dart'
         VaultBackupStatus,
         VaultBackupTiming,
         VaultNode,
+        VaultRequests,
         VaultRestorable,
         VaultRestored;
 export 'src/vault_backup_rows.dart' show VaultBackupRows, vaultBackupLines;

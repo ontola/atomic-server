@@ -34,6 +34,21 @@ Cloud Vault as the web app does, and can restore them. Format and crypto are
 - **"Off" is remembered here.** The portal lists neither a drive never backed up
   nor one switched off, and enrolling turns it on again. A drive this device
   backed up that is gone from the list stays off until the person asks.
+- **The Atomic app only joins.** Someone can have declined the backup of a drive
+  on a computer without the account knowing, so the app uses the vaults that
+  exist and starts one only when the person turns the switch on
+  (`startOnlyWhenAsked`). The private drive too. Without a vault a drive is
+  "Off": no error, no `eligibility` or `enroll` request, no retries. The request
+  is kept in the app's preferences until the enrolment succeeds, because the
+  store's choice only knows undecided, on before and off. Other apps still enrol
+  by themselves.
+- **Files wait for wifi.** In the Atomic app the contents of files go only over a
+  network that is not metered (default on, one setting per device); documents
+  and other data go over any. The package asks `maySendFiles` before every
+  piece, so a pass stops between two of them and still counts as a backup, with
+  the number of files that wait. A restore is not limited.
+- **A download has no total deadline**, only one minute without a byte: a large
+  piece on a slow line is fine, a dead connection must not hold up later passes.
 - **Proof of identity.** As the web app, plus: an account that names no identity
   but already has a vault of this one counts. That vault is the account's own
   claim: the portal does not check a signature when it is enrolled. It allows
