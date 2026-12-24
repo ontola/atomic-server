@@ -417,9 +417,8 @@ void main() {
     testWidgets(
         'notifications sit below the drive tree, unread marked and counted; a tap opens '
         'the subject and reads it', (tester) async {
-      SharedPreferences.setMockInitialValues({
-        homeHiddenKey: ['drives']
-      });
+      HomeLayout.fresh =
+          HomeLayout.fresh.setHidden(HomeSection.notifications, false);
       final now = DateTime.now().millisecondsSinceEpoch;
       final api = FakeApi(
         chatList: [
@@ -890,7 +889,7 @@ void main() {
     });
 
     testWidgets(
-        'Messages, Favorites, AI chats are panels in the order of the web sidebar, hidden if empty',
+        'Messages, Favorites, AI chats are panels in the order of the web sidebar, also when empty',
         (tester) async {
       tester.view.physicalSize = const Size(800, 3000);
       tester.view.devicePixelRatio = 1;
@@ -903,8 +902,8 @@ void main() {
       }
 
       await pump(FakeApi());
-      expect(find.text('Favorites'), findsNothing);
-      expect(find.text('Messages'), findsNothing);
+      expect(find.text('No favorites yet'), findsOneWidget);
+      expect(find.text('No messages yet'), findsOneWidget);
 
       final api = FakeApi(
         chatList: [

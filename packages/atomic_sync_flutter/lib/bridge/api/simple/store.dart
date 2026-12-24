@@ -7,7 +7,7 @@ import '../../frb_generated.dart';
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 import 'types.dart';
 
-// These functions are ignored because they are not marked as `pub`: `catch_up_search_index`, `describe_file`, `open_native_store`, `open_shared`, `open_store_catching`
+// These functions are ignored because they are not marked as `pub`: `describe_file`, `index_pending_search`, `open_native_store`, `open_shared`, `open_store_catching`, `start_search_catch_up`
 
 /// Local-first Atomic Data SDK for Flutter.
 ///
@@ -29,8 +29,14 @@ import 'types.dart';
 /// `atomic.redb.corrupt-<ms>`, a repaired copy (or, failing that, an empty
 /// store) takes its place, and `store_recovery` tells the app so it can say
 /// so. Other errors (permissions, a full disk) are returned as they are.
-Future<void> openDb({required String path}) =>
-    RustLib.instance.api.crateApiSimpleStoreOpenDb(path: path);
+///
+/// Without `allow_compaction` this open never measures or compacts the file,
+/// however long ago that was: it takes as long as the store is big, and it can
+/// only happen here, with nothing else using the file. A start somebody waits
+/// for leaves it to a later open that nobody watches.
+Future<void> openDb({required String path, required bool allowCompaction}) =>
+    RustLib.instance.api.crateApiSimpleStoreOpenDb(
+        path: path, allowCompaction: allowCompaction);
 
 /// Set when the last `open_db` had to set a damaged store aside.
 StoreRecovery? storeRecovery() =>

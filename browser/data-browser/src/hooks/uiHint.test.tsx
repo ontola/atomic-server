@@ -11,11 +11,11 @@ import {
 } from './uiHint';
 
 it('shows a hint on its target and goes away when dismissed', () => {
-  const { result } = renderHook(() => useUiHint('ai-button'));
+  const { result } = renderHook(() => useUiHint('new-row'));
   expect(result.current.text).toBeUndefined();
 
   act(() => {
-    showUiHint('ai-button', 'Here', { force: true });
+    showUiHint('new-row', 'Here', { force: true });
   });
   expect(result.current.text).toBe('Here');
 
@@ -24,28 +24,28 @@ it('shows a hint on its target and goes away when dismissed', () => {
 });
 
 it('refuses a target that is not on screen', () => {
-  expect(showUiHint('share-button', 'Here')).toBe(false);
+  expect(showUiHint('drive-title', 'Here')).toBe(false);
   const el = document.createElement('div');
   el.getClientRects = () => [{}] as unknown as DOMRectList;
-  const unregister = registerUiHintTarget('share-button', el);
-  expect(showUiHint('share-button', 'Here')).toBe(true);
+  const unregister = registerUiHintTarget('drive-title', el);
+  expect(showUiHint('drive-title', 'Here')).toBe(true);
   unregister();
   dismissUiHint();
 });
 
 it('shows a hover hint until it leaves, but never over a sticky one', () => {
-  const { result } = renderHook(() => useUiHint('ai-button'));
+  const { result } = renderHook(() => useUiHint('new-row'));
 
   act(() => {
-    showUiHint('ai-button', 'Hover', { force: true, hover: true });
+    showUiHint('new-row', 'Hover', { force: true, hover: true });
   });
   expect(result.current.text).toBe('Hover');
   act(() => hideHoverUiHint());
   expect(result.current.text).toBeUndefined();
 
   act(() => {
-    showUiHint('ai-button', 'Click', { force: true, nudge: true });
-    showUiHint('ai-button', 'Hover', { force: true, hover: true });
+    showUiHint('new-row', 'Click', { force: true, nudge: true });
+    showUiHint('new-row', 'Hover', { force: true, hover: true });
   });
   expect(result.current.text).toBe('Click');
   expect(result.current.nudge).toBe(1);

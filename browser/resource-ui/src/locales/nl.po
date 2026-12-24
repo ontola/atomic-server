@@ -55,10 +55,6 @@ msgid "Can't reach Ollama{0}. Make sure it's running, or switch to a cloud model
 msgstr "Kan Ollama{0} niet bereiken. Zorg dat het actief is of kies een cloudmodel — je kunt ondertussen blijven typen."
 
 #: ../data-browser/src/chunks/AI/RealAIChat.tsx
-msgid "No OpenRouter API key is set. Add one or switch to a local Ollama model — you can keep typing in the meantime."
-msgstr "Er is geen OpenRouter-API-sleutel ingesteld. Voeg er een toe of kies een lokaal Ollama-model — je kunt ondertussen blijven typen."
-
-#: ../data-browser/src/chunks/AI/RealAIChat.tsx
 msgid "No AI model provider is available. Set one up to send — you can keep typing in the meantime."
 msgstr "Er is geen AI-modelprovider beschikbaar. Stel er een in om te verzenden — je kunt ondertussen blijven typen."
 
@@ -548,7 +544,6 @@ msgstr "Server controleren…"
 msgid "Not responding"
 msgstr "Reageert niet"
 
-#: ../data-browser/src/components/Share/ShareDialog.tsx
 #: src/components/datatypes/Markdown.tsx
 msgid "Read more"
 msgstr "Meer lezen "
@@ -1996,10 +1991,6 @@ msgstr "Vertegenwoordigt een rij in de tabel {0}"
 msgid "New Table"
 msgstr "Nieuwe tabel"
 
-#: ../data-browser/src/components/forms/NewForm/CustomCreateActions/CustomForms/NewTableDialog.tsx
-msgid "<0/> Use existing class"
-msgstr "<0/> Bestaande klasse gebruiken"
-
 #: ../data-browser/src/components/forms/NewForm/CustomCreateActions/CustomForms/NewCollectionDialog.tsx
 #: ../data-browser/src/components/forms/NewForm/CustomCreateActions/CustomForms/NewCollectionDialog.tsx
 msgid "New Collection"
@@ -2549,10 +2540,6 @@ msgstr "Bestandsvoorbeeld is momenteel niet beschikbaar"
 #: src/components/forms/FilePicker/SelectedFile.tsx
 msgid "Will be uploaded when resource is saved"
 msgstr "Wordt geüpload wanneer de resource wordt opgeslagen"
-
-#: src/components/forms/NewForm/SubjectField.tsx
-msgid "The identifier of the resource. DID subjects are determined by the genesis commit signature."
-msgstr "De identificatie van de resource. DID-subjects worden bepaald door de handtekening van de genesiscommit."
 
 #: src/components/forms/NewForm/SubjectField.tsx
 msgid "URL of the new resource..."
@@ -3395,14 +3382,6 @@ msgstr "Nieuw item…"
 msgid "Row"
 msgstr "Rij"
 
-#: ../data-browser/src/components/forms/NewForm/CustomCreateActions/CustomForms/NewTableDialog.tsx
-msgid "Each row is a"
-msgstr "Elke rij is een"
-
-#: ../data-browser/src/components/forms/NewForm/CustomCreateActions/CustomForms/NewTableDialog.tsx
-msgid "Names the class of the rows — e.g. every row of an Employees table is an Employee."
-msgstr "Benoemt de klasse van de rijen — bijvoorbeeld: elke rij in een tabel Medewerkers is een Medewerker."
-
 #: ../data-browser/src/components/CommentsPanel/CommentsPanelContainer.tsx
 msgid "Open a resource to see its comments."
 msgstr "Open een resource om de opmerkingen te bekijken."
@@ -3842,23 +3821,6 @@ msgstr "Bekijk en orden al je schijven."
 msgid "My drives"
 msgstr "Mijn schijven"
 
-#. 0: status.lastDriveSync.count.toLocaleString()
-#: ../data-browser/src/components/Settings/SyncSettings.tsx
-msgid "{0} resources · stored locally"
-msgstr "{0} resources · lokaal opgeslagen"
-
-#: ../data-browser/src/components/Settings/SyncSettings.tsx
-msgid "Embedded server · stored locally"
-msgstr "Ingebouwde server · lokaal opgeslagen"
-
-#: ../data-browser/src/components/Settings/SyncSettings.tsx
-msgid "Cached locally · works offline"
-msgstr "Lokaal in cache · werkt offline"
-
-#: ../data-browser/src/components/Settings/SyncSettings.tsx
-msgid "Server-only · no local cache"
-msgstr "Alleen server · geen lokale cache"
-
 #. 0: percent
 #: ../data-browser/src/components/Cloud/UsageMeter.tsx
 msgid "{0}% used"
@@ -3899,11 +3861,6 @@ msgstr "Ontwikkelaar"
 #: ../data-browser/src/views/PeerInvitePage.tsx
 msgid "Connecting…"
 msgstr "Verbinden…"
-
-#: ../data-browser/src/components/Settings/SyncSettings.tsx
-#: ../data-browser/src/components/SideBar/SideBarDrive.tsx
-msgid "Only on this device"
-msgstr "Alleen op dit apparaat"
 
 #: ../data-browser/src/views/getting-started/ConnectDeviceStep.tsx
 msgid "Your data is on another device"
@@ -4106,7 +4063,6 @@ msgid "Virtual drive"
 msgstr "Virtuele schijf"
 
 #: ../data-browser/src/components/Settings/VirtualDriveSettings.tsx
-#: ../data-browser/src/components/Vault/VaultPanel.tsx
 msgid "Turn off"
 msgstr "Uitschakelen"
 
@@ -4143,10 +4099,6 @@ msgstr "Node-ID gekopieerd"
 #: ../data-browser/src/components/Settings/SyncSettings.tsx
 msgid "Copy {0}"
 msgstr "{0} kopiëren"
-
-#: ../data-browser/src/helpers/syncPresentation.ts
-msgid "Your data lives on the device you’re connected to."
-msgstr "Je gegevens staan op het apparaat waarmee je verbonden bent."
 
 #: ../data-browser/src/components/SaveWork/SaveWorkDialog.tsx
 #: ../data-browser/src/components/Settings/SyncSettings.tsx
@@ -5357,10 +5309,6 @@ msgid "Paired"
 msgstr "Gekoppeld"
 
 #: ../data-browser/src/components/Settings/SyncSettings.tsx
-msgid "Paired device"
-msgstr "Gekoppeld apparaat"
-
-#: ../data-browser/src/components/Settings/SyncSettings.tsx
 #: ../data-browser/src/components/Settings/SyncSettings.tsx
 msgid "Not synced yet"
 msgstr "Nog niet gesynchroniseerd"
@@ -5708,14 +5656,6 @@ msgid "Server"
 msgstr "Server"
 
 #: ../data-browser/src/helpers/managed/driveHostingState.ts
-msgid "Local"
-msgstr "Lokaal"
-
-#: ../data-browser/src/helpers/managed/driveHostingState.ts
-msgid "Remote"
-msgstr "Extern"
-
-#: ../data-browser/src/helpers/managed/driveHostingState.ts
 msgid "Vault"
 msgstr "Vault"
 
@@ -5925,10 +5865,6 @@ msgid "Picture ready to save."
 msgstr "Foto klaar om op te slaan."
 
 #: ../data-browser/src/components/ProfileForm.tsx
-msgid "How your colleagues see you"
-msgstr "Hoe je collega's je zien"
-
-#: ../data-browser/src/components/ProfileForm.tsx
 msgid "Profile picture (optional)"
 msgstr "Profielfoto (optioneel)"
 
@@ -6017,6 +5953,7 @@ msgstr "Je account maken…"
 msgid "Invite accepted. Finishing setup…"
 msgstr "Uitnodiging geaccepteerd. Instellen afronden…"
 
+#: ../data-browser/src/helpers/syncPresentation.ts
 #: ../data-browser/src/views/getting-started/chrome.tsx
 msgid "Checking local storage…"
 msgstr "Lokale opslag controleren…"
@@ -6108,10 +6045,6 @@ msgid "Join drive"
 msgstr "Deelnemen aan schijf"
 
 #: ../data-browser/src/views/PeerInvitePage.tsx
-msgid "Looking for the inviter’s browser…"
-msgstr "Zoeken naar de browser van de uitnodiger…"
-
-#: ../data-browser/src/views/PeerInvitePage.tsx
 msgid "Sign in to join"
 msgstr "Log in om deel te nemen"
 
@@ -6122,10 +6055,6 @@ msgstr "Schijf openen"
 #: ../data-browser/src/views/PeerInvitePage.tsx
 msgid "This invitation is invalid or has expired. Ask for a new invitation."
 msgstr "Deze uitnodiging is ongeldig of verlopen. Vraag om een nieuwe uitnodiging."
-
-#: ../data-browser/src/views/PeerInvitePage.tsx
-msgid "This drive syncs between browsers. The person who invited you needs to keep their browser open while you join."
-msgstr "Deze schijf synchroniseert tussen browsers. Degene die je heeft uitgenodigd moet de browser openhouden terwijl je deelneemt."
 
 #. 0: status
 #: ../data-browser/src/components/BrowserPeerPanel.tsx
@@ -6147,18 +6076,6 @@ msgstr "Deze browser biedt geen passkey-ondersteuning. Open deze site rechtstree
 #: ../data-browser/src/components/AccountRecoveryCard.tsx
 msgid "Enter your recovery code to unlock your backup. Your existing recovery code will keep working."
 msgstr "Voer je herstelcode in om je back-up te ontgrendelen. Je bestaande herstelcode blijft werken."
-
-#: ../data-browser/src/helpers/syncPresentation.ts
-msgid "Your data lives on this device. Cloud Vault is on; browser sync connects your open devices."
-msgstr "Je gegevens staan op dit apparaat. Cloud Vault is ingeschakeld; browsersynchronisatie verbindt je geopende apparaten."
-
-#: ../data-browser/src/helpers/syncPresentation.ts
-msgid "Your data lives on this device and syncs with a server."
-msgstr "Je gegevens staan op dit apparaat en synchroniseren met een server."
-
-#: ../data-browser/src/helpers/syncPresentation.ts
-msgid "Your data lives on this device. Browser sync connects when another browser is available."
-msgstr "Je gegevens staan op dit apparaat. Browsersynchronisatie maakt verbinding wanneer een andere browser beschikbaar is."
 
 #: ../data-browser/src/components/Settings/SyncSettings.tsx
 msgid "Checking local copy…"
@@ -7632,10 +7549,6 @@ msgstr "Nee"
 msgid "This view has no dashboard yet."
 msgstr "Deze weergave heeft nog geen dashboard."
 
-#: ../data-browser/src/views/PeerInvitePage.tsx
-msgid "This is taking longer than it should. The person who invited you needs to have this drive open in their browser. Try again, or ask them for a new invitation."
-msgstr "Dit duurt langer dan verwacht. Degene die je heeft uitgenodigd moet deze schijf in de browser open hebben. Probeer het opnieuw of vraag om een nieuwe uitnodiging."
-
 #: ../data-browser/src/chunks/AI/AISidebar.tsx
 #: ../data-browser/src/components/LauncherResourcePreview.tsx
 #: ../data-browser/src/routes/NewResource/creationCatalog.ts
@@ -7973,10 +7886,6 @@ msgstr "Deze werkruimte kon niet worden gelezen op dit apparaat. Probeer deze op
 #: ../data-browser/src/helpers/privateHomeNudge.tsx
 msgid "Your home is ready. Have data elsewhere?{0} <0>Connect another device or restore a backup</0>."
 msgstr "Je thuisbasis is klaar. Heb je elders gegevens?{0} <0>Verbind een ander apparaat of herstel een back-up</0>."
-
-#: ../data-browser/src/components/Settings/SyncSettings.tsx
-msgid "Local copy unavailable"
-msgstr "Lokale kopie niet beschikbaar"
 
 #: ../data-browser/src/components/SideBar/FeedbackButton.tsx
 #: ../data-browser/src/components/SideBar/FeedbackButton.tsx
@@ -10356,10 +10265,6 @@ msgstr "Gesprek starten"
 msgid "Your profile picture could not be uploaded. You can add it later in your profile."
 msgstr "Je profielfoto kon niet worden geüpload. Je kunt deze later toevoegen in je profiel."
 
-#: ../data-browser/src/components/ProfileForm.tsx
-msgid "Use your full name and a picture so people recognize you. You can change both later in your profile."
-msgstr "Gebruik je volledige naam en een foto zodat mensen je herkennen. Je kunt beide later wijzigen in je profiel."
-
 #: ../data-browser/src/views/InvitePage.tsx
 msgid "Account created"
 msgstr "Account gemaakt"
@@ -10719,10 +10624,6 @@ msgstr "Gebruik"
 #: ../data-browser/src/routes/IntegrationStore.tsx
 msgid "Loading integrations…"
 msgstr "Integraties laden…"
-
-#: ../data-browser/src/components/Settings/SyncSettings.tsx
-msgid "No other devices yet — your data is safe on this one."
-msgstr "Nog geen andere apparaten — je gegevens staan veilig op dit apparaat."
 
 #: ../data-browser/src/components/Settings/SyncSettings.tsx
 msgid "Devices"
@@ -11577,10 +11478,6 @@ msgid "Storage details are not available on your account yet."
 msgstr "Opslagdetails zijn nog niet beschikbaar voor je account."
 
 #: ../data-browser/src/views/Conversation/NewMessageDialog.tsx
-msgid "Name or did:ad:agent:…"
-msgstr "Naam of did:ad:agent:…"
-
-#: ../data-browser/src/views/Conversation/NewMessageDialog.tsx
 msgid "People in this drive"
 msgstr "Mensen op deze schijf"
 
@@ -12123,21 +12020,9 @@ msgstr "Deze schijf kon niet worden gelezen op dit apparaat"
 msgid "Sync this drive"
 msgstr "Deze schijf synchroniseren"
 
-#: ../data-browser/src/components/Settings/SyncSettings.tsx
-msgid "These sync your other drives — not this drive."
-msgstr "Deze synchroniseren je andere schijven — niet deze schijf."
-
 #: ../data-browser/src/views/PeerInvitePage.tsx
 msgid "Local storage did not open. Reload the page to try again."
 msgstr "Lokale opslag is niet geopend. Laad de pagina opnieuw om het nogmaals te proberen."
-
-#: ../data-browser/src/components/Share/ShareDialog.tsx
-msgid "This drive is not on a server. People you invite can open it only while one of your devices has it open in a browser."
-msgstr "Deze schijf staat niet op een server. Mensen die je uitnodigt kunnen deze alleen openen zolang een van je apparaten de schijf open heeft in een browser."
-
-#: ../data-browser/src/components/Share/ShareDialog.tsx
-msgid "A Cloud Server keeps this drive online for everyone, so nobody has to keep a browser open."
-msgstr "Een Cloud Server houdt deze schijf voor iedereen online, zodat niemand een browser open hoeft te houden."
 
 #: ../data-browser/src/components/PanelPage/PanelPage.tsx
 msgid "Search messages"
@@ -12350,6 +12235,7 @@ msgid "Talk to the AI"
 msgstr "Praat met de AI"
 
 #: ../data-browser/src/components/SideBar/GettingStartedPanel.tsx
+#: ../data-browser/src/views/Conversation/NewMessageDialog.tsx
 msgid "Invite someone"
 msgstr "Iemand uitnodigen"
 
@@ -12677,22 +12563,6 @@ msgstr "Je werk wordt opgeslagen in je account…"
 msgid "Switch back to your previous drive here"
 msgstr "Wissel hier terug naar je vorige schijf"
 
-#: ../data-browser/src/helpers/tasks/onboardingGuide.ts
-msgid "Click to name your drive"
-msgstr "Klik hier om je schijf een naam te geven"
-
-#: ../data-browser/src/helpers/tasks/onboardingGuide.ts
-msgid "Talk to the AI here"
-msgstr "Praat hier met de AI"
-
-#: ../data-browser/src/components/SideBar/GettingStartedPanel.tsx
-msgid "Make something"
-msgstr "Maak iets"
-
-#: ../data-browser/src/helpers/tasks/onboardingGuide.ts
-msgid "Share this drive here"
-msgstr "Deel deze schijf hier"
-
 #: ../data-browser/src/components/Settings/SyncSettings.tsx
 #: ../data-browser/src/components/Settings/SyncSettings.tsx
 #: ../data-browser/src/components/Settings/SyncSettings.tsx
@@ -12713,6 +12583,7 @@ msgid "Register with email"
 msgstr "Registreren met e-mail"
 
 #: ../data-browser/src/components/Share/PeopleWithAccess.tsx
+#: ../data-browser/src/components/Share/ShareDialog.tsx
 msgid "Invite link"
 msgstr "Uitnodigingslink"
 
@@ -13215,35 +13086,14 @@ msgstr "Pijl: sleep van het ene blok naar het andere en de pijl volgt ze als ze 
 msgid "Make a table"
 msgstr "Maak een tabel"
 
-#: ../data-browser/src/helpers/tasks/onboardingGuide.ts
-msgid "Make a table here"
-msgstr "Maak hier een tabel"
-
 #: ../data-browser/src/components/SideBar/GettingStartedPanel.tsx
 msgid "Make a form"
 msgstr "Maak een formulier"
-
-#: ../data-browser/src/helpers/tasks/onboardingGuide.ts
-msgid "Click New, then choose Form"
-msgstr "Klik op Nieuw en kies Formulier"
-
-#: ../data-browser/src/helpers/tasks/onboardingGuide.ts
-msgid "Build an app with AI here"
-msgstr "Bouw hier een app met AI"
-
-#: ../data-browser/src/helpers/tasks/onboardingGuide.ts
-msgid "Send a message here"
-msgstr "Stuur hier een bericht"
 
 #. 0: property.shortname
 #: src/components/forms/ValueForm/ValueForm.tsx
 msgid "Click to set {0}"
 msgstr "Klik om {0} in te stellen"
-
-#. 0: accountServiceHost
-#: ../data-browser/src/chunks/AI/RealAIChat.tsx
-msgid "Sign in to {0} to use included AI, or add an OpenRouter API key or a local Ollama model — you can keep typing in the meantime."
-msgstr "Log in bij {0} om ingebouwde AI te gebruiken, of voeg een OpenRouter API-sleutel of een lokaal Ollama-model toe. Je kunt intussen gewoon blijven typen."
 
 #: ../data-browser/src/components/SaveWork/SaveWorkContent.tsx
 msgid "Only this device can open your work. Sign in or register with your email, or connect another device, so you can open it elsewhere and don't lose access."
@@ -13609,14 +13459,6 @@ msgstr "OpenRouter-sleutel is niet ingesteld. Voeg hem hieronder toe bij OpenRou
 msgid "Ollama URL is not configured. Add it in the Ollama section below."
 msgstr "Ollama-URL is niet ingesteld. Voeg hem hieronder toe bij Ollama."
 
-#: ../data-browser/src/helpers/syncPresentation.ts
-msgid "This drive syncs between your devices. It is not stored on a server."
-msgstr "Deze schijf synchroniseert tussen je apparaten. Hij wordt niet op een server opgeslagen."
-
-#: ../data-browser/src/components/Settings/SyncSettings.tsx
-msgid "This drive syncs between your devices. It is not stored on this server."
-msgstr "Deze schijf synchroniseert tussen je apparaten. Hij wordt niet op deze server opgeslagen."
-
 #: ../data-browser/src/components/Settings/SyncSettings.tsx
 msgid "This server doesn’t host this drive, so it refuses its changes. Set up Cloud Server to sync it here, or turn off sync to keep it on this device only."
 msgstr "Deze server host deze schijf niet en weigert daarom de wijzigingen. Stel Cloud Server in om deze hier te synchroniseren, of schakel synchronisatie uit om deze alleen op dit apparaat te bewaren."
@@ -13725,14 +13567,6 @@ msgstr "<0/> wil verbinding maken met Atomic op deze computer. Keur dit goed in 
 msgid "Open in Atomic"
 msgstr "Openen in Atomic"
 
-#: ../data-browser/src/components/SideBar/SideBarDrive.tsx
-msgid "This drive is only stored on this device. Open the sync settings."
-msgstr "Deze drive wordt alleen op dit apparaat bewaard. Open de synchronisatie-instellingen."
-
-#: ../data-browser/src/components/Settings/SyncSettings.tsx
-msgid "Not backed up, and no other device has it yet."
-msgstr "Geen back-up en nog geen ander apparaat heeft deze schijf."
-
 #. 0: amount
 #: ../data-browser/src/helpers/cloudServerPrice.tsx
 msgid "{0} per month"
@@ -13811,10 +13645,6 @@ msgstr "Verbonden met {0} browsers"
 #: ../data-browser/src/components/Settings/SyncSettings.tsx
 msgid "{0} relayed"
 msgstr "{0} via relay"
-
-#: ../data-browser/src/components/Settings/SyncSettings.tsx
-msgid "Peer-to-peer"
-msgstr "Peer-to-peer"
 
 #: ../data-browser/src/components/ConnectDevice.tsx
 msgid "That is a device code. Open the Atomic app on that device to pair it; here you can only add a server address."
@@ -14142,10 +13972,6 @@ msgstr "Uit mijn lijst verwijderen"
 msgid "The drive itself stays as it is."
 msgstr "De schijf zelf blijft zoals hij is."
 
-#: ../data-browser/src/components/Drives/DriveMenu.tsx
-msgid "This drive exists only on this device. Deleting it removes its data for good: there is no other copy."
-msgstr "Deze schijf bestaat alleen op dit apparaat. Als je hem verwijdert, zijn de gegevens voorgoed weg: er is geen andere kopie."
-
 #. 0: deleting.label
 #: ../data-browser/src/components/Drives/DriveMenu.tsx
 msgid "Delete {0}?"
@@ -14172,12 +13998,9 @@ msgid "Cloud server error"
 msgstr "Cloudserver-fout"
 
 #: ../data-browser/src/helpers/managed/driveHostingState.ts
+#: ../data-browser/src/hooks/useDriveHostingStates.ts
 msgid "Cloud server unknown"
 msgstr "Cloudserverstatus onbekend"
-
-#: ../data-browser/src/components/Drives/DriveMenu.tsx
-msgid "Deleting this drive cannot be undone. Paired devices and its Cloud Vault backup lose it too."
-msgstr "Het verwijderen van deze schijf kan niet ongedaan worden gemaakt. Gekoppelde apparaten en de Cloud Vault-back-up raken hem ook kwijt."
 
 #: ../data-browser/src/hooks/useDriveHostingStates.ts
 msgid "Could not reach atomic.place to check for a cloud server or backup."
@@ -14206,14 +14029,6 @@ msgid "The cloud server for this drive on atomic.place reports an error."
 msgstr "De cloudserver voor deze schijf op atomic.place meldt een fout."
 
 #: ../data-browser/src/helpers/managed/driveHostingState.ts
-msgid "No server hosts this drive. It stays on your devices, and syncs between the ones you pair."
-msgstr "Geen server host deze schijf. Hij blijft op je apparaten en synchroniseert tussen de apparaten die je koppelt."
-
-#: ../data-browser/src/helpers/managed/driveHostingState.ts
-msgid "Another server hosts this drive, and this app connects to it."
-msgstr "Een andere server host deze schijf, en deze app maakt er verbinding mee."
-
-#: ../data-browser/src/helpers/managed/driveHostingState.ts
 msgid "Cloud Vault keeps an encrypted backup of this drive on atomic.place."
 msgstr "Cloud Vault bewaart een versleutelde back-up van deze schijf op atomic.place."
 
@@ -14221,13 +14036,10 @@ msgstr "Cloud Vault bewaart een versleutelde back-up van deze schijf op atomic.p
 msgid "Cloud Vault is on for this drive, but has not made its first backup yet."
 msgstr "Cloud Vault staat aan voor deze schijf, maar heeft nog geen eerste back-up gemaakt."
 
+#: ../data-browser/src/components/Vault/VaultPanel.tsx
 #: ../data-browser/src/helpers/managed/driveHostingState.ts
 msgid "Cloud Vault backups of this drive are paused."
 msgstr "Cloud Vault-back-ups van deze schijf zijn gepauzeerd."
-
-#: ../data-browser/src/helpers/managed/driveHostingState.ts
-msgid "A readable copy of this drive is hosted on atomic.place, so it stays online when your devices are not. It includes an encrypted backup."
-msgstr "Een leesbare kopie van deze schijf wordt gehost op atomic.place, dus hij blijft online als je apparaten dat niet zijn. Er hoort een versleutelde back-up bij."
 
 #: ../data-browser/src/helpers/managed/driveHostingState.ts
 msgid "The cloud server for this drive on atomic.place reports a state this app does not know."
@@ -14934,10 +14746,6 @@ msgstr "Aan mij toegewezen"
 msgid "All tasks"
 msgstr "Alle taken"
 
-#: ../data-browser/src/chunks/Templates/welcome.ts
-msgid "Open **My tasks** in the sidebar for a few things to try. Check off a task when you finish it."
-msgstr "Open **Mijn taken** in de zijbalk om een paar dingen uit te proberen. Vink een taak af als je klaar bent."
-
 #: ../data-browser/src/components/Assign/AssignDialogHost.tsx
 msgid "This task is no longer assigned to you."
 msgstr "Deze taak is niet meer aan jou toegewezen."
@@ -15164,48 +14972,12 @@ msgid "Track time on this task"
 msgstr "Houd de tijd bij voor deze taak"
 
 #: ../data-browser/src/components/SideBar/GettingStartedPanel.tsx
-msgid "Open My tasks and press Play beside this task. Pause the timer to finish the task. You can review your private time log in My tasks."
-msgstr "Open Mijn taken en klik op het afspeelicoon naast deze taak. Pauzeer de timer om de taak af te ronden. Je privé-urenoverzicht vind je bij Mijn taken."
-
-#: ../data-browser/src/components/SideBar/GettingStartedPanel.tsx
 msgid "Check off this task"
 msgstr "Vink deze taak af"
 
 #: ../data-browser/src/components/SideBar/GettingStartedPanel.tsx
-msgid "Click the circle to the left of the title in My tasks. Find the task again under Done to reopen it."
-msgstr "Klik in Mijn taken op de cirkel links van de titel. Onder Afgerond kun je de taak weer openen."
-
-#: ../data-browser/src/components/SideBar/GettingStartedPanel.tsx
-msgid "Open your welcome drive from the top of the sidebar. Click the title, type a new name and press Enter."
-msgstr "Open je welkomstdrive bovenaan de zijbalk. Klik op de titel, typ een nieuwe naam en druk op Enter."
-
-#: ../data-browser/src/components/SideBar/GettingStartedPanel.tsx
-msgid "If you want to collaborate, open your welcome drive and choose Share. Check who can read the drive before sending an invitation. You can also check off this task to skip it."
-msgstr "Wil je samenwerken? Open je welkomstdrive en kies Delen. Controleer wie de drive mag lezen voordat je iemand uitnodigt. Je kunt deze taak ook afvinken om hem over te slaan."
-
-#: ../data-browser/src/components/SideBar/GettingStartedPanel.tsx
-msgid "Choose New, then Table. Try a template or add your own columns. Switch to a board view to arrange rows by status."
-msgstr "Kies Nieuw en dan Tabel. Probeer een sjabloon of voeg je eigen kolommen toe. Ga naar de bordweergave om rijen op status te ordenen."
-
-#: ../data-browser/src/components/SideBar/GettingStartedPanel.tsx
-msgid "Choose New, then Form. Add a question and preview the form before you share it."
-msgstr "Kies Nieuw en dan Formulier. Voeg een vraag toe en bekijk het voorbeeld voordat je het formulier deelt."
-
-#: ../data-browser/src/components/SideBar/GettingStartedPanel.tsx
 msgid "Send a message"
 msgstr "Stuur een bericht"
-
-#: ../data-browser/src/components/SideBar/GettingStartedPanel.tsx
-msgid "Open Messages in the sidebar. Choose the plus button, pick a person and send a message."
-msgstr "Open Berichten in de zijbalk. Klik op het plusteken, kies iemand en stuur een bericht."
-
-#: ../data-browser/src/components/SideBar/GettingStartedPanel.tsx
-msgid "Open AI and ask it to suggest a checklist for your next project."
-msgstr "Open AI en vraag om een checklist voor je volgende project."
-
-#: ../data-browser/src/components/SideBar/GettingStartedPanel.tsx
-msgid "Start a new AI chat and describe the app you want. Try asking for a dashboard for one of your tables."
-msgstr "Start een nieuwe AI-chat en beschrijf de app die je wilt. Vraag bijvoorbeeld om een dashboard voor een van je tabellen."
 
 #: ../data-browser/src/components/SideBar/GettingStartedPanel.tsx
 msgid "<0/> Add practice tasks"
@@ -15225,10 +14997,6 @@ msgstr "Nog geen meldingen."
 #: ../table-page/src/TablePage/Issues/IssueRow.tsx
 msgid "Done {0}"
 msgstr "{0} afronden"
-
-#: ../data-browser/src/helpers/tasks/onboardingGuide.ts
-msgid "Open Sync & devices here"
-msgstr "Open hier Synchronisatie en apparaten"
 
 #: ../data-browser/src/helpers/tasks/taskTimer.ts
 msgid "Task time"
@@ -15271,10 +15039,6 @@ msgstr "Taken hierheen verplaatsen"
 msgid "Choose New to see what you can make"
 msgstr "Kies Nieuw om te zien wat je kunt maken"
 
-#: ../data-browser/src/components/SideBar/GettingStartedPanel.tsx
-msgid "Choose New in the sidebar and add something of your choice to your welcome drive."
-msgstr "Kies Nieuw in de zijbalk en voeg iets naar keuze toe aan je welkomstdrive."
-
 #: ../data-browser/src/routes/NewResource/creationCatalog.ts
 #: ../data-browser/src/views/Drive/DriveHome.tsx
 msgid "Chat room"
@@ -15285,16 +15049,8 @@ msgid "Ontology"
 msgstr "Ontologie"
 
 #: ../data-browser/src/components/SideBar/GettingStartedPanel.tsx
-msgid "Open Sync & devices in Settings to link your email address."
-msgstr "Open ‘Synchronisatie en apparaten’ in Instellingen om je e-mailadres te koppelen."
-
-#: ../data-browser/src/components/SideBar/GettingStartedPanel.tsx
 msgid "Add Atomic to your home screen"
 msgstr "Zet Atomic op je beginscherm"
-
-#: ../data-browser/src/components/SideBar/GettingStartedPanel.tsx
-msgid "Open Atomic in your mobile browser. Choose Add to Home Screen from the Share menu or Install app from the browser menu. Open Atomic from the new icon."
-msgstr "Open Atomic in de browser op je telefoon. Kies ‘Zet op beginscherm’ in het deelmenu of ‘App installeren’ in het browsermenu. Open Atomic via het nieuwe pictogram."
 
 #: ../data-browser/src/components/SideBar/GettingStartedPanel.tsx
 msgid "Install the desktop app"
@@ -15339,10 +15095,6 @@ msgstr "Zoekopdracht wissen"
 #: ../data-browser/src/components/SideBar/GettingStartedPanel.tsx
 msgid "Set your name"
 msgstr "Stel je naam in"
-
-#: ../data-browser/src/components/SideBar/GettingStartedPanel.tsx
-msgid "Open your profile, enter the name others will see and press Enter."
-msgstr "Open je profiel, vul de naam in die anderen zien en druk op Enter."
 
 #: ../data-browser/src/helpers/tasks/onboardingGuide.ts
 msgid "Enter your name here"
@@ -15428,11 +15180,6 @@ msgstr "Tabelstandaard"
 #: ../data-browser/src/components/MyTasks/QuickTask.tsx
 msgid "Default due date"
 msgstr "Standaarddeadline"
-
-#. 0: input.desktopVaultHost
-#: ../data-browser/src/helpers/syncPresentation.ts
-msgid "Cloud Vault is enabled at {0}. This device uses a local copy of the drive."
-msgstr "Cloud Vault is ingeschakeld op {0}. Dit apparaat gebruikt een lokale kopie van de drive."
 
 #: ../data-browser/src/components/Vault/VaultPanel.tsx
 msgid "Merge latest backup"
@@ -15933,6 +15680,18 @@ msgstr "Feedback kon niet vanaf hier worden verzonden (een adblocker kan dat ver
 #: ../data-browser/src/chunks/PluginRuns/ProxyCatalogApps.tsx
 msgid "{0} is paused in this drive. Resume it, then connect again."
 msgstr "{0} is gepauzeerd in deze drive. Hervat het en verbind dan opnieuw."
+
+#: ../data-browser/src/views/PeerInvitePage.tsx
+msgid "This is taking longer than it should. The person who invited you needs to have Atomic open. Try again, or ask them for a new invitation."
+msgstr "Dit duurt langer dan verwacht. Degene die je heeft uitgenodigd moet Atomic open hebben. Probeer het opnieuw of vraag om een nieuwe uitnodiging."
+
+#: ../data-browser/src/views/PeerInvitePage.tsx
+msgid "Looking for the inviter’s device…"
+msgstr "Zoeken naar het apparaat van de uitnodiger…"
+
+#: ../data-browser/src/views/PeerInvitePage.tsx
+msgid "This drive lives on the devices of its members. The person who invited you needs to keep Atomic open while you join."
+msgstr "Deze schijf staat op de apparaten van de leden. Degene die je heeft uitgenodigd moet Atomic openhouden terwijl je deelneemt."
 
 #: ../data-browser/src/chunks/Conference/ConferenceRoom.tsx
 msgid "Via the LiveKit server"
@@ -17629,6 +17388,135 @@ msgstr "{0} werkt door aan {1} als je weg bent. <0/> <1/>"
 msgid "After a pause, for a new version for instance, it stays off until you turn it on again."
 msgstr "Na een pauze, bijvoorbeeld door een nieuwe versie, blijft het uit tot je het weer aanzet."
 
+#: ../data-browser/src/hooks/useDriveHostingStates.ts
+msgid "Could not check cloud hosting for this drive."
+msgstr "Kan de cloudhosting van deze schijf niet controleren."
+
+#: ../data-browser/src/hooks/useDriveHostingStates.ts
+msgid "Vault unknown"
+msgstr "Vault-status onbekend"
+
+#: ../data-browser/src/hooks/useDriveHostingStates.ts
+msgid "Could not check the encrypted backup for this drive."
+msgstr "Kan de versleutelde back-up van deze schijf niet controleren."
+
+#: ../data-browser/src/helpers/syncPresentation.ts
+msgid "This drive is available in local storage."
+msgstr "Deze schijf is beschikbaar in de lokale opslag."
+
+#: ../data-browser/src/helpers/syncPresentation.ts
+msgid "Cloud Server hosting is not confirmed for this drive."
+msgstr "Hosting op Cloud Server is voor deze schijf niet bevestigd."
+
+#: ../data-browser/src/helpers/syncPresentation.ts
+msgid "Server sync is configured for this drive."
+msgstr "Voor deze schijf is serversynchronisatie ingesteld."
+
+#: ../data-browser/src/helpers/syncPresentation.ts
+msgid "You can sync this drive with another browser."
+msgstr "Je kunt deze schijf synchroniseren met een andere browser."
+
+#. 0: input.desktopVaultHost
+#: ../data-browser/src/helpers/syncPresentation.ts
+msgid "Cloud Vault is enabled at {0}."
+msgstr "Cloud Vault staat aan op {0}."
+
+#: ../data-browser/src/helpers/syncPresentation.ts
+msgid "Cloud Vault is on."
+msgstr "Cloud Vault staat aan."
+
+#: ../data-browser/src/helpers/syncPresentation.ts
+msgid "No local copy has been confirmed for this drive."
+msgstr "Er is geen lokale kopie van deze schijf bevestigd."
+
+#: ../data-browser/src/helpers/syncPresentation.ts
+msgid "Local storage is off"
+msgstr "Lokale opslag staat uit"
+
+#: ../data-browser/src/helpers/syncPresentation.ts
+msgid "Local database unavailable"
+msgstr "Lokale database niet beschikbaar"
+
+#: ../data-browser/src/helpers/syncPresentation.ts
+msgid "Local database not ready"
+msgstr "Lokale database nog niet gereed"
+
+#: ../data-browser/src/helpers/syncPresentation.ts
+msgid "Local copy not confirmed"
+msgstr "Lokale kopie niet bevestigd"
+
+#: ../data-browser/src/helpers/syncPresentation.ts
+msgid "Drive found on the embedded server"
+msgstr "Schijf gevonden op de ingebouwde server"
+
+#: ../data-browser/src/helpers/syncPresentation.ts
+msgid "Drive cached locally · some files may need a connection"
+msgstr "Schijf lokaal in de cache · voor sommige bestanden is een verbinding nodig"
+
+#: ../data-browser/src/components/Drives/DriveMenu.tsx
+msgid "No backup or paired device was found. This may be your only copy. Deleting this drive cannot be undone."
+msgstr "Geen back-up of gekoppeld apparaat gevonden. Dit is mogelijk je enige kopie. Je kunt het verwijderen van deze schijf niet ongedaan maken."
+
+#: ../data-browser/src/components/Drives/DriveMenu.tsx
+msgid "Deleting this drive cannot be undone. It can also remove data from paired devices and Cloud Vault."
+msgstr "Je kunt het verwijderen van deze schijf niet ongedaan maken. Ook gegevens op gekoppelde apparaten en in Cloud Vault kunnen hierdoor verdwijnen."
+
+#: ../data-browser/src/components/Settings/SyncSettings.tsx
+msgid "This server does not report active hosting for this drive."
+msgstr "Deze server meldt geen actieve hosting voor deze schijf."
+
+#: ../data-browser/src/components/Settings/SyncSettings.tsx
+msgid "Server sync is off"
+msgstr "Serversynchronisatie staat uit"
+
+#: ../data-browser/src/components/Settings/SyncSettings.tsx
+msgid "Connect a server to sync this drive. You can also pair another device."
+msgstr "Verbind met een server om deze schijf te synchroniseren. Je kunt ook een ander apparaat koppelen."
+
+#: ../data-browser/src/components/Settings/SyncSettings.tsx
+msgid "No other devices connected."
+msgstr "Geen andere apparaten verbonden."
+
+#: ../data-browser/src/components/Settings/SyncSettings.tsx
+msgid "Peer-to-peer for this drive"
+msgstr "Peer-to-peer voor deze schijf"
+
+#: ../data-browser/src/components/Settings/SyncSettings.tsx
+msgid "Paired device · activity across all drives"
+msgstr "Gekoppeld apparaat · activiteit van alle schijven"
+
+#: ../data-browser/src/components/Vault/VaultPanel.tsx
+msgid "Another account enabled Vault. Waiting for the first backup."
+msgstr "Een ander account heeft Vault aangezet. Wachten op de eerste back-up."
+
+#: ../data-browser/src/components/Vault/VaultPanel.tsx
+msgid "Turn off Cloud Vault and permanently delete all cloud backups of this drive? You will lose access to these backups immediately. This cannot be undone."
+msgstr "Cloud Vault uitzetten en alle cloudback-ups van deze schijf definitief verwijderen? Je verliest direct de toegang tot deze back-ups. Je kunt dit niet ongedaan maken."
+
+#: ../data-browser/src/components/Vault/VaultPanel.tsx
+msgid "Turn off and delete backups"
+msgstr "Uitzetten en back-ups verwijderen"
+
+#: ../data-browser/src/components/SideBar/SideBarDrive.tsx
+msgid "No confirmed backup"
+msgstr "Geen bevestigde back-up"
+
+#: ../data-browser/src/components/SideBar/SideBarDrive.tsx
+msgid "No confirmed Cloud Vault backup for this drive. Open the sync settings."
+msgstr "Geen bevestigde Cloud Vault-back-up voor deze schijf. Open de synchronisatie-instellingen."
+
+#: ../data-browser/src/helpers/managed/driveHostingState.ts
+msgid "A readable copy of this drive is hosted on atomic.place, so it stays online when your devices are not."
+msgstr "Op atomic.place staat een leesbare kopie van deze schijf. Zo blijft de schijf online als je apparaten offline zijn."
+
+#: ../data-browser/src/helpers/managed/driveHostingState.ts
+msgid "This drive stays on your devices. You can pair devices to sync it."
+msgstr "Deze schijf blijft op je apparaten. Je kunt apparaten koppelen om de schijf te synchroniseren."
+
+#: ../data-browser/src/components/Share/ShareDialog.tsx
+msgid "Anyone with this link can join. It expires after 30 days."
+msgstr "Iedereen met deze link kan meedoen. De link verloopt na 30 dagen."
+
 #. 0: ' '
 #: ../data-browser/src/components/PasskeyWaiting.tsx
 msgid "No passkey prompt showing?{0} <0>Cancel</0>"
@@ -17637,6 +17525,76 @@ msgstr "Zie je geen passkeyprompt?{0} <0>Annuleren</0>"
 #: ../data-browser/src/helpers/passkeyPrompt.ts
 msgid "Your browser never showed the passkey prompt. Try another way."
 msgstr "Je browser heeft de passkeyprompt nooit getoond. Probeer een andere manier."
+
+#. 0: serverLabel(problem.server!)
+#: ../data-browser/src/components/SyncProblemBanner.tsx
+msgid "Connect to {0}"
+msgstr "Verbinden met {0}"
+
+#: ../data-browser/src/helpers/syncPresentation.ts
+msgid "This drive is only on this device."
+msgstr "Deze schijf staat alleen op dit apparaat."
+
+#: ../data-browser/src/helpers/syncPresentation.ts
+msgid "There is no backup."
+msgstr "Er is geen back-up."
+
+#: ../data-browser/src/helpers/syncProblem.ts
+msgid "A file is too large for this server"
+msgstr "Een bestand is te groot voor deze server"
+
+#. 0: serverName
+#: ../data-browser/src/helpers/syncProblem.ts
+msgid "{0} does not accept a file of this size. The file stays on this device. Remove it or add a smaller version."
+msgstr "{0} accepteert geen bestand van deze grootte. Het bestand blijft op dit apparaat. Verwijder het of voeg een kleinere versie toe."
+
+#. 0: host
+#: ../data-browser/src/helpers/syncProblem.ts
+msgid "Some changes are waiting for {0}"
+msgstr "Sommige wijzigingen wachten op {0}"
+
+#. 0: host; 1: input.serverName; 2: host
+#: ../data-browser/src/helpers/syncProblem.ts
+msgid "This drive syncs with {0}, but the app is connected to {1}. The changes stay on this device until you connect to {2}."
+msgstr "Deze schijf synchroniseert met {0}, maar de app is verbonden met {1}. De wijzigingen blijven op dit apparaat tot je verbinding maakt met {2}."
+
+#: ../data-browser/src/helpers/syncProblem.ts
+msgid "Some older changes have not been sent"
+msgstr "Sommige oudere wijzigingen zijn niet verstuurd"
+
+#. 0: input.serverName
+#: ../data-browser/src/helpers/syncProblem.ts
+msgid "This device does not know which server they belong to. If this drive is on {0}, press Try again to send them there."
+msgstr "Dit apparaat weet niet bij welke server ze horen. Staat deze schijf op {0}? Klik dan op Opnieuw proberen om ze daarheen te sturen."
+
+#: ../data-browser/src/helpers/syncProblem.ts
+msgid "Some older changes cannot be sent"
+msgstr "Sommige oudere wijzigingen kunnen niet worden verstuurd"
+
+#: ../data-browser/src/helpers/syncProblem.ts
+msgid "This device no longer knows which drive they belong to. If something you deleted comes back, delete it again. Then discard these changes."
+msgstr "Dit apparaat weet niet meer bij welke schijf ze horen. Komt iets terug dat je had verwijderd? Verwijder het dan opnieuw. Gooi daarna deze wijzigingen weg."
+
+#. 0: name
+#: ../data-browser/src/helpers/syncProblem.ts
+msgid "Some changes in {0} are waiting"
+msgstr "Sommige wijzigingen in {0} wachten"
+
+#: ../data-browser/src/helpers/syncProblem.ts
+msgid "They cannot go to the server you are connected to, so they stay on this device. Open that drive and return to this page to see which server they need."
+msgstr "Ze kunnen niet naar de server waarmee je nu verbonden bent en blijven daarom op dit apparaat. Open die schijf en ga terug naar deze pagina om te zien welke server ze nodig hebben."
+
+#: ../data-browser/src/components/Settings/SyncSettings.tsx
+msgid "A connected device may not have everything in this drive."
+msgstr "Een verbonden apparaat heeft misschien niet alles van deze schijf."
+
+#: ../data-browser/src/helpers/managed/driveHostingState.ts
+msgid "Server not found yet"
+msgstr "Server nog niet gevonden"
+
+#: ../data-browser/src/helpers/managed/driveHostingState.ts
+msgid "This app has not found the server of this drive yet. Open the drive to look for it."
+msgstr "De app heeft de server van deze schijf nog niet gevonden. Open de schijf om ernaar te zoeken."
 
 #: ../data-browser/src/components/MyTasks/MyTasksList.tsx
 #: ../data-browser/src/components/MyTasks/RoutineCheckIns.tsx
@@ -17840,6 +17798,103 @@ msgstr "Controleer of de geheime sleutel die je hebt bewaard dit account opent. 
 msgid "Check recovery"
 msgstr "Herstel controleren"
 
+#: ../data-browser/src/chunks/Templates/welcome.ts
+msgid "Open **My tasks** in the sidebar for a few things to try. On a phone, tap the menu button first. Most tasks check themselves off when you are done."
+msgstr "Open **Mijn taken** in de zijbalk om een paar dingen uit te proberen. Tik op een telefoon eerst op de menuknop. De meeste taken worden vanzelf afgevinkt als je klaar bent."
+
+#: ../data-browser/src/components/SideBar/GettingStartedPanel.tsx
+msgid "Enter the name others will see and press Enter."
+msgstr "Vul de naam in die anderen zien en druk op Enter."
+
+#: ../data-browser/src/components/SideBar/GettingStartedPanel.tsx
+msgid "Type a new name for this drive and press Enter."
+msgstr "Typ een nieuwe naam voor deze drive en druk op Enter."
+
+#: ../data-browser/src/components/SideBar/GettingStartedPanel.tsx
+msgid "Register to keep a backup of your work and open it on your other devices."
+msgstr "Registreer je om een back-up van je werk te bewaren en het op je andere apparaten te openen."
+
+#: ../data-browser/src/components/SideBar/GettingStartedPanel.tsx
+msgid "Send an invitation or copy an invite link to work on this drive together. Working alone? Check off this task to skip it."
+msgstr "Stuur een uitnodiging of kopieer een uitnodigingslink om samen in deze drive te werken. Werk je alleen? Vink deze taak af om hem over te slaan."
+
+#: ../data-browser/src/components/SideBar/GettingStartedPanel.tsx
+msgid "Pick a template or start with an empty table and add your own columns."
+msgstr "Kies een sjabloon of begin met een lege tabel en voeg je eigen kolommen toe."
+
+#: ../data-browser/src/components/SideBar/GettingStartedPanel.tsx
+msgid "Add a question and preview the form before you share it."
+msgstr "Voeg een vraag toe en bekijk het voorbeeld voordat je het formulier deelt."
+
+#: ../data-browser/src/components/SideBar/GettingStartedPanel.tsx
+msgid "Pick someone who joined your drive and send them a message. Nobody here yet? Invite someone first."
+msgstr "Kies iemand die meedoet in je drive en stuur een bericht. Nog niemand? Nodig eerst iemand uit."
+
+#: ../data-browser/src/components/SideBar/GettingStartedPanel.tsx
+msgid "Ask it to suggest a checklist for your next project."
+msgstr "Vraag om een checklist voor je volgende project."
+
+#: ../data-browser/src/components/SideBar/GettingStartedPanel.tsx
+msgid "Describe the app you want in a new AI chat. Try asking for a dashboard for one of your tables."
+msgstr "Beschrijf de app die je wilt in een nieuwe AI-chat. Vraag bijvoorbeeld om een dashboard voor een van je tabellen."
+
+#: ../data-browser/src/components/SideBar/GettingStartedPanel.tsx
+msgid "Choose Add to Home Screen from the Share menu of your browser, or Install app from its menu. Then open Atomic from the new icon."
+msgstr "Kies ‘Zet op beginscherm’ in het deelmenu van je browser, of ‘App installeren’ in het browsermenu. Open Atomic daarna via het nieuwe pictogram."
+
+#: ../data-browser/src/components/SideBar/GettingStartedPanel.tsx
+msgid "Press Play on this task, then Pause to finish it. Only you can see the time you logged, under This week in My tasks."
+msgstr "Klik op het afspeelicoon bij deze taak en daarna op pauze om hem af te ronden. Alleen jij ziet de tijd die je hebt bijgehouden, onder Deze week in Mijn taken."
+
+#: ../data-browser/src/components/SideBar/GettingStartedPanel.tsx
+msgid "Click the circle to the left of the title. You find the task again under Done in My tasks."
+msgstr "Klik op de cirkel links van de titel. Je vindt de taak terug onder Klaar in Mijn taken."
+
+#: ../data-browser/src/helpers/tasks/onboardingGuide.ts
+msgid "Name your drive here"
+msgstr "Geef je drive hier een naam"
+
+#: ../data-browser/src/views/Conversation/NewMessageDialog.tsx
+msgid "Name or Atomic ID"
+msgstr "Naam of Atomic ID"
+
+#: ../data-browser/src/components/ProfileForm.tsx
+msgid "Your name and picture"
+msgstr "Je naam en foto"
+
+#: ../data-browser/src/components/ProfileForm.tsx
+msgid "This is how people recognize you when you share or work together. You can change both later in your profile."
+msgstr "Zo herkennen mensen je als je iets deelt of samenwerkt. Je kunt beide later wijzigen in je profiel."
+
+#. 0: accountServiceHost
+#: ../data-browser/src/chunks/AI/RealAIChat.tsx
+msgid "Sign in to {0} to use the included AI, or set up a model of your own. You can keep typing in the meantime."
+msgstr "Log in bij {0} om de ingebouwde AI te gebruiken, of stel een eigen model in. Je kunt intussen gewoon blijven typen."
+
+#: ../data-browser/src/chunks/AI/RealAIChat.tsx
+msgid "The AI needs a model before it can answer. Set one up first; you can keep typing in the meantime."
+msgstr "De AI heeft een model nodig om te kunnen antwoorden. Stel er eerst een in; je kunt intussen gewoon blijven typen."
+
+#: ../data-browser/src/helpers/managed/driveHostingState.ts
+msgid "On this device"
+msgstr "Op dit apparaat"
+
+#: ../data-browser/src/views/Conversation/NewMessageDialog.tsx
+msgid "Nobody else is in this drive yet."
+msgstr "Er is nog niemand anders in deze drive."
+
+#: ../data-browser/src/components/forms/NewForm/CustomCreateActions/CustomForms/NewTableDialog.tsx
+msgid "Name for one row"
+msgstr "Naam voor één rij"
+
+#: ../data-browser/src/components/forms/NewForm/CustomCreateActions/CustomForms/NewTableDialog.tsx
+msgid "For example, every row of an Employees table is an Employee."
+msgstr "Elke rij in een tabel Medewerkers is bijvoorbeeld een Medewerker."
+
+#: ../data-browser/src/components/forms/NewForm/CustomCreateActions/CustomForms/NewTableDialog.tsx
+msgid "<0/> Use an existing row type"
+msgstr "<0/> Bestaand rijtype gebruiken"
+
 #: ../data-browser/src/views/getting-started/GettingStartedFlow.tsx
 msgid "Could not prepare your personal drive."
 msgstr "Kan je persoonlijke schijf niet klaarzetten."
@@ -17853,9 +17908,21 @@ msgstr "App openen"
 msgid "Open “{0}”?"
 msgstr "“{0}” openen?"
 
-#: ../data-browser/src/views/Canvas/history-helpers.ts
-msgid "QuotaExceededError"
-msgstr "QuotaExceededError"
+#: ../data-browser/src/components/HostingHint.tsx
+msgid "People you invite can open this drive only while one of your devices has Atomic open."
+msgstr "Mensen die je uitnodigt, kunnen deze drive alleen openen zolang Atomic op een van je apparaten open staat."
+
+#: ../data-browser/src/components/HostingHint.tsx
+msgid "Keep it online with a Cloud Server"
+msgstr "Houd hem online met een Cloud Server"
+
+#: ../data-browser/src/views/getting-started/GettingStartedFlow.tsx
+msgid "Could not load encrypted recovery backup."
+msgstr "Kan de versleutelde herstelback-up niet laden."
+
+#: ../data-browser/src/routes/Search/SearchRoute.tsx
+msgid "Some matches may be missing, because many items contain these words. Add a word to narrow it down."
+msgstr "Er kunnen resultaten ontbreken, omdat veel items deze woorden bevatten. Voeg een woord toe om gerichter te zoeken."
 
 #. 0: driveName
 #: ../data-browser/src/chunks/AppPage/OpenAppGate.tsx

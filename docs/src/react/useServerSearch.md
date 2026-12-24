@@ -9,7 +9,7 @@ All words in the query must match. Someone who searches can also type:
 - `-draft` or `-"old version"` to leave something out
 - `budget OR costs` when one of them is enough
 
-Quoted words that occur in very many documents may not turn up every match, because only the best few hundred candidates are checked. Adding another word helps.
+Quoted words that occur in very many documents may not turn up every match, because only the best few hundred candidates are checked. `incomplete` is then `true`. Adding another word helps.
 
 Here we build a component that renders a search input and shows a list of results as you type.
 
@@ -73,3 +73,4 @@ Returns an object with the following fields:
 - `results: string[]` - An array with the subjects of resources that match the search query.
 - `loading: boolean` - Whether the search is still loading.
 - `error: Error | undefined` - If an error occurred during the search, it will be stored here.
+- `incomplete: boolean` - Matches may be missing, because too many resources contain the words to check them all. A server only reports this when `parents` is set and the current agent may read all of them.

@@ -103,7 +103,9 @@ What it exports:
   operation over a second, with `client.op`, `client.duration_ms`,
   `client.server_ms`, `client.local_ms`, `client.queue_ms`, `client.browser`
   and `client.app_version`. Without export the endpoint answers 404 and the
-  app sends nothing.
+  app sends nothing. The Flutter app reports, under the same rule, how long a
+  cold start took (`app.first_frame`, `app.db_open`, `app.ready`), with
+  `android-app`, `ios-app` or `desktop-app` as `client.browser`.
 - Logs at `warn` and above, except the per-request error events of `tracing_actix_web`. Set `ATOMIC_OTEL_LOG_LEVEL` to change that (an
   `EnvFilter` directive: `error`, `off`, `info,atomic_lib=warn`); stdout keeps
   its own level.

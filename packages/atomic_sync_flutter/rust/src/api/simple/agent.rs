@@ -56,8 +56,7 @@ pub async fn get_active_agent() -> Result<Option<AgentInfo>, String> {
 /// Clear the active agent.
 pub fn clear_agent() -> Result<(), String> {
     if let Ok(store) = state::default_store() {
-        store.sync.close();
-        store.db.clear_default_agent();
+        store.forget_agent();
     }
     Ok(())
 }
@@ -67,7 +66,7 @@ pub fn create_agent(name: String) -> Result<AgentInfo, String> {
     let agent = atomic_lib::agents::Agent::new(Some(&name)).map_err(err)?;
     let secret = agent.build_secret().map_err(err)?;
     if let Ok(store) = state::default_store() {
-        store.sync.close();
+        store.forget_agent();
         store.db.set_default_agent(agent.clone());
     }
     Ok(AgentInfo {

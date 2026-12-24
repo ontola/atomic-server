@@ -783,7 +783,9 @@ impl ClientDb {
 
     /// Local KV full-text search. `parents` is a string, a string array, or null.
     /// `filters` is a `{ property: string | string[] }` object, or null.
-    /// Returns an array of subject URLs, ranked.
+    /// Returns an array of subject URLs, ranked. `with_status` asks for
+    /// `{ subjects, incomplete }` instead, `incomplete` meaning that matches
+    /// may be missing. A tab of an older version still expects the array.
     pub fn search(
         &self,
         query: String,
@@ -791,7 +793,14 @@ impl ClientDb {
         parents: JsValue,
         filters: JsValue,
         include_trashed: Option<bool>,
+        with_status: Option<bool>,
     ) -> Result<JsValue, JsError> {
+        #[derive(serde::Serialize)]
+        struct WithStatus {
+            subjects: Vec<String>,
+            incomplete: bool,
+        }
+
         let parents: Option<Vec<String>> = if parents.is_null() || parents.is_undefined() {
             None
         } else if let Some(s) = parents.as_string() {
@@ -806,9 +815,18 @@ impl ClientDb {
             include_trashed: include_trashed.unwrap_or(false),
             ..Default::default()
         };
-        let hits = self.node.search(&query, &opts).map_err(to_js_err)?;
+        let (hits, timings) =
+            atomic_lib::search::query_timed(self.db(), &query, &opts).map_err(to_js_err)?;
         let subjects: Vec<String> = hits.into_iter().map(|h| h.subject.to_string()).collect();
-        serde_wasm_bindgen::to_value(&subjects).map_err(|e| JsError::new(&e.to_string()))
+        let answer = if with_status.unwrap_or(false) {
+            serde_wasm_bindgen::to_value(&WithStatus {
+                subjects,
+                incomplete: timings.incomplete,
+            })
+        } else {
+            serde_wasm_bindgen::to_value(&subjects)
+        };
+        answer.map_err(|e| JsError::new(&e.to_string()))
     }
 
     /// The absolute origin this database's subjects are addressed by in the

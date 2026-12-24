@@ -74,7 +74,7 @@ vi.mock('@hooks/useDriveHostingStates', () => ({
   useDriveHostingStates: () => ({
     state: (subject: string) => ({
       kind: 'local',
-      label: 'Local',
+      label: 'On this device',
       hint: `Hint for ${subject}.`,
     }),
   }),
@@ -195,7 +195,7 @@ it('shows where the drive is hosted next to its title, explained on hover', () =
   );
 
   expect(html).toMatch(
-    /<h1>Drive title<\/h1><span title="Hint for did:ad:viewed-drive\."[^>]*>.*Local<\/span>/,
+    /<h1>Drive title<\/h1><span title="Hint for did:ad:viewed-drive\."[^>]*>.*On this device<\/span>/,
   );
 });
 

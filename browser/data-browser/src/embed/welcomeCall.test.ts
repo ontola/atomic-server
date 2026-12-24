@@ -25,6 +25,7 @@ function deps(build: WelcomeDeps['build']) {
       flush: async () => void calls.push('flush'),
       post: (m: string) => posted.push(JSON.parse(m)),
       build,
+      addTasks: async () => void calls.push('tasks'),
     } satisfies WelcomeDeps,
   };
 }
@@ -40,9 +41,9 @@ describe('welcomeCall', () => {
     await welcomeCall(t.deps, 7, 'did:ad:personal');
 
     expect(build).toHaveBeenCalledWith(t.store, 'did:ad:personal');
-    // Read the personal drive first, flush after building.
+    // Read the personal drive first, flush after building and the tasks.
     expect(t.calls[0]).toBe('get did:ad:personal');
-    expect(t.calls.at(-1)).toBe('flush');
+    expect(t.calls.slice(-2)).toEqual(['tasks', 'flush']);
     expect(t.posted).toEqual([
       {
         method: 'welcomeResult',
@@ -71,5 +72,17 @@ describe('welcomeCall', () => {
         payload: 'no space left',
       },
     ]);
+  });
+
+  it('still answers with the drive when the practice tasks fail', async () => {
+    const t = deps(async () => ({ drive: 'did:ad:w', landing: 'did:ad:d' }));
+
+    const addTasks = async () => {
+      throw new Error('no table');
+    };
+
+    await welcomeCall({ ...t.deps, addTasks }, 1, 'did:ad:personal');
+
+    expect(t.posted[0]).toMatchObject({ method: 'welcomeResult', ok: true });
   });
 });

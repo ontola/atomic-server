@@ -12,7 +12,8 @@ import 'package:flutter/scheduler.dart';
 /// (Android's SELinux denies an app `/proc/uptime`): the perf script takes it
 /// from the log's own timestamps.
 ///
-/// Debug and profile builds only: in a release build [mark] does nothing.
+/// Debug and profile builds only: in a release build [mark] does nothing (only
+/// [onOnce] is called).
 /// `flutter/scripts/perf_android.sh` reads these lines.
 class Perf {
   Perf._();
@@ -41,9 +42,14 @@ class Perf {
 
   /// [mark], the first time only.
   static void once(String name) {
-    if (kReleaseMode || !_seen.add(name)) return;
+    if (!_seen.add(name)) return;
+    onOnce?.call(name);
     mark(name);
   }
+
+  /// Called for every [once], in release builds too: how an app hears that
+  /// its Home is painted.
+  static void Function(String name)? onOnce;
 
   /// Logs `[perf] <name> <ms> ms` for a span the caller timed.
   static void span(String name, int ms) {

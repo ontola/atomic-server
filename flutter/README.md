@@ -145,7 +145,9 @@ not moved keep working.
 final handle = await AtomicStore.open(
     path: dir, agentSecret: secret, drive: driveSubject); // or setup(name)
 final store = Store(backend: BridgeStoreBackend(handle), drive: handle.drive());
-await handle.openWsSync(serverOrigin: 'https://example.com'); // its own session
+await handle.openWsSync(
+    serverOrigin: 'https://example.com',
+    chosen: true); // its own session; chosen: may replace the drive's server
 ```
 
 - A file is opened once per process (Android recreates the activity in the

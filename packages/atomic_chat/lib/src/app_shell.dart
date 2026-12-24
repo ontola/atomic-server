@@ -264,6 +264,11 @@ class ShellController extends ChangeNotifier {
   /// owns. It pops with `true` when the person signed out there.
   final WidgetBuilder? profile;
 
+  /// Opens the editor of the person's own profile through `push`, which
+  /// completes when it is left; null when the host app has none.
+  final Future<void> Function(Future<void> Function(Widget page) push)?
+      editProfile;
+
   /// The web page kept loaded for the next resource (see
   /// [WarmResourceWebView]); null where there is none.
   WarmResourceWebView? warm;
@@ -334,7 +339,7 @@ class ShellController extends ChangeNotifier {
     }
   }
 
-  ShellController({String drive = '', this.profile})
+  ShellController({String drive = '', this.profile, this.editProfile})
       : drive = ValueNotifier(drive);
 
   /// What search last knew (drives and recently opened), so it can paint the
@@ -703,6 +708,10 @@ class AppShell extends StatefulWidget {
   /// The user's page the Profile button opens (see [ShellController.profile]).
   final WidgetBuilder? profile;
 
+  /// See [ShellController.editProfile].
+  final Future<void> Function(Future<void> Function(Widget page) push)?
+      editProfile;
+
   /// A resource to open on top of the home once the shell is up (the
   /// first run lands on its Welcome document). Back leaves it for the home.
   final ({String subject, String title})? landOn;
@@ -713,6 +722,7 @@ class AppShell extends StatefulWidget {
     required this.drive,
     required this.home,
     this.profile,
+    this.editProfile,
     this.warmPool,
     this.landOn,
   });
@@ -723,7 +733,10 @@ class AppShell extends StatefulWidget {
 
 class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
   late final ShellController _shell =
-      ShellController(drive: widget.drive, profile: widget.profile);
+      ShellController(
+          drive: widget.drive,
+          profile: widget.profile,
+          editProfile: widget.editProfile);
   late final _TopObserver _observer = _TopObserver(_shell);
   late final MeetingCall _call = MeetingCall(
       call: widget.api.embedCall, server: () => ResourceView.serverFactory());
