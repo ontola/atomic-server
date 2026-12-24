@@ -19,6 +19,7 @@ import {
   pullDrive,
   recoverDriveKey,
   restoreDrive,
+  restoreDriveFiles,
   mergeImportedIntoStore,
   runVaultBackup,
   setUpVaultForDrive,
@@ -26,6 +27,7 @@ import {
   VaultObjectTooLargeError,
   withVaultLock,
   type BackupOutcome,
+  type BlobRestoreOutcome,
   type DriveKeyHandle,
   type RestoreOutcome,
   type VaultCapableDb,
@@ -41,6 +43,10 @@ import {
   onManagedSessionChanged,
 } from './session';
 import { evaluateIdentityReconciliation } from './reconcile';
+import {
+  incompleteRestoreMessage,
+  reportIncompleteRestore,
+} from './incompleteRestore';
 import { nodeVault } from './nodeVault';
 import { getLocalServerOrigin, isRunningInTauri } from '../tauri';
 import { isHostedDistribution } from '../managedServer';
@@ -125,6 +131,8 @@ export type VaultAutoBackupDeps = {
   getVaultState: typeof getVaultState;
   recoverDriveKey: typeof recoverDriveKey;
   restoreDrive: typeof restoreDrive;
+  /** Fetch files an earlier restore left behind. Optional, like `pullDrive`. */
+  restoreDriveFiles?: typeof restoreDriveFiles;
   /** Whether the user switched backup off for this drive on purpose. */
   optedOut: (driveSubject: string, agent?: string) => boolean;
   /**
@@ -278,6 +286,7 @@ const defaultDeps: VaultAutoBackupDeps = {
   getVaultState,
   recoverDriveKey,
   restoreDrive,
+  restoreDriveFiles,
   optedOut: isVaultOptedOut,
   reopenDrive: reopenRestoredDrive,
 };
@@ -680,6 +689,26 @@ async function ensureVaultBackupOnce(
     notifyVaultChanged(driveSubject);
     clearVaultFull(store, driveSubject);
 
+    // Go on where a restore stopped when its tab closed or the network went.
+    if (pull && deps.restoreDriveFiles && hasFilesToRestore(cacheKey)) {
+      followRestoredFiles(
+        driveSubject,
+        agentSubject,
+        deps.restoreDriveFiles({
+          db,
+          driveSubject,
+          drivePseudonym: held.drivePseudonym,
+          driveKey: held.driveKey,
+          keyEpoch: held.keyEpoch,
+          beforeImport: async () => {
+            if (store.getAgent()?.subject !== agentSubject)
+              throw new VaultSessionEndedError();
+            await assertSameAccount();
+          },
+        }),
+      );
+    }
+
     return outcome;
   } catch (error) {
     // A stale key or enrollment must not be reused after a failure; the next
@@ -799,6 +828,69 @@ export type VaultRestoreOutcome =
   | { status: 'no-backup'; reason: string; otherBackupAvailable?: boolean }
   | { status: 'failed'; error: Error };
 
+const PENDING_FILES_KEY = 'atomic.vault.pendingFiles';
+
+/** Restores of this tab that are still fetching files. */
+const fetchingFiles = new Set<string>();
+
+function readPendingFiles(): Set<string> {
+  try {
+    return new Set(JSON.parse(localStorage.getItem(PENDING_FILES_KEY) ?? '[]'));
+  } catch {
+    return new Set();
+  }
+}
+
+function setFilesPending(key: string, pending: boolean): void {
+  try {
+    const keys = readPendingFiles();
+    if (pending) keys.add(key);
+    else keys.delete(key);
+    localStorage.setItem(PENDING_FILES_KEY, JSON.stringify([...keys]));
+  } catch {
+    // Storage unavailable: a restore cut short is not picked up again.
+  }
+}
+
+function hasFilesToRestore(key: string): boolean {
+  return !fetchingFiles.has(key) && readPendingFiles().has(key);
+}
+
+/**
+ * Look after the files of a drive that opened before they were here
+ * (`outcome.files`). Remembers on this device that they are on their way, so
+ * the next backup pass that pulls goes on with them when the tab closed or the
+ * network went, and says at the end when some could not be restored.
+ *
+ * A backup made meanwhile is safe: a file this device lacks is only counted as
+ * missing there, and nothing ever tells the vault to drop one.
+ */
+export function followRestoredFiles(
+  driveSubject: string,
+  agentSubject: string | undefined,
+  files: Promise<BlobRestoreOutcome | undefined> | undefined,
+): void {
+  if (!files) return;
+
+  const key = vaultKey(driveSubject, agentSubject);
+  setFilesPending(key, true);
+  fetchingFiles.add(key);
+
+  void files
+    .then(
+      blobs => {
+        setFilesPending(key, false);
+        if (blobs?.missing || blobs?.unreadable)
+          reportIncompleteRestore('files');
+      },
+      error => {
+        if (!(error instanceof VaultSessionEndedError))
+          console.warn('[cloud-vault] restoring files was cut short', error);
+      },
+    )
+    .finally(() => fetchingFiles.delete(key));
+}
+
 /**
  * Bring `driveSubject` back from its vault, if there is one to bring.
  *
@@ -806,11 +898,19 @@ export type VaultRestoreOutcome =
  * broken — no session, no enrollment, an enrollment with nothing confirmed in
  * it — so a caller can fall through to its other routes without showing an
  * error for a device that simply has nothing to restore.
+ *
+ * Resolves once the documents are in. The files follow in the background, see
+ * {@link followRestoredFiles}. Calling it again while it runs joins the running
+ * restore, see `restoreDrive`.
  */
 export async function restoreFromVault(
   store: Store,
   driveSubject: string,
   deps: VaultAutoBackupDeps = defaultDeps,
+  options: {
+    /** See `restoreDrive`: equal counts mean the documents are going in. */
+    onProgress?: (downloaded: number, total: number) => void;
+  } = {},
 ): Promise<VaultRestoreOutcome> {
   const agent = store.getAgent();
   const agentSubject = agent?.subject;
@@ -822,6 +922,7 @@ export async function restoreFromVault(
   // while this document is still the live one. The catch reads it.
   const pageSignal = pageRequestSignal();
   let finishTransfer: (() => void) | undefined;
+  let files: RestoreOutcome['files'];
   let sessionEnded = false;
   // The account this restore runs for, once known. `undefined` until then.
   let account: string | null | undefined;
@@ -936,7 +1037,10 @@ export async function restoreFromVault(
       driveKey,
       keyEpoch,
       beforeImport: assertCurrentSession,
+      onProgress: options.onProgress,
+      filesInBackground: true,
     });
+    files = outcome.files;
     await assertCurrentSession();
 
     if (outcome.resourcesRestored === 0) {
@@ -957,17 +1061,12 @@ export async function restoreFromVault(
     await mergeImportedIntoStore(store, outcome);
 
     await assertCurrentSession();
+    followRestoredFiles(driveSubject, agentSubject, files);
 
-    if (
-      outcome.objectsUnreadable ||
-      outcome.blobs?.missing ||
-      outcome.blobs?.unreadable
-    ) {
+    if (outcome.objectsUnreadable) {
       return {
         status: 'partial',
-        error: new Error(
-          'Cloud Vault could only restore part of this workspace. Some history or files could not be opened.',
-        ),
+        error: new Error(incompleteRestoreMessage('history')),
       };
     }
 
@@ -1000,8 +1099,14 @@ export async function restoreFromVault(
     };
   } finally {
     finishTransfer?.();
-    unsubscribe();
-    unsubscribeLogout();
+
+    // The files are fetched under the same session check.
+    void Promise.resolve(files)
+      .catch(() => undefined)
+      .then(() => {
+        unsubscribe();
+        unsubscribeLogout();
+      });
   }
 }
 

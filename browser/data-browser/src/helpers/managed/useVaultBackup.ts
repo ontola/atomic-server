@@ -26,6 +26,7 @@ import {
   mergeImportedIntoStore,
   runVaultBackup,
   setUpVaultForDrive,
+  VaultSessionEndedError,
   type DriveKeyHandle,
   type RestoreOutcome,
   type VaultBackupProblem,
@@ -42,7 +43,11 @@ import {
   suggestedFileName,
 } from './vaultFile';
 import { restoreDriveToSnapshot } from './vaultRestore';
-import { onVaultChanged, setVaultOptOut } from './vaultAutoBackup';
+import {
+  followRestoredFiles,
+  onVaultChanged,
+  setVaultOptOut,
+} from './vaultAutoBackup';
 
 /**
  * Cloud Vault state for one drive, ready to bind to a UI.
@@ -97,8 +102,15 @@ export type UseVaultBackup = {
    * everything stored into this device (a new or empty device). With one it
    * overwrites the drive with its state at that snapshot, as new changes that
    * sync to every device; what was added since goes to the Trash.
+   *
+   * Joins a restore of this drive that is already running. Waits for the files
+   * too (`outcome.blobs`), unless `filesInBackground`: then it resolves when the
+   * documents are in, and the files are fetched and reported on by themselves.
    */
-  restore: (snapshotId?: string) => Promise<RestoreOutcome | null>;
+  restore: (
+    snapshotId?: string,
+    options?: { filesInBackground?: boolean },
+  ) => Promise<RestoreOutcome | null>;
   /**
    * Save the sealed backup to this device as one `.atomic-vault` file. Resolves
    * to `'saved'`, `'cancelled'` (no location chosen), `'empty'` (nothing is
@@ -583,7 +595,10 @@ export function useVaultBackup({
   );
 
   const restore = useCallback(
-    async (snapshotId?: string) => {
+    async (
+      snapshotId?: string,
+      { filesInBackground }: { filesInBackground?: boolean } = {},
+    ) => {
       if (status.state !== 'on') return null;
 
       return run(async () => {
@@ -633,6 +648,13 @@ export function useVaultBackup({
             keyEpoch: key.keyEpoch,
             onProgress: (done, total) =>
               setRestoreProgress(total === 0 ? 1 : done / total),
+            // Without it this call would keep a restore it joined going after
+            // the identity it was started for is gone.
+            beforeImport: () => {
+              if (store && store.getAgent()?.subject !== agentSubject)
+                throw new VaultSessionEndedError();
+            },
+            filesInBackground,
           });
 
           // The import wrote the local database directly. Merge it into the
@@ -646,6 +668,11 @@ export function useVaultBackup({
               store?.normalizeSubject(driveSubject) ?? driveSubject,
               outcome,
               driveReadable,
+            );
+            followRestoredFiles(
+              driveSubject,
+              agentSubject ?? undefined,
+              outcome.files,
             );
           }
 
@@ -663,6 +690,7 @@ export function useVaultBackup({
       devicePubkey,
       store,
       driveSubject,
+      agentSubject,
       keys,
       driveReadable,
     ],

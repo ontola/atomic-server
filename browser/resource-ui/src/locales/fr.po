@@ -5907,7 +5907,8 @@ msgstr "Votre secret a été accepté. Préparation de cet appareil…"
 msgid "Checking for your workspace on this device…"
 msgstr "Recherche de votre espace de travail sur cet appareil…"
 
-#: ../data-browser/src/views/getting-started/GettingStartedFlow.tsx
+#: ../data-browser/src/views/getting-started/RestoringWorkspace.tsx
+#: ../data-browser/src/views/getting-started/RestoringWorkspace.tsx
 msgid "Checking whether your account has a backup to restore…"
 msgstr "Vérification de la présence d’une sauvegarde à restaurer pour votre compte…"
 
@@ -10538,9 +10539,7 @@ msgid "Turning on…"
 msgstr "Activation…"
 
 #. 0: Math.round(restoreProgress * 100)
-#. 0: Math.round(vault.restoreProgress * 100)
 #: ../data-browser/src/components/Vault/VaultPanel.tsx
-#: ../data-browser/src/views/getting-started/ConnectDeviceStep.tsx
 msgid "Restoring… {0}%"
 msgstr "Restauration… {0} %"
 
@@ -13787,10 +13786,6 @@ msgstr "Ouvrir dans votre navigateur"
 msgid "This app was signed in through another device, so it cannot do this. Open the link in a browser where you are signed in to your account."
 msgstr "Cette application a été connectée depuis un autre appareil et ne peut donc pas faire cela. Ouvrez le lien dans un navigateur où vous êtes connecté à votre compte."
 
-#: ../data-browser/src/helpers/managed/vaultAutoBackup.ts
-msgid "Cloud Vault could only restore part of this workspace. Some history or files could not be opened."
-msgstr "Cloud Vault n'a pu restaurer qu'une partie de cet espace de travail. Une partie de l'historique ou des fichiers n'a pas pu être ouverte."
-
 #. 0: syncChange.progress.done.toLocaleString(); 1: syncChange.progress.total.toLocaleString()
 #: ../data-browser/src/components/Settings/SyncSettings.tsx
 msgid "Downloading to this device: {0} of {1} items…"
@@ -15271,6 +15266,7 @@ msgid "Sign in to {0} another way"
 msgstr "Se connecter à {0} autrement"
 
 #: ../data-browser/src/views/getting-started/ConnectDeviceStep.tsx
+#: ../data-browser/src/views/getting-started/RestoringWorkspace.tsx
 msgid "Use another device or server"
 msgstr "Utiliser un autre appareil ou serveur"
 
@@ -18204,10 +18200,6 @@ msgstr "Applications et clés"
 msgid "Can add"
 msgstr "Peut ajouter"
 
-#: ../data-browser/src/views/Canvas/history-helpers.ts
-msgid "QuotaExceededError"
-msgstr "QuotaExceededError"
-
 #. 0: ' '
 #: ../data-browser/src/components/CreateKeyDialog.tsx
 msgid "The name could not be saved. Your list calls this key{0} <0/>."
@@ -18323,3 +18315,27 @@ msgstr "Débloquer {0}"
 #: ../data-browser/src/views/ChatRoom/commentPeople.tsx
 msgid "Block {0}"
 msgstr "Bloquer {0}"
+
+#: ../data-browser/src/helpers/managed/incompleteRestore.ts
+msgid "Some files could not be restored. Nothing was removed from your backup, and restoring again is safe."
+msgstr "Certains fichiers n’ont pas pu être restaurés. Rien n’a été supprimé de votre sauvegarde et vous pouvez relancer la restauration sans risque."
+
+#: ../data-browser/src/helpers/managed/incompleteRestore.ts
+msgid "Part of the history of your documents could not be restored. Nothing was removed from your backup, and restoring again is safe."
+msgstr "Une partie de l’historique de vos documents n’a pas pu être restaurée. Rien n’a été supprimé de votre sauvegarde et vous pouvez relancer la restauration sans risque."
+
+#: ../data-browser/src/views/getting-started/RestoringWorkspace.tsx
+msgid "Downloading your backup…"
+msgstr "Téléchargement de votre sauvegarde…"
+
+#: ../data-browser/src/views/getting-started/RestoringWorkspace.tsx
+msgid "Putting back your documents…"
+msgstr "Remise en place de vos documents…"
+
+#: ../data-browser/src/views/getting-started/RestoringWorkspace.tsx
+msgid "A large workspace can take a few minutes. It opens by itself when it is ready."
+msgstr "Un grand espace de travail peut prendre quelques minutes. Il s’ouvrira tout seul dès qu’il sera prêt."
+
+#: ../data-browser/src/views/getting-started/RestoringWorkspace.tsx
+msgid "Restoring your workspace"
+msgstr "Restauration de votre espace de travail"

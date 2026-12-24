@@ -1,6 +1,13 @@
 import { canonicalizeScheme, withDeadline } from '@tomic/lib';
 import { DiscoverWorkspace } from './DiscoverWorkspace';
-import React, { useCallback, useEffect, useState, type JSX } from 'react';
+import React, {
+  useCallback,
+  useEffect,
+  useEffectEvent,
+  useRef,
+  useState,
+  type JSX,
+} from 'react';
 import { styled } from 'styled-components';
 import { useStore } from '@tomic/react';
 import { useDriveVault } from '../../helpers/managed/useDriveVault';
@@ -9,6 +16,7 @@ import {
   findVaultEnrollment,
   listVaultDrives,
 } from '../../helpers/managed/vault';
+import { reportIncompleteRestore } from '../../helpers/managed/incompleteRestore';
 import { getManagedAccountOrNull } from '../../helpers/managed/session';
 import { canHoldProviderCookie } from '../../helpers/managed/deviceLink';
 import { safePortalUrl } from '../../helpers/managed/api';
@@ -34,6 +42,7 @@ import { fetchPrivateDriveSubject } from '../../helpers/privateDrive';
 import { fetchManagedInfo } from '../../helpers/managedServer';
 import { normalizeServerUrl, serverLabel } from '../../helpers/serverUrl';
 import { isRunningInTauri } from '../../helpers/tauri';
+import { RestoreProgress } from './RestoringWorkspace';
 import {
   ButtonStack,
   ErrorText,
@@ -56,6 +65,9 @@ import {
 const DRIVE_WAIT_MS = 30_000;
 const DRIVE_POLL_INTERVAL_MS = 1_000;
 
+/** How long a look for the drive on this device may hold up a restore. */
+const DRIVE_CHECK_TIMEOUT_MS = 8_000;
+
 /** How often to look while a code is on screen, waiting for a scan to push. */
 const WATCH_INTERVAL_MS = 3_000;
 
@@ -69,6 +81,15 @@ interface ConnectDeviceStepProps {
    * "no backup" situations this is instead of a generic shrug.
    */
   vaultReason?: string;
+  /**
+   * Sign-in's own restore of `drive`. `'running'`: this step was opened next to
+   * it, so it shows how far it is instead of offering another; sign-in opens
+   * the drive when it is in. `'tried'`: it ended without the drive, so nothing
+   * starts by itself. `'none'`: a backup found here is restored without a click.
+   */
+  restore?: 'none' | 'running' | 'tried';
+  /** How far a running restore is, 0 to 1. Null before it downloads. */
+  restoreProgress?: number | null;
   /**
    * The control plane that keeps this account's backups, if the build or a
    * server has named one. Without it there is no vault to ask and no account
@@ -101,6 +122,8 @@ interface ConnectDeviceStepProps {
 export function ConnectDeviceStep({
   drive,
   vaultReason,
+  restore = 'none',
+  restoreProgress = null,
   portalUrl,
   onRetry,
   onSkip,
@@ -250,13 +273,63 @@ export function ConnectDeviceStep({
   // and the vault simply has nothing — that is what `vaultReason` is for.
   const needsSession = hasSession === false && !!portalUrl;
 
+  /** They picked another way in: from then on nothing here acts by itself. */
+  const choseOther = useRef(false);
+  const autoStarted = useRef(false);
+  const mounted = useRef(true);
+  useEffect(() => {
+    mounted.current = true;
+
+    return () => {
+      mounted.current = false;
+    };
+  }, []);
+
   async function restoreFromVault() {
-    const outcome = await vault.restore();
+    autoStarted.current = true;
+    const outcome = await vault.restore(undefined, { filesInBackground: true });
 
     // `restore` reports its own failure through `vault.error`, which is
     // rendered below; there is nothing to navigate to if it did not work.
-    if (outcome && vaultDrive) onConnected(vaultDrive);
+    if (!outcome || !vaultDrive) return;
+
+    if (outcome.objectsUnreadable > 0) reportIncompleteRestore('history');
+
+    // Skipped, or opened another way: the restore still counts, but it must
+    // not take them out of what they are doing now.
+    if (mounted.current) onConnected(vaultDrive);
   }
+
+  // Whoever is here wants their workspace, and this device has none of it:
+  // restore without asking. Once, so a failure ends at the button.
+  const autoRestore = useEffectEvent(async (isCurrent: () => boolean) => {
+    if (!vaultDrive || choseOther.current || autoStarted.current) return;
+
+    const here = await withDeadline(
+      deviceHasDriveData(store, vaultDrive),
+      DRIVE_CHECK_TIMEOUT_MS,
+      false,
+    );
+
+    if (here || !isCurrent() || choseOther.current || autoStarted.current)
+      return;
+
+    await restoreFromVault();
+  });
+
+  const mayAutoRestore =
+    restore === 'none' && canRestoreFromVault && !vault.busy;
+
+  useEffect(() => {
+    if (!mayAutoRestore) return;
+
+    let cancelled = false;
+    void autoRestore(() => !cancelled);
+
+    return () => {
+      cancelled = true;
+    };
+  }, [mayAutoRestore, vaultDrive]);
 
   /** One look — for the "did connecting a server fix this?" check below. */
   async function driveIsHere(): Promise<string | undefined> {
@@ -296,6 +369,12 @@ export function ConnectDeviceStep({
     }
   }
 
+  // While sign-in's restore runs, the drive showing up is that restore landing,
+  // and sign-in finishes it. Unless they went and got it another way.
+  const openedBySignIn = useEffectEvent(
+    () => restore === 'running' && !choseOther.current,
+  );
+
   // Connecting a server is the browser's route out of here, and it can put the
   // drive back in reach. Notice that, rather than leaving the user on a screen
   // whose problem they just solved.
@@ -307,7 +386,7 @@ export function ConnectDeviceStep({
     let cancelled = false;
 
     void driveIsHere().then(arrived => {
-      if (!cancelled && arrived) {
+      if (!cancelled && arrived && !openedBySignIn()) {
         onConnected(arrived);
       }
     });
@@ -342,7 +421,7 @@ export function ConnectDeviceStep({
     const timer = setInterval(async () => {
       const arrived = await driveIsHere();
 
-      if (!cancelled && arrived) {
+      if (!cancelled && arrived && !openedBySignIn()) {
         clearInterval(timer);
         onConnected(arrived);
       }
@@ -355,6 +434,7 @@ export function ConnectDeviceStep({
   }, [reachableNodeDid, isNode]);
 
   function connectWithCode(code: string) {
+    choseOther.current = true;
     // The dialog owns the progress and the outcome from here: connect, then
     // wait for the workspace to actually land, then offer to open it.
     startPairing(code, {
@@ -417,7 +497,10 @@ export function ConnectDeviceStep({
 
             const url = normalizeServerUrl(serverInput);
 
-            if (url) setServer(url);
+            if (url) {
+              choseOther.current = true;
+              setServer(url);
+            }
           }}
         >
           <Row gap='0.5rem'>
@@ -442,12 +525,19 @@ export function ConnectDeviceStep({
 
   // A confirmed backup takes precedence. Otherwise a desktop user can
   // retry the unlocked identity before linking or pairing a device.
-  const primary: 'restore' | 'session' | 'none' = canRestoreFromVault
+  const restoring = restore === 'running' || vault.busy;
+  const shownProgress =
+    restore === 'running' ? restoreProgress : vault.restoreProgress;
+  /** Of the last attempt: the one made here, else the one sign-in made. */
+  const restoreError =
+    vault.error ?? (restore === 'tried' ? vaultReason : undefined);
+  const offerRestore = restore === 'running' || canRestoreFromVault;
+  const primary: 'restore' | 'session' | 'none' = offerRestore
     ? 'restore'
     : needsSession
       ? 'session'
       : 'none';
-  const retry = isNode && !canRestoreFromVault ? onRetry : undefined;
+  const retry = isNode && !offerRestore ? onRetry : undefined;
   const provider = portalUrl ? serverLabel(portalUrl) : null;
 
   const title = {
@@ -532,19 +622,19 @@ export function ConnectDeviceStep({
 
       {primary === 'restore' && (
         <VaultOffer data-testid='vault-restore-offer'>
-          {vault.error && <ErrorText role='alert'>{vault.error}</ErrorText>}
-          {vault.restoreProgress !== null && (
-            <Explainer>
-              Restoring… {Math.round(vault.restoreProgress * 100)}%
-            </Explainer>
+          {!restoring && restoreError && (
+            <ErrorText role='alert'>{restoreError}</ErrorText>
+          )}
+          {restoring && shownProgress !== null && (
+            <RestoreProgress progress={shownProgress} />
           )}
           <Button
             type='button'
             data-testid='vault-restore-now'
             onClick={restoreFromVault}
-            disabled={vault.busy}
+            disabled={restoring}
           >
-            {vault.busy ? 'Restoring…' : 'Restore my workspace'}
+            {restoring ? 'Restoring…' : 'Restore my workspace'}
           </Button>
         </VaultOffer>
       )}
@@ -556,7 +646,12 @@ export function ConnectDeviceStep({
               {accountOffer}
             </RecoveryOption>
           )}
-          <RecoveryOption label='Use another device or server'>
+          <RecoveryOption
+            label='Use another device or server'
+            onOpen={() => {
+              choseOther.current = true;
+            }}
+          >
             {otherDeviceRoutes}
           </RecoveryOption>
           {retry && vaultReason && (
@@ -572,7 +667,11 @@ export function ConnectDeviceStep({
       ) : (
         /* Demoted, not removed: still the answer for a workspace that was
                never backed up, or whose latest changes were made elsewhere. */
-        <OtherRoutes>
+        <OtherRoutes
+          onToggle={event => {
+            if (event.currentTarget.open) choseOther.current = true;
+          }}
+        >
           <OtherRoutesSummary>
             …or bring it over from another device
           </OtherRoutesSummary>
@@ -592,14 +691,18 @@ export function ConnectDeviceStep({
 // opening the recovery page never starts a peer search or another login.
 function RecoveryOption({
   label,
+  onOpen,
   children,
-}: React.PropsWithChildren<{ label: string }>) {
+}: React.PropsWithChildren<{ label: string; onOpen?: () => void }>) {
   const [opened, setOpened] = useState(false);
 
   return (
     <Option
       onToggle={event => {
-        if (event.currentTarget.open) setOpened(true);
+        if (!event.currentTarget.open) return;
+
+        setOpened(true);
+        onOpen?.();
       }}
     >
       <summary>{label}</summary>

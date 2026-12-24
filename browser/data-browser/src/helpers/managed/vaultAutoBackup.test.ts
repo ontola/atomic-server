@@ -1,4 +1,5 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
+import toast from 'react-hot-toast';
 import {
   Agent,
   AtomicError,
@@ -30,6 +31,7 @@ import {
   VaultObjectTooLargeError,
   VaultSessionEndedError,
   VaultTimeoutError,
+  type BlobRestoreOutcome,
   type VaultEnrollment,
   type VaultKeyOps,
 } from './vault';
@@ -1714,7 +1716,10 @@ it('automatic restore reports unreadable objects as partial', async () => {
     })),
   });
   const result = await restoreFromVault(store, DRIVE, deps);
-  expect(result.status).toBe('partial');
+  expect(result).toMatchObject({
+    status: 'partial',
+    error: { message: expect.stringContaining('restoring again is safe') },
+  });
   expect(isBackedUpInVault(DRIVE)).toBe(false);
 });
 
@@ -1748,4 +1753,134 @@ it('automatic restore stops before import when another account signs in', async 
   const result = await restoreFromVault(store, DRIVE, deps);
   expect(deps.restoreDrive).not.toHaveBeenCalled();
   expect(result.status).toBe('failed');
+});
+
+describe('files that follow a restored drive', () => {
+  const documents = {
+    packsRead: 1,
+    objectsSkipped: 0,
+    objectsUnreadable: 0,
+    resourcesRestored: 3,
+    tombstonesApplied: 0,
+  };
+  const all = { restored: 2, present: 0, missing: 0, unreadable: 0 };
+
+  beforeEach(() => {
+    const data = new Map<string, string>();
+    vi.stubGlobal('localStorage', {
+      getItem: (k: string) => data.get(k) ?? null,
+      setItem: (k: string, v: string) => void data.set(k, v),
+    });
+    vi.spyOn(toast, 'error').mockReturnValue('');
+  });
+
+  /** A store that restored its drive, with the files still under way. */
+  async function restoredWithFilesPending(
+    overrides: Partial<VaultAutoBackupDeps> = {},
+  ) {
+    const store = await signedInStore();
+    const files = Promise.withResolvers<BlobRestoreOutcome | undefined>();
+    const restoreDriveFiles = vi.fn(
+      async (_args: { beforeImport?: () => void | Promise<void> }) => all,
+    );
+    const deps = fakeDeps({
+      restoreDrive: vi.fn(async () => ({
+        ...documents,
+        files: files.promise,
+      })),
+      pullDrive: vi.fn(async () => ({
+        status: 'up-to-date' as const,
+        objects: 0,
+        changedSubjects: [],
+        removedSubjects: [],
+        replacedSubjects: [],
+      })),
+      restoreDriveFiles: restoreDriveFiles as never,
+      ...overrides,
+    });
+    const result = await restoreFromVault(store, DRIVE, deps);
+
+    return { store, deps, files, result, restoreDriveFiles };
+  }
+
+  it('opens the drive before its files are here, and stays quiet when they arrive', async () => {
+    const { result, files, store, deps, restoreDriveFiles } =
+      await restoredWithFilesPending();
+    expect(result.status).toBe('restored');
+    expect(isBackedUpInVault(DRIVE)).toBe(true);
+
+    // Under way in this tab: a backup pass does not start them again.
+    await ensureVaultBackup(store, DRIVE, deps);
+    expect(restoreDriveFiles).not.toHaveBeenCalled();
+
+    files.resolve(all);
+    await vi.waitFor(async () => {
+      await ensureVaultBackup(store, DRIVE, deps);
+      expect(localStorage.getItem('atomic.vault.pendingFiles')).toBe('[]');
+    });
+    expect(restoreDriveFiles).not.toHaveBeenCalled();
+    expect(toast.error).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    { ...all, missing: 1 },
+    { ...all, unreadable: 1 },
+  ])('says at the end that files are not back: %o', async outcome => {
+    const { files } = await restoredWithFilesPending();
+    expect(toast.error).not.toHaveBeenCalled();
+    files.resolve(outcome);
+    await vi.waitFor(() =>
+      expect(toast.error).toHaveBeenCalledExactlyOnceWith(
+        expect.anything(),
+        expect.objectContaining({
+          id: 'incomplete-restore-files',
+          duration: Infinity,
+        }),
+      ),
+    );
+  });
+
+  it('goes on with them in a later backup pass when the network went', async () => {
+    const { files, store, deps, restoreDriveFiles } =
+      await restoredWithFilesPending();
+    files.reject(new TypeError('Failed to fetch'));
+    await vi.waitFor(async () => {
+      await ensureVaultBackup(store, DRIVE, deps);
+      expect(restoreDriveFiles).toHaveBeenCalledOnce();
+    });
+    expect(restoreDriveFiles).toHaveBeenCalledWith(
+      expect.objectContaining({
+        driveSubject: DRIVE,
+        drivePseudonym: PSEUDONYM,
+        driveKey: KEY,
+      }),
+    );
+    // Not the files of someone who signed in since.
+    store.setAgent(undefined);
+    await expect(
+      restoreDriveFiles.mock.calls[0][0].beforeImport!(),
+    ).rejects.toThrow(VaultSessionEndedError);
+
+    expect(toast.error).not.toHaveBeenCalled();
+    expect(localStorage.getItem('atomic.vault.pendingFiles')).toBe('[]');
+  });
+
+  it('keeps checking the account while the files come in', async () => {
+    let check: (() => void | Promise<void>) | undefined;
+    const files = Promise.withResolvers<undefined>();
+    const accountEmail = vi.fn(async () => 'first@example.com');
+    await restoredWithFilesPending({
+      accountEmail,
+      restoreDrive: vi.fn(async ({ beforeImport }) => {
+        check = beforeImport;
+
+        return { ...documents, files: files.promise };
+      }),
+    });
+    await check!();
+    accountEmail.mockResolvedValue('second@example.com');
+    noteManagedSessionChanged();
+    await expect(check!()).rejects.toThrow(VaultSessionEndedError);
+    files.resolve(undefined);
+  });
 });

@@ -4,6 +4,11 @@ This changelog covers all five packages, as they are (for now) updated as a whol
 
 ## UNRELEASED
 
+- Signing in on a new device restores your workspace from Cloud Vault without asking, and waits until it is done instead of giving up after 45 seconds and offering the same restore again. It shows the download percentage and then that your documents are being put back. After a while you can also pick another device or server, while the restore goes on.
+- A drive is restored only once at a time: pressing **Restore my workspace** while a restore runs joins it, where two used to slow each other down.
+- A restored workspace opens as soon as its documents are in. The files follow in the background, also after you closed the app halfway.
+- If part of a backup cannot be restored, the workspace still opens and a message says what is missing. Nothing is removed from the backup.
+
 - The menu of someone else's comment has **Report comment**, where the app can send feedback: you see what is sent and it goes to the Atomic team only when you press Send. The actions of a message are always visible on a touch screen.
 
 - **Create key** makes a separate key for a script or service, such as a GitHub Action, with rights on one folder or drive: read only, read and add, or read and edit. Its secret is shown once. It is in the account settings, where "Connected apps" is now called **Apps and keys**, and in the share dialog. Revoke also takes away the right to add, and keeps going when a key has more than 500 items. A key or app leaves the list by itself once, for every place it was given, a server that holds the place confirms it. Otherwise it stays with the reason, and you can remove it from the list yourself.

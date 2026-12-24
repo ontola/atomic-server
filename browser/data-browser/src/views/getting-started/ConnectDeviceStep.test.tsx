@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 // @wc-ignore-file
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import type React from 'react';
 import {
   act,
   cleanup,
@@ -24,7 +25,10 @@ const state = vi.hoisted(() => ({
   read: vi.fn(),
   reopen: vi.fn(),
   restore: vi.fn(),
+  report: vi.fn(),
   backup: false,
+  busy: false,
+  error: null as string | null,
 }));
 
 vi.mock('@tauri-apps/api/core', () => ({ invoke: state.invoke }));
@@ -47,9 +51,15 @@ vi.mock('../../helpers/managed/useDriveVault', () => ({
     status: state.backup
       ? { state: 'on', details: { confirmed_objects: 3 } }
       : { state: 'off' },
+    busy: state.busy,
+    error: state.error,
     restoreProgress: null,
     restore: state.restore,
+    refresh: async () => undefined,
   }),
+}));
+vi.mock('../../helpers/managed/incompleteRestore', () => ({
+  reportIncompleteRestore: state.report,
 }));
 vi.mock('../../helpers/driveData', () => ({
   deviceHasDriveData: state.read,
@@ -84,24 +94,32 @@ beforeEach(() => {
   vi.resetAllMocks();
   state.native = true;
   state.backup = false;
+  state.busy = false;
+  state.error = null;
+  state.read.mockResolvedValue(false);
   state.account.mockResolvedValue(null);
   state.invoke.mockResolvedValue(peer);
 });
 
 afterEach(cleanup);
 
-function show() {
-  return render(
-    <ThemeProvider theme={buildTheme(false, '#1b50d8')}>
-      <ConnectDeviceStep
-        drive={drive}
-        portalUrl='https://atomic.place'
-        onRetry={state.retry}
-        onConnected={state.connect}
-        onSkip={vi.fn()}
-      />
-    </ThemeProvider>,
-  );
+type StepProps = Partial<React.ComponentProps<typeof ConnectDeviceStep>>;
+
+const step = (props: StepProps = {}) => (
+  <ThemeProvider theme={buildTheme(false, '#1b50d8')}>
+    <ConnectDeviceStep
+      drive={drive}
+      portalUrl='https://atomic.place'
+      onRetry={state.retry}
+      onConnected={state.connect}
+      onSkip={vi.fn()}
+      {...props}
+    />
+  </ThemeProvider>
+);
+
+function show(props?: StepProps) {
+  return render(step(props));
 }
 
 it('retries the default account without starting peer discovery or requesting a second sign-in', async () => {
@@ -120,17 +138,116 @@ it('retries the default account without starting peer discovery or requesting a 
   expect(state.invoke).not.toHaveBeenCalled();
 });
 
-it('offers a known Vault restore on desktop without fetching a peer copy', async () => {
+it('restores a known backup by itself, once, without fetching a peer copy', async () => {
   state.account.mockResolvedValue({ email: 'alice@example.com' });
   state.backup = true;
   state.restore.mockResolvedValue({ resourcesRestored: 3 });
-  show();
-  fireEvent.click(
-    await screen.findByRole('button', { name: 'Restore my workspace' }),
-  );
+  const { rerender } = show();
   await waitFor(() => expect(state.connect).toHaveBeenCalledWith(drive));
+  rerender(step());
+  await act(async () => undefined);
+  expect(state.restore).toHaveBeenCalledExactlyOnceWith(undefined, {
+    filesInBackground: true,
+  });
+  expect(state.report).not.toHaveBeenCalled();
   expect(screen.queryByRole('button', { name: 'Try again' })).toBeNull();
   expect(state.invoke).not.toHaveBeenCalled();
+});
+
+it('opens an incomplete restore, and says so', async () => {
+  state.backup = true;
+  state.restore.mockResolvedValue({
+    resourcesRestored: 3,
+    objectsUnreadable: 1,
+  });
+  show();
+  await waitFor(() => expect(state.connect).toHaveBeenCalledWith(drive));
+  expect(state.report).toHaveBeenCalledExactlyOnceWith('history');
+});
+
+it('shows why its own restore failed, with the button and no second start', async () => {
+  state.backup = true;
+  state.restore.mockImplementationOnce(async () => {
+    state.error = 'No connection';
+
+    return null;
+  });
+  const { rerender } = show();
+  await waitFor(() => expect(state.restore).toHaveBeenCalledOnce());
+  rerender(step());
+  expect((await screen.findByRole('alert')).textContent).toBe('No connection');
+  expect(state.connect).not.toHaveBeenCalled();
+  expect(state.restore).toHaveBeenCalledOnce();
+
+  state.restore.mockResolvedValue({ resourcesRestored: 3 });
+  fireEvent.click(screen.getByRole('button', { name: 'Restore my workspace' }));
+  await waitFor(() => expect(state.connect).toHaveBeenCalledWith(drive));
+});
+
+it('does not start by itself after sign-in’s own restore failed', async () => {
+  state.backup = true;
+  show({ restore: 'tried', vaultReason: 'The download failed' });
+  expect((await screen.findByRole('alert')).textContent).toBe(
+    'The download failed',
+  );
+  expect(
+    screen.getByRole('button', { name: 'Restore my workspace' }),
+  ).toHaveProperty('disabled', false);
+  expect(state.restore).not.toHaveBeenCalled();
+});
+
+it('does not start by itself when the drive is already here', async () => {
+  state.backup = true;
+  state.read.mockResolvedValue(true);
+  show();
+  await waitFor(() => expect(state.read).toHaveBeenCalled());
+  await act(async () => undefined);
+  expect(state.restore).not.toHaveBeenCalled();
+});
+
+it('does not start by itself once another way in was picked', async () => {
+  const { rerender } = show();
+  const other = await screen.findByText('Use another device or server');
+  const details = other.closest('details')!;
+  details.open = true;
+  fireEvent(details, new Event('toggle'));
+  state.backup = true;
+  rerender(step());
+  await screen.findByRole('button', { name: 'Restore my workspace' });
+  await act(async () => undefined);
+  expect(state.restore).not.toHaveBeenCalled();
+});
+
+it('shows the restore that runs instead of offering a second one', async () => {
+  // Also before the vault's own status is known (`backup` is false).
+  const { rerender } = show({ restore: 'running', restoreProgress: 0.426 });
+  const button = screen.getByRole('button', { name: 'Restoring…' });
+  expect(button).toHaveProperty('disabled', true);
+  expect(screen.getByText('42%')).toBeTruthy();
+  fireEvent.click(button);
+
+  state.backup = true;
+  rerender(step({ restore: 'running', restoreProgress: 1 }));
+  await act(async () => undefined);
+  expect(screen.getByText('Putting back your documents…')).toBeTruthy();
+  expect(
+    screen.queryByRole('button', { name: 'Restore my workspace' }),
+  ).toBeNull();
+  expect(state.restore).not.toHaveBeenCalled();
+});
+
+it('does not pull someone back who left while it restored', async () => {
+  state.backup = true;
+  const pending = Promise.withResolvers<object>();
+  state.restore.mockReturnValue(pending.promise);
+  const { unmount } = show();
+  await waitFor(() => expect(state.restore).toHaveBeenCalled());
+  unmount();
+  await act(async () =>
+    pending.resolve({ resourcesRestored: 3, objectsUnreadable: 1 }),
+  );
+  expect(state.connect).not.toHaveBeenCalled();
+  expect(state.report).toHaveBeenCalledOnce();
 });
 
 it('keeps device discovery optional and shows a single actionable status after a failed transfer', async () => {

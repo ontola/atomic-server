@@ -98,6 +98,8 @@ import {
 import { FaArrowLeft, FaXmark } from 'react-icons/fa6';
 import { Logo } from '../../components/Logo';
 import { ConnectDeviceStep } from './ConnectDeviceStep';
+import { RestoringWorkspace } from './RestoringWorkspace';
+import { reportIncompleteRestore } from '../../helpers/managed/incompleteRestore';
 import { canHoldProviderCookie } from '../../helpers/managed/deviceLink';
 import { takeSecretFragment } from '../../helpers/secretFragment';
 import {
@@ -156,12 +158,11 @@ type Props = {
 const SIGN_IN_LOOKUP_TIMEOUT_MS = 8_000;
 
 /**
- * How long sign-in waits for a vault restore before falling through to the
- * connect-device step. Longer than a lookup, because it downloads the drive;
- * bounded, because the step it falls through to offers the same restore by
- * hand, with a progress bar, which is the better place to wait a long time.
+ * How long opening the restored home waits for the other drives it lists. The
+ * home is here by then, so after this it opens; the rest go on by themselves,
+ * and opening one of them joins its restore.
  */
-const VAULT_RESTORE_TIMEOUT_MS = 45_000;
+const LISTED_DRIVES_WAIT_MS = 45_000;
 
 type VaultHomeResult = {
   hasData: boolean;
@@ -171,7 +172,10 @@ type VaultHomeResult = {
 };
 
 /**
- * Restore a missing home, and the drives it lists, from Cloud Vault.
+ * Restore a missing home, and the drives it lists, from Cloud Vault. The home
+ * has no deadline: every request behind it ends by itself (a stalled download
+ * too), and giving up on a restore that is still running only led to a second
+ * one next to it.
  * `'recover'` sends the device to the connect-device step (a signed-in account
  * whose session the vault did not accept); `'stale'` means another identity
  * took over while this ran.
@@ -182,12 +186,13 @@ async function restoreHomeFromVault(
   signedIn: boolean,
   current: () => boolean,
   canRead: (subject: string) => Promise<boolean>,
+  onProgress: (downloaded: number, total: number) => void,
 ): Promise<VaultHomeResult | 'recover' | 'stale'> {
-  const restored = await withDeadline(
-    restoreFromVault(store, target),
-    VAULT_RESTORE_TIMEOUT_MS,
-    { status: 'failed' as const, error: new Error('timed out') },
-  );
+  const restored = await restoreFromVault(store, target, undefined, {
+    onProgress,
+  });
+
+  if (restored.status === 'partial') reportIncompleteRestore('history');
 
   if (!current()) return 'stale';
 
@@ -205,20 +210,19 @@ async function restoreHomeFromVault(
   if (restored.status === 'failed')
     return { hasData: false, restored, vaultReason: restored.error.message };
 
-  if (restored.status === 'partial') toast.error(restored.error.message);
-
   const hasData = await canRead(target);
 
   // The drives the home lists come along too, before anything shows them: a
   // guest who registered expects their Welcome drive here.
   if (hasData) {
-    const listed = await withDeadline(
-      restoreListedDrives(store, target),
-      VAULT_RESTORE_TIMEOUT_MS,
-      [],
+    await withDeadline(
+      restoreListedDrives(store, target).then(listed => {
+        if (listed.some(result => result.status === 'partial'))
+          reportIncompleteRestore('history');
+      }),
+      LISTED_DRIVES_WAIT_MS,
+      undefined,
     );
-    const partial = listed.find(result => result.status === 'partial');
-    if (partial) toast.error(partial.error.message);
   }
 
   return { hasData, restored };
@@ -370,6 +374,22 @@ export function GettingStartedFlow({
   // The drive a freshly signed-in device is missing, handed to the
   // connect-device step. Undefined when no drive resolved at all.
   const [missingDrive, setMissingDrive] = useState<string | undefined>();
+  /**
+   * Sign-in's own restore of `missingDrive` from Cloud Vault. `'tried'`: it
+   * ended without the drive, so the connect-device step must not start it again
+   * by itself.
+   */
+  const [vaultRestore, setVaultRestore] = useState<
+    'none' | 'running' | 'tried'
+  >('none');
+  /** The downloaded part of that restore, 0 to 1. Null before it downloads. */
+  const [restoreProgress, setRestoreProgress] = useState<number | null>(null);
+  /**
+   * Which attempt to open the workspace may still move the screen. A restore
+   * can take minutes, and must not take the person along when they went
+   * another way or left in the meantime.
+   */
+  const openingAttempt = useRef(0);
   /** Why the vault had nothing for `missingDrive`, if sign-in asked it. */
   const [missingDriveVaultReason, setMissingDriveVaultReason] = useState<
     string | undefined
@@ -704,6 +724,7 @@ export function GettingStartedFlow({
   useEffect(
     () => () => {
       retryWorkspace.current = null;
+      openingAttempt.current++;
     },
     [],
   );
@@ -781,7 +802,11 @@ export function GettingStartedFlow({
     refresh = false,
   ) {
     let target: string | undefined;
-    const current = () => store.getAgent()?.subject === newAgent.subject;
+    const attempt = ++openingAttempt.current;
+    const sameIdentity = () => store.getAgent()?.subject === newAgent.subject;
+    const current = () => sameIdentity() && openingAttempt.current === attempt;
+    setVaultRestore('none');
+    setRestoreProgress(null);
 
     const retry = () => {
       if (retryWorkspace.current !== retry || !current()) return;
@@ -909,6 +934,8 @@ export function GettingStartedFlow({
           if (!current()) return;
 
           if (!(await canRead(target, false))) {
+            // A server hosts it: a copy from the vault is not the way in.
+            if (current()) setVaultRestore('tried');
             offerWorkspaceRecovery(target);
 
             return;
@@ -939,15 +966,27 @@ export function GettingStartedFlow({
             return;
           }
 
+          setMissingDrive(target);
+          setMissingDriveVaultReason(undefined);
+          setVaultRestore('running');
+
           const vault = await restoreHomeFromVault(
             store,
             target,
             account === 'signed-in',
             current,
             subject => canRead(subject, false),
+            (downloaded, total) => {
+              if (current())
+                setRestoreProgress(total === 0 ? 1 : downloaded / total);
+            },
           );
 
-          if (vault === 'stale') return;
+          if (vault === 'stale' || !current()) return;
+
+          if (vault === 'recover' || vault.restored.status === 'no-backup')
+            setVaultRestore('none');
+          else if (!vault.hasData) setVaultRestore('tried');
 
           if (vault === 'recover') {
             offerWorkspaceRecovery(target);
@@ -992,6 +1031,7 @@ export function GettingStartedFlow({
         !hasData && target && !returnPath
           ? await openPrivateHome(store, target, restored)
           : undefined;
+      if (!current()) return;
 
       // The drives brought along are listed in the home, so only once it is here.
       const listBroughtAlong = async () => {
@@ -1026,7 +1066,7 @@ export function GettingStartedFlow({
             // only the update of its list of drives failed, and the next
             // sign-in does that again. With a link there may be none yet.
             .catch(cause => {
-              if (!current() || !nextDrive) return;
+              if (!sameIdentity() || !nextDrive) return;
               store.notifyError(
                 new Error('Could not prepare your personal drive.', { cause }),
               );
@@ -1039,7 +1079,7 @@ export function GettingStartedFlow({
           // a device that holds its data. Not awaited: the first pass seals
           // the whole drive, and sign-in should not wait on an upload. Not the
           // drive of a link: it can be somebody else's.
-          if (current() && complete && !nextDrive)
+          if (sameIdentity() && complete && !nextDrive)
             void ensureVaultBackup(store, drive!);
         });
 
@@ -1060,6 +1100,7 @@ export function GettingStartedFlow({
     } catch (err) {
       // A failure opening the drive (for example saving the legacy profile
       // pointer) cannot be resolved by asking for the same secret again.
+      if (current()) setVaultRestore('tried');
       offerWorkspaceRecovery(
         target,
         err instanceof Error ? err.message : undefined,
@@ -1368,6 +1409,15 @@ export function GettingStartedFlow({
     <Shell onSignIn={() => void handleSignInClick()}>
       {step === 'welcome' && !createTarget ? (
         <MarkLoading caption='Loading your account…' holdSplash />
+      ) : step === 'opening-workspace' && workspaceStage === 'backup' ? (
+        <RestoringWorkspace
+          progress={restoreProgress}
+          onOtherRoutes={
+            vaultRestore === 'running'
+              ? () => setStep('connect-device')
+              : undefined
+          }
+        />
       ) : step === 'opening-workspace' ? (
         <MarkLoading
           caption={
@@ -1375,9 +1425,7 @@ export function GettingStartedFlow({
               ? 'Setting up your workspace on this device…'
               : workspaceStage === 'identity'
                 ? 'Your secret was accepted. Preparing this device…'
-                : workspaceStage === 'local'
-                  ? 'Checking for your workspace on this device…'
-                  : 'Checking whether your account has a backup to restore…'
+                : 'Checking for your workspace on this device…'
           }
         />
       ) : step === 'welcome' ? (
@@ -1640,14 +1688,18 @@ export function GettingStartedFlow({
           <ConnectDeviceStep
             drive={missingDrive}
             vaultReason={missingDriveVaultReason}
+            restore={vaultRestore}
+            restoreProgress={restoreProgress}
             portalUrl={knownPortalUrl}
             onRetry={() => retryWorkspace.current?.()}
             onConnected={target => {
+              openingAttempt.current++;
               retryWorkspace.current = null;
               setDrive(target);
               navigate(constructOpenURL(target));
             }}
             onSkip={() => {
+              openingAttempt.current++;
               retryWorkspace.current = null;
               // A deferral, not a dead end: the Sync page offers the same
               // route from its "data is on another device" card.

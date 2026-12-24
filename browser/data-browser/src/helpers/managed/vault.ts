@@ -257,6 +257,12 @@ export type RestoreOutcome = {
   replacedSubjects?: string[];
   /** File bytes. Absent when files were not restored (backup file, no drive). */
   blobs?: BlobRestoreOutcome;
+  /**
+   * The file bytes still being fetched, instead of `blobs`, for a caller that
+   * asked for `filesInBackground`. Rejects when the session or the network is
+   * lost.
+   */
+  files?: Promise<BlobRestoreOutcome | undefined>;
 };
 
 /**
@@ -1724,7 +1730,17 @@ function idCache(drivePseudonym: string, keyEpoch: number) {
 
   return {
     get: (hash: string): CachedBlob | undefined => map[hash],
-    set: (hash: string, plan: VaultBlobPlan) => {
+    /** The ids of the files known here, other than the given ones. */
+    idsExcept: (hashes: Set<string>): Set<string> =>
+      new Set(
+        Object.entries(map)
+          .filter(([hash]) => !hashes.has(hash))
+          .map(([, blob]) => blob.id),
+      ),
+    set: (
+      hash: string,
+      plan: { blobId: string; chunks: readonly unknown[] },
+    ) => {
       map[hash] = { id: plan.blobId, chunks: plan.chunks.length };
     },
     save: () => {
@@ -2053,6 +2069,7 @@ async function downloadWithStallTimeout<T>(
   url: string,
   signal: AbortSignal | undefined,
   read: (response: Response) => Promise<T>,
+  onBytes?: (bytes: number) => void,
 ): Promise<T> {
   signal?.throwIfAborted();
   const abort = new AbortController();
@@ -2091,6 +2108,7 @@ async function downloadWithStallTimeout<T>(
       new TransformStream<Uint8Array, Uint8Array>({
         transform(chunk, controller) {
           progress();
+          onBytes?.(chunk.byteLength);
           controller.enqueue(chunk);
         },
       }),
@@ -2132,6 +2150,11 @@ export type RestoreSource = (
  *
  * `read` decides what a body becomes: bytes for a restore, a `Blob` for a
  * backup file (the browser may keep those on disk rather than in memory).
+ *
+ * `onProgress` counts objects, with what has arrived of the unfinished ones as
+ * a fraction by size: a drive is often one large checkpoint, which would
+ * otherwise stay at 0% until it is all there. `done` equals `total` only once
+ * every body is in.
  */
 export async function downloadVaultObjects<T>(
   drivePseudonym: string,
@@ -2168,6 +2191,23 @@ export async function downloadVaultObjects<T>(
   let completed = 0;
   let failed = false;
 
+  const sizes = objects.map(o => o.size_bytes || 0);
+  const totalBytes = sizes.reduce((sum, size) => sum + size, 0);
+  const received = new Array<number>(objects.length).fill(0);
+  let lastPercent = 0;
+
+  const reportBytes = (index: number, bytes: number) => {
+    received[index] = Math.min(sizes[index], received[index] + bytes);
+    const share = received.reduce((sum, size) => sum + size, 0) / totalBytes;
+    const percent = Math.floor(share * 100);
+
+    // Per percent, not per network chunk.
+    if (failed || percent <= lastPercent || percent >= 100) return;
+
+    lastPercent = percent;
+    onProgress?.(share * objects.length, objects.length);
+  };
+
   // Hide per-object network latency without opening unbounded requests on a
   // phone. Write by listing index, never completion order.
   await Promise.all(
@@ -2198,10 +2238,15 @@ export async function downloadVaultObjects<T>(
                 response.status,
               );
             },
+            onProgress && totalBytes > 0
+              ? bytes => reportBytes(index, bytes)
+              : undefined,
           );
 
           completed++;
-          if (!failed) onProgress?.(completed, objects.length);
+          if (totalBytes > 0 && completed < objects.length)
+            reportBytes(index, sizes[index]);
+          else if (!failed) onProgress?.(completed, objects.length);
         } catch (error) {
           failed = true;
           throw error;
@@ -2270,18 +2315,56 @@ export function cloudRestoreSource(drivePseudonym: string): RestoreSource {
  *
  * `source` replaces the cloud vault, e.g. with a backup file; whatever it
  * returns goes through exactly the same import.
+ *
+ * **One restore of a drive at a time** from the cloud vault. A call for a drive
+ * that is already being restored into this database, with the same key, joins
+ * that restore: it hears how far it is, and gets the same outcome. Each caller
+ * keeps its own `beforeImport`; one whose check fails is out, and the restore
+ * itself stops when nobody is left. The vault's pseudonym is per account, so
+ * another account never joins.
  */
-export async function restoreDrive({
-  db,
-  driveSubject,
-  drivePseudonym,
-  devicePubkey,
-  driveKey,
-  keyEpoch = 1,
-  onProgress,
-  source,
-  beforeImport,
-}: {
+export async function restoreDrive(
+  args: RestoreDriveArgs,
+): Promise<RestoreOutcome> {
+  if (args.source) return (await importDriveHistory(args)).outcome;
+
+  const { onProgress, beforeImport, filesInBackground } = args;
+  const run = findRunningRestore(args) ?? startRestore(args);
+  let leave: (error: unknown) => void = () => undefined;
+  const left = new Promise<never>((_, reject) => {
+    leave = reject;
+  });
+  left.catch(() => undefined);
+  const caller: RestoreCaller = {
+    onProgress,
+    beforeImport,
+    leave,
+    checked: false,
+  };
+  run.callers.add(caller);
+  if (run.progress) onProgress?.(...run.progress);
+
+  const outcome = await Promise.race([run.history, left]);
+
+  // Joined after the others were checked: the documents are in, but this
+  // caller may only have them if its own session still stands.
+  if (!caller.checked) await beforeImport?.();
+
+  // Files come after the resources that name them.
+  const files = Promise.race([run.files, left]);
+
+  if (filesInBackground) {
+    files.catch(() => undefined);
+
+    return { ...outcome, files };
+  }
+
+  const blobs = await files;
+
+  return blobs ? { ...outcome, blobs } : outcome;
+}
+
+type RestoreDriveArgs = {
   db: VaultCapableDb;
   /**
    * The drive being restored. With it the import leaves out anything outside
@@ -2293,10 +2376,133 @@ export async function restoreDrive({
   devicePubkey: string;
   driveKey: Uint8Array;
   keyEpoch?: number;
+  /** `downloaded` equals `total` from when the documents are being imported. */
   onProgress?: (downloaded: number, total: number) => void;
   source?: RestoreSource;
   beforeImport?: () => void | Promise<void>;
-}): Promise<RestoreOutcome> {
+  /**
+   * Return as soon as the documents are in, with the files still on their way
+   * in `outcome.files`. Without it the outcome waits for them (`blobs`).
+   */
+  filesInBackground?: boolean;
+};
+
+type RestoreCaller = Pick<RestoreDriveArgs, 'onProgress' | 'beforeImport'> & {
+  /** End this caller's restore, and only this caller's. */
+  leave: (error: unknown) => void;
+  checked: boolean;
+};
+
+type RunningRestore = {
+  id: string;
+  driveKey: Uint8Array;
+  callers: Set<RestoreCaller>;
+  /** The last progress heard, for whoever joins later. */
+  progress?: [downloaded: number, total: number];
+  history: Promise<RestoreOutcome>;
+  files: Promise<BlobRestoreOutcome | undefined>;
+};
+
+/** The restores whose documents are not in yet, per database. */
+const runningRestores = new WeakMap<VaultCapableDb, Set<RunningRestore>>();
+
+function restoreId(args: RestoreDriveArgs): string {
+  return JSON.stringify([
+    args.drivePseudonym,
+    args.driveSubject && canonicalizeScheme(args.driveSubject),
+    args.devicePubkey,
+    args.keyEpoch ?? 1,
+  ]);
+}
+
+function findRunningRestore(
+  args: RestoreDriveArgs,
+): RunningRestore | undefined {
+  const id = restoreId(args);
+
+  return [...(runningRestores.get(args.db) ?? [])].find(
+    run => run.id === id && bytesEqual(run.driveKey, args.driveKey),
+  );
+}
+
+function startRestore(args: RestoreDriveArgs): RunningRestore {
+  const running = runningRestores.get(args.db) ?? new Set();
+  runningRestores.set(args.db, running);
+  const callers = new Set<RestoreCaller>();
+  let refusal: unknown;
+
+  const checkCallers = async () => {
+    // Also visits whoever joins while an earlier check is still waiting.
+    for (const caller of callers) {
+      try {
+        await caller.beforeImport?.();
+        caller.checked = true;
+      } catch (error) {
+        refusal = error;
+        callers.delete(caller);
+        caller.leave(error);
+      }
+    }
+
+    if (callers.size === 0) {
+      // Nobody may join a restore that is about to fail on another's session.
+      running.delete(run);
+
+      throw refusal;
+    }
+  };
+
+  // The caller is added right after this returns, before anything is asked.
+  const imported = Promise.resolve().then(() =>
+    importDriveHistory({
+      ...args,
+      onProgress: (downloaded, total) => {
+        run.progress = [downloaded, total];
+        for (const caller of callers) caller.onProgress?.(downloaded, total);
+      },
+      beforeImport: checkCallers,
+    }),
+  );
+  const run: RunningRestore = {
+    id: restoreId(args),
+    driveKey: args.driveKey,
+    callers,
+    history: imported
+      .then(({ outcome }) => outcome)
+      .finally(() => running.delete(run)),
+    files: imported.then(({ empty }) =>
+      empty || !args.driveSubject
+        ? undefined
+        : restoreDriveFiles({
+            db: args.db,
+            driveSubject: args.driveSubject,
+            drivePseudonym: args.drivePseudonym,
+            driveKey: args.driveKey,
+            keyEpoch: args.keyEpoch,
+            beforeImport: checkCallers,
+          }),
+    ),
+  };
+  // Every caller hears a failure through its own promise.
+  run.history.catch(() => undefined);
+  run.files.catch(() => undefined);
+  running.add(run);
+
+  return run;
+}
+
+/** Read the sealed history from the vault (or `source`) and import it. */
+async function importDriveHistory({
+  db,
+  driveSubject,
+  drivePseudonym,
+  devicePubkey,
+  driveKey,
+  keyEpoch = 1,
+  onProgress,
+  source,
+  beforeImport,
+}: RestoreDriveArgs): Promise<{ outcome: RestoreOutcome; empty: boolean }> {
   const fetched = await (source ?? cloudRestoreSource(drivePseudonym))(
     onProgress,
   );
@@ -2305,11 +2511,14 @@ export async function restoreDrive({
 
   if (fetched.length === 0) {
     return {
-      packsRead: 0,
-      resourcesRestored: 0,
-      tombstonesApplied: 0,
-      objectsSkipped: 0,
-      objectsUnreadable: 0,
+      empty: true,
+      outcome: {
+        packsRead: 0,
+        resourcesRestored: 0,
+        tombstonesApplied: 0,
+        objectsSkipped: 0,
+        objectsUnreadable: 0,
+      },
     };
   }
 
@@ -2332,20 +2541,30 @@ export async function restoreDrive({
 
   warnOutOfScope(outcome, driveSubject);
 
-  // Files come after the resources that name them, and only from the cloud
-  // vault: a backup file or a snapshot carries sealed history only.
-  if (source || !driveSubject) return outcome;
+  return { outcome, empty: false };
+}
 
-  const blobs = await restoreDriveBlobs({
-    db,
-    driveSubject,
-    drivePseudonym,
-    driveKey,
-    keyEpoch,
-    beforeImport,
-  });
+const fileRestoreQueues = new WeakMap<VaultCapableDb, Promise<void>>();
 
-  return blobs ? { ...outcome, blobs } : outcome;
+/**
+ * {@link restoreDriveBlobs}, one drive at a time per database: several drives
+ * can come back in one sign-in, and only one may hold file bytes in memory.
+ */
+export function restoreDriveFiles(
+  args: Parameters<typeof restoreDriveBlobs>[0],
+): Promise<BlobRestoreOutcome | undefined> {
+  const previous = fileRestoreQueues.get(args.db) ?? Promise.resolve();
+  const files = previous.then(() => restoreDriveBlobs(args));
+
+  fileRestoreQueues.set(
+    args.db,
+    files.then(
+      () => undefined,
+      () => undefined,
+    ),
+  );
+
+  return files;
 }
 
 /**
@@ -2376,8 +2595,8 @@ export function warnOutOfScope(
  * plain BLAKE3 and stores it only if that hash is the `File.internalId` of a
  * wanted file. Nothing unverified reaches the file store. A file in the vault
  * that no wanted File names (deleted since) is opened and dropped. Memory: one
- * file's chunks in JS, then one copy in the db, because the file store takes
- * whole values.
+ * file's chunks in JS, or at most four files of a single chunk (8 MiB each),
+ * then a copy in the db, because the file store takes whole values.
  *
  * `hashes` overrides which files are wanted (a snapshot restore wants the
  * snapshot's files, not the drive's current ones).
@@ -2389,7 +2608,7 @@ export function warnOutOfScope(
  * Returns `undefined` when the db cannot store files.
  */
 export async function restoreDriveBlobs({
-  db,
+  db: givenDb,
   driveSubject,
   drivePseudonym,
   driveKey,
@@ -2407,9 +2626,15 @@ export async function restoreDriveBlobs({
   onProgress?: (done: number, total: number) => void;
   beforeImport?: () => void | Promise<void>;
 }): Promise<BlobRestoreOutcome | undefined> {
-  if (!db.vaultFileHashes || !db.vaultBlobPresent || !db.vaultBlobRestore) {
+  if (
+    !givenDb.vaultFileHashes ||
+    !givenDb.vaultBlobPresent ||
+    !givenDb.vaultBlobRestore
+  ) {
     return undefined;
   }
+
+  const db = givenDb as VaultBlobDb;
 
   const hashes = [
     ...new Set(
@@ -2431,12 +2656,17 @@ export async function restoreDriveBlobs({
     else wanted.add(hash);
   }
 
+  // Which stored file is which, as far as this device knows. A restore that
+  // goes on after an interruption then skips what it already brought back, and
+  // a backup does not read every restored file to find out its id.
+  const cache = idCache(drivePseudonym, keyEpoch);
+  const known = cache.idsExcept(wanted);
   const groups = new Map<string, { chunk: number; object: VaultObject }[]>();
 
   for (const object of await listVaultObjects(drivePseudonym)) {
     const key = blobKeyOf(object);
 
-    if (key) {
+    if (key && !known.has(key.id)) {
       groups.set(key.id, [
         ...(groups.get(key.id) ?? []),
         { chunk: key.chunk, object },
@@ -2445,10 +2675,11 @@ export async function restoreDriveBlobs({
   }
 
   let done = 0;
+  let unsaved = 0;
 
-  for (const [id, parts] of groups) {
+  const restoreGroup = async (id: string, parts: BlobGroup) => {
     await beforeImport?.();
-    if (wanted.size === 0) break;
+    if (wanted.size === 0) return;
 
     onProgress?.(done++, groups.size);
     parts.sort((a, b) => a.chunk - b.chunk);
@@ -2456,7 +2687,8 @@ export async function restoreDriveBlobs({
     // Chunks run 0.. without a gap, or the file is short.
     if (!parts.every((part, n) => part.chunk === n)) {
       outcome.unreadable++;
-      continue;
+
+      return;
     }
 
     try {
@@ -2473,7 +2705,12 @@ export async function restoreDriveBlobs({
       if (result.status === 'restored') {
         outcome.restored++;
 
-        if (result.hash) wanted.delete(result.hash.toLowerCase());
+        if (result.hash) {
+          const hash = result.hash.toLowerCase();
+          wanted.delete(hash);
+          cache.set(hash, { blobId: id, chunks: parts });
+          unsaved++;
+        }
       } else if (result.status === 'unreadable') {
         outcome.unreadable++;
       }
@@ -2488,12 +2725,57 @@ export async function restoreDriveBlobs({
 
       outcome.unreadable++;
     }
+  };
+
+  try {
+    for (const batch of batchBlobGroups(groups)) {
+      if (wanted.size === 0) break;
+
+      // Settled, not `all`: none may still be storing after this returns.
+      const results = await Promise.allSettled(
+        batch.map(([id, parts]) => restoreGroup(id, parts)),
+      );
+      const lost = results.find(result => result.status === 'rejected');
+      if (lost) throw lost.reason;
+
+      if (unsaved >= 32) {
+        cache.save();
+        unsaved = 0;
+      }
+    }
+  } finally {
+    if (unsaved > 0) cache.save();
   }
 
   onProgress?.(groups.size, groups.size);
   outcome.missing = Math.max(0, wanted.size - outcome.unreadable);
 
   return outcome;
+}
+
+type BlobGroup = { chunk: number; object: VaultObject }[];
+
+/** Files of one chunk go four at a time; a larger one goes alone. */
+const SMALL_BLOB_BATCH = 4;
+
+function batchBlobGroups(
+  groups: Map<string, BlobGroup>,
+): [id: string, parts: BlobGroup][][] {
+  const batches: [string, BlobGroup][][] = [];
+  let small: [string, BlobGroup][] = [];
+
+  for (const group of groups) {
+    if (group[1].length > 1) {
+      batches.push([group]);
+      continue;
+    }
+
+    if (small.length === 0) batches.push(small);
+    small.push(group);
+    if (small.length === SMALL_BLOB_BATCH) small = [];
+  }
+
+  return batches;
 }
 
 /** The part of a wasm `ClientDb` needed to read one snapshot. */

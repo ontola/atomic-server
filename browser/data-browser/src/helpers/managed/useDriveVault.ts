@@ -101,8 +101,11 @@ export function useDriveVault(driveSubject: string | null): UseVaultBackup {
   // forget.
   const { restore: importFromVault } = vault;
   const restore = useCallback(
-    async (snapshotId?: string) => {
-      const outcome = await importFromVault(snapshotId);
+    async (
+      snapshotId?: string,
+      options?: Parameters<typeof importFromVault>[1],
+    ) => {
+      const outcome = await importFromVault(snapshotId, options);
 
       // A snapshot restore edits resources the store already holds. Only what
       // it had to import from the vault needs the store to look again.

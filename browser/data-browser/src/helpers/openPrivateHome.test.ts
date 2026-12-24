@@ -3,9 +3,13 @@ import { core, type Resource, type Store } from '@tomic/lib';
 import { openPrivateHome } from './openPrivateHome';
 import { deviceHasDriveData } from './driveData';
 import { restoreFromVault } from './managed/vaultAutoBackup';
+import { reportIncompleteRestore } from './managed/incompleteRestore';
 vi.mock('./driveData', () => ({ deviceHasDriveData: vi.fn() }));
 vi.mock('./originNode', () => ({ isOriginWithoutNode: () => true }));
 vi.mock('./managed/vaultAutoBackup', () => ({ restoreFromVault: vi.fn() }));
+vi.mock('./managed/incompleteRestore', () => ({
+  reportIncompleteRestore: vi.fn(),
+}));
 
 const home = 'did:ad:home';
 let agent: { subject: string } | undefined;
@@ -102,6 +106,29 @@ it('does not create a home while a timed-out restore is still running', async ()
     await vi.advanceTimersByTimeAsync(8_000);
     expect(await opening).toBeUndefined();
     expect(ensure).not.toHaveBeenCalled();
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+it('says what a restore left out, also when it ends after the wait', async () => {
+  vi.useFakeTimers();
+
+  try {
+    vi.mocked(restoreFromVault).mockReturnValue(
+      new Promise(resolve => {
+        setTimeout(
+          () => resolve({ status: 'partial', error: new Error('incomplete') }),
+          60_000,
+        );
+      }),
+    );
+    const opening = openPrivateHome(store, home);
+    await vi.advanceTimersByTimeAsync(8_000);
+    expect(await opening).toBeUndefined();
+    expect(reportIncompleteRestore).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(reportIncompleteRestore).toHaveBeenCalledExactlyOnceWith('history');
   } finally {
     vi.useRealTimers();
   }

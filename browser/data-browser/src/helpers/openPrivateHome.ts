@@ -1,4 +1,3 @@
-import toast from 'react-hot-toast';
 import { core, type Store } from '@tomic/lib';
 import { desktopDriveRoute } from './managed/desktopDrive';
 import { deviceHasDriveData } from './driveData';
@@ -7,6 +6,7 @@ import {
   restoreFromVault,
   type VaultRestoreOutcome,
 } from './managed/vaultAutoBackup';
+import { reportIncompleteRestore } from './managed/incompleteRestore';
 import { withDeadline } from './withDeadline';
 
 const pending = new WeakMap<
@@ -53,11 +53,17 @@ async function prepare(
   // or create a new home on the remote server.
   if (destination?.origin) return;
 
+  // A restore that takes longer goes on by itself; the page that then offers
+  // one joins it. What it could not bring back is said whenever it ends.
+  const restoring = async () => {
+    const result = await restoreFromVault(store, subject);
+    if (result.status === 'partial') reportIncompleteRestore('history');
+
+    return result;
+  };
+
   const outcome =
-    recovery ??
-    (await withDeadline(restoreFromVault(store, subject), 8_000, undefined));
-  if (outcome?.status === 'partial' && !recovery)
-    toast.error(outcome.error.message);
+    recovery ?? (await withDeadline(restoring(), 8_000, undefined));
   if (await deviceHasDriveData(store, subject)) return 'existing';
 
   // A slow or unreadable backup may still contain this drive. Leave recovery

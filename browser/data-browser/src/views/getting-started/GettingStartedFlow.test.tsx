@@ -57,6 +57,7 @@ const state = vi.hoisted(() => ({
   },
   restoreVault: vi.fn(),
   restoreListed: vi.fn(),
+  report: vi.fn(),
   methods: [] as string[],
   identityProps: undefined as Record<string, unknown> | undefined,
   // What the identity this browser already holds has to bring along; see
@@ -154,6 +155,9 @@ vi.mock('../../helpers/managed/vaultAutoBackup', () => ({
   restoreFromVault: state.restoreVault,
   restoreListedDrives: state.restoreListed,
 }));
+vi.mock('../../helpers/managed/incompleteRestore', () => ({
+  reportIncompleteRestore: state.report,
+}));
 vi.mock('../../helpers/managed/reconcile', () => ({
   connectHostedDrive: state.connectHosted,
   shortDid: (subject: string) => subject,
@@ -196,8 +200,20 @@ vi.mock('../../components/NewIdentitySection', () => ({
   },
 }));
 vi.mock('./ConnectDeviceStep', () => ({
-  ConnectDeviceStep: ({ onRetry }: { onRetry: () => void }) => (
-    <button onClick={onRetry}>Connect device</button>
+  ConnectDeviceStep: (props: {
+    onRetry: () => void;
+    onSkip: () => void;
+    restore: string;
+    restoreProgress: number | null;
+    vaultReason?: string;
+  }) => (
+    <>
+      <button onClick={props.onRetry}>Connect device</button>
+      <button onClick={props.onSkip}>Skip</button>
+      <p data-testid='step-restore'>
+        {[props.restore, props.restoreProgress, props.vaultReason].join(' ')}
+      </p>
+    </>
   ),
 }));
 vi.mock('../../components/Vault/LinkProviderPanel', () => ({
@@ -981,6 +997,130 @@ it.each([
 
   expect(state.store.ensurePrivateDrive).not.toHaveBeenCalled();
   expect(screen.getByText('Connect device')).toBeTruthy();
+});
+
+describe('while the workspace is being restored', () => {
+  type Progress = (downloaded: number, total: number) => void;
+  let progress: Progress;
+  let restoring: PromiseWithResolvers<unknown>;
+
+  beforeEach(async () => {
+    vi.useFakeTimers();
+    state.hasData = false;
+    state.restoreListed.mockResolvedValue([]);
+    restoring = Promise.withResolvers();
+    state.restoreVault.mockImplementation(
+      (_store, _drive, _deps, options: { onProgress: Progress }) => {
+        progress = options.onProgress;
+
+        return restoring.promise;
+      },
+    );
+    await show('?step=signin');
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(0);
+      fireEvent.change(screen.getByLabelText('Agent secret'), {
+        target: { value: 'test-secret' },
+      });
+      await vi.advanceTimersByTimeAsync(0);
+    });
+    expect(state.restoreVault).toHaveBeenCalledOnce();
+  });
+  afterEach(() => vi.useRealTimers());
+
+  const wait = (ms: number) =>
+    act(async () => {
+      await vi.advanceTimersByTimeAsync(ms);
+    });
+  const finish = (result: unknown) =>
+    act(async () => {
+      state.hasData = (result as { status: string }).status !== 'failed';
+      restoring.resolve(result);
+      await vi.advanceTimersByTimeAsync(0);
+    });
+  const restored = { status: 'restored', outcome: { resourcesRestored: 3 } };
+
+  it('shows how far it is, and waits as long as it takes', async () => {
+    expect(
+      screen.getByText(
+        'Checking whether your account has a backup to restore…',
+      ),
+    ).toBeTruthy();
+    act(() => progress(1, 4));
+    expect(screen.getByText('Restoring your workspace')).toBeTruthy();
+    expect(screen.getByText('25%')).toBeTruthy();
+    await wait(200_000);
+    expect(screen.queryByText('Connect device')).toBeNull();
+    act(() => progress(4, 4));
+    expect(screen.getByText('Putting back your documents…')).toBeTruthy();
+    await wait(600_000);
+    expect(screen.queryByText('Connect device')).toBeNull();
+    expect(state.navigate).not.toHaveBeenCalled();
+
+    await finish(restored);
+    expect(state.restoreVault).toHaveBeenCalledOnce();
+    expect(state.navigate).toHaveBeenCalledExactlyOnceWith(
+      '/app/show?subject=did:ad:home',
+    );
+  });
+
+  const otherRoutes = () =>
+    screen.queryByRole('button', { name: 'Use another device or server' });
+
+  it('offers other ways in after a while, and still opens when it is done', async () => {
+    act(() => progress(1, 4));
+    await wait(19_000);
+    expect(otherRoutes()).toBeNull();
+    await wait(1_000);
+    fireEvent.click(otherRoutes()!);
+    expect(screen.getByTestId('step-restore').textContent).toBe(
+      'running 0.25 ',
+    );
+    act(() => progress(3, 4));
+    expect(screen.getByTestId('step-restore').textContent).toBe(
+      'running 0.75 ',
+    );
+
+    await finish(restored);
+    expect(state.navigate).toHaveBeenCalledExactlyOnceWith(
+      '/app/show?subject=did:ad:home',
+    );
+  });
+
+  it('does not take someone along who skipped it', async () => {
+    await wait(20_000);
+    fireEvent.click(otherRoutes()!);
+    fireEvent.click(screen.getByText('Skip'));
+    expect(state.navigate).toHaveBeenCalledOnce();
+    await finish(restored);
+    expect(state.navigate).toHaveBeenCalledOnce();
+    expect(state.setDrive).not.toHaveBeenCalled();
+  });
+
+  it('hands a failure to the next step, which may not start again by itself', async () => {
+    act(() => progress(1, 4));
+    await finish({ status: 'failed', error: new Error('No connection') });
+    expect(screen.getByTestId('step-restore').textContent).toBe(
+      'tried 0.25 No connection',
+    );
+    expect(state.navigate).not.toHaveBeenCalled();
+  });
+
+  it('opens an incomplete restore, and says so', async () => {
+    await finish({ status: 'partial', error: new Error('incomplete') });
+    expect(state.report).toHaveBeenCalledExactlyOnceWith('history');
+    expect(state.navigate).toHaveBeenCalledWith(
+      '/app/show?subject=did:ad:home',
+    );
+  });
+
+  it('says so when a listed drive came back incomplete', async () => {
+    state.restoreListed.mockResolvedValue([
+      { status: 'partial', error: new Error('incomplete') },
+    ]);
+    await finish(restored);
+    expect(state.report).toHaveBeenCalledExactlyOnceWith('history');
+  });
 });
 
 it('brings the drives the restored home lists along before opening it', async () => {
