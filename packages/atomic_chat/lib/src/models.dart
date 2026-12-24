@@ -19,14 +19,16 @@ typedef ChatSummary = ({
 typedef ChatMessage = ({String id, String role, String text, int createdAt});
 
 /// One message of a conversation (a DM or group chat): who wrote it, and its
-/// text once opened (null when this device cannot decrypt it).
+/// text once opened (null when this device cannot decrypt it). `blocked`: by
+/// someone this person blocked, shown only when asked.
 typedef ConversationMessage = ({
   String id,
   String author,
   String authorName,
   bool mine,
   String? text,
-  int createdAt
+  int createdAt,
+  bool blocked
 });
 
 /// What a line of a meeting or chat room is: a message from someone, or a
@@ -46,13 +48,23 @@ typedef ChatRoomMessage = ({
   String text,
   int createdAt,
   String? about,
-  String aboutTitle
+  String aboutTitle,
+  bool blocked
 });
 
 /// A row of the Messages list: the conversation and the text of its newest
 /// message ('' when there is none or it cannot be read). `resource.openedAt`
 /// is the time of that message in ms (0 when none).
 typedef ConversationRow = ({RecentResource resource, String lastMessage});
+
+/// Someone this person blocked. `picture` is null when this device does not
+/// hold their profile.
+typedef BlockedPerson = ({
+  String subject,
+  String name,
+  int blockedAt,
+  ResourcePicture? picture
+});
 
 /// The picture a row shows for what it lists, besides its emoji: a File
 /// (`file`, whose bytes this device may hold) and/or a URL a server serves.
@@ -401,6 +413,7 @@ abstract final class AssistantJson {
             mine: e['mine'] == true,
             text: e['text'] as String?,
             createdAt: (e['c'] as num?)?.toInt() ?? 0,
+            blocked: e['blocked'] == true,
           ),
       ];
 
@@ -416,6 +429,17 @@ abstract final class AssistantJson {
             createdAt: (e['c'] as num?)?.toInt() ?? 0,
             about: e['about'] as String?,
             aboutTitle: e['about_title'] as String? ?? '',
+            blocked: e['blocked'] == true,
+          ),
+      ];
+
+  static List<BlockedPerson> parseBlockedPeople(String json) => [
+        for (final e in jsonDecode(json) as List)
+          (
+            subject: e['subject'] as String,
+            name: e['name'] as String? ?? '',
+            blockedAt: (e['blocked_at'] as num?)?.toInt() ?? 0,
+            picture: ResourcePicture.fromJson(e['picture'], person: true),
           ),
       ];
 
@@ -577,7 +601,7 @@ abstract final class AssistantJson {
           subject: e['subject'] as String,
           title: e['title'] as String? ?? '',
           className: e['class_name'] as String? ?? '',
-            classUrl: e['class_url'] as String? ?? '',
+          classUrl: e['class_url'] as String? ?? '',
           expandable: e['expandable'] != false,
           emoji: _emoji(e),
           picture: ResourcePicture.fromJson(e),

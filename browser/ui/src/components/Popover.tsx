@@ -16,7 +16,10 @@ import { useDialogTreeInfo } from './Dialog/dialogContext.js';
 import { useControlLock } from '../hooks/useControlLock.js';
 import { floatingSurface, floatingSurfaceAppear } from './floatingSurface.js';
 
-export { Trigger as PopoverTrigger } from '@radix-ui/react-popover';
+export {
+  Anchor as PopoverAnchor,
+  Trigger as PopoverTrigger,
+} from '@radix-ui/react-popover';
 
 export interface PopoverProps {
   'aria-label'?: string;

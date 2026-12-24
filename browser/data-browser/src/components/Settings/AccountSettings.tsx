@@ -50,7 +50,7 @@ const AgentIdButton = styled.button`
 `;
 
 /** Two top-level sections: Profile & account (name, avatar, sign out) and
- *  Security (recovery, connected apps, this device). One component because
+ *  Security (recovery, apps and keys, this device). One component because
  *  both share the sign-out flow. The atomic.place card (Cloud Vault, Cloud
  *  Server, AI credits) is under Sync & devices. */
 export function AccountSettings() {
@@ -256,9 +256,9 @@ export function AccountSettings() {
           </SettingsSection>
           {!privateDriveLoading && (privateDrive ?? drive) && (
             <SettingsSection
-              label='Connected apps'
+              label='Apps and keys'
               initialState
-              childSearchKeywords='apps ai assistant mcp key revoke'
+              childSearchKeywords='connected apps ai assistant mcp api key token script create revoke'
             >
               <ConnectedAppsCard home={(privateDrive ?? drive)!} />
             </SettingsSection>

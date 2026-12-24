@@ -37,12 +37,14 @@ import { useSettings } from '../../helpers/AppSettings';
 import { ResourceInline } from '../../views/ResourceInline';
 import { constructOpenURL } from '../../helpers/navigation';
 import { getIconForClass } from '../../helpers/iconMap';
+import { useAddToOntology } from '../../hooks/useAddToOntology';
 import { useNavigateWithTransition } from '../../hooks/useNavigateWithTransition';
 import { useAISidebar } from '../../components/AI/AISidebarContext';
 import { useAISettings } from '../../components/AI/AISettingsContext';
 import { useMarkNewActionDiscovered } from '../../hooks/useNewActionDiscovered';
 import { WebsiteTemplateDialog } from '../../components/Template/WebsiteTemplateDialog';
 import { creationAssistantAsk } from './creationAssistant';
+import type { TableTemplate } from '@tomic/table-page/TablePage/tableTemplates';
 import {
   AI_BUILD_SUGGESTIONS,
   BASIC_CREATIONS,
@@ -105,6 +107,7 @@ function NewResourceSelector() {
   const store = useStore();
   const navigate = useNavigateWithTransition();
   const showNewResourceUI = useNewResourceUI();
+  const addToOntology = useAddToOntology();
   const { askAI } = useAISidebar();
   const { enableAI } = useAISettings();
   const catalogRef = useRef<HTMLDivElement>(null);
@@ -115,6 +118,7 @@ function NewResourceSelector() {
   const [query, setQuery] = useState('');
   const [prompt, setPrompt] = useState('');
   const [creating, setCreating] = useState(false);
+  const [creatingTemplate, setCreatingTemplate] = useState<string>();
   const clearCreate = NewRoute.useNavigate();
   const started = useRef(false);
 
@@ -152,8 +156,8 @@ function NewResourceSelector() {
       matchesCreationSearch(
         query,
         item.title,
-        'label' in item ? item.label() : '',
-        item.description,
+        item.label(),
+        item.description(),
         'blank',
       ),
   );
@@ -239,6 +243,32 @@ function NewResourceSelector() {
       store.notifyError(creationError);
     } finally {
       setCreating(false);
+    }
+  };
+
+  /** Makes the table at once, under the template's own name. It is renamed on
+   *  its page, like everything else. */
+  const createFromTemplate = async (item: TableTemplate) => {
+    if (creating) return;
+    setCreating(true);
+    setCreatingTemplate(item.id);
+
+    try {
+      const { instantiateTableTemplate } =
+        await import('../../chunks/Templates/instantiateTable');
+      const { tableSubject } = await instantiateTableTemplate(
+        store,
+        item.id,
+        item.title,
+        undefined,
+        { parent: destination, driveSubject: drive, addToOntology },
+      );
+      navigate(constructOpenURL(tableSubject));
+    } catch (creationError) {
+      store.notifyError(creationError);
+    } finally {
+      setCreating(false);
+      setCreatingTemplate(undefined);
     }
   };
 
@@ -344,12 +374,12 @@ function NewResourceSelector() {
                     data-selected={selectedIndex === index}
                     key={subject ?? shortname}
                     subtle
-                    title={item.description}
+                    title={item.description()}
                     disabled={creating}
                     onClick={() => void openCreation(item)}
                   >
                     <Icon aria-hidden />
-                    {'label' in item ? item.label() : item.title}
+                    {item.label()}
                   </BasicChoice>
                 );
               })}
@@ -405,11 +435,11 @@ function NewResourceSelector() {
                       key={item.id}
                       subtle
                       type='button'
-                      aria-pressed={prompt === item.seed}
-                      onClick={() => applySuggestion(item.seed)}
+                      aria-pressed={prompt === item.seed()}
+                      onClick={() => applySuggestion(item.seed())}
                     >
                       <Icon aria-hidden />
-                      {item.title}
+                      {item.label()}
                     </Suggestion>
                   );
                 })}
@@ -436,17 +466,19 @@ function NewResourceSelector() {
                   key={item.id}
                   subtle
                   aria-label={`Use ${item.title} template`}
-                  onClick={() =>
-                    showNewResourceUI(dataBrowser.classes.table, destination, {
-                      initialTemplateId: item.id,
-                    })
-                  }
+                  disabled={creating}
+                  aria-busy={creatingTemplate === item.id}
+                  onClick={() => void createFromTemplate(item)}
                 >
                   <CardHeading>
                     <item.icon aria-hidden />
                     <strong>{item.title}</strong>
                   </CardHeading>
-                  <CardDescription>{item.description}</CardDescription>
+                  <CardDescription>
+                    {creatingTemplate === item.id
+                      ? 'Creating table…'
+                      : item.description}
+                  </CardDescription>
                 </TemplateChoice>
               ))}
             </TemplateGrid>

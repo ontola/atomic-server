@@ -17,6 +17,7 @@ import 'session.dart' show createSecureStorage;
 class OwnAi {
   static const _keyName = 'openrouter_api_key';
   static const _modeKey = 'ai_mode_own';
+  static const _consentKey = 'ai_own_consent';
   static const origin = 'https://openrouter.ai';
 
   /// The model used until one is chosen.
@@ -56,7 +57,13 @@ class OwnAi {
     } catch (e) {
       debugPrint('Saving the AI key failed: $e');
     }
-    if (_memory == null) await setEnabled(false);
+    if (_memory == null) {
+      await setEnabled(false);
+      // Another key, another agreement.
+      try {
+        await (await SharedPreferences.getInstance()).remove(_consentKey);
+      } catch (_) {}
+    }
   }
 
   /// Whether the own provider is the one in use (it needs a key).
@@ -119,17 +126,23 @@ class OwnAi {
   static Future<HostedAi?> hostedAi({http.Client? client}) async {
     final key = await apiKey();
     if (key == null || !await enabled()) return null;
+    final prefs = await SharedPreferences.getInstance();
+    Map<String, dynamic> status() => {
+          'enabled': true,
+          // The key says who pays, not that messages may go there.
+          'consent': prefs.getBool(_consentKey) ?? false,
+          'model': defaultModel,
+          'all_models': true,
+        };
     final ai = HostedAi(
-      status: {
-        'enabled': true,
-        'consent': true,
-        'model': defaultModel,
-        'all_models': true,
-      },
+      status: status(),
       chatCompletions: (messages, model, tools, chat) =>
           completions(key, messages, model, tools, client: client),
       loadModels: () => models(client: client),
-      enable: () async => {},
+      enable: () async {
+        await prefs.setBool(_consentKey, true);
+        return status();
+      },
       // Voice goes through the same key and costs no account credits.
       transcribe: (wav, {language}) =>
           transcribeWav(key, wav, language: language, client: client),
