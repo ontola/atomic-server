@@ -962,13 +962,17 @@ describe('fetching missing files in the app on its own node', () => {
     changedSubjects: ['did:ad:photo'],
   };
 
-  async function appWith(restoreFiles: VaultAutoBackupDeps['restoreFiles']) {
+  async function appWith(
+    restoreFiles: VaultAutoBackupDeps['restoreFiles'],
+    nodeHasDrive = true,
+  ) {
     vi.useFakeTimers({ toFake: ['Date'] });
     const store = await signedInStore();
     vi.spyOn(store, 'mergeFromLocalDatabase').mockResolvedValue(undefined);
     const deps = fakeDeps({
       pullDrive: vi.fn(async () => nothing),
       restoreFiles,
+      nodeHasDrive: vi.fn(async () => nodeHasDrive),
     });
     vi.stubGlobal('window', {
       __TAURI_INTERNALS__: {},
@@ -1019,25 +1023,23 @@ describe('fetching missing files in the app on its own node', () => {
       .fn()
       .mockResolvedValueOnce({ ...found, missing: 1 })
       .mockRejectedValueOnce(new Error('offline'))
-      .mockResolvedValue(found);
+      .mockResolvedValue({ ...found, unreadable: 1 });
     const { pass } = await appWith(restoreFiles);
 
     await pass();
     await pass();
     expect(restoreFiles).toHaveBeenCalledTimes(1);
 
-    vi.setSystemTime(Date.now() + 60_000);
+    vi.setSystemTime(Date.now() + 10 * 60_000);
+    await pass();
     await pass();
     expect(restoreFiles).toHaveBeenCalledTimes(2);
 
-    // The wait doubles.
-    vi.setSystemTime(Date.now() + 60_000);
-    await pass();
-    expect(restoreFiles).toHaveBeenCalledTimes(2);
-    vi.setSystemTime(Date.now() + 60_000);
+    vi.setSystemTime(Date.now() + 10 * 60_000);
     await pass();
     expect(restoreFiles).toHaveBeenCalledTimes(3);
 
+    // A file that cannot be read is not downloaded over and over.
     vi.setSystemTime(Date.now() + 24 * 60 * 60_000);
     await pass();
     expect(restoreFiles).toHaveBeenCalledTimes(3);
@@ -1060,6 +1062,16 @@ describe('fetching missing files in the app on its own node', () => {
     await pass();
     await pass();
     expect(restoreFiles).toHaveBeenCalledTimes(2);
+  });
+
+  it('does not copy a drive to the computer that its node does not hold', async () => {
+    const restoreFiles = vi.fn(async () => found);
+    const { deps, pass } = await appWith(restoreFiles, false);
+
+    expect((await pass()).status).toBe('skipped');
+    expect(deps.pullDrive).not.toHaveBeenCalled();
+    expect(deps.runVaultBackup).not.toHaveBeenCalled();
+    expect(restoreFiles).not.toHaveBeenCalled();
   });
 
   it('leaves a browser alone', async () => {

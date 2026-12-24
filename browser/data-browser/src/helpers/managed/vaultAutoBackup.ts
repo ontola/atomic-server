@@ -47,6 +47,7 @@ import { getManagedApiBase } from './api';
 import { canHoldProviderCookie } from './providerCookie';
 import {
   deviceHasDriveData,
+  embeddedNodeHasDrive,
   keepUnhostedRestoreLocal,
   reopenRestoredDrive,
 } from '../driveData';
@@ -122,6 +123,8 @@ export type VaultAutoBackupDeps = {
   getVaultState: typeof getVaultState;
   recoverDriveKey: typeof recoverDriveKey;
   restoreDrive: typeof restoreDrive;
+  /** Whether the app's own node holds the drive. Asked in the desktop app. */
+  nodeHasDrive?: (store: Store, driveSubject: string) => Promise<boolean>;
   /** Fetch file bytes this device lacks; see {@link fetchMissingFiles}. */
   restoreFiles?: typeof restoreDriveBlobs;
   /** Whether the user switched backup off for this drive on purpose. */
@@ -273,6 +276,7 @@ const defaultDeps: VaultAutoBackupDeps = {
   recoverDriveKey,
   restoreDrive,
   restoreFiles: restoreDriveBlobs,
+  nodeHasDrive: embeddedNodeHasDrive,
   optedOut: isVaultOptedOut,
   reopenDrive: reopenRestoredDrive,
 };
@@ -311,20 +315,16 @@ export function forgetEnrolledVaults(): void {
   fileSearches.clear();
 }
 
-const FILE_SEARCH_MIN_MS = 60_000;
-const FILE_SEARCH_MAX_MS = 60 * FILE_SEARCH_MIN_MS;
+const FILE_SEARCH_RETRY_MS = 10 * 60_000;
 
 /** Per drive, when to look for missing files again. */
-const fileSearches = new Map<
-  string,
-  { running: boolean; wait: number; at: number }
->();
+const fileSearches = new Map<string, { running: boolean; at: number }>();
 
 /**
  * A pull brings File resources, not their bytes. The desktop app fetches
  * those here: once per session, and after a pull that brought changes. While
- * something is missing it looks again, less and less often: a device uploads
- * a file after the history that names it.
+ * a file is missing it looks again later: a device uploads a file after the
+ * history that names it.
  *
  * Nobody waits for it, and it runs outside the drive's lock: files can take
  * long to arrive, and backups go on meanwhile.
@@ -334,10 +334,10 @@ function fetchMissingFiles(
   broughtChanges: boolean,
   restoreFiles: () => ReturnType<typeof restoreDriveBlobs>,
 ): void {
-  const search = fileSearches.get(key) ?? { running: false, wait: 0, at: 0 };
+  const search = fileSearches.get(key) ?? { running: false, at: 0 };
   fileSearches.set(key, search);
 
-  if (broughtChanges) search.wait = search.at = 0;
+  if (broughtChanges) search.at = 0;
   if (search.running || Date.now() < search.at) return;
 
   search.running = true;
@@ -346,7 +346,8 @@ function fetchMissingFiles(
 
   void restoreFiles()
     .then(
-      found => !found || found.missing + found.unreadable === 0,
+      // One that cannot be read stays that way; do not download it again.
+      found => !found?.missing,
       error => {
         console.warn('[cloud-vault] fetching files failed', error);
 
@@ -356,13 +357,8 @@ function fetchMissingFiles(
     .then(complete => {
       search.running = false;
 
-      if (complete || search.at !== Infinity) return;
-
-      search.wait = Math.min(
-        search.wait * 2 || FILE_SEARCH_MIN_MS,
-        FILE_SEARCH_MAX_MS,
-      );
-      search.at = Date.now() + search.wait;
+      if (!complete && search.at === Infinity)
+        search.at = Date.now() + FILE_SEARCH_RETRY_MS;
     });
 }
 
@@ -540,6 +536,18 @@ async function ensureVaultBackupOnce(
     signal.throwIfAborted();
 
     if (!db) return { status: 'skipped', reason: 'no local database' };
+
+    // A drive on a server can have a vault too. Its data is not in this app's
+    // node, and a pull would copy all of it to this computer.
+    if (
+      isRunningInTauri() &&
+      deps.nodeHasDrive &&
+      !(await deps.nodeHasDrive(store, driveSubject))
+    ) {
+      return { status: 'skipped', reason: 'this device does not hold it' };
+    }
+
+    signal.throwIfAborted();
 
     const cacheKey = vaultKey(driveSubject, agent.subject);
     let known = enrolled.get(cacheKey);

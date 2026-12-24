@@ -281,7 +281,10 @@ describe('Store.mergeFromLocalDatabase', () => {
     /** A store whose node answers a read of SUBJECT with `snapshot`. */
     const onNode = async (snapshot?: Uint8Array, commitId?: string) => {
       await enableLoro();
-      const store = new Store({ requireOnlineWrites: true });
+      const store = new Store({
+        requireOnlineWrites: true,
+        serverUrl: 'http://localhost:9883',
+      });
       const read = vi
         .spyOn(store, 'fetchResourceFromServer')
         .mockImplementation(async subject => {
@@ -363,6 +366,26 @@ describe('Store.mergeFromLocalDatabase', () => {
       expect(store.getResourceLoading(SUBJECT).get(core.properties.name)).toBe(
         'Made again',
       );
+    });
+
+    it('asks no other server when the person switched to a drive on one', async () => {
+      const { store, read } = await onNode();
+      await open(store, 'Shared note');
+      const edited = new Resource('did:ad:edited');
+      store.addResource(edited);
+      await edited.set(core.properties.name, 'Unsaved here', false);
+      const note = store.normalizeSubject(SUBJECT);
+      vi.spyOn(store.resources.get(note)!, 'hasUnsavedChanges').mockReturnValue(
+        false,
+      );
+      store.setServerUrl('https://example.com');
+
+      await store.mergeFromLocalDatabase([SUBJECT, 'did:ad:edited']);
+
+      expect(read).not.toHaveBeenCalled();
+      expect(store.resources.has(note)).toBe(false);
+      expect(store.isDestroyed(SUBJECT)).toBe(false);
+      expect(store.resources.get('atomic:edited')).toBe(edited);
     });
 
     it('leaves subjects that are not open alone, and goes on after a failure', async () => {
