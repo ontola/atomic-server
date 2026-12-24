@@ -294,6 +294,7 @@ function Progress({
     name,
     board.table,
     edited,
+    !!board.rows.connect,
   );
   const completed = [...steps, ...advancedSteps].filter(
     step => step.done && board.rows[step.id],

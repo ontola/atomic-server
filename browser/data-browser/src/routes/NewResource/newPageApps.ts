@@ -11,7 +11,7 @@ import { matchesCreationSearch } from './creationCatalog';
  * only for someone who searches for one by name (#1867). A letter or two is
  * still a search for anything.
  */
-const MIN_NAME_QUERY = 3;
+export const MIN_NAME_QUERY = 3;
 
 function searchesByName(query: string, ...names: string[]): boolean {
   return (

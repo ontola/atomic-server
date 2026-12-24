@@ -8,7 +8,11 @@ import {
   useIntegrationCatalog,
 } from '../../chunks/PluginRuns/pluginCatalog';
 import { useProxyCatalog } from '../../chunks/PluginRuns/proxyCatalog';
-import { newPageCatalogApps, newPageServices } from './newPageApps';
+import {
+  MIN_NAME_QUERY,
+  newPageCatalogApps,
+  newPageServices,
+} from './newPageApps';
 
 interface NewPageAppsProps {
   query: string;
@@ -34,7 +38,11 @@ export default function NewPageApps({
   const { entries } = useIntegrationCatalog();
   const { showApiPlugins } = useIntegrationVisibility();
   const connector = serviceConnector(entries);
-  const proxy = useProxyCatalog(!!connector);
+  // Services only match from MIN_NAME_QUERY letters on, so don't ask the
+  // integration proxy before that.
+  const proxy = useProxyCatalog(
+    !!connector && query.trim().length >= MIN_NAME_QUERY,
+  );
   const apps = newPageCatalogApps(entries, query, showApiPlugins);
   const services =
     connector && proxy.status === 'ready'
