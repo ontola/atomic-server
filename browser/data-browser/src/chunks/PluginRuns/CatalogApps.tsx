@@ -101,11 +101,14 @@ export function CatalogApps({
   entries: apps,
   drive,
   highlight,
+  bare,
 }: {
   /** An app (shortname) to scroll to and mark, from a shared link. */
   highlight?: string;
   entries: CatalogEntry[];
   drive: string;
+  /** Only the cards: the New page's search gives them its own heading. */
+  bare?: boolean;
 }): React.JSX.Element | null {
   const store = useStore();
   const navigate = useNavigateWithTransition();
@@ -216,14 +219,18 @@ export function CatalogApps({
   return (
     <section aria-label='Catalog'>
       <Column gap='0.75rem'>
-        <h2>Catalog</h2>
-        <p>
-          Every app here is a published version, and installing checks its code
-          against the catalog before anything is saved. Some apps run in their
-          own frame and keep their rows in a table of their own. Others are
-          shared plugins that show you what they ask for before you install
-          them.
-        </p>
+        {!bare && (
+          <>
+            <h2>Catalog</h2>
+            <p>
+              Every app here is a published version, and installing checks its
+              code against the catalog before anything is saved. Some apps run
+              in their own frame and keep their rows in a table of their own.
+              Others are shared plugins that show you what they ask for before
+              you install them.
+            </p>
+          </>
+        )}
         <AppGrid>
           {apps.map(entry => {
             const app = offeredItem(entry);
@@ -251,13 +258,16 @@ export function CatalogApps({
                 <Column gap='1rem'>
                   <Row justify='space-between' center>
                     <AppAvatar aria-hidden>{app.emoji ?? '🧩'}</AppAvatar>
-                    <Muted>
-                      {!mine
-                        ? `Version ${app.version}`
-                        : sameKind
-                          ? `Installed ${mine.version ?? '(unknown version)'}`
-                          : 'Installed (different kind)'}
-                    </Muted>
+                    <Column gap='0.2rem' align='flex-end'>
+                      {entry.experimental && <Muted>Experimental</Muted>}
+                      <Muted>
+                        {!mine
+                          ? `Version ${app.version}`
+                          : sameKind
+                            ? `Installed ${mine.version ?? '(unknown version)'}`
+                            : 'Installed (different kind)'}
+                      </Muted>
+                    </Column>
                   </Row>
                   <div>
                     <h3>{app.name}</h3>

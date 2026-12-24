@@ -6105,10 +6105,6 @@ msgid "Search templates and resource types"
 msgstr "Buscar plantillas y tipos de recursos"
 
 #: ../data-browser/src/routes/NewResource/NewRoute.tsx
-msgid "Search templates and resource types…"
-msgstr "Buscar plantillas y tipos de recursos…"
-
-#: ../data-browser/src/routes/NewResource/NewRoute.tsx
 #: ../data-browser/src/routes/NewResource/NewRoute.tsx
 msgid "Start blank"
 msgstr "Empezar en blanco"
@@ -7108,7 +7104,6 @@ msgstr "Todo el día"
 msgid "{0} · Recurring meeting (opens its series or exception)"
 msgstr "{0} · Reunión recurrente (abre su serie o excepción)"
 
-#: ../data-browser/src/chunks/PluginRuns/ProxyCatalogApps.tsx
 #: ../data-browser/src/components/Settings/IntegrationSettings.tsx
 msgid "Integration proxy"
 msgstr "Proxy de integración"
@@ -11272,6 +11267,7 @@ msgstr "Mostrar panel «Compartido conmigo»"
 msgid "An app"
 msgstr "Una aplicación"
 
+#: ../data-browser/src/components/SideBar/GettingStartedPanel.tsx
 #: ../data-browser/src/routes/AuthorizeMcpRoute.tsx
 #: ../data-browser/src/routes/AuthorizeMcpRoute.tsx
 #: ../data-browser/src/routes/AuthorizeMcpRoute.tsx
@@ -17940,6 +17936,20 @@ msgstr "Tres meses después de la última vez"
 msgid "A year after the last time"
 msgstr "Un año después de la última vez"
 
-#: ../data-browser/src/views/Canvas/history-helpers.ts
-msgid "QuotaExceededError"
-msgstr "QuotaExceededError"
+#: ../data-browser/src/chunks/PluginRuns/CatalogApps.tsx
+#: ../data-browser/src/chunks/PluginRuns/ProxyCatalogApps.tsx
+msgid "Experimental"
+msgstr "Experimental"
+
+#: ../data-browser/src/components/SideBar/GettingStartedPanel.tsx
+msgid "Install an app from the catalog, or connect a service you already use. In New, search for one by name."
+msgstr "Instala una app del catálogo o conecta un servicio que ya usas. En Nuevo, busca una por su nombre."
+
+#: ../data-browser/src/routes/NewResource/NewPageApps.tsx
+#: ../data-browser/src/routes/NewResource/NewRoute.tsx
+msgid "Apps and services"
+msgstr "Apps y servicios"
+
+#: ../data-browser/src/routes/NewResource/NewRoute.tsx
+msgid "Search templates, resource types and apps…"
+msgstr "Buscar plantillas, tipos de recurso y apps…"

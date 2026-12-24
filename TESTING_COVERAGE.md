@@ -590,7 +590,13 @@ open frame stops when its Installation is paused, revoked, a draft or gone, and
 that an app cannot change what is installed; `appFrameDocument.test.ts` the frame file's CSP hashes and that it
 takes no code outside a sandbox. `service-connect.spec.ts` installs and connects
 in such a drive, reloads, connects a second service, pauses and uninstalls, and
-checks that no plugin, app or commit request reaches the server. `syncables-connect.spec.ts` does the
+checks that no plugin, app or commit request reaches the server. `app-discovery.spec.ts`
+connects a service from the New page's search in such a drive, checks that it is
+listed only for a search by its name and marked Experimental, and that the Get
+started task "Connect an app" opens the Apps page with the experimental apps in
+view without changing the setting; `newPageApps.test.ts` covers which catalog
+apps and services that search finds. Not covered: whether that task ticks itself
+off after a connect (only `deriveAdvancedSteps` in `useOnboardingProgress.test.ts`). `syncables-connect.spec.ts` does the
 same with the real Syncables package, but only when `SYNCABLES_ZIP` is set, so
 not in CI. Not covered: a Cloud Vault restore of an installed app, and moving the
 drive to a server, which breaks its apps (see `planning/app-marketplace.md`).

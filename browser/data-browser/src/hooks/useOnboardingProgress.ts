@@ -17,6 +17,8 @@ import {
   useResource,
   useResources,
   useString,
+  readConnectionSubjects,
+  readInstalledCatalogApps,
 } from '@tomic/react';
 import {
   WELCOME_PART_COUNT,
@@ -31,6 +33,7 @@ import { pendingInviteQuery } from '../helpers/pendingInvites';
 import { usePrivateDrive } from './usePrivateDrive';
 import { usePrivateDriveSync } from './usePrivateDriveSync';
 import { useDriveApps } from '@chunks/AppPage/useDriveApps';
+import { useInstallations } from '../views/Drive/useInstallations';
 import { useConversations } from '@helpers/conversations/useConversations';
 import { userSettingProps, useUserSetting } from './useUserSetting';
 import {
@@ -59,6 +62,7 @@ export type OnboardingStepId =
   | 'form'
   | 'app'
   | 'message'
+  | 'connect'
   | InstallDevice;
 
 /** What a step is waiting for before its button can do anything. */
@@ -122,6 +126,8 @@ export interface OnboardingInput {
   hasApp?: boolean;
   /** The agent is in at least one conversation. */
   hasConversation?: boolean;
+  /** The drive has an app from the catalog, or an installed or connected one. */
+  hasConnectedApp?: boolean;
   device?: InstallDevice;
   installed?: boolean;
 }
@@ -166,6 +172,7 @@ export function deriveAdvancedSteps(input: OnboardingInput): OnboardingStep[] {
       needs: input.aiAvailable ? undefined : 'ai-source',
     },
     { id: 'message', done: !!input.hasConversation },
+    { id: 'connect', done: !!input.hasConnectedApp },
     // A mobile install cannot finish a desktop assignment (or vice versa).
     { id: input.device ?? 'desktop', done: !!input.installed },
   ];
@@ -207,6 +214,35 @@ function useOnlyOnThisDevice(drive: string): boolean {
       !isBackedUpInVault(drive),
     () => false,
   );
+}
+
+/**
+ * For "Connect an app": the drive has an Installation (a packaged app, or the
+ * one behind a connected service), or one of its apps came from the catalog.
+ * The catalog is only asked about while the drive has apps at all.
+ */
+function useHasConnectedApp(drive: string, appCount: number): boolean {
+  const store = useStore();
+  const installations = useInstallations(drive);
+  const [fromCatalog, setFromCatalog] = useState(false);
+
+  useEffect(() => {
+    if (!appCount) return;
+    let current = true;
+
+    readInstalledCatalogApps(store, drive, property =>
+      readConnectionSubjects(store, drive, property),
+    ).then(
+      found => current && setFromCatalog(found.length > 0),
+      () => undefined,
+    );
+
+    return () => {
+      current = false;
+    };
+  }, [store, drive, appCount]);
+
+  return installations.length > 0 || (appCount > 0 && fromCatalog);
 }
 
 /** Listen from the first render, even while the practice rows are being
@@ -350,6 +386,7 @@ export function useOnboardingProgress(
   };
   // Practice tasks are independent, so an app may be created before an invite.
   const { apps } = useDriveApps(drive);
+  const hasConnectedApp = useHasConnectedApp(drive, apps.length);
   const input: OnboardingInput = {
     ...basics,
     // The Welcome template's Tasks table is not the person's own.
@@ -359,6 +396,7 @@ export function useOnboardingProgress(
     hasForm: childClasses.some(c => c.includes(forms.classes.form)),
     hasApp: apps.length > 0,
     hasConversation: conversations.length > 0,
+    hasConnectedApp,
     device: currentDevice(),
     installed,
   };
