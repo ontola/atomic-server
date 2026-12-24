@@ -3236,10 +3236,6 @@ msgstr "Ignorer, je l’enregistrerai moi-même"
 msgid "Could not restore your account."
 msgstr "Impossible de restaurer votre compte."
 
-#: ../data-browser/src/views/getting-started/ConnectDeviceStep.tsx
-msgid "Restoring…"
-msgstr "Restauration…"
-
 #: ../data-browser/src/views/getting-started/GettingStartedFlow.tsx
 msgid "Enter your agent secret to unlock this drive on this device."
 msgstr "Saisissez le secret de votre agent pour déverrouiller ce lecteur sur cet appareil."
@@ -3866,6 +3862,7 @@ msgstr "Association de l’appareil"
 #: ../data-browser/src/components/Vault/VaultRestoreAction.tsx
 #: ../data-browser/src/components/pairing/PairingFlowProvider.tsx
 #: ../data-browser/src/routes/NewDriveRoute.tsx
+#: ../data-browser/src/views/getting-started/ConnectDeviceStep.tsx
 #: ../data-browser/src/views/getting-started/ConnectDeviceStep.tsx
 msgid "Try again"
 msgstr "Réessayer"
@@ -5162,10 +5159,6 @@ msgstr "Chrome"
 msgid "Safari"
 msgstr "Safari"
 
-#: ../data-browser/src/views/getting-started/ConnectDeviceStep.tsx
-msgid "Restore my workspace"
-msgstr "Restaurer mon espace de travail"
-
 #. 0: PRODUCT_NAME
 #: ../data-browser/src/helpers/managed/enrollment.ts
 msgid "Your {0} session expired. Sign in and retry."
@@ -5408,6 +5401,7 @@ msgid "Open a drive by URL or DID"
 msgstr "Ouvrir un lecteur par URL ou DID"
 
 #: ../data-browser/src/components/Vault/VaultRestoreAction.tsx
+#: ../data-browser/src/views/getting-started/ConnectDeviceStep.tsx
 msgid "Restore from Cloud Vault"
 msgstr "Restaurer depuis le coffre cloud"
 
@@ -5542,16 +5536,8 @@ msgid "Connect a server that has it"
 msgstr "Connecter un serveur qui le contient"
 
 #: ../data-browser/src/views/getting-started/ConnectDeviceStep.tsx
-msgid "Restore your workspace"
-msgstr "Restaurer votre espace de travail"
-
-#: ../data-browser/src/views/getting-started/ConnectDeviceStep.tsx
 msgid "Bring your data back"
 msgstr "Récupérer vos données"
-
-#: ../data-browser/src/views/getting-started/ConnectDeviceStep.tsx
-msgid "There’s an encrypted backup, sealed so only you can open it."
-msgstr "Il existe une sauvegarde chiffrée, que vous seul pouvez ouvrir."
 
 #. 0: PRODUCT_NAME
 #: ../data-browser/src/views/getting-started/ConnectDeviceStep.tsx
@@ -10488,9 +10474,7 @@ msgid "Turning on…"
 msgstr "Activation…"
 
 #. 0: Math.round(restoreProgress * 100)
-#. 0: Math.round(vault.restoreProgress * 100)
 #: ../data-browser/src/components/Vault/VaultPanel.tsx
-#: ../data-browser/src/views/getting-started/ConnectDeviceStep.tsx
 msgid "Restoring… {0}%"
 msgstr "Restauration… {0} %"
 
@@ -18295,11 +18279,11 @@ msgid "This page has not loaded after 15 seconds. It may not exist, or the serve
 msgstr "Cette page n'est toujours pas chargée après 15 secondes. Elle n'existe peut-être pas, ou le serveur est injoignable. Elle s'ouvrira d'elle-même dès son arrivée."
 
 #. 0: percentage
-#: ../data-browser/src/components/Vault/VaultRestoreAction.tsx
+#: ../data-browser/src/components/Vault/RestoreProgress.tsx
 msgid "Restoring from Cloud Vault: {0}%"
 msgstr "Restauration depuis Cloud Vault : {0}%"
 
-#: ../data-browser/src/components/Vault/VaultRestoreAction.tsx
+#: ../data-browser/src/components/Vault/RestoreProgress.tsx
 msgid "It opens by itself when it is ready."
 msgstr "Il s'ouvrira de lui-même lorsqu'il sera prêt."
 
@@ -18320,3 +18304,35 @@ msgstr "Ce disque n'a pas pu être restauré"
 #: ../data-browser/src/components/Vault/VaultRestoreAction.tsx
 msgid "Drive “{0}” isn't on this device yet"
 msgstr "Le disque « {0} » n'est pas encore sur cet appareil"
+
+#: ../data-browser/src/components/Vault/RestoreProgress.tsx
+msgid "Bringing your workspace to this device"
+msgstr "Transfert de votre espace de travail vers cet appareil"
+
+#: ../data-browser/src/views/getting-started/ConnectDeviceStep.tsx
+msgid "Your workspace could not be restored"
+msgstr "Votre espace de travail n’a pas pu être restauré"
+
+#: ../data-browser/src/views/getting-started/ConnectDeviceStep.tsx
+msgid "Which drive do you want to restore?"
+msgstr "Quel disque voulez-vous restaurer ?"
+
+#: ../data-browser/src/views/getting-started/ConnectDeviceStep.tsx
+msgid "Your encrypted backup is still in Cloud Vault."
+msgstr "Votre sauvegarde chiffrée est toujours dans le coffre cloud."
+
+#: ../data-browser/src/views/getting-started/ConnectDeviceStep.tsx
+msgid "The drive that should open here has no backup of its own. These encrypted backups are in your Cloud Vault."
+msgstr "Le disque qui devrait s’ouvrir ici n’a pas de sauvegarde. Ces sauvegardes chiffrées se trouvent dans votre coffre cloud."
+
+#: ../data-browser/src/views/getting-started/ConnectDeviceStep.tsx
+msgid "Unnamed drive"
+msgstr "Disque sans nom"
+
+#: ../data-browser/src/views/getting-started/ConnectDeviceStep.tsx
+msgid "Its server did not answer. The drive opens by itself as soon as it does."
+msgstr "Son serveur n’a pas répondu. Le disque s’ouvrira tout seul dès qu’il répondra."
+
+#: ../data-browser/src/views/getting-started/ConnectDeviceStep.tsx
+msgid "Restore a backup from Cloud Vault"
+msgstr "Restaurer une sauvegarde depuis le coffre cloud"

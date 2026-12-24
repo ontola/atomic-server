@@ -1,6 +1,13 @@
 import { canonicalizeScheme, withDeadline } from '@tomic/lib';
 import { DiscoverWorkspace } from './DiscoverWorkspace';
-import React, { useCallback, useEffect, useState, type JSX } from 'react';
+import React, {
+  useCallback,
+  useEffect,
+  useEffectEvent,
+  useRef,
+  useState,
+  type JSX,
+} from 'react';
 import { styled } from 'styled-components';
 import { useStore } from '@tomic/react';
 import { useDriveVault } from '../../helpers/managed/useDriveVault';
@@ -8,7 +15,13 @@ import {
   canRestoreVaultEnrollment,
   findVaultEnrollment,
   listVaultDrives,
+  type VaultEnrollment,
 } from '../../helpers/managed/vault';
+import { restoreListedDrives } from '../../helpers/managed/vaultAutoBackup';
+import { useDesktopDriveRoute } from '../../hooks/useDesktopDriveRoute';
+import { sameDrive } from '../../helpers/driveSubjects';
+import { canRestoreFromVault } from '../../components/Vault/VaultRestoreAction';
+import { RestoringWorkspace } from '../../components/Vault/RestoreProgress';
 import { getManagedAccountOrNull } from '../../helpers/managed/session';
 import { canHoldProviderCookie } from '../../helpers/managed/deviceLink';
 import { safePortalUrl } from '../../helpers/managed/api';
@@ -77,6 +90,8 @@ interface ConnectDeviceStepProps {
   portalUrl: string | null;
   /** Retry opening the drive with the identity already unlocked on this device. */
   onRetry?: () => void;
+  /** A restore started here, by itself or by hand. */
+  onRestoreStart?: () => void;
   /** Enter the app anyway, without its data. */
   onSkip: () => void;
   /** The drive's data arrived — open it. */
@@ -85,8 +100,13 @@ interface ConnectDeviceStepProps {
 
 /**
  * The identity is unlocked, but opening the drive did not finish. A slow
- * account lookup can bring us here even for a hosted drive. Desktop users
- * can retry before choosing a backup, a different login or a peer copy.
+ * account lookup can bring us here even for a hosted drive.
+ *
+ * A backup in Cloud Vault is restored without asking, once. The person only
+ * chooses when there are several to choose from, or when it failed. The import
+ * merges, so nothing this device already holds is overwritten. The exception
+ * is a drive whose own server did not answer: that server may hold newer data,
+ * so the step waits for it and keeps the backup under a fold.
  *
  * Both directions of the QR work, because a peer sync reconciles both ways:
  * scan the other device's code from here (phones have the camera), or let the
@@ -103,6 +123,7 @@ export function ConnectDeviceStep({
   vaultReason,
   portalUrl,
   onRetry,
+  onRestoreStart,
   onSkip,
   onConnected,
 }: ConnectDeviceStepProps): JSX.Element {
@@ -139,6 +160,9 @@ export function ConnectDeviceStep({
    * value during render rather than a promise.
    */
   const [vaultDrive, setVaultDrive] = useState<string | undefined>(drive);
+  /** Backups of other drives than the missing one, for the person to pick. */
+  const [choices, setChoices] = useState<VaultEnrollment[]>([]);
+  const hosted = useDesktopDriveRoute(drive ?? '') === 'remote';
 
   /**
    * Whether this client holds a session with the control plane; `undefined`
@@ -205,9 +229,16 @@ export function ConnectDeviceStep({
 
         const backed = mine
           .filter(e => e.last_backup_at)
-          .sort((a, b) => b.last_backup_at! - a.last_backup_at!)[0];
+          .sort((a, b) => b.last_backup_at! - a.last_backup_at!);
+        // Someone who followed a link to another drive did not ask for theirs.
+        const wantsHome =
+          !local || sameDrive(local, await store.privateDriveSubject());
 
-        if (backed) setVaultDrive(backed.drive_subject);
+        if (cancelled) return;
+
+        if (backed.length === 1 && wantsHome)
+          setVaultDrive(backed[0].drive_subject);
+        else if (backed.length) setChoices(backed);
         else if (!local && mine[0]) setVaultDrive(mine[0].drive_subject);
       } catch {
         // No session, or no control plane at all. Nothing to offer, which the
@@ -218,14 +249,13 @@ export function ConnectDeviceStep({
     return () => {
       cancelled = true;
     };
-  }, [agent, resolveDriveSubject, sessionAttempt]);
+  }, [agent, resolveDriveSubject, sessionAttempt, store]);
 
   const vault = useDriveVault(vaultDrive ?? null);
   // Only offer this when there is something to restore. Backup being on with
   // nothing stored yet is a dead end, and an empty vault would return zero
   // resources and leave the screen looking like it failed.
-  const canRestoreFromVault =
-    vault.status.state === 'on' && vault.status.details.confirmed_objects > 0;
+  const hasBackup = canRestoreFromVault(vault);
 
   /**
    * The account session appeared (signed in on the portal in another tab, or
@@ -250,13 +280,55 @@ export function ConnectDeviceStep({
   // and the vault simply has nothing — that is what `vaultReason` is for.
   const needsSession = hasSession === false && !!portalUrl;
 
-  async function restoreFromVault() {
-    const outcome = await vault.restore();
+  // Gone after Skip, while the restore runs on: it must not open the drive then.
+  const mounted = useRef(true);
+  useEffect(() => {
+    mounted.current = true;
 
-    // `restore` reports its own failure through `vault.error`, which is
-    // rendered below; there is nothing to navigate to if it did not work.
-    if (outcome && vaultDrive) onConnected(vaultDrive);
+    return () => {
+      mounted.current = false;
+    };
+  }, []);
+
+  const [reopenError, setReopenError] = useState<string>();
+  const restoreError = vault.error ?? reopenError;
+
+  async function restoreFromVault() {
+    if (!vaultDrive) return;
+
+    onRestoreStart?.();
+    setReopenError(undefined);
+
+    try {
+      // `restore` reports its own failure through `vault.error`.
+      if (!(await vault.restore())) return;
+
+      // The other drives this workspace lists follow while it opens.
+      void restoreListedDrives(store, vaultDrive);
+      if (mounted.current) onConnected(vaultDrive);
+    } catch (e) {
+      setReopenError((e as Error).message);
+    }
   }
+
+  // Once per drive: a failure waits for "Try again" instead of looping.
+  const autoRestored = useRef(new Set<string>());
+  const autoRestore = useEffectEvent(() => {
+    if (!vaultDrive || autoRestored.current.has(vaultDrive)) return;
+
+    autoRestored.current.add(vaultDrive);
+    void restoreFromVault();
+  });
+  useEffect(() => {
+    if (hasBackup && !hosted) autoRestore();
+  }, [hasBackup, hosted, vaultDrive]);
+
+  // Picked from the list, and its backup is still being looked up.
+  const picked =
+    choices.some(e => e.drive_subject === vaultDrive) &&
+    vault.status.state === 'loading';
+  const restoring =
+    vault.busy || picked || (hasBackup && !hosted && !restoreError);
 
   /** One look — for the "did connecting a server fix this?" check below. */
   async function driveIsHere(): Promise<string | undefined> {
@@ -333,9 +405,10 @@ export function ConnectDeviceStep({
 
   // A scan pushes from the other device, which changes nothing here to react
   // to — so watch. Without this the workspace lands and the screen sits there,
-  // still asking for it.
+  // still asking for it. The same goes for a server that starts to answer.
+  const watching = isNode ? hosted : !!reachableNodeDid;
   useEffect(() => {
-    if (isNode || !reachableNodeDid) return;
+    if (!watching || restoring) return;
 
     let cancelled = false;
 
@@ -352,7 +425,7 @@ export function ConnectDeviceStep({
       cancelled = true;
       clearInterval(timer);
     };
-  }, [reachableNodeDid, isNode]);
+  }, [watching, restoring]);
 
   function connectWithCode(code: string) {
     // The dialog owns the progress and the outcome from here: connect, then
@@ -440,18 +513,36 @@ export function ConnectDeviceStep({
     </>
   );
 
-  // A confirmed backup takes precedence. Otherwise a desktop user can
-  // retry the unlocked identity before linking or pairing a device.
-  const primary: 'restore' | 'session' | 'none' = canRestoreFromVault
-    ? 'restore'
-    : needsSession
-      ? 'session'
-      : 'none';
-  const retry = isNode && !canRestoreFromVault ? onRetry : undefined;
+  const skip = (
+    <Button subtle type='button' onClick={onSkip}>
+      Skip for now
+    </Button>
+  );
+
+  if (restoring) {
+    return (
+      <RestoringWorkspace fraction={vault.restoreProgress}>
+        {skip}
+      </RestoringWorkspace>
+    );
+  }
+
+  // A confirmed backup takes precedence, except over the drive's own server.
+  // Otherwise a desktop user can retry the unlocked identity before linking
+  // or pairing a device.
+  const primary: 'restore' | 'session' | 'none' =
+    (hasBackup || choices.length > 0) && !hosted
+      ? 'restore'
+      : needsSession
+        ? 'session'
+        : 'none';
+  const retry = isNode && primary !== 'restore' ? onRetry : undefined;
   const provider = portalUrl ? serverLabel(portalUrl) : null;
 
   const title = {
-    restore: 'Restore your workspace',
+    restore: hasBackup
+      ? 'Your workspace could not be restored'
+      : 'Which drive do you want to restore?',
     session: 'Bring your data back',
     none: 'Your data is on another device',
   }[primary];
@@ -461,7 +552,9 @@ export function ConnectDeviceStep({
   // sealed, and restorable right here. Telling them otherwise sends them
   // hunting for a device they may no longer have.
   const subtitle = {
-    restore: 'There’s an encrypted backup, sealed so only you can open it.',
+    restore: hasBackup
+      ? 'Your encrypted backup is still in Cloud Vault.'
+      : 'The drive that should open here has no backup of its own. These encrypted backups are in your Cloud Vault.',
     session: `Your backup is kept by your ${PRODUCT_NAME} account. Sign in to it and it comes back here.`,
     none: 'Signing in restores who you are. Your workspace still lives on the device you made it with.',
   }[primary];
@@ -495,15 +588,44 @@ export function ConnectDeviceStep({
     </VaultOffer>
   );
 
+  const restoreOffer = (
+    <VaultOffer data-testid='vault-restore-offer'>
+      {restoreError && <ErrorText role='alert'>{restoreError}</ErrorText>}
+      {hasBackup && (
+        <Button
+          type='button'
+          data-testid='vault-restore-now'
+          onClick={restoreFromVault}
+        >
+          {restoreError ? 'Try again' : 'Restore from Cloud Vault'}
+        </Button>
+      )}
+      {choices
+        .filter(e => !hasBackup || e.drive_subject !== vaultDrive)
+        .map(e => (
+          <Button
+            key={e.drive_subject}
+            type='button'
+            subtle={hasBackup}
+            onClick={() => setVaultDrive(e.drive_subject)}
+          >
+            {e.drive_name || 'Unnamed drive'}
+          </Button>
+        ))}
+    </VaultOffer>
+  );
+
   return (
     <Page>
       {retry ? (
         <>
           <Title>Couldn’t open your drive</Title>
           <Subtitle>
-            {provider
-              ? `Your identity is unlocked on this device. Reconnect to ${provider} without entering your secret again.`
-              : 'Your identity is unlocked on this device. You can try again without entering your secret.'}
+            {hosted
+              ? 'Its server did not answer. The drive opens by itself as soon as it does.'
+              : provider
+                ? `Your identity is unlocked on this device. Reconnect to ${provider} without entering your secret again.`
+                : 'Your identity is unlocked on this device. You can try again without entering your secret.'}
           </Subtitle>
           <ButtonStack>
             <PillButton type='button' onClick={() => retry()}>
@@ -530,27 +652,15 @@ export function ConnectDeviceStep({
 
       {!retry && accountOffer}
 
-      {primary === 'restore' && (
-        <VaultOffer data-testid='vault-restore-offer'>
-          {vault.error && <ErrorText role='alert'>{vault.error}</ErrorText>}
-          {vault.restoreProgress !== null && (
-            <Explainer>
-              Restoring… {Math.round(vault.restoreProgress * 100)}%
-            </Explainer>
-          )}
-          <Button
-            type='button'
-            data-testid='vault-restore-now'
-            onClick={restoreFromVault}
-            disabled={vault.busy}
-          >
-            {vault.busy ? 'Restoring…' : 'Restore my workspace'}
-          </Button>
-        </VaultOffer>
-      )}
+      {primary === 'restore' && restoreOffer}
 
       {isNode ? (
         <div>
+          {hosted && hasBackup && (
+            <RecoveryOption label='Restore a backup from Cloud Vault'>
+              {restoreOffer}
+            </RecoveryOption>
+          )}
           {retry && accountOffer && (
             <RecoveryOption label={`Sign in to ${provider} another way`}>
               {accountOffer}
@@ -579,11 +689,7 @@ export function ConnectDeviceStep({
           {otherDeviceRoutes}
         </OtherRoutes>
       )}
-      <FooterBar>
-        <Button subtle type='button' onClick={onSkip}>
-          Skip for now
-        </Button>
-      </FooterBar>
+      <FooterBar>{skip}</FooterBar>
     </Page>
   );
 }

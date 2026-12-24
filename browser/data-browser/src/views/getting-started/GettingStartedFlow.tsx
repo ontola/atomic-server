@@ -98,6 +98,7 @@ import {
 import { FaArrowLeft, FaXmark } from 'react-icons/fa6';
 import { Logo } from '../../components/Logo';
 import { ConnectDeviceStep } from './ConnectDeviceStep';
+import { RestoringWorkspace } from '../../components/Vault/RestoreProgress';
 import { canHoldProviderCookie } from '../../helpers/managed/deviceLink';
 import { takeSecretFragment } from '../../helpers/secretFragment';
 import {
@@ -156,12 +157,47 @@ type Props = {
 const SIGN_IN_LOOKUP_TIMEOUT_MS = 8_000;
 
 /**
- * How long sign-in waits for a vault restore before falling through to the
- * connect-device step. Longer than a lookup, because it downloads the drive;
- * bounded, because the step it falls through to offers the same restore by
- * hand, with a progress bar, which is the better place to wait a long time.
+ * How long sign-in waits for a vault restore to start downloading before
+ * falling through to the connect-device step.
  */
 const VAULT_RESTORE_TIMEOUT_MS = 45_000;
+
+/**
+ * How long a restore that did start may go without progress. Generous: the
+ * import after the download reports none. Giving up on one that still runs
+ * makes the connect-device step download the same backup a second time.
+ */
+const VAULT_RESTORE_STALL_MS = 180_000;
+
+/** Gives up on `run` when it stalls, not when it is merely slow. */
+function unlessStalled<T>(
+  run: (onProgress: (fraction: number) => void) => Promise<T>,
+  stalled: T,
+  onProgress: (fraction: number) => void,
+): Promise<T> {
+  return new Promise((resolve, reject) => {
+    let done = false;
+
+    const giveUp = () => {
+      done = true;
+      resolve(stalled);
+    };
+
+    let timer = setTimeout(giveUp, VAULT_RESTORE_TIMEOUT_MS);
+
+    run(fraction => {
+      if (done) return;
+      clearTimeout(timer);
+      timer = setTimeout(giveUp, VAULT_RESTORE_STALL_MS);
+      onProgress(fraction);
+    })
+      .then(resolve, reject)
+      .finally(() => {
+        done = true;
+        clearTimeout(timer);
+      });
+  });
+}
 
 type VaultHomeResult = {
   hasData: boolean;
@@ -182,11 +218,12 @@ async function restoreHomeFromVault(
   signedIn: boolean,
   current: () => boolean,
   canRead: (subject: string) => Promise<boolean>,
+  onProgress: (fraction: number) => void,
 ): Promise<VaultHomeResult | 'recover' | 'stale'> {
-  const restored = await withDeadline(
-    restoreFromVault(store, target),
-    VAULT_RESTORE_TIMEOUT_MS,
-    { status: 'failed' as const, error: new Error('timed out') },
+  const restored = await unlessStalled<VaultRestoreOutcome>(
+    report => restoreFromVault(store, target, undefined, report),
+    { status: 'failed', error: new Error('timed out') },
+    onProgress,
   );
 
   if (!current()) return 'stale';
@@ -366,6 +403,8 @@ export function GettingStartedFlow({
   const [workspaceStage, setWorkspaceStage] = useState<
     'identity' | 'local' | 'backup' | 'setup'
   >('identity');
+  /** 0 to 1 while sign-in downloads the workspace from Cloud Vault. */
+  const [restoreFraction, setRestoreFraction] = useState<number | null>(null);
   const [error, setError] = useState<Error | undefined>();
   // The drive a freshly signed-in device is missing, handed to the
   // connect-device step. Undefined when no drive resolved at all.
@@ -701,6 +740,8 @@ export function GettingStartedFlow({
 
   // Retrying a lookup must not repeat identity migration or ask for a secret.
   const retryWorkspace = useRef<(() => void) | null>(null);
+  /** The connect-device step is restoring; a late retry must not unmount it. */
+  const restoringWorkspace = useRef(false);
   useEffect(
     () => () => {
       retryWorkspace.current = null;
@@ -793,6 +834,7 @@ export function GettingStartedFlow({
     function offerWorkspaceRecovery(drive?: string, reason?: string) {
       if (!current()) return;
       retryWorkspace.current = retry;
+      restoringWorkspace.current = false;
       setMissingDrive(drive);
       setMissingDriveVaultReason(reason);
       setStep('connect-device');
@@ -890,7 +932,7 @@ export function GettingStartedFlow({
       // key envelope opens with the agent's signature — so this is the first
       // moment it can happen. Anything short of a restore (no session, no
       // backup, an empty one, a failure) falls through to the connect-device
-      // step, which still offers the same restore by hand.
+      // step, which looks further than this one drive and tries once more.
       // Why the vault had nothing, for the connect-device step to show. Five
       // different situations answer `no-backup`; a screen that says only
       // "your data is on another device" hides which one this is.
@@ -898,6 +940,7 @@ export function GettingStartedFlow({
       let restored: VaultRestoreOutcome | undefined;
 
       if (!hasData && target && !returnPath) {
+        setRestoreFraction(null);
         setWorkspaceStage('backup');
         const account = await accountReady;
         if (store.getAgent()?.subject !== newAgent.subject) return;
@@ -931,7 +974,8 @@ export function GettingStartedFlow({
               // away or clicking Retry invalidates this continuation.
               void request
                 .then(result => {
-                  if (result === 'signed-in') retry();
+                  if (result === 'signed-in' && !restoringWorkspace.current)
+                    retry();
                 })
                 .catch(() => undefined);
             }
@@ -945,6 +989,7 @@ export function GettingStartedFlow({
             account === 'signed-in',
             current,
             subject => canRead(subject, false),
+            setRestoreFraction,
           );
 
           if (vault === 'stale') return;
@@ -1368,6 +1413,10 @@ export function GettingStartedFlow({
     <Shell onSignIn={() => void handleSignInClick()}>
       {step === 'welcome' && !createTarget ? (
         <MarkLoading caption='Loading your account…' holdSplash />
+      ) : step === 'opening-workspace' &&
+        workspaceStage === 'backup' &&
+        restoreFraction !== null ? (
+        <RestoringWorkspace fraction={restoreFraction} />
       ) : step === 'opening-workspace' ? (
         <MarkLoading
           caption={
@@ -1642,6 +1691,9 @@ export function GettingStartedFlow({
             vaultReason={missingDriveVaultReason}
             portalUrl={knownPortalUrl}
             onRetry={() => retryWorkspace.current?.()}
+            onRestoreStart={() => {
+              restoringWorkspace.current = true;
+            }}
             onConnected={target => {
               retryWorkspace.current = null;
               setDrive(target);

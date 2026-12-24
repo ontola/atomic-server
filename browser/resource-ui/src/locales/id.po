@@ -3234,10 +3234,6 @@ msgstr "Lewati, saya akan menyimpannya sendiri"
 msgid "Could not restore your account."
 msgstr "Tidak dapat memulihkan akun Anda."
 
-#: ../data-browser/src/views/getting-started/ConnectDeviceStep.tsx
-msgid "Restoring…"
-msgstr "Memulihkan…"
-
 #: ../data-browser/src/views/getting-started/GettingStartedFlow.tsx
 msgid "Enter your agent secret to unlock this drive on this device."
 msgstr "Masukkan kunci rahasia agen Anda untuk membuka drive ini di perangkat ini."
@@ -3870,6 +3866,7 @@ msgstr "Memasangkan perangkat"
 #: ../data-browser/src/components/Vault/VaultRestoreAction.tsx
 #: ../data-browser/src/components/pairing/PairingFlowProvider.tsx
 #: ../data-browser/src/routes/NewDriveRoute.tsx
+#: ../data-browser/src/views/getting-started/ConnectDeviceStep.tsx
 #: ../data-browser/src/views/getting-started/ConnectDeviceStep.tsx
 msgid "Try again"
 msgstr "Coba lagi"
@@ -5166,10 +5163,6 @@ msgstr "Chrome"
 msgid "Safari"
 msgstr "Safari"
 
-#: ../data-browser/src/views/getting-started/ConnectDeviceStep.tsx
-msgid "Restore my workspace"
-msgstr "Pulihkan ruang kerja saya"
-
 #. 0: PRODUCT_NAME
 #: ../data-browser/src/helpers/managed/enrollment.ts
 msgid "Your {0} session expired. Sign in and retry."
@@ -5412,6 +5405,7 @@ msgid "Open a drive by URL or DID"
 msgstr "Buka drive berdasarkan URL atau DID"
 
 #: ../data-browser/src/components/Vault/VaultRestoreAction.tsx
+#: ../data-browser/src/views/getting-started/ConnectDeviceStep.tsx
 msgid "Restore from Cloud Vault"
 msgstr "Pulihkan dari Cloud Vault"
 
@@ -5546,16 +5540,8 @@ msgid "Connect a server that has it"
 msgstr "Hubungkan server yang memilikinya"
 
 #: ../data-browser/src/views/getting-started/ConnectDeviceStep.tsx
-msgid "Restore your workspace"
-msgstr "Pulihkan ruang kerja Anda"
-
-#: ../data-browser/src/views/getting-started/ConnectDeviceStep.tsx
 msgid "Bring your data back"
 msgstr "Kembalikan data Anda"
-
-#: ../data-browser/src/views/getting-started/ConnectDeviceStep.tsx
-msgid "There’s an encrypted backup, sealed so only you can open it."
-msgstr "Ada cadangan terenkripsi, tersegel sehingga hanya Anda yang dapat membukanya."
 
 #. 0: PRODUCT_NAME
 #: ../data-browser/src/views/getting-started/ConnectDeviceStep.tsx
@@ -10491,9 +10477,7 @@ msgid "Turning on…"
 msgstr "Mengaktifkan…"
 
 #. 0: Math.round(restoreProgress * 100)
-#. 0: Math.round(vault.restoreProgress * 100)
 #: ../data-browser/src/components/Vault/VaultPanel.tsx
-#: ../data-browser/src/views/getting-started/ConnectDeviceStep.tsx
 msgid "Restoring… {0}%"
 msgstr "Memulihkan… {0}%"
 
@@ -18286,11 +18270,11 @@ msgid "This page has not loaded after 15 seconds. It may not exist, or the serve
 msgstr "Halaman ini belum dimuat setelah 15 detik. Halaman mungkin tidak ada, atau server tidak dapat dijangkau. Halaman terbuka sendiri begitu tiba."
 
 #. 0: percentage
-#: ../data-browser/src/components/Vault/VaultRestoreAction.tsx
+#: ../data-browser/src/components/Vault/RestoreProgress.tsx
 msgid "Restoring from Cloud Vault: {0}%"
 msgstr "Memulihkan dari Cloud Vault: {0}%"
 
-#: ../data-browser/src/components/Vault/VaultRestoreAction.tsx
+#: ../data-browser/src/components/Vault/RestoreProgress.tsx
 msgid "It opens by itself when it is ready."
 msgstr "Drive terbuka sendiri setelah siap."
 
@@ -18311,3 +18295,35 @@ msgstr "Drive ini tidak dapat dipulihkan"
 #: ../data-browser/src/components/Vault/VaultRestoreAction.tsx
 msgid "Drive “{0}” isn't on this device yet"
 msgstr "Drive “{0}” belum ada di perangkat ini"
+
+#: ../data-browser/src/components/Vault/RestoreProgress.tsx
+msgid "Bringing your workspace to this device"
+msgstr "Memindahkan ruang kerja Anda ke perangkat ini"
+
+#: ../data-browser/src/views/getting-started/ConnectDeviceStep.tsx
+msgid "Your workspace could not be restored"
+msgstr "Ruang kerja Anda tidak dapat dipulihkan"
+
+#: ../data-browser/src/views/getting-started/ConnectDeviceStep.tsx
+msgid "Which drive do you want to restore?"
+msgstr "Drive mana yang ingin Anda pulihkan?"
+
+#: ../data-browser/src/views/getting-started/ConnectDeviceStep.tsx
+msgid "Your encrypted backup is still in Cloud Vault."
+msgstr "Cadangan terenkripsi Anda masih ada di Cloud Vault."
+
+#: ../data-browser/src/views/getting-started/ConnectDeviceStep.tsx
+msgid "The drive that should open here has no backup of its own. These encrypted backups are in your Cloud Vault."
+msgstr "Drive yang seharusnya terbuka di sini tidak memiliki cadangan sendiri. Cadangan terenkripsi berikut ada di Cloud Vault Anda."
+
+#: ../data-browser/src/views/getting-started/ConnectDeviceStep.tsx
+msgid "Unnamed drive"
+msgstr "Drive tanpa nama"
+
+#: ../data-browser/src/views/getting-started/ConnectDeviceStep.tsx
+msgid "Its server did not answer. The drive opens by itself as soon as it does."
+msgstr "Servernya tidak menjawab. Drive akan terbuka sendiri begitu server menjawab."
+
+#: ../data-browser/src/views/getting-started/ConnectDeviceStep.tsx
+msgid "Restore a backup from Cloud Vault"
+msgstr "Pulihkan cadangan dari Cloud Vault"

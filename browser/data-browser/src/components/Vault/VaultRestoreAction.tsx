@@ -11,7 +11,7 @@ import {
   Subtitle,
 } from '../../views/getting-started/chrome';
 import { ResourceNotice } from '../../views/ResourceNotice';
-import { ProgressBar } from '../ProgressBar';
+import { RestoreProgress } from './RestoreProgress';
 
 /**
  * Subjects whose automatic restore already ran in this page session. Module
@@ -69,8 +69,6 @@ export function VaultRestoreAction({
     vault.status.state === 'on' ? vault.status.enrollment.drive_name : null;
 
   if (busy) {
-    const percentage = Math.round((restoreProgress ?? 0) * 100);
-
     return (
       <ResourceNotice
         busy
@@ -83,11 +81,7 @@ export function VaultRestoreAction({
         error={openError}
         data-testid='vault-restore-offer'
       >
-        <ProgressBar value={percentage} />
-        <Subtitle role='status'>
-          Restoring from Cloud Vault: {percentage}%
-        </Subtitle>
-        <Subtitle>It opens by itself when it is ready.</Subtitle>
+        <RestoreProgress fraction={restoreProgress} />
       </ResourceNotice>
     );
   }

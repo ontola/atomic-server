@@ -196,8 +196,17 @@ vi.mock('../../components/NewIdentitySection', () => ({
   },
 }));
 vi.mock('./ConnectDeviceStep', () => ({
-  ConnectDeviceStep: ({ onRetry }: { onRetry: () => void }) => (
-    <button onClick={onRetry}>Connect device</button>
+  ConnectDeviceStep: ({
+    onRetry,
+    onRestoreStart,
+  }: {
+    onRetry: () => void;
+    onRestoreStart: () => void;
+  }) => (
+    <>
+      <button onClick={onRetry}>Connect device</button>
+      <button onClick={onRestoreStart}>Restore starts</button>
+    </>
   ),
 }));
 vi.mock('../../components/Vault/LinkProviderPanel', () => ({
@@ -861,6 +870,75 @@ it('resumes when a late desktop account answer arrives without a second secret',
   } finally {
     vi.useRealTimers();
   }
+});
+
+it('leaves a restore in the recovery step alone when the account answers late', async () => {
+  vi.useFakeTimers();
+
+  try {
+    state.hasData = false;
+    const pending = Promise.withResolvers<string>();
+    state.accountReady.mockReturnValueOnce(pending.promise);
+    await signInOnDesktop();
+    await act(() => vi.advanceTimersByTimeAsync(8_000));
+    fireEvent.click(screen.getByText('Restore starts'));
+    await act(async () => pending.resolve('signed-in'));
+    expect(screen.getByText('Connect device')).toBeTruthy();
+    expect(state.restoreVault).not.toHaveBeenCalled();
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+describe('a slow Cloud Vault restore', () => {
+  type Report = (fraction: number) => void;
+  let report: Report;
+  let finish: (outcome: unknown) => void;
+
+  beforeEach(async () => {
+    vi.useFakeTimers();
+    state.hasData = false;
+    state.restoreVault.mockImplementationOnce(
+      (_store, _drive, _deps, onProgress: Report) => {
+        report = onProgress;
+
+        return new Promise(resolve => {
+          finish = resolve;
+        });
+      },
+    );
+    await signInOnDesktop();
+  });
+  afterEach(() => void vi.useRealTimers());
+
+  it('shows its progress and is not cut off while it advances', async () => {
+    for (const fraction of [0.1, 0.2, 0.3]) {
+      await act(() => vi.advanceTimersByTimeAsync(44_000));
+      await act(async () => report(fraction));
+    }
+
+    await act(() => vi.advanceTimersByTimeAsync(170_000));
+    expect(screen.getByRole('progressbar').getAttribute('value')).toBe('30');
+    expect(screen.queryByText('Connect device')).toBeNull();
+
+    state.restoreListed.mockResolvedValueOnce([]);
+    state.hasData = true;
+    await act(async () => finish({ status: 'restored', outcome: {} }));
+    expect(state.navigate).toHaveBeenCalledWith(
+      '/app/show?subject=did:ad:home',
+    );
+  });
+
+  it('falls through when it never starts', async () => {
+    await act(() => vi.advanceTimersByTimeAsync(45_000));
+    expect(screen.getByText('Connect device')).toBeTruthy();
+  });
+
+  it('falls through when it stalls', async () => {
+    await act(async () => report(0.5));
+    await act(() => vi.advanceTimersByTimeAsync(180_000));
+    expect(screen.getByText('Connect device')).toBeTruthy();
+  });
 });
 
 it('waits for the account before checking Vault on an empty desktop', async () => {
