@@ -12,6 +12,7 @@
 //! `browser/lib/src/ws-v2.ts`.
 
 use crate::db::trees::Tree;
+use crate::hierarchy::ParentDrive;
 use crate::loro::AtomicLoroDoc;
 use crate::{Db, Storelike};
 
@@ -1522,7 +1523,7 @@ struct DriveWalk {
     subjects: std::collections::HashSet<String>,
     /// Subjects outside it that a read decision consults: the drive root's
     /// ancestors, and the `drive` stamp of each walked resource
-    /// (`hierarchy::check_rights` tries that drive's grants first).
+    /// (`hierarchy::check_rights` asks that drive when a parent is missing).
     externals: std::collections::HashSet<String>,
 }
 
@@ -2294,7 +2295,7 @@ pub(crate) fn admit_unknown_drive(
 
 /// Whether `subject` is stored here with a drive other than `drive`, so
 /// `import_sync_push` would skip it. Uses the same rule as the import: the
-/// explicit drive stamp, else the drive of the parent chain. A resource without
+/// drive of the parent chain, else the explicit drive stamp. A resource without
 /// either (or one only re-parented) is left to be pulled.
 async fn held_in_another_drive(store: &Db, subject: &str, drive: &str) -> bool {
     let base = store.get_base_domain();
@@ -2304,37 +2305,52 @@ async fn held_in_another_drive(store: &Db, subject: &str, drive: &str) -> bool {
     else {
         return false;
     };
-    let stored = if let Ok(d) = resource.get(crate::urls::DRIVE_PROP) {
-        d.to_string()
-    } else if let Ok(parent) = resource.get(crate::urls::PARENT) {
-        let parent = crate::Subject::from(parent.to_string());
-        crate::hierarchy::drive_of_parent(store, &parent, None)
-            .await
-            .or_last()
-            .unwrap_or_else(|| resource.get_subject().to_string())
-    } else {
-        resource.get_subject().to_string()
-    };
+    let none_staged = std::collections::HashMap::new();
+    let stored = drive_of_stored(store, &resource, drive, &none_staged).await;
     normalize(&stored) != normalize(drive)
 }
 
-/// The drive of `parent`, or its furthest known ancestor when the drive is
-/// unknown; `None` when `parent` itself is not here. Every staged resource has
-/// already been scoped to the admitted drive, so the walk ends at one.
-async fn staged_parent_drive(
+/// The drive of `parent`. Every staged resource has already been scoped to the
+/// admitted drive, so the walk ends at one.
+async fn staged_drive_walk(
     store: &Db,
     parent: &crate::Subject,
     admitted_drive: &str,
     by_subject: &std::collections::HashMap<&str, usize>,
-) -> Option<String> {
+) -> ParentDrive {
     let staged = |key: &str| {
         by_subject
             .contains_key(key)
             .then(|| admitted_drive.to_owned())
     };
-    crate::hierarchy::drive_of_parent(store, parent, Some(&staged))
-        .await
-        .or_last()
+    crate::hierarchy::drive_of_parent(store, parent, Some(&staged)).await
+}
+
+/// The drive a resource held here is in: the one its parents lead to, else its
+/// own stamp, else its furthest known ancestor. The stamp comes second because
+/// it is left as it was when a folder above the resource moved.
+async fn drive_of_stored(
+    store: &Db,
+    resource: &crate::Resource,
+    admitted_drive: &str,
+    by_subject: &std::collections::HashMap<&str, usize>,
+) -> String {
+    let own = resource.get_subject();
+    let stamp = resource.get_drive();
+    let Ok(parent) = resource.get(crate::urls::PARENT) else {
+        return stamp.as_ref().unwrap_or(own).to_string();
+    };
+    if stamp.as_ref() == Some(own) {
+        return own.to_string();
+    }
+    let parent = crate::Subject::from(parent.to_string());
+    match staged_drive_walk(store, &parent, admitted_drive, by_subject).await {
+        ParentDrive::Found(drive) => drive,
+        ParentDrive::Unknown { last } => stamp
+            .map(|drive| drive.to_string())
+            .or(last)
+            .unwrap_or_else(|| own.to_string()),
+    }
 }
 
 /// Merge and materialize once. A delayed entry keeps this result until its
@@ -2537,16 +2553,8 @@ pub async fn import_sync_push(
                 cached.as_ref()
             };
             if let Some(existing) = existing_resource {
-                let stored_drive = if let Ok(drive) = existing.get(crate::urls::DRIVE_PROP) {
-                    drive.to_string()
-                } else if let Ok(parent) = existing.get(crate::urls::PARENT) {
-                    let parent_subject = crate::Subject::from(parent.to_string());
-                    staged_parent_drive(store, &parent_subject, &admitted_drive, &staged_by_subject)
-                        .await
-                        .unwrap_or_else(|| existing.get_subject().to_string())
-                } else {
-                    existing.get_subject().to_string()
-                };
+                let stored_drive =
+                    drive_of_stored(store, existing, &admitted_drive, &staged_by_subject).await;
                 if normalize(&stored_drive) != admitted_drive {
                     tracing::warn!(
                     "import_sync_push: {} belongs to drive {}, not to {} this push was admitted for; skipped",
@@ -2601,14 +2609,14 @@ pub async fn import_sync_push(
                     .unwrap_or_else(|_| resource.get_subject().to_string());
                 if let Ok(parent_val) = resource.get(crate::urls::PARENT) {
                     let parent_subject = crate::Subject::from(parent_val.to_string());
-                    if let Some(drive) = staged_parent_drive(
+                    let walked = staged_drive_walk(
                         store,
                         &parent_subject,
                         &admitted_drive,
                         &staged_by_subject,
                     )
-                    .await
-                    {
+                    .await;
+                    if let Some(drive) = walked.or_last() {
                         claimed = drive;
                     } else if !strict {
                         // The parent is not here yet, but this frame still has an

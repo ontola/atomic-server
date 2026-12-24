@@ -359,10 +359,10 @@ pub fn park_resolved(store: &Db, parked: ParkedUpdate) -> AtomicResult<()> {
     park_update(store, &parked.key, &parked.update)
 }
 
-/// The drive a stored resource is judged by: its own `drive` (a Drive is its
-/// own), else that of its parent.
+/// The drive a stored resource is judged by: the one it is in now, else the
+/// furthest ancestor known here.
 async fn stored_drive(store: &Db, resource: &crate::Resource) -> String {
-    match resource.get_drive() {
+    match crate::hierarchy::current_drive(store, resource).await {
         Some(drive) => drive.to_string(),
         None => parent_drive(store, resource).await,
     }

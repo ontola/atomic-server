@@ -212,3 +212,91 @@ async fn subscriptions_end_when_the_rights_are_taken_away() -> AtomicResult<()> 
 
     Ok(())
 }
+
+/// What is inside a folder moves to another drive with it: from then on the
+/// subscriptions on it follow the new drive, although only the folder itself
+/// was written.
+#[tokio::test]
+async fn subscriptions_inside_a_moved_folder_follow_the_new_drive() -> AtomicResult<()> {
+    let port = start_server("ws_moved_folder");
+    wait_for_server(port).await;
+    let server_url = format!("http://localhost:{}", port);
+    let ws_url = format!("ws://localhost:{}/ws", port);
+
+    let client_b = Client::new(&server_url).await?;
+    let agent_b = client_b.new_agent("Bob").await?;
+    let client_a = Client::new(&server_url).await?;
+    let agent_a = client_a.new_agent("Alice").await?;
+    let alice = agent_a.subject.to_string();
+    let bob = agent_b.subject.to_string();
+
+    // Two drives that Alice shares with Bob, and a document in a folder.
+    let mut drives = Vec::new();
+    for name in ["Old drive", "New drive"] {
+        let mut drive = Resource::new("did:ad:placeholder".into());
+        drive.set_unsafe(
+            urls::IS_A.into(),
+            Value::ResourceArray(vec![urls::DRIVE.into()]),
+        )?;
+        drive.set_name(name)?;
+        drive.set_unsafe(urls::READ.into(), agents(&[&alice, &bob]))?;
+        drive.set_unsafe(urls::WRITE.into(), agents(&[&alice, &bob]))?;
+        let subject = drive.save_remote(client_a.store()).await?;
+        drives.push((drive, subject));
+    }
+    let (mut new_drive, new_subject) = drives.pop().unwrap();
+    let (_, old_subject) = drives.pop().unwrap();
+    let mut folder = client_a.new_resource(&old_subject)?;
+    folder.set_name("Folder")?;
+    let folder_subject = folder.save_remote(client_a.store()).await?;
+    let mut doc = client_a.new_resource(&folder_subject)?;
+    doc.set_name("Document")?;
+    let doc_subject = doc.save_remote(client_a.store()).await?;
+
+    let ws_b = WsClient::connect(&ws_url).await?;
+    ws_b.authenticate(&agent_b).await?;
+    ws_b.subscribe_drive(&old_subject).await?;
+    ws_b.subscribe_loro_sync(&doc_subject).await?;
+    let mut rx_b = ws_b.subscribe();
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    let wait = Duration::from_millis(1500);
+    doc.set_name("Before the move")?;
+    doc.save_remote(client_a.store()).await?;
+    assert!(
+        receives(
+            &mut rx_b,
+            &doc_subject,
+            Duration::from_secs(10),
+            update_subject
+        )
+        .await,
+        "the old drive's subscriber receives commits"
+    );
+
+    // Bob may read both drives, so his registration on the document stays.
+    folder.set_unsafe(
+        urls::PARENT.into(),
+        Value::AtomicUrl(new_subject.as_str().into()),
+    )?;
+    folder.save_remote(client_a.store()).await?;
+    let refused = refusals(&mut rx_b, wait).await;
+    assert!(refused.is_empty(), "nothing was taken away: {refused:?}");
+    while rx_b.try_recv().is_ok() {}
+    doc.set_name("After the move")?;
+    doc.save_remote(client_a.store()).await?;
+    assert!(
+        !receives(&mut rx_b, &doc_subject, wait, update_subject).await,
+        "the document left the drive Bob subscribed to"
+    );
+
+    // Access to the old drive is no reason to keep it.
+    new_drive.set_unsafe(urls::READ.into(), agents(&[&alice]))?;
+    new_drive.set_unsafe(urls::WRITE.into(), agents(&[&alice]))?;
+    new_drive.save_remote(client_a.store()).await?;
+    let refusal = format!("LORO_SYNC_SUBSCRIBE refused for {doc_subject}:");
+    let refused = refusals(&mut rx_b, wait).await;
+    assert_eq!(refused.len(), 1, "{refused:?}");
+    assert!(refused[0].starts_with(&refusal), "{refused:?}");
+
+    Ok(())
+}
