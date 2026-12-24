@@ -179,7 +179,7 @@ pub async fn call_known_peers_using(
 ) -> Option<CallResponse> {
     let mut last = None;
     for peer in super::peer::get_known_peers(store) {
-        if !peer.drives.iter().any(|d| d == &request.drive) {
+        if !peer.drives.contains(&request.drive) || peer.invited_to.contains(&request.drive) {
             continue;
         }
         match call_peer_using(endpoint, store, &peer.node_id, request).await {

@@ -859,7 +859,7 @@ async fn fetch_drive_from_peer(
         match atomic_lib::sync::peer::endpoint() {
             Some(endpoint) => {
                 atomic_lib::sync::peer::sync_drive_with_peer_using(
-                    endpoint, node_id, drive, store, live,
+                    &endpoint, node_id, drive, store, live,
                 )
                 .await
             }

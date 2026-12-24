@@ -131,13 +131,31 @@ fn load_or_create_secret_key(store: &Db) -> iroh::SecretKey {
     key
 }
 
+// The endpoint is process-wide. Remember background startup even before
+// the auto-connect task subscribes. Hosts without a lifecycle stay active.
+static AUTO_CONNECT: LazyLock<tokio::sync::watch::Sender<bool>> =
+    LazyLock::new(|| tokio::sync::watch::channel(true).0);
+
+/// Pause proactive dials only. Incoming connections, explicit sync and
+/// established streams must still work while the app is in the background.
+pub fn set_auto_connect_enabled(enabled: bool) {
+    // Duplicate lifecycle notifications must not bypass the retry delay.
+    AUTO_CONNECT.send_if_modified(|active| {
+        let changed = *active != enabled;
+        *active = enabled;
+        changed
+    });
+}
+
 /// Start the Iroh peer node. Returns the NodeID and a Router that must be kept alive.
 ///
 /// The NodeID is persistent — derived from a secret key stored in the DB.
 /// Waits for the relay connection to be established before returning,
 /// so that other peers can discover and connect to us immediately.
+/// After [`stop`] it opens a new endpoint under the same NodeID.
 pub async fn start(store: Db) -> anyhow::Result<(NodeId, Router)> {
     crate::client::install_default_crypto_provider();
+    let _turn = LIFECYCLE.lock().await;
     let secret_key = load_or_create_secret_key(&store);
     // mDNS lookup is built here rather than handed to the builder, so
     // `local_directory::listen` can subscribe to what it hears.
@@ -158,7 +176,6 @@ pub async fn start(store: Db) -> anyhow::Result<(NodeId, Router)> {
 
     let node_id = endpoint.id();
     NODE_ID.set(node_id.to_string()).ok();
-    ENDPOINT.set(endpoint.clone()).ok();
     // Offline discovery of the devices that hold a drive: listen to the tags
     // other devices advertise on the local network, and advertise ours.
     super::local_directory::listen(&mdns);
@@ -176,7 +193,7 @@ pub async fn start(store: Db) -> anyhow::Result<(NodeId, Router)> {
     }
 
     let bg_store = store.clone();
-    let router = Router::builder(endpoint)
+    let router = Router::builder(endpoint.clone())
         .accept(
             ATOMIC_ALPN,
             AtomicHandler {
@@ -187,7 +204,18 @@ pub async fn start(store: Db) -> anyhow::Result<(NodeId, Router)> {
         .spawn();
 
     // Keep router alive globally — dropping it stops incoming connections
-    ROUTER.set(router.clone()).ok();
+    running().get_or_insert_with(|| Running {
+        endpoint,
+        router: router.clone(),
+    });
+
+    // The loops below outlive the endpoint: they use whichever one runs, so a
+    // start after a `stop` wakes the dialer and must not add a second set.
+    if !first_start_of(&bg_store) {
+        super::dial_gate::reset_unreachable_peers();
+        AUTO_CONNECT.send_modify(|_| {});
+        return Ok((node_id, router));
+    }
 
     // Start live sync — watches for local changes, pushes to connected peers
     start_live_sync(bg_store.clone());
@@ -200,17 +228,32 @@ pub async fn start(store: Db) -> anyhow::Result<(NodeId, Router)> {
         // Brief delay so relay can register our NodeID
         tokio::time::sleep(std::time::Duration::from_secs(1)).await;
 
-        loop {
-            let drive = match auto_store.get_active_drive() {
-                Some(d) => d,
-                None => {
-                    tokio::time::sleep(std::time::Duration::from_secs(10)).await;
-                    continue;
+        let mut enabled = AUTO_CONNECT.subscribe();
+        let mut delay = 0;
+        'round: loop {
+            if delay > 0 {
+                tokio::select! {
+                    _ = enabled.changed() => {}
+                    _ = tokio::time::sleep(std::time::Duration::from_secs(delay)) => {}
                 }
+            }
+            if enabled.wait_for(|active| *active).await.is_err() {
+                return;
+            }
+            if self::endpoint().is_none() {
+                // Stopped. The next `start` changes the channel.
+                if enabled.changed().await.is_err() {
+                    return;
+                }
+                delay = 0;
+                continue;
+            }
+            delay = 10;
+            let Some(drive) = auto_store.get_active_drive() else {
+                continue;
             };
             let peers = get_known_peers(&auto_store);
             if peers.is_empty() {
-                tokio::time::sleep(std::time::Duration::from_secs(10)).await;
                 continue;
             }
 
@@ -232,12 +275,24 @@ pub async fn start(store: Db) -> anyhow::Result<(NodeId, Router)> {
                 // also dials if still offline — otherwise one side never connects
                 // when relay discovery is flaky.
                 if normalize_node_id(&my_id) > peer_key {
-                    tokio::time::sleep(std::time::Duration::from_secs(3)).await;
+                    tokio::select! {
+                        _ = enabled.changed() => {
+                            delay = 0;
+                            continue 'round;
+                        }
+                        _ = tokio::time::sleep(std::time::Duration::from_secs(3)) => {}
+                    }
                     if follows_live(&peer_key, &drive) {
                         continue;
                     }
                 }
 
+                // Never dial a stale snapshot after a pause/resume during
+                // the previous connection attempt. Re-read drive and peers.
+                if enabled.has_changed().unwrap_or(true) {
+                    delay = 0;
+                    continue 'round;
+                }
                 all_connected = false;
                 tracing::info!(
                     "[auto_connect] connecting to {}",
@@ -255,13 +310,7 @@ pub async fn start(store: Db) -> anyhow::Result<(NodeId, Router)> {
                 }
             }
 
-            if all_connected {
-                // All peers connected — wait and check periodically for disconnects or new peers
-                tokio::time::sleep(std::time::Duration::from_secs(30)).await;
-            } else {
-                // Some peers failed — retry sooner
-                tokio::time::sleep(std::time::Duration::from_secs(5)).await;
-            }
+            delay = if all_connected { 30 } else { 5 };
         }
     });
 
@@ -340,12 +389,59 @@ impl iroh::protocol::ProtocolHandler for AtomicHandler {
     }
 }
 
-/// Global endpoint, set once on startup. Needed for outgoing connections.
-static ENDPOINT: OnceLock<Endpoint> = OnceLock::new();
+/// The endpoint of this process while it runs.
+struct Running {
+    endpoint: Endpoint,
+    /// Must be kept alive or incoming connections stop working.
+    router: Router,
+}
 
-/// The endpoint started by [`start`], for dialing out.
-pub fn endpoint() -> Option<&'static Endpoint> {
-    ENDPOINT.get()
+static RUNNING: Mutex<Option<Running>> = Mutex::new(None);
+
+/// Held during a start or a stop: a stop that comes while the endpoint still
+/// starts waits for it, instead of finding nothing to close.
+static LIFECYCLE: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+
+fn running() -> std::sync::MutexGuard<'static, Option<Running>> {
+    RUNNING.lock().unwrap_or_else(|e| e.into_inner())
+}
+
+/// The endpoint started by [`start`], for dialing out. `None` before the start
+/// and after [`stop`].
+pub fn endpoint() -> Option<Endpoint> {
+    running().as_ref().map(|r| r.endpoint.clone())
+}
+
+/// Close every connection and the endpoint itself, so that this device sends
+/// nothing at all: no keepalives, relay pings or mDNS queries. For a phone in
+/// the background whose changes travel another way. The NodeID stays, and
+/// [`start`] opens a new endpoint under it.
+pub async fn stop() {
+    let _turn = LIFECYCLE.lock().await;
+    let Some(old) = running().take() else {
+        return;
+    };
+    for peer in live_peer_ids() {
+        remove_live_peer_any(&peer);
+    }
+    if let Err(e) = old.router.shutdown().await {
+        tracing::warn!("Iroh did not stop cleanly: {e}");
+        old.endpoint.close().await;
+    }
+    tracing::info!("Iroh stopped");
+}
+
+/// Whether the background loops for `store` still have to be started. They
+/// hold the store, so its address is not reused.
+fn first_start_of(store: &Db) -> bool {
+    static STARTED: Mutex<Vec<usize>> = Mutex::new(Vec::new());
+    let key = std::sync::Arc::as_ptr(&store.kv).cast::<()>() as usize;
+    let mut started = STARTED.lock().unwrap_or_else(|e| e.into_inner());
+    let first = !started.contains(&key);
+    if first {
+        started.push(key);
+    }
+    first
 }
 
 /// Tell `endpoint` where `addr` lives (relay url, direct addresses), so a
@@ -364,9 +460,6 @@ pub fn add_endpoint_addr(
         .add(lookup);
     Ok(())
 }
-
-/// Global router, must be kept alive or incoming connections stop working.
-static ROUTER: OnceLock<Router> = OnceLock::new();
 
 // ── Live sync (persistent connections) ──────────────────────────────────
 
@@ -1433,6 +1526,9 @@ impl LiveLink {
         let Some(dialed) = &self.dialed_drive else {
             return false;
         };
+        if is_invited_to(store, &self.peer_key, drive_subject) {
+            return false;
+        }
         same_drive(store, dialed, drive_subject)
             || get_known_peers(store)
                 .iter()
@@ -2366,8 +2462,8 @@ pub async fn inspect_workspace_peer(
     drive: &str,
     store: &Db,
 ) -> crate::errors::AtomicResult<super::discover::WorkspacePeer> {
-    let endpoint = ENDPOINT.get().ok_or("Iroh peer has not started")?;
-    super::discover::inspect_workspace(endpoint, node_id, drive, store).await
+    let endpoint = endpoint().ok_or("Iroh peer has not started")?;
+    super::discover::inspect_workspace(&endpoint, node_id, drive, store).await
 }
 
 /// Sync a drive with a remote peer over the global endpoint (set by
@@ -2383,10 +2479,8 @@ pub async fn sync_drive_with_peer_outcome(
     drive: &str,
     store: &Db,
 ) -> crate::errors::AtomicResult<PeerSyncOutcome> {
-    let endpoint = ENDPOINT
-        .get()
-        .ok_or("Iroh peer not started. Call start() first.")?;
-    sync_drive_with_peer_using_outcome(endpoint, remote_node_id, drive, store, true).await
+    let endpoint = endpoint().ok_or("Iroh peer not started. Call start() first.")?;
+    sync_drive_with_peer_using_outcome(&endpoint, remote_node_id, drive, store, true).await
 }
 
 /// Bulk sync only when there is no healthy live stream to this peer
@@ -2396,10 +2490,8 @@ pub async fn sync_drive_with_peer_if_needed(
     drive: &str,
     store: &Db,
 ) -> crate::errors::AtomicResult<usize> {
-    let endpoint = ENDPOINT
-        .get()
-        .ok_or("Iroh peer not started. Call start() first.")?;
-    sync_drive_with_peer_using(endpoint, remote_node_id, drive, store, false).await
+    let endpoint = endpoint().ok_or("Iroh peer not started. Call start() first.")?;
+    sync_drive_with_peer_using(&endpoint, remote_node_id, drive, store, false).await
 }
 
 /// Rich result for a peer sync round-trip. `peer_name` is whatever the
@@ -2621,6 +2713,9 @@ pub async fn sync_drive_with_peer_using_outcome(
     // are stale (see `invalidate_drive_cache_on_identity_change`).
     let mut drive_cache = DriveCache::new();
 
+    // Someone we let in with an invite gets what the drive grants, not ours.
+    let may_relay = !is_invited_to(store, &remote_key, drive);
+
     // Build our local sync state
     let drive_subject = crate::Subject::from_raw(drive, store.get_base_domain().as_deref());
     let drive_subjects = super::engine::collect_drive_subjects(store, &drive_subject).await;
@@ -2788,7 +2883,7 @@ pub async fn sync_drive_with_peer_using_outcome(
                             store,
                             &remote_agent,
                             subject,
-                            in_dialed_drive,
+                            in_dialed_drive && may_relay,
                             &mut drive_cache,
                             envelope,
                         )
@@ -2825,10 +2920,14 @@ pub async fn sync_drive_with_peer_using_outcome(
                         drive
                     );
                 }
-                let (count, blob_requests) =
-                    super::engine::import_sync_push(&push, store, &remote_agent, trust_owned)
-                        .await
-                        .map_err(|rejected| format!("Dropped incoming SYNC_PUSH: {rejected}"))?;
+                let (count, blob_requests) = super::engine::import_sync_push(
+                    &push,
+                    store,
+                    &remote_agent,
+                    trust_owned && may_relay,
+                )
+                .await
+                .map_err(|rejected| format!("Dropped incoming SYNC_PUSH: {rejected}"))?;
                 total_imported += count;
                 if trust_owned {
                     for request in blob_requests {
@@ -3132,6 +3231,11 @@ pub struct KnownPeer {
     /// forgotten by the node's own agent.
     #[serde(default)]
     pub drives: Vec<String>,
+    /// Those of `drives` it was only remembered for because it redeemed an
+    /// invite made here. This device dials it for them, but it relays nothing
+    /// on our authority: its agent needs rights of its own on the drive.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub invited_to: Vec<String>,
     /// The account this device was signed in to when the peer proved the same
     /// one ([`is_own_agent`]).
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -3192,6 +3296,16 @@ pub fn is_paired_peer(store: &Db, node_id: &str) -> bool {
         .any(|p| normalize_node_id(&p.node_id) == key)
 }
 
+/// Whether `node_id` is only known for `drive` because it redeemed an invite
+/// made here ([`KnownPeer::invited_to`]).
+fn is_invited_to(store: &Db, node_id: &str, drive: &str) -> bool {
+    let key = normalize_node_id(node_id);
+    get_known_peers(store).iter().any(|p| {
+        normalize_node_id(&p.node_id) == key
+            && p.invited_to.iter().any(|d| same_drive(store, d, drive))
+    })
+}
+
 pub fn get_known_peers(store: &Db) -> Vec<KnownPeer> {
     if let Ok(Some(bytes)) = store
         .kv
@@ -3224,6 +3338,10 @@ fn note_drive_dialed(store: &Db, node_id: &str, drive: &str) {
 /// [`add_known_peer`], also recording `drive` (when non-empty) as one of the
 /// drives this node dialed the peer for. See [`KnownPeer::drives`].
 pub fn add_known_peer_for_drive(store: &Db, node_id: &str, name: &str, drive: &str) {
+    upsert_known_peer(store, node_id, name, drive, false);
+}
+
+fn upsert_known_peer(store: &Db, node_id: &str, name: &str, drive: &str, invited: bool) {
     let key = normalize_node_id(node_id);
     let mut peers = get_known_peers(store);
     if let Some(existing) = peers
@@ -3232,6 +3350,9 @@ pub fn add_known_peer_for_drive(store: &Db, node_id: &str, name: &str, drive: &s
     {
         if !name.is_empty() {
             existing.name = name.to_string();
+        }
+        if invited && !existing.drives.iter().any(|d| same_drive(store, d, drive)) {
+            existing.invited_to.push(drive.to_string());
         }
         if !drive.is_empty() && !existing.drives.iter().any(|d| d == drive) {
             existing.drives.push(drive.to_string());
@@ -3244,6 +3365,7 @@ pub fn add_known_peer_for_drive(store: &Db, node_id: &str, name: &str, drive: &s
             } else {
                 vec![drive.to_string()]
             },
+            invited_to: invited.then(|| drive.to_string()).into_iter().collect(),
             last_sent: None,
             last_received: None,
             name: name.to_string(),
@@ -3293,6 +3415,7 @@ pub fn remember_peer_addr(
             relay_url: None,
             direct_addrs: Vec::new(),
             drives: Vec::new(),
+            invited_to: Vec::new(),
             own_device_of: None,
         });
         peers.last_mut().unwrap()
@@ -3386,6 +3509,7 @@ pub fn mark_peer_synced(store: &Db, node_id: &str, sent: Option<u32>, received: 
             relay_url: None,
             direct_addrs: Vec::new(),
             drives: Vec::new(),
+            invited_to: Vec::new(),
             own_device_of: None,
         });
     }
@@ -3476,7 +3600,7 @@ fn frame_with_len(frame: &[u8]) -> Vec<u8> {
 /// returns straight after, `accept` then drops the connection, and QUIC
 /// would discard anything not yet delivered — the peer would see a closed
 /// stream with no ERROR in it, which is the silence this exists to replace.
-async fn refuse_stream(send: &mut iroh::endpoint::SendStream, frames: &[Vec<u8>]) {
+pub(super) async fn refuse_stream(send: &mut iroh::endpoint::SendStream, frames: &[Vec<u8>]) {
     for frame in frames {
         let _ = send.write_all(&frame_with_len(frame)).await;
     }
@@ -3487,7 +3611,7 @@ async fn refuse_stream(send: &mut iroh::endpoint::SendStream, frames: &[Vec<u8>]
 /// The drive an `AUTH` frame was signed for (`requestedSubject`). `None`
 /// when the payload does not parse — a frame that did not parse did not
 /// authenticate either, so nothing is bound.
-fn auth_requested_subject(payload: &[u8]) -> Option<String> {
+pub(super) fn auth_requested_subject(payload: &[u8]) -> Option<String> {
     let json = std::str::from_utf8(payload).ok()?;
     let auth: crate::authentication::AuthValues = serde_json::from_str(json).ok()?;
     Some(auth.requested_subject)
@@ -3517,7 +3641,7 @@ pub fn auth_subject_for(drive: &str, responder_node_id: &str) -> String {
 /// node id, a challenge answer, an http origin — decides who the link is, even
 /// when a paired peer sends one. A dialer older than v0.41.0 omits the node
 /// binding and must update before peer-to-peer sync works.
-async fn handle_peer_auth_frame(
+pub(super) async fn handle_peer_auth_frame(
     payload: &[u8],
     store: &Db,
     agent: &mut ForAgent,
@@ -3722,11 +3846,25 @@ async fn handle_stream(
             }
             // The token authorizes an invite, even without pairing.
             Request::Raw(tag::INVITE, payload) => {
-                super::invite::serve(payload, &store, &agent).await
+                let answer = super::invite::serve(payload, &store, &agent).await;
+                // An inbound connection is normally not remembered (F9), but
+                // the owner made this invite. Dial the device from here too,
+                // or nothing flows while its app is closed.
+                if let Some(granted) = answer
+                    .first()
+                    .filter(|f| f.first() == Some(&tag::INVITE_OK))
+                    .and_then(|f| protocol::decode_invite_ok(&f[1..]))
+                {
+                    let name = peer_display_name.as_deref().unwrap_or_default();
+                    upsert_known_peer(&store, &remote_key, name, &granted.drive, true);
+                }
+                answer
             }
             Request::Raw(tag::CALL, payload) => {
-                super::call::serve(payload, &store, &agent, is_paired_peer(&store, &remote_key))
-                    .await
+                let chosen = is_paired_peer(&store, &remote_key)
+                    && !super::call::frame_drive(payload)
+                        .is_some_and(|drive| is_invited_to(&store, &remote_key, &drive));
+                super::call::serve(payload, &store, &agent, chosen).await
             }
             other => {
                 engine::handle_request(

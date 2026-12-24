@@ -249,9 +249,10 @@ async fn e2e_an_idle_link_survives_on_keepalives() {
     sync_b_from_a(&pair).await;
     wait_for_live_peers(1, std::time::Duration::from_secs(3)).await;
 
-    // Quiet for longer than a keepalive interval — but inside the liveness
-    // timeout, so only the keepalives are holding it open.
-    tokio::time::sleep(crate::sync::protocol::KEEPALIVE_INTERVAL * 2).await;
+    // Exceed the silence deadline. A forced bulk sync here would mask
+    // a dead stream by reconnecting to fetch the edit.
+    tokio::time::sleep(crate::sync::protocol::LIVENESS_TIMEOUT + std::time::Duration::from_secs(1))
+        .await;
 
     assert!(
         crate::sync::peer::live_peer_count() >= 1,
@@ -275,7 +276,15 @@ async fn e2e_an_idle_link_survives_on_keepalives() {
         .await
         .unwrap();
 
-    sync_b_from_a(&pair).await;
+    assert!(
+        wait_until(std::time::Duration::from_secs(5), || async {
+            pair.db_b
+                .get_resource_shallow(&canvas.as_str().into())
+                .is_ok()
+        })
+        .await,
+        "edit did not arrive on the idle link"
+    );
     assert_eq!(stroke_count(&pair.db_b, &canvas).await, 1);
 }
 
@@ -1356,6 +1365,12 @@ async fn e2e_invite_redeemed_at_the_inviters_device_lets_the_invitee_sync() {
     assert_eq!(granted.drive, p.drive);
     assert!(!granted.write);
     assert!(lists(&p.db_a, &p.drive, crate::urls::READ, &p.agent_b).await);
+    // Alice chose to share with Bob's device, so hers remembers it and dials
+    // it too, instead of waiting for Bob to call.
+    let bob_node = p.ep_b.id().to_string();
+    assert!(peer::get_known_peers(&p.db_a)
+        .iter()
+        .any(|k| k.node_id == bob_node && k.drives.contains(&p.drive)));
     assert!(
         !lists(&p.db_a, &p.drive, crate::urls::WRITE, &p.agent_b).await,
         "a read invite grants no write"
@@ -1375,6 +1390,46 @@ async fn e2e_invite_redeemed_at_the_inviters_device_lets_the_invitee_sync() {
     invite::redeem_at(&p.ep_b, &p.db_b, &p.node_id_a, &token)
         .await
         .expect("a second redemption is harmless");
+}
+
+/// Dialing a device normally lets it relay a drive of ours on our authority.
+/// One we only know through a read invite must not write with that.
+#[tokio::test]
+async fn e2e_dialing_a_read_invitee_back_gives_it_no_write_access() {
+    use crate::sync::{invite, peer};
+
+    let p = invite_pair("invite_dial_back").await;
+    let (node_b, router_b) = peer::start(p.db_b.clone()).await.unwrap();
+    let node_b = node_b.to_string();
+    peer::add_endpoint_addr(router_b.endpoint(), p._router_a.endpoint().addr()).unwrap();
+    peer::add_endpoint_addr(p._router_a.endpoint(), router_b.endpoint().addr()).unwrap();
+    let token = token_for(&p, &p.agent_a, false, in_an_hour());
+    invite::redeem_at(router_b.endpoint(), &p.db_b, &p.node_id_a, &token)
+        .await
+        .unwrap();
+    peer::sync_drive_with_peer_using(router_b.endpoint(), &p.node_id_a, &p.drive, &p.db_b, true)
+        .await
+        .unwrap();
+
+    let planted = p
+        .db_b
+        .create_resource(
+            "https://atomicdata.dev/classes/Folder",
+            &p.drive,
+            "Planted",
+            None,
+        )
+        .await
+        .unwrap();
+    let _ =
+        peer::sync_drive_with_peer_using(p._router_a.endpoint(), &node_b, &p.drive, &p.db_a, true)
+            .await;
+    assert!(peer::is_paired_peer(&p.db_a, &node_b));
+    tokio::time::sleep(std::time::Duration::from_secs(1)).await;
+    assert!(
+        !p.db_a.has_resource_locally(&planted),
+        "a read invitee wrote into the drive"
+    );
 }
 
 #[tokio::test]

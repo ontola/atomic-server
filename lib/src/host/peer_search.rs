@@ -276,6 +276,11 @@ impl PeerSearch {
         self.paused.load(std::sync::atomic::Ordering::SeqCst)
     }
 
+    /// The transport was stopped: the next [`Self::start_with`] starts it.
+    pub async fn stopped(&self) {
+        *self.started.lock().await = None;
+    }
+
     /// Start the transport once. A caller that comes while a start is under
     /// way waits for it and gets its node id; a failed start is reported in
     /// the status and not remembered, so the next caller tries again.
