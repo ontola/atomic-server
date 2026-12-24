@@ -561,6 +561,8 @@ class _AtomicAppState extends State<AtomicApp> with WidgetsBindingObserver {
                   key: _loginKey,
                   onLoggedIn: _onLoggedIn,
                   onStarted: (made) => _firstRun = made,
+                  // The app may have closed before a sign-out had emptied it.
+                  onNoSession: () => unawaited(_watch.signOut()),
                 )
               : AppShell(
                   api: const AtomicAssistantApi(),
