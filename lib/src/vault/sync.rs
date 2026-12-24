@@ -133,13 +133,12 @@ pub struct LaneState {
     /// ([`Pack::releases`]), so a delta carries each one once.
     #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
     pub releases: BTreeSet<String>,
-    /// Lanes this store wrote before it kept a lane of its own, up to the
-    /// segment the vault had by then. A copy of the data on another computer
-    /// may still write such a lane, and its checkpoints cover segments it
-    /// never read. So what was read from these segments does not count as
-    /// stored: this device ships it again in its own lane.
-    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
-    pub unsure_lanes: BTreeMap<String, u32>,
+    /// Lanes this store wrote before it kept a lane of its own. Copies of the
+    /// data on other computers may still write such a lane, and their
+    /// checkpoints cover segments they never read. So what is read from these
+    /// lanes does not count as stored: this device ships it again in its own.
+    #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
+    pub unsure_lanes: BTreeSet<String>,
 }
 
 /// How many earlier checkpoints one checkpoint declares it contains
@@ -2132,10 +2131,9 @@ pub async fn import_vault_objects_into(
         read.push((object_key.clone(), credit, Vec::new()));
         let seat = parse_segment_key(object_key);
         origins.push(Origin {
-            unsure: seat.as_ref().is_some_and(|(lane, segment)| {
-                let unsure = lane_state.unsure_lanes.get(lane);
-                unsure.is_some_and(|head| segment <= head)
-            }),
+            unsure: seat
+                .as_ref()
+                .is_some_and(|(lane, _)| lane_state.unsure_lanes.contains(lane)),
             seat,
             recreated_after: pack.recreated_after,
             observed: pack.observed,

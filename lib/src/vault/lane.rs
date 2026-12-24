@@ -84,7 +84,10 @@ fn insert(key: Vec<u8>, val: Vec<u8>) -> Operation {
 ///   whose lane every copy of its data shares). Nothing on record can be
 ///   trusted, so a fresh lane that knows only which deletions were made here:
 ///   the next pull reads the vault again, and the pass after it ships what the
-///   vault turned out to lack. See [`start_over`].
+///   vault turned out to lack. See [`start_over`]. Heads also drop when the
+///   newest checkpoint is from a device that did not read the others first.
+///   The heads cannot tell that from an emptied vault, and reading once too
+///   often is cheaper than a backup that lacks something.
 pub fn begin_lane(
     store: &Db,
     pseudonym: &str,
@@ -110,7 +113,7 @@ pub fn begin_lane(
             }
             state
         }
-        None => start_over(store, pseudonym, &head, &mut stale)?,
+        None => start_over(store, pseudonym, &mut stale)?,
     };
     // A pass of the old lane that is still under way has nothing to record.
     for row in store
@@ -144,12 +147,7 @@ pub fn begin_lane(
 /// What stays true whatever became of the vault: which subjects this store had
 /// backed up (so one deleted since is still reported as deleted), and which
 /// deletions it applied. The lanes it wrote before are [`LaneState::unsure_lanes`].
-fn start_over(
-    store: &Db,
-    pseudonym: &str,
-    head: &dyn Fn(&str) -> u32,
-    stale: &mut Vec<Vec<u8>>,
-) -> AtomicResult<LaneState> {
+fn start_over(store: &Db, pseudonym: &str, stale: &mut Vec<Vec<u8>>) -> AtomicResult<LaneState> {
     let prefix = lane_state_prefix(pseudonym);
     let mut next = LaneState::default();
     for row in store.kv.scan_prefix(Tree::PluginMeta, &prefix) {
@@ -166,9 +164,8 @@ fn start_over(
             }
         }
         next.checkpoint_tombstones.extend(old.checkpoint_tombstones);
-        if head(&lane) > 0 {
-            next.unsure_lanes.insert(lane.clone(), head(&lane));
-        }
+        next.unsure_lanes.extend(old.unsure_lanes);
+        next.unsure_lanes.insert(lane);
         stale.push(key);
     }
     Ok(next)

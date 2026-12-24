@@ -541,3 +541,25 @@ async fn an_emptied_vault_gets_everything_again() {
     let wanted = ["in the checkpoint", "in a segment", "from another device"];
     assert_has(&restored(&drive, &emptied).await, &wanted);
 }
+
+/// Two copies that are not updated yet write the shared lane. What a third
+/// reads there never counts as stored, also not after it started over twice.
+#[tokio::test]
+async fn a_shared_lane_stays_unsure() {
+    let cloud = Cloud::default();
+    let (mut a, drive) = first_install(Some(SHARED), &cloud).await;
+    let (b, c) = (a.copy().await, a.copy().await);
+    a.update_app();
+    a.sync(&drive, &cloud).await;
+
+    // A checkpoint that names no lane at all: the heads drop.
+    let mut lost = cloud.heads();
+    lost.clear();
+    begin_lane(&a.db, PSEUDONYM, &lost).unwrap();
+    b.note(&drive, "written on B").await;
+    b.sync(&drive, &cloud).await;
+    a.sync(&drive, &cloud).await;
+    c.checkpoint(&drive, &cloud).await;
+    cloud.prune();
+    assert_has(&restored(&drive, &cloud).await, &["written on B"]);
+}

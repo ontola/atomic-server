@@ -230,13 +230,15 @@ every pull, backup and import `begin_lane` compares it with the heads in
 | --- | --- | --- |
 | the same | nobody else wrote it | goes on |
 | higher | a copy wrote it, an old copy of the data was put back, or the app stopped between an upload and recording it | takes a new lane, keeps its cursors, and pulls the segments it did not write |
-| lower, or an imported lane is shorter than recorded | the vault was emptied | takes a new lane and trusts nothing it had on record |
+| lower, or an imported lane is shorter than recorded | the vault was emptied, or the newest checkpoint is from a device that did not read the others first; the heads look the same | takes a new lane and trusts nothing it had on record |
 | there is no record (an app from before this rule) | anybody may have written the old lane | the same: it reads the vault once and ships what the vault lacks |
 
-In that last case the old lane is *unsure* up to its head at that moment
-(`LaneState::unsure_lanes`). A copy that was not updated yet still covers the
-whole old lane, also segments it never read. So what the updated store reads
-from it does not count as shipped: the store ships it again in its own lane.
+In the last two cases the old lane is *unsure* (`LaneState::unsure_lanes`). A
+copy that was not updated yet still covers the whole old lane, also segments it
+never read. So what the updated store reads from it does not count as shipped:
+the store ships it again in its own lane. That holds for edits. A deletion that
+was already sent is not named again, so it can come back when a device that has
+not read it publishes a checkpoint and the older segments are pruned.
 
 A segment number that turns out to be stored already is another copy's, so the
 pass takes a new lane instead of skipping the number. There is no record of an
