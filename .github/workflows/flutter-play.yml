@@ -94,7 +94,7 @@ jobs:
           PY
       - name: Build signed Play bundle
         working-directory: flutter
-        run: flutter build appbundle --release -Patomic.storeRelease=true --target-platform android-arm64 --build-number=${{ steps.build.outputs.build_number }} --dart-define=SENTRY_DSN=${{ vars.FLUTTER_SENTRY_DSN }}
+        run: flutter build appbundle --release -Patomic.storeRelease=true --target-platform android-arm64 --build-number=${{ steps.build.outputs.build_number }} --dart-define=SENTRY_DSN=https://b08842f7f4ac1d5bea3415049eb226c0@o1378995.ingest.us.sentry.io/4512015907291136
       - name: Verify signature and native page alignment
         run: |
           jarsigner -verify flutter/build/app/outputs/bundle/release/app-release.aab

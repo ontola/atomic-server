@@ -110,12 +110,12 @@ jobs:
           security list-keychains -d user -s "$keychain" $(security list-keychains -d user | tr -d '"')
           mkdir -p ~/Library/MobileDevice/Provisioning\ Profiles
           cp "$RUNNER_TEMP/ios-signing"/*.mobileprovision ~/Library/MobileDevice/Provisioning\ Profiles/
-      # Without the repository variable FLUTTER_SENTRY_DSN the app cannot send
-      # reports or feedback and shows an email address instead.
+      # Reports and feedback go to the Sentry project of the web and desktop
+      # apps (the DSN is public, as in tauri-release.yml).
       - name: Build signed IPA
         if: steps.signing.outcome == 'success'
         working-directory: flutter
-        run: flutter build ipa --release --export-options-plist="$RUNNER_TEMP/ios-signing/ExportOptions.plist" --build-number=${{ steps.build.outputs.build_number }} --dart-define=SENTRY_DSN=${{ vars.FLUTTER_SENTRY_DSN }}
+        run: flutter build ipa --release --export-options-plist="$RUNNER_TEMP/ios-signing/ExportOptions.plist" --build-number=${{ steps.build.outputs.build_number }} --dart-define=SENTRY_DSN=https://b08842f7f4ac1d5bea3415049eb226c0@o1378995.ingest.us.sentry.io/4512015907291136
       - uses: actions/upload-artifact@v4
         if: steps.signing.outcome == 'success'
         with:
