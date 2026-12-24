@@ -289,6 +289,23 @@ test('Sync does not claim an unreadable drive is cached or on another device', a
     new RegExp(`/drive-usage\\?subject=${encodeURIComponent(missing)}$`),
     { optional: true },
   );
+  // With a new local database the server is asked first, over HTTP.
+  browserDiagnostics.expect(
+    'error',
+    /^Failed to load resource: the server responded with a status of 404 \(Not Found\)$/,
+    'The deliberately nonexistent drive is asked from the server over HTTP.',
+    2,
+    new RegExp(`/(?:did|resource)\\?subject=${encodeURIComponent(missing)}$`),
+    { optional: true },
+  );
+  browserDiagnostics.expect(
+    'error',
+    new RegExp(`^${missing} .*Resource not found`),
+    'The deliberately nonexistent drive is asked from the server over HTTP.',
+    2,
+    undefined,
+    { optional: true },
+  );
   await page.evaluate(drive => window.store.setDrive(drive), missing);
   await page.goto(`${FRONTEND_URL}/app/settings?section=sync`);
   await waitForClientDbReady(page);
