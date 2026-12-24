@@ -36,8 +36,11 @@ The name of a key is public, so do not put anything private in it.
 Lost or leaked? Choose **Revoke** next to the key under *Apps and keys*, and make a new one.
 Revoking takes away the rights you gave it and the rights on what it made itself.
 What it made stays, and so does access it gave to others while it worked.
-The key leaves the list once the server of each place has confirmed this.
-If a server does not answer, or a place is on another server, the key stays in the list with the reason, and you can revoke it again later.
+Something a key made just before or during **Revoke** can be missed: the key may then still open and change that item.
+The key leaves the list by itself once, for each place you gave it, a server that holds the place has confirmed this.
+If a server does not answer, no longer has the place, or a place is on another server, the key stays in the list with the reason, and you can revoke it again later.
+It also stays when the list does not say where it was given access, as for apps connected in an older version: then only the server you are using is checked.
+If a server does not answer or refuses, or a place is not found, you can also choose **Remove from list**. It takes away no access, so the key may still work.
 
 To use a key in TypeScript:
 

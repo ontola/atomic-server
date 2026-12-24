@@ -18001,3 +18001,19 @@ msgstr "this still has access there, on {0}. Open that drive and revoke again."
 #: ../data-browser/src/components/ConnectedAppsCard.tsx
 msgid "this may still have access. {0}"
 msgstr "this may still have access. {0}"
+
+#: ../data-browser/src/components/ConnectedAppsCard.tsx
+msgid "You can also remove this from the list. That does not take away any access, so it may still work."
+msgstr "You can also remove this from the list. That does not take away any access, so it may still work."
+
+#: ../data-browser/src/components/ConnectedAppsCard.tsx
+msgid "Not found: <0/>"
+msgstr "Not found: <0/>"
+
+#: ../data-browser/src/components/ConnectedAppsCard.tsx
+msgid "Access revoked: <0/>"
+msgstr "Access revoked: <0/>"
+
+#: ../data-browser/src/components/ConnectedAppsCard.tsx
+msgid "Other servers were not checked, so it may still work there. If you no longer need it here, you can remove it from this list. That does not take away any access."
+msgstr "Other servers were not checked, so it may still work there. If you no longer need it here, you can remove it from this list. That does not take away any access."

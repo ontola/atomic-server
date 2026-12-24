@@ -108,8 +108,9 @@ Access keys. `agent-grants.test.ts` checks the three levels, that `append` is
 reported and revoked, that revoking goes past one page of search results, and
 that it stops when a resource fails or the index lags. It also checks that only
 a server's own answer counts as revoked: with a place on another server, no
-connection, a failed search next to a local hit, and a place that is gone or
-refused. `connectedApps.test.ts` covers where an app was given access, and rows
+connection, a failed search next to a local hit, a place that is refused, and a
+recorded place that its server does not have, with the server that holds it now
+confirming or not. `connectedApps.test.ts` covers where an app was given access, and rows
 from before that was kept. `ConnectedAppsCard.test.tsx` checks when a row goes,
 and what it says when it stays. `createKey.test.ts`
 checks the order (grant, list, then name), that a failed grant or list entry

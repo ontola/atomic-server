@@ -105,14 +105,53 @@ it.each([
   revoke();
 
   expect((await screen.findByRole('alert')).textContent).toContain(message);
-  expect(screen.queryByText('Remove from list')).toBeNull();
   expect(list.forgetConnectedApp).not.toHaveBeenCalled();
+});
+
+it.each([
+  ['a server that does not answer', { unreachable: [SERVER] }],
+  ['a failure', { failed: [{ subject: 'x', reason: 'refused' }] }],
+])('offers to remove the row, with a warning, after %s', async (_, over) => {
+  lib.revokeAgent.mockResolvedValue(report({ ...over, complete: false }));
+  await show();
+  revoke();
+
+  const remove = await screen.findByText('Remove from list');
+  expect(screen.getByRole('alert').textContent).toContain(
+    'That does not take away any access, so it may still work.',
+  );
+  expect(list.forgetConnectedApp).not.toHaveBeenCalled();
+  fireEvent.click(remove);
+  await waitFor(() => expect(list.forgetConnectedApp).toHaveBeenCalledOnce());
+});
+
+it.each([
+  ['no place was recorded', [], report({ revoked: ['x'] })],
+  [
+    'a recorded place was not found',
+    [PLACE],
+    report({ revoked: ['x'], unlocated: ['y'], complete: false }),
+  ],
+])('says what was revoked and keeps the row: %s', async (_, places, result) => {
+  lib.revokeAgent.mockResolvedValue(result);
+  await show(places);
+  revoke();
+
+  const remove = await screen.findByText('Remove from list');
+  const text = screen.getByRole('alert').textContent;
+  expect(text).toContain('Access revoked: Meterstanden');
+  expect(text).toContain('Other servers were not checked');
+  expect(text?.includes('Not found: Meterstanden')).toBe(places.length > 0);
+  expect(screen.queryByText(/No access (was )?found/)).toBeNull();
+  expect(list.forgetConnectedApp).not.toHaveBeenCalled();
+  fireEvent.click(remove);
+  await waitFor(() => expect(list.forgetConnectedApp).toHaveBeenCalledOnce());
 });
 
 it.each([
   ['nothing recorded and nothing found', [], report()],
   [
-    'only the copy here lists it',
+    'a recorded place was not found',
     [PLACE],
     report({ unlocated: ['x'], complete: false }),
   ],

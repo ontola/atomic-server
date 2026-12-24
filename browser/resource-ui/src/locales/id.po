@@ -17988,3 +17988,19 @@ msgstr "ini masih memiliki akses di sana, di {0}. Buka drive itu dan cabut lagi.
 #: ../data-browser/src/components/ConnectedAppsCard.tsx
 msgid "this may still have access. {0}"
 msgstr "ini mungkin masih memiliki akses. {0}"
+
+#: ../data-browser/src/components/ConnectedAppsCard.tsx
+msgid "You can also remove this from the list. That does not take away any access, so it may still work."
+msgstr "Anda juga dapat menghapusnya dari daftar. Itu tidak mencabut akses apa pun, jadi ini mungkin masih berfungsi."
+
+#: ../data-browser/src/components/ConnectedAppsCard.tsx
+msgid "Not found: <0/>"
+msgstr "Tidak ditemukan: <0/>"
+
+#: ../data-browser/src/components/ConnectedAppsCard.tsx
+msgid "Access revoked: <0/>"
+msgstr "Akses dicabut: <0/>"
+
+#: ../data-browser/src/components/ConnectedAppsCard.tsx
+msgid "Other servers were not checked, so it may still work there. If you no longer need it here, you can remove it from this list. That does not take away any access."
+msgstr "Server lain tidak diperiksa, jadi ini mungkin masih berfungsi di sana. Jika tidak lagi diperlukan di sini, Anda dapat menghapusnya dari daftar ini. Itu tidak mencabut akses apa pun."

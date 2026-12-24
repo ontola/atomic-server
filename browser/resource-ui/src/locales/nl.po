@@ -18001,3 +18001,19 @@ msgstr "dit heeft daar nog toegang, op {0}. Open die schijf en trek het opnieuw 
 #: ../data-browser/src/components/ConnectedAppsCard.tsx
 msgid "this may still have access. {0}"
 msgstr "dit kan nog toegang hebben. {0}"
+
+#: ../data-browser/src/components/ConnectedAppsCard.tsx
+msgid "You can also remove this from the list. That does not take away any access, so it may still work."
+msgstr "Je kunt dit ook uit de lijst halen. Daarmee neem je geen toegang weg, dus het kan nog werken."
+
+#: ../data-browser/src/components/ConnectedAppsCard.tsx
+msgid "Not found: <0/>"
+msgstr "Niet gevonden: <0/>"
+
+#: ../data-browser/src/components/ConnectedAppsCard.tsx
+msgid "Access revoked: <0/>"
+msgstr "Toegang ingetrokken: <0/>"
+
+#: ../data-browser/src/components/ConnectedAppsCard.tsx
+msgid "Other servers were not checked, so it may still work there. If you no longer need it here, you can remove it from this list. That does not take away any access."
+msgstr "Andere servers zijn niet gecontroleerd, dus daar kan dit nog werken. Heb je het hier niet meer nodig, dan kun je het uit deze lijst halen. Daarmee neem je geen toegang weg."

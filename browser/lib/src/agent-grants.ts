@@ -201,11 +201,13 @@ export interface RevokeAgentReport {
   failed: RevokeFailure[];
   /** Servers that did not answer a search for more. */
   unreachable: string[];
-  /** Listed by the copy on this device, but on none of the servers asked. */
+  /** Known places, and what the copy on this device lists, that none of the
+   * servers asked has. */
   unlocated: string[];
-  /** Every server asked confirmed that the agent has nothing left there.
-   * False when anything failed, did not answer or could not be found. Says
-   * nothing about servers that were not asked. */
+  /** Every server asked confirmed that the agent has nothing left there, and
+   * each known place was on one of them. False when anything failed, did not
+   * answer or could not be found. Says nothing about servers that were not
+   * asked. */
   complete: boolean;
 }
 
@@ -215,8 +217,9 @@ export interface RevokeAgentReport {
  * revoked: the copy on this device never does.
  *
  * `known` are the places it was given, with their server. They go first, so
- * the key cannot add more in the meantime, and do not wait for the index.
- * Then each of their servers, and `servers` (default: the one in use), is
+ * the key cannot add more in the meantime, and do not wait for the index. The
+ * server that holds such a place now is asked too: the drive may have moved.
+ * Then each of these servers, and `servers` (default: the one in use), is
  * searched until nothing new turns up. One search returns at most
  * {@link SEARCH_LIMIT} hits. Every resource is tried once: one that fails, or
  * that a lagging index still lists, cannot keep it going.
@@ -237,40 +240,67 @@ export async function revokeAgent(
   const handled = new Set<string>();
   let endless = false;
 
-  const attempt = async (subject: string, run: () => Promise<boolean>) => {
+  /** Returns whether the resource was there, also when revoking failed. */
+  const attempt = async (
+    subject: string,
+    run: () => Promise<boolean | undefined>,
+  ) => {
     try {
-      if (await run()) revoked.add(subject);
+      const removed = await run();
+      if (removed) revoked.add(subject);
+
+      return removed !== undefined;
     } catch (e) {
       failed.push({
         subject,
         reason: e instanceof Error ? e.message : String(e),
         ...(e instanceof ElsewhereError && { elsewhere: e.server }),
       });
+
+      return true;
     }
   };
 
   const revokeAt = async (subject: string, server: string) => {
     const key = `${server} ${subject}`;
-    if (handled.has(key)) return false;
+    if (handled.has(key)) return 'handled';
     handled.add(key);
     handled.add(subject);
-    await attempt(subject, () => removeAt(store, server, subject, agent));
 
-    return true;
+    return (await attempt(subject, () =>
+      removeAt(store, server, subject, agent),
+    ))
+      ? 'found'
+      : 'missing';
   };
 
-  for (const { subject, server } of known) {
-    const origin = httpOrigin(server);
+  const others = servers.map(httpOrigin).filter(o => o !== undefined);
+  const inUse = httpOrigin(store.getServerUrl());
+  const origins = new Set<string>();
 
-    if (origin) await revokeAt(subject, origin);
-    else failed.push({ subject, reason: `Not a server: ${server}` });
+  for (const { subject, server } of known) {
+    const recorded = httpOrigin(server);
+
+    if (!recorded) {
+      failed.push({ subject, reason: `Not a server: ${server}` });
+      continue;
+    }
+
+    const ask = new Set([recorded]);
+    const now = serverHolding(store, subject);
+    // The caller can leave out the one in use, when it is not a server.
+    if (now && (now !== inUse || others.includes(now))) ask.add(now);
+    let found = false;
+
+    for (const origin of ask) {
+      origins.add(origin);
+      found = (await revokeAt(subject, origin)) !== 'missing' || found;
+    }
+
+    if (!found) unlocated.push(subject);
   }
 
-  const origins = new Set(
-    [...known.map(place => place.server), ...servers]
-      .map(httpOrigin)
-      .filter(origin => origin !== undefined),
-  );
+  for (const origin of others) origins.add(origin);
 
   for (const origin of origins) {
     let stale = 0;
@@ -290,7 +320,7 @@ export async function revokeAgent(
       let fresh = false;
 
       for (const { subject } of givenFirst(found.grants)) {
-        fresh = (await revokeAt(subject, origin)) || fresh;
+        fresh = (await revokeAt(subject, origin)) !== 'handled' || fresh;
       }
 
       if (!fresh && !found.more) break;
@@ -443,19 +473,19 @@ async function searchAt(
 }
 
 /** Take `agent` off `subject` and have `server` confirm it. Returns whether
- * there was anything to remove. */
+ * there was anything to remove, or undefined when `server` does not have the
+ * resource (any more). */
 async function removeAt(
   store: Store,
   server: string,
   subject: string,
   agent: string,
-): Promise<boolean> {
+): Promise<boolean | undefined> {
   if (serverHolding(store, subject) !== server) {
-    if ((await rightsAt(store, server, subject, agent))?.length) {
-      throw new ElsewhereError(server);
-    }
+    const rights = await rightsAt(store, server, subject, agent);
+    if (rights?.length) throw new ElsewhereError(server);
 
-    return false;
+    return rights && false;
   }
 
   let removed = false;
@@ -465,9 +495,9 @@ async function removeAt(
   for (const retry of [true, false]) {
     removed = (await removeHere(store, subject, agent)) || removed;
 
-    if (!(await rightsAt(store, server, subject, agent))?.length) {
-      return removed;
-    }
+    const rights = await rightsAt(store, server, subject, agent);
+    if (!rights) return undefined;
+    if (rights.length === 0) return removed;
 
     if (retry) {
       await store.fetchResourceFromServer(subject, { noWebSocket: true });

@@ -487,16 +487,103 @@ describe('agent grants', () => {
       ]);
     });
 
-    it('done when the place is gone, not when it is refused', async () => {
+    it('not done when a recorded place is not there, or is refused', async () => {
       const { store } = await testStore();
       const key = agentSubject((await Agent.generateKeyPair()).publicKey);
       const known = [{ subject: 'atomic:gone', server: HERE }];
 
       serve(store, { [HERE]: () => ({}) });
-      expect((await revokeAgent(store, key, { known })).complete).toBe(true);
+      expect(await revokeAgent(store, key, { known })).toEqual({
+        revoked: [],
+        failed: [],
+        unreachable: [],
+        unlocated: ['atomic:gone'],
+        complete: false,
+      });
 
       serve(store, { [HERE]: new Response('no read right', { status: 401 }) });
-      expect((await revokeAgent(store, key, { known })).failed).toHaveLength(1);
+      expect(await revokeAgent(store, key, { known })).toMatchObject({
+        failed: [{ subject: 'atomic:gone' }],
+        unlocated: [],
+        complete: false,
+      });
+    });
+
+    it('done when only something that search found is gone', async () => {
+      const { store } = await testStore();
+      const key = agentSubject((await Agent.generateKeyPair()).publicKey);
+      const hits = ['atomic:deleted'];
+      store.injectFetch((async (input: string) =>
+        input.includes('/search')
+          ? Response.json({ '@id': input, [server.properties.results]: hits })
+          : new Response('not found', { status: 404 })) as typeof fetch);
+
+      expect(await revokeAgent(store, key)).toMatchObject({
+        unlocated: [],
+        complete: true,
+      });
+    });
+
+    describe('a place that is not on its recorded server any more', () => {
+      const moved = (subject: string) => [{ subject, server: ELSEWHERE }];
+
+      it('done when the server that holds it now confirms', async () => {
+        const { store, key, place } = await granted();
+        // Not indexed, so only the place itself leads to `HERE`.
+        serve(
+          store,
+          { [HERE]: () => heldHere(store), [ELSEWHERE]: () => ({}) },
+          { indexed: false },
+        );
+
+        expect(await revokeAgent(store, key, { known: moved(place) })).toEqual({
+          revoked: [place],
+          failed: [],
+          unreachable: [],
+          unlocated: [],
+          complete: true,
+        });
+      });
+
+      it('not done when that server does not answer', async () => {
+        const { store, key, place } = await granted();
+        serve(store, { [HERE]: 'down', [ELSEWHERE]: () => ({}) });
+
+        expect(
+          await revokeAgent(store, key, { known: moved(place) }),
+        ).toMatchObject({
+          revoked: [],
+          failed: [{ subject: place }],
+          unreachable: [HERE],
+          complete: false,
+        });
+      });
+
+      it('not done when that server does not have it either', async () => {
+        const { store, key, place } = await granted();
+        serve(store, { [HERE]: () => ({}), [ELSEWHERE]: () => ({}) });
+
+        expect(
+          await revokeAgent(store, key, { known: moved(place) }),
+        ).toMatchObject({ revoked: [], unlocated: [place], complete: false });
+      });
+
+      it('does not ask the one in use when the caller leaves it out', async () => {
+        const { store, key, place } = await granted();
+        const asked = serve(store, {
+          [HERE]: () => heldHere(store),
+          [ELSEWHERE]: () => ({}),
+        });
+
+        expect(
+          await revokeAgent(store, key, { known: moved(place), servers: [] }),
+        ).toMatchObject({
+          unlocated: [place],
+          unreachable: [],
+          complete: false,
+        });
+        expect(asked.filter(url => url.startsWith(HERE))).toEqual([]);
+      });
     });
   });
 

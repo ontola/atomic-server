@@ -17995,3 +17995,19 @@ msgstr "aún tiene acceso allí, en {0}. Abre esa unidad y vuelve a revocar."
 #: ../data-browser/src/components/ConnectedAppsCard.tsx
 msgid "this may still have access. {0}"
 msgstr "puede que aún tenga acceso. {0}"
+
+#: ../data-browser/src/components/ConnectedAppsCard.tsx
+msgid "You can also remove this from the list. That does not take away any access, so it may still work."
+msgstr "También puedes quitarlo de la lista. Eso no retira ningún acceso, así que puede que aún funcione."
+
+#: ../data-browser/src/components/ConnectedAppsCard.tsx
+msgid "Not found: <0/>"
+msgstr "No encontrado: <0/>"
+
+#: ../data-browser/src/components/ConnectedAppsCard.tsx
+msgid "Access revoked: <0/>"
+msgstr "Acceso revocado: <0/>"
+
+#: ../data-browser/src/components/ConnectedAppsCard.tsx
+msgid "Other servers were not checked, so it may still work there. If you no longer need it here, you can remove it from this list. That does not take away any access."
+msgstr "No se han comprobado otros servidores, así que puede que aún funcione allí. Si ya no lo necesitas aquí, puedes quitarlo de esta lista. Eso no retira ningún acceso."

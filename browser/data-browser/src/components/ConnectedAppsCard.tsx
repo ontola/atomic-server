@@ -13,7 +13,7 @@ import {
   type RevokeAgentReport,
 } from '@tomic/react';
 import { styled } from 'styled-components';
-import { Button } from '@tomic/ui/components/Button';
+import { Button, type ButtonProps } from '@tomic/ui/components/Button';
 import { Card } from '@tomic/ui/components/Card';
 import { ErrorLook } from '@tomic/resource-ui/components/ErrorLook';
 import { CreateKeyDialog } from './CreateKeyDialog';
@@ -29,9 +29,9 @@ import { isOriginWithoutNode } from '../helpers/originNode';
  * The apps the person let use their data (see ConnectAgentRoute) and the keys
  * they made (see CreateKeyDialog), each with what it can reach and a Revoke
  * button. What it can reach is read from the ACLs, so the list cannot drift
- * from what the app can actually open. A row only leaves when the servers that
- * hold the places confirmed that nothing is left, or when the person removes it
- * from the list themselves.
+ * from what the app can actually open. A row only leaves by itself when, for
+ * every recorded place, a server that holds it confirmed that nothing is left.
+ * Otherwise the person can remove it from the list themselves.
  */
 export function ConnectedAppsCard({ home }: { home: string }) {
   const store = useStore();
@@ -131,8 +131,8 @@ function ConnectedAppRow({
       servers: isOriginWithoutNode(inUse) ? [] : [inUse],
     });
 
-    // Only a server that held something can confirm that nothing is left.
-    if (result.complete && places.length + result.revoked.length > 0) {
+    // Without a recorded place, nothing says which servers to ask.
+    if (result.complete && places.length > 0) {
       await forget();
     } else {
       setReport(result);
@@ -147,7 +147,12 @@ function ConnectedAppRow({
         <strong>{label}</strong>
         <Muted>
           {/* Again after a revoke that left the row. */}
-          <Reach key={String(busy)} agent={subject} places={places} />
+          <Reach
+            key={String(busy)}
+            agent={subject}
+            places={places}
+            revoked={!!report?.revoked.length}
+          />
         </Muted>
         {error && <ErrorLook>{error}</ErrorLook>}
         {report && (
@@ -173,7 +178,16 @@ function ConnectedAppRow({
 
 /** What the agent can open, as far as the server in use knows, and the places
  * it was given on other servers. */
-function Reach({ agent, places }: { agent: string; places: GrantedPlace[] }) {
+function Reach({
+  agent,
+  places,
+  revoked,
+}: {
+  agent: string;
+  places: GrantedPlace[];
+  /** The row already says what was just revoked. */
+  revoked: boolean;
+}) {
   const store = useStore();
   const [grants, setGrants] = useState<AgentGrant[] | 'unknown'>();
   const inUse = hostOf(store.getServerUrl());
@@ -199,7 +213,7 @@ function Reach({ agent, places }: { agent: string; places: GrantedPlace[] }) {
   }
 
   if (grants.length + elsewhere.length === 0) {
-    return <>No access found on this server</>;
+    return revoked ? null : <>No access found on this server</>;
   }
 
   return (
@@ -234,7 +248,7 @@ function NotRevoked({
   onForget: () => void;
   disabled: boolean;
 }) {
-  const { failed, unreachable, unlocated, complete } = report;
+  const { revoked, failed, unreachable, unlocated, complete } = report;
   const servers = unreachable.map(hostOf).join(', ');
   // Without an answer from the server, every other reason is the same one.
   const reasons = failed.filter(f => f.elsewhere || unreachable.length === 0);
@@ -262,6 +276,11 @@ function NotRevoked({
             )}
           </ErrorLook>
         ))}
+        <Muted as='p'>
+          You can also remove this from the list. That does not take away any
+          access, so it may still work.
+        </Muted>
+        <RemoveFromList ghost onClick={onForget} disabled={disabled} />
       </div>
     );
   }
@@ -277,20 +296,57 @@ function NotRevoked({
 
   return (
     <div role='alert' data-test='connected-app-not-found'>
-      <p>
-        No access was found on this server. It may still work on another server.
-        If you no longer need it here, you can remove it from this list. That
-        does not take away any access.
-      </p>
-      <Button
-        subtle
-        onClick={onForget}
-        disabled={disabled}
-        data-test='connected-app-forget'
-      >
-        Remove from list
-      </Button>
+      {revoked.length > 0 ? (
+        <>
+          <p>
+            Access revoked: <Names subjects={revoked} />
+          </p>
+          {unlocated.length > 0 && (
+            <p>
+              Not found: <Names subjects={unlocated} />
+            </p>
+          )}
+          <p>
+            Other servers were not checked, so it may still work there. If you
+            no longer need it here, you can remove it from this list. That does
+            not take away any access.
+          </p>
+        </>
+      ) : (
+        <p>
+          No access was found on this server. It may still work on another
+          server. If you no longer need it here, you can remove it from this
+          list. That does not take away any access.
+        </p>
+      )}
+      <RemoveFromList subtle onClick={onForget} disabled={disabled} />
     </div>
+  );
+}
+
+function RemoveFromList(props: ButtonProps) {
+  return (
+    <Button {...props} data-test='connected-app-forget'>
+      Remove from list
+    </Button>
+  );
+}
+
+const MAX_NAMES = 5;
+
+function Names({ subjects }: { subjects: string[] }) {
+  const more = subjects.length - MAX_NAMES;
+
+  return (
+    <>
+      {subjects.slice(0, MAX_NAMES).map((subject, i) => (
+        <span key={subject}>
+          {i > 0 && ', '}
+          <TargetName subject={subject} />
+        </span>
+      ))}
+      {more > 0 && <> +{more}</>}
+    </>
   );
 }
 

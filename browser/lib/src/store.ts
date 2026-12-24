@@ -6387,8 +6387,9 @@ export class Store {
   private driveServerResolver?: (drive: string) => string | undefined;
 
   /** Resolve a drive to a trusted companion without switching the active drive.
-   * Only the host app supplies origins. Resource fields identify a drive,
-   * never an endpoint to which we would send signed requests. */
+   * Only the host app supplies origins here: resource fields identify a drive,
+   * not an endpoint for signed requests. `grants` on the person's own home
+   * drive is an exception: `revokeAgent` asks the servers named there. */
   public setDriveServerResolver(
     resolve?: (drive: string) => string | undefined,
   ) {
