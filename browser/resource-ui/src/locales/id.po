@@ -18327,3 +18327,7 @@ msgstr "Servernya tidak menjawab. Drive akan terbuka sendiri begitu server menja
 #: ../data-browser/src/views/getting-started/ConnectDeviceStep.tsx
 msgid "Restore a backup from Cloud Vault"
 msgstr "Pulihkan cadangan dari Cloud Vault"
+
+#: ../data-browser/src/components/Drives/DriveLoading.tsx
+msgid "Waiting for the server. What is in this drive appears here once it answers."
+msgstr "Menunggu server. Isi drive ini akan muncul di sini begitu server menjawab."

@@ -548,3 +548,50 @@ test(
     expect(homeReads).toBeLessThanOrEqual(2);
   },
 );
+
+test('desktop says it is waiting instead of showing an empty drive until its node connects', async ({
+  page,
+  browserDiagnostics,
+}) => {
+  const home = await preparePrivateHome(page, true);
+  await page.route('**/api/me', route =>
+    route.fulfill({ json: { email: 'desktop@example.com' } }),
+  );
+  let answering = false;
+  const queries = /^http:\/\/localhost:9883\/query\?/;
+  browserDiagnostics.expect(
+    'error',
+    /^Failed to load resource: net::ERR_CONNECTION_REFUSED$/,
+    'The embedded node does not answer yet.',
+    20,
+    queries,
+    { optional: true },
+  );
+  browserDiagnostics.expect(
+    'warning',
+    /^\[atomic\] (?:http:\/\/localhost:9883|null) is unreachable;/,
+    'The store reports the silent node once, by URL and by DID.',
+    2,
+    undefined,
+    { optional: true },
+  );
+  await page.route(queries, route =>
+    answering ? route.fallback() : route.abort('connectionrefused'),
+  );
+  await page.reload();
+
+  const main = page.getByRole('main');
+  await expect(main).toHaveAttribute('about', home);
+  await expect(main.getByText('Waiting for the server.')).toBeVisible({
+    timeout: 15_000,
+  });
+  // Longer than an empty drive takes to offer its starters.
+  await page.waitForTimeout(1_000);
+  await expect(main.getByText('Waiting for the server.')).toBeVisible();
+  await expect(main.getByLabel('Start this drive')).toHaveCount(0);
+
+  answering = true;
+  await page.evaluate(() => window.store.setServerConnected(true));
+  await expect(main.getByText('Folder on this device').first()).toBeVisible();
+  await expect(main.getByText('Waiting for the server.')).toHaveCount(0);
+});

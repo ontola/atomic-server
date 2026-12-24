@@ -18342,3 +18342,7 @@ msgstr "De server ervan gaf geen antwoord. De schijf opent vanzelf zodra dat wel
 #: ../data-browser/src/views/getting-started/ConnectDeviceStep.tsx
 msgid "Restore a backup from Cloud Vault"
 msgstr "Een back-up uit Cloud Vault herstellen"
+
+#: ../data-browser/src/components/Drives/DriveLoading.tsx
+msgid "Waiting for the server. What is in this drive appears here once it answers."
+msgstr "Wachten op de server. Wat er in deze schijf staat, verschijnt hier zodra hij antwoordt."

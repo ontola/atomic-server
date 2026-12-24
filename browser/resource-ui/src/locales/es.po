@@ -18336,3 +18336,7 @@ msgstr "Su servidor no respondió. La unidad se abrirá sola en cuanto responda.
 #: ../data-browser/src/views/getting-started/ConnectDeviceStep.tsx
 msgid "Restore a backup from Cloud Vault"
 msgstr "Restaurar una copia de seguridad desde la bóveda en la nube"
+
+#: ../data-browser/src/components/Drives/DriveLoading.tsx
+msgid "Waiting for the server. What is in this drive appears here once it answers."
+msgstr "Esperando al servidor. El contenido de esta unidad aparecerá aquí en cuanto responda."

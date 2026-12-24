@@ -18336,3 +18336,7 @@ msgstr "Son serveur n’a pas répondu. Le disque s’ouvrira tout seul dès qu�
 #: ../data-browser/src/views/getting-started/ConnectDeviceStep.tsx
 msgid "Restore a backup from Cloud Vault"
 msgstr "Restaurer une sauvegarde depuis le coffre cloud"
+
+#: ../data-browser/src/components/Drives/DriveLoading.tsx
+msgid "Waiting for the server. What is in this drive appears here once it answers."
+msgstr "En attente du serveur. Le contenu de ce drive apparaîtra ici dès qu’il répondra."

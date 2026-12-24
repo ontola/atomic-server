@@ -18342,3 +18342,7 @@ msgstr "Its server did not answer. The drive opens by itself as soon as it does.
 #: ../data-browser/src/views/getting-started/ConnectDeviceStep.tsx
 msgid "Restore a backup from Cloud Vault"
 msgstr "Restore a backup from Cloud Vault"
+
+#: ../data-browser/src/components/Drives/DriveLoading.tsx
+msgid "Waiting for the server. What is in this drive appears here once it answers."
+msgstr "Waiting for the server. What is in this drive appears here once it answers."

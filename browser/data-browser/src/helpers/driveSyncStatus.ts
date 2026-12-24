@@ -1,4 +1,6 @@
-import type { StoreSyncStatus } from '@tomic/lib';
+import type { Store, StoreSyncStatus } from '@tomic/lib';
+import { sameDrive } from './driveSubjects';
+import { driveHasServer } from './driveData';
 
 export type NodeStatus =
   | 'synced'
@@ -48,6 +50,40 @@ export function currentDriveSync(status: StoreSyncStatus) {
   return status.drive && status.lastDriveSync?.drive === status.drive
     ? status.lastDriveSync
     : undefined;
+}
+
+/**
+ * Whether what this device lists for a drive is all there is to list, so an
+ * empty list means an empty drive.
+ *
+ * - `unreachable`: the drive's server is not connected, and this session never
+ *   synced it. Without a server every list reads empty after a few seconds.
+ * - `starting`: connected, but the first sync has yet to start or finish.
+ * - `known`: this session synced it, or that sync failed (nothing more comes),
+ *   or no sync is due: a drive without a server, one made here that the server
+ *   does not know yet, and one another server answers for.
+ */
+export function driveContents(
+  store: Store,
+  drive: string,
+  status: StoreSyncStatus,
+): 'known' | 'starting' | 'unreachable' {
+  if (
+    !store.hasServer ||
+    !driveHasServer(store, drive) ||
+    !store.isLiveSyncedDrive(drive) ||
+    store.hasCompletedDriveSyncFor(drive) ||
+    store.outbox.getEntry(store.normalizeSubject(drive))?.signedGenesis
+  )
+    return 'known';
+
+  if (!status.serverConnected) return 'unreachable';
+
+  // Only the open drive syncs by itself.
+  return sameDrive(drive, status.drive) &&
+    status.lastDriveSyncError?.drive !== status.drive
+    ? 'starting'
+    : 'known';
 }
 
 export type ScopedDriveValue<T> = { drive: string; server: string; value: T };

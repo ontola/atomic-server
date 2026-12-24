@@ -18339,3 +18339,7 @@ msgstr "Der zugehörige Server hat nicht geantwortet. Das Laufwerk öffnet sich 
 #: ../data-browser/src/views/getting-started/ConnectDeviceStep.tsx
 msgid "Restore a backup from Cloud Vault"
 msgstr "Ein Backup aus Cloud Vault wiederherstellen"
+
+#: ../data-browser/src/components/Drives/DriveLoading.tsx
+msgid "Waiting for the server. What is in this drive appears here once it answers."
+msgstr "Warten auf den Server. Der Inhalt dieses Laufwerks erscheint hier, sobald er antwortet."
