@@ -7,6 +7,7 @@ See [STATUS.md](server/STATUS.md) to learn more about which features will remain
 
 ## UNRELEASED
 
+- Flutter app on iPhone: a debug build is a separate app, "atomic.place (debug)", next to the store version, as on Android.
 - Flutter app: the list of the + button has New task. It opens My tasks with the form for a new task.
 - Flutter app: the keyboard always comes up with search and goes away when you leave it, also when a web page had the keyboard before.
 - In the native app you can report a message and block who wrote it: press and hold a message in a direct message, group chat or chat room, or use the flag in the header of a direct message. A report goes to the Atomic team only when you press Send, and shows exactly what is sent. A blocked person's direct messages and notifications disappear and what they write is hidden, on all your devices. The list is on the User page, under **Blocked people**; only you can read it. The menu of someone else's comment, which now always shows on a touch screen, has **Report comment** and **Block** too, and a blocked person's comments are hidden until you press **Show**.
