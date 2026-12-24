@@ -626,6 +626,12 @@ completion, searching completed rows and keeping the active tab visible on a
 phone. It also checks that quick entry remembers a due date choice across
 reloads and that section dates take precedence. `QuickTask.test.tsx` covers
 per-agent defaults, week rollover and retrying a one-off date.
+Repeating an interval after the last time instead of every calendar period:
+`task-routines.test.ts` and `lib/src/host/tasks.rs` hold the same rules (late,
+early, skips, undo, personal, switching both ways, malformed plans),
+`routines.test.ts` the history, `TaskSchedule.test.tsx` the menu and
+`task-list-view.spec.ts` one switch and back. The check-ins dialog for it is
+not covered in Playwright.
 `task-context.spec.ts` checks that the compact task bar retains its controls
 without duplicating the title on the task page, and keeps the title when
 showing an assigned comment.

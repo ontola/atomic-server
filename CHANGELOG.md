@@ -7,6 +7,8 @@ See [STATUS.md](server/STATUS.md) to learn more about which features will remain
 
 ## UNRELEASED
 
+- Repeating tasks can count from the last time they were done, also in the phone app's My tasks. See the [browser changelog](browser/CHANGELOG.md).
+
 - Profile changes reach paired devices on the personal drive even while another drive is open.
 - Flutter app and SDK: every edit and deletion you make offline stays with its drive and your account, and is only sent to the server that keeps that drive. New drives are private to their creator by default. Existing access rules stay unchanged.
 - Flutter app and SDK: when you switch to another server, the drive you have open moves there: your new edits, the ones the old server refused, and what the new server still misses of the drive. Your other drives stay on their own server. The same happens when your atomic.place account says where your drive is kept. A server the app only found by itself never replaces one you picked. If the server you switch to does not have your drive, the Devices list says so.

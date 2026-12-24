@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { readFileSync } from 'node:fs';
 import {
+  dueAfter,
   frequency,
   isResourceDone,
   localDateKey,
@@ -298,6 +299,27 @@ describe('shared calendar routines', () => {
     expect(periodEnd('quarterly', '2026-03-31')).toBe('2026-03-31');
     expect(periodEnd('quarterly', '2026-04-01')).toBe('2026-06-30');
     expect(periodEnd('yearly', '2026-01-01')).toBe('2026-12-31');
+  });
+  it('adds an interval in civil days and clamps short months', () => {
+    expect(dueAfter('daily', '2026-12-31')).toBe('2027-01-01');
+    // The clocks change on 29 March and 25 October in Europe.
+    expect(dueAfter('weekly', '2026-03-28')).toBe('2026-04-04');
+    expect(dueAfter('weekly', '2026-10-24')).toBe('2026-10-31');
+    expect(dueAfter('monthly', '2027-01-31')).toBe('2027-02-28');
+    expect(dueAfter('monthly', '2028-01-31')).toBe('2028-02-29');
+    expect(dueAfter('monthly', '2026-12-31')).toBe('2027-01-31');
+    expect(dueAfter('quarterly', '2026-11-30')).toBe('2027-02-28');
+    expect(dueAfter('yearly', '2028-02-29')).toBe('2029-02-28');
+  });
+  it('keeps a check for a whole interval when it counts from the last time', () => {
+    const sunday = new Date(2026, 11, 27, 23, 30).getTime();
+    const weekly = [taskSchema.intervals.weekly];
+    const done = (today: string, from?: 'last') =>
+      isResourceDone(sunday, undefined, weekly, today, from);
+    expect(done('2026-12-28')).toBe(false);
+    expect(done('2026-12-28', 'last')).toBe(true);
+    expect(done('2027-01-02', 'last')).toBe(true);
+    expect(done('2027-01-03', 'last')).toBe(false);
   });
   it('shares a check until Monday without accumulating missed periods', () => {
     const [daily, weekly] = (['daily', 'weekly'] as const).map(rule => [
