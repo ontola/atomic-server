@@ -1,6 +1,6 @@
 import { useState, type JSX } from 'react';
 import { styled } from 'styled-components';
-import { useStore, type Resource } from '@tomic/react';
+import { taskSchema, useStore, useValue, type Resource } from '@tomic/react';
 import { Button } from '@tomic/ui/components/Button';
 import {
   InviteLabel,
@@ -8,18 +8,26 @@ import {
 } from '@tomic/resource-ui/components/InviteLabel';
 import {
   isInviteExpired,
-  taskInvitesOf,
+  parseTaskInvites,
   type TaskInvite,
 } from '@tomic/resource-ui/helpers/taskInvites';
 import { removeTaskInvite } from '../../helpers/tasks/inviteTask';
+import { Group } from './Group';
 
 /** Who was invited by email and has not accepted yet, and a way to stop them
  * from being assigned. An invite link itself cannot be taken back. */
-export function InvitedPeople({ task }: { task: Resource }): JSX.Element {
-  const invites = taskInvitesOf(task);
+export function InvitedPeople({
+  task,
+}: {
+  task: Resource;
+}): JSX.Element | null {
+  const [invited] = useValue(task, taskSchema.properties.invited);
+  const invites = parseTaskInvites(invited);
+  if (!invites.length) return null;
 
   return (
-    <>
+    <Group>
+      <h2>Invited</h2>
       {invites.map(invite => (
         <Invited key={invite.id} task={task} invite={invite} />
       ))}
@@ -29,7 +37,7 @@ export function InvitedPeople({ task }: { task: Resource }): JSX.Element {
           giving access until it expires.
         </Note>
       )}
-    </>
+    </Group>
   );
 }
 

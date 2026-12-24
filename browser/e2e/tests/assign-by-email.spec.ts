@@ -52,20 +52,28 @@ async function boardWithTask(page: Page) {
   return { table, task, card };
 }
 
-/** Types an address in the Assign dialog, up to the step that says what
- * inviting does. */
-async function chooseAddress(page: Page, target: Locator) {
+async function openAssign(page: Page, target: Locator) {
   await target.click({ button: 'right' });
   await page.getByRole('menuitem', { name: 'Assign…' }).click();
-  const dialog = page.getByRole('dialog');
-  await dialog.getByPlaceholder('Search people').fill(EMAIL);
-  await expect(dialog.getByTestId('assign-invite-row')).toHaveText(
-    `Invite ${EMAIL}`,
-  );
-  await dialog.getByPlaceholder('Search people').press('Enter');
+
+  return page.getByRole('dialog');
+}
+
+/** Fills in the address, up to the step that says what inviting does. */
+async function typeAddress(dialog: Locator) {
+  const field = dialog.getByLabel('Email address or Atomic ID');
+  await expect(field).toBeFocused();
+  await field.fill(EMAIL);
+  await field.press('Enter');
   await expect(
     dialog.getByRole('heading', { name: 'Invite by email' }),
   ).toBeVisible();
+}
+
+async function chooseAddress(page: Page, target: Locator) {
+  const dialog = await openAssign(page, target);
+  await dialog.getByRole('button', { name: 'Invite someone else' }).click();
+  await typeAddress(dialog);
 
   return dialog;
 }
@@ -130,8 +138,10 @@ test.describe('assign by email', () => {
     const { table, task, card } = await boardWithTask(page);
 
     const dialog = await chooseAddress(page, card);
-    await expect(dialog).toContainText(`They can open and edit “${TASK}”`);
-    await expect(dialog).toContainText('nothing else in the drive');
+    await expect(dialog).toContainText(
+      `${EMAIL} can open and edit “${TASK}” and what is inside it.`,
+    );
+    await expect(dialog).toContainText('no access to the rest of the drive');
     // Choosing the address did nothing yet.
     expect(await storedTask(page, task)).not.toContain(
       taskSchema.properties.invited,
@@ -312,6 +322,84 @@ test.describe('assign by email', () => {
       await context.close();
     }
   });
+
+  test('reassigning by email keeps the task yours until they accept', async ({
+    page,
+    browser,
+    browserDiagnostics,
+  }) => {
+    test.slow();
+    expectUnreadableDriveRefusals(browserDiagnostics);
+    const { task, card } = await boardWithTask(page);
+    const me = (await page.evaluate(() => window.store.getAgent()!.subject))!;
+    const dialog = await openAssign(page, card);
+    await dialog.getByTestId('assign-person').click();
+    await expect(dialog).toBeHidden();
+    await waitForSynced(page);
+    await openMyTasks(page);
+    const mine = page
+      .getByRole('main')
+      .getByTestId('issue-row')
+      .filter({ hasText: TASK });
+    await mine.getByRole('button', { name: `Reassign ${TASK}` }).click();
+
+    // Nobody else is in this drive, so it asks for an address at once.
+    await typeAddress(dialog);
+    await expect(dialog).toContainText('You stay assigned until they accept.');
+    const link = await copyLink(page, dialog, 'Copy invite link');
+    expect(await assigneesOf(page, task)).toEqual([me]);
+    await expect(mine).toBeVisible();
+
+    const guest = await signedInGuest(browser);
+
+    try {
+      await guest.page.goto(spaUrl(link));
+      await guest.page.locator('[data-test="accept-existing"]').click();
+      await expect(
+        guest.page.locator(`main[about="${task}"]`).first(),
+      ).toBeVisible({ timeout: 30_000 });
+      expect(await assigneesOf(guest.page, task)).toEqual([guest.me]);
+      await expect(mine).toHaveCount(0, { timeout: 20_000 });
+    } finally {
+      await guest.context.close();
+    }
+  });
+
+  test('a cancelled invite gives access but assigns nobody', async ({
+    page,
+    browser,
+    browserDiagnostics,
+  }) => {
+    test.slow();
+    expectUnreadableDriveRefusals(browserDiagnostics);
+    const { task, card } = await boardWithTask(page);
+    let dialog = await chooseAddress(page, card);
+    const link = await copyLink(page, dialog, 'Copy invite link');
+    await expect(chip(card)).toBeVisible();
+
+    dialog = await openAssign(page, card);
+    await dialog.getByRole('button', { name: 'Cancel invite' }).click();
+    await expect(dialog.getByTestId('assign-invited')).toHaveCount(0);
+    await dialog.getByRole('button', { name: 'Cancel', exact: true }).click();
+    await expect(chip(card)).toHaveCount(0);
+    await waitForSynced(page);
+    expect(await storedTask(page, task)).not.toContain(
+      taskSchema.properties.invited,
+    );
+
+    const guest = await signedInGuest(browser);
+
+    try {
+      await guest.page.goto(spaUrl(link));
+      await guest.page.locator('[data-test="accept-existing"]').click();
+      await expect(
+        guest.page.locator(`main[about="${task}"]`).first(),
+      ).toBeVisible({ timeout: 30_000 });
+      expect(await assigneesOf(guest.page, task)).toEqual([]);
+    } finally {
+      await guest.context.close();
+    }
+  });
 });
 
 test('joining a drive no server hosts assigns the task', async ({
@@ -331,7 +419,7 @@ test('joining a drive no server hosts assigns the task', async ({
     const { task, card } = await boardWithTask(owner);
     const dialog = await chooseAddress(owner, card);
     await expect(dialog).toContainText(
-      'They get to edit the whole drive “On this device”',
+      `${EMAIL} gets to edit the whole drive “On this device”`,
     );
     await expect(dialog).toContainText('Anyone with the link can join');
     const link = await copyLink(owner, dialog, 'Share the drive and copy link');

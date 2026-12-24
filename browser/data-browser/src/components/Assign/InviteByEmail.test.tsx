@@ -77,6 +77,7 @@ async function open(
   kind: 'resource' | 'drive' = 'resource',
   replace?: string,
   inDrive = 'https://example.com/drive',
+  taskClasses: string[] = [],
 ) {
   const store = new Store({ serverUrl: 'https://example.com', connect: false });
   store.injectFetch(async () => {
@@ -97,7 +98,7 @@ async function open(
     return resource;
   };
 
-  const task = await add('task', 'Book the venue', []);
+  const task = await add('task', 'Book the venue', taskClasses);
   const drive = await add('drive', 'Team offsite', [server.classes.drive]);
   const contact = await add('contact', email, []);
   vi.spyOn(store, 'getResource').mockResolvedValue(contact as never);
@@ -129,8 +130,9 @@ it('makes, saves and sends nothing before the button is pressed', async () => {
   mocks.account = true;
   const { task } = await open();
   expect(body()).toContain(email);
-  expect(body()).toContain('They can open and edit “Book the venue”');
-  expect(body()).toContain('nothing else in the drive');
+  expect(body()).toContain(
+    `${email} can open and edit “Book the venue” and what is inside it. They get no access to the rest of the drive.`,
+  );
   expect(body()).toContain('works for one person and expires after 30 days');
   expect(body()).toContain('assigned once they accept');
   // Nothing about whether this address has an account.
@@ -217,10 +219,12 @@ it.each([
 
 it('says so when the whole drive gets shared', async () => {
   const { task } = await open('drive');
-  expect(body()).toContain('They get to edit the whole drive “Team offsite”');
+  expect(body()).toContain(
+    `${email} gets to edit the whole drive “Team offsite”`,
+  );
   expect(body()).toContain('Anyone with the link can join');
   expect(body()).toContain('hosting hint');
-  expect(body()).not.toContain('nothing else in the drive');
+  expect(body()).not.toContain('the rest of the drive');
   expect(body()).not.toContain('works for one person');
   press('Share the drive and copy link');
   await screen.findByLabelText('Invite link');
@@ -230,6 +234,14 @@ it('says so when the whole drive gets shared', async () => {
     maxUsages: undefined,
   });
   expect(taskInvitesOf(task)).toHaveLength(1);
+});
+
+it('says the whole drive when the assigned thing is a drive', async () => {
+  await open('resource', undefined, undefined, [server.classes.drive]);
+  expect(body()).toContain(
+    `${email} can open and edit the whole drive “Book the venue”, with everything in it.`,
+  );
+  expect(body()).not.toContain('the rest of the drive');
 });
 
 it('mails an ordinary drive invitation for a whole drive', async () => {

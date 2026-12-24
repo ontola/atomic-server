@@ -169,8 +169,8 @@ export function InviteByEmail({
         <Dialog.Content>
           <Text>
             <p>
-              Send this link to <Address>{email}</Address> yourself. They are
-              assigned once they open it and accept.
+              Send this link to <b>{email}</b> yourself. They are assigned once
+              they open it and accept.
             </p>
             <Link
               readOnly
@@ -195,14 +195,11 @@ export function InviteByEmail({
       </Dialog.Title>
       <Dialog.Content>
         <Text ref={text} tabIndex={-1} data-testid='assign-invite'>
-          <p>
-            You are about to invite <Address>{email}</Address> for “{title}”.
-          </p>
-          {wholeDrive && (
+          {wholeDrive ? (
             <>
               <WarningBlock>
                 <WarningBlock.Title>
-                  They get to edit the whole drive “{targetTitle}”
+                  <b>{email}</b> gets to edit the whole drive “{targetTitle}”
                 </WarningBlock.Title>
                 <p>
                   Not only this task. This drive lives only on the devices of
@@ -215,34 +212,25 @@ export function InviteByEmail({
                 driveName={targetTitle}
               />
             </>
+          ) : isDrive ? (
+            <p>
+              <b>{email}</b> can open and edit the whole drive “{targetTitle}”,
+              with everything in it.
+            </p>
+          ) : (
+            <p>
+              <b>{email}</b> can open and edit “{title}” and what is inside it.
+              They get no access to the rest of the drive.
+            </p>
           )}
-          <ul>
-            {!wholeDrive &&
-              (isDrive ? (
-                <li>
-                  They can open and edit the whole drive “{targetTitle}”, with
-                  everything in it.
-                </li>
-              ) : (
-                <>
-                  <li>
-                    They can open and edit “{title}”, and everything inside it,
-                    such as its comments.
-                  </li>
-                  <li>This gives them access to nothing else in the drive.</li>
-                </>
-              ))}
-            <li>
-              {wholeDrive
-                ? 'Anyone with the link can join until it expires after 30 days.'
-                : 'The invitation works for one person and expires after 30 days.'}
-            </li>
-            <li>
-              {replace
-                ? 'You stay assigned until they accept. Then they replace you.'
-                : 'They are assigned once they accept.'}
-            </li>
-          </ul>
+          <p>
+            {replace
+              ? 'You stay assigned until they accept.'
+              : 'They are assigned once they accept.'}{' '}
+            {wholeDrive
+              ? 'Anyone with the link can join until it expires after 30 days.'
+              : 'The invitation works for one person and expires after 30 days.'}
+          </p>
           {canMail && seats && <Muted>{describeEditorSeats(seats)}</Muted>}
           {!canMail && (
             <p>
@@ -250,10 +238,6 @@ export function InviteByEmail({
               yourself.
             </p>
           )}
-          <Muted>
-            Is this person already in the drive? Go back and pick them by name
-            instead.
-          </Muted>
           {err && <ErrorLook>{err.message}</ErrorLook>}
         </Text>
       </Dialog.Content>
@@ -288,21 +272,11 @@ const Text = styled.div`
   & > * {
     margin-block: 0 0.9rem;
   }
-  ul {
-    padding-inline-start: 1.2rem;
-  }
-  li + li {
-    margin-top: 0.35rem;
-  }
 `;
 
 /** Keeps its word whole next to a long label on a phone. */
 const BackButton = styled(Button)`
   flex-shrink: 0;
-`;
-
-const Address = styled.strong`
-  overflow-wrap: anywhere;
 `;
 
 const Muted = styled.p`

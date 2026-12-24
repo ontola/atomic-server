@@ -1,7 +1,13 @@
 import { useCallback, useEffect, useRef, useState, type JSX } from 'react';
 import toast from 'react-hot-toast';
 import { styled } from 'styled-components';
-import { sameAgent, taskSchema, useStore } from '@tomic/react';
+import {
+  sameAgent,
+  taskSchema,
+  useArray,
+  useResource,
+  useStore,
+} from '@tomic/react';
 import { Button } from '@tomic/ui/components/Button';
 import { Dialog, useDialog } from '@tomic/resource-ui/components/Dialog/index';
 import { assignAgent } from '@tomic/resource-ui/components/forms/ValueForm/AssignMeButton';
@@ -67,7 +73,14 @@ function AssignDialog({
     part,
     drive: drive ?? undefined,
   });
+  const [assigned] = useArray(
+    useResource(part ? undefined : subject),
+    taskSchema.properties.assignees,
+  );
+  const others = replace && assigned.some(s => !sameAgent(s, replace));
   const [email, setEmail] = useState('');
+  // Typing the address or ID of someone who is not in the list.
+  const [elsewhere, setElsewhere] = useState(false);
   // What the person was told is what gets shared, so keep it while they read.
   const [inviting, setInviting] = useState<SharedTarget>();
 
@@ -132,7 +145,7 @@ function AssignDialog({
       </Dialog.Title>
       <Dialog.Content>
         <Padded>
-          {replace && (
+          {others && (
             <p>Choose someone to replace you. Other assignees stay assigned.</p>
           )}
           {drive === null ? (
@@ -143,7 +156,9 @@ function AssignDialog({
               drive={drive}
               replace={replace}
               invite={invite}
-              initialQuery={email}
+              initialAddress={email}
+              elsewhere={elsewhere}
+              onElsewhere={() => setElsewhere(true)}
               onPick={assign}
               onInvite={(address, target) => {
                 setEmail(address);
@@ -154,9 +169,15 @@ function AssignDialog({
         </Padded>
       </Dialog.Content>
       <Dialog.Actions>
-        <Button subtle onClick={() => close(false)}>
-          Cancel
-        </Button>
+        {elsewhere ? (
+          <Button subtle onClick={() => setElsewhere(false)}>
+            Back
+          </Button>
+        ) : (
+          <Button subtle onClick={() => close(false)}>
+            Cancel
+          </Button>
+        )}
       </Dialog.Actions>
     </Dialog>
   );

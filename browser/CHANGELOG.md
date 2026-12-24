@@ -4,6 +4,7 @@ This changelog covers all five packages, as they are (for now) updated as a whol
 
 ## UNRELEASED
 
+- Assigning is simpler, mostly on a phone. With up to six people to choose from the window lists them, without a search field, and **Invite someone else** takes an email address or Atomic ID.
 - Assign a task to someone by typing their email address. The app first says what they get access to: only this task, or the whole drive when no server hosts it. They are assigned once they accept, and until then the task shows that they are invited. With an atomic.place account the app mails the invite, otherwise you send the link yourself.
 - `@tomic/lib`: `taskSchema.properties.invited` lists the open invites of a task.
 

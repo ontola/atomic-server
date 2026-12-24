@@ -49,19 +49,31 @@ project-management module.
   notification. A desktop node's default agent can also sign as a person.
   The My tasks smoke test checks a handoff between two accounts, from
   cancelling the picker through opening the notification and reading it.
-- **Assign by email address** (2026-12-24): a whole address typed in the
-  picker offers "Invite …". Choosing it (click or Enter) sends nothing; it
-  opens a step that says who, what they can open and what not
-  (`Assign/InviteByEmail.tsx`). With an atomic.place session the app mails the
-  invite, otherwise it gives the link to send yourself. It never says whether
-  an address has an account. People are listed first, but Enter on a whole
-  address only picks someone whose name contains it: search is fuzzy and a
-  pick assigns at once.
+- **The Assign / Reassign window** (2026-12-24): up to six people to choose
+  from are simply listed, recent ones first, without a search field or
+  headings, and the first of them has focus so a phone does not open its
+  keyboard. More than six get the search field, with five suggestions. The
+  count leaves out who is assigned already and, for Reassign, yourself. "Invite
+  someone else" at the end opens a field in the same window for an email
+  address or Atomic ID (`Assign/InviteElsewhere.tsx`). With nobody to choose
+  from that field is there at once. The layout is picked once the drive and its
+  members' profiles have loaded or failed, because an app identity among them
+  is not listed (`pickerView`).
+- **Assign by email address** (2026-12-24): a whole address in that field, or
+  in the search field when there is one, leads to a step that says who, what
+  they can open and what not (`Assign/InviteByEmail.tsx`). Choosing the address
+  sends nothing. With an atomic.place session the app mails the invite,
+  otherwise it gives the link to send yourself. It never says whether an
+  address has an account. In the search field people are listed first, but Enter
+  on a whole address only picks someone whose name contains it: search is fuzzy
+  and a pick assigns at once.
   - Access is as small as the drive allows (`useInviteTarget`): a server
     drive shares only the task (write, one use, 30 days). A drive no server
     hosts can only be shared whole, so the step warns about that. Your
     personal drive is never offered as a whole. Comments and checklist items
-    are not offered either: share their page first.
+    are not offered either: share their page first. That includes the task
+    resource an assigned one already has (`about` the page, without a class),
+    since sharing only that assigns something whose page they cannot open.
   - `task/v1/invited` (JSON: `{ id, by, at, expires?, contact?, replaces? }[]`)
     marks an open invite. `id` is a hash of the token's signature, so anyone
     who reads the task can neither join with it nor see who was invited. The

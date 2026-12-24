@@ -1,7 +1,14 @@
 // @vitest-environment jsdom
 // @wc-ignore-file
 import { cleanup, renderHook } from '@testing-library/react';
-import { core, Resource, server, Store, StoreContext } from '@tomic/react';
+import {
+  core,
+  dataBrowser,
+  Resource,
+  server,
+  Store,
+  StoreContext,
+} from '@tomic/react';
 import type { ReactNode } from 'react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { useInviteTarget } from './useInviteTarget';
@@ -39,19 +46,30 @@ beforeEach(() => {
 });
 afterEach(cleanup);
 
-async function target(options: { part?: boolean; subject?: string } = {}) {
+async function target({
+  about,
+  isA = [],
+  ...options
+}: {
+  part?: boolean;
+  subject?: string;
+  about?: string;
+  isA?: string[];
+} = {}) {
   const store = new Store({ serverUrl: 'https://example.com', connect: false });
   store.injectFetch(async () => {
     throw new Error('Unexpected network access');
   });
 
-  for (const [subject, isA] of [
-    [task, []],
+  for (const [subject, classes] of [
+    [task, isA],
     [drive, [server.classes.drive]],
   ] as const) {
     const resource = new Resource(subject);
     resource.setStore(store);
-    await resource.set(core.properties.isA, [...isA], false);
+    await resource.set(core.properties.isA, [...classes], false);
+    if (about && subject === task)
+      await resource.set(dataBrowser.properties.about, about, false);
     resource.loading = false;
     store.addResource(resource);
   }
@@ -102,4 +120,21 @@ it('offers nothing for part of a page or without write rights', async () => {
   mocks.writable = [task];
   mocks.onDevices = true;
   expect(await target()).toBe('read-only');
+});
+
+it.each([
+  ['checklist item', 'did:ad:document'],
+  ['comment', 'did:ad:page#0abc'],
+])('offers nothing for the existing task of a %s', async (_, about) => {
+  expect(await target({ about })).toBe('part');
+  mocks.onDevices = true;
+  expect(await target({ about })).toBe('part');
+});
+
+it('shares a row that is about something, as it has its own page', async () => {
+  const isA = ['https://example.com/class'];
+  expect(await target({ about: 'did:ad:document', isA })).toEqual([
+    'resource',
+    task,
+  ]);
 });

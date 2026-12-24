@@ -17,18 +17,24 @@ offers the last successful pick once. `doc-assign.spec.ts` and
 `table-row-comments.spec.ts` check initial focus. `my-tasks.spec.ts`
 checks keyboard selection in the task's drive and notification delivery.
 
-Assigning by email address. `AssigneePicker.test.tsx` covers the invite row,
+The Assign window. `AssigneePicker.test.tsx` covers the plain list up to six
+people, the search field from seven, the field for someone else, nobody to
+choose from, waiting for profiles, initial focus and arrow keys. No end-to-end
+test has more than six people in a drive.
+
+Assigning by email address. `AssigneePicker.test.tsx` covers a typed address,
 people listed first, Enter and the reasons it is not offered.
-`useInviteTarget.test.tsx` covers what gets shared per kind of drive.
+`useInviteTarget.test.tsx` covers what gets shared per kind of drive, and that
+the task of a comment or checklist item is not.
 `InviteByEmail.test.tsx` covers the wording, that nothing happens before the
 button, a failed mail or save, and that neither the address nor the token is on
 the task. `inviteTask.test.ts` covers the stored entry and claiming it.
 `done.test.ts` covers completing a task whose table you may not read.
 `assign-by-email.spec.ts` covers the whole flow without an account: an invited
 person who can read only the task, a used-up link, someone who was already a
-member, and joining a drive no server hosts over WebRTC. The mail is tested in
-atomic-saas. Not covered: a real mail end to end, and two people claiming one
-invite while apart.
+member, Reassign, a cancelled invite, and joining a drive no server hosts over
+WebRTC. The mail is tested in atomic-saas. Not covered: a real mail end to end,
+and two people claiming one invite while apart.
 
 Incomplete searches (more documents than one query checks for words in a row).
 `lib/src/search/tests.rs` covers when it is reported, `server/src/tests.rs` to
@@ -4205,7 +4211,8 @@ Reassign suggestions. `recentPeople.test.ts` checks the five-person limit,
 per-account and per-drive history, one-to-one conversations, former members,
 aliases and co-assignees. `my-tasks.spec.ts` selects a suggested writer by
 name, checks the notification, switches drives and verifies the suggestion
-follows the task in All drives. It also exercises cancellation and typed search.
+follows the task in All drives. It also exercises
+cancellation, arrow keys and a drive with nobody else in it.
 
 Notification tests in `lib/src/notify/tests.rs` cover direct and inherited grants, changes after queueing, independently shared unread items, and the delivery channels. Mentions (`mention` kind): the same file covers a comment mention reaching the mentioned agent once (an edit without a new mention is quiet, a new one tells only the one it adds), own and muted mentions, a mention of someone who cannot read the thread, an Inbox made in the private drive of someone who had none, a mention right after the drive was shared, and the markup parser. `chatMention.test.ts` covers a re-picked mention storing the last pick, `mentionSearch.test.ts` people ranked before documents, `CommandList.test.tsx` (resource-ui) the highlight staying on its item when later results arrive. Playwright: `mention-notification.spec.ts` (the owner mentions an invited member in a comment; the member gets the server notification and opens the thread from it). Not covered: mentions in documents (no notification is sent for those), push or mail for a mention. Assigned comments (`assigned` kind through a comment's task resource): `notify/tests.rs` covers the notification being about the commented item with the entry as source and the message as body, no second mention when the entry gets its `task` link, and taking a comment yourself being quiet; `commentTask.test.ts` the task resource and entry link, `inbox.test.ts` opening the comments for it; Playwright `comment-assign.spec.ts` (the owner assigns a comment to an invited member, who finds it in My tasks, gets the notification, opens the comment from it and marks it done). Not covered: Assign to me on a comment by a member without write rights (the menu hides it). The native client helper tests cover the exact private push origin, including port matching. Server-side push requests use the filtered DNS resolver and disable redirects and proxies.
 

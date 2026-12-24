@@ -663,25 +663,25 @@ test.describe('My tasks', () => {
       expect(subject).toBeTruthy();
       const reassign = row.getByRole('button', { name: /^Reassign\b/ });
       const dialog = page.getByRole('dialog');
-      const recent = dialog.getByText('Recent people', { exact: true });
+      const search = dialog.getByPlaceholder('Search people');
+      const people = dialog.getByTestId('reassign-person');
       const writer = dialog.getByRole('button', { name, exact: true });
       await reassign.click();
       await expect(
         dialog.getByRole('heading', { name: 'Reassign' }),
       ).toBeVisible();
-      await expect(dialog.getByPlaceholder('Search people')).toBeFocused();
-      await expect(
-        dialog.getByText('In this drive', { exact: true }),
-      ).toBeVisible();
+      // The only other person in the drive, so there is nothing to search.
+      await expect(writer).toBeFocused();
+      await expect(people).toHaveCount(1);
+      await expect(search).toHaveCount(0);
+      await expect(dialog).not.toContainText('Other assignees stay assigned');
       await expect(writer.locator('[data-agent-avatar]')).toBeVisible();
-      await expect(recent).toHaveCount(0);
       await dialog.getByRole('button', { name: 'Cancel' }).click();
       await expect(dialog).toBeHidden();
       await expect(row).toBeVisible();
 
       await reassign.click();
       await expect(writer).toBeVisible();
-      await expect(recent).toHaveCount(0);
       await writer.click();
       await expect(dialog).toBeHidden();
       await expect(row).toHaveCount(0);
@@ -725,9 +725,10 @@ test.describe('My tasks', () => {
       const local = 'Book the meeting room';
       await addTask(page, local);
       await page.getByRole('button', { name: `Reassign ${local}` }).click();
-      await expect(dialog.getByPlaceholder('Search people')).toBeFocused();
-      await expect(writer).toHaveCount(0);
-      await expect(recent).toHaveCount(0);
+      await expect(
+        dialog.getByLabel('Email address or Atomic ID'),
+      ).toBeFocused();
+      await expect(people).toHaveCount(0);
       await dialog.getByRole('button', { name: 'Cancel' }).click();
       await expect(dialog).toBeHidden();
 
@@ -736,16 +737,14 @@ test.describe('My tasks', () => {
         name: `Reassign ${followUp}`,
       });
       await transfer.click();
-      await expect(recent).toBeVisible();
-      await expect(
-        dialog.getByTestId('reassign-person').first(),
-      ).toHaveAccessibleName(name);
-      await expect(writer).toHaveCount(1);
+      await expect(writer).toBeFocused();
+      await expect(people).toHaveCount(1);
       await expect(writer.locator('[data-agent-avatar]')).toBeVisible();
-      await expect(dialog.getByPlaceholder('Search people')).toBeFocused();
-      await page.keyboard.type('Mira');
-      await expect(writer).toBeVisible();
       await page.keyboard.press('ArrowDown');
+      await expect(
+        dialog.getByRole('button', { name: 'Invite someone else' }),
+      ).toBeFocused();
+      await page.keyboard.press('ArrowUp');
       await expect(writer).toBeFocused();
       await page.keyboard.press('Enter');
       await expect(dialog).toBeHidden();
