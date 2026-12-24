@@ -45,7 +45,10 @@ async function nestedChild(): Promise<Record<string, unknown>> {
   doc.commit();
   const history = Buffer.from(doc.export({ mode: 'snapshot' }));
 
-  return { ...child, [commits.properties.loroUpdate]: history.toString('base64') };
+  return {
+    ...child,
+    [commits.properties.loroUpdate]: history.toString('base64'),
+  };
 }
 
 for (const placement of ['enrolled', 'shared', 'shared, disconnected']) {
