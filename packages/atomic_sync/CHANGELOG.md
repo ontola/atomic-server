@@ -1,5 +1,7 @@
 ## Unreleased
 
+* `CalendarFeed`: a calendar that other calendar apps subscribe to, made by
+  the server from resources with a date.
 * Renamed from `atomic_store` to `atomic_sync` and published on pub.dev
   (`dart pub add atomic_sync`). Change `package:atomic_store/atomic_store.dart`
   to `package:atomic_sync/atomic_sync.dart`.

@@ -1,0 +1,389 @@
+use super::*;
+use crate::{agents::Agent, commit::CommitBuilder, Commit};
+
+const MEETING: &str = "https://example.test/classes/Meeting";
+const GROUP: &str = "https://example.test/classes/Group";
+const START: &str = "https://example.test/properties/start";
+const END: &str = "https://example.test/properties/end";
+const ROOM: &str = "https://example.test/properties/room";
+const STATUS: &str = "https://example.test/properties/status";
+const LEVEL: &str = "https://example.test/properties/level";
+const OF: &str = "https://example.test/properties/group";
+const MEMBERS: &str = "https://example.test/properties/members";
+const KIND: &str = "https://example.test/properties/kind";
+const ATTENDS: &str = "https://example.test/properties/attends";
+
+const TOKEN: &str = "0123456789abcdef0123456789abcdef0123456789a";
+/// 4 March 2027, 19:00 UTC.
+const AT: i64 = 1_804_186_800_000;
+const NOW: i64 = AT - 30 * DAY_MS;
+
+struct World {
+    store: Db,
+    anna: Agent,
+    bert: Agent,
+    home: String,
+    team: String,
+    closed: String,
+}
+
+async fn create(
+    store: &Db,
+    agent: &Agent,
+    class: &str,
+    parent: Option<&str>,
+    name: &str,
+    props: Vec<(&str, Value)>,
+) -> String {
+    let mut builder = CommitBuilder::new("placeholder".into());
+    builder.set(urls::IS_A.into(), Value::ResourceArray(vec![class.into()]));
+    builder.set(urls::NAME.into(), Value::String(name.into()));
+    if let Some(p) = parent {
+        builder.set(urls::PARENT.into(), Value::AtomicUrl(p.into()));
+    }
+    for (p, v) in props {
+        builder.set(p.into(), v);
+    }
+    let commit = Commit::create_did(builder, agent, store).await.unwrap();
+    let subject = commit.subject.to_string();
+    let opts = crate::commit::CommitOpts {
+        validate_signature: true,
+        update_index: true,
+        ..crate::commit::CommitOpts::no_validations_no_index()
+    };
+    store.apply_commit(commit, &opts).await.unwrap();
+    subject
+}
+
+async fn edit(store: &Db, agent: &Agent, subject: &str, prop: &str, value: Value) {
+    let mut r = store.get_resource(&Subject::from(subject)).await.unwrap();
+    r.set_unsafe(prop.into(), value).unwrap();
+    r.save_as(agent, store).await.unwrap();
+}
+
+fn agents(list: &[&Agent]) -> Value {
+    Value::ResourceArray(list.iter().map(|a| a.subject.to_string().into()).collect())
+}
+
+fn links(list: &[&str]) -> Value {
+    Value::ResourceArray(list.iter().map(|s| (*s).into()).collect())
+}
+
+fn mapping(extra: serde_json::Value) -> Value {
+    let mut m = serde_json::json!({
+        "start": START,
+        "end": END,
+        "location": ROOM,
+        "description": urls::DESCRIPTION,
+        "privateTitle": "Taken",
+        "cancelled": [{"path": [STATUS], "values": ["off"]}],
+    });
+    for (k, v) in extra.as_object().unwrap() {
+        m[k] = v.clone();
+    }
+    Value::Json(m)
+}
+
+impl World {
+    async fn new() -> World {
+        let store = Db::init_redb(None).await.unwrap();
+        store.setup("Server").await.unwrap();
+        let anna = Agent::new(Some("Anna")).unwrap();
+        let bert = Agent::new(Some("Bert")).unwrap();
+        for a in [&anna, &bert] {
+            store.add_resource(&a.to_resource().unwrap()).await.unwrap();
+        }
+        let drive = |name: &'static str, by: Agent, read: Value| {
+            let store = store.clone();
+            async move {
+                let write = agents(&[&by]);
+                create(
+                    &store,
+                    &by,
+                    urls::DRIVE,
+                    None,
+                    name,
+                    vec![(urls::WRITE, write), (urls::READ, read)],
+                )
+                .await
+            }
+        };
+        let home = drive("Anna's drive", anna.clone(), agents(&[&anna])).await;
+        let team = drive("Team", bert.clone(), agents(&[&anna, &bert])).await;
+        let closed = drive("Closed", bert.clone(), agents(&[&anna, &bert])).await;
+        World {
+            store,
+            anna,
+            bert,
+            home,
+            team,
+            closed,
+        }
+    }
+
+    async fn meeting(&self, drive: &str, name: &str, extra: Vec<(&str, Value)>) -> String {
+        let mut props = vec![(START, Value::Timestamp(AT))];
+        props.extend(extra);
+        create(&self.store, &self.bert, MEETING, Some(drive), name, props).await
+    }
+
+    async fn feed_in(&self, drive: &str, by: &Agent, extra: serde_json::Value) -> String {
+        create(
+            &self.store,
+            by,
+            CALENDAR_FEED,
+            Some(drive),
+            "Team, Anna",
+            vec![
+                (FEED_TOKEN, Value::String(TOKEN.into())),
+                (FEED_CLASSES, links(&[MEETING])),
+                (FEED_SOURCES, links(&[&self.team])),
+                (FEED_PRIVATE_SOURCES, links(&[&self.closed])),
+                (CALENDAR_MAPPING, mapping(extra)),
+            ],
+        )
+        .await
+    }
+
+    async fn feed(&self, extra: serde_json::Value) -> String {
+        self.feed_in(&self.home, &self.anna, extra).await
+    }
+
+    /// The calendar, with its lines unfolded.
+    async fn read(&self, feed: &str) -> String {
+        render(&self.store, feed, TOKEN, NOW)
+            .await
+            .expect("a calendar")
+            .replace("\r\n ", "")
+    }
+}
+
+#[tokio::test]
+async fn a_change_reaches_the_calendar_and_keeps_the_event() {
+    let w = World::new().await;
+    let folder = create(
+        &w.store,
+        &w.bert,
+        urls::FOLDER,
+        Some(&w.team),
+        "Meetings",
+        vec![],
+    )
+    .await;
+    let m = w
+        .meeting(
+            &folder,
+            "Visit; the park, west",
+            vec![
+                (ROOM, Value::String("Room 1".into())),
+                (urls::DESCRIPTION, Value::String("One\ntwo".into())),
+            ],
+        )
+        .await;
+    let feed = w.feed(serde_json::json!({})).await;
+    let before = w.read(&feed).await;
+    assert!(before.starts_with("BEGIN:VCALENDAR\r\nVERSION:2.0\r\n"));
+    assert!(before.ends_with("END:VCALENDAR\r\n"));
+    assert!(before.contains("X-WR-CALNAME:Team\\, Anna\r\n"));
+    assert!(before.contains(&format!("UID:{}\r\n", Subject::from(m.as_str()).pure_id())));
+    assert!(before.contains("DTSTART:20270304T190000Z\r\nDTEND:20270304T200000Z\r\n"));
+    assert!(before.contains("SUMMARY:Visit\\; the park\\, west\r\n"));
+    assert!(before.contains("LOCATION:Room 1\r\n"));
+    assert!(before.contains("DESCRIPTION:One\\ntwo\r\n"));
+    assert!(before.contains("STATUS:CONFIRMED\r\n"));
+    // The same calendar is the same text, whenever it is asked for.
+    assert_eq!(
+        render(&w.store, &feed, TOKEN, NOW).await,
+        render(&w.store, &feed, TOKEN, NOW + 5_000).await
+    );
+
+    edit(&w.store, &w.bert, &m, START, Value::Timestamp(AT + DAY_MS)).await;
+    edit(
+        &w.store,
+        &w.bert,
+        &m,
+        END,
+        Value::Timestamp(AT + DAY_MS + 1_800_000),
+    )
+    .await;
+    let after = w.read(&feed).await;
+    assert_eq!(after.matches("BEGIN:VEVENT").count(), 1);
+    assert!(after.contains("DTSTART:20270305T190000Z\r\nDTEND:20270305T193000Z\r\n"));
+
+    edit(&w.store, &w.bert, &m, STATUS, Value::String("off".into())).await;
+    assert!(w.read(&feed).await.contains("STATUS:CANCELLED\r\n"));
+
+    let mut r = w.store.get_resource(&m.as_str().into()).await.unwrap();
+    r.destroy(&w.store).await.unwrap();
+    assert!(!w.read(&feed).await.contains("BEGIN:VEVENT"));
+}
+
+#[tokio::test]
+async fn only_the_token_of_a_private_feed_opens_it() {
+    let w = World::new().await;
+    w.meeting(&w.team, "Plan", vec![]).await;
+    let feed = w.feed(serde_json::json!({})).await;
+    let other = TOKEN.replace('0', "1");
+    assert_eq!(render(&w.store, &feed, &other, NOW).await, None);
+    assert_eq!(render(&w.store, &feed, "", NOW).await, None);
+    assert_eq!(render(&w.store, "atomic:nothing", TOKEN, NOW).await, None);
+    assert_eq!(render(&w.store, &w.home, TOKEN, NOW).await, None);
+
+    edit(
+        &w.store,
+        &w.anna,
+        &feed,
+        FEED_TOKEN,
+        Value::String(other.clone()),
+    )
+    .await;
+    assert_eq!(render(&w.store, &feed, TOKEN, NOW).await, None);
+    assert!(render(&w.store, &feed, &other, NOW).await.is_some());
+    // Too short to be a secret.
+    edit(
+        &w.store,
+        &w.anna,
+        &feed,
+        FEED_TOKEN,
+        Value::String("1".into()),
+    )
+    .await;
+    assert_eq!(render(&w.store, &feed, "1", NOW).await, None);
+
+    // In a drive that others read, a feed has no owner to read as.
+    let shared = w.feed_in(&w.team, &w.bert, serde_json::json!({})).await;
+    assert_eq!(render(&w.store, &shared, TOKEN, NOW).await, None);
+}
+
+#[tokio::test]
+async fn a_feed_shows_what_its_owner_may_read_now() {
+    let w = World::new().await;
+    w.meeting(&w.team, "Plan", vec![]).await;
+    let feed = w.feed(serde_json::json!({})).await;
+    assert!(w.read(&feed).await.contains("SUMMARY:Plan"));
+    edit(&w.store, &w.bert, &w.team, urls::READ, agents(&[&w.bert])).await;
+    assert!(!w.read(&feed).await.contains("BEGIN:VEVENT"));
+}
+
+#[tokio::test]
+async fn what_is_private_leaves_only_its_time() {
+    let w = World::new().await;
+    let group = |kind: &'static str, drive: String| {
+        let w = &w;
+        async move {
+            create(
+                &w.store,
+                &w.bert,
+                GROUP,
+                Some(&drive),
+                kind,
+                vec![(KIND, Value::String(kind.into()))],
+            )
+            .await
+        }
+    };
+    let open = group("open", w.team.clone()).await;
+    let inner = group("inner", w.team.clone()).await;
+    let hidden = create(
+        &w.store,
+        &w.bert,
+        urls::DRIVE,
+        None,
+        "Bert's",
+        vec![(urls::READ, agents(&[&w.bert]))],
+    )
+    .await;
+    let unread = group("open", hidden).await;
+    let of = |g: &str| (OF, Value::AtomicUrl(g.into()));
+    let room = || (ROOM, Value::String("Cellar".into()));
+    w.meeting(&w.closed, "Secret drive", vec![room()]).await;
+    w.meeting(
+        &w.team,
+        "Secret level",
+        vec![room(), (LEVEL, Value::String("high".into()))],
+    )
+    .await;
+    w.meeting(&w.team, "Secret group", vec![room(), of(&inner)])
+        .await;
+    // The rule cannot be checked, so it counts as private.
+    w.meeting(&w.team, "Secret unsure", vec![room(), of(&unread)])
+        .await;
+    w.meeting(&w.team, "Open", vec![of(&open)]).await;
+
+    let feed = w
+        .feed(serde_json::json!({"private": [
+            {"path": [LEVEL], "values": ["high"]},
+            {"path": [OF, KIND], "values": ["inner"]},
+        ]}))
+        .await;
+    let text = w.read(&feed).await;
+    assert_eq!(text.matches("SUMMARY:Taken\r\n").count(), 4, "{text}");
+    assert_eq!(text.matches("SUMMARY:Open\r\n").count(), 1);
+    assert!(!text.contains("Secret"));
+    assert!(!text.contains("Cellar"));
+}
+
+#[tokio::test]
+async fn include_picks_by_membership_and_by_list() {
+    let w = World::new().await;
+    let me = create(&w.store, &w.bert, GROUP, Some(&w.team), "Anna", vec![]).await;
+    let mine = create(
+        &w.store,
+        &w.bert,
+        GROUP,
+        Some(&w.team),
+        "Mine",
+        vec![(MEMBERS, links(&[&me]))],
+    )
+    .await;
+    w.meeting(
+        &w.team,
+        "My group",
+        vec![(OF, Value::AtomicUrl(mine.into()))],
+    )
+    .await;
+    let signed = w.meeting(&w.team, "Signed up", vec![]).await;
+    w.meeting(&w.team, "Other", vec![]).await;
+    let list = create(
+        &w.store,
+        &w.bert,
+        GROUP,
+        Some(&w.team),
+        "List",
+        vec![(ATTENDS, links(&[&signed]))],
+    )
+    .await;
+    let feed = w
+        .feed(serde_json::json!({"include": [
+            {"path": [OF, MEMBERS], "values": [me]},
+            {"listedIn": list, "property": ATTENDS},
+        ]}))
+        .await;
+    let text = w.read(&feed).await;
+    assert!(text.contains("SUMMARY:My group"));
+    assert!(text.contains("SUMMARY:Signed up"));
+    assert!(!text.contains("SUMMARY:Other"));
+}
+
+#[test]
+fn whole_days_end_the_day_after() {
+    let day = |s: &str| When::Day(s.into());
+    let (_, lines) = dates(&day("2028-02-28"), Some(&day("2028-02-29")), 60, NOW).unwrap();
+    assert_eq!(
+        lines,
+        ["DTSTART;VALUE=DATE:20280228", "DTEND;VALUE=DATE:20280301"]
+    );
+    assert_eq!(day_start("1970-01-01"), Some(0));
+    assert_eq!(day_start("tomorrow"), None);
+    // Over a year ago.
+    assert!(dates(&When::At(NOW - 400 * DAY_MS), None, 60, NOW).is_none());
+}
+
+#[test]
+fn long_lines_fold_and_text_cannot_add_lines() {
+    let long = format!("SUMMARY:{}", "é€".repeat(80));
+    let folded = fold(&long);
+    assert!(folded.split("\r\n").all(|l| l.len() <= 75));
+    assert_eq!(folded.replace("\r\n ", ""), long);
+    assert_eq!(escape("a\r\nBEGIN:VEVENT\rb\u{7}"), "a\\nBEGIN:VEVENT\\nb");
+}

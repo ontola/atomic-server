@@ -79,6 +79,7 @@ import * as trashOps from './trash.js';
 import { DEFAULT_ONTOLOGY_DESCRIPTION } from './drive-location.js';
 import { server, type Server } from './ontologies/server.js';
 import { notifications } from './ontologies/notifications.js';
+import { calendar } from './ontologies/calendar.js';
 import { contacts } from './ontologies/contacts.js';
 import { conversations } from './ontologies/conversations.js';
 import { forms } from './ontologies/forms.js';
@@ -740,6 +741,9 @@ const embeddedVocabulary = new Set<string>([
   // lib/defaults/notifications.json, likewise not on the catalog yet.
   ...Object.values(notifications.classes),
   ...Object.values(notifications.properties),
+  // lib/defaults/calendar.json, likewise.
+  ...Object.values(calendar.classes),
+  ...Object.values(calendar.properties),
   // lib/defaults/contacts.json, likewise.
   ...Object.values(contacts.classes),
   ...Object.values(contacts.properties),

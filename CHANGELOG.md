@@ -7,6 +7,7 @@ See [STATUS.md](server/STATUS.md) to learn more about which features will remain
 
 ## UNRELEASED
 
+- Calendar feeds: subscribe to resources with a date from another calendar app (Google Calendar, Outlook, Apple Calendar), on a secret link that keeps up with changes. A `CalendarFeed` in your private drive says which drives and classes to show and which properties hold the start, end and place; it shows what you may read, and only the time of what is private. See `docs/src/calendar-feeds.md`. Flutter apps make one with `CalendarFeed` of `atomic_sync`.
 - The browser also asks before you leave while a pasted text or new row is still being saved, and while an edit is being signed. Those edits could be lost without a question. (#2013)
 - Starting a timer with "One at a time" is faster in a table with many rows. (#2090)
 - The "Verify your secret" step after signup now says so when you paste another account's secret or something that is not a secret, and lets you try again. It used to do nothing. (#2562)

@@ -6,6 +6,7 @@
 library;
 
 export 'src/backend.dart';
+export 'src/calendar_feed.dart';
 export 'src/comments.dart';
 export 'src/external_app.dart';
 export 'src/exceptions.dart';

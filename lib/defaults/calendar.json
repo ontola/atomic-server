@@ -1,0 +1,93 @@
+[
+  {
+    "@id": "https://atomicdata.dev/ontology/calendar",
+    "https://atomicdata.dev/properties/isA": [
+      "https://atomicdata.dev/class/ontology"
+    ],
+    "https://atomicdata.dev/properties/parent": "https://atomicdata.dev/ontology",
+    "https://atomicdata.dev/properties/shortname": "calendar",
+    "https://atomicdata.dev/properties/description": "Showing resources that have a date in other calendar apps. A CalendarFeed in someone's private drive is served by atomic-server as an iCalendar file on a secret link, which a calendar app subscribes to.",
+    "https://atomicdata.dev/properties/classes": [
+      "https://atomicdata.dev/classes/CalendarFeed"
+    ],
+    "https://atomicdata.dev/properties/properties": [
+      "https://atomicdata.dev/properties/feedToken",
+      "https://atomicdata.dev/properties/feedSources",
+      "https://atomicdata.dev/properties/feedPrivateSources",
+      "https://atomicdata.dev/properties/feedClasses",
+      "https://atomicdata.dev/properties/calendarMapping"
+    ]
+  },
+  {
+    "@id": "https://atomicdata.dev/classes/CalendarFeed",
+    "https://atomicdata.dev/properties/isA": [
+      "https://atomicdata.dev/classes/Class"
+    ],
+    "https://atomicdata.dev/properties/parent": "https://atomicdata.dev/classes",
+    "https://atomicdata.dev/properties/shortname": "calendar-feed",
+    "https://atomicdata.dev/properties/description": "A calendar that other apps subscribe to, on the link `/calendar/{id}/{feedToken}.ics` of the server that holds it. Lives in the private drive of its owner and shows what that owner may read. `name` is what the calendar is called.",
+    "https://atomicdata.dev/properties/requires": [
+      "https://atomicdata.dev/properties/name",
+      "https://atomicdata.dev/properties/feedToken",
+      "https://atomicdata.dev/properties/feedClasses",
+      "https://atomicdata.dev/properties/calendarMapping"
+    ],
+    "https://atomicdata.dev/properties/recommends": [
+      "https://atomicdata.dev/properties/feedSources",
+      "https://atomicdata.dev/properties/feedPrivateSources"
+    ]
+  },
+  {
+    "@id": "https://atomicdata.dev/properties/feedToken",
+    "https://atomicdata.dev/properties/isA": [
+      "https://atomicdata.dev/classes/Property"
+    ],
+    "https://atomicdata.dev/properties/parent": "https://atomicdata.dev/properties",
+    "https://atomicdata.dev/properties/shortname": "feed-token",
+    "https://atomicdata.dev/properties/datatype": "https://atomicdata.dev/datatypes/string",
+    "https://atomicdata.dev/properties/description": "The secret in the link of a feed: at least 32 characters. Whoever has it reads the feed without signing in. Replace it to end the old link."
+  },
+  {
+    "@id": "https://atomicdata.dev/properties/feedSources",
+    "https://atomicdata.dev/properties/isA": [
+      "https://atomicdata.dev/classes/Property"
+    ],
+    "https://atomicdata.dev/properties/parent": "https://atomicdata.dev/properties",
+    "https://atomicdata.dev/properties/shortname": "feed-sources",
+    "https://atomicdata.dev/properties/datatype": "https://atomicdata.dev/datatypes/resourceArray",
+    "https://atomicdata.dev/properties/classtype": "https://atomicdata.dev/classes/Drive",
+    "https://atomicdata.dev/properties/description": "The Drives a feed takes its items from."
+  },
+  {
+    "@id": "https://atomicdata.dev/properties/feedPrivateSources",
+    "https://atomicdata.dev/properties/isA": [
+      "https://atomicdata.dev/classes/Property"
+    ],
+    "https://atomicdata.dev/properties/parent": "https://atomicdata.dev/properties",
+    "https://atomicdata.dev/properties/shortname": "feed-private-sources",
+    "https://atomicdata.dev/properties/datatype": "https://atomicdata.dev/datatypes/resourceArray",
+    "https://atomicdata.dev/properties/classtype": "https://atomicdata.dev/classes/Drive",
+    "https://atomicdata.dev/properties/description": "Drives whose events a calendar feed shows with only their time: not their name, place or text."
+  },
+  {
+    "@id": "https://atomicdata.dev/properties/feedClasses",
+    "https://atomicdata.dev/properties/isA": [
+      "https://atomicdata.dev/classes/Property"
+    ],
+    "https://atomicdata.dev/properties/parent": "https://atomicdata.dev/properties",
+    "https://atomicdata.dev/properties/shortname": "feed-classes",
+    "https://atomicdata.dev/properties/datatype": "https://atomicdata.dev/datatypes/resourceArray",
+    "https://atomicdata.dev/properties/classtype": "https://atomicdata.dev/classes/Class",
+    "https://atomicdata.dev/properties/description": "The Classes of the resources a feed shows."
+  },
+  {
+    "@id": "https://atomicdata.dev/properties/calendarMapping",
+    "https://atomicdata.dev/properties/isA": [
+      "https://atomicdata.dev/classes/Property"
+    ],
+    "https://atomicdata.dev/properties/parent": "https://atomicdata.dev/properties",
+    "https://atomicdata.dev/properties/shortname": "calendar-mapping",
+    "https://atomicdata.dev/properties/datatype": "https://atomicdata.dev/datatypes/json",
+    "https://atomicdata.dev/properties/description": "How resources become calendar events, as a JSON object: { start, end?, location?, description?, defaultMinutes?, include?, private?, privateTitle?, cancelled? }. The first four are property subjects (a timestamp, or a date for a whole day). `include`, `private` and `cancelled` are lists of rules, of which one has to match: { path, values } follows the properties in `path` from the event and compares what is at the end, { listedIn, property } asks whether that property of the resource `listedIn` links to the event."
+  }
+]

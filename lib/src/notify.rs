@@ -505,8 +505,9 @@ impl Notifier {
     }
 
     /// The one agent that may read and write the drive `inbox` is in. A drive
-    /// that others read or write is not anyone's private drive.
-    async fn owner_of(&self, inbox: &Resource) -> Option<String> {
+    /// that others read or write is not anyone's private drive. A calendar
+    /// feed is its owner's by the same rule ([`crate::calendar_feed`]).
+    pub(crate) async fn owner_of(&self, inbox: &Resource) -> Option<String> {
         let drive = drive_of(&self.store, inbox).await?;
         let drive = self
             .store
