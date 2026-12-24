@@ -96,7 +96,7 @@ afterEach(() => {
 
 it('tells the store that the database is new before the worker creates it', async () => {
   const { initClientDb } = await import('./initClientDb');
-  initClientDb(makeStore() as unknown as Store);
+  initClientDb(makeStore() as unknown as Store, { bundledSubjects: [] });
   await vi.waitFor(() => expect(state.events).toContain('worker'));
   expect(state.events).toEqual([
     'look atomic_data.anon.redb',
@@ -110,14 +110,14 @@ it('says nothing about a database that exists', async () => {
   state.isNew = false;
   const store = makeStore();
   const { initClientDb } = await import('./initClientDb');
-  initClientDb(store as unknown as Store);
+  initClientDb(store as unknown as Store, { bundledSubjects: [] });
   await vi.waitFor(() => expect(state.events).toContain('worker'));
   expect(store.setClientDbIsNew).not.toHaveBeenCalled();
 });
 
 it('knows it after sign-in while the previous database is still being flushed', async () => {
   const { initClientDb } = await import('./initClientDb');
-  initClientDb(makeStore() as unknown as Store);
+  initClientDb(makeStore() as unknown as Store, { bundledSubjects: [] });
   await vi.waitFor(() => expect(state.events).toContain('worker'));
   state.events.splice(0);
 
@@ -134,7 +134,7 @@ describe('a visitor opening a drive for the first time', () => {
     vi.useFakeTimers();
     state.drive = 'atomic:drive';
     const { initClientDb } = await import('./initClientDb');
-    initClientDb(makeStore() as unknown as Store);
+    initClientDb(makeStore() as unknown as Store, { bundledSubjects: [] });
     await vi.advanceTimersByTimeAsync(0);
   };
 
@@ -187,7 +187,7 @@ describe('a visitor opening a drive for the first time', () => {
   it('does not wait without a drive', async () => {
     vi.useFakeTimers();
     const { initClientDb } = await import('./initClientDb');
-    initClientDb(makeStore() as unknown as Store);
+    initClientDb(makeStore() as unknown as Store, { bundledSubjects: [] });
     await vi.advanceTimersByTimeAsync(0);
     expect(state.events).toContain('worker');
   });
@@ -202,7 +202,7 @@ it('stamps the seed with the resources from before the wait', async () => {
   state.drive = 'atomic:drive';
   const store = makeStore();
   const { initClientDb } = await import('./initClientDb');
-  initClientDb(store as unknown as Store);
+  initClientDb(store as unknown as Store, { bundledSubjects: [] });
   await vi.waitFor(() => expect(state.events).toContain('new'));
   await new Promise(resolve => setTimeout(resolve, 0));
   store.resources.set('atomic:child', {

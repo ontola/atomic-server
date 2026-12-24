@@ -216,7 +216,7 @@ import { adoptDriveFromDeepLink } from './helpers/adoptDriveFromDeepLink';
 if (!locked) adoptDriveFromDeepLink(store);
 
 import { bootstrap } from './bootstrap';
-bootstrap(store);
+const bundledSubjects = bootstrap(store);
 
 // Initialize the WASM ClientDb in a background worker.
 // Non-blocking — the app works without it.
@@ -227,6 +227,7 @@ import { isClientDbEnabled } from './helpers/clientDbMode';
 
 if (isClientDbEnabled()) {
   initClientDb(store, {
+    bundledSubjects,
     // Dev drive makes an identity straight away, and that identity gets its
     // own database: opening the anonymous one first only to close it again
     // cost a second worker and WebAssembly start.

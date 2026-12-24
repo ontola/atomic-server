@@ -34,6 +34,7 @@ const state = vi.hoisted(() => ({
   agent: { subject: 'did:ad:agent:test' } as { subject: string | undefined },
   agentName: 'Robin' as string | undefined,
   store: {
+    notifyError: vi.fn(),
     ensurePrivateDrive: vi.fn(async () => undefined),
     getServerUrl: () => 'https://node.example',
     getAgent: () => state.agent,
@@ -588,8 +589,8 @@ it('opens the drive a linked resource lives in, not the resource as a drive', as
   );
 });
 
-const signInFromLink = async () => {
-  await show('?next=did%3Aad%3Ashared');
+const signInFromLink = async (query = '?next=did%3Aad%3Ashared') => {
+  await show(query);
   await act(async () => {
     fireEvent.change(screen.getByLabelText('Agent secret'), {
       target: { value: 'test-secret' },
@@ -604,31 +605,42 @@ it('opens the link while the personal drive is still being written', async () =>
   expect(state.navigate).toHaveBeenCalledWith(
     '/app/show?subject=did:ad:shared',
   );
+
+  await act(async () => home.resolve(undefined));
+  // The drive of a link can be somebody else's.
+  expect(ensureVaultBackup).not.toHaveBeenCalled();
+  expect(state.store.ensurePrivateDrive).toHaveBeenCalledOnce();
+  expect(state.navigate).toHaveBeenCalledOnce();
+});
+
+it('backs up its own drive once the personal drive is written', async () => {
+  const home = Promise.withResolvers<undefined>();
+  state.store.ensurePrivateDrive.mockReturnValueOnce(home.promise);
+  await signInFromLink('?step=signin');
   expect(ensureVaultBackup).not.toHaveBeenCalled();
 
   await act(async () => home.resolve(undefined));
   expect(ensureVaultBackup).toHaveBeenCalledOnce();
-  expect(state.store.ensurePrivateDrive).toHaveBeenCalledOnce();
-  expect(state.navigate).toHaveBeenCalledOnce();
 });
 
 it('backs nothing up when someone else signed in meanwhile', async () => {
   const home = Promise.withResolvers<undefined>();
   state.store.ensurePrivateDrive.mockReturnValueOnce(home.promise);
-  await signInFromLink();
+  await signInFromLink('?step=signin');
   state.agent = { subject: 'did:ad:agent:other' };
   await act(async () => home.resolve(undefined));
   expect(ensureVaultBackup).not.toHaveBeenCalled();
 });
 
 it('stays on the opened link when the personal drive cannot be written', async () => {
-  const log = vi.spyOn(console, 'error').mockImplementation(() => undefined);
   const failure = new Error('save failed');
   state.store.ensurePrivateDrive.mockRejectedValueOnce(failure);
   await signInFromLink();
   expect(state.navigate).toHaveBeenCalledOnce();
   expect(screen.queryByText('Connect device')).toBeNull();
-  expect(log).toHaveBeenCalledWith(expect.any(String), failure);
+  expect(state.store.notifyError).toHaveBeenCalledWith(
+    expect.objectContaining({ cause: failure }),
+  );
 });
 
 it('waits for the personal drive before listing what was brought along', async () => {

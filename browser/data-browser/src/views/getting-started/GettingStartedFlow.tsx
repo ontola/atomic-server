@@ -1022,17 +1022,22 @@ export function GettingStartedFlow({
             .ensurePrivateDrive()
             .then(() => undefined)
             // The drive this sign-in opens is there and works.
-            .catch(e =>
-              console.error('Could not prepare the personal drive', e),
-            ),
+            .catch(cause => {
+              if (!current()) return;
+              store.notifyError(
+                new Error('Could not prepare your personal drive.', { cause }),
+              );
+            }),
           SIGN_IN_LOOKUP_TIMEOUT_MS,
           undefined,
         ).then(() => {
           // Every account gets a backup, not only the ones onboarding made
           // here: this is the one moment an existing account is known to be on
           // a device that holds its data. Not awaited: the first pass seals
-          // the whole drive, and sign-in should not wait on an upload.
-          if (current() && complete) void ensureVaultBackup(store, drive!);
+          // the whole drive, and sign-in should not wait on an upload. Not the
+          // drive of a link: it can be somebody else's.
+          if (current() && complete && !nextDrive)
+            void ensureVaultBackup(store, drive!);
         });
 
         // It writes, which waits for the local database to open. What this

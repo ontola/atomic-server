@@ -71,7 +71,10 @@ function openingDb() {
   };
 }
 
-async function setup(opts: { isNew: boolean; answer?: () => Response }) {
+async function setup(opts: {
+  isNew: boolean;
+  answer?: () => Response | Promise<Response>;
+}) {
   const store = new Store({
     serverUrl: HOME,
     agent: await Agent.generateNonExtractable(),
@@ -262,6 +265,24 @@ describe('a read on a first visit', () => {
     open();
 
     expect((await pending).get(NAME)).toBe('Local');
+  });
+
+  it('falls back to the local database when the server does not answer', async () => {
+    vi.useFakeTimers();
+
+    try {
+      const { store, open } = await setup({
+        isNew: true,
+        answer: () => new Promise<Response>(() => undefined),
+      });
+      const pending = store.getResource(CHILD);
+      open();
+      await vi.advanceTimersByTimeAsync(5000);
+
+      expect((await pending).get(NAME)).toBe('Local');
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('leaves a subject with an unsent edit to the local database', async () => {

@@ -11,7 +11,11 @@ import { dataBrowser } from './ontologies/dataBrowser.js';
 import { isCommitSubject } from './commit.js';
 import { canonicalizeScheme } from './subject.js';
 import { core } from './ontologies/core.js';
-import { withDeadline } from './withDeadline.js';
+import {
+  SERVER_FIRST_DEADLINE_MS,
+  withDeadline,
+  withinTime,
+} from './withDeadline.js';
 import {
   pageClock,
   recordClientOp,
@@ -1081,7 +1085,10 @@ export class Collection {
       !this.store.isUnhostedSubject(this.params.value)
     ) {
       try {
-        await this.fetchPageFromServer(page, { noWebSocket: true });
+        await withinTime(
+          this.fetchPageFromServer(page, { noWebSocket: true }),
+          SERVER_FIRST_DEADLINE_MS,
+        );
 
         return;
       } catch {
@@ -1091,7 +1098,10 @@ export class Collection {
       }
     } else if (serverFirst) {
       try {
-        await this.fetchPageFromServer(page);
+        await withinTime(
+          this.fetchPageFromServer(page),
+          SERVER_FIRST_DEADLINE_MS,
+        );
 
         return;
       } catch {

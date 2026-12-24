@@ -105,7 +105,11 @@ import {
   WSClient,
 } from './websockets.js';
 import { LoroLoader } from './loro-loader.js';
-import { withDeadline } from './withDeadline.js';
+import {
+  SERVER_FIRST_DEADLINE_MS,
+  withDeadline,
+  withinTime,
+} from './withDeadline.js';
 
 /** How long a connected store waits on its local database before asking the server. */
 const LOCAL_READ_DEADLINE_MS = 1_000;
@@ -5547,7 +5551,10 @@ export class Store {
     opts: FetchOpts,
   ): Promise<boolean> {
     try {
-      const { error } = await this.fetchResourceFromServer(subject, opts);
+      const { error } = await withinTime(
+        this.fetchResourceFromServer(subject, opts),
+        SERVER_FIRST_DEADLINE_MS,
+      );
       if (!error) return true;
 
       if (!isTransportError(error)) {

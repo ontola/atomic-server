@@ -34,6 +34,7 @@ const ANON_DB_NAME = 'atomic_data.anon.redb';
  *  time the store waits for one to attach (`CLIENT_DB_ATTACH_GRACE`). */
 const ROOT_LIST_HOLD_MS = 2000;
 let endHold: () => void = () => undefined;
+let bootstrapFingerprint = '';
 
 const INCOMPLETE = 'https://atomicdata.dev/properties/incomplete';
 
@@ -50,8 +51,10 @@ const INCOMPLETE = 'https://atomicdata.dev/properties/incomplete';
  */
 export function initClientDb(
   store: Store,
-  options: { deferAnonymous?: boolean } = {},
+  options: { bundledSubjects: string[]; deferAnonymous?: boolean },
 ): void {
+  bootstrapFingerprint = computeBootstrapFingerprint(options.bundledSubjects);
+
   // NOT `SharedWorker`: the implementation moved to a dedicated Worker long
   // ago, and Android WebView has no SharedWorker — a stale SharedWorker guard
   // silently disabled the entire local database there, so every collection
@@ -163,21 +166,18 @@ async function resolveDbKey(agentSubject: string): Promise<Uint8Array | null> {
   return getOrCreateSessionDbKey(agentSubject);
 }
 
-/** Compute a cheap fingerprint of the in-memory bootstrap state.
+/** Compute a cheap fingerprint of the bundled resources.
  *  Includes the resource count and a deterministic checksum of the
  *  sorted subject list. A change to any bundled `lib/defaults/*.json`
  *  changes the count or the subjects, so the fingerprint flips and
  *  the seed re-runs on the next page load. Subsequent loads with
- *  unchanged bootstrap data skip the seed entirely. */
-function computeBootstrapFingerprint(store: Store): string {
-  const subjects: string[] = [];
-
-  for (const r of store.resources.values()) {
-    if (r.loading || r.new || r.hasPendingCommits) continue;
-    subjects.push(r.subject);
-  }
-
-  subjects.sort();
+ *  unchanged bootstrap data skip the seed entirely.
+ *
+ *  Only of the bundle, not of what is in the Store: the resource that the
+ *  page brought along would give every link another fingerprint, and seed
+ *  everything again. */
+function computeBootstrapFingerprint(bundledSubjects: string[]): string {
+  const subjects = [...new Set(bundledSubjects)].sort();
   // FNV-1a 32-bit hash of the sorted subject list. Cheap, deterministic,
   // good enough to detect added/removed bootstrap resources. We don't
   // need crypto-grade — the worst-case collision means we miss a
@@ -302,10 +302,6 @@ async function startForIdentity(
 
   const isNew = await checkedIfNew;
   if (!isCurrent()) return;
-
-  // Before the hold: resources fetched meanwhile would change it, and the next
-  // visit would seed everything again.
-  const currentFingerprint = computeBootstrapFingerprint(store);
 
   if (isFirstStart && isNew && rootListComesFirst(store)) {
     await new Promise<void>(resolve => {
@@ -455,6 +451,7 @@ async function startForIdentity(
     typeof localStorage !== 'undefined'
       ? localStorage.getItem(FINGERPRINT_KEY)
       : null;
+  const currentFingerprint = bootstrapFingerprint;
   const bootstrapChanged = storedFingerprint !== currentFingerprint;
 
   // Start init — this creates the Worker immediately (sync) and
