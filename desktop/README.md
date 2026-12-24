@@ -126,7 +126,8 @@ installs; a stable `vX.Y.Z` release does.
 
 A debug build is separate from an installed app, so both can run at the same time:
 
-- its own node on port 9894 instead of 9883, and the page always uses that node;
+- its own node on port 9894 instead of 9883; the window never uses another node on
+  this machine, also not one chosen in an earlier build;
 - its own data, settings and cache in `~/.config/atomic-dev`;
 - its own identifier (`io.ontola.atomicserver.dev`);
 - "atomic.place (dev)" at the top of the tray menu.
