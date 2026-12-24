@@ -18399,6 +18399,24 @@ msgstr "- Tugas atas nama Anda juga ada di **Tugas saya**, di menu (☰)."
 msgid "What is assigned to you is also in **My tasks**, in the menu (☰)."
 msgstr "Yang ditugaskan kepada Anda juga ada di **Tugas saya**, di menu (☰)."
 
+
+#: ../data-browser/src/components/SideBar/AccountMenu.tsx
+msgid "Could not open Contacts"
+msgstr "Tidak dapat membuka Kontak"
+
+#: ../data-browser/src/components/SideBar/AccountMenu.tsx
+msgid "Contacts"
+msgstr "Kontak"
+
+#: ../data-browser/src/components/SideBar/AccountMenu.tsx
+msgid "People you invited by email"
+msgstr "Orang yang Anda undang lewat email"
+
+#: ../table-page/src/TablePage/helpers/useHandlePaste.ts
+msgid "# row misses a required value and was left out."
+msgid_plural "# rows miss a required value and were left out."
+msgstr[0] "# baris tidak memiliki nilai wajib dan tidak dimasukkan."
+
 #: ../data-browser/src/chunks/PluginRuns/CatalogApps.tsx
 #: ../data-browser/src/chunks/PluginRuns/ProxyCatalogApps.tsx
 msgid "Experimental"
@@ -18676,3 +18694,4 @@ msgstr "Orang yang Anda undang lewat email"
 msgid "# row misses a required value and was left out."
 msgid_plural "# rows miss a required value and were left out."
 msgstr[0] "# baris tidak memiliki nilai wajib dan tidak dimasukkan."
+

@@ -18408,6 +18408,25 @@ msgstr "- Les devoirs à votre nom se trouvent aussi dans **Mes tâches**, dans 
 msgid "What is assigned to you is also in **My tasks**, in the menu (☰)."
 msgstr "Ce qui vous est attribué se trouve aussi dans **Mes tâches**, dans le menu (☰)."
 
+
+#: ../data-browser/src/components/SideBar/AccountMenu.tsx
+msgid "Could not open Contacts"
+msgstr "Impossible d'ouvrir les contacts"
+
+#: ../data-browser/src/components/SideBar/AccountMenu.tsx
+msgid "Contacts"
+msgstr "Contacts"
+
+#: ../data-browser/src/components/SideBar/AccountMenu.tsx
+msgid "People you invited by email"
+msgstr "Personnes que vous avez invitées par e-mail"
+
+#: ../table-page/src/TablePage/helpers/useHandlePaste.ts
+msgid "# row misses a required value and was left out."
+msgid_plural "# rows miss a required value and were left out."
+msgstr[0] "# ligne n'a pas toutes les valeurs obligatoires et a été ignorée."
+msgstr[1] "# lignes n'ont pas toutes les valeurs obligatoires et ont été ignorées."
+
 #: ../data-browser/src/chunks/PluginRuns/CatalogApps.tsx
 #: ../data-browser/src/chunks/PluginRuns/ProxyCatalogApps.tsx
 msgid "Experimental"
@@ -18689,3 +18708,4 @@ msgid "# row misses a required value and was left out."
 msgid_plural "# rows miss a required value and were left out."
 msgstr[0] "# ligne n'a pas toutes les valeurs obligatoires et a été ignorée."
 msgstr[1] "# lignes n'ont pas toutes les valeurs obligatoires et ont été ignorées."
+

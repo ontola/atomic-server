@@ -253,6 +253,8 @@ pub const TRASH_FOLDER: &str = "https://atomicdata.dev/properties/trashFolder";
 pub const TRASHED_FROM: &str = "https://atomicdata.dev/properties/trashedFrom";
 /// The Table with a person's Contacts, on their private drive.
 pub const CONTACTS_TABLE: &str = "https://atomicdata.dev/properties/contactsTable";
+/// On a Contact made by an invite: what the person was invited to.
+pub const INVITED_TO: &str = "https://atomicdata.dev/properties/invitedTo";
 pub const MEETINGS_FOLDER: &str = "https://atomicdata.dev/properties/meetingsFolder";
 pub const FOLLOW_SESSIONS_CHATROOM: &str =
     "https://atomicdata.dev/properties/followSessionsChatroom";
