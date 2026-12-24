@@ -1,10 +1,10 @@
 import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import type { Plugin } from 'vite';
+import { appFrameFile, cspOf } from './src/chunks/AppPage/appFrameDocument';
 
-const moduleId = 'virtual:collection-frame-url';
-const resolvedId = '\0' + moduleId;
-const filename = 'collection-frame.html';
+const sha256 = (script: string) =>
+  createHash('sha256').update(script).digest('base64');
 
 function frameDocument(shellPath: string): string {
   // HTML parsing normalizes line endings before the browser hashes the script.
@@ -14,18 +14,8 @@ function frameDocument(shellPath: string): string {
 
   if (!script) throw new Error('Missing collection frame bootstrap script');
 
-  const hash = createHash('sha256').update(script).digest('base64');
-  const csp = [
-    "default-src 'none'",
-    `script-src 'sha256-${hash}' blob:`,
-    "style-src 'unsafe-inline'",
-    'img-src data: blob:',
-    'font-src data:',
-    "connect-src 'none'",
-    "base-uri 'none'",
-    "object-src 'none'",
-    "form-action 'none'",
-  ].join('; ');
+  const hash = sha256(script);
+  const csp = cspOf(`'sha256-${hash}'`);
 
   return shell
     .replace(
@@ -37,16 +27,37 @@ function frameDocument(shellPath: string): string {
 
 /** Ship the trusted startup document with the SPA, including static hosts. */
 export function collectionFramePlugin(shellPath: string): Plugin {
+  return framePlugin(
+    'collection-frame',
+    () => frameDocument(shellPath),
+    shellPath,
+  );
+}
+
+/** Ship the frame of an app in a drive no server hosts (`AppFrame.tsx`). */
+export function appFramePlugin(): Plugin {
+  return framePlugin('app-frame', () => appFrameFile(sha256));
+}
+
+/** Serves or emits `<name>.html`; `virtual:<name>-url` is its URL. */
+function framePlugin(
+  name: string,
+  html: () => string,
+  watched?: string,
+): Plugin {
+  const moduleId = `virtual:${name}-url`;
+  const resolvedId = '\0' + moduleId;
+  const filename = `${name}.html`;
   let devUrl: string | undefined;
 
   return {
-    name: 'atomic-collection-frame',
+    name: `atomic-${name}`,
     configureServer(server) {
       devUrl = `${server.config.base}${filename}`;
       server.middlewares.use((request, response, next) => {
         if (request.url !== devUrl) return next();
         response.setHeader('Content-Type', 'text/html; charset=utf-8');
-        response.end(frameDocument(shellPath));
+        response.end(html());
       });
     },
     resolveId(id) {
@@ -55,11 +66,11 @@ export function collectionFramePlugin(shellPath: string): Plugin {
     load(id) {
       if (id !== resolvedId) return;
       if (devUrl) return `export default ${JSON.stringify(devUrl)};`;
-      this.addWatchFile(shellPath);
+      if (watched) this.addWatchFile(watched);
       const ref = this.emitFile({
         type: 'asset',
         name: filename,
-        source: frameDocument(shellPath),
+        source: html(),
       });
 
       return `export default import.meta.ROLLUP_FILE_URL_${ref};`;

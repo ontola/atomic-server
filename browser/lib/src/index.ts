@@ -298,11 +298,16 @@ export {
   readSchema,
   schemaValue,
   createApp,
+  createAppShell,
   describeApp,
+  reissueAppKey,
+  setAppTables,
   updateApp,
   type AppDescription,
   type CreateAppOptions,
   type CreatedApp,
+  type CreatedAppShell,
+  type ReissuedAppKey,
 } from './plugin-app.js';
 export {
   catalogAppProperties,
@@ -321,6 +326,12 @@ export {
   type CatalogApp,
   type InstalledCatalogApp,
 } from './catalog-app.js';
+export {
+  deviceReleaseSource,
+  deviceViewClasses,
+  removeDeviceRelease,
+  requireActive,
+} from './device-package.js';
 export {
   catalogPackageProperties,
   fetchCatalogPackage,

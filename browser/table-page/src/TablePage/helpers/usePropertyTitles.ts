@@ -32,6 +32,7 @@ export function usePropertyTitles(properties: Property[]): Map<string, string> {
               | string
               | undefined,
             shortname,
+            subject,
           ),
         ]),
       ),

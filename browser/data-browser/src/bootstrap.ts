@@ -12,6 +12,8 @@ import forksDefaults from '@repo-lib-defaults/forks.json';
 import i18nDefaults from '@repo-lib-defaults/i18n.json';
 import formsDefaults from '@repo-lib-defaults/forms.json';
 import pluginsDefaults from '@repo-lib-defaults/plugins.json';
+import tasksDefaults from '@repo-lib-defaults/tasks.json';
+import vocabulariesDefaults from '@repo-lib-defaults/vocabularies.json';
 
 /**
  * A bundled entry that holds no content of its own — no class, and no
@@ -48,8 +50,11 @@ function originOf(subject: string): string | undefined {
  * `resource.set()` datatype validation fetch the property from the real
  * atomicdata.dev — which doesn't host it — stalling every write to it for up
  * to 10s (the `getResource` not-ready timeout).
+ *
+ * Returns the subjects in the bundle, whatever else the store holds.
  */
-export function bootstrap(store: Store): void {
+export function bootstrap(store: Store): string[] {
+  const bundled: string[] = [];
   const parser = new JSONADParser();
   const ownOrigin = originOf(store.getServerUrl());
 
@@ -58,6 +63,11 @@ export function bootstrap(store: Store): void {
 
     for (const r of resources) {
       r.loading = false;
+      bundled.push(r.subject);
+
+      // The page can bring its own resource along (`Store.parseMetaTags`), and
+      // the server's copy is newer than the one in the bundle.
+      if (store.resources.get(r.subject)?.isReady()) continue;
 
       // Some bundled entries are pure anchors: they exist only to hold the
       // parent chain of the definitions shipped alongside them, and carry
@@ -108,10 +118,14 @@ export function bootstrap(store: Store): void {
     addBootstrapped(aiDefaults);
     addBootstrapped(meetingDefaults);
     addBootstrapped(forksDefaults);
+    addBootstrapped(tasksDefaults);
+    addBootstrapped(vocabulariesDefaults);
     addBootstrapped(i18nDefaults);
     addBootstrapped(formsDefaults);
     addBootstrapped(pluginsDefaults);
   } catch (e) {
     console.error('Failed to bootstrap store:', e);
   }
+
+  return bundled;
 }

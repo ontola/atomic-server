@@ -8,9 +8,10 @@ import {
   waitForSynced,
 } from './test-utils';
 
-/** Creates an Issue Tracker table (Board + All issues views, no timestamps). */
+/** Creates an Issue Tracker table on its board (it has no timestamps). */
 async function createIssueTracker(page: Page, name: string) {
   await createTableFromDialog(page, { template: /Issue Tracker/, name });
+  await page.getByRole('tab', { name: 'Board' }).click();
   await expect(page.getByTestId('kanban-board')).toBeVisible();
 }
 

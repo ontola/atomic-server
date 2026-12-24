@@ -98,8 +98,6 @@ interface AsyncAIChatInputProps {
   disabled?: boolean;
   disableSubmit?: boolean;
   large?: boolean;
-  /** Keep text until the caller confirms a successful response. */
-  clearOnSubmit?: boolean;
   onMentionUpdate: (mentions: MentionItem[]) => void;
   onChange: (markdown: string) => void;
   onSubmit: () => void;
@@ -121,7 +119,6 @@ const AsyncAIChatInput: React.FC<
   disabled = false,
   disableSubmit = false,
   large = false,
-  clearOnSubmit = true,
   onMentionUpdate,
   onChange,
   onSubmit,
@@ -146,8 +143,6 @@ const AsyncAIChatInput: React.FC<
   const prefilled = useRef<string | undefined>(undefined);
   const markdownRef = useRef(markdown);
   const onSubmitRef = useRef(onSubmit);
-  const clearOnSubmitRef = useRef(clearOnSubmit);
-  clearOnSubmitRef.current = clearOnSubmit;
   const onCompactRef = useRef(onCompact);
   const disableSubmitRef = useRef(disableSubmit);
   const onEditModelRef = useRef(onEditModel);
@@ -186,10 +181,8 @@ const AsyncAIChatInput: React.FC<
                 // The content has to be read from a ref because this callback is not updated often leading to stale content.
                 onSubmitRef.current();
 
-                if (clearOnSubmitRef.current) {
-                  setMarkdown('');
-                  this.editor.commands.clearContent();
-                }
+                setMarkdown('');
+                this.editor.commands.clearContent();
 
                 return true;
               },
@@ -342,10 +335,8 @@ const AsyncAIChatInput: React.FC<
             onClick={() => {
               onSubmit();
 
-              if (clearOnSubmit) {
-                setMarkdown('');
-                editor?.commands.clearContent();
-              }
+              setMarkdown('');
+              editor?.commands.clearContent();
             }}
             title='Send'
             variant={IconButtonVariant.Fill}

@@ -50,7 +50,10 @@ import { useSettings } from '@helpers/AppSettings';
 import { useNavigateWithTransition } from '@hooks/useNavigateWithTransition';
 import { useAddToOntology } from '@hooks/useAddToOntology';
 import { constructOpenURL } from '../../helpers/navigation';
-import { buildTableFromSpec } from '@tomic/table-page/TablePage/createTableFromSpec';
+import {
+  buildTableFromSpec,
+  optionName,
+} from '@tomic/table-page/TablePage/createTableFromSpec';
 import { csvToTable, isCsvFile, tableNameFromFilename } from './csvImport';
 import { readFileResourceText } from './readFileText';
 import {
@@ -66,7 +69,10 @@ import {
   readTableColumns,
   resolveView,
 } from '@tomic/table-page/TablePage/tableOps';
-import { TABLE_TEMPLATES } from '@tomic/table-page/TablePage/tableTemplates';
+import {
+  tableTemplate,
+  tableTemplates,
+} from '@tomic/table-page/TablePage/tableTemplates';
 import { useDocumentEditAgent } from './documentEditAgent';
 import type { AIModelIdentifier } from './types';
 import {
@@ -177,6 +183,20 @@ const columnSchema = z.object({
     .describe(
       "For 'select' columns only: the allowed tag options, e.g. ['Todo','Doing','Done'].",
     ),
+  multiple: z
+    .boolean()
+    .optional()
+    .describe(
+      "For 'select' columns only: true when one row can have several options (labels, topics). By default a row has one (a status, a category).",
+    ),
+  min: z
+    .number()
+    .optional()
+    .describe("For 'number' and 'decimal' columns: the lowest value allowed."),
+  max: z
+    .number()
+    .optional()
+    .describe("For 'number' and 'decimal' columns: the highest value allowed."),
   targetClass: z
     .string()
     .optional()
@@ -699,15 +719,16 @@ export function useAtomicMCPTools({
           'List the ready-made table templates. This is the FIRST thing to try when someone asks for a screen backed by their data — an issue tracker, a CRM, project tasks, expenses, a reading list and a dozen others already exist, complete with their kanban and calendar views, computed columns and totals. Start from one when it fits and adapt it with add_table_columns and configure_view, rather than deriving the same schema from scratch or, worse, writing it by hand as an app.',
         inputSchema: z.object({}),
         execute: async () => {
-          return TABLE_TEMPLATES.filter(template => template.spec).map(
-            template => ({
+          return tableTemplates()
+            .filter(template => template.spec)
+            .map(template => ({
               id: template.id,
               title: template.title,
               description: template.description,
               rowName: template.rowName,
               columns: (template.spec?.columns ?? []).map(column =>
                 column.options
-                  ? `${column.name} (${column.type}: ${column.options.join(', ')})`
+                  ? `${column.name} (${column.type}: ${column.options.map(optionName).join(', ')})`
                   : `${column.name} (${column.type})`,
               ),
               // What each view already does, so a template that answers the
@@ -730,8 +751,7 @@ export function useAtomicMCPTools({
                   ? `${view.name} (${view.kind}) — ${extras.join(', ')}`
                   : `${view.name} (${view.kind})`;
               }),
-            }),
-          );
+            }));
         },
         strict: true,
       }),
@@ -916,14 +936,11 @@ NEVER omit spans of pre-existing text without using the \`<unchanged-text>\` ele
         }),
         execute: async ({ template: templateId, name, parent, rows }) => {
           try {
-            const template = TABLE_TEMPLATES.find(
-              candidate => candidate.id === templateId && candidate.spec,
-            );
+            const template = tableTemplate(templateId);
 
             if (!template?.spec) {
-              return `Error creating table from template: Error: Unknown template "${templateId}". Available: ${TABLE_TEMPLATES.filter(
-                candidate => candidate.spec,
-              )
+              return `Error creating table from template: Error: Unknown template "${templateId}". Available: ${tableTemplates()
+                .filter(candidate => candidate.spec)
                 .map(candidate => candidate.id)
                 .join(', ')}`;
             }
@@ -934,7 +951,7 @@ NEVER omit spans of pre-existing text without using the \`<unchanged-text>\` ele
                 ...template.spec,
                 name,
                 rowName: template.rowName,
-                rows: rows ?? template.spec.rows,
+                rows,
               },
               {
                 parent: parent ? expandSubject(parent) : drive,

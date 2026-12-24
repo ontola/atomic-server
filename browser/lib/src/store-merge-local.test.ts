@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { Store } from './store.js';
 import { Resource } from './resource.js';
 import { enableLoro } from './loro-loader.js';
+import { commits } from './ontologies/commits.js';
 import { core } from './ontologies/core.js';
 import type { ClientDbWorker } from './client-db.js';
 
@@ -141,6 +142,29 @@ describe('Store.mergeFromLocalDatabase', () => {
       return doc;
     };
 
+    it.each([undefined, 'atomic:commit:new'])(
+      'uses only the replacement commit stamp (%s)',
+      async stamp => {
+        const { store, note, stored, worker } = await setUp();
+        note.setLastCommitValue('atomic:commit:deleted');
+        vi.mocked(worker.getResourceWithSnapshot).mockResolvedValue({
+          jsonAd: JSON.stringify({
+            '@id': SUBJECT,
+            [commits.properties.lastCommit]: stamp,
+          }),
+          snapshot: stored,
+        });
+
+        await store.mergeFromLocalDatabase([SUBJECT], [], [SUBJECT]);
+
+        expect(note.getLastCommitForChain()).toBe(stamp);
+        expect(note.get(commits.properties.lastCommit)).toBe(stamp);
+        const row = note.toClientDbRow();
+        if (row?.kind !== 'loro') throw new Error('expected a Loro row');
+        expect(row.lastCommit).toBe(stamp);
+      },
+    );
+
     it('would leak the deleted content if merged', async () => {
       const { store, stored } = await setUp();
 
@@ -272,6 +296,26 @@ describe('a write that replaces the stored document', () => {
 
     return row;
   };
+
+  it('keeps the replacement when export fails before submission', async () => {
+    await enableLoro();
+    const resource = new Resource(SUBJECT);
+    resource.setStore(new Store());
+    await resource.set(core.properties.name, 'Original', false);
+    resource.importLoroUpdate(await independent('Replacement'), true);
+    const doc = resource.getLoroDoc()!;
+    const fail = vi.spyOn(doc, 'export').mockImplementationOnce(() => {
+      throw new Error('export interrupted');
+    });
+
+    try {
+      expect(() => loroRow(resource)).toThrow();
+    } finally {
+      fail.mockRestore();
+    }
+
+    expect(loroRow(resource).replace).toBe(true);
+  });
 
   it('is asked for once, after the open copy was swapped for another document', async () => {
     await enableLoro();

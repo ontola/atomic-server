@@ -42,13 +42,14 @@ export async function postProcess(context: PostProcessContext) {
 
   if (!ontology || ontology.error || !website || website.error) {
     const error = ontology?.error ?? website?.error;
+    const missing = `\nThe '${baseTemplate.name}' template does not exist in drive '${drive}'. To add it, open that drive in AtomicServer and go to ${new URL(`/app/new?template=${baseTemplate.name}`, serverUrl)}`;
 
-    if (error && isAtomicError(error)) {
+    if (!error) {
+      console.error(missing);
+    } else if (isAtomicError(error)) {
       switch (error.type) {
         case ErrorType.NotFound:
-          console.error(
-            `\nThe '${baseTemplate.name}' template does not exist in drive '${drive}'. To get the template go to the Create Resource page and select the ${baseTemplate.name} template.`,
-          );
+          console.error(missing);
           break;
         case ErrorType.Unauthorized:
           console.error(
@@ -64,7 +65,7 @@ export async function postProcess(context: PostProcessContext) {
           console.error('\nAn error occurred while fetching the template.');
       }
     } else {
-      console.error(error?.message ?? 'Template resources could not be found.');
+      console.error(error.message);
     }
 
     process.exit(1);

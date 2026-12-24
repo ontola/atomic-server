@@ -4,10 +4,14 @@ import {
   useStore,
   Collection,
   commits,
+  getEffectiveConstraint,
 } from '@tomic/react';
 import { useCallback } from 'react';
+import toast from 'react-hot-toast';
+import { plural } from '@tomic/resource-ui/helpers/plural';
 import { CellPasteData } from '@tomic/resource-ui/chunks/TableEditor/index';
 import { resolvePasteValue } from '../dataTypeMaps.js';
+import { rangeProblem } from '../useColumnConstraint.js';
 import { resolveSelectPaste } from './resolveSelectPaste.js';
 import { withRowDefaults } from '../rowDefaults.js';
 import type { TableColumn } from '../useTableColumns.js';
@@ -34,6 +38,7 @@ export function useHandlePaste(
 
       const resourceMemos = new Map<number, Resource>();
       let shouldInvalidate = false;
+      let outsideRange = 0;
 
       for (const cell of pasteData) {
         // One cell that cannot be written must not abort the rest of the paste.
@@ -63,11 +68,12 @@ export function useHandlePaste(
                 }),
               });
 
-              // Before any cell is written: a cell that fails must not make the
-              // next cell of this row create a second row.
-              resourceMemos.set(cell.index[0], row);
               historyItemBatch.push(createResourceCreatedHistoryItem(row));
             }
+
+            // Before any cell is written: a cell that fails or is left out must
+            // not make the next cell of this row create a second row.
+            resourceMemos.set(cell.index[0], row);
           }
 
           const { property, languageTag } = cell.index[1];
@@ -107,6 +113,20 @@ export function useHandlePaste(
             // `set` throws for undefined: clear an empty cell, leave alone
             // text this column's type cannot read.
             if (paste.action === 'set') {
+              const problem = rangeProblem(
+                getEffectiveConstraint(
+                  store,
+                  [tableClass.subject],
+                  property.subject,
+                ),
+                paste.value,
+              );
+
+              if (problem) {
+                outsideRange++;
+                continue;
+              }
+
               await row.set(property.subject, paste.value);
             } else if (paste.action === 'clear') {
               row.remove(property.subject);
@@ -114,10 +134,18 @@ export function useHandlePaste(
           }
 
           await row.save({ localFirst: true });
-          resourceMemos.set(cell.index[0], row);
         } catch (e) {
           console.warn('[paste] Could not paste into cell', cell.index, e);
         }
+      }
+
+      if (outsideRange > 0) {
+        toast.error(
+          plural(outsideRange, [
+            '# value is outside the range of its column and was left out.',
+            '# values are outside the range of their column and were left out.',
+          ]),
+        );
       }
 
       addHistoryItemBatchToStack(historyItemBatch);
@@ -126,6 +154,6 @@ export function useHandlePaste(
         invalidateCollection();
       }
     },
-    [collection, invalidateCollection, store, contentLanguage],
+    [collection, invalidateCollection, store, contentLanguage, tableClass],
   );
 }

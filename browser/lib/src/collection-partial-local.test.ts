@@ -83,6 +83,31 @@ describe('a non-empty local result for a drive this client never synced', () => 
     expect(collection.totalMembers).toBe(1);
   });
 
+  it('never asks about an unhosted drive, and keeps its own totals', async () => {
+    const { store, requests } = setup();
+    store.registerUnhostedDrive(ROOM);
+    const collection = await messagesIn(store, ROOM);
+
+    expect(requests).toEqual([]);
+    expect(collection.totalMembers).toBe(1);
+  });
+
+  it('keeps the totals over no rows of an unhosted drive', async () => {
+    const { store, requests } = setup();
+    const aggregates = [{ function: 'count', value: 0, count: 0 }];
+    store.getClientDb()!.query = vi.fn(async () => ({
+      subjects: [],
+      count: 0,
+      aggregates,
+    }));
+    store.registerUnhostedDrive(ROOM);
+    const collection = await messagesIn(store, ROOM);
+
+    expect(requests).toEqual([]);
+    expect(collection.totalMembers).toBe(0);
+    expect(collection.aggregates).toEqual(aggregates);
+  });
+
   it('asks again after the connection dropped and came back', async () => {
     const { store, requests } = setup();
     await messagesIn(store, HOST_DRIVE);

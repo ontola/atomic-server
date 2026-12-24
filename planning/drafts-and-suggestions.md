@@ -35,8 +35,8 @@ an existing resource. They are now distinct:
 
 ## 1. Visibility is location
 
-Rights in `hierarchy.rs` are additive, and the `drive` fast path consults only
-the `drive` propval — everything else resolves by walking parents. So a drive
+Rights in `hierarchy.rs` are additive and resolve by walking parents (the
+`drive` propval only stands in for a parent that is missing). So a drive
 that is **not** blanket-public can contain:
 
 - a **public folder** carrying `read: [PUBLIC_AGENT]`, whose children inherit

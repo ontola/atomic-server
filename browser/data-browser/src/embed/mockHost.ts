@@ -1,4 +1,5 @@
 import {
+  core,
   dataBrowser,
   decodeB64,
   enableLoro,
@@ -30,8 +31,7 @@ export const MEMORY_HOST_PREFIX = 'atomic-embed-memory:';
 /** The memory host's agent key pair (base64url), made once per tab. */
 const MEMORY_HOST_KEY = 'atomic-embed-memory-agent';
 
-/** The tab's own agent: the memory host signs the page's commits with it, so
- *  the editor is writable (a DID agent may edit DID resources). */
+/** The tab's own agent, used to sign commits on its demo documents. */
 async function memoryAgent(
   storage: Storage,
 ): Promise<{ publicKey: string; privateKey: string }> {
@@ -236,7 +236,19 @@ export function createMockHost(storage?: Storage): NativeChannel & {
     return r ? JSON.stringify({ ...r, '@id': id }) : null;
   };
 
-  const keys = storage ? memoryAgent(storage) : undefined;
+  // The host page seeds its own local documents without an ACL. Grant the
+  // tab's agent explicitly instead of assuming every Atomic ID is writable.
+  const keys = storage
+    ? memoryAgent(storage).then(pair => {
+        for (const resource of resources.values()) {
+          resource[core.properties.write] ??= [
+            `did:ad:agent:${pair.publicKey}`,
+          ];
+        }
+
+        return pair;
+      })
+    : undefined;
 
   const signWith = async (data: Uint8Array) => {
     const pair = await keys!;
@@ -357,6 +369,8 @@ export function createMockHost(storage?: Storage): NativeChannel & {
       const m = methods[method];
 
       if (!m) throw new Error(`mock host: no ${method}`);
+
+      if (keys) await keys;
 
       return m(args);
     },

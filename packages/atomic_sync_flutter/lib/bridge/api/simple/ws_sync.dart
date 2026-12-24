@@ -6,7 +6,7 @@
 import '../../frb_generated.dart';
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 
-// These functions are ignored because they are not marked as `pub`: `before_sign_in`, `catch_up_drive`, `catch_up`, `check`, `clear_denied`, `clear`, `client`, `close`, `connect`, `connection`, `deliver`, `denied_lock`, `deny`, `drain_outbox`, `drain`, `drive_belongs_to_origin`, `ensure_drive_materialized`, `fetch_resource_state`, `follow_and_catch_up`, `follow_drive`, `forward_presence`, `host_of`, `is_access_denied`, `is_denied_anywhere`, `is_drive_denied`, `is_open`, `key`, `open`, `origin`, `post_commit`, `run`, `set_origin`, `subscribe`
+// These functions are ignored because they are not marked as `pub`: `before_sign_in`, `catch_up_drive`, `catch_up`, `check`, `clear_denied`, `clear`, `client`, `close`, `connect`, `connection`, `deliver`, `denied_lock`, `deny`, `drain_outbox`, `drain`, `drive_belongs_to_origin`, `ensure_drive_materialized`, `fetch_hit`, `fetch_resource_state`, `follow_and_catch_up`, `follow_drive`, `forward_presence`, `host_of`, `is_access_denied`, `is_denied_anywhere`, `is_drive_denied`, `is_open`, `key`, `open`, `origin`, `post_commit`, `run`, `search`, `set_origin`, `subscribe`
 // These types are ignored because they are neither used by any `pub` functions nor (for structs and enums) marked `#[frb(unignore)]`: `Connection`, `DeniedDrives`, `Link`, `Live`, `SyncSession`
 // These functions are ignored (category: IgnoreBecauseExplicitAttribute): `drain_outbox`
 // These functions are ignored (category: IgnoreBecauseOwnerTyShouldIgnore): `default`, `default`, `default`, `default`

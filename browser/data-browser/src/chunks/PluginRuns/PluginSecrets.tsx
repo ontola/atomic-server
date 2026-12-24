@@ -2,12 +2,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { styled } from 'styled-components';
 import toast from 'react-hot-toast';
 import { FaCheck, FaKey, FaTrash } from 'react-icons/fa6';
-import {
-  errorMessageFromResponse,
-  signRequest,
-  useStore,
-  type DeclaredSecret,
-} from '@tomic/react';
+import { useStore, type DeclaredSecret } from '@tomic/react';
 import { Button } from '@tomic/ui/components/Button';
 import { Column, Row } from '@tomic/ui/components/Row';
 import {
@@ -15,6 +10,9 @@ import {
   InputWrapper,
 } from '@tomic/ui/components/forms/InputStyles';
 import { BasicSelect } from '@tomic/ui/components/forms/BasicSelect';
+import { pluginUrl, requestPlugin } from './pluginRequest';
+
+const request = requestPlugin<SecretsView>;
 
 /**
  * The credentials a plugin asked for.
@@ -67,15 +65,13 @@ export function PluginSecrets({
   const [stored, setStored] = useState<SecretInfo[]>();
 
   const endpoint = `${store.getServerUrl()}/plugin-secret`;
-  const params = `drive=${encodeURIComponent(drive)}&plugin=${encodeURIComponent(plugin)}`;
+  const url = pluginUrl(endpoint, drive, plugin);
 
   const load = useCallback(async () => {
-    const result = await request(store, `${endpoint}?${params}`, {
-      method: 'GET',
-    });
+    const result = await request(store, url);
 
-    setStored(result.ok ? (result.body as SecretsView).secrets : []);
-  }, [store, endpoint, params]);
+    setStored(result.ok ? result.body.secrets : []);
+  }, [store, url]);
 
   useEffect(() => {
     void load();
@@ -102,7 +98,7 @@ export function PluginSecrets({
         return false;
       }
 
-      setStored((result.body as SecretsView).secrets);
+      setStored(result.body.secrets);
 
       return true;
     },
@@ -113,7 +109,7 @@ export function PluginSecrets({
     async (name: string) => {
       const result = await request(
         store,
-        `${endpoint}?${params}&name=${encodeURIComponent(name)}`,
+        `${url}&name=${encodeURIComponent(name)}`,
         { method: 'DELETE' },
       );
 
@@ -123,9 +119,9 @@ export function PluginSecrets({
         return;
       }
 
-      setStored((result.body as SecretsView).secrets);
+      setStored(result.body.secrets);
     },
-    [store, endpoint, params],
+    [store, url],
   );
 
   const byName = new Map((stored ?? []).map(s => [s.name, s]));
@@ -406,50 +402,6 @@ function describeUse(secret: SecretInfo): string {
   return `used ${secret.useCount} time${secret.useCount === 1 ? '' : 's'}, last ${new Date(
     secret.lastUsedAt!,
   ).toLocaleDateString()}`;
-}
-
-type RequestResult = { ok: true; body: unknown } | { ok: false; error: string };
-
-/**
- * A signed request, shaped as a result rather than an exception: the React
- * Compiler cannot compile try/catch inside a component and every caller is one.
- */
-async function request(
-  store: ReturnType<typeof useStore>,
-  url: string,
-  init: RequestInit,
-): Promise<RequestResult> {
-  const agent = store.getAgent();
-
-  if (!agent) return { ok: false, error: 'Not signed in' };
-
-  try {
-    // A request with a body is signed over its method and exact body, so a
-    // captured header cannot be replayed with another body.
-    const headers = await signRequest(
-      url,
-      agent,
-      {},
-      typeof init.body === 'string'
-        ? { method: init.method ?? 'POST', body: init.body }
-        : undefined,
-    );
-    const response = await fetch(url, {
-      ...init,
-      headers: { ...headers, 'Content-Type': 'application/json' },
-    });
-
-    if (!response.ok) {
-      return {
-        ok: false,
-        error: errorMessageFromResponse(await response.text(), response.status),
-      };
-    }
-
-    return { ok: true, body: await response.json() };
-  } catch (e) {
-    return { ok: false, error: (e as Error).message };
-  }
 }
 
 const SectionTitle = styled.h2`

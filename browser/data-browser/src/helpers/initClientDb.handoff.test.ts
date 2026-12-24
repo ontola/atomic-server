@@ -77,7 +77,7 @@ it('attaches the existing worker to a replacement store during app reload', asyn
   });
   const { initClientDb } = await import('./initClientDb');
   const first = makeStore();
-  initClientDb(first as unknown as Store);
+  initClientDb(first as unknown as Store, { bundledSubjects: [] });
   await vi.waitFor(() => expect(state.workers).toHaveLength(1));
   const worker = state.workers[0];
   expect(first.setClientDb).toHaveBeenLastCalledWith(worker);
@@ -85,7 +85,7 @@ it('attaches the existing worker to a replacement store during app reload', asyn
   // App.tsx can be re-evaluated while its database helper stays loaded.
   // Reads must have a worker immediately, even before its seed finishes.
   const replacement = makeStore();
-  initClientDb(replacement as unknown as Store);
+  initClientDb(replacement as unknown as Store, { bundledSubjects: [] });
   await vi.waitFor(() =>
     expect(replacement.setClientDb).toHaveBeenCalledWith(worker),
   );
@@ -120,7 +120,7 @@ it('an anonymous worker finishing initialization cannot reattach after sign-in',
     notifyError: vi.fn(),
   };
   const { initClientDb } = await import('./initClientDb');
-  initClientDb(store as unknown as Store);
+  initClientDb(store as unknown as Store, { bundledSubjects: [] });
   await vi.waitFor(() => expect(state.workers).toHaveLength(1));
   const anonymous = state.workers[0];
   expect(attached).toBe(anonymous);
@@ -161,7 +161,10 @@ it('dev-drive setup can defer the anonymous worker and initialize only its fresh
     notifyError: vi.fn(),
   };
   const { initClientDb } = await import('./initClientDb');
-  initClientDb(store as unknown as Store, { deferAnonymous: true });
+  initClientDb(store as unknown as Store, {
+    bundledSubjects: [],
+    deferAnonymous: true,
+  });
   await Promise.resolve();
   expect(store.expectClientDb).toHaveBeenCalled();
   expect(state.workers).toHaveLength(0);
@@ -195,7 +198,7 @@ it('a follower tab does not wait for the leader to finish its seed before switch
     notifyError: vi.fn(),
   };
   const { initClientDb } = await import('./initClientDb');
-  initClientDb(store as unknown as Store);
+  initClientDb(store as unknown as Store, { bundledSubjects: [] });
   await vi.waitFor(() => expect(state.workers).toHaveLength(1));
   // Another tab leads this database and is busy seeding it, so this tab's
   // seed and flush calls queue behind that work in the leader's worker.

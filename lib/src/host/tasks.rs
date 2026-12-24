@@ -248,10 +248,10 @@ async fn assigned_subjects(store: &Db, agent: &str) -> AtomicResult<Vec<String>>
 /// The open tasks of `agent` across every drive on this device, in the web's
 /// order: by due date (none last), then the oldest first. A repeating task is
 /// due on its chosen day or at period end, and has no status until checked. Each is
-/// `{subject, title, class_name, class_url, status, due, created_at, open,
-/// drive, drive_name, parent_name, emoji?, icon_file?, image_url?}`:
+/// `{subject, title, class_name, class_url, status, due, progress, created_at,
+/// open, drive, drive_name, parent_name, emoji?, icon_file?, image_url?}`:
 /// `status` the tag's subject ("" without one), `due` `YYYY-MM-DD` ("" without
-/// one), `open` what a tap shows (a message opens its chat or the resource it
+/// one), `progress` how far a routine of several check-ins is (`1/2`, else ""), `open` what a tap shows (a message opens its chat or the resource it
 /// comments on), `parent_name` the name of its parent when that is not the
 /// drive (the table of a row). Done ones are left out, as on the web.
 pub async fn my_tasks(store: &Db, agent: &str, clock: Clock) -> AtomicResult<Vec<Json>> {
@@ -263,8 +263,10 @@ pub async fn my_tasks(store: &Db, agent: &str, clock: Clock) -> AtomicResult<Vec
             continue;
         };
         // The index can lag a change that unassigned it.
+        let progress = routines::progress(&resource, agent, clock);
         if !is_assigned_to(&resource, agent)
-            || routines::progress(&resource, agent, clock)
+            || progress
+                .as_ref()
                 .map_or_else(|| is_done(&resource, clock), |p| p.hidden())
         {
             continue;
@@ -334,6 +336,7 @@ pub async fn my_tasks(store: &Db, agent: &str, clock: Clock) -> AtomicResult<Vec
                 "class_url": super::rows::first_class(&resource),
                 "status": status,
                 "due": due,
+                "progress": progress.map(|p| p.label()).unwrap_or_default(),
                 "created_at": created_at,
                 "open": open,
                 "drive": drive,
@@ -527,6 +530,7 @@ mod tests {
             let list = my_tasks(&d.store, &me, at(day(2027, 1, 4) * DAY))
                 .await
                 .unwrap();
+            assert_eq!(list[0]["progress"], "");
             assert_eq!(
                 list[0]["due"],
                 if status.is_none() {
@@ -589,7 +593,9 @@ mod tests {
         )
         .unwrap();
         d.node.save_locally(&mut r).await.unwrap();
-        assert_eq!(my_tasks(&d.store, &agent, today).await.unwrap().len(), 1);
+        let list = my_tasks(&d.store, &agent, today).await.unwrap();
+        assert_eq!(list.len(), 1);
+        assert_eq!(list[0]["progress"], "1/2");
         assert!(set_done(&d.node, &NoPush, &subject, true, today)
             .await
             .unwrap());
@@ -655,7 +661,9 @@ mod tests {
         .unwrap();
         d.node.save_locally(&mut r).await.unwrap();
         assert!(my_tasks(&d.store, other, today).await.unwrap().is_empty());
-        assert_eq!(my_tasks(&d.store, &agent, today).await.unwrap().len(), 1);
+        let list = my_tasks(&d.store, &agent, today).await.unwrap();
+        assert_eq!(list.len(), 1);
+        assert_eq!(list[0]["progress"], "0.25/1 L");
         assert!(set_done(&d.node, &NoPush, &subject, true, today)
             .await
             .unwrap());
