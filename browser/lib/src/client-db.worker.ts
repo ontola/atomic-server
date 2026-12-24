@@ -124,6 +124,13 @@ export interface VaultPullPlan {
   anchor?: string | null;
 }
 
+/** The lane this database writes in one vault; see `lib/src/vault/lane.rs`. */
+export interface VaultLane {
+  lane: string;
+  /** The last segment of it that is recorded as stored, 0 for a new lane. */
+  segment: number;
+}
+
 /** What `init` is asked to open, and with what. */
 export interface ClientDbInitRequest {
   wasmUrl: string;
@@ -280,6 +287,10 @@ export interface ClientDbRpc {
       driveSubject?: string;
     },
     VaultImportSummary,
+  ];
+  vaultLane: [
+    { drivePseudonym: string; laneHeads: Record<string, number> },
+    VaultLane,
   ];
   vaultPullPlan: [
     {
@@ -586,6 +597,7 @@ const handlers: Handlers = {
 
     return summary;
   },
+  vaultLane: m => db!.vaultLane(m.drivePseudonym, m.laneHeads),
   vaultPullPlan: m =>
     db!.vaultPullPlan(
       m.drivePseudonym,

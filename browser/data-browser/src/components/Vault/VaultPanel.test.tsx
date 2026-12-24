@@ -286,27 +286,17 @@ it('shows the usual summary without a problem', () => {
   expect(screen.getByTestId('vault-summary')).toBeTruthy();
 });
 
-it('merges the current backup on a native node without requesting a rollback snapshot', async () => {
-  const vault = vaultWith(1000);
-  const network = vi
-    .fn()
-    .mockRejectedValue(new Error('Unexpected snapshot request'));
-  vi.stubGlobal('fetch', network);
-
-  try {
-    render(
-      <ThemeProvider theme={theme}>
-        <DropdownContainer>
-          <VaultPanel vault={vault} mergeOnly />
-        </DropdownContainer>
-      </ThemeProvider>,
-    );
-    choose('vault-restore', 'Get changes from the backup');
-    await waitFor(() => expect(vault.restore).toHaveBeenCalledWith(undefined));
-    expect(network).not.toHaveBeenCalled();
-  } finally {
-    vi.unstubAllGlobals();
-  }
+it('offers no earlier version where the drive cannot be rolled back', () => {
+  render(
+    <ThemeProvider theme={theme}>
+      <DropdownContainer>
+        <VaultPanel vault={vaultWith(1000)} canRollBack={false} />
+      </DropdownContainer>
+    </ThemeProvider>,
+  );
+  fireEvent.click(screen.getByTestId('vault-more-options'));
+  expect(screen.getByTestId('menu-item-vault-download')).toBeTruthy();
+  expect(screen.queryByTestId('menu-item-vault-restore')).toBeNull();
 });
 
 it.each([true, false])(

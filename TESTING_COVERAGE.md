@@ -2219,6 +2219,26 @@ and hashes to the same id. Gap
 Installation that names its Release by id only cannot show its view until the
 Release is fetched again, and nothing tests that refetch.
 
+### Cloud Vault lanes of copied installs
+
+An install writes a lane of its own (`planning/encrypted-vault-format.md`).
+
+- Rust, `lib/src/vault/lane_tests.rs`, with real databases and a vault that
+  deletes what a checkpoint covers: the loss when two copies share a lane; a
+  copied install, both writing orders; a segment number a copy took first; an
+  old copy put back; a cleared database; an upload that was not recorded; the
+  upgrade of an existing install (objects and bytes read, sent and kept) and of
+  a vault that had lost edits; an updated copy next to one that is not; an
+  emptied vault.
+- Vitest, `vaultLane.test.ts`, through the real `vault.ts` with a small control
+  plane and database: a copied install, both orders; the same segment number at
+  the same time; a restore into a cleared database; a full account, which still
+  pulls and keeps its lane. `vaultPull.test.ts` has two tabs on one database.
+- `wasm/tests/vault.rs` crosses the binding
+  (`a_database_keeps_its_lane_until_somebody_else_writes_it`).
+- Not covered: two copies that upload the same number to one reservation at the
+  same moment, a real profile copy in a browser, and the Tauri command itself.
+
 ### Cloud Vault as a sync method (pull)
 
 A device that already holds a drive pulls what other devices backed up before
@@ -2398,9 +2418,16 @@ it backs up itself (`planning/encrypted-vault-format.md`, "Pull").
   `useVaultBackup` (manual restore, restore from a file) is not rendered in a
   test.
 
+- The desktop app: `desktop/src/vault_pull.rs` pulls between two stores (plan,
+  import, own edit kept and exported, deletion, a second round without the
+  checkpoint); `lib/tests/concurrent_commit_and_peer_apply.rs` races local
+  commits against imports; `server/src/commit_monitor.rs` checks what an import
+  announces to open windows; `browser/lib` `store-merge-local.test.ts` covers
+  the open copies; `vaultAutoBackup.test.ts` the automatic search for files.
+
 Gaps: no test drives a real pull end to end (two browser contexts against the
 control plane; `vault-backup-restore.spec.ts` is skipped without one); the
-desktop node has no pull; file bytes are not pulled; a second tab does not show
+desktop app's pull is tested per layer only; a second tab does not show
 a pull until it reloads the resource.
 
 `nodeVault.test.ts` checks that sealed file chunks keep their bytes across native IPC. The desktop blob cache test checks that another file opening cannot change the bytes returned for a requested hash.

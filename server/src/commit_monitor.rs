@@ -1779,6 +1779,99 @@ mod tests {
         receive(&mut waiting).await;
     }
 
+    /// The desktop app pulls Cloud Vault changes straight into the node's
+    /// store. Open windows hear about them here.
+    #[tokio::test]
+    async fn a_vault_import_reaches_open_windows() {
+        use atomic_lib::vault::{
+            dek::DriveVaultKey,
+            store::MemoryVaultStore,
+            sync::{
+                commit_lane_state, drive_prefix, export_vault_segment, import_vault_batch,
+                CheckpointPolicy,
+            },
+        };
+        use std::collections::BTreeMap;
+
+        let other = Db::init_temp("monitor_vault_other").await.unwrap();
+        let (_agent, drive) = other.setup("Alice").await.unwrap();
+        let mut folders = Vec::new();
+        for name in ["kept", "doomed"] {
+            let folder = other
+                .create_resource(atomic_lib::urls::FOLDER, &drive, name, None)
+                .await
+                .unwrap();
+            folders.push(folder);
+        }
+        let (kept, doomed) = (&folders[0], &folders[1]);
+        let vault = MemoryVaultStore::new();
+        let key = DriveVaultKey::from_bytes([7; 32], 1);
+        let lane = "a".repeat(64);
+        let drive_subject = atomic_lib::Subject::from_raw(&drive, None);
+        let back_up = async |segment: u32, checkpoint_exists: bool| {
+            export_vault_segment(
+                &other,
+                &drive_subject,
+                &key,
+                &vault,
+                "drive",
+                &lane,
+                segment,
+                1,
+                checkpoint_exists,
+                &BTreeMap::new(),
+                CheckpointPolicy::default(),
+            )
+            .await
+            .unwrap()
+            .unwrap();
+            commit_lane_state(&other, "drive", &lane, segment).unwrap();
+        };
+
+        let node = Db::init_temp("monitor_vault_node").await.unwrap();
+        let import = async || {
+            import_vault_batch(
+                &node,
+                &key,
+                &vault,
+                &drive_prefix("drive"),
+                Some(("drive", "b")),
+            )
+            .await
+            .unwrap();
+        };
+        back_up(1, false).await;
+        import().await;
+
+        let (tx, mut forwarded) = tokio::sync::mpsc::unbounded_channel();
+        tokio::spawn(forward_external_changes(
+            node.clone(),
+            node.subscribe_events(),
+            move |msg| {
+                let _ = tx.send((msg.subject, msg.loro_snapshot.is_some(), msg.destroyed));
+            },
+        ));
+
+        peer_renames(&other, kept, "Renamed elsewhere").await;
+        other
+            .remove_resource(&doomed.as_str().into())
+            .await
+            .unwrap();
+        back_up(1, true).await;
+        import().await;
+
+        let pure = |s: &str| atomic_lib::Subject::from_raw(s, None).pure_id();
+        let mut waiting = HashSet::from([(pure(kept), true, false), (pure(doomed), false, true)]);
+        while !waiting.is_empty() {
+            let (subject, snapshot, destroyed) =
+                tokio::time::timeout(std::time::Duration::from_secs(10), forwarded.recv())
+                    .await
+                    .expect("the import was not announced")
+                    .expect("the listener ended");
+            waiting.remove(&(pure(&subject), snapshot, destroyed));
+        }
+    }
+
     /// An edit of a document's body changes no property. The monitor must
     /// still see it, or the vector index keeps the old text (or none).
     #[tokio::test]

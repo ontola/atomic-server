@@ -2,6 +2,7 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import {
   backupDrive,
   restoreDrive,
+  restoreDriveBlobs,
   type VaultBlobDb,
   type VaultBlobPlan,
   type VaultCapableDb,
@@ -19,6 +20,12 @@ import {
 
 const PSEUDONYM = 'testpseudonym';
 const DEVICE = '03'.repeat(32);
+
+/** A database that writes `DEVICE` and has seen all the vault reports of it. */
+const vaultLane: VaultCapableDb['vaultLane'] = (_drive, lanes) => ({
+  lane: DEVICE,
+  segment: lanes[DEVICE] ?? 0,
+});
 const HASH_A = 'aa'.repeat(32);
 const HASH_B = 'bb'.repeat(32);
 const CHUNK = 4;
@@ -63,6 +70,8 @@ function fakeDb(
       objectsUnreadable: 0,
     })),
     vaultCommitSegment: vi.fn(),
+    vaultLane,
+    vaultPullPlan: vi.fn(),
     vaultFileHashes: vi.fn(async () => referenced),
     vaultBlobPresent: vi.fn(async (hash: string) => local.has(hash)),
     vaultBlobOpen: vi.fn(
@@ -178,6 +187,7 @@ function portal(overrides: Partial<Portal> = {}): Portal {
       const json = (value: unknown) =>
         ({ ok: true, status: 200, json: async () => value }) as Response;
 
+      if (url.endsWith('/state')) return json({ lanes: {} });
       if (url.endsWith('/objects')) return json(state.objects);
 
       if (url.endsWith('/upload-urls')) {
@@ -506,6 +516,8 @@ describe('backing up file bytes', () => {
       vaultExport: vi.fn(async () => null),
       vaultImport: vi.fn(),
       vaultCommitSegment: vi.fn(),
+      vaultLane,
+      vaultPullPlan: vi.fn(),
     };
     const p = portal();
 
@@ -528,7 +540,6 @@ describe('restoring file bytes', () => {
   const restoreArgs = {
     driveSubject: 'did:ad:drive',
     drivePseudonym: PSEUDONYM,
-    devicePubkey: DEVICE,
     driveKey: new Uint8Array(32).fill(7),
   };
 
@@ -613,6 +624,36 @@ describe('restoring file bytes', () => {
     expect(p.calls.some(c => c.url.includes(idOf(HASH_A)))).toBe(false);
   });
 
+  it('lists nothing when no file is missing, and downloads no file it already knows', async () => {
+    stubStorage();
+    const db = fakeDb({ [HASH_A]: new Uint8Array(4) });
+    const p = portal({
+      objects: [...objects(HASH_A, 1), ...objects(HASH_B, 1)],
+      downloads: { [key(idOf(HASH_B), 0)]: new Uint8Array(4).fill(3) },
+    });
+    const args = {
+      db,
+      driveSubject: restoreArgs.driveSubject,
+      drivePseudonym: PSEUDONYM,
+      driveKey: restoreArgs.driveKey,
+      keyEpoch: 1,
+    };
+
+    await restoreDriveBlobs(args);
+    expect(p.calls).toHaveLength(0);
+
+    // This device uploaded A, so it knows A's id.
+    await backupDrive({ db, ...PASS });
+    p.calls.length = 0;
+    db.vaultFileHashes.mockResolvedValue([HASH_A, HASH_B]);
+
+    expect(await restoreDriveBlobs(args)).toMatchObject({
+      restored: 1,
+      present: 1,
+    });
+    expect(p.calls.some(c => c.url.includes(idOf(HASH_A)))).toBe(false);
+  });
+
   it('does not restore files from a backup file source', async () => {
     const db = fakeDb({}, [HASH_A]);
     const p = portal();
@@ -626,7 +667,9 @@ describe('restoring file bytes', () => {
     });
 
     expect(outcome.blobs).toBeUndefined();
-    expect(p.calls).toHaveLength(0);
+    expect(p.calls.map(c => c.url)).toEqual([
+      expect.stringMatching(/\/state$/),
+    ]);
   });
 });
 

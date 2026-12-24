@@ -2399,3 +2399,40 @@ async fn resource_on(device: &Device, subject: &str) -> crate::Resource {
         .await
         .unwrap()
 }
+
+/// The node pushes an import to its open windows from the store's change
+/// events, so each changed resource is announced once, and an object read
+/// again is not announced.
+#[tokio::test]
+async fn an_import_announces_each_changed_resource_once() {
+    let vault = MemoryVaultStore::new();
+    let (a, b, _c, drive, notes) = three_devices("vault_md_announce", &vault).await;
+    b.rename(&notes[0], "b's name").await;
+    let segment = b.backup(&drive, &vault).await.unwrap().object_key;
+
+    let mut events = a.db.subscribe_events();
+    for _ in 0..2 {
+        import_vault_objects(
+            &a.db,
+            &key(),
+            &vault,
+            std::slice::from_ref(&segment),
+            Some((PSEUDONYM, &a.lane)),
+        )
+        .await
+        .unwrap();
+    }
+
+    let mut announced = Vec::new();
+    while let Ok(event) = events.try_recv() {
+        match event {
+            crate::DbEvent::Changed { subject, .. } => announced.push(subject.pure_id()),
+            other => panic!("unexpected {other:?}"),
+        }
+    }
+    assert_eq!(
+        announced,
+        [Subject::from_raw(&notes[0], None).pure_id()],
+        "one event for the first read, none for the second"
+    );
+}

@@ -53,6 +53,7 @@ import type {
   VaultBlobRestoreResult,
   VaultExportResult,
   VaultImportSummary,
+  VaultLane,
   VaultPullPlan,
   WorkerRequest,
   WorkerResponse,
@@ -1677,6 +1678,20 @@ export class ClientDbWorker {
       objects,
       driveSubject,
     });
+  }
+
+  /**
+   * The lane to pull, export and import under. `laneHeads` is the control
+   * plane's `{lane: newest segment}` map. The database keeps the lane and
+   * takes a new one when somebody else wrote it, such as a copy of this
+   * profile on another computer. Ask before every pass, with heads read after
+   * the last import.
+   */
+  vaultLane(
+    drivePseudonym: string,
+    laneHeads: Record<string, number>,
+  ): Promise<VaultLane> {
+    return this.call('vaultLane', { drivePseudonym, laneHeads });
   }
 
   /**
