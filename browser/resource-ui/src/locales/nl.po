@@ -6313,8 +6313,7 @@ msgstr "{0} intrekken"
 msgid "Store"
 msgstr "Opslaan"
 
-#: ../data-browser/src/chunks/PluginRuns/PluginSchedule.tsx
-#: ../data-browser/src/chunks/PluginRuns/PluginSecrets.tsx
+#: ../data-browser/src/chunks/PluginRuns/pluginRequest.ts
 #: ../data-browser/src/components/Cloud/SyncProviderAccount.tsx
 msgid "Not signed in"
 msgstr "Niet ingelogd"
@@ -17845,3 +17844,24 @@ msgstr "Herstel controleren"
 msgid "Could not prepare your personal drive."
 msgstr "Kan je persoonlijke schijf niet klaarzetten."
 
+#: ../data-browser/src/chunks/AppPage/OpenAppGate.tsx
+msgid "Open app"
+msgstr "App openen"
+
+#. 0: title
+#: ../data-browser/src/chunks/AppPage/OpenAppGate.tsx
+msgid "Open “{0}”?"
+msgstr "“{0}” openen?"
+
+#: ../data-browser/src/views/Canvas/history-helpers.ts
+msgid "QuotaExceededError"
+msgstr "QuotaExceededError"
+
+#. 0: driveName
+#: ../data-browser/src/chunks/AppPage/OpenAppGate.tsx
+msgid "From the drive “{0}”"
+msgstr "Uit de schijf “{0}”"
+
+#: ../data-browser/src/chunks/AppPage/OpenAppGate.tsx
+msgid "Someone else may have made this app. Once open, it can read everything you can read, also in your other drives. Only open it if you trust who made it."
+msgstr "Misschien heeft iemand anders deze app gemaakt. Als je hem opent, kan hij alles lezen wat jij kunt lezen, ook in je andere schijven. Open hem alleen als je de maker vertrouwt."

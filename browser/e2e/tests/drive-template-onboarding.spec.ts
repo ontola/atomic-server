@@ -135,7 +135,8 @@ test('a starter fills the empty drive it is chosen in, with checklists', async (
 });
 
 // The guest keeps their own drive open. The app has to be read, signed and run
-// for the drive it lives in, or its frame says it does not belong there.
+// for the drive it lives in, or its frame says it does not belong there. It is
+// someone else's app, so it opens after a click, once.
 test('an app opened from a link works while another drive is open, read-only', async ({
   page,
   browser,
@@ -164,6 +165,10 @@ test('an app opened from a link works while another drive is open, read-only', a
     expect(guestDrive).not.toBe(ownerDrive);
 
     await guest.goto(link);
+    const open = guest.getByRole('button', { name: 'Open app', exact: true });
+    await expect(open).toBeVisible({ timeout: 60000 });
+    await expect(guest.locator('iframe[title="App"]')).toHaveCount(0);
+    await open.click();
     const app = guest.frameLocator('iframe[title="App"]');
     await expect(app.getByText('4 cards to review')).toBeVisible({
       timeout: 60000,
@@ -179,6 +184,12 @@ test('an app opened from a link works while another drive is open, read-only', a
       'You can only view this, not change it.',
     );
     await expect(app.getByText('4 cards to review')).toBeVisible();
+
+    await guest.reload();
+    await expect(app.getByText('4 cards to review')).toBeVisible({
+      timeout: 60000,
+    });
+    await expect(open).toHaveCount(0);
   } finally {
     await context.close();
   }

@@ -3092,8 +3092,9 @@ extractor skipped or a word left in English. The other languages are only checke
 `pnpm check:translations`. Of the starters' apps only Flashcards is opened in a browser
 (`drive-template-onboarding.spec.ts`), in a hosted drive and in one without a server.
 That spec also opens it from a link as a second person who has another drive open and may
-only read: the cards load and an answer is refused. `AppPage.test.tsx` (data-browser)
-covers how the app's drive is found (parents, stale stamp, unreadable or missing parents,
+only read: they click once to open it, the cards load and an answer is refused.
+`OpenAppGate.test.tsx` (data-browser) covers when an app starts at once and when it asks,
+`AppPage.test.tsx` how the app's drive is found (parents, stale stamp, unreadable or missing parents,
 a loop) and `TableResource.session.test.tsx` the same for an app tab on a table. Not
 covered: an app whose drive is on another server than the open one.
 `sharedVocabulary.test.ts` checks the limits a template puts on its row class (one
