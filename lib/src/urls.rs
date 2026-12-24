@@ -325,6 +325,15 @@ pub const STANDARDS: &str = "https://atomicdata.dev/properties/standards";
 pub const EVIDENCE: &str = "https://atomicdata.dev/properties/evidence";
 pub const SUPPORT_TIER: &str = "https://atomicdata.dev/properties/supportTier";
 // ... for ExternalApp (an app that uses a drive)
+/// A publication feed: its entries' records, numbered, for consumers that
+/// synchronise by cursor. Served at `/sync-feed/{id}`.
+pub const FEED: &str = "https://atomicdata.dev/classes/Feed";
+/// One published item of a [`FEED`], holding its current record.
+pub const FEED_ENTRY: &str = "https://atomicdata.dev/classes/FeedEntry";
+/// A feed entry's current record (JSON).
+pub const FEED_RECORD: &str = "https://atomicdata.dev/properties/feedRecord";
+/// JSON a feed adds to its service document (who publishes, licence, ...).
+pub const FEED_DESCRIPTION: &str = "https://atomicdata.dev/properties/feedDescription";
 pub const EXTERNAL_APP: &str = "https://atomicdata.dev/classes/ExternalApp";
 pub const HOMEPAGE: &str = "https://atomicdata.dev/properties/homepage";
 pub const OPEN_URL_TEMPLATE: &str = "https://atomicdata.dev/properties/openUrlTemplate";

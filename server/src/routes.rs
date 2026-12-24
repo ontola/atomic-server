@@ -398,6 +398,18 @@ pub fn config_routes(app: &mut actix_web::web::ServiceConfig) {
             .to(handlers::form::form_page),
     )
     .service(web::resource("/ws").to(handlers::web_sockets::web_socket_handler))
+    .service(
+        web::resource("/sync-feed/{id}/feed")
+            .route(web::get().to(handlers::sync_feed::handle_feed)),
+    )
+    .service(
+        web::resource("/sync-feed/{id}/snapshot")
+            .route(web::get().to(handlers::sync_feed::handle_snapshot)),
+    )
+    .service(
+        web::resource("/sync-feed/{id}")
+            .route(web::get().to(handlers::sync_feed::handle_service_document)),
+    )
     .service(web::resource("/genesis").route(web::get().to(handlers::genesis::handle_genesis)))
     .service(web::resource("/drive-usage").to(handlers::drive_usage::handle_drive_usage))
     .service(

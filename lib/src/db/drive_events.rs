@@ -169,6 +169,8 @@ fn consumer_key(kind: &str, drive: &str, consumer: &str) -> Vec<u8> {
 pub(crate) struct PendingEvent {
     drive: String,
     event: DriveEvent,
+    /// The row a feed entry adds to its feed's log, in the same batch.
+    pub(crate) feed: Option<super::feed_log::FeedChange>,
 }
 
 impl PendingEvent {
@@ -201,7 +203,9 @@ impl PendingEvent {
         // nothing to find, and walking parents here would only read.
         let installation = classes.iter().any(|c| c == crate::urls::INSTALLATION);
         let shared = is_newly_shared_drive(resource, &classes, &props);
-        if !installation && !shared && !store.any_drive_events() {
+        // A feed entry always gets its row, whether or not the drive has apps.
+        let feed = super::feed_log::FeedChange::of(resource, destroyed);
+        if !installation && !shared && feed.is_none() && !store.any_drive_events() {
             return None;
         }
         let parent = resource
@@ -218,7 +222,7 @@ impl PendingEvent {
                 None => store.event_ancestors(parent.as_deref()).await?.pop()?,
             },
         };
-        if installation || shared {
+        if installation || shared || feed.is_some() {
             store.enable_drive_events(&drive).ok()?;
         } else if !store.drive_events_enabled(&drive) {
             return None;
@@ -238,6 +242,7 @@ impl PendingEvent {
                 versions: None,
                 resource_nodes: false,
             },
+            feed,
         })
     }
 
@@ -368,7 +373,9 @@ impl Db {
         last: &mut std::collections::HashMap<String, u64>,
         transaction: &mut Transaction,
     ) -> AtomicResult<()> {
-        let PendingEvent { drive, mut event } = pending;
+        let PendingEvent {
+            drive, mut event, ..
+        } = pending;
         let seq = match last.get(&drive) {
             Some(seq) => *seq,
             None => self.last_event_seq(&drive),

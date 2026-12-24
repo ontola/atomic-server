@@ -18,6 +18,7 @@ mod compressed_kv;
 pub mod drive_events;
 pub(crate) mod encoding;
 pub mod encrypted_backend;
+pub mod feed_log;
 mod index_keys;
 pub mod kv_store;
 #[cfg(feature = "db-sled")]
@@ -4454,7 +4455,10 @@ impl Db {
             .drive_event_seq
             .lock()
             .map_err(|_| "drive event lock poisoned")?;
-        for event in events {
+        for mut event in events {
+            if let Some(change) = event.feed.take() {
+                self.queue_feed_change(change, &mut sequence, transaction)?;
+            }
             self.queue_drive_event(event, &mut sequence, transaction)?;
         }
         if durable {
