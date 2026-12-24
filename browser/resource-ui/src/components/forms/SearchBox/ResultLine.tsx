@@ -6,11 +6,13 @@ import {
   useString,
   type Resource,
 } from '@tomic/react';
-import React, { useEffect, useRef, type JSX } from 'react';
+import React, { useContext, useEffect, useRef, type JSX } from 'react';
 import { styled, css } from 'styled-components';
 import { dataTypeIconMap } from '../../../helpers/iconMap.js';
 import { termLabel } from '../../../helpers/termLabel.js';
+import { OptionOverridesContext } from '../../Tag/optionOverrides.js';
 import { ResourceGlyph } from '../../ResourceGlyph.js';
+import { useTaskDetails } from '../../../hooks/useTaskDetails.js';
 import { FaAtom, FaGlobe } from 'react-icons/fa6';
 import { Row } from '@tomic/ui/components/Row';
 
@@ -65,13 +67,16 @@ export function ResourceResultLine({
   ...props
 }: ResourceResultLineProps): JSX.Element {
   const resource = useResource(subject);
-  const [description] = useString(resource, core.properties.description);
+  const { overrides } = useContext(OptionOverridesContext);
+  const [ownDescription] = useString(resource, core.properties.description);
+  const task = useTaskDetails([subject]).get(subject);
+  const description = task?.text || ownDescription;
 
   return (
     <ResultLine {...props}>
       <Row gap='1ch' center>
         <Icon resource={resource} />
-        <Name>{termLabel(subject, resource.title)}</Name>
+        <Name>{termLabel(subject, resource.title, overrides)}</Name>
         {origin && (
           <Origin data-testid='searchbox-result-origin' title={subject}>
             <FaGlobe aria-hidden />

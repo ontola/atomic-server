@@ -163,9 +163,10 @@ interface TableViewTabsProps {
  */
 export function TableViewTabs(props: TableViewTabsProps): JSX.Element {
   const { DriveApps: Apps, reportError } = useResourceUIHost();
+  const { tableSubject } = useContext(TablePageContext);
 
   return (
-    <Apps>
+    <Apps table={tableSubject}>
       {driveApps => (
         <TableViewTabsContent
           {...props}

@@ -1218,7 +1218,8 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
         _attachedText[a.subject] = text;
       }
       if (text.length > _maxItemChars) text = text.substring(0, _maxItemChars);
-      parts.add('${a.title} (${a.className})\n$text');
+      final kind = classLabel(a.className);
+      parts.add('${a.title}${kind.isEmpty ? '' : ' ($kind)'}\n$text');
     }
     if (parts.isEmpty) return null;
     final all = 'The user attached these resources as context:\n\n'
@@ -1404,7 +1405,7 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
   /// would run a second time (the web app's "Try again").
   void _retry() {
     final asked = _messages;
-    if (_sending || _ai == null) return;
+    if (_sending || _ai?.consent != true) return;
     final at = asked.lastIndexWhere((m) => m.role == 'user');
     if (at < 0) return;
     _answer(asked[at], asked, saveQuestion: false);
@@ -1413,7 +1414,7 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
   /// Drops the last answer and writes another to the question before it.
   void _regenerate() {
     final asked = _messages;
-    if (_sending || _ai == null || asked.isEmpty) return;
+    if (_sending || _ai?.consent != true || asked.isEmpty) return;
     final reply = asked.last;
     if (reply.role != 'assistant') return;
     final before = asked.sublist(0, asked.length - 1);
@@ -1485,7 +1486,11 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
   Future<void> _send() async {
     final text = _input.text.trim();
     final ai = _ai;
-    if ((text.isEmpty && _files.isEmpty) || ai == null || _transcribing) {
+    if ((text.isEmpty && _files.isEmpty) ||
+        ai == null ||
+        // A prompt handed to the chat waits in the field until they agree.
+        !ai.consent ||
+        _transcribing) {
       return;
     }
     // A recording for the account is dropped, not sent along.
@@ -1854,7 +1859,14 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
   void _noLongerNew() {
     if (!mounted) return;
     final route = ModalRoute.of(context);
-    if (route != null) ShellScope.maybeOf(context)?.setKind(route, null);
+    final shell = ShellScope.maybeOf(context);
+    if (route == null || shell == null) return;
+    shell.setKind(route, null);
+    final chat = _chat;
+    if (chat != null) {
+      shell.reopenAs(
+          route, ChatScreen(api: widget.api, subject: chat, title: _title));
+    }
   }
 
   String get _headerTitle => _title.isEmpty
@@ -2616,8 +2628,8 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
             mainAxisSize: MainAxisSize.min,
             children: [
               Text(
-                'Messages you send here are processed by your account '
-                "provider's AI, and use your account's credits.",
+                ai.consentText,
+                key: const Key('ai-consent-text'),
                 style: TextStyle(
                     color: c.textSecondary,
                     fontSize: ChatTextStyles.statusSize),

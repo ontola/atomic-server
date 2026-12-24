@@ -4,9 +4,38 @@ This changelog covers all five packages, as they are (for now) updated as a whol
 
 ## UNRELEASED
 
+- Making a new drive asks where to keep it: on this device, or on one of your servers. It starts with your last choice, not with the server of the drive you have open. With one possible place it is made at once, as before. Cloud Server is in the list where your account service sells it: the drive is made on this device and its Sync page opens, where you decide whether to turn it on. Nothing starts and nothing is paid before that. The Flutter app offers your servers too, and says so when a server does not take the drive.
+- `@tomic/lib`: `store.createDrive(name, { server })` makes a drive on that server while the store stays connected to another one. If the server does not accept it, `createDrive` throws and nothing is kept.
+
+- The search page and Cmd+K show a task's circle, open or done, with its project, progress, due date and who it is assigned to, instead of all its fields. A card no longer shows an identifier as the kind of a resource.
+- Dialogs fit on a phone: they stay above the on-screen keyboard and clear of the system bars, a long title is shown in full, and only the content scrolls. In the Flutter app this includes the Reassign dialog.
+- My tasks is more compact on a phone, also in the Flutter app: a task takes its title and one line with the project, progress and date, with the buttons to reassign and time it beside them. Check-ins without a count and linked edits are on the task's own page there.
+- My tasks opens on your last choice between This drive and All drives, also in the Flutter app. When this drive has no tasks for you, a button shows those of all drives.
+
+- The menu of someone else's comment has **Report comment**, where the app can send feedback: you see what is sent and it goes to the Atomic team only when you press Send. The actions of a message are always visible on a touch screen.
+
+- **Create key** makes a separate key for a script or service, such as a GitHub Action, with rights on one folder or drive: read only, read and add, or read and edit. Its secret is shown once. It is in the account settings, where "Connected apps" is now called **Apps and keys**, and in the share dialog. Revoke also takes away the right to add, and keeps going when a key has more than 500 items. A key or app leaves the list by itself once, for every place it was given, a server that holds the place confirms it. Otherwise it stays with the reason, and you can remove it from the list yourself.
+- `@tomic/lib`: `grantAgent` takes a level, `'read' | 'append' | 'write'`, instead of a boolean, and returns the targets the server does not know yet. `grantsTo` also reports `append`. `revokeAgent` removes `append` too, repeats until nothing is left, and has the servers confirm it. `known` takes places with their server, the server that holds such a place now is asked too, and the report names what is `unreachable` or `unlocated`, with `complete: false` when it could not be sure. `readServerSnapshot` takes an optional server. New: `publishKeyName`, `isGivenGrant`, `levelOfGrant`, `grantedPlaces`.
+
+- The menu of a column on a board now does everything you expect of a column: give it another name, color or emoji, move it left or right, add a column next to it, and delete it. Deleting a column keeps its cards: they move to “No status”. On boards with the shared statuses (Todo, Doing, Blocked, Done) a new name or color applies to that table only, in every view of it. Todo, Doing and Done cannot be deleted there, because completing and timing a task use them.
+- “New tasks start here by default” in that menu is a choice with a check mark, instead of “Stop starting new tasks here”.
+- Deleting an option of a select column asks first, says how many rows have it, and clears it from those rows. Before, they kept pointing at a deleted option.
+
+- Choosing a template on the New page makes the table at once, without a dialog. Rename it on its own page. The descriptions and the AI suggestions on that page are in the language of the app, no longer always in English.
+- The Household chores template opens on Routines, which is now its first tab.
+
+- Opening a link to an app, or to a table with an app tab, works while another drive is open. The app looked for its data in the open drive, so it could not find it.
+- An app from someone else's drive asks once before it opens.
+
+- Assigning is simpler, mostly on a phone. With up to six people to choose from the window lists them, without a search field, and **Invite someone else** takes an email address or Atomic ID.
+- Assign a task to someone by typing their email address. The app first says what they get access to: only this task, or the whole drive when no server hosts it. They are assigned once they accept, and until then the task shows that they are invited. With an atomic.place account the app mails the invite, otherwise you send the link yourself.
+- `@tomic/lib`: `taskSchema.properties.invited` lists the open invites of a task.
+
 - `@tomic/lib`: `queryLocalDb` asks the database that is attached now when the local database was replaced or detached while it was opening. It failed with a warning before, for instance right after creating a drive.
+- A table whose columns are still loading, or could not be loaded, says so and offers **Retry** instead of showing only row numbers. A column that arrives later appears by itself.
 - Repeating tasks can count from the last time they were done: choose **A week after the last time** (or a month, three months, a year) under Repeat. Water the plants on Sunday and the task is back next Sunday, not on Monday. A completed one shows when it returns, and its history the days between check-ins. Doing it early or late moves the next date, and you can log a time from before the task repeated. Existing tasks keep following the calendar. An older version of the app treats such a task as a calendar one.
-- `@tomic/lib`: `isResourceDone` takes `from: 'last'` for a task that repeats an interval after the last time, `routineProgress` and `currentRoutine` return `due`, and `dueAfter` and `routineEntries` are new.
+- A new task gets its date from the same menu as existing tasks, so it can repeat from the start, also a week after the last time. This goes for the form above the list, the + beside each group and new routines. Today, Tomorrow and Next week are still remembered; a specific date or a repeat is only for the task you are adding.
+- `@tomic/lib`: `isResourceDone` takes `from: 'last'` for a task that repeats an interval after the last time, `routineProgress` and `currentRoutine` return `due`, and `dueAfter` and `routineEntries` are new. `scheduleValues` gives the properties of a new task with a date or a repeat.
 
 - In browsers without Web Locks or OPFS, saves to a server wait briefly for the connection and stop if the account or destination changes.
 - When the tab managing local storage closes, the next tab keeps its database lock during a slow startup.
@@ -24,13 +53,18 @@ This changelog covers all five packages, as they are (for now) updated as a whol
 
 - Checkboxes look the same everywhere, also in the Flutter app and on the watch: round and green for completing a task, square and blue for everything else.
 
+- The Flutter app opens the Reassign dialog of a task over its own home. If the task could not be reassigned, the dialog's page stays until the reason has been shown.
+
 - The search page says so when matches may be missing, because very many items contain the words you put in quotes or left out, and suggests adding a word. `@tomic/react`: `useServerSearch` returns `incomplete`; `@tomic/lib`: `Store.search` has an `onIncomplete` callback.
 
+- Get started: the tasks to try are now a checklist in the "Start here" document, under "First steps" and "Discover more". Press one to open it; it is the same task as in My tasks and is checked off in both. New accounts no longer get a separate Tasks table, and My tasks no longer unfolds by itself. On a phone, Get started opens the menu first, with "Start here" at the top. Existing accounts keep their list.
+- The task of a checklist item or comment no longer shows below its document in the sidebar.
 - The tasks in Get started open what they are about in one click: Register with email opens the register dialog, Invite someone the Share dialog, and Make a table, Make a form and Send a message their own dialog or page. They used to point at a button to click next. Registering now comes before inviting.
 - Making a form no longer checks off "Make a table", and your name no longer disappears from the sidebar after a reload before you have an account.
 - "New message" says so when nobody else is in the drive, with a button to invite someone. The drive label "Local" is now "On this device", the New Table dialog and the step that asks your name have clearer labels, and the AI panel says to set up a model instead of naming an API key.
 - Sharing a drive that is not on a server shows one calm line about when invited people can open it, instead of a red warning.
 - "Get the desktop app" opens atomic.place/app, with a download button for your system, instead of the list of files on GitHub.
+- Accepting an invite works on a small phone: nothing falls off the screen any more. The step for your name and picture is headed "How others see you". A new account's secret is shown in the page instead of in a dialog, and says what to do with it: copy it and save it in your password manager. A button there asks your password manager to save it, and the sign-in field accepts the saved secret from it.
 
 - Signing an app in to your account no longer says "This account has no backup yet" when the account service refused to answer, for example after too many requests. It shows the real reason, and so does the sign-in screen.
 - The page that signs an app in to your account opens when another tab of the site is using the local database. It used to stop at "This browser could not open local storage".

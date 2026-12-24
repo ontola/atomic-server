@@ -4,6 +4,8 @@ import 'package:atomic_sync_ui/atomic_sync_ui.dart' as shared;
 import 'package:atomic_app/atomic/own_ai.dart';
 import 'package:atomic_app/screens/ai_settings_screen.dart';
 import 'package:atomic_app/theme.dart';
+import 'package:flutter/foundation.dart'
+    show debugDefaultTargetPlatformOverride;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -133,6 +135,36 @@ void main() {
     expect(find.byKey(const Key('engine-account')), findsOneWidget);
     expect(find.byKey(const Key('engine-device')), findsOneWidget);
     expect(find.byKey(const Key('voice-language-row')), findsOneWidget);
+  });
+
+  testWidgets('no Buy credits on iOS', (tester) async {
+    tall(tester);
+    debugDefaultTargetPlatformOverride = TargetPlatform.iOS;
+    try {
+      await tester.pumpWidget(_screen(portal: Uri.parse('https://p.example')));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('ai-buy-credits')), findsNothing);
+      expect(find.byKey(const Key('ai-model-row')), findsOneWidget);
+    } finally {
+      debugDefaultTargetPlatformOverride = null;
+    }
+  });
+
+  test('the own key asks before anything is sent, once', () async {
+    await OwnAi.setApiKey('sk-key');
+    await OwnAi.setEnabled(true);
+    final ai = (await OwnAi.hostedAi())!;
+    expect(ai.consent, isFalse);
+    expect(ai.consentText, contains('OpenRouter'));
+    await ai.enable();
+    expect(ai.consent, isTrue);
+    expect(ai.allModels, isTrue);
+    expect((await OwnAi.hostedAi())!.consent, isTrue);
+    // Without the key the agreement is gone too.
+    await OwnAi.setApiKey(null);
+    await OwnAi.setApiKey('sk-other');
+    await OwnAi.setEnabled(true);
+    expect((await OwnAi.hostedAi())!.consent, isFalse);
   });
 
   testWidgets('Buy credits only with a portal', (tester) async {

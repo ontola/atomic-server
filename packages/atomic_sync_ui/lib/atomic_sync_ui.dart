@@ -6,6 +6,7 @@ export 'src/server_info.dart';
 export 'src/server_url.dart';
 
 export 'src/account/client.dart';
+export 'src/account/delete_account_dialog.dart';
 export 'src/account/hosted_drive.dart';
 export 'src/account/identity_handback.dart';
 export 'src/account/link_dialog.dart';
@@ -26,7 +27,9 @@ export 'src/error_snack.dart';
 export 'src/perf.dart';
 
 export 'src/device_stats.dart';
+export 'src/drive_sync_status.dart' hide driveKey;
 export 'src/paired_device.dart';
+export 'src/remove_device_data.dart';
 export 'src/peer_details_sheet.dart';
 export 'src/sync_widgets.dart';
 export 'src/system_bars.dart';

@@ -49,6 +49,47 @@ project-management module.
   notification. A desktop node's default agent can also sign as a person.
   The My tasks smoke test checks a handoff between two accounts, from
   cancelling the picker through opening the notification and reading it.
+- **The Assign / Reassign window** (2026-12-24): up to six people to choose
+  from are simply listed, recent ones first, without a search field or
+  headings, and the first of them has focus so a phone does not open its
+  keyboard. More than six get the search field, with five suggestions. The
+  count leaves out who is assigned already and, for Reassign, yourself. "Invite
+  someone else" at the end opens a field in the same window for an email
+  address or Atomic ID (`Assign/InviteElsewhere.tsx`). With nobody to choose
+  from that field is there at once. The layout is picked once the drive and its
+  members' profiles have loaded or failed, because an app identity among them
+  is not listed (`pickerView`).
+- **Assign by email address** (2026-12-24): a whole address in that field, or
+  in the search field when there is one, leads to a step that says who, what
+  they can open and what not (`Assign/InviteByEmail.tsx`). Choosing the address
+  sends nothing. With an atomic.place session the app mails the invite,
+  otherwise it gives the link to send yourself. It never says whether an
+  address has an account. In the search field people are listed first, but Enter
+  on a whole address only picks someone whose name contains it: search is fuzzy
+  and a pick assigns at once.
+  - Access is as small as the drive allows (`useInviteTarget`): a server
+    drive shares only the task (write, one use, 30 days). A drive no server
+    hosts can only be shared whole, so the step warns about that. Your
+    personal drive is never offered as a whole. Comments and checklist items
+    are not offered either: share their page first. That includes the task
+    resource an assigned one already has (`about` the page, without a class),
+    since sharing only that assigns something whose page they cannot open.
+  - `task/v1/invited` (JSON: `{ id, by, at, expires?, contact?, replaces? }[]`)
+    marks an open invite. `id` is a hash of the token's signature, so anyone
+    who reads the task can neither join with it nor see who was invited. The
+    address is a Contact in the inviter's private drive, which only the
+    inviter's app opens. For a task in that same drive no address is stored,
+    because people the drive is shared with could read it, so the inviter also
+    sees just "Invited". The property is not copied with a task, not restored
+    from an old version and not merged from a fork.
+  - Someone who may read only the task cannot read its table, so completing
+    it sets `task/v1/status` and `completed-at` but cannot move it in a table
+    with its own status columns (`loadTaskWorkflow`).
+  - Accepting claims it in one edit (`claimTaskInvite`): the entry goes, the
+    person joins `assignees`, and for Reassign the inviter leaves. A server
+    invite reads its task fresh. A joined peer drive looks the task up in the
+    local database, also when it arrives after the join screen has closed
+    (`watchInvitedTasks`).
 - **Any resource is assignable** (2026-12-11): "Assign…", "Assign to me" and
   "Mark done" / "Reopen" are resource actions (context menu, Cmd+J), for any
   class you may write except conversations and properties. The picker is the
@@ -74,8 +115,14 @@ project-management module.
   or per person, and `repeat-on` does not apply. No new property: older clients
   ignore `from` and show a calendar task. Same rules in
   `browser/lib/src/task-routines.ts` and `lib/src/host/tasks/routines.rs`.
-  The Repeat column shows the interval only, and quick entry in a Routines view
-  makes calendar tasks.
+  The Repeat column shows the interval only.
+- **New task schedule** (2026-12-24): the new task form, the + beside a group
+  and the Routines form use the picker of existing tasks (`DraftSchedule` on
+  `TaskSchedule`). `scheduleValues` in `@tomic/lib` puts the date or the repeat
+  and its plan event in the first save. Today, Tomorrow and Next week are
+  remembered per agent; a specific date or a repeat is for one task. With
+  nothing chosen the table's own default applies, which the picker does not
+  show.
 - **"Assigned to me"**: the filter marker `did:ad:agent:me` (`ME_VALUE`; a bare
   `me` on `task/v1/assignees` from older views) on an Agent column is resolved to
   the viewer when the query is compiled (`splitFilters`), so a view is per
@@ -194,6 +241,14 @@ project-management module.
 - "This week" is Monday to Sunday.
 - The drive name in a My tasks row comes from the row's `drive` property
   (`driveOfSubject` per row looped).
+- An emailed assignment: an invite link cannot be revoked. Cancel only stops
+  it from assigning the task; the link gives access until it expires. Someone
+  who already had access is assigned without using up the one use. On a drive
+  no server hosts anyone with the link can join, the first one to open it gets
+  the task, and two who claim it while apart are both assigned. When its task
+  arrives more than 3 seconds after joining, the drive opens instead of the
+  task. The Contact stays in the inviter's drive after acceptance, as with the
+  Share dialog. The Assignees column of a table does not show open invites.
 - `docs-screenshots/setup.ts` still writes the legacy `assignee`.
 - `pnpm clean-translations` fails parsing
   `chunks/PluginRuns/syncablePlatform.test.ts` (also on `develop`); move it
@@ -215,7 +270,9 @@ project-management module.
   view with the task passed along, for the task bar; there is no native full
   list or due date label any more. Play without a Task time table opens the
   task's page, whose own Play makes the table.
-- [ ] Flutter: assignee picker.
+- [x] Flutter: reassigning from the home's task rows, with the web's
+  Reassign dialog on the transparent page of the resource menu
+  (`showResourceMenu(reassign: true)`, `EmbedMenu`). No native people picker.
 - [ ] My tasks for drives not yet stored on this device (#2472).
 
 ## Personal task timers
@@ -240,12 +297,16 @@ timers from other devices show time only. Pause, completion and switching
 stop the previous link before writing to the time log. A viewer needs
 access to both the task and the edited item to see a link in Task activity.
 
-New accounts use the Tasks board in the Welcome drive for practice. Its
-assigned rows are also the rows in My tasks. Automatic progress stops if the
-drive is shared. Existing accounts can opt into a personal practice board.
-The document lesson opens the original welcome document and completes on a
-local body edit. The timer and completion lessons open the board. Lessons
-about features such as sharing open a hint at the relevant control.
+New accounts practice in the Welcome drive's document, "Start here". Each
+practice task is an assigned checklist item of it, so it is in My tasks too,
+and pressing its words opens what it is about. The document has the local ID
+`atomic.welcome.tasks.v1`; in accounts from before that, a Tasks table in the
+Welcome drive has it, which keeps working. Automatic progress stops if the
+drive or document is shared. Existing accounts can opt into a personal practice
+board. The document lesson completes on a local edit of the text; checking an
+item is not one. The timer, completion and installation lessons are done in the
+task bar above the document (or board). On a phone, Get started opens the menu
+first.
 
 The Flutter app has the web page make the same tasks: with the Welcome drive
 (`embed/welcomeCall.ts`), or for an existing account on request

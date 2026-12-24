@@ -8,6 +8,7 @@ import {
   Request,
   Locator,
   TestInfo,
+  type WebSocketRoute,
   test,
 } from '@playwright/test';
 import {
@@ -263,6 +264,17 @@ export async function openTaskInput(main: Locator) {
   }
 
   return field;
+}
+
+/** Picks a date or repeat in the new task form, by the ids of its menu items. */
+export async function pickTaskSchedule(main: Locator, ...items: string[]) {
+  await main
+    .locator('form')
+    .getByRole('button', { name: /^(Due date|Repeat)/ })
+    .click();
+
+  for (const item of items)
+    await main.page().getByTestId(`menu-item-${item}`).click();
 }
 
 export const currentDriveTitle = (page: Page) =>
@@ -841,6 +853,14 @@ export async function devDrive(page: Page): Promise<string> {
  * Create a new drive, go to it, and set it as the current drive. Returns URL of
  * drive and its name
  */
+/** Confirms the place that the new drive dialog or page suggests. */
+export async function confirmNewDrivePlace(page: Page) {
+  await expect(page.getByLabel('Keep this drive on')).toBeVisible({
+    timeout: 30_000,
+  });
+  await page.getByRole('button', { name: 'Create', exact: true }).click();
+}
+
 export async function newDrive(page: Page) {
   // Create new drive to prevent polluting the main drive
   const driveTitle = `testdrive-${timestamp()}`;
@@ -851,8 +871,9 @@ export async function newDrive(page: Page) {
   const newDriveButton = page.getByTestId('menu-item-new-drive');
   await expect(newDriveButton).toBeVisible({ timeout: 10000 });
   await newDriveButton.click();
-  // Creating a drive is immediate: no dialog, and it is named 'My drive'.
+  // The dialog only asks where to keep it: the drive is named 'My drive'.
   // Rename it afterwards, as a user would.
+  await confirmNewDrivePlace(page);
 
   // Wait for the URL to change to did:ad: (newly created drive)
   await page.waitForURL(/(?:did(?:%3A|:)ad|atomic)(?:%3A|:)/, {
@@ -2625,9 +2646,35 @@ export async function inDialog(
   await expect(page.locator('dialog[open]')).toHaveCount(0);
 }
 
+/** On a 320 px wide phone, no text, field or button of the page is cut off. */
+async function expectNothingTooWide(page: Page) {
+  const viewport = page.viewportSize();
+  await page.setViewportSize({ width: 320, height: 640 });
+  await expect
+    .poll(() =>
+      page.evaluate(() =>
+        [
+          ...document.querySelectorAll(
+            ':is(h1, h2, h3, p, label, input, button, pre)',
+          ),
+        ]
+          .filter(element => {
+            const { left, right, width } = element.getBoundingClientRect();
+
+            return width > 0 && (left < 0 || right > window.innerWidth);
+          })
+          .map(element => element.outerHTML.slice(0, 120)),
+      ),
+    )
+    .toEqual([]);
+  if (viewport) await page.setViewportSize(viewport);
+}
+
 export async function acceptInvite(
   page: Page,
   name = `Test User ${timestamp()}`,
+  /** Also check that both steps fit a 320 px wide phone. */
+  options: { checkWidth?: boolean } = {},
 ) {
   // InvitePage CTA now reads "Create account and accept" (it generates a new
   // DID agent on the fly); the old "Accept as new user" button is gone. The
@@ -2656,36 +2703,29 @@ export async function acceptInvite(
   const fullName = page.getByLabel('Full name', { exact: true });
   await expect(fullName).toBeVisible({ timeout: 45000 });
   await fullName.fill(name);
+  if (options.checkWidth) await expectNothingTooWide(page);
   await page
     .getByRole('button', { name: 'Save and continue', exact: true })
     .click();
 
-  // Unlike most dialogs (one round trip), the click above kicks off TWO
-  // sequential server round trips before the dialog opens: InvitePage's
-  // handleNew() saves the new agent's genesis commit, then handleAccept()
-  // POSTs to accept the invite — see InvitePage.tsx. Give it a wider budget
-  // than the 20s default so it isn't tight under load, same rationale as
-  // plugin.spec.ts's install flow.
-  await inDialog(
-    page,
-    async dialog => {
-      await expect(
-        dialog.getByRole('heading', { name: 'This is your account' }),
-      ).toBeVisible();
-      await expect(dialog.getByLabel('Agent Name')).toHaveCount(0);
-      await expect(page.locator('html')).not.toHaveAttribute(
-        'data-duplicate-invite-acceptance',
-        'true',
-      );
-      await dialog.getByRole('button', { name: 'Copy to clipboard' }).click();
-      // The shared secret step carries its own confirm button, not a footer.
-      await dialog
-        .getByRole('button', { name: "Yes, I've stored it safely" })
-        .click();
-      await expect(dialog).toBeHidden({ timeout: 40000 });
-    },
-    40000,
+  // The click above saves the profile and POSTs to accept the invite, on top
+  // of the new agent's genesis commit — see InvitePage.tsx. Give the secret
+  // step a wider budget than the default so it isn't tight under load.
+  await expect(
+    page.getByRole('heading', { name: 'Save your secret' }),
+  ).toBeVisible({ timeout: 40000 });
+  await expect(page.getByLabel('Agent Name')).toHaveCount(0);
+  await expect(page.locator('html')).not.toHaveAttribute(
+    'data-duplicate-invite-acceptance',
+    'true',
   );
+  if (options.checkWidth) await expectNothingTooWide(page);
+  await page.getByRole('button', { name: 'Copy secret' }).click();
+  const saved = page.getByRole('button', {
+    name: "Yes, I've stored it safely",
+  });
+  await saved.click();
+  await expect(saved).toBeHidden({ timeout: 40000 });
 }
 
 /**
@@ -2737,6 +2777,71 @@ export async function proxyEmbeddedNode(target: Page | BrowserContext) {
         headers: { ...headers, 'x-forwarded-host': forwardedHost },
       });
       await route.fulfill({ response });
+    });
+  }
+}
+
+/**
+ * Lets these browsers find each other. Relays only discovery and SDP, in
+ * process: authentication, invite redemption, resource sync and persistence
+ * still travel over real WebRTC data channels.
+ */
+export async function signalInProcess(contexts: BrowserContext[]) {
+  const rooms = new Map<string, Map<string, WebSocketRoute>>();
+
+  for (const context of contexts) {
+    // The app has no built-in signalling service; this suite chooses one, and
+    // the route below answers it in-process.
+    // Only on real origins: about:blank refuses localStorage and would report
+    // a page error, which this suite fails on.
+    await context.addInitScript(() => {
+      if (
+        window !== window.top ||
+        !['http:', 'https:'].includes(window.location.protocol)
+      )
+        return;
+
+      localStorage.setItem(
+        'peer-signaling-url',
+        'wss://signalling.invalid/webrtc-signal',
+      );
+    });
+    await context.routeWebSocket('**/webrtc-signal', socket => {
+      let room: Map<string, WebSocketRoute> | undefined;
+      let peer: string | undefined;
+      socket.onMessage(raw => {
+        const message = JSON.parse(String(raw));
+
+        if (message.type === 'join') {
+          room = rooms.get(message.room) ?? new Map();
+          rooms.set(message.room, room);
+          peer = message.peer;
+          socket.send(
+            JSON.stringify({
+              type: 'joined',
+              peers: [...room.keys()],
+              iceServers: [],
+            }),
+          );
+          for (const other of room.values())
+            other.send(JSON.stringify({ type: 'peer', peer }));
+          room.set(peer!, socket);
+        } else if (room && peer && ['offer', 'answer'].includes(message.type)) {
+          room.get(message.to)?.send(
+            JSON.stringify({
+              type: message.type,
+              from: peer,
+              sdp: message.sdp,
+            }),
+          );
+        }
+      });
+      socket.onClose(() => {
+        if (!room || !peer) return;
+        room.delete(peer);
+        for (const other of room.values())
+          other.send(JSON.stringify({ type: 'left', peer }));
+      });
     });
   }
 }

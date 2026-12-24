@@ -16,8 +16,8 @@ pub(crate) static PEER_SEARCH: LazyLock<Arc<PeerSearch>> =
 /// minutes keeps this device in it without writing on every round.
 const ANNOUNCE_EVERY: Duration = Duration::from_secs(600);
 
-/// How often the background check for listed drives that are missing here
-/// runs; cheap (local reads) unless something is missing.
+/// How often the drives that were missing here are looked at again without a
+/// change; cheap (local reads) unless a retry is due.
 const MISSING_DRIVES_EVERY: Duration = Duration::from_secs(20);
 
 struct PkarrDirectory;
@@ -70,9 +70,7 @@ impl PeerDialer for IrohDialer {
         .map_err(|e| e.to_string())?;
         // What the peer brought may be the personal drive, listing drives
         // this device does not hold yet.
-        tokio::spawn(super::sync::follow_listed_drives_if_missing(
-            self.store.clone(),
-        ));
+        tokio::spawn(super::sync::private_drive_changed(self.store.clone()));
         Ok(())
     }
 
@@ -137,16 +135,44 @@ pub(crate) fn set_foreground(foreground: bool) {
 pub(crate) fn spawn(store: atomic_lib::Db, me: String) {
     // The bridge unit tests stand up real endpoints but must not talk to the
     // public pkarr relay in the background.
-    if cfg!(test) {
-        return;
+    if !cfg!(test) {
+        run_with(store, me, Arc::new(PkarrDirectory));
     }
+}
+
+/// Resolves when the private drive of the store's agent changed.
+async fn private_drive_change(
+    events: &mut tokio::sync::broadcast::Receiver<atomic_lib::DbEvent>,
+    store: &atomic_lib::Db,
+) {
+    use tokio::sync::broadcast::error::RecvError;
+    loop {
+        match events.recv().await {
+            Ok(atomic_lib::DbEvent::Changed { subject, .. }) => {
+                if store
+                    .private_drive_subject()
+                    .is_ok_and(|home| subject.pure_id() == home)
+                {
+                    return;
+                }
+            }
+            Ok(_) => {}
+            // A bulk import overflows the channel: it may have been among them.
+            Err(RecvError::Lagged(_)) => return,
+            Err(RecvError::Closed) => std::future::pending().await,
+        }
+    }
+}
+
+/// The background loops of [`spawn`], with the directory to look in.
+pub(crate) fn run_with(store: atomic_lib::Db, me: String, directory: Arc<dyn PeerDirectory>) {
     let drives_store = store.clone();
     let check_store = store.clone();
     let joined_store = store.clone();
     tokio::spawn(PEER_SEARCH.clone().run(
         me,
         move || search_drives(&drives_store),
-        Arc::new(PkarrDirectory),
+        directory,
         Arc::new(IrohDialer { store }),
         ANNOUNCE_EVERY,
     ));
@@ -156,13 +182,19 @@ pub(crate) fn spawn(store: atomic_lib::Db, me: String) {
     if WATCHING.swap(true, SeqCst) {
         return;
     }
-    // The personal drive can also arrive on a live peer stream, without a
-    // dial: look every so often whether it lists drives still missing here.
+    // The private drive also arrives, or changes, without a dial from here:
+    // over a live link, or because the other device found this one. The tick
+    // is only for the retries.
+    let mut events = check_store.subscribe_events();
     tokio::spawn(async move {
         loop {
-            tokio::time::sleep(MISSING_DRIVES_EVERY).await;
+            let _ = tokio::time::timeout(
+                MISSING_DRIVES_EVERY,
+                private_drive_change(&mut events, &check_store),
+            )
+            .await;
             if !PEER_SEARCH.is_paused() {
-                super::sync::follow_listed_drives_if_missing(check_store.clone()).await;
+                super::sync::private_drive_changed(check_store.clone()).await;
             }
         }
     });
@@ -173,9 +205,7 @@ pub(crate) fn spawn(store: atomic_lib::Db, me: String) {
             if now > count {
                 // A device came online: it may hold the drives missing here.
                 super::sync::look_for_missing_again();
-                tokio::spawn(super::sync::follow_listed_drives_if_missing(
-                    joined_store.clone(),
-                ));
+                tokio::spawn(super::sync::private_drive_changed(joined_store.clone()));
             }
             if now < count {
                 tracing::info!("[peer_search] live peers {count} → {now}, searching again");

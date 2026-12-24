@@ -5,6 +5,7 @@ import 'package:atomic_chat/atomic_chat.dart'
     show
         ActivityEntry,
         BackgroundState,
+        BlockedPerson,
         AssistantJson,
         ChatEntry,
         ChatMessage,
@@ -31,7 +32,7 @@ import 'package:atomic_sync_flutter/bridge/api/assistant.dart' as assistant;
 import 'package:atomic_sync_flutter/bridge/api/context.dart' as context;
 import 'package:atomic_sync_flutter/bridge/api/embed.dart' as embed;
 import 'package:atomic_sync_ui/atomic_sync_ui.dart'
-    show shouldAdoptHostedServer;
+    show DriveSyncState, DriveSyncStatus, shouldAdoptHostedServer;
 import 'account_store.dart';
 import 'session.dart';
 import '../screens/store_recovery_screen.dart' show StoreRecoveryNotice;
@@ -70,8 +71,7 @@ class AtomicClient {
 
   /// [allowCompaction] is false for a start somebody waits for, when a later
   /// open can do it: see `BackgroundSync.compactsTheStore`.
-  static Future<void> openDb(String path,
-      {bool allowCompaction = true}) async {
+  static Future<void> openDb(String path, {bool allowCompaction = true}) async {
     await ffi.openDb(path: path, allowCompaction: allowCompaction);
     dbPath = path;
   }
@@ -93,13 +93,36 @@ class AtomicClient {
       byKind: Map<String, int>.of(a.byKind),
       lastError: a.lastError,
       lastOkMs: a.lastOkMs?.toInt(),
-      directoryLookups:
-          peerSearchStatus()['directory_lookups_last_hour'] as int?,
+      drives: [
+        for (final d in a.drives)
+          DriveSyncStatus(
+            drive: d.drive,
+            state: DriveSyncState.byHostName(d.state),
+            otherSide: d.otherSide,
+            connected: d.connected,
+            received: d.received,
+            expected: d.expected,
+            lastOkMs: d.lastOkMs?.toInt(),
+            retrying: d.retrying,
+            connectToGet: d.connectToGet,
+          ),
+      ],
     );
   }
 
   /// Make every write so far durable (the app is going to the background).
   static Future<void> flushDb() => ffi.flushDb();
+
+  /// Whether this process has the store open: Android can run `main` again in
+  /// a process that is still alive.
+  static Future<bool> storeIsOpen() async {
+    try {
+      await ffi.flushDb();
+      return true;
+    } catch (_) {
+      return false;
+    }
+  }
 
   // ── 2. Agent ─────────────────────────────────────────────────────────────
 
@@ -119,6 +142,7 @@ class AtomicClient {
   static Future<String> loadAgent(String secret) =>
       ffi.loadAgent(secret: secret);
 
+  /// Stop signing as the agent, in this process.
   static Future<void> clearAgent() => ffi.clearAgent();
 
   static Future<AgentInfo?> getActiveAgent() => ffi.getActiveAgent();
@@ -246,6 +270,31 @@ class AtomicClient {
   static Future<bool> checkOffTask(String subject, String id, int at) =>
       assistant.checkOffTask(subject: subject, id: id, at: at);
 
+  /// Moves a due date that is still [from] to [to] ('' is no date).
+  static Future<bool> snoozeTask(String subject, String from, String to) =>
+      assistant.snoozeTask(subject: subject, from: from, to: to);
+
+  /// Adds a task said at [at] (ms) on the watch to the person's own drive,
+  /// once per [id]. Throws while that drive is not on this device.
+  static Future<bool> addTask(String text, String id, int at) =>
+      assistant.addTask(text: text, id: id, at: at);
+
+  /// Improves the task that [addTask] made of [text]; "" is no [due] date or
+  /// [repeat]. False when someone changed the task since.
+  static Future<bool> refineTask(String text, String id,
+          {required String title,
+          required String due,
+          required String repeat}) =>
+      assistant.refineTask(
+          text: text, id: id, title: title, due: due, repeat: repeat);
+
+  /// Skips the period of a repeating task that [at] (ms) is in, once per [id].
+  static Future<bool> skipTask(String subject, String id, int at) =>
+      assistant.skipTask(subject: subject, id: id, at: at);
+
+  static Future<bool> undoSkipTask(String subject, String id) =>
+      assistant.undoSkipTask(subject: subject, id: id);
+
   /// The newest interval of the person's Task time table; null without one.
   static Future<TaskTimer?> taskTimer() async =>
       AssistantJson.parseTaskTimer(await assistant.taskTimer());
@@ -293,6 +342,17 @@ class AtomicClient {
   /// synced like any edit); returns the message's subject.
   static Future<String> sendConversationMessage(String subject, String text) =>
       assistant.sendConversationMessage(subject: subject, text: text);
+
+  /// The people this person blocked, newest first.
+  static Future<List<BlockedPerson>> blockedPeople() async =>
+      AssistantJson.parseBlockedPeople(await assistant.listBlockedPeople());
+
+  /// Blocks [agent] for this person, on all their devices.
+  static Future<void> blockPerson(String agent) =>
+      assistant.blockPerson(agent: agent);
+
+  static Future<void> unblockPerson(String agent) =>
+      assistant.unblockPerson(agent: agent);
 
   /// The chat of a meeting or chat room, oldest first, from the local store.
   static Future<List<ChatRoomMessage>> readChatRoom(String subject) async =>

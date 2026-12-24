@@ -19,14 +19,16 @@ typedef ChatSummary = ({
 typedef ChatMessage = ({String id, String role, String text, int createdAt});
 
 /// One message of a conversation (a DM or group chat): who wrote it, and its
-/// text once opened (null when this device cannot decrypt it).
+/// text once opened (null when this device cannot decrypt it). `blocked`: by
+/// someone this person blocked, shown only when asked.
 typedef ConversationMessage = ({
   String id,
   String author,
   String authorName,
   bool mine,
   String? text,
-  int createdAt
+  int createdAt,
+  bool blocked
 });
 
 /// What a line of a meeting or chat room is: a message from someone, or a
@@ -46,7 +48,8 @@ typedef ChatRoomMessage = ({
   String text,
   int createdAt,
   String? about,
-  String aboutTitle
+  String aboutTitle,
+  bool blocked
 });
 
 /// A row of the Messages list: the conversation and the text of its newest
@@ -54,10 +57,27 @@ typedef ChatRoomMessage = ({
 /// is the time of that message in ms (0 when none).
 typedef ConversationRow = ({RecentResource resource, String lastMessage});
 
+/// What a list shows of a task: whether it is done (a routine: for this
+/// period), its open due day (`2026-12-24`), how far a routine is (`1/2`) and
+/// the names of its assignees; '' for what it has not.
+typedef TaskInfo = ({bool done, String due, String progress, String assignees});
+
+/// Someone this person blocked. `picture` is null when this device does not
+/// hold their profile.
+typedef BlockedPerson = ({
+  String subject,
+  String name,
+  int blockedAt,
+  ResourcePicture? picture
+});
+
 /// The picture a row shows for what it lists, besides its emoji: a File
 /// (`file`, whose bytes this device may hold) and/or a URL a server serves.
 /// `person` marks an agent's picture (round, with the initial of `name` as
-/// fallback); `group` a conversation with several others (no picture).
+/// fallback); `group` a conversation with several others (no picture). For a
+/// task, [task] is what its row shows (a circle instead of the picture, and
+/// its details); [parentName] is where it is ('' straight in the drive), also
+/// given for a resource whose class has no name on this device.
 class ResourcePicture {
   final String? file;
   final String? url;
@@ -65,6 +85,8 @@ class ResourcePicture {
   final String? emoji;
   final bool person;
   final bool group;
+  final TaskInfo? task;
+  final String parentName;
 
   const ResourcePicture(
       {this.file,
@@ -72,9 +94,11 @@ class ResourcePicture {
       this.name,
       this.emoji,
       this.person = false,
-      this.group = false});
+      this.group = false,
+      this.task,
+      this.parentName = ''});
 
-  /// Null when [e] (a row's JSON object) names no picture and is no person.
+  /// Null when [e] (a row's JSON object) says none of this.
   static ResourcePicture? fromJson(Object? e, {bool person = false}) {
     if (e is! Map) return null;
     String? s(String k) {
@@ -87,8 +111,22 @@ class ResourcePicture {
         url: s('image_url'),
         name: s('name'),
         emoji: s('emoji'),
-        person: person);
-    return p.file == null && p.url == null && !person ? null : p;
+        person: person,
+        task: _task(e['task']),
+        parentName: s('parent_name') ?? '');
+    return p.hasImage || person || p.task != null || p.parentName.isNotEmpty
+        ? p
+        : null;
+  }
+
+  static TaskInfo? _task(Object? e) {
+    if (e is! Map) return null;
+    return (
+      done: e['done'] == true,
+      due: e['due'] as String? ?? '',
+      progress: e['progress'] as String? ?? '',
+      assignees: (e['assignees'] as List? ?? const []).join(', '),
+    );
   }
 
   bool get hasImage => file != null || url != null;
@@ -101,10 +139,13 @@ class ResourcePicture {
       other.name == name &&
       other.emoji == emoji &&
       other.person == person &&
-      other.group == group;
+      other.group == group &&
+      other.task == task &&
+      other.parentName == parentName;
 
   @override
-  int get hashCode => Object.hash(file, url, name, emoji, person, group);
+  int get hashCode => Object.hash(
+      file, url, name, emoji, person, group, task, parentName);
 }
 
 typedef SearchHit = ({
@@ -151,6 +192,9 @@ typedef TaskItem = ({
   String status,
   String due,
   String progress,
+
+  /// Whether it repeats: there is no due date to move, only a period to skip.
+  bool repeat,
   int createdAt,
   String open,
   String drive,
@@ -401,6 +445,7 @@ abstract final class AssistantJson {
             mine: e['mine'] == true,
             text: e['text'] as String?,
             createdAt: (e['c'] as num?)?.toInt() ?? 0,
+            blocked: e['blocked'] == true,
           ),
       ];
 
@@ -416,6 +461,17 @@ abstract final class AssistantJson {
             createdAt: (e['c'] as num?)?.toInt() ?? 0,
             about: e['about'] as String?,
             aboutTitle: e['about_title'] as String? ?? '',
+            blocked: e['blocked'] == true,
+          ),
+      ];
+
+  static List<BlockedPerson> parseBlockedPeople(String json) => [
+        for (final e in jsonDecode(json) as List)
+          (
+            subject: e['subject'] as String,
+            name: e['name'] as String? ?? '',
+            blockedAt: (e['blocked_at'] as num?)?.toInt() ?? 0,
+            picture: ResourcePicture.fromJson(e['picture'], person: true),
           ),
       ];
 
@@ -456,6 +512,7 @@ abstract final class AssistantJson {
             status: e['status'] as String? ?? '',
             due: e['due'] as String? ?? '',
             progress: e['progress'] as String? ?? '',
+            repeat: e['repeat'] as bool? ?? false,
             createdAt: (e['created_at'] as num?)?.toInt() ?? 0,
             open: e['open'] as String? ?? '',
             drive: e['drive'] as String? ?? '',
@@ -577,7 +634,7 @@ abstract final class AssistantJson {
           subject: e['subject'] as String,
           title: e['title'] as String? ?? '',
           className: e['class_name'] as String? ?? '',
-            classUrl: e['class_url'] as String? ?? '',
+          classUrl: e['class_url'] as String? ?? '',
           expandable: e['expandable'] != false,
           emoji: _emoji(e),
           picture: ResourcePicture.fromJson(e),

@@ -1,5 +1,6 @@
 import {
   core,
+  isUnauthorized,
   RetiredReadError,
   taskSchema,
   taskWorkflowOf,
@@ -34,6 +35,8 @@ async function readParent(
   return store.fetchResourceFromServer(parent, { drive });
 }
 
+/** The columns of the task's table. None for someone who was given only the
+ * task and may not read its table: `completed-at` still says it is done. */
 export async function loadTaskWorkflow(
   store: Store,
   task: Resource,
@@ -52,6 +55,7 @@ export async function loadTaskWorkflow(
     if (table.error) throw table.error;
   } catch (error) {
     if (error instanceof RetiredReadError) throw error;
+    if (isUnauthorized(error as Error)) return undefined;
     throw new TaskParentError(error);
   }
 

@@ -1,6 +1,20 @@
 import { describe, expect, it, vi } from 'vitest';
-import { core, Resource, Store, taskSchema, type Agent } from '@tomic/react';
-import { currentRoutine, readRoutine, localDateKey } from '@tomic/lib';
+import {
+  AtomicError,
+  core,
+  ErrorType,
+  Resource,
+  Store,
+  taskSchema,
+  type Agent,
+} from '@tomic/react';
+import {
+  currentRoutine,
+  readRoutine,
+  localDateKey,
+  scheduleValues,
+  type Frequency,
+} from '@tomic/lib';
 import { saveRoutineEdit, setDone, setRepeat, stopRepeating } from './done';
 import { applyTaskCompletion } from '@tomic/table-page/TablePage/taskCompletion';
 import { TASK_DRIVE, TaskParentError } from './workflow';
@@ -149,6 +163,40 @@ describe('setDone', () => {
     expect(readRoutine(r).plan).not.toHaveProperty('from');
     expect(save).toHaveBeenCalledTimes(2);
   });
+
+  it.each<[Frequency, string?, 'last'?]>([
+    ['daily'],
+    ['weekly'],
+    ['weekly', localDateKey(new Date(Date.now() + 6 * 86_400_000))],
+    ['monthly', localDateKey(new Date())],
+    ['weekly', undefined, 'last'],
+    ['yearly', undefined, 'last'],
+  ])(
+    'creates a task that repeats %s on %s from %s as setting it later does',
+    async (rule, repeatOn, from) => {
+      const later = await resource({ [status]: [Todo] });
+      await setRepeat(later.r, rule, repeatOn, from);
+      const values = scheduleValues({ repeat: rule, repeatOn, from });
+      expect(values[taskSchema.properties.dueDate]).toBeNull();
+      delete values[taskSchema.properties.dueDate];
+      const store = new Store({ connect: false });
+      vi.spyOn(store, 'getAgent').mockReturnValue(undefined as never);
+      const created = await store.newResource({
+        subject: 'https://example.com/created',
+        parent: 'https://example.com/table',
+        propVals: { [status]: [Todo], ...values } as never,
+      });
+      const schedule = (r: Resource) => ({
+        repeat: r.get(repeat),
+        repeatOn: r.get(taskSchema.properties.repeatOn),
+        log: readRoutine(r).events.map(event => ({ ...event, id: '', at: 0 })),
+      });
+      expect(schedule(created)).toEqual(schedule(later.r));
+      expect(
+        readRoutine(created).events.filter(e => e.kind === 'plan'),
+      ).toHaveLength(1);
+    },
+  );
 
   it('stamps the check that counts for an interval after the last time', async () => {
     const { r, store } = await resource({ [status]: [Todo] });
@@ -337,6 +385,20 @@ describe('setDone on a table with a task workflow', () => {
     expect(readRoutine(r).entries).toHaveLength(0);
     expect(r.get(status)).toEqual([Todo]);
     expect(save).not.toHaveBeenCalled();
+  });
+
+  it('is done without its columns for someone who may not read the table', async () => {
+    const { r, store } = await resource({
+      [core.properties.parent]: 'atomic:table',
+      [status]: [Todo],
+    });
+    vi.spyOn(store, 'fetchResourceFromServer').mockRejectedValue(
+      new AtomicError('No read right', ErrorType.Unauthorized),
+    );
+    await setDone(r, true, store, { drive: 'atomic:team' });
+    expect(r.get(status)).toEqual([Done]);
+    expect(typeof r.get(completedAt)).toBe('number');
+    expect(r.save).toHaveBeenCalledTimes(1);
   });
 
   it('keeps unhosted parent lookups local and reuses a ready parent offline', async () => {

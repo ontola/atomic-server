@@ -43,10 +43,20 @@ Translate tOf(BuildContext context) => tFor(AtomicLocale.override ??
     (Localizations.maybeLocaleOf(context) ?? PlatformDispatcher.instance.locale)
         .languageCode);
 
+/// The name an identity gets when "Get started" made it without asking one.
+const placeholderAgentName = 'Me';
+
+/// The name the person chose, or null while they only have the placeholder:
+/// their avatar is then a person icon, not an "M".
+String? chosenAgentName(String? stored) {
+  final name = stored?.trim() ?? '';
+  return name.isEmpty || name == placeholderAgentName ? null : name;
+}
+
 /// A stored agent name as shown: the default guest name "Me" is translated,
 /// anything else is the person's own text. Display only.
 String shownAgentName(Translate t, String name) =>
-    name == 'Me' ? t('Me') : name;
+    name == placeholderAgentName ? t('Me') : name;
 
 /// A stored drive name as shown: the guest's default drive "Me's Drive" is
 /// translated. Display only.

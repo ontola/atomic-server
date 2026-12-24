@@ -85,7 +85,11 @@ export interface ResourceUIHost {
   isRunningInTauri: () => boolean;
   reportError: (error: unknown) => void;
   loadAtomicWasm: () => Promise<AtomicWasmModule>;
-  DriveApps: ComponentType<{ children: (apps: DriveApps) => ReactNode }>;
+  /** The apps of the drive `table` is in. */
+  DriveApps: ComponentType<{
+    table: string;
+    children: (apps: DriveApps) => ReactNode;
+  }>;
   AppFrame: ComponentType<AppFrameHostProps>;
   viewCatalogUrl?: string;
   WorkspaceControls: ComponentType<{

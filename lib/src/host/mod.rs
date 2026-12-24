@@ -13,6 +13,7 @@
 //! - [`activity_status`]: what runs in the background now (a count by kind
 //!   for a small "busy" mark in the UI).
 //! - [`app_write`]: an app writing as its own agent, on behalf of the person.
+//! - [`blocked`]: the people this person has blocked: list, block, unblock.
 //! - [`rows`]: one resource as a list row (title, class name, emoji), read
 //!   from local propvals only.
 //! - [`lists`]: the home lists (AI chats, favorites, recently opened, activity),
@@ -57,12 +58,14 @@
 
 pub mod activity_status;
 pub mod app_write;
+pub mod blocked;
 pub mod chat_rooms;
 pub mod chats;
 pub mod comments;
 pub mod context;
 pub mod conversations;
 pub mod create;
+pub mod drive_sync;
 pub mod embed;
 pub mod files;
 pub mod lists;

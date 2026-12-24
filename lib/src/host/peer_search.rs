@@ -24,7 +24,8 @@
 //! fakes, or to two in-process Iroh nodes.
 
 use async_trait::async_trait;
-use std::collections::HashMap;
+use futures::FutureExt;
+use std::collections::{HashMap, HashSet};
 use std::future::Future;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
@@ -164,9 +165,10 @@ impl PeerSearchSchedule {
     }
 }
 
-/// How many devices are dialled in one round. A drive's record keeps the
-/// replicas of uninstalled apps too, so this is more than one.
-const DIALS_PER_ROUND: usize = 4;
+/// How many devices are dialled at the same time. A drive's record names up
+/// to ten, uninstalled apps included, and those take the full timeout: with
+/// room for the records of two drives they never keep a reachable one waiting.
+const DIALS_AT_ONCE: usize = 24;
 
 /// The outcome of one round, for a host that runs rounds itself.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -175,7 +177,8 @@ pub struct RoundOutcome {
     pub announced: Vec<String>,
     /// Devices dialled this round.
     pub dialled: Vec<String>,
-    /// Live devices after the round.
+    /// Live devices at the end of the round. A round ends when the first
+    /// device answers; other dials may still be running then.
     pub live: usize,
 }
 
@@ -199,7 +202,11 @@ pub struct PeerSearch {
     /// (no lookup, no announce) until [`Self::set_paused`] says otherwise.
     paused: std::sync::atomic::AtomicBool,
     dead: Mutex<HashMap<String, DeadNode>>,
+    /// Devices being dialled now. A dial outlives the round that started it.
+    dialling: Mutex<HashSet<String>>,
 }
+
+type DialResult = (String, Result<(), String>);
 
 /// Node ids compare case-insensitively, without spaces around them.
 fn norm(id: &str) -> String {
@@ -229,6 +236,7 @@ impl PeerSearch {
             forced: false.into(),
             paused: false.into(),
             dead: Mutex::new(HashMap::new()),
+            dialling: Mutex::new(HashSet::new()),
         })
     }
 
@@ -318,76 +326,109 @@ impl PeerSearch {
         self.started.lock().await.clone()
     }
 
-    /// Dial up to [`DIALS_PER_ROUND`] of `candidates` that are not live, not
-    /// dialled this round and not recently dead (unless `forced`), and keep
-    /// the books on the ones that did not answer.
-    async fn dial_candidates(
-        &self,
+    /// Dial the `candidates` that are not live, not being dialled and not
+    /// recently dead (unless `forced`), each in a task of its own that reports
+    /// on `results`.
+    fn start_dials(
+        self: &Arc<Self>,
         candidates: &[(String, String)],
-        dialer: &dyn PeerDialer,
+        dialer: &Arc<dyn PeerDialer>,
         forced: bool,
         dialled: &mut Vec<String>,
-        dial_errors: &mut Vec<String>,
+        results: &tokio::sync::mpsc::UnboundedSender<DialResult>,
     ) {
         let live: Vec<String> = dialer.live().iter().map(|i| norm(i)).collect();
         let now = Instant::now();
-        let to_dial: Vec<(String, String)> = {
-            let dead = self.dead.lock().unwrap();
-            candidates
-                .iter()
-                .filter(|(id, _)| !live.contains(id) && !dialled.contains(id))
-                .filter(|(id, _)| {
-                    forced
-                        || dead
-                            .get(id)
-                            .and_then(|d| d.retry_at)
-                            .is_none_or(|at| at <= now)
-                })
-                .take(DIALS_PER_ROUND)
-                .cloned()
-                .collect()
-        };
-        let results = futures::future::join_all(
-            to_dial
-                .iter()
-                .map(|(id, drive)| async move { (id.clone(), dialer.dial(id, drive).await) }),
-        )
-        .await;
-        dialled.extend(to_dial.iter().map(|(id, _)| id.clone()));
-        let mut dead = self.dead.lock().unwrap();
-        for (id, result) in &results {
-            match result {
-                Ok(()) => {
-                    dead.remove(id);
+        for (id, drive) in candidates {
+            let recently_dead = || {
+                let dead = self.dead.lock().unwrap();
+                let retry_at = dead.get(id).and_then(|d| d.retry_at);
+                retry_at.is_some_and(|at| at > now)
+            };
+            if live.contains(id) || dialled.contains(id) || (!forced && recently_dead()) {
+                continue;
+            }
+            {
+                let mut dialling = self.dialling.lock().unwrap();
+                if dialling.len() >= DIALS_AT_ONCE || !dialling.insert(id.clone()) {
+                    continue;
                 }
-                Err(e) => {
-                    let entry = dead.entry(id.clone()).or_default();
-                    entry.failures += 1;
-                    let cap = self.schedule.idle_wait(u32::MAX) * 8;
-                    let wait = (self.schedule.dead_node
-                        * 2u32.saturating_pow(entry.failures.saturating_sub(1)))
-                    .min(cap.max(self.schedule.dead_node));
-                    entry.retry_at = Some(Instant::now() + wait);
-                    dial_errors.push(format!("{}: {e}", &id[..id.len().min(12)]));
+            }
+            dialled.push(id.clone());
+            let (search, dialer, results) = (self.clone(), dialer.clone(), results.clone());
+            let (id, drive) = (id.clone(), drive.clone());
+            tokio::spawn(async move {
+                let result = dialer.dial(&id, &drive).await;
+                search.dial_finished(&id, &result);
+                let devices = dialer.live().len();
+                if devices > 0 {
+                    // The round may be over already.
+                    search.set(PeerSearchState::Connected { devices }, None, false);
+                }
+                let _ = results.send((id, result));
+            });
+        }
+    }
+
+    /// Keep the books on a device that did or did not answer.
+    fn dial_finished(&self, id: &str, result: &Result<(), String>) {
+        self.dialling.lock().unwrap().remove(id);
+        let mut dead = self.dead.lock().unwrap();
+        if result.is_ok() {
+            dead.remove(id);
+            return;
+        }
+        let entry = dead.entry(id.to_string()).or_default();
+        entry.failures += 1;
+        let cap = self.schedule.idle_wait(u32::MAX) * 8;
+        let wait = (self.schedule.dead_node
+            * 2u32.saturating_pow(entry.failures.saturating_sub(1)))
+        .min(cap.max(self.schedule.dead_node));
+        entry.retry_at = Some(Instant::now() + wait);
+    }
+
+    /// Wait until a device answered, every dial failed, or the search is
+    /// asked to start over. Returns what the failed dials said.
+    async fn first_answer(
+        &self,
+        mut results: tokio::sync::mpsc::UnboundedReceiver<DialResult>,
+    ) -> Vec<String> {
+        let mut errors = Vec::new();
+        loop {
+            tokio::select! {
+                biased;
+                result = results.recv() => match result {
+                    Some((id, Err(e))) => {
+                        errors.push(format!("{}: {e}", &id[..id.len().min(12)]))
+                    }
+                    Some((_, Ok(()))) | None => return errors,
+                },
+                _ = self.wake.notified() => {
+                    // Kept for `run`, which then starts the next round at once.
+                    self.wake.notify_one();
+                    return errors;
                 }
             }
         }
     }
 
     /// One round: announce (when asked), look up every drive, dial the
-    /// devices that are not this one and not live yet. Sets the status.
+    /// devices that are not this one and not live yet. Sets the status. Done
+    /// when the first device answers: one that is gone holds up nothing.
     pub async fn search_once(
-        &self,
+        self: &Arc<Self>,
         me: &str,
         drives: &[String],
         directory: &dyn PeerDirectory,
-        dialer: &dyn PeerDialer,
+        dialer: Arc<dyn PeerDialer>,
         announce: bool,
     ) -> RoundOutcome {
         let forced = self.forced.swap(false, std::sync::atomic::Ordering::SeqCst);
         if forced {
             // Asked for: start over with the quick rounds.
             self.status.lock().unwrap().attempts = 0;
+            // This round is the one that was asked for.
+            let _ = self.wake.notified().now_or_never();
         }
         self.set(PeerSearchState::Searching, None, false);
         let me = norm(me);
@@ -417,11 +458,8 @@ impl PeerSearch {
         }
         let nearby_count = announced.len();
         let mut dialled: Vec<String> = Vec::new();
-        let mut dial_errors = Vec::new();
-        if !announced.is_empty() {
-            self.dial_candidates(&announced, dialer, forced, &mut dialled, &mut dial_errors)
-                .await;
-        }
+        let (results, answers) = tokio::sync::mpsc::unbounded_channel();
+        self.start_dials(&announced, &dialer, forced, &mut dialled, &results);
 
         // Each other device with the first drive it was announced for.
         let mut lookup_errors = Vec::new();
@@ -442,8 +480,9 @@ impl PeerSearch {
             }
         }
         let remote = announced[nearby_count..].to_vec();
-        self.dial_candidates(&remote, dialer, forced, &mut dialled, &mut dial_errors)
-            .await;
+        self.start_dials(&remote, &dialer, forced, &mut dialled, &results);
+        drop(results);
+        let dial_errors = self.first_answer(answers).await;
 
         let live_after = dialer.live().len();
         let outcome = RoundOutcome {
@@ -562,7 +601,7 @@ impl PeerSearch {
                 self.schedule.idle_wait(0)
             } else {
                 let outcome = self
-                    .search_once(&me, &list, directory.as_ref(), dialer.as_ref(), announce)
+                    .search_once(&me, &list, directory.as_ref(), dialer.clone(), announce)
                     .await;
                 if announce {
                     last_announce = Some(Instant::now());
@@ -643,9 +682,11 @@ mod tests {
         }
     }
 
-    /// Devices in `reachable` answer a dial and are live after it.
+    /// Devices in `reachable` answer a dial and are live after it. The others
+    /// fail after `timeout`.
     #[derive(Default)]
     struct FakeDialer {
+        timeout: Duration,
         reachable: Vec<String>,
         live: Mutex<Vec<String>>,
         dials: Mutex<Vec<String>>,
@@ -668,6 +709,7 @@ mod tests {
                 self.live.lock().unwrap().push(node_id.to_string());
                 Ok(())
             } else {
+                tokio::time::sleep(self.timeout).await;
                 Err("timed out".into())
             }
         }
@@ -739,7 +781,7 @@ mod tests {
         let directory = FakeDirectory::answering(vec![Ok(vec![ME, "dead", OTHER])]);
         let dialer = FakeDialer::reaching(&[OTHER]);
         let outcome = search
-            .search_once(ME, &drives(), directory.as_ref(), dialer.as_ref(), true)
+            .search_once(ME, &drives(), directory.as_ref(), dialer.clone(), true)
             .await;
         assert_eq!(outcome.announced, vec!["dead", OTHER]);
         assert!(!dialer.dials.lock().unwrap().contains(&ME.to_string()));
@@ -759,7 +801,7 @@ mod tests {
         *directory.near.lock().unwrap() = vec![OTHER.to_string(), ME.to_string()];
         let dialer = FakeDialer::reaching(&[OTHER]);
         let outcome = search
-            .search_once(ME, &drives(), directory.as_ref(), dialer.as_ref(), false)
+            .search_once(ME, &drives(), directory.as_ref(), dialer.clone(), false)
             .await;
         assert_eq!(outcome.announced, vec![OTHER], "own id left out");
         assert_eq!(*dialer.dials.lock().unwrap(), vec![OTHER]);
@@ -777,7 +819,7 @@ mod tests {
         *directory.near.lock().unwrap() = vec![OTHER.to_string()];
         let dialer = FakeDialer::reaching(&["far1", "far2", OTHER]);
         let outcome = search
-            .search_once(ME, &drives(), directory.as_ref(), dialer.as_ref(), false)
+            .search_once(ME, &drives(), directory.as_ref(), dialer.clone(), false)
             .await;
         assert_eq!(outcome.announced, vec![OTHER, "far1", "far2"]);
         let dials = dialer.dials.lock().unwrap().clone();
@@ -795,13 +837,68 @@ mod tests {
         *directory.near.lock().unwrap() = vec!["stale".to_string()];
         let dialer = FakeDialer::reaching(&[OTHER]);
         search
-            .search_once(ME, &drives(), directory.as_ref(), dialer.as_ref(), false)
+            .search_once(ME, &drives(), directory.as_ref(), dialer.clone(), false)
             .await;
         assert_eq!(*dialer.dials.lock().unwrap(), vec!["stale", OTHER]);
         assert_eq!(
             search.status().state,
             PeerSearchState::Connected { devices: 1 }
         );
+    }
+
+    /// Uninstalled apps stay in the record for a while. The one device that
+    /// answers is found at once, however many of them are named before it.
+    #[tokio::test(start_paused = true)]
+    async fn devices_that_are_gone_do_not_hold_up_one_that_answers() {
+        let search = PeerSearch::new(fast());
+        let gone = ["gone1", "gone2", "gone3", "gone4", "gone5"];
+        let directory = FakeDirectory::answering(vec![Ok([&gone[..], &[OTHER]].concat())]);
+        // A stale tag on the local network must not hold up the directory.
+        *directory.near.lock().unwrap() = vec!["gone6".to_string()];
+        let dialer = Arc::new(FakeDialer {
+            timeout: Duration::from_secs(20),
+            reachable: vec![OTHER.to_string()],
+            ..Default::default()
+        });
+        let started = tokio::time::Instant::now();
+        let outcome = search
+            .search_once(ME, &drives(), directory.as_ref(), dialer.clone(), false)
+            .await;
+        assert_eq!(started.elapsed(), Duration::ZERO);
+        assert_eq!(outcome.live, 1);
+        assert_eq!(
+            search.status().state,
+            PeerSearchState::Connected { devices: 1 }
+        );
+    }
+
+    /// A sign-in asks for a new search while the devices of the old drive are
+    /// still being dialled: it looks at once, and dials nobody twice.
+    #[tokio::test(start_paused = true)]
+    async fn search_again_does_not_wait_for_running_dials() {
+        let search = PeerSearch::new(fast());
+        let directory = FakeDirectory::answering(vec![Ok(vec!["gone"]), Ok(vec!["gone", OTHER])]);
+        let dialer = Arc::new(FakeDialer {
+            timeout: Duration::from_secs(20),
+            reachable: vec![OTHER.to_string()],
+            ..Default::default()
+        });
+        let run = tokio::spawn(search.clone().run(
+            ME.into(),
+            drives,
+            directory.clone(),
+            dialer.clone(),
+            Duration::from_secs(3600),
+        ));
+        let started = tokio::time::Instant::now();
+        tokio::time::sleep(Duration::from_secs(1)).await;
+        search.search_again();
+        while dialer.live().is_empty() {
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+        assert!(started.elapsed() < Duration::from_secs(2));
+        assert_eq!(*dialer.dials.lock().unwrap(), vec!["gone", OTHER]);
+        run.abort();
     }
 
     /// The drives advertised on the network follow the drive list.
@@ -840,7 +937,7 @@ mod tests {
         let directory = FakeDirectory::answering(vec![Ok(vec![ME])]);
         let dialer = FakeDialer::reaching(&[]);
         search
-            .search_once(ME, &drives(), directory.as_ref(), dialer.as_ref(), false)
+            .search_once(ME, &drives(), directory.as_ref(), dialer.clone(), false)
             .await;
         let status = search.status();
         assert!(
@@ -861,7 +958,7 @@ mod tests {
         let directory = FakeDirectory::answering(vec![Err("pkarr relay unreachable: dns error")]);
         let dialer = FakeDialer::reaching(&[]);
         search
-            .search_once(ME, &drives(), directory.as_ref(), dialer.as_ref(), false)
+            .search_once(ME, &drives(), directory.as_ref(), dialer.clone(), false)
             .await;
         let status = search.status();
         assert!(
@@ -878,7 +975,7 @@ mod tests {
         let dialer = FakeDialer::reaching(&[]);
         for _ in 0..2 {
             search
-                .search_once(ME, &drives(), directory.as_ref(), dialer.as_ref(), false)
+                .search_once(ME, &drives(), directory.as_ref(), dialer.clone(), false)
                 .await;
         }
         assert_eq!(
@@ -890,7 +987,7 @@ mod tests {
         assert!(status.detail.unwrap().contains("none answered"));
         search.search_again();
         search
-            .search_once(ME, &drives(), directory.as_ref(), dialer.as_ref(), false)
+            .search_once(ME, &drives(), directory.as_ref(), dialer.clone(), false)
             .await;
         assert_eq!(
             dialer.dials.lock().unwrap().len(),

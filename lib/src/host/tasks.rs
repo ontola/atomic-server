@@ -13,16 +13,22 @@
 //! the private Task time table, of which at most one is open. The web creates
 //! that table on the first Play; until then there is nothing to start here.
 
+mod add;
 mod routines;
+
+pub use add::{add_task, refine_task, Refinement};
 
 use super::{
     create::{child_builder, create_and_push},
+    lists::agent_name,
+    profiles::AgentProfiles,
     rows::{name_of, row_resource, with_icon, DriveCache},
     LocalWritePusher,
 };
 use crate::{
     agents::ForAgent,
     aggregate::{civil_from_days, days_from_civil, days_from_iso_date},
+    datatype::DataType,
     errors::AtomicResult,
     identifiers::{canonicalize_scheme, to_legacy_scheme},
     runtime::AtomicNode,
@@ -253,9 +259,23 @@ fn due_key(resource: &Resource) -> String {
     }
 }
 
+/// When a task is due now, `YYYY-MM-DD` ("" without a date): for a repeating
+/// one the deadline of this period.
+fn due_of(resource: &Resource, progress: Option<&routines::Progress>, clock: Clock) -> String {
+    let Some(repeat) = frequency(resource) else {
+        return due_key(resource);
+    };
+    let anchor = resource.get(REPEAT_ON).ok().map(ToString::to_string);
+    calendar_date(
+        progress.and_then(|p| p.due()).unwrap_or_else(|| {
+            routine_due(repeat, (clock.local_day)(clock.now), anchor.as_deref())
+        }),
+    )
+}
+
 /// A one-line title for something assigned that has no name, such as a
 /// message: the start of its text without Markdown marks (`textSnippet`).
-fn text_snippet(text: &str, max: usize) -> String {
+pub(super) fn text_snippet(text: &str, max: usize) -> String {
     let stripped: String = text
         .chars()
         .filter(|c| !matches!(c, '#' | '*' | '_' | '`' | '>' | '~' | '[' | ']'))
@@ -305,12 +325,16 @@ async fn task_link(store: &Db, task: &Resource, subject: &str) -> TaskLink {
     };
     let named = |s: &str, fallback: &str| or(&text_snippet(s, 80), fallback);
     let own = name_of(task);
-    let title = if !own.is_empty() {
+    // An item is called what its line says, also when its task has a name.
+    let line = item.as_ref().map(|i| text_snippet(&i.text, 80));
+    let title = if let Some(line) = line.filter(|l| !l.is_empty()) {
+        line
+    } else if !own.is_empty() {
         own
     } else if is_comment {
         named(comment.as_ref().map_or("", |c| c.text.as_str()), "Comment")
-    } else if let Some(item) = &item {
-        named(&item.text, "Checklist item")
+    } else if item.is_some() {
+        "Checklist item".to_string()
     } else {
         text_snippet(&text(task, urls::DESCRIPTION), 80)
     };
@@ -354,12 +378,14 @@ async fn assigned_subjects(store: &Db, agent: &str) -> AtomicResult<Vec<String>>
 
 /// The open tasks of `agent` across every drive on this device, in the web's
 /// order: by due date (none last), then the oldest first. A repeating task is
-/// due on its chosen day, at period end or an interval after the last time, and has no status until checked. Each is
-/// `{subject, title, class_name, class_url, status, due, progress, created_at,
-/// open, drive, drive_name, parent_name, onboarding, emoji?, icon_file?,
-/// image_url?}`:
+/// due on its chosen day, at period end or an interval after the last time, and
+/// has no status until checked. Each is
+/// `{subject, title, class_name, class_url, status, due, progress, repeat,
+/// created_at, open, drive, drive_name, parent_name, onboarding, emoji?,
+/// icon_file?, image_url?}`:
 /// `status` the tag's subject ("" without one), `due` `YYYY-MM-DD` ("" without
 /// one), `progress` how far a routine of several check-ins is (`1/2`, else ""),
+/// `repeat` whether it repeats, so that its due date cannot be moved,
 /// `open` what a tap shows (the commented resource or the chat of a comment,
 /// the document of a checklist item; see [`task_link`]), `parent_name` the name
 /// of its parent when that is not the drive (the table of a row), `onboarding`
@@ -402,16 +428,7 @@ pub async fn my_tasks(store: &Db, agent: &str, clock: Clock) -> AtomicResult<Vec
             name_of_subject(&parent)
         };
         let repeat = frequency(&resource);
-        let due = match repeat {
-            Some(repeat) => {
-                let anchor = resource.get(REPEAT_ON).ok().map(ToString::to_string);
-                let due = progress.as_ref().and_then(|p| p.due());
-                calendar_date(due.unwrap_or_else(|| {
-                    routine_due(repeat, (clock.local_day)(clock.now), anchor.as_deref())
-                }))
-            }
-            None => due_key(&resource),
-        };
+        let due = due_of(&resource, progress.as_ref(), clock);
         let created_at = resource
             .get(urls::CREATED_AT)
             .ok()
@@ -433,6 +450,7 @@ pub async fn my_tasks(store: &Db, agent: &str, clock: Clock) -> AtomicResult<Vec
                 "status": status,
                 "due": due,
                 "progress": progress.map(|p| p.label()).unwrap_or_default(),
+                "repeat": repeat.is_some(),
                 "created_at": created_at,
                 "open": link.open,
                 "drive": drive,
@@ -457,6 +475,102 @@ pub async fn my_tasks(store: &Db, agent: &str, clock: Clock) -> AtomicResult<Vec
     let mut tasks: Vec<Json> = tasks.into_iter().map(|t| t.2).collect();
     order_practice_tasks(&mut tasks);
     Ok(tasks)
+}
+
+/// Whether `resource`, of `class`, is a task to a list (`ResourceGlyph` and
+/// `isTaskRow` on the web): its class is `task` or has the shared status or
+/// repeat column, or it has a task status itself. Being assigned alone does not
+/// turn a document or a message into one. A drive's own class can be missing on
+/// this device; then what the row holds decides.
+fn is_task_row(resource: &Resource, class: Option<&Resource>) -> bool {
+    let has_column = |class: &Resource| {
+        text(class, urls::SHORTNAME) == "task"
+            || [urls::REQUIRES, urls::RECOMMENDS]
+                .iter()
+                .flat_map(|p| class.get_subjects(p))
+                .any(|p| p == STATUS || p == REPEAT)
+    };
+    let has_status = || {
+        let statuses = resource.get_subjects(STATUS);
+        statuses
+            .iter()
+            .any(|s| [TODO, DOING, BLOCKED, DONE].contains(&s.as_str()))
+    };
+    has_status()
+        || match class {
+            Some(class) => has_column(class),
+            None => {
+                Subject::from(super::rows::first_class(resource).as_str()).is_did()
+                    && [REPEAT, DUE_DATE, COMPLETED_AT]
+                        .iter()
+                        .any(|p| resource.get(p).is_ok())
+            }
+        }
+}
+
+/// Adds what a list shows of its tasks to `rows` ([`super::lists`]): `task`
+/// `{done, due, progress, assignees}` on each row that is one ([`is_task_row`]),
+/// with `due` "" once there is nothing left to do now and `assignees` the names
+/// this device knows. Those rows, and rows whose class has no name here, also
+/// get the `parent_name` of the table or folder they are in ("" straight in the
+/// drive). Read from the stored propvals now, never from an index, so a task
+/// checked a moment ago is done.
+pub async fn add_task_details(
+    store: &Db,
+    profiles: &AgentProfiles,
+    rows: &mut [Json],
+    clock: Clock,
+) {
+    let me = store
+        .get_default_agent()
+        .map(|a| a.subject.to_string())
+        .unwrap_or_default();
+    let mut drives = DriveCache::default();
+    let mut others: HashMap<String, Option<Resource>> = HashMap::new();
+    let mut people: HashMap<String, Option<String>> = HashMap::new();
+    let read = |s: &str| store.get_resource_shallow(&Subject::from(s)).ok();
+    for row in rows {
+        let Some(resource) = row["subject"].as_str().and_then(read) else {
+            continue;
+        };
+        let class = super::rows::first_class(&resource);
+        let class = others
+            .entry(class.clone())
+            .or_insert_with(|| read(&class))
+            .as_ref();
+        let is_task = is_task_row(&resource, class);
+        if !is_task && class.is_some_and(|c| !name_of(c).is_empty()) {
+            continue;
+        }
+        let parent = text(&resource, urls::PARENT);
+        let straight_in_drive = same(&parent, &drives.of(store, &resource));
+        row["parent_name"] = match others
+            .entry(parent.clone())
+            .or_insert_with(|| read(&parent))
+        {
+            Some(parent) if !straight_in_drive => json!(name_of(parent)),
+            _ => json!(""),
+        };
+        if !is_task {
+            continue;
+        }
+        let progress = routines::progress(&resource, &me, clock);
+        let mut assignees = Vec::new();
+        for agent in resource.get_subjects(ASSIGNEES) {
+            if !people.contains_key(&agent) {
+                let name = agent_name(store, profiles, &agent).await;
+                people.insert(agent.clone(), name);
+            }
+            assignees.extend(people[&agent].clone());
+        }
+        let closed = is_closed(&resource, progress.as_ref(), clock);
+        row["task"] = json!({
+            "done": progress.as_ref().map_or(closed, |p| p.done()),
+            "due": if closed { String::new() } else { due_of(&resource, progress.as_ref(), clock) },
+            "progress": progress.map(|p| p.label()).unwrap_or_default(),
+            "assignees": assignees,
+        });
+    }
 }
 
 /// `orderPracticeTasks`: older boards started with two demos (the timer and
@@ -491,6 +605,7 @@ pub async fn set_done(
     let check = routines::CheckIn {
         id: &random_string(32),
         at: clock.now,
+        skip: false,
     };
     write_done(node, pusher, resource, done, check, clock).await
 }
@@ -508,22 +623,100 @@ pub async fn check_off(
     at: i64,
     clock: Clock,
 ) -> AtomicResult<bool> {
-    let store = node.db();
-    let subject = Subject::from(subject);
-    // Asked first: a full read of a task this device lacks goes to the network.
-    if !store.has_stored_resource(&subject) {
-        return Ok(false);
-    }
-    let resource = store.get_resource(&subject).await?;
-    let agent = store.get_default_agent()?.subject.to_string();
+    let at = at.clamp(1, clock.now);
     let check = routines::CheckIn {
         id,
-        at: at.clamp(1, clock.now),
+        at,
+        skip: false,
     };
+    late_check(node, pusher, subject, check, clock).await
+}
+
+/// Leaves out the period of a repeating task that `at` is in, as Skip does on
+/// the web. `id` names the tap, as in [`check_off`]. Returns false when there
+/// is nothing to write, also when the task does not repeat.
+pub async fn skip(
+    node: &AtomicNode,
+    pusher: &dyn LocalWritePusher,
+    subject: &str,
+    id: &str,
+    at: i64,
+    clock: Clock,
+) -> AtomicResult<bool> {
+    let at = at.clamp(1, clock.now);
+    let check = routines::CheckIn { id, at, skip: true };
+    late_check(node, pusher, subject, check, clock).await
+}
+
+/// Takes back the [`skip`] `id`.
+pub async fn undo_skip(
+    node: &AtomicNode,
+    pusher: &dyn LocalWritePusher,
+    subject: &str,
+    id: &str,
+    clock: Clock,
+) -> AtomicResult<bool> {
+    let Some(mut resource) = held(node.db(), subject).await? else {
+        return Ok(false);
+    };
+    let agent = node.db().get_default_agent()?.subject.to_string();
+    if !routines::undo_skip(&mut resource, &agent, id, clock)? {
+        return Ok(false);
+    }
+    super::save_and_push(node, pusher, &mut resource).await?;
+    Ok(true)
+}
+
+/// Moves the shared due date of an open task from `from` to `to` ("" is no
+/// date), as `setDueDate` on the web. Returns false and writes nothing when
+/// the date is no longer `from`: someone moved it since, or this was applied
+/// before. A repeating task has no date to move.
+pub async fn snooze(
+    node: &AtomicNode,
+    pusher: &dyn LocalWritePusher,
+    subject: &str,
+    from: &str,
+    to: &str,
+    clock: Clock,
+) -> AtomicResult<bool> {
+    let store = node.db();
+    let Some(mut resource) = held(store, subject).await? else {
+        return Ok(false);
+    };
+    let agent = store.get_default_agent()?.subject.to_string();
+    if from == to
+        || due_key(&resource) != from
+        || frequency(&resource).is_some()
+        || is_done(&resource, clock)
+        || !is_assigned_to(&resource, &agent)
+    {
+        return Ok(false);
+    }
+    if to.is_empty() {
+        resource.remove_propval(DUE_DATE)?;
+    } else {
+        resource.set_unsafe(DUE_DATE.into(), Value::new(to, &DataType::Date)?)?;
+    }
+    super::save_and_push(node, pusher, &mut resource).await?;
+    Ok(true)
+}
+
+async fn late_check(
+    node: &AtomicNode,
+    pusher: &dyn LocalWritePusher,
+    subject: &str,
+    check: routines::CheckIn<'_>,
+    clock: Clock,
+) -> AtomicResult<bool> {
+    let store = node.db();
+    let Some(resource) = held(store, subject).await? else {
+        return Ok(false);
+    };
+    let agent = store.get_default_agent()?.subject.to_string();
     let refused = if frequency(&resource).is_some() {
         !routines::accepts(&resource, &check, clock)
     } else {
-        is_done(&resource, clock)
+        check.skip || is_done(&resource, clock)
     };
     if refused || !is_assigned_to(&resource, &agent) {
         return Ok(false);
@@ -561,7 +754,7 @@ async fn write_done(
     if changed {
         super::save_and_push(node, pusher, &mut resource).await?;
     }
-    if done {
+    if done && !check.skip {
         let subject = resource.get_subject().to_string();
         // The task is done whatever happens to its timer.
         if let Err(e) = pause_timer_of(node, pusher, Some(&subject), check.at, clock).await {
@@ -1272,6 +1465,55 @@ mod tests {
         assert_eq!(stamp(&d, &key).await, Some(sunday + 9 * DAY));
     }
 
+    /// Tapped on the watch without a connection, then switched to this kind of
+    /// repeat before the phone handled the tap.
+    #[tokio::test]
+    async fn a_late_check_from_before_the_plan_starts_the_interval() {
+        let sunday = day(2026, 12, 27) * DAY;
+        let monday = at(sunday + DAY);
+        for (event, written, expected) in [
+            (after_last(false, monday.now), true, None),
+            (
+                plan("calendar", "weekly", 1, false, monday.now),
+                false,
+                Some("2027-01-03"),
+            ),
+        ] {
+            let d = Device::new().await;
+            let (key, mut r) = weekly(&d, &[event]).await;
+            d.node.save_locally(&mut r).await.unwrap();
+            let wrote = check_off(&d.node, &NoPush, key.as_str(), "tap", sunday, monday);
+            assert_eq!(wrote.await.unwrap(), written);
+            assert_eq!(due(&d, monday.now).await.as_deref(), expected);
+            let week = due(&d, sunday + 7 * DAY).await;
+            assert_eq!(week.as_deref(), Some("2027-01-03"));
+        }
+    }
+
+    /// A skip counts as the last time, from its own day. A tap that arrives
+    /// late, from before it, changes nothing.
+    #[tokio::test]
+    async fn a_skip_moves_a_task_an_interval_after_the_skip() {
+        let d = Device::new().await;
+        let sunday = day(2026, 12, 27) * DAY;
+        let (key, mut r) = weekly(&d, &[after_last(false, sunday - 2 * DAY)]).await;
+        d.node.save_locally(&mut r).await.unwrap();
+        let now = at(sunday + DAY);
+        let skip = |id, tap| skip(&d.node, &NoPush, key.as_str(), id, tap, now);
+        assert!(skip("skip", sunday).await.unwrap());
+        assert!(!skip("late", sunday - DAY).await.unwrap());
+        assert_eq!(due(&d, sunday + 6 * DAY).await, None);
+        assert_eq!(
+            due(&d, sunday + 7 * DAY).await.as_deref(),
+            Some("2027-01-03")
+        );
+        assert_eq!(stamp(&d, &key).await, None);
+        assert!(undo_skip(&d.node, &NoPush, key.as_str(), "skip", now)
+            .await
+            .unwrap());
+        assert_eq!(due(&d, sunday + DAY).await.as_deref(), Some("2026-12-25"));
+    }
+
     /// Unchecking undoes the last day only. A check of the day before still
     /// counts, and so does one from before the task got this kind of repeat.
     #[tokio::test]
@@ -1367,6 +1609,179 @@ mod tests {
             let (_, mut r) = weekly(&d, &events).await;
             d.node.save_locally(&mut r).await.unwrap();
             assert_eq!(due(&d, sunday + DAY).await.as_deref(), monday);
+        }
+    }
+
+    /// A row class of the drive, as the web app makes one for a table.
+    async fn row_class(d: &Device, shortname: &str, columns: &[&str]) -> String {
+        let columns = columns.iter().map(|c| (*c).into()).collect();
+        d.store
+            .create_resource(
+                urls::CLASS,
+                &d.drive,
+                "",
+                Some(vec![
+                    (urls::SHORTNAME, Value::Slug(shortname.into())),
+                    (urls::RECOMMENDS, Value::ResourceArray(columns)),
+                ]),
+            )
+            .await
+            .unwrap()
+    }
+
+    async fn new(d: &Device, class: &str, parent: &str, name: &str) -> String {
+        d.store
+            .create_resource(class, parent, name, None)
+            .await
+            .unwrap()
+    }
+
+    /// The row of `subject` with its details, as recents and search give it.
+    async fn detailed(d: &Device, subject: &str, clock: Clock) -> Json {
+        let mut rows = vec![json!({ "subject": subject })];
+        add_task_details(&d.store, &AgentProfiles::none(), &mut rows, clock).await;
+        rows.remove(0)
+    }
+
+    #[tokio::test]
+    async fn a_list_row_of_a_task_says_what_my_tasks_does() {
+        let d = Device::new().await;
+        let today = at(day(2026, 3, 23) * DAY);
+        let table = new(&d, urls::TABLE, &d.drive, "Household").await;
+        let class = row_class(&d, "chore", &[STATUS]).await;
+        let mira = new(&d, urls::AGENT, &d.drive, "Mira").await;
+        let subject = d
+            .store
+            .create_resource(
+                &class,
+                &table,
+                "Empty the dishwasher",
+                Some(vec![
+                    (DUE_DATE, Value::Date("2026-03-24".into())),
+                    (
+                        ASSIGNEES,
+                        Value::ResourceArray(vec![
+                            mira.as_str().into(),
+                            "did:ad:agent:nobodyknows".into(),
+                        ]),
+                    ),
+                ]),
+            )
+            .await
+            .unwrap();
+        // Its column makes it a task, before it has a status.
+        let open = detailed(&d, &subject, today).await;
+        assert_eq!(open["parent_name"], "Household");
+        assert_eq!(
+            open["task"],
+            json!({ "done": false, "due": "2026-03-24", "progress": "", "assignees": ["Mira"] })
+        );
+
+        // Read when asked: checked off it is done, and not due any more.
+        assert!(set_done(&d.node, &NoPush, &subject, true, today)
+            .await
+            .unwrap());
+        let done = detailed(&d, &subject, today).await;
+        assert_eq!(done["task"]["done"], true);
+        assert_eq!(done["task"]["due"], "");
+    }
+
+    #[tokio::test]
+    async fn a_list_row_of_a_routine_is_done_for_its_period_only() {
+        let d = Device::new().await;
+        let monday = day(2026, 3, 23) * DAY;
+        let (key, mut r) = weekly(&d, &[plan("goal", "weekly", 2, false, monday)]).await;
+        d.node.save_locally(&mut r).await.unwrap();
+        let task = async |now| detailed(&d, key.as_str(), at(now)).await["task"].clone();
+        let expect = |done: bool, due: &str, progress: &str| json!({ "done": done, "due": due, "progress": progress, "assignees": ["Test device"] });
+        let mine = async |now| set_done(&d.node, &NoPush, key.as_str(), true, at(now)).await;
+
+        mine(monday).await.unwrap();
+        assert_eq!(task(monday).await, expect(false, "2026-03-29", "1/2"));
+        mine(monday + DAY).await.unwrap();
+        assert_eq!(task(monday + DAY).await, expect(true, "", "2/2"));
+        // A week later nothing was written, and it is open again.
+        assert_eq!(
+            task(monday + 7 * DAY).await,
+            expect(false, "2026-04-05", "0/2")
+        );
+    }
+
+    #[tokio::test]
+    async fn only_tasks_get_a_task_state_and_unknown_classes_a_place() {
+        let d = Device::new().await;
+        let now = at(0);
+        // Assigned, but a document.
+        let doc = task(&d, &d.drive, "Plan", &[&me(&d)], None, Some("2026-03-24")).await;
+        let row = detailed(&d, &doc, now).await;
+        assert!(row.get("task").is_none() && row.get("parent_name").is_none());
+
+        let folder = new(&d, urls::FOLDER, &d.drive, "Clients").await;
+        let missing = "did:ad:aclassthisdevicelacks";
+        let acme = new(&d, missing, &folder, "Acme").await;
+        let row = detailed(&d, &acme, now).await;
+        assert!(row.get("task").is_none());
+        assert_eq!(row["parent_name"], "Clients");
+        let loose = new(&d, missing, &d.drive, "Loose").await;
+        assert_eq!(detailed(&d, &loose, now).await["parent_name"], "");
+
+        // A task whose class did not arrive: its due date tells.
+        let mut r = d.store.get_resource(&acme.as_str().into()).await.unwrap();
+        r.set_unsafe(DUE_DATE.into(), Value::Date("2026-03-24".into()))
+            .unwrap();
+        d.node.save_locally(&mut r).await.unwrap();
+        assert_eq!(detailed(&d, &acme, now).await["task"]["done"], false);
+
+        // Gone from this device: the row stays as it was.
+        let mut rows = vec![json!({ "subject": "did:ad:gone" })];
+        add_task_details(&d.store, &AgentProfiles::none(), &mut rows, now).await;
+        assert_eq!(rows, [json!({ "subject": "did:ad:gone" })]);
+    }
+
+    /// Times search over 400 tasks with and without their details. Run with
+    /// `--ignored --nocapture`.
+    #[tokio::test]
+    #[ignore = "timing; adds 400 resources"]
+    async fn search_cost_of_task_details() {
+        let d = Device::new().await;
+        let class = row_class(&d, "chore", &[STATUS]).await;
+        let mut tables = Vec::new();
+        for i in 0..5 {
+            tables.push(new(&d, urls::TABLE, &d.drive, &format!("Table {i}")).await);
+        }
+        for i in 0..400 {
+            let props = vec![
+                (
+                    ASSIGNEES,
+                    Value::ResourceArray(vec![me(&d).as_str().into()]),
+                ),
+                (STATUS, Value::ResourceArray(vec![TODO.into()])),
+                (DUE_DATE, Value::Date("2026-03-24".into())),
+            ];
+            let name = format!("Quokka report {i}");
+            d.store
+                .create_resource(&class, &tables[i % 5], &name, Some(props))
+                .await
+                .unwrap();
+        }
+        let profiles = AgentProfiles::none();
+        for query in ["q", "quokka", "quokka report 12"] {
+            let mut spent = [std::time::Duration::ZERO; 2];
+            const REPS: u32 = 50;
+            for _ in 0..REPS {
+                let start = std::time::Instant::now();
+                let mut rows = super::super::lists::search(&d.store, None, query, 20).unwrap();
+                spent[0] += start.elapsed();
+                let start = std::time::Instant::now();
+                add_task_details(&d.store, &profiles, &mut rows, at(0)).await;
+                spent[1] += start.elapsed();
+                assert!(rows.iter().all(|r| r["task"].is_object()));
+            }
+            println!(
+                "[timing] {query:?}: search {:?}, task details {:?}",
+                spent[0] / REPS,
+                spent[1] / REPS
+            );
         }
     }
 
@@ -1633,6 +2048,116 @@ mod tests {
             completed_at(&d, &Subject::from(theirs.as_str())).await,
             None
         );
+    }
+
+    #[tokio::test]
+    async fn a_skip_counts_once_for_the_period_of_the_tap() {
+        let today = at(day(2026, 12, 23) * DAY + DAY / 2);
+        let yesterday = today.now - DAY;
+        // With and without a log: a new routine has none yet.
+        for events in [
+            vec![plan("goal", "daily", 2, false, today.now - 3 * DAY)],
+            vec![],
+        ] {
+            let d = Device::new().await;
+            let agent = me(&d);
+            let (key, mut r) = routine(&d, "daily", &events).await;
+            d.node.save_locally(&mut r).await.unwrap();
+            let skip = |id, tap| skip(&d.node, &NoPush, key.as_str(), id, tap, today);
+            let open = |clock| {
+                let (d, agent) = (&d, &agent);
+                async move { my_tasks(&d.store, agent, clock).await.unwrap().len() }
+            };
+            assert!(skip("late", yesterday).await.unwrap());
+            assert_eq!((open(at(yesterday)).await, open(today).await), (0, 1));
+            assert_eq!(
+                my_tasks(&d.store, &agent, today).await.unwrap()[0]["repeat"],
+                true
+            );
+            let length = log(&d, &key).await.len();
+            // The same tap again, and another one for a day already left out.
+            assert!(!skip("late", yesterday).await.unwrap());
+            assert!(!skip("late", today.now).await.unwrap());
+            assert!(!skip("again", yesterday).await.unwrap());
+            assert_eq!(log(&d, &key).await.len(), length);
+
+            assert!(skip("today", today.now).await.unwrap());
+            assert_eq!(open(today).await, 0);
+            assert_eq!(open(at(today.now + DAY)).await, 1);
+            // It is left out, not done.
+            assert_eq!(completed_at(&d, &key).await, None);
+            let event = log(&d, &key).await.pop().unwrap();
+            assert_eq!(event["kind"], "skip");
+            assert_eq!(event["amount"].as_f64(), Some(0.0));
+
+            let undo = |id| undo_skip(&d.node, &NoPush, key.as_str(), id, today);
+            assert!(!undo("unknown").await.unwrap());
+            assert!(undo("today").await.unwrap());
+            assert!(!undo("today").await.unwrap());
+            assert_eq!(open(today).await, 1);
+        }
+    }
+
+    #[tokio::test]
+    async fn a_done_period_is_not_skipped() {
+        let d = Device::new().await;
+        let today = at(day(2026, 12, 23) * DAY);
+        let goal = plan("goal", "weekly", 1, false, today.now - DAY);
+        let (key, mut r) = weekly(&d, &[goal]).await;
+        d.node.save_locally(&mut r).await.unwrap();
+        assert!(set_done(&d.node, &NoPush, key.as_str(), true, today)
+            .await
+            .unwrap());
+        assert!(!skip(&d.node, &NoPush, key.as_str(), "s", today.now, today)
+            .await
+            .unwrap());
+        assert_eq!(completed_at(&d, &key).await, Some(today.now));
+        // Nor is there a date to move.
+        assert!(
+            !snooze(&d.node, &NoPush, key.as_str(), "", "2026-12-24", today)
+                .await
+                .unwrap()
+        );
+    }
+
+    #[tokio::test]
+    async fn a_snooze_moves_the_date_it_was_made_for() {
+        let d = Device::new().await;
+        let me = me(&d);
+        let now = at(9_000);
+        let call = task(&d, &d.drive, "Call", &[&me], Some(TODO), Some("2026-12-23")).await;
+        let undated = task(&d, &d.drive, "Undated", &[&me], None, None).await;
+        let done = task(&d, &d.drive, "Done", &[&me], None, None).await;
+        let theirs = task(&d, &d.drive, "Theirs", &["did:ad:agent:other"], None, None).await;
+        set_done(&d.node, &NoPush, &done, true, now).await.unwrap();
+        for (subject, from, to, written) in [
+            (call.as_str(), "2026-12-23", "2026-12-25", true),
+            // The same tap again: the date is no longer the one it was for.
+            (call.as_str(), "2026-12-23", "2026-12-25", false),
+            // A second tap on the row as the first left it.
+            (call.as_str(), "2026-12-25", "2027-01-01", true),
+            // Someone else moved it meanwhile.
+            (call.as_str(), "2026-12-25", "2026-12-26", false),
+            (undated.as_str(), "", "2026-12-28", true),
+            (undated.as_str(), "2026-12-28", "", true),
+            (undated.as_str(), "", "", false),
+            (done.as_str(), "", "2026-12-28", false),
+            (theirs.as_str(), "", "2026-12-28", false),
+            ("https://example.com/never-seen", "", "2026-12-28", false),
+        ] {
+            let wrote = snooze(&d.node, &NoPush, subject, from, to, now)
+                .await
+                .unwrap();
+            assert_eq!(wrote, written, "{subject} {from} {to}");
+        }
+        assert!(snooze(&d.node, &NoPush, &undated, "", "soon", now)
+            .await
+            .is_err());
+        let list = my_tasks(&d.store, &me, now).await.unwrap();
+        assert_eq!(titles(&list), vec!["Call", "Undated"]);
+        assert_eq!(list[0]["due"], "2027-01-01");
+        assert_eq!(list[0]["repeat"], false);
+        assert_eq!(list[1]["due"], "");
     }
 
     fn titles(list: &[Json]) -> Vec<&str> {
@@ -2212,6 +2737,11 @@ mod tests {
         let list = my_tasks(&d.store, &me, at(0)).await.unwrap();
         assert_eq!(list[0]["title"], "Checklist item");
         assert_eq!(list[0]["open"], doc);
+        // It is shown in the document, not below it in the sidebar.
+        let below = crate::host::lists::list_children(&d.store, &doc, 10)
+            .await
+            .unwrap();
+        assert_eq!(below["children"], serde_json::json!([]));
 
         // The item in the document points back at its task.
         let resource = read(&d, &doc).await;
@@ -2246,5 +2776,13 @@ mod tests {
         let list = my_tasks(&d.store, &me, at(0)).await.unwrap();
         assert_eq!(titles(&list), vec!["Book the room"]);
         assert_eq!(list[0]["parent_name"], "Plan");
+
+        // Its line is what it is called, also when the task has a name.
+        let mut task = read(&d, &t).await;
+        task.set_unsafe(urls::NAME.into(), Value::String("Old name".into()))
+            .unwrap();
+        d.node.save_locally(&mut task).await.unwrap();
+        let list = my_tasks(&d.store, &me, at(0)).await.unwrap();
+        assert_eq!(titles(&list), vec!["Book the room"]);
     }
 }

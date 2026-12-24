@@ -36,6 +36,7 @@ import 'chat_screen.dart';
 import 'drive_home.dart';
 import 'resource_row.dart';
 import 'row_leading.dart';
+import 'toast.dart';
 import 'sidebar_metrics.dart';
 import 'resource_view.dart';
 import 'native_views.dart';
@@ -89,12 +90,18 @@ class ChatsScreen extends StatefulWidget {
   /// pops with `true` when the person signed out there.
   final WidgetBuilder? profile;
 
+  /// A task to open as a tap on its row does: a link from the watch. Only the
+  /// person's own tasks, as any page can make such a link. Read once, then
+  /// null again.
+  final ValueNotifier<String?>? openTask;
+
   const ChatsScreen({
     super.key,
     required this.drive,
     required this.api,
     this.onSignOut,
     this.profile,
+    this.openTask,
   });
 
   @override
@@ -175,6 +182,7 @@ class _ChatsScreenState extends State<ChatsScreen> {
         status: '',
         due: '',
         progress: '',
+        repeat: false,
         createdAt: 0,
         open: timer.task,
         drive: '',
@@ -243,7 +251,7 @@ class _ChatsScreenState extends State<ChatsScreen> {
       if (offer != _practiceDrive) setState(() => _practiceDrive = offer);
       if (!has && pending && !_practiceTried) {
         _practiceTried = true;
-        await _addPractice(home);
+        await _addPractice(home, unfold: false);
       }
     } catch (e) {
       // No offer while it is not known whether they are there.
@@ -254,13 +262,15 @@ class _ChatsScreenState extends State<ChatsScreen> {
   /// The automatic install runs once per start; after that it is a tap.
   bool _practiceTried = false;
 
-  Future<void> _addPractice(String home) async {
+  /// [unfold]: the person asked for them, so My tasks opens to show them. A
+  /// new account finds them in its "Start here" document.
+  Future<void> _addPractice(String home, {bool unfold = true}) async {
     if (_addingPractice) return;
     setState(() => _addingPractice = true);
     try {
       await PracticeTasks.install(widget.api, home, _shell?.warm);
       if (!mounted) return;
-      if (_layout.collapsed.contains(HomeSection.tasks)) {
+      if (unfold && _layout.collapsed.contains(HomeSection.tasks)) {
         _setLayout(_accordion
             ? _layout.openOnly(HomeSection.tasks)
             : _layout.toggleCollapsed(HomeSection.tasks));
@@ -273,7 +283,7 @@ class _ChatsScreenState extends State<ChatsScreen> {
       debugPrint('Practice tasks not added: $e');
       if (mounted) {
         _retry(tOf(context)('Could not add the practice tasks'),
-            () => _addPractice(home));
+            () => _addPractice(home, unfold: unfold));
       }
     } finally {
       if (mounted) setState(() => _addingPractice = false);
@@ -341,6 +351,7 @@ class _ChatsScreenState extends State<ChatsScreen> {
     WidgetsBinding.instance.addPostFrameCallback((_) {
       widget.api.warmSearch().catchError((Object _) {});
       _checkPractice();
+      _openLinkedTask();
     });
     HomeLayout.load().then((layout) {
       if (mounted) setState(() => _layout = layout);
@@ -349,6 +360,7 @@ class _ChatsScreenState extends State<ChatsScreen> {
     _loadMine();
     widget.api.storeChanges?.addListener(_storeChanged);
     BackgroundActivity.instance.addListener(_syncChanged);
+    widget.openTask?.addListener(_openLinkedTask);
   }
 
   void _syncChanged() {
@@ -701,6 +713,7 @@ class _ChatsScreenState extends State<ChatsScreen> {
   void dispose() {
     widget.api.storeChanges?.removeListener(_storeChanged);
     BackgroundActivity.instance.removeListener(_syncChanged);
+    widget.openTask?.removeListener(_openLinkedTask);
     _driveRefresh?.cancel();
     _driveSearch.dispose();
     _shell?.drive.removeListener(_onShellDrive);
@@ -1047,7 +1060,7 @@ class _ChatsScreenState extends State<ChatsScreen> {
       shape: n.actor == null ? RowShape.square : RowShape.circle,
       showInitial: n.actor != null,
       label: (n.actor?.name ?? '').isEmpty ? n.title : n.actor!.name,
-      title: n.title.isEmpty ? n.about : n.title,
+      title: n.title.isEmpty ? 'Notification' : n.title,
       detail: body.length > 80 ? '${body.substring(0, 79)}…' : body,
       trailing: Row(mainAxisSize: MainAxisSize.min, children: [
         if (n.occurredAt > 0)
@@ -1090,7 +1103,14 @@ class _ChatsScreenState extends State<ChatsScreen> {
         final t = tOf(context);
         final title = task.title.isEmpty ? t('Untitled') : task.title;
         final timer = _timer?.task == task.subject ? _timer : null;
-        return ResourceRow(
+        final details = taskDetails(context, task);
+        final timerButton = TaskTimerButton(
+          key: ValueKey('task-timer-${task.subject}'),
+          timer: timer,
+          title: title,
+          onPressed: _timing ? null : () => _toggleTimer(task),
+        );
+        final row = ResourceRow(
           key: ValueKey('task-${task.subject}'),
           // The task, not what it opens: two comments on one document are
           // two rows.
@@ -1108,16 +1128,139 @@ class _ChatsScreenState extends State<ChatsScreen> {
             ),
           ),
           title: title,
-          detail: taskDetails(context, task),
-          trailing: TaskTimerButton(
-            key: ValueKey('task-timer-${task.subject}'),
-            timer: timer,
-            title: title,
-            onPressed: _timing ? null : () => _toggleTimer(task),
-          ),
+          detail: details.isEmpty ? null : details.join(' · '),
+          detailWidget: details.isEmpty
+              ? null
+              : taskDetailLine(details, project: task.parentName),
+          // The one-line rows of a desktop sidebar have the timer alone, as
+          // the web's sidebar.
+          trailing: SidebarMetrics.of(context).compact
+              ? timerButton
+              : Row(mainAxisSize: MainAxisSize.min, children: [
+                  IconButton(
+                    key: ValueKey('task-reassign-${task.subject}'),
+                    tooltip: t('Reassign'),
+                    padding: const EdgeInsetsDirectional.only(end: 6),
+                    alignment: AlignmentDirectional.centerEnd,
+                    constraints: const BoxConstraints.tightFor(
+                        width: 40, height: kMinInteractiveDimension),
+                    style: IconButton.styleFrom(
+                        tapTargetSize: MaterialTapTargetSize.shrinkWrap),
+                    icon: ReassignIcon(
+                        color: context.appColors.textSecondary,
+                        label: '${t('Reassign')} $title'),
+                    onPressed: _completing.contains(task.subject)
+                        ? null
+                        : () => _reassign(task),
+                  ),
+                  timerButton,
+                ]),
           onTap: () => _openTaskRow(task),
         );
+        // Not a practice task, nor a timed one that is not mine.
+        if (task.onboarding != null ||
+            !_assigned.any((t) => t.subject == task.subject)) {
+          return row;
+        }
+        return PostponeSwipe(
+          subject: task.subject,
+          label: _postponeLabel(task),
+          onPostpone: () => _postpone(task),
+          child: row,
+        );
       });
+
+  Future<void> _openLinkedTask() async {
+    final subject = widget.openTask?.value;
+    if (subject == null) return;
+    widget.openTask!.value = null;
+    try {
+      final tasks = await widget.api.myTasks();
+      final task = tasks.where((t) => t.subject == subject).firstOrNull;
+      if (task != null && mounted) await _openTaskRow(task);
+    } catch (e) {
+      debugPrint('Linked task not opened: $e');
+    }
+  }
+
+  String _postponeLabel(TaskItem task) {
+    final t = tOf(context);
+    if (task.repeat) return t('Skip this time');
+    final tomorrow = DateUtils.addDaysToDate(DateTime.now(), 1);
+    return DateUtils.isSameDay(dayLater(task.due), tomorrow)
+        ? t('Tomorrow')
+        : t('1 day later');
+  }
+
+  /// Puts a task off by a day, or skips this time of a repeating one, with a
+  /// few seconds to undo it.
+  Future<void> _postpone(TaskItem task) async {
+    final to = dayLater(task.due);
+    final date = to.toIso8601String().substring(0, 10);
+    final id = '${DateTime.now().microsecondsSinceEpoch}'
+        '-${math.Random().nextInt(1 << 32)}';
+    HapticFeedback.lightImpact();
+    final t = tOf(context);
+    try {
+      final changed = task.repeat
+          ? await widget.api.skipTask(task.subject, id)
+          : await widget.api.snoozeTask(task.subject, from: task.due, to: date);
+      if (!mounted) return;
+      setState(() {
+        _tasks = _loadTasks();
+      });
+      if (!changed) return;
+      final what = task.repeat
+          ? t('Skipped')
+          : t('Moved to {date}', {
+              'date': MaterialLocalizations.of(context).formatShortMonthDay(to)
+            });
+      ToastScope.maybeOf(context)?.show(
+        'task-postponed-$id',
+        '$what · ${task.title.isEmpty ? t('Untitled') : task.title}',
+        icon: Icons.schedule,
+        actionLabel: t('Undo'),
+        onAction: () => _undoPostpone(task, date, id),
+      );
+    } catch (e) {
+      debugPrint('Task not put off: $e');
+      if (mounted) {
+        _retry(
+            '${_postponeLabel(task)} · ${task.title}', () => _postpone(task));
+      }
+    }
+  }
+
+  Future<void> _undoPostpone(TaskItem task, String date, String id) async {
+    try {
+      await (task.repeat
+          ? widget.api.undoSkipTask(task.subject, id)
+          : widget.api.snoozeTask(task.subject, from: date, to: task.due));
+      if (!mounted) return;
+      setState(() {
+        _tasks = _loadTasks();
+      });
+    } catch (e) {
+      debugPrint('Task not put back: $e');
+      if (mounted) {
+        _retry('${tOf(context)('Undo')} · ${task.title}',
+            () => _undoPostpone(task, date, id));
+      }
+    }
+  }
+
+  /// The web app's Reassign dialog over the home. A task given to someone else
+  /// leaves the list.
+  Future<void> _reassign(TaskItem task) async {
+    await showResourceMenu(
+      _shell?.navigatorKey.currentContext ?? context,
+      api: widget.api,
+      drive: task.drive.isEmpty ? _drive : task.drive,
+      subject: task.subject,
+      reassign: true,
+    );
+    if (mounted) _reload();
+  }
 
   /// A practice task leads to the part of the app it teaches, any other task
   /// to what it is about.
@@ -1267,7 +1410,7 @@ class _ChatsScreenState extends State<ChatsScreen> {
       shape: lead.shape,
       showInitial: lead.initial,
       label: r.picture?.name,
-      title: r.title.isEmpty ? r.subject : r.title,
+      title: r.title.isEmpty ? 'Untitled' : r.title,
       detail: preview.length > 80 ? '${preview.substring(0, 79)}…' : preview,
       trailing: r.openedAt > 0
           ? Text(timeAgo(r.openedAt),
@@ -1329,7 +1472,7 @@ class _ChatsScreenState extends State<ChatsScreen> {
           image: lead.image,
           shape: lead.shape,
           showInitial: lead.initial,
-          title: a.name.isEmpty ? a.subject : a.name,
+          title: a.name.isEmpty ? 'Untitled' : a.name,
           detailWidget: Row(children: [
             RowLeading(
               key: const Key('activity-actor-avatar'),
@@ -1564,7 +1707,7 @@ class _ChatsScreenState extends State<ChatsScreen> {
       if (ids.isEmpty)
         SidebarRow(
           key: const Key('home-sections-row'),
-          title: 'Home sections',
+          title: tOf(context)('Menu sections'),
           icon: const Icon(Icons.tune),
           onTap: _customize,
         ),
@@ -1873,7 +2016,8 @@ ResourceRow _resourceRow(RecentResource r,
     shape: lead.shape,
     showInitial: lead.initial,
     label: r.picture?.name,
-    title: r.title.isEmpty ? r.subject : r.title,
+    taskDone: r.picture?.task?.done,
+    title: r.title.isEmpty ? 'Untitled' : r.title,
     detail: [
       if (driveName != null) driveName,
       if (r.openedAt > 0) timeAgo(r.openedAt)
@@ -2584,7 +2728,7 @@ class _ActivityPageState extends State<_ActivityPage> {
             for (final (key, label) in [
               (null, 'All drives'),
               for (final d in _driveList)
-                (driveKey(d.subject), d.name.isEmpty ? d.subject : d.name),
+                (driveKey(d.subject), d.name.isEmpty ? 'Untitled drive' : d.name),
             ])
               Padding(
                 padding: const EdgeInsets.only(right: 8),

@@ -29,6 +29,7 @@ import {
   SB_TOP_RADIUS,
 } from './searchboxVars.js';
 import { termLabel } from '../../../helpers/termLabel.js';
+import { OptionOverridesContext } from '../../Tag/optionOverrides.js';
 import { useDialogTreeContext } from '@tomic/ui/components/Dialog/dialogContext';
 import { useResourceFormContext } from '../ResourceFormContext.js';
 import clsx from 'clsx';
@@ -90,6 +91,7 @@ export function SearchBox({
   const typeResource = useResource(isA);
   const [open, setOpen] = useState(false);
   const containerRef = useContext(DropdownPortalContext);
+  const { overrides } = useContext(OptionOverridesContext);
   const [justFocussed, setJustFocussed] = useState(false);
   const { inDialog } = useDialogTreeContext();
   const { inResourceForm } = useResourceFormContext();
@@ -171,7 +173,7 @@ export function SearchBox({
 
   const title = selectedResource.error
     ? selectedResource.subject
-    : termLabel(selectedResource.subject, selectedResource.title);
+    : termLabel(selectedResource.subject, selectedResource.title, overrides);
 
   return (
     <RadixPopover.Root open={open}>

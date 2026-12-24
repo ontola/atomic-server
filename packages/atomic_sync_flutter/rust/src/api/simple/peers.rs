@@ -1,6 +1,7 @@
 //! Device-to-device sync: the Iroh peer, pairing, known peers.
 
 use super::*;
+use atomic_lib::host::drive_sync;
 
 // ── 7. Peer / Sync (explicit, opt-in) ─────────────────────────────────────
 
@@ -207,6 +208,8 @@ pub fn choose_peer(node_id: String) {
 pub fn remove_known_peer(node_id: String) {
     let Ok(store) = db() else { return };
     atomic_lib::sync::peer::remove_known_peer(store.as_ref(), &node_id);
+    let id = atomic_lib::sync::peer::normalize_node_id(&node_id);
+    drive_sync::forget(drive_sync::Kind::Device, Some(&id));
 }
 
 #[frb(sync)]

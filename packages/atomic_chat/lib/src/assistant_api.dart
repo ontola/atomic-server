@@ -88,6 +88,18 @@ abstract class AssistantApi {
   /// Marks [subject] done (or open again), as the web app's My tasks does.
   Future<void> setTaskDone(String subject, bool done) async {}
 
+  /// Moves the due date (`YYYY-MM-DD`, '' for none) of [subject] when it is
+  /// still [from]. False when nothing was written: someone else moved it.
+  Future<bool> snoozeTask(String subject,
+          {required String from, required String to}) async =>
+      false;
+
+  /// Leaves out the current period of a repeating task. [id] names this skip,
+  /// for [undoSkipTask]. False when nothing was written.
+  Future<bool> skipTask(String subject, String id) async => false;
+
+  Future<bool> undoSkipTask(String subject, String id) async => false;
+
   /// The task timer: the newest interval of the person's Task time table,
   /// running or paused; null when nothing was ever timed.
   Future<TaskTimer?> taskTimer() async => null;
@@ -252,6 +264,21 @@ abstract class AssistantApi {
   Future<void> sendFeedback(
           {required String message, String? email, String source = 'app'}) =>
       throw UnsupportedError('AssistantApi.sendFeedback');
+
+  /// Whether this host keeps a list of blocked people ([blockPerson]).
+  bool get canBlock => false;
+
+  /// The people this person blocked, newest first.
+  Future<List<BlockedPerson>> blockedPeople() async => const [];
+
+  /// Blocks [agent] on every device of this person: their direct messages
+  /// leave [conversations], their messages come back marked `blocked` and
+  /// they are not in [notifications]. Only this person can see the list.
+  Future<void> blockPerson(String agent) =>
+      throw UnsupportedError('AssistantApi.blockPerson');
+
+  Future<void> unblockPerson(String agent) =>
+      throw UnsupportedError('AssistantApi.unblockPerson');
 
   /// Starts an AI chat named [name]; returns its subject.
   Future<String> newChat(String name);

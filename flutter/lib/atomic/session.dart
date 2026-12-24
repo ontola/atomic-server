@@ -294,6 +294,14 @@ class AtomicSession {
     lastLoadProblem = null;
   }
 
+  /// Removes the secrets of this account and of the ones before it. Unlike
+  /// [clear] it throws when secure storage refuses, so nobody is told that a
+  /// secret is gone while it is still there.
+  static Future<void> removeSecrets() async {
+    await _secure.delete(key: _keySecret);
+    await _secure.delete(key: _keyPreviousSecrets);
+  }
+
   // ── Secrets of accounts signed in before ───────────────────────────
   //
   // Signing in as someone else while signed in keeps the old secret, so that
