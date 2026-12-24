@@ -182,7 +182,7 @@ describe('hosted MCP against a live server', () => {
     const issued = (await (
       await signedPost(store, '/oauth/agent', { client_id: clientId })
     ).json()) as { agent: string; nonce: string };
-    await grantAgent(store, issued.agent, [shared.subject], false);
+    await grantAgent(store, issued.agent, [shared.subject], 'read');
 
     const approved = await signedPost(store, '/oauth/approve', {
       client_id: clientId,
@@ -321,7 +321,7 @@ describe('hosted MCP against a live server', () => {
         client_id: registered.client_id,
       })
     ).json()) as { agent: string; nonce: string };
-    await grantAgent(store, issued.agent, drives, write);
+    await grantAgent(store, issued.agent, drives, write ? 'write' : 'read');
     const approved = (await (
       await signedPost(store, '/oauth/approve', {
         client_id: registered.client_id,
@@ -580,7 +580,7 @@ describe('hosted MCP against a live server', () => {
           client_id: query.get('client_id'),
         })
       ).json()) as { agent: string; nonce: string };
-      await grantAgent(store, issued.agent, [shared.subject], true);
+      await grantAgent(store, issued.agent, [shared.subject], 'write');
       const approved = (await (
         await signedPost(store, '/oauth/approve', {
           client_id: query.get('client_id'),

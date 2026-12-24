@@ -15,6 +15,7 @@ const _minute = 60 * 1000;
 ConversationMessage _msg(String id, String who, String text, int at,
         {bool mine = false}) =>
     (
+      blocked: false,
       id: id,
       author: 'did:ad:agent:$who',
       authorName: who,
@@ -116,7 +117,7 @@ void main() {
         final seen = Color.alphaBlend(edge.color, o.color!);
         expect(_ratio(seen, colors.bgBody), greaterThanOrEqualTo(1.2));
         expect(
-            _ratio(tester.widget<SelectableText>(_sel('one')).style!.color!,
+            _ratio(tester.widget<Text>(find.text('one')).style!.color!,
                 colors.bg1),
             greaterThanOrEqualTo(4.5));
 
@@ -225,22 +226,19 @@ void main() {
         expect(deco.fillColor, colors.bg1);
         expect(deco.hintText, 'Message');
 
-        ButtonStyle style() =>
-            tester.widget<IconButton>(find.byType(IconButton).last).style!;
         final send = find.byTooltip('Send');
+        final button =
+            find.ancestor(of: send, matching: find.byType(IconButton));
+        ButtonStyle style() => tester.widget<IconButton>(button).style!;
         expect(tester.getSize(send), const Size(44, 44));
         // Empty: disabled, quiet.
-        expect(
-            tester.widget<IconButton>(find.byType(IconButton).last).onPressed,
-            isNull);
+        expect(tester.widget<IconButton>(button).onPressed, isNull);
         expect(style().backgroundColor!.resolve({WidgetState.disabled}),
             colors.bg1);
         // With text: the accent, white arrow.
         await tester.enterText(find.byType(TextField), 'hello');
         await tester.pump(const Duration(milliseconds: 200));
-        expect(
-            tester.widget<IconButton>(find.byType(IconButton).last).onPressed,
-            isNotNull);
+        expect(tester.widget<IconButton>(button).onPressed, isNotNull);
         expect(style().backgroundColor!.resolve({}),
             ChatTextStyles.ownBubble(colors));
         expect(style().foregroundColor!.resolve({}), ChatTextStyles.onOwn);

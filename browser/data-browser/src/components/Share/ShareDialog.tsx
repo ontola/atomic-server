@@ -53,6 +53,7 @@ import { EmailInviteInput, parseRecipients } from './EmailInviteInput';
 import { describeEditorSeats, useEditorSeats } from './useEditorSeats';
 import { PeopleWithAccess, effectiveRole } from './PeopleWithAccess';
 import { ResourceLinkNavigationContext } from '@tomic/resource-ui/components/ResourceLinkNavigationContext';
+import { CreateKeyDialog } from '../CreateKeyDialog';
 import { PublicAccess } from './PublicAccess';
 import { RoleSwitch, type ShareRole } from './RoleSelect';
 import { grantShareAccess, useShareRights } from './useShareRights';
@@ -244,6 +245,15 @@ function ShareOverview({
   const publicRight = rights.find(
     r => r.agentSubject === urls.instances.publicAgent,
   );
+  // The switch has no "Can add". Any choice made with it clears that right.
+  const publicLevel =
+    publicRight?.role === 'write'
+      ? 'write'
+      : resource
+            .getSubjects(core.properties.read)
+            .includes(urls.instances.publicAgent)
+        ? 'read'
+        : 'off';
   const inheritedPublic = inheritedRights.find(
     r => r.agentSubject === urls.instances.publicAgent && (r.read || r.write),
   );
@@ -411,7 +421,7 @@ function ShareOverview({
                 />
               </ResourceLinkNavigationContext.Provider>
               <PublicAccess
-                level={publicRight?.role ?? 'off'}
+                level={publicLevel}
                 inherited={
                   inheritedPublic && {
                     level: inheritedPublic.write ? 'write' : 'read',
@@ -470,6 +480,7 @@ function ShareOverview({
                 onCopied={pending.recordLink}
               />
             )}
+            {canWrite && <CreateKeyDialog subtle target={resource.subject} />}
             <Spacer />
             <Button onClick={onDone}>Done</Button>
           </>

@@ -180,6 +180,18 @@ Future<String> sendChatRoomMessage(
     RustLib.instance.api.crateApiAssistantSendChatRoomMessage(
         subject: subject, text: text, replyTo: replyTo);
 
+/// [`AtomicStore::list_blocked_people`] on the default store.
+Future<String> listBlockedPeople() =>
+    RustLib.instance.api.crateApiAssistantListBlockedPeople();
+
+/// [`AtomicStore::block_person`] on the default store.
+Future<void> blockPerson({required String agent}) =>
+    RustLib.instance.api.crateApiAssistantBlockPerson(agent: agent);
+
+/// [`AtomicStore::unblock_person`] on the default store.
+Future<void> unblockPerson({required String agent}) =>
+    RustLib.instance.api.crateApiAssistantUnblockPerson(agent: agent);
+
 /// [`AtomicStore::search`] on the default store.
 Future<String> search(
         {String? drive,

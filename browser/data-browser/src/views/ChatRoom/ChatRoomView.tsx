@@ -76,6 +76,7 @@ import {
   type ChatMentionPickerHandle,
 } from './ChatMentionPicker';
 import { CommentTaskLine, CommentTaskMenu } from './CommentTask';
+import { useCommentHidden, useCommentPersonItems } from './commentPeople';
 import { AssignBar, CommandHint } from './ComposerAssign';
 import {
   completeCommand,
@@ -718,8 +719,8 @@ interface MessageViewProps {
   onDelete?: () => void;
   onReply?: SetReplyToType;
   onCopyUrl: () => void;
-  /** The "more" menu (Assign…, Assign to me). */
-  menu?: React.ReactNode;
+  /** Whether the viewer may assign the message ("Assign…" in its menu). */
+  canAssign: boolean;
   /** The resource that holds the message's assignees, once assigned. */
   task?: string;
   /** Just opened from elsewhere (My tasks, a notification): scroll to it. */
@@ -740,11 +741,14 @@ function MessageView({
   onDelete,
   onReply,
   onCopyUrl,
-  menu,
+  canAssign,
   task,
   focused,
 }: MessageViewProps) {
   const ref = useRef<HTMLDivElement>(null);
+  const blocked = useCommentHidden(createdBy);
+  const [showBlocked, setShowBlocked] = useState(false);
+  const person = useCommentPersonItems(about, text, createdBy);
 
   useEffect(() => {
     if (!focused) return;
@@ -759,6 +763,22 @@ function MessageView({
   function handleCopyText() {
     navigator.clipboard.writeText(text || '');
     toast.success('Copied message text to clipboard');
+  }
+
+  if (blocked && !showBlocked) {
+    return (
+      <MessageComponent ref={ref} about={about} data-entry-key={entryKey}>
+        <AvatarSpacer />
+        <MessageBody>
+          <BlockedLine>
+            <span>Comment from a blocked person</span>
+            <Button subtle onClick={() => setShowBlocked(true)}>
+              Show
+            </Button>
+          </BlockedLine>
+        </MessageBody>
+      </MessageComponent>
+    );
   }
 
   return (
@@ -807,7 +827,12 @@ function MessageView({
             <IconButton onClick={handleCopyText} title='Copy message text'>
               <FaCopy />
             </IconButton>
-            {menu}
+            <CommentTaskMenu
+              target={about}
+              task={task}
+              canAssign={canAssign}
+              personItems={person.items}
+            />
           </MessageActions>
         </MessageDetails>
         {/* markExternalLinks routes links through AtomicLink: subject links
@@ -820,6 +845,7 @@ function MessageView({
           />
         )}
         {task && <CommentTaskLine task={task} />}
+        {person.dialog}
       </MessageBody>
     </MessageComponent>
   );
@@ -871,9 +897,7 @@ function ResourceMessage({ subject, setReplyTo }: MessageProps) {
       onCopyUrl={handleCopyUrl}
       // An old Message is a resource: it holds its own assignees.
       task={subject}
-      menu={
-        <CommentTaskMenu target={subject} task={subject} canAssign={canWrite} />
-      }
+      canAssign={canWrite}
     />
   );
 }
@@ -971,13 +995,7 @@ function LogMessage({
       onCopyUrl={handleCopyUrl}
       task={taskOfEntry(entry)}
       focused={focused}
-      menu={
-        <CommentTaskMenu
-          target={id}
-          task={taskOfEntry(entry)}
-          canAssign={canAssign}
-        />
-      }
+      canAssign={canAssign}
     />
   );
 }
@@ -1140,8 +1158,16 @@ function MessageLineView({
   author: string | undefined;
   text: string | undefined;
 }) {
+  const blocked = useCommentHidden(author);
+
   if (!ready) {
     return <MessageLineStyled>loading...</MessageLineStyled>;
+  }
+
+  if (blocked) {
+    return (
+      <MessageLineStyled>to a comment from a blocked person</MessageLineStyled>
+    );
   }
 
   // truncate and add ellipsis
@@ -1204,6 +1230,16 @@ const MessageDetails = styled.div`
   gap: 1ch;
   width: 100%;
   min-width: 0;
+  color: ${p => p.theme.colors.textLight};
+`;
+
+/** Stands in for a comment by someone the viewer blocked. */
+const BlockedLine = styled.div`
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 1ch;
+  font-size: 0.85rem;
   color: ${p => p.theme.colors.textLight};
 `;
 
@@ -1306,6 +1342,13 @@ const MessageComponent = styled.div`
 
   &:hover ${MessageActions}, &:focus-within ${MessageActions} {
     opacity: 1;
+  }
+
+  /* Touch has no hover to find them with. */
+  @media (hover: none) {
+    ${MessageActions} {
+      opacity: 1;
+    }
   }
 
   &[data-focused] ${MessageBody} {
