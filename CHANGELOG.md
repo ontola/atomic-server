@@ -7,6 +7,8 @@ See [STATUS.md](server/STATUS.md) to learn more about which features will remain
 
 ## UNRELEASED
 
+- App and plugin endpoints check who is asking before they load the app or plugin, and one refused redirect no longer makes the server skip that whole host for five minutes.
+
 ## [v0.42.2] - 2026-12-23
 
 - Hardened authentication on Iroh peer-to-peer links ([#3152](https://github.com/ontola/atomic-server/pull/3152)). The wire format does not change. Devices on v0.40 or older must update before they can sync directly with other devices again. We recommend updating everywhere.
