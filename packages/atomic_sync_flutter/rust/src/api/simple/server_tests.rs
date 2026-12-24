@@ -272,6 +272,24 @@ async fn a_resource_round_trips_with_a_real_server_over_iroh_and_websocket() {
     assert!(search(Some(drive.clone()), None).await.unwrap().is_empty());
     assert!(search(None, Some(atomic_lib::urls::DRIVE.into())).await.unwrap().is_empty());
 
+    // Deleted here while the server still has it: a search must not bring it back.
+    let mut gone = client.new_resource(&elsewhere).unwrap();
+    gone.set_name("Pangolin report").unwrap();
+    let gone = gone.save_remote(client.store()).await.unwrap().to_string();
+    atomic_lib::sync::tombstones::record_tombstone(&handle.db, &gone);
+    let on_server = || {
+        let opts = atomic_lib::client::search::SearchOpts {
+            agent: Some(agent.clone()),
+            ..Default::default()
+        };
+        atomic_lib::client::search::search_server(&base_url, "pangolin", opts)
+    };
+    assert!(eventually(15, || async {
+        on_server().await.is_ok_and(|found| found.contains(&gone))
+    }).await, "the server does not find {gone}");
+    assert!(handle.search_server("pangolin".into(), None, 20, None).await.unwrap().is_empty());
+    assert!(handle.get_resource_data(gone).await.is_err());
+
     close_ws_sync().await.unwrap();
     assert!(!handle.is_syncing());
     assert!(search(None, None).await.is_err(), "no session, no server search");

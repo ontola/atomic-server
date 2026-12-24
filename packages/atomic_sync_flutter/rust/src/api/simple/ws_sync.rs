@@ -16,7 +16,8 @@ use atomic_lib::{
 
 use super::state::{default_store, err};
 
-/// How long the server gets to answer a search.
+/// How long the server gets to answer a search, and then again for handing over
+/// the hits.
 const SEARCH_TIMEOUT: Duration = Duration::from_secs(15);
 
 static COMMIT_REQUEST_ID: std::sync::atomic::AtomicU16 = std::sync::atomic::AtomicU16::new(1);
@@ -386,7 +387,7 @@ impl SyncSession {
     /// a drive this session follows is already kept up, any other is fetched,
     /// with the ancestors this store lacks.
     /// Returns the subjects in the server's order; one that could not be
-    /// fetched may be missing from `store`.
+    /// fetched in time, or that was deleted here, may be missing from `store`.
     pub(crate) async fn search(
         &self,
         store: &atomic_lib::Db,
@@ -410,15 +411,22 @@ impl SyncSession {
             .collect();
         // The hits, then what they sit in, up to the drive.
         let mut asked: BTreeSet<String> = kept.clone();
+        let deadline = tokio::time::Instant::now() + SEARCH_TIMEOUT;
         let mut wanted: Vec<String> = subjects.clone();
         while !wanted.is_empty() {
-            wanted.retain(|s| asked.insert(s.clone()));
-            let states: Vec<(String, Vec<u8>)> = futures::stream::iter(wanted.drain(..))
+            // The server may not know yet that something was deleted here.
+            wanted.retain(|s| {
+                asked.insert(s.clone()) && !atomic_lib::sync::tombstones::is_tombstoned(store, s)
+            });
+            let mut fetching = futures::stream::iter(wanted.drain(..))
                 .map(|subject| Self::fetch_hit(&client, subject))
-                .buffer_unordered(8)
-                .filter_map(|hit| async { hit })
-                .collect()
-                .await;
+                .buffer_unordered(8);
+            // Past the deadline, go on with what arrived.
+            let mut states: Vec<(String, Vec<u8>)> = Vec::new();
+            while let Ok(Some(hit)) = tokio::time::timeout_at(deadline, fetching.next()).await {
+                states.extend(hit);
+            }
+            drop(fetching);
             ws_apply::apply_state_updates(store, &states, false)
                 .await
                 .map_err(err)?;
