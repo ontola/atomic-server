@@ -1,6 +1,7 @@
 package io.ontola.atomic.wear
 
 import android.content.Context
+import android.net.Uri
 import android.util.Log
 import com.google.android.gms.tasks.Task
 import com.google.android.gms.tasks.Tasks
@@ -80,14 +81,17 @@ data class Choice(val label: String, val date: LocalDate? = null) {
         if (date == null) Tap(key, Change.SKIP) else Tap(key, Change.SNOOZE, date.toString())
 }
 
-enum class Change { DONE, SNOOZE, SKIP }
+enum class Change { DONE, SNOOZE, SKIP, ADD, REMOVE }
 
-/** What was done to the row with this [key], and when. [date]: snoozed until. */
+/** What was done to the row with this [key], and when. [date]: snoozed until.
+ * For ADD the key is the id of the new task and [text] what was said. REMOVE
+ * takes that back while the phone does not have it. */
 data class Tap(
     val key: String,
     val action: Change = Change.DONE,
     val date: String = "",
-    val at: Long = System.currentTimeMillis()
+    val at: Long = System.currentTimeMillis(),
+    val text: String = ""
 )
 
 /** A tap that the phone has not handled yet, on the row as it was shown. */
@@ -101,11 +105,15 @@ data class Check(
     val date: String = ""
 )
 
-/** The phone's list. [count] includes the tasks that did not fit. */
-data class TaskList(val owner: String, val count: Int, val items: List<Item>) {
+/** A new task that the phone has not made yet. */
+data class Added(val owner: String, val id: String, val text: String, val at: Long)
+
+/** The phone's list. [count] includes the tasks that did not fit, [added] are
+ * the ids of new tasks that are in it although their item is still here. */
+data class TaskList(val owner: String, val count: Int, val items: List<Item>, val added: Set<String> = emptySet()) {
     /** The list with the [checks] of its owner applied. The phone republishes
      * before it removes a check: one that is in the list matches no row. */
-    fun with(checks: List<Check>): Snapshot {
+    fun with(checks: List<Check>, new: List<Added> = emptyList()): Snapshot {
         val mine = checks.filter { it.owner == owner }.sortedBy { it.at }
         val rows = items.toMutableList()
         for (check in mine) {
@@ -116,7 +124,8 @@ data class TaskList(val owner: String, val count: Int, val items: List<Item>) {
             val row = rows.removeAt(index)
             when (check.action) {
                 Change.DONE -> row.checked()?.let { rows.add(index, it) }
-                Change.SKIP -> Unit
+                // The last two are never a check.
+                Change.SKIP, Change.ADD, Change.REMOVE -> Unit
                 Change.SNOOZE -> {
                     // By date as the phone sorts them, undated last.
                     val place = rows.indexOfFirst { it.due.isBlank() || it.due > check.date }
@@ -124,17 +133,21 @@ data class TaskList(val owner: String, val count: Int, val items: List<Item>) {
                 }
             }
         }
-        return Snapshot(count - (items.size - rows.size), rows, owner, mine.size)
+        val waiting = new.filter { it.owner == owner && it.id !in added }.sortedByDescending { it.at }
+        return Snapshot(count - (items.size - rows.size) + waiting.size, rows, owner, mine.size + waiting.size,
+            added = waiting)
     }
 }
 
-/** What the watch shows. [checked]: a tap was just saved. */
+/** What the watch shows. [checked]: a tap was just saved. [added]: new tasks
+ * that wait for the phone, the last one first. */
 data class Snapshot(
     val count: Int,
     val items: List<Item>,
     val owner: String = "",
     val pending: Int = 0,
-    val checked: Boolean = false
+    val checked: Boolean = false,
+    val added: List<Added> = emptyList()
 )
 
 /**
@@ -145,15 +158,35 @@ data class Snapshot(
 object TaskStore {
     private const val LIST = "/atomic/tasks/list"
     private const val CHECKS = "/atomic/tasks/check/"
+    /** Not below CHECKS: a phone app that does not know these leaves them alone
+     * until it is updated. */
+    private const val ADDED = "/atomic/tasks/add/"
+    /** More than anyone says at once, and it fits in a data item (100 KB). */
+    private const val MAX_TEXT = 10_000
 
     /** Null until the phone has shared a list. */
-    fun load(context: Context): Snapshot? = read(context)?.let { (list, checks) -> list.with(checks) }
+    fun load(context: Context): Snapshot? = read(context)?.let { (list, checks, new) -> list.with(checks, new) }
 
     /** Saves the [tap] for the phone, unless its row is no longer shown. */
     @Synchronized
     fun save(context: Context, tap: Tap): Snapshot? {
-        val (list, checks) = read(context) ?: return null
-        val shown = list.with(checks)
+        val (list, checks, new) = read(context) ?: return null
+        val shown = list.with(checks, new)
+        if (tap.action == Change.REMOVE) {
+            val uri = items(context).find { (uri, _) -> uri.path == ADDED + tap.key }?.first ?: return shown
+            await(client(context).deleteDataItems(uri))
+            return list.with(checks, new.filter { it.id != tap.key }).copy(checked = true)
+        }
+        if (tap.action == Change.ADD) {
+            val added = newTask(list.owner, tap) ?: return shown
+            put(context, ADDED + added.id, JSONObject()
+                .put("action", "add")
+                .put("owner", added.owner)
+                .put("id", added.id)
+                .put("text", added.text)
+                .put("at", added.at))
+            return list.with(checks, new.filter { it.id != added.id } + added).copy(checked = true)
+        }
         val item = shown.items.find { it.key(list.owner) == tap.key } ?: return shown
         val check = Check(list.owner, item.id, item.due, item.progress, tap.at, tap.action, tap.date)
         val json = JSONObject()
@@ -165,41 +198,53 @@ object TaskStore {
             .put("at", check.at)
             .put("action", check.action.name.lowercase())
             .put("date", check.date)
+        put(context, CHECKS + tap.key, json)
+        return list.with(checks + check, new).copy(checked = true)
+    }
+
+    /** Null when nothing was said. */
+    fun newTask(owner: String, tap: Tap): Added? =
+        tap.text.trim().take(MAX_TEXT).ifEmpty { null }?.let { Added(owner, tap.key, it, tap.at) }
+
+    private fun put(context: Context, path: String, json: JSONObject) {
         await(client(context).putDataItem(
-            PutDataRequest.create(CHECKS + tap.key).setData(json.toString().toByteArray()).setUrgent()))
-        return list.with(checks + check).copy(checked = true)
+            PutDataRequest.create(path).setData(json.toString().toByteArray()).setUrgent()))
     }
 
     fun parseList(json: JSONObject): TaskList {
         val rows = json.getJSONArray("rows")
+        val added = json.optJSONArray("added")
         return TaskList(json.getString("owner"), json.getInt("count"), List(rows.length()) {
             val row = rows.getJSONObject(it)
             Item(row.getString("id"), row.getString("title"), row.getString("due"), row.getString("progress"),
                 if (row.has("repeat")) row.getBoolean("repeat") else null)
-        })
+        }, List(added?.length() ?: 0) { added!!.getString(it) }.toSet())
     }
 
-    private fun read(context: Context): Pair<TaskList, List<Check>>? {
+    private fun read(context: Context): Triple<TaskList, List<Check>, List<Added>>? {
         val items = items(context)
-        val list = items.find { it.first == LIST } ?: return null
-        return parseList(list.second) to items.filter { it.first.startsWith(CHECKS) }.map { parseCheck(it.second) }
+        fun under(prefix: String) = items.filter { (uri, _) -> uri.path.orEmpty().startsWith(prefix) }.map { it.second }
+        val list = under(LIST).firstOrNull() ?: return null
+        return Triple(parseList(list), under(CHECKS).map(::parseCheck), under(ADDED).map(::parseAdded))
     }
+
+    fun parseAdded(json: JSONObject) =
+        Added(json.getString("owner"), json.getString("id"), json.getString("text"), json.getLong("at"))
 
     fun parseCheck(json: JSONObject) = Check(
         json.getString("owner"), json.getString("id"), json.getString("due"),
         json.getString("progress"), json.getLong("at"),
         Change.valueOf(json.optString("action", "done").uppercase()), json.optString("date"))
 
-    /** Everything this app has, by path. A query for a path with any node found
+    /** Everything this app has, by address. A query for a path with any node found
      * nothing on a Galaxy Watch7 that had received the list. */
-    private fun items(context: Context): List<Pair<String, JSONObject>> {
+    private fun items(context: Context): List<Pair<Uri, JSONObject>> {
         val items = await(client(context).dataItems)
         try {
             // Where they are, never what is in them.
             Log.i("AtomicTasks", "${items.count} items: " + items.joinToString { "${it.uri} (${it.data?.size})" })
-            return items.map { it.uri.path.orEmpty() to it }
-                .filter { (path, _) -> path == LIST || path.startsWith(CHECKS) }
-                .map { (path, item) -> path to JSONObject(item.data!!.decodeToString()) }
+            return items.filter { item -> listOf(LIST, CHECKS, ADDED).any { item.uri.path.orEmpty().startsWith(it) } }
+                .map { it.uri to JSONObject(it.data!!.decodeToString()) }
         } finally {
             items.release()
         }

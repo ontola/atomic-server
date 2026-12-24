@@ -103,11 +103,15 @@ class TaskTile : TileService() {
         val rows = snapshot.items.drop(offset).take(2)
         val height = if (snapshot.items.size >= 2) ((width - 100f) / 2f).coerceIn(30f, 48f) else 48f
         val count = getString(R.string.open, snapshot.count)
-        val column = Column.Builder().addContent(header(count, snapshot.checked, height))
+        // Only where it gets a full 48 dp: a smaller round screen with two tasks
+        // has no room for that. There it is one tap away, in the list.
+        val column = Column.Builder().addContent(header(count, snapshot.checked, height, plus = height >= 48f))
         val link = openList()
         val body = Column.Builder()
         if (rows.isEmpty()) {
-            body.addContent(text(getString(R.string.done), 16f, Color.WHITE))
+            val waiting = snapshot.pending
+            body.addContent(if (snapshot.added.isEmpty()) text(getString(R.string.done), 16f, Color.WHITE)
+                else text(resources.getQuantityString(R.plurals.pending, waiting, waiting), 13f, Color.WHITE, 2))
         }
         rows.forEachIndexed { index, item ->
             if (index > 0) body.addContent(gap())
@@ -133,15 +137,21 @@ class TaskTile : TileService() {
         LaunchAction.Builder().setAndroidActivity(AndroidActivity.Builder()
             .setPackageName(packageName).setClassName(screen.name).apply(extras).build()).build()
 
-    private fun header(count: String, checked: Boolean, height: Float): Box {
+    private fun header(count: String, checked: Boolean, height: Float, plus: Boolean): LayoutElement {
         val label = if (checked) "✓  $count" else count
         val content = Row.Builder()
             .addContent(Image.Builder().setResourceId("place")
                 .setWidth(dp(Look.MARK_DP)).setHeight(dp(Look.MARK_DP)).build())
             .addContent(Spacer.Builder().setWidth(dp(Look.MARK_GAP_DP)).build())
             .addContent(text(label, Look.COUNT_SP, Look.title)).build()
-        return Box.Builder().setWidth(dp(100f)).setHeight(dp(height))
+        val open = Box.Builder().setWidth(dp(if (plus) 92f else 100f)).setHeight(dp(height))
             .addContent(content).build()
+        if (!plus) return open
+        val add = launch(TasksActivity::class.java) { addKeyToExtraMapping(TasksActivity.ADD, booleanExtra(true)) }
+        return Row.Builder().addContent(open).addContent(
+            Box.Builder().setWidth(dp(48f)).setHeight(dp(48f))
+                .setModifiers(tap("add", getString(R.string.add), add))
+                .addContent(text("+", 26f, Look.main)).build()).build()
     }
 
     private fun arrow(target: Int, last: Int, height: Float, previous: Boolean): Box {

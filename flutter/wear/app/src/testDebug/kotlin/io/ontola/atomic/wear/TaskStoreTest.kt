@@ -108,6 +108,32 @@ class TaskStoreTest {
         assertEquals(Change.SKIP to "", skip.action to skip.date)
     }
 
+    @Test fun aNewTaskIsShownAtOnceAndWaits() {
+        val call = Added("me", "1", "Call", 5)
+        val mow = Added("me", "2", "Mow", 6)
+        val shown = list.with(listOf(plants.tap(1)), listOf(call, Added("other", "3", "Theirs", 7), mow))
+        // The last one first, apart from the tasks that can be checked.
+        assertEquals(listOf(mow, call), shown.added)
+        assertEquals(listOf(gym, water), shown.items)
+        assertEquals(4, shown.count)
+        assertEquals(3, shown.pending)
+        // The phone's list has it before its item is gone: not twice.
+        val published = list.copy(count = 4, items = list.items + Item("did:1", "Call", ""), added = setOf("1"))
+        val after = published.with(emptyList(), listOf(call))
+        assertEquals(emptyList<Added>(), after.added)
+        assertEquals(4, after.count)
+        assertEquals(0, after.pending)
+    }
+
+    @Test fun whatWasSaidIsTrimmedAndNothingSaidIsNoTask() {
+        fun said(text: String) = TaskStore.newTask("me", Tap("1", Change.ADD, text = text, at = 5))
+        assertEquals(Added("me", "1", "Call tomorrow at 5", 5), said("  Call tomorrow at 5 \n"))
+        assertNull(said(" \n "))
+        val long = "word ".repeat(1000).trim()
+        assertEquals(long, said(long)?.text)
+        assertEquals(10_000, said("x".repeat(20_000))?.text?.length)
+    }
+
     @Test fun aCheckWithoutAnActionIsDone() {
         val old = """{"owner":"me","id":"gym","due":"","progress":"","at":5}"""
         assertEquals(Check("me", "gym", "", "", 5), TaskStore.parseCheck(JSONObject(old)))
@@ -120,5 +146,7 @@ class TaskStoreTest {
         assertEquals(TaskList("me", 7, listOf(gym)), TaskStore.parseList(JSONObject(json)))
         val newer = json.replace("}]", ""","repeat":true}]""")
         assertEquals(listOf(gym.copy(repeat = true)), TaskStore.parseList(JSONObject(newer)).items)
+        val added = json.replace("}]}", """}],"added":["1"]}""")
+        assertEquals(setOf("1"), TaskStore.parseList(JSONObject(added)).added)
     }
 }

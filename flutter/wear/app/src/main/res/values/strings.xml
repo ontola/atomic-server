@@ -27,4 +27,11 @@
     <string name="openOnPhone">Open on phone</string>
     <string name="lookAtPhone">Look at your phone</string>
     <string name="noPhone">No connection with your phone</string>
+    <string name="add">New task</string>
+    <string name="plus" translatable="false">+  %1$s</string>
+    <string name="type">Type a new task</string>
+    <string name="waiting">Waiting for your phone</string>
+    <string name="notSaved">Not saved. Tap to try again.</string>
+    <string name="remove">Remove %1$s</string>
+    <string name="removed">Removed</string>
 </resources>

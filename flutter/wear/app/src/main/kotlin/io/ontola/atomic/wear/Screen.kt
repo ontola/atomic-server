@@ -75,6 +75,9 @@ abstract class Screen : Activity() {
         column.performHapticFeedback(HapticFeedbackConstants.CONFIRM)
     }
 
+    /** What was said must not be lost with it. */
+    protected open fun notSaved(tap: Tap) = Unit
+
     /** Shows the tasks, after saving the [tap], if any. */
     private fun refresh(tap: Tap? = null) = worker.execute {
         val context = applicationContext
@@ -87,7 +90,7 @@ abstract class Screen : Activity() {
             if (tap != null && shown?.checked == true) {
                 saved(tap)
                 TileService.getUpdater(context).requestUpdate(TaskTile::class.java)
-            }
+            } else if (tap != null) notSaved(tap)
             next = shown to result.isFailure
             showWhenQuiet()
         }

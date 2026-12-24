@@ -91,7 +91,8 @@ class TaskTileTest {
             assertTrue(labels(root).any { it.contains("Vaatwasser") })
             assertFalse(labels(root).contains("Vitamines"))
             assertTrue(labels(root).contains("Alle taken"))
-            val buttons = children(root).filter { it.isClickable }
+            // The + has its own test.
+            val buttons = children(root).filter { it.isClickable } - plus(root).toSet()
             assertEquals(6, buttons.size)
             val density = service.resources.displayMetrics.density
             listOf(plants, dishes).forEachIndexed { index, item ->
@@ -105,6 +106,42 @@ class TaskTileTest {
             }
         }
         assertEquals(List(4) { null }, calls)
+    }
+
+    private fun plus(root: View) = children(root).filter { it.isClickable && it.contentDescription == "Nieuwe taak" }
+
+    @Test fun thePlusIsThereWhereItIsBigEnough() {
+        val one = Snapshot(1, listOf(plants), "me")
+        val none = Snapshot(0, emptyList(), "me")
+        for ((snapshot, name, from) in listOf(
+            Triple(list, "", 200), Triple(one, "-een", 160), Triple(none, "-klaar", 160))) {
+            for (size in listOf(160, 170, 192, 200, 220)) {
+                val root = render("Tegel-plus$name-$size", Result.success(snapshot), size)
+                val buttons = plus(root)
+                if (size < from) {
+                    // Two tasks on a small screen: in the list of the app.
+                    assertTrue(buttons.isEmpty())
+                    continue
+                }
+                val density = service.resources.displayMetrics.density
+                val button = buttons.single()
+                assertTrue(button.width >= 48 * density && button.height >= 48 * density)
+                tap(button)
+                val opened = shadowOf(RuntimeEnvironment.getApplication()).nextStartedActivity
+                assertEquals(TasksActivity::class.java.name, opened.component?.className)
+                assertTrue(opened.getBooleanExtra(TasksActivity.ADD, false))
+            }
+        }
+        // Nobody would receive it.
+        assertTrue(plus(render("Geen-lijst", Result.success(null))).isEmpty())
+        assertTrue(plus(render("Mislukt", Result.failure(Exception()))).isEmpty())
+    }
+
+    @Test fun aNewTaskThatWaitsIsNotAllCaughtUp() {
+        val new = Snapshot(1, emptyList(), "me", 1, added = listOf(Added("me", "1", "Melk", 1)))
+        val root = render("Tegel-wacht", Result.success(new))
+        assertTrue(labels(root).containsAll(listOf("1 open", "1 wacht op je telefoon")))
+        assertFalse(labels(root).contains("Alles klaar"))
     }
 
     @Test fun aTitleOpensItsOwnTask() {

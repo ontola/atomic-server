@@ -1,22 +1,31 @@
 package io.ontola.atomic.wear
 
+import android.app.Activity
+import android.app.RemoteInput
+import android.content.ComponentName
+import android.content.Intent
+import android.content.IntentFilter
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Path
 import android.graphics.Rect
+import android.os.Bundle
 import android.os.Looper
+import android.speech.RecognizerIntent
 import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
 import android.widget.CheckBox
 import android.widget.TextView
+import androidx.wear.input.RemoteInputIntentHelper
 import org.junit.After
 import org.junit.Assert.*
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.Robolectric
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
@@ -274,6 +283,154 @@ class TasksActivityTest {
         drag(row, -.6f)
         pass(300)
         assertTrue(row.canScrollHorizontally(-1))
+    }
+
+    private fun described(label: String) = children(root).first { it.contentDescription?.toString() == label }
+    private fun plus() = children(root).filter { it.contentDescription == "Nieuwe taak" }
+    private fun asked() = shadowOf(screen).nextStartedActivityForResult
+
+    private fun spoken(vararg text: String) = Intent().putStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS, arrayListOf(*text))
+
+    @Test fun thePlusAsksTheSystemWhatToAdd() {
+        render("Nieuw", page)
+        assertTrue(plus().single().performClick())
+        val asked = asked()
+        assertEquals(RecognizerIntent.ACTION_RECOGNIZE_SPEECH, asked.intent.action)
+        shadowOf(screen).receiveResult(asked.intent, Activity.RESULT_OK, spoken("Morgen de tandarts bellen", "Iets anders"))
+        val tap = taps.single()
+        assertEquals(Change.ADD to "Morgen de tandarts bellen", tap.action to tap.text)
+        assertTrue(tap.key.isNotBlank())
+        val touch = 48 * screen.resources.displayMetrics.density
+        for (button in listOf(plus().single(), described("Nieuwe taak typen"))) {
+            assertTrue(button.width >= touch && button.height >= touch)
+        }
+    }
+
+    @Test fun typingIsTheOtherWay() {
+        render("Nieuw", page)
+        assertTrue(described("Nieuwe taak typen").performClick())
+        val asked = asked()
+        assertTrue(RemoteInputIntentHelper.isActionRemoteInput(asked.intent))
+        val inputs = RemoteInputIntentHelper.getRemoteInputsExtra(asked.intent)!!.toTypedArray()
+        val typed = Intent()
+        RemoteInput.addResultsToIntent(inputs, typed, Bundle().apply { putCharSequence(inputs[0].resultKey, "Melk") })
+        shadowOf(screen).receiveResult(asked.intent, Activity.RESULT_OK, typed)
+        assertEquals("Melk", taps.single().text)
+    }
+
+    @Test fun withoutARecognizerThePlusTypes() {
+        render("Nieuw", page)
+        // From here on an activity that no app has can't be started.
+        shadowOf(RuntimeEnvironment.getApplication()).checkActivities(true)
+        val input = RemoteInputIntentHelper.createActionRemoteInputIntent()
+        val name = ComponentName("system", "Input")
+        val packages = shadowOf(screen.packageManager)
+        packages.addActivityIfNotPresent(name)
+        packages.addIntentFilterForActivity(name, IntentFilter(input.action).apply { addCategory(Intent.CATEGORY_DEFAULT) })
+        plus().single().performClick()
+        assertTrue(RemoteInputIntentHelper.isActionRemoteInput(asked().intent))
+        // Without that too it says so.
+        packages.removeActivity(name)
+        plus().single().performClick()
+        assertEquals(screen.getString(R.string.failed), labels().first())
+        assertTrue(taps.isEmpty())
+    }
+
+    @Test fun aRecognizerThatFailsTurnsToTypingAndACancelDoesNot() {
+        render("Nieuw", page)
+        plus().single().performClick()
+        shadowOf(screen).receiveResult(asked().intent, Activity.RESULT_CANCELED, null)
+        assertNull(asked())
+        plus().single().performClick()
+        shadowOf(screen).receiveResult(asked().intent, RecognizerIntent.RESULT_NETWORK_ERROR, null)
+        assertTrue(RemoteInputIntentHelper.isActionRemoteInput(asked().intent))
+        assertTrue(taps.isEmpty())
+    }
+
+    @Test fun nothingSaidAddsNothing() {
+        render("Nieuw", page)
+        for (answer in listOf(spoken(" "), spoken(), Intent(), null)) {
+            plus().single().performClick()
+            shadowOf(screen).receiveResult(asked().intent, Activity.RESULT_OK, answer)
+        }
+        assertTrue(taps.isEmpty())
+    }
+
+    @Test fun thePlusIsThereWhenAllIsDoneButNotWithoutAList() {
+        for (width in listOf(160, 192, 220)) {
+            render("Nieuw-klaar-$width", Snapshot(0, emptyList(), "me"), width)
+            assertEquals(1, plus().size)
+            render("Nieuw-lijst-$width", page, width)
+            assertEquals(1, plus().size)
+        }
+        render("Nieuw-geen-lijst", null)
+        assertTrue(plus().isEmpty())
+        render("Nieuw-geen-lijst", null, failed = true)
+        assertTrue(plus().isEmpty())
+    }
+
+    private val new = Added("me", "id-1", "Morgen de tandarts bellen", 1)
+
+    @Test fun aNewTaskWaitsAtTheTopAndCanOnlyBeTakenBack() {
+        val waiting = page.copy(count = 4, pending = 1, added = listOf(new))
+        for (width in listOf(160, 192, 220)) render("Nieuw-wacht-$width", waiting, width)
+        val at = labels().indexOf("Morgen de tandarts bellen\nWacht op je telefoon")
+        assertTrue(at in 0 until labels().indexOfFirst { it.startsWith("Plantjes") })
+        assertTrue(labels().contains("1 wacht op je telefoon"))
+        assertEquals(3, checkboxes().size)
+        children(root).first { it is TextView && it.text.startsWith("Morgen de tandarts") }.performClick()
+        assertNull(shadowOf(screen).nextStartedActivity)
+
+        fun remove() = described("Morgen de tandarts bellen weghalen").performClick()
+        assertTrue(remove())
+        layout()
+        capture("Nieuw-weggehaald")
+        assertTrue(labels().contains("Weggehaald"))
+        assertTrue(button("Herstel").performClick())
+        pass(5000)
+        assertTrue(taps.isEmpty())
+        assertTrue(remove())
+        pass(5000)
+        val tap = taps.single()
+        assertEquals(Tap("id-1", Change.REMOVE, at = tap.at), tap)
+    }
+
+    @Test fun whatCouldNotBeSavedStaysToTryAgain() {
+        val tap = Tap("id-1", Change.ADD, text = "Morgen de tandarts bellen")
+        render("Lijst", page)
+        screen.notSaved(tap)
+        screen.notSaved(tap)
+        // Also when the phone signed out meanwhile.
+        for (snapshot in listOf(null, page)) {
+            taps.clear()
+            render("Nieuw-niet-bewaard", snapshot, failed = true)
+            val row = children(root).single { it is TextView && it.text.startsWith("Morgen de tandarts") }.parent as View
+            assertTrue(row.performClick())
+            assertEquals(listOf(tap), taps)
+        }
+        screen.saved(tap)
+        render("Lijst", page)
+        assertFalse(labels().any { it.startsWith("Morgen de tandarts") })
+    }
+
+    @Test fun thePlusOfTheTileAsksOnceThereIsAList() {
+        val intent = Intent(screen, TasksActivity::class.java).putExtra(TasksActivity.ADD, true)
+        val opened = Robolectric.buildActivity(TasksActivity::class.java, intent).create()
+        val asks = shadowOf(opened.get())
+        opened.get().show(null)
+        assertNull(asks.nextStartedActivityForResult)
+        repeat(2) { opened.get().show(page) }
+        assertEquals(RecognizerIntent.ACTION_RECOGNIZE_SPEECH, asks.nextStartedActivityForResult.intent.action)
+        assertNull(asks.nextStartedActivityForResult)
+        opened.newIntent(intent)
+        opened.get().show(page)
+        assertNotNull(asks.nextStartedActivityForResult)
+        opened.destroy()
+        // Not again when the system rebuilds the screen, such as while it listens.
+        val back = Robolectric.buildActivity(TasksActivity::class.java, intent).create(Bundle())
+        back.get().show(page)
+        assertNull(shadowOf(back.get()).nextStartedActivityForResult)
+        back.destroy()
     }
 
     @Test fun aPracticeTaskIsNotSwiped() {

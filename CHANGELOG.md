@@ -13,7 +13,7 @@ See [STATUS.md](server/STATUS.md) to learn more about which features will remain
 - "Get the desktop app" opens atomic.place/app, with a download button for your system, instead of the list of files on GitHub.
 
 - My tasks in the Flutter app shows how far a routine is and when a task is due, under the title ("1/2 · Today").
-- My tasks in the Flutter app: swipe a task to the left to move it a day later, or to skip this time of a repeating task, with an undo.
+- My tasks in the Flutter app: swipe a task to the left to move it a day later, or to skip this time of a repeating task, with an undo. On a Wear OS watch, the + lets you say or type a new task, also without your phone nearby. Your phone adds it to your own drive when it sees the watch again.
 - The Flutter app no longer opens on a long white screen. It shows its mark right away, on the app's own light or dark background, and says so when preparing your data takes longer than 3 seconds. Indexing for search now happens after the app is open, and on Android and iOS compacting the local database is left to the background sync task.
 - A server that exports OpenTelemetry also receives how long the Flutter app takes to start (`app.first_frame`, `app.db_open`, `app.ready`): durations, app version and platform only.
 

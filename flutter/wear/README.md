@@ -13,6 +13,14 @@ three quarters it is done, with four seconds to undo it. A repeating task has
 no date to move, so there both become **Skip this time**. Practice tasks can't
 be put off.
 
+**+ New task** above the list listens to what you say, and the keyboard next to
+it lets you type instead. The tile has the + too, where it fits: always with one
+task or none, and with two tasks from a screen of 196 dp. On a smaller one it
+would be under 48 dp, so there it is only in the list. The new task shows
+at once as **Waiting for your phone**. Until the phone has made it, all you can
+do with it is take it back with the ×. Without a list from the phone there is
+no +, because nobody would receive the task.
+
 ## Try it on a paired phone and watch
 
 Use the [Android build prerequisites](../README.md#building-the-android-app)
@@ -49,7 +57,11 @@ Keep existing app data if Android reports a signing conflict.
    the task is gone and the list says "1 waiting for your phone". Turn flight
    mode off with the phone app open. The line disappears once the phone has
    recorded the check.
-7. Sign out on the phone. The watch asks you to open the phone app.
+7. In flight mode, tap **+ New task** and say something. It shows as waiting.
+   Turn flight mode off: it becomes an ordinary task, in the task table of your
+   own drive, on the phone and on the web. Try the keyboard too, and the + of the
+   tile.
+8. Sign out on the phone. The watch asks you to open the phone app.
 
 ## How it works
 
@@ -67,10 +79,18 @@ connected. The watch has no login, database or sync engine of its own.
   row, so tapping an old tile again adds nothing. `action` says what the tap
   was: `done` (also when it is missing), `snooze` with the new `date`, or
   `skip`.
+- `/atomic/tasks/add/<id>`, written by the watch for each new task: the agent, a
+  random id, the text as it was said and the time. A phone app from before this
+  leaves these alone until it is updated.
 
 The watch shows the list with its own checks applied
 ([`TaskStore.kt`](app/src/main/kotlin/io/ontola/atomic/wear/TaskStore.kt)). A
 check that matches no row changes nothing.
+
+The + opens the watch's own speech recognition (`RecognizerIntent`), so the app
+needs no microphone permission. When the watch has none, or it fails (some need
+a network), the watch's own text input opens (`RemoteInput`). When saving fails
+the text stays in the list to try again, as long as the list is open.
 
 The dates of a snooze are those of the web app (`dateChoices` in
 `TaskSchedule.tsx`), counted from the day of the tap. The phone moves the date
@@ -91,6 +111,17 @@ the time of the tap: yesterday's check of a daily routine leaves today's open.
 Its id becomes the id in the routine's log, so a check that is applied twice
 counts once. Checks of another account wait until that account signs in, for at
 most 30 days.
+
+It makes new tasks in the same round, before it publishes
+([`add.rs`](../../lib/src/host/tasks/add.rs)): in the person's personal drive,
+assigned to them, in the table the web app would pick. Without one it makes a
+plain **Tasks** table with the shared task columns. The text is the title; one of
+more than 200 characters or several lines is also kept whole in the description.
+The id from the watch becomes the `localId`, so a task is made once, also when
+the app stops halfway. The list names the ids it has for the first time in
+`added`, so the watch does not show them twice, and the store is written to disk
+before the items are removed. A new task has no limit of 30 days: it waits until
+the drive is on the phone, or until its own account signs in.
 
 This happens when the app starts or resumes, when tasks change or a check
 arrives while it runs, and in the background sync (about every 15 minutes when
