@@ -13770,6 +13770,7 @@ msgid "Delete drive"
 msgstr "Hapus drive"
 
 #: ../data-browser/src/components/Drives/DriveMenu.tsx
+#: ../data-browser/src/components/Drives/ForgetDrivesDialog.tsx
 msgid "Remove from my list"
 msgstr "Hapus dari daftar saya"
 
@@ -15062,7 +15063,7 @@ msgstr "Masalah pemuatan lainnya ({0})"
 msgid "<0/> Retry"
 msgstr "<0/> Coba lagi"
 
-#. 0: driveName(drive)
+#. 0: shown
 #: ../data-browser/src/components/MyTasks/useAssignedTasks.ts
 msgid "Couldn’t load tasks from {0}"
 msgstr "Tugas dari {0} tidak dapat dimuat"
@@ -18399,6 +18400,23 @@ msgstr "- Tugas atas nama Anda juga ada di **Tugas saya**, di menu (☰)."
 msgid "What is assigned to you is also in **My tasks**, in the menu (☰)."
 msgstr "Yang ditugaskan kepada Anda juga ada di **Tugas saya**, di menu (☰)."
 
+#: ../data-browser/src/components/SideBar/AccountMenu.tsx
+msgid "Could not open Contacts"
+msgstr "Tidak dapat membuka Kontak"
+
+#: ../data-browser/src/components/SideBar/AccountMenu.tsx
+msgid "Contacts"
+msgstr "Kontak"
+
+#: ../data-browser/src/components/SideBar/AccountMenu.tsx
+msgid "People you invited by email"
+msgstr "Orang yang Anda undang lewat email"
+
+#: ../table-page/src/TablePage/helpers/useHandlePaste.ts
+msgid "# row misses a required value and was left out."
+msgid_plural "# rows miss a required value and were left out."
+msgstr[0] "# baris tidak memiliki nilai wajib dan tidak dimasukkan."
+
 #: ../data-browser/src/chunks/PluginRuns/CatalogApps.tsx
 #: ../data-browser/src/chunks/PluginRuns/ProxyCatalogApps.tsx
 msgid "Experimental"
@@ -18451,14 +18469,6 @@ msgid "The backup file is saved."
 msgstr "File cadangan sudah disimpan."
 
 #: ../data-browser/src/components/Vault/VaultPanel.tsx
-msgid "Get changes from the backup"
-msgstr "Ambil perubahan dari cadangan"
-
-#: ../data-browser/src/components/Vault/VaultPanel.tsx
-msgid "Adds what your other devices backed up and this device does not have yet. What they deleted is deleted here too."
-msgstr "Menambahkan yang dicadangkan perangkat Anda yang lain dan belum ada di perangkat ini. Yang dihapus di sana juga dihapus di sini."
-
-#: ../data-browser/src/components/Vault/VaultPanel.tsx
 msgid "Restore an earlier version…"
 msgstr "Pulihkan versi sebelumnya…"
 
@@ -18497,10 +18507,6 @@ msgstr "Nonaktifkan dan hapus cadangan…"
 #: ../data-browser/src/components/Vault/VaultPanel.tsx
 msgid "Saving the backup file…"
 msgstr "Menyimpan file cadangan…"
-
-#: ../data-browser/src/components/Vault/VaultPanel.tsx
-msgid "Getting changes…"
-msgstr "Mengambil perubahan…"
 
 #: ../data-browser/src/components/Vault/VaultPanel.tsx
 msgid "More options"
@@ -18672,22 +18678,80 @@ msgstr "Aplikasi ini telah diperbarui. Muat ulang untuk memakai versi baru."
 msgid "Refresh"
 msgstr "Muat ulang"
 
-#: ../data-browser/src/components/SideBar/AccountMenu.tsx
-msgid "Could not open Contacts"
-msgstr "Tidak dapat membuka Kontak"
+#: ../data-browser/src/helpers/driveLoadReason.ts
+msgid "This drive isn’t on this device yet. Open it to restore or sync it."
+msgstr "Drive ini belum ada di perangkat ini. Buka untuk memulihkan atau menyinkronkannya."
 
-#: ../data-browser/src/components/SideBar/AccountMenu.tsx
-msgid "Contacts"
-msgstr "Kontak"
+#. 0: shown; 1: more
+#: ../data-browser/src/components/MyTasks/useAssignedTasks.ts
+msgid "Couldn’t load tasks from {0} and {1} more"
+msgstr "Tugas dari {0} dan {1} lainnya tidak dapat dimuat"
 
-#: ../data-browser/src/components/SideBar/AccountMenu.tsx
-msgid "People you invited by email"
-msgstr "Orang yang Anda undang lewat email"
+#: ../data-browser/src/helpers/driveLoadReason.ts
+msgid "This account doesn’t have access. Ask the owners to share them with you."
+msgstr "Akun ini tidak memiliki akses. Minta para pemilik untuk memberi Anda akses."
 
-#: ../table-page/src/TablePage/helpers/useHandlePaste.ts
-msgid "# row misses a required value and was left out."
-msgid_plural "# rows miss a required value and were left out."
-msgstr[0] "# baris tidak memiliki nilai wajib dan tidak dimasukkan."
+#: ../data-browser/src/helpers/driveLoadReason.ts
+msgid "These drives aren’t on this device yet. Open them to restore or sync them."
+msgstr "Drive-drive ini belum ada di perangkat ini. Buka untuk memulihkan atau menyinkronkannya."
+
+#: ../data-browser/src/helpers/driveLoadReason.ts
+msgid "This server isn’t set up to sync these drives. Check your sync settings."
+msgstr "Server ini belum disiapkan untuk menyinkronkan drive-drive ini. Periksa pengaturan sinkronisasi Anda."
+
+#: ../data-browser/src/helpers/driveLoadReason.ts
+msgid "Open the drives to check whether their data is available."
+msgstr "Buka drive-drive tersebut untuk memeriksa apakah datanya tersedia."
+
+#: ../data-browser/src/components/Drives/DriveLoadNotice.tsx
+msgid "<0/> Remove from my list"
+msgstr "<0/> Hapus dari daftar saya"
+
+#: ../data-browser/src/components/Drives/ForgetDrivesDialog.tsx
+msgid "Only the entry in your list goes. Nothing in the drive is deleted."
+msgstr "Hanya entri di daftar Anda yang hilang. Tidak ada isi drive yang dihapus."
+
+#: ../data-browser/src/components/Drives/ForgetDrivesDialog.tsx
+msgid "Only the entries in your list go. Nothing in the drives is deleted."
+msgstr "Hanya entri di daftar Anda yang hilang. Tidak ada isi drive yang dihapus."
+
+#: ../data-browser/src/components/Drives/ForgetDrivesDialog.tsx
+msgid "Remove this drive from your list?"
+msgstr "Hapus drive ini dari daftar Anda?"
+
+#. 0: count
+#: ../data-browser/src/components/Drives/ForgetDrivesDialog.tsx
+msgid "Remove {0} drives from your list?"
+msgstr "Hapus {0} drive dari daftar Anda?"
+
+#. 0: host
+#: ../data-browser/src/components/MyTasks/useAssignedTasks.ts
+msgid "Couldn’t reach {0}"
+msgstr "{0} tidak dapat dijangkau"
+
+#. 0: count
+#: ../data-browser/src/components/MyTasks/useAssignedTasks.ts
+msgid "{0} drives there"
+msgstr "Ada {0} drive di sana"
+
+#. 0: count; 1: shown; 2: more
+#: ../data-browser/src/components/MyTasks/useAssignedTasks.ts
+msgid "{0} drives there: {1} and {2} more"
+msgstr "Ada {0} drive di sana: {1} dan {2} lainnya"
+
+#. 0: count; 1: shown
+#: ../data-browser/src/components/MyTasks/useAssignedTasks.ts
+msgid "{0} drives there: {1}"
+msgstr "Ada {0} drive di sana: {1}"
+
+#. 0: shown
+#: ../data-browser/src/components/MyTasks/useAssignedTasks.ts
+msgid "One drive there: {0}"
+msgstr "Ada satu drive di sana: {0}"
+
+#: ../data-browser/src/components/MyTasks/useAssignedTasks.ts
+msgid "One drive there"
+msgstr "Ada satu drive di sana"
 
 #. 0: title
 #: ../data-browser/src/chunks/AppPage/OpenAppGate.tsx

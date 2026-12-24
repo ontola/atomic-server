@@ -29,13 +29,13 @@ export const HIDDEN_CLASS_LABELS: Record<string, string> = {
 };
 
 /**
- * Classes hidden only right under a drive, with their label in Space usage. A
- * Contact there is an invite: a copied link, or one not filed in the Contacts
- * table yet. One that somebody put in a folder of their own shows.
+ * Is it a Contact made by an invite (it has `invitedTo`)? Right under a drive
+ * that is a copied link, or one not filed in the Contacts table yet, and it is
+ * hidden there. A Contact somebody made by hand shows.
  */
-export const HIDDEN_AT_ROOT_LABELS: Record<string, string> = {
-  [contacts.classes.contact]: 'Invites',
-};
+export const isInviteContact = (child: Resource): boolean =>
+  child.hasClasses(contacts.classes.contact) &&
+  !!child.get(contacts.properties.invitedTo);
 
 /**
  * The package Files (`package`, the plugin zip) of the Releases among these

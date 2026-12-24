@@ -73,6 +73,8 @@ export function driveContents(
     !driveHasServer(store, drive) ||
     !store.isLiveSyncedDrive(drive) ||
     store.hasCompletedDriveSyncFor(drive) ||
+    // That stays false for a drive this agent may read only in part.
+    (sameDrive(drive, status.drive) && currentDriveSync(status)) ||
     store.outbox.getEntry(store.normalizeSubject(drive))?.signedGenesis
   )
     return 'known';

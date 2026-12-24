@@ -445,7 +445,9 @@ abstract class AtomicStore implements RustOpaqueInterface {
   /// this server does not serve the drive.
   Future<void> openWsSync({required String serverOrigin, required bool chosen});
 
-  /// The drives of the signed-in agent that are its own to back up.
+  /// The drives of the signed-in agent that are its own to back up, the
+  /// private drive first. Any other drive that has a server is left out until
+  /// something was decided about its backup here.
   Future<List<OwnVaultDrive>> ownVaultDrives();
 
   /// Pauses the running timer. Answers as [`Self::task_timer`].

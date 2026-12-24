@@ -37,12 +37,14 @@ import 'atomic/atomic_client.dart';
 import 'atomic/background_sync.dart';
 import 'atomic/device_data.dart';
 import 'atomic/get_started.dart';
+import 'atomic/network_meter.dart';
 import 'atomic/peer_sync_host.dart';
 import 'atomic/session.dart';
 import 'atomic/startup_timings.dart';
 import 'atomic/store_changes.dart';
 import 'atomic/store_location.dart';
 import 'atomic/sync_notice_policy.dart';
+import 'atomic/vault_backup_host.dart';
 import 'atomic/watch_tasks.dart';
 
 void main() async {
@@ -166,7 +168,6 @@ class _AtomicAppState extends State<AtomicApp> with WidgetsBindingObserver {
 
   /// Android says when the network changed (MainActivity): look for the
   /// other devices again at once instead of at the next backoff step.
-  static const _networkChannel = MethodChannel('app.atomicdata.app/network');
   bool _backgroundSyncRunning = false;
   final _toasts = ToastController();
   final _linkedTask = ValueNotifier<String?>(null);
@@ -210,8 +211,10 @@ class _AtomicAppState extends State<AtomicApp> with WidgetsBindingObserver {
     }, onError: (Object e) => debugPrint('Reading the notice time failed: $e'));
     _linkChannel.setMethodCallHandler(_handleLinkCall);
     _handleInitialLink();
-    _networkChannel.setMethodCallHandler((call) async {
-      if (call.method == 'changed') AtomicClient.peerSearchAgain();
+    networkChannel.setMethodCallHandler((call) async {
+      if (call.method != 'changed') return;
+      AtomicClient.peerSearchAgain();
+      unawaited(VaultBackupHost.instance.networkChanged());
     });
     // A cold start resumes in the sign-in screen (`_tryAutoLogin`); this one
     // is for coming back from the background.
@@ -246,6 +249,7 @@ class _AtomicAppState extends State<AtomicApp> with WidgetsBindingObserver {
   @override
   void dispose() {
     _watch.disconnect();
+    unawaited(VaultBackupHost.instance.stop());
     BackgroundActivity.instance.hostPoller = null;
     _storeTick?.cancel();
     _storeChanges.stop();
@@ -395,6 +399,7 @@ class _AtomicAppState extends State<AtomicApp> with WidgetsBindingObserver {
     // restart closed the links the resume had just reopened. Sign-out and
     // account switches stop the rooms themselves.
     unawaited(PeerSyncHost.instance.start());
+    VaultBackupHost.instance.start();
     // Keeps the task registered (a no-op when it already is) unless switched off.
     if (BackgroundSync.supported) unawaited(BackgroundSync().schedule());
   }
@@ -495,6 +500,7 @@ class _AtomicAppState extends State<AtomicApp> with WidgetsBindingObserver {
     _syncFailures = 0;
     _startBackgroundSync();
     unawaited(_restartPeerSync());
+    VaultBackupHost.instance.start();
     setState(() => _accountSwitches++);
   }
 
@@ -502,6 +508,7 @@ class _AtomicAppState extends State<AtomicApp> with WidgetsBindingObserver {
     unawaited(_watch.signOut());
     if (BackgroundSync.supported) unawaited(BackgroundSync().cancel());
     unawaited(PeerSyncHost.instance.stop());
+    unawaited(VaultBackupHost.instance.stop());
     _syncRetry?.cancel();
     _syncFailures = 0;
     _syncNotice.reset();

@@ -13781,6 +13781,7 @@ msgid "Delete drive"
 msgstr "Schijf verwijderen"
 
 #: ../data-browser/src/components/Drives/DriveMenu.tsx
+#: ../data-browser/src/components/Drives/ForgetDrivesDialog.tsx
 msgid "Remove from my list"
 msgstr "Uit mijn lijst verwijderen"
 
@@ -15073,7 +15074,7 @@ msgstr "Meer laadproblemen ({0})"
 msgid "<0/> Retry"
 msgstr "<0/> Opnieuw proberen"
 
-#. 0: driveName(drive)
+#. 0: shown
 #: ../data-browser/src/components/MyTasks/useAssignedTasks.ts
 msgid "Couldn’t load tasks from {0}"
 msgstr "Taken uit {0} laden is niet gelukt"
@@ -18414,6 +18415,24 @@ msgstr "- Opdrachten die op jouw naam staan, vind je ook bij **Mijn taken**, in 
 msgid "What is assigned to you is also in **My tasks**, in the menu (☰)."
 msgstr "Wat aan jou is toegewezen, staat ook bij **Mijn taken**, in het menu (☰)."
 
+#: ../data-browser/src/components/SideBar/AccountMenu.tsx
+msgid "Could not open Contacts"
+msgstr "Kan Contacten niet openen"
+
+#: ../data-browser/src/components/SideBar/AccountMenu.tsx
+msgid "Contacts"
+msgstr "Contacten"
+
+#: ../data-browser/src/components/SideBar/AccountMenu.tsx
+msgid "People you invited by email"
+msgstr "Mensen die je per e-mail hebt uitgenodigd"
+
+#: ../table-page/src/TablePage/helpers/useHandlePaste.ts
+msgid "# row misses a required value and was left out."
+msgid_plural "# rows miss a required value and were left out."
+msgstr[0] "# rij mist een verplichte waarde en is weggelaten."
+msgstr[1] "# rijen missen een verplichte waarde en zijn weggelaten."
+
 #: ../data-browser/src/chunks/PluginRuns/CatalogApps.tsx
 #: ../data-browser/src/chunks/PluginRuns/ProxyCatalogApps.tsx
 msgid "Experimental"
@@ -18466,14 +18485,6 @@ msgid "The backup file is saved."
 msgstr "Het back-upbestand is opgeslagen."
 
 #: ../data-browser/src/components/Vault/VaultPanel.tsx
-msgid "Get changes from the backup"
-msgstr "Wijzigingen uit de back-up ophalen"
-
-#: ../data-browser/src/components/Vault/VaultPanel.tsx
-msgid "Adds what your other devices backed up and this device does not have yet. What they deleted is deleted here too."
-msgstr "Voegt toe wat je andere apparaten hebben geback-upt en dit apparaat nog niet heeft. Wat zij hebben verwijderd, wordt hier ook verwijderd."
-
-#: ../data-browser/src/components/Vault/VaultPanel.tsx
 msgid "Restore an earlier version…"
 msgstr "Eerdere versie herstellen…"
 
@@ -18512,10 +18523,6 @@ msgstr "Uitzetten en back-ups verwijderen…"
 #: ../data-browser/src/components/Vault/VaultPanel.tsx
 msgid "Saving the backup file…"
 msgstr "Back-upbestand opslaan…"
-
-#: ../data-browser/src/components/Vault/VaultPanel.tsx
-msgid "Getting changes…"
-msgstr "Wijzigingen ophalen…"
 
 #: ../data-browser/src/components/Vault/VaultPanel.tsx
 msgid "More options"
@@ -18690,23 +18697,80 @@ msgstr "Deze app is bijgewerkt. Vernieuw om de nieuwe versie te gebruiken."
 msgid "Refresh"
 msgstr "Vernieuwen"
 
-#: ../data-browser/src/components/SideBar/AccountMenu.tsx
-msgid "Could not open Contacts"
-msgstr "Kan Contacten niet openen"
+#: ../data-browser/src/helpers/driveLoadReason.ts
+msgid "This drive isn’t on this device yet. Open it to restore or sync it."
+msgstr "Deze schijf staat nog niet op dit apparaat. Open de schijf om die te herstellen of te synchroniseren."
 
-#: ../data-browser/src/components/SideBar/AccountMenu.tsx
-msgid "Contacts"
-msgstr "Contacten"
+#. 0: shown; 1: more
+#: ../data-browser/src/components/MyTasks/useAssignedTasks.ts
+msgid "Couldn’t load tasks from {0} and {1} more"
+msgstr "Taken uit {0} en nog {1} laden is niet gelukt"
 
-#: ../data-browser/src/components/SideBar/AccountMenu.tsx
-msgid "People you invited by email"
-msgstr "Mensen die je per e-mail hebt uitgenodigd"
+#: ../data-browser/src/helpers/driveLoadReason.ts
+msgid "This account doesn’t have access. Ask the owners to share them with you."
+msgstr "Je hebt met dit account geen toegang. Vraag de eigenaars om je toegang te geven."
 
-#: ../table-page/src/TablePage/helpers/useHandlePaste.ts
-msgid "# row misses a required value and was left out."
-msgid_plural "# rows miss a required value and were left out."
-msgstr[0] "# rij mist een verplichte waarde en is weggelaten."
-msgstr[1] "# rijen missen een verplichte waarde en zijn weggelaten."
+#: ../data-browser/src/helpers/driveLoadReason.ts
+msgid "These drives aren’t on this device yet. Open them to restore or sync them."
+msgstr "Deze schijven staan nog niet op dit apparaat. Open ze om ze te herstellen of te synchroniseren."
+
+#: ../data-browser/src/helpers/driveLoadReason.ts
+msgid "This server isn’t set up to sync these drives. Check your sync settings."
+msgstr "Deze server is niet ingesteld om deze schijven te synchroniseren. Controleer je synchronisatie-instellingen."
+
+#: ../data-browser/src/helpers/driveLoadReason.ts
+msgid "Open the drives to check whether their data is available."
+msgstr "Open de schijven om te controleren of de gegevens beschikbaar zijn."
+
+#: ../data-browser/src/components/Drives/DriveLoadNotice.tsx
+msgid "<0/> Remove from my list"
+msgstr "<0/> Uit mijn lijst verwijderen"
+
+#: ../data-browser/src/components/Drives/ForgetDrivesDialog.tsx
+msgid "Only the entry in your list goes. Nothing in the drive is deleted."
+msgstr "Alleen de vermelding in je lijst verdwijnt. In de schijf zelf wordt niets verwijderd."
+
+#: ../data-browser/src/components/Drives/ForgetDrivesDialog.tsx
+msgid "Only the entries in your list go. Nothing in the drives is deleted."
+msgstr "Alleen de vermeldingen in je lijst verdwijnen. In de schijven zelf wordt niets verwijderd."
+
+#: ../data-browser/src/components/Drives/ForgetDrivesDialog.tsx
+msgid "Remove this drive from your list?"
+msgstr "Deze schijf uit je lijst verwijderen?"
+
+#. 0: count
+#: ../data-browser/src/components/Drives/ForgetDrivesDialog.tsx
+msgid "Remove {0} drives from your list?"
+msgstr "{0} schijven uit je lijst verwijderen?"
+
+#. 0: host
+#: ../data-browser/src/components/MyTasks/useAssignedTasks.ts
+msgid "Couldn’t reach {0}"
+msgstr "{0} is onbereikbaar"
+
+#. 0: count
+#: ../data-browser/src/components/MyTasks/useAssignedTasks.ts
+msgid "{0} drives there"
+msgstr "Daar staan {0} schijven"
+
+#. 0: count; 1: shown; 2: more
+#: ../data-browser/src/components/MyTasks/useAssignedTasks.ts
+msgid "{0} drives there: {1} and {2} more"
+msgstr "Daar staan {0} schijven: {1} en nog {2}"
+
+#. 0: count; 1: shown
+#: ../data-browser/src/components/MyTasks/useAssignedTasks.ts
+msgid "{0} drives there: {1}"
+msgstr "Daar staan {0} schijven: {1}"
+
+#. 0: shown
+#: ../data-browser/src/components/MyTasks/useAssignedTasks.ts
+msgid "One drive there: {0}"
+msgstr "Daar staat één schijf: {0}"
+
+#: ../data-browser/src/components/MyTasks/useAssignedTasks.ts
+msgid "One drive there"
+msgstr "Daar staat één schijf"
 
 #. 0: title
 #: ../data-browser/src/chunks/AppPage/OpenAppGate.tsx

@@ -7,6 +7,7 @@ mod menu;
 mod system_tray;
 mod updates;
 mod vault_blobs;
+mod vault_pull;
 // The NFS virtual drive is unix-only: `nfsserve` does not build for windows
 // (see the dependency note in Cargo.toml).
 #[cfg(unix)]
@@ -213,21 +214,10 @@ mod vault_ipc {
   pub use atomic_lib::vault::{
     dek::DriveVaultKey,
     store::{MemoryVaultStore, VaultObjectStore},
-    sync::{
-      commit_lane_state, drive_prefix, export_vault_segment, import_vault_batch, CheckpointPolicy,
-      HistoryKeep, SegmentKind,
-    },
+    sync::{commit_lane_state, export_vault_segment, CheckpointPolicy, HistoryKeep, SegmentKind},
   };
   pub use base64::engine::general_purpose::STANDARD;
   use base64::Engine as _;
-
-  #[derive(serde::Deserialize)]
-  #[serde(rename_all = "camelCase")]
-  pub struct VaultObjectIn {
-    pub object_key: String,
-    /// base64
-    pub sealed: String,
-  }
 
   #[derive(serde::Serialize)]
   #[serde(rename_all = "camelCase")]
@@ -259,19 +249,6 @@ mod vault_ipc {
     }
   }
 
-  #[derive(serde::Serialize)]
-  #[serde(rename_all = "camelCase")]
-  pub struct VaultImportOut {
-    pub packs_read: usize,
-    pub resources_restored: usize,
-    pub tombstones_applied: usize,
-    /// Objects the newest checkpoint already subsumed, so they were never read.
-    pub objects_skipped: usize,
-    /// Objects that would not open. Non-zero means part of the vault is corrupt
-    /// or foreign; everything else still restored.
-    pub objects_unreadable: usize,
-  }
-
   pub fn decode_key(key_b64: &str, epoch: u32) -> Result<DriveVaultKey, String> {
     let raw = STANDARD
       .decode(key_b64)
@@ -293,7 +270,7 @@ mod vault_ipc {
 
   /// Run vault work on a thread of its own.
   ///
-  /// `export_vault_segment` and `import_vault_batch` borrow a `&dyn
+  /// `export_vault_segment` and `import_vault_batch_into` borrow a `&dyn
   /// VaultObjectStore` across their awaits, so their futures are not `Send` and
   /// cannot live in a Tauri command's future directly. Giving them a
   /// current-thread runtime keeps that constraint where it belongs instead of
@@ -416,62 +393,8 @@ async fn vault_commit_segment(
   let store = vault_ipc::store_of(&node)?;
 
   vault_ipc::commit_lane_state(&store, &drive_pseudonym, &device_pubkey, segment)
+    .and_then(|()| store.flush())
     .map_err(|e| format!("Could not record the segment: {e}"))
-}
-
-/// Merge downloaded vault objects into the node's store.
-///
-/// Objects are applied in the order given, so the caller must pass them sorted
-/// by key: a later segment's deletion has to win over an earlier segment's copy
-/// of the same resource.
-#[tauri::command]
-async fn vault_import(
-  key: String,
-  key_epoch: u32,
-  drive_pseudonym: String,
-  device_pubkey: String,
-  objects: Vec<vault_ipc::VaultObjectIn>,
-  node: tauri::State<'_, std::sync::Arc<EmbeddedNode>>,
-) -> Result<vault_ipc::VaultImportOut, String> {
-  let store = vault_ipc::store_of(&node)?;
-  let key = vault_ipc::decode_key(&key, key_epoch)?;
-
-  vault_ipc::on_worker_thread(move || {
-    use base64::Engine as _;
-    use vault_ipc::{VaultObjectStore as _, STANDARD};
-
-    let staging = vault_ipc::MemoryVaultStore::new();
-
-    for object in &objects {
-      let sealed = STANDARD.decode(&object.sealed).map_err(|e| {
-        format!(
-          "Vault object {} is not valid base64: {e}",
-          object.object_key
-        )
-      })?;
-      staging
-        .put(&object.object_key, &sealed)
-        .map_err(|e| format!("Could not stage vault object {}: {e}", object.object_key))?;
-    }
-
-    let summary = vault_ipc::block_on(vault_ipc::import_vault_batch(
-      &store,
-      &key,
-      &staging,
-      &vault_ipc::drive_prefix(&drive_pseudonym),
-      Some((&drive_pseudonym, &device_pubkey)),
-    ))?
-    .map_err(|e| format!("Could not restore from the vault: {e}"))?;
-
-    Ok(vault_ipc::VaultImportOut {
-      packs_read: summary.packs_read,
-      resources_restored: summary.resources_restored,
-      tombstones_applied: summary.tombstones_applied,
-      objects_skipped: summary.objects_skipped,
-      objects_unreadable: summary.objects_unreadable,
-    })
-  })
-  .await
 }
 
 /// Start and mount the writable NFS virtual drive on Unix.
@@ -801,7 +724,9 @@ pub fn run() {
       fetch_workspace,
       vault_export,
       vault_commit_segment,
-      vault_import,
+      vault_pull::vault_import,
+      vault_pull::vault_lane,
+      vault_pull::vault_pull_plan,
       vault_blobs::vault_file_hashes,
       vault_blobs::vault_blob_present,
       vault_blobs::vault_blob_open,
@@ -836,7 +761,9 @@ pub fn run() {
     fetch_workspace,
     vault_export,
     vault_commit_segment,
-    vault_import,
+    vault_pull::vault_lane,
+    vault_pull::vault_import,
+    vault_pull::vault_pull_plan,
     vault_blobs::vault_file_hashes,
     vault_blobs::vault_blob_present,
     vault_blobs::vault_blob_open,

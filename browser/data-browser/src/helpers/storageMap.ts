@@ -1,7 +1,13 @@
-import {
-  HIDDEN_AT_ROOT_LABELS,
-  HIDDEN_CLASS_LABELS,
-} from './hiddenFromChildLists';
+import { contacts } from '@tomic/lib';
+import { HIDDEN_CLASS_LABELS } from './hiddenFromChildLists';
+
+/**
+ * Classes bundled only right under the drive. Contacts there are nearly always
+ * invites; rows do not say, so one made by hand is bundled with them.
+ */
+const ROOT_BUNDLE_LABELS: Record<string, string> = {
+  [contacts.classes.contact]: 'Invites',
+};
 
 /** One resource's share of a drive, from `GET /drive-usage/breakdown`. */
 export type ResourceUsage = {
@@ -30,7 +36,7 @@ export type StorageNode = {
 
 /**
  * Group 2+ siblings of a hidden class into one synthetic node per class. Rows
- * carry no `about`, so only the class decides here.
+ * carry no `about` or `invitedTo`, so only the class decides here.
  */
 function bundleHidden(
   children: StorageNode[],
@@ -38,7 +44,7 @@ function bundleHidden(
   isRoot: boolean,
 ): StorageNode[] {
   const labels = isRoot
-    ? { ...HIDDEN_CLASS_LABELS, ...HIDDEN_AT_ROOT_LABELS }
+    ? { ...HIDDEN_CLASS_LABELS, ...ROOT_BUNDLE_LABELS }
     : HIDDEN_CLASS_LABELS;
   const groups = new Map<string, StorageNode[]>();
 

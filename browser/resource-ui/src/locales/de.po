@@ -13778,6 +13778,7 @@ msgid "Delete drive"
 msgstr "Laufwerk löschen"
 
 #: ../data-browser/src/components/Drives/DriveMenu.tsx
+#: ../data-browser/src/components/Drives/ForgetDrivesDialog.tsx
 msgid "Remove from my list"
 msgstr "Aus meiner Liste entfernen"
 
@@ -15070,7 +15071,7 @@ msgstr "Weitere Ladeprobleme ({0})"
 msgid "<0/> Retry"
 msgstr "<0/> Erneut versuchen"
 
-#. 0: driveName(drive)
+#. 0: shown
 #: ../data-browser/src/components/MyTasks/useAssignedTasks.ts
 msgid "Couldn’t load tasks from {0}"
 msgstr "Aufgaben aus {0} konnten nicht geladen werden"
@@ -18411,6 +18412,24 @@ msgstr "- Aufgaben mit deinem Namen findest du auch unter **Meine Aufgaben**, im
 msgid "What is assigned to you is also in **My tasks**, in the menu (☰)."
 msgstr "Was dir zugewiesen ist, steht auch unter **Meine Aufgaben**, im Menü (☰)."
 
+#: ../data-browser/src/components/SideBar/AccountMenu.tsx
+msgid "Could not open Contacts"
+msgstr "Kontakte konnten nicht geöffnet werden"
+
+#: ../data-browser/src/components/SideBar/AccountMenu.tsx
+msgid "Contacts"
+msgstr "Kontakte"
+
+#: ../data-browser/src/components/SideBar/AccountMenu.tsx
+msgid "People you invited by email"
+msgstr "Personen, die du per E-Mail eingeladen hast"
+
+#: ../table-page/src/TablePage/helpers/useHandlePaste.ts
+msgid "# row misses a required value and was left out."
+msgid_plural "# rows miss a required value and were left out."
+msgstr[0] "# Zeile fehlt ein Pflichtwert und sie wurde ausgelassen."
+msgstr[1] "# Zeilen fehlt ein Pflichtwert und sie wurden ausgelassen."
+
 #: ../data-browser/src/chunks/PluginRuns/CatalogApps.tsx
 #: ../data-browser/src/chunks/PluginRuns/ProxyCatalogApps.tsx
 msgid "Experimental"
@@ -18463,14 +18482,6 @@ msgid "The backup file is saved."
 msgstr "Die Sicherungsdatei ist gespeichert."
 
 #: ../data-browser/src/components/Vault/VaultPanel.tsx
-msgid "Get changes from the backup"
-msgstr "Änderungen aus der Sicherung holen"
-
-#: ../data-browser/src/components/Vault/VaultPanel.tsx
-msgid "Adds what your other devices backed up and this device does not have yet. What they deleted is deleted here too."
-msgstr "Fügt hinzu, was deine anderen Geräte gesichert haben und auf diesem Gerät noch fehlt. Was sie gelöscht haben, wird auch hier gelöscht."
-
-#: ../data-browser/src/components/Vault/VaultPanel.tsx
 msgid "Restore an earlier version…"
 msgstr "Frühere Version wiederherstellen…"
 
@@ -18509,10 +18520,6 @@ msgstr "Deaktivieren und Sicherungen löschen…"
 #: ../data-browser/src/components/Vault/VaultPanel.tsx
 msgid "Saving the backup file…"
 msgstr "Sicherungsdatei wird gespeichert…"
-
-#: ../data-browser/src/components/Vault/VaultPanel.tsx
-msgid "Getting changes…"
-msgstr "Änderungen werden geholt…"
 
 #: ../data-browser/src/components/Vault/VaultPanel.tsx
 msgid "More options"
@@ -18687,23 +18694,80 @@ msgstr "Diese App wurde aktualisiert. Lade sie neu, um die neue Version zu verwe
 msgid "Refresh"
 msgstr "Neu laden"
 
-#: ../data-browser/src/components/SideBar/AccountMenu.tsx
-msgid "Could not open Contacts"
-msgstr "Kontakte konnten nicht geöffnet werden"
+#: ../data-browser/src/helpers/driveLoadReason.ts
+msgid "This drive isn’t on this device yet. Open it to restore or sync it."
+msgstr "Dieses Laufwerk ist noch nicht auf diesem Gerät. Öffne es, um es wiederherzustellen oder zu synchronisieren."
 
-#: ../data-browser/src/components/SideBar/AccountMenu.tsx
-msgid "Contacts"
-msgstr "Kontakte"
+#. 0: shown; 1: more
+#: ../data-browser/src/components/MyTasks/useAssignedTasks.ts
+msgid "Couldn’t load tasks from {0} and {1} more"
+msgstr "Aufgaben aus {0} und {1} weiteren konnten nicht geladen werden"
 
-#: ../data-browser/src/components/SideBar/AccountMenu.tsx
-msgid "People you invited by email"
-msgstr "Personen, die du per E-Mail eingeladen hast"
+#: ../data-browser/src/helpers/driveLoadReason.ts
+msgid "This account doesn’t have access. Ask the owners to share them with you."
+msgstr "Dieses Konto hat keinen Zugriff. Bitte die Eigentümer um Zugriff."
 
-#: ../table-page/src/TablePage/helpers/useHandlePaste.ts
-msgid "# row misses a required value and was left out."
-msgid_plural "# rows miss a required value and were left out."
-msgstr[0] "# Zeile fehlt ein Pflichtwert und sie wurde ausgelassen."
-msgstr[1] "# Zeilen fehlt ein Pflichtwert und sie wurden ausgelassen."
+#: ../data-browser/src/helpers/driveLoadReason.ts
+msgid "These drives aren’t on this device yet. Open them to restore or sync them."
+msgstr "Diese Laufwerke sind noch nicht auf diesem Gerät. Öffne sie, um sie wiederherzustellen oder zu synchronisieren."
+
+#: ../data-browser/src/helpers/driveLoadReason.ts
+msgid "This server isn’t set up to sync these drives. Check your sync settings."
+msgstr "Dieser Server ist nicht für die Synchronisierung dieser Laufwerke eingerichtet. Prüfe deine Synchronisierungseinstellungen."
+
+#: ../data-browser/src/helpers/driveLoadReason.ts
+msgid "Open the drives to check whether their data is available."
+msgstr "Öffne die Laufwerke, um zu prüfen, ob die Daten verfügbar sind."
+
+#: ../data-browser/src/components/Drives/DriveLoadNotice.tsx
+msgid "<0/> Remove from my list"
+msgstr "<0/> Aus meiner Liste entfernen"
+
+#: ../data-browser/src/components/Drives/ForgetDrivesDialog.tsx
+msgid "Only the entry in your list goes. Nothing in the drive is deleted."
+msgstr "Nur der Eintrag in deiner Liste verschwindet. Im Laufwerk selbst wird nichts gelöscht."
+
+#: ../data-browser/src/components/Drives/ForgetDrivesDialog.tsx
+msgid "Only the entries in your list go. Nothing in the drives is deleted."
+msgstr "Nur die Einträge in deiner Liste verschwinden. In den Laufwerken selbst wird nichts gelöscht."
+
+#: ../data-browser/src/components/Drives/ForgetDrivesDialog.tsx
+msgid "Remove this drive from your list?"
+msgstr "Dieses Laufwerk aus deiner Liste entfernen?"
+
+#. 0: count
+#: ../data-browser/src/components/Drives/ForgetDrivesDialog.tsx
+msgid "Remove {0} drives from your list?"
+msgstr "{0} Laufwerke aus deiner Liste entfernen?"
+
+#. 0: host
+#: ../data-browser/src/components/MyTasks/useAssignedTasks.ts
+msgid "Couldn’t reach {0}"
+msgstr "{0} ist nicht erreichbar"
+
+#. 0: count
+#: ../data-browser/src/components/MyTasks/useAssignedTasks.ts
+msgid "{0} drives there"
+msgstr "Dort liegen {0} Laufwerke"
+
+#. 0: count; 1: shown; 2: more
+#: ../data-browser/src/components/MyTasks/useAssignedTasks.ts
+msgid "{0} drives there: {1} and {2} more"
+msgstr "Dort liegen {0} Laufwerke: {1} und {2} weitere"
+
+#. 0: count; 1: shown
+#: ../data-browser/src/components/MyTasks/useAssignedTasks.ts
+msgid "{0} drives there: {1}"
+msgstr "Dort liegen {0} Laufwerke: {1}"
+
+#. 0: shown
+#: ../data-browser/src/components/MyTasks/useAssignedTasks.ts
+msgid "One drive there: {0}"
+msgstr "Dort liegt ein Laufwerk: {0}"
+
+#: ../data-browser/src/components/MyTasks/useAssignedTasks.ts
+msgid "One drive there"
+msgstr "Dort liegt ein Laufwerk"
 
 #. 0: title
 #: ../data-browser/src/chunks/AppPage/OpenAppGate.tsx
