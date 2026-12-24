@@ -165,6 +165,21 @@ class TaskTileTest {
         assertFalse(labels(root).any { it.contains("Vaatwasser") })
     }
 
+    @Test fun aRoutineShowsItsProgressEvenWithALongTitle() {
+        for (size in listOf(160, 192)) {
+            val root = render("Voortgang-$size", Result.success(Snapshot(2, listOf(
+                Item(a, "Twee keer per week naar de sportschool", "", "1/2"),
+                Item(b, "Water drinken", "", "0.25/1 L")
+            ))), size)
+            val shown = children(root).filterIsInstance<TextView>()
+            for (progress in listOf("1/2", "0.25/1 L")) {
+                val label = shown.single { it.text.toString() == progress }
+                assertTrue(label.height > 0)
+                assertEquals(0, label.layout.getEllipsisCount(0))
+            }
+        }
+    }
+
     @Test fun emptyAndDisconnectedAreDistinct() {
         val empty = render("Klaar", Result.success(Snapshot(0, emptyList())))
         assertTrue(labels(empty).contains("Alles klaar"))

@@ -15,7 +15,7 @@ pub(super) struct Progress {
     plan: String,
     personal: bool,
     target: f64,
-    measured: bool,
+    unit: String,
     amount: f64,
     last_check: Option<String>,
     skipped: bool,
@@ -24,6 +24,21 @@ pub(super) struct Progress {
 impl Progress {
     fn done(&self) -> bool {
         self.amount >= self.target || (self.amount - self.target).abs() <= self.target * 1e-12
+    }
+
+    /// `1/2` or `0.25/1 L`, as on the web. Empty for one check per period.
+    pub(super) fn label(&self) -> String {
+        if self.target == 1.0 && !self.measured() {
+            return String::new();
+        }
+        let amount = (self.amount * 1e9).round() / 1e9;
+        format!("{amount}/{} {}", self.target, self.unit)
+            .trim_end()
+            .to_owned()
+    }
+
+    fn measured(&self) -> bool {
+        !self.unit.is_empty()
     }
 
     pub(super) fn hidden(&self) -> bool {
@@ -143,7 +158,7 @@ pub(super) fn progress(resource: &Resource, agent: &str, clock: Clock) -> Option
         plan: plan["id"].as_str()?.to_owned(),
         personal: plan["personal"].as_bool()?,
         target: plan["target"].as_f64()?,
-        measured: !plan["unit"].as_str()?.is_empty(),
+        unit: plan["unit"].as_str()?.to_owned(),
         amount: 0.0,
         last_check: None,
         skipped: false,
@@ -208,7 +223,7 @@ pub(super) fn check(
         resource.push_list_item(LOG, event.clone())?;
     }
     if done {
-        let amount = if before.measured {
+        let amount = if before.measured() {
             before.target - before.amount
         } else {
             1.0
