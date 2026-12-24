@@ -780,6 +780,38 @@ pub async fn check_off(
     late_check(node, pusher, subject, check, clock).await
 }
 
+/// Opens `subject` again for a tap at `at` (ms) that arrives later, the
+/// counterpart of [`check_off`]. Returns false and writes nothing when the task
+/// is open, when it was done after the tap (that is the newer word), or when it
+/// is not this agent's to tick. So a repeated call does nothing.
+pub async fn reopen(
+    node: &AtomicNode,
+    pusher: &dyn LocalWritePusher,
+    subject: &str,
+    at: i64,
+    clock: Clock,
+) -> AtomicResult<bool> {
+    let store = node.db();
+    let Some(resource) = held(store, subject).await? else {
+        return Ok(false);
+    };
+    let agent = store.get_default_agent()?.subject.to_string();
+    let parent = parent_task(store, &resource).await;
+    let (done, last) = match routines::progress(&resource, &agent, clock) {
+        Some(progress) => (progress.done(), progress.last_check_at()),
+        None => (is_done(&resource, clock), time(&resource, COMPLETED_AT)),
+    };
+    let mine = |task: &Resource| is_assigned_to(task, &agent);
+    if !done
+        || !tick_counts(&resource, parent.as_ref(), &agent, clock)
+        || last.is_some_and(|last| last > at.clamp(1, clock.now))
+        || !(mine(&resource) || parent.as_ref().is_some_and(mine))
+    {
+        return Ok(false);
+    }
+    set_done(node, pusher, subject, false, clock).await
+}
+
 /// Leaves out the period of a repeating task that `at` is in, as Skip does on
 /// the web. `id` names the tap, as in [`check_off`]. Returns false when there
 /// is nothing to write, also when the task does not repeat.
@@ -2339,6 +2371,80 @@ mod tests {
                 .await
                 .unwrap()
         );
+    }
+
+    #[tokio::test]
+    async fn late_ticks_and_unticks_of_a_subtask_end_in_the_last_one() {
+        let d = Device::new().await;
+        let (_, row) = board(&d).await;
+        let sub = add(&d, &row, "Pack", 1_000).await.unwrap();
+        let now = at(9_000);
+        let tick = |id: &'static str, tap: i64| check_off(&d.node, &NoPush, &sub, id, tap, now);
+        let untick = |tap: i64| reopen(&d.node, &NoPush, &sub, tap, now);
+        let stamp = || async { time(&read(&d, &sub).await, COMPLETED_AT) };
+
+        assert!(!untick(1_500).await.unwrap(), "open already");
+        assert!(tick("a", 2_000).await.unwrap());
+        // From before it was ticked, here or elsewhere: that is newer.
+        assert!(!untick(1_999).await.unwrap());
+        assert_eq!(stamp().await, Some(2_000));
+        assert!(untick(3_000).await.unwrap());
+        assert!(!untick(3_000).await.unwrap(), "the same item again");
+        assert_eq!(stamp().await, None);
+
+        // The phone stopped before it removed the items: all of them again.
+        for _ in 0..2 {
+            tick("a", 2_000).await.unwrap();
+            untick(3_000).await.unwrap();
+            tick("b", 4_000).await.unwrap();
+            assert_eq!(stamp().await, Some(4_000));
+        }
+        assert!(!untick(3_000).await.unwrap());
+        // A watch whose clock runs ahead: both count as now.
+        assert!(untick(20_000).await.unwrap());
+        assert!(tick("c", 20_001).await.unwrap());
+        assert!(untick(20_002).await.unwrap());
+
+        // Ticking them all left the task open, and so does this.
+        assert!(!is_done(&read(&d, &row).await, now));
+        assert!(tick("d", 5_000).await.unwrap());
+        edit(&d, &row, ASSIGNEES, Value::ResourceArray(vec![])).await;
+        assert!(!untick(6_000).await.unwrap(), "not mine");
+        assert!(!reopen(&d.node, &NoPush, "did:ad:gone", 6_000, now)
+            .await
+            .unwrap());
+    }
+
+    #[tokio::test]
+    async fn a_late_untick_stays_within_its_round() {
+        let d = Device::new().await;
+        let (_, row) = board(&d).await;
+        let weekly = || Value::ResourceArray(vec!["https://atomicdata.dev/task/v1/weekly".into()]);
+        edit(&d, &row, REPEAT, weekly()).await;
+        let sub = add(&d, &row, "Water the ferns", 1_000).await.unwrap();
+        let (wed, monday) = (day(2026, 12, 23) * DAY, day(2026, 12, 28) * DAY);
+        let untick = |tap: i64, now: i64| reopen(&d.node, &NoPush, &sub, tap, at(now));
+        set_done(&d.node, &NoPush, &sub, true, at(wed))
+            .await
+            .unwrap();
+        // The new week opened it already.
+        assert!(!untick(wed + 1, monday).await.unwrap());
+        assert!(untick(wed + 1, wed + 2).await.unwrap());
+
+        // One that repeats by itself: the check-in is undone in its log.
+        edit(&d, &sub, REPEAT, weekly()).await;
+        let tick =
+            |id: &'static str, tap: i64| check_off(&d.node, &NoPush, &sub, id, tap, at(wed + 9));
+        assert!(tick("a", wed + 5).await.unwrap());
+        assert!(!untick(wed + 4, wed + 9).await.unwrap());
+        assert!(untick(wed + 6, wed + 9).await.unwrap());
+        assert!(!untick(wed + 6, wed + 9).await.unwrap());
+        let key = Subject::from(sub.as_str());
+        assert_eq!(log(&d, &key).await.last().unwrap()["kind"], "undo");
+        assert_eq!(completed_at(&d, &key).await, None);
+        // The same tap again is still known, a new one counts.
+        assert!(!tick("a", wed + 5).await.unwrap());
+        assert!(tick("b", wed + 7).await.unwrap());
     }
 
     #[tokio::test]

@@ -55,6 +55,10 @@ impl Progress {
         self.from_last.map(|last| last.due)
     }
 
+    pub(super) fn last_check_at(&self) -> Option<i64> {
+        self.last_check.as_ref().map(|(_, at)| *at)
+    }
+
     pub(super) fn hidden(&self) -> bool {
         self.done() || self.skipped
     }

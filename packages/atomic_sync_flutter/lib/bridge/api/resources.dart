@@ -509,6 +509,10 @@ abstract class AtomicStore implements RustOpaqueInterface {
   /// Forget a paired device.
   void removeKnownPeer({required String nodeId});
 
+  /// Opens a task again for a tap at `at` (ms) on a watch. False, and nothing
+  /// written, when it is open or was done after that.
+  Future<bool> reopenTask({required String subject, required PlatformInt64 at});
+
   /// The emojis of `subjects` as JSON `{subject: emoji}`, only for those that
   /// have one. For rows that do not carry their icon themselves (the activity
   /// feed), read from the stored propvals like the other rows.

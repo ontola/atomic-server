@@ -48,6 +48,10 @@ Future<bool> checkOffTask(
     RustLib.instance.api
         .crateApiAssistantCheckOffTask(subject: subject, id: id, at: at);
 
+/// [`AtomicStore::reopen_task`] on the default store.
+Future<bool> reopenTask({required String subject, required PlatformInt64 at}) =>
+    RustLib.instance.api.crateApiAssistantReopenTask(subject: subject, at: at);
+
 /// [`AtomicStore::add_task`] on the default store.
 Future<bool> addTask(
         {required String text,

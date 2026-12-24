@@ -590,6 +590,11 @@ async fn my_tasks_are_listed_and_marked_done_through_the_bridge() {
     assert!(!tap().await.unwrap());
     let list: Vec<Json> = serde_json::from_str(&list_my_tasks().await.unwrap()).unwrap();
     assert!(list.iter().all(|t| t["subject"] != subject));
+    let untap = |at: i64| reopen_task(subject.clone(), at);
+    assert!(!untap(4_000).await.unwrap());
+    assert!(untap(6_000).await.unwrap());
+    let list: Vec<Json> = serde_json::from_str(&list_my_tasks().await.unwrap()).unwrap();
+    assert!(list.iter().any(|t| t["subject"] == subject));
 
     // A task said on the watch, once.
     let say = || add_task("Call the dentist".into(), "said".into(), 5_000);

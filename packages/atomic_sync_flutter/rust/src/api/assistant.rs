@@ -216,6 +216,20 @@ impl AtomicStore {
         .map_err(AtomicError::from)
     }
 
+    /// Opens a task again for a tap at `at` (ms) on a watch. False, and nothing
+    /// written, when it is open or was done after that.
+    pub async fn reopen_task(&self, subject: String, at: i64) -> Result<bool, AtomicError> {
+        tasks::reopen(
+            &self.node(),
+            &ShortWaitPusher(self.pusher()),
+            &subject,
+            at,
+            local_clock(),
+        )
+        .await
+        .map_err(AtomicError::from)
+    }
+
     /// Adds a task that was said on a watch at `at` (ms) to the person's own
     /// drive. `id` names it, so it is added once. False when it was there
     /// already, an error when it can't be added yet.
@@ -1135,6 +1149,11 @@ pub async fn add_subtask(parent: String, title: String) -> Result<String, String
 /// [`AtomicStore::check_off_task`] on the default store.
 pub async fn check_off_task(subject: String, id: String, at: i64) -> Result<bool, String> {
     store()?.check_off_task(subject, id, at).await.map_err(msg)
+}
+
+/// [`AtomicStore::reopen_task`] on the default store.
+pub async fn reopen_task(subject: String, at: i64) -> Result<bool, String> {
+    store()?.reopen_task(subject, at).await.map_err(msg)
 }
 
 /// [`AtomicStore::add_task`] on the default store.

@@ -262,6 +262,11 @@ class AtomicClient {
   static Future<bool> checkOffTask(String subject, String id, int at) =>
       assistant.checkOffTask(subject: subject, id: id, at: at);
 
+  /// Opens a task again for a tap at [at] (ms) on the watch, unless it was done
+  /// after that.
+  static Future<bool> reopenTask(String subject, int at) =>
+      assistant.reopenTask(subject: subject, at: at);
+
   /// Moves a due date that is still [from] to [to] ('' is no date).
   static Future<bool> snoozeTask(String subject, String from, String to) =>
       assistant.snoozeTask(subject: subject, from: from, to: to);
