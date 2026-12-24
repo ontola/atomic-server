@@ -147,6 +147,7 @@ test('an app opened from a link works while another drive is open, read-only', a
   test.setTimeout(180000);
   await devDrive(page);
   await page.goto(`${FRONTEND_URL}/app/new-drive`);
+  await confirmNewDrivePlace(page);
   await expect(page).not.toHaveURL(/new-drive/, { timeout: 60000 });
   await useFirstStarter(page);
   await makeDrivePublic(page);
