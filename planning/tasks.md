@@ -115,8 +115,14 @@ project-management module.
   or per person, and `repeat-on` does not apply. No new property: older clients
   ignore `from` and show a calendar task. Same rules in
   `browser/lib/src/task-routines.ts` and `lib/src/host/tasks/routines.rs`.
-  The Repeat column shows the interval only, and quick entry in a Routines view
-  makes calendar tasks.
+  The Repeat column shows the interval only.
+- **New task schedule** (2026-12-24): the new task form, the + beside a group
+  and the Routines form use the picker of existing tasks (`DraftSchedule` on
+  `TaskSchedule`). `scheduleValues` in `@tomic/lib` puts the date or the repeat
+  and its plan event in the first save. Today, Tomorrow and Next week are
+  remembered per agent; a specific date or a repeat is for one task. With
+  nothing chosen the table's own default applies, which the picker does not
+  show.
 - **"Assigned to me"**: the filter marker `did:ad:agent:me` (`ME_VALUE`; a bare
   `me` on `task/v1/assignees` from older views) on an Agent column is resolved to
   the viewer when the query is compiled (`splitFilters`), so a view is per

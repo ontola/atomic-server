@@ -6,6 +6,8 @@ import {
   taskSchema,
   type Resource,
   type Store,
+  type TaskScheduleDraft,
+  scheduleValues,
 } from '@tomic/react';
 import { buildTableFromSpec } from './createTableFromSpec.js';
 import { attachPropertiesToClass } from './Kanban/createSelectProperty.js';
@@ -102,8 +104,7 @@ export async function createAssignedTask(
     drive: string;
     agent: string;
     name: string;
-    /** Local date (YYYY-MM-DD). Omit to keep the table default, null to clear it. */
-    dueDate?: string | null;
+    schedule?: TaskScheduleDraft;
     addToOntology: (resource: Resource) => Promise<void>;
   },
 ): Promise<string> {
@@ -144,9 +145,10 @@ export async function createAssignedTask(
     [core.properties.name]: opts.name,
     [taskSchema.properties.assignees]: [opts.agent],
     [commits.properties.createdAt]: Date.now(),
-    [taskSchema.properties.dueDate]: opts.dueDate ?? undefined,
+    ...scheduleValues(opts.schedule ?? {}),
   });
-  if (opts.dueDate === null) delete propVals[taskSchema.properties.dueDate];
+  if (propVals[taskSchema.properties.dueDate] === null)
+    delete propVals[taskSchema.properties.dueDate];
 
   const row = await store.newResource({
     parent: picked.table,

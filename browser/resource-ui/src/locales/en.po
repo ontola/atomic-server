@@ -919,6 +919,7 @@ msgstr "I already have an account"
 #: ../data-browser/src/views/File/ConvertToDocumentButton.tsx
 #: ../data-browser/src/views/Meeting/MeetingAudio.tsx
 #: ../data-browser/src/views/PeerInvitePage.tsx
+#: ../table-page/src/TablePage/TableResource.tsx
 msgid "Retry"
 msgstr "Retry"
 
@@ -3328,8 +3329,6 @@ msgstr "Apply"
 msgid "Choose date and time"
 msgstr "Choose date and time"
 
-#: ../data-browser/src/components/MyTasks/QuickTask.tsx
-#: ../data-browser/src/components/MyTasks/QuickTask.tsx
 #: ../data-browser/src/components/MyTasks/TaskSchedule.tsx
 #: ../data-browser/src/components/MyTasks/TaskSchedule.tsx
 #: ../ui/src/components/forms/DatePicker.tsx
@@ -9922,7 +9921,6 @@ msgstr "Signed in on another device? Use a code"
 msgid "Could not save the repeat: {0}"
 msgstr "Could not save the repeat: {0}"
 
-#: ../data-browser/src/components/MyTasks/QuickTask.tsx
 #: ../table-page/src/TablePage/Calendar/RepeatField.tsx
 #: ../table-page/src/TablePage/NewColumnButton.tsx
 #: ../table-page/src/TablePage/tableTemplates.ts
@@ -13867,7 +13865,6 @@ msgid "Later"
 msgstr "Later"
 
 #: ../data-browser/src/components/MyTasks/MyTasksList.tsx
-#: ../data-browser/src/components/MyTasks/QuickTask.tsx
 msgid "No date"
 msgstr "No date"
 
@@ -14213,6 +14210,8 @@ msgstr "<0/> Due {0}"
 #: ../data-browser/src/chunks/Templates/starters/student.ts
 #: ../data-browser/src/components/DueDateChip.tsx
 #: ../data-browser/src/components/MyTasks/TaskFields.tsx
+#: ../data-browser/src/components/MyTasks/TaskSchedule.tsx
+#: ../data-browser/src/components/MyTasks/TaskSchedule.tsx
 #: ../data-browser/src/components/MyTasks/TaskSchedule.tsx
 #: ../table-page/src/TablePage/tableTemplates.ts
 #: src/helpers/sharedTermLabel.ts
@@ -15131,15 +15130,6 @@ msgstr "Add task due {0}"
 msgid "Add task without a due date"
 msgstr "Add task without a due date"
 
-#: ../data-browser/src/components/MyTasks/QuickTask.tsx
-msgid "Table default"
-msgstr "Table default"
-
-#: ../data-browser/src/components/MyTasks/QuickTask.tsx
-#: ../data-browser/src/components/MyTasks/QuickTask.tsx
-msgid "Default due date"
-msgstr "Default due date"
-
 #: ../data-browser/src/components/Vault/VaultPanel.tsx
 msgid "Merge latest backup"
 msgstr "Merge latest backup"
@@ -15698,7 +15688,7 @@ msgstr "No repeating tasks in this view."
 msgid "Add a routine or choose Repeat in a task’s calendar menu."
 msgstr "Add a routine or choose Repeat in a task’s calendar menu."
 
-#. 0: title; 1: frequencyLabel(repeat, last && 'last')
+#. 0: title; 1: interval
 #: ../data-browser/src/components/MyTasks/TaskSchedule.tsx
 msgid "Change repeat schedule for {0} · {1}"
 msgstr "Change repeat schedule for {0} · {1}"
@@ -17702,18 +17692,14 @@ msgstr "Still to do"
 msgid "· Skipped"
 msgstr "· Skipped"
 
-#: ../data-browser/src/components/MyTasks/QuickTask.tsx
-#: ../data-browser/src/components/MyTasks/QuickTask.tsx
 #: ../data-browser/src/components/MyTasks/TaskSchedule.tsx
 msgid "Any day"
 msgstr "Any day"
 
-#: ../data-browser/src/components/MyTasks/QuickTask.tsx
 #: ../data-browser/src/components/MyTasks/TaskSchedule.tsx
 msgid "Day of week"
 msgstr "Day of week"
 
-#: ../data-browser/src/components/MyTasks/QuickTask.tsx
 #: ../data-browser/src/components/MyTasks/TaskSchedule.tsx
 #: ../data-browser/src/components/MyTasks/TaskSchedule.tsx
 msgid "First due date"
@@ -18465,3 +18451,29 @@ msgstr "<0/> gets to edit the whole drive “{0}”"
 #: ../data-browser/src/components/Assign/InviteByEmail.tsx
 msgid "<0/> can open and edit the whole drive “{0}”, with everything in it."
 msgstr "<0/> can open and edit the whole drive “{0}”, with everything in it."
+
+#. 0: summary
+#: ../data-browser/src/components/MyTasks/TaskSchedule.tsx
+msgid "Repeat · {0}"
+msgstr "Repeat · {0}"
+
+#. 0: dueLabel
+#: ../data-browser/src/components/MyTasks/TaskSchedule.tsx
+msgid "Due date · {0}"
+msgstr "Due date · {0}"
+
+#: ../data-browser/src/components/MyTasks/TaskSchedule.tsx
+msgid "Do not repeat"
+msgstr "Do not repeat"
+
+#: ../table-page/src/TablePage/TableResource.tsx
+msgid "The columns of this table could not be loaded. They appear here as soon as they are available."
+msgstr "The columns of this table could not be loaded. They appear here as soon as they are available."
+
+#: ../table-page/src/TablePage/TableResource.tsx
+msgid "Some columns of this table could not be loaded."
+msgstr "Some columns of this table could not be loaded."
+
+#: ../table-page/src/TablePage/TableResource.tsx
+msgid "Loading columns…"
+msgstr "Loading columns…"

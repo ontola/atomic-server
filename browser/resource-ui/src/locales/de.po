@@ -919,6 +919,7 @@ msgstr "Ich habe bereits ein Konto"
 #: ../data-browser/src/views/File/ConvertToDocumentButton.tsx
 #: ../data-browser/src/views/Meeting/MeetingAudio.tsx
 #: ../data-browser/src/views/PeerInvitePage.tsx
+#: ../table-page/src/TablePage/TableResource.tsx
 msgid "Retry"
 msgstr "Erneut versuchen"
 
@@ -3328,8 +3329,6 @@ msgstr "Übernehmen"
 msgid "Choose date and time"
 msgstr "Datum und Uhrzeit auswählen"
 
-#: ../data-browser/src/components/MyTasks/QuickTask.tsx
-#: ../data-browser/src/components/MyTasks/QuickTask.tsx
 #: ../data-browser/src/components/MyTasks/TaskSchedule.tsx
 #: ../data-browser/src/components/MyTasks/TaskSchedule.tsx
 #: ../ui/src/components/forms/DatePicker.tsx
@@ -9919,7 +9918,6 @@ msgstr "Auf einem anderen Gerät angemeldet? Code verwenden"
 msgid "Could not save the repeat: {0}"
 msgstr "Wiederholung konnte nicht gespeichert werden: {0}"
 
-#: ../data-browser/src/components/MyTasks/QuickTask.tsx
 #: ../table-page/src/TablePage/Calendar/RepeatField.tsx
 #: ../table-page/src/TablePage/NewColumnButton.tsx
 #: ../table-page/src/TablePage/tableTemplates.ts
@@ -13864,7 +13862,6 @@ msgid "Later"
 msgstr "Später"
 
 #: ../data-browser/src/components/MyTasks/MyTasksList.tsx
-#: ../data-browser/src/components/MyTasks/QuickTask.tsx
 msgid "No date"
 msgstr "Kein Datum"
 
@@ -14210,6 +14207,8 @@ msgstr "<0/> Fällig {0}"
 #: ../data-browser/src/chunks/Templates/starters/student.ts
 #: ../data-browser/src/components/DueDateChip.tsx
 #: ../data-browser/src/components/MyTasks/TaskFields.tsx
+#: ../data-browser/src/components/MyTasks/TaskSchedule.tsx
+#: ../data-browser/src/components/MyTasks/TaskSchedule.tsx
 #: ../data-browser/src/components/MyTasks/TaskSchedule.tsx
 #: ../table-page/src/TablePage/tableTemplates.ts
 #: src/helpers/sharedTermLabel.ts
@@ -15128,15 +15127,6 @@ msgstr "Aufgabe mit Fälligkeit am {0} hinzufügen"
 msgid "Add task without a due date"
 msgstr "Aufgabe ohne Fälligkeitsdatum hinzufügen"
 
-#: ../data-browser/src/components/MyTasks/QuickTask.tsx
-msgid "Table default"
-msgstr "Tabellenvorgabe"
-
-#: ../data-browser/src/components/MyTasks/QuickTask.tsx
-#: ../data-browser/src/components/MyTasks/QuickTask.tsx
-msgid "Default due date"
-msgstr "Standardfälligkeit"
-
 #: ../data-browser/src/components/Vault/VaultPanel.tsx
 msgid "Merge latest backup"
 msgstr "Neuestes Backup zusammenführen"
@@ -15695,7 +15685,7 @@ msgstr "Keine wiederkehrenden Aufgaben in dieser Ansicht."
 msgid "Add a routine or choose Repeat in a task’s calendar menu."
 msgstr "Füge eine Routine hinzu oder wähle im Kalendermenü einer Aufgabe „Wiederholen“."
 
-#. 0: title; 1: frequencyLabel(repeat, last && 'last')
+#. 0: title; 1: interval
 #: ../data-browser/src/components/MyTasks/TaskSchedule.tsx
 msgid "Change repeat schedule for {0} · {1}"
 msgstr "Wiederholung für {0} ändern · {1}"
@@ -17699,18 +17689,14 @@ msgstr "Noch zu erledigen"
 msgid "· Skipped"
 msgstr "· Übersprungen"
 
-#: ../data-browser/src/components/MyTasks/QuickTask.tsx
-#: ../data-browser/src/components/MyTasks/QuickTask.tsx
 #: ../data-browser/src/components/MyTasks/TaskSchedule.tsx
 msgid "Any day"
 msgstr "Beliebiger Tag"
 
-#: ../data-browser/src/components/MyTasks/QuickTask.tsx
 #: ../data-browser/src/components/MyTasks/TaskSchedule.tsx
 msgid "Day of week"
 msgstr "Wochentag"
 
-#: ../data-browser/src/components/MyTasks/QuickTask.tsx
 #: ../data-browser/src/components/MyTasks/TaskSchedule.tsx
 #: ../data-browser/src/components/MyTasks/TaskSchedule.tsx
 msgid "First due date"
@@ -18462,3 +18448,29 @@ msgstr "<0/> kann das ganze Laufwerk „{0}“ bearbeiten"
 #: ../data-browser/src/components/Assign/InviteByEmail.tsx
 msgid "<0/> can open and edit the whole drive “{0}”, with everything in it."
 msgstr "<0/> kann das ganze Laufwerk „{0}“ mit allem darin öffnen und bearbeiten."
+
+#. 0: summary
+#: ../data-browser/src/components/MyTasks/TaskSchedule.tsx
+msgid "Repeat · {0}"
+msgstr "Wiederholen · {0}"
+
+#. 0: dueLabel
+#: ../data-browser/src/components/MyTasks/TaskSchedule.tsx
+msgid "Due date · {0}"
+msgstr "Fälligkeitsdatum · {0}"
+
+#: ../data-browser/src/components/MyTasks/TaskSchedule.tsx
+msgid "Do not repeat"
+msgstr "Nicht wiederholen"
+
+#: ../table-page/src/TablePage/TableResource.tsx
+msgid "The columns of this table could not be loaded. They appear here as soon as they are available."
+msgstr "Die Spalten dieser Tabelle konnten nicht geladen werden. Sie erscheinen hier, sobald sie verfügbar sind."
+
+#: ../table-page/src/TablePage/TableResource.tsx
+msgid "Some columns of this table could not be loaded."
+msgstr "Einige Spalten dieser Tabelle konnten nicht geladen werden."
+
+#: ../table-page/src/TablePage/TableResource.tsx
+msgid "Loading columns…"
+msgstr "Spalten werden geladen…"

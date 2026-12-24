@@ -550,6 +550,12 @@ PostgreSQL, run by hand until its pinned server has background runs.
 
 # Testing coverage map
 
+Columns that arrive late: `table-page/src/TablePage/useTableColumns.test.tsx`
+covers a row class or property that comes in after the table asked for it, and
+the retry. `embed/embedStore.test.ts` covers the phone page asking its host again
+for what was missing, and `changes_between_two_polls_are_told_too` (Flutter
+bridge) the store events the app relies on. No test opens the app during a sync.
+
 First saved-view drafts: `useTableView.debounce.test.tsx` holds initial view
 creation/table linking while later filter edits arrive, then verifies the latest
 owned draft is saved. It also covers coalesced creation, table/view navigation,
@@ -671,7 +677,8 @@ date-group creation and reload, board membership, opening discussions,
 completion, searching completed rows and keeping the active tab visible on a
 phone. It also checks that quick entry remembers a due date choice across
 reloads and that section dates take precedence. `QuickTask.test.tsx` covers
-per-agent defaults, week rollover and retrying a one-off date.
+per-agent defaults, week rollover, retrying a one-off date or repeat, and
+routines; `done.test.ts` that a task made with a repeat matches setting it later.
 Repeating an interval after the last time instead of every calendar period:
 `task-routines.test.ts` and `lib/src/host/tasks.rs` hold the same rules (late,
 early, skips, undo, personal, switching both ways, malformed plans),
@@ -1363,6 +1370,7 @@ Two things worth knowing about the runners:
 | Remote update merge, drive-spoof rejection, tombstones | `lib/src/sync/ws_apply.rs`, `tombstones.rs` |
 | An `UPDATE` that arrives before its base is parked and lands once the base arrives; on Iroh's live link an all-pending one is parked only after `admitted_for_drive` on the stored resource's drive, and dropped with no stored resource | `lib/src/sync/ws_apply.rs` (`pending_deps_tests`), `peer.rs` (`parked_live_update_is_admitted_before_it_is_kept`). Not covered: the same over two real Iroh nodes |
 | `DbEvent::Destroyed` for a removed resource and its cascade-deleted children arrives only after the removal is applied (the store no longer holds them when a listener hears), each subject announced exactly once | `lib/src/db/test.rs` (`destroyed_events_follow_the_applied_removal`) |
+| Identical queries that run while the index for them is still being built all get every row, also a row written during the build; a build that fails is done again by the next query. Not covered: a commit that changes a row between the build reading it and writing its index | `lib/src/db/test.rs` (`a_query_during_the_index_build_of_an_identical_one_sees_every_row`, `identical_queries_started_together_all_see_every_row`, `a_failed_index_build_is_done_again_by_the_next_query`) |
 | Pairing envelope encode/decode | `browser/lib/src/pairing.test.ts` |
 | A batch state apply (`ws_apply::apply_state_updates`, WS catch-up, wasm, Flutter) racing local commits on the same subject keeps both (E1) | `lib/tests/concurrent_commit_and_peer_apply.rs` (`a_local_edit_racing_a_batch_state_apply_keeps_both`) |
 | A node that does not hold a drive answers a full `SYNC` with no entries `ERROR UNAUTHORIZED_READ` ("drive not held here"), never `SYNC_OK`, and the probe enrolls nothing; a held drive with matching state still gets `SYNC_OK` (E4) | `lib/src/sync/engine.rs` (`a_drive_not_held_here_is_never_answered_in_sync`, `a_held_drive_with_matching_state_is_in_sync`) |

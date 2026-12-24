@@ -59,6 +59,8 @@ import {
   useRef,
 } from 'react';
 import { FancyTable } from '@tomic/resource-ui/chunks/TableEditor/TableEditor';
+import { Button } from '@tomic/ui/components/Button';
+import { Row as FlexRow } from '@tomic/ui/components/Row';
 import { Spinner } from '@tomic/resource-ui/components/Spinner';
 import { usePropertyTitles } from './helpers/usePropertyTitles.js';
 import { defaultColumnWidth } from './defaultColumnWidth.js';
@@ -246,6 +248,8 @@ export const TableResource: React.FC<TableResourceProps> = ({
     allColumns,
     hideColumn,
     showColumn,
+    columnsState,
+    retryColumns,
     schemaLoading,
   } = useTableData(resource, viewSubject, embedded);
 
@@ -1729,6 +1733,10 @@ export const TableResource: React.FC<TableResourceProps> = ({
     return () => clearTimeout(giveUp);
   }, [loading, resource.subject]);
 
+  // An empty grid says nothing about why it is empty.
+  const columnsMissing =
+    showsRows && allColumns.length === 0 && columnsState !== 'ready';
+
   if (shownFor !== resource.subject && !loading) {
     setShownFor(resource.subject);
   }
@@ -1812,12 +1820,28 @@ export const TableResource: React.FC<TableResourceProps> = ({
                 onRowCreated={notifyEntryCreated}
               />
             )}
-            {showsRows && unresolvedAggregates && (
+          {showsRows && columnsState === 'failed' && (
+            <FlexRow wrapItems center role='status'>
+              <NoMatches>
+                {allColumns.length === 0
+                  ? 'The columns of this table could not be loaded. They appear here as soon as they are available.'
+                  : 'Some columns of this table could not be loaded.'}
+              </NoMatches>
+              <Button subtle onClick={retryColumns}>
+                Retry
+              </Button>
+            </FlexRow>
+          )}
+          {showsRows && !columnsMissing && unresolvedAggregates && (
               <NoMatches role='status'>
                 A total is unavailable. Check its column.
               </NoMatches>
             )}
-            {showsRows && unresolvedFilters ? (
+          {columnsMissing ? (
+            columnsState === 'loading' && (
+              <NoMatches role='status'>Loading columns…</NoMatches>
+            )
+          ) : showsRows && unresolvedFilters ? (
               <NoMatches role='status'>
                 A filter is unavailable. Edit or remove it to see rows.
               </NoMatches>
