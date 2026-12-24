@@ -11568,10 +11568,6 @@ msgid "Storage details are not available on your account yet."
 msgstr "Los detalles de almacenamiento aún no están disponibles en tu cuenta."
 
 #: ../data-browser/src/views/Conversation/NewMessageDialog.tsx
-msgid "Name or did:ad:agent:…"
-msgstr "Nombre o did:ad:agent:…"
-
-#: ../data-browser/src/views/Conversation/NewMessageDialog.tsx
 msgid "People in this drive"
 msgstr "Personas de esta unidad"
 
@@ -12675,21 +12671,9 @@ msgstr "Guardando tu trabajo en tu cuenta…"
 msgid "Switch back to your previous drive here"
 msgstr "Vuelve aquí a tu unidad anterior"
 
-#: ../data-browser/src/helpers/tasks/onboardingGuide.ts
-msgid "Click to name your drive"
-msgstr "Haz clic aquí para ponerle nombre a tu unidad"
-
-#: ../data-browser/src/helpers/tasks/onboardingGuide.ts
-msgid "Talk to the AI here"
-msgstr "Habla aquí con la IA"
-
 #: ../data-browser/src/components/SideBar/GettingStartedPanel.tsx
 msgid "Make something"
 msgstr "Crea algo"
-
-#: ../data-browser/src/helpers/tasks/onboardingGuide.ts
-msgid "Share this drive here"
-msgstr "Comparte esta unidad aquí"
 
 #: ../data-browser/src/components/Settings/SyncSettings.tsx
 #: ../data-browser/src/components/Settings/SyncSettings.tsx
@@ -13202,25 +13186,9 @@ msgstr "Flecha: arrastra de un bloque a otro y los sigue cuando se mueven; selec
 msgid "Make a table"
 msgstr "Crea una tabla"
 
-#: ../data-browser/src/helpers/tasks/onboardingGuide.ts
-msgid "Make a table here"
-msgstr "Crea una tabla aquí"
-
 #: ../data-browser/src/components/SideBar/GettingStartedPanel.tsx
 msgid "Make a form"
 msgstr "Crea un formulario"
-
-#: ../data-browser/src/helpers/tasks/onboardingGuide.ts
-msgid "Click New, then choose Form"
-msgstr "Haz clic en Nuevo y elige Formulario"
-
-#: ../data-browser/src/helpers/tasks/onboardingGuide.ts
-msgid "Build an app with AI here"
-msgstr "Crea aquí una app con IA"
-
-#: ../data-browser/src/helpers/tasks/onboardingGuide.ts
-msgid "Send a message here"
-msgstr "Envía un mensaje aquí"
 
 #. 0: property.shortname
 #: src/components/forms/ValueForm/ValueForm.tsx
@@ -14912,10 +14880,6 @@ msgstr "Asignadas a mí"
 msgid "All tasks"
 msgstr "Todas las tareas"
 
-#: ../data-browser/src/chunks/Templates/welcome.ts
-msgid "Open **My tasks** in the sidebar for a few things to try. Check off a task when you finish it."
-msgstr "Abre **Mis tareas** en la barra lateral para probar algunas funciones. Marca cada tarea cuando la termines."
-
 #: ../data-browser/src/components/Assign/AssignDialogHost.tsx
 msgid "This task is no longer assigned to you."
 msgstr "Esta tarea ya no está asignada a ti."
@@ -15142,48 +15106,12 @@ msgid "Track time on this task"
 msgstr "Registrar el tiempo de esta tarea"
 
 #: ../data-browser/src/components/SideBar/GettingStartedPanel.tsx
-msgid "Open My tasks and press Play beside this task. Pause the timer to finish the task. You can review your private time log in My tasks."
-msgstr "Abre «Mis tareas» y pulsa el botón de inicio junto a esta tarea. Pausa el temporizador para completarla. Puedes consultar tu registro de tiempo privado en «Mis tareas»."
-
-#: ../data-browser/src/components/SideBar/GettingStartedPanel.tsx
 msgid "Check off this task"
 msgstr "Marcar esta tarea como hecha"
 
 #: ../data-browser/src/components/SideBar/GettingStartedPanel.tsx
-msgid "Click the circle to the left of the title in My tasks. Find the task again under Done to reopen it."
-msgstr "En «Mis tareas», haz clic en el círculo a la izquierda del título. Para reabrir la tarea, búscala en «Hecho»."
-
-#: ../data-browser/src/components/SideBar/GettingStartedPanel.tsx
-msgid "Open your welcome drive from the top of the sidebar. Click the title, type a new name and press Enter."
-msgstr "Abre tu unidad de bienvenida en la parte superior de la barra lateral. Haz clic en el título, escribe un nombre nuevo y pulsa Intro."
-
-#: ../data-browser/src/components/SideBar/GettingStartedPanel.tsx
-msgid "If you want to collaborate, open your welcome drive and choose Share. Check who can read the drive before sending an invitation. You can also check off this task to skip it."
-msgstr "Si quieres colaborar, abre tu unidad de bienvenida y elige «Compartir». Comprueba quién puede leer la unidad antes de enviar una invitación. También puedes marcar esta tarea como hecha para omitirla."
-
-#: ../data-browser/src/components/SideBar/GettingStartedPanel.tsx
-msgid "Choose New, then Table. Try a template or add your own columns. Switch to a board view to arrange rows by status."
-msgstr "Elige «Nuevo» y luego «Tabla». Prueba una plantilla o añade tus propias columnas. Cambia a la vista de tablero para organizar las filas por estado."
-
-#: ../data-browser/src/components/SideBar/GettingStartedPanel.tsx
-msgid "Choose New, then Form. Add a question and preview the form before you share it."
-msgstr "Elige «Nuevo» y luego «Formulario». Añade una pregunta y revisa la vista previa antes de compartir el formulario."
-
-#: ../data-browser/src/components/SideBar/GettingStartedPanel.tsx
 msgid "Send a message"
 msgstr "Enviar un mensaje"
-
-#: ../data-browser/src/components/SideBar/GettingStartedPanel.tsx
-msgid "Open Messages in the sidebar. Choose the plus button, pick a person and send a message."
-msgstr "Abre «Mensajes» en la barra lateral. Pulsa el botón más, elige a una persona y envíale un mensaje."
-
-#: ../data-browser/src/components/SideBar/GettingStartedPanel.tsx
-msgid "Open AI and ask it to suggest a checklist for your next project."
-msgstr "Abre la IA y pídele que te proponga una lista de verificación para tu próximo proyecto."
-
-#: ../data-browser/src/components/SideBar/GettingStartedPanel.tsx
-msgid "Start a new AI chat and describe the app you want. Try asking for a dashboard for one of your tables."
-msgstr "Inicia un nuevo chat con IA y describe la aplicación que quieres. Prueba a pedirle un panel para una de tus tablas."
 
 #: ../data-browser/src/components/SideBar/GettingStartedPanel.tsx
 msgid "<0/> Add practice tasks"
@@ -15203,10 +15131,6 @@ msgstr "Todavía no hay notificaciones."
 #: ../table-page/src/TablePage/Issues/IssueRow.tsx
 msgid "Done {0}"
 msgstr "Completar {0}"
-
-#: ../data-browser/src/helpers/tasks/onboardingGuide.ts
-msgid "Open Sync & devices here"
-msgstr "Abre aquí Sincronización y dispositivos"
 
 #: ../data-browser/src/helpers/tasks/taskTimer.ts
 msgid "Task time"
@@ -15257,16 +15181,8 @@ msgid "Ontology"
 msgstr "Ontología"
 
 #: ../data-browser/src/components/SideBar/GettingStartedPanel.tsx
-msgid "Open Sync & devices in Settings to link your email address."
-msgstr "Abre «Sincronización y dispositivos» en Configuración para vincular tu dirección de correo electrónico."
-
-#: ../data-browser/src/components/SideBar/GettingStartedPanel.tsx
 msgid "Add Atomic to your home screen"
 msgstr "Añadir Atomic a la pantalla de inicio"
-
-#: ../data-browser/src/components/SideBar/GettingStartedPanel.tsx
-msgid "Open Atomic in your mobile browser. Choose Add to Home Screen from the Share menu or Install app from the browser menu. Open Atomic from the new icon."
-msgstr "Abre Atomic en el navegador de tu móvil. Elige «Añadir a pantalla de inicio» en el menú Compartir o «Instalar aplicación» en el menú del navegador. Abre Atomic con el nuevo icono."
 
 #: ../data-browser/src/components/SideBar/GettingStartedPanel.tsx
 msgid "Install the desktop app"
@@ -15311,10 +15227,6 @@ msgstr "Restablecer búsqueda"
 #: ../data-browser/src/components/SideBar/GettingStartedPanel.tsx
 msgid "Set your name"
 msgstr "Elige tu nombre"
-
-#: ../data-browser/src/components/SideBar/GettingStartedPanel.tsx
-msgid "Open your profile, enter the name others will see and press Enter."
-msgstr "Abre tu perfil, escribe el nombre que verán los demás y pulsa Intro."
 
 #: ../data-browser/src/helpers/tasks/onboardingGuide.ts
 msgid "Enter your name here"
@@ -16217,3 +16129,63 @@ msgstr "Comprueba que el secreto que guardaste abre esta cuenta. Búscalo donde 
 #: ../data-browser/src/components/RecoveryCheck.tsx
 msgid "Check recovery"
 msgstr "Comprobar la recuperación"
+
+#: ../data-browser/src/chunks/Templates/welcome.ts
+msgid "Open **My tasks** in the sidebar for a few things to try. On a phone, tap the menu button first. Most tasks check themselves off when you are done."
+msgstr "Abre **Mis tareas** en la barra lateral para probar algunas funciones. En un teléfono, toca primero el botón de menú. La mayoría de las tareas se marcan solas cuando terminas."
+
+#: ../data-browser/src/components/SideBar/GettingStartedPanel.tsx
+msgid "Enter the name others will see and press Enter."
+msgstr "Escribe el nombre que verán los demás y pulsa Intro."
+
+#: ../data-browser/src/components/SideBar/GettingStartedPanel.tsx
+msgid "Type a new name for this drive and press Enter."
+msgstr "Escribe un nombre nuevo para esta unidad y pulsa Intro."
+
+#: ../data-browser/src/components/SideBar/GettingStartedPanel.tsx
+msgid "Register to keep a backup of your work and open it on your other devices."
+msgstr "Regístrate para guardar una copia de seguridad de tu trabajo y abrirlo en tus otros dispositivos."
+
+#: ../data-browser/src/components/SideBar/GettingStartedPanel.tsx
+msgid "Send an invitation or copy an invite link to work on this drive together. Working alone? Check off this task to skip it."
+msgstr "Envía una invitación o copia un enlace de invitación para trabajar juntos en esta unidad. ¿Trabajas por tu cuenta? Marca esta tarea para omitirla."
+
+#: ../data-browser/src/components/SideBar/GettingStartedPanel.tsx
+msgid "Pick a template or start with an empty table and add your own columns."
+msgstr "Elige una plantilla o empieza con una tabla vacía y añade tus propias columnas."
+
+#: ../data-browser/src/components/SideBar/GettingStartedPanel.tsx
+msgid "Add a question and preview the form before you share it."
+msgstr "Añade una pregunta y revisa la vista previa antes de compartir el formulario."
+
+#: ../data-browser/src/components/SideBar/GettingStartedPanel.tsx
+msgid "Pick someone who joined your drive and send them a message. Nobody here yet? Invite someone first."
+msgstr "Elige a alguien que se haya unido a tu unidad y envíale un mensaje. ¿Aún no hay nadie? Invita primero a alguien."
+
+#: ../data-browser/src/components/SideBar/GettingStartedPanel.tsx
+msgid "Ask it to suggest a checklist for your next project."
+msgstr "Pídele que te proponga una lista de verificación para tu próximo proyecto."
+
+#: ../data-browser/src/components/SideBar/GettingStartedPanel.tsx
+msgid "Describe the app you want in a new AI chat. Try asking for a dashboard for one of your tables."
+msgstr "Describe la aplicación que quieres en un nuevo chat con IA. Prueba a pedirle un panel para una de tus tablas."
+
+#: ../data-browser/src/components/SideBar/GettingStartedPanel.tsx
+msgid "Choose Add to Home Screen from the Share menu of your browser, or Install app from its menu. Then open Atomic from the new icon."
+msgstr "Elige «Añadir a pantalla de inicio» en el menú Compartir de tu navegador, o «Instalar aplicación» en su menú. Después abre Atomic con el nuevo icono."
+
+#: ../data-browser/src/components/SideBar/GettingStartedPanel.tsx
+msgid "Press Play on this task, then Pause to finish it. Only you can see the time you logged, under This week in My tasks."
+msgstr "Pulsa el botón de inicio de esta tarea y luego el de pausa para completarla. Solo tú ves el tiempo registrado, en «Esta semana» dentro de «Mis tareas»."
+
+#: ../data-browser/src/components/SideBar/GettingStartedPanel.tsx
+msgid "Click the circle to the left of the title. You find the task again under Done in My tasks."
+msgstr "Haz clic en el círculo a la izquierda del título. Encontrarás la tarea en «Hecho», dentro de «Mis tareas»."
+
+#: ../data-browser/src/helpers/tasks/onboardingGuide.ts
+msgid "Name your drive here"
+msgstr "Pon nombre a tu unidad aquí"
+
+#: ../data-browser/src/views/Conversation/NewMessageDialog.tsx
+msgid "Name or Atomic ID"
+msgstr "Nombre o Atomic ID"

@@ -10,12 +10,7 @@ export type UiHintTarget =
   | 'profile-name'
   | 'drive-title'
   | 'drive-switcher'
-  | 'new-row'
-  | 'new-table'
-  | 'ai-button'
-  | 'share-button'
-  | 'new-message'
-  | 'save-row';
+  | 'new-row';
 
 interface Active {
   target: UiHintTarget;

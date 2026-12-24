@@ -68,7 +68,7 @@ export function NewMessageDialogBody({ onDone }: { onDone: () => void }) {
             <InputStyled
               id='new-message-agent'
               autoFocus
-              placeholder='Name or did:ad:agent:…'
+              placeholder='Name or Atomic ID'
               value={agent}
               onChange={e => setAgent(e.target.value)}
               disabled={busy}

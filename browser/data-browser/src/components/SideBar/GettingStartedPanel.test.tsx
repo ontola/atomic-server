@@ -43,8 +43,9 @@ vi.mock('@helpers/startWelcomeDrive', () => ({
   },
 }));
 vi.mock('@helpers/tasks/onboardingBoard', () => ({}));
+let accountService: string | undefined;
 vi.mock('@helpers/managed/cloudSync', () => ({
-  getAccountServiceUrl: () => undefined,
+  getAccountServiceUrl: () => accountService,
 }));
 let native = false;
 vi.mock('@helpers/tauri', () => ({ isRunningInTauri: () => native }));
@@ -85,6 +86,21 @@ it('leads with personal setup and creation, leaving the task controls for last',
       'desktop',
     ]),
   );
+});
+
+it('asks to register before inviting, only where there is an account service', () => {
+  const ids = () => practiceTasks(true, true).map(step => step.id);
+  expect(ids()).not.toContain('save');
+  accountService = 'https://accounts.example';
+
+  try {
+    expect(ids().indexOf('save')).toBe(ids().indexOf('invite') - 1);
+    expect(practiceTasks(false, true).map(step => step.id)).not.toContain(
+      'save',
+    );
+  } finally {
+    accountService = undefined;
+  }
 });
 
 it('never asks people to share or rename their private drive or use unavailable tools', () => {

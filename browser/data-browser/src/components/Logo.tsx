@@ -5,9 +5,8 @@ import { useSettings } from '../helpers/AppSettings';
 import { openExternal } from '../helpers/openExternal';
 
 export const ATOMIC_PLACE_WEBSITE = 'https://atomic.place';
-/** Where the desktop app is downloaded; may later become atomic.place/app. */
-export const DESKTOP_DOWNLOAD_URL =
-  'https://github.com/ontola/atomic-server/releases/latest';
+/** Where the apps are downloaded, with a button per system. */
+export const DESKTOP_DOWNLOAD_URL = `${ATOMIC_PLACE_WEBSITE}/app`;
 
 interface LogoProps {
   style?: CSSProperties;

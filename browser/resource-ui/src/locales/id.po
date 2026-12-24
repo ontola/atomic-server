@@ -11571,10 +11571,6 @@ msgid "Storage details are not available on your account yet."
 msgstr "Detail penyimpanan belum tersedia untuk akun Anda."
 
 #: ../data-browser/src/views/Conversation/NewMessageDialog.tsx
-msgid "Name or did:ad:agent:…"
-msgstr "Nama atau did:ad:agent:…"
-
-#: ../data-browser/src/views/Conversation/NewMessageDialog.tsx
 msgid "People in this drive"
 msgstr "Orang di drive ini"
 
@@ -12673,21 +12669,9 @@ msgstr "Menyimpan pekerjaanmu ke akunmu…"
 msgid "Switch back to your previous drive here"
 msgstr "Kembali ke drive sebelumnya di sini"
 
-#: ../data-browser/src/helpers/tasks/onboardingGuide.ts
-msgid "Click to name your drive"
-msgstr "Klik di sini untuk memberi nama drive Anda"
-
-#: ../data-browser/src/helpers/tasks/onboardingGuide.ts
-msgid "Talk to the AI here"
-msgstr "Bicara dengan AI di sini"
-
 #: ../data-browser/src/components/SideBar/GettingStartedPanel.tsx
 msgid "Make something"
 msgstr "Buat sesuatu"
-
-#: ../data-browser/src/helpers/tasks/onboardingGuide.ts
-msgid "Share this drive here"
-msgstr "Bagikan drive ini di sini"
 
 #: ../data-browser/src/components/Settings/SyncSettings.tsx
 #: ../data-browser/src/components/Settings/SyncSettings.tsx
@@ -13197,25 +13181,9 @@ msgstr "Panah: seret dari satu blok ke blok lain dan panah mengikuti keduanya sa
 msgid "Make a table"
 msgstr "Buat tabel"
 
-#: ../data-browser/src/helpers/tasks/onboardingGuide.ts
-msgid "Make a table here"
-msgstr "Buat tabel di sini"
-
 #: ../data-browser/src/components/SideBar/GettingStartedPanel.tsx
 msgid "Make a form"
 msgstr "Buat formulir"
-
-#: ../data-browser/src/helpers/tasks/onboardingGuide.ts
-msgid "Click New, then choose Form"
-msgstr "Klik Baru, lalu pilih Formulir"
-
-#: ../data-browser/src/helpers/tasks/onboardingGuide.ts
-msgid "Build an app with AI here"
-msgstr "Buat aplikasi dengan AI di sini"
-
-#: ../data-browser/src/helpers/tasks/onboardingGuide.ts
-msgid "Send a message here"
-msgstr "Kirim pesan di sini"
 
 #. 0: property.shortname
 #: src/components/forms/ValueForm/ValueForm.tsx
@@ -14907,10 +14875,6 @@ msgstr "Ditugaskan kepada saya"
 msgid "All tasks"
 msgstr "Semua tugas"
 
-#: ../data-browser/src/chunks/Templates/welcome.ts
-msgid "Open **My tasks** in the sidebar for a few things to try. Check off a task when you finish it."
-msgstr "Buka **Tugas saya** di bilah sisi untuk mencoba beberapa fitur. Centang setiap tugas setelah selesai."
-
 #: ../data-browser/src/components/Assign/AssignDialogHost.tsx
 msgid "This task is no longer assigned to you."
 msgstr "Tugas ini tidak lagi diberikan kepada Anda."
@@ -15137,48 +15101,12 @@ msgid "Track time on this task"
 msgstr "Catat waktu untuk tugas ini"
 
 #: ../data-browser/src/components/SideBar/GettingStartedPanel.tsx
-msgid "Open My tasks and press Play beside this task. Pause the timer to finish the task. You can review your private time log in My tasks."
-msgstr "Buka Tugas saya dan tekan tombol putar di samping tugas ini. Jeda pengatur waktu untuk menyelesaikan tugas. Anda dapat melihat catatan waktu pribadi di Tugas saya."
-
-#: ../data-browser/src/components/SideBar/GettingStartedPanel.tsx
 msgid "Check off this task"
 msgstr "Centang tugas ini"
 
 #: ../data-browser/src/components/SideBar/GettingStartedPanel.tsx
-msgid "Click the circle to the left of the title in My tasks. Find the task again under Done to reopen it."
-msgstr "Di Tugas saya, klik lingkaran di sebelah kiri judul. Cari tugas di bagian Selesai untuk membukanya kembali."
-
-#: ../data-browser/src/components/SideBar/GettingStartedPanel.tsx
-msgid "Open your welcome drive from the top of the sidebar. Click the title, type a new name and press Enter."
-msgstr "Buka drive sambutan Anda di bagian atas bilah sisi. Klik judul, ketik nama baru, lalu tekan Enter."
-
-#: ../data-browser/src/components/SideBar/GettingStartedPanel.tsx
-msgid "If you want to collaborate, open your welcome drive and choose Share. Check who can read the drive before sending an invitation. You can also check off this task to skip it."
-msgstr "Jika ingin berkolaborasi, buka drive sambutan Anda dan pilih Bagikan. Periksa siapa saja yang dapat membaca drive sebelum mengirim undangan. Anda juga dapat mencentang tugas ini untuk melewatinya."
-
-#: ../data-browser/src/components/SideBar/GettingStartedPanel.tsx
-msgid "Choose New, then Table. Try a template or add your own columns. Switch to a board view to arrange rows by status."
-msgstr "Pilih Baru, lalu Tabel. Coba templat atau tambahkan kolom sendiri. Beralihlah ke tampilan papan untuk mengatur baris berdasarkan status."
-
-#: ../data-browser/src/components/SideBar/GettingStartedPanel.tsx
-msgid "Choose New, then Form. Add a question and preview the form before you share it."
-msgstr "Pilih Baru, lalu Formulir. Tambahkan pertanyaan dan lihat pratinjau formulir sebelum membagikannya."
-
-#: ../data-browser/src/components/SideBar/GettingStartedPanel.tsx
 msgid "Send a message"
 msgstr "Kirim pesan"
-
-#: ../data-browser/src/components/SideBar/GettingStartedPanel.tsx
-msgid "Open Messages in the sidebar. Choose the plus button, pick a person and send a message."
-msgstr "Buka Pesan di bilah sisi. Tekan tombol tambah, pilih seseorang, lalu kirim pesan."
-
-#: ../data-browser/src/components/SideBar/GettingStartedPanel.tsx
-msgid "Open AI and ask it to suggest a checklist for your next project."
-msgstr "Buka AI dan minta saran daftar periksa untuk proyek Anda berikutnya."
-
-#: ../data-browser/src/components/SideBar/GettingStartedPanel.tsx
-msgid "Start a new AI chat and describe the app you want. Try asking for a dashboard for one of your tables."
-msgstr "Mulai obrolan AI baru dan jelaskan aplikasi yang Anda inginkan. Coba minta dasbor untuk salah satu tabel Anda."
 
 #: ../data-browser/src/components/SideBar/GettingStartedPanel.tsx
 msgid "<0/> Add practice tasks"
@@ -15198,10 +15126,6 @@ msgstr "Belum ada notifikasi."
 #: ../table-page/src/TablePage/Issues/IssueRow.tsx
 msgid "Done {0}"
 msgstr "Selesaikan {0}"
-
-#: ../data-browser/src/helpers/tasks/onboardingGuide.ts
-msgid "Open Sync & devices here"
-msgstr "Buka Sinkronisasi & perangkat di sini"
 
 #: ../data-browser/src/helpers/tasks/taskTimer.ts
 msgid "Task time"
@@ -15252,16 +15176,8 @@ msgid "Ontology"
 msgstr "Ontologi"
 
 #: ../data-browser/src/components/SideBar/GettingStartedPanel.tsx
-msgid "Open Sync & devices in Settings to link your email address."
-msgstr "Buka “Sinkronisasi dan perangkat” di Pengaturan untuk menautkan alamat email Anda."
-
-#: ../data-browser/src/components/SideBar/GettingStartedPanel.tsx
 msgid "Add Atomic to your home screen"
 msgstr "Tambahkan Atomic ke layar utama"
-
-#: ../data-browser/src/components/SideBar/GettingStartedPanel.tsx
-msgid "Open Atomic in your mobile browser. Choose Add to Home Screen from the Share menu or Install app from the browser menu. Open Atomic from the new icon."
-msgstr "Buka Atomic di browser ponsel Anda. Pilih “Tambahkan ke Layar Utama” dari menu Bagikan atau “Instal aplikasi” dari menu browser. Buka Atomic melalui ikon baru."
 
 #: ../data-browser/src/components/SideBar/GettingStartedPanel.tsx
 msgid "Install the desktop app"
@@ -15306,10 +15222,6 @@ msgstr "Atur ulang pencarian"
 #: ../data-browser/src/components/SideBar/GettingStartedPanel.tsx
 msgid "Set your name"
 msgstr "Atur nama Anda"
-
-#: ../data-browser/src/components/SideBar/GettingStartedPanel.tsx
-msgid "Open your profile, enter the name others will see and press Enter."
-msgstr "Buka profil Anda, masukkan nama yang akan dilihat orang lain, lalu tekan Enter."
 
 #: ../data-browser/src/helpers/tasks/onboardingGuide.ts
 msgid "Enter your name here"
@@ -16212,3 +16124,63 @@ msgstr "Periksa apakah kunci rahasia yang kamu simpan membuka akun ini. Ambil da
 #: ../data-browser/src/components/RecoveryCheck.tsx
 msgid "Check recovery"
 msgstr "Periksa pemulihan"
+
+#: ../data-browser/src/chunks/Templates/welcome.ts
+msgid "Open **My tasks** in the sidebar for a few things to try. On a phone, tap the menu button first. Most tasks check themselves off when you are done."
+msgstr "Buka **Tugas saya** di bilah sisi untuk mencoba beberapa fitur. Di ponsel, ketuk tombol menu terlebih dahulu. Sebagian besar tugas tercentang sendiri setelah selesai."
+
+#: ../data-browser/src/components/SideBar/GettingStartedPanel.tsx
+msgid "Enter the name others will see and press Enter."
+msgstr "Masukkan nama yang akan dilihat orang lain, lalu tekan Enter."
+
+#: ../data-browser/src/components/SideBar/GettingStartedPanel.tsx
+msgid "Type a new name for this drive and press Enter."
+msgstr "Ketik nama baru untuk drive ini, lalu tekan Enter."
+
+#: ../data-browser/src/components/SideBar/GettingStartedPanel.tsx
+msgid "Register to keep a backup of your work and open it on your other devices."
+msgstr "Daftar untuk menyimpan cadangan pekerjaan Anda dan membukanya di perangkat lain."
+
+#: ../data-browser/src/components/SideBar/GettingStartedPanel.tsx
+msgid "Send an invitation or copy an invite link to work on this drive together. Working alone? Check off this task to skip it."
+msgstr "Kirim undangan atau salin tautan undangan untuk bekerja bersama di drive ini. Bekerja sendiri? Centang tugas ini untuk melewatinya."
+
+#: ../data-browser/src/components/SideBar/GettingStartedPanel.tsx
+msgid "Pick a template or start with an empty table and add your own columns."
+msgstr "Pilih templat atau mulai dengan tabel kosong dan tambahkan kolom sendiri."
+
+#: ../data-browser/src/components/SideBar/GettingStartedPanel.tsx
+msgid "Add a question and preview the form before you share it."
+msgstr "Tambahkan pertanyaan dan lihat pratinjau formulir sebelum membagikannya."
+
+#: ../data-browser/src/components/SideBar/GettingStartedPanel.tsx
+msgid "Pick someone who joined your drive and send them a message. Nobody here yet? Invite someone first."
+msgstr "Pilih seseorang yang sudah bergabung di drive Anda dan kirim pesan. Belum ada siapa pun? Undang seseorang terlebih dahulu."
+
+#: ../data-browser/src/components/SideBar/GettingStartedPanel.tsx
+msgid "Ask it to suggest a checklist for your next project."
+msgstr "Minta saran daftar periksa untuk proyek Anda berikutnya."
+
+#: ../data-browser/src/components/SideBar/GettingStartedPanel.tsx
+msgid "Describe the app you want in a new AI chat. Try asking for a dashboard for one of your tables."
+msgstr "Jelaskan aplikasi yang Anda inginkan di obrolan AI baru. Coba minta dasbor untuk salah satu tabel Anda."
+
+#: ../data-browser/src/components/SideBar/GettingStartedPanel.tsx
+msgid "Choose Add to Home Screen from the Share menu of your browser, or Install app from its menu. Then open Atomic from the new icon."
+msgstr "Pilih “Tambahkan ke Layar Utama” dari menu Bagikan di browser Anda, atau “Instal aplikasi” dari menunya. Lalu buka Atomic melalui ikon baru."
+
+#: ../data-browser/src/components/SideBar/GettingStartedPanel.tsx
+msgid "Press Play on this task, then Pause to finish it. Only you can see the time you logged, under This week in My tasks."
+msgstr "Tekan tombol putar di tugas ini, lalu jeda untuk menyelesaikannya. Hanya Anda yang dapat melihat waktu yang dicatat, di Minggu ini pada Tugas saya."
+
+#: ../data-browser/src/components/SideBar/GettingStartedPanel.tsx
+msgid "Click the circle to the left of the title. You find the task again under Done in My tasks."
+msgstr "Klik lingkaran di sebelah kiri judul. Anda dapat menemukan tugas ini lagi di bagian Selesai di Tugas saya."
+
+#: ../data-browser/src/helpers/tasks/onboardingGuide.ts
+msgid "Name your drive here"
+msgstr "Beri nama drive Anda di sini"
+
+#: ../data-browser/src/views/Conversation/NewMessageDialog.tsx
+msgid "Name or Atomic ID"
+msgstr "Nama atau Atomic ID"
