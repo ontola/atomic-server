@@ -15,6 +15,8 @@ import { Agent } from '@tomic/lib';
 import { buildTheme } from '../../styling';
 
 const state = vi.hoisted(() => ({
+  dockable: true,
+  setSideBarLocked: vi.fn(),
   portal: 'https://portal.example',
   hosted: false,
   unavailable: false,
@@ -79,6 +81,8 @@ vi.mock('@tomic/react', async original => ({
 }));
 vi.mock('../../helpers/AppSettings', () => ({
   useSettings: () => ({
+    sideBarDockable: state.dockable,
+    setSideBarLocked: state.setSideBarLocked,
     baseURL: 'https://node.example',
     setAgent: state.setAgent,
     setDrive: state.setDrive,
@@ -255,6 +259,7 @@ beforeEach(() => {
   vi.clearAllMocks();
   state.portal = 'https://portal.example';
   state.hosted = false;
+  state.dockable = true;
   state.unavailable = false;
   state.startLocalIdentity.mockResolvedValue({
     agent: { subject: 'did:ad:agent:new' },
@@ -315,12 +320,25 @@ it('starts with a real local identity and lands on the Start here document of th
   expect(state.startWelcomeDrive).toHaveBeenCalledWith(
     state.store,
     'did:ad:newhome',
+    expect.arrayContaining([expect.objectContaining({ id: 'edit' })]),
   );
   expect(state.setDrive).toHaveBeenCalledWith('did:ad:welcome');
   expect(state.navigate).toHaveBeenCalledWith(
     '/app/show?subject=did:ad:welcomedoc',
   );
   expect(state.nudge).not.toHaveBeenCalled();
+});
+
+it('starts in the menu where the sidebar is a drawer', async () => {
+  state.dockable = false;
+  await show();
+  await act(async () => {
+    fireEvent.click(screen.getByRole('button', { name: 'Get started' }));
+  });
+  expect(state.navigate).toHaveBeenCalledWith(
+    '/app/show?subject=did:ad:welcome',
+  );
+  expect(state.setSideBarLocked).toHaveBeenCalledWith(true);
 });
 
 it('opens the personal drive when the welcome drive cannot be made', async () => {

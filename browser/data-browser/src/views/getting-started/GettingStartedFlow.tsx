@@ -23,6 +23,8 @@ import { parseReturnPath } from '../../helpers/returnPath';
 import { useNavigateWithTransition } from '../../hooks/useNavigateWithTransition';
 import { useWelcomeLayoutEffect } from '../../hooks/useWelcomeLayoutEffect';
 import { useSettings } from '../../helpers/AppSettings';
+import { useAISettings } from '../../components/AI/AISettingsContext';
+import { practiceTasks } from '../../components/SideBar/GettingStartedPanel';
 import { saveAgentToIDB } from '../../helpers/agentStorage';
 import {
   applyBroughtAlong,
@@ -241,7 +243,15 @@ export function GettingStartedFlow({
   useWelcomeLayoutEffect();
   const store = useStore();
   const navigate = useNavigateWithTransition();
-  const { setAgent, setDrive, setBaseURL, baseURL } = useSettings();
+  const {
+    setAgent,
+    setDrive,
+    setBaseURL,
+    baseURL,
+    sideBarDockable,
+    setSideBarLocked,
+  } = useSettings();
+  const { enableAI, needsAccountForAI } = useAISettings();
   // When the connected node is "managed" (reports a dashboard/portal URL via
   // /node-info), account creation goes through the portal (email
   // verification). Self-hosted / FOSS nodes report nothing here, so we keep the
@@ -1207,7 +1217,12 @@ export function GettingStartedFlow({
       let open: { drive: string; landing?: string } = { drive };
 
       try {
-        open = await startWelcomeDrive(store, drive);
+        open = await startWelcomeDrive(
+          store,
+          drive,
+          // A guest gets the AI tasks too: they start with registering.
+          practiceTasks(true, enableAI || needsAccountForAI),
+        );
       } catch (e) {
         // Never block starting: the personal drive is there and works.
         console.error('Could not create the welcome drive', e);
@@ -1215,10 +1230,13 @@ export function GettingStartedFlow({
 
       setAgent(agent);
       setDrive(open.drive);
-      // Its Start here document, which says what to try first; the drive
-      // and the Getting started panel stay in the sidebar. Without a Welcome
-      // drive, the personal drive's page.
-      navigate(constructOpenURL(open.landing ?? open.drive));
+      // Its Start here document, which says what to try first, next to the
+      // sidebar that lists it. Where the sidebar is a drawer, start there: it
+      // is the place to come back to. Without a Welcome drive, the personal
+      // drive's page.
+      const inMenu = !!open.landing && !sideBarDockable;
+      navigate(constructOpenURL((!inMenu && open.landing) || open.drive));
+      if (inMenu) setSideBarLocked(true);
     } catch (err) {
       setError(asError(err));
       setStep('welcome');

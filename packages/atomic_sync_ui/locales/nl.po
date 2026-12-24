@@ -7,6 +7,16 @@ msgstr ""
 "Content-Type: text/plain; charset=utf-8\n"
 "Content-Transfer-Encoding: 8bit\n"
 
+#: ../../atomic_chat/lib/src/app_bottom_bar.dart
+msgid "Menu"
+msgstr "Menu"
+
+#: ../../atomic_chat/lib/src/app_bottom_bar.dart
+#: ../../atomic_chat/lib/src/chats_screen.dart
+#: ../../atomic_chat/lib/src/home_sections_dialog.dart
+msgid "Menu sections"
+msgstr "Menuonderdelen"
+
 #: ../../atomic_chat/lib/src/chats_screen.dart
 msgid "Could not add the practice tasks"
 msgstr "Oefentaken toevoegen is niet gelukt"
@@ -66,6 +76,10 @@ msgstr "Nog geen ontologieën"
 #: ../../atomic_chat/lib/src/chats_screen.dart
 msgid "Discover apps"
 msgstr "Apps ontdekken"
+
+#: ../../atomic_chat/lib/src/drive_home.dart
+msgid "New"
+msgstr "Nieuw"
 
 #: ../../atomic_chat/lib/src/home_sections.dart
 #: ../lib/src/peer_details_sheet.dart

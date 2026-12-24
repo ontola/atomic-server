@@ -1774,6 +1774,7 @@ msgstr "Festlegen, ob diese Ressource in deinen Favoriten erscheint."
 #: ../data-browser/src/actions/resourceActions.tsx
 #: ../data-browser/src/chunks/PluginRuns/CatalogApps.tsx
 #: ../data-browser/src/chunks/PluginRuns/ProxyCatalogApps.tsx
+#: ../data-browser/src/chunks/RTE/DocTasks/DocTaskChip.tsx
 #: ../data-browser/src/components/LauncherResourcePreview.tsx
 #: ../data-browser/src/components/MyTasks/TaskBar.tsx
 #: ../data-browser/src/components/Settings/DriveSettings.tsx
@@ -8224,10 +8225,12 @@ msgstr "{0} installieren"
 
 #. 0: app.name
 #. 0: entry.name
+#. 0: title
 #. 0: driveName
 #. 0: driveName
 #: ../data-browser/src/chunks/PluginRuns/CatalogApps.tsx
 #: ../data-browser/src/chunks/PluginRuns/ProxyCatalogApps.tsx
+#: ../data-browser/src/chunks/RTE/DocTasks/DocTaskChip.tsx
 #: ../data-browser/src/components/SideBar/SideBarDrive.tsx
 #: ../data-browser/src/components/SideBar/SideBarDrive.tsx
 msgid "Open {0}"
@@ -12203,7 +12206,6 @@ msgid "Invite someone"
 msgstr "Jemanden einladen"
 
 #: ../data-browser/src/components/SideBar/GettingStartedPanel.tsx
-#: ../data-browser/src/components/SideBar/GettingStartedPanel.tsx
 msgid "Getting started"
 msgstr "Erste Schritte"
 
@@ -12991,25 +12993,7 @@ msgstr "Das Laufwerk, mit dem neue Nutzer beginnen."
 msgid "Start here"
 msgstr "Hier starten"
 
-#: ../data-browser/src/chunks/Templates/welcome.ts
-msgid "Welcome to Atomic. This is a small drive to play in, at your own pace. There is nothing you have to do."
-msgstr "Willkommen bei Atomic. Das ist ein kleines Laufwerk zum Ausprobieren, in deinem eigenen Tempo. Du musst nichts tun."
-
-#. 0: TASKS_LINK; 1: SKETCH_LINK
-#: ../data-browser/src/chunks/Templates/welcome.ts
-msgid "In it you will find a {0} table to keep track of things and a {1} canvas to draw on."
-msgstr "Hier findest du eine {0}-Tabelle, um den Überblick zu behalten, und eine {1}-Zeichenfläche zum Zeichnen."
-
-#: ../data-browser/src/chunks/Templates/welcome.ts
-msgid "Select text in this document to make it **bold**, a heading or a list."
-msgstr "Markiere Text in diesem Dokument, um ihn **fett**, zu einer Überschrift oder zu einer Liste zu machen."
-
-#: ../data-browser/src/chunks/Templates/welcome.ts
-msgid "Everything is stored on this device and only you can read it. You can edit or delete anything here, including this document."
-msgstr "Alles wird auf diesem Gerät gespeichert und nur du kannst es lesen. Du kannst hier alles bearbeiten oder löschen, auch dieses Dokument."
-
 #: ../data-browser/src/chunks/Templates/starters/team.ts
-#: ../data-browser/src/chunks/Templates/welcome.ts
 msgid "Tasks"
 msgstr "Aufgaben"
 
@@ -15068,10 +15052,6 @@ msgid "More sidebar items"
 msgstr "Weitere Einträge in der Seitenleiste"
 
 #: ../data-browser/src/components/SideBar/GettingStartedPanel.tsx
-msgid "Edit the document"
-msgstr "Das Dokument bearbeiten"
-
-#: ../data-browser/src/components/SideBar/GettingStartedPanel.tsx
 msgid "Type a sentence or select some text and make it bold."
 msgstr "Schreibe einen Satz oder markiere etwas Text und formatiere ihn fett."
 
@@ -16941,10 +16921,6 @@ msgid "- [ ] Add a book to {{books}}"
 msgstr "- [ ] Füge ein Buch zu {{books}} hinzu"
 
 #: ../data-browser/src/chunks/Templates/starters/student.ts
-msgid "- Assignments with your name on them are also in **My tasks** in the sidebar."
-msgstr "- Aufgaben mit deinem Namen findest du auch unter **Meine Aufgaben** in der Seitenleiste."
-
-#: ../data-browser/src/chunks/Templates/starters/student.ts
 msgid "- Your own cards go in {{cards}}: the question is the name, and the app decides when you see it again."
 msgstr "- Deine eigenen Karten kommen in {{cards}}: Die Frage ist der Name, und die App entscheidet, wann du sie wieder siehst."
 
@@ -17155,10 +17131,6 @@ msgstr "- [ ] Sag Hallo in {{chat}}"
 #: ../data-browser/src/chunks/Templates/starters/team.ts
 msgid "- [ ] Use {{weekly}} for your next meeting"
 msgstr "- [ ] Nutze {{weekly}} für eure nächste Besprechung"
-
-#: ../data-browser/src/chunks/Templates/starters/team.ts
-msgid "What is assigned to you is also in **My tasks** in the sidebar."
-msgstr "Was dir zugewiesen ist, steht auch unter **Meine Aufgaben** in der Seitenleiste."
 
 #: ../data-browser/src/chunks/Templates/starters/team.ts
 msgid "Add task"
@@ -17757,10 +17729,6 @@ msgstr "Prüfe, ob das Geheimnis, das du gespeichert hast, dieses Konto öffnet.
 msgid "Check recovery"
 msgstr "Wiederherstellung prüfen"
 
-#: ../data-browser/src/chunks/Templates/welcome.ts
-msgid "Open **My tasks** in the sidebar for a few things to try. On a phone, tap the menu button first. Most tasks check themselves off when you are done."
-msgstr "Öffne **Meine Aufgaben** in der Seitenleiste, um ein paar Dinge auszuprobieren. Tippe auf dem Smartphone zuerst auf die Menütaste. Die meisten Aufgaben haken sich selbst ab, sobald du fertig bist."
-
 #: ../data-browser/src/components/SideBar/GettingStartedPanel.tsx
 msgid "Enter the name others will see and press Enter."
 msgstr "Gib den Namen ein, den andere sehen sollen, und drücke die Eingabetaste."
@@ -17959,3 +17927,40 @@ msgstr "Im Passwortmanager speichern"
 #: ../data-browser/src/components/NewIdentitySection.tsx
 msgid "Did your password manager not ask? Copy the secret and save it there yourself."
 msgstr "Hat dein Passwortmanager nicht gefragt? Kopiere das Geheimnis und speichere es dort selbst."
+
+#: ../data-browser/src/components/SideBar/GettingStartedPanel.tsx
+msgid "Edit this document"
+msgstr "Dieses Dokument bearbeiten"
+
+#: ../data-browser/src/chunks/Templates/welcome.ts
+msgid "Welcome to Atomic. This drive is yours to play in: change or delete anything you like, including this page. Only you can read it."
+msgstr "Willkommen bei Atomic. In diesem Laufwerk kannst du alles ausprobieren: Ändere oder lösche, was du willst, auch diese Seite. Nur du kannst es lesen."
+
+#: ../data-browser/src/chunks/Templates/welcome.ts
+msgid "Pick a task below to open it. Most tasks check themselves off when you are done."
+msgstr "Wähle unten eine Aufgabe, um sie zu öffnen. Die meisten Aufgaben haken sich selbst ab, wenn du fertig bist."
+
+#: ../data-browser/src/chunks/Templates/welcome.ts
+msgid "Lost? Open the menu (☰) and choose **Start here** to come back to this page."
+msgstr "Verirrt? Öffne das Menü (☰) und wähle **Hier starten**, um zu dieser Seite zurückzukehren."
+
+#. 0: SKETCH_LINK
+#: ../data-browser/src/chunks/Templates/welcome.ts
+msgid "Rather draw something? There is a {0} too."
+msgstr "Lieber etwas zeichnen? Es gibt auch eine {0}."
+
+#: ../data-browser/src/chunks/Templates/welcome.ts
+msgid "First steps"
+msgstr "Erste Schritte"
+
+#: ../data-browser/src/chunks/Templates/welcome.ts
+msgid "Discover more"
+msgstr "Mehr entdecken"
+
+#: ../data-browser/src/chunks/Templates/starters/student.ts
+msgid "- Assignments with your name on them are also in **My tasks**, in the menu (☰)."
+msgstr "- Aufgaben mit deinem Namen findest du auch unter **Meine Aufgaben**, im Menü (☰)."
+
+#: ../data-browser/src/chunks/Templates/starters/team.ts
+msgid "What is assigned to you is also in **My tasks**, in the menu (☰)."
+msgstr "Was dir zugewiesen ist, steht auch unter **Meine Aufgaben**, im Menü (☰)."

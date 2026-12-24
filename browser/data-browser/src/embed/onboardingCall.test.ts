@@ -14,7 +14,7 @@ const storeOf = (subject?: string) =>
   ({ getAgent: () => (subject ? { subject } : undefined) }) as Store;
 
 type Install = typeof installOnboardingBoard;
-const board = { table: 'board', rows: {} };
+const board = { table: 'board', rows: {}, inDocument: false };
 
 async function run(store: Store, install = vi.fn<Install>(async () => board)) {
   const log: unknown[] = [];

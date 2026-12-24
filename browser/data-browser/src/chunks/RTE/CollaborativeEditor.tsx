@@ -29,6 +29,7 @@ import {
 } from './ResourceExtension/ResourceExtention';
 import type { LoroDoc } from 'loro-crdt';
 import {
+  core,
   dataBrowser,
   useCanWrite,
   useDebouncedSave,
@@ -44,6 +45,10 @@ import { colorForAgent } from '@tomic/resource-ui/components/Presence/AgentAvata
 import { EditorWrapperBase } from '@tomic/resource-ui/chunks/RTE/EditorWrapperBase';
 import styled, { useTheme } from 'styled-components';
 import { useSettings } from '@helpers/AppSettings';
+import { useResourceUIHost } from '@tomic/resource-ui/ResourceUIHost';
+import { constructURL } from '../../helpers/navigation';
+import { onboardingTaskId } from '../../helpers/tasks/onboardingBoard';
+import { paths } from '../../routes/paths';
 import { FullBubbleMenu } from './FullBubbleMenu';
 import { FormattingToolbar } from './FormattingToolbar';
 import { IsInRTEContex } from '@tomic/resource-ui/hooks/useIsInRTE';
@@ -143,6 +148,7 @@ export default function CollaborativeEditor({
   const showNewResourceUI = useNewResourceUI();
   const [save] = useDebouncedSave(resource, 500);
   const { agent, drive } = useSettings();
+  const { openTaskGuide, navigateWithTransition } = useResourceUIHost();
   // Same deterministic per-agent color as the presence avatars, so a
   // user's cursor and their avatar match everywhere.
   const color = agent?.subject ? colorForAgent(agent.subject) : '#70d6ff';
@@ -165,6 +171,17 @@ export default function CollaborativeEditor({
           : openAssignDialog(resource.subject, assignee =>
               assignDocItem(target, store, resource.subject, itemId, assignee),
             ),
+      opens: task =>
+        !!onboardingTaskId(
+          store.getResourceLoading(task).get(core.properties.localId),
+        ),
+      open: task => {
+        // What has no place of its own is done in the task bar, above this.
+        if (!openTaskGuide?.(store.getResourceLoading(task)))
+          void navigateWithTransition(
+            constructURL(paths.show, { subject: resource.subject, task }),
+          );
+      },
       checkedChanged: (target, task, checked) => {
         checkDocTask(store, target, task, checked).catch(error =>
           store.notifyError(error as Error),
@@ -559,6 +576,14 @@ export const StyledEditorWrapper = styled(EditorWrapperBase)<{
       outline: 2px solid ${p => p.theme.colors.main};
       outline-offset: 2px;
       transition: background-color 0.3s;
+    }
+
+    /* A practice task opens what it is about, so its words are a link. */
+    li[data-checked='false']
+      p:has([data-testid='doc-task-open'])
+      .doc-task-words {
+      color: ${p => p.theme.colors.main};
+      cursor: pointer;
     }
 
     ::spelling-error {

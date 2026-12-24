@@ -17,6 +17,7 @@ import { useAppIdentitiesFolder } from './useAppIdentitiesFolder';
 import {
   isDuplicateStandardLocation,
   isHiddenFromChildLists,
+  isItemTask,
   isStandardNamedFolder,
   releasePackageFiles,
 } from '../helpers/hiddenFromChildLists';
@@ -93,6 +94,7 @@ export function useVisibleChildSubjects(
       return !(
         classes.includes(notifications.classes.notification) ||
         classes.includes(notifications.classes.inbox) ||
+        isItemTask(child) ||
         isHiddenFromChildLists(
           classes,
           child.get(dataBrowser.properties.about) as string | undefined,

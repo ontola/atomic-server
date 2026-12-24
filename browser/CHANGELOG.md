@@ -26,6 +26,8 @@ This changelog covers all five packages, as they are (for now) updated as a whol
 
 - The search page says so when matches may be missing, because very many items contain the words you put in quotes or left out, and suggests adding a word. `@tomic/react`: `useServerSearch` returns `incomplete`; `@tomic/lib`: `Store.search` has an `onIncomplete` callback.
 
+- Get started: the tasks to try are now a checklist in the "Start here" document, under "First steps" and "Discover more". Press one to open it; it is the same task as in My tasks and is checked off in both. New accounts no longer get a separate Tasks table, and My tasks no longer unfolds by itself. On a phone, Get started opens the menu first, with "Start here" at the top. Existing accounts keep their list.
+- The task of a checklist item or comment no longer shows below its document in the sidebar.
 - The tasks in Get started open what they are about in one click: Register with email opens the register dialog, Invite someone the Share dialog, and Make a table, Make a form and Send a message their own dialog or page. They used to point at a button to click next. Registering now comes before inviting.
 - Making a form no longer checks off "Make a table", and your name no longer disappears from the sidebar after a reload before you have an account.
 - "New message" says so when nobody else is in the drive, with a button to invite someone. The drive label "Local" is now "On this device", the New Table dialog and the step that asks your name have clearer labels, and the AI panel says to set up a model instead of naming an API key.

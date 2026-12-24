@@ -1,13 +1,15 @@
 import { type Store } from '@tomic/react';
 import { preferencesSchema } from '@tomic/lib';
 import { planTemplate } from '../chunks/Templates/model';
-import { welcomeTemplate } from '../chunks/Templates/welcome';
+import {
+  welcomeTaskBlocks,
+  welcomeTemplate,
+} from '../chunks/Templates/welcome';
 import { onboardingKeys } from '../hooks/useOnboardingProgress';
-import type { WelcomeTable } from './tasks/onboardingBoard';
-
-/** One-shot invitation for this new identity. A remembered Welcome drive
- * alone must never start writing assignments into an existing account. */
-export const newWelcomeDrive = new WeakMap<Store, WelcomeTable>();
+import {
+  installWelcomeTasks,
+  type OnboardingTask,
+} from './tasks/onboardingBoard';
 
 /**
  * Build the "Welcome to Atomic" drive for the agent that just started, as a
@@ -15,16 +17,19 @@ export const newWelcomeDrive = new WeakMap<Store, WelcomeTable>();
  * drive, so an identity that stays on this device keeps its welcome drive
  * there too and a later sign-in can still bring it along.
  *
+ * The practice tasks (`tasks`) are checklist items of its document. They are
+ * extra: without them the drive is still made.
+ *
  * Returns the drive, to open on its page, and the Welcome document in it.
  */
 export async function startWelcomeDrive(
   store: Store,
   personalDrive: string,
+  tasks: readonly OnboardingTask[],
 ): Promise<{ drive: string; landing: string }> {
-  const { instantiateTemplate } =
+  const { instantiateTemplate, textToBlocks, writeDocument } =
     await import('../chunks/Templates/instantiate');
   // Built now, so the title, names and text are in the current language.
-  // The actual practice assignments will fill Tasks. No unrelated examples.
   const plan = planTemplate(welcomeTemplate());
   const drive = await store.createDrive(plan.title, {
     personal: false,
@@ -62,11 +67,26 @@ export async function startWelcomeDrive(
     /* The server preference is the primary copy. */
   }
 
-  newWelcomeDrive.set(store, {
-    drive: drive.subject,
-    table: subjects.tasks,
-    document: subjects.welcome,
-  });
+  const me = store.getAgent()?.subject;
+  const text = plan.parts.find(part => part.kind === 'document')?.text ?? '';
+
+  if (me) {
+    try {
+      await installWelcomeTasks(
+        store,
+        me,
+        { drive: drive.subject, document: subjects.welcome },
+        tasks,
+        (document, rows) =>
+          writeDocument(store, document, [
+            ...textToBlocks(text, subjects),
+            ...welcomeTaskBlocks(tasks, rows),
+          ]),
+      );
+    } catch (error) {
+      console.warn('Could not add practice tasks', error);
+    }
+  }
 
   return { drive: drive.subject, landing: subjects.welcome };
 }

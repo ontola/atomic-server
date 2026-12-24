@@ -5,6 +5,8 @@
 /// without an entry stays English.
 const Map<String, Map<String, String>> kTranslations = {
   'nl': {
+    'Menu': 'Menu',
+    'Menu sections': 'Menuonderdelen',
     'Could not add the practice tasks': 'Oefentaken toevoegen is niet gelukt',
     'Adding tasks…': 'Taken toevoegen…',
     'Add practice tasks': 'Oefentaken toevoegen',
@@ -20,6 +22,7 @@ const Map<String, Map<String, String>> kTranslations = {
     'Nothing has been shared with you yet.': 'Er is nog niets met je gedeeld.',
     'No ontologies yet': 'Nog geen ontologieën',
     'Discover apps': 'Apps ontdekken',
+    'New': 'Nieuw',
     'Drives': 'Drives',
     'Notifications': 'Meldingen',
     'My tasks': 'Mijn taken',
@@ -245,6 +248,8 @@ const Map<String, Map<String, String>> kTranslations = {
     'User': 'Gebruiker',
   },
   'de': {
+    'Menu': 'Menü',
+    'Menu sections': 'Menübereiche',
     'Adding tasks…': 'Aufgaben werden hinzugefügt…',
     'Untitled': 'Unbenannt',
     'Mark done': 'Als erledigt markieren',
@@ -257,6 +262,7 @@ const Map<String, Map<String, String>> kTranslations = {
     'Nothing has been shared with you yet.':
         'Noch niemand hat etwas mit dir geteilt.',
     'Discover apps': 'Apps entdecken',
+    'New': 'Neu',
     'Drives': 'Laufwerke',
     'Notifications': 'Benachrichtigungen',
     'My tasks': 'Meine Aufgaben',
@@ -320,6 +326,8 @@ const Map<String, Map<String, String>> kTranslations = {
     'User': 'Benutzer',
   },
   'fr': {
+    'Menu': 'Menu',
+    'Menu sections': 'Sections du menu',
     'Adding tasks…': 'Ajout des tâches…',
     'Untitled': 'Sans titre',
     'Mark done': 'Marquer comme terminé',
@@ -332,6 +340,7 @@ const Map<String, Map<String, String>> kTranslations = {
     'Nothing has been shared with you yet.':
         'Aucun élément n’a encore été partagé avec vous.',
     'Discover apps': 'Découvrir des applications',
+    'New': 'Nouveau',
     'Drives': 'Lecteurs',
     'Notifications': 'Notifications',
     'My tasks': 'Mes tâches',
@@ -394,6 +403,8 @@ const Map<String, Map<String, String>> kTranslations = {
     'User': 'Utilisateur',
   },
   'es': {
+    'Menu': 'Menú',
+    'Menu sections': 'Secciones del menú',
     'Adding tasks…': 'Añadiendo tareas…',
     'Untitled': 'Sin título',
     'Mark done': 'Marcar como hecho',
@@ -405,6 +416,7 @@ const Map<String, Map<String, String>> kTranslations = {
     'Nothing has been shared with you yet.':
         'Todavía no se ha compartido nada contigo.',
     'Discover apps': 'Descubrir aplicaciones',
+    'New': 'Nuevo',
     'Drives': 'Unidades',
     'Notifications': 'Notificaciones',
     'My tasks': 'Mis tareas',
@@ -468,6 +480,8 @@ const Map<String, Map<String, String>> kTranslations = {
     'User': 'Usuario',
   },
   'id': {
+    'Menu': 'Menu',
+    'Menu sections': 'Bagian menu',
     'Adding tasks…': 'Menambahkan tugas…',
     'Untitled': 'Tanpa judul',
     'Mark done': 'Tandai selesai',
@@ -480,6 +494,7 @@ const Map<String, Map<String, String>> kTranslations = {
     'Nothing has been shared with you yet.':
         'Belum ada yang dibagikan dengan Anda.',
     'Discover apps': 'Temukan aplikasi',
+    'New': 'Baru',
     'Drives': 'Drive',
     'Notifications': 'Notifikasi',
     'My tasks': 'Tugas saya',

@@ -2,7 +2,7 @@
 import { Extension, ReactRenderer, type Editor } from '@tiptap/react';
 import type { Node as PMNode } from '@tiptap/pm/model';
 import { Plugin, PluginKey, type EditorState } from '@tiptap/pm/state';
-import { Decoration, DecorationSet } from '@tiptap/pm/view';
+import { Decoration, DecorationSet, type EditorView } from '@tiptap/pm/view';
 import { loroSyncPluginKey } from 'loro-prosemirror';
 import {
   ITEM_ID_ATTR,
@@ -34,6 +34,62 @@ interface DocTasksState {
   focused?: string;
 }
 
+/** Around the words of an assigned item's first line. */
+const WORDS = 'doc-task-words';
+
+interface Press {
+  task: string;
+  x: number;
+  y: number;
+  touch: boolean;
+}
+
+/**
+ * The practice task whose words are pressed. Pressing them opens it, like a
+ * link. To edit them, press beside them first: with the cursor in the item
+ * they are ordinary text.
+ */
+function pressOnItem(
+  view: EditorView,
+  event: PointerEvent,
+  handlers: DocTaskHandlersRef,
+): Press | undefined {
+  const { target } = event;
+  if (event.button !== 0 || !(target instanceof Element)) return undefined;
+
+  const item = target.closest('li[data-task]');
+  const task = item?.getAttribute('data-task');
+
+  if (
+    !task ||
+    !target.closest(`.${WORDS}`) ||
+    target.closest('a') ||
+    !handlers.current?.opens(task)
+  )
+    return undefined;
+
+  const editing =
+    view.hasFocus() &&
+    sameTask(itemAtSelection(view.state)?.node.attrs[ITEM_TASK_ATTR], task);
+
+  return editing
+    ? undefined
+    : {
+        task,
+        x: event.clientX,
+        y: event.clientY,
+        touch: event.pointerType === 'touch',
+      };
+}
+
+/** Not a drag that selects text, nor a click with a modifier key. */
+function isPlainClick(press: Press, event: MouseEvent): boolean {
+  return (
+    !(event.metaKey || event.ctrlKey || event.altKey || event.shiftKey) &&
+    Math.hypot(event.clientX - press.x, event.clientY - press.y) < 5
+  );
+}
+
 const isRemote = (meta: { type?: string } | undefined) =>
   meta?.type === 'non-local-updates' || meta?.type === 'update-state';
 
@@ -53,6 +109,7 @@ export const DocTasks = Extension.create<DocTasksOptions>({
   addProseMirrorPlugins() {
     const editor = this.editor;
     const handlers = this.options.handlers;
+    let press: Press | undefined;
 
     return [
       new Plugin<DocTasksState>({
@@ -77,6 +134,29 @@ export const DocTasks = Extension.create<DocTasksOptions>({
         },
         props: {
           decorations: state => docTasksKey.getState(state)?.decorations,
+          handleDOMEvents: {
+            pointerdown: (view, event) => {
+              press = pressOnItem(view, event, handlers);
+
+              return false;
+            },
+            mousedown: (_view, event) => {
+              // A tap must not bring up the keyboard on its way out.
+              if (!press?.touch) return false;
+              event.preventDefault();
+
+              return true;
+            },
+            click: (_view, event) => {
+              const pressed = press;
+              press = undefined;
+              if (!pressed || !isPlainClick(pressed, event)) return false;
+              event.preventDefault();
+              handlers.current?.open(pressed.task);
+
+              return true;
+            },
+          },
           handleKeyDown: (view, event) => {
             if (
               (event.metaKey || event.ctrlKey) &&
@@ -235,6 +315,7 @@ function buildDecorations(
       // The end of the item's first line.
       const at = pos + 2 + first.content.size;
       decorations.push(
+        Decoration.inline(pos + 2, at, { class: WORDS }),
         Decoration.widget(at, () => chipElement(editor, task), {
           // The same chip for the same task: kept, not rebuilt, as the
           // document changes around it.

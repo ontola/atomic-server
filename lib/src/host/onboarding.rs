@@ -1,5 +1,6 @@
-//! The practice tasks of a new account: the rows of the Getting started board
-//! in the personal drive, or of the Tasks table in the Welcome drive. The web
+//! The practice tasks of a new account: checklist items of the Welcome drive's
+//! document. Older accounts have them as rows of a Tasks table in that drive,
+//! or of the Getting started board in the personal drive. The web
 //! creates them (`browser/data-browser/src/helpers/tasks/onboardingBoard.ts`,
 //! also in the app's embedded page); here the steps that happened in the app
 //! are checked off, by the rules of `src/hooks/useOnboardingProgress.ts`.
@@ -25,9 +26,11 @@ const WELCOME_TASKS_ID: &str = "atomic.welcome.tasks.v1";
 const WELCOME_DRIVE: &str = "https://atomicdata.dev/preferences/v1/welcome-drive";
 /// `contacts.properties.invitedTo`.
 const INVITED_TO: &str = "https://atomicdata.dev/properties/invitedTo";
-/// What the Welcome template puts in its drive: a document, a table and a
-/// canvas (`WELCOME_PART_COUNT`).
-const WELCOME_PARTS: usize = 3;
+/// What the Welcome template puts in its drive: a document and a canvas
+/// (`WELCOME_PART_COUNT`), before that also the Tasks table
+/// (`WELCOME_WITH_TABLE_PART_COUNT`).
+const WELCOME_PARTS: usize = 2;
+const WELCOME_WITH_TABLE_PARTS: usize = 3;
 /// The name an app gives an identity made without asking for one.
 const PLACEHOLDER_NAME: &str = "Me";
 /// `welcomeDriveTitle()` in every language of the web app.
@@ -64,9 +67,17 @@ fn is_default_drive_name(name: &str) -> bool {
 }
 
 struct Board {
+    /// What the tasks are in: a table, or the Welcome drive's document.
     table: Resource,
     drive: Resource,
     welcome: bool,
+}
+
+impl Board {
+    /// Whether the tasks are the rows of the Welcome drive's own table.
+    fn welcome_table(&self) -> bool {
+        self.welcome && self.table.has_class(urls::TABLE)
+    }
 }
 
 /// The board, wherever it is (`findOnboardingBoard`). An error when the
@@ -102,7 +113,9 @@ async fn table_named(store: &Db, drive: &Resource, id: &str) -> AtomicResult<Opt
     query.exclude_trashed = true;
     for subject in store.query(&query).await?.subjects {
         if let Some(table) = held(store, subject.as_str()).await? {
-            if table.has_class(urls::TABLE) && same(&text(&table, urls::PARENT), &drive) {
+            let holds_tasks = table.has_class(urls::TABLE)
+                || (id == WELCOME_TASKS_ID && table.has_class(urls::DOCUMENT_V2));
+            if holds_tasks && same(&text(&table, urls::PARENT), &drive) {
                 return Ok(Some(table));
             }
         }
@@ -250,9 +263,10 @@ async fn happened(
             !name.trim().is_empty() && name.trim() != PLACEHOLDER_NAME
         }
         "name" => board.welcome && !is_default_drive_name(&text(&board.drive, urls::NAME)),
+        "create" if board.welcome_table() => made.len() > WELCOME_WITH_TABLE_PARTS,
         "create" => board.welcome && made.len() > WELCOME_PARTS,
-        // The Welcome drive came with one table.
-        "table" => count(urls::TABLE) > usize::from(board.welcome),
+        // An older Welcome drive came with one table.
+        "table" => count(urls::TABLE) > usize::from(board.welcome_table()),
         "form" => count(urls::FORM) > 0,
         "invite" => any(Query::new_prop_val(INVITED_TO, drive)).await?,
         "ai" => {
@@ -434,6 +448,58 @@ mod tests {
         assert!(!done(&d, &profile).await);
         // Still there, so not offered again.
         assert!(has_onboarding_board(&d.store).await.unwrap());
+    }
+
+    #[tokio::test]
+    async fn the_welcome_document_holds_the_tasks_of_a_new_account() {
+        let d = Device::new().await;
+        let welcome = d.store.create_drive("Welkom bij Atomic").await.unwrap();
+        let mine = Value::ResourceArray(vec![me(&d).into()]);
+        set(&d, &welcome, urls::READ, mine).await;
+        let welcome_drive = Value::AtomicUrl(welcome.as_str().into());
+        set(&d, &d.drive, WELCOME_DRIVE, welcome_drive).await;
+        let doc = make(&d, urls::DOCUMENT_V2, &welcome, "Begin hier").await;
+        make(&d, urls::FOLDER, &welcome, "Schets").await;
+        // Only the marked document counts.
+        assert!(!has_onboarding_board(&d.store).await.unwrap());
+        set(
+            &d,
+            &doc,
+            urls::LOCAL_ID,
+            Value::String(WELCOME_TASKS_ID.into()),
+        )
+        .await;
+        assert!(has_onboarding_board(&d.store).await.unwrap());
+
+        let mut rows = std::collections::HashMap::new();
+        for step in ["name", "create", "table", "finish"] {
+            let task = row(&d, &doc, step).await;
+            set(
+                &d,
+                &task,
+                urls::ABOUT,
+                Value::AtomicUrl(doc.as_str().into()),
+            )
+            .await;
+            rows.insert(step, task);
+        }
+        let list = my_tasks(&d.store, &me(&d), at(0)).await.unwrap();
+        assert!(list.iter().all(|t| t["open"] == doc));
+        assert!(!sync(&d).await);
+
+        // No table came with it, so the first one is the person's own.
+        make(&d, urls::TABLE, &welcome, "Mine").await;
+        assert!(sync(&d).await);
+        for (step, task) in &rows {
+            let expected = ["create", "table"].contains(step);
+            assert_eq!(done(&d, task).await, expected, "{step}");
+        }
+
+        // Shared: nothing is written there any more.
+        set(&d, &welcome, urls::NAME, Value::String("Studio".into())).await;
+        let other = Value::ResourceArray(vec!["did:ad:agent:other".into()]);
+        set(&d, &doc, urls::READ, other).await;
+        assert!(!sync(&d).await);
     }
 
     #[tokio::test]

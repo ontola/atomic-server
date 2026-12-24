@@ -240,12 +240,16 @@ timers from other devices show time only. Pause, completion and switching
 stop the previous link before writing to the time log. A viewer needs
 access to both the task and the edited item to see a link in Task activity.
 
-New accounts use the Tasks board in the Welcome drive for practice. Its
-assigned rows are also the rows in My tasks. Automatic progress stops if the
-drive is shared. Existing accounts can opt into a personal practice board.
-The document lesson opens the original welcome document and completes on a
-local body edit. The timer and completion lessons open the board. Lessons
-about features such as sharing open a hint at the relevant control.
+New accounts practice in the Welcome drive's document, "Start here". Each
+practice task is an assigned checklist item of it, so it is in My tasks too,
+and pressing its words opens what it is about. The document has the local ID
+`atomic.welcome.tasks.v1`; in accounts from before that, a Tasks table in the
+Welcome drive has it, which keeps working. Automatic progress stops if the
+drive or document is shared. Existing accounts can opt into a personal practice
+board. The document lesson completes on a local edit of the text; checking an
+item is not one. The timer, completion and installation lessons are done in the
+task bar above the document (or board). On a phone, Get started opens the menu
+first.
 
 The Flutter app has the web page make the same tasks: with the Welcome drive
 (`embed/welcomeCall.ts`), or for an existing account on request

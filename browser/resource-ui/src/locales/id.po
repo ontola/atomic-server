@@ -1774,6 +1774,7 @@ msgstr "Atur apakah sumber daya ini muncul di Favorit Anda."
 #: ../data-browser/src/actions/resourceActions.tsx
 #: ../data-browser/src/chunks/PluginRuns/CatalogApps.tsx
 #: ../data-browser/src/chunks/PluginRuns/ProxyCatalogApps.tsx
+#: ../data-browser/src/chunks/RTE/DocTasks/DocTaskChip.tsx
 #: ../data-browser/src/components/LauncherResourcePreview.tsx
 #: ../data-browser/src/components/MyTasks/TaskBar.tsx
 #: ../data-browser/src/components/Settings/DriveSettings.tsx
@@ -8225,10 +8226,12 @@ msgstr "Instal {0}"
 
 #. 0: app.name
 #. 0: entry.name
+#. 0: title
 #. 0: driveName
 #. 0: driveName
 #: ../data-browser/src/chunks/PluginRuns/CatalogApps.tsx
 #: ../data-browser/src/chunks/PluginRuns/ProxyCatalogApps.tsx
+#: ../data-browser/src/chunks/RTE/DocTasks/DocTaskChip.tsx
 #: ../data-browser/src/components/SideBar/SideBarDrive.tsx
 #: ../data-browser/src/components/SideBar/SideBarDrive.tsx
 msgid "Open {0}"
@@ -12203,7 +12206,6 @@ msgid "Invite someone"
 msgstr "Undang seseorang"
 
 #: ../data-browser/src/components/SideBar/GettingStartedPanel.tsx
-#: ../data-browser/src/components/SideBar/GettingStartedPanel.tsx
 msgid "Getting started"
 msgstr "Memulai"
 
@@ -12983,25 +12985,7 @@ msgstr "Drive tempat orang baru memulai."
 msgid "Start here"
 msgstr "Mulai di sini"
 
-#: ../data-browser/src/chunks/Templates/welcome.ts
-msgid "Welcome to Atomic. This is a small drive to play in, at your own pace. There is nothing you have to do."
-msgstr "Selamat datang di Atomic. Ini drive kecil untuk bereksperimen, sesuai kecepatanmu sendiri. Tidak ada yang wajib kamu lakukan."
-
-#. 0: TASKS_LINK; 1: SKETCH_LINK
-#: ../data-browser/src/chunks/Templates/welcome.ts
-msgid "In it you will find a {0} table to keep track of things and a {1} canvas to draw on."
-msgstr "Di dalamnya ada tabel {0} untuk mencatat berbagai hal dan kanvas {1} untuk menggambar."
-
-#: ../data-browser/src/chunks/Templates/welcome.ts
-msgid "Select text in this document to make it **bold**, a heading or a list."
-msgstr "Pilih teks di dokumen ini untuk membuatnya **tebal**, judul, atau daftar."
-
-#: ../data-browser/src/chunks/Templates/welcome.ts
-msgid "Everything is stored on this device and only you can read it. You can edit or delete anything here, including this document."
-msgstr "Semuanya disimpan di perangkat ini dan hanya kamu yang bisa membacanya. Kamu bisa mengubah atau menghapus apa pun di sini, termasuk dokumen ini."
-
 #: ../data-browser/src/chunks/Templates/starters/team.ts
-#: ../data-browser/src/chunks/Templates/welcome.ts
 msgid "Tasks"
 msgstr "Tugas"
 
@@ -15060,10 +15044,6 @@ msgid "More sidebar items"
 msgstr "Item bilah sisi lainnya"
 
 #: ../data-browser/src/components/SideBar/GettingStartedPanel.tsx
-msgid "Edit the document"
-msgstr "Edit dokumen"
-
-#: ../data-browser/src/components/SideBar/GettingStartedPanel.tsx
 msgid "Type a sentence or select some text and make it bold."
 msgstr "Ketik satu kalimat atau pilih beberapa kata lalu cetak tebal."
 
@@ -16933,10 +16913,6 @@ msgid "- [ ] Add a book to {{books}}"
 msgstr "- [ ] Tambahkan buku ke {{books}}"
 
 #: ../data-browser/src/chunks/Templates/starters/student.ts
-msgid "- Assignments with your name on them are also in **My tasks** in the sidebar."
-msgstr "- Tugas atas nama Anda juga ada di **Tugas saya** di bilah sisi."
-
-#: ../data-browser/src/chunks/Templates/starters/student.ts
 msgid "- Your own cards go in {{cards}}: the question is the name, and the app decides when you see it again."
 msgstr "- Kartu Anda sendiri masuk ke {{cards}}: pertanyaannya menjadi nama, dan aplikasi menentukan kapan Anda melihatnya lagi."
 
@@ -17147,10 +17123,6 @@ msgstr "- [ ] Sapa tim di {{chat}}"
 #: ../data-browser/src/chunks/Templates/starters/team.ts
 msgid "- [ ] Use {{weekly}} for your next meeting"
 msgstr "- [ ] Gunakan {{weekly}} untuk rapat berikutnya"
-
-#: ../data-browser/src/chunks/Templates/starters/team.ts
-msgid "What is assigned to you is also in **My tasks** in the sidebar."
-msgstr "Yang ditugaskan kepada Anda juga ada di **Tugas saya** di bilah sisi."
 
 #: ../data-browser/src/chunks/Templates/starters/team.ts
 msgid "Add task"
@@ -17747,10 +17719,6 @@ msgstr "Periksa apakah kunci rahasia yang kamu simpan membuka akun ini. Ambil da
 msgid "Check recovery"
 msgstr "Periksa pemulihan"
 
-#: ../data-browser/src/chunks/Templates/welcome.ts
-msgid "Open **My tasks** in the sidebar for a few things to try. On a phone, tap the menu button first. Most tasks check themselves off when you are done."
-msgstr "Buka **Tugas saya** di bilah sisi untuk mencoba beberapa fitur. Di ponsel, ketuk tombol menu terlebih dahulu. Sebagian besar tugas tercentang sendiri setelah selesai."
-
 #: ../data-browser/src/components/SideBar/GettingStartedPanel.tsx
 msgid "Enter the name others will see and press Enter."
 msgstr "Masukkan nama yang akan dilihat orang lain, lalu tekan Enter."
@@ -17949,3 +17917,40 @@ msgstr "Simpan di pengelola kata sandi"
 #: ../data-browser/src/components/NewIdentitySection.tsx
 msgid "Did your password manager not ask? Copy the secret and save it there yourself."
 msgstr "Pengelola kata sandi Anda tidak bertanya? Salin kunci rahasianya dan simpan sendiri di sana."
+
+#: ../data-browser/src/components/SideBar/GettingStartedPanel.tsx
+msgid "Edit this document"
+msgstr "Edit dokumen ini"
+
+#: ../data-browser/src/chunks/Templates/welcome.ts
+msgid "Welcome to Atomic. This drive is yours to play in: change or delete anything you like, including this page. Only you can read it."
+msgstr "Selamat datang di Atomic. Drive ini milikmu untuk bereksperimen: ubah atau hapus apa pun sesukamu, termasuk halaman ini. Hanya kamu yang bisa membacanya."
+
+#: ../data-browser/src/chunks/Templates/welcome.ts
+msgid "Pick a task below to open it. Most tasks check themselves off when you are done."
+msgstr "Pilih tugas di bawah untuk membukanya. Sebagian besar tugas tercentang sendiri setelah kamu selesai."
+
+#: ../data-browser/src/chunks/Templates/welcome.ts
+msgid "Lost? Open the menu (☰) and choose **Start here** to come back to this page."
+msgstr "Tersesat? Buka menu (☰) dan pilih **Mulai di sini** untuk kembali ke halaman ini."
+
+#. 0: SKETCH_LINK
+#: ../data-browser/src/chunks/Templates/welcome.ts
+msgid "Rather draw something? There is a {0} too."
+msgstr "Lebih suka menggambar? Ada juga {0}."
+
+#: ../data-browser/src/chunks/Templates/welcome.ts
+msgid "First steps"
+msgstr "Langkah pertama"
+
+#: ../data-browser/src/chunks/Templates/welcome.ts
+msgid "Discover more"
+msgstr "Jelajahi lebih banyak"
+
+#: ../data-browser/src/chunks/Templates/starters/student.ts
+msgid "- Assignments with your name on them are also in **My tasks**, in the menu (☰)."
+msgstr "- Tugas atas nama Anda juga ada di **Tugas saya**, di menu (☰)."
+
+#: ../data-browser/src/chunks/Templates/starters/team.ts
+msgid "What is assigned to you is also in **My tasks**, in the menu (☰)."
+msgstr "Yang ditugaskan kepada Anda juga ada di **Tugas saya**, di menu (☰)."

@@ -22,7 +22,8 @@ class NewIdentity {
   /// The drive the app opens in: the Welcome drive, else [personalDrive].
   final String drive;
 
-  /// The Welcome document to open on landing; null when the Welcome drive
+  /// The "Start here" document to start with (marked in the menu on a phone,
+  /// opened next to it on a tablet); null when the Welcome drive
   /// could not be made and the person lands in the personal drive.
   final String? landing;
 
@@ -34,8 +35,8 @@ class NewIdentity {
 /// "Get started" as the web app does it (`startLocalIdentity` +
 /// `startWelcomeDrive`): no name, no email and no secret to read first. A real
 /// identity is minted on this device, its personal drive made at once, and a
-/// "Welcome to Atomic" drive built on top; the person lands on its Welcome
-/// document.
+/// "Welcome to Atomic" drive built on top; the person lands in it (see
+/// `AppShell.landOn`).
 ///
 /// The identity lives on the app's own Rust node, so it needs no unhosted
 /// flag: with no server set, nothing here is sent anywhere (a server can be

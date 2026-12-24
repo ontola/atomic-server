@@ -1,4 +1,4 @@
-import { useEffect, useEffectEvent } from 'react';
+import { useEffect, useEffectEvent, useRef } from 'react';
 import { LuChevronRight, LuListChecks, LuX } from 'react-icons/lu';
 import { styled } from 'styled-components';
 import { canonicalizeScheme, frequency } from '@tomic/lib';
@@ -64,8 +64,11 @@ export function TaskBar({ subject, target, onClose }: Props) {
       // A lesson about the drive itself ("Name your drive") is done on its page.
       (!!practice && !!drive && canonicalizeScheme(drive) === page));
   const item = docItem ? subject : undefined;
+  const bar = useRef<HTMLElement>(null);
   const focus = useEffectEvent(() => {
     if (comment) void openComment(comment, { navigated: true });
+    // What to do is in this bar, also when the item was pressed further down.
+    else if (practice) bar.current?.scrollIntoView({ block: 'nearest' });
     else if (item) focusItem(item);
   });
 
@@ -82,6 +85,7 @@ export function TaskBar({ subject, target, onClose }: Props) {
 
   return (
     <Bar
+      ref={bar}
       role='region'
       aria-label='Task'
       data-testid='task-bar'

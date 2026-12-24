@@ -1,11 +1,6 @@
 // @wc-ignore-file
 import { describe, expect, it, vi } from 'vitest';
 
-vi.mock('@tomic/react', () => ({
-  contacts: { properties: {} },
-  core: {},
-  urls: { instances: {} },
-}));
 vi.mock('@components/AI/AISettingsContext', () => ({}));
 vi.mock('@components/SideBar/AIPanel', () => ({}));
 vi.mock('./usePrivateDrive', () => ({}));
@@ -23,6 +18,7 @@ const {
   deriveOnboardingSteps,
   hasInviteForDrives,
   isDefaultDriveName,
+  isTextEdit,
 } = await import('./useOnboardingProgress');
 
 const base: OnboardingInput = {
@@ -129,6 +125,21 @@ describe('deriveOnboardingSteps', () => {
     // Not registered yet: the step is the sign-up, not the backup.
     expect(save({ onlyOnThisDevice: true })?.needs).toBeUndefined();
     expect(save({ accountLinked: true, onlyOnThisDevice: false })?.done).toBe(
+      true,
+    );
+  });
+});
+
+describe('isTextEdit', () => {
+  const batch = (...diffs: unknown[]) =>
+    ({ events: diffs.map(diff => ({ diff })) }) as never;
+
+  it('does not take a checked item for an edit of the document', () => {
+    const check = { type: 'map', updated: { checked: true } };
+    expect(isTextEdit(batch(check))).toBe(false);
+    expect(isTextEdit(batch(check, { type: 'text', diff: [] }))).toBe(true);
+    expect(isTextEdit(batch({ type: 'list', diff: [] }))).toBe(true);
+    expect(isTextEdit(batch({ type: 'map', updated: { level: 2 } }))).toBe(
       true,
     );
   });
