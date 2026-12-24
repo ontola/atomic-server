@@ -55,6 +55,9 @@ pub struct Link {
     /// The envelope of the epoch last used. Holds the drive key wrapped for
     /// each agent, never the key itself.
     key: Option<StoredKey>,
+    /// On the owner's device: the agents that take part besides the owner.
+    #[serde(default)]
+    pub writers: Vec<String>,
 }
 
 /// What one pass did.
@@ -81,8 +84,11 @@ pub fn link(db: &Db, drive: &Subject) -> AtomicResult<Option<Link>> {
 }
 
 fn save(db: &Db, drive: &Subject, link: &Link) -> AtomicResult<()> {
-    db.kv
-        .insert(Tree::PluginMeta, &link_key(drive), &serde_json::to_vec(link)?)?;
+    db.kv.insert(
+        Tree::PluginMeta,
+        &link_key(drive),
+        &serde_json::to_vec(link)?,
+    )?;
     // A pin that is lost in a kill would leave this device out of the vault.
     db.flush()
 }
@@ -247,8 +253,7 @@ impl Invitation {
     /// Offer the new key to these writers. The set replaces the earlier one:
     /// a writer that is left out loses access.
     pub async fn offer(self, db: &Db, writers: &[Enrollment]) -> AtomicResult<Offer> {
-        let pairing =
-            Pairing::issue(db, &self.drive, self.epoch, writers, &self.pseudonym).await?;
+        let pairing = Pairing::issue(db, &self.drive, self.epoch, writers, &self.pseudonym).await?;
         Ok(Offer {
             invitation: self,
             pairing,
@@ -298,6 +303,7 @@ fn agree(db: &Db, drive: &Subject, owner: &str, pseudonym: &str, epoch: u32) -> 
             pseudonym: pseudonym.into(),
             epochs: BTreeSet::new(),
             key: None,
+            writers: Vec::new(),
         });
     link.epochs.insert(epoch);
     save(db, drive, &link)
@@ -310,6 +316,21 @@ pub async fn enroll(db: &Db, hello: &Hello) -> AtomicResult<Enrollment> {
     let drive = Subject::from_raw(&hello.drive, None);
     check_creator(db, &drive, &hello.owner)?;
     Enrollment::sign(&db.get_default_agent()?, &drive, &hello.owner, hello.epoch).await
+}
+
+/// Another device of the owner. It signs in to the owner's account and opens
+/// the key with the owner's agent, so it only has to pin the new epoch.
+pub(super) fn enroll_own(db: &Db, hello: &Hello) -> AtomicResult<()> {
+    let drive = Subject::from_raw(&hello.drive, None);
+    check_creator(db, &drive, &hello.owner)?;
+    agree(db, &drive, &hello.owner, &hello.pseudonym, hello.epoch)
+}
+
+/// Keep who takes part, so a later pairing does not leave someone out.
+pub(super) fn remember_writers(db: &Db, drive: &Subject, writers: Vec<String>) -> AtomicResult<()> {
+    let mut link = link(db, drive)?.ok_or("This drive has no shared vault on this device")?;
+    link.writers = writers;
+    save(db, drive, &link)
 }
 
 fn check_creator(db: &Db, drive: &Subject, owner: &str) -> AtomicResult<()> {
@@ -596,8 +617,8 @@ impl Transport for HttpTransport {
             .origin
             .join(&format!("/api/cloud-vault/{path}"))
             .map_err(|e| format!("Invalid vault path: {e}"))?;
-        let method = reqwest::Method::from_bytes(method.as_bytes())
-            .map_err(|_| "Invalid HTTP method")?;
+        let method =
+            reqwest::Method::from_bytes(method.as_bytes()).map_err(|_| "Invalid HTTP method")?;
         let request = self.http.request(method, url);
         let request = match &self.auth {
             Auth::Bearer(token) => request.bearer_auth(token),
@@ -648,4 +669,4 @@ impl Transport for HttpTransport {
 }
 
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;

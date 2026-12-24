@@ -9,6 +9,7 @@ import 'assistant.dart';
 import 'error.dart';
 import 'node.dart';
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
+import 'shared_vault.dart';
 
 // These functions are ignored because they are not marked as `pub`: `atomic_to_sub_resource`, `atomic_to_value`, `build`, `global`, `list_to_propvals`, `new_default`, `node`, `parse`, `pin_drive`, `propvals_to_list`, `push`, `pusher`, `scalar`, `sub_resource_to_value`, `value_to_atomic`
 // These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`
@@ -468,6 +469,38 @@ abstract class AtomicStore implements RustOpaqueInterface {
   /// sign with that agent from now on, working in the new drive. Returns
   /// the agent's secret (to keep) and the drive's subject.
   Future<StoreSetup> setup({required String name});
+
+  /// Answer a device that dialled on [`AtomicStore::shared_vault_channel`].
+  /// Returns the drive whose vault this device takes part in now.
+  Future<String> sharedVaultAnswer(
+      {required VaultSession session, required AppStream stream});
+
+  /// The channel a device listens on to be let in to a vault.
+  String sharedVaultChannel();
+
+  /// The shared vault of `drive` on this device, null when it has none.
+  SharedVaultInfo? sharedVaultInfo({required String drive});
+
+  /// Turn on a shared vault for `drive` with the devices behind `streams`
+  /// (dialled on [`AtomicStore::shared_vault_channel`]). Only on a device of
+  /// the drive's creator. Returns the agents that take part now.
+  Future<List<String>> sharedVaultInvite(
+      {required VaultSession session,
+      required String drive,
+      required List<AppStream> streams,
+      required bool replace});
+
+  /// Fetch what others wrote to the vault of `drive` and bring what this
+  /// device wrote. `changed`: this device may hold changes the vault lacks.
+  /// Without it and without news this is one small request.
+  Future<SharedVaultReport> sharedVaultSync(
+      {required VaultSession session,
+      required String drive,
+      required bool changed});
+
+  /// Stop using the vault of `drive` on this device. The stored objects and
+  /// the other devices are untouched.
+  void sharedVaultUnlink({required String drive});
 
   /// Whether both handles are on the same open store.
   bool sharesStoreWith({required AtomicStore other});

@@ -53,8 +53,6 @@ pub mod chat_rooms;
 pub mod chats;
 pub mod context;
 pub mod conversations;
-#[cfg(feature = "db")]
-pub mod shared_vault;
 pub mod create;
 pub mod embed;
 pub mod lists;
@@ -67,6 +65,8 @@ pub mod presence;
 pub mod profiles;
 pub mod recents;
 pub mod rows;
+#[cfg(feature = "db")]
+pub mod shared_vault;
 pub mod store_stats;
 
 #[cfg(test)]

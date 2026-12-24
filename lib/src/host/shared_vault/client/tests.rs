@@ -30,7 +30,7 @@ struct Stored {
 }
 
 #[derive(Clone)]
-struct Account {
+pub(crate) struct Account {
     service: Arc<Mutex<Service>>,
     writer_id: String,
 }
@@ -181,17 +181,17 @@ impl Transport for Account {
     }
 }
 
-struct Family {
+pub(crate) struct Family {
     service: Arc<Mutex<Service>>,
-    a: Db,
-    b: Db,
-    bob: Agent,
-    drive: Subject,
-    phone_a: Account,
-    phone_b: Account,
+    pub a: Db,
+    pub b: Db,
+    pub bob: Agent,
+    pub drive: Subject,
+    pub phone_a: Account,
+    pub phone_b: Account,
 }
 
-async fn family(name: &str) -> AtomicResult<Family> {
+pub(crate) async fn family(name: &str) -> AtomicResult<Family> {
     let a = Db::init_temp(&format!("{name}_a")).await?;
     let b = Db::init_temp(&format!("{name}_b")).await?;
     a.setup("Alice").await?;
@@ -215,7 +215,7 @@ async fn family(name: &str) -> AtomicResult<Family> {
 
 impl Family {
     /// The messages of a pairing, as they travel between two phones.
-    async fn pair(&self) -> AtomicResult<()> {
+    pub async fn pair(&self) -> AtomicResult<()> {
         let invitation = Invitation::open(&self.a, &self.phone_a, &self.drive).await?;
         let hello: Hello = wire(&invitation.hello(&self.a)?)?;
         let request: Enrollment = wire(&enroll(&self.b, &hello).await?)?;
@@ -225,13 +225,13 @@ impl Family {
         let reply: Acceptance = wire(&accept(&self.b, &self.phone_b, &hello, &received).await?)?;
         offer.finish(&self.a, &self.phone_a, vec![reply]).await
     }
-    async fn sync_a(&self, changed: bool) -> AtomicResult<SyncReport> {
+    pub async fn sync_a(&self, changed: bool) -> AtomicResult<SyncReport> {
         sync(&self.a, &self.phone_a, &self.drive, changed).await
     }
-    async fn sync_b(&self, changed: bool) -> AtomicResult<SyncReport> {
+    pub async fn sync_b(&self, changed: bool) -> AtomicResult<SyncReport> {
         sync(&self.b, &self.phone_b, &self.drive, changed).await
     }
-    async fn log(&self, db: &Db, text: &str) -> AtomicResult<()> {
+    pub async fn log(&self, db: &Db, text: &str) -> AtomicResult<()> {
         append_log_entry(
             &AtomicNode::from_db(db.clone()),
             &NoPush,
@@ -243,7 +243,7 @@ impl Family {
         .await?;
         Ok(())
     }
-    async fn entries(&self, db: &Db) -> AtomicResult<Vec<String>> {
+    pub async fn entries(&self, db: &Db) -> AtomicResult<Vec<String>> {
         let mut texts: Vec<_> = recent_log_entries(db, self.drive.as_str(), 100)
             .await?
             .iter()

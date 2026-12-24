@@ -6,4 +6,5 @@ pub mod error;
 pub mod log;
 pub mod node;
 pub mod resources;
+pub mod shared_vault;
 pub mod simple;

@@ -25,6 +25,7 @@ use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 
 pub mod client;
+pub mod exchange;
 
 fn verify(agent: &str, message: &[u8], signature: &str) -> AtomicResult<()> {
     let public = agent_key(agent).ok_or("Expected an agent identity")?;

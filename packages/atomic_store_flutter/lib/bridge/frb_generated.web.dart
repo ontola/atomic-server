@@ -13,6 +13,7 @@ import 'api/embed.dart';
 import 'api/error.dart';
 import 'api/node.dart';
 import 'api/resources.dart';
+import 'api/shared_vault.dart';
 import 'api/simple/agent.dart';
 import 'api/simple/drive.dart';
 import 'api/simple/files.dart';
@@ -138,10 +139,16 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   PlatformInt64 dco_decode_box_autoadd_i_64(dynamic raw);
 
   @protected
+  SharedVaultInfo dco_decode_box_autoadd_shared_vault_info(dynamic raw);
+
+  @protected
   StoreRecovery dco_decode_box_autoadd_store_recovery(dynamic raw);
 
   @protected
   int dco_decode_box_autoadd_u_32(dynamic raw);
+
+  @protected
+  VaultSession dco_decode_box_autoadd_vault_session(dynamic raw);
 
   @protected
   Datatype dco_decode_datatype(dynamic raw);
@@ -163,6 +170,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   KnownPeerInfo dco_decode_known_peer_info(dynamic raw);
+
+  @protected
+  List<AppStream>
+      dco_decode_list_Auto_Owned_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerAppStream(
+          dynamic raw);
 
   @protected
   List<String> dco_decode_list_String(dynamic raw);
@@ -219,6 +231,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   PlatformInt64? dco_decode_opt_box_autoadd_i_64(dynamic raw);
 
   @protected
+  SharedVaultInfo? dco_decode_opt_box_autoadd_shared_vault_info(dynamic raw);
+
+  @protected
   StoreRecovery? dco_decode_opt_box_autoadd_store_recovery(dynamic raw);
 
   @protected
@@ -255,6 +270,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   SetupResult dco_decode_setup_result(dynamic raw);
 
   @protected
+  SharedVaultInfo dco_decode_shared_vault_info(dynamic raw);
+
+  @protected
+  SharedVaultReport dco_decode_shared_vault_report(dynamic raw);
+
+  @protected
   StoreAgentLoad dco_decode_store_agent_load(dynamic raw);
 
   @protected
@@ -283,6 +304,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   BigInt dco_decode_usize(dynamic raw);
+
+  @protected
+  VaultSession dco_decode_vault_session(dynamic raw);
 
   @protected
   VersionMetadata dco_decode_version_metadata(dynamic raw);
@@ -386,11 +410,19 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   PlatformInt64 sse_decode_box_autoadd_i_64(SseDeserializer deserializer);
 
   @protected
+  SharedVaultInfo sse_decode_box_autoadd_shared_vault_info(
+      SseDeserializer deserializer);
+
+  @protected
   StoreRecovery sse_decode_box_autoadd_store_recovery(
       SseDeserializer deserializer);
 
   @protected
   int sse_decode_box_autoadd_u_32(SseDeserializer deserializer);
+
+  @protected
+  VaultSession sse_decode_box_autoadd_vault_session(
+      SseDeserializer deserializer);
 
   @protected
   Datatype sse_decode_datatype(SseDeserializer deserializer);
@@ -412,6 +444,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   KnownPeerInfo sse_decode_known_peer_info(SseDeserializer deserializer);
+
+  @protected
+  List<AppStream>
+      sse_decode_list_Auto_Owned_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerAppStream(
+          SseDeserializer deserializer);
 
   @protected
   List<String> sse_decode_list_String(SseDeserializer deserializer);
@@ -476,6 +513,10 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   PlatformInt64? sse_decode_opt_box_autoadd_i_64(SseDeserializer deserializer);
 
   @protected
+  SharedVaultInfo? sse_decode_opt_box_autoadd_shared_vault_info(
+      SseDeserializer deserializer);
+
+  @protected
   StoreRecovery? sse_decode_opt_box_autoadd_store_recovery(
       SseDeserializer deserializer);
 
@@ -513,6 +554,13 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   SetupResult sse_decode_setup_result(SseDeserializer deserializer);
 
   @protected
+  SharedVaultInfo sse_decode_shared_vault_info(SseDeserializer deserializer);
+
+  @protected
+  SharedVaultReport sse_decode_shared_vault_report(
+      SseDeserializer deserializer);
+
+  @protected
   StoreAgentLoad sse_decode_store_agent_load(SseDeserializer deserializer);
 
   @protected
@@ -541,6 +589,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   BigInt sse_decode_usize(SseDeserializer deserializer);
+
+  @protected
+  VaultSession sse_decode_vault_session(SseDeserializer deserializer);
 
   @protected
   VersionMetadata sse_decode_version_metadata(SseDeserializer deserializer);
@@ -648,11 +699,19 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
       PlatformInt64 self, SseSerializer serializer);
 
   @protected
+  void sse_encode_box_autoadd_shared_vault_info(
+      SharedVaultInfo self, SseSerializer serializer);
+
+  @protected
   void sse_encode_box_autoadd_store_recovery(
       StoreRecovery self, SseSerializer serializer);
 
   @protected
   void sse_encode_box_autoadd_u_32(int self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_box_autoadd_vault_session(
+      VaultSession self, SseSerializer serializer);
 
   @protected
   void sse_encode_datatype(Datatype self, SseSerializer serializer);
@@ -674,6 +733,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   void sse_encode_known_peer_info(KnownPeerInfo self, SseSerializer serializer);
+
+  @protected
+  void
+      sse_encode_list_Auto_Owned_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerAppStream(
+          List<AppStream> self, SseSerializer serializer);
 
   @protected
   void sse_encode_list_String(List<String> self, SseSerializer serializer);
@@ -744,6 +808,10 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
       PlatformInt64? self, SseSerializer serializer);
 
   @protected
+  void sse_encode_opt_box_autoadd_shared_vault_info(
+      SharedVaultInfo? self, SseSerializer serializer);
+
+  @protected
   void sse_encode_opt_box_autoadd_store_recovery(
       StoreRecovery? self, SseSerializer serializer);
 
@@ -785,6 +853,14 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   void sse_encode_setup_result(SetupResult self, SseSerializer serializer);
 
   @protected
+  void sse_encode_shared_vault_info(
+      SharedVaultInfo self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_shared_vault_report(
+      SharedVaultReport self, SseSerializer serializer);
+
+  @protected
   void sse_encode_store_agent_load(
       StoreAgentLoad self, SseSerializer serializer);
 
@@ -814,6 +890,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   void sse_encode_usize(BigInt self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_vault_session(VaultSession self, SseSerializer serializer);
 
   @protected
   void sse_encode_version_metadata(

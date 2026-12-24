@@ -299,11 +299,20 @@ impl SecretEnvelope {
     /// Only the wrapper travels back, with an opaque id distinct from the
     /// original agent-secret slot. No new wrapper kind or wire format.
     #[cfg(not(target_arch = "wasm32"))]
-    pub(crate) fn paired_agent_wrapper(&self, unlock:&Unlock, proof:&[u8]) -> AtomicResult<Wrapper> {
+    pub(crate) fn paired_agent_wrapper(
+        &self,
+        unlock: &Unlock,
+        proof: &[u8],
+    ) -> AtomicResult<Wrapper> {
         self.refuse_rewrite_with_unknown_wrappers()?;
-        let dek=self.recover_dek(unlock)?;
-        let mut wrapper=wrap_dek(&dek,&NewWrapper::AgentSecret{agent_secret:proof})?;
-        wrapper.id=format!("agent-secret-{}",hex::encode(rand::random::<[u8;16]>()));
+        let dek = self.recover_dek(unlock)?;
+        let mut wrapper = wrap_dek(
+            &dek,
+            &NewWrapper::AgentSecret {
+                agent_secret: proof,
+            },
+        )?;
+        wrapper.id = format!("agent-secret-{}", hex::encode(rand::random::<[u8; 16]>()));
         Ok(wrapper)
     }
 

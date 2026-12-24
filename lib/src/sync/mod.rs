@@ -29,9 +29,6 @@ pub mod local_directory;
 pub mod outbox;
 #[cfg(feature = "iroh")]
 pub mod peer;
-/// A once-a-minute log line of what the Iroh node sent and received.
-#[cfg(feature = "iroh")]
-pub mod traffic;
 pub mod policy;
 pub mod protocol;
 /// Pushing a whole drive to a remote server, as a client. Needs the WS client.
@@ -43,6 +40,9 @@ pub mod session;
 mod tests;
 #[cfg(feature = "db")]
 pub mod tombstones;
+/// A once-a-minute log line of what the Iroh node sent and received.
+#[cfg(feature = "iroh")]
+pub mod traffic;
 #[cfg(feature = "db")]
 pub mod transport;
 /// Browser `WebSocket` transport (wasm32, no tungstenite).

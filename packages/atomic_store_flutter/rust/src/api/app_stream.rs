@@ -37,7 +37,7 @@ fn unsupported() -> AtomicError {
 /// One authenticated connection to a device of the drive.
 #[frb(opaque)]
 pub struct AppStream {
-    inner: Inner,
+    pub(crate) inner: Inner,
 }
 
 impl AtomicStore {
