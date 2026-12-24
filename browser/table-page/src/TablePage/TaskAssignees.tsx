@@ -8,12 +8,16 @@ import {
   useCurrentAgent,
   useResource,
   useString,
+  useValue,
 } from '@tomic/react';
+import { InviteLabel } from '@tomic/resource-ui/components/InviteLabel';
+import { parseTaskInvites } from '@tomic/resource-ui/helpers/taskInvites';
 import { AtomicLink } from '@tomic/resource-ui/components/AtomicLink';
 import { AgentAvatar } from '@tomic/resource-ui/components/Presence/AgentAvatar';
 import { resourceTheme } from '@tomic/resource-ui/theme';
 
-/** Linked profiles shared by task rows and cards. */
+/** Linked profiles shared by task rows and cards, then who is invited by email
+ * and gets the task once they accept. */
 export function TaskAssignees({
   resource,
   label,
@@ -26,7 +30,10 @@ export function TaskAssignees({
 }): JSX.Element | null {
   const [agents] = useArray(resource, taskSchema.properties.assignees);
 
-  if (!agents.length) return null;
+  const [invited] = useValue(resource, taskSchema.properties.invited);
+  const invites = parseTaskInvites(invited);
+
+  if (!agents.length && !invites.length) return null;
 
   return (
     <Assignees role='group' aria-label={label} title={label}>
@@ -34,6 +41,11 @@ export function TaskAssignees({
         <Assignee key={subject} {...assigneeProps}>
           <AssigneeLink subject={subject} label={label} />
         </Assignee>
+      ))}
+      {invites.map(invite => (
+        <Invite key={invite.id} data-testid='task-invite'>
+          <InviteLabel invite={invite} />
+        </Invite>
       ))}
     </Assignees>
   );
@@ -95,4 +107,13 @@ const Assignee = styled.div`
     white-space: nowrap;
     text-overflow: ellipsis;
   }
+`;
+
+const Invite = styled.div`
+  min-width: 0;
+  max-width: 100%;
+  padding-inline: 0.45em;
+  border: 1px dashed ${p => resourceTheme(p.theme).colors.bg2};
+  border-radius: 1em;
+  color: ${p => resourceTheme(p.theme).colors.textLight};
 `;

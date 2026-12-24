@@ -291,6 +291,7 @@ msgid "Choose a default model"
 msgstr "Pilih model bawaan"
 
 #: ../data-browser/src/chunks/AI/AISetupPanel.tsx
+#: ../data-browser/src/components/Assign/InviteByEmail.tsx
 #: ../data-browser/src/views/getting-started/AccountSignInPanel.tsx
 msgid "Back"
 msgstr "Kembali"
@@ -7160,6 +7161,7 @@ msgstr "{0} dari {1} kursi editor tersedia di drive ini."
 msgid "Editor seat availability for this drive is unavailable."
 msgstr "Informasi ketersediaan kursi editor untuk drive ini tidak tersedia."
 
+#: ../data-browser/src/components/Assign/InviteByEmail.tsx
 #: ../data-browser/src/components/Share/ShareDialog.tsx
 msgid "Preparing invite…"
 msgstr "Menyiapkan undangan…"
@@ -7483,6 +7485,7 @@ msgid "Published releases. Open one to review what it can do before installing i
 msgstr "Rilis yang diterbitkan. Buka salah satunya untuk meninjau kemampuannya sebelum menginstalnya ke drive ini, atau buat draf untuk menyesuaikan kodenya."
 
 #: ../data-browser/src/routes/IntegrationStore.tsx
+#: ../data-browser/src/views/PeerInvitePage.tsx
 msgid "Opening…"
 msgstr "Membuka…"
 
@@ -7856,6 +7859,7 @@ msgid "<0/> Copy link"
 msgstr "<0/> Salin tautan"
 
 #: ../data-browser/src/chunks/FormBuilder/ConditionsEditor.tsx
+#: ../data-browser/src/components/Assign/InviteByEmail.tsx
 #: ../data-browser/src/components/LauncherResourcePreview.tsx
 #: ../data-browser/src/components/MyTasks/TaskBar.tsx
 #: ../data-browser/src/components/MyTasks/TaskFields.tsx
@@ -8086,7 +8090,9 @@ msgstr "dari {0}"
 msgid "Share {0}"
 msgstr "Bagikan {0}"
 
+#. 0: email
 #. 0: emails[0]
+#: ../data-browser/src/components/Assign/InviteByEmail.tsx
 #: ../data-browser/src/components/Share/ShareDialog.tsx
 msgid "Invite sent to {0}"
 msgstr "Undangan dikirim ke {0}"
@@ -8128,6 +8134,7 @@ msgid "Role for people who join with the link"
 msgstr "Peran untuk orang yang bergabung melalui tautan"
 
 #: ../data-browser/src/chunks/FormBuilder/FormAccessSection.tsx
+#: ../data-browser/src/components/Assign/InviteByEmail.tsx
 #: ../data-browser/src/components/Share/ShareDialog.tsx
 #: ../data-browser/src/components/Share/ShareDialog.tsx
 msgid "Copy invite link"
@@ -12263,7 +12270,9 @@ msgstr "Tidak dapat memberi {0} akses ke {1}: {2}"
 msgid "A drive"
 msgstr "Sebuah drive"
 
+#: ../data-browser/src/components/Assign/AssigneePicker.tsx
 #: ../data-browser/src/components/Share/PeopleWithAccess.tsx
+#: src/components/InviteLabel.tsx
 msgid "Invited"
 msgstr "Diundang"
 
@@ -12574,6 +12583,7 @@ msgstr "Anda sudah masuk, tetapi penyimpanan pekerjaan Anda ke akun belum selesa
 msgid "Register with email"
 msgstr "Daftar dengan email"
 
+#: ../data-browser/src/components/Assign/InviteByEmail.tsx
 #: ../data-browser/src/components/Share/PeopleWithAccess.tsx
 #: ../data-browser/src/components/Share/ShareDialog.tsx
 msgid "Invite link"
@@ -14153,11 +14163,6 @@ msgstr "Kecocokan"
 #: ../data-browser/src/components/Assign/AssignDialogHost.tsx
 msgid "Assigned"
 msgstr "Ditugaskan"
-
-#: ../data-browser/src/components/Assign/AssigneePicker.tsx
-#: ../data-browser/src/components/Assign/AssigneePicker.tsx
-msgid "Search people"
-msgstr "Cari orang"
 
 #: src/components/forms/ValueForm/AssignMeButton.tsx
 msgid "<0/> Assign me"
@@ -17933,6 +17938,129 @@ msgstr "Tiga bulan setelah terakhir kali"
 msgid "A year after the last time"
 msgstr "Setahun setelah terakhir kali"
 
-#: ../data-browser/src/views/Canvas/history-helpers.ts
-msgid "QuotaExceededError"
-msgstr "QuotaExceededError"
+#: src/components/InviteLabel.tsx
+msgid "Invite expired"
+msgstr "Undangan kedaluwarsa"
+
+#: src/components/InviteLabel.tsx
+msgid "· invite expired"
+msgstr "· undangan kedaluwarsa"
+
+#: src/components/InviteLabel.tsx
+msgid "· invited"
+msgstr "· diundang"
+
+#: ../data-browser/src/components/Assign/AssigneePicker.tsx
+#: ../data-browser/src/components/Assign/AssigneePicker.tsx
+msgid "Search people or type an email address"
+msgstr "Cari orang atau ketik alamat email"
+
+#. 0: email
+#: ../data-browser/src/components/Assign/AssigneePicker.tsx
+msgid "Invite {0}"
+msgstr "Undang {0}"
+
+#: ../data-browser/src/components/Assign/AssigneePicker.tsx
+msgid "You cannot invite someone by email to one comment or checklist item. Share the page with them first, then assign it to them here."
+msgstr "Anda tidak dapat mengundang seseorang lewat email ke satu komentar atau item daftar periksa. Bagikan dulu halamannya kepada orang itu, lalu tugaskan di sini."
+
+#: ../data-browser/src/components/Assign/AssigneePicker.tsx
+msgid "You cannot invite someone here, because you may not edit this. Ask someone who can to share the page with them first, then assign it."
+msgstr "Anda tidak dapat mengundang siapa pun di sini karena Anda tidak boleh mengedit ini. Minta seseorang yang boleh untuk membagikan halamannya dulu kepada orang itu, lalu tugaskan."
+
+#: ../data-browser/src/components/Assign/AssigneePicker.tsx
+msgid "You cannot invite someone to your personal drive. It would share your AI chats, notifications and favourites too. Move this to another drive first, then assign it."
+msgstr "Anda tidak dapat mengundang seseorang ke drive pribadi Anda. Itu juga akan membagikan obrolan AI, notifikasi, dan favorit Anda. Pindahkan ini ke drive lain dulu, lalu tugaskan."
+
+#: ../data-browser/src/components/Assign/InvitedPeople.tsx
+msgid "If you cancel, accepting no longer assigns this. The link itself keeps giving access until it expires."
+msgstr "Jika Anda membatalkan, penerimaan undangan tidak lagi menugaskan ini. Tautannya tetap memberi akses sampai kedaluwarsa."
+
+#. 0: address
+#: ../data-browser/src/components/Assign/InvitedPeople.tsx
+msgid "Cancel the invite of {0}"
+msgstr "Batalkan undangan {0}"
+
+#: ../data-browser/src/components/Assign/InvitedPeople.tsx
+msgid "Cancel invite"
+msgstr "Batalkan undangan"
+
+#: ../data-browser/src/components/Assign/InviteByEmail.tsx
+msgid "Send the link"
+msgstr "Kirim tautannya"
+
+#: ../data-browser/src/components/Assign/InviteByEmail.tsx
+msgid "Send this link to <0/> yourself. They are assigned once they open it and accept."
+msgstr "Kirim sendiri tautan ini kepada <0/>. Tugas diberikan setelah orang itu membuka dan menerimanya."
+
+#: ../data-browser/src/components/Assign/InviteByEmail.tsx
+msgid "Invite by email"
+msgstr "Undang lewat email"
+
+#. 0: targetTitle
+#: ../data-browser/src/components/Assign/InviteByEmail.tsx
+msgid "They get to edit the whole drive “{0}”"
+msgstr "Orang ini dapat mengedit seluruh drive “{0}”"
+
+#: ../data-browser/src/components/Assign/InviteByEmail.tsx
+msgid "Not only this task. This drive lives only on the devices of its members, so it can only be shared as a whole."
+msgstr "Bukan hanya tugas ini. Drive ini hanya ada di perangkat para anggotanya, jadi hanya dapat dibagikan secara keseluruhan."
+
+#. 0: targetTitle
+#: ../data-browser/src/components/Assign/InviteByEmail.tsx
+msgid "They can open and edit the whole drive “{0}”, with everything in it."
+msgstr "Orang ini dapat membuka dan mengedit seluruh drive “{0}” beserta semua isinya."
+
+#. 0: title
+#: ../data-browser/src/components/Assign/InviteByEmail.tsx
+msgid "They can open and edit “{0}”, and everything inside it, such as its comments."
+msgstr "Orang ini dapat membuka dan mengedit “{0}” beserta semua isinya, seperti komentarnya."
+
+#: ../data-browser/src/components/Assign/InviteByEmail.tsx
+msgid "This gives them access to nothing else in the drive."
+msgstr "Ini tidak memberi akses ke hal lain di drive."
+
+#: ../data-browser/src/components/Assign/InviteByEmail.tsx
+msgid "Anyone with the link can join until it expires after 30 days."
+msgstr "Siapa pun yang memiliki tautan dapat bergabung sampai kedaluwarsa setelah 30 hari."
+
+#: ../data-browser/src/components/Assign/InviteByEmail.tsx
+msgid "The invitation works for one person and expires after 30 days."
+msgstr "Undangan berlaku untuk satu orang dan kedaluwarsa setelah 30 hari."
+
+#: ../data-browser/src/components/Assign/InviteByEmail.tsx
+msgid "You stay assigned until they accept. Then they replace you."
+msgstr "Anda tetap ditugaskan sampai orang itu menerima. Setelah itu ia menggantikan Anda."
+
+#: ../data-browser/src/components/Assign/InviteByEmail.tsx
+msgid "They are assigned once they accept."
+msgstr "Tugas diberikan setelah orang itu menerima."
+
+#: ../data-browser/src/components/Assign/InviteByEmail.tsx
+msgid "This app cannot send mail here, so you send them the link yourself."
+msgstr "Aplikasi ini tidak dapat mengirim email di sini, jadi Anda mengirim tautannya sendiri."
+
+#. 0: title
+#: ../data-browser/src/components/Assign/InviteByEmail.tsx
+msgid "You are about to invite <0/> for “{0}”."
+msgstr "Anda akan mengundang <0/> untuk “{0}”."
+
+#: ../data-browser/src/components/Assign/InviteByEmail.tsx
+msgid "Is this person already in the drive? Go back and pick them by name instead."
+msgstr "Apakah orang ini sudah ada di drive? Kembali dan pilih berdasarkan nama."
+
+#: ../data-browser/src/components/Assign/InviteByEmail.tsx
+msgid "Share the drive and send invite"
+msgstr "Bagikan drive dan kirim undangan"
+
+#: ../data-browser/src/components/Assign/InviteByEmail.tsx
+msgid "Send invite"
+msgstr "Kirim undangan"
+
+#: ../data-browser/src/components/Assign/InviteByEmail.tsx
+msgid "Share the drive and copy link"
+msgstr "Bagikan drive dan salin tautan"
+
+#: ../data-browser/src/components/Assign/InviteByEmail.tsx
+msgid "This device is offline. Try again when it is connected."
+msgstr "Perangkat ini sedang offline. Coba lagi setelah terhubung."

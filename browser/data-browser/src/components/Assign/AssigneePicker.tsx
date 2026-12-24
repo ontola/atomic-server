@@ -1,5 +1,5 @@
 import { useMemo, useRef, useState, type JSX, type KeyboardEvent } from 'react';
-import { FaMagnifyingGlass } from 'react-icons/fa6';
+import { FaEnvelope, FaMagnifyingGlass } from 'react-icons/fa6';
 import { styled } from 'styled-components';
 import {
   core,
@@ -20,6 +20,10 @@ import {
 import { AgentAvatar } from '@tomic/resource-ui/components/Presence/AgentAvatar';
 import { useAgentOptions } from '@tomic/resource-ui/hooks/useAgentOptions';
 import { isAgentAddress } from '../../helpers/agentId';
+import { taskInvitesOf } from '@tomic/resource-ui/helpers/taskInvites';
+import { isEmailAddress } from '../Share/EmailInviteInput';
+import { InvitedPeople } from './InvitedPeople';
+import type { InviteTarget, SharedTarget } from './useInviteTarget';
 import {
   includesAgent,
   isIssuedAgent,
@@ -34,14 +38,23 @@ export function AssigneePicker({
   subject,
   drive,
   replace,
+  invite,
+  initialQuery = '',
   onPick,
+  onInvite,
 }: {
   subject?: string;
   drive?: string;
   replace?: string;
+  /** What someone who is not in the drive would get access to. */
+  invite?: InviteTarget;
+  /** What was typed before the invite step, when going back from it. */
+  initialQuery?: string;
   onPick: (person: string) => void;
+  /** An email address was chosen. Asks first: it must not send anything. */
+  onInvite: (email: string, target: SharedTarget) => void;
 }): JSX.Element {
-  const [query, setQuery] = useState('');
+  const [query, setQuery] = useState(initialQuery);
   const picker = useRef<HTMLDivElement>(null);
   const term = query.trim();
   const store = useStore();
@@ -95,6 +108,9 @@ export function AssigneePicker({
     ? { recent: [], others: people.filter(s => !includesAgent(excluded, s)) }
     : suggestPeople(people, history, excluded);
 
+  const email = isEmailAddress(term) ? term : undefined;
+  const shared = email && invite?.kind !== 'blocked' ? invite : undefined;
+
   const navigate = (
     event: KeyboardEvent<HTMLInputElement | HTMLButtonElement>,
   ) => {
@@ -103,11 +119,19 @@ export function AssigneePicker({
     if (
       event.key === 'Enter' &&
       event.currentTarget.tagName === 'INPUT' &&
-      term &&
-      others.length > 0
+      term
     ) {
-      event.preventDefault();
-      onPick(others[0]);
+      // Search is fuzzy, and a pick assigns at once. So a whole address only
+      // picks the person who goes by it; anyone else it finds takes a click.
+      const [first] = email
+        ? others.filter(id =>
+            profiles.get(id)?.title.toLowerCase().includes(email.toLowerCase()),
+          )
+        : others;
+
+      if (first || shared) event.preventDefault();
+      if (first) onPick(first);
+      else if (email && shared) onInvite(email, shared);
     }
 
     if (event.key !== 'ArrowDown' && event.key !== 'ArrowUp') return;
@@ -150,8 +174,8 @@ export function AssigneePicker({
           data-dialog-autofocus
           type='search'
           autoComplete='off'
-          aria-label='Search people'
-          placeholder='Search people'
+          aria-label='Search people or type an email address'
+          placeholder='Search people or type an email address'
           value={query}
           onChange={event => setQuery(event.target.value)}
           onPaste={event => {
@@ -179,10 +203,63 @@ export function AssigneePicker({
             {others.map(person)}
           </Group>
         )}
-        {term && ready && !loading && others.length === 0 && <p>No matches</p>}
+        {email && shared && (
+          <Person
+            type='button'
+            data-testid='assign-invite-row'
+            onClick={() => onInvite(email, shared)}
+            onKeyDown={navigate}
+          >
+            <InviteIcon aria-hidden />
+            <Name>Invite {email}</Name>
+          </Person>
+        )}
+        {email && invite?.kind === 'blocked' && (
+          <CannotInvite reason={invite.reason} />
+        )}
+        {term && ready && !loading && others.length === 0 && !email && (
+          <p>No matches</p>
+        )}
+        {!term && taskInvitesOf(task).length > 0 && (
+          <Group>
+            <h2>Invited</h2>
+            <InvitedPeople task={task} />
+          </Group>
+        )}
       </Results>
     </div>
   );
+}
+
+function CannotInvite({
+  reason,
+}: {
+  reason: Extract<InviteTarget, { kind: 'blocked' }>['reason'];
+}) {
+  switch (reason) {
+    case 'part':
+      return (
+        <p>
+          You cannot invite someone by email to one comment or checklist item.
+          Share the page with them first, then assign it to them here.
+        </p>
+      );
+    case 'read-only':
+      return (
+        <p>
+          You cannot invite someone here, because you may not edit this. Ask
+          someone who can to share the page with them first, then assign it.
+        </p>
+      );
+    case 'personal':
+      return (
+        <p>
+          You cannot invite someone to your personal drive. It would share your
+          AI chats, notifications and favourites too. Move this to another drive
+          first, then assign it.
+        </p>
+      );
+  }
 }
 
 const SearchField = styled(InputWrapper)`
@@ -231,4 +308,10 @@ const Name = styled.span`
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
+`;
+
+const InviteIcon = styled(FaEnvelope)`
+  flex-shrink: 0;
+  width: 1.75rem;
+  color: ${p => p.theme.colors.textLight};
 `;

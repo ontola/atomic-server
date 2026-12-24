@@ -10,6 +10,8 @@ import { assignEntry } from '../../helpers/tasks/commentTask';
 import { reassignTask } from '../../helpers/tasks/reassignTask';
 import { rememberAssignee } from '../../helpers/tasks/recentPeople';
 import { AssigneePicker } from './AssigneePicker';
+import { InviteByEmail } from './InviteByEmail';
+import { useInviteTarget, type SharedTarget } from './useInviteTarget';
 import { subscribeAssignDialog, type AssignRequest } from './assignDialogState';
 
 /**
@@ -17,6 +19,7 @@ import { subscribeAssignDialog, type AssignRequest } from './assignDialogState';
  * Picking someone adds them to `task/v1/assignees` on that resource, whatever
  * its class. A comment's entry id gets its task resource (`assignEntry`), a
  * document's checklist item its own (`assignDocItem`, as `assign`).
+ * A typed email address goes to a step that says what inviting them does.
  */
 export function AssignDialogHost(): JSX.Element | null {
   const [open, setOpen] = useState<AssignRequest>();
@@ -58,6 +61,15 @@ function AssignDialog({
   }, []);
   const [dialogProps, show, close] = useDialog({ bindShow });
   const drive = useDriveOf(subject, taskDrive);
+  const part = !!assignWith || !!parseEntryId(subject);
+  const invite = useInviteTarget({
+    subject,
+    part,
+    drive: drive ?? undefined,
+  });
+  const [email, setEmail] = useState('');
+  // What the person was told is what gets shared, so keep it while they read.
+  const [inviting, setInviting] = useState<SharedTarget>();
 
   useEffect(() => {
     show();
@@ -98,6 +110,21 @@ function AssignDialog({
     }
   };
 
+  if (inviting && drive)
+    return (
+      <Dialog {...dialogProps}>
+        <InviteByEmail
+          email={email}
+          subject={subject}
+          drive={drive}
+          invite={inviting}
+          replace={replace}
+          onBack={() => setInviting(undefined)}
+          onDone={() => close(true)}
+        />
+      </Dialog>
+    );
+
   return (
     <Dialog {...dialogProps}>
       <Dialog.Title>
@@ -112,12 +139,16 @@ function AssignDialog({
             <p role='alert'>Could not load people for this drive.</p>
           ) : (
             <AssigneePicker
-              subject={
-                assignWith || parseEntryId(subject) ? undefined : subject
-              }
+              subject={part ? undefined : subject}
               drive={drive}
               replace={replace}
+              invite={invite}
+              initialQuery={email}
               onPick={assign}
+              onInvite={(address, target) => {
+                setEmail(address);
+                setInviting(target);
+              }}
             />
           )}
         </Padded>
