@@ -1,62 +1,156 @@
 import 'dart:async';
 import 'dart:convert';
 
+import 'package:atomic_chat/atomic_chat.dart' show TaskItem;
 import 'package:flutter/foundation.dart';
-import 'package:flutter/services.dart';
+import 'package:wear_sync/wear_sync.dart';
 
 import 'atomic_client.dart';
-import 'watch_task_session.dart';
 
-/// Enable on a paired test phone with --dart-define=ATOMIC_WEAR=true.
+/// Keeps the watch's copy of My tasks up to date and applies what was checked
+/// off there. Enable with --dart-define=ATOMIC_WEAR=true.
 class WatchTasks {
-  static const _channel = MethodChannel('io.ontola.atomic/watch');
-  static const _enabled = bool.fromEnvironment('ATOMIC_WEAR');
-  final _session = WatchTaskSession(
-    agent: () async => (await AtomicClient.getActiveAgent())?.subject,
-    list: () async => [
-      for (final task in await AtomicClient.myTasks())
-        (
-          subject: task.subject,
-          title: task.title,
-          due: task.due,
-          progress: task.progress
-        ),
-    ],
-    complete: (subject) async {
-      await AtomicClient.setTaskDone(subject, true);
-      AtomicClient.notifyStoreChanged();
-    },
-  );
+  WatchTasks({
+    this.wear = const WearSync(),
+    Future<String?> Function()? agent,
+    this.tasks = AtomicClient.myTasks,
+    this.checkOff = AtomicClient.checkOffTask,
+    this.now = DateTime.now,
+    bool? enabled,
+  })  : agent = agent ??
+            (() async => (await AtomicClient.getActiveAgent())?.subject),
+        enabled = enabled ??
+            (const bool.fromEnvironment('ATOMIC_WEAR') &&
+                !kIsWeb &&
+                defaultTargetPlatform == TargetPlatform.android);
 
+  final WearSync wear;
+  final Future<String?> Function() agent;
+  final Future<List<TaskItem>> Function() tasks;
+  final Future<bool> Function(String subject, String id, int at) checkOff;
+  final DateTime Function() now;
+  final bool enabled;
+
+  static const _maxRows = 200;
+
+  /// A data item holds 100 KB.
+  static const _maxBytes = 90000;
+
+  Future<void> _last = Future.value();
+  Timer? _soon;
+  bool _connected = false;
+
+  /// At sign-in and at every resume.
   void connect() {
-    if (!_enabled ||
-        kIsWeb ||
-        defaultTargetPlatform != TargetPlatform.android) {
-      return;
+    if (!enabled) return;
+    if (!_connected) {
+      _connected = true;
+      AtomicClient.storeRevision.addListener(_syncSoon);
+      unawaited(_guarded(() => wear.listen(_syncSoon)));
     }
-    _channel.setMethodCallHandler((call) async {
-      if (call.method != 'request') throw MissingPluginException();
-      final args = call.arguments as List;
-      try {
-        return jsonEncode(
-            await _session.request(args[0] as String, args[1] as String));
-      } catch (_) {
-        return '{"state":"unavailable"}';
-      }
-    });
-    unawaited(_channel.invokeMethod<void>('start').catchError((Object _) {}));
+    unawaited(sync());
   }
 
-  void reset() => _session.reset();
-
   void disconnect() {
-    reset();
-    if (!_enabled ||
-        kIsWeb ||
-        defaultTargetPlatform != TargetPlatform.android) {
-      return;
+    if (!_connected) return;
+    _connected = false;
+    _soon?.cancel();
+    _soon = null;
+    AtomicClient.storeRevision.removeListener(_syncSoon);
+    unawaited(_guarded(() => wear.listen(null)));
+  }
+
+  /// Empties the watch, after any sync that is still running.
+  Future<void> signOut() async {
+    disconnect();
+    if (enabled) await _enqueue(wear.clear);
+  }
+
+  void _syncSoon() => _soon ??= Timer(const Duration(seconds: 1), () {
+        _soon = null;
+        unawaited(sync());
+      });
+
+  /// Applies the checks of the watch, then publishes the list. Never throws.
+  Future<void> sync() async {
+    if (enabled) await _enqueue(_sync);
+  }
+
+  Future<void> _enqueue(Future<void> Function() run) =>
+      _last = _last.then((_) => _guarded(run));
+
+  Future<void> _guarded(Future<void> Function() run) async {
+    try {
+      await run();
+    } catch (e) {
+      debugPrint('[watch] $e');
     }
-    _channel.setMethodCallHandler(null);
-    unawaited(_channel.invokeMethod<void>('stop').catchError((Object _) {}));
+  }
+
+  Future<void> _sync() async {
+    final owner = await agent();
+    if (owner == null || owner.isEmpty) return;
+
+    final expired =
+        now().subtract(const Duration(days: 30)).millisecondsSinceEpoch;
+    final handled = <String>[];
+    final mine = <({String path, String check, String id, int at})>[];
+    for (final MapEntry(key: path, :value) in (await wear.checks()).entries) {
+      try {
+        final item = jsonDecode(value) as Map;
+        final at = item['at'] as int;
+        if (item['owner'] == owner) {
+          mine.add((
+            path: path,
+            check: item['check'] as String,
+            id: item['id'] as String,
+            at: at
+          ));
+        } else if (at < expired) {
+          handled.add(path);
+        }
+      } catch (_) {
+        handled.add(path); // Not a check: it would stay forever.
+      }
+    }
+    mine.sort((a, b) => a.at.compareTo(b.at));
+    var changed = false;
+    for (final item in mine) {
+      try {
+        if (await checkOff(item.id, item.check, item.at)) changed = true;
+        handled.add(item.path);
+      } catch (e) {
+        debugPrint('[watch] check failed: $e');
+        if (item.at < expired) handled.add(item.path);
+      }
+    }
+    if (changed) AtomicClient.notifyStoreChanged();
+
+    final list = listJson(owner, await tasks());
+    // Another account signed in meanwhile: these are not its tasks.
+    if (await agent() != owner) return;
+    await wear.publish(list);
+    // Last, or the watch would briefly show a checked task as open again.
+    for (final path in handled) {
+      await wear.remove(path);
+    }
+  }
+
+  @visibleForTesting
+  static String listJson(String owner, List<TaskItem> tasks) {
+    final rows = <Map<String, String>>[];
+    var bytes = 0;
+    for (final task in tasks.take(_maxRows)) {
+      final row = {
+        'id': task.subject,
+        'title': String.fromCharCodes(task.title.runes.take(80)),
+        'due': task.due,
+        'progress': task.progress,
+      };
+      bytes += utf8.encode(jsonEncode(row)).length + 1;
+      if (bytes > _maxBytes) break;
+      rows.add(row);
+    }
+    return jsonEncode({'owner': owner, 'count': tasks.length, 'rows': rows});
   }
 }

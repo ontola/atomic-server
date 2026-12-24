@@ -21,7 +21,9 @@ use crate::{
     identifiers::{canonicalize_scheme, to_legacy_scheme},
     runtime::AtomicNode,
     storelike::Query,
-    urls, Db, Resource, Storelike, Subject, Value,
+    urls,
+    utils::random_string,
+    Db, Resource, Storelike, Subject, Value,
 };
 use serde_json::{json, Value as Json};
 use std::collections::{HashMap, HashSet};
@@ -371,20 +373,72 @@ pub async fn set_done(
     done: bool,
     clock: Clock,
 ) -> AtomicResult<bool> {
+    let resource = node.db().get_resource(&Subject::from(subject)).await?;
+    let check = routines::CheckIn {
+        id: &random_string(32),
+        at: clock.now,
+    };
+    write_done(node, pusher, resource, done, check, clock).await
+}
+
+/// Marks `subject` done for a tap at `at` (ms) that arrives later, from a
+/// device without a store of its own. It counts for the period of the tap,
+/// like a backdated check-in on the web (`recordRoutineAction`). `id` names
+/// the tap: a repeated call writes nothing. Returns false when there is
+/// nothing to write, also when the task is gone or no longer this agent's.
+pub async fn check_off(
+    node: &AtomicNode,
+    pusher: &dyn LocalWritePusher,
+    subject: &str,
+    id: &str,
+    at: i64,
+    clock: Clock,
+) -> AtomicResult<bool> {
     let store = node.db();
-    let mut resource = store.get_resource(&Subject::from(subject)).await?;
-    let (mut changed, done) = if frequency(&resource).is_some() {
-        let actor = store.get_default_agent()?.subject.to_string();
-        match routines::check(&mut resource, &actor, clock, done)? {
+    let subject = Subject::from(subject);
+    // Asked first: a full read of a task this device lacks goes to the network.
+    if !store.has_stored_resource(&subject) {
+        return Ok(false);
+    }
+    let resource = store.get_resource(&subject).await?;
+    let agent = store.get_default_agent()?.subject.to_string();
+    let check = routines::CheckIn {
+        id,
+        at: at.clamp(1, clock.now),
+    };
+    let refused = if frequency(&resource).is_some() {
+        !routines::accepts(&resource, &check, clock)
+    } else {
+        is_done(&resource, clock)
+    };
+    if refused || !is_assigned_to(&resource, &agent) {
+        return Ok(false);
+    }
+    write_done(node, pusher, resource, true, check, clock).await
+}
+
+async fn write_done(
+    node: &AtomicNode,
+    pusher: &dyn LocalWritePusher,
+    mut resource: Resource,
+    done: bool,
+    check: routines::CheckIn<'_>,
+    clock: Clock,
+) -> AtomicResult<bool> {
+    let (mut changed, done, at) = if frequency(&resource).is_some() {
+        let actor = node.db().get_default_agent()?.subject.to_string();
+        match routines::check(&mut resource, &actor, clock, &check, done)? {
             routines::Edit::Unchanged => return Ok(false),
             routines::Edit::Individual => {
                 super::save_and_push(node, pusher, &mut resource).await?;
                 return Ok(true);
             }
-            routines::Edit::Shared(closed) => (true, closed),
+            routines::Edit::Shared(completed) => {
+                (true, completed.is_some(), completed.unwrap_or(check.at))
+            }
         }
     } else {
-        (false, done)
+        (false, done, check.at)
     };
     let statuses = resource.get_subjects(STATUS);
     let is_done_status = statuses.iter().any(|s| s == DONE);
@@ -394,7 +448,7 @@ pub async fn set_done(
         changed = true;
     }
     if done && !checked(&resource, clock) {
-        resource.set_unsafe(COMPLETED_AT.into(), Value::Timestamp(clock.now))?;
+        resource.set_unsafe(COMPLETED_AT.into(), Value::Timestamp(at))?;
         changed = true;
     } else if !done && resource.get(COMPLETED_AT).is_ok() {
         resource.remove_propval(COMPLETED_AT)?;
@@ -688,12 +742,16 @@ mod tests {
 
     /// A weekly task with this log, not saved yet.
     async fn weekly(d: &Device, events: &[Json]) -> (Subject, Resource) {
+        routine(d, "weekly", events).await
+    }
+
+    async fn routine(d: &Device, rule: &str, events: &[Json]) -> (Subject, Resource) {
         let subject = task(d, &d.drive, "Gym", &[&me(d)], Some(TODO), None).await;
         let key = Subject::from(subject.as_str());
         let mut r = d.store.get_resource(&key).await.unwrap();
         r.set_unsafe(
             REPEAT.into(),
-            Value::ResourceArray(vec!["https://atomicdata.dev/task/v1/weekly".into()]),
+            Value::ResourceArray(vec![format!("https://atomicdata.dev/task/v1/{rule}").into()]),
         )
         .unwrap();
         for event in events {
@@ -835,6 +893,136 @@ mod tests {
             .unwrap());
         assert_eq!(log(&d, &key).await[7]["plan"], "goal");
         assert!(my_tasks(&d.store, &agent, today).await.unwrap().is_empty());
+    }
+
+    async fn completed_at(d: &Device, key: &Subject) -> Option<i64> {
+        let r = d.store.get_resource(key).await.unwrap();
+        r.get(COMPLETED_AT).ok().map(|v| v.to_int().unwrap())
+    }
+
+    #[tokio::test]
+    async fn a_late_check_counts_for_the_day_of_the_tap() {
+        let today = at(day(2026, 12, 23) * DAY + DAY / 2);
+        let yesterday = today.now - DAY;
+        // With and without a log: a new routine has none yet.
+        for events in [
+            vec![plan("goal", "daily", 1, false, today.now - 3 * DAY)],
+            vec![],
+        ] {
+            let d = Device::new().await;
+            let agent = me(&d);
+            let (key, mut r) = routine(&d, "daily", &events).await;
+            d.node.save_locally(&mut r).await.unwrap();
+            let check = |id, tap| check_off(&d.node, &NoPush, key.as_str(), id, tap, today);
+
+            assert!(check("late", yesterday).await.unwrap());
+            assert_eq!(my_tasks(&d.store, &agent, today).await.unwrap().len(), 1);
+            assert!(my_tasks(&d.store, &agent, at(yesterday))
+                .await
+                .unwrap()
+                .is_empty());
+            let events = log(&d, &key).await;
+            let event = events.last().unwrap();
+            assert_eq!(event["id"], "late");
+            assert_eq!(event["agent"], agent);
+            assert_eq!(event["at"].as_f64(), Some(yesterday as f64));
+            assert_eq!(event["recordedAt"].as_f64(), Some(today.now as f64));
+            assert_eq!(completed_at(&d, &key).await, None);
+
+            // The same tap again, also for a day that is still open: nothing.
+            assert!(!check("late", yesterday).await.unwrap());
+            assert!(!check("late", today.now).await.unwrap());
+            assert_eq!(log(&d, &key).await.len(), events.len());
+
+            // A clock that runs ahead does not check off tomorrow.
+            assert!(check("ahead", today.now + DAY).await.unwrap());
+            assert_eq!(completed_at(&d, &key).await, Some(today.now));
+            assert_eq!(
+                my_tasks(&d.store, &agent, at(today.now + DAY))
+                    .await
+                    .unwrap()
+                    .len(),
+                1
+            );
+        }
+    }
+
+    #[tokio::test]
+    async fn an_older_check_leaves_the_newer_period_done() {
+        let d = Device::new().await;
+        let agent = me(&d);
+        let today = at(day(2026, 12, 23) * DAY + DAY / 2);
+        let goal = plan("goal", "daily", 1, false, today.now - DAY);
+        let (key, mut r) = routine(&d, "daily", &[goal]).await;
+        d.node.save_locally(&mut r).await.unwrap();
+        let check = |id, tap| check_off(&d.node, &NoPush, key.as_str(), id, tap, today);
+        assert!(check("today", today.now - 5).await.unwrap());
+        assert!(check("yesterday", today.now - DAY).await.unwrap());
+        assert_eq!(completed_at(&d, &key).await, Some(today.now - 5));
+        let r = d.store.get_resource(&key).await.unwrap();
+        assert_eq!(r.get_subjects(STATUS), vec![DONE]);
+        assert!(my_tasks(&d.store, &agent, today).await.unwrap().is_empty());
+        // Before the schedule started: refused, as on the web.
+        assert!(!check("before", today.now - 2 * DAY).await.unwrap());
+        assert_eq!(log(&d, &key).await.len(), 3);
+    }
+
+    #[tokio::test]
+    async fn two_late_checks_reach_a_goal_of_two() {
+        let d = Device::new().await;
+        let agent = me(&d);
+        let today = at(day(2026, 12, 23) * DAY);
+        let goal = plan("goal", "weekly", 2, false, today.now - DAY);
+        let (key, mut r) = weekly(&d, &[goal]).await;
+        d.node.save_locally(&mut r).await.unwrap();
+        for (id, left) in [("one", 1), ("one", 1), ("two", 0)] {
+            check_off(&d.node, &NoPush, key.as_str(), id, today.now - 9, today)
+                .await
+                .unwrap();
+            let list = my_tasks(&d.store, &agent, today).await.unwrap();
+            assert_eq!(list.len(), left);
+            if left > 0 {
+                assert_eq!(list[0]["progress"], "1/2");
+            }
+        }
+        assert_eq!(completed_at(&d, &key).await, Some(today.now - 9));
+    }
+
+    #[tokio::test]
+    async fn a_late_check_of_an_ordinary_task_keeps_the_time_of_the_tap() {
+        let d = Device::new().await;
+        let me = me(&d);
+        let row = task(&d, &d.drive, "Row", &[&me], Some(TODO), None).await;
+        let theirs = task(&d, &d.drive, "Theirs", &["did:ad:agent:other"], None, None).await;
+        let gone = task(&d, &d.drive, "Gone", &[&me], None, None).await;
+        d.store
+            .get_resource(&Subject::from(gone.as_str()))
+            .await
+            .unwrap()
+            .destroy(&d.store)
+            .await
+            .unwrap();
+        let now = at(9_000);
+        for (subject, tap, written) in [
+            (row.as_str(), 5_000, true),
+            (row.as_str(), 6_000, false),
+            (theirs.as_str(), 5_000, false),
+            (gone.as_str(), 5_000, false),
+            ("https://example.com/never-seen", 5_000, false),
+        ] {
+            let wrote = check_off(&d.node, &NoPush, subject, "tap", tap, now)
+                .await
+                .unwrap();
+            assert_eq!(wrote, written, "{subject}");
+        }
+        let key = Subject::from(row.as_str());
+        assert_eq!(completed_at(&d, &key).await, Some(5_000));
+        let r = d.store.get_resource(&key).await.unwrap();
+        assert_eq!(r.get_subjects(STATUS), vec![DONE]);
+        assert_eq!(
+            completed_at(&d, &Subject::from(theirs.as_str())).await,
+            None
+        );
     }
 
     fn titles(list: &[Json]) -> Vec<&str> {

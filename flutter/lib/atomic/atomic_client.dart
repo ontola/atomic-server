@@ -235,6 +235,10 @@ class AtomicClient {
   static Future<void> setTaskDone(String subject, bool done) =>
       assistant.setTaskDone(subject: subject, done: done);
 
+  /// Marks a task done for a tap at [at] (ms) on the watch, once per [id].
+  static Future<bool> checkOffTask(String subject, String id, int at) =>
+      assistant.checkOffTask(subject: subject, id: id, at: at);
+
   /// The person's conversations (DMs and group chats), titled by who is in
   /// them, newest message first.
   static Future<List<ConversationRow>> conversations({int limit = 100}) async =>

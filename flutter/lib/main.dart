@@ -436,7 +436,7 @@ class _AtomicAppState extends State<AtomicApp> with WidgetsBindingObserver {
   /// Signed in as another account from the settings: show its drives.
   int _accountSwitches = 0;
   void _signedInAsOther() {
-    _watch.reset();
+    unawaited(_watch.sync());
     _syncFailures = 0;
     _startBackgroundSync();
     unawaited(_restartPeerSync());
@@ -444,7 +444,7 @@ class _AtomicAppState extends State<AtomicApp> with WidgetsBindingObserver {
   }
 
   void _signedOut() {
-    _watch.disconnect();
+    unawaited(_watch.signOut());
     if (BackgroundSync.supported) unawaited(BackgroundSync().cancel());
     unawaited(PeerSyncHost.instance.stop());
     _syncRetry?.cancel();

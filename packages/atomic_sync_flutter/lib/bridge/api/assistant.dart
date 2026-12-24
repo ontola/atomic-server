@@ -35,6 +35,14 @@ Future<void> setTaskDone({required String subject, required bool done}) =>
     RustLib.instance.api
         .crateApiAssistantSetTaskDone(subject: subject, done: done);
 
+/// [`AtomicStore::check_off_task`] on the default store.
+Future<bool> checkOffTask(
+        {required String subject,
+        required String id,
+        required PlatformInt64 at}) =>
+    RustLib.instance.api
+        .crateApiAssistantCheckOffTask(subject: subject, id: id, at: at);
+
 /// [`AtomicStore::list_activity`] on the default store.
 Future<List<ActivityEntry>> listActivity(
         {required int limit, required bool includeOwn}) =>
