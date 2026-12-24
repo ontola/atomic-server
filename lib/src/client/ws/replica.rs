@@ -1,15 +1,19 @@
 //! A client following a server. An export-only connection (replicate.rs)
 //! never calls this handler and a peer runs its own admission checks.
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::sync::Mutex;
 
 use super::{protocol, Message, WsClient, WsMessage};
+use crate::host::drive_sync;
 use crate::sync::{engine, ws_apply};
 use crate::{errors::AtomicResult, Db, Storelike, Subject};
 
 #[derive(Default)]
 pub(super) struct ServerReplica {
     pending: Mutex<HashSet<String>>,
+    /// The catch-ups the server has not finished answering. Dropped with the
+    /// connection, which is then what ended them.
+    runs: Mutex<HashMap<String, drive_sync::Run>>,
 }
 
 impl WsClient {
@@ -24,6 +28,7 @@ impl WsClient {
         // cancelling a blocked send leaves no outstanding request.
         let permit = self.tx.reserve().await.map_err(|_| "WebSocket closed")?;
         self.replica.expect(store, &drive);
+        self.replica.started(store, &drive, self.origin());
         permit.send(Message::Binary(frame.into()));
         Ok(())
     }
@@ -40,6 +45,42 @@ impl ServerReplica {
             .lock()
             .unwrap_or_else(|e| e.into_inner())
             .insert(Subject::from_raw(drive, store.get_base_domain().as_deref()).pure_id());
+    }
+
+    fn runs(&self) -> std::sync::MutexGuard<'_, HashMap<String, drive_sync::Run>> {
+        self.runs.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
+    fn started(&self, store: &Db, drive: &str, origin: &str) {
+        let key = Subject::from_raw(drive, store.get_base_domain().as_deref()).pure_id();
+        let run = drive_sync::begin(drive, drive_sync::Party::server(origin));
+        run.connected();
+        // One that was still running goes on in the new one.
+        if let Some(old) = self.runs().insert(key, run) {
+            old.cancel();
+        }
+    }
+
+    /// `items` of `drive` arrived; `last` completes its catch-up.
+    fn progress(&self, store: &Db, drive: &str, items: usize, last: bool) {
+        let key = Subject::from_raw(drive, store.get_base_domain().as_deref()).pure_id();
+        let mut runs = self.runs();
+        if let Some(run) = runs.get(&key) {
+            run.received(items);
+        }
+        if last {
+            if let Some(run) = runs.remove(&key) {
+                run.done();
+            }
+        }
+    }
+
+    fn expecting(&self, store: &Db, drive: &str, items: usize) {
+        let key = Subject::from_raw(drive, store.get_base_domain().as_deref()).pure_id();
+        if let Some(run) = self.runs().get(&key) {
+            run.expect(items);
+        }
+        self.progress(store, drive, 0, items == 0);
     }
 
     fn take(&self, store: &Db, drive: &str) -> Option<String> {
@@ -62,11 +103,17 @@ impl ServerReplica {
             } => {
                 ws_apply::apply_state_update(store, &subject, &loro_bytes).await?;
             }
-            WsMessage::SyncPush { entries, .. } => {
+            WsMessage::SyncPush {
+                drive,
+                entries,
+                last,
+            } => {
                 ws_apply::apply_state_updates(store, &entries, false).await?;
+                self.progress(store, &drive, entries.len(), last);
             }
             WsMessage::SyncDiff {
                 drive,
+                push,
                 remove,
                 remove_commits,
                 ..
@@ -76,9 +123,11 @@ impl ServerReplica {
                 if let Some(drive) = self.take(store, &drive) {
                     ws_apply::apply_server_removals(store, drive, remove, &remove_commits).await;
                 }
+                self.expecting(store, &drive, push.len());
             }
             WsMessage::SyncOk { drive } => {
                 self.take(store, &drive);
+                self.progress(store, &drive, 0, true);
             }
             WsMessage::Destroy { subject } => {
                 ws_apply::apply_destroy(store, &subject).await?;

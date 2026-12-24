@@ -331,3 +331,28 @@ async fn peer_sync_without_a_drive_reports_rather_than_panics() {
         "dialling a node that does not exist must be an error, got {result:?}"
     );
 }
+
+/// What the User screen reads while a device is dialled, and after the dial
+/// got no connection.
+#[tokio::test]
+async fn a_dial_that_fails_shows_on_its_drive() {
+    use atomic_lib::host::drive_sync;
+    let _ = shared_drive().await;
+
+    let drive = "did:ad:a-drive-nobody-answers-for";
+    let node = "e".repeat(64);
+    let status = || {
+        let drives = background_activity().drives;
+        let status = drives.into_iter().find(|d| d.drive == drive);
+        status.map(|d| (d.state, d.other_side, d.retrying))
+    };
+
+    let dial = drive_sync::begin(drive, drive_sync::Party::device(&node));
+    assert_eq!(status(), Some(("connecting".to_string(), None, false)));
+
+    drop(dial);
+    assert_eq!(status(), Some(("unreachable".to_string(), None, true)));
+
+    remove_known_peer(node);
+    assert_eq!(status(), None, "a forgotten device leaves no status");
+}

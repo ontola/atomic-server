@@ -230,6 +230,85 @@ async fn e2e_bidirectional_bulk_sync() {
         .expect("A should have B's canvas after bidirectional SYNC_PUSH");
 }
 
+/// What the drive's status line is made of: syncing with a count of what
+/// arrived while data moves, up to date once both sides have everything, on
+/// the device that dialled and on the one that answered.
+#[tokio::test]
+async fn e2e_the_drive_status_goes_from_syncing_to_up_to_date() {
+    use crate::host::drive_sync::{snapshot, Kind, Known, State, Status};
+    use crate::sync::peer;
+
+    let pair = setup_pair("e2e_drive_status").await;
+    peer::set_device_name(&pair.db_a, "Alice's Laptop");
+    // Distinct content, more than one chunk of a push in each direction.
+    let many = crate::sync::protocol::SYNC_PUSH_MAX_ENTRIES + 20;
+    for (db, side) in [(&pair.db_a, "a"), (&pair.db_b, "b")] {
+        for i in 0..many {
+            db.create_resource(CANVAS_CLASS, &pair.drive, &format!("{side} {i}"), None)
+                .await
+                .unwrap();
+        }
+    }
+    let node_b = peer::normalize_node_id(&pair.ep_b.id().to_string());
+    let node_a = peer::normalize_node_id(&pair.node_id_a);
+    let status = || -> Option<Status> {
+        snapshot(|_, party| Known {
+            linked: peer::live_peer_ids().contains(&party.id),
+            name: None,
+        })
+        .into_iter()
+        .find(|s| crate::Subject::from(s.drive.as_str()).pure_id() == pair.drive)
+    };
+    assert_eq!(status(), None);
+
+    // Both devices are in this process and share the registry, so the
+    // statuses seen are of either side: collect them by the other side's id.
+    let mut seen: Vec<Status> = Vec::new();
+    let sync = sync_b_from_a(&pair);
+    tokio::pin!(sync);
+    loop {
+        tokio::select! {
+            _ = &mut sync => break,
+            _ = tokio::time::sleep(std::time::Duration::from_millis(1)) => {
+                seen.extend(status().filter(|s| seen.last() != Some(s)));
+            }
+        }
+    }
+    let syncing = |s: &&Status| s.state == State::Syncing;
+    let from_a = |s: &&Status| s.party.as_ref().is_some_and(|p| p.id == node_a);
+    let some = seen
+        .iter()
+        .filter(syncing)
+        .filter(from_a)
+        .find(|s| s.received > 0);
+    let some = some.unwrap_or_else(|| panic!("no progress seen: {seen:?}"));
+    assert!(some
+        .expected
+        .is_some_and(|n| n >= some.received && n as usize >= many));
+    assert!(seen
+        .iter()
+        .all(|s| matches!(s.state, State::Connecting | State::Syncing | State::Done)));
+
+    // A still takes B's last chunk when B is done.
+    let done = wait_until(std::time::Duration::from_secs(10), || async {
+        status().is_some_and(|s| s.state == State::Done && s.connected)
+            && pair
+                .db_a
+                .all_resources(true)
+                .filter(|r| {
+                    r.get(crate::urls::NAME)
+                        .is_ok_and(|n| n.to_string().starts_with("b "))
+                })
+                .count()
+                == many
+    })
+    .await;
+    assert!(done, "{:?}", status());
+    let party = status().unwrap().party.unwrap();
+    assert_eq!(party.kind, Kind::Device);
+    assert!([&node_a, &node_b].contains(&&party.id));
+}
+
 /// After bulk sync, an edit on A reaches B via the live stream.
 /// An idle link stays up.
 ///

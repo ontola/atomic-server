@@ -7,6 +7,7 @@ See [STATUS.md](server/STATUS.md) to learn more about which features will remain
 
 ## UNRELEASED
 
+- Flutter app: the User page says for each drive what it syncs with and how far it is ("Syncing with MacBook · 120 of 300 items received", "Up to date · MacBook, 2m ago", "Can't reach MacBook · trying again"), and which drives of your account are not on this device yet. The row "Background activity" only shows when there is something else to say, and it and "Sync in the background" are no longer cut off on a phone.
 - Profile changes reach paired devices on the personal drive even while another drive is open.
 
 - Flutter app and SDK: every edit and deletion you make offline stays with its drive and your account, and is only sent to the server that keeps that drive. New drives are private to their creator by default. Existing access rules stay unchanged.

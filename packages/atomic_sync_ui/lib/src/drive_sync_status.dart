@@ -1,0 +1,216 @@
+import 'package:flutter/material.dart';
+
+import 'device_stats.dart' show relativeTime;
+import 'strings.dart';
+import 'sync_widgets.dart';
+
+/// How the sync of a drive stands. A failure is an attempt that really failed,
+/// with nothing that succeeded since.
+enum DriveSyncState {
+  /// A first attempt is dialling the other side.
+  connecting,
+
+  /// Exchanging right now.
+  syncing,
+
+  /// The last exchange completed.
+  done,
+
+  /// The last attempt got no connection.
+  unreachable,
+
+  /// The last attempt connected, but ended before it was complete.
+  stopped,
+
+  /// The account lists the drive, but it is not on this device.
+  waiting,
+}
+
+/// What the host knows about the sync of one drive.
+@immutable
+class DriveSyncStatus {
+  const DriveSyncStatus({
+    required this.drive,
+    required this.state,
+    this.otherSide,
+    this.connected = false,
+    this.received = 0,
+    this.expected,
+    this.lastOkMs,
+    this.retrying = false,
+  });
+
+  final String drive;
+  final DriveSyncState state;
+
+  /// The device's name or the server's host; null when it has no name.
+  final String? otherSide;
+
+  /// The other side is connected now, so later changes arrive by themselves.
+  final bool connected;
+
+  /// Items that arrived, and how many the other side said it would send.
+  final int received;
+  final int? expected;
+
+  /// When an exchange last completed (ms since the epoch).
+  final int? lastOkMs;
+
+  /// After a failure: it is tried again without anyone asking.
+  final bool retrying;
+
+  bool get busy =>
+      state == DriveSyncState.connecting || state == DriveSyncState.syncing;
+
+  bool get stuck =>
+      state == DriveSyncState.unreachable || state == DriveSyncState.stopped;
+
+  /// Whether this is [subject], in either spelling, with or without a locator.
+  bool isFor(String subject) => driveKey(drive) == driveKey(subject);
+
+  /// The status in a line to show, for a person rather than a developer.
+  String line(Translate t) {
+    final name = otherSide ?? t('another device');
+    final again = [
+      if (retrying) t('trying again'),
+      if (lastOkMs case final at?)
+        t('last synced {when}', {'when': relativeTime(at, t)}),
+    ];
+    return switch (state) {
+      DriveSyncState.connecting => t('Connecting to {name}', {'name': name}),
+      DriveSyncState.syncing => [
+          t('Syncing with {name}', {'name': name}),
+          if (expected case final total? when total > 0)
+            t('{n} of {total} items received', {
+              // More can arrive than was announced.
+              'n': received > total ? total : received,
+              'total': total,
+            })
+          else if (received == 1)
+            t('1 item received')
+          else if (received > 1)
+            t('{n} items received', {'n': received}),
+        ].join(' · '),
+      DriveSyncState.done => [
+          t('Up to date'),
+          if (connected || lastOkMs == null)
+            name
+          else
+            '$name, ${relativeTime(lastOkMs!, t)}',
+        ].join(' · '),
+      DriveSyncState.unreachable => [
+          t("Can't reach {name}", {'name': name}),
+          ...again,
+        ].join(' · '),
+      DriveSyncState.stopped => [
+          t('Syncing with {name} did not finish', {'name': name}),
+          ...again,
+        ].join(' · '),
+      DriveSyncState.waiting => t('Waiting for a device that has this drive'),
+    };
+  }
+
+  /// At a row's end: a spinner while it syncs, a mark when it is stuck.
+  Widget? mark(BuildContext context) => busy
+      ? const ExcludeSemantics(child: SyncSpinner())
+      : stuck
+          ? Icon(Icons.sync_problem,
+              size: 20, color: SyncTone.warning.color(syncColors(context)))
+          : null;
+
+  @override
+  bool operator ==(Object other) =>
+      other is DriveSyncStatus &&
+      other.drive == drive &&
+      other.state == state &&
+      other.otherSide == otherSide &&
+      other.connected == connected &&
+      other.received == received &&
+      other.expected == expected &&
+      other.lastOkMs == lastOkMs &&
+      other.retrying == retrying;
+
+  @override
+  int get hashCode => Object.hash(drive, state, otherSide, connected, received,
+      expected, lastOkMs, retrying);
+}
+
+/// A drive's subject without its scheme and locator: the same for every
+/// spelling.
+String driveKey(String drive) =>
+    drive.replaceFirst(RegExp(r'^(did:ad:|atomic:)'), '').split('?').first;
+
+/// The rows of the drives other than the one in use: first what moves, then
+/// what is stuck, then what waits, then what is up to date. Drives that are
+/// not here share a row (they have no name yet), and only the first
+/// [_doneShown] that are up to date show until "more" is tapped.
+class OtherDrivesSync extends StatefulWidget {
+  const OtherDrivesSync(
+      {super.key, required this.statuses, required this.nameOf});
+
+  final List<DriveSyncStatus> statuses;
+
+  /// The drive's name, empty when unknown.
+  final String Function(String drive) nameOf;
+
+  @override
+  State<OtherDrivesSync> createState() => _OtherDrivesSyncState();
+}
+
+class _OtherDrivesSyncState extends State<OtherDrivesSync> {
+  static const _doneShown = 3;
+  bool _all = false;
+
+  Widget _row(BuildContext context, Translate t, DriveSyncStatus s) {
+    final name = widget.nameOf(s.drive);
+    return SyncRow(
+      key: ValueKey('drive-sync-${s.drive}'),
+      icon: Icons.folder_outlined,
+      title: name.isEmpty ? t('Drive') : shownDriveName(t, name),
+      subtitle: s.line(t),
+      trailing: s.mark(context),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    if (widget.statuses.isEmpty) return const SizedBox.shrink();
+    final t = tOf(context);
+    List<DriveSyncStatus> where(bool Function(DriveSyncStatus) test) =>
+        widget.statuses.where(test).toList();
+    final waiting = where((s) => s.state == DriveSyncState.waiting);
+    final done = where((s) => s.state == DriveSyncState.done);
+    // One hidden row would take as much space as the row that says so.
+    final cut = !_all && done.length > _doneShown + 1;
+    return SyncSection(
+      title: t('Other drives'),
+      children: [
+        for (final s in where((s) => s.busy)) _row(context, t, s),
+        for (final s in where((s) => s.stuck)) _row(context, t, s),
+        if (waiting.isNotEmpty)
+          SyncRow(
+            key: const ValueKey('drive-sync-waiting'),
+            icon: Icons.cloud_download_outlined,
+            iconColor: syncColors(context).textSecondary,
+            title: waiting.length == 1
+                ? t('1 more drive not on this device yet')
+                : t('{n} more drives not on this device yet',
+                    {'n': waiting.length}),
+            subtitle: waiting.length == 1
+                ? t('Waiting for a device that has this drive')
+                : t('Waiting for a device that has these drives'),
+          ),
+        for (final s in cut ? done.take(_doneShown) : done) _row(context, t, s),
+        if (cut)
+          SyncRow(
+            key: const ValueKey('drive-sync-more'),
+            icon: Icons.expand_more,
+            iconColor: syncColors(context).textSecondary,
+            title: t('{n} more drives up to date',
+                {'n': done.length - _doneShown}),
+            onTap: () => setState(() => _all = true),
+          ),
+      ],
+    );
+  }
+}

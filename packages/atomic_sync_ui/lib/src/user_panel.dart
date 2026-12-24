@@ -1,10 +1,12 @@
 import 'dart:async';
 
+import 'package:flutter/foundation.dart' show listEquals;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import 'copyable_error.dart';
 import 'device_stats.dart';
+import 'drive_sync_status.dart';
 import 'error_snack.dart';
 import 'server_settings_section.dart';
 import 'account/secret_sign_in.dart';
@@ -62,6 +64,7 @@ class AtomicUserPanel extends StatefulWidget {
     super.key,
     required this.backend,
     this.syncingDrives = false,
+    this.driveSync = const [],
     this.openDrives,
     this.avatarBuilder,
     this.openProfile,
@@ -77,6 +80,10 @@ class AtomicUserPanel extends StatefulWidget {
 
   /// The host is syncing. Read the local drive list again when it finishes.
   final bool syncingDrives;
+
+  /// How each drive's sync stands: on the row of the drive in use, and a row
+  /// for each other drive. A host that cannot say leaves it empty.
+  final List<DriveSyncStatus> driveSync;
 
   /// Opens the host's drive list. Standalone panels use their own picker.
   final VoidCallback? openDrives;
@@ -127,6 +134,11 @@ class _AtomicUserPanelState extends State<AtomicUserPanel> {
   String? _activeDrive;
   Map<String, String> _drives = {};
   final _driveChanges = ValueNotifier(0);
+
+  /// Names of the drives in [AtomicUserPanel.driveSync], and those being read.
+  final Map<String, String> _syncNames = {};
+  final Set<String> _namesAsked = {};
+  Timer? _agoTick;
   int _driveRead = 0;
   bool _readingDrives = false;
   String? _driveError;
@@ -143,12 +155,43 @@ class _AtomicUserPanelState extends State<AtomicUserPanel> {
   @override
   void initState() {
     super.initState();
+    _readSyncNames();
     _load();
+  }
+
+  /// A name is asked again while it is unknown: a drive gets one when it
+  /// arrives.
+  void _readSyncNames() {
+    for (final status in widget.driveSync) {
+      final drive = status.drive;
+      if (status.state == DriveSyncState.waiting ||
+          (_syncNames[drive] ?? '').isNotEmpty ||
+          !_namesAsked.add(drive)) {
+        continue;
+      }
+      _backend.getDriveName(drive).then((name) {
+        if (mounted && name.isNotEmpty) {
+          setState(() => _syncNames[drive] = name);
+        }
+      }, onError: (Object _) {
+        // Not on this device yet.
+      }).whenComplete(() => _namesAsked.remove(drive));
+    }
+    // "2m ago" grows older without news from the host.
+    if (widget.driveSync.isEmpty) {
+      _agoTick?.cancel();
+      _agoTick = null;
+    } else {
+      _agoTick ??= Timer.periodic(const Duration(seconds: 30), (_) {
+        if (mounted) setState(() {});
+      });
+    }
   }
 
   @override
   void didUpdateWidget(AtomicUserPanel oldWidget) {
     super.didUpdateWidget(oldWidget);
+    if (!listEquals(oldWidget.driveSync, widget.driveSync)) _readSyncNames();
     if (oldWidget.syncingDrives == widget.syncingDrives) return;
     // The picker is on a separate route. Notify it after the panel rebuilds.
     WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -172,6 +215,7 @@ class _AtomicUserPanelState extends State<AtomicUserPanel> {
   @override
   void dispose() {
     _watch?.cancel();
+    _agoTick?.cancel();
     _driveChanges.dispose();
     super.dispose();
   }
@@ -669,6 +713,13 @@ class _AtomicUserPanelState extends State<AtomicUserPanel> {
             widget.openDemo != null)
           _accounts(c),
         _workspaceSwitcher(c),
+        OtherDrivesSync(
+          statuses: [
+            for (final s in widget.driveSync)
+              if (_activeDrive == null || !s.isFor(_activeDrive!)) s,
+          ],
+          nameOf: (drive) => _syncNames[drive] ?? _drives[drive] ?? '',
+        ),
         if (widget.accountBuilder != null)
           widget.accountBuilder!(context, info),
         widget.thisDeviceBuilder?.call(context, info) ??
@@ -856,7 +907,14 @@ class _AtomicUserPanelState extends State<AtomicUserPanel> {
   /// Open the drive list from the current drive.
   Widget _workspaceSwitcher(AppColors c) {
     final active = _activeDrive;
-    final progress = _driveProgress;
+    final sync = active == null
+        ? null
+        : widget.driveSync.where((s) => s.isFor(active)).firstOrNull;
+    // The host may be busy with another drive: that one's row spins then.
+    final progress = sync != null || widget.driveSync.any((s) => s.busy)
+        ? (_readingDrives ? t('Loading') : null)
+        : _driveProgress;
+    final mark = progress == null ? sync?.mark(context) : null;
     final title = active != null
         ? _driveLabel(active)
         : progress ??
@@ -867,8 +925,12 @@ class _AtomicUserPanelState extends State<AtomicUserPanel> {
         SyncRow(
           icon: Icons.folder_outlined,
           title: title,
-          subtitle: t('Drive'),
+          subtitle: sync?.line(t) ??
+              (active != null && progress != null && widget.syncingDrives
+                  ? t('Looking for your devices')
+                  : t('Drive')),
           trailing: Row(mainAxisSize: MainAxisSize.min, children: [
+            if (mark != null) mark,
             if (progress != null)
               ExcludeSemantics(
                 excluding: active == null,
@@ -922,14 +984,12 @@ class _AtomicUserPanelState extends State<AtomicUserPanel> {
 
   /// Wait for all names before counting drives still missing on this device.
   Widget _driveChoices(BuildContext ctx) {
-    String key(String drive) =>
-        drive.replaceFirst(RegExp(r'^(did:ad:|atomic:)'), '').split('?').first;
     final progress = _driveProgress;
     final seen = <String>{};
     final shown = <String>[];
     var elsewhere = 0;
     for (final d in _drives.keys) {
-      if (!seen.add(key(d))) continue;
+      if (!seen.add(driveKey(d))) continue;
       final named = (_drives[d] ?? '').isNotEmpty;
       if (named || d == _activeDrive) {
         shown.add(d);

@@ -759,6 +759,8 @@ pub(crate) async fn follow_listed_drives_if_missing(store: atomic_lib::Db) {
         .filter(|d| store.has_resource_locally(d))
         .or_else(|| private.clone().filter(|d| store.holds_private_drive(d)));
     let Some(home) = home else {
+        let missing = drives_to_fetch(&store, "").await.unwrap_or_default();
+        atomic_lib::host::drive_sync::set_missing(missing);
         log_check_once(format!(
             "[home] check: no drive here yet (active {:?}, private {private:?})",
             store.get_active_drive(),
@@ -772,6 +774,7 @@ pub(crate) async fn follow_listed_drives_if_missing(store: atomic_lib::Db) {
             return;
         }
     };
+    atomic_lib::host::drive_sync::set_missing(missing.clone());
     log_check_once(format!("[home] check: home {home}, missing here: {missing:?}"));
     // Without a device to ask, the check stays due.
     let no_device = || missing.iter().all(|d| live_and_paired_ids(&store, d).is_empty());

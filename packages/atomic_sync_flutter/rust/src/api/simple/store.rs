@@ -144,6 +144,83 @@ pub struct BackgroundActivity {
     pub last_error: Option<String>,
     /// Unix ms of the last success.
     pub last_ok_ms: Option<i64>,
+    /// How each drive stands that syncs, synced since the app started, or is
+    /// listed by the account and missing here.
+    pub drives: Vec<DriveSyncStatus>,
+}
+
+/// How the sync of one drive stands (`atomic_lib::host::drive_sync`).
+pub struct DriveSyncStatus {
+    pub drive: String,
+    /// `connecting`, `syncing`, `done`, `unreachable`, `stopped` or `waiting`.
+    pub state: String,
+    /// The device's name or the server's host; null for a device without a
+    /// name, and while waiting.
+    pub other_side: Option<String>,
+    /// Connected now, so later changes arrive by themselves.
+    pub connected: bool,
+    pub received: u32,
+    /// How many items the other side said it would send.
+    pub expected: Option<u32>,
+    /// Unix ms of the last exchange that completed.
+    pub last_ok_ms: Option<i64>,
+    /// After a failure: it is tried again without anyone asking.
+    pub retrying: bool,
+}
+
+fn drive_sync_statuses() -> Vec<DriveSyncStatus> {
+    use atomic_lib::host::drive_sync::{snapshot, Kind, Known, State, Status};
+    use atomic_lib::sync::peer;
+    let Ok(default) = state::default_store() else {
+        return Vec::new();
+    };
+    let store = default.db.as_ref();
+    let peers = std::cell::OnceCell::new();
+    let known = |drive: &str, party: &atomic_lib::host::drive_sync::Party| match party.kind {
+        Kind::Server => Known {
+            linked: default.sync.follows(drive)
+                && default
+                    .sync
+                    .origin()
+                    .is_some_and(|o| ws_sync::canonical_origin(&o) == party.id),
+            name: Some(party.id.split("://").last().unwrap_or_default().to_string()),
+        },
+        Kind::Device => Known {
+            linked: peer::live_peer_ids_for_drive(store, drive).contains(&party.id),
+            name: peers
+                .get_or_init(|| peer::get_known_peers(store))
+                .iter()
+                .find(|p| peer::normalize_node_id(&p.node_id) == party.id)
+                .map(|p| p.name.clone())
+                .or_else(|| peer::live_peer_name(&party.id))
+                .filter(|name| !name.is_empty()),
+        },
+    };
+    let mut statuses = snapshot(known);
+    // The drive in use is not in a list yet on a device that just signed in.
+    if let Some(active) = store.get_active_drive() {
+        if !statuses
+            .iter()
+            .any(|s| super::sync::same_drive(&s.drive, &active))
+        {
+            statuses.push(Status::waiting(active));
+        }
+    }
+    statuses
+        .into_iter()
+        // It may have arrived since the last look at what is missing.
+        .filter(|s| s.state != State::Waiting || !store.has_resource_locally(&s.drive))
+        .map(|s| DriveSyncStatus {
+            drive: s.drive,
+            state: s.state.name().to_string(),
+            other_side: s.name,
+            connected: s.connected,
+            received: s.received,
+            expected: s.expected,
+            last_ok_ms: s.last_ok_ms,
+            retrying: s.retrying,
+        })
+        .collect()
 }
 
 #[frb(sync)]
@@ -154,6 +231,7 @@ pub fn background_activity() -> BackgroundActivity {
         by_kind: s.by_kind.into_iter().collect(),
         last_error: s.last_error,
         last_ok_ms: s.last_ok_ms,
+        drives: drive_sync_statuses(),
     }
 }
 

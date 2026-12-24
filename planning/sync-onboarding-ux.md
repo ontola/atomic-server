@@ -415,6 +415,13 @@ Flutter Sync screen (`flutter/lib/screens/sync_screen.dart`,
   `atomic_lib::host::store_stats`, counted on the async pool, cached 30 s in
   `AppSettingsBackend`) and `device_info()`. Free disk space and the Android
   model are not shown: no plugin for them is a dependency yet.
+- **How each drive syncs** (2026-12-24): the row of the drive in use and the
+  "Other drives" section say it in one line. Source: `atomic_lib::host::drive_sync`,
+  fed by the Iroh dial and accept side and the server catch-up, through the
+  bridge's `background_activity().drives`. "Can't reach" and "did not finish"
+  only follow a real attempt that failed with no success since it began, or a
+  side that said nothing for 130 s. Not fed yet: WebRTC peer links. The
+  data-browser twin has no such lines.
 - **Style tokens** (`SyncGap`, `SyncText`, `SyncTone`, `SyncCard`, `SyncSection`,
   `KeyValueRow`, `SyncRow`, `StatusChip`, `SyncActionButton`): 4/8/12/16/24
   spacing; 15 sp section header, 14 body, 13 caption, 12 chip, 20 title; cards

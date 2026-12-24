@@ -166,9 +166,9 @@ impl PeerSearchSchedule {
 }
 
 /// How many devices are dialled at the same time. A drive's record names up
-/// to six, uninstalled apps included, and those take the full timeout: with
+/// to ten, uninstalled apps included, and those take the full timeout: with
 /// room for the records of two drives they never keep a reachable one waiting.
-const DIALS_AT_ONCE: usize = 16;
+const DIALS_AT_ONCE: usize = 24;
 
 /// The outcome of one round, for a host that runs rounds itself.
 #[derive(Debug, Clone, PartialEq, Eq)]

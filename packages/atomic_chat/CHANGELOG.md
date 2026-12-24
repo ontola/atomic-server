@@ -1,5 +1,8 @@
 ## Unreleased
 
+* `BackgroundState.drives` holds the sync status of each drive.
+  `BackgroundState.otherWork` (null when there is nothing to say) replaces
+  `summary` and `caption`, and `directoryLookups` is gone.
 * Hooks for an app with its own tools and pages: `ChatScreen.actions` (title
   bar buttons), `attachActions` (rows of the attach sheet) and `toolLook` (what
   a step of the app's own tools says and which icon it has; what is stored

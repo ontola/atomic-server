@@ -341,6 +341,82 @@ msgstr "{n} uur geleden"
 msgid "{n}d ago"
 msgstr "{n} d geleden"
 
+#: ../lib/src/drive_sync_status.dart
+msgid "another device"
+msgstr "een ander apparaat"
+
+#: ../lib/src/drive_sync_status.dart
+msgid "trying again"
+msgstr "probeert opnieuw"
+
+#: ../lib/src/drive_sync_status.dart
+msgid "last synced {when}"
+msgstr "laatst gesynchroniseerd {when}"
+
+#: ../lib/src/drive_sync_status.dart
+msgid "Connecting to {name}"
+msgstr "Verbinden met {name}"
+
+#: ../lib/src/drive_sync_status.dart
+msgid "Syncing with {name}"
+msgstr "Synchroniseren met {name}"
+
+#: ../lib/src/drive_sync_status.dart
+msgid "{n} of {total} items received"
+msgstr "{n} van {total} items ontvangen"
+
+#: ../lib/src/drive_sync_status.dart
+msgid "1 item received"
+msgstr "1 item ontvangen"
+
+#: ../lib/src/drive_sync_status.dart
+msgid "{n} items received"
+msgstr "{n} items ontvangen"
+
+#: ../lib/src/drive_sync_status.dart
+msgid "Up to date"
+msgstr "Bijgewerkt"
+
+#: ../lib/src/drive_sync_status.dart
+msgid "Can't reach {name}"
+msgstr "Kan {name} niet bereiken"
+
+#: ../lib/src/drive_sync_status.dart
+msgid "Syncing with {name} did not finish"
+msgstr "Synchroniseren met {name} is niet afgerond"
+
+#: ../lib/src/drive_sync_status.dart
+msgid "Waiting for a device that has this drive"
+msgstr "Wacht op een apparaat dat deze drive heeft"
+
+#: ../lib/src/drive_sync_status.dart
+#: ../lib/src/this_device_card.dart
+#: ../lib/src/user_panel.dart
+msgid "Drive"
+msgstr "Drive"
+
+#: ../lib/src/drive_sync_status.dart
+msgid "Other drives"
+msgstr "Andere drives"
+
+#: ../lib/src/drive_sync_status.dart
+#: ../lib/src/user_panel.dart
+msgid "1 more drive not on this device yet"
+msgstr "1 andere drive staat nog niet op dit apparaat"
+
+#: ../lib/src/drive_sync_status.dart
+#: ../lib/src/user_panel.dart
+msgid "{n} more drives not on this device yet"
+msgstr "{n} andere drives staan nog niet op dit apparaat"
+
+#: ../lib/src/drive_sync_status.dart
+msgid "Waiting for a device that has these drives"
+msgstr "Wacht op een apparaat dat deze drives heeft"
+
+#: ../lib/src/drive_sync_status.dart
+msgid "{n} more drives up to date"
+msgstr "Nog {n} drives bijgewerkt"
+
 #: ../lib/src/hold_fan.dart
 msgid "More options"
 msgstr "Meer opties"
@@ -630,11 +706,6 @@ msgid "On disk"
 msgstr "Op schijf"
 
 #: ../lib/src/this_device_card.dart
-#: ../lib/src/user_panel.dart
-msgid "Drive"
-msgstr "Drive"
-
-#: ../lib/src/this_device_card.dart
 msgid "Storage of {name}"
 msgstr "Opslag van {name}"
 
@@ -855,16 +926,12 @@ msgid "Could not load drives"
 msgstr "Kon de drives niet laden"
 
 #: ../lib/src/user_panel.dart
+msgid "Looking for your devices"
+msgstr "Zoekt naar je apparaten"
+
+#: ../lib/src/user_panel.dart
 msgid "Invite someone"
 msgstr "Iemand uitnodigen"
-
-#: ../lib/src/user_panel.dart
-msgid "1 more drive not on this device yet"
-msgstr "1 andere drive staat nog niet op dit apparaat"
-
-#: ../lib/src/user_panel.dart
-msgid "{n} more drives not on this device yet"
-msgstr "{n} andere drives staan nog niet op dit apparaat"
 
 #: ../lib/src/user_panel.dart
 msgid "User"

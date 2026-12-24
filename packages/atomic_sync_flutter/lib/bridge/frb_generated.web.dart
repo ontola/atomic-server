@@ -145,6 +145,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   DriveSummary dco_decode_drive_summary(dynamic raw);
 
   @protected
+  DriveSyncStatus dco_decode_drive_sync_status(dynamic raw);
+
+  @protected
   ErrorKind dco_decode_error_kind(dynamic raw);
 
   @protected
@@ -170,6 +173,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   List<DriveSummary> dco_decode_list_drive_summary(dynamic raw);
+
+  @protected
+  List<DriveSyncStatus> dco_decode_list_drive_sync_status(dynamic raw);
 
   @protected
   List<KnownPeerInfo> dco_decode_list_known_peer_info(dynamic raw);
@@ -434,6 +440,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   DriveSummary sse_decode_drive_summary(SseDeserializer deserializer);
 
   @protected
+  DriveSyncStatus sse_decode_drive_sync_status(SseDeserializer deserializer);
+
+  @protected
   ErrorKind sse_decode_error_kind(SseDeserializer deserializer);
 
   @protected
@@ -460,6 +469,10 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   List<DriveSummary> sse_decode_list_drive_summary(
+      SseDeserializer deserializer);
+
+  @protected
+  List<DriveSyncStatus> sse_decode_list_drive_sync_status(
       SseDeserializer deserializer);
 
   @protected
@@ -739,6 +752,10 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   void sse_encode_drive_summary(DriveSummary self, SseSerializer serializer);
 
   @protected
+  void sse_encode_drive_sync_status(
+      DriveSyncStatus self, SseSerializer serializer);
+
+  @protected
   void sse_encode_error_kind(ErrorKind self, SseSerializer serializer);
 
   @protected
@@ -767,6 +784,10 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   void sse_encode_list_drive_summary(
       List<DriveSummary> self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_list_drive_sync_status(
+      List<DriveSyncStatus> self, SseSerializer serializer);
 
   @protected
   void sse_encode_list_known_peer_info(
