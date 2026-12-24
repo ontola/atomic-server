@@ -155,6 +155,7 @@ pub async fn start(store: Db) -> anyhow::Result<(NodeId, Router)> {
     // Offline discovery of the devices that hold a drive: listen to the tags
     // other devices advertise on the local network, and advertise ours.
     super::local_directory::listen(&endpoint);
+    super::traffic::spawn(endpoint.clone());
     super::local_directory::advertise_on(&endpoint, &super::local_directory::advertised_drives());
 
     // Wait for relay connection so discovery_n0 can find us
@@ -1246,6 +1247,7 @@ fn register_live_peer(
 
             match send.write_all(&msg).await {
                 Ok(_) => {
+                    super::traffic::frame(true, msg.get(4).copied().unwrap_or(0), msg.len());
                     tracing::trace!(
                         "[live] wrote {} bytes to {}",
                         msg.len(),
@@ -1360,6 +1362,7 @@ fn register_live_peer(
             if buf.is_empty() {
                 continue;
             }
+            super::traffic::frame(false, buf[0], buf.len() + 4);
 
             // Keepalive: nothing to do. Receiving it already did the job —
             // it reset the liveness timeout above.
@@ -1914,6 +1917,7 @@ pub async fn sync_drive_with_peer_using_outcome(
             );
         }
     };
+    super::traffic::dial();
     let connected =
         tokio::time::timeout(CONNECT_TIMEOUT, endpoint.connect(dial, ATOMIC_ALPN)).await;
     drop(attempt);
