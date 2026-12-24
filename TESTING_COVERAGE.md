@@ -916,6 +916,7 @@ Two things worth knowing about the runners:
 | Flow | Where |
 |---|---|
 | Two Iroh nodes reconcile (bulk + live) | `lib/src/sync/iroh_e2e.rs` (26 tests, real QUIC) |
+| Default, mixed and mobile Iroh 0.35 idle QUIC bytes and datagrams over loopback | `measure_idle_quic` in `lib/src/sync/iroh_e2e.rs` (manual, run with `--ignored --nocapture`) |
 | Stroke appended after sync propagates | `lib/src/sync/iroh_e2e.rs` |
 | Iroh initiator probes first: level drives end on `SYNC_OK` (`probe_hit`), a miss falls back to the full sparse `SYNC` and reconciles both ways; both ends reach live mode | `lib/src/sync/iroh_e2e.rs` (`e2e_probe_*`). Not covered: a responder without `sync-probe` / `sparse-sync` (no cheap way to hide a capability) |
 | A peer only receives what its agent may read | `iroh_e2e.rs`, `peer.rs` |
@@ -972,7 +973,7 @@ Both matter because `iroh_transport` holds the router and node identity in
 
 | Flow | Where |
 |---|---|
-| Drive reconciles across a real OS process boundary | `lib/tests/cross_process_sync.rs` |
+| Cross-process Iroh sync, background start after disconnect, resume and incoming live edits with both sides paused | `lib/tests/cross_process_sync.rs` |
 | Iroh NodeID survives an unclean kill (`abort()`, no flush) | `lib/tests/identity_durability.rs` |
 | Paired peer + its relay/direct addresses survive a kill | `lib/tests/identity_durability.rs` |
 | Two whole servers pair via `POST /iroh-sync` and reconcile | `server/tests/it/iroh_pairing.rs` |

@@ -97,9 +97,12 @@ pub(crate) fn search_again_now() {
 
 /// The app went to the background (`false`) or came back (`true`).
 pub(crate) fn set_foreground(foreground: bool) {
-    PEER_SEARCH.set_paused(!foreground);
     if foreground {
         atomic_lib::sync::dial_gate::reset_unreachable_peers();
+    }
+    atomic_lib::sync::peer::set_auto_connect_enabled(foreground);
+    PEER_SEARCH.set_paused(!foreground);
+    if foreground {
         search_again_now();
     }
 }

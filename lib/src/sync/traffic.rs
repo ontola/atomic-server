@@ -35,7 +35,9 @@ fn take_frames() -> String {
     let mut f = FRAMES.lock().unwrap_or_else(|e| e.into_inner());
     let s = f
         .iter()
-        .map(|((out, tag), (n, b))| format!("{}{:#04x}:{n}/{b}B", if *out { ">" } else { "<" }, tag))
+        .map(|((out, tag), (n, b))| {
+            format!("{}{:#04x}:{n}/{b}B", if *out { ">" } else { "<" }, tag)
+        })
         .collect::<Vec<_>>()
         .join(" ");
     f.clear();
@@ -74,8 +76,14 @@ pub fn spawn(endpoint: iroh::Endpoint) {
                 ("relay_home_change", ms.relay_home_change.get()),
                 ("nodes_contacted", ms.nodes_contacted.get()),
                 ("reports", nr.reports.get()),
-                ("stun_out", nr.stun_packets_sent_ipv4.get() + nr.stun_packets_sent_ipv6.get()),
-                ("stun_in", nr.stun_packets_recv_ipv4.get() + nr.stun_packets_recv_ipv6.get()),
+                (
+                    "stun_out",
+                    nr.stun_packets_sent_ipv4.get() + nr.stun_packets_sent_ipv6.get(),
+                ),
+                (
+                    "stun_in",
+                    nr.stun_packets_recv_ipv4.get() + nr.stun_packets_recv_ipv6.get(),
+                ),
             ];
             let mut parts = Vec::new();
             for (k, v) in now {
