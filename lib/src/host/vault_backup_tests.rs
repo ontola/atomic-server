@@ -498,13 +498,23 @@ async fn own_drives_are_the_ones_this_agent_made() {
     let device = Device::new().await;
     let (store, home) = (&device.store, device.drive.as_str());
     let me = store.get_default_agent().unwrap();
+    let me_subject = me.subject.to_string();
     let mine = store.create_drive("My project").await.unwrap();
     // Someone else's drive is here too, and listed.
     store.set_default_agent(Device::new().await.store.get_default_agent().unwrap());
     let theirs = store.create_drive("Theirs").await.unwrap();
     store.set_default_agent(me);
+    // An old drive of this agent on a server, by its web address.
+    let on_server = "https://example.com/old-drive";
+    let mut old = crate::Resource::new(on_server.into());
+    old.set_unsafe(urls::IS_A.into(), vec![urls::DRIVE].into());
+    old.set_unsafe(urls::WRITE.into(), vec![me_subject.as_str()].into());
+    store.add_resource(&old).await.unwrap();
     device
-        .set_home_list(urls::DRIVES, &[&mine, &theirs, "atomic:not-here"])
+        .set_home_list(
+            urls::DRIVES,
+            &[on_server, &mine, &theirs, "atomic:not-here"],
+        )
         .await;
 
     let found = own_drives(store).await.unwrap();

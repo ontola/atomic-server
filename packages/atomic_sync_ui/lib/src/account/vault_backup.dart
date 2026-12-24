@@ -644,8 +644,8 @@ class AtomicVaultClient {
         throw AtomicVaultException(
           AtomicVaultFailure.unreachable,
           recovery.statusCode == 429
-              ? 'The account was checked too often. It can be again within '
-                  'an hour'
+              ? 'atomic.place limits how often an account is checked. It '
+                  'allows it again within an hour'
               : 'The account could not be checked',
         );
       }

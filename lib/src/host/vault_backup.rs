@@ -80,8 +80,9 @@ pub struct OwnDrive {
 /// The drives of `store` that are its agent's own: the private drive, and the
 /// drives listed on it that this agent made (first in `write`). The web app's
 /// rule (`ownDrives` in `vaultAutoBackup.ts`). Only drives this store holds:
-/// one that is merely listed has nothing to back up. Whether a server hosts a
-/// drive is for the host to leave out.
+/// one that is merely listed has nothing to back up. A drive with a web address
+/// lives on that server, and Cloud Vault refuses it. Whether a server hosts any
+/// other drive is for the host to leave out.
 pub async fn own_drives(store: &Db) -> AtomicResult<Vec<OwnDrive>> {
     let agent = store.get_default_agent()?;
     let me = agent.subject.to_string();
@@ -93,7 +94,9 @@ pub async fn own_drives(store: &Db) -> AtomicResult<Vec<OwnDrive>> {
     found.push(home.clone());
     if let Ok(Value::ResourceArray(listed)) = home_resource.get(urls::DRIVES) {
         for subject in listed.iter().map(|s| s.to_string()) {
-            if found.iter().any(|f| same_drive(f, &subject)) {
+            if !Subject::from(subject.as_str()).is_did()
+                || found.iter().any(|f| same_drive(f, &subject))
+            {
                 continue;
             }
             let Ok(drive) = store.get_resource_shallow(&subject.as_str().into()) else {
