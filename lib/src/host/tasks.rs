@@ -252,13 +252,13 @@ async fn parent_task(store: &Db, resource: &Resource) -> Option<Resource> {
 /// Whether the tick on a subtask counts now: under a repeating parent only when
 /// it was made in the parent's current round (`subtaskIsDone`). A subtask that
 /// repeats itself follows its own schedule.
-fn tick_counts(resource: &Resource, parent: Option<&Resource>, clock: Clock) -> bool {
+fn tick_counts(resource: &Resource, parent: Option<&Resource>, agent: &str, clock: Clock) -> bool {
     let Some(parent) = parent.filter(|_| frequency(resource).is_none()) else {
         return true;
     };
     frequency(parent).is_none()
         || time(resource, COMPLETED_AT)
-            .is_some_and(|at| routines::ticked_this_round(parent, at, clock))
+            .is_some_and(|at| routines::ticked_this_round(parent, at, agent, clock))
 }
 
 /// The most subtasks a row of [`my_tasks`] carries.
@@ -290,7 +290,7 @@ async fn subtasks(
         let done = progress
             .as_ref()
             .map_or_else(|| is_done(&child, clock), |p| p.done())
-            && tick_counts(&child, Some(task), clock);
+            && tick_counts(&child, Some(task), agent, clock);
         // One without either stays where a new one goes.
         let key = child
             .get(urls::SORT_ORDER)
@@ -509,7 +509,7 @@ pub async fn my_tasks(store: &Db, agent: &str, clock: Clock) -> AtomicResult<Vec
         }
         let parent = parent_task(store, &resource).await;
         if is_closed(&resource, progress.as_ref(), clock)
-            && tick_counts(&resource, parent.as_ref(), clock)
+            && tick_counts(&resource, parent.as_ref(), agent, clock)
         {
             continue;
         }
@@ -673,7 +673,8 @@ pub async fn check_off(
             // this very tap or a later one.
             Some(_) => {
                 time(&resource, COMPLETED_AT).is_some_and(|last| last >= check.at)
-                    || (is_done(&resource, clock) && tick_counts(&resource, parent.as_ref(), clock))
+                    || (is_done(&resource, clock)
+                        && tick_counts(&resource, parent.as_ref(), &agent, clock))
             }
             None => is_done(&resource, clock),
         }
@@ -713,7 +714,8 @@ async fn write_done(
     // open now: this one needs its own time.
     if done && resource.get(COMPLETED_AT).is_ok() {
         let parent = parent_task(store, &resource).await;
-        if !tick_counts(&resource, parent.as_ref(), clock) {
+        let actor = store.get_default_agent()?.subject.to_string();
+        if !tick_counts(&resource, parent.as_ref(), &actor, clock) {
             resource.set_unsafe(COMPLETED_AT.into(), Value::Timestamp(check.at))?;
             changed = true;
         }
@@ -919,7 +921,7 @@ async fn timer_json(store: &Db, row: &Resource, clock: Clock) -> Option<Json> {
             let me = store.get_default_agent().ok()?.subject.to_string();
             let parent = parent_task(store, &r).await;
             let done = is_closed(&r, routines::progress(&r, &me, clock).as_ref(), clock)
-                && tick_counts(&r, parent.as_ref(), clock);
+                && tick_counts(&r, parent.as_ref(), &me, clock);
             (task_link(store, &r, &task).await.title, done)
         }
         None => (String::new(), false),
@@ -1557,6 +1559,7 @@ mod tests {
         let hour = |h: i64| day(2026, 12, 21) * DAY + h * 3_600_000;
         let (tue, wed, thu, fri) = (36, 60, 84, 108);
         let next_monday = 180;
+        const WEEK: i64 = 168;
         type Case<'a> = (&'a str, i64, bool, &'a [i64], &'a [i64], i64, i64, bool);
         let cases: &[Case] = &[
             // name, target, personal, checks, undone, tick, now, counts
@@ -1591,12 +1594,98 @@ mod tests {
             ),
             ("personal", 2, true, &[wed], &[], tue, thu, true),
         ];
-        for (name, target, personal, checks, undone, tick, now, counts) in cases {
-            let mut events = vec![plan("p", "weekly", *target, *personal, hour(-200))];
-            for h in *checks {
-                events.push(check(&format!("c{h}"), "p", &me(&d), hour(*h)));
+        type LastCase<'a> = (&'a str, &'a [i64], &'a [i64], &'a [i64], i64, i64, bool);
+        let after_last_cases: &[LastCase] = &[
+            // name, checks, skips, undone, tick, now, counts
+            ("never done", &[], &[], &[], -300, wed, true),
+            ("while done", &[wed], &[], &[], tue, next_monday, true),
+            ("after done", &[wed], &[], &[], thu, next_monday, true),
+            ("open again", &[wed], &[], &[], tue, 216, false),
+            ("after done, open again", &[wed], &[], &[], thu, 216, false),
+            ("new round", &[wed], &[], &[], 216, fri + WEEK, true),
+            (
+                "overdue",
+                &[wed],
+                &[],
+                &[],
+                thu + WEEK,
+                thu + 5 * WEEK,
+                true,
+            ),
+            (
+                "overdue, not ticked",
+                &[wed],
+                &[],
+                &[],
+                tue,
+                thu + 5 * WEEK,
+                false,
+            ),
+            ("done late", &[wed, 500], &[], &[], thu + WEEK, 501, true),
+            (
+                "done late, round before",
+                &[wed, 500],
+                &[],
+                &[],
+                thu,
+                501,
+                false,
+            ),
+            ("done early", &[wed, fri], &[], &[], thu, fri + 1, true),
+            (
+                "done early, round before",
+                &[wed, fri],
+                &[],
+                &[],
+                tue,
+                fri + 1,
+                false,
+            ),
+            ("checked twice", &[wed, wed + 1], &[], &[], tue, thu, true),
+            ("undone", &[wed], &[], &[wed], tue, thu, true),
+            (
+                "second undone",
+                &[wed, 280],
+                &[],
+                &[280],
+                thu + WEEK,
+                282,
+                true,
+            ),
+            (
+                "second undone, round before",
+                &[wed, 280],
+                &[],
+                &[280],
+                tue,
+                282,
+                false,
+            ),
+            ("skipped", &[], &[wed], &[], tue, thu, true),
+            ("skipped, open again", &[], &[wed], &[], tue, 216, false),
+            ("done after a skip", &[280], &[wed], &[], thu, 281, false),
+        ];
+        let calendar = cases.iter().map(|c| {
+            let (name, target, personal, checks, undone, tick, now, counts) = *c;
+            let plan = plan("p", "weekly", target, personal, hour(-200));
+            (plan, (name, checks, &[][..], undone, tick, now, counts))
+        });
+        let last = after_last_cases
+            .iter()
+            .map(|c| (after_last(false, hour(-200)), *c));
+        for (plan, (name, checks, skips, undone, tick, now, counts)) in calendar.chain(last) {
+            let id = plan["id"].as_str().unwrap().to_owned();
+            let mut events = vec![plan];
+            for h in checks {
+                events.push(check(&format!("c{h}"), &id, &me(&d), hour(*h)));
             }
-            for h in *undone {
+            for h in skips {
+                let mut skip = check(&format!("c{h}"), &id, &me(&d), hour(*h));
+                skip["kind"] = json!("skip");
+                skip["amount"] = json!(0);
+                events.push(skip);
+            }
+            for h in undone {
                 events.push(json!({
                     "kind": "undo", "id": format!("u{h}"), "agent": me(&d),
                     "at": hour(*h + 1), "entry": format!("c{h}"),
@@ -1604,9 +1693,22 @@ mod tests {
             }
             let (_, parent) = weekly(&d, &events).await;
             assert_eq!(
-                routines::ticked_this_round(&parent, hour(*tick), at(hour(*now))),
-                *counts,
+                routines::ticked_this_round(&parent, hour(tick), &me(&d), at(hour(now))),
+                counts,
                 "{name}"
+            );
+        }
+        // A personal interval has a round of its own for each person.
+        let events = [
+            after_last(true, hour(-200)),
+            check("mine", "last", &me(&d), hour(wed)),
+        ];
+        let (_, parent) = weekly(&d, &events).await;
+        for (agent, counts) in [(me(&d).as_str(), false), ("atomic:agent:other", true)] {
+            let now = at(hour(216));
+            assert_eq!(
+                routines::ticked_this_round(&parent, hour(tue), agent, now),
+                counts
             );
         }
     }

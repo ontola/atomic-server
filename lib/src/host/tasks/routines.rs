@@ -352,7 +352,11 @@ pub(super) fn check(
 /// (`tickedThisRound`); always, when the parent does not repeat. A round begins
 /// with the calendar period or after the latest check-in, whichever is later.
 /// While the parent is done, the round is the one that got it there.
-pub(super) fn ticked_this_round(parent: &Resource, at: i64, clock: Clock) -> bool {
+///
+/// An interval after the last time has no period: its round begins on the day
+/// the parent opened again, or after the previous time when it was done before
+/// that day.
+pub(super) fn ticked_this_round(parent: &Resource, at: i64, agent: &str, clock: Clock) -> bool {
     let (Some(repeat), Some((events, _))) = (frequency(parent), events(parent, clock)) else {
         return true;
     };
@@ -365,6 +369,36 @@ pub(super) fn ticked_this_round(parent: &Resource, at: i64, clock: Clock) -> boo
         .filter(|e| e["kind"] == "undo")
         .filter_map(|e| e["entry"].as_str())
         .collect();
+    if plan["from"] == "last" {
+        let person = canonicalize_scheme(agent);
+        let mut times: Vec<i64> = events
+            .iter()
+            .filter(|e| {
+                (e["kind"] == "check" || e["kind"] == "skip")
+                    && !e["id"].as_str().is_some_and(|id| removed.contains(id))
+                    && (plan["personal"] == false
+                        || e["agent"]
+                            .as_str()
+                            .is_some_and(|who| canonicalize_scheme(who) == person))
+            })
+            .filter_map(|e| Some(e["at"].as_f64()? as i64))
+            .collect();
+        times.sort_unstable();
+        let day = clock.local_day;
+        let Some(&last) = times.last() else {
+            return true;
+        };
+        let closed = day(clock.now) < due_after(repeat, day(last));
+        let previous = times.iter().rfind(|t| !closed || day(**t) < day(last));
+        return previous.is_none_or(|previous| {
+            let opened = due_after(repeat, day(*previous));
+            if closed && day(last) < opened {
+                at > *previous
+            } else {
+                day(at) >= opened
+            }
+        });
+    }
     // One person's own check-ins say nothing about a shared subtask.
     let mut checks: Vec<(i64, f64)> = events
         .iter()

@@ -163,6 +163,10 @@ project-management module.
     (`tickedThisRound`, `ticked_this_round`): from the start of the period or
     the last check-in that counts, whichever is later. While the task is done
     the previous boundary applies, so the ticks of that round stay visible.
+    Under `from: 'last'` a round starts on the day the task opened again, or
+    after the previous time when it was done before that day; a skip counts as
+    a time. A tick made while it was still closed belongs to the round before.
+    With a goal per person, each person's own times count.
     Nothing is written to reset, and ticking a stale one stamps it again.
     A subtask with a repeat of its own follows its own schedule.
   - A goal each person meets on their own offers none. Ones that were there

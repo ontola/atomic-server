@@ -21,6 +21,7 @@ import {
   taskIsDone,
   tickedThisRound,
   type RoutineEvent,
+  type RoutinePlan,
 } from './task-routines.js';
 
 const { repeat, status, routineLog } = taskSchema.properties;
@@ -612,6 +613,50 @@ describe('subtasks', () => {
 
   const [tue, wed, thu, fri] = [36, 60, 84, 108];
   const nextMonday = 180;
+  const week = 168;
+  const entry = (kind: 'check' | 'skip', h: number) => ({
+    kind,
+    id: `c${h}`,
+    plan: 'p',
+    agent: jo,
+    at: hour(h),
+    recordedAt: hour(h),
+    amount: kind === 'check' ? 1 : 0,
+  });
+
+  function counted(
+    goal: Partial<RoutinePlan>,
+    entries: RoutineEvent[],
+    undone: readonly number[],
+    tick: number,
+    at: number,
+    agent = jo,
+  ) {
+    const log: RoutineEvent[] = [
+      {
+        kind: 'plan',
+        id: 'p',
+        at: hour(-200),
+        rule: 'weekly',
+        ...defaultGoal,
+        ...goal,
+      },
+      ...entries,
+      ...undone.map(h => ({
+        kind: 'undo' as const,
+        id: `u${h}`,
+        agent: jo,
+        at: hour(h + 1),
+        entry: `c${h}`,
+      })),
+    ];
+    const day = key(hour(at));
+    const state = routineState('weekly', log, undefined, undefined);
+    const plan = state.plan!;
+    const progress = routineProgress(state.entries, plan, day, agent);
+
+    return tickedThisRound(hour(tick), { plan, ...progress }, day);
+  }
 
   // The same cases as `a_subtask_tick_counts_for_one_round_of_its_parent` in
   // lib/src/host/tasks.rs.
@@ -632,40 +677,51 @@ describe('subtasks', () => {
   ] as const)(
     'a tick counts for one round of its parent: %s',
     (_, target, personal, checks, undone, tick, at, counts) => {
-      const plan = {
-        kind: 'plan',
-        id: 'p',
-        at: hour(-200),
-        rule: 'weekly',
-        target,
-        unit: '',
-        personal,
-      } as const;
-      const log: RoutineEvent[] = [
-        plan,
-        ...checks.map(h => ({
-          kind: 'check' as const,
-          id: `c${h}`,
-          plan: 'p',
-          agent: jo,
-          at: hour(h),
-          recordedAt: hour(h),
-          amount: 1,
-        })),
-        ...undone.map(h => ({
-          kind: 'undo' as const,
-          id: `u${h}`,
-          agent: jo,
-          at: hour(h + 1),
-          entry: `c${h}`,
-        })),
-      ];
-      const day = key(hour(at));
-      const { entries } = routineState('weekly', log, undefined, undefined);
-      const { items } = routineProgress(entries, plan, day, jo);
-      expect(tickedThisRound(hour(tick), { plan, items }, day)).toBe(counts);
+      const entries = checks.map(h => entry('check', h));
+      expect(counted({ target, personal }, entries, undone, tick, at)).toBe(
+        counts,
+      );
     },
   );
+
+  it.each([
+    // name, checks, skips, undone, tick, now, counts
+    ['never done', [], [], [], -300, wed, true],
+    ['while done', [wed], [], [], tue, nextMonday, true],
+    ['after done', [wed], [], [], thu, nextMonday, true],
+    ['open again', [wed], [], [], tue, 216, false],
+    ['after done, open again', [wed], [], [], thu, 216, false],
+    ['new round', [wed], [], [], 216, fri + week, true],
+    ['overdue', [wed], [], [], thu + week, thu + 5 * week, true],
+    ['overdue, not ticked', [wed], [], [], tue, thu + 5 * week, false],
+    ['done late', [wed, 500], [], [], thu + week, 501, true],
+    ['done late, round before', [wed, 500], [], [], thu, 501, false],
+    ['done early', [wed, fri], [], [], thu, fri + 1, true],
+    ['done early, round before', [wed, fri], [], [], tue, fri + 1, false],
+    ['checked twice', [wed, wed + 1], [], [], tue, thu, true],
+    ['undone', [wed], [], [wed], tue, thu, true],
+    ['second undone', [wed, 280], [], [280], thu + week, 282, true],
+    ['second undone, round before', [wed, 280], [], [280], tue, 282, false],
+    ['skipped', [], [wed], [], tue, thu, true],
+    ['skipped, open again', [], [wed], [], tue, 216, false],
+    ['done after a skip', [280], [wed], [], thu, 281, false],
+  ] as const)(
+    'a tick counts for one round of an interval after the last time: %s',
+    (_, checks, skips, undone, tick, at, counts) => {
+      const entries = [
+        ...checks.map(h => entry('check', h)),
+        ...skips.map(h => entry('skip', h)),
+      ];
+      expect(counted({ from: 'last' }, entries, undone, tick, at)).toBe(counts);
+    },
+  );
+
+  it('a personal interval has a round of its own for each person', () => {
+    const goal = { from: 'last', personal: true } as const;
+    const checks = [entry('check', wed)];
+    expect(counted(goal, checks, [], tue, 216)).toBe(false);
+    expect(counted(goal, checks, [], tue, 216, lee)).toBe(true);
+  });
 
   it('needs a time under a repeating parent, and none under any other', async () => {
     const parent = row();
