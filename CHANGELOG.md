@@ -7,6 +7,8 @@ See [STATUS.md](server/STATUS.md) to learn more about which features will remain
 
 ## UNRELEASED
 
+- Rights, sync and live updates look up the drive of a resource through its parents, and use its `drive` property only when a parent is missing. An edit also brings a `drive` that is behind up to date.
+
 - App, plugin and upload endpoints answer 404 for a resource this server does not hold, and one refused redirect no longer makes the server skip that whole host for five minutes.
 
 - Links to a resource (`/app/show?subject=…`) now get a title, description and image in link previews when anyone may read the resource, and the page brings the resource along, so it shows without another request. A private resource looks the same as one that does not exist, and nothing is fetched from other servers. A resource of more than 256 KB is left out of the page.
