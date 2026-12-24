@@ -103,6 +103,7 @@ msgstr "Copier le message"
 
 #: ../../atomic_chat/lib/src/people_actions.dart
 #: ../lib/src/copyable_error.dart
+#: ../lib/src/remove_device_data.dart
 msgid "Copied"
 msgstr "Copié"
 
@@ -136,7 +137,9 @@ msgstr "Vos messages directs avec cette personne quittent vos listes, ce qu'elle
 
 #: ../../atomic_chat/lib/src/people_actions.dart
 #: ../../atomic_chat/lib/src/send_to_team_dialog.dart
+#: ../lib/src/account/delete_account_dialog.dart
 #: ../lib/src/account/link_dialog.dart
+#: ../lib/src/remove_device_data.dart
 #: ../lib/src/server_settings_section.dart
 #: ../lib/src/user_panel.dart
 msgid "Cancel"
@@ -253,6 +256,7 @@ msgstr "Rapport copié dans le presse-papiers."
 
 #: ../../atomic_chat/lib/src/send_to_team_dialog.dart
 #: ../../atomic_sync_flutter/lib/src/settings_backend.dart
+#: ../lib/src/account/delete_account_dialog.dart
 #: ../lib/src/user_panel.dart
 msgid "Close"
 msgstr "Fermer"
@@ -371,6 +375,98 @@ msgstr ""
 
 #: ../../atomic_sync_flutter/lib/src/settings_backend.dart
 msgid "Add device"
+msgstr ""
+
+#: ../lib/src/account/delete_account_dialog.dart
+msgid "This account is already being deleted. You do not have to do anything."
+msgstr ""
+
+#: ../lib/src/account/delete_account_dialog.dart
+msgid "Your sign-in has expired. Link your account again on the User page, then try again."
+msgstr ""
+
+#: ../lib/src/account/delete_account_dialog.dart
+msgid "This app cannot delete this account. Sign in at {provider} in your browser and choose Delete account there."
+msgstr ""
+
+#: ../lib/src/account/delete_account_dialog.dart
+msgid "This is not the address of your account."
+msgstr ""
+
+#: ../lib/src/account/delete_account_dialog.dart
+msgid "Could not reach {provider}. Check your connection and try again."
+msgstr ""
+
+#: ../lib/src/account/delete_account_dialog.dart
+msgid "The email could not be sent. Try again later."
+msgstr ""
+
+#: ../lib/src/account/delete_account_dialog.dart
+msgid "Check your email"
+msgstr ""
+
+#: ../lib/src/account/delete_account_dialog.dart
+msgid "Delete account"
+msgstr ""
+
+#: ../lib/src/account/delete_account_dialog.dart
+msgid "We sent a link to {address}. It works for one hour. Open it and confirm there. Until then nothing is deleted."
+msgstr ""
+
+#: ../lib/src/account/delete_account_dialog.dart
+msgid "This is deleted"
+msgstr ""
+
+#: ../lib/src/account/delete_account_dialog.dart
+msgid "Your account, linked devices, passkeys, recovery backup and unused AI credits"
+msgstr ""
+
+#: ../lib/src/account/delete_account_dialog.dart
+msgid "Your drives on Cloud Server, also the ones you share: the others lose them too"
+msgstr ""
+
+#: ../lib/src/account/delete_account_dialog.dart
+msgid "Your Cloud Vault backups"
+msgstr ""
+
+#: ../lib/src/account/delete_account_dialog.dart
+msgid "Your web addresses; someone else can take them"
+msgstr ""
+
+#: ../lib/src/account/delete_account_dialog.dart
+msgid "Paid subscriptions stop."
+msgstr ""
+
+#: ../lib/src/account/delete_account_dialog.dart
+msgid "This stays"
+msgstr ""
+
+#: ../lib/src/account/delete_account_dialog.dart
+msgid "Messages and comments you wrote in other people's drives"
+msgstr ""
+
+#: ../lib/src/account/delete_account_dialog.dart
+msgid "Data on your own devices"
+msgstr ""
+
+#: ../lib/src/account/delete_account_dialog.dart
+msgid "Type {address} to get an email with a link to confirm."
+msgstr ""
+
+#: ../lib/src/account/delete_account_dialog.dart
+msgid "Your email"
+msgstr ""
+
+#: ../lib/src/account/delete_account_dialog.dart
+msgid "Remove this device's data"
+msgstr ""
+
+#: ../lib/src/account/delete_account_dialog.dart
+msgid "Sending…"
+msgstr "Envoi…"
+
+#: ../lib/src/account/delete_account_dialog.dart
+msgid "Send confirmation email"
 msgstr ""
 
 #: ../lib/src/account/link_dialog.dart
@@ -559,6 +655,52 @@ msgstr ""
 #: ../lib/src/peer_details_sheet.dart
 msgid "Just now"
 msgstr ""
+
+#: ../lib/src/remove_device_data.dart
+#: ../lib/src/user_panel.dart
+msgid "Could not copy the secret key"
+msgstr ""
+
+#: ../lib/src/remove_device_data.dart
+msgid "Not everything could be removed. Try again."
+msgstr ""
+
+#: ../lib/src/remove_device_data.dart
+msgid "Remove everything now?"
+msgstr ""
+
+#: ../lib/src/remove_device_data.dart
+msgid "Remove this device's data?"
+msgstr ""
+
+#: ../lib/src/remove_device_data.dart
+msgid "This cannot be undone."
+msgstr "Cette action est irréversible."
+
+#: ../lib/src/remove_device_data.dart
+msgid "This removes your identity, its secret key and all drives, messages and settings from this device. What is on a server, in Cloud Vault or on your other devices stays there."
+msgstr ""
+
+#: ../lib/src/remove_device_data.dart
+msgid "Without a backup, another device or a saved secret key, your data is gone for good. Nobody can bring it back. If you also delete your account, its backups go too."
+msgstr ""
+
+#: ../lib/src/remove_device_data.dart
+#: ../lib/src/user_panel.dart
+msgid "Copy secret key"
+msgstr ""
+
+#: ../lib/src/remove_device_data.dart
+msgid "Removing…"
+msgstr ""
+
+#: ../lib/src/remove_device_data.dart
+msgid "Remove everything"
+msgstr ""
+
+#: ../lib/src/remove_device_data.dart
+msgid "Continue"
+msgstr "Continuer"
 
 #: ../lib/src/server_settings_section.dart
 msgid "Could not connect: {why}"
@@ -818,10 +960,6 @@ msgid "Could not switch drive"
 msgstr ""
 
 #: ../lib/src/user_panel.dart
-msgid "Could not copy the secret key"
-msgstr ""
-
-#: ../lib/src/user_panel.dart
 msgid "Could not show the secret key"
 msgstr ""
 
@@ -898,10 +1036,6 @@ msgid "Edit your name"
 msgstr ""
 
 #: ../lib/src/user_panel.dart
-msgid "Copy secret key"
-msgstr ""
-
-#: ../lib/src/user_panel.dart
 msgid "Sign in to another account"
 msgstr ""
 
@@ -948,6 +1082,9 @@ msgstr ""
 #: ../lib/src/user_panel.dart
 msgid "User"
 msgstr "Utilisateur"
+
+#~ msgid "Delete your account?"
+#~ msgstr ""
 
 #~ msgid "Todo"
 #~ msgstr ""

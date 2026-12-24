@@ -37,6 +37,47 @@ void main() {
             fixture['key']),
         throwsStateError);
   });
+  group('requestAccountDeletion', () {
+    AtomicAccountClient client(MockClient http) =>
+        AtomicAccountClient('https://provider.example', client: http)
+          ..restoreSession(jsonEncode(
+              {'origin': 'https://provider.example/', 'cookie': 'c1'}));
+
+    test('sends the address with the session cookie', () async {
+      http.Request? sent;
+      await client(MockClient((r) async {
+        sent = r;
+        return http.Response('', 202);
+      })).requestAccountDeletion(' me@example.com ');
+      expect(sent!.method, 'DELETE');
+      expect(sent!.url.path, '/api/account');
+      expect(jsonDecode(sent!.body), {'confirm_email': 'me@example.com'});
+      expect(sent!.headers['Cookie'], 'session_token=c1');
+      expect(sent!.headers['Origin'], 'https://provider.example');
+    });
+
+    test('names each refusal', () async {
+      for (final (status, failure) in [
+        (400, AtomicAccountDeletionFailure.wrongAddress),
+        (401, AtomicAccountDeletionFailure.signedOut),
+        (403, AtomicAccountDeletionFailure.browserOnly),
+        (409, AtomicAccountDeletionFailure.inProgress),
+        (502, AtomicAccountDeletionFailure.server),
+      ]) {
+        await expectLater(
+            client(MockClient((_) async => http.Response('nope', status)))
+                .requestAccountDeletion('me@example.com'),
+            throwsA(isA<AtomicAccountDeletionError>()
+                .having((e) => e.failure, '$status', failure)));
+      }
+      await expectLater(
+          client(MockClient((_) async => throw const SocketException('off')))
+              .requestAccountDeletion('me@example.com'),
+          throwsA(isA<AtomicAccountDeletionError>().having((e) => e.failure,
+              'failure', AtomicAccountDeletionFailure.offline)));
+    });
+  });
+
   test('link, recover and discover without exposing tokens to other origins',
       () async {
     final calls = <String>[];

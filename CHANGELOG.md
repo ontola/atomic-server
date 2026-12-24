@@ -8,6 +8,7 @@ See [STATUS.md](server/STATUS.md) to learn more about which features will remain
 ## UNRELEASED
 
 - In the native app you can report a message and block who wrote it: press and hold a message in a direct message, group chat or chat room, or use the flag in the header of a direct message. A report goes to the Atomic team only when you press Send, and shows exactly what is sent. A blocked person's direct messages and notifications disappear and what they write is hidden, on all your devices. The list is on the User page, under **Blocked people**; only you can read it.
+- You can delete your atomic.place account from the native app: **Delete account** on the User page says what goes and what stays, and mails you a link to confirm. **Remove this device's data**, on the same page, wipes the identity and data on this device, also when you have no account.
 - The assistant in the native app names the companies your messages go to before you turn it on, and asks this for your own OpenRouter key too.
 - On iOS, **Buy credits** and **Manage in the portal** are gone, because of Apple's rules on digital purchases.
 

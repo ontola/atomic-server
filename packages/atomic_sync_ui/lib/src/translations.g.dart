@@ -117,6 +117,41 @@ const Map<String, Map<String, String>> kTranslations = {
     'Copy code': 'Code kopiëren',
     'Code from another device': 'Code van een ander apparaat',
     'Add device': 'Apparaat toevoegen',
+    'This account is already being deleted. You do not have to do anything.':
+        'Dit account wordt al verwijderd. Je hoeft niets te doen.',
+    'Your sign-in has expired. Link your account again on the User page, then try again.':
+        'Je bent niet meer ingelogd. Koppel je account opnieuw op de gebruikerspagina en probeer het dan opnieuw.',
+    'This app cannot delete this account. Sign in at {provider} in your browser and choose Delete account there.':
+        'Deze app kan dit account niet verwijderen. Log in op {provider} in je browser en kies daar Delete account.',
+    'This is not the address of your account.':
+        'Dit is niet het adres van je account.',
+    'Could not reach {provider}. Check your connection and try again.':
+        'Kon {provider} niet bereiken. Controleer je verbinding en probeer het opnieuw.',
+    'The email could not be sent. Try again later.':
+        'De e-mail kon niet worden verzonden. Probeer het later opnieuw.',
+    'Check your email': 'Bekijk je e-mail',
+    'Delete account': 'Account verwijderen',
+    'We sent a link to {address}. It works for one hour. Open it and confirm there. Until then nothing is deleted.':
+        'We hebben een link gestuurd naar {address}. Die werkt een uur. Open de link en bevestig daar. Tot dan wordt er niets verwijderd.',
+    'This is deleted': 'Dit wordt verwijderd',
+    'Your account, linked devices, passkeys, recovery backup and unused AI credits':
+        'Je account, gekoppelde apparaten, passkeys, herstelback-up en ongebruikte AI-credits',
+    'Your drives on Cloud Server, also the ones you share: the others lose them too':
+        'Je drives op Cloud Server, ook de gedeelde: de anderen raken ze ook kwijt',
+    'Your Cloud Vault backups': 'Je Cloud Vault-back-ups',
+    'Your web addresses; someone else can take them':
+        'Je webadressen; iemand anders kan ze dan nemen',
+    'Paid subscriptions stop.': 'Betaalde abonnementen stoppen.',
+    'This stays': 'Dit blijft',
+    'Messages and comments you wrote in other people\'s drives':
+        'Berichten en reacties die je in drives van anderen schreef',
+    'Data on your own devices': 'Gegevens op je eigen apparaten',
+    'Type {address} to get an email with a link to confirm.':
+        'Typ {address} om een e-mail te krijgen met een link om te bevestigen.',
+    'Your email': 'Je e-mailadres',
+    'Remove this device\'s data': 'Gegevens van dit apparaat verwijderen',
+    'Sending…': 'Verzenden…',
+    'Send confirmation email': 'Bevestigingsmail verzenden',
     'That code expired. Start again.': 'Deze code is verlopen. Begin opnieuw.',
     'This is not a whole secret key. Copy it again and paste it here.':
         'Dit is geen hele geheime sleutel. Kopieer hem opnieuw en plak hem hier.',
@@ -165,6 +200,20 @@ const Map<String, Map<String, String>> kTranslations = {
     'Sync now': 'Nu synchroniseren',
     'Forget this device': 'Dit apparaat vergeten',
     'Just now': 'Zojuist',
+    'Could not copy the secret key': 'Kon de geheime sleutel niet kopiëren',
+    'Not everything could be removed. Try again.':
+        'Niet alles kon worden verwijderd. Probeer het opnieuw.',
+    'Remove everything now?': 'Nu alles verwijderen?',
+    'Remove this device\'s data?': 'Gegevens van dit apparaat verwijderen?',
+    'This cannot be undone.': 'Dit kan niet ongedaan worden gemaakt.',
+    'This removes your identity, its secret key and all drives, messages and settings from this device. What is on a server, in Cloud Vault or on your other devices stays there.':
+        'Dit verwijdert je identiteit, de geheime sleutel ervan en alle drives, berichten en instellingen van dit apparaat. Wat op een server, in Cloud Vault of op je andere apparaten staat, blijft daar.',
+    'Without a backup, another device or a saved secret key, your data is gone for good. Nobody can bring it back. If you also delete your account, its backups go too.':
+        'Zonder back-up, ander apparaat of bewaarde geheime sleutel ben je je gegevens voorgoed kwijt. Niemand kan ze terughalen. Verwijder je ook je account, dan verdwijnen de back-ups daarvan ook.',
+    'Copy secret key': 'Geheime sleutel kopiëren',
+    'Removing…': 'Verwijderen…',
+    'Remove everything': 'Alles verwijderen',
+    'Continue': 'Doorgaan',
     'Could not connect: {why}': 'Kon geen verbinding maken: {why}',
     'Already up to date': 'Al bijgewerkt',
     'Synced 1 resource to {server}': '1 item gesynchroniseerd naar {server}',
@@ -232,7 +281,6 @@ const Map<String, Map<String, String>> kTranslations = {
     'Name': 'Naam',
     'Could not create the drive': 'Kon de drive niet maken',
     'Could not switch drive': 'Kon niet wisselen van drive',
-    'Could not copy the secret key': 'Kon de geheime sleutel niet kopiëren',
     'Could not show the secret key': 'Kon de geheime sleutel niet tonen',
     'Sign out?': 'Uitloggen?',
     'Your data stays on this device, but you\'ll need your secret key to sign back in.':
@@ -255,7 +303,6 @@ const Map<String, Map<String, String>> kTranslations = {
     'Agent ID': 'Account-ID',
     'Edit profile': 'Profiel bewerken',
     'Edit your name': 'Je naam bewerken',
-    'Copy secret key': 'Geheime sleutel kopiëren',
     'Sign in to another account': 'Inloggen met een ander account',
     'Show secret key': 'Geheime sleutel tonen',
     'Hide secret key': 'Geheime sleutel verbergen',
@@ -356,6 +403,7 @@ const Map<String, Map<String, String>> kTranslations = {
     'Invitation accepted.': 'Einladung angenommen.',
     'Add a device': 'Gerät hinzufügen',
     'Copy code': 'Code kopieren',
+    'Sending…': 'Wird gesendet …',
     'Sign in': 'Anmelden',
     'Finish signing in with your browser. It checks that you are not a bot, then emails {email} a link. Approve this code there:':
         'Schließe die Anmeldung in deinem Browser ab. Dort wird geprüft, dass du kein Bot bist, danach erhält {email} einen Link. Genehmige dort diesen Code:',
@@ -368,6 +416,8 @@ const Map<String, Map<String, String>> kTranslations = {
     'Drives': 'Laufwerke',
     'Syncing…': 'Wird synchronisiert …',
     'Sync now': 'Jetzt synchronisieren',
+    'This cannot be undone.': 'Dies kann nicht rückgängig gemacht werden.',
+    'Continue': 'Weiter',
     'Devices': 'Geräte',
     'Search again': 'Erneut suchen',
     'Paired': 'Gekoppelt',
@@ -477,6 +527,7 @@ const Map<String, Map<String, String>> kTranslations = {
     'Invitation accepted.': 'Invitation acceptée.',
     'Add a device': 'Ajouter un appareil',
     'Copy code': 'Copier le code',
+    'Sending…': 'Envoi…',
     'Sign in': 'Se connecter',
     'Finish signing in with your browser. It checks that you are not a bot, then emails {email} a link. Approve this code there:':
         'Terminez la connexion dans votre navigateur. Il vérifie que vous n’êtes pas un robot, puis {email} reçoit un lien. Approuvez-y ce code :',
@@ -489,6 +540,8 @@ const Map<String, Map<String, String>> kTranslations = {
     'Drives': 'Lecteurs',
     'Syncing…': 'Synchronisation…',
     'Sync now': 'Synchroniser maintenant',
+    'This cannot be undone.': 'Cette action est irréversible.',
+    'Continue': 'Continuer',
     'Devices': 'Appareils',
     'Search again': 'Rechercher à nouveau',
     'Paired': 'Associé',
@@ -598,6 +651,7 @@ const Map<String, Map<String, String>> kTranslations = {
     'Invitation accepted.': 'Invitación aceptada.',
     'Add a device': 'Añadir un dispositivo',
     'Copy code': 'Copiar código',
+    'Sending…': 'Enviando…',
     'Sign in': 'Iniciar sesión',
     'Finish signing in with your browser. It checks that you are not a bot, then emails {email} a link. Approve this code there:':
         'Termina de iniciar sesión en tu navegador. Allí se comprueba que no eres un bot y después {email} recibe un enlace. Aprueba allí este código:',
@@ -610,6 +664,8 @@ const Map<String, Map<String, String>> kTranslations = {
     'Drives': 'Unidades',
     'Syncing…': 'Sincronizando…',
     'Sync now': 'Sincronizar ahora',
+    'This cannot be undone.': 'Esto no se puede deshacer.',
+    'Continue': 'Continuar',
     'Devices': 'Dispositivos',
     'Search again': 'Buscar de nuevo',
     'Paired': 'Vinculado',
@@ -719,6 +775,7 @@ const Map<String, Map<String, String>> kTranslations = {
     'Invitation accepted.': 'Undangan diterima.',
     'Add a device': 'Tambahkan perangkat',
     'Copy code': 'Salin kode',
+    'Sending…': 'Mengirim…',
     'Sign in': 'Masuk',
     'Finish signing in with your browser. It checks that you are not a bot, then emails {email} a link. Approve this code there:':
         'Selesaikan proses masuk di browser Anda. Di sana diperiksa bahwa Anda bukan bot, lalu {email} menerima tautan. Setujui kode ini di sana:',
@@ -731,6 +788,8 @@ const Map<String, Map<String, String>> kTranslations = {
     'Drives': 'Drive',
     'Syncing…': 'Menyinkronkan…',
     'Sync now': 'Sinkronkan sekarang',
+    'This cannot be undone.': 'Ini tidak dapat diurungkan.',
+    'Continue': 'Lanjutkan',
     'Devices': 'Perangkat',
     'Search again': 'Cari lagi',
     'Paired': 'Dipasangkan',

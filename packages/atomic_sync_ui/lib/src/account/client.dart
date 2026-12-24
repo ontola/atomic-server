@@ -673,6 +673,34 @@ class AtomicAccountClient {
   Future<List<Map<String, dynamic>>> enrollments() =>
       _list('sync-enrollments', 'enrollments');
 
+  /// Asks the portal to mail [address], the account's own address, a link that
+  /// confirms deleting the account. Nothing is deleted until the person
+  /// confirms on the page behind it. Throws [AtomicAccountDeletionError].
+  ///
+  /// The portal takes this from a [sessionCookie] only: it refuses the bearer
+  /// token of a linked device (403).
+  Future<void> requestAccountDeletion(String address) async {
+    if (!linked) {
+      throw const AtomicAccountDeletionError(AtomicAccountDeletionFailure.signedOut);
+    }
+    final http.Response response;
+    try {
+      response = await _request('DELETE', 'account',
+          body: {'confirm_email': address.trim()});
+    } catch (_) {
+      throw const AtomicAccountDeletionError(AtomicAccountDeletionFailure.offline);
+    }
+    final status = response.statusCode;
+    if (status >= 200 && status < 300) return;
+    throw AtomicAccountDeletionError(switch (status) {
+      400 => AtomicAccountDeletionFailure.wrongAddress,
+      401 => AtomicAccountDeletionFailure.signedOut,
+      403 => AtomicAccountDeletionFailure.browserOnly,
+      409 => AtomicAccountDeletionFailure.inProgress,
+      _ => AtomicAccountDeletionFailure.server,
+    });
+  }
+
   /// Pure authenticated decryption, compatible with the browser's WebCrypto
   /// envelope-v2. AES-GCM stores the 16-byte tag after the ciphertext.
   static Future<String> openAssistedEnvelope(Map<String, dynamic> envelope,
@@ -712,6 +740,29 @@ class AtomicVoiceError implements Exception {
 
   @override
   String toString() => 'AtomicVoiceError($failure)';
+}
+
+/// Why the mail that confirms deleting an account was not sent.
+enum AtomicAccountDeletionFailure {
+  /// A deletion was confirmed before and is still running.
+  inProgress,
+
+  /// The portal no longer takes the session.
+  signedOut,
+
+  /// The portal does not take this from this app's kind of session.
+  browserOnly,
+  wrongAddress,
+  offline,
+  server,
+}
+
+class AtomicAccountDeletionError implements Exception {
+  const AtomicAccountDeletionError(this.failure);
+  final AtomicAccountDeletionFailure failure;
+
+  @override
+  String toString() => 'AtomicAccountDeletionError($failure)';
 }
 
 enum AtomicLinkProgress { pending, approved, expired }

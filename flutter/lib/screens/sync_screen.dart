@@ -28,6 +28,7 @@ import 'package:atomic_chat/atomic_chat.dart'
 import '../assistant/atomic_assistant_api.dart';
 import '../atomic/account_store.dart';
 import '../atomic/background_sync.dart';
+import '../atomic/device_data.dart';
 import '../atomic/settings_backend.dart';
 import 'ai_settings_screen.dart';
 import 'edit_profile_screen.dart';
@@ -155,8 +156,24 @@ class SyncScreen extends StatefulWidget {
   @visibleForTesting
   final Widget Function(VoidCallback onLoggedIn)? signInPage;
 
+  /// Called once this device's identity and data are gone; the app then has
+  /// nothing left to show.
+  final VoidCallback? onDeviceDataRemoved;
+
+  /// Removes them; [DeviceData.remove] by default.
+  @visibleForTesting
+  final Future<void> Function()? removeDeviceData;
+
+  /// Asks for the mail that confirms deleting the account;
+  /// [AccountStore.requestDeletion] by default.
+  @visibleForTesting
+  final Future<void> Function(String address)? requestDeletion;
+
   const SyncScreen({
     super.key,
+    this.onDeviceDataRemoved,
+    this.removeDeviceData,
+    this.requestDeletion,
     this.onSignedInAsOther,
     this.signInPage,
     this.backend,
@@ -224,6 +241,25 @@ class _SyncScreenState extends State<SyncScreen> {
             ),
       ));
     }
+  }
+
+  Future<void> _removeDeviceData() async {
+    final removed = await shared.showRemoveDeviceDataDialog(
+      context,
+      exportSecret: _backend.exportSecret,
+      remove: widget.removeDeviceData ?? DeviceData.remove,
+    );
+    if (removed) widget.onDeviceDataRemoved?.call();
+  }
+
+  Future<void> _deleteAccount(AccountSummary account) async {
+    final alsoDevice = await shared.showDeleteAccountDialog(
+      context,
+      address: account.address,
+      provider: account.portal.host,
+      request: widget.requestDeletion ?? AccountStore.requestDeletion,
+    );
+    if (alsoDevice && mounted) await _removeDeviceData();
   }
 
   /// The web app's settings page, like the storage page: in the detail pane
@@ -332,6 +368,7 @@ class _SyncScreenState extends State<SyncScreen> {
                     loadModels: widget.loadModels,
                     portalCookie: widget.portalCookie,
                     portalPage: widget.portalPage,
+                    deleteAccount: _deleteAccount,
                   ),
                   shared.SyncSection(title: 'Privacy', children: [
                     shared.SyncRow(
@@ -343,6 +380,16 @@ class _SyncScreenState extends State<SyncScreen> {
                               builder: (_) => const BlockedPeopleScreen(
                                   api: AtomicAssistantApi()))),
                     ),
+                    // Also for the identity the app made by itself, without
+                    // an account.
+                    if (info.agent != null)
+                      shared.SyncRow(
+                        key: const Key('remove-device-data'),
+                        icon: Icons.phonelink_erase,
+                        destructive: true,
+                        title: shared.tOf(context)("Remove this device's data"),
+                        onTap: _removeDeviceData,
+                      ),
                   ]),
                 ]),
                 thisDeviceBuilder: (context, info) => shared.ThisDeviceCard(
@@ -407,8 +454,10 @@ class _AccountSection extends StatefulWidget {
   final Future<List<shared.AtomicAiModel>?> Function()? loadModels;
   final Future<String?> Function(Uri portal)? portalCookie;
   final Widget Function(ResourceWebView page)? portalPage;
+  final void Function(AccountSummary account) deleteAccount;
 
   const _AccountSection({
+    required this.deleteAccount,
     required this.backend,
     required this.info,
     this.loadAccount,
@@ -642,6 +691,14 @@ class _AccountSectionState extends State<_AccountSection> {
         iconColor: c.textSecondary,
         title: 'Unlink this device',
         onTap: _unlink,
+      ),
+      // On every platform: on iOS there is no link to the portal.
+      shared.SyncRow(
+        key: const Key('delete-account'),
+        icon: Icons.delete_outline,
+        destructive: true,
+        title: shared.tOf(context)('Delete account'),
+        onTap: () => widget.deleteAccount(account),
       ),
     ]);
   }

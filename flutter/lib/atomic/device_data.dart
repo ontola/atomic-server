@@ -1,0 +1,115 @@
+import 'dart:io';
+
+import 'package:flutter/foundation.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+import 'package:webview_flutter/webview_flutter.dart';
+
+import 'account_store.dart';
+import 'atomic_client.dart';
+import 'background_sync.dart';
+import 'own_ai.dart';
+import 'peer_sync_host.dart';
+import 'session.dart';
+
+/// Removing everything the app keeps on this device: the identity and the ones
+/// before it, the account session, the store and the settings.
+///
+/// The native store cannot be closed in a running process, so this is two
+/// steps: [remove] takes the secrets, settings and files, and
+/// [finishRemoval], at the next start, what was written after that (and all of
+/// it when the app stopped halfway).
+class DeviceData {
+  static const _pending = 'atomic_device_data_removal';
+
+  /// Throws when a secret could not be removed; then nothing else is touched
+  /// and the person can try again.
+  static Future<void> remove({
+    @visibleForTesting Future<void> Function()? stop,
+    @visibleForTesting Future<void> Function()? clearWebViews,
+    @visibleForTesting String? path,
+  }) async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setBool(_pending, true);
+    try {
+      await _removeSecrets();
+    } catch (_) {
+      await prefs.remove(_pending);
+      rethrow;
+    }
+    await _bestEffort('stopping sync', stop ?? _stop);
+    await _bestEffort('clearing the web views', clearWebViews ?? _webViews);
+    await _clearSettings(prefs);
+    final dir = path ?? AtomicClient.dbPath;
+    // An open file can be removed, except on Windows; the next start does it.
+    if (dir != null) {
+      await _bestEffort('removing the store', () => _removeFiles(dir));
+    }
+  }
+
+  /// Before the store in [path] is opened. False when a removal is pending
+  /// but this process still has the old store open: the app must be closed.
+  static Future<bool> finishRemoval(String path,
+      {@visibleForTesting Future<bool> Function()? storeIsOpen}) async {
+    final prefs = await SharedPreferences.getInstance();
+    if (prefs.getBool(_pending) != true) return true;
+    if (await (storeIsOpen ?? AtomicClient.storeIsOpen)()) return false;
+    await _removeSecrets();
+    await _clearSettings(prefs);
+    await _removeFiles(path);
+    await prefs.remove(_pending);
+    return true;
+  }
+
+  static Future<void> _removeSecrets() async {
+    await AtomicSession.removeSecrets();
+    // These also forget what they hold in memory.
+    await AtomicSession.clear();
+    await AccountStore.clear();
+    await OwnAi.setApiKey(null);
+  }
+
+  static Future<void> _clearSettings(SharedPreferences prefs) async {
+    for (final key in prefs.getKeys()) {
+      if (key != _pending) await prefs.remove(key);
+    }
+  }
+
+  static Future<void> _stop() async {
+    if (BackgroundSync.supported) await BackgroundSync().cancel();
+    await PeerSyncHost.instance.stop();
+    await AtomicClient.closeWsSync();
+    await AtomicClient.clearAgent();
+  }
+
+  static Future<void> _webViews() async {
+    // There is no web view on Linux and Windows.
+    if (WebViewPlatform.instance == null) return;
+    await WebViewCookieManager().clearCookies();
+    final view = WebViewController();
+    await view.clearLocalStorage();
+    await view.clearCache();
+  }
+
+  /// Only what the store writes, by name: the directory can hold other files.
+  static Future<void> _removeFiles(String path) async {
+    final dir = Directory(path);
+    if (!await dir.exists()) return;
+    await for (final entity in dir.list(followLinks: false)) {
+      final name = entity.uri.pathSegments.where((s) => s.isNotEmpty).last;
+      if (name.startsWith('atomic.redb') ||
+          const {'recents.json', 'uploads', 'compaction-check', 'sled'}
+              .contains(name)) {
+        await entity.delete(recursive: true);
+      }
+    }
+  }
+
+  static Future<void> _bestEffort(
+      String what, Future<void> Function() run) async {
+    try {
+      await run().timeout(const Duration(seconds: 10));
+    } catch (e) {
+      debugPrint('Removing device data: $what failed: $e');
+    }
+  }
+}

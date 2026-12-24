@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 import 'package:atomic_sync_ui/atomic_sync_ui.dart' as shared;
 import 'package:atomic_sync_flutter/atomic_sync_flutter.dart'
     show SecureAccountSessionStore;
@@ -233,6 +235,55 @@ class AccountStore {
       }
     } catch (_) {
       return null;
+    }
+  }
+
+  /// Asks the portal to mail [address] the link that confirms deleting the
+  /// linked account. Throws [shared.AtomicAccountDeletionError].
+  ///
+  /// The portal refuses this from a device link's bearer token. This device
+  /// then signs in with its own agent, as [portalCookie] does for the portal's
+  /// pages, and only goes on when that is the same account.
+  static Future<void> requestDeletion(String address,
+      {http.Client? client,
+      @visibleForTesting Future<String?> Function(Uri portal)? cookie}) async {
+    const signedOut = shared.AtomicAccountDeletionError(
+        shared.AtomicAccountDeletionFailure.signedOut);
+    const browserOnly = shared.AtomicAccountDeletionError(
+        shared.AtomicAccountDeletionFailure.browserOnly);
+    final saved = await read();
+    if (saved == null) throw signedOut;
+    final origin = shared.AtomicAccountClient.sessionOrigin(saved);
+    final account =
+        shared.AtomicAccountClient(origin.toString(), client: client)
+          ..restoreSession(saved);
+    try {
+      if (account.sessionCookie == null) {
+        final Object? mine;
+        try {
+          final me = await account.account();
+          mine = me['email'];
+        } on StateError catch (e) {
+          throw e.message == expiredMessage
+              ? signedOut
+              : const shared.AtomicAccountDeletionError(
+                  shared.AtomicAccountDeletionFailure.offline);
+        }
+        final own = await (cookie ?? portalCookie)(origin);
+        if (own == null) throw browserOnly;
+        account.restoreSession(
+            jsonEncode({'origin': origin.toString(), 'cookie': own}));
+        Object? agents;
+        try {
+          agents = (await account.account())['email'];
+        } catch (_) {
+          throw browserOnly;
+        }
+        if (mine == null || agents != mine) throw browserOnly;
+      }
+      await account.requestAccountDeletion(address);
+    } finally {
+      account.close();
     }
   }
 

@@ -97,6 +97,20 @@ class AtomicClient {
   /// Make every write so far durable (the app is going to the background).
   static Future<void> flushDb() => ffi.flushDb();
 
+  /// Whether this process has the store open: Android can run `main` again in
+  /// a process that is still alive.
+  static Future<bool> storeIsOpen() async {
+    try {
+      await ffi.flushDb();
+      return true;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  /// Stop signing as the agent, in this process.
+  static Future<void> clearAgent() => ffi.clearAgent();
+
   // ── 2. Agent ─────────────────────────────────────────────────────────────
 
   /// Create an agent + personal drive. Pure local.
