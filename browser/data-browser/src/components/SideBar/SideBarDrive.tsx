@@ -38,6 +38,7 @@ import { QuickCreateRow } from '../NewInstanceButton';
 import { ResourceGlyph } from '../ResourceGlyph';
 import { UiHint } from '../UiHint';
 import { useIsPrivateDrive } from '../../hooks/useIsPrivateDrive';
+import { useStaysTrue } from '../../hooks/useStaysTrue';
 import { useSharedPartName } from '../../hooks/useSharedPartName';
 import { useHiddenDriveSubjects } from '../../hooks/useVisibleDriveChildren';
 import { paths } from '../../routes/paths';
@@ -80,7 +81,15 @@ export function SideBarDrive({ onItemClick }: SideBarDriveProps): JSX.Element {
   const driveHierarchy = useMemo(() => [drive], [drive]);
   const navigate = useNavigateWithTransition();
   // Read through the status so the label follows sync turning on or off.
-  const { status: syncStatus, syncing } = useDriveActivity(drive);
+  const {
+    status: syncStatus,
+    syncing,
+    unreachable,
+    fetching,
+    filling,
+  } = useDriveActivity(drive);
+  // More items are on their way. Not for a sync that is over in a moment.
+  const showFilling = useStaysTrue(filling, 1_000);
   const unhosted =
     !!syncStatus.drive && store.isUnhostedDrive(syncStatus.drive);
   // A saved pairing alone does not confirm a second copy.
@@ -177,9 +186,15 @@ export function SideBarDrive({ onItemClick }: SideBarDriveProps): JSX.Element {
                     : 'This drive is private, sign in to view it'
                   : error.message}
               </SideBarErr>
+            ) : fetching ? (
+              <DriveLoading
+                syncing={syncing}
+                unreachable={unreachable && !childrenLoading}
+              />
             ) : childrenLoading ? (
               <SideBarLoader />
             ) : null}
+            {subResources.length > 0 && showFilling && <DriveLoading syncing />}
             {showMore && <SideBarMoreRow onClick={showMore} />}
             {agentCanWrite && !error && !pending && (
               <NewResourceRow gap='0' center>

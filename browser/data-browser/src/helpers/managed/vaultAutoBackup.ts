@@ -888,6 +888,11 @@ export async function restoreFromVault(
   store: Store,
   driveSubject: string,
   deps: VaultAutoBackupDeps = defaultDeps,
+  /**
+   * How much of the backup is downloaded, 0 to 1. Called again with the same
+   * number while its files come in, so a caller can tell slow from stuck.
+   */
+  onProgress?: (fraction: number) => void,
 ): Promise<VaultRestoreOutcome> {
   const agent = store.getAgent();
   const agentSubject = agent?.subject;
@@ -995,13 +1000,22 @@ export async function restoreFromVault(
       agentSecret: await agentVaultProof(agent, keys.proofMessage),
     });
     await assertCurrentSession();
+    let downloaded = 0;
     const outcome = await deps.restoreDrive({
       db,
       driveSubject,
       drivePseudonym: enrollment.drive_pseudonym,
       driveKey,
       keyEpoch,
-      beforeImport: assertCurrentSession,
+      onProgress: (done, total) => {
+        downloaded = total === 0 ? 1 : done / total;
+        onProgress?.(downloaded);
+      },
+      beforeImport: () => {
+        onProgress?.(downloaded);
+
+        return assertCurrentSession();
+      },
     });
     await assertCurrentSession();
 

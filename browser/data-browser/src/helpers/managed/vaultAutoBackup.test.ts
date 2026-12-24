@@ -1130,6 +1130,30 @@ describe('restoreFromVault', () => {
     );
   });
 
+  it('reports the download, and again while the files come in', async () => {
+    const store = await signedInStore();
+    const progress = vi.fn();
+    const deps = fakeDeps({
+      restoreDrive: vi.fn(async args => {
+        args.onProgress?.(1, 2);
+        args.onProgress?.(2, 2);
+        await args.beforeImport?.();
+
+        return {
+          packsRead: 1,
+          objectsSkipped: 0,
+          objectsUnreadable: 0,
+          resourcesRestored: 2,
+          tombstonesApplied: 0,
+        };
+      }),
+    });
+
+    await restoreFromVault(store, DRIVE, deps, progress);
+
+    expect(progress.mock.calls).toEqual([[0.5], [1], [1]]);
+  });
+
   it('merges what a restore imported into the copies the tab holds', async () => {
     const store = await signedInStore();
     const merge = vi
