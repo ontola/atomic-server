@@ -8,11 +8,7 @@ import {
   readInviteGrant,
 } from '../helpers/inviteAccess';
 import { useSettings } from '../helpers/AppSettings';
-import {
-  bookmarkDrive,
-  inviteHostDrive,
-  stampedDrive,
-} from '../helpers/inviteHostDrive';
+import { bookmarkDrive, knownInviteDrive } from '../helpers/inviteHostDrive';
 import { constructOpenURL } from '../helpers/navigation';
 import { isDev } from '../config';
 import { inviteNodeCandidates, pickInviteNode } from '../helpers/inviteNode';
@@ -126,13 +122,7 @@ function OpenIfAlreadyShared({
 
       // The invite's drive becomes the active one and is saved, as accepting
       // would make it: also for an invite to a folder (#3162).
-      const hostDrive = await (
-        browserInvite
-          ? store
-              .getResource(grant.target)
-              .then(target => (target.error ? undefined : stampedDrive(target)))
-          : inviteHostDrive(store, grant.target)
-      ).catch(() => undefined);
+      const hostDrive = await knownInviteDrive(store, grant.target);
       if (!active) return;
 
       if (hostDrive) {

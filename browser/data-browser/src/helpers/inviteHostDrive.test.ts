@@ -1,6 +1,10 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { Store } from '@tomic/react';
-import { bookmarkDrive, inviteHostDrive } from './inviteHostDrive';
+import {
+  bookmarkDrive,
+  inviteHostDrive,
+  knownInviteDrive,
+} from './inviteHostDrive';
 
 vi.mock('@tomic/react', () => ({
   core: { properties: { parent: 'parent' } },
@@ -34,6 +38,7 @@ function storeWith(...fakes: Fake[]) {
   return {
     resources,
     fetchResourceFromServer: vi.fn().mockResolvedValue(undefined),
+    getResource: vi.fn(async (subject: string) => resources.get(subject)),
   } as unknown as Store;
 }
 
@@ -115,5 +120,36 @@ describe('saving the drive of an invite already accepted', () => {
     await bookmarkDrive(store, 'did:ad:home');
 
     expect(home.push).not.toHaveBeenCalled();
+  });
+});
+
+describe('the drive of an invite the agent already has access to', () => {
+  it('comes from the copy the store holds, without a second server read', async () => {
+    const store = storeWith({
+      subject: 'did:ad:folder',
+      props: { [DRIVE_PROP]: 'did:ad:drive' },
+    });
+
+    await expect(knownInviteDrive(store, 'did:ad:folder')).resolves.toBe(
+      'did:ad:drive',
+    );
+    expect(store.fetchResourceFromServer).not.toHaveBeenCalled();
+  });
+
+  it('is the drive itself for an invite to a drive', async () => {
+    const store = storeWith({ subject: 'did:ad:drive', classes: ['Drive'] });
+
+    await expect(knownInviteDrive(store, 'did:ad:drive')).resolves.toBe(
+      'did:ad:drive',
+    );
+  });
+
+  it('is unknown when reading the target fails', async () => {
+    const store = storeWith();
+    vi.mocked(store.getResource).mockRejectedValueOnce(new Error('offline'));
+
+    await expect(knownInviteDrive(store, 'did:ad:folder')).resolves.toBe(
+      undefined,
+    );
   });
 });

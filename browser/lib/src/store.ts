@@ -7778,7 +7778,12 @@ export class Store {
     // The current drive is an account context, not a server preference. Clear
     // it before reauthenticating, so the next identity never subscribes or
     // reconciles the previous identity's private workspace.
-    if (this.agent?.subject !== agent?.subject) this.resetDriveSyncs();
+    if (this.agent?.subject !== agent?.subject) {
+      this.resetDriveSyncs();
+      // Each account has its own local database: revalidate once per session
+      // for the next account too.
+      this._revalidated.clear();
+    }
 
     if (this.agent && this.agent.subject !== agent?.subject) {
       this.stopTaskWork();

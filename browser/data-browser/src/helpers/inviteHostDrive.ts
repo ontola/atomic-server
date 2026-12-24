@@ -50,6 +50,25 @@ export async function inviteHostDrive(
 }
 
 /**
+ * The drive of an invite the agent already has access to, read through the
+ * store. The access check has just read the target, so this reuses that copy
+ * instead of asking the server again; a failed second read dropped the drive
+ * although a good copy was present.
+ */
+export async function knownInviteDrive(
+  store: Store,
+  target: string,
+): Promise<string | undefined> {
+  try {
+    const resource = await store.getResource(target);
+
+    return resource.error ? undefined : stampedDrive(resource);
+  } catch {
+    return undefined;
+  }
+}
+
+/**
  * Save `drive` on the signed-in agent's private drive, the list behind the
  * drive switcher and Settings → drives. For someone who opens an invite they
  * already accepted, e.g. on another device: accepting saves it, this path
