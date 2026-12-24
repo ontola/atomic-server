@@ -3251,6 +3251,7 @@ msgstr "Überspringen, ich bewahre es selbst auf"
 msgid "Could not restore your account."
 msgstr "Dein Konto konnte nicht wiederhergestellt werden."
 
+#: ../data-browser/src/components/Vault/VaultPanel.tsx
 #: ../data-browser/src/views/getting-started/ConnectDeviceStep.tsx
 msgid "Restoring…"
 msgstr "Wird wiederhergestellt …"
@@ -5762,7 +5763,6 @@ msgid "Could not prepare file. Select it again to retry."
 msgstr "Datei konnte nicht vorbereitet werden. Wähle sie erneut aus."
 
 #: ../data-browser/src/actions/resourceActions.tsx
-#: ../data-browser/src/components/Vault/VaultPanel.tsx
 #: ../data-browser/src/components/Vault/VaultRestoreDialog.tsx
 #: ../data-browser/src/components/WindowControls.tsx
 #: ../table/src/QuickAddBar.tsx
@@ -10387,10 +10387,6 @@ msgstr "Nichts freizugeben."
 msgid "Could not free storage."
 msgstr "Speicher konnte nicht freigegeben werden."
 
-#: ../data-browser/src/components/Vault/VaultPanel.tsx
-msgid "Manage storage"
-msgstr "Speicher verwalten"
-
 #: ../data-browser/src/components/Vault/VaultStorage.tsx
 msgid "Storage in Cloud Vault"
 msgstr "Speicher in Cloud Vault"
@@ -10540,9 +10536,7 @@ msgstr "Mit einem Konto kostenlos"
 msgid "Turning on…"
 msgstr "Wird aktiviert …"
 
-#. 0: Math.round(restoreProgress * 100)
 #. 0: Math.round(vault.restoreProgress * 100)
-#: ../data-browser/src/components/Vault/VaultPanel.tsx
 #: ../data-browser/src/views/getting-started/ConnectDeviceStep.tsx
 msgid "Restoring… {0}%"
 msgstr "Wird wiederhergestellt … {0}%"
@@ -11625,20 +11619,8 @@ msgid "The backup will keep only its newest snapshot, and about {0} will be free
 msgstr "Die Sicherung behält nur ihren neuesten Snapshot. Etwa {0} werden freigegeben."
 
 #: ../data-browser/src/components/Vault/VaultPanel.tsx
-msgid "Backup saved to this device."
-msgstr "Sicherung auf diesem Gerät gespeichert."
-
-#: ../data-browser/src/components/Vault/VaultPanel.tsx
 msgid "Nothing is backed up yet."
 msgstr "Noch nichts gesichert."
-
-#: ../data-browser/src/components/Vault/VaultPanel.tsx
-msgid "Download backup"
-msgstr "Sicherung herunterladen"
-
-#: ../data-browser/src/components/Vault/VaultPanel.tsx
-msgid "Restore from file"
-msgstr "Aus Datei wiederherstellen"
 
 #: ../data-browser/src/components/Vault/VaultPanel.tsx
 msgid "Backup file"
@@ -15124,10 +15106,6 @@ msgstr "Tabellenvorgabe"
 msgid "Default due date"
 msgstr "Standardfälligkeit"
 
-#: ../data-browser/src/components/Vault/VaultPanel.tsx
-msgid "Merge latest backup"
-msgstr "Neuestes Backup zusammenführen"
-
 #: ../data-browser/src/views/DriveUnavailable.tsx
 msgid "Retrying automatically every 10 seconds."
 msgstr "Automatischer erneuter Versuch alle 10 Sekunden."
@@ -17436,10 +17414,6 @@ msgstr "Ein anderes Konto hat Vault aktiviert. Warten auf die erste Sicherung."
 msgid "Turn off Cloud Vault and permanently delete all cloud backups of this drive? You will lose access to these backups immediately. This cannot be undone."
 msgstr "Cloud Vault deaktivieren und alle Cloud-Sicherungen dieses Laufwerks dauerhaft löschen? Du verlierst sofort den Zugriff auf diese Sicherungen. Dies lässt sich nicht rückgängig machen."
 
-#: ../data-browser/src/components/Vault/VaultPanel.tsx
-msgid "Turn off and delete backups"
-msgstr "Deaktivieren und Sicherungen löschen"
-
 #: ../data-browser/src/components/SideBar/SideBarDrive.tsx
 msgid "No confirmed backup"
 msgstr "Keine bestätigte Sicherung"
@@ -18207,10 +18181,6 @@ msgstr "Apps und Schlüssel"
 msgid "Can add"
 msgstr "Darf hinzufügen"
 
-#: ../data-browser/src/views/Canvas/history-helpers.ts
-msgid "QuotaExceededError"
-msgstr "QuotaExceededError"
-
 #. 0: ' '
 #: ../data-browser/src/components/CreateKeyDialog.tsx
 msgid "The name could not be saved. Your list calls this key{0} <0/>."
@@ -18326,3 +18296,63 @@ msgstr "Blockierung von {0} aufheben"
 #: ../data-browser/src/views/ChatRoom/commentPeople.tsx
 msgid "Block {0}"
 msgstr "{0} blockieren"
+
+#: ../data-browser/src/components/Vault/VaultPanel.tsx
+msgid "The backup file is saved."
+msgstr "Die Sicherungsdatei ist gespeichert."
+
+#: ../data-browser/src/components/Vault/VaultPanel.tsx
+msgid "Get changes from the backup"
+msgstr "Änderungen aus der Sicherung holen"
+
+#: ../data-browser/src/components/Vault/VaultPanel.tsx
+msgid "Adds what your other devices backed up and this device does not have yet. Nothing here is removed."
+msgstr "Fügt hinzu, was deine anderen Geräte gesichert haben und auf diesem Gerät noch fehlt. Hier wird nichts entfernt."
+
+#: ../data-browser/src/components/Vault/VaultPanel.tsx
+msgid "Restore an earlier version…"
+msgstr "Frühere Version wiederherstellen…"
+
+#: ../data-browser/src/components/Vault/VaultPanel.tsx
+msgid "Puts this drive back to how it was at an earlier moment."
+msgstr "Setzt dieses Laufwerk auf den Stand eines früheren Zeitpunkts zurück."
+
+#: ../data-browser/src/components/Vault/VaultPanel.tsx
+msgid "Save backup as a file…"
+msgstr "Sicherung als Datei speichern…"
+
+#: ../data-browser/src/components/Vault/VaultPanel.tsx
+msgid "Saves one encrypted file on this device, as an extra copy. Only you can open it."
+msgstr "Speichert eine verschlüsselte Datei auf diesem Gerät, als zusätzliche Kopie. Nur du kannst sie öffnen."
+
+#: ../data-browser/src/components/Vault/VaultPanel.tsx
+msgid "Restore from a backup file…"
+msgstr "Aus einer Sicherungsdatei wiederherstellen…"
+
+#: ../data-browser/src/components/Vault/VaultPanel.tsx
+msgid "Brings back what is in a backup file you saved earlier."
+msgstr "Holt zurück, was in einer zuvor gespeicherten Sicherungsdatei enthalten ist."
+
+#: ../data-browser/src/components/Vault/VaultPanel.tsx
+msgid "Manage storage…"
+msgstr "Speicher verwalten…"
+
+#: ../data-browser/src/components/Vault/VaultPanel.tsx
+msgid "Shows what uses space in the backup, and frees it."
+msgstr "Zeigt, was in der Sicherung Speicherplatz belegt, und gibt ihn frei."
+
+#: ../data-browser/src/components/Vault/VaultPanel.tsx
+msgid "Turn off and delete backups…"
+msgstr "Deaktivieren und Sicherungen löschen…"
+
+#: ../data-browser/src/components/Vault/VaultPanel.tsx
+msgid "Saving the backup file…"
+msgstr "Sicherungsdatei wird gespeichert…"
+
+#: ../data-browser/src/components/Vault/VaultPanel.tsx
+msgid "Getting changes…"
+msgstr "Änderungen werden geholt…"
+
+#: ../data-browser/src/components/Vault/VaultPanel.tsx
+msgid "More options"
+msgstr "Weitere Optionen"

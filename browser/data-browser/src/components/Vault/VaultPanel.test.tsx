@@ -10,6 +10,7 @@ import {
 import { ThemeProvider } from 'styled-components';
 import { afterEach, expect, it, vi } from 'vitest';
 import type { UseVaultBackup } from '../../helpers/managed/useVaultBackup';
+import { DropdownContainer } from '@tomic/ui/components/Dropdown/DropdownContainer';
 import { VaultPanel } from './VaultPanel';
 import { buildTheme } from '../../styling';
 
@@ -50,11 +51,64 @@ const show = (
 ) =>
   render(
     <ThemeProvider theme={theme}>
-      <VaultPanel vault={vault} included={included} />
+      <DropdownContainer>
+        <VaultPanel vault={vault} included={included} />
+      </DropdownContainer>
     </ThemeProvider>,
   );
 
+/** Everything but "Back up now" sits in the menu. */
+const choose = (id: string, label?: string) => {
+  fireEvent.click(screen.getByTestId('vault-more-options'));
+  const item = screen.getByTestId(`menu-item-${id}`);
+  if (label) expect(item.textContent).toBe(label);
+  fireEvent.click(item);
+};
+
 afterEach(cleanup);
+
+it('keeps only the backup itself in view and the rest in one menu', () => {
+  show(1000, false);
+
+  expect(screen.getAllByRole('button').map(b => b.textContent?.trim())).toEqual(
+    ['Back up now', 'More options'],
+  );
+  fireEvent.click(screen.getByTestId('vault-more-options'));
+  expect(
+    screen.getAllByRole('menuitem', { hidden: true }).map(i => i.textContent),
+  ).toEqual([
+    'Restore an earlier version…',
+    'Save backup as a file…',
+    'Restore from a backup file…',
+    'Manage storage…',
+    'Turn off and delete backups…',
+  ]);
+});
+
+it('does not call saving a file a restore', async () => {
+  let finish: (v: 'saved') => void = () => undefined;
+  const vault = {
+    ...vaultWith(1000),
+    restoreProgress: 0.4,
+    downloadBackup: vi.fn(
+      () =>
+        new Promise<'saved'>(resolve => {
+          finish = resolve;
+        }),
+    ),
+  };
+  show(1000, false, vault);
+
+  expect(screen.getByTestId('vault-restore-progress').textContent).toBe(
+    'Restoring… 40%',
+  );
+  choose('vault-download');
+  expect(screen.getByTestId('vault-restore-progress').textContent).toBe(
+    'Saving the backup file… 40%',
+  );
+  finish('saved');
+  await waitFor(() => expect(screen.getByTestId('vault-notice')).toBeTruthy());
+});
 
 it('shows no bar or quota when included in Cloud Server', () => {
   show(545 * 1024 ** 2, true);
@@ -89,7 +143,7 @@ it('downloads the backup and says so', async () => {
   const vault = vaultWith(1000);
   show(1000, false, vault);
 
-  fireEvent.click(screen.getByTestId('vault-download'));
+  choose('vault-download');
 
   await waitFor(() =>
     expect(screen.getByTestId('vault-notice').textContent).toContain('saved'),
@@ -102,7 +156,9 @@ it('restores from a picked file and clears the input', async () => {
   const onRestored = vi.fn();
   render(
     <ThemeProvider theme={theme}>
-      <VaultPanel vault={vault} onRestored={onRestored} />
+      <DropdownContainer>
+        <VaultPanel vault={vault} onRestored={onRestored} />
+      </DropdownContainer>
     </ThemeProvider>,
   );
   const input = screen.getByTestId('vault-file-input') as HTMLInputElement;
@@ -139,11 +195,13 @@ it('does not reload over a restore that left files behind', async () => {
   const onRestored = vi.fn();
   render(
     <ThemeProvider theme={theme}>
-      <VaultPanel vault={vault} onRestored={onRestored} />
+      <DropdownContainer>
+        <VaultPanel vault={vault} onRestored={onRestored} />
+      </DropdownContainer>
     </ThemeProvider>,
   );
 
-  fireEvent.click(screen.getByTestId('vault-restore'));
+  choose('vault-restore');
 
   await waitFor(() =>
     expect(screen.getByTestId('vault-notice').textContent).toContain(
@@ -166,11 +224,13 @@ it('reloads after a restore that brought everything back', async () => {
   const onRestored = vi.fn();
   render(
     <ThemeProvider theme={theme}>
-      <VaultPanel vault={vault} onRestored={onRestored} />
+      <DropdownContainer>
+        <VaultPanel vault={vault} onRestored={onRestored} />
+      </DropdownContainer>
     </ThemeProvider>,
   );
 
-  fireEvent.click(screen.getByTestId('vault-restore'));
+  choose('vault-restore');
 
   await waitFor(() => expect(onRestored).toHaveBeenCalled());
 });
@@ -236,12 +296,12 @@ it('merges the current backup on a native node without requesting a rollback sna
   try {
     render(
       <ThemeProvider theme={theme}>
-        <VaultPanel vault={vault} mergeOnly />
+        <DropdownContainer>
+          <VaultPanel vault={vault} mergeOnly />
+        </DropdownContainer>
       </ThemeProvider>,
     );
-    fireEvent.click(
-      screen.getByRole('button', { name: 'Merge latest backup' }),
-    );
+    choose('vault-restore', 'Get changes from the backup');
     await waitFor(() => expect(vault.restore).toHaveBeenCalledWith(undefined));
     expect(network).not.toHaveBeenCalled();
   } finally {
@@ -255,7 +315,7 @@ it.each([true, false])(
     const confirm = vi.spyOn(window, 'confirm').mockReturnValue(confirmed);
     const vault = vaultWith(1000);
     show(1000, false, vault);
-    fireEvent.click(screen.getByTestId('vault-disable'));
+    choose('vault-disable');
     expect(confirm).toHaveBeenCalledWith(
       expect.stringContaining('permanently delete'),
     );
