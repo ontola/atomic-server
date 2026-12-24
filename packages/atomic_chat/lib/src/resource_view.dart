@@ -21,6 +21,7 @@ import 'meeting_lead.dart';
 import 'models.dart';
 import 'native_views.dart';
 import 'page_swipe.dart';
+import 'people_actions.dart';
 import 'presence_facepile.dart';
 import 'resource_chrome.dart';
 import 'warm_resource_web_view.dart';
@@ -965,6 +966,10 @@ class _ResourceViewState extends State<ResourceView>
       await _answerAskAssistant(id, request['args']);
       return;
     }
+    if (_peopleMethods.contains(method)) {
+      await _answerPeople(id, method, request['args']);
+      return;
+    }
     if (method == 'joinCall') {
       await _answerJoinCall(id, request['args']);
       return;
@@ -1189,6 +1194,53 @@ class _ResourceViewState extends State<ResourceView>
           '${jsonEncode(jsonEncode(handled))})');
     } catch (e) {
       debugPrint('[embed] reply to askAssistant not delivered: $e');
+    }
+  }
+
+  static const _peopleMethods = {
+    'blockedPeople',
+    'blockPerson',
+    'unblockPerson',
+    'reportComment',
+  };
+
+  /// Who the person blocked, and the actions in the menu of someone else's
+  /// comment, with the app's own dialogs: `blockedPeople()` answers their
+  /// agents, `blockPerson(agent, name)` and `unblockPerson(agent)` whether it
+  /// was done, `reportComment(agent, name, where, id, text)` true once the
+  /// report dialog is open.
+  Future<void> _answerPeople(int id, String method, Object? args) async {
+    String arg(int i) =>
+        args is List && args.length > i && args[i] is String ? args[i] : '';
+    final api = widget.api;
+    final person =
+        ReportedPerson(subject: arg(0), name: arg(1), where: arg(2));
+    String reply;
+    try {
+      Object answer = false;
+      if (method == 'blockedPeople') {
+        answer = await blockedAgents(api);
+      } else if (mounted && person.subject.isNotEmpty) {
+        switch (method) {
+          case 'blockPerson':
+            answer = await confirmAndBlock(context, api: api, person: person);
+          case 'unblockPerson':
+            await api.unblockPerson(person.subject);
+            answer = true;
+          case 'reportComment':
+            unawaited(showContentReport(context,
+                api: api, person: person, message: (id: arg(3), text: arg(4))));
+            answer = true;
+        }
+      }
+      reply = 'true,${jsonEncode(jsonEncode(answer))}';
+    } catch (e) {
+      reply = 'false,${jsonEncode('$e')}';
+    }
+    try {
+      await _page?.runJavaScript('window.__atomicReply($id,$reply)');
+    } catch (e) {
+      debugPrint('[embed] reply to $method not delivered: $e');
     }
   }
 

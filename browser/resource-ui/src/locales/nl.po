@@ -6313,8 +6313,7 @@ msgstr "{0} intrekken"
 msgid "Store"
 msgstr "Opslaan"
 
-#: ../data-browser/src/chunks/PluginRuns/PluginSchedule.tsx
-#: ../data-browser/src/chunks/PluginRuns/PluginSecrets.tsx
+#: ../data-browser/src/chunks/PluginRuns/pluginRequest.ts
 #: ../data-browser/src/components/Cloud/SyncProviderAccount.tsx
 msgid "Not signed in"
 msgstr "Niet ingelogd"
@@ -8250,6 +8249,7 @@ msgid "{0} more through {1} <0/>"
 msgstr "Nog {0} via {1} <0/>"
 
 #: ../data-browser/src/components/Share/PeopleWithAccess.tsx
+#: ../data-browser/src/views/ChatRoom/ChatRoomView.tsx
 msgid "Show"
 msgstr "Tonen"
 
@@ -17845,3 +17845,33 @@ msgstr "Herstel controleren"
 msgid "Could not prepare your personal drive."
 msgstr "Kan je persoonlijke schijf niet klaarzetten."
 
+#: ../data-browser/src/components/SideBar/FeedbackButton.tsx
+#: ../data-browser/src/views/ChatRoom/commentPeople.tsx
+msgid "Report comment"
+msgstr "Opmerking melden"
+
+#: ../data-browser/src/components/SideBar/FeedbackButton.tsx
+msgid "Tell us what is wrong with this comment. The text below and your optional email go to the Atomic team through Sentry, with technical details about your setup (app version, server address and status)."
+msgstr "Vertel ons wat er mis is met deze opmerking. De tekst hieronder en je optionele e-mailadres gaan via Sentry naar het Atomic-team, met technische details over je installatie (appversie, serveradres en status)."
+
+#: ../data-browser/src/views/Canvas/history-helpers.ts
+msgid "QuotaExceededError"
+msgstr "QuotaExceededError"
+
+#: ../data-browser/src/views/ChatRoom/ChatRoomView.tsx
+msgid "Comment from a blocked person"
+msgstr "Opmerking van een geblokkeerd persoon"
+
+#: ../data-browser/src/views/ChatRoom/ChatRoomView.tsx
+msgid "to a comment from a blocked person"
+msgstr "op een opmerking van een geblokkeerd persoon"
+
+#. 0: name
+#: ../data-browser/src/views/ChatRoom/commentPeople.tsx
+msgid "Unblock {0}"
+msgstr "{0} deblokkeren"
+
+#. 0: name
+#: ../data-browser/src/views/ChatRoom/commentPeople.tsx
+msgid "Block {0}"
+msgstr "{0} blokkeren"

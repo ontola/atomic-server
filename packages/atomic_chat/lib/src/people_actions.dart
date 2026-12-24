@@ -77,11 +77,8 @@ Future<bool> showPersonActions(
               message == null
                   ? t('Report {name}', {'name': name})
                   : t('Report message'), () async {
-            await showDialog<void>(
-              context: context,
-              builder: (_) => ContentReportDialog(
-                  api: api, person: person, message: message),
-            );
+            await showContentReport(context,
+                api: api, person: person, message: message);
             return false;
           }),
           if (api.canBlock)
@@ -92,13 +89,8 @@ Future<bool> showPersonActions(
                     return true;
                   })
                 : tile('person-block', Icons.block,
-                    t('Block {name}', {'name': name}), () async {
-                    if (!await _confirmBlock(context, name)) return false;
-                    await api.blockPerson(person.subject);
-                    toasts?.show('person-blocked',
-                        t('{name} is blocked', {'name': name}));
-                    return true;
-                  }),
+                    t('Block {name}', {'name': name}),
+                    () => confirmAndBlock(context, api: api, person: person)),
           const SizedBox(height: 8),
         ]),
       );
@@ -113,6 +105,39 @@ Future<bool> showPersonActions(
     }
     return false;
   }
+}
+
+/// The agents this person blocked, for the embedded page. Throws when [api]
+/// keeps no list, so the page offers no Block.
+Future<List<String>> blockedAgents(AssistantApi api) async {
+  if (!api.canBlock) throw UnsupportedError('This app keeps no block list');
+  return [for (final p in await api.blockedPeople()) p.subject];
+}
+
+/// Report [message] by [person], or the person; done when the dialog closes.
+Future<void> showContentReport(
+  BuildContext context, {
+  required AssistantApi api,
+  required ReportedPerson person,
+  ReportedMessage? message,
+}) =>
+    showDialog<void>(
+      context: context,
+      builder: (_) =>
+          ContentReportDialog(api: api, person: person, message: message),
+    );
+
+/// Block [person] once this person agreed to what it does. True when they are
+/// blocked now.
+Future<bool> confirmAndBlock(BuildContext context,
+    {required AssistantApi api, required ReportedPerson person}) async {
+  final t = tOf(context);
+  final toasts = ToastScope.maybeOf(context);
+  final name = person.label(t);
+  if (!await _confirmBlock(context, name)) return false;
+  await api.blockPerson(person.subject);
+  toasts?.show('person-blocked', t('{name} is blocked', {'name': name}));
+  return true;
 }
 
 Future<bool> _confirmBlock(BuildContext context, String name) async {

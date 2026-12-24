@@ -9,6 +9,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/scheduler.dart';
 
 import 'assistant_api.dart';
+import 'people_actions.dart' show blockedAgents;
 import 'resource_view.dart';
 import 'app_sidebar_icons.dart';
 import 'app_theme.dart';
@@ -482,7 +483,9 @@ class WarmResourceWebView with WidgetsBindingObserver, ChangeNotifier {
               ? await AppThemeMode.choose(
                       args is List && args.isNotEmpty ? '${args.first}' : '')
                   .then((_) => 'true')
-              : await api.embedCall(method, jsonEncode(args ?? const []));
+              : method == 'blockedPeople'
+                  ? jsonEncode(await blockedAgents(api))
+                  : await api.embedCall(method, jsonEncode(args ?? const []));
       reply = 'true,${jsonEncode(answer)}';
     } catch (e) {
       reply = 'false,${jsonEncode('$e')}';

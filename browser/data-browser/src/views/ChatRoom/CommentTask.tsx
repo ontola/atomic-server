@@ -31,17 +31,20 @@ const MoreTrigger = buildDefaultTrigger(<FaEllipsis />, 'More actions');
  * The message's "more" menu: "Assign…" and "Assign to me", the same actions a
  * resource has. `target` is what gets assigned: a comment's entry id (its task
  * resource is made on the first assignment) or an old Message resource.
- * Only someone who may change the message can assign it.
+ * Only someone who may change the message can assign it. `personItems` come
+ * after those (report the comment, block its author).
  */
 export function CommentTaskMenu({
   target,
   task,
   canAssign,
+  personItems,
 }: {
   target: string;
   /** The resource holding the assignees, once there is one. */
   task: string | undefined;
   canAssign: boolean;
+  personItems: DropdownItem[];
 }): React.JSX.Element | null {
   const store = useStore();
   const [agent] = useCurrentAgent();
@@ -50,7 +53,9 @@ export function CommentTaskMenu({
   const [assignees] = useArray(taskResource, taskSchema.properties.assignees);
   const mine = !!me && !!task && includesAgent(assignees, me);
 
-  const items = useMemo((): DropdownItem[] => {
+  const assignItems = useMemo((): DropdownItem[] => {
+    if (!canAssign) return [];
+
     const assignMe = async () => {
       if (!me) return;
 
@@ -87,9 +92,10 @@ export function CommentTaskMenu({
             },
           ]),
     ];
-  }, [store, target, me, mine]);
+  }, [store, target, me, mine, canAssign]);
+  const items = [...assignItems, ...personItems];
 
-  if (!canAssign) return null;
+  if (items.length === 0) return null;
 
   return <DropdownMenu items={items} Trigger={MoreTrigger} />;
 }
