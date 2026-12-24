@@ -29,6 +29,7 @@ Metrics (Metrics query builder, time series unless noted):
 | Browser operations | `atomic.client.op.duration` | p95, p99 | `client.op` | |
 | List loads split | `atomic.client.op.duration` | p95 | `client.op` | `client.op IN (collection.load, collection.server, collection.local, clientdb.queue)` |
 | Long tasks by browser | `atomic.client.op.duration` | count (rate) and p95 | `client.browser` | `client.op = longtask` |
+| App start | `atomic.client.op.duration` | p50, p95 | `client.op`, `client.browser` | `client.op IN (app.first_frame, app.db_open, app.ready)` |
 
 Traces (Traces explorer, list view sorted by duration):
 
@@ -36,6 +37,20 @@ Traces (Traces explorer, list view sorted by duration):
 | --- | --- |
 | Slowest WebSocket frames | spans with name starting `ws `, columns `ws.kind`, `ws.queue_ms`, `ws.work_ms`, `ws.response_bytes`, `ws.outcome` |
 | Slow browser operations | spans named `client slow_op`, columns `client.op`, `client.duration_ms`, `client.server_ms`, `client.local_ms`, `client.queue_ms`, `client.wait_ms`, `client.hidden_ms`, `client.stall_ms`, `client.behind_kb`, `client.browser` |
+
+The Flutter app reports one cold start at a time, in the same metric and
+spans. `client.browser` then holds the kind of app: `android-app`, `ios-app` or
+`desktop-app`.
+
+- `app.first_frame`: from the start until the start-up screen is on screen.
+- `app.db_open`: opening the local store, that step alone.
+- `app.ready`: from the start until Home shows its lists.
+
+On Android the start is that of the process, elsewhere `main`, so compare within
+one kind of app. Not reported: a warm start, a start in the background, one the
+person left before Home, and `app.ready` when somebody had to sign in first. A
+start over a second is also a `client slow_op` span with its exact time and
+`client.app_version`.
 
 ## Suggested alert
 

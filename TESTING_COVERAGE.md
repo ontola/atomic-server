@@ -881,7 +881,11 @@ and reporter `client-telemetry.test.ts` covers. `server/src/trace.rs` checks
 that the OpenTelemetry trace layer keeps only the request and frame roots and
 field-free spans of the server (not a span recording a subject, not events)
 and that exported logs start at `warn`; `server/src/metrics.rs` that HTTP
-methods are a fixed set. **Gap:** nothing checks the
+methods are a fixed set. The Flutter app's start-up report is covered by
+`flutter/test/atomic/startup_timings_test.dart` (when it is sent, and what is
+in it); the server test compares its kinds, families and buckets with the Dart
+source. The native side of a cold start (`MainActivity.noteStart`,
+`AppDelegate`) and the launch screens have no test. **Gap:** nothing checks the
 spans and metrics that reach a collector, and no e2e checks that the app
 reports after `AUTH_OK`. Both were checked by hand on 21 Dec 2026 against a
 local `otelcol` with the debug exporter, before the HTTP root span was rebuilt

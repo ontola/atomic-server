@@ -1269,10 +1269,14 @@ export class AtomicServer {
           '/code/browser/data-browser/src/chunks/AppPage/appFrameDocument.ts',
           this.source.file('browser/data-browser/src/chunks/AppPage/appFrameDocument.ts'),
         )
-        // client_telemetry.rs's tests check the op kinds and buckets against the browser's.
+        // client_telemetry.rs's tests check the op kinds and buckets against the browser's and the Flutter app's.
         .withFile(
           '/code/browser/lib/src/client-telemetry.ts',
           this.source.file('browser/lib/src/client-telemetry.ts'),
+        )
+        .withFile(
+          '/code/flutter/lib/atomic/startup_timings.dart',
+          this.source.file('flutter/lib/atomic/startup_timings.dart'),
         )
         .withMountedCache('/code/target', this.targetCache('rust-slim-target-v3'))
         .with(touchWorkspaceSources)
@@ -1829,10 +1833,14 @@ export class AtomicServer {
         '/code/browser/data-browser/src/chunks/AppPage/appFrameDocument.ts',
         source.file('browser/data-browser/src/chunks/AppPage/appFrameDocument.ts'),
       )
-      // client_telemetry.rs's tests check the op kinds and buckets against the browser's.
+      // client_telemetry.rs's tests check the op kinds and buckets against the browser's and the Flutter app's.
       .withFile(
         '/code/browser/lib/src/client-telemetry.ts',
         source.file('browser/lib/src/client-telemetry.ts'),
+      )
+      .withFile(
+        '/code/flutter/lib/atomic/startup_timings.dart',
+        source.file('flutter/lib/atomic/startup_timings.dart'),
       )
       .withMountedCache('/code/target', this.targetCache('rust-target-v3'))
       .with(touchWorkspaceSources)
@@ -2107,10 +2115,14 @@ export class AtomicServer {
           '/code/browser/data-browser/src/chunks/AppPage/appFrameDocument.ts',
           source.file('browser/data-browser/src/chunks/AppPage/appFrameDocument.ts'),
         )
-        // client_telemetry.rs's tests check the op kinds and buckets against the browser's.
+        // client_telemetry.rs's tests check the op kinds and buckets against the browser's and the Flutter app's.
         .withFile(
           '/code/browser/lib/src/client-telemetry.ts',
           source.file('browser/lib/src/client-telemetry.ts'),
+        )
+        .withFile(
+          '/code/flutter/lib/atomic/startup_timings.dart',
+          source.file('flutter/lib/atomic/startup_timings.dart'),
         )
         .withDirectory('/code/server', source.directory('server'))
         .withDirectory('/code/testdata', source.directory('testdata'))

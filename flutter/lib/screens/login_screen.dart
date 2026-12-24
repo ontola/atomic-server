@@ -103,6 +103,9 @@ enum _Step {
 class LoginScreenState extends State<LoginScreen> {
   _Step _step = _Step.loading;
   Future<void>? _restoring;
+
+  /// Still signing in with the saved session; nobody has been asked anything.
+  bool get restoring => _step == _Step.loading;
   final _email = TextEditingController();
   String? _sentTo;
   final _secretController = TextEditingController();

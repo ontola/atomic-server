@@ -75,6 +75,7 @@ Future<void> bootstrap({
 
   final first = await attempt();
   if (first != null) {
+    mark?.call('start failed');
     run(_fallbackApp(StartupFailedScreen(
       error: first,
       onRetry: attempt,

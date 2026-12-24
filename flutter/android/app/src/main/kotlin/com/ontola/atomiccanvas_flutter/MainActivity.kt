@@ -9,6 +9,8 @@ import android.net.wifi.WifiManager
 import android.os.Bundle
 import androidx.core.view.WindowCompat
 import android.os.Build
+import android.os.Process
+import android.os.SystemClock
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
 import com.eyedeadevelopment.fluttertts.FlutterTtsPlugin
@@ -25,7 +27,32 @@ class MainActivity: FlutterActivity() {
     private var multicastLock: WifiManager.MulticastLock? = null
     private var networkCallback: ConnectivityManager.NetworkCallback? = null
 
+    /**
+     * What Dart asks on the startup channel (lib/atomic/startup_timings.dart):
+     * when this cold start began (epoch ms), or false when it is not one.
+     */
+    private var coldStart: Any = false
+
+    companion object {
+        /** An activity was already made in this process: a warm start. */
+        private var started = false
+
+        /**
+         * A process this old was not started for this activity, but earlier,
+         * by the background sync task.
+         */
+        private const val COLD_START_MAX_MS = 5000L
+    }
+
+    private fun noteStart() {
+        val age = SystemClock.elapsedRealtime() - Process.getStartElapsedRealtime()
+        if (!started && age <= COLD_START_MAX_MS) coldStart = System.currentTimeMillis() - age
+        started = true
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
+        // Before the engine, which runs `main`.
+        noteStart()
         super.onCreate(savedInstanceState)
         styleNavigationBar()
     }
@@ -50,6 +77,10 @@ class MainActivity: FlutterActivity() {
         super.configureFlutterEngine(flutterEngine)
         watchTasks = WatchTasks(this, flutterEngine.dartExecutor.binaryMessenger)
         holdBackTts(flutterEngine)
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "app.atomicdata.app/startup")
+            .setMethodCallHandler { call, result ->
+                if (call.method == "coldStart") result.success(coldStart) else result.notImplemented()
+            }
         networkChannel = MethodChannel(flutterEngine.dartExecutor.binaryMessenger, NETWORK_CHANNEL)
         dartListening = false
         channel = MethodChannel(flutterEngine.dartExecutor.binaryMessenger, CHANNEL)
