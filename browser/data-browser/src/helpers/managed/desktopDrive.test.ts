@@ -152,6 +152,13 @@ describe('desktop drive routing', () => {
     },
   );
 
+  it('follows the account once that hosts a drive made elsewhere', () => {
+    rememberDesktopDriveServer(store, DRIVE, OTHER);
+    remember();
+    store.setDrive(DRIVE);
+    expect(store.getServerUrl()).toBe(HOST);
+  });
+
   it('needs no record for a drive on its own node', () => {
     rememberDesktopDriveServer(store, DRIVE, OTHER);
     rememberDesktopDriveServer(store, DRIVE, LOCAL);

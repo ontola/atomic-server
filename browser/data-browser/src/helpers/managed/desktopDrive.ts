@@ -449,7 +449,13 @@ function desktopRouter(store: Store) {
       };
     },
     remember(agent: string, servers: ManagedEnrollmentSummary[]) {
-      placements = { agent, api: getManagedApiBase(), at: Date.now(), servers };
+      const api = getManagedApiBase();
+      placements = { agent, api, at: Date.now(), servers };
+
+      // The account hosts it now, so where it was made no longer counts.
+      for (const e of servers)
+        if (typeof e?.drive_subject === 'string' && host(e, api))
+          saveDriveServer(e.drive_subject);
     },
   };
 }

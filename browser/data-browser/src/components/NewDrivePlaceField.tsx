@@ -86,11 +86,14 @@ function DeviceNote() {
       .then(setHome, () => undefined);
   }, [store]);
 
+  // On desktop a new drive is not backed up by itself, and the app's node can
+  // sync it with paired devices, so neither text is certain there.
+  if (isRunningInTauri()) return null;
+
   if (backedUp)
     return <Note>Cloud Vault keeps an encrypted backup of it.</Note>;
 
-  // The desktop app's node can sync with paired devices.
-  if (backedUp === false && !hasAccount && !isRunningInTauri())
+  if (backedUp === false && !hasAccount)
     return <Note>Only on this device, without a backup.</Note>;
 
   return null;
