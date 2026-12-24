@@ -137,9 +137,9 @@ class TaskTile : TileService() {
         val label = if (checked) "✓  $count" else count
         val content = Row.Builder()
             .addContent(Image.Builder().setResourceId("place")
-                .setWidth(dp(23f)).setHeight(dp(23f)).build())
-            .addContent(Spacer.Builder().setWidth(dp(4f)).build())
-            .addContent(text(label, 13f, Color.WHITE)).build()
+                .setWidth(dp(Look.MARK_DP)).setHeight(dp(Look.MARK_DP)).build())
+            .addContent(Spacer.Builder().setWidth(dp(Look.MARK_GAP_DP)).build())
+            .addContent(text(label, Look.COUNT_SP, Look.title)).build()
         return Box.Builder().setWidth(dp(100f)).setHeight(dp(height))
             .addContent(content).build()
     }
@@ -167,7 +167,9 @@ class TaskTile : TileService() {
             .setMaxLines(lines)
             .setOverflow(TEXT_OVERFLOW_ELLIPSIZE)
             .setMultilineAlignment(if (start) TEXT_ALIGN_START else TEXT_ALIGN_CENTER)
-            .setFontStyle(FontStyle.Builder().setSize(sp(size)).setColor(argb(color)).build())
+            .setFontStyle(FontStyle.Builder().setSize(sp(size)).setColor(argb(color))
+                // As in the theme of the app.
+                .setPreferredFontFamilies(FontStyle.ROBOTO_FONT).build())
             .build()
 
     private fun tap(id: String, spoken: String, action: Action = LoadAction.Builder().build()): Modifiers =

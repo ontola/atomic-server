@@ -42,7 +42,7 @@ class TasksActivity : Screen() {
         column.removeAllViews()
         if (snapshot == null) return noTasks(failed)
         if (failed) label(getString(R.string.failed))
-        label(getString(R.string.open, snapshot.count))
+        header(getString(R.string.open, snapshot.count))
         if (snapshot.pending > 0) {
             label(resources.getQuantityString(R.plurals.pending, snapshot.pending, snapshot.pending), 12f, 0)
         }
@@ -52,6 +52,21 @@ class TasksActivity : Screen() {
             val tap = postponed?.takeIf { it.key == key }
             column.addView(if (tap == null) taskRow(item, key) else undoRow(tap), rowParams())
         }
+    }
+
+    /** The same as above the tasks in the tile. */
+    private fun header(count: String) {
+        val mark = getDrawable(R.drawable.place_mark)!!
+        val size = dp(Look.MARK_DP.toInt())
+        mark.setBounds(0, 0, size, size)
+        column.addView(TextView(this).apply {
+            text = count
+            setTextColor(Look.title)
+            textSize = Look.COUNT_SP
+            gravity = Gravity.CENTER_VERTICAL
+            setCompoundDrawablesRelative(mark, null, null, null)
+            compoundDrawablePadding = dp(Look.MARK_GAP_DP.toInt())
+        }, LinearLayout.LayoutParams(-2, dp(48)))
     }
 
     private fun taskRow(item: Item, key: String): View {
