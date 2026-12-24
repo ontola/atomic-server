@@ -193,7 +193,12 @@ const SearchField = styled(InputWrapper)`
 `;
 
 const Results = styled.div`
-  max-height: min(18rem, 45vh);
+  /* On a short screen the list scrolls, not the search field above it. */
+  max-height: min(
+    18rem,
+    45vh,
+    max(5rem, var(--dialog-max-height, 100vh) - 13rem)
+  );
   overflow-y: auto;
 `;
 

@@ -444,11 +444,17 @@ class _ResourceViewState extends State<ResourceView>
       await Future<void>.delayed(const Duration(milliseconds: 120));
       if (!mounted || !_menuOnly) return;
       final at = _menuPoint();
+      // This page lies under the status bar; its dialogs stay below that.
+      unawaited(page.runJavaScript(
+          _safeAreaTop('${MediaQuery.paddingOf(context).top}px')));
       unawaited(page.runJavaScript('window.atomicEmbed.showMenu('
           '${jsonEncode(widget.subject)},{x:${at.dx},y:${at.dy}}'
           '${widget.reassign ? ',true' : ''})'));
     });
   }
+
+  static String _safeAreaTop(String value) =>
+      'document.documentElement.style.setProperty("--safe-area-top","$value")';
 
   bool _warm = false;
   int _traced = 0;
@@ -961,6 +967,8 @@ class _ResourceViewState extends State<ResourceView>
         unawaited(_leave());
       } else if (_menuOnly) {
         setState(() => _menuOnly = false);
+        // As a page it is laid out inside the system bars.
+        unawaited(_page?.runJavaScript(_safeAreaTop('0px')));
         WidgetsBinding.instance.addPostFrameCallback((_) {
           if (mounted) {
             _registerMenu();
@@ -1337,7 +1345,13 @@ class _ResourceViewState extends State<ResourceView>
         },
         child: Material(
           type: MaterialType.transparency,
-          child: page != null && _inTree ? page.build() : const SizedBox(),
+          // No Scaffold here, so make room for the keyboard: the search field
+          // and the buttons of the page's dialogs stay above it.
+          child: Padding(
+            padding: EdgeInsets.only(
+                bottom: MediaQuery.viewInsetsOf(context).bottom),
+            child: page != null && _inTree ? page.build() : const SizedBox(),
+          ),
         ),
       );
     }
