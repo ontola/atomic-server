@@ -1,3 +1,4 @@
+// @wc-ignore-file
 import { parseCanvasStrokes, type CanvasStroke } from '@tomic/lib';
 import type { JSONValue } from '@tomic/lib';
 
@@ -190,7 +191,10 @@ export function saveCanvasHistory(
       }
     } catch (error) {
       if (
-        !(error instanceof DOMException && error.name === 'QuotaExceededError')
+        !(
+          error instanceof DOMException &&
+          error.name === /* @wc-ignore */ 'QuotaExceededError'
+        )
       )
         return;
     }

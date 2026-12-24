@@ -167,8 +167,8 @@ export function PeerInvitePage({ token }: { token: string }) {
         {invite ? (
           <>
             <p>
-              This drive syncs between browsers. The person who invited you
-              needs to keep their browser open while you join.
+              This drive lives on the devices of its members. The person who
+              invited you needs to keep Atomic open while you join.
             </p>
             {!agent ? (
               <Button onClick={signIn}>Sign in to join</Button>
@@ -184,8 +184,8 @@ export function PeerInvitePage({ token }: { token: string }) {
             {joining && (
               <p role='status'>
                 {stalled
-                  ? 'This is taking longer than it should. The person who invited you needs to have this drive open in their browser. Try again, or ask them for a new invitation.'
-                  : status || 'Looking for the inviter’s browser…'}
+                  ? 'This is taking longer than it should. The person who invited you needs to have Atomic open. Try again, or ask them for a new invitation.'
+                  : status || 'Looking for the inviter’s device…'}
               </p>
             )}
             {joining && !ready && (

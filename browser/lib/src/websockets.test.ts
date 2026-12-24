@@ -1757,6 +1757,31 @@ describe('WSClient drive subscription', () => {
       return { client, socket, store, subjects, internal };
     }
 
+    it('holds a new drive subscription through signing and the connection handshake', async ({
+      expect,
+    }) => {
+      const { client, store, subjects, internal } = await setup();
+      vi.mocked(store.getDrive).mockReturnValue(PRIVATE);
+      const drive = store.resources.get(store.normalizeSubject(PRIVATE))!;
+      drive.new = true;
+      internal.subscribeToDrive();
+      expect(subjects(Tag.SUB)).toEqual([]);
+
+      // Signing clears new before save moves the genesis into the outbox.
+      drive.new = false;
+      drive.stashGenesis(signedCommit());
+      internal.reSubscribeAll();
+      expect(subjects(Tag.SUB)).toEqual([]);
+
+      // As on a reload, the stored copy no longer has a stashed genesis.
+      const saved = new Resource(PRIVATE);
+      saved.new = false;
+      store.resources.set(store.normalizeSubject(PRIVATE), saved);
+      await store.notifyResourceSaved(saved);
+      expect(subjects(Tag.SUB)).toEqual([PRIVATE]);
+      client.close();
+    });
+
     it('sends the held SUB after ResourceSaved once the genesis is cleared', async () => {
       const { client, socket, store } = await setup();
       const resource = store.resources.get(store.normalizeSubject(PRIVATE))!;
@@ -2493,6 +2518,7 @@ describe('WSClient.fetchBlobs', () => {
     const { client, socket, store } = await connectedClient();
     const stored: string[] = [];
     vi.spyOn(store, 'getClientDb').mockReturnValue({
+      blake3Hash: async () => new Uint8Array(32).fill(3),
       putBlob: async (hash: Uint8Array) => {
         stored.push(Buffer.from(hash).toString('hex'));
       },
@@ -2505,6 +2531,38 @@ describe('WSClient.fetchBlobs', () => {
     await done;
 
     expect(stored).toEqual(['03'.repeat(32)]);
+  });
+
+  it('rejects mismatched attachment bytes without overwriting a good local copy', async ({
+    expect,
+  }) => {
+    const { client, socket, store } = await connectedClient();
+    const putBlob = vi.fn();
+    vi.spyOn(store, 'getClientDb').mockReturnValue({
+      putBlob,
+      blake3Hash: async () => new Uint8Array(32),
+    } as unknown as ClientDbWorker);
+    const hash = new Uint8Array(32).fill(3);
+    const done = client.fetchBlobs([hash], 5000);
+    socket.receive(encodeBlobResponse(hash, new Uint8Array([1, 2])));
+    await done;
+    expect(putBlob).not.toHaveBeenCalled();
+  });
+
+  it('stores a slow file that arrives after the wait ended', async ({
+    expect,
+  }) => {
+    const { client, socket, store } = await connectedClient();
+    const hash = new Uint8Array(32).fill(3);
+    const putBlob = vi.fn(async () => {});
+    vi.spyOn(store, 'getClientDb').mockReturnValue({
+      putBlob,
+      blake3Hash: async () => hash,
+    } as unknown as ClientDbWorker);
+    await client.fetchBlobs([hash], 10);
+    expect(putBlob).not.toHaveBeenCalled();
+    socket.receive(encodeBlobResponse(hash, new Uint8Array([1, 2])));
+    await vi.waitFor(() => expect(putBlob).toHaveBeenCalledOnce());
   });
 
   it('gives up on a blob the server does not send', async ({ expect }) => {

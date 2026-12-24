@@ -1,5 +1,13 @@
 ## Unreleased
 
+* Hooks for an app with its own tools and pages: `ChatScreen.actions` (title
+  bar buttons), `attachActions` (rows of the attach sheet) and `toolLook` (what
+  a step of the app's own tools says and which icon it has; what is stored
+  stays the call itself). `AttachmentPicker.keeps` lets a file be attached that
+  the AI cannot read, such as a PDF, and `AssistantApi.connectAccount` lets the
+  app sign in to the AI's account on its own page.
+* Web search and web pages for the assistant when the web app's tools are not
+  there (`WebTools` of `atomic_agent_tools`).
 * While a meeting call fills the screen, the keyboard and a screen reader skip
   the pages behind it.
 * Hardening: a link in a chat message is handed to the OS only when it is

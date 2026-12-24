@@ -2,12 +2,15 @@ import {
   core,
   isAgentSubject,
   unknownSubject,
+  useCanWrite,
   useCurrentAgent,
   useResource,
   useString,
 } from '@tomic/react';
 import { FaUser } from 'react-icons/fa6';
 import { useSettings } from '../../helpers/AppSettings';
+import { useIsPrivateDrive } from '../../hooks/useIsPrivateDrive';
+import { openShareDialog } from '../../components/Share/shareDialogState';
 import { ResourceGlyph } from '../../components/ResourceGlyph';
 import { useDriveMembers } from '@tomic/resource-ui/hooks/useAgentOptions';
 import { useState } from 'react';
@@ -41,6 +44,11 @@ export function NewMessageDialogBody({ onDone }: { onDone: () => void }) {
     subject => subject !== me?.subject && subject !== trimmed,
   );
 
+  const driveResource = useResource(drive);
+  const isPrivateDrive = useIsPrivateDrive(drive);
+  const canInvite = useCanWrite(driveResource) && !isPrivateDrive;
+  const alone = trimmed === '' && people.length === 0 && canInvite;
+
   const start = async (e?: React.FormEvent) => {
     e?.preventDefault();
 
@@ -68,7 +76,7 @@ export function NewMessageDialogBody({ onDone }: { onDone: () => void }) {
             <InputStyled
               id='new-message-agent'
               autoFocus
-              placeholder='Name or did:ad:agent:…'
+              placeholder='Name or Atomic ID'
               value={agent}
               onChange={e => setAgent(e.target.value)}
               disabled={busy}
@@ -85,6 +93,20 @@ export function NewMessageDialogBody({ onDone }: { onDone: () => void }) {
                 </li>
               ))}
             </People>
+          )}
+          {alone && (
+            <Alone>
+              <span>Nobody else is in this drive yet.</span>
+              <Button
+                subtle
+                onClick={() => {
+                  onDone();
+                  openShareDialog(drive);
+                }}
+              >
+                Invite someone
+              </Button>
+            </Alone>
           )}
           <Hint>
             Search people in this drive by name, or paste their Atomic ID. They
@@ -134,6 +156,14 @@ const People = styled.ul`
   padding: 0;
   max-height: 12rem;
   overflow-y: auto;
+`;
+
+const Alone = styled.div`
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
 `;
 
 const PersonButton = styled.button`

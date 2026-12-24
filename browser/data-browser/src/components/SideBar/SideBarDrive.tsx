@@ -41,7 +41,6 @@ import { useIsPrivateDrive } from '../../hooks/useIsPrivateDrive';
 import { useSharedPartName } from '../../hooks/useSharedPartName';
 import { useHiddenDriveSubjects } from '../../hooks/useVisibleDriveChildren';
 import { paths } from '../../routes/paths';
-import { useHasPairedDevice } from '../../hooks/useHasPairedDevice';
 import { useVaultBackedUp } from '../../helpers/managed/useVaultBackedUp';
 
 interface SideBarDriveProps {
@@ -82,14 +81,10 @@ export function SideBarDrive({ onItemClick }: SideBarDriveProps): JSX.Element {
   const navigate = useNavigateWithTransition();
   // Read through the status so the label follows sync turning on or off.
   const { status: syncStatus, syncing } = useDriveActivity(drive);
-  const onlyOnThisDevice =
+  const unhosted =
     !!syncStatus.drive && store.isUnhostedDrive(syncStatus.drive);
-  // "Only on this device" is a data-loss warning, so it shows only when it is
-  // literally true: unhosted, no Cloud Vault backup (say nothing until that is
-  // known not to be there) and no saved peer link to another device for this
-  // drive (Iroh peers do not count: the peer list records no drives).
-  const backedUp = useVaultBackedUp(syncStatus.drive, onlyOnThisDevice);
-  const hasPairedDevice = useHasPairedDevice(syncStatus.drive ?? undefined);
+  // A saved pairing alone does not confirm a second copy.
+  const backedUp = useVaultBackedUp(syncStatus.drive, unhosted);
 
   useEffect(() => {
     store.getResourceAncestry(currentResource.stable).then(result => {
@@ -120,17 +115,17 @@ export function SideBarDrive({ onItemClick }: SideBarDriveProps): JSX.Element {
           </div>
         </UiHint>
       </SideBarHeader>
-      {onlyOnThisDevice && backedUp === false && !hasPairedDevice && (
+      {unhosted && backedUp === false && (
         <UnhostedNote
           clean
           data-testid='sidebar-unhosted'
-          title='This drive is only stored on this device. Open the sync settings.'
+          title='No confirmed Cloud Vault backup for this drive. Open the sync settings.'
           onClick={() => {
             onItemClick();
             navigate(`${paths.sync}&drive=${encodeURIComponent(drive)}`);
           }}
         >
-          <span>Only on this device</span>
+          <span>No confirmed backup</span>
           <u>Sync</u>
         </UnhostedNote>
       )}

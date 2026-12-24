@@ -104,7 +104,7 @@ describe('evaluateServerReconciliation', () => {
   });
 
   it.each(['did:ad:drive1', 'atomic:drive1'])(
-    'connects %s before reading it and clears unhosted routing',
+    'remembers the verified server for %s before reading it',
     async requestedDrive => {
       mockFetch({
         account: { email: 'a@example.com' },
@@ -114,7 +114,8 @@ describe('evaluateServerReconciliation', () => {
       const store = {
         waitForServerConnected: vi.fn().mockResolvedValue(true),
         setServerUrl: (url: string) => events.push(url),
-        unregisterUnhostedDrive: (drive: string) => events.push(drive),
+        isUnhostedDrive: () => false,
+        setDriveServer: (drive: string) => events.push(drive),
       };
       const persist = vi.fn();
       expect(await connectHostedDrive(store, requestedDrive, persist)).toBe(
@@ -122,6 +123,29 @@ describe('evaluateServerReconciliation', () => {
       );
       expect(events).toEqual([requestedDrive, 'https://node1.atomicserver.eu']);
       expect(persist).toHaveBeenCalledWith('https://node1.atomicserver.eu');
+    },
+  );
+
+  it.each([true, false])(
+    'keeps a local choice made before or during account discovery (already local %s)',
+    async alreadyLocal => {
+      mockFetch({
+        account: { email: 'a@example.com' },
+        enrollments: [enrollment({})],
+      });
+      const store = {
+        waitForServerConnected: vi.fn(),
+        setServerUrl: vi.fn(),
+        isUnhostedDrive: vi.fn(() => true).mockReturnValueOnce(alreadyLocal),
+        setDriveServer: vi.fn(),
+      };
+      const persist = vi.fn();
+      expect(await connectHostedDrive(store, 'atomic:drive1', persist)).toBe(
+        false,
+      );
+      expect(store.setDriveServer).not.toHaveBeenCalled();
+      expect(store.setServerUrl).not.toHaveBeenCalled();
+      expect(persist).not.toHaveBeenCalled();
     },
   );
 
@@ -135,7 +159,8 @@ describe('evaluateServerReconciliation', () => {
       const store = {
         waitForServerConnected: vi.fn().mockResolvedValue(true),
         setServerUrl: vi.fn(),
-        unregisterUnhostedDrive: vi.fn(),
+        isUnhostedDrive: vi.fn(() => false),
+        setDriveServer: vi.fn(),
       };
       expect(await connectHostedDrive(store, 'did:ad:drive1', vi.fn())).toBe(
         false,
@@ -180,7 +205,8 @@ describe('evaluateServerReconciliation', () => {
       const store = {
         waitForServerConnected: vi.fn().mockResolvedValue(true),
         setServerUrl: vi.fn(),
-        unregisterUnhostedDrive: vi.fn(),
+        isUnhostedDrive: vi.fn(() => false),
+        setDriveServer: vi.fn(),
       };
       const persist = vi.fn();
 
@@ -200,7 +226,8 @@ describe('evaluateServerReconciliation', () => {
     const store = {
       waitForServerConnected: vi.fn(),
       setServerUrl: vi.fn(),
-      unregisterUnhostedDrive: vi.fn(),
+      isUnhostedDrive: vi.fn(() => false),
+      setDriveServer: vi.fn(),
     };
     expect(await connectHostedDrive(store, 'did:ad:other', vi.fn())).toBe(
       false,
@@ -220,7 +247,8 @@ describe('evaluateServerReconciliation', () => {
     const store = {
       waitForServerConnected: vi.fn(),
       setServerUrl: vi.fn(),
-      unregisterUnhostedDrive: vi.fn(),
+      isUnhostedDrive: vi.fn(() => false),
+      setDriveServer: vi.fn(),
     };
     expect(await connectHostedDrive(store, 'did:ad:drive1', vi.fn(), 1)).toBe(
       false,
@@ -245,6 +273,17 @@ describe('evaluateServerReconciliation', () => {
     expect(result).toEqual({ ok: true });
   });
 
+  it('returns to the known private server after visiting a cloud drive', async () => {
+    mockFetch({ account: { email: 'a@example.com' }, enrollments: [] });
+    expect(
+      await evaluateServerReconciliation(
+        'https://cloud.example',
+        'atomic:private',
+        'https://self.example',
+      ),
+    ).toEqual({ ok: false, expectedOrigin: 'https://self.example' });
+  });
+
   it('is ok when there are no enrollments to match against', async () => {
     mockFetch({ account: { email: 'a@example.com' }, enrollments: [] });
 
@@ -267,7 +306,10 @@ describe('evaluateServerReconciliation', () => {
       'did:ad:drive1',
     );
 
-    expect(result).toEqual({ ok: true });
+    expect(result).toEqual({
+      ok: true,
+      expectedOrigin: 'https://node1.atomicserver.eu',
+    });
   });
 
   it('flags a mismatch and reports the expected origin', async () => {
@@ -390,7 +432,10 @@ describe('evaluateServerReconciliation', () => {
       'did:ad:drive1',
     );
 
-    expect(result).toEqual({ ok: true });
+    expect(result).toEqual({
+      ok: true,
+      expectedOrigin: 'https://node1.atomicserver.eu',
+    });
   });
 });
 
@@ -510,7 +555,8 @@ describe('connectHostedDrive for a drive this account did not enroll', () => {
   function store() {
     return {
       setServerUrl: vi.fn(),
-      unregisterUnhostedDrive: vi.fn(),
+      isUnhostedDrive: vi.fn(() => false),
+      setDriveServer: vi.fn(),
       waitForServerConnected: vi.fn(async () => true),
     };
   }
@@ -525,7 +571,10 @@ describe('connectHostedDrive for a drive this account did not enroll', () => {
     const persist = vi.fn();
 
     expect(await connectHostedDrive(s, 'did:ad:shared', persist)).toBe(true);
-    expect(s.unregisterUnhostedDrive).toHaveBeenCalledWith('did:ad:shared');
+    expect(s.setDriveServer).toHaveBeenCalledWith(
+      'did:ad:shared',
+      'https://node1.atomic.place',
+    );
     expect(s.setServerUrl).toHaveBeenCalledWith('https://node1.atomic.place');
     expect(persist).toHaveBeenCalledWith('https://node1.atomic.place');
   });

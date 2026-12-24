@@ -11,6 +11,7 @@ dependencies:
     path: ../atomic_sync_ui
   flutter:
     sdk: flutter
+  url_launcher: ^6.3.0
   webview_flutter: ^4.14.1
   webview_flutter_android: ^4.10.0
   webview_flutter_wkwebview: ^3.26.2

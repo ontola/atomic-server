@@ -274,6 +274,11 @@ fn child_second_device() {
                 .unwrap();
             if has("LINKED") {
                 let shared = store.new_drive("Shared".into()).await.unwrap();
+                let mut root = store.db.get_resource(&shared.as_str().into()).await.unwrap();
+                let everyone = vec![atomic_lib::urls::PUBLIC_AGENT.to_string()];
+                root.set_unsafe(atomic_lib::urls::READ.into(), everyone.into())
+                    .unwrap();
+                root.save_locally(store.db.as_ref()).await.unwrap();
                 write_json(&dir.join("shared.json"), &shared);
             }
             start(&store, &dir, has("BLIND")).await;

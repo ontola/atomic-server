@@ -9,10 +9,12 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'assistant_screens_test.dart' show FakeApi, app;
 
 TaskItem task(String id,
-        {String status = taskTodo,
+        {String status = '',
         String due = '',
         String open = '',
-        String parent = 'Sprint'}) =>
+        String parent = 'Sprint',
+        String drive = 'did:ad:drive',
+        String? onboarding}) =>
     (
       subject: id,
       title: 'Task $id',
@@ -23,23 +25,67 @@ TaskItem task(String id,
       progress: '',
       createdAt: 0,
       open: open.isEmpty ? id : open,
-      drive: 'did:ad:drive',
+      drive: drive,
       driveName: 'Team',
       parentName: parent,
       emoji: null,
       picture: null,
+      onboarding: onboarding,
     );
+
+TaskTimer running(String id,
+    {bool paused = false,
+    bool done = false,
+    Duration ago = const Duration(minutes: 2, seconds: 5)}) {
+  final now = DateTime.now().millisecondsSinceEpoch;
+  return (
+    task: id,
+    title: 'Task $id',
+    startedAt: now - ago.inMilliseconds,
+    endedAt: paused ? now : null,
+    paused: paused,
+    done: done,
+  );
+}
+
+/// The web page on top, by its route.
+String? _path(WidgetTester tester) =>
+    tester.widget<ResourceView>(find.byType(ResourceView).last).path;
 
 /// [FakeApi] with My tasks: [setTaskDone] drops a task from the list.
 class TasksApi extends FakeApi {
   List<TaskItem> tasks;
   final List<(String, bool)> done = [];
   Completer<void>? saving;
-  TasksApi(this.tasks)
+  TasksApi(this.tasks, {this.timer, this.hasTable = true})
       : super(driveList: const [
           (subject: 'did:ad:shared', name: 'Team', emoji: null, picture: null),
           (subject: 'did:ad:drive', name: 'Home', emoji: null, picture: null),
         ]);
+
+  TaskTimer? timer;
+
+  /// Whether the person has a Task time table; without one a start says null.
+  bool hasTable;
+  final List<String> timed = [];
+  bool failTimer = false;
+
+  @override
+  Future<TaskTimer?> taskTimer() async => timer;
+
+  @override
+  Future<TaskTimer?> startTaskTimer(String subject) async {
+    timed.add('start $subject');
+    if (failTimer) throw StateError('Could not write');
+    if (!hasTable) return null;
+    return timer = running(subject);
+  }
+
+  @override
+  Future<void> pauseTaskTimer() async {
+    timed.add('pause');
+    timer = running(timer!.task, paused: true, done: timer!.done);
+  }
 
   @override
   Future<List<TaskItem>> myTasks() async => tasks;
@@ -48,11 +94,24 @@ class TasksApi extends FakeApi {
   Future<void> setTaskDone(String subject, bool isDone) async {
     done.add((subject, isDone));
     await saving?.future;
+    if (timer case final t? when t.task == subject) {
+      timer = running(subject, paused: t.paused, done: isDone);
+    }
     tasks = [
       for (final t in tasks)
         if (t.subject != subject) t
     ];
   }
+}
+
+class _TwoDrives extends TasksApi {
+  _TwoDrives(super.tasks);
+
+  @override
+  Future<List<DriveInfo>> drives() async => const [
+        (subject: 'did:ad:drive', name: 'Home', emoji: null, picture: null),
+        (subject: 'did:ad:other', name: 'Other', emoji: null, picture: null),
+      ];
 }
 
 Widget _shell(FakeApi api) => app(AppShell(
@@ -77,76 +136,234 @@ Future<void> _done(WidgetTester tester) async {
 }
 
 void main() {
-  group('due dates are grouped as the web app groups them', () {
-    // A Wednesday.
-    final today = DateTime(2026, 12, 16);
-    test('overdue, today, this week (to Sunday), later, no date', () {
-      expect(dueGroup('2026-12-15', today), DueGroup.overdue);
-      expect(dueGroup('2026-12-16', today), DueGroup.today);
-      expect(dueGroup('2026-12-20', today), DueGroup.thisWeek);
-      expect(dueGroup('2026-12-21', today), DueGroup.later);
-      expect(dueGroup('', today), DueGroup.noDate);
-      expect(dueGroup('soon', today), DueGroup.noDate);
-    });
-    test('on a Sunday the week is that day', () {
-      final sunday = DateTime(2026, 12, 20);
-      expect(dueGroup('2026-12-20', sunday), DueGroup.today);
-      expect(dueGroup('2026-12-21', sunday), DueGroup.later);
-    });
+  test('the running clock keeps two units', () {
+    expect(formatElapsed(-1), '0s');
+    expect(formatElapsed(5999), '5s');
+    expect(formatElapsed(125000), '2m 5s');
+    expect(formatElapsed(3600000), '1h');
+    expect(formatElapsed(3725000), '1h 2m');
+  });
+
+  test('the timer as the bridge sends it', () {
+    expect(AssistantJson.parseTaskTimer(null), isNull);
+    expect(AssistantJson.parseTaskTimer('null'), isNull);
+    final timer = AssistantJson.parseTaskTimer('{"task":"a","title":"A",'
+        '"started_at":1000,"ended_at":null,"paused":false,"done":false}')!;
+    expect(timer.startedAt, 1000);
+    expect(timer.paused, isFalse);
+    final paused = AssistantJson.parseTaskTimer(
+        '{"task":"a","started_at":1000,"ended_at":4000,"done":true}')!;
+    expect(paused.paused, isTrue);
+    expect(paused.done, isTrue);
   });
 
   group('the home', () {
     setUp(() {
       SharedPreferences.setMockInitialValues({
-        homeHiddenKey: ['drives']
+        homeHiddenKey: [
+          for (final s in HomeSection.values)
+            if (s != HomeSection.notifications && s != HomeSection.tasks) s.name
+        ]
       });
       ResourceView.serverFactory = () async => throw 'no server in a test';
     });
 
     testWidgets(
-        'My tasks keeps a one-line preview and opens the full web editor',
+        'one line per task, below Notifications; its page is the web\'s',
         (tester) async {
       _tablet(tester);
-      final api = TasksApi([
-        task('a', status: taskDoing, due: '2021-01-01'),
-        task('b', parent: ''),
-      ]);
+      final api = TasksApi([task('a', due: '2021-01-01'), task('b')]);
       await tester.pumpWidget(_shell(api));
       await tester.pumpAndSettle();
-      expect(find.text('My tasks'), findsOneWidget);
-      expect(find.text('Task a'), findsOneWidget);
       final title = tester.widget<Text>(find.text('Task a'));
       expect(title.maxLines, 1);
       expect(title.overflow, TextOverflow.ellipsis);
-      expect(find.text('Doing · Sprint · Team'), findsNothing);
-      expect(find.text('Todo · Team'), findsNothing);
-      expect(find.byKey(const Key('task-due')), findsNothing);
-      // Below Notifications, as in the default order.
+      expect(find.text('Sprint · Team'), findsNothing);
       expect(tester.getTopLeft(find.text('My tasks')).dy,
           greaterThan(tester.getTopLeft(find.text('Notifications')).dy));
       await tester.tap(find.text('My tasks'));
       await tester.pumpAndSettle();
+      expect(_controller(tester).topKind, ShellPage.listOf('tasks'));
+      expect(_path(tester), '/app/my-tasks?drive=did%3Aad%3Adrive');
       final page = tester.widget<ResourceView>(find.byType(ResourceView));
-      expect(page.path, '/app/my-tasks?scope=all');
-      expect(page.api, same(api));
-      expect(page.drive, 'did:ad:drive');
       expect(jsonDecode(await page.call!('taskDrives', '[]')),
           ['did:ad:drive', 'did:ad:shared']);
       await _done(tester);
     });
 
-    testWidgets(
-        'nothing assigned: Home menu still opens the web editor to add a task',
+    testWidgets('only the tasks of the open drive, as on the web',
+        (tester) async {
+      _tablet(tester);
+      await tester.pumpWidget(_shell(_TwoDrives([
+        for (final id in ['x', 'y', 'z']) task(id, drive: 'did:ad:other'),
+        // The same drive in its newer spelling.
+        task('here', drive: 'atomic:drive'),
+      ])));
+      await tester.pumpAndSettle();
+      expect(find.text('Task here'), findsOneWidget);
+      expect(find.text('Task x'), findsNothing);
+      _controller(tester).drive.value = 'did:ad:other';
+      await tester.pumpAndSettle();
+      expect(find.text('Task here'), findsNothing);
+      expect(find.text('Task x'), findsOneWidget);
+      await _done(tester);
+    });
+
+    testWidgets('nothing assigned: the panel stays and says so',
         (tester) async {
       await tester.pumpWidget(_shell(TasksApi([])));
       await tester.pumpAndSettle();
-      expect(find.text('My tasks'), findsNothing);
-      _controller(tester).openHomeSection(HomeSection.tasks);
-      await tester.pumpAndSettle();
-      expect(_controller(tester).topKind, ShellPage.listOf('tasks'));
-      expect(tester.widget<ResourceView>(find.byType(ResourceView)).path,
-          '/app/my-tasks?scope=all');
+      expect(find.text('My tasks'), findsOneWidget);
+      expect(find.text('No open tasks assigned to you'), findsOneWidget);
       await _done(tester);
+    });
+
+    testWidgets('the timed task is pinned above three others', (tester) async {
+      _tablet(tester);
+      final api = TasksApi([for (final id in 'abcde'.split('')) task(id)],
+          timer: running('d'));
+      await tester.pumpWidget(_shell(api));
+      await tester.pump(const Duration(milliseconds: 50));
+      await tester.pump(const Duration(milliseconds: 50));
+      final order = [
+        for (final id in 'dabc'.split(''))
+          tester.getTopLeft(find.text('Task $id')).dy
+      ];
+      expect(order, [...order]..sort());
+      expect(find.text('Task e'), findsNothing);
+      expect(find.byType(TaskClock), findsOneWidget);
+      expect(find.textContaining('2m '), findsOneWidget);
+      await _done(tester);
+    });
+
+    testWidgets(
+        'a timed task that is not in the list is pinned all the same, '
+        'a completed one is not', (tester) async {
+      _tablet(tester);
+      final api = TasksApi([task('a')], timer: running('x', paused: true));
+      await tester.pumpWidget(_shell(api));
+      await tester.pumpAndSettle();
+      expect(find.text('Task x'), findsOneWidget);
+      await _done(tester);
+      api.timer = running('x', done: true);
+      await tester.pumpWidget(_shell(api));
+      await tester.pumpAndSettle();
+      expect(find.text('Task x'), findsNothing);
+      expect(find.text('Task a'), findsOneWidget);
+      await _done(tester);
+    });
+
+    testWidgets('play starts, pause ends, and another play takes over',
+        (tester) async {
+      _tablet(tester);
+      final api = TasksApi([task('a'), task('b')]);
+      await tester.pumpWidget(_shell(api));
+      await tester.pumpAndSettle();
+      final play = find.byKey(const ValueKey('task-timer-b'));
+      expect(tester.getSize(play).height, greaterThanOrEqualTo(28));
+      await tester.tap(play);
+      await tester.pump(const Duration(milliseconds: 50));
+      await tester.pump(const Duration(milliseconds: 50));
+      expect(api.timed, ['start b']);
+      expect(tester.getTopLeft(find.text('Task b')).dy,
+          lessThan(tester.getTopLeft(find.text('Task a')).dy));
+      expect(find.byTooltip('Pause task timer'), findsOneWidget);
+      await tester.tap(find.byKey(const ValueKey('task-timer-b')));
+      await tester.pumpAndSettle();
+      expect(api.timed, ['start b', 'pause']);
+      expect(find.byTooltip('Resume task timer'), findsOneWidget);
+      await tester.tap(find.byKey(const ValueKey('task-timer-a')));
+      await tester.pump(const Duration(milliseconds: 50));
+      await tester.pump(const Duration(milliseconds: 50));
+      expect(api.timed.last, 'start a');
+      expect(find.byType(ResourceView), findsNothing);
+      await _done(tester);
+    });
+
+    testWidgets('on a phone the button is a full touch target', (tester) async {
+      await tester.pumpWidget(_shell(TasksApi([task('a')])));
+      await tester.pumpAndSettle();
+      final size = tester.getSize(find.byKey(const ValueKey('task-timer-a')));
+      expect(size.width, greaterThanOrEqualTo(48));
+      expect(size.height, greaterThanOrEqualTo(48));
+      await _done(tester);
+    });
+
+    testWidgets('without a time log play opens the task, for its own Play',
+        (tester) async {
+      _tablet(tester);
+      final api = TasksApi([task('m', open: 'did:ad:doc')], hasTable: false);
+      await tester.pumpWidget(_shell(api));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('task-timer-m')));
+      await tester.pumpAndSettle();
+      final view = tester.widget<ResourceView>(find.byType(ResourceView));
+      expect(view.subject, 'did:ad:doc');
+      expect(view.task, 'm');
+      await _done(tester);
+    });
+
+    testWidgets('a start that fails offers to try again', (tester) async {
+      _tablet(tester);
+      final api = TasksApi([task('a')])..failTimer = true;
+      await tester.pumpWidget(_shell(api));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('task-timer-a')));
+      await tester.pumpAndSettle();
+      api.failTimer = false;
+      await tester.tap(find.text('Try again').first);
+      await tester.pump(const Duration(milliseconds: 50));
+      await tester.pump(const Duration(milliseconds: 50));
+      expect(api.timed, ['start a', 'start a']);
+      expect(find.byTooltip('Pause task timer'), findsOneWidget);
+      await _done(tester);
+    });
+
+    testWidgets('folded, the heading keeps the running clock and its pause',
+        (tester) async {
+      _tablet(tester);
+      SharedPreferences.setMockInitialValues({
+        homeHiddenKey: ['drives'],
+        homeCollapsedKey: ['tasks'],
+      });
+      final api = TasksApi([task('a')], timer: running('a'));
+      await tester.pumpWidget(_shell(api));
+      await tester.pump(const Duration(milliseconds: 50));
+      await tester.pump(const Duration(milliseconds: 500));
+      expect(find.text('Task a'), findsNothing);
+      final clock = find.byKey(const Key('folded-task-timer'));
+      expect(clock, findsOneWidget);
+      await tester.tap(clock);
+      await tester.pumpAndSettle();
+      expect(api.timed, ['pause']);
+      expect(clock, findsNothing);
+      await _done(tester);
+    });
+
+    testWidgets('completing the timed task ends its interval', (tester) async {
+      _tablet(tester);
+      final api = TasksApi([task('a'), task('b')], timer: running('a'));
+      await tester.pumpWidget(_shell(api));
+      await tester.pump(const Duration(milliseconds: 50));
+      await tester.pump(const Duration(milliseconds: 50));
+      await tester.tap(find.byKey(const ValueKey('task-done-a')));
+      await tester.pumpAndSettle();
+      expect(api.done, [('a', true)]);
+      expect(api.timed, ['pause']);
+      expect(find.text('Task a'), findsNothing);
+      await _done(tester);
+    });
+
+    testWidgets('the clock stands still under another page', (tester) async {
+      final timer = running('a');
+      Widget clock(bool on) => MaterialApp(
+          home: TickerMode(
+              enabled: on,
+              child: TaskClock(timer: timer, style: const TextStyle())));
+      await tester.pumpWidget(clock(true));
+      expect(tester.binding.transientCallbackCount, 0);
+      await tester.pumpWidget(clock(false));
+      // A pending timer would fail the test at its end.
     });
 
     testWidgets('the left check is available even when icons are hidden',
@@ -184,10 +401,10 @@ void main() {
       expect(api.done, [('a', true)]);
       expect(find.text('Task a'), findsNothing);
       expect(find.text('Task b'), findsOneWidget);
-      // The last one done: the panel goes away.
+      // The last one done: the panel says so.
       await tester.tap(find.byKey(const ValueKey('task-done-b')));
       await tester.pumpAndSettle();
-      expect(find.text('My tasks'), findsNothing);
+      expect(find.text('No open tasks assigned to you'), findsOneWidget);
       await _done(tester);
     });
 
@@ -249,8 +466,6 @@ void main() {
       await tester.tap(showAll);
       await tester.pumpAndSettle();
       expect(_controller(tester).topKind, ShellPage.listOf('tasks'));
-      expect(tester.widget<ResourceView>(find.byType(ResourceView)).path,
-          '/app/my-tasks?scope=all');
       await _done(tester);
     });
 
@@ -282,6 +497,7 @@ void main() {
       await tester.pumpAndSettle();
       final view = tester.widget<ResourceView>(find.byType(ResourceView));
       expect(view.subject, 'did:ad:doc');
+      expect(view.task, 'm');
       await _done(tester);
     });
 

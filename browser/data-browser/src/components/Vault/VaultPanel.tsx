@@ -184,15 +184,19 @@ export function VaultPanel({
         data-vault-state='other'
         kind='vault'
         title='Cloud Vault'
-        standing='included'
         tagline={tagline}
         status={{
-          tone: status.suspended ? 'waiting' : 'ok',
+          tone:
+            status.suspended || status.lastBackupAt === null ? 'waiting' : 'ok',
           text: (
             <span data-testid='vault-managed-elsewhere'>
-              {status.backedUpBy
-                ? `This drive is backed up by ${status.backedUpBy}. Only that account can change it.`
-                : 'This drive is backed up by another account. Only that account can change it.'}
+              {status.suspended
+                ? 'Cloud Vault backups of this drive are paused.'
+                : status.lastBackupAt === null
+                  ? 'Another account enabled Vault. Waiting for the first backup.'
+                  : status.backedUpBy
+                    ? `This drive is backed up by ${status.backedUpBy}. Only that account can change it.`
+                    : 'This drive is backed up by another account. Only that account can change it.'}
             </span>
           ),
         }}
@@ -301,7 +305,7 @@ export function VaultPanel({
                       ),
                     }
                   : {
-                      tone: 'ok',
+                      tone: details.confirmed_objects ? 'ok' : 'waiting',
                       text: (
                         // The object count is an attribute as well as prose: a
                         // test asserting that a second backup stored something
@@ -371,7 +375,7 @@ export function VaultPanel({
               data-testid='vault-restore'
               subtle
               onClick={() => void handleRestoreClick()}
-              disabled={busy}
+              disabled={busy || details.confirmed_objects === 0}
             >
               <FaRotateLeft />{' '}
               <span>{mergeOnly ? 'Merge latest backup' : 'Restore'}</span>
@@ -418,10 +422,18 @@ export function VaultPanel({
             <Button
               data-testid='vault-disable'
               subtle
-              onClick={vault.disable}
+              onClick={() => {
+                if (
+                  window.confirm(
+                    'Turn off Cloud Vault and permanently delete all cloud backups of this drive? You will lose access to these backups immediately. This cannot be undone.',
+                  )
+                ) {
+                  void vault.disable();
+                }
+              }}
               disabled={busy}
             >
-              Turn off
+              Turn off and delete backups
             </Button>
           </>
         }

@@ -77,6 +77,7 @@ import {
   debugFrameInfo,
 } from './ws-v2.js';
 import { BLOB } from './urls.js';
+import { withDeadline } from './withDeadline.js';
 import { bytesToHex, hexToBytes } from './value.js';
 import {
   livenessAction,
@@ -416,7 +417,7 @@ export class WSClient {
   private lateGets = new Map<number, string>();
   /** Callers of {@link fetchBlobs} waiting for a hash (hex) to arrive. A
    *  `BLOB_RESPONSE` carries no request id, so they are matched by hash. */
-  private blobWaiters = new Map<string, Set<() => void>>();
+  private blobWaiters = new Map<string, Set<(bytes: Uint8Array) => void>>();
   /** The nonce the server sent in its `CHALLENGE` (0x42) on this socket.
    *  `authenticate` signs `{origin}#{nonce}` so the proof is good here
    *  only. Reset with every new socket. */
@@ -1022,6 +1023,11 @@ export class WSClient {
     void this.authenticate()
       .then(() => {
         if (this._closed || this.readyState !== WebSocket.OPEN) return;
+        if (
+          !this.store.isLiveSyncedDrive(drive) ||
+          !this.store.getIndexSubscriptions().includes(drive)
+        )
+          return;
         this.ws.send('SUBSCRIBE_INDEX_STATUS ' + JSON.stringify({ drive }));
       })
       .catch(() => {
@@ -1219,7 +1225,8 @@ export class WSClient {
    * and been stored, or `timeoutMs` passed without it. Never rejects: the
    * caller reads the local database to see what came. A server that lacks a
    * blob answers with an uncorrelated "Blob not found", so a missing one shows
-   * up as a timeout. A few at a time, since each answer carries a whole file.
+   * up as a timeout. A file that arrives later is stored all the same. A few
+   * at a time, since each answer carries a whole file.
    */
   public async fetchBlobs(
     hashes: Uint8Array[],
@@ -1229,30 +1236,36 @@ export class WSClient {
       if (this.readyState !== WebSocket.OPEN) return;
 
       await Promise.all(
-        hashes.slice(i, i + BLOB_FETCH_CONCURRENCY).map(
-          hash =>
-            new Promise<void>(resolve => {
-              const key = bytesToHex(hash);
-              const waiters = this.blobWaiters.get(key) ?? new Set();
-
-              const done = () => {
-                clearTimeout(timer);
-                waiters.delete(done);
-
-                if (waiters.size === 0 && this.blobWaiters.get(key) === waiters)
-                  this.blobWaiters.delete(key);
-
-                resolve();
-              };
-
-              const timer = setTimeout(done, timeoutMs);
-
-              waiters.add(done);
-              this.blobWaiters.set(key, waiters);
-              this.sendBinary(encodeBlobRequest(hash));
-            }),
-        ),
+        hashes
+          .slice(i, i + BLOB_FETCH_CONCURRENCY)
+          .map(hash =>
+            withDeadline(this.fetchBlob(hash), timeoutMs, undefined),
+          ),
       );
+    }
+  }
+
+  /** Resolves once the bytes are in the database that is open now. */
+  private async fetchBlob(hash: Uint8Array): Promise<void> {
+    const db = this.store.getClientDb();
+    const key = bytesToHex(hash);
+
+    const bytes = await new Promise<Uint8Array>(resolve => {
+      const waiters = this.blobWaiters.get(key) ?? new Set();
+      this.blobWaiters.set(key, waiters.add(resolve));
+      this.sendBinary(encodeBlobRequest(hash));
+    });
+
+    try {
+      if (
+        db &&
+        db === this.store.getClientDb() &&
+        bytesToHex(await db.blake3Hash(bytes)) === key &&
+        db === this.store.getClientDb()
+      )
+        await db.putBlob(hash, bytes);
+    } catch (e) {
+      console.warn('[WS] storing a received blob failed:', e);
     }
   }
 
@@ -1309,6 +1322,7 @@ export class WSClient {
   }
 
   public subscribeLoroSync(subject: string): void {
+    if (!this.store.isLiveSyncedSubject(subject)) return;
     this.sendText('LORO_SYNC_SUBSCRIBE', JSON.stringify({ subject }));
   }
 
@@ -1871,19 +1885,12 @@ export class WSClient {
         const resp = decodeBlobResponse(payload);
 
         if (resp) {
-          const stored =
-            this.store.getClientDb()?.putBlob(resp.hash, resp.bytes) ??
-            Promise.resolve();
           const key = bytesToHex(resp.hash);
           const waiters = this.blobWaiters.get(key);
+
           this.blobWaiters.delete(key);
-          // Released once the bytes are written, so a waiter that reads them
-          // back finds them; a failed write is found missing by that read.
-          stored
-            .catch((e: unknown) =>
-              console.warn('[WS] storing a received blob failed:', e),
-            )
-            .finally(() => waiters?.forEach(release => release()));
+          // Bytes nobody asked for have no receiving database.
+          if (waiters) for (const receive of waiters) receive(resp.bytes);
         }
 
         break;
@@ -1943,7 +1950,7 @@ export class WSClient {
    *  subscription on read access to the drive, so a public drive is delivered
    *  to anyone and a private one is rejected. No-op with no drive set or a
    *  closed socket. Idempotent: the server dedups repeat SUBs for a drive. */
-  private subscribeToDrive(): void {
+  public subscribeToDrive(): void {
     if (this.readyState !== WebSocket.OPEN) {
       return;
     }
@@ -2000,7 +2007,7 @@ export class WSClient {
   /** Agent profiles are public resources outside the reader's active drive. */
   public subscribeAgentProfile(subject: string): void {
     if (!isAgentSubject(subject) || this.readyState !== WebSocket.OPEN) return;
-    if (this.store.isUnhostedSubject(subject)) return;
+    if (!this.store.isLiveSyncedSubject(subject)) return;
     if (
       this.store.getAgent()?.subject &&
       this.authenticatedWith !== this.store.getAgent()?.subject
@@ -2023,7 +2030,7 @@ export class WSClient {
    *  readable; {@link retryLiveSubscription} sends it then. */
   public subscribeResource(subject: string): void {
     if (this.readyState !== WebSocket.OPEN) return;
-    if (this.store.isUnhostedSubject(subject)) return;
+    if (!this.store.isLiveSyncedSubject(subject)) return;
     if (
       this.store.getAgent()?.subject &&
       this.authenticatedWith !== this.store.getAgent()?.subject
@@ -2034,7 +2041,6 @@ export class WSClient {
     if (
       !resource ||
       resource.loading ||
-      resource.new ||
       isNotFound(resource.error) ||
       isUnauthorized(resource.error) ||
       this.awaitingDriveGenesis(subject)
@@ -2105,8 +2111,12 @@ export class WSClient {
       this.subscribeLoroSync(subject);
     }
 
+    for (const drive of this.store.getIndexSubscriptions()) {
+      this.subscribeIndexStatus(drive);
+    }
+
     for (const drive of this.store.getPresenceSubjects()) {
-      this.subscribePresence(drive);
+      if (this.store.isLiveSyncedDrive(drive)) this.subscribePresence(drive);
     }
 
     // The fresh connection's server-side presence cache is empty; announce
@@ -2259,7 +2269,10 @@ export class WSClient {
   /** A local save can finish before its genesis is acknowledged by the server.
    * ResourceSaved retries subscription after that acknowledgement arrives. */
   private awaitingDriveGenesis(drive: string): boolean {
-    return !!this.store.outbox.getEntry(drive)?.signedGenesis;
+    return !!(
+      this.hydratedResource(drive)?.hasPendingGenesis ||
+      this.store.outbox.getEntry(drive)?.signedGenesis
+    );
   }
 
   private canAutomaticallySyncDrive(drive: string): boolean {
@@ -2857,8 +2870,8 @@ export class WSClient {
       // version vector we send; this closes the other half, where the
       // server names them in `pull`.
       if (
-        this.store.outbox.hasPending(subject) ||
-        this.store.outbox.hasPending(remoteSubject)
+        this.store.isDrainOwned(subject) ||
+        this.store.isDrainOwned(remoteSubject)
       )
         continue;
 
@@ -2964,8 +2977,8 @@ export class WSClient {
       const hash = hexToBytes(hashStr);
       const exists = await clientDb.getBlob(hash);
 
-      if (!exists) {
-        this.sendBinary(encodeBlobRequest(hash));
+      if (!exists && clientDb === this.store.getClientDb()) {
+        await this.fetchBlobs([hash]);
       }
     }
   }

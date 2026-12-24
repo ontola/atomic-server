@@ -85,7 +85,8 @@ abstract final class AtomicFlutter {
   /// used, so reopening keeps the same agent (the Rust node forgets its agent
   /// when the process ends). The secret in use is written back to
   /// [secretStore] on open and on every [Identity.create], [Identity.signIn]
-  /// and [Identity.signOut] (which deletes it). Pass [MemoryAgentSecrets] to
+  /// and [Identity.signOut] (which deletes it, or moves it to the other
+  /// accounts of this device, see [Identity.accounts]). Pass [MemoryAgentSecrets] to
   /// keep nothing.
   ///
   /// With [startPeers] (the default) the node starts device to device sync at
@@ -244,7 +245,7 @@ class AtomicNode implements AtomicParts {
       // The new drive is announced and searched for devices (a no-op when the
       // peer is not running yet, and a retry when the first start failed).
       if (secret != null) _startPeers();
-    }, agentSecret);
+    }, agentSecret, archive: ArchivedAgents(_secrets, _secretKey));
     drives = BridgeDrives(handle, store);
     sync = BridgeServerSync(handle, store);
     peers = BridgePeers(handle);

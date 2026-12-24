@@ -41,11 +41,13 @@ void main() {
       );
     });
 
-    test('without a match, only an account hosted on one node answers', () {
+    test('a single node is only a hint when no drive was supplied', () {
       final one = [enrollment('did:ad:a'), enrollment('did:ad:b')];
+      expect(hostedDriveOrigin(one, drive: 'did:ad:other'), isNull);
       expect(
-        hostedDriveOrigin(one, drive: 'did:ad:other'),
-        'https://node1.atomic.place',
+        hostedDriveOrigin([...one, enrollment('did:ad:local', resources: 0)],
+            drive: 'atomic:local'),
+        isNull,
       );
       expect(hostedDriveOrigin(one), 'https://node1.atomic.place');
 

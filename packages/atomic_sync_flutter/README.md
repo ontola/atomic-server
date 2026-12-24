@@ -107,8 +107,9 @@ so changes to `lib/` are picked up; that always builds from source.
 One line in your app bar opens the shared user panel (the one the Atomic app
 shows as its User page) in a dialog: change your name, switch or create
 workspaces, show your secret or sign in with one, copy or open an invite link, add
-another device and sign out. The secret and sign-in rows stay closed until
-tapped.
+another device, switch between the accounts of this device and sign out. The
+secret and sign-in rows stay closed until tapped. Pass `openDemo` to list your
+app's demo there.
 
 ```dart
 AppBar(title: Text('Notes'), actions: [AtomicAccountButton(node: node)])
@@ -140,6 +141,55 @@ session is kept in the keychain (`SecureAccountSessionStore`, or pass your own
 is linked, and sign-out removes it. `AtomicNodeSettings(node, accountProvider:
 ...)` takes the same parameters. Opening the browser uses `url_launcher` (pass `openUrl` to change that).
 
+### Back up to Cloud Vault
+
+With an account linked, the person's own drives can be backed up to it, end to
+end encrypted, in the same vaults the web app uses:
+
+```dart
+final backup = VaultBackup.forNode(node, session: accountSession)..start();
+
+StreamBuilder(
+  stream: backup.watch,
+  builder: (context, s) => Text(switch (s.data?.state) {
+    VaultBackupState.backedUp => 'Backed up at ${s.data!.at}',
+    VaultBackupState.full => 'Your backup is full',
+    _ => s.data?.message ?? 'Not backed up',
+  }),
+)
+```
+
+`accountSession` is the store `AtomicNodeSettings` keeps the session in. Keep
+one `VaultBackup` per node, and `dispose()` it. From `start()` on it:
+
+- backs up the private drive and the drives this identity made that no server
+  hosts, enrolling them the first time. `setEnabled(drive, false)` stops that. A
+  drive that was switched off on another device is not enrolled again.
+- sends changes 5 seconds after the last one (30 at most), looks every minute
+  for what other devices did, and sends the rest when the app is hidden or quits.
+- retries by itself, and continues after a restart. `backedUp` is only said once
+  the portal confirmed everything. When the account is full, that is the
+  `full` state; nothing is bought.
+- counts files whose bytes are not on this device (`filesNotHere`) or that are
+  too large for the vault (`filesTooLarge`). Those are not backed up from here.
+
+Nothing is sent when the account does not provably belong to the signed-in
+identity (`otherIdentity`): its recovery backup, a hosted drive or an existing
+vault has to name it.
+
+On a new device, after signing in with the same identity:
+
+```dart
+for (final found in await backup.restorable()) {
+  final got = await backup.restore(found.drive);
+  if (!got.complete) print('${got.filesMissing} files are missing');
+}
+```
+
+A restore merges with what is on the device. The drive key is made, unwrapped
+and used in the native library; Dart only handles sealed bytes. Not in the web
+build: use the web app's own backup there.
+
 ## What you get
 
 - `AtomicFlutter.init()` loads the native library (call it once).
@@ -167,7 +217,8 @@ a private drive, both on this device only; nothing is sent anywhere. The Rust
 node does not remember its agent in the database file, so `open` keeps the
 secret itself: in `flutter_secure_storage` (the keychain on macOS/iOS), under a
 key made from `path`, and uses it when you pass no `agentSecret`. It is
-rewritten on every `create` / `signIn` and deleted on `signOut`.
+rewritten on every `create` / `signIn` and deleted on `signOut` (or kept with the
+other accounts, see [Identity](#identity-nodeidentity)).
 
 ```dart
 final node = await AtomicFlutter.open(path: dir, agentName: 'Alice');
@@ -257,13 +308,15 @@ opens a WebSocket to that Atomic Server, **authenticates as the node's agent**
 (a signed challenge with the same secret; no password or account), subscribes
 to `node.drive`, fetches the drive from the server if this device lacks it, then
 applies the server's changes to the local store (so `watch` and `watchChildren`
-see them) and sends every local write that is waiting, in order. Later writes
-go out as they are made. Without a drive it authenticates and sends the waiting
-writes but subscribes to nothing. Writes always succeed locally first; offline,
+see them) and sends the waiting local writes of the drives this server keeps, in
+order. Later writes go out as they are made. Writes always succeed locally first; offline,
 they wait on disk until the next `connect`. `disconnect()` stops the session.
-If the server refuses the agent or the drive, the drive fetch fails quietly
-(logged) and the node stays local-only for it; check by watching for the data.
-It does not retry or reconnect on its own: call `connect` again after a drop.
+`connect` is the person's choice: `node.drive` is sent here from now on, also
+when it went to another server before. Other drives keep their server. It throws a
+`StoreException` when the server cannot be reached or refuses the agent. With
+`StoreErrorKind.notFound` the session is open, but this server does not serve
+the node's drive, so its edits keep waiting. A dropped session reconnects by
+itself; `resume` opens a remembered server at start and never moves a drive.
 
 **A second device**, same person: open there with the same `agentSecret` and a
 new `path`, and **no `drive:`**. The secret carries the agent's private drive,
@@ -293,8 +346,28 @@ final found = await node.identity.signIn(secret);    // an existing agent
 if (found.needsSync) { /* drive is not here yet: node.sync or node.peers */ }
 await node.identity.updateProfile(name: 'Alice B');
 final me = await node.identity.profile();
-await node.identity.signOut();                       // forget the agent here
+await node.identity.signOut();                       // remove the agent here
 ```
+
+**Several accounts on one device.** `signOut(keepOnDevice: true)` keeps the
+secret in the keychain, and `switchTo` signs in as one of the kept accounts.
+Unlike `signIn` it brings no work along: each account keeps its own drives.
+
+```dart
+await node.identity.signOut(keepOnDevice: true);
+await node.identity.create('Bob');                   // starts with an empty drive
+final others = await node.identity.accounts();       // Alice
+await node.identity.switchTo(others.first.subject);  // back in Alice's drive
+```
+
+After signing out `node.store.drive` is null and `node.drives.watchCurrent()`
+says so. Show a signed-out state then, and read nothing: a query without a drive
+searches the whole file, which holds the data of every account. The accounts are
+kept apart by the app, not by encryption: whoever can open the app can switch.
+
+`signOut()` without `keepOnDevice` and `forget(subject)` remove the secret from
+this device. Without a copy of it (`secretOf`) that account's data cannot be
+opened again. The user panel offers all of this.
 
 **Whoever has the secret is the agent.** `open` keeps it (see above). `signIn` makes the store work in the drive the
 secret names (`node.drive`, `node.store.drive`).

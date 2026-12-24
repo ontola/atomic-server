@@ -8,8 +8,20 @@ use atomic_lib::sync::peer;
 
 /// Open a WebSocket sync session to an Atomic Server. Authenticates, SUBs the active drive,
 /// and applies incoming UPDATE / QUERY_UPDATE / COMMIT frames to the local DB.
-pub async fn open_ws_sync(server_url: String) -> Result<(), String> {
-    ws_sync::open_ws_sync(&server_url).await
+/// `chosen`: the person, or their account, named this server for the active
+/// drive, so it may replace the server that drive has. An error can also mean
+/// that the session is open but the server does not serve the active drive.
+pub async fn open_ws_sync(server_url: String, chosen: bool) -> Result<(), String> {
+    ws_sync::open_ws_sync(&server_url, chosen).await
+}
+
+/// The person removed this server: edits stop waiting for it.
+pub fn forget_server(server_url: String) -> Result<(), String> {
+    atomic_lib::sync::outbox::Outbox::forget_server(
+        db()?.as_ref(),
+        &ws_sync::canonical_origin(&server_url),
+    )
+    .map_err(err)
 }
 
 /// Close the WebSocket sync session.
@@ -50,7 +62,7 @@ pub async fn sync_drive_to_server(server_url: String) -> Result<i32, String> {
         // Export as the owner: the drive's own agent, whose key this device
         // holds. Anything they can read is theirs to take with them.
         &atomic_lib::agents::ForAgent::AgentSubject(agent.subject.clone()),
-        ReplicateAuth::Agent(Box::new(agent)),
+        ReplicateAuth::Agent(Box::new(agent.clone())),
     )
     .await
     .map_err(|e: atomic_lib::AtomicError| {
@@ -67,6 +79,25 @@ pub async fn sync_drive_to_server(server_url: String) -> Result<i32, String> {
              allow this account to write there."
                 .into(),
         );
+    }
+
+    // Only the explicit, verified whole-drive transfer changes an existing
+    // outbox destination. Pin the account that authorised this transfer.
+    let origin = atomic_lib::client::ws::http_origin_of_ws_url(&ws_url);
+    let account = store.with_own_agent(Some(agent.clone()));
+    atomic_lib::sync::outbox::Outbox::confirm_server(&account, &drive, &origin, true)
+        .await.map_err(err)?;
+    if store.get_default_agent().is_ok_and(|current| current.subject == agent.subject) {
+        let session = &state::default_store()?.sync;
+        if session.is_open()
+            && session
+                .origin()
+                .is_some_and(|o| ws_sync::canonical_origin(&o) == origin)
+        {
+            if let Err(e) = session.follow_drive(store.as_ref(), &drive).await {
+                tracing::warn!("[sync_drive_to_server] follow failed: {e}");
+            }
+        }
     }
 
     tracing::info!(
@@ -136,7 +167,12 @@ pub(crate) async fn resume_session_on(
         // Bounded: a server that does not answer (offline, a captive portal)
         // held sign-in and every cold start until the OS gave up on the TCP
         // connect, a minute or more, on a spinner.
-        match tokio::time::timeout(RESUME_WS_TIMEOUT, ws_sync::open_ws_sync(origin)).await {
+        match tokio::time::timeout(
+            RESUME_WS_TIMEOUT,
+            ws_sync::open_ws_sync(origin, false),
+        )
+        .await
+        {
             Ok(Ok(())) => {}
             Ok(Err(e)) => tracing::warn!("[resume] WS sync failed: {e}"),
             Err(_) => tracing::warn!(
@@ -148,6 +184,10 @@ pub(crate) async fn resume_session_on(
         tracing::info!(
             "[resume] skipping WS hub at {origin} (localhost is not reachable from devices)"
         );
+    }
+
+    if let Ok(default) = state::default_store() {
+        default.sync.note_undelivered(store).await;
     }
 
     // Fast on purpose. If a reachable server already has the drive, the WS
@@ -263,11 +303,7 @@ pub(crate) async fn sync_connectivity_inner(
     // the known peers are dialled at once: one after the other, a few gone
     // devices at 22 s each held the "Looking for your devices" screen for
     // minutes.
-    let peers = peer::get_known_peers(store);
-    let known_ids: Vec<_> = peers.iter()
-        .filter(|p| !p.node_id.is_empty())
-        .map(|p| p.node_id.clone())
-        .collect();
+    let known_ids = live_and_paired_ids(store, &drive);
     let (known, announced) = tokio::join!(
         sync_peers(store, &drive, &known_ids),
         pkarr_peers(store, &drive),
@@ -294,9 +330,9 @@ pub(crate) async fn sync_connectivity_inner(
         tokio::spawn(follow_listed_drives(drive.clone()));
     }
 
-    let live_ids: std::collections::HashSet<_> = peer::live_peer_ids().into_iter().collect();
+    let live_ids = peer::live_peer_ids_for_drive(store, &drive);
     let live = live_ids.len() as u32;
-    let live_names: Vec<_> = peers
+    let live_names: Vec<_> = peer::get_known_peers(store)
         .into_iter()
         .filter(|p| live_ids.contains(&peer::normalize_node_id(&p.node_id)))
         .map(|p| if p.name.is_empty() {
@@ -426,18 +462,10 @@ pub(crate) async fn pkarr_peers(store: &atomic_lib::Db, drive: &str) -> PkarrOut
         let my_node_id = peer::get_node_id()
             .ok_or("Peer not started")?
             .to_string();
-        // Only other devices: a drive on this device alone names none,
-        // which is nothing to report.
-        let mut others = Vec::new();
-        for search in peer_search::search_drives(store) {
-            let record = directory::resolve_record(&search, directory::DEFAULT_TTL, true).await?;
-            for id in directory::others(&record, Some(&my_node_id)) {
-                if !others.contains(&id) {
-                    others.push(id);
-                }
-            }
-        }
-        Ok::<_, String>(others)
+        // The background search also looks up the personal drive. Its peers
+        // are candidates for that drive only.
+        let record = directory::resolve_record(drive, directory::DEFAULT_TTL, true).await?;
+        Ok::<_, String>(directory::others(&record, Some(&my_node_id)))
     })
     .await;
     let node_ids = match lookup {
@@ -511,33 +539,41 @@ pub fn genesis_answer_verifies(body: String, drive: String) -> bool {
 
 /// Connect to the server that hosts the active drive: fetches the drive and
 /// follows its commits over WS, then, in the background, follows the drives the
-/// personal drive lists. Call it only for an origin whose genesis verified.
-pub async fn connect_home_server(origin: String) -> Result<(), String> {
+/// personal drive lists. Call it only for an origin whose genesis verified, or
+/// that the person's account named (`chosen`).
+pub async fn connect_home_server(origin: String, chosen: bool) -> Result<(), String> {
     let store = db()?;
-    tokio::time::timeout(HOME_SERVER_CONNECT_TIMEOUT, ws_sync::open_ws_sync(&origin))
-        .await
-        .map_err(|_| {
-            format!(
-                "{origin} did not answer in {}s",
-                HOME_SERVER_CONNECT_TIMEOUT.as_secs()
-            )
-        })??;
-    let Some(drive) = store.get_active_drive() else {
+    tokio::time::timeout(
+        HOME_SERVER_CONNECT_TIMEOUT,
+        ws_sync::open_ws_sync(&origin, chosen),
+    )
+    .await
+    .map_err(|_| {
+        format!(
+            "{origin} did not answer in {}s",
+            HOME_SERVER_CONNECT_TIMEOUT.as_secs()
+        )
+    })??;
+    if store.get_active_drive().is_none() {
         return Err("No active drive".into());
-    };
+    }
     if !drive_resource_exists(store.as_ref()).await {
         return Err(format!("{origin} did not send the drive"));
     }
-    tokio::spawn(follow_listed_drives(drive));
     Ok(())
 }
 
-/// Live devices first, then paired devices from the calling store.
-pub(crate) fn live_and_paired_ids(store: &Db) -> Vec<String> {
-    let mut ids = peer::live_peer_ids();
-    for peer in peer::get_known_peers(store) {
-        if !peer.node_id.is_empty() && !ids.contains(&peer.node_id) {
-            ids.push(peer.node_id);
+/// Automatic sync is bidirectional. Only offer the requested drive to the
+/// person's own devices, a device that was paired for it, and one paired
+/// before pairings said for which drives.
+pub(crate) fn live_and_paired_ids(store: &Db, drive: &str) -> Vec<String> {
+    let mut ids = peer::live_peer_ids_for_drive(store, drive);
+    for paired in peer::get_known_peers(store) {
+        if paired.syncs_drive(store, drive) {
+            let id = peer::normalize_node_id(&paired.node_id);
+            if !id.is_empty() && !ids.contains(&id) {
+                ids.push(id);
+            }
         }
     }
     ids
@@ -736,7 +772,8 @@ pub(crate) async fn follow_listed_drives_if_missing(store: atomic_lib::Db) {
     };
     log_check_once(format!("[home] check: home {home}, missing here: {missing:?}"));
     // Without a device to ask, the check stays due.
-    if !missing.is_empty() && !is_default && live_and_paired_ids(&store).is_empty() {
+    let no_device = || missing.iter().all(|d| live_and_paired_ids(&store, d).is_empty());
+    if !missing.is_empty() && !is_default && no_device() {
         return;
     }
     if !should_look_for_missing(missing.len(), std::time::Instant::now()) {
@@ -754,15 +791,10 @@ pub(crate) async fn follow_listed_drives_if_missing(store: atomic_lib::Db) {
 /// list is read again after each drive: the private drive goes first, and
 /// names others.
 async fn fetch_missing_from_peers(store: &atomic_lib::Db, home: &str) {
-    // Each fetch replaces the link with that device, so two runs at once would
-    // cut each other off. The one under way reads the list again anyway.
+    // Two runs at once would replace each other's links. The one under way
+    // reads the list again anyway.
     static RUN: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
     let Ok(_run) = RUN.try_lock() else { return };
-    let private = store.private_drive_subject().ok();
-    // Taken once: a redial drops the live link for a moment, and a device
-    // found by the peer search is not in the known list, so asking again per
-    // drive would find no one.
-    let peers = live_and_paired_ids(store);
     let mut unreachable: Vec<String> = Vec::new();
     let mut tried: Vec<String> = Vec::new();
     let mut followed = 0;
@@ -770,14 +802,7 @@ async fn fetch_missing_from_peers(store: &atomic_lib::Db, home: &str) {
         let missing = drives_to_fetch(store, home).await.unwrap_or_default();
         let Some(drive) = missing.into_iter().find(|d| !tried.contains(d)) else { break };
         tried.push(drive.clone());
-        // Only this person's own devices hold the private drive, and asking a
-        // device for a drive also trusts it to pass that drive on.
-        let is_private = private.as_ref() == Some(&drive);
-        let own = match store.get_default_agent() {
-            Ok(agent) if is_private => peer::live_peers_of(&agent.subject),
-            _ => Vec::new(),
-        };
-        for node_id in if is_private { &own } else { &peers } {
+        for node_id in &live_and_paired_ids(store, &drive) {
             if unreachable.contains(node_id) {
                 continue;
             }
@@ -830,24 +855,29 @@ fn log_check_once(line: String) {
     }
 }
 
-/// Ask `node_id` for `drive`, a drive this device does not hold. A peer
-/// already connected live only streams the drives the link was opened for,
-/// and the plain dial skips a live peer, so for one the link is redialled for
-/// this drive (it goes live again afterwards).
+/// Ask `node_id` for `drive`, a drive this device does not hold. The plain
+/// dial skips a link that follows the drive already, so that one is replaced.
+/// Any other link stays until the dial succeeded: a device that does not have
+/// this drive can still be asked for the next one.
 async fn fetch_drive_from_peer(
     node_id: &str,
     drive: &str,
     store: &atomic_lib::Db,
 ) -> Result<atomic_lib::errors::AtomicResult<usize>, tokio::time::error::Elapsed> {
-    let live = atomic_lib::sync::peer::live_peer_ids()
-        .contains(&atomic_lib::sync::peer::normalize_node_id(node_id));
+    let follows = peer::follows_live(node_id, drive);
     tokio::time::timeout(PEER_SYNC_ATTEMPT_TIMEOUT, async {
         match atomic_lib::sync::peer::endpoint() {
             Some(endpoint) => {
-                let count = atomic_lib::sync::peer::sync_drive_with_peer_using(
-                    endpoint, node_id, drive, store, live,
-                )
-                .await?;
+                let dial = || {
+                    peer::sync_drive_with_peer_using(endpoint, node_id, drive, store, follows)
+                };
+                let mut answer = dial().await;
+                // Being dialled for another drive: this one is next.
+                while answer.as_ref().is_err_and(|e| e.to_string().contains("already connecting")) {
+                    tokio::time::sleep(std::time::Duration::from_millis(200)).await;
+                    answer = dial().await;
+                }
+                let count = answer?;
                 if store.private_drive_subject().is_ok_and(|home| home == drive) {
                     // Both devices hold the same now, so its list can be written.
                     store.mark_private_drive_synced(drive)?;
@@ -912,10 +942,7 @@ async fn fetch_other_drive(
     }
 
     // 2. Paired devices, then 3. pkarr's nodes for this drive.
-    let mut candidates = live_and_paired_ids(store);
-    if let Ok(dead) = dead_peers.lock() {
-        candidates.retain(|id| !dead.contains(id));
-    }
+    let mut candidates = live_and_paired_ids(store, &drive);
     let own = peer::get_node_id().map(|n| n.to_string());
     // In the background nothing asks the directory (the connected server and
     // the paired devices above still work).
@@ -938,6 +965,9 @@ async fn fetch_other_drive(
         }
         Ok(Err(e)) => tracing::info!("[home] {drive}: pkarr: {e}"),
         Err(_) => tracing::info!("[home] {drive}: pkarr timed out"),
+    }
+    if let Ok(dead) = dead_peers.lock() {
+        candidates.retain(|id| !dead.contains(id));
     }
     for node_id in candidates.into_iter().take(6) {
         let attempt = fetch_drive_from_peer(&node_id, &drive, store).await;

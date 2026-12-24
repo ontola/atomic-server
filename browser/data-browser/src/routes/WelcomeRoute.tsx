@@ -11,16 +11,19 @@ export const WelcomeRoute = createRoute({
   getParentRoute: () => appRoute,
   // `next`: a drive subject to return to after a sign-in guard sent the user
   // here. `from_portal`: set when arriving from the managed portal post-verify.
-  // Both are read in GettingStartedFlow.
+  // `invite`: an invitation to return to after signing in. All are read in
+  // GettingStartedFlow.
   validateSearch: (
     search: Record<string, unknown>,
   ): {
     next?: string;
+    invite?: string;
     from_portal?: boolean;
     return_to?: 'agent';
     step?: 'signin';
   } => ({
     next: typeof search.next === 'string' ? search.next : undefined,
+    invite: typeof search.invite === 'string' ? search.invite : undefined,
     return_to: search.return_to === 'agent' ? 'agent' : undefined,
     step: search.step === 'signin' ? 'signin' : undefined,
     // tanstack coerces `?from_portal=true` to a boolean before we see it, so

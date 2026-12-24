@@ -48,8 +48,7 @@ void main() {
     expect(layout.hidden, {HomeSection.drives});
   });
 
-  test('Drives and Activity start off, also next to an older layout',
-      () async {
+  test('Drives and Activity start off, also next to an older layout', () async {
     HomeLayout.fresh = HomeLayout.closed;
     SharedPreferences.setMockInitialValues({});
     expect((await HomeLayout.load()).hidden, HomeLayout.offByDefault);
@@ -81,6 +80,7 @@ void main() {
   test(
       'a layout stored before My tasks gets it after Notifications, shown '
       'unless hidden', () async {
+    HomeLayout.fresh = HomeLayout.closed;
     SharedPreferences.setMockInitialValues({
       homeOrderKey: [
         'drives',
@@ -104,5 +104,49 @@ void main() {
     // A fresh install starts with it folded, like every panel.
     expect(HomeLayout.closed.collapsed, contains(HomeSection.tasks));
     expect(HomeLayout.offByDefault, isNot(contains(HomeSection.tasks)));
+  });
+
+  test('the web sidebar\'s panels in its order, Ontologies off', () {
+    expect(HomeSection.values, [
+      HomeSection.drives,
+      HomeSection.notifications,
+      HomeSection.tasks,
+      HomeSection.activity,
+      HomeSection.messages,
+      HomeSection.favorites,
+      HomeSection.sharedWithMe,
+      HomeSection.chats,
+      HomeSection.ontologies,
+      HomeSection.apps,
+    ]);
+    expect(HomeLayout.offByDefault, contains(HomeSection.ontologies));
+    expect(HomeLayout.offByDefault, isNot(contains(HomeSection.apps)));
+    expect(HomeLayout.closed.collapsed, HomeSection.values.toSet());
+  });
+
+  test('a saved layout gets Ontologies hidden once, and nothing else',
+      () async {
+    HomeLayout.fresh = HomeLayout.closed;
+    SharedPreferences.setMockInitialValues({
+      homeOrderKey: [
+        'drives', 'notifications', 'tasks', 'activity', //
+        'messages', 'favorites', 'chats'
+      ],
+      // Drives and Activity were turned on, Favorites off.
+      homeHiddenKey: ['favorites'],
+      homeCollapsedKey: ['messages'],
+    });
+    final layout = await HomeLayout.load();
+    expect(layout.hidden, {HomeSection.favorites, HomeSection.ontologies});
+    expect(layout.collapsed, {
+      HomeSection.messages,
+      HomeSection.sharedWithMe,
+      HomeSection.ontologies,
+      HomeSection.apps,
+    });
+    expect(layout.order, HomeSection.values);
+    // Turned on, it stays on.
+    await layout.setHidden(HomeSection.ontologies, false).save();
+    expect((await HomeLayout.load()).hidden, {HomeSection.favorites});
   });
 }

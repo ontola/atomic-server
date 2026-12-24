@@ -3,6 +3,7 @@ import { useState } from 'react';
 import { isAtomicIdentifier } from '@tomic/react';
 import Field from '../Field.js';
 import {
+  ErrMessage,
   InputStyled,
   InputWrapper,
 } from '@tomic/ui/components/forms/InputStyles';
@@ -12,8 +13,6 @@ export interface SubjectFieldProps {
   error?: Error;
   value: string;
   onChange: (value: string) => void;
-  /** When true the field is read-only (e.g. for DID subjects). */
-  readOnly?: boolean;
 }
 
 const getPath = (value: string) => {
@@ -32,32 +31,14 @@ const normalizePath = (str: string) => {
   return '/' + str;
 };
 
-export function SubjectField({
-  error,
-  value,
-  onChange,
-  readOnly,
-}: SubjectFieldProps) {
-  // DID subjects can't be parsed as URLs and are deterministic — show them
-  // as plain read-only text.
-  const isDID = isAtomicIdentifier(value) || value.startsWith('_');
-  const isReadOnly = isDID || readOnly;
-
-  const [origin, path] = isReadOnly ? ['', ''] : getPath(value);
+export function SubjectField({ error, value, onChange }: SubjectFieldProps) {
+  // The app makes these identifiers itself: nothing to fill in or change.
+  const isGenerated = isAtomicIdentifier(value) || value.startsWith('_');
+  const [origin, path] = isGenerated ? ['', ''] : getPath(value);
   const [inputValue, setInputValue] = useState(path);
 
-  if (isReadOnly) {
-    return (
-      <Field
-        error={error}
-        label='subject'
-        helper='The identifier of the resource. DID subjects are determined by the genesis commit signature.'
-      >
-        <InputWrapper>
-          <ReadOnlySubject>{value}</ReadOnlySubject>
-        </InputWrapper>
-      </Field>
-    );
+  if (isGenerated) {
+    return error ? <ErrMessage>{error.message}</ErrMessage> : null;
   }
 
   const handleChange = (v: string) => {
@@ -91,17 +72,6 @@ const OriginPart = styled.span`
   padding-inline: 0.5rem;
   background-color: ${p => resourceTheme(p.theme).colors.bg1};
   color: ${p => resourceTheme(p.theme).colors.textLight};
-`;
-
-const ReadOnlySubject = styled.span`
-  height: 2rem;
-  display: flex;
-  align-items: center;
-  padding-inline: 0.5rem;
-  font-family: monospace;
-  font-size: 0.85em;
-  color: ${p => resourceTheme(p.theme).colors.textLight};
-  word-break: break-all;
 `;
 
 const StyledInputStyled = styled(InputStyled)`
