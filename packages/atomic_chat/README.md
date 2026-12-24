@@ -34,7 +34,7 @@ MaterialApp(
 | Shell | `AppShell`, `ShellController` (`ShellPage` kinds, `open`/`openPage`), `ShellScope`, `AppBottomBar`, `SlideBackRoute`, `CoveredInsetsFreeze` |
 | Screens | `ChatsScreen` (home sections, `timeAgo`, `groupChatsByAge`), `ChatScreen` (also `voiceMode`), `ConversationScreen`, `SearchScreen` (also `scopeDrive`), `NewDocumentSheet` |
 | Resources | `openResourceView` and the native view registry, `ResourceView`, `EmbedServer`, `ResourceWebView`, `ResourceRow`, `iconForClass` |
-| AI and voice | `HostedAi`, `voice.dart`, `hosted_voice.dart` (the `voice_*` SharedPreferences keys), `VoiceSettings` (the voice section of the host's AI settings) |
+| AI and voice | `HostedAi`, `LiveVoice` / `LiveCall` / `LiveAudio` (live voice calls), `voice.dart`, `hosted_voice.dart` (the `voice_*` SharedPreferences keys), `VoiceSettings` (the voice section of the host's AI settings) |
 | Small widgets | `HoldFan` (from `atomic_sync_ui`, re-exported) |
 
 ## The bottom bar
@@ -53,9 +53,10 @@ New lists its kinds on a tap; Search has more choices on touch and hold:
 
 - **New**: tap = a list (hold = the same list, drag to a row): *AI chat* (always
   a fresh one; on an empty new chat its field gets the cursor), *AI voice* (`ChatScreen`
-  with `voiceMode`: listens at once with the chosen speech engine, sends
-  after a pause, reads the answer aloud and listens again until Stop, leaving,
-  the app going to the background or an error), *Document* (the native
+  with `voiceMode`: a live voice call, see below; without live voice it listens
+  at once with the chosen speech engine, sends after a pause, reads the answer
+  aloud and listens again until Stop, leaving, the app going to the background
+  or an error), *Document* (the native
   `NewDocumentSheet`: name, drive, Create through `AssistantApi.createResource`;
   the drive is remembered as `new_resource_drive`), *Other…* (the web app's
   `/app/new` page in that drive).
@@ -134,6 +135,15 @@ removes it).
 
 **Theme.** The screens read `context.appColors`: register `AppColors.light` /
 `AppColors.dark` (from `atomic_sync_ui`, re-exported here) in the theme.
+
+**Live voice calls.** `HostedAi.live` says how to reach GPT-Live (through the
+account, or with the person's own OpenRouter key), and `LiveAudio` is the
+microphone and speaker. The phone's own, `NativeLiveAudio`, needs the host's
+native side on the channel `atomic_chat/live_audio` (`LiveAudio.kt`,
+`LiveCallService.kt` and `LiveAudio.swift` in `flutter/`). A host without it
+talks turn by turn. Another device can be the microphone and speaker with a
+`LiveAudio` of its own (`ChatScreen(liveAudio: …)`). The design is in
+`planning/live-conversations.md`.
 
 **Platform setup.** The host app grants what the plugins need: the
 microphone and speech permissions for voice (`RECORD_AUDIO`,

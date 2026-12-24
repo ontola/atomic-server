@@ -248,14 +248,16 @@ class AtomicAccountClient {
 
   /// A bearer token needs nothing more. A cookie session also names the portal
   /// as `Origin`, which the portal requires of cookie-authenticated writes.
-  void _authorize(http.BaseRequest req) {
-    if (_token != null) {
-      req.headers['Authorization'] = 'Bearer $_token';
-    } else {
-      req.headers['Cookie'] = 'session_token=$_cookie';
-      req.headers['Origin'] = origin.toString().replaceAll(RegExp(r'/$'), '');
-    }
-  }
+  void _authorize(http.BaseRequest req) => req.headers.addAll(authHeaders());
+
+  /// The headers that carry the session, for a connection this client does
+  /// not make itself ([liveVoiceUrl]). A credential: only for [origin].
+  Map<String, String> authHeaders() => _token != null
+      ? {'Authorization': 'Bearer $_token'}
+      : {
+          'Cookie': 'session_token=$_cookie',
+          'Origin': origin.toString().replaceAll(RegExp(r'/$'), ''),
+        };
 
   dynamic _decode(String body) {
     try {
@@ -507,6 +509,22 @@ class AtomicAccountClient {
   /// session is not valid (401).
   Future<Map<String, dynamic>?> voiceStatus() async {
     final response = await _request('GET', 'ai/voice/status');
+    if (response.statusCode == 404 || response.statusCode == 401) return null;
+    return _object(response);
+  }
+
+  /// The WebSocket of a live voice call (GPT-Live, relayed by the portal and
+  /// paid from the account's credits), with [authHeaders].
+  Uri get liveVoiceUrl => origin.replace(
+      // Plain only where the account itself is (a portal in development).
+      scheme: origin.isScheme('http') ? 'ws' : 'wss',
+      path: '/api/ai/live');
+
+  /// Whether the account may make live voice calls (`enabled`), what they cost
+  /// (`credits_per_minute`) and the credits left (`remaining_micros`). Null
+  /// when the portal offers none (404) or the session is not valid (401).
+  Future<Map<String, dynamic>?> liveVoiceStatus() async {
+    final response = await _request('GET', 'ai/live/status');
     if (response.statusCode == 404 || response.statusCode == 401) return null;
     return _object(response);
   }

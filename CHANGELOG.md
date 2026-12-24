@@ -7,6 +7,7 @@ See [STATUS.md](server/STATUS.md) to learn more about which features will remain
 
 ## UNRELEASED
 
+- **AI voice** in the Flutter app is a live voice call: you and the assistant can talk at the same time, you can interrupt it, and it works on your data with the same tools and rights as in the chat. What was said stays in the chat. The call goes on with the screen off, and it says beforehand what it costs. It needs an account with live voice, or your own OpenRouter key; otherwise talking goes turn by turn as before.
 - The meeting call in Flutter apps (`atomic_embed`) is easier to use with a keyboard or screen reader: the small call window is a named button, its buttons are 48 dp to touch, and their names are translated.
 
 - Sync keeps all edits when a batch contains several updates to the same resource, including an edit that arrives before its base. Subscribing to a resource and its drive delivers each change once.

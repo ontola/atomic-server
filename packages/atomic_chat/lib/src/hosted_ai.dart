@@ -6,6 +6,7 @@ import 'package:flutter/foundation.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'chat_parts.dart';
+import 'live/live_voice.dart';
 import 'models.dart';
 import 'web_tool_bridge.dart';
 
@@ -165,6 +166,7 @@ class HostedAi {
     required Future<Map<String, dynamic>> Function() enable,
     this.transcribe,
     this.voiceStatus,
+    this.live,
     this.ownKey = false,
     this.acceptsImages = false,
     this.portal,
@@ -186,6 +188,9 @@ class HostedAi {
   /// The account's voice status (`enabled`, `remaining_micros`); null result
   /// when the portal offers none.
   final Future<Map<String, dynamic>?> Function()? voiceStatus;
+
+  /// Live voice calls; null when not offered.
+  final LiveVoice? live;
 
   /// The AI is the person's own provider key, not the account: voice input
   /// is then transcribed through it too and costs no credits.
@@ -866,6 +871,14 @@ class HostedAi {
       transcribe: (wav, {language}) =>
           client.transcribe(wav, language: language),
       voiceStatus: client.voiceStatus,
+      live: LiveVoice.at(
+        client.liveVoiceUrl,
+        client.authHeaders,
+        status: () async {
+          final status = await client.liveVoiceStatus();
+          return status == null ? null : LiveVoiceStatus.fromJson(status);
+        },
+      ),
       loadModels: client.aiModels,
       portal: origin,
     );

@@ -5,10 +5,62 @@
 /// without an entry stays English.
 const Map<String, Map<String, String>> kTranslations = {
   'nl': {
+    'Leave the meeting call first, then start a voice call.':
+        'Verlaat eerst het vergadergesprek en bel daarna.',
     'Nothing assigned to you': 'Niets aan jou toegewezen',
     'Untitled': 'Naamloos',
     'Mark done': 'Markeer als afgerond',
     'Try again': 'Opnieuw proberen',
+    'Voice call with the assistant': 'Gesprek met de assistent',
+    'The microphone is on': 'De microfoon staat aan',
+    'Hang up': 'Ophangen',
+    'OpenRouter bills the call to your own key.':
+        'OpenRouter rekent het gesprek af via je eigen sleutel.',
+    'A call uses your account\'s AI credits.':
+        'Een gesprek gebruikt de AI-credits van je account.',
+    'A call costs {credits} credits per minute, plus the usual credits when the assistant looks something up.':
+        'Een gesprek kost {credits} credits per minuut, plus de gewone credits als de assistent iets opzoekt.',
+    'Your voice goes through OpenRouter to OpenAI.':
+        'Je stem gaat via OpenRouter naar OpenAI.',
+    'Allow the microphone in the system settings to call.':
+        'Sta de microfoon toe in de systeeminstellingen om te bellen.',
+    'The call ended: another app is using the sound.':
+        'Het gesprek is gestopt: een andere app gebruikt het geluid.',
+    'The microphone or speaker could not be used for a call.':
+        'De microfoon of luidspreker werkte niet voor een gesprek.',
+    'OpenRouter rejected your key.': 'OpenRouter weigerde je sleutel.',
+    'Sign in to your account again to call.':
+        'Log opnieuw in op je account om te bellen.',
+    'Your OpenRouter balance is too low for a call.':
+        'Je tegoed bij OpenRouter is te laag voor een gesprek.',
+    'Your AI credits are used up, so the call ended.':
+        'Je AI-credits zijn op, dus het gesprek is gestopt.',
+    'Your OpenRouter key has no access to live voice. You can still talk turn by turn.':
+        'Je OpenRouter-sleutel heeft geen toegang tot live spraak. Je kunt nog wel om de beurt praten.',
+    'Your account has no access to live voice. You can still talk turn by turn.':
+        'Je account heeft geen toegang tot live spraak. Je kunt nog wel om de beurt praten.',
+    'Another voice call is on with your account. End that one first.':
+        'Er loopt al een gesprek met je account. Beëindig dat eerst.',
+    'Live voice is not available right now. Try again later.':
+        'Live spraak is nu niet beschikbaar. Probeer het later opnieuw.',
+    'The call ended because nobody said anything.':
+        'Het gesprek is gestopt omdat niemand iets zei.',
+    'The call reached its longest time. Start another to go on.':
+        'Het gesprek bereikte de maximale duur. Bel opnieuw om verder te gaan.',
+    'The connection was lost, so the call ended.':
+        'De verbinding viel weg, dus het gesprek is gestopt.',
+    'The voice service ended the call.':
+        'De spraakdienst heeft het gesprek beëindigd.',
+    'The call stopped working. Try again.':
+        'Het gesprek werkte niet meer. Probeer het opnieuw.',
+    'Call': 'Bellen',
+    'Connecting…': 'Verbinden…',
+    'Speaking…': 'Aan het praten…',
+    'Working on it…': 'Mee bezig…',
+    'Microphone off': 'Microfoon uit',
+    'Listening…': 'Luistert…',
+    'Turn microphone on': 'Microfoon aanzetten',
+    'Turn microphone off': 'Microfoon uitzetten',
     'Overdue': 'Te laat',
     'Today': 'Vandaag',
     'Expand call': 'Gesprek vergroten',
@@ -207,9 +259,62 @@ const Map<String, Map<String, String>> kTranslations = {
     'User': 'Gebruiker',
   },
   'de': {
+    'Leave the meeting call first, then start a voice call.':
+        'Verlasse zuerst den Besprechungsanruf und starte dann einen Sprachanruf.',
     'Untitled': 'Unbenannt',
     'Mark done': 'Als erledigt markieren',
     'Try again': 'Erneut versuchen',
+    'Voice call with the assistant': 'Sprachanruf mit dem Assistenten',
+    'The microphone is on': 'Das Mikrofon ist an',
+    'Hang up': 'Auflegen',
+    'OpenRouter bills the call to your own key.':
+        'OpenRouter rechnet den Anruf über deinen eigenen Schlüssel ab.',
+    'A call uses your account\'s AI credits.':
+        'Ein Anruf verbraucht die KI-Credits deines Kontos.',
+    'A call costs {credits} credits per minute, plus the usual credits when the assistant looks something up.':
+        'Ein Anruf kostet {credits} Credits pro Minute, dazu die üblichen Credits, wenn der Assistent etwas nachschlägt.',
+    'Your voice goes through OpenRouter to OpenAI.':
+        'Deine Stimme geht über OpenRouter an OpenAI.',
+    'Allow the microphone in the system settings to call.':
+        'Erlaube das Mikrofon in den Systemeinstellungen, um anzurufen.',
+    'The call ended: another app is using the sound.':
+        'Der Anruf wurde beendet: Eine andere App verwendet den Ton.',
+    'The microphone or speaker could not be used for a call.':
+        'Mikrofon oder Lautsprecher konnten für einen Anruf nicht verwendet werden.',
+    'OpenRouter rejected your key.':
+        'OpenRouter hat deinen Schlüssel abgelehnt.',
+    'Sign in to your account again to call.':
+        'Melde dich erneut bei deinem Konto an, um anzurufen.',
+    'Your OpenRouter balance is too low for a call.':
+        'Dein OpenRouter-Guthaben reicht für einen Anruf nicht aus.',
+    'Your AI credits are used up, so the call ended.':
+        'Deine KI-Credits sind aufgebraucht, daher wurde der Anruf beendet.',
+    'Your OpenRouter key has no access to live voice. You can still talk turn by turn.':
+        'Dein OpenRouter-Schlüssel hat keinen Zugriff auf Live-Sprache. Du kannst weiterhin abwechselnd sprechen.',
+    'Your account has no access to live voice. You can still talk turn by turn.':
+        'Dein Konto hat keinen Zugriff auf Live-Sprache. Du kannst weiterhin abwechselnd sprechen.',
+    'Another voice call is on with your account. End that one first.':
+        'Mit deinem Konto läuft bereits ein Sprachanruf. Beende ihn zuerst.',
+    'Live voice is not available right now. Try again later.':
+        'Live-Sprache ist gerade nicht verfügbar. Versuche es später erneut.',
+    'The call ended because nobody said anything.':
+        'Der Anruf wurde beendet, weil niemand etwas gesagt hat.',
+    'The call reached its longest time. Start another to go on.':
+        'Der Anruf hat die Höchstdauer erreicht. Starte einen neuen, um fortzufahren.',
+    'The connection was lost, so the call ended.':
+        'Die Verbindung ist abgebrochen, daher wurde der Anruf beendet.',
+    'The voice service ended the call.':
+        'Der Sprachdienst hat den Anruf beendet.',
+    'The call stopped working. Try again.':
+        'Der Anruf funktioniert nicht mehr. Versuche es erneut.',
+    'Call': 'Anrufen',
+    'Connecting…': 'Verbindung wird hergestellt …',
+    'Speaking…': 'Spricht…',
+    'Working on it…': 'Ist dran…',
+    'Microphone off': 'Mikrofon aus',
+    'Listening…': 'Hört zu…',
+    'Turn microphone on': 'Mikrofon einschalten',
+    'Turn microphone off': 'Mikrofon ausschalten',
     'Overdue': 'Überfällig',
     'Today': 'Heute',
     'Expand call': 'Anruf vergrößern',
@@ -262,9 +367,61 @@ const Map<String, Map<String, String>> kTranslations = {
     'User': 'Benutzer',
   },
   'fr': {
+    'Leave the meeting call first, then start a voice call.':
+        'Quittez d’abord l’appel de la réunion, puis démarrez un appel vocal.',
     'Untitled': 'Sans titre',
     'Mark done': 'Marquer comme terminé',
     'Try again': 'Réessayer',
+    'Voice call with the assistant': 'Appel vocal avec l’assistant',
+    'The microphone is on': 'Le micro est activé',
+    'Hang up': 'Raccrocher',
+    'OpenRouter bills the call to your own key.':
+        'OpenRouter facture l’appel sur votre propre clé.',
+    'A call uses your account\'s AI credits.':
+        'Un appel utilise les crédits IA de votre compte.',
+    'A call costs {credits} credits per minute, plus the usual credits when the assistant looks something up.':
+        'Un appel coûte {credits} crédits par minute, plus les crédits habituels quand l’assistant fait une recherche.',
+    'Your voice goes through OpenRouter to OpenAI.':
+        'Votre voix passe par OpenRouter vers OpenAI.',
+    'Allow the microphone in the system settings to call.':
+        'Autorisez le micro dans les réglages du système pour appeler.',
+    'The call ended: another app is using the sound.':
+        'L’appel est terminé : une autre application utilise le son.',
+    'The microphone or speaker could not be used for a call.':
+        'Le micro ou le haut-parleur n’a pas pu être utilisé pour un appel.',
+    'OpenRouter rejected your key.': 'OpenRouter a refusé votre clé.',
+    'Sign in to your account again to call.':
+        'Reconnectez-vous à votre compte pour appeler.',
+    'Your OpenRouter balance is too low for a call.':
+        'Votre solde OpenRouter est trop faible pour un appel.',
+    'Your AI credits are used up, so the call ended.':
+        'Vos crédits IA sont épuisés, l’appel est donc terminé.',
+    'Your OpenRouter key has no access to live voice. You can still talk turn by turn.':
+        'Votre clé OpenRouter n’a pas accès à la voix en direct. Vous pouvez toujours parler à tour de rôle.',
+    'Your account has no access to live voice. You can still talk turn by turn.':
+        'Votre compte n’a pas accès à la voix en direct. Vous pouvez toujours parler à tour de rôle.',
+    'Another voice call is on with your account. End that one first.':
+        'Un autre appel vocal est en cours avec votre compte. Terminez-le d’abord.',
+    'Live voice is not available right now. Try again later.':
+        'La voix en direct n’est pas disponible pour le moment. Réessayez plus tard.',
+    'The call ended because nobody said anything.':
+        'L’appel est terminé car personne ne parlait.',
+    'The call reached its longest time. Start another to go on.':
+        'L’appel a atteint sa durée maximale. Démarrez-en un autre pour continuer.',
+    'The connection was lost, so the call ended.':
+        'La connexion a été perdue, l’appel est donc terminé.',
+    'The voice service ended the call.':
+        'Le service vocal a mis fin à l’appel.',
+    'The call stopped working. Try again.':
+        'L’appel a cessé de fonctionner. Réessayez.',
+    'Call': 'Appeler',
+    'Connecting…': 'Connexion…',
+    'Speaking…': 'Parle…',
+    'Working on it…': 'En cours…',
+    'Microphone off': 'Micro coupé',
+    'Listening…': 'Écoute…',
+    'Turn microphone on': 'Activer le micro',
+    'Turn microphone off': 'Couper le micro',
     'Overdue': 'En retard',
     'Today': 'Aujourd’hui',
     'Expand call': 'Agrandir l’appel',
@@ -317,9 +474,61 @@ const Map<String, Map<String, String>> kTranslations = {
     'User': 'Utilisateur',
   },
   'es': {
+    'Leave the meeting call first, then start a voice call.':
+        'Sal primero de la llamada de la reunión y luego inicia una llamada de voz.',
     'Untitled': 'Sin título',
     'Mark done': 'Marcar como hecho',
     'Try again': 'Volver a intentarlo',
+    'Voice call with the assistant': 'Llamada de voz con el asistente',
+    'The microphone is on': 'El micrófono está activado',
+    'Hang up': 'Colgar',
+    'OpenRouter bills the call to your own key.':
+        'OpenRouter cobra la llamada a tu propia clave.',
+    'A call uses your account\'s AI credits.':
+        'Una llamada usa los créditos de IA de tu cuenta.',
+    'A call costs {credits} credits per minute, plus the usual credits when the assistant looks something up.':
+        'Una llamada cuesta {credits} créditos por minuto, más los créditos habituales cuando el asistente busca algo.',
+    'Your voice goes through OpenRouter to OpenAI.':
+        'Tu voz va a OpenAI a través de OpenRouter.',
+    'Allow the microphone in the system settings to call.':
+        'Permite el micrófono en los ajustes del sistema para llamar.',
+    'The call ended: another app is using the sound.':
+        'La llamada terminó: otra aplicación está usando el sonido.',
+    'The microphone or speaker could not be used for a call.':
+        'No se pudo usar el micrófono o el altavoz para una llamada.',
+    'OpenRouter rejected your key.': 'OpenRouter rechazó tu clave.',
+    'Sign in to your account again to call.':
+        'Vuelve a iniciar sesión en tu cuenta para llamar.',
+    'Your OpenRouter balance is too low for a call.':
+        'Tu saldo de OpenRouter es demasiado bajo para una llamada.',
+    'Your AI credits are used up, so the call ended.':
+        'Se agotaron tus créditos de IA, así que la llamada terminó.',
+    'Your OpenRouter key has no access to live voice. You can still talk turn by turn.':
+        'Tu clave de OpenRouter no tiene acceso a la voz en vivo. Aún puedes hablar por turnos.',
+    'Your account has no access to live voice. You can still talk turn by turn.':
+        'Tu cuenta no tiene acceso a la voz en vivo. Aún puedes hablar por turnos.',
+    'Another voice call is on with your account. End that one first.':
+        'Hay otra llamada de voz en curso con tu cuenta. Termínala primero.',
+    'Live voice is not available right now. Try again later.':
+        'La voz en vivo no está disponible ahora. Inténtalo más tarde.',
+    'The call ended because nobody said anything.':
+        'La llamada terminó porque nadie decía nada.',
+    'The call reached its longest time. Start another to go on.':
+        'La llamada alcanzó su duración máxima. Inicia otra para seguir.',
+    'The connection was lost, so the call ended.':
+        'Se perdió la conexión, así que la llamada terminó.',
+    'The voice service ended the call.':
+        'El servicio de voz terminó la llamada.',
+    'The call stopped working. Try again.':
+        'La llamada dejó de funcionar. Inténtalo de nuevo.',
+    'Call': 'Llamar',
+    'Connecting…': 'Conectando…',
+    'Speaking…': 'Hablando…',
+    'Working on it…': 'Trabajando en ello…',
+    'Microphone off': 'Micrófono apagado',
+    'Listening…': 'Escuchando…',
+    'Turn microphone on': 'Activar el micrófono',
+    'Turn microphone off': 'Desactivar el micrófono',
     'Overdue': 'Atrasadas',
     'Today': 'Hoy',
     'Expand call': 'Ampliar la llamada',
@@ -372,9 +581,60 @@ const Map<String, Map<String, String>> kTranslations = {
     'User': 'Usuario',
   },
   'id': {
+    'Leave the meeting call first, then start a voice call.':
+        'Tinggalkan panggilan rapat dulu, lalu mulai panggilan suara.',
     'Untitled': 'Tanpa judul',
     'Mark done': 'Tandai selesai',
     'Try again': 'Coba lagi',
+    'Voice call with the assistant': 'Panggilan suara dengan asisten',
+    'The microphone is on': 'Mikrofon menyala',
+    'Hang up': 'Tutup',
+    'OpenRouter bills the call to your own key.':
+        'OpenRouter menagih panggilan ini ke kunci Anda sendiri.',
+    'A call uses your account\'s AI credits.':
+        'Panggilan memakai kredit AI akun Anda.',
+    'A call costs {credits} credits per minute, plus the usual credits when the assistant looks something up.':
+        'Panggilan memakan {credits} kredit per menit, ditambah kredit biasa saat asisten mencari sesuatu.',
+    'Your voice goes through OpenRouter to OpenAI.':
+        'Suara Anda dikirim ke OpenAI melalui OpenRouter.',
+    'Allow the microphone in the system settings to call.':
+        'Izinkan mikrofon di pengaturan sistem untuk menelepon.',
+    'The call ended: another app is using the sound.':
+        'Panggilan berakhir: aplikasi lain sedang memakai suara.',
+    'The microphone or speaker could not be used for a call.':
+        'Mikrofon atau pengeras suara tidak dapat dipakai untuk panggilan.',
+    'OpenRouter rejected your key.': 'OpenRouter menolak kunci Anda.',
+    'Sign in to your account again to call.':
+        'Masuk lagi ke akun Anda untuk menelepon.',
+    'Your OpenRouter balance is too low for a call.':
+        'Saldo OpenRouter Anda terlalu rendah untuk panggilan.',
+    'Your AI credits are used up, so the call ended.':
+        'Kredit AI Anda habis, jadi panggilan berakhir.',
+    'Your OpenRouter key has no access to live voice. You can still talk turn by turn.':
+        'Kunci OpenRouter Anda tidak punya akses ke suara langsung. Anda masih bisa berbicara bergantian.',
+    'Your account has no access to live voice. You can still talk turn by turn.':
+        'Akun Anda tidak punya akses ke suara langsung. Anda masih bisa berbicara bergantian.',
+    'Another voice call is on with your account. End that one first.':
+        'Ada panggilan suara lain dengan akun Anda. Akhiri dulu yang itu.',
+    'Live voice is not available right now. Try again later.':
+        'Suara langsung sedang tidak tersedia. Coba lagi nanti.',
+    'The call ended because nobody said anything.':
+        'Panggilan berakhir karena tidak ada yang berbicara.',
+    'The call reached its longest time. Start another to go on.':
+        'Panggilan mencapai durasi maksimum. Mulai yang baru untuk melanjutkan.',
+    'The connection was lost, so the call ended.':
+        'Koneksi terputus, jadi panggilan berakhir.',
+    'The voice service ended the call.': 'Layanan suara mengakhiri panggilan.',
+    'The call stopped working. Try again.':
+        'Panggilan berhenti berfungsi. Coba lagi.',
+    'Call': 'Telepon',
+    'Connecting…': 'Menghubungkan…',
+    'Speaking…': 'Berbicara…',
+    'Working on it…': 'Sedang dikerjakan…',
+    'Microphone off': 'Mikrofon mati',
+    'Listening…': 'Mendengarkan…',
+    'Turn microphone on': 'Nyalakan mikrofon',
+    'Turn microphone off': 'Matikan mikrofon',
     'Overdue': 'Terlambat',
     'Today': 'Hari ini',
     'Expand call': 'Perbesar panggilan',

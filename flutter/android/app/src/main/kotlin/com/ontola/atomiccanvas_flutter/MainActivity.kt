@@ -20,6 +20,7 @@ class MainActivity: FlutterActivity() {
     private val NETWORK_CHANNEL = "app.atomicdata.app/network"
     private var dartListening = false
     private var watchTasks: WatchTasks? = null
+    private var liveAudio: LiveAudio? = null
     private var initialLink: String? = null
     private var channel: MethodChannel? = null
     private var networkChannel: MethodChannel? = null
@@ -50,6 +51,7 @@ class MainActivity: FlutterActivity() {
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
         watchTasks = WatchTasks(this, flutterEngine.dartExecutor.binaryMessenger)
+        liveAudio = LiveAudio(this, flutterEngine.dartExecutor.binaryMessenger)
         holdBackTts(flutterEngine)
         networkChannel = MethodChannel(flutterEngine.dartExecutor.binaryMessenger, NETWORK_CHANNEL)
         dartListening = false
@@ -144,6 +146,8 @@ class MainActivity: FlutterActivity() {
     override fun cleanUpFlutterEngine(flutterEngine: FlutterEngine) {
         watchTasks?.stop()
         watchTasks = null
+        liveAudio?.dispose()
+        liveAudio = null
         super.cleanUpFlutterEngine(flutterEngine)
     }
 

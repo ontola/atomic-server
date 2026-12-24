@@ -2,7 +2,7 @@ import 'dart:convert';
 import 'dart:typed_data';
 
 import 'package:atomic_chat/atomic_chat.dart'
-    show HostedAi, VoiceTranscribeError;
+    show HostedAi, LiveVoice, LiveVoiceStatus, VoiceTranscribeError;
 import 'package:atomic_sync_ui/atomic_sync_ui.dart' as shared;
 import 'package:flutter/foundation.dart' show debugPrint;
 import 'package:http/http.dart' as http;
@@ -25,6 +25,10 @@ class OwnAi {
   /// The model that transcribes voice input: it takes audio and answers with
   /// text.
   static const transcriptionModel = 'google/gemini-2.5-flash';
+
+  /// Live voice calls, straight from this device to OpenRouter.
+  static final liveVoiceUrl = Uri.parse(
+      'wss://openrouter.ai/api/alpha/realtime?model=openai/gpt-live-1.2');
 
   static const _transcribePrompt = 'Transcribe this audio verbatim. Reply '
       'with only the transcript, no commentary.';
@@ -134,6 +138,13 @@ class OwnAi {
       transcribe: (wav, {language}) =>
           transcribeWav(key, wav, language: language, client: client),
       voiceStatus: () async => {'enabled': true},
+      // Whether the key may do this only shows when a call connects.
+      live: LiveVoice.at(
+        liveVoiceUrl,
+        () => {'Authorization': 'Bearer $key'},
+        status: () async => const LiveVoiceStatus(enabled: true),
+        ownKey: true,
+      ),
       ownKey: true,
     );
     await ai.restoreChoice();

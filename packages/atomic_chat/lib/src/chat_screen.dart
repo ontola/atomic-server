@@ -1,6 +1,6 @@
 import 'package:atomic_sync_ui/atomic_sync_ui.dart' show ErrorText, ClickCursor, AtomicSpinner;
 import 'package:atomic_sync_ui/atomic_sync_ui.dart'
-    show AppColors, AppColorsExt, Perf;
+    show AppColors, AppColorsExt, Perf, tOf;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart' show Clipboard, ClipboardData;
 import 'package:flutter/rendering.dart' show ScrollCacheExtent;
@@ -41,6 +41,11 @@ import 'voice.dart';
 import 'list_and_field.dart';
 import 'resource_chrome.dart';
 import 'report_chat_dialog.dart';
+import 'live/live_audio.dart';
+import 'live/live_call.dart';
+import 'live/live_call_bar.dart';
+import 'live/live_prompt.dart';
+import 'live/live_voice.dart';
 
 /// A resource the person attached to a new chat as context.
 typedef _Attached = ContextResource;
@@ -59,11 +64,16 @@ const _maxPills = 5;
 /// available, a field to write to it. A chat without a [subject] is new: it is
 /// created with the first message.
 ///
-/// In [voiceMode] the chat is spoken, turn by turn: it listens as soon as the
-/// AI is there (with the chosen speech engine), sends what was heard when the
-/// speaker pauses, reads the answer aloud (whatever the read-aloud setting)
-/// and listens again when it is done. Stop ends the loop; leaving the screen
-/// or the app does too, and so does an error (which is shown).
+/// In [voiceMode] the chat is a live voice call ([LiveCall]) where the AI
+/// offers one ([HostedAi.live]) and the host has the audio for it. It goes on
+/// with the screen off; leaving the screen, or covering it with another page,
+/// ends it.
+///
+/// Without live voice the chat is spoken turn by turn: it listens as soon as
+/// the AI is there (with the chosen speech engine), sends what was heard when
+/// the speaker pauses, reads the answer aloud (whatever the read-aloud
+/// setting) and listens again when it is done. Stop ends the loop; leaving
+/// the screen or the app does too, and so does an error (which is shown).
 class ChatScreen extends StatefulWidget {
   final AssistantApi api;
   final String? subject;
@@ -84,8 +94,12 @@ class ChatScreen extends StatefulWidget {
   /// Whether the language sheet lists languages for the account engine.
   final bool accountLanguageHints;
 
-  /// A spoken chat: listen, send, speak the answer, listen again.
+  /// A spoken chat: a live call, or listen, send, speak the answer, listen
+  /// again.
   final bool voiceMode;
+
+  /// The microphone and speaker of a live call; the phone's own when null.
+  final LiveAudio? liveAudio;
 
   /// Gets photos and files to attach; [defaultAttachmentPicker] when null.
   final AttachmentPicker? attachmentPicker;
@@ -135,6 +149,7 @@ class ChatScreen extends StatefulWidget {
     this.hostedSpeechInput,
     this.accountLanguageHints = hostedLanguageHintSupported,
     this.voiceMode = false,
+    this.liveAudio,
     this.tools,
     this.toolBridge,
     this.attachmentPicker,
@@ -369,6 +384,26 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
   /// The listen session whose end the voice loop handled already.
   int _voiceHandled = -1;
 
+  /// What a live call costs, once it is known that one can be had here; null
+  /// before that and where voice mode is the turn-by-turn loop.
+  LiveVoiceStatus? _liveOffer;
+
+  /// Being found out: neither way of talking is offered yet.
+  bool _liveAsked = false;
+
+  /// The live call that is on, or the last one.
+  LiveCall? _call;
+  late final LiveAudio _liveAudio = widget.liveAudio ?? NativeLiveAudio();
+  bool get _calling => _call?.active ?? false;
+
+  /// In [dispose], where [mounted] is still true.
+  bool _leaving = false;
+
+  /// SharedPreferences key: the price (or `own`) of the call the person last
+  /// started, having read what it costs. A next one at that price starts at
+  /// once.
+  static const _liveSeenKey = 'live_voice_seen';
+
   @override
   void initState() {
     super.initState();
@@ -467,6 +502,10 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
   @override
   void dispose() {
     _incomingFilesSub?.cancel();
+    // Before the rest: what was said is saved and the microphone is let go.
+    _leaving = true;
+    _call?.removeListener(_callChanged);
+    _call?.leave();
     // An answer on its way is NOT cancelled by leaving the screen: it runs to
     // its end, is saved, and a screen opened meanwhile shows it live (see
     // [_LiveRun]). Cancelling here lost the whole answer.
@@ -887,6 +926,139 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
     }
   }
 
+  /// Voice mode: a live call where that is possible, else the loop.
+  Future<void> _openVoice() async {
+    final live = _ai?.live;
+    LiveVoiceStatus? offer;
+    if (live != null && _liveOffer == null) {
+      if (_liveAsked) return;
+      setState(() => _liveAsked = true);
+      try {
+        if (await _liveAudio.available()) {
+          offer = await live.status().timeout(const Duration(seconds: 8));
+        }
+      } catch (_) {
+        // Not reachable: the loop says so when it tries.
+      }
+      if (!mounted) return;
+      setState(() => _liveAsked = false);
+    }
+    if (!mounted || _calling) return;
+    if (live == null || offer == null || !offer.enabled) {
+      if (_liveOffer == null) _startVoice();
+      return;
+    }
+    setState(() => _liveOffer = offer);
+    final seen = (await _prefs())?.getString(_liveSeenKey);
+    if (mounted && seen == _livePrice) _startCall();
+  }
+
+  String get _livePrice => _ai?.live?.ownKey ?? false
+      ? 'own'
+      : '${_liveOffer?.creditsPerMinute}';
+
+  Future<void> _startCall() async {
+    final live = _ai?.live;
+    if (live == null || _calling || _sending) return;
+    if (ShellScope.maybeOf(context)?.call?.active ?? false) {
+      setState(() => _error =
+          tOf(context)('Leave the meeting call first, then start a voice call.'));
+      return;
+    }
+    final last = _call;
+    last?.removeListener(_callChanged);
+    _outputInst?.stop();
+    _cancelHosted();
+    _stopListening();
+    // The first question should not wait for the web app's tools.
+    final bridge = _ai!.supportsTools ? _toolBridge() : null;
+    if (bridge != null) _ai!.warmWeb(bridge);
+    final call = LiveCall(
+      voice: live,
+      audio: _liveAudio,
+      history: () => _messages,
+      save: _saveSpoken,
+      answer: _answerSpoken,
+      notice: liveNotice(tOf(context)),
+      language:
+          WidgetsBinding.instance.platformDispatcher.locale.toLanguageTag(),
+    )..addListener(_callChanged);
+    setState(() {
+      _call = call;
+      _error = null;
+      _runError = null;
+      _voiceNote = null;
+    });
+    final price = _livePrice;
+    unawaited(_prefs().then((p) => p?.setString(_liveSeenKey, price)));
+    // The account takes one call at a time.
+    await last?.closed;
+    if (!mounted || call.end != null) return;
+    await call.start();
+  }
+
+  void _callChanged() {
+    final call = _call;
+    if (!mounted || call == null) return;
+    setState(() {
+      if (call.end == LiveEnd.notAllowed && _liveOffer != null) {
+        // This key or account has no live voice: turn by turn from now on.
+        _voiceNote = liveEndLine(tOf(context), LiveEnd.notAllowed,
+            ownKey: _ai?.live?.ownKey ?? false);
+        _liveOffer = null;
+      }
+    });
+    if (call.end != null) _nameSpoken();
+  }
+
+  /// A message made of what was said in a live call.
+  void _saveSpoken(ChatEntry entry) {
+    if (_chat == null) _autoTitle ??= _shortName(entry.text);
+    _persist('message', () async {
+      await widget.api
+          .addEntry(await _chatFor(entry.text), entry.role, entry.parts);
+    });
+    if (mounted && !_leaving) {
+      _window.add(entry);
+      _noLongerNew();
+    }
+  }
+
+  /// The chat to write in: made, named after [text], with its first message.
+  Future<String> _chatFor(String text) async {
+    final made = _chat;
+    if (made != null) return made;
+    final chat = _chat = await widget.api.newChat(_shortName(text));
+    _noLongerNew();
+    final live = _live;
+    if (live != null) _liveRuns[chat] ??= live;
+    return chat;
+  }
+
+  static String _shortName(String text) =>
+      text.length > 40 ? '${text.substring(0, 40)}…' : text;
+
+  /// Names a chat that began with a call after what was said in it.
+  void _nameSpoken() {
+    final ai = _ai;
+    if (ai == null || _autoTitle == null || _sending) return;
+    String first(String role) =>
+        _messages
+            .where((m) => m.role == role && m.text.isNotEmpty)
+            .firstOrNull
+            ?.text ??
+        '';
+    final asked = first('user'), said = first('assistant');
+    if (asked.isEmpty || said.isEmpty) return;
+    unawaited(_nameChat(ai, asked, said));
+  }
+
+  /// The answer to what was asked aloud: the same as to a typed message.
+  Future<LiveAnswer> _answerSpoken(
+          List<ChatEntry> history, VoidCallback beforeSave) =>
+      _answer(history.lastWhere((m) => m.role == 'user'), history,
+          saveQuestion: false, beforeSave: beforeSave);
+
   /// Voice mode: starts (or resumes) the loop with a listen.
   void _startVoice() {
     if (!mounted || _listening || _transcribing || _sending) return;
@@ -1197,7 +1369,7 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
           if (bridge != null) ai.warmWeb(bridge);
         }
         if (widget.voiceMode) {
-          if (ai != null && ai.available && ai.consent) _startVoice();
+          if (ai != null && ai.available && ai.consent) _openVoice();
         } else {
           _focusInput();
         }
@@ -1217,7 +1389,7 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
       await _ai!.enable();
       if (mounted) {
         setState(() => _error = null);
-        widget.voiceMode ? _startVoice() : _focusInput();
+        widget.voiceMode ? _openVoice() : _focusInput();
       }
     } catch (e) {
       if (mounted) setState(() => _error = HostedAi.errorMessage(e));
@@ -1235,6 +1407,9 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
   void didChangeDependencies() {
     super.didChangeDependencies();
     _toasts = ToastScope.maybeOf(context);
+    // Another page covers this one whole (a dialog or sheet does not): the
+    // microphone may not stay on where nothing shows it.
+    if (!TickerMode.valuesOf(context).enabled) _call?.hangUp();
   }
 
   /// Backoff between the tries of a failing write.
@@ -1349,7 +1524,7 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
   /// would run a second time (the web app's "Try again").
   void _retry() {
     final asked = _messages;
-    if (_sending || _ai == null) return;
+    if (_sending || _calling || _ai == null) return;
     final at = asked.lastIndexWhere((m) => m.role == 'user');
     if (at < 0) return;
     _answer(asked[at], asked, saveQuestion: false);
@@ -1358,7 +1533,7 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
   /// Drops the last answer and writes another to the question before it.
   void _regenerate() {
     final asked = _messages;
-    if (_sending || _ai == null || asked.isEmpty) return;
+    if (_sending || _calling || _ai == null || asked.isEmpty) return;
     final reply = asked.last;
     if (reply.role != 'assistant') return;
     final before = asked.sublist(0, asked.length - 1);
@@ -1433,6 +1608,7 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
     if ((text.isEmpty && _files.isEmpty) ||
         ai == null ||
         _sending ||
+        _calling ||
         _transcribing) {
       return;
     }
@@ -1462,10 +1638,15 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
   /// Writes the answer to [asked] (the chat up to [userMessage], or further
   /// when carrying on from a half answer). A new question is saved with
   /// [saveQuestion]; Regenerate and Try again ask the one already there.
-  Future<void> _answer(ChatEntry userMessage, List<ChatEntry> asked,
-      {required bool saveQuestion}) async {
+  ///
+  /// With [beforeSave] it was asked in a live call: the model is told so, and
+  /// [beforeSave] runs just before the answer is saved. Returns the outcome,
+  /// which only a call reads.
+  Future<LiveAnswer> _answer(ChatEntry userMessage, List<ChatEntry> asked,
+      {required bool saveQuestion, VoidCallback? beforeSave}) async {
+    final spokenTurn = beforeSave != null;
     final ai = _ai;
-    if (ai == null) return;
+    if (ai == null) return const LiveAnswer(error: 'There is no AI.');
     final userParts = userMessage.parts;
     final text = ChatEntry.textOf(userParts);
     final sw = Stopwatch()..start();
@@ -1474,7 +1655,7 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
     final name = text.isNotEmpty
         ? text
         : (userParts.whereType<FilePart>().first.filename ?? 'Attachment');
-    final first = name.length > 40 ? '${name.substring(0, 40)}…' : name;
+    final first = _shortName(name);
     // A chat made here is stored under its first words until the AI names it.
     if (saveQuestion && _chat == null) _autoTitle = first;
     if (_keeper.controller.hasClients) _keeper.controller.jumpTo(0);
@@ -1484,9 +1665,10 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
       _runError = null;
       _partial = [];
       // The question goes to the top, the answer grows below it.
-      _sentId = userMessage.id;
+      // (In a call the chat just stays at its end.)
+      _sentId = spokenTurn ? null : userMessage.id;
       _answerId = 'partial';
-      _follow = true;
+      _follow = !spokenTurn;
       _pinned = false;
       _sentHeight = 0;
       _answerHeight = null;
@@ -1501,9 +1683,7 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
     // first message on, named after it.
     if (saveQuestion) {
       _persist('user message', () async {
-        final isNew = _chat == null;
-        final chat = _chat ??= await widget.api.newChat(first);
-        if (isNew) _noLongerNew();
+        final chat = await _chatFor(first);
         _liveRuns[chat] ??= live;
         await widget.api.addEntry(chat, 'user', userParts);
       });
@@ -1512,9 +1692,14 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
     // The answer's parts as they arrive: text, and tool calls in between.
     final parts = <ChatPart>[];
     var stopped = false;
-    var failed = false;
+    String? failure;
+    // The text since the last tool call: the answer itself.
+    final closing = StringBuffer();
     try {
-      final context = await _contextText();
+      final attached = await _contextText();
+      final context = spokenTurn
+          ? [voiceTurnPrompt, if (attached != null) attached].join('\n\n')
+          : attached;
       lap('context ready');
       final done = _streamDone = Completer<void>();
       var first = true;
@@ -1536,6 +1721,7 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
           }
           switch (event) {
             case AiTextDelta(:final text):
+              closing.write(text);
               if (parts.isNotEmpty && parts.last is TextPart) {
                 parts.last = TextPart((parts.last as TextPart).text + text);
               } else {
@@ -1548,6 +1734,7 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
               parts.add(TextPart('_${text}_\n\n'));
               _showNow(parts);
             case AiToolStarted(:final part):
+              closing.clear();
               parts.add(part);
               _showNow(parts);
             case AiToolFinished(:final part):
@@ -1570,10 +1757,10 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
       stopped = _sub == null;
       lap(stopped ? 'stopped' : 'stream done');
     } catch (e) {
-      failed = true;
+      failure = HostedAi.errorMessage(e);
       if (mounted) {
         setState(() {
-          _runError = HostedAi.errorMessage(e);
+          _runError = failure;
           _voiceLoop = false;
         });
       }
@@ -1590,6 +1777,7 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
       }
       final keep =
           ChatEntry.textOf(parts).isNotEmpty || parts.any((p) => p is ToolPart);
+      beforeSave?.call();
       if (keep) {
         final saved = List<ChatPart>.of(parts);
         final reply = ChatEntry(
@@ -1629,20 +1817,24 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
       });
     }
     final answer = ChatEntry.textOf(parts);
-    if (!failed &&
+    final outcome = LiveAnswer(
+        text: closing.toString(), error: failure, stopped: stopped);
+    if (spokenTurn) return outcome;
+    if (failure == null &&
         !stopped &&
         answer.isNotEmpty &&
         _autoTitle != null &&
         _messages.length <= 2) {
       unawaited(_nameChat(ai, text.isEmpty ? name : text, answer));
     }
-    if (stopped || answer.isEmpty) return;
+    if (stopped || answer.isEmpty) return outcome;
     if (_voiceLoop) {
       spoken = answer;
     } else if (widget.voiceMode && mounted) {
       (_outputInst ??= PluginSpeechOutput()).speak(answer);
     }
     if (spoken != null && mounted && _voiceLoop) await _speakThenListen(spoken);
+    return outcome;
   }
 
   /// Shows [parts] as the partial reply on the next tick of a ~30 fps
@@ -1812,11 +2004,17 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
       );
     }
     if (!_loaded) return const Center(child: AtomicSpinner());
+    // What is said in a call and not saved yet; with an answer being written,
+    // what was said since goes under it.
+    final said = _call?.turns ?? const <ChatEntry>[];
+    final above = _partial == null ? said.length : _call?.workIndex ?? 0;
     final shown = [
       ..._messages,
+      ...said.take(above),
       if (_partial != null)
         ChatEntry(
             id: 'partial', role: 'assistant', createdAt: 0, parts: _partial!),
+      ...said.skip(above),
     ];
     if (shown.isEmpty) return _noAi ? _noAiState(c) : _picker(c);
     final ids = [for (final m in shown) m.id];
@@ -1866,7 +2064,8 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
             final room = m.id == _answerId && _sentId != null && _sentHeight > 0
                 ? math.max(0.0, box.maxHeight - 32 - _sentHeight)
                 : 0.0;
-            final menu = !_sending && m.id != 'partial';
+            final menu =
+                !_sending && m.id != 'partial' && !said.any((s) => s.id == m.id);
             final bubble = GestureDetector(
                 key: Key('message-${m.id}'),
                 behavior: HitTestBehavior.translucent,
@@ -2470,7 +2669,7 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
                     color: c.alert, fontSize: ChatTextStyles.metaSize),
               ),
             ),
-          if (_runError != null) _runErrorBar(c, ai),
+          if (_runError != null && !_calling) _runErrorBar(c, ai),
           if (_runError == null && ai != null && ai.remaining == 0)
             _creditsBar(c, ai),
           if (_files.isNotEmpty ||
@@ -2478,9 +2677,19 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
                   (_messages.isNotEmpty ||
                       _attached.any((a) => _fromDrive.contains(a.subject)))))
             _chips(c),
-          if (widget.voiceMode) _voiceBar(c),
+          if (_liveOffer != null)
+            LiveCallBar(
+              call: _call,
+              status: _liveOffer!,
+              ownKey: ai?.live?.ownKey ?? false,
+              onStart: ai == null || _sending ? null : _startCall,
+              credits: _buyCredits(ai),
+            )
+          else if (widget.voiceMode && !_liveAsked)
+            _voiceBar(c),
           if (_listening) _Waveform(levels: _levels),
-          Row(
+          // A call takes the place of the field.
+          if (!_calling) Row(
             crossAxisAlignment: CrossAxisAlignment.end,
             children: [
               IconButton(

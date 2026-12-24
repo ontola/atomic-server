@@ -7,6 +7,10 @@ msgstr ""
 "Content-Type: text/plain; charset=utf-8\n"
 "Content-Transfer-Encoding: 8bit\n"
 
+#: ../../atomic_chat/lib/src/chat_screen.dart
+msgid "Leave the meeting call first, then start a voice call."
+msgstr "Sal primero de la llamada de la reunión y luego inicia una llamada de voz."
+
 #: ../../atomic_chat/lib/src/chats_screen.dart
 msgid "Nothing assigned to you"
 msgstr ""
@@ -24,6 +28,130 @@ msgstr "Marcar como hecho"
 #: ../lib/src/user_panel.dart
 msgid "Try again"
 msgstr "Volver a intentarlo"
+
+#: ../../atomic_chat/lib/src/live/live_call_bar.dart
+msgid "Voice call with the assistant"
+msgstr "Llamada de voz con el asistente"
+
+#: ../../atomic_chat/lib/src/live/live_call_bar.dart
+msgid "The microphone is on"
+msgstr "El micrófono está activado"
+
+#: ../../atomic_chat/lib/src/live/live_call_bar.dart
+msgid "Hang up"
+msgstr "Colgar"
+
+#: ../../atomic_chat/lib/src/live/live_call_bar.dart
+msgid "OpenRouter bills the call to your own key."
+msgstr "OpenRouter cobra la llamada a tu propia clave."
+
+#: ../../atomic_chat/lib/src/live/live_call_bar.dart
+msgid "A call uses your account's AI credits."
+msgstr "Una llamada usa los créditos de IA de tu cuenta."
+
+#: ../../atomic_chat/lib/src/live/live_call_bar.dart
+msgid "A call costs {credits} credits per minute, plus the usual credits when the assistant looks something up."
+msgstr "Una llamada cuesta {credits} créditos por minuto, más los créditos habituales cuando el asistente busca algo."
+
+#: ../../atomic_chat/lib/src/live/live_call_bar.dart
+msgid "Your voice goes through OpenRouter to OpenAI."
+msgstr "Tu voz va a OpenAI a través de OpenRouter."
+
+#: ../../atomic_chat/lib/src/live/live_call_bar.dart
+msgid "Allow the microphone in the system settings to call."
+msgstr "Permite el micrófono en los ajustes del sistema para llamar."
+
+#: ../../atomic_chat/lib/src/live/live_call_bar.dart
+msgid "The call ended: another app is using the sound."
+msgstr "La llamada terminó: otra aplicación está usando el sonido."
+
+#: ../../atomic_chat/lib/src/live/live_call_bar.dart
+msgid "The microphone or speaker could not be used for a call."
+msgstr "No se pudo usar el micrófono o el altavoz para una llamada."
+
+#: ../../atomic_chat/lib/src/live/live_call_bar.dart
+msgid "OpenRouter rejected your key."
+msgstr "OpenRouter rechazó tu clave."
+
+#: ../../atomic_chat/lib/src/live/live_call_bar.dart
+msgid "Sign in to your account again to call."
+msgstr "Vuelve a iniciar sesión en tu cuenta para llamar."
+
+#: ../../atomic_chat/lib/src/live/live_call_bar.dart
+msgid "Your OpenRouter balance is too low for a call."
+msgstr "Tu saldo de OpenRouter es demasiado bajo para una llamada."
+
+#: ../../atomic_chat/lib/src/live/live_call_bar.dart
+msgid "Your AI credits are used up, so the call ended."
+msgstr "Se agotaron tus créditos de IA, así que la llamada terminó."
+
+#: ../../atomic_chat/lib/src/live/live_call_bar.dart
+msgid "Your OpenRouter key has no access to live voice. You can still talk turn by turn."
+msgstr "Tu clave de OpenRouter no tiene acceso a la voz en vivo. Aún puedes hablar por turnos."
+
+#: ../../atomic_chat/lib/src/live/live_call_bar.dart
+msgid "Your account has no access to live voice. You can still talk turn by turn."
+msgstr "Tu cuenta no tiene acceso a la voz en vivo. Aún puedes hablar por turnos."
+
+#: ../../atomic_chat/lib/src/live/live_call_bar.dart
+msgid "Another voice call is on with your account. End that one first."
+msgstr "Hay otra llamada de voz en curso con tu cuenta. Termínala primero."
+
+#: ../../atomic_chat/lib/src/live/live_call_bar.dart
+msgid "Live voice is not available right now. Try again later."
+msgstr "La voz en vivo no está disponible ahora. Inténtalo más tarde."
+
+#: ../../atomic_chat/lib/src/live/live_call_bar.dart
+msgid "The call ended because nobody said anything."
+msgstr "La llamada terminó porque nadie decía nada."
+
+#: ../../atomic_chat/lib/src/live/live_call_bar.dart
+msgid "The call reached its longest time. Start another to go on."
+msgstr "La llamada alcanzó su duración máxima. Inicia otra para seguir."
+
+#: ../../atomic_chat/lib/src/live/live_call_bar.dart
+msgid "The connection was lost, so the call ended."
+msgstr "Se perdió la conexión, así que la llamada terminó."
+
+#: ../../atomic_chat/lib/src/live/live_call_bar.dart
+msgid "The voice service ended the call."
+msgstr "El servicio de voz terminó la llamada."
+
+#: ../../atomic_chat/lib/src/live/live_call_bar.dart
+msgid "The call stopped working. Try again."
+msgstr "La llamada dejó de funcionar. Inténtalo de nuevo."
+
+#: ../../atomic_chat/lib/src/live/live_call_bar.dart
+msgid "Call"
+msgstr "Llamar"
+
+#: ../../atomic_chat/lib/src/live/live_call_bar.dart
+msgid "Connecting…"
+msgstr "Conectando…"
+
+#: ../../atomic_chat/lib/src/live/live_call_bar.dart
+msgid "Speaking…"
+msgstr "Hablando…"
+
+#: ../../atomic_chat/lib/src/live/live_call_bar.dart
+msgid "Working on it…"
+msgstr "Trabajando en ello…"
+
+#: ../../atomic_chat/lib/src/live/live_call_bar.dart
+msgid "Microphone off"
+msgstr "Micrófono apagado"
+
+#: ../../atomic_chat/lib/src/live/live_call_bar.dart
+msgid "Listening…"
+msgstr "Escuchando…"
+
+#: ../../atomic_chat/lib/src/live/live_call_bar.dart
+msgid "Turn microphone on"
+msgstr "Activar el micrófono"
+
+#: ../../atomic_chat/lib/src/live/live_call_bar.dart
+msgid "Turn microphone off"
+msgstr "Desactivar el micrófono"
 
 #: ../../atomic_chat/lib/src/my_tasks.dart
 msgid "Overdue"
@@ -735,6 +863,12 @@ msgstr ""
 #: ../lib/src/user_panel.dart
 msgid "User"
 msgstr "Usuario"
+
+#~ msgid "End call"
+#~ msgstr ""
+
+#~ msgid "End"
+#~ msgstr "Fin"
 
 #~ msgid "Todo"
 #~ msgstr ""

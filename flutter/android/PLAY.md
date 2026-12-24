@@ -44,3 +44,11 @@ setup and app review are complete.
 
 App dashboard:
 https://play.google.com/console/u/1/developers/6245351578543299123/app/4973792617288465041/app-dashboard
+
+## Live voice calls
+
+The app has a foreground service of type microphone (`LiveCallService`): it
+keeps a voice call with the assistant going with the screen off. Play Console
+asks for a declaration of it (App content, Foreground service permissions) with
+a short video, before a bundle with it can be released. The Data safety form
+has to name the audio: it goes through OpenRouter to OpenAI during a call.

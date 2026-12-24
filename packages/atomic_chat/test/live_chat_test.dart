@@ -1,0 +1,404 @@
+import 'dart:async';
+import 'dart:convert';
+
+import 'package:atomic_chat/atomic_chat.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+
+import 'assistant_screens_test.dart' show FakeSpeechInput, FakeSpeechOutput;
+import 'fake_live.dart';
+import 'unimplemented_api.dart';
+
+Map<String, dynamic> _delta(Map<String, dynamic> delta) => {
+      'choices': [
+        {'delta': delta}
+      ]
+    };
+Map<String, dynamic> _text(String t) => _delta({'content': t});
+Map<String, dynamic> _sh(String script) => _delta({
+      'tool_calls': [
+        {
+          'index': 0,
+          'id': 'c1',
+          'type': 'function',
+          'function': {
+            'name': 'sh',
+            'arguments': jsonEncode({'script': script, 'description': 'Look'}),
+          },
+        }
+      ]
+    });
+
+class _Api extends UnimplementedApi {
+  _Api(this.ai);
+  final HostedAi ai;
+  final added = <(String, List<Map<String, dynamic>>)>[];
+  final scripts = <String>[];
+  final names = <String>[];
+
+  @override
+  Future<HostedAi?> hostedAi() async => ai;
+  @override
+  Future<List<ChatEntry>> chatEntries(String chat) async => const [];
+  @override
+  Future<String> newChat(String name) async {
+    names.add(name);
+    return 'did:ad:chat';
+  }
+
+  @override
+  Future<void> addEntry(String chat, String role, List<ChatPart> parts) async =>
+      added.add((role, [for (final p in parts) p.toJson()]));
+  @override
+  Future<List<DriveInfo>> drives() async => const [];
+  @override
+  String? shellToolDescription() => 'Runs a script.';
+  @override
+  Future<String> runShell(String script,
+      {String? drive, List<String> drives = const []}) async {
+    scripts.add(script);
+    return 'Lisbon trip';
+  }
+}
+
+/// A chat screen in voice mode on fakes.
+class _Rig {
+  _Rig({
+    LiveVoiceStatus? status =
+        const LiveVoiceStatus(enabled: true, creditsPerMinute: 80),
+    bool ownKey = false,
+    this.steps = const [],
+    this.refused,
+    FakeLiveAudio? audio,
+  }) : audio = audio ?? FakeLiveAudio() {
+    ai = HostedAi(
+      status: {'enabled': true, 'consent': true, 'model': 'm'},
+      enable: () async => {},
+      completions: (messages, model, tools) {
+        requests.add([
+          for (final m in messages)
+            jsonDecode(jsonEncode(m)) as Map<String, dynamic>,
+        ]);
+        return steps[requests.length - 1]();
+      },
+      live: LiveVoice(
+        connect: () async {
+          connects++;
+          if (refused != null) throw LiveRefused(refused!);
+          return socket;
+        },
+        status: () async => status,
+        ownKey: ownKey,
+      ),
+    );
+    api = _Api(ai);
+  }
+
+  final List<Stream<Map<String, dynamic>> Function()> steps;
+  final requests = <List<Map<String, dynamic>>>[];
+  final int? refused;
+  final FakeLiveAudio audio;
+  final socket = FakeSocket();
+  final input = FakeSpeechInput();
+  int connects = 0;
+  late final HostedAi ai;
+  late final _Api api;
+
+  Widget get screen => ChatScreen(
+        api: api,
+        voiceMode: true,
+        liveAudio: audio,
+        speechInput: input,
+        speechOutput: FakeSpeechOutput(),
+      );
+}
+
+Widget _app(Widget home, {ThemeMode mode = ThemeMode.light}) => MaterialApp(
+      theme: ThemeData(extensions: [AppColors.light]),
+      darkTheme:
+          ThemeData(brightness: Brightness.dark, extensions: [AppColors.dark]),
+      themeMode: mode,
+      home: home,
+    );
+
+Future<void> _pass(WidgetTester tester, [int ms = 300]) async {
+  for (var i = 0; i < ms; i += 50) {
+    await tester.pump(const Duration(milliseconds: 50));
+  }
+}
+
+final _start = find.byKey(const Key('live-start'));
+final _stop = find.byKey(const Key('live-stop'));
+String _state(WidgetTester tester) =>
+    tester.widget<Text>(find.byKey(const Key('live-state'))).data!;
+
+Future<void> _call(WidgetTester tester, _Rig r) async {
+  await tester.pumpWidget(_app(r.screen));
+  await _pass(tester);
+  await tester.tap(_start);
+  await _pass(tester);
+  r.socket.started();
+  await _pass(tester, 100);
+  expect(_state(tester), 'Listening…');
+}
+
+void main() {
+  testWidgets('says what a call costs first, then starts; the next at once',
+      (tester) async {
+    final r = _Rig();
+    await tester.pumpWidget(_app(r.screen));
+    await _pass(tester);
+    expect(tester.widget<Text>(find.byKey(const Key('live-cost'))).data,
+        allOf(contains('80 credits per minute'), contains('OpenAI')));
+    expect(r.connects, 0);
+    expect(r.audio.starts, 0);
+    await tester.tap(_start);
+    await _pass(tester);
+    expect(_state(tester), 'Connecting…');
+    expect(r.audio.notice?.end, 'Hang up');
+    await tester.pumpWidget(const SizedBox());
+    await _pass(tester, 21000);
+
+    // Read before, at this price: it calls at once.
+    final again = _Rig();
+    await tester.pumpWidget(_app(again.screen));
+    await _pass(tester);
+    expect(again.connects, 1);
+    await tester.pumpWidget(const SizedBox());
+    await _pass(tester, 21000);
+
+    // Another price is told again.
+    final dearer = _Rig(
+        status: const LiveVoiceStatus(enabled: true, creditsPerMinute: 120));
+    await tester.pumpWidget(_app(dearer.screen));
+    await _pass(tester);
+    expect(dearer.connects, 0);
+    expect(find.textContaining('120 credits'), findsOneWidget);
+  });
+
+  testWidgets('with an own key OpenRouter bills it', (tester) async {
+    await tester.pumpWidget(_app(
+        _Rig(ownKey: true, status: const LiveVoiceStatus(enabled: true))
+            .screen));
+    await _pass(tester);
+    final cost = tester.widget<Text>(find.byKey(const Key('live-cost'))).data;
+    expect(cost, contains('OpenRouter bills'));
+    expect(cost, isNot(contains('credits')));
+  });
+
+  testWidgets('a spoken question gets the chat\'s own answer, tools and all',
+      (tester) async {
+    final r = _Rig(steps: [
+      () => Stream.fromIterable([_text('Even kijken.'), _sh('search Lisbon')]),
+      () => Stream.fromIterable([_text('Je reis is in mei.\n\nMeer details.')]),
+      // The chat's name.
+      () => Stream.fromIterable([_text('Reis')]),
+    ]);
+    await _call(tester, r);
+    // The bar stands in for the field.
+    expect(find.byType(TextField), findsNothing);
+    r.socket.heard('Wanneer is mijn reis?', 0, 1200);
+    r.socket.delegate('d1');
+    await _pass(tester, 100);
+    expect(find.text('Wanneer is mijn reis?'), findsOneWidget);
+    await _pass(tester, 1000);
+    expect(r.api.scripts, ['search Lisbon']);
+    expect([
+      for (final m in r.requests.first)
+        if (m['role'] == 'system') '${m['content']}'
+    ], contains(contains('live voice call')));
+    expect('${r.requests.first.last['content']}',
+        contains('Wanneer is mijn reis?'));
+    expect(r.socket.of('session.commentary.append').single['content'],
+        'Je reis is in mei.\n\nMeer details.');
+    await tester.tap(_stop);
+    await _pass(tester, 100);
+    r.socket.say('session.closed', {'reason': 'close_requested'});
+    await _pass(tester, 1000);
+    expect(r.audio.on, isFalse);
+    // The answer has its steps, as a typed one.
+    expect([for (final (role, _) in r.api.added) role], ['user', 'assistant']);
+    expect([for (final p in r.api.added[1].$2) p['type']],
+        ['text', 'tool-sh', 'text']);
+    expect(r.api.names, ['Wanneer is mijn reis?']);
+    // The chat goes on as a typed one.
+    expect(find.byType(TextField), findsOneWidget);
+    expect(_start, findsOneWidget);
+    await tester.pumpWidget(const SizedBox());
+    await _pass(tester, 1000);
+  });
+
+  testWidgets('a failed answer is told to the voice', (tester) async {
+    final r = _Rig(steps: [() => Stream.error(Exception('nope'))]);
+    await _call(tester, r);
+    r.socket.heard('Doe iets', 0, 900);
+    r.socket.delegate('d1');
+    await _pass(tester, 1000);
+    expect(r.socket.of('session.commentary.append').single['content'],
+        contains('did not work'));
+    await tester.pumpWidget(const SizedBox());
+    await _pass(tester, 11000);
+  });
+
+  testWidgets('mute, and leaving the screen ends the call', (tester) async {
+    final r = _Rig();
+    await _call(tester, r);
+    await tester.tap(find.byKey(const Key('live-mute')));
+    await _pass(tester, 100);
+    expect(_state(tester), 'Microphone off');
+    expect(r.socket.of('session.input_audio.mute'), hasLength(1));
+    r.socket.heard('Hallo', 0, 300);
+    await _pass(tester, 100);
+    await tester.pumpWidget(const SizedBox());
+    expect(r.audio.on, isFalse);
+    await _pass(tester, 11000);
+    expect(r.socket.of('session.close'), hasLength(1));
+    expect(r.socket.closed, isTrue);
+    expect(r.api.added.single.$1, 'user', reason: 'what was said is saved');
+  });
+
+  testWidgets(
+      'a page over the chat ends the call; a sheet and the background '
+      'do not', (tester) async {
+    final r = _Rig();
+    await _call(tester, r);
+    final context = tester.element(find.byType(ChatScreen));
+    unawaited(showModalBottomSheet<void>(
+        context: context, builder: (_) => const Text('Sheet')));
+    await _pass(tester, 600);
+    for (final s in [
+      AppLifecycleState.inactive,
+      AppLifecycleState.hidden,
+      AppLifecycleState.paused
+    ]) {
+      tester.binding.handleAppLifecycleStateChanged(s);
+    }
+    await _pass(tester, 100);
+    expect(r.audio.on, isTrue);
+    for (final s in [
+      AppLifecycleState.hidden,
+      AppLifecycleState.inactive,
+      AppLifecycleState.resumed
+    ]) {
+      tester.binding.handleAppLifecycleStateChanged(s);
+    }
+    Navigator.of(context).pop();
+    await _pass(tester, 600);
+    unawaited(Navigator.of(context)
+        .push(MaterialPageRoute<void>(builder: (_) => const Scaffold())));
+    await _pass(tester, 1000);
+    expect(r.audio.on, isFalse);
+    await _pass(tester, 11000);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('says why a call ended', (tester) async {
+    for (final (status, words) in [
+      (402, 'credits are used up'),
+      (409, 'Another voice call'),
+      (503, 'not available right now'),
+    ]) {
+      SharedPreferences.setMockInitialValues({});
+      final r = _Rig(refused: status);
+      await tester.pumpWidget(_app(r.screen));
+      await _pass(tester);
+      await tester.tap(_start);
+      await _pass(tester);
+      expect(tester.widget<Text>(find.byKey(const Key('live-end'))).data,
+          contains(words));
+      expect(r.audio.on, isFalse);
+      await tester.pumpWidget(const SizedBox());
+      await _pass(tester);
+    }
+  });
+
+  testWidgets('a key without access falls back to turn by turn',
+      (tester) async {
+    final r = _Rig(refused: 403, ownKey: true);
+    await tester.pumpWidget(_app(r.screen));
+    await _pass(tester);
+    await tester.tap(_start);
+    await _pass(tester);
+    expect(
+        find.textContaining('key has no access to live voice'), findsOneWidget);
+    expect(find.byKey(const Key('voice-talk')), findsOneWidget);
+    await tester.tap(find.byKey(const Key('voice-talk')));
+    await _pass(tester);
+    expect(r.input.starts, 1);
+    await tester.pumpWidget(const SizedBox());
+    await _pass(tester);
+  });
+
+  testWidgets('without live voice it talks turn by turn', (tester) async {
+    for (final r in [
+      _Rig(status: null),
+      _Rig(status: const LiveVoiceStatus(enabled: false)),
+      _Rig(audio: FakeLiveAudio(has: false)),
+    ]) {
+      await tester.pumpWidget(_app(r.screen));
+      await _pass(tester);
+      expect(r.input.starts, 1);
+      expect(_start, findsNothing);
+      expect(r.connects, 0);
+      await tester.pumpWidget(const SizedBox());
+      await _pass(tester);
+    }
+  });
+
+  testWidgets('the bar fits a narrow phone with large text', (tester) async {
+    tester.view.physicalSize = const Size(320, 640);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    tester.platformDispatcher.textScaleFactorTestValue = 1.5;
+    addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+    final r = _Rig();
+    await _call(tester, r);
+    expect(tester.takeException(), isNull);
+    await tester.pumpWidget(const SizedBox());
+    await _pass(tester, 11000);
+  });
+
+  group('the phone\'s own audio', () {
+    final messenger =
+        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+    tearDown(() =>
+        messenger.setMockMethodCallHandler(NativeLiveAudio.methods, null));
+
+    test('is not available on a host without it', () async {
+      expect(await NativeLiveAudio().available(), isFalse);
+    });
+
+    test('tells why it could not start', () async {
+      const notice = (title: 'a', body: 'b', end: 'c');
+      await expectLater(
+          NativeLiveAudio(permission: () async => false).start(notice),
+          throwsA(isA<LiveAudioException>()
+              .having((e) => e.failure, 'failure', LiveAudioFailure.denied)));
+      messenger.setMockMethodCallHandler(NativeLiveAudio.methods,
+          (call) async => throw PlatformException(code: 'busy'));
+      await expectLater(
+          NativeLiveAudio(permission: () async => true).start(notice),
+          throwsA(isA<LiveAudioException>()
+              .having((e) => e.failure, 'failure', LiveAudioFailure.busy)));
+    });
+
+    test('stopped while the permission question is open, it never starts',
+        () async {
+      final calls = <String>[];
+      messenger.setMockMethodCallHandler(NativeLiveAudio.methods, (call) async {
+        calls.add(call.method);
+        return null;
+      });
+      final asked = Completer<bool>();
+      final audio = NativeLiveAudio(permission: () => asked.future);
+      final started = audio.start((title: 'a', body: 'b', end: 'c'));
+      final refused = expectLater(started, throwsA(isA<LiveAudioException>()));
+      await audio.stop();
+      asked.complete(true);
+      await refused;
+      expect(calls, ['stop']);
+    });
+  });
+}
