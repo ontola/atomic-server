@@ -19,6 +19,22 @@ class _OpeningApi extends UnimplementedApi {
       const [];
 }
 
+/// Keeps a block list.
+class _BlockingApi extends _OpeningApi {
+  final blocked = <String>{};
+  @override
+  bool get canBlock => true;
+  @override
+  Future<List<BlockedPerson>> blockedPeople() async => [
+        for (final s in blocked)
+          (subject: s, name: 'Bob', blockedAt: 1, picture: null)
+      ];
+  @override
+  Future<void> blockPerson(String agent) async => blocked.add(agent);
+  @override
+  Future<void> unblockPerson(String agent) async => blocked.remove(agent);
+}
+
 class FakePage implements EmbedPage {
   final void Function(String message) send;
   final scripts = <String>[];
@@ -63,14 +79,15 @@ void main() {
   tearDown(() => ResourceView.pageFactory = null);
 
   Future<NavigatorState> open(WidgetTester tester,
-      {bool slideBack = false}) async {
+      {bool slideBack = false,
+      AssistantApi api = const _OpeningApi()}) async {
     await tester.pumpWidget(MaterialApp(
       theme: ThemeData(extensions: const [AppColors.light]),
       home: const Scaffold(body: Text('home')),
     ));
     final navigator = tester.state<NavigatorState>(find.byType(Navigator));
     Widget page(BuildContext _) =>
-        const ResourceView(api: _OpeningApi(), drive: 'd', subject: 's');
+        ResourceView(api: api, drive: 'd', subject: 's');
     navigator.push(slideBack
         ? SlideBackRoute<void>(builder: page)
         : MaterialPageRoute<void>(builder: page));
@@ -100,6 +117,62 @@ void main() {
     expect(
         page.scripts, contains('window.atomicEmbed?.changed(["did:ad:room"])'));
     // Closed without an answer to its flush: wait the timers out.
+    await tester.pumpWidget(const SizedBox());
+    await tester.pump(const Duration(seconds: 6));
+  });
+
+  testWidgets('the menu of a comment blocks, unblocks and reports its author',
+      (tester) async {
+    final api = _BlockingApi();
+    await open(tester, api: api);
+    var id = 20;
+    Future<String> ask(String method, List<Object?> args,
+        {Key? tap, String? press}) async {
+      page.scripts.clear();
+      page.send(jsonEncode({'id': ++id, 'method': method, 'args': args}));
+      await tester.pumpAndSettle();
+      if (tap != null) await tester.tap(find.byKey(tap));
+      if (press != null) await tester.tap(find.text(press));
+      await tester.pumpAndSettle();
+      return page.scripts
+          .singleWhere((s) => s.startsWith('window.__atomicReply'));
+    }
+
+    // Blocking asks first.
+    expect(await ask('blockPerson', ['bob', 'Bob'], press: 'Cancel'),
+        'window.__atomicReply($id,true,"false")');
+    expect(api.blocked, isEmpty);
+    expect(
+        await ask('blockPerson', ['bob', 'Bob'],
+            tap: const Key('block-confirm')),
+        'window.__atomicReply($id,true,"true")');
+    expect(await ask('blockedPeople', []),
+        'window.__atomicReply($id,true,${jsonEncode('["bob"]')})');
+    expect(await ask('unblockPerson', ['bob']),
+        'window.__atomicReply($id,true,"true")');
+    expect(api.blocked, isEmpty);
+
+    // Answered while the dialog is open.
+    expect(await ask('reportComment', ['bob', 'Bob', 'doc', 'log#1', 'rude']),
+        'window.__atomicReply($id,true,"true")');
+    final content = tester
+        .widget<SelectableText>(find.byKey(const Key('content-report-text')))
+        .data!;
+    for (final part in ['Bob bob', 'In: doc', 'log#1', 'rude']) {
+      expect(content, contains(part));
+    }
+    await tester.pumpWidget(const SizedBox());
+    await tester.pump(const Duration(seconds: 6));
+  });
+
+  testWidgets('without a block list the page is told there is none',
+      (tester) async {
+    await open(tester);
+    page.scripts.clear();
+    page.send(jsonEncode({'id': 5, 'method': 'blockedPeople', 'args': []}));
+    await tester.pumpAndSettle();
+    expect(page.scripts,
+        contains(startsWith('window.__atomicReply(5,false,')));
     await tester.pumpWidget(const SizedBox());
     await tester.pump(const Duration(seconds: 6));
   });

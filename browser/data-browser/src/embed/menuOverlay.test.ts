@@ -23,10 +23,12 @@ describe('watchIdle', () => {
 
   it('is idle at once when the grace is zero', () => {
     let busy = true;
+    const onBusy = vi.fn();
     const onIdle = vi.fn();
 
-    watchIdle({ busy: () => busy, grace: () => 0, onIdle });
+    watchIdle({ busy: () => busy, grace: () => 0, onBusy, onIdle });
     vi.advanceTimersByTime(200);
+    expect(onBusy).toHaveBeenCalledTimes(1);
     expect(onIdle).not.toHaveBeenCalled();
     busy = false;
     vi.advanceTimersByTime(100);

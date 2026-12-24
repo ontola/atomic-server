@@ -23,6 +23,10 @@ import {
   computeSortOrder,
   readSortKey,
 } from '@tomic/resource-ui/helpers/fractionalSortOrder';
+import {
+  OptionOverridesContext,
+  useOptionOverrides,
+} from '@tomic/resource-ui/components/Tag/optionOverrides';
 import { useHandleClearCells } from './helpers/useHandleClearCells.js';
 import { useHandleColumnResize } from './helpers/useHandleColumnResize.js';
 import { useHandleCopyCommand } from './helpers/useHandleCopyCommand.js';
@@ -55,6 +59,8 @@ import {
   useRef,
 } from 'react';
 import { FancyTable } from '@tomic/resource-ui/chunks/TableEditor/TableEditor';
+import { Button } from '@tomic/ui/components/Button';
+import { Row as FlexRow } from '@tomic/ui/components/Row';
 import { Spinner } from '@tomic/resource-ui/components/Spinner';
 import { usePropertyTitles } from './helpers/usePropertyTitles.js';
 import { defaultColumnWidth } from './defaultColumnWidth.js';
@@ -93,7 +99,9 @@ import { useRowActions } from './useRowActions.js';
 import { rowActionKey, type RowActionSpec } from './rowActions.js';
 import { QuickAddBar } from './QuickAddBar.js';
 import { useTableAggregates } from './useTableAggregates.js';
-import { getTableDrive } from './tableDrive.js';
+import { loadedOwningDrive } from '@tomic/resource-ui/helpers/owningDrive';
+import { useOwningOrOpenDrive } from '@tomic/resource-ui/hooks/useOwningDrive';
+import { LoaderBlock } from '@tomic/ui/components/Loader';
 import { TableTotalsFooter } from './TableTotalsFooter.js';
 import { stringToSlug } from '@tomic/resource-ui/helpers/stringToSlug';
 import { orderColumns, reorderColumnKeys } from './columnOrder.js';
@@ -240,6 +248,8 @@ export const TableResource: React.FC<TableResourceProps> = ({
     allColumns,
     hideColumn,
     showColumn,
+    columnsState,
+    retryColumns,
     schemaLoading,
   } = useTableData(resource, viewSubject, embedded);
 
@@ -368,6 +378,8 @@ export const TableResource: React.FC<TableResourceProps> = ({
     [activeView],
   );
 
+  // The app's own drive, not the open one: its token and agent live there.
+  const appDrive = useOwningOrOpenDrive(appView);
   // A dashboard or an app shows no rows of its own, so there's nothing to narrow.
   const showsRows = appView === undefined && viewKind !== 'dashboard';
   const ActiveTaskList =
@@ -391,10 +403,12 @@ export const TableResource: React.FC<TableResourceProps> = ({
   // Narrows the view's own (column-filtered, sorted) rows. Every row view below
   // reads `quickFilter.collection`, which is the view's collection while the
   // field is empty.
+  const optionOverrides = useOptionOverrides(tableClass);
   const quickFilter = useQuickFilter(
     collection,
     quickFilterSources,
     showsRows && !unresolvedFilters ? quickFilterText : '',
+    optionOverrides.overrides,
   );
   const rowCollection = quickFilter.collection;
   const quickFilterQuery = quickFilterText.trim();
@@ -704,7 +718,7 @@ export const TableResource: React.FC<TableResourceProps> = ({
     filters: queryFilters,
     expressionFilters: queryExpressionFilters,
     aggregation,
-    drive: getTableDrive(store, resource) ?? store.getDrive(),
+    drive: loadedOwningDrive(store, resource) ?? store.getDrive(),
     server: resource.subject.startsWith('http')
       ? new URL(resource.subject).origin
       : undefined,
@@ -1719,6 +1733,10 @@ export const TableResource: React.FC<TableResourceProps> = ({
     return () => clearTimeout(giveUp);
   }, [loading, resource.subject]);
 
+  // An empty grid says nothing about why it is empty.
+  const columnsMissing =
+    showsRows && allColumns.length === 0 && columnsState !== 'ready';
+
   if (shownFor !== resource.subject && !loading) {
     setShownFor(resource.subject);
   }
@@ -1728,193 +1746,359 @@ export const TableResource: React.FC<TableResourceProps> = ({
   }
 
   return (
-    <TablePageContext value={tablePageContext}>
-      {columnRemoval && (
-        <ColumnRemovalDialog
-          tableClass={columnRemoval.tableClass}
-          property={columnRemoval.property}
-          onClose={closeColumnRemoval}
-        />
-      )}
-      <TablePresenceContext value={presenceValue}>
-        <TableCalendarRowContext value={calendarRow}>
-          {!embedded && (
-            <TableViewTabs
-              rowClass={tableClass.subject}
-              viewCatalogUrl={viewCatalogUrl}
-              views={views}
-              activeView={activeView}
-              setActiveView={setActiveView}
-              createView={createView}
-              setViewKind={setViewKind}
-              duplicateView={duplicateView}
-              deleteView={deleteView}
-              reorderViews={reorderViews}
-              viewName={viewName}
-              renameView={renameView}
-              allColumns={allColumns}
-              columns={uniqueColumnProperties}
-              derivedColumns={derivedSpecs}
-              showColumn={showColumn}
-              hideColumn={hideColumn}
-              lockedColumns={lockedColumns}
-              lockedReason={lockedReason}
-              canWrite={canWrite}
-              quickAdd={viewQuickAdd}
-              setQuickAdd={setViewQuickAdd}
-              quickFilter={
-                showsRows
-                  ? { value: quickFilterText, onChange: setQuickFilterText }
-                  : undefined
-              }
-            />
-          )}
-          {/* Above the view switch, not inside the table branch: the filter
-           * dropdown in the tab bar is offered for every view kind, so a kanban /
-           * calendar / timer view could add a filter that then had nowhere to
-           * render its chip — the filter silently did nothing. */}
-          {!embedded && (
-            <TableFilterBar
-              columns={uniqueColumnProperties}
-              allColumns={allColumns}
-              derivedColumns={derivedSpecs}
-            />
-          )}
-          {!ActiveTaskList &&
-            quickFilter.active &&
-            !quickFilter.loading &&
-            quickFilter.matches.length === 0 && (
+    <OptionOverridesContext value={optionOverrides}>
+      <TablePageContext value={tablePageContext}>
+        {columnRemoval && (
+          <ColumnRemovalDialog
+            tableClass={columnRemoval.tableClass}
+            property={columnRemoval.property}
+            onClose={closeColumnRemoval}
+          />
+        )}
+        <TablePresenceContext value={presenceValue}>
+          <TableCalendarRowContext value={calendarRow}>
+            {!embedded && (
+              <TableViewTabs
+                rowClass={tableClass.subject}
+                viewCatalogUrl={viewCatalogUrl}
+                views={views}
+                activeView={activeView}
+                setActiveView={setActiveView}
+                createView={createView}
+                setViewKind={setViewKind}
+                duplicateView={duplicateView}
+                deleteView={deleteView}
+                reorderViews={reorderViews}
+                viewName={viewName}
+                renameView={renameView}
+                allColumns={allColumns}
+                columns={uniqueColumnProperties}
+                derivedColumns={derivedSpecs}
+                showColumn={showColumn}
+                hideColumn={hideColumn}
+                lockedColumns={lockedColumns}
+                lockedReason={lockedReason}
+                canWrite={canWrite}
+                quickAdd={viewQuickAdd}
+                setQuickAdd={setViewQuickAdd}
+                quickFilter={
+                  showsRows
+                    ? { value: quickFilterText, onChange: setQuickFilterText }
+                    : undefined
+                }
+              />
+            )}
+            {/* Above the view switch, not inside the table branch: the filter
+             * dropdown in the tab bar is offered for every view kind, so a kanban /
+             * calendar / timer view could add a filter that then had nowhere to
+             * render its chip — the filter silently did nothing. */}
+            {!embedded && (
+              <TableFilterBar
+                columns={uniqueColumnProperties}
+                allColumns={allColumns}
+                derivedColumns={derivedSpecs}
+              />
+            )}
+            {!ActiveTaskList &&
+              quickFilter.active &&
+              !quickFilter.loading &&
+              quickFilter.matches.length === 0 && (
+                <NoMatches role='status'>
+                  {`No rows show “${quickFilterQuery}”.`}
+                </NoMatches>
+              )}
+            {/* Above the view switch on purpose: a grocery board wants its "Add
+             *  item" as much as the list does. Writers only — a create button that
+             *  will be rejected is worse than none. */}
+            {viewQuickAdd && canWrite && (
+              <QuickAddBar
+                viewSubject={activeView}
+                spec={viewQuickAdd}
+                tableSubject={resource.subject}
+                tableClass={tableClass}
+                classProperties={allColumns}
+                onRowCreated={notifyEntryCreated}
+              />
+            )}
+            {showsRows && columnsState === 'failed' && (
+              <FlexRow wrapItems center role='status'>
+                <NoMatches>
+                  {allColumns.length === 0
+                    ? 'The columns of this table could not be loaded. They appear here as soon as they are available.'
+                    : 'Some columns of this table could not be loaded.'}
+                </NoMatches>
+                <Button subtle onClick={retryColumns}>
+                  Retry
+                </Button>
+              </FlexRow>
+            )}
+            {showsRows && !columnsMissing && unresolvedAggregates && (
               <NoMatches role='status'>
-                {`No rows show “${quickFilterQuery}”.`}
+                A total is unavailable. Check its column.
               </NoMatches>
             )}
-          {/* Above the view switch on purpose: a grocery board wants its "Add
-           *  item" as much as the list does. Writers only — a create button that
-           *  will be rejected is worse than none. */}
-          {viewQuickAdd && canWrite && (
-            <QuickAddBar
-              viewSubject={activeView}
-              spec={viewQuickAdd}
-              tableSubject={resource.subject}
-              tableClass={tableClass}
-              classProperties={allColumns}
-              onRowCreated={notifyEntryCreated}
-            />
-          )}
-          {showsRows && unresolvedAggregates && (
-            <NoMatches role='status'>
-              A total is unavailable. Check its column.
-            </NoMatches>
-          )}
-          {showsRows && unresolvedFilters ? (
-            <NoMatches role='status'>
-              A filter is unavailable. Edit or remove it to see rows.
-            </NoMatches>
-          ) : appView !== undefined ? (
-            // An app rendering this table's rows. It sits beside the Table tab
-            // rather than in place of it: adding a way to look at rows never
-            // takes one away, and the table is always one tab over.
-            <AppViewWrapper>
-              <AppFrame
-                app={appView}
-                drive={store.getDrive()!}
-                table={resource.subject}
-                view={activeView}
-              />
-            </AppViewWrapper>
-          ) : ready &&
-            bundle &&
-            viewBindings &&
-            (viewKind !== 'dashboard' || dashboardFrame.capability) &&
-            nativeFallback !== collectionFrameKey ? (
-            <>
-              {isTimer && !embedded && !timerGrid.grid && (
-                <>
-                  <NewColumnButton showLabel allowRowActions={false} />
-                  <TimerTableTools
-                    columns={gridColumns}
-                    derivedColumns={derivedSpecs}
-                  />
-                </>
-              )}
+            {columnsMissing ? (
+              columnsState === 'loading' && (
+                <NoMatches role='status'>Loading columns…</NoMatches>
+              )
+            ) : showsRows && unresolvedFilters ? (
+              <NoMatches role='status'>
+                A filter is unavailable. Edit or remove it to see rows.
+              </NoMatches>
+            ) : appView !== undefined ? (
+              // An app rendering this table's rows. It sits beside the Table tab
+              // rather than in place of it: adding a way to look at rows never
+              // takes one away, and the table is always one tab over.
               <AppViewWrapper>
-                <AppFrame
-                  key={collectionFrameKey}
-                  bundle={bundle}
-                  collectionView={{
-                    table: resource,
-                    tableClass,
-                    collection: rowCollection,
-                    view: activeView,
-                    properties: allColumns,
-                    columns: uniqueColumnProperties,
-                    bindings: viewBindings,
-                    canWrite,
-                    sorting: {
-                      property: sorting.prop,
-                      descending: sorting.sortDesc,
-                      set: setSortBy,
-                    },
-                    presence: viewKind === 'kanban' ? presenceValue : undefined,
-                    dashboard: dashboardFrame.capability,
-                    timerGrid: timerGrid.grid,
-                    timer:
-                      viewKind === 'timer' && activeView
-                        ? {
-                            exclusive: viewTimerExclusive,
-                            members: () =>
-                              allTableRows(store, resource.subject),
-                            setExclusive: async exclusive => {
-                              const view = await store.getResource(activeView);
-                              const agent = store.getAgent();
-                              if (
-                                !agent ||
-                                view.error ||
-                                view.get(core.properties.parent) !==
-                                  resource.subject ||
-                                !(await view.canWrite(agent.subject))[0] ||
-                                agent !== store.getAgent()
-                              )
-                                throw new Error('This view is read-only.');
-                              await view.set(
-                                dataBrowser.properties.viewTimerExclusive,
-                                exclusive,
-                              );
-                              await saveTableChange(view);
-                            },
-                          }
-                        : undefined,
-                    createRow: createNamedRow,
-                    setDefault: (property, value) =>
-                      setRowDefault(resource, property, value),
-                    navigate: subject => {
-                      void navigateWithTransition(
-                        links.constructOpenURL(subject),
-                      );
-                    },
-                    openRow,
-                    openMenu: (subject, { x, y }) =>
-                      openResourceMenu(subject, {
-                        clientX: x,
-                        clientY: y,
-                        preventDefault: () => undefined,
-                        stopPropagation: () => undefined,
-                      } as React.MouseEvent),
-                  }}
-                  onFallback={() => setNativeFallback(collectionFrameKey)}
-                  overlay={dashboardFrame.overlay}
-                />
+                {appDrive ? (
+                  <AppFrame
+                    app={appView}
+                    drive={appDrive}
+                    table={resource.subject}
+                    view={activeView}
+                  />
+                ) : (
+                  <LoaderBlock />
+                )}
               </AppViewWrapper>
-              {timerGrid.grid && (
-                <TimerGridMenus
-                  menu={timerGrid.menu}
-                  closeMenu={timerGrid.closeMenu}
+            ) : ready &&
+              bundle &&
+              viewBindings &&
+              (viewKind !== 'dashboard' || dashboardFrame.capability) &&
+              nativeFallback !== collectionFrameKey ? (
+              <>
+                {isTimer && !embedded && !timerGrid.grid && (
+                  <>
+                    <NewColumnButton showLabel allowRowActions={false} />
+                    <TimerTableTools
+                      columns={gridColumns}
+                      derivedColumns={derivedSpecs}
+                    />
+                  </>
+                )}
+                <AppViewWrapper>
+                  <AppFrame
+                    key={collectionFrameKey}
+                    bundle={bundle}
+                    collectionView={{
+                      table: resource,
+                      tableClass,
+                      collection: rowCollection,
+                      view: activeView,
+                      properties: allColumns,
+                      columns: uniqueColumnProperties,
+                      bindings: viewBindings,
+                      canWrite,
+                      sorting: {
+                        property: sorting.prop,
+                        descending: sorting.sortDesc,
+                        set: setSortBy,
+                      },
+                      presence:
+                        viewKind === 'kanban' ? presenceValue : undefined,
+                      dashboard: dashboardFrame.capability,
+                      timerGrid: timerGrid.grid,
+                      timer:
+                        viewKind === 'timer' && activeView
+                          ? {
+                              exclusive: viewTimerExclusive,
+                              members: () =>
+                                allTableRows(store, resource.subject),
+                              setExclusive: async exclusive => {
+                                const view =
+                                  await store.getResource(activeView);
+                                const agent = store.getAgent();
+                                if (
+                                  !agent ||
+                                  view.error ||
+                                  view.get(core.properties.parent) !==
+                                    resource.subject ||
+                                  !(await view.canWrite(agent.subject))[0] ||
+                                  agent !== store.getAgent()
+                                )
+                                  throw new Error('This view is read-only.');
+                                await view.set(
+                                  dataBrowser.properties.viewTimerExclusive,
+                                  exclusive,
+                                );
+                                await saveTableChange(view);
+                              },
+                            }
+                          : undefined,
+                      createRow: createNamedRow,
+                      setDefault: (property, value) =>
+                        setRowDefault(resource, property, value),
+                      navigate: subject => {
+                        void navigateWithTransition(
+                          links.constructOpenURL(subject),
+                        );
+                      },
+                      openRow,
+                      openMenu: (subject, { x, y }) =>
+                        openResourceMenu(subject, {
+                          clientX: x,
+                          clientY: y,
+                          preventDefault: () => undefined,
+                          stopPropagation: () => undefined,
+                        } as React.MouseEvent),
+                    }}
+                    onFallback={() => setNativeFallback(collectionFrameKey)}
+                    overlay={dashboardFrame.overlay}
+                  />
+                </AppViewWrapper>
+                {timerGrid.grid && (
+                  <TimerGridMenus
+                    menu={timerGrid.menu}
+                    closeMenu={timerGrid.closeMenu}
+                    columns={gridColumns}
+                  />
+                )}
+                {timerGrid.grid &&
+                  viewAggregates.length > 0 &&
+                  viewGroupByColumn && (
+                    <TableSummaryBar
+                      aggregates={viewAggregates}
+                      outcomes={aggregateOutcomes}
+                      classProperties={allColumns}
+                      derivedColumns={derivedSpecs}
+                      groupByColumn={viewGroupByColumn}
+                      granularity={viewGroupGranularity}
+                    />
+                  )}
+              </>
+            ) : viewKind === 'dashboard' && embedded ? (
+              // A dashboard inside a dashboard block would render itself again,
+              // forever. Say so instead of hanging the page.
+              <p>
+                Pick a table, board or calendar view; a dashboard can't be shown
+                inside a dashboard.
+              </p>
+            ) : viewKind === 'dashboard' ? (
+              <DashboardView dashboard={viewDashboard} />
+            ) : viewKind === 'kanban' ? (
+              <KanbanView
+                tableSubject={resource.subject}
+                tableClass={tableClass}
+                allColumns={allColumns}
+                columns={uniqueColumnProperties}
+                collection={rowCollection}
+                ready={ready}
+                viewGroupBy={viewGroupBy}
+                setViewGroupBy={setViewGroupBy}
+                readOnly={!canWrite}
+              />
+            ) : ActiveTaskList ? (
+              <ActiveTaskList
+                key={activeView}
+                routinesOnly={viewKind === 'routines'}
+                repeatFilter={
+                  queryFilters.find(
+                    f =>
+                      f.property === taskSchema.properties.repeat &&
+                      (!f.operator || f.operator === 'eq'),
+                  )?.value
+                }
+                table={resource}
+                collection={rowCollection}
+                ready={ready && !quickFilter.loading}
+                readOnly={!canWrite}
+                quickFilterQuery={quickFilterQuery}
+                clearQuickFilter={() => setQuickFilterText('')}
+                openRow={openRow}
+                createRow={(name, extra) =>
+                  createNamedRow({
+                    ...taskListPresets(
+                      resource,
+                      queryFilters,
+                      allColumns.some(
+                        c => c.subject === taskSchema.properties.status,
+                      ),
+                    ),
+                    ...extra,
+                    [core.properties.name]: name,
+                  })
+                }
+              />
+            ) : viewKind === 'issues' ? (
+              <IssuesView
+                tableSubject={resource.subject}
+                tableClass={tableClass}
+                allColumns={allColumns}
+                collection={rowCollection}
+                ready={ready}
+                viewGroupBy={viewGroupBy}
+                setViewGroupBy={setViewGroupBy}
+                readOnly={!canWrite}
+              />
+            ) : viewKind === 'calendar' ? (
+              <CalendarView
+                tableSubject={resource.subject}
+                tableClass={tableClass}
+                allColumns={allColumns}
+                collection={rowCollection}
+                ready={ready}
+                viewGroupBy={viewGroupBy}
+                setViewGroupBy={setViewGroupBy}
+                readOnly={!canWrite}
+              />
+            ) : (
+              <>
+                {isTimer && timer.startProp && timer.endProp && (
+                  <TimerToolbar
+                    tableSubject={resource.subject}
+                    tableClass={tableClass}
+                    startProp={timer.startProp}
+                    endProp={timer.endProp}
+                    exclusive={viewTimerExclusive}
+                    setExclusive={setViewTimerExclusive}
+                    onEntryCreated={notifyEntryCreated}
+                  />
+                )}
+                <FancyTable
+                  readOnly={!canWrite}
+                  busy={!ready}
                   columns={gridColumns}
-                />
-              )}
-              {timerGrid.grid &&
-                viewAggregates.length > 0 &&
-                viewGroupByColumn && (
+                  columnSizes={gridColumnSizes}
+                  // The session's empty entry row is local state: it needs
+                  // nothing from the collection, so neither it nor the page
+                  // loader above is gated on `ready`. Gating it made a fresh
+                  // table wait for the collection's first fetch, and when the
+                  // socket is not authenticated yet that fetch sits out a 3s
+                  // `waitForServerConnected` grace period (`Collection.fetchPage`)
+                  // before an empty page lands: five seconds with no row to type
+                  // into. Members that arrive during load shift the row's index,
+                  // not its key (`itemKey` offsets by `memberCount`), so nothing
+                  // remounts.
+                  itemCount={gridMemberCount + gridNewRowSubjects.length}
+                  itemKey={itemKey}
+                  columnToKey={columnToKey}
+                  labelledBy={titleId}
+                  onClearRow={handleDeleteRow}
+                  onCellResize={handleColumnResize}
+                  onClearCells={handleClearCells}
+                  onCopyCommand={handleCopyCommand}
+                  onPasteCommand={handlePaste}
+                  onUndoCommand={handleUndo}
+                  onColumnReorder={handleColumnReorder}
+                  onRowExpand={handleRowExpand}
+                  RowHeaderExtra={RowHeaderExtra}
+                  onRowContextMenu={handleRowContextMenu}
+                  renderCellSelectionMenu={renderCellSelectionMenu}
+                  onInsertRowBelow={handleInsertRowBelow}
+                  onSelectedCellChange={handleSelectedCellChange}
+                  RowHeaderAddonComponent={RowCommentButton}
+                  HeadingComponent={TableHeading}
+                  NewColumnButtonComponent={NewColumnButton}
+                  FooterComponent={TableTotalsFooter}
+                >
+                  {Row}
+                </FancyTable>
+                {/* Under the grid, where a spreadsheet's totals live. The numbers
+                 *  come from the store, over every row the view matches (under
+                 *  a quick filter, over the rows that match it). Not
+                 *  mounted at all without totals: it resolves a title per column,
+                 *  and a table with no totals should pay nothing for that. */}
+                {viewAggregates.length > 0 && viewGroupByColumn && (
                   <TableSummaryBar
                     aggregates={viewAggregates}
                     outcomes={aggregateOutcomes}
@@ -1924,160 +2108,18 @@ export const TableResource: React.FC<TableResourceProps> = ({
                     granularity={viewGroupGranularity}
                   />
                 )}
-            </>
-          ) : viewKind === 'dashboard' && embedded ? (
-            // A dashboard inside a dashboard block would render itself again,
-            // forever. Say so instead of hanging the page.
-            <p>
-              Pick a table, board or calendar view; a dashboard can't be shown
-              inside a dashboard.
-            </p>
-          ) : viewKind === 'dashboard' ? (
-            <DashboardView dashboard={viewDashboard} />
-          ) : viewKind === 'kanban' ? (
-            <KanbanView
-              tableSubject={resource.subject}
-              tableClass={tableClass}
-              allColumns={allColumns}
-              columns={uniqueColumnProperties}
-              collection={rowCollection}
-              ready={ready}
-              viewGroupBy={viewGroupBy}
-              setViewGroupBy={setViewGroupBy}
-              readOnly={!canWrite}
+              </>
+            )}
+            <ExpandedRowDialog
+              subject={expandedRowSubject ?? unknownSubject}
+              open={showExpandedRowDialog}
+              bindOpen={setShowExpandedRowDialog}
+              calendar={collectionCalendarRow || calendarRow}
             />
-          ) : ActiveTaskList ? (
-            <ActiveTaskList
-              key={activeView}
-              routinesOnly={viewKind === 'routines'}
-              repeatFilter={
-                queryFilters.find(
-                  f =>
-                    f.property === taskSchema.properties.repeat &&
-                    (!f.operator || f.operator === 'eq'),
-                )?.value
-              }
-              table={resource}
-              collection={rowCollection}
-              ready={ready && !quickFilter.loading}
-              readOnly={!canWrite}
-              quickFilterQuery={quickFilterQuery}
-              clearQuickFilter={() => setQuickFilterText('')}
-              openRow={openRow}
-              createRow={(name, extra) =>
-                createNamedRow({
-                  ...taskListPresets(
-                    resource,
-                    queryFilters,
-                    allColumns.some(
-                      c => c.subject === taskSchema.properties.status,
-                    ),
-                  ),
-                  ...extra,
-                  [core.properties.name]: name,
-                })
-              }
-            />
-          ) : viewKind === 'issues' ? (
-            <IssuesView
-              tableSubject={resource.subject}
-              tableClass={tableClass}
-              allColumns={allColumns}
-              collection={rowCollection}
-              ready={ready}
-              viewGroupBy={viewGroupBy}
-              setViewGroupBy={setViewGroupBy}
-              readOnly={!canWrite}
-            />
-          ) : viewKind === 'calendar' ? (
-            <CalendarView
-              tableSubject={resource.subject}
-              tableClass={tableClass}
-              allColumns={allColumns}
-              collection={rowCollection}
-              ready={ready}
-              viewGroupBy={viewGroupBy}
-              setViewGroupBy={setViewGroupBy}
-              readOnly={!canWrite}
-            />
-          ) : (
-            <>
-              {isTimer && timer.startProp && timer.endProp && (
-                <TimerToolbar
-                  tableSubject={resource.subject}
-                  tableClass={tableClass}
-                  startProp={timer.startProp}
-                  endProp={timer.endProp}
-                  exclusive={viewTimerExclusive}
-                  setExclusive={setViewTimerExclusive}
-                  onEntryCreated={notifyEntryCreated}
-                />
-              )}
-              <FancyTable
-                readOnly={!canWrite}
-                busy={!ready}
-                columns={gridColumns}
-                columnSizes={gridColumnSizes}
-                // The session's empty entry row is local state: it needs
-                // nothing from the collection, so neither it nor the page
-                // loader above is gated on `ready`. Gating it made a fresh
-                // table wait for the collection's first fetch, and when the
-                // socket is not authenticated yet that fetch sits out a 3s
-                // `waitForServerConnected` grace period (`Collection.fetchPage`)
-                // before an empty page lands: five seconds with no row to type
-                // into. Members that arrive during load shift the row's index,
-                // not its key (`itemKey` offsets by `memberCount`), so nothing
-                // remounts.
-                itemCount={gridMemberCount + gridNewRowSubjects.length}
-                itemKey={itemKey}
-                columnToKey={columnToKey}
-                labelledBy={titleId}
-                onClearRow={handleDeleteRow}
-                onCellResize={handleColumnResize}
-                onClearCells={handleClearCells}
-                onCopyCommand={handleCopyCommand}
-                onPasteCommand={handlePaste}
-                onUndoCommand={handleUndo}
-                onColumnReorder={handleColumnReorder}
-                onRowExpand={handleRowExpand}
-                RowHeaderExtra={RowHeaderExtra}
-                onRowContextMenu={handleRowContextMenu}
-                renderCellSelectionMenu={renderCellSelectionMenu}
-                onInsertRowBelow={handleInsertRowBelow}
-                onSelectedCellChange={handleSelectedCellChange}
-                RowHeaderAddonComponent={RowCommentButton}
-                HeadingComponent={TableHeading}
-                NewColumnButtonComponent={NewColumnButton}
-                FooterComponent={TableTotalsFooter}
-              >
-                {Row}
-              </FancyTable>
-              {/* Under the grid, where a spreadsheet's totals live. The numbers
-               *  come from the store, over every row the view matches (under
-               *  a quick filter, over the rows that match it). Not
-               *  mounted at all without totals: it resolves a title per column,
-               *  and a table with no totals should pay nothing for that. */}
-              {viewAggregates.length > 0 && viewGroupByColumn && (
-                <TableSummaryBar
-                  aggregates={viewAggregates}
-                  outcomes={aggregateOutcomes}
-                  classProperties={allColumns}
-                  derivedColumns={derivedSpecs}
-                  groupByColumn={viewGroupByColumn}
-                  granularity={viewGroupGranularity}
-                />
-              )}
-            </>
-          )}
-          <ExpandedRowDialog
-            subject={expandedRowSubject ?? unknownSubject}
-            open={showExpandedRowDialog}
-            bindOpen={setShowExpandedRowDialog}
-            calendar={collectionCalendarRow || calendarRow}
-          />
-        </TableCalendarRowContext>
-      </TablePresenceContext>
-    </TablePageContext>
+          </TableCalendarRowContext>
+        </TablePresenceContext>
+      </TablePageContext>
+    </OptionOverridesContext>
   );
 };
 

@@ -2,7 +2,7 @@ import 'dart:convert';
 import 'dart:typed_data';
 
 import 'package:atomic_chat/atomic_chat.dart';
-import 'package:atomic_sync_ui/atomic_sync_ui.dart' show AtomicAiUsageTotal;
+import 'package:atomic_sync_ui/atomic_sync_ui.dart' show AtomicAiUsageTotal, chosenAgentName;
 import 'package:flutter/foundation.dart' show Listenable, debugPrint;
 import 'package:flutter/material.dart'
     show BuildContext, MaterialPageRoute, Navigator;
@@ -11,6 +11,7 @@ import 'package:flutter/services.dart' show Clipboard, ClipboardData;
 import '../atomic/account_store.dart';
 import '../atomic/atomic_client.dart';
 import '../atomic/invite_link.dart';
+import '../atomic/new_drive_server.dart';
 import '../atomic/own_ai.dart';
 import '../atomic/own_profile.dart';
 import '../screens/ai_settings_screen.dart';
@@ -81,6 +82,16 @@ class AtomicAssistantApi extends AssistantApi {
   Future<void> setTaskDone(String subject, bool done) =>
       AtomicClient.setTaskDone(subject, done);
   @override
+  Future<bool> snoozeTask(String subject,
+          {required String from, required String to}) =>
+      AtomicClient.snoozeTask(subject, from, to);
+  @override
+  Future<bool> skipTask(String subject, String id) =>
+      AtomicClient.skipTask(subject, id, DateTime.now().millisecondsSinceEpoch);
+  @override
+  Future<bool> undoSkipTask(String subject, String id) =>
+      AtomicClient.undoSkipTask(subject, id);
+  @override
   Future<TaskTimer?> taskTimer() => AtomicClient.taskTimer();
   @override
   Future<TaskTimer?> startTaskTimer(String subject) =>
@@ -109,6 +120,14 @@ class AtomicAssistantApi extends AssistantApi {
   @override
   Future<void> followConversation(String subject) =>
       AtomicClient.followConversation(subject);
+  @override
+  bool get canBlock => true;
+  @override
+  Future<List<BlockedPerson>> blockedPeople() => AtomicClient.blockedPeople();
+  @override
+  Future<void> blockPerson(String agent) => AtomicClient.blockPerson(agent);
+  @override
+  Future<void> unblockPerson(String agent) => AtomicClient.unblockPerson(agent);
   @override
   Listenable? get storeChanges => AtomicClient.storeRevision;
   @override
@@ -213,7 +232,7 @@ class AtomicAssistantApi extends AssistantApi {
     try {
       final p = await OwnProfile.load();
       return ProfileIdentity(
-          name: p.name ?? agent.name,
+          name: chosenAgentName(p.name ?? agent.name),
           subject: agent.subject,
           imageUrl: p.imageUrl,
           imageBytes: p.imageBytes,
@@ -223,7 +242,9 @@ class AtomicAssistantApi extends AssistantApi {
       debugPrint('Own profile not read: $e');
       // Not read now: the shell keeps the picture it has and asks again.
       return ProfileIdentity(
-          name: agent.name, subject: agent.subject, pendingImage: true);
+          name: chosenAgentName(agent.name),
+          subject: agent.subject,
+          pendingImage: true);
     }
   }
 
@@ -361,6 +382,14 @@ class AtomicAssistantApi extends AssistantApi {
       case 'driveOnServer':
         final drive = (jsonDecode(argsJson) as List).first as String;
         return jsonEncode(await serverOfDrive(drive) != null);
+      // The new drive page: which servers it can offer, and moving the drive
+      // it made on this device to the one that was chosen.
+      case 'newDriveServers':
+        return jsonEncode(await newDriveServers());
+      case 'putDriveOnServer':
+        final args = jsonDecode(argsJson) as List;
+        await putDriveOnServer(args[0] as String, args[1] as String);
+        return 'true';
       case 'copyText':
         await Clipboard.setData(ClipboardData(
             text: (jsonDecode(argsJson) as List).first as String));

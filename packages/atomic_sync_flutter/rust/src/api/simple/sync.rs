@@ -1067,19 +1067,28 @@ async fn fetch_other_drive(
 }
 
 /// Block until a local DB event arrives. Returns JSON, or None on timeout.
+///
+/// One receiver for all polls, so what changes between two of them is told by
+/// the next. When a sync outruns the reader the oldest are dropped, never the
+/// last ones: the app always hears something after everything is in the store.
+/// For one caller at a time (two would each get part of the events).
 pub async fn poll_db_event(timeout_ms: u32) -> Result<Option<String>, String> {
+    use tokio::sync::broadcast::{error::RecvError, Receiver};
+    static EVENTS: tokio::sync::Mutex<Option<Receiver<atomic_lib::DbEvent>>> =
+        tokio::sync::Mutex::const_new(None);
     let store = db()?;
-    let mut rx = store.subscribe_events();
+    let mut events = EVENTS.lock().await;
+    let rx = events.get_or_insert_with(|| store.subscribe_events());
     let timeout = std::time::Duration::from_millis(timeout_ms as u64);
 
     let event = tokio::time::timeout(timeout, async {
         loop {
             match rx.recv().await {
                 Ok(e) => return Some(db_event_to_json(e)),
-                Err(tokio::sync::broadcast::error::RecvError::Lagged(_)) => continue,
-                Err(_) => {
+                Err(RecvError::Lagged(_)) => continue,
+                Err(RecvError::Closed) => {
                     tokio::time::sleep(std::time::Duration::from_millis(100)).await;
-                    rx = store.subscribe_events();
+                    *rx = store.subscribe_events();
                 }
             }
         }

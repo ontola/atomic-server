@@ -1,4 +1,6 @@
 import 'package:atomic_chat/atomic_chat.dart';
+import 'package:flutter/foundation.dart'
+    show debugDefaultTargetPlatformOverride;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -219,6 +221,19 @@ void main() {
       expect(find.textContaining('your credits have run out'), findsOneWidget);
       expect(find.byKey(const Key('chat-buy-credits')), findsOneWidget);
       expect(find.byKey(const Key('chat-retry')), findsOneWidget);
+    });
+
+    test('iOS never links to where credits are sold', () {
+      final ai = HostedAi(
+        status: const {'enabled': true},
+        stream: (_, __) => const Stream.empty(),
+        enable: () async => {},
+        portal: Uri.parse('https://atomic.place'),
+      );
+      expect(ai.creditsUrl, isNotNull);
+      debugDefaultTargetPlatformOverride = TargetPlatform.iOS;
+      addTearDown(() => debugDefaultTargetPlatformOverride = null);
+      expect(ai.creditsUrl, isNull);
     });
 
     testWidgets('out of credits offers Buy credits and AI settings',

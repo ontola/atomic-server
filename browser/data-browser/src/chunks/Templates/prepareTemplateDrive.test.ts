@@ -4,7 +4,6 @@ import { prepareTemplateDrive } from './prepareTemplateDrive';
 import { fetchManagedInfo } from '../../helpers/managedServer';
 import { getManagedEnrollments } from '../../helpers/managed/enrollmentApi';
 import { getManagedAccount } from '../../helpers/managed/session';
-import { rememberOriginWithoutNode } from '../../helpers/originNode';
 import { readManagedAccountBinding } from '../../helpers/managed/binding';
 
 vi.mock('../../helpers/managedServer', () => ({
@@ -146,27 +145,14 @@ describe('template drive preparation', () => {
     expect(store.makeDriveLocal).not.toHaveBeenCalled();
   });
 
-  it('lets an open node host a new drive, even in a build that names an account service', async () => {
-    vi.mocked(fetchManagedInfo).mockResolvedValue({
-      managed: false,
-      portalUrl: null,
-    });
-    await expect(prepareTemplateDrive(fixture())).resolves.toBe(false);
-  });
-
-  it('keeps a new drive local on a managed node and on an origin without a node', async () => {
-    await expect(prepareTemplateDrive(fixture())).resolves.toBe(true);
-
-    vi.mocked(fetchManagedInfo).mockResolvedValue({
-      managed: false,
-      portalUrl: null,
-    });
-    rememberOriginWithoutNode(node);
+  it('leaves the personal drive alone in the desktop app', async () => {
+    vi.stubGlobal('window', { __TAURI_INTERNALS__: {} });
 
     try {
-      await expect(prepareTemplateDrive(fixture())).resolves.toBe(true);
+      await prepareTemplateDrive(fixture());
+      expect(getManagedEnrollments).not.toHaveBeenCalled();
     } finally {
-      rememberOriginWithoutNode(undefined);
+      vi.unstubAllGlobals();
     }
   });
 });

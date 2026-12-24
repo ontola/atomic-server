@@ -114,6 +114,46 @@ export async function driveIsOnServer(drive: string): Promise<boolean> {
   }
 }
 
+/** Whether a server takes a new drive from this person, or did not say. */
+export type ServerAnswer = 'open' | 'closed' | 'silent';
+
+/**
+ * The servers the app knows, with whether each takes a new drive, and the one
+ * it is connected to. The page cannot ask them itself. Null when there is no
+ * app or it does not know the call: then a new drive stays on the device.
+ */
+export async function newDriveServersOnHost(): Promise<{
+  servers: { url: string; answer: ServerAnswer }[];
+  inUse?: string;
+} | null> {
+  if (!host) return null;
+
+  try {
+    const found = (await host.call('newDriveServers', [])) as {
+      servers?: { url: string; answer: ServerAnswer }[];
+      inUse?: string | null;
+    } | null;
+
+    return Array.isArray(found?.servers)
+      ? { servers: found.servers, inUse: found.inUse ?? undefined }
+      : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Has the app copy `drive`, which it holds, to `server`. Resolves once that
+ * server has the whole drive, and rejects with the reason when it does not.
+ */
+export async function putDriveOnServer(
+  drive: string,
+  server: string,
+): Promise<void> {
+  if ((await host?.call('putDriveOnServer', [drive, server])) !== true)
+    throw new Error('The app could not put the drive there.');
+}
+
 /** Puts `text` on the clipboard: through the app, whose web view may refuse. */
 export async function copyText(text: string): Promise<void> {
   if (host) await host.call('copyText', [text]);
@@ -300,4 +340,64 @@ export function reportCallTransport(transport: 'livekit' | 'mesh'): void {
 /** The call page's Leave button: the app ends the call (and its tile). */
 export function leaveCall(): void {
   host?.call('leaveCall', []).catch(() => undefined);
+}
+
+/**
+ * The agents this person blocked. Undefined when there is no app, or it keeps
+ * no such list (an older app, the desktop mock).
+ */
+export async function readBlockedPeople(): Promise<string[] | undefined> {
+  try {
+    const list = await host?.call('blockedPeople', []);
+
+    return Array.isArray(list) ? (list as string[]) : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+/** Asks the app to block `agent`. It asks the person first; false when they
+ *  changed their mind. Throws when it failed. */
+export async function askBlockPerson(
+  agent: string,
+  name: string,
+): Promise<boolean> {
+  return (await host?.call('blockPerson', [agent, name])) === true;
+}
+
+/** Asks the app to unblock `agent`. Throws when it failed. */
+export async function askUnblockPerson(agent: string): Promise<void> {
+  await host?.call('unblockPerson', [agent]);
+}
+
+/** A comment someone reports to the Atomic team. */
+export interface ReportedComment {
+  id: string;
+  text: string;
+  author: string;
+  authorName: string;
+  /** The resource commented on. */
+  about: string;
+}
+
+/**
+ * Opens the app's own report dialog for `comment`. False when there is no app
+ * or it has none: then the page shows its own.
+ */
+export async function reportCommentInApp(
+  comment: ReportedComment,
+): Promise<boolean> {
+  try {
+    return (
+      (await host?.call('reportComment', [
+        comment.author,
+        comment.authorName,
+        comment.about,
+        comment.id,
+        comment.text,
+      ])) === true
+    );
+  } catch {
+    return false;
+  }
 }

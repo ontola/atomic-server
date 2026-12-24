@@ -10,7 +10,11 @@ class StartupFailedScreen extends StatefulWidget {
     super.key,
     required this.error,
     required this.onRetry,
+    this.removingData = false,
   });
+
+  /// It failed while finishing "Remove this device's data".
+  final bool removingData;
 
   /// What went wrong, with the stack trace when there is one.
   final String error;
@@ -56,7 +60,8 @@ class _StartupFailedScreenState extends State<StartupFailedScreen> {
                 style: theme.textTheme.headlineSmall),
             const SizedBox(height: 12),
             Text(
-              'Nothing was changed or deleted. Try again, or restart the app. '
+              '${widget.removingData ? "Removing this device's data is not finished: some of it is still here." : 'Nothing was changed or deleted.'} '
+              'Try again, or restart the app. '
               'If this keeps happening, copy the details and send them to us.',
               style: theme.textTheme.bodyLarge,
             ),

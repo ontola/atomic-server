@@ -742,14 +742,18 @@ class _AtomicUserPanelState extends State<AtomicUserPanel> {
     final custom = widget.avatarBuilder;
     if (custom != null) return custom(agent, radius);
     final bytes = agent?.imageBytes;
-    final name = shownAgentName(t, agent?.name ?? '');
+    final emoji = agent?.emoji;
+    final name = chosenAgentName(agent?.name);
     return CircleAvatar(
       radius: radius,
       backgroundImage: bytes == null ? null : MemoryImage(bytes),
       child: bytes != null
           ? null
-          : Text(agent?.emoji ??
-              (name.isEmpty ? '?' : name.substring(0, 1).toUpperCase())),
+          : emoji != null
+              ? Text(emoji)
+              : name != null
+                  ? Text(name.characters.first.toUpperCase())
+                  : Icon(Icons.person, size: radius * 1.1),
     );
   }
 
@@ -936,8 +940,9 @@ class _AtomicUserPanelState extends State<AtomicUserPanel> {
                 excluding: active == null,
                 child: AtomicSpinner(size: 20, semanticsLabel: progress),
               ),
+            // The same mark as the switcher on the drive's own page.
             Icon(
-              widget.openDrives == null ? Icons.expand_more : Icons.chevron_right,
+              Icons.unfold_more,
               size: 24,
               color: c.textSecondary,
             ),

@@ -472,8 +472,7 @@ void main() {
       await tester.pump(const Duration(milliseconds: 500));
     });
 
-    testWidgets('Notifications off: no panel, empty or not',
-        (tester) async {
+    testWidgets('Notifications off: no panel, empty or not', (tester) async {
       SharedPreferences.setMockInitialValues({});
       final pending = Completer<List<NotificationItem>>();
       await tester.pumpWidget(app(ChatsScreen(
@@ -526,7 +525,7 @@ void main() {
     });
 
     testWidgets(
-        'with every panel off a row opens the Home sections dialog',
+        'with every panel off a row opens the Menu sections dialog',
         (tester) async {
       SharedPreferences.setMockInitialValues({
         homeHiddenKey: [for (final s in HomeSection.values) s.name]
@@ -536,7 +535,7 @@ void main() {
       await tester.pumpAndSettle();
       await tester.tap(find.byKey(const Key('home-sections-row')));
       await tester.pumpAndSettle();
-      expect(find.text('Home sections'), findsWidgets);
+      expect(find.text('Menu sections'), findsWidgets);
       await tester.tap(find.byType(Checkbox).first);
       await tester.pumpAndSettle();
     });
@@ -613,7 +612,7 @@ void main() {
       expect(find.text('A chat'), findsOneWidget);
     });
 
-    group('holding a heading opens the Home sections dialog', () {
+    group('holding a heading opens the Menu sections dialog', () {
       setUp(() => SharedPreferences.setMockInitialValues({}));
 
       Future<void> pumpHome(WidgetTester tester) async {
@@ -653,7 +652,7 @@ void main() {
       testWidgets('it lists every section with a checkbox', (tester) async {
         await pumpHome(tester);
         await hold(tester, 'AI chats');
-        expect(find.text('Home sections'), findsOneWidget);
+        expect(find.text('Menu sections'), findsOneWidget);
         for (final s in HomeSection.values) {
           expect(
               find.descendant(
@@ -2436,9 +2435,44 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(find.byType(TextField), findsNothing);
+      // Who gets the messages, by name.
+      final asked =
+          tester.widget<Text>(find.byKey(const Key('ai-consent-text'))).data!;
+      expect(asked, allOf(contains('OpenRouter'), contains('OpenAI')));
       await tester.tap(find.text('Turn on AI'));
       await tester.pumpAndSettle();
       expect(find.byType(TextField), findsOneWidget);
+    });
+
+    testWidgets('a prompt handed to the chat waits for the consent',
+        (tester) async {
+      final api = FakeApi(ai: ai(consent: false));
+      await tester
+          .pumpWidget(app(ChatScreen(api: api, initialPrompt: 'My secret')));
+      await tester.pumpAndSettle();
+      expect(api.added, isEmpty);
+      await tester.tap(find.text('Turn on AI'));
+      await tester.pumpAndSettle();
+      expect(find.text('My secret'), findsOneWidget);
+      expect(api.added, isEmpty);
+    });
+
+    test('the consent names the company behind the model', () {
+      HostedAi of(String model, {bool ownKey = false}) => HostedAi(
+            status: {'enabled': true, 'consent': false, 'model': model},
+            stream: (_, __) => const Stream.empty(),
+            enable: () async => {},
+            ownKey: ownKey,
+            portal: ownKey ? null : Uri.parse('https://atomic.place'),
+          );
+      final included = of('~google/gemini-flash-latest').consentText;
+      expect(
+          included,
+          allOf(contains('atomic.place'), contains('now Google'),
+              contains('Exa')));
+      final own = of('openrouter/auto', ownKey: true).consentText;
+      expect(own, allOf(contains('OpenRouter'), contains('to Google')));
+      expect(own, isNot(contains('atomic.place')));
     });
 
     testWidgets('says so, without more, when there is no AI', (tester) async {
@@ -2687,7 +2721,9 @@ void main() {
       // More sits at the top, in the page's header; the bar does not move.
       expect(tester.getCenter(find.byTooltip('More')).dy,
           lessThan(tester.getCenter(find.byTooltip('Profile')).dy));
-      expect([for (final t in ['Search', 'New', 'Profile']) x(tester, t)], xs);
+      expect([
+        for (final t in ['Search', 'New', 'Profile']) x(tester, t)
+      ], xs);
     });
 
     testWidgets('the header holds the page on top\'s menu, else none',
@@ -2978,9 +3014,9 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.byType(ChatScreen), findsOneWidget);
       // Home sits first in the row.
-      expect(tester.getCenter(find.byTooltip('Home')).dx,
+      expect(tester.getCenter(find.byTooltip('Menu')).dx,
           lessThan(tester.getCenter(find.byTooltip('Search')).dx));
-      await tester.tap(find.byTooltip('Home'));
+      await tester.tap(find.byTooltip('Menu'));
       await tester.pumpAndSettle();
       expect(find.byType(ChatScreen), findsNothing);
       expect(find.byType(ChatsScreen), findsOneWidget);

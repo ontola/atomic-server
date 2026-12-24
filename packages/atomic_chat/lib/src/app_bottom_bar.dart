@@ -32,23 +32,24 @@ String newResourcePath(String? drive) => drive == null || drive.isEmpty
 const _listDrives = 3;
 
 /// The one row at the bottom of the app, within the thumb's reach, the same on
-/// every page and never moving with them: home (the atomic.place mark), search, new (a list), the user (agent,
+/// every page and never moving with them: menu (the home), search, new (a list), the user (agent,
 /// sync, account and settings). The "more" menu of the resource on top is
 /// in the page's own header, next to its breadcrumbs. Back is the system back
 /// and the swipe from the left edge.
 ///
 /// The button of the page on top is shown as the current one (in the main
 /// colour) and does nothing; a page of the bar is never opened twice (see
-/// [ShellController.open]). Home (its sections), Search (its drives) and New
+/// [ShellController.open]). Menu (the home's sections), Search (its drives) and New
 /// (an AI chat, a voice chat, a document, anything else) share one hold menu
 /// ([HoldMenuStyle]): a swipe opens it at once and the finger drags to a
 /// choice, a still finger opens it after the hold delay, a quick tap is the
-/// button's action (Home and Search go there; New opens the list and waits
+/// button's action (Menu and Search go there, and Menu goes back again, see
+/// [ShellController.toggleMenu]; New opens the list and waits
 /// for a tap) ([HoldFan.opensOnDown]).
 ///
 /// On a tablet ([ShellLayout.split]) the bar is the foot of the sidebar (the
-/// list pane). Home and Search show what the sidebar holds (Home on the home
-/// closes the detail page), the others open in the detail pane; Close sidebar
+/// list pane). Menu and Search show what the sidebar holds (Menu on the home
+/// closes the detail page, and opens it again), the others open in the detail pane; Close sidebar
 /// comes last: five equal slots.
 class AppBottomBar extends StatelessWidget {
   final AssistantApi api;
@@ -116,7 +117,7 @@ class AppBottomBar extends StatelessWidget {
                           ? shell.searching.value ||
                               (ShellPage.isSearch(list) && !folded)
                           : ShellPage.isSearch(top);
-                      // The drive list replaces the home in the sidebar: Home
+                      // The drive list replaces the home in the sidebar: Menu
                       // is then not where you are, and brings the home back.
                       final switching = shell.driveSwitcher.value;
                       final homeCurrent = !switching &&
@@ -125,25 +126,26 @@ class AppBottomBar extends StatelessWidget {
                                   !folded &&
                                   !searchCurrent
                               : top == ShellPage.home);
-                      // Next to the pages Home shows the home in the list pane (and
+                      // Next to the pages Menu shows the home in the list pane (and
                       // brings it back when folded); on the home it closes what the
-                      // detail pane shows.
-                      final VoidCallback? onHome = switching
-                          ? shell.goHome
-                          : split
-                          ? (folded || list != ShellPage.home
+                      // detail pane shows. In the menu a tap goes back to the
+                      // page it was tapped on.
+                      final VoidCallback? onHome =
+                          split && (folded || list != ShellPage.home)
                               ? () => shell.showList(ShellPage.home)
-                              : (shell.atHome ? null : shell.goHome))
-                          : (homeCurrent ? null : shell.goHome);
+                              : switching || !shell.atHome || shell.canReopen
+                                  ? shell.toggleMenu
+                                  : null;
                       final buttons = <Widget>[
                         _Current(
                           current: homeCurrent,
-                          label: 'Home',
+                          label: 'Menu',
                           child: HoldFan<HomeSection>(
-                            tooltip: 'Home',
+                            tooltip: tOf(context)('Menu'),
                             selected: homeCurrent,
-                            menuLabel: 'Home sections',
-                            // A tap goes home (already there, it opens the
+                            menuLabel: tOf(context)('Menu sections'),
+                            // A tap shows the menu, or goes back to the page
+                            // it was tapped on (without one it opens the
                             // sections); swipe or hold for a section.
                             opensOnDown: true,
                             tapOpensMenu: onHome == null,
@@ -162,10 +164,7 @@ class AppBottomBar extends StatelessWidget {
                                             : null),
                             ],
                             onSelected: shell.openHomeSection,
-                            child: _barIcon(
-                                context,
-                                homeCurrent ? Icons.home : Icons.home_outlined,
-                                homeCurrent),
+                            child: _barIcon(context, Icons.menu, homeCurrent),
                           ),
                         ),
                         _Current(

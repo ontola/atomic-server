@@ -2,9 +2,12 @@ import 'dart:async';
 import 'dart:convert';
 
 import 'package:atomic_app/atomic/atomic_client.dart';
+import 'package:atomic_app/atomic/new_task_ai.dart';
 import 'package:atomic_app/atomic/watch_tasks.dart';
-import 'package:atomic_chat/atomic_chat.dart' show AssistantJson, TaskItem;
+import 'package:atomic_chat/atomic_chat.dart'
+    show AssistantJson, HostedAi, TaskItem;
 import 'package:flutter_test/flutter_test.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:wear_sync/wear_sync.dart';
 
 class _FakeWear implements WearSync {
@@ -53,9 +56,14 @@ void main() {
   late String? owner;
   late List<TaskItem> tasks;
   late Set<String> failing;
+  late Set<String> created;
   late WatchTasks watch;
+  NewTaskAi? ai;
 
-  void tap(String path, String id, {int ago = 0, String by = 'me'}) =>
+  void tap(String path, String id,
+          {int ago = 0,
+          String by = 'me',
+          Map<String, String> more = const {}}) =>
       wear.items[path] = jsonEncode({
         'check': 'uuid-$path',
         'owner': by,
@@ -63,6 +71,7 @@ void main() {
         'due': '',
         'progress': '',
         'at': now.millisecondsSinceEpoch - ago,
+        ...more,
       });
 
   WatchTasks make() => WatchTasks(
@@ -76,15 +85,46 @@ void main() {
           tasks = [...tasks.where((t) => t.subject != subject)];
           return true;
         },
+        snooze: (subject, from, to) async {
+          calls.add('snooze $subject $from > $to');
+          return true;
+        },
+        skip: (subject, id, at) async {
+          calls.add('skip $subject $id ${now.millisecondsSinceEpoch - at}');
+          return true;
+        },
+        // As the store does: once per id.
+        add: (text, id, at) async {
+          if (failing.contains(id)) throw StateError('no drive yet');
+          if (!created.add(id)) return false;
+          calls.add('add $text ${now.millisecondsSinceEpoch - at}');
+          tasks = [...tasks, _task(text)];
+          return true;
+        },
+        flush: () async => calls.add('flush'),
         now: () => now,
+        ai: ai ?? NewTaskAi(hosted: () async => null, now: () => now),
       );
 
+  /// A task said on the watch, as TaskStore writes it.
+  void say(String id, String text, {int ago = 0, String by = 'me'}) =>
+      wear.items['wear://node/atomic/tasks/add/$id'] = jsonEncode({
+        'action': 'add',
+        'owner': by,
+        'id': id,
+        'text': text,
+        'at': now.millisecondsSinceEpoch - ago,
+      });
+
   setUp(() {
+    SharedPreferences.setMockInitialValues({});
     calls = [];
     wear = _FakeWear(calls);
     owner = 'me';
     tasks = [_task('a'), _task('b')];
     failing = {};
+    created = {};
+    ai = null;
     watch = make();
   });
 
@@ -99,10 +139,51 @@ void main() {
       'check a uuid-early 20',
       'check b uuid-late 10',
       'publish',
+      'flush',
       'remove early',
       'remove late',
     ]);
     expect(wear.list, {'owner': 'me', 'count': 0, 'rows': isEmpty});
+  });
+
+  test('snoozes and skips are applied among the checks, in tap order',
+      () async {
+    Map<String, String> to(String date) =>
+        {'action': 'snooze', 'due': '2026-12-23', 'date': date};
+    tap('second', 'a',
+        ago: 20, more: {...to('2026-12-31'), 'due': '2026-12-24'});
+    tap('first', 'a', ago: 30, more: to('2026-12-24'));
+    tap('third', 'b', ago: 10, more: {'action': 'skip', 'date': ''});
+    tap('fourth', 'b', more: {'action': 'done', 'date': ''});
+    // Of a newer watch app: never taken for a check.
+    tap('newer', 'a', more: {'action': 'delegate'});
+    await watch.sync();
+    expect(calls, [
+      'snooze a 2026-12-23 > 2026-12-24',
+      'snooze a 2026-12-24 > 2026-12-31',
+      'skip b uuid-third 10',
+      'check b uuid-fourth 0',
+      'publish',
+      'flush',
+      'remove newer',
+      'remove first',
+      'remove second',
+      'remove third',
+      'remove fourth',
+    ]);
+  });
+
+  test('the watch learns which tasks repeat, and not to put off practice', () {
+    final list = WatchTasks.listJson(
+        'me',
+        AssistantJson.parseTasks(jsonEncode([
+          {'subject': 'gym', 'repeat': true},
+          {'subject': 'call', 'repeat': false},
+          {'subject': 'table', 'repeat': false, 'onboarding': 'table'},
+        ])));
+    final rows = (jsonDecode(list) as Map)['rows'] as List;
+    expect(
+        [for (final row in rows) (row as Map)['repeat']], [true, false, null]);
   });
 
   test('a check that fails stays, and does not hold up the others', () async {
@@ -110,7 +191,7 @@ void main() {
     tap('one', 'a', ago: 20);
     tap('two', 'b');
     await watch.sync();
-    expect(calls, ['check b uuid-two 0', 'publish', 'remove two']);
+    expect(calls, ['check b uuid-two 0', 'publish', 'flush', 'remove two']);
     failing = {};
     await watch.sync();
     expect(wear.items, isEmpty);
@@ -136,6 +217,155 @@ void main() {
     await watch.sync();
     expect(calls.where((c) => c.startsWith('check')), isEmpty);
     expect(wear.items.keys, ['theirs']);
+  });
+
+  const added = 'wear://node/atomic/tasks/add';
+
+  test('a new task is made, published, on disk, and only then removed',
+      () async {
+    tap('late', 'a', ago: 10);
+    say('one', 'Call the dentist', ago: 20);
+    await watch.sync();
+    expect(calls, [
+      'add Call the dentist 20',
+      'check a uuid-late 10',
+      'publish',
+      'flush',
+      'remove $added/one',
+      'remove late',
+    ]);
+    // The watch leaves its own row out until the item is gone.
+    expect(wear.list, containsPair('added', ['one']));
+    expect((wear.list!['rows'] as List).map((r) => (r as Map)['title']),
+        contains('Call the dentist'));
+    await watch.sync();
+    expect(wear.list, isNot(contains('added')));
+  });
+
+  test('a new task is made once when the app stops before the item is removed',
+      () async {
+    say('one', 'Call');
+    wear.failPublish = true;
+    await watch.sync();
+    expect(wear.items, contains('$added/one'));
+    wear.failPublish = false;
+    await Future.wait([make().sync(), make().sync()]);
+    expect(calls.where((c) => c.startsWith('add')), hasLength(1));
+    expect(wear.list, containsPair('count', 3));
+    expect(wear.items, isEmpty);
+  });
+
+  test('a new task that can not be made yet stays, however old', () async {
+    const day = Duration.millisecondsPerDay;
+    failing = {'one'};
+    say('one', 'Call', ago: 90 * day);
+    say('two', 'Mow');
+    say('theirs', 'Not mine', by: 'other', ago: 90 * day);
+    wear.items['$added/newer'] = '{"action": "add"}';
+    await watch.sync();
+    expect(calls, ['add Mow 0', 'publish', 'flush', 'remove $added/two']);
+    failing = {};
+    await watch.sync();
+    expect(wear.items.keys, ['$added/theirs', '$added/newer']);
+    expect(created, {'one', 'two'});
+  });
+
+  test('a new task is not made for an account that signed in meanwhile',
+      () async {
+    say('one', 'Call');
+    final asked = <String?>['me', 'other', 'other'];
+    await WatchTasks(
+      enabled: true,
+      wear: wear,
+      agent: () async => asked.removeAt(0),
+      tasks: () async => tasks,
+      add: (_, __, ___) async => fail('not theirs'),
+    ).sync();
+    expect(calls, isEmpty);
+    expect(wear.items, contains('$added/one'));
+  });
+
+  test('a store that is not on disk yet keeps the new task on the watch',
+      () async {
+    say('one', 'Call');
+    await WatchTasks(
+      enabled: true,
+      wear: wear,
+      agent: () async => owner,
+      tasks: () async => tasks,
+      add: (_, __, ___) async => true,
+      flush: () async => throw StateError('disk full'),
+    ).sync();
+    expect(wear.items, contains('$added/one'));
+  });
+
+  /// An AI that answers with [reply], and a store that takes it.
+  NewTaskAi answering(Future<String> reply) => NewTaskAi(
+        hosted: () async => HostedAi(
+          status: {'enabled': true, 'consent': true, 'model': 'm'},
+          completions: (_, __, ___) => Stream.fromFuture(reply.then((text) => {
+                'choices': [
+                  {
+                    'delta': {'content': text}
+                  }
+                ]
+              })),
+          enable: () async => fail('consent is not ours to give'),
+        ),
+        refine: (text, id,
+            {required title, required due, required repeat}) async {
+          calls.add('refine $id: $title, $due, $repeat');
+          tasks = [
+            for (final t in tasks) t.title == text ? _task(title) : t,
+          ];
+          return true;
+        },
+        flush: () async {},
+        now: () => now,
+      );
+  const band = '{"title":"Band plakken","due":"2026-12-24","repeat":null}';
+
+  test('in the background the improved task is published right after',
+      () async {
+    ai = answering(Future.value(band));
+    watch = make();
+    say('one', 'donderdag band plakken');
+    await watch.sync();
+    expect(calls, [
+      'add donderdag band plakken 0',
+      'publish',
+      'flush',
+      'remove $added/one',
+      'refine one: Band plakken, 2026-12-24, ',
+      'publish',
+    ]);
+    expect((wear.list!['rows'] as List).map((r) => (r as Map)['title']),
+        contains('Band plakken'));
+    calls.clear();
+    await watch.sync();
+    expect(calls, ['publish']);
+  });
+
+  testWidgets('a slow AI holds up no tick, and its task is published after',
+      (tester) async {
+    final reply = Completer<String>();
+    ai = answering(reply.future);
+    watch = make();
+    say('one', 'donderdag band plakken');
+    watch.connect();
+    await tester.pump();
+    expect(wear.items, isEmpty);
+    tap('two', 'a');
+    wear.changed!();
+    await tester.pump(const Duration(seconds: 1));
+    expect(calls, contains('check a uuid-two 0'));
+    expect(wear.items, isEmpty);
+    calls.clear();
+    reply.complete(band);
+    await tester.pump();
+    await tester.pump(const Duration(seconds: 16));
+    expect(calls, ['refine one: Band plakken, 2026-12-24, ', 'publish']);
+    watch.disconnect();
   });
 
   test('without an agent nothing is read, published or removed', () async {
@@ -166,9 +396,11 @@ void main() {
       agent: () async => owner,
       tasks: () => slow.future,
     )..connect();
+    await watch.ai.remember(owner!, 'x', 'buy milk', 1);
     final out = watch.signOut();
     slow.complete(tasks);
     await out;
+    expect((await SharedPreferences.getInstance()).getKeys(), isEmpty);
     expect(calls, ['publish', 'clear']);
     expect(wear.changed, isNull);
   });

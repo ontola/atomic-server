@@ -16,6 +16,8 @@
 * `search(isA:)` and `watchChildren(isA:)`. `StoreBackend.search` takes `isA`.
 * `store.serverSearch` searches on the connected server, for what this device
   does not hold (`ServerSearchBackend`, `InMemoryBackend.server` in tests).
+* `SearchQuery` reads the search syntax (`"words in a row"`, `-word`, `OR`) in
+  Dart, and `InMemoryBackend.search` uses it, also in `Props.textContent`.
 * `InMemoryBackend.search` scopes by ancestry and fills `className`, `drive`
   and `title` like the real index.
 

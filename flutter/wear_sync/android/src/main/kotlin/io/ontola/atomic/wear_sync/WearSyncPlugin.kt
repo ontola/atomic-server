@@ -14,13 +14,14 @@ import io.flutter.plugin.common.MethodChannel
 
 private const val LIST = "/atomic/tasks/list"
 private const val CHECKS = "/atomic/tasks/check/"
+private const val ADDED = "/atomic/tasks/add/"
 
 /** Stores the task list and the watch's checks in the Wearable Data Layer. */
 class WearSyncPlugin : FlutterPlugin, MethodChannel.MethodCallHandler {
     private lateinit var channel: MethodChannel
     private lateinit var client: DataClient
     private val listener = DataClient.OnDataChangedListener { events ->
-        if (events.any { it.type == DataEvent.TYPE_CHANGED && it.dataItem.uri.isUnder(CHECKS) }) channel.invokeMethod("changed", null)
+        if (events.any { it.type == DataEvent.TYPE_CHANGED && it.dataItem.uri.isFromWatch() }) channel.invokeMethod("changed", null)
     }
 
     override fun onAttachedToEngine(binding: FlutterPlugin.FlutterPluginBinding) {
@@ -49,7 +50,7 @@ class WearSyncPlugin : FlutterPlugin, MethodChannel.MethodCallHandler {
                 }, result) { null }
             }
             "checks" -> answer(all(), result) { items ->
-                items.filterKeys { it.isUnder(CHECKS) }.mapKeys { it.key.toString() }
+                items.filterKeys { it.isFromWatch() }.mapKeys { it.key.toString() }
             }
             "remove" -> answer(client.deleteDataItems(Uri.parse(call.arguments as String)), result) { null }
             "listen" -> {
@@ -74,6 +75,8 @@ class WearSyncPlugin : FlutterPlugin, MethodChannel.MethodCallHandler {
             items.release()
         }
     }
+
+    private fun Uri.isFromWatch() = isUnder(CHECKS) || isUnder(ADDED)
 
     private fun Uri.isUnder(prefix: String) = path.orEmpty().startsWith(prefix)
 

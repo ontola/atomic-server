@@ -3028,11 +3028,14 @@ export class Resource<C extends OptionalClass = any> {
    * goal of that version.
    */
   public async setVersion(version: Version): Promise<void> {
-    const { repeat, routineLog, status, completedAt } = taskSchema.properties;
+    const { repeat, routineLog, invited, status, completedAt } =
+      taskSchema.properties;
     const next = version.propvals.get(repeat);
     const rule = frequency(next);
     const keep = new Set<string>([
       routineLog,
+      // An accepted or cancelled invitation does not come back.
+      invited,
       ...(rule ? [status, completedAt] : []),
     ]);
 

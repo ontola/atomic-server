@@ -123,7 +123,7 @@ export const appActions: ActionDefinition[] = [
   settingsAction(
     'account',
     () => 'Security settings',
-    () => 'Recovery, connected apps and this device.',
+    () => 'Recovery, apps and keys, and this device.',
   ),
   settingsAction(
     'drive',

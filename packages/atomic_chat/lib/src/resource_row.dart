@@ -1,5 +1,5 @@
 import 'package:atomic_sync_ui/atomic_sync_ui.dart'
-    show AppColorsExt, SectionHeaderStyle;
+    show AppColorsExt, SectionHeaderStyle, atomicCheckboxTheme, tOf;
 import 'package:flutter/material.dart';
 
 import 'app_shell.dart';
@@ -109,10 +109,14 @@ const _classLabels = {
   'agent': 'Agent',
 };
 
+/// The key of a DID without its scheme: long, unbroken, with a digit.
+final _identifier = RegExp(r'^(?=.*\d)[\w-]{32,}$');
+
 /// A class as a person reads it: [className] is a shortname (`document-v2`)
 /// or a class URL; a known class gets its label (`Document`), any other the
 /// shortname without a version suffix, hyphens and underscores as spaces and
-/// a capital (`web-page-v3` -> `Web page`).
+/// a capital (`web-page-v3` -> `Web page`). '' for an identifier (the subject
+/// of a class this device does not have): that is no name.
 String classLabel(String className) {
   var name = className
           .trim()
@@ -120,7 +124,9 @@ String classLabel(String className) {
           .where((p) => p.isNotEmpty)
           .lastOrNull ??
       '';
-  if (name.isEmpty) return '';
+  if (name.isEmpty || name.contains(':') || _identifier.hasMatch(name)) {
+    return '';
+  }
   final known =
       _classLabels[name.toLowerCase().replaceAll(RegExp(r'[^a-z0-9]'), '')];
   if (known != null) return known;
@@ -152,6 +158,11 @@ class ResourceRow extends StatelessWidget {
   /// An action in place of the resource image. Unlike decoration it stays
   /// available when sidebar icons are turned off.
   final Widget? leadingAction;
+
+  /// For a task: whether it is done. Shown as the circle of My tasks in place
+  /// of the resource image, also when sidebar icons are turned off. It only
+  /// tells; it is no button.
+  final bool? taskDone;
 
   /// Shown at the end of the line, e.g. a check mark for a selected row.
   final Widget? trailing;
@@ -186,6 +197,7 @@ class ResourceRow extends StatelessWidget {
     this.detailWidget,
     this.onTap,
     this.leadingAction,
+    this.taskDone,
     this.trailing,
     this.image,
     this.shape = RowShape.square,
@@ -205,6 +217,7 @@ class ResourceRow extends StatelessWidget {
   /// their text starts at the same x.
   Widget? _leading(BuildContext context) {
     if (leadingAction != null) return leadingAction;
+    if (taskDone case final done?) return _TaskState(done: done);
     if (!_hasLeading(context)) return null;
     final img = image;
     final source = img == null
@@ -293,13 +306,15 @@ class ResourceRow extends StatelessWidget {
     final subject = this.subject;
     final shell = ShellScope.maybeOf(context);
     final Widget row;
-    if (subject == null ||
-        shell == null ||
-        ShellScope.layoutOf(context) != ShellLayout.split) {
+    if (subject == null || shell == null) {
       row = _tile(context);
     } else {
       row = ValueListenableBuilder<String?>(
-        valueListenable: shell.selected,
+        // On a phone the page covers the list: only what to start with is
+        // marked.
+        valueListenable: ShellScope.layoutOf(context) == ShellLayout.split
+            ? shell.selected
+            : shell.startWith,
         builder: (context, selected, _) =>
             _tile(context, selected: selected == subject),
       );
@@ -311,6 +326,47 @@ class ResourceRow extends StatelessWidget {
     return Listener(
       onPointerDown: (_) => warm.prefetch(subject),
       child: row,
+    );
+  }
+}
+
+/// The circle of a task as an indicator, where the other rows' icons are.
+class _TaskState extends StatelessWidget {
+  final bool done;
+
+  const _TaskState({required this.done});
+
+  @override
+  Widget build(BuildContext context) {
+    final t = tOf(context);
+    final m = SidebarMetrics.of(context);
+    return Semantics(
+      label: done ? t('Done') : t('Not done'),
+      child: SizedBox.square(
+        dimension: m.iconSlot,
+        child: Align(
+          alignment: m.compact ? Alignment.center : Alignment.centerLeft,
+          child: SizedBox.square(
+            dimension: Checkbox.width,
+            // The box draws in its middle; its touch padding is not needed.
+            child: OverflowBox(
+              maxWidth: kMinInteractiveDimension,
+              maxHeight: kMinInteractiveDimension,
+              child: ExcludeSemantics(
+                child: ExcludeFocus(
+                  child: IgnorePointer(
+                    child: CheckboxTheme(
+                      data: atomicCheckboxTheme(Theme.of(context), task: true),
+                      // Not disabled: that would fade it.
+                      child: Checkbox(value: done, onChanged: (_) {}),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
     );
   }
 }

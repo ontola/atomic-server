@@ -8,10 +8,34 @@ See [STATUS.md](server/STATUS.md) to learn more about which features will remain
 ## UNRELEASED
 
 - Flutter app: the User page says for each drive what it syncs with and how far it is ("Syncing with MacBook · 120 of 300 items received", "Up to date · MacBook, 2m ago", "Can't reach MacBook · trying again"), and which drives of your account are not on this device yet. The row "Background activity" only shows when there is something else to say, and it and "Sync in the background" are no longer cut off on a phone.
+
+- Making a new drive asks where to keep it: on this device, or on one of your servers. It starts with your last choice, not with the server of the drive you have open. With one possible place it is made at once, as before. Cloud Server is in the list where your account service sells it: the drive is made on this device and its Sync page opens, where you decide whether to turn it on. Nothing starts and nothing is paid before that. The Flutter app offers your servers too, and says so when a server does not take the drive.
+
+- Search also finds a word inside longer words, such as `begroting` in `meerjarenbegroting`: from five letters, in words of twelve letters or more, below the other results. No rebuild is needed.
+- Flutter: `SearchQuery` in `atomic_sync` reads the search syntax (`"words in a row"`, `-word`, `OR`) in Dart, and the in-memory backend for tests uses it.
+
+- Edits made on another device to something inside a folder that moved to another drive are no longer skipped when that drive syncs in bulk.
+
+- In the native app you can report a message and block who wrote it: press and hold a message in a direct message, group chat or chat room, or use the flag in the header of a direct message. A report goes to the Atomic team only when you press Send, and shows exactly what is sent. A blocked person's direct messages and notifications disappear and what they write is hidden, on all your devices. The list is on the User page, under **Blocked people**; only you can read it. The menu of someone else's comment, which now always shows on a touch screen, has **Report comment** and **Block** too, and a blocked person's comments are hidden until you press **Show**.
+- You can delete your atomic.place account from the native app: **Delete account** on the User page says what goes and what stays, and mails you a link to confirm. **Remove this device's data**, on the same page, wipes the identity and data on this device, also when you have no account. It says how many accounts you used here before go too, and copies all their secret keys. If the app cannot delete the account, a button opens your dashboard in the browser. If removing the data keeps failing, the app says so when it starts and lets you try again.
+- The assistant in the native app names the companies your messages go to before you turn it on, and asks this for your own OpenRouter key too.
+- On iOS, **Buy credits** and **Manage in the portal** are gone, because of Apple's rules on digital purchases.
+
+- **Create key** makes a separate key for a script or service, such as a GitHub Action, with rights on one folder or drive: read only, read and add, or read and edit. Its secret is shown once. It is in the account settings, where "Connected apps" is now called **Apps and keys**, and in the share dialog. Revoke also takes away the right to add, and keeps going when a key has more than 500 items. A key or app leaves the list by itself once, for every place it was given, a server that holds the place confirms it. Otherwise it stays with the reason, and you can remove it from the list yourself.
+
+- Columns on a board can be renamed, recolored, moved, added and deleted from their menu. The new `option-overrides` term lets a table show a shared status, such as Doing, under its own name and color. See the [browser changelog](browser/CHANGELOG.md).
+
+- Opening a link to an app, or to a table with an app tab, works while another drive is open. The app looked for its data in the open drive, so it could not find it.
+- An app from someone else's drive asks once before it opens.
+- Assign a task to someone by email address. A new property, `https://atomicdata.dev/task/v1/invited`, holds the open invites, without the address. See the [browser changelog](browser/CHANGELOG.md).
+
 - atomicdata.dev no longer imports the syncables terms (`https://atomicdata.dev/syncables/v1/...`) from a copy built into the server at startup. A GitHub Action in ontola/atomic-plugins publishes them instead, add-only, so the server binary no longer carries them.
 
-- Repeating tasks can count from the last time they were done, also in the phone app's My tasks. See the [browser changelog](browser/CHANGELOG.md).
+- Flutter app: a table opened while its drive was still syncing shows its columns as soon as they are there. It used to stay empty, with only row numbers.
+- A table or list that is opened in two places at the same moment for the first time shows all its rows in both. One of them could come up empty. Rows that arrive during a sync while a list is opened for the first time are no longer missed. When preparing a list fails or is cut off, it is done again the next time instead of staying empty.
+- Repeating tasks can count from the last time they were done, also in the phone app's My tasks, and a new task can repeat from the start. See the [browser changelog](browser/CHANGELOG.md).
 
+- Flutter app: after "Get started" a phone shows the menu with "Start here" marked, instead of opening that document at once. The home button is now a menu button (three lines): tap it to see the menu, tap it again to go back to the page you were on.
 - Profile changes reach paired devices on the personal drive even while another drive is open.
 - Flutter app and SDK: every edit and deletion you make offline stays with its drive and your account, and is only sent to the server that keeps that drive. New drives are private to their creator by default. Existing access rules stay unchanged.
 - Flutter app and SDK: when you switch to another server, the drive you have open moves there: your new edits, the ones the old server refused, and what the new server still misses of the drive. Your other drives stay on their own server. The same happens when your atomic.place account says where your drive is kept. A server the app only found by itself never replaces one you picked. If the server you switch to does not have your drive, the Devices list says so.
@@ -23,17 +47,24 @@ See [STATUS.md](server/STATUS.md) to learn more about which features will remain
 - Flutter app: a large drive is no longer cut off after 22 seconds when a new device gets it from another device in the background, and a first transfer that did break off is finished later.
 - A server that works with its own agent keeps its active drive after an upgrade.
 
+- Flutter app: until you choose a name, your profile button shows a person instead of the letter M. The drive in the settings has the same up and down arrows as on the drive's own page.
+
 - Checkboxes look the same everywhere, also in the Flutter app and on the watch: round and green for completing a task, square and blue for everything else.
 
 - Search reports when matches may be missing, because very many documents contain the words in quotes or left out: `/search` sets `search-incomplete` on its answer, only when `parents` is given and you may read all of them.
 
+- Get started: the tasks to try are now a checklist in the "Start here" document instead of a separate Tasks table. Press one to open it. They are the same tasks as in My tasks, also in the Flutter app. The Welcome drive no longer comes with a Sketch canvas. Existing accounts keep what they have.
 - The tasks in Get started open what they are about in one click: Register with email opens the register dialog, Invite someone the Share dialog, and Make a table, Make a form and Send a message their own dialog or page. They used to point at a button to click next. Registering now comes before inviting.
 - Making a form no longer checks off "Make a table", and your name no longer disappears from the sidebar after a reload before you have an account.
 - "New message" says so when nobody else is in the drive, with a button to invite someone. The drive label "Local" is now "On this device", the New Table dialog and the step that asks your name have clearer labels, and the AI panel says to set up a model instead of naming an API key.
 - Sharing a drive that is not on a server shows one calm line about when invited people can open it, instead of a red warning.
 - "Get the desktop app" opens atomic.place/app, with a download button for your system, instead of the list of files on GitHub.
+- Accepting an invite works on a small phone: nothing falls off the screen any more. The step for your name and picture is headed "How others see you". A new account's secret is shown in the page instead of in a dialog, and says what to do with it: copy it and save it in your password manager. A button there asks your password manager to save it, and the sign-in field accepts the saved secret from it.
 
-- My tasks in the Flutter app shows how far a routine is and when a task is due, under the title ("1/2 · Today").
+- My tasks in the Flutter app: swipe a task to the left to move it a day later, or to skip this time of a repeating task, with an undo. On a Wear OS watch, the + lets you say or type a new task, also without your phone nearby. Your phone adds it to your own drive when it sees the watch again. If you use AI in the app, it then turns "donderdag de band plakken" into "Band plakken", due that Thursday, and "every week" into a repeating task. Your own words stay in the description.
+- Search in the Flutter app shows a task with its circle, open or done, and its project, progress, due date and who it is assigned to. A result never shows an identifier any more: when the kind of something is not known on the phone, it names the table or folder it is in. Favorites and the attach list of the AI chat do the same.
+- My tasks in the Flutter app shows a task's project, how far a routine is and when it is due, under the title ("Project tasks · 1/2 · Today"). A button on each row opens the Reassign dialog of the web app, to give the task to someone else.
+- The Wear OS app with your tasks can go to Google Play's internal test: the Google Play workflow now builds and signs it next to the phone app, and the phone app from Google Play shares its tasks with the watch.
 - The Flutter app no longer opens on a long white screen. It shows its mark right away, on the app's own light or dark background, and says so when preparing your data takes longer than 3 seconds. Indexing for search now happens after the app is open, and on Android and iOS compacting the local database is left to the background sync task.
 - A server that exports OpenTelemetry also receives how long the Flutter app takes to start (`app.first_frame`, `app.db_open`, `app.ready`): durations, app version and platform only.
 

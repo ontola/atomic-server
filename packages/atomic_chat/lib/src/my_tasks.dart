@@ -2,8 +2,11 @@ import 'dart:async';
 
 import 'package:atomic_sync_ui/atomic_sync_ui.dart' show AppColorsExt, tOf;
 import 'package:flutter/material.dart';
+import 'package:flutter/semantics.dart' show CustomSemanticsAction;
+import 'package:flutter_svg/flutter_svg.dart';
 
 import 'models.dart';
+import 'resource_row.dart' show classLabel;
 import 'sidebar_metrics.dart';
 
 /// Two short units keep a running clock readable in a narrow row
@@ -17,12 +20,47 @@ String formatElapsed(int milliseconds) {
   return '${d.inSeconds}s';
 }
 
-/// The line under a task's title: `1/2 · Today`. The watch shows the same
-/// (`Item.details` in flutter/wear). Null when there is neither.
-String? taskDetails(BuildContext context, TaskItem task, {DateTime? now}) {
+/// What is under a task's title, in order: its project (the table or document
+/// it is in; none straight in the drive, as on the web), how far a routine is
+/// and when it is due. The watch leaves the project out (`Item.details` in
+/// flutter/wear).
+List<String> taskDetails(BuildContext context, TaskItem task,
+        {DateTime? now}) =>
+    _details(context, task.parentName, task.progress, task.due, now);
+
+/// What is under a listed resource's title, for [resourceDetailLine]: what My
+/// tasks says of a task and whose it is, else its kind (the place it is in when
+/// the kind has no name here); then its [drive].
+List<String> resourceDetails(
+    BuildContext context, String className, ResourcePicture? about,
+    {String drive = '', DateTime? now}) {
+  final task = about?.task;
+  final parent = about?.parentName ?? '';
+  final kind = classLabel(className);
+  return [
+    if (task != null) ...[
+      ..._details(context, parent, task.progress, task.due, now),
+      task.assignees,
+    ] else
+      kind.isEmpty ? parent : kind,
+    drive,
+  ].where((s) => s.isNotEmpty).toList();
+}
+
+/// [resourceDetails] on one line, null when there is nothing to say.
+Widget? resourceDetailLine(List<String> details, ResourcePicture? about) =>
+    details.isEmpty
+        ? null
+        : taskDetailLine(details,
+            project: about?.task == null ? '' : about!.parentName,
+            // Names and a drive can be long: the project keeps some room.
+            restShare: 0.75);
+
+List<String> _details(BuildContext context, String parentName, String progress,
+    String dueDay, DateTime? now) {
   final t = tOf(context);
   now ??= DateTime.now();
-  final date = DateTime.tryParse(task.due);
+  final date = DateTime.tryParse(dueDay);
   final due = date == null
       ? ''
       : DateUtils.isSameDay(date, now)
@@ -30,8 +68,108 @@ String? taskDetails(BuildContext context, TaskItem task, {DateTime? now}) {
           : DateUtils.isSameDay(date, DateUtils.addDaysToDate(now, 1))
               ? t('Tomorrow')
               : MaterialLocalizations.of(context).formatShortMonthDay(date);
-  final line = [task.progress, due].where((s) => s.isNotEmpty).join(' · ');
-  return line.isEmpty ? null : line;
+  return [parentName, progress, due]
+      .where((s) => s.isNotEmpty)
+      .toList();
+}
+
+/// [taskDetails] on one line: `Project tasks · 1/2 · Today`. When it does not
+/// fit, the [project] is cut off and the rest stays, up to [restShare] of the
+/// line.
+Widget taskDetailLine(List<String> details,
+    {required String project, double restShare = 1}) {
+  final named = project.isNotEmpty;
+  final rest = details.skip(named ? 1 : 0).map((s) => ' · $s').join();
+  Text text(String s) =>
+      Text(s, maxLines: 1, overflow: TextOverflow.ellipsis);
+  return LayoutBuilder(
+    builder: (_, box) => Row(children: [
+      if (named) Flexible(child: text(project)),
+      ConstrainedBox(
+        constraints:
+            BoxConstraints(maxWidth: box.maxWidth * (named ? restShare : 1)),
+        child: text(named ? rest : details.join(' · ')),
+      ),
+    ]),
+  );
+}
+
+/// The web's `LuUserRoundPen` (lucide.dev, ISC), which Material Icons lacks.
+class ReassignIcon extends StatelessWidget {
+  final Color color;
+  final String label;
+
+  const ReassignIcon({super.key, required this.color, required this.label});
+
+  @override
+  Widget build(BuildContext context) => SvgPicture.string(
+        '<svg viewBox="0 0 24 24" fill="none" stroke="#000" stroke-width="2" '
+        'stroke-linecap="round" stroke-linejoin="round">'
+        '<path d="M2 21a8 8 0 0 1 10.821-7.487"/>'
+        '<path d="M21.378 16.626a1 1 0 0 0-3.004-3.004l-4.01 4.012a2 2 0 0 0'
+        '-.506.854l-.837 2.87a.5.5 0 0 0 .62.62l2.87-.837a2 2 0 0 0 .854-.506z'
+        '"/><circle cx="10" cy="8" r="5"/></svg>',
+        width: 18,
+        height: 18,
+        colorFilter: ColorFilter.mode(color, BlendMode.srcIn),
+        semanticsLabel: label,
+      );
+}
+
+/// Where a snooze of one day leads (`dateChoices` in the web app): a later
+/// date keeps its lead time, an overdue or undated task goes to tomorrow.
+DateTime dayLater(String due, {DateTime? now}) {
+  final today = DateUtils.dateOnly(now ?? DateTime.now());
+  final date = DateTime.tryParse(due);
+  return DateUtils.addDaysToDate(
+      date != null && date.isAfter(today) ? date : today, 1);
+}
+
+/// A row of My tasks that a swipe to the left puts off. The row itself stays:
+/// the list moves it once that is saved.
+class PostponeSwipe extends StatelessWidget {
+  final String subject;
+
+  /// What the swipe does, shown behind the row.
+  final String label;
+  final VoidCallback onPostpone;
+  final Widget child;
+
+  const PostponeSwipe(
+      {super.key,
+      required this.subject,
+      required this.label,
+      required this.onPostpone,
+      required this.child});
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.appColors;
+    return Semantics(
+      customSemanticsActions: {CustomSemanticsAction(label: label): onPostpone},
+      child: Dismissible(
+        key: ValueKey('task-postpone-$subject'),
+        direction: DismissDirection.endToStart,
+        confirmDismiss: (_) async {
+          onPostpone();
+          return false;
+        },
+        background: ColoredBox(
+          color: c.mainSelectedBg,
+          child: Align(
+            alignment: AlignmentDirectional.centerEnd,
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 16),
+              child: Text(label,
+                  style: TextStyle(
+                      color: c.mainSelectedFg, fontWeight: FontWeight.w500)),
+            ),
+          ),
+        ),
+        child: child,
+      ),
+    );
+  }
 }
 
 /// The time on [timer]. Only this widget ticks, on the interval's own full

@@ -15,10 +15,13 @@ import 'package:atomic_chat/atomic_chat.dart'
 import 'package:atomic_app/atomic/account_store.dart';
 import 'package:atomic_app/screens/sync_screen.dart';
 import 'package:atomic_app/theme.dart';
+import 'package:flutter/foundation.dart'
+    show debugDefaultTargetPlatformOverride;
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 /// A 1x1 PNG.
@@ -233,6 +236,68 @@ void main() {
         find.descendant(of: find.byType(AppBar), matching: find.text('User')),
         findsOneWidget);
     expect(find.byKey(const ValueKey('sync-open-settings')), findsOneWidget);
+  });
+
+  for (final platform in [TargetPlatform.iOS, TargetPlatform.android]) {
+    testWidgets('Delete account asks for the mail on $platform',
+        (tester) async {
+      tester.view.physicalSize = const Size(800, 2400);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      debugDefaultTargetPlatformOverride = platform;
+      final asked = <String>[];
+      await tester.pumpWidget(_app(SyncScreen(
+        backend: _Backend(),
+        loadAccount: (_) async => AccountSummary(
+            address: 'me@example.com',
+            portal: Uri.parse('https://portal.example')),
+        requestDeletion: (address) async => asked.add(address),
+      )));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('delete-account')));
+      await tester.pumpAndSettle();
+      await tester.enterText(
+          find.byKey(const Key('delete-account-address')), 'me@example.com');
+      await tester.pump();
+      await tester.tap(find.byKey(const Key('delete-account-send')));
+      await tester.pumpAndSettle();
+      expect(asked, ['me@example.com']);
+      expect(find.byKey(const Key('delete-account-sent')), findsOneWidget);
+
+      // On to this device's data.
+      await tester.tap(find.byKey(const Key('delete-account-device-too')));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('remove-device-continue')), findsOneWidget);
+      debugDefaultTargetPlatformOverride = null;
+    });
+  }
+
+  testWidgets("without an account this device's data can still be removed",
+      (tester) async {
+    tester.view.physicalSize = const Size(800, 2400);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    // The account signed in before, which goes too.
+    FlutterSecureStorage.setMockInitialValues(
+        {'atomic_previous_secrets': '["older"]'});
+    final done = <String>[];
+    await tester.pumpWidget(_app(SyncScreen(
+      backend: _Backend(),
+      loadAccount: (_) async => null,
+      removeDeviceData: () async => done.add('removed'),
+      onDeviceDataRemoved: () => done.add('told'),
+    )));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('delete-account')), findsNothing);
+    await tester.tap(find.byKey(const Key('remove-device-data')));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('1 other account'), findsOneWidget);
+    await tester.tap(find.byKey(const Key('remove-device-continue')));
+    await tester.pumpAndSettle();
+    expect(done, isEmpty);
+    await tester.tap(find.byKey(const Key('remove-device-confirm')));
+    await tester.pumpAndSettle();
+    expect(done, ['removed', 'told']);
   });
 
   testWidgets('the ID under the name copies it, and says so', (tester) async {
@@ -574,6 +639,30 @@ void main() {
     final page = await openPortal(tester, (_) async => null);
     expect(find.text('portal page'), findsOneWidget);
     expect(page!.cookies, isEmpty);
+  });
+
+  testWidgets('iOS shows no way to the portal, which sells credits',
+      (tester) async {
+    debugDefaultTargetPlatformOverride = TargetPlatform.iOS;
+    try {
+      await tester.pumpWidget(_app(SyncScreen(
+        backend: _Backend(servers: _Servers(managed: true)),
+        loadAccount: (_) async => AccountSummary(
+          address: 'joep@example.org',
+          portal: Uri.parse('https://portal.example'),
+        ),
+        loadCredits: () async => null,
+      )));
+      await tester.pumpAndSettle();
+      expect(
+          find.text('Unlink this device', skipOffstage: false), findsOneWidget);
+      expect(
+          find.text('Manage in the portal', skipOffstage: false), findsNothing);
+      expect(find.byKey(const Key('blocked-people'), skipOffstage: false),
+          findsOneWidget);
+    } finally {
+      debugDefaultTargetPlatformOverride = null;
+    }
   });
 
   group('AI settings row', () {
