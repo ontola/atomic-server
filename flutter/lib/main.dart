@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:path_provider/path_provider.dart';
@@ -36,6 +37,7 @@ import 'atomic/background_sync.dart';
 import 'atomic/get_started.dart';
 import 'atomic/peer_sync_host.dart';
 import 'atomic/session.dart';
+import 'atomic/startup_timings.dart';
 import 'atomic/store_changes.dart';
 import 'atomic/store_location.dart';
 import 'atomic/sync_notice_policy.dart';
@@ -44,13 +46,22 @@ import 'atomic/watch_tasks.dart';
 void main() async {
   Perf.start();
   WidgetsFlutterBinding.ensureInitialized();
+  if (!kIsWeb) _timeTheStart();
   Perf.watchFrames();
   Perf.watchTaps();
   // Android and iOS only; registers the entry point the OS starts to sync
   // while the app is closed.
   unawaited(BackgroundSync.initialize());
-  // Independent of the database, so read while it opens.
+  // Before the first frame, so the middle of the window stays where it is.
+  SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge);
+  // Independent of the database, so read while it opens. The start-up screen
+  // follows the theme as soon as it is there.
   final theme = Future.wait([AppThemeMode.load(), AppSidebarIcons.load()]);
+  WidgetsBinding.instance.waitUntilFirstFrameRasterized
+      .then((_) {
+    Perf.mark('first frame');
+    StartupTimings.current?.firstFrame();
+  });
   await bootstrap(
     initRust: () => RustLib.init(externalLibrary: nativeLibrary()),
     ready: () => theme,
@@ -61,21 +72,37 @@ void main() async {
     ),
     openDb: _openDb,
     startApp: () {
-      SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge);
       defaultAttachmentPicker = const FileSelectorAttachmentPicker();
       PeerSyncHost.instance.backend = const BridgePeerLinkBackend();
       _runAtomicApp();
     },
-    mark: Perf.mark,
+    mark: (step) {
+      Perf.mark(step);
+      if (step == 'start failed') StartupTimings.current?.waitsForPerson();
+    },
   );
+}
+
+/// Reports how long this start takes, to a server that asks for it.
+void _timeTheStart() {
+  final timings = StartupTimings.current = StartupTimings();
+  Perf.onOnce = (name) {
+    if (name == 'home painted') timings.ready();
+  };
+  // From before there is an app to observe; the binding keeps it.
+  AppLifecycleListener(onHide: timings.left);
 }
 
 /// Open the store; the error as text, or null once it is open.
 Future<String?> _openDb(String path) async {
   try {
-    await AtomicClient.openDb(path);
+    final allowCompaction = !await BackgroundSync().compactsTheStore();
+    final opening = Stopwatch()..start();
+    await AtomicClient.openDb(path, allowCompaction: allowCompaction);
+    StartupTimings.current?.dbOpened(opening.elapsed);
     return null;
   } catch (e) {
+    StartupTimings.current?.waitsForPerson();
     debugPrint('Opening the local store failed: $e');
     return '$e';
   }
@@ -86,10 +113,8 @@ void _runAtomicApp() {
   runApp(AtomicApp(storeRecovery: AtomicClient.storeRecovery()));
   // The saved session (secure storage: a few hundred ms the first time),
   // read once for the sign-in screen, which builds next. Not earlier: the
-  // read competes with the first frame for the main thread.
+  // read competes with the start-up screen's first frame for the main thread.
   AtomicSession.preload();
-  WidgetsBinding.instance.waitUntilFirstFrameRasterized
-      .then((_) => Perf.mark('first frame'));
 }
 
 Future<void> _shareDamagedStore(String path) async {
@@ -154,6 +179,8 @@ class _AtomicAppState extends State<AtomicApp> with WidgetsBindingObserver {
     // background sync finishes).
     _storeTick = Timer.periodic(const Duration(seconds: 20), (_) {
       if (_loggedIn) AtomicClient.notifyStoreChanged();
+      // The session may come up long after Home (offline at the start).
+      StartupTimings.current?.report();
     });
     // The theme chosen on the settings page (the embedded web page).
     AppThemeMode.mode.addListener(_themeChanged);
@@ -331,6 +358,11 @@ class _AtomicAppState extends State<AtomicApp> with WidgetsBindingObserver {
 
   void _onLoggedIn() {
     Perf.once('session restored');
+    // Signed in by hand, or past the notice about a damaged store.
+    if (widget.storeRecovery != null ||
+        !(_loginKey.currentState?.restoring ?? false)) {
+      StartupTimings.current?.waitsForPerson();
+    }
     setState(() => _loggedIn = true);
     _watch.connect();
     unawaited(perfSeedIfAsked());

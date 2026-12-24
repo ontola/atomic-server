@@ -1522,7 +1522,15 @@ async fn quoted_words_are_found_in_a_documents_body() {
     assert!(find("\"lessons xylophone\"").is_empty());
 
     super::rebuild_search_index(&store).unwrap();
-    assert_eq!(find("xylophone"), vec![id], "a rebuild keeps the body");
+    assert_eq!(
+        find("xylophone"),
+        vec![id.clone()],
+        "a rebuild keeps the body"
+    );
+
+    super::rebuild_search_index_later(&store, "test").unwrap();
+    while super::index_pending(&store, 50).await.unwrap() > 0 {}
+    assert_eq!(find("xylophone"), vec![id], "so does one in the background");
 }
 
 async fn add_text(store: &Db, drive: &str, subject: &str, name: &str, text: &str) {
@@ -1628,4 +1636,20 @@ async fn only_texts_that_can_hold_the_left_out_words_are_read() {
     assert_eq!(hits[22], "atomic:b-19");
     assert_eq!(hits[23..], ["atomic:0-00", "atomic:0-01"]);
     assert_eq!(reads, 24);
+}
+
+/// A resource removed after it was filed is not looked up, which would ask its
+/// server for it while the batch holds its locks.
+#[tokio::test]
+async fn index_pending_drops_the_marker_of_a_removed_resource() {
+    let (store, _) = setup_store("pending_removed").await;
+    while super::index_pending(&store, 50).await.unwrap() > 0 {}
+    let mut transaction = super::Transaction::new();
+    transaction.push(super::pending_marker("https://example.invalid/gone"));
+    store.apply_transaction(&mut transaction).unwrap();
+
+    store.reset_fetch_counters();
+    assert_eq!(super::index_pending(&store, 50).await.unwrap(), 1);
+    assert_eq!(store.get_resource_call_count(), 0);
+    assert_eq!(super::index_pending(&store, 50).await.unwrap(), 0);
 }

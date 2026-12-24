@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The mark for the Android 12+ splash screen, which draws its icon 288 dp
+     wide: 48 of those 288 for the mark, as large as the start-up screen's. -->
+<inset xmlns:android="http://schemas.android.com/apk/res/android"
+    android:drawable="@drawable/launch_mark"
+    android:inset="41.6667%" />

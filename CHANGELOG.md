@@ -7,6 +7,9 @@ See [STATUS.md](server/STATUS.md) to learn more about which features will remain
 
 ## UNRELEASED
 
+- The Flutter app no longer opens on a long white screen. It shows its mark right away, on the app's own light or dark background, and says so when preparing your data takes longer than 3 seconds. Indexing for search now happens after the app is open, and on Android and iOS compacting the local database is left to the background sync task.
+- A server that exports OpenTelemetry also receives how long the Flutter app takes to start (`app.first_frame`, `app.db_open`, `app.ready`): durations, app version and platform only.
+
 - Cloud Vault backup in Flutter apps leaves out old drives that have a web address. Cloud Vault refuses those, so one such drive made the app report that the backup had failed.
 - `atomic_chat`: a message can be sent while the AI is still answering. The AI gets it after the tool calls it is busy with, or after its answer.
 - `atomic_chat`: what the person points at in the app around the chat (`ChatScreen.pointer`) shows over the message field and goes with the next message. The app can open links of messages itself (`onLink`).

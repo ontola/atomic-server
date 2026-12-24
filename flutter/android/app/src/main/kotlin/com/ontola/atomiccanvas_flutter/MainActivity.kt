@@ -3,13 +3,14 @@ package com.ontola.atomiccanvas_flutter
 import android.content.Context
 import android.content.Intent
 import android.content.res.Configuration
-import android.graphics.Color
 import android.net.ConnectivityManager
 import android.net.Network
 import android.net.wifi.WifiManager
 import android.os.Bundle
 import androidx.core.view.WindowCompat
 import android.os.Build
+import android.os.Process
+import android.os.SystemClock
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
 import com.eyedeadevelopment.fluttertts.FlutterTtsPlugin
@@ -26,14 +27,39 @@ class MainActivity: FlutterActivity() {
     private var multicastLock: WifiManager.MulticastLock? = null
     private var networkCallback: ConnectivityManager.NetworkCallback? = null
 
+    /**
+     * What Dart asks on the startup channel (lib/atomic/startup_timings.dart):
+     * when this cold start began (epoch ms), or false when it is not one.
+     */
+    private var coldStart: Any = false
+
+    companion object {
+        /** An activity was already made in this process: a warm start. */
+        private var started = false
+
+        /**
+         * A process this old was not started for this activity, but earlier,
+         * by the background sync task.
+         */
+        private const val COLD_START_MAX_MS = 5000L
+    }
+
+    private fun noteStart() {
+        val age = SystemClock.elapsedRealtime() - Process.getStartElapsedRealtime()
+        if (!started && age <= COLD_START_MAX_MS) coldStart = System.currentTimeMillis() - age
+        started = true
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
+        // Before the engine, which runs `main`.
+        noteStart()
         super.onCreate(savedInstanceState)
         styleNavigationBar()
     }
 
     /**
-     * The bar until Flutter's first frame: black with light buttons in dark
-     * mode, white with dark ones in light mode. From then on Flutter owns it
+     * The bar until Flutter's first frame: the launch screen's background, with
+     * light buttons in dark mode and dark ones in light mode. From then on Flutter owns it
      * (main.dart), following the app's own theme, which can differ from the
      * system's. Do not restyle it here on a configuration change: that set
      * light buttons on the light bar whenever the phone was dark and the app
@@ -42,7 +68,7 @@ class MainActivity: FlutterActivity() {
     private fun styleNavigationBar() {
         val dark = (resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) ==
             Configuration.UI_MODE_NIGHT_YES
-        window.navigationBarColor = if (dark) Color.BLACK else Color.WHITE
+        window.navigationBarColor = getColor(R.color.launch_background)
         if (Build.VERSION.SDK_INT >= 29) window.isNavigationBarContrastEnforced = false
         WindowCompat.getInsetsController(window, window.decorView).isAppearanceLightNavigationBars = !dark
     }
@@ -51,6 +77,10 @@ class MainActivity: FlutterActivity() {
         super.configureFlutterEngine(flutterEngine)
         watchTasks = WatchTasks(this, flutterEngine.dartExecutor.binaryMessenger)
         holdBackTts(flutterEngine)
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "app.atomicdata.app/startup")
+            .setMethodCallHandler { call, result ->
+                if (call.method == "coldStart") result.success(coldStart) else result.notImplemented()
+            }
         networkChannel = MethodChannel(flutterEngine.dartExecutor.binaryMessenger, NETWORK_CHANNEL)
         dartListening = false
         channel = MethodChannel(flutterEngine.dartExecutor.binaryMessenger, CHANNEL)
