@@ -7,6 +7,8 @@ See [STATUS.md](server/STATUS.md) to learn more about which features will remain
 
 ## UNRELEASED
 
+- Notifications: mail and push use the addresses in the Inbox of your private drive. If you set an address in an Inbox in another drive, set it once more in your private drive; notifications in the app keep arriving.
+
 - Flutter app: the User page says for each drive what it syncs with and how far it is ("Syncing with MacBook · 120 of 300 items received", "Up to date · MacBook, 2m ago", "Can't reach MacBook · trying again"), and which drives of your account are not on this device yet. The row "Background activity" only shows when there is something else to say, and it and "Sync in the background" are no longer cut off on a phone.
 - When the app reconnects to a device or finds one by itself, that device is not marked as paired for the drive. Only connecting to a device yourself does that.
 - When the app finds a device by itself that runs under another account, such as a server with its own agent, a new device still gets the whole drive from it. Later changes that come in through that device are only taken after you connect to it yourself, unless its account may edit the drive. The User page then says "MacBook has changes that are not on this device · connect to it to get them" instead of "Up to date". A server the app is signed in to is not affected.
