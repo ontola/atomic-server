@@ -35,6 +35,21 @@ const mobileTest = test.extend({
   viewport: { width: 390, height: 844 },
 });
 
+/** Boards made before "Make something" was dropped still have that row. Turns
+ * the last task into it, so its guide stays covered. */
+async function addMakeSomething(page: Page) {
+  const subject = (await lesson(page, 'finish'))!.subject;
+  await page.evaluate(
+    async ([row, name, localId]) => {
+      const task = await window.store.getResource(row);
+      await task.set(name, 'Make something');
+      await task.set(localId, 'atomic.onboarding.v1:create');
+      await task.save();
+    },
+    [subject, core.properties.name, core.properties.localId],
+  );
+}
+
 async function openTasks(page: Page) {
   const panel = page.getByTestId('tasks-panel');
   await expect(
@@ -160,7 +175,6 @@ journeyTest(
       'Set your name',
       'Name your drive',
       'Edit the document',
-      'Make something',
       'Invite someone',
       'Install the desktop app',
       'Track time on this task',
@@ -365,7 +379,6 @@ test('Edit the document opens the original document and only a body edit complet
   await editor.click();
   await page.keyboard.type('My first edit');
   await expect.poll(() => lesson(page, 'edit')).toMatchObject({ done: true });
-  expect((await lesson(page, 'create'))?.done).toBe(false);
   await waitForSynced(page);
   await page.reload();
   await expect(page.locator('#document-editor')).toContainText('My first edit');
@@ -404,6 +417,7 @@ test('Feature lessons open the thing itself from My tasks, the sidebar and the p
   workspacePage: page,
 }) => {
   const main = await openTasks(page);
+  await addMakeSomething(page);
 
   const open = async (name: string) => {
     await main.getByRole('link', { name, exact: true }).click();
@@ -710,6 +724,7 @@ mobileTest(
   async ({ workspacePage: page }) => {
     await page.getByRole('button', { name: /Show \/ hide sidebar/ }).click();
     const main = await openTasks(page);
+    await addMakeSomething(page);
     await main.getByRole('link', { name: 'Make something' }).click();
     await expect(page.getByTestId('ui-hint-new-row')).toBeInViewport();
     await expect(page.getByTestId('sidebar-new-resource')).toBeInViewport();
@@ -873,7 +888,7 @@ test(
     await expect(page).not.toHaveURL(/\/app\/welcome/, { timeout: 30_000 });
     await expect(page).not.toHaveURL(/from_portal/);
     await expect(
-      page.getByRole('heading', { name: 'How your colleagues see you' }),
+      page.getByRole('heading', { name: 'Your name and picture' }),
     ).toHaveCount(0);
     expect(await page.evaluate(() => window.store.getAgent()?.subject)).toBe(
       held,

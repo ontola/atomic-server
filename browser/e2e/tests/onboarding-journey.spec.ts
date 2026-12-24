@@ -303,7 +303,6 @@ const ORDER = [
   'Set your name',
   'Name your drive',
   'Edit the document',
-  'Make something',
   'Register with email',
   'Invite someone',
   'Make a table',
@@ -320,7 +319,7 @@ test(
   'every practice task opens what it is about in one click, and ticks itself off when done',
   signInJourney,
   async ({ guest: page, account, context }) => {
-    // Fourteen tasks for real, each a few seconds of ordinary app work.
+    // Thirteen tasks for real, each a few seconds of ordinary app work.
     test.setTimeout(240_000);
     await context.grantPermissions(['clipboard-read', 'clipboard-write']);
     const landing = page.url();
@@ -403,20 +402,6 @@ test(
       await ticksOff(page, 'invite');
     });
 
-    await test.step('Make something: New in the sidebar', async () => {
-      await openTask(page, 'Make something');
-      await expect(page.getByTestId('ui-hint-new-row')).toHaveText(
-        'Choose New to see what you can make',
-      );
-      expect(await isDone(page, 'create')).toBe(false);
-      await page.getByTestId('sidebar-new-resource').click();
-      await page
-        .getByRole('main')
-        .getByRole('button', { name: 'Folder', exact: true })
-        .click();
-      await ticksOff(page, 'create');
-    });
-
     await test.step('Make a form: a form to edit, in the drive', async () => {
       await openTask(page, 'Make a form');
       await expect(page.getByTitle('Add field')).toBeVisible({
@@ -448,6 +433,12 @@ test(
         dialog.getByRole('heading', { name: 'New message' }),
       ).toBeVisible();
       await expect(dialog.getByPlaceholder('Name or Atomic ID')).toBeVisible();
+      // Nobody has joined yet, so the way on is to invite someone.
+      await expect(dialog).toContainText('Nobody else is in this drive yet.');
+      await dialog.getByRole('button', { name: 'Invite someone' }).click();
+      await expect(
+        currentDialog(page).getByRole('heading', { name: /^Share / }),
+      ).toBeVisible();
       await page.keyboard.press('Escape');
       await expect(dialog).toBeHidden();
     });

@@ -61,12 +61,6 @@ export function practiceTasks(
         title: 'Edit the document',
         description: 'Type a sentence or select some text and make it bold.',
       },
-      {
-        id: 'create',
-        title: 'Make something',
-        description:
-          'Choose New in the sidebar and add something of your choice to your welcome drive.',
-      },
     );
 
   // Before inviting: an email invitation needs an account.

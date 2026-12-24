@@ -284,7 +284,7 @@ test.describe('data-browser', async () => {
         0,
       );
       await expect(
-        page.getByRole('heading', { name: 'How your colleagues see you' }),
+        page.getByRole('heading', { name: 'Your name and picture' }),
       ).toHaveCount(0);
       // Share opens straight on the invite form.
       await topBarShareButton(page).click();
@@ -292,7 +292,7 @@ test.describe('data-browser', async () => {
         page.getByRole('button', { name: 'Copy invite link' }),
       ).toBeVisible();
       await expect(
-        page.getByRole('heading', { name: 'How your colleagues see you' }),
+        page.getByRole('heading', { name: 'Your name and picture' }),
       ).toHaveCount(0);
 
       const createAction = page
