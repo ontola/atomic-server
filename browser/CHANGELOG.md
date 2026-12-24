@@ -27,6 +27,8 @@ This changelog covers all five packages, as they are (for now) updated as a whol
 - `@tomic/lib`: `publishCatalogPackage`, `installCatalogPackage` and `updateCatalogPackage` handle a drive no server hosts (`Store.isUnhostedDrive`): they store the view-only package as a `Release` in the drive. New exports: `deviceReleaseSource` and `deviceViewClasses` (both only for an active Installation), `requireActive` and `removeDeviceRelease`.
 - `@tomic/lib`: `readConnectionSubjects` reads a drive no server hosts from this device (new: `Store.localDriveSubjects`), and throws when the local database cannot answer instead of returning an empty list.
 
+## [v0.42.2] - 2026-12-23
+
 ## [v0.42.1] - 2026-12-23
 
 This release also contains everything under v0.42.0 below, which was never published.
