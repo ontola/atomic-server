@@ -59,7 +59,6 @@ import {
 import type { DropdownTriggerProps } from '@tomic/ui/components/Dropdown/DropdownTrigger';
 import { Row } from '@tomic/ui/components/Row';
 import { layerClosed } from '@tomic/resource-ui/hooks/useBackToClose';
-import { IconButton } from '@tomic/ui/components/IconButton/IconButton';
 import { ResourceGlyph } from '../ResourceGlyph';
 import { useCombineRefs } from '@tomic/ui/hooks/useCombineRefs';
 import { useFeedbackDialog } from './FeedbackButton';
