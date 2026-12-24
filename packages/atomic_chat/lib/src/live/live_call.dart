@@ -468,6 +468,8 @@ class LiveCall extends ChangeNotifier {
         'session_limit' || 'max_session_duration' => LiveEnd.limit,
         'idle' || 'idle_timeout' => LiveEnd.idle,
         'access_revoked' => LiveEnd.notAllowed,
+        'unavailable' ||
+        'restarting' ||
         'provider_unavailable' ||
         'relay_error' ||
         'authorization_unavailable' ||
@@ -475,7 +477,7 @@ class LiveCall extends ChangeNotifier {
         'reservation_expired' ||
         'rate_limited' =>
           LiveEnd.unavailable,
-        'client_frame_rejected' => LiveEnd.failed,
+        'client_frame_rejected' || 'invalid_request' => LiveEnd.failed,
         _ => null,
       };
 

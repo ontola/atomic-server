@@ -326,6 +326,9 @@ void main() {
     ('credits_exhausted', LiveEnd.credits),
     ('session_limit', LiveEnd.limit),
     ('idle', LiveEnd.idle),
+    ('restarting', LiveEnd.unavailable),
+    ('unavailable', LiveEnd.unavailable),
+    ('invalid_request', LiveEnd.failed),
   ]) {
     testWidgets('ends on $code', (tester) async {
       final r = _Rig(tester);
