@@ -44,13 +44,13 @@ import {
 } from '@helpers/proxyConnections';
 import { NO_SERVER_APP_MESSAGE } from './noServer';
 import appFrameUrl from 'virtual:app-frame-url';
+import VIEW_CLIENT_SOURCE from './viewClient.js?raw';
 import {
-  VIEW_CLIENT_SOURCE,
   appFrameDocument,
   appFrameSources,
   newFrameNonce,
 } from './appFrameDocument';
-import { appAgentOf } from './appAgent';
+import { appAgentOf, refuseInactive } from './appAgent';
 import { subscribeAppKeyHandover } from './appKeyHandover';
 import { ConnectDialog } from './ConnectDialog';
 import { answerWithoutData } from './checkBridge';
@@ -197,7 +197,11 @@ function AppFrameSession({
   const stylesheet = useCreateThemeVars();
   const hostUI = useHostUI({
     writeRoot: app,
-    mayWriteUnder: subject => isWithinApp(store, subject, app, drive),
+    mayWriteUnder: async subject => {
+      await refuseInactive(store, { drive, app });
+
+      return isWithinApp(store, subject, app, drive);
+    },
     appTitle,
     frame: frameRef,
     table,

@@ -14,6 +14,7 @@ import {
   core,
   publishZipRelease,
   readInstallationReview,
+  removeDeviceRelease,
   server,
   updateInstallationRelease,
   useCanWrite,
@@ -470,7 +471,10 @@ export const InstallationPage: React.FC<
         bindShow={open => !open && setConfirm(undefined)}
         onConfirm={async () => {
           const parent = resource.props.parent;
+          // In a drive without a server its code is a resource in the drive.
+          const stored = canUpload ? undefined : release;
           await resource.destroy();
+          await removeDeviceRelease(store, stored);
           await refreshCustomViews();
           navigate(constructOpenURL(parent));
         }}

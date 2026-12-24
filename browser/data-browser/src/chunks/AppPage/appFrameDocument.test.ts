@@ -2,8 +2,7 @@
 import { describe, expect, it } from 'vitest';
 import { existsSync, readFileSync } from 'node:fs';
 import { createHash } from 'node:crypto';
-import { appFrameDocument } from './appFrameDocument';
-import { appFrameFile } from './appFrameShell';
+import { appFrameDocument, appFrameFile } from './appFrameDocument';
 
 describe('appFrameDocument', () => {
   it('carries the CSP and no connect-src', () => {

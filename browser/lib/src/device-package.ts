@@ -13,6 +13,8 @@ import { Agent } from './agent.js';
 import { Datatype } from './datatypes.js';
 import { core } from './ontologies/core.js';
 import { server } from './ontologies/server.js';
+import type { Resource } from './resource.js';
+import { readInstallationReview } from './plugin-install.js';
 import { readZipEntries } from './read-zip.js';
 import type { Store } from './store.js';
 import { agentSubject } from './subject.js';
@@ -23,6 +25,19 @@ export interface ViewPackage {
   manifest: Record<string, JSONValue>;
   source: string;
 }
+
+/**
+ * Permissions only code on a server can use. As the server's own check
+ * (`SERVER_ONLY_PERMISSIONS` in `wasm.rs`), so the review never asks for a
+ * right nothing would use.
+ */
+const SERVER_ONLY_PERMISSIONS = [
+  'network',
+  'storage',
+  'full-drive-access',
+  'extended-fuel',
+  'extended-memory',
+];
 
 /** Reads a view-only package, or throws when it is anything else. */
 export async function readViewPackage(bytes: Uint8Array): Promise<ViewPackage> {
@@ -50,6 +65,17 @@ export async function readViewPackage(bytes: Uint8Array): Promise<ViewPackage> {
 
   if (!manifest || typeof manifest !== 'object' || Array.isArray(manifest)) {
     throw new Error('The plugin.json of this package is not an object.');
+  }
+
+  const permissions = readInstallationReview({
+    manifest: manifest as Record<string, JSONValue>,
+  }).capabilities.map(capability => capability.title);
+  const refused = SERVER_ONLY_PERMISSIONS.find(p => permissions.includes(p));
+
+  if (refused) {
+    throw new Error(
+      `This package asks for '${refused}', which only works on a server, so it needs a drive that is on one.`,
+    );
   }
 
   return {
@@ -106,11 +132,46 @@ export async function newDeviceAgent(): Promise<string> {
   return agentSubject(publicKey);
 }
 
-/** The view source of the Release an Installation in an unhosted drive pins. */
+/**
+ * Throws when `app` is an Installation that is not `active`; anything else
+ * runs. As the server's `suspended_status`: a missing or unknown status counts
+ * as not active.
+ */
+export function requireActive(app: Pick<Resource, 'get' | 'hasClasses'>): void {
+  if (!app.hasClasses(server.classes.installation)) return;
+  const status = app.get(server.properties.installationStatus) ?? 'a draft';
+
+  if (status !== 'active') {
+    throw new Error(`This app is ${status}, not active, so it does not run.`);
+  }
+}
+
+/**
+ * Removes the Release an Installation in an unhosted drive pinned, once the
+ * Installation is gone or pins another. Each has its own, so nothing else uses
+ * it. Best effort: a leftover only takes space.
+ */
+export async function removeDeviceRelease(
+  store: Pick<Store, 'getResource'>,
+  release: unknown,
+): Promise<void> {
+  if (typeof release !== 'string' || !release) return;
+
+  try {
+    const resource = await store.getResource(release);
+
+    if (resource.hasClasses(server.classes.release)) await resource.destroy();
+  } catch (e) {
+    console.warn('Could not remove the old Release', release, e);
+  }
+}
+
+/** The view source of the Release an active Installation in an unhosted drive pins. */
 export async function deviceReleaseSource(
   store: Pick<Store, 'getResource'>,
   installation: string,
 ): Promise<string | undefined> {
+  requireActive(await store.getResource(installation));
   const release = await releaseOf(store, installation);
   const source = release?.get(server.properties.source);
 

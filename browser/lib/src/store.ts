@@ -4805,10 +4805,15 @@ export class Store {
     return ontology;
   }
 
-  /** Subjects in `drive` with this `localId`, from the local database alone. */
-  private async localSubjectsWithLocalId(
+  /**
+   * Subjects in `drive` with this property (and value, if given), from the
+   * local database alone. For a drive no server holds; throws when the database
+   * cannot answer, which is not the same as finding nothing.
+   */
+  public async localDriveSubjects(
     drive: string,
-    localId: string,
+    property?: string,
+    value?: string,
   ): Promise<string[]> {
     // An in-memory Store has no database: the Store itself holds everything.
     if (!this.clientDb && this.inMemory) {
@@ -4818,22 +4823,22 @@ export class Store {
         .filter(
           r =>
             !r.new &&
-            r.get(core.properties.localId) === localId &&
+            (property === undefined ||
+              (value === undefined
+                ? r.get(property) !== undefined
+                : [r.get(property)].flat().includes(value))) &&
             this.normalizeSubject(this.driveOf(r.subject)) === driveKey,
         )
         .map(r => r.subject);
     }
 
-    const local = await this.queryLocalDb({
-      drive,
-      property: core.properties.localId,
-      value: localId,
-      limit: 1000,
-    });
+    // On a page load this can be asked before the database is attached.
+    await this.waitForClientDb();
+    const local = await this.queryLocalDb({ drive, property, value });
 
     if (!local) {
       throw new Error(
-        'Local database unavailable; refusing to infer that nothing has this localId',
+        'Local database unavailable; refusing to infer that the drive holds nothing',
       );
     }
 
@@ -4846,25 +4851,14 @@ export class Store {
     parent: string,
     localId: string,
   ): Promise<Resource | undefined> {
-    let subjects: string[];
-    const local = this.noServer || this.isUnhostedSubject(drive);
-
-    if (local) {
-      // No server holds this drive, so none can answer `/query` for it: the
-      // local database is the authority (the host's, without a server; this
-      // device's, for an unhosted drive). Asking the origin instead reads an
-      // empty answer from a node that does not host the drive, or HTML from
-      // a static app host such as app.atomic.place.
-      subjects = await this.localSubjectsWithLocalId(drive, localId);
-    } else {
-      const { readConnectionSubjects } = await import('./plugin-connection.js');
-      subjects = await readConnectionSubjects(
-        this,
-        drive,
-        core.properties.localId,
-        localId,
-      );
-    }
+    const local = this.noServer || this.isUnhostedDrive(drive);
+    const { readConnectionSubjects } = await import('./plugin-connection.js');
+    const subjects = await readConnectionSubjects(
+      this,
+      drive,
+      core.properties.localId,
+      localId,
+    );
 
     const matches: Resource[] = [];
 

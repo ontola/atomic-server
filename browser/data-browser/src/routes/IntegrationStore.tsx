@@ -16,7 +16,7 @@ import {
 import { AddMarketplaceDialog } from '../chunks/PluginRuns/AddMarketplaceDialog';
 import { useMarketplaceUrls } from '@helpers/pluginCatalogUrl';
 import { useIntegrationVisibility } from '@hooks/useIntegrationVisibility';
-import { driveHasServer, driveSubjectsWith } from '@helpers/driveData';
+import { driveHasServer } from '@helpers/driveData';
 import { parseListings, type Listing } from '@helpers/pluginListings';
 import { isOriginWithoutNode } from '@helpers/originNode';
 import { createRoute, redirect } from '@tanstack/react-router';
@@ -191,7 +191,7 @@ function IntegrationStore(): React.JSX.Element {
 
     // Installations are the installed form for both runtimes; connections
     // above are the drafts and the legacy plugin-script installs.
-    void driveSubjectsWith(
+    void readConnectionSubjects(
       store,
       drive,
       core.properties.isA,
@@ -214,11 +214,15 @@ function IntegrationStore(): React.JSX.Element {
     PendingInstallation & { entry: Listing }
   >();
   const serverUrl = store.getServerUrl();
+  // Community apps are Releases on this server, which only installs them in a
+  // drive it hosts. An origin with no node answers with the app's HTML.
+  const hasServer = drive
+    ? driveHasServer(store, drive)
+    : !isOriginWithoutNode(serverUrl);
   useEffect(() => {
     setCatalogError(undefined);
 
-    // An origin with no node answers `/plugin-catalog` with the app's HTML.
-    if (!showExperimentalPlugins || isOriginWithoutNode(serverUrl)) {
+    if (!showExperimentalPlugins || !hasServer) {
       setListings(showExperimentalPlugins ? [] : undefined);
 
       return;
@@ -236,7 +240,7 @@ function IntegrationStore(): React.JSX.Element {
       });
 
     return () => controller.abort();
-  }, [serverUrl, showExperimentalPlugins]);
+  }, [serverUrl, showExperimentalPlugins, hasServer]);
 
   const fetchRelease = async (id: string): Promise<PublishedRelease> => {
     const response = await fetch(

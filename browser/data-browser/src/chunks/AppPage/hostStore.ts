@@ -9,7 +9,7 @@ import {
 } from '@helpers/proxyConnections';
 import { parseViewQuery, runViewQuery } from '@helpers/extensions/viewQuery';
 import { noServerHost } from './noServer';
-import { appAgentOf } from './appAgent';
+import { appAgentOf, refuseInactive } from './appAgent';
 import { appUploadFile, readViewFile } from './viewFiles';
 import { ViewChanges } from '@helpers/extensions/viewApply';
 import { parseViewSearch, runViewSearch } from '@helpers/extensions/viewSearch';
@@ -206,6 +206,8 @@ export async function handleRequest(
   /** The resource this app is the default view of, if any. */
   pageOf?: string,
 ): Promise<unknown> {
+  await refuseInactive(store, { drive, app });
+
   switch (request.op) {
     case 'apply':
       if (!changes) throw new Error('This host cannot apply changes.');
@@ -607,48 +609,81 @@ const RIGHTS: string[] = [
   core.properties.parent,
 ];
 
+/** What a person approved when they installed an app. */
+const INSTALLED: string[] = [
+  server.properties.pluginAgent,
+  server.properties.release,
+  server.properties.releaseId,
+  server.properties.grants,
+  server.properties.installationStatus,
+];
+
+/** As the server's `PROTECTED_CLASSES`: changed by people, not by their apps. */
+const PROTECTED: string[] = [
+  server.classes.installation,
+  server.classes.release,
+];
+
+const namesProtected = (classes: unknown) =>
+  [classes].flat().some(c => typeof c === 'string' && PROTECTED.includes(c));
+
 /**
  * The server's rule for app writes (`atomic_lib::app_rights`), for a drive
  * with no server to apply it: outside its own data an app changes data, never
  * who may reach it or where it lives. The person signs these writes, so
- * nothing after this would refuse one. Here an app may also never name an
- * Installation's agent, which decides what that Installation may write.
+ * nothing after this would refuse one. Here an app may also never change what
+ * is installed: the code it runs, its agent, its status, or a Release.
  */
 async function refuseRightsOnDevice(
   store: Store,
   app: string,
   request: NativeAppWrite,
 ): Promise<void> {
-  const values: Record<string, unknown> = request.propVals ?? {};
-  const touched = [...Object.keys(values), ...(request.properties ?? [])];
-
-  if (touched.includes(server.properties.pluginAgent)) {
-    throw new Error("An app may not change an Installation's agent.");
-  }
-
   const place = request.op === 'create' ? request.parent : request.subject;
   if (!place) return;
 
+  const values: Record<string, unknown> = request.propVals ?? {};
+  const target =
+    request.op === 'create' ? undefined : await store.getResource(place);
+  const isA = target?.get(core.properties.isA);
+  // A view that sends the same value back changes nothing. For a create, that
+  // can only be the parent it is made under.
+  const current = (property: string) =>
+    target
+      ? target.get(property)
+      : property === core.properties.parent
+        ? place
+        : undefined;
+  const changed = [
+    ...Object.keys(values).filter(
+      property =>
+        JSON.stringify(values[property]) !== JSON.stringify(current(property)),
+    ),
+    ...(request.properties ?? []),
+  ];
+
+  if (
+    changed.some(property => INSTALLED.includes(property)) ||
+    namesProtected(request.isA) ||
+    (changed.includes(core.properties.isA) &&
+      (namesProtected(isA) || namesProtected(values[core.properties.isA]))) ||
+    (namesProtected(isA) && request.op === 'destroy') ||
+    [isA].flat().includes(server.classes.release)
+  ) {
+    throw new Error('An app may not change what is installed.');
+  }
+
+  const rights = changed.filter(property => RIGHTS.includes(property));
+
+  if (rights.length === 0) return;
+
   const moved = values[core.properties.parent];
-  const current =
-    request.op === 'create'
-      ? place
-      : (await store.getResource(place)).get(core.properties.parent);
-  // A view that sends the same parent back moves nothing.
-  const changed = touched.filter(
-    property =>
-      RIGHTS.includes(property) &&
-      !(property === core.properties.parent && moved === current),
-  );
-
-  if (changed.length === 0) return;
-
   const own =
     (await isWithinApp(store, place, app)) &&
     (typeof moved !== 'string' || (await isWithinApp(store, moved, app)));
 
   if (!own) {
-    throw new Error(`An app may not change ${changed[0]} outside its own data`);
+    throw new Error(`An app may not change ${rights[0]} outside its own data`);
   }
 }
 

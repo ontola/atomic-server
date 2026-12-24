@@ -188,6 +188,34 @@ test('Connect works in a drive without a server', async ({ page }) => {
   await services.getByRole('button', { name: 'Connect Notion' }).click();
   await expect(page.locator('h1', { hasText: 'Notion' })).toBeVisible();
   await expect(page.locator('dialog[open]')).toHaveCount(0);
+
+  // Paused it no longer runs, and uninstalling takes its code along.
+  const appFrame = page.locator('iframe[title="App"]');
+  const releases = () =>
+    page.evaluate(
+      parent =>
+        window.store.localDriveSubjects(
+          parent,
+          'https://atomicdata.dev/properties/isA',
+          'https://atomicdata.dev/classes/Release',
+        ),
+      drive,
+    );
+  expect(await releases()).toHaveLength(1);
+  await page.goto(new URL('/app/apps', page.url()).href);
+  await page
+    .getByRole('region', { name: 'Your integrations' })
+    .getByRole('link', { name: 'view-plugin', exact: true })
+    .click();
+  await page.getByRole('button', { name: 'Pause' }).click();
+  await expect(page.getByRole('button', { name: 'Resume' })).toBeVisible();
+  await expect(appFrame).toHaveCount(0);
+  await page.getByRole('button', { name: 'Uninstall' }).click();
+  await page
+    .locator('dialog[open]')
+    .getByRole('button', { name: 'Uninstall' })
+    .click();
+  await expect.poll(releases).toEqual([]);
   expect(asked).toEqual([]);
 });
 

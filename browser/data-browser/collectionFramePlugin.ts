@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import type { Plugin } from 'vite';
-import { appFrameFile } from './src/chunks/AppPage/appFrameShell';
+import { appFrameFile, cspOf } from './src/chunks/AppPage/appFrameDocument';
 
 const sha256 = (script: string) =>
   createHash('sha256').update(script).digest('base64');
@@ -15,17 +15,7 @@ function frameDocument(shellPath: string): string {
   if (!script) throw new Error('Missing collection frame bootstrap script');
 
   const hash = sha256(script);
-  const csp = [
-    "default-src 'none'",
-    `script-src 'sha256-${hash}' blob:`,
-    "style-src 'unsafe-inline'",
-    'img-src data: blob:',
-    'font-src data:',
-    "connect-src 'none'",
-    "base-uri 'none'",
-    "object-src 'none'",
-    "form-action 'none'",
-  ].join('; ');
+  const csp = cspOf(`'sha256-${hash}'`);
 
   return shell
     .replace(

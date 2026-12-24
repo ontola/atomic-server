@@ -1,7 +1,21 @@
 import { deflateRawSync } from 'node:zlib';
-import { describe, expect, it } from 'vitest';
-import { readViewPackage } from './device-package.js';
+import { describe, expect, it, vi } from 'vitest';
+import { subresourceIntegrity } from './catalog-app.js';
+import {
+  installCatalogPackage,
+  publishCatalogPackage,
+  updateCatalogPackage,
+} from './catalog-package.js';
+import {
+  deviceReleaseSource,
+  deviceViewClasses,
+  readViewPackage,
+} from './device-package.js';
+import { Datatype } from './datatypes.js';
+import { core } from './ontologies/core.js';
+import { server } from './ontologies/server.js';
 import { readZipEntries } from './read-zip.js';
+import { testStore } from './test-store.js';
 
 /** A zip as archivers write it: local headers, central directory, end record. */
 function zip(files: Record<string, string>, deflate = false): Uint8Array {
@@ -75,6 +89,23 @@ describe('readViewPackage', () => {
     );
   });
 
+  it.each(['network', 'storage', 'full-drive-access', 'extended-fuel'])(
+    'refuses the server-only permission %s',
+    async permission => {
+      await expect(
+        readViewPackage(
+          zip({
+            ...PACKAGE,
+            'plugin.json': JSON.stringify({
+              name: 'syncables',
+              permissions: [{ permission: 'custom-view' }, { permission }],
+            }),
+          }),
+        ),
+      ).rejects.toThrow(`asks for '${permission}'`);
+    },
+  );
+
   it('refuses what is not a zip', async () => {
     await expect(readZipEntries(new Uint8Array(40), ['a'])).rejects.toThrow(
       'not a zip',
@@ -82,5 +113,122 @@ describe('readViewPackage', () => {
     await expect(readZipEntries(new Uint8Array(3), ['a'])).rejects.toThrow(
       'not a zip',
     );
+  });
+});
+
+describe('a package installed in a drive no server hosts', () => {
+  const setup = async () => {
+    const { store, posted } = await testStore({ inMemory: true });
+    // Deleting for good needs the database an in-memory store does not have.
+    vi.spyOn(store, 'destroyLocalResource').mockImplementation(async commit =>
+      store.removeResource(commit.subject),
+    );
+    const { subject: drive } = await store.createDrive('Here', {
+      personal: false,
+      unhosted: true,
+    });
+
+    const publish = async (version: string) => {
+      const bytes = zip({
+        'plugin.json': JSON.stringify({
+          name: 'syncables',
+          namespace: 'ontola',
+          permissions: [{ permission: 'custom-view' }],
+          viewClasses: ['https://example.com/P'],
+        }),
+        'ui.js': `export const version = '${version}';`,
+      });
+
+      return publishCatalogPackage(store, {
+        drive,
+        pkg: {
+          id: 'syncables',
+          name: 'Syncables',
+          version,
+          package: 'https://catalog.test/p.zip',
+          integrity: await subresourceIntegrity(bytes, 'sha256'),
+        },
+        transport: (async () =>
+          new Response(bytes as BodyInit)) as unknown as typeof fetch,
+      });
+    };
+
+    const releases = async () =>
+      store.localDriveSubjects(
+        drive,
+        core.properties.isA,
+        server.classes.release,
+      );
+
+    return { store, posted, drive, publish, releases };
+  };
+
+  it('runs only while active, and keeps one Release across updates', async () => {
+    const { store, posted, drive, publish, releases } = await setup();
+    const subject = await installCatalogPackage(store, {
+      drive,
+      published: await publish('1.0.0'),
+      grants: ['custom-view'],
+    });
+    const [first] = await releases();
+    expect(await deviceReleaseSource(store, subject)).toContain('1.0.0');
+    expect(await deviceViewClasses(store, subject)).toEqual([
+      'https://example.com/P',
+    ]);
+
+    await updateCatalogPackage(store, {
+      drive,
+      subject,
+      published: await publish('2.0.0'),
+      grants: ['custom-view'],
+    });
+    const left = await releases();
+    expect(left).toHaveLength(1);
+    expect(left).not.toContain(first);
+    expect(await deviceReleaseSource(store, subject)).toContain('2.0.0');
+
+    const installation = await store.getResource(subject);
+
+    for (const status of ['paused', 'revoked', 'draft']) {
+      await installation.set(
+        server.properties.installationStatus,
+        status,
+        false,
+        Datatype.STRING,
+      );
+      await expect(deviceReleaseSource(store, subject)).rejects.toThrow(
+        `This app is ${status}`,
+      );
+      expect(await deviceViewClasses(store, subject)).toEqual([]);
+    }
+
+    installation.remove(server.properties.installationStatus);
+    await expect(deviceReleaseSource(store, subject)).rejects.toThrow(
+      'does not run',
+    );
+    // Nothing in the drive went to a server.
+    expect(posted.filter(c => store.isUnhostedSubject(c.subject))).toEqual([]);
+  });
+
+  it('leaves no Release behind when the Installation is not saved', async () => {
+    const { store, drive, publish, releases } = await setup();
+    const published = await publish('1.0.0');
+    const create = store.newResource.bind(store);
+    vi.spyOn(store, 'newResource').mockImplementation((async (
+      options: Parameters<typeof create>[0],
+    ) => {
+      if (options?.isA === server.classes.installation)
+        throw new Error('disk full');
+
+      return create(options);
+    }) as typeof store.newResource);
+    await expect(
+      installCatalogPackage(store, {
+        drive,
+        published,
+        grants: ['custom-view'],
+      }),
+    ).rejects.toThrow('disk full');
+    expect(await releases()).toEqual([]);
   });
 });

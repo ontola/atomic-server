@@ -8,12 +8,12 @@ import {
 import {
   core,
   deviceViewClasses,
+  readConnectionSubjects,
   server,
   signRequest,
   type Store,
   useStore,
 } from '@tomic/react';
-import { driveSubjectsWith } from '@helpers/driveData';
 import { useSettings } from '@helpers/AppSettings';
 import { useRegisterAppCreation } from '@chunks/AppPage/useRegisterAppCreation';
 
@@ -93,7 +93,7 @@ async function listDeviceViews(
 ): Promise<PluginListResult> {
   const items: UIPluginListItem[] = [];
 
-  for (const subject of await driveSubjectsWith(
+  for (const subject of await readConnectionSubjects(
     store,
     drive,
     core.properties.isA,

@@ -105,9 +105,13 @@ directly. Until then:
   and Installation, and unlisted entries. In a drive no server hosts, a
   view-only package is stored in the drive as a `Release` with its source
   (`browser/lib/src/device-package.ts`) and its Installation names an agent
-  nobody holds the key of; the host page enforces the grant. Open there: what
-  moving such a drive to a server does with that Release and agent, updates
-  from an uploaded zip, and one Release copy per install. Check with Michiel first that
+  nobody holds the key of; the host page enforces the grant and the status.
+  Open there: moving such a drive to a server, updates from an uploaded zip,
+  and one Release copy per install. **Moving breaks the apps**, and nothing
+  warns about it. A packaged app's Release id is not one the server knows. A
+  drive app (`createApp`, `createAppShell`, so also those of the starters)
+  still opens and reads, but every write is refused with "This app has no key
+  of its own", because `handOverAppKey` drops the key in such a drive. Check with Michiel first that
   `catalog.json` may become an export of Listing resources with the same
   fields; the catalog tooling is his.
 - [ ] **2. Discovery in context.** "Open with", empty-state suggestions, Cmd+K

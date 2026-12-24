@@ -19,6 +19,7 @@ import {
 import {
   newDeviceAgent,
   readViewPackage,
+  removeDeviceRelease,
   storeDeviceRelease,
   type ViewPackage,
 } from './device-package.js';
@@ -265,16 +266,22 @@ export async function installCatalogPackage(
     throw new Error(`${pkg.name} has no name or namespace in its plugin.json`);
   }
 
+  const agent = published.device && (await newDeviceAgent());
+  const release = await releaseInDrive(store, drive, published);
   const subject = await installRelease(store, {
     drive,
-    release: await releaseInDrive(store, drive, published),
-    agent: published.device && (await newDeviceAgent()),
+    release,
+    agent,
     name: review.name,
     namespace: review.namespace,
     description: review.description ?? pkg.description,
     version: pkg.version,
     config,
     grants,
+  }).catch(async e => {
+    // Nothing pins it, so it would only take space.
+    if (published.device) await removeDeviceRelease(store, release.url);
+    throw e;
   });
   await recordCatalogProvenance(store, drive, subject, {
     id: pkg.id,
@@ -327,6 +334,8 @@ export async function updateCatalogPackage(
     );
   }
 
+  const previous = resource.get(server.properties.release);
+
   // One commit: the new Release, its grants and where it came from.
   await setInstallationRelease(resource, {
     release: await releaseInDrive(store, drive, published),
@@ -340,6 +349,8 @@ export async function updateCatalogPackage(
     integrity: pkg.integrity,
   });
   await resource.save();
+
+  if (published.device) await removeDeviceRelease(store, previous);
 }
 
 /**

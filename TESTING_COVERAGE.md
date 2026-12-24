@@ -547,14 +547,18 @@ and frame-bound capabilities. `hostStore.test.ts` checks that the host relays
 requests only to the configured proxy origin and proxy routes.
 
 Packaged apps in a drive no server hosts: `device-package.test.ts` (lib) covers
-reading the zip, storing the Release and the view's classes; `hostStore.test.ts`
-the grant and rights bounds the page enforces there, since the person signs the
-app's writes; `appFrameDocument.test.ts` the frame file's CSP hashes and that it
+reading the zip, server-only permissions, storing the Release and the view's
+classes, that only an `active` Installation runs, and that an update or a failed
+install leaves no old Release. `hostStore.test.ts` covers the grant and rights
+bounds the page enforces there, since the person signs the app's writes, that an
+open frame stops when its Installation is paused, revoked, a draft or gone, and
+that an app cannot change what is installed; `appFrameDocument.test.ts` the frame file's CSP hashes and that it
 takes no code outside a sandbox. `service-connect.spec.ts` installs and connects
-in such a drive, reloads, connects a second service and checks that no plugin,
-app or commit request reaches the server. `syncables-connect.spec.ts` does the
+in such a drive, reloads, connects a second service, pauses and uninstalls, and
+checks that no plugin, app or commit request reaches the server. `syncables-connect.spec.ts` does the
 same with the real Syncables package, but only when `SYNCABLES_ZIP` is set, so
-not in CI. Not covered: a Cloud Vault restore of an installed app.
+not in CI. Not covered: a Cloud Vault restore of an installed app, and moving the
+drive to a server, which breaks its apps (see `planning/app-marketplace.md`).
 
 The generic snapshot mapper and shared integration proxy mock are tested in
 the [Atomic Plugins repository](https://github.com/ontola/atomic-plugins/tree/main/integrations/localthought).
@@ -3033,7 +3037,7 @@ Vitest does not run the translation plugin; `starters/dutch.test.ts` looks every
 up in the Dutch catalog instead, builds the starter with that, and fails on a line the
 extractor skipped or a word left in English. The other languages are only checked by
 `pnpm check:translations`. Of the starters' apps only Flashcards is opened in a browser
-(`drive-template-onboarding.spec.ts`).
+(`drive-template-onboarding.spec.ts`), in a hosted drive and in one without a server.
 `sharedVocabulary.test.ts` checks the limits a template puts on its row class (one
 answer per select, a rating from 1 to 5) and `NewTableDialog.test.tsx` that renaming
 the table keeps the template's row name.
@@ -3057,7 +3061,9 @@ checkbox that is on, off or never ticked.
 button), checks the empty drive offers Document, Table, Canvas and the five
 starters (not the welcome template), and that the Student starter fills
 the drive it was chosen in, the block then disappears, and its document shows a
-task list, and that an answer in its Flashcards app is written and survives a reload.
+task list, and that an answer in its Flashcards app is written and survives a reload,
+also in a drive without a server. That last test needs the page to come from
+atomic-server (`pnpm test-e2e:local`), whose CSP is what left such apps blank.
 `template-recovery.spec.ts` covers drive creation on a managed build
 with an unenrolled home, and reporting a failed create.
 Existing `table-templates.spec.ts` exercises the same table adapter.

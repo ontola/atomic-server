@@ -1,5 +1,6 @@
 import {
   errorMessageFromResponse,
+  requireActive,
   server,
   signRequest,
   type Store,
@@ -30,6 +31,38 @@ export async function handOverAppKey(
 }
 
 /**
+ * Throws when the app is a packaged one that is not running: paused, revoked,
+ * a draft, or uninstalled. A server refuses these itself
+ * (`installation::resolve`); this is that rule for a drive no server hosts,
+ * read again on every request so an open frame stops too. A drive app has no
+ * Installation, so nothing to pause.
+ */
+export async function refuseInactive(
+  store: Store,
+  { drive, app }: { drive: string; app: string },
+): Promise<void> {
+  if (store.noServer || !store.isUnhostedDrive(drive)) return;
+  const resource = await store.getResource(app);
+  // An uninstalled app no longer says what it was.
+  if (resource.error) throw resource.error;
+  requireActive(resource);
+
+  if (!resource.hasClasses(server.classes.installation)) return;
+
+  // Another tab may have paused it. This page's copy does not hear of that,
+  // but the tabs share one database.
+  const active = await store.localDriveSubjects(
+    drive,
+    server.properties.installationStatus,
+    'active',
+  );
+
+  if (!active.includes(resource.subject)) {
+    throw new Error('This app is no longer active, so it does not run.');
+  }
+}
+
+/**
  * The agent an app acts as (`atomic:agent:…` or the older `did:ad:agent:…`),
  * as the node that holds its key reports it. Integration-proxy connections
  * are delegated to this agent (ontola/atomic-plugins#54).
@@ -41,8 +74,15 @@ export async function handOverAppKey(
  */
 export async function appAgentOf(
   store: Store,
-  options: { drive: string; app: string },
+  options: {
+    drive: string;
+    app: string;
+    /** Also name a paused or revoked app's agent, to take rights back from it. */
+    evenInactive?: boolean;
+  },
 ): Promise<string> {
+  if (!options.evenInactive) await refuseInactive(store, options);
+
   let info: { agent?: unknown } | null;
 
   if (store.noServer) {

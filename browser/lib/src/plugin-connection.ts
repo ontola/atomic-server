@@ -175,14 +175,25 @@ export function readExternalOperation(
   return post(store, '/plugin-external-read', request, transport);
 }
 
-/** Complete server-authoritative membership for sync. Unlike UI collections,
- * failures and incomplete pages must never masquerade as an empty collection. */
+/** Complete authoritative membership: from the server, or from this device for
+ * a drive no server hosts. Unlike UI collections, failures and incomplete pages
+ * must never masquerade as an empty collection. */
 export async function readConnectionSubjects(
-  store: Pick<Store, 'getServerUrl' | 'fetchResourceFromServer'>,
+  store: Pick<
+    Store,
+    | 'getServerUrl'
+    | 'fetchResourceFromServer'
+    | 'isUnhostedDrive'
+    | 'noServer'
+    | 'localDriveSubjects'
+  >,
   drive: string,
   property?: string,
   value?: string,
 ): Promise<string[]> {
+  if (store.noServer || store.isUnhostedDrive(drive))
+    return store.localDriveSubjects(drive, property, value);
+
   const { collections } = await import('./ontologies/collections.js');
   const { enableLoro } = await import('./loro-loader.js');
   await enableLoro();

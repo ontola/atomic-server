@@ -1,10 +1,48 @@
-import { test, expect } from '@playwright/test';
+import { test, expect, type Page } from '@playwright/test';
 import { installEmptyDiscoveryRoom } from './fixtures';
-import { devDrive, FRONTEND_URL, sideBarDriveSwitcher } from './test-utils';
+import {
+  devDrive,
+  FRONTEND_URL,
+  sideBarDriveSwitcher,
+  useUnhostedDrive,
+} from './test-utils';
 
 test.beforeEach(async ({ context }) => {
   await installEmptyDiscoveryRoom(context);
 });
+
+/** Fills the open, empty drive with the first starter (Student). */
+async function useFirstStarter(page: Page) {
+  const start = page.getByLabel('Start this drive');
+  await expect(start).toBeVisible({ timeout: 30000 });
+  // A new drive opens with its title in edit mode. Leave it first: its blur
+  // reflows the header, and a click that starts during that reflow is lost.
+  await page.mouse.click(1100, 400);
+  await expect
+    .poll(() => page.evaluate(() => document.activeElement?.tagName))
+    .not.toBe('TEXTAREA');
+  await start
+    .getByRole('button', { name: 'Use this starter', exact: true })
+    .first()
+    .click();
+  // The drive is no longer empty, so the block goes away.
+  await expect(start).toHaveCount(0, { timeout: 60000 });
+}
+
+/** Opens Flashcards and answers one card, which the app saves on the card. */
+async function answerFlashcard(page: Page) {
+  await page.getByRole('link', { name: 'Flashcards' }).first().click();
+  const app = page.frameLocator('iframe[title="App"]');
+  await expect(app.getByText('4 cards to review')).toBeVisible({
+    timeout: 60000,
+  });
+  await app.getByRole('button', { name: 'Show answer' }).click();
+  await app.getByRole('button', { name: /^Good/ }).click();
+  await expect(app.getByText('3 cards to review')).toBeVisible();
+  await expect(app.getByRole('alert')).toBeHidden();
+
+  return app;
+}
 
 test('a new drive is made without asking and opens empty, with ways to start', async ({
   page,
@@ -49,21 +87,7 @@ test('a starter fills the empty drive it is chosen in, with checklists', async (
   await expect(page).not.toHaveURL(/new-drive/, { timeout: 60000 });
   const drive = await page.evaluate(() => window.store.getDrive()!);
 
-  const start = page.getByLabel('Start this drive');
-  await expect(start).toBeVisible({ timeout: 30000 });
-  // A new drive opens with its title in edit mode. Leave it first: its blur
-  // reflows the header, and a click that starts during that reflow is lost.
-  await page.mouse.click(1100, 400);
-  await expect
-    .poll(() => page.evaluate(() => document.activeElement?.tagName))
-    .not.toBe('TEXTAREA');
-  await start
-    .getByRole('button', { name: 'Use this starter', exact: true })
-    .first()
-    .click();
-
-  // The drive is no longer empty, so the block goes away.
-  await expect(start).toHaveCount(0, { timeout: 60000 });
+  await useFirstStarter(page);
   await expect(
     page.getByRole('link', { name: 'Lecture notes' }).first(),
   ).toBeVisible();
@@ -97,23 +121,46 @@ test('a starter fills the empty drive it is chosen in, with checklists', async (
   ).toHaveCount(2, { timeout: 30000 });
 
   // The app in it finds its table, and an answer is still there after a reload.
-  await page.getByRole('link', { name: 'Flashcards' }).first().click();
-  const app = page.frameLocator('iframe[title="App"]');
-  await expect(app.getByText('4 cards to review')).toBeVisible({
-    timeout: 60000,
-  });
-  await app.getByRole('button', { name: 'Show answer' }).click();
   const written = page.waitForResponse(
     response => response.url().endsWith('/app-write') && response.ok(),
   );
-  await app.getByRole('button', { name: /^Good/ }).click();
-  await expect(app.getByText('3 cards to review')).toBeVisible();
-  await expect(app.getByRole('alert')).toBeHidden();
+  const app = await answerFlashcard(page);
   await written;
   await page.reload();
   await expect(app.getByText('3 cards to review')).toBeVisible({
     timeout: 60000,
   });
+});
+
+/**
+ * The same app where no server holds the drive: its code comes from the drive
+ * and its frame is a file of the build. Only a page served by atomic-server has
+ * the CSP that left such an app blank, so this says nothing against Vite.
+ */
+test("a starter's app works in a drive without a server", async ({ page }) => {
+  test.setTimeout(120000);
+  const blocked: string[] = [];
+  page.on('console', message => {
+    if (/Content.Security.Policy/i.test(message.text()))
+      blocked.push(message.text());
+  });
+  await devDrive(page);
+  await useUnhostedDrive(page);
+  const asked: string[] = [];
+  page.on('request', request => {
+    const { pathname } = new URL(request.url());
+    if (/^\/(plugin-view-token|plugin-ui|app-|commit)/.test(pathname))
+      asked.push(pathname);
+  });
+  await page.goto(FRONTEND_URL);
+  await useFirstStarter(page);
+  const app = await answerFlashcard(page);
+  await page.reload();
+  await expect(app.getByText('3 cards to review')).toBeVisible({
+    timeout: 60000,
+  });
+  expect(asked).toEqual([]);
+  expect(blocked).toEqual([]);
 });
 
 test('the drive switcher makes a drive straight away, without a dialog', async ({

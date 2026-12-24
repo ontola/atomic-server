@@ -416,20 +416,9 @@ export async function publishZipRelease(
   });
 
   if (!response.ok) {
-    const message = errorMessageFromResponse(
-      await response.text(),
-      response.status,
+    throw new Error(
+      errorMessageFromResponse(await response.text(), response.status),
     );
-
-    // A 404 that names the drive: this server does not hold it. Matched on the
-    // last part, as the server may spell the prefix differently.
-    if (response.status === 404 && message.includes(drive.split(':').pop()!)) {
-      throw new Error(
-        `The server ${url.host} does not have this drive, so plugins cannot be installed in it.`,
-      );
-    }
-
-    throw new Error(message);
   }
 
   return response.json() as Promise<{
