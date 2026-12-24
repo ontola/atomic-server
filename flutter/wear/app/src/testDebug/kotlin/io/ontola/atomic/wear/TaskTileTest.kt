@@ -113,7 +113,7 @@ class TaskTileTest {
     @Test @Config(qualifiers = "en-rUS-round-xhdpi")
     fun tilePickerPreviewEnglish() {
         render("preview-en", Result.success(Snapshot(3, listOf(
-            Item("a", "Water the plants", ""),
+            Item("a", "Water the plants", LocalDate.now().toString()),
             Item("b", "Unload the dishwasher", ""),
             Item("c", "Vitamins", "")
         ))), 200)
@@ -170,6 +170,16 @@ class TaskTileTest {
                 assertEquals(0, label.layout.getEllipsisCount(0))
             }
         }
+    }
+
+    /** The app shows the same line, see TasksActivityTest. */
+    @Test fun theDueDateIsUnderTheTitle() {
+        val today = LocalDate.now()
+        val root = render("Datum", Result.success(Snapshot(2, listOf(
+            Item("a", "Sporten", today.toString(), "1/2"),
+            Item("b", "Vaatwasser uitruimen", today.plusDays(1).toString())
+        ))))
+        assertTrue(labels(root).containsAll(listOf("Sporten", "1/2 · Vandaag", "Vaatwasser uitruimen", "Morgen")))
     }
 
     @Test fun emptyNoListAndFailureAreDistinct() {

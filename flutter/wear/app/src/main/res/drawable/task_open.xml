@@ -1,0 +1,6 @@
+<!-- The round task checkbox of the web and phone app (TaskStateIcon). -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="22dp" android:height="22dp" android:viewportWidth="22" android:viewportHeight="22">
+    <path android:pathData="M11,2 A9,9 0 1,1 11,20 A9,9 0 1,1 11,2 Z"
+        android:strokeColor="#AAAAAA" android:strokeWidth="2"/>
+</vector>

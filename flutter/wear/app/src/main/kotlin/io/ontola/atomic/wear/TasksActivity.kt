@@ -1,9 +1,7 @@
 package io.ontola.atomic.wear
 
 import android.app.Activity
-import android.content.res.ColorStateList
 import android.graphics.Color
-import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
 import android.graphics.drawable.InsetDrawable
 import android.os.Bundle
@@ -111,15 +109,12 @@ class TasksActivity : Activity() {
             isSaveEnabled = false
             contentDescription = listOf(getString(R.string.mark, title), details)
                 .filter { it.isNotBlank() }.joinToString(", ")
-            // Centre the native checkbox inside its own 48 dp hit target.
-            buttonDrawable?.let { icon ->
-                val inset = ((dp(48) - icon.intrinsicWidth) / 2).coerceAtLeast(0)
-                buttonDrawable = InsetDrawable(icon, inset, 0, inset, 0)
-            }
-            buttonTintList = ColorStateList(
-                arrayOf(intArrayOf(android.R.attr.state_checked), intArrayOf()),
-                intArrayOf(Color.rgb(107, 233, 178), Color.rgb(174, 202, 255))
-            )
+            // Centre the circle inside its own 48 dp hit target.
+            val icon = getDrawable(R.drawable.task_check)!!
+            val inset = (dp(48) - icon.intrinsicWidth) / 2
+            buttonDrawable = InsetDrawable(icon, inset, 0, inset, 0)
+            buttonTintList = null
+            background = null
             setOnClickListener {
                 if (!isEnabled) return@setOnClickListener
                 holdUntil = SystemClock.uptimeMillis() + 420
@@ -131,12 +126,11 @@ class TasksActivity : Activity() {
         row.addView(TextView(this).apply {
             importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
             text = if (details.isBlank()) title else SpannableString("$title\n$details").apply {
-                setSpan(RelativeSizeSpan(.86f), title.length + 1, length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
-                setSpan(ForegroundColorSpan(Color.rgb(179, 205, 255)), title.length + 1, length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+                setSpan(RelativeSizeSpan(Look.CAPTION_SP / Look.TITLE_SP), title.length + 1, length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+                setSpan(ForegroundColorSpan(Look.caption), title.length + 1, length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
             }
-            setTextColor(Color.WHITE)
-            textSize = 14f
-            typeface = Typeface.DEFAULT_BOLD
+            setTextColor(Look.title)
+            textSize = Look.TITLE_SP
             gravity = Gravity.START
             setPaddingRelative(0, dp(6), dp(10), dp(6))
         }, LinearLayout.LayoutParams(0, -2, 1f))
@@ -146,8 +140,8 @@ class TasksActivity : Activity() {
     private fun dp(value: Int) = (value * resources.displayMetrics.density).toInt()
 
     private fun surface() = GradientDrawable().apply {
-        cornerRadius = dp(18).toFloat()
-        setColor(Color.rgb(28, 37, 57))
+        cornerRadius = Look.CORNER_DP * resources.displayMetrics.density
+        setColor(Look.surface)
     }
 
     private fun rowParams() = LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(5) }
@@ -155,7 +149,7 @@ class TasksActivity : Activity() {
     private fun label(value: String, size: Float = 15f, side: Int = 18) {
         list.addView(TextView(this).apply {
             text = value
-            setTextColor(Color.rgb(176, 202, 255))
+            setTextColor(Look.title)
             textSize = size
             gravity = Gravity.CENTER
             setPadding(dp(side), dp(6), dp(side), dp(6))

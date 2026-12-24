@@ -26,15 +26,15 @@ import java.util.concurrent.Executors
 /** Two tasks at a time. A check names its row by key, never by its position. */
 class TaskTile : TileService() {
     private val worker = Executors.newSingleThreadExecutor()
-    private val accent = Color.rgb(118, 211, 255)
-    private val surface = Color.rgb(25, 30, 43)
 
     internal fun tileResources(): Resources = Resources.Builder()
-        .setVersion("2")
-        .addIdToImageMapping("place", ImageResource.Builder()
-            .setAndroidResourceByResId(AndroidImageResourceByResId.Builder()
-                .setResourceId(R.drawable.place_mark).build()).build())
+        .setVersion("3")
+        .addIdToImageMapping("place", image(R.drawable.place_mark))
+        .addIdToImageMapping("open", image(R.drawable.task_open))
         .build()
+
+    private fun image(id: Int) = ImageResource.Builder().setAndroidResourceByResId(
+        AndroidImageResourceByResId.Builder().setResourceId(id).build()).build()
 
     override fun onTileResourcesRequest(requestParams: ResourcesRequest): ListenableFuture<Resources> =
         CallbackToFutureAdapter.getFuture { result ->
@@ -53,7 +53,7 @@ class TaskTile : TileService() {
                         .also { missing = it == null }
                 }
                 result.set(Tile.Builder()
-                    .setResourcesVersion("2")
+                    .setResourcesVersion("3")
                     // Changes ask for an update themselves, but the system may drop
                     // that. Today and tomorrow move at midnight.
                     .setFreshnessIntervalMillis(minOf(untilMidnight(), if (missing) 60_000L else 900_000L))
@@ -149,18 +149,18 @@ class TaskTile : TileService() {
         }
         val inset = if (height < 42f) 15f else 26f
         val chevron = text(if (previous) "‹" else "›", if (height < 42f) 20f else 24f,
-            if (enabled) accent else Color.DKGRAY)
+            if (enabled) Look.main else Color.DKGRAY)
         return box.addContent(Box.Builder().setWidth(dp(inset)).addContent(chevron).build()).build()
     }
 
     private fun gap() = Spacer.Builder().setHeight(dp(4f)).build()
 
-    private fun text(label: String, size: Float, color: Int, lines: Int = 1): Text =
+    private fun text(label: String, size: Float, color: Int, lines: Int = 1, start: Boolean = false): Text =
         Text.Builder()
             .setText(label)
             .setMaxLines(lines)
             .setOverflow(TEXT_OVERFLOW_ELLIPSIZE)
-            .setMultilineAlignment(if (lines == 2) TEXT_ALIGN_START else TEXT_ALIGN_CENTER)
+            .setMultilineAlignment(if (start) TEXT_ALIGN_START else TEXT_ALIGN_CENTER)
             .setFontStyle(FontStyle.Builder().setSize(sp(size)).setColor(argb(color)).build())
             .build()
 
@@ -174,33 +174,29 @@ class TaskTile : TileService() {
                        action: Action, size: Float = 13f): Box =
         Box.Builder().setWidth(dp(width)).setHeight(dp(height))
             .setModifiers(tap(id, label, action))
-            .addContent(text(label, size, accent)).build()
+            .addContent(text(label, size, Look.main)).build()
 
     private fun row(item: Item, key: String, width: Float, offset: Int, link: LaunchAction): Row {
         val title = item.title.ifBlank { getString(R.string.noTitle) }
-        val spoken = listOf(getString(R.string.mark, title), item.details(this)).filter { it.isNotBlank() }.joinToString(", ")
-        val square = Box.Builder().setWidth(dp(18f)).setHeight(dp(18f))
-            .setModifiers(Modifiers.Builder()
-                .setBorder(Border.Builder().setWidth(dp(2f)).setColor(argb(accent)).build())
-                .setBackground(Background.Builder()
-                    .setColor(argb(surface)).setCorner(Corner.Builder().setRadius(dp(4f)).build()).build())
-                .build()).build()
+        val details = item.details(this)
+        val spoken = listOf(getString(R.string.mark, title), details).filter { it.isNotBlank() }.joinToString(", ")
+        val circle = Image.Builder().setResourceId("open").setWidth(dp(22f)).setHeight(dp(22f)).build()
         val check = Box.Builder().setWidth(dp(48f)).setHeight(dp(48f))
-            .setModifiers(tap("done/$key/$offset", spoken)).addContent(square).build()
+            .setModifiers(tap("done/$key/$offset", spoken)).addContent(circle).build()
         val label = Box.Builder().setWidth(dp(width - 60f)).setHeight(dp(48f))
             .setModifiers(tap("open/$key", title, link))
             .setHorizontalAlignment(HORIZONTAL_ALIGN_START)
-            .addContent(if (item.progress.isBlank()) text(title, 14f, Color.WHITE, 2)
+            .addContent(if (details.isBlank()) text(title, Look.TITLE_SP, Look.title, 2, start = true)
                 // Always visible: a second check looks different from the first.
                 else Column.Builder().setHorizontalAlignment(HORIZONTAL_ALIGN_START)
-                    .addContent(text(title, 14f, Color.WHITE))
-                    .addContent(text(item.progress, 12f, accent)).build())
+                    .addContent(text(title, Look.TITLE_SP, Look.title, start = true))
+                    .addContent(text(details, Look.CAPTION_SP, Look.caption, start = true)).build())
             .build()
-        val background = Background.Builder().setColor(argb(surface))
-            .setCorner(Corner.Builder().setRadius(dp(19f)).build()).build()
+        val background = Background.Builder().setColor(argb(Look.surface))
+            .setCorner(Corner.Builder().setRadius(dp(Look.CORNER_DP)).build()).build()
         return Row.Builder().setWidth(dp(width)).setHeight(dp(48f))
             .setModifiers(Modifiers.Builder().setBackground(background)
-                .setBorder(Border.Builder().setWidth(dp(1f)).setColor(argb(surface)).build()).build())
+                .setBorder(Border.Builder().setWidth(dp(1f)).setColor(argb(Look.surface)).build()).build())
             .addContent(check).addContent(label).build()
     }
 }
