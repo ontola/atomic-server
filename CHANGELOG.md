@@ -7,6 +7,8 @@ See [STATUS.md](server/STATUS.md) to learn more about which features will remain
 
 ## UNRELEASED
 
+- `atomic_lib` no longer depends on a package under the AGPL: the formulas of computed columns run on evalexpr 11.3.1 (MIT) instead of 13 (AGPL-3.0-only), which 0.41.0 up to and including 0.42.2 used. Formulas give the same results, except that whole numbers written in binary (`0b101`) or octal (`0o17`) are no longer read. `cargo deny check licenses` reports a dependency with such a licence.
+
 - atomicdata.dev no longer imports the syncables terms (`https://atomicdata.dev/syncables/v1/...`) from a copy built into the server at startup. A GitHub Action in ontola/atomic-plugins publishes them instead, add-only, so the server binary no longer carries them.
 
 - Repeating tasks can count from the last time they were done, also in the phone app's My tasks. See the [browser changelog](browser/CHANGELOG.md).
