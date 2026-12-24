@@ -10,6 +10,12 @@ See [STATUS.md](server/STATUS.md) to learn more about which features will remain
 - Search understands `"words in a row"`, `-word` to leave something out and `OR` between alternatives, on the server, in the browser and in Flutter apps. Quoted and left-out words match as they are spelled.
 - Rebuilding the search index (`--rebuild-indexes search`, or the rebuild after some upgrades) no longer forgets the text of documents. If documents are only found by their title, run that rebuild once.
 
+## [v0.42.2] - 2026-12-23
+
+- Hardened authentication on Iroh peer-to-peer links ([#3152](https://github.com/ontola/atomic-server/pull/3152)). The wire format does not change. Devices on v0.40 or older must update before they can sync directly with other devices again. We recommend updating everywhere.
+- Tighten which host a fetched resource may come from, and check who is asking before a plugin is loaded ([#3158](https://github.com/ontola/atomic-server/pull/3158)). We recommend updating.
+- The precompiled Flutter library is built again on release, and precompiled releases no longer become the latest release on GitHub ([#3145](https://github.com/ontola/atomic-server/pull/3145)).
+
 ## [v0.42.1] - 2026-12-23
 
 This release also contains everything under v0.42.0 below, which was never published. That includes the fix for invites to a folder of a drive you cannot read ([#2992](https://github.com/ontola/atomic-server/issues/2992)).
