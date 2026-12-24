@@ -526,6 +526,13 @@ async fn my_tasks_are_listed_and_marked_done_through_the_bridge() {
     assert_eq!(found["title"], "Bridge task");
     assert_eq!(found["status"], tasks::DOING);
 
+    assert_eq!(found["repeat"], false);
+    let snooze = |from: &str, to: &str| snooze_task(subject.clone(), from.into(), to.into());
+    assert!(snooze("", "2026-12-25").await.unwrap());
+    assert!(!snooze("", "2026-12-26").await.unwrap());
+    assert!(!skip_task(subject.clone(), "s".into(), 5_000).await.unwrap());
+    assert!(!undo_skip_task(subject.clone(), "s".into()).await.unwrap());
+
     set_task_done(subject.clone(), true).await.unwrap();
     let list: Vec<Json> = serde_json::from_str(&list_my_tasks().await.unwrap()).unwrap();
     assert!(list.iter().all(|t| t["subject"] != subject));

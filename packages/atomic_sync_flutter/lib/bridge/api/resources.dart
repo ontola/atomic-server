@@ -283,8 +283,9 @@ abstract class AtomicStore implements RustOpaqueInterface {
   /// My tasks: the open resources whose `task/v1/assignees` name this
   /// device's agent, in every drive on this device, by due date (none last)
   /// then oldest first, as the web app's My tasks lists them. JSON
-  /// `[{subject, title, class_name, class_url, status, due, created_at, open,
-  /// drive, drive_name, parent_name, emoji?, icon_file?, image_url?}]`.
+  /// `[{subject, title, class_name, class_url, status, due, repeat,
+  /// created_at, open, drive, drive_name, parent_name, emoji?, icon_file?,
+  /// image_url?}]`.
   /// Empty without an agent.
   Future<String> listMyTasks();
 
@@ -583,6 +584,16 @@ abstract class AtomicStore implements RustOpaqueInterface {
   /// the server session.
   Future<void> signOut();
 
+  /// Leaves out the period of a repeating task that `at` (ms) is in. `id`
+  /// names the tap, so it counts once. False when there was nothing to write.
+  Future<bool> skipTask(
+      {required String subject, required String id, required PlatformInt64 at});
+
+  /// Moves the due date (`YYYY-MM-DD`, "" for none) of an open task. False,
+  /// and nothing written, when it is no longer `from`.
+  Future<bool> snoozeTask(
+      {required String subject, required String from, required String to});
+
   /// Start the Iroh peer (once per process) and return this device's node
   /// id. The peer serves this handle's store when it is the first to start
   /// one; later handles on other stores get an `Other` error. Search for the
@@ -620,6 +631,9 @@ abstract class AtomicStore implements RustOpaqueInterface {
   /// (not another device's), as a signed commit like any edit. False when
   /// there is nothing to undo, also after the app restarted.
   Future<bool> undo({required String subject});
+
+  /// Takes back the skip `id`. False when there is none.
+  Future<bool> undoSkipTask({required String subject, required String id});
 
   /// Keep `bytes` as a blob (named by its BLAKE3 hash) and create a `File`
   /// for them under `parent`, as the web app does: the data browser shows
