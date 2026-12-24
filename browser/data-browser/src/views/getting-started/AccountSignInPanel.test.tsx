@@ -20,9 +20,11 @@ const state = vi.hoisted(() => ({
     microsoft: false,
     assisted_recovery: false,
   },
-  openExternal: vi.fn(async () => undefined),
+  openExternal: vi.fn(async (_url: string) => undefined),
   inTauri: false,
   requested: [] as (string | undefined)[],
+  awaitLink: vi.fn((): Promise<string> => new Promise(() => undefined)),
+  signInWithAgent: vi.fn(async () => true),
   redeem: vi.fn(async (..._args: unknown[]) => true),
   account: null as null | { email: string; fresh_sign_in?: boolean },
   sendLink: vi.fn(async (..._args: unknown[]): Promise<string | null> => null),
@@ -41,12 +43,15 @@ vi.mock('../../helpers/managed/accountProviders', async original => ({
   sendAccountEmailLink: state.sendLink,
   getAccountProviders: async () => state.providers,
 }));
+vi.mock('../../helpers/managed/agentSession', () => ({
+  signInAccountWithAgent: state.signInWithAgent,
+}));
 vi.mock('../../helpers/managed/deviceLink', async original => ({
   parseAccountReturn: (
     await original<typeof import('../../helpers/managed/deviceLink')>()
   ).parseAccountReturn,
   approvalUrl: (portal: string, code: string) => `${portal}/link?code=${code}`,
-  awaitDeviceLink: () => new Promise(() => undefined),
+  awaitDeviceLink: state.awaitLink,
   newReturnVerifier: () => ({ verifier: 'V', challenge: 'C' }),
   redeemDeviceLink: state.redeem,
   requestDeviceLink: async (_p: string, _n?: string, challenge?: string) => {
@@ -74,6 +79,10 @@ afterEach(() => {
   vi.unstubAllGlobals();
   vi.useRealTimers();
   state.account = null;
+  state.inTauri = false;
+  state.requested = [];
+  state.awaitLink.mockClear();
+  state.signInWithAgent.mockClear();
   state.sendLink.mockReset().mockResolvedValue(null);
   state.openExternal.mockClear();
 });
@@ -101,37 +110,186 @@ it('offers each provider the account service has, and only those', async () => {
   expect(screen.queryByRole('link', { name: 'GitHub' })).toBeNull();
 });
 
-it('opens a provider in the system browser from an app window', async () => {
+const SIGN_IN = 'Sign in with portal.example';
+
+const press = (name: string) =>
+  act(async () => {
+    screen.getByRole('button', { name }).click();
+  });
+
+const EMAIL_LINK = 'Email me a link';
+
+it('offers the email link and one button, not the separate options', async () => {
   state.providers = { ...state.providers, github: true };
   await show(
     <AccountSignInViaBrowser portalUrl={PORTAL} onSignedIn={vi.fn()} />,
   );
 
-  await act(async () => {
-    screen.getByRole('button', { name: 'GitHub' }).click();
-  });
+  expect(screen.getAllByRole('button').map(b => b.textContent)).toEqual([
+    EMAIL_LINK,
+    SIGN_IN,
+  ]);
+  expect(screen.queryByRole('link')).toBeNull();
+  expect(state.requested).toEqual([]);
+});
 
-  expect(state.openExternal).toHaveBeenCalledWith(
-    `${PORTAL}/link?code=ABCD-EFGH&via=github`,
+it('opens the system browser without an option from the button', async () => {
+  await show(
+    <AccountSignInViaBrowser
+      portalUrl={PORTAL}
+      onSignedIn={vi.fn()}
+      initialEmail='me@example.com'
+    />,
+  );
+
+  await press(SIGN_IN);
+
+  // No `return=app`: a browser app cannot be sent back to. No address either.
+  expect(state.requested).toEqual([undefined]);
+  expect(state.openExternal).toHaveBeenCalledExactlyOnceWith(
+    `${PORTAL}/link?code=ABCD-EFGH`,
+  );
+  expect(screen.getByTestId('link-user-code').textContent).toContain(
+    'ABCD-EFGH',
   );
 });
 
-it('in the desktop app, signing in in the browser is enough', async () => {
-  state.inTauri = true;
-  state.requested = [];
+it('takes the typed address along to the browser for an email link', async () => {
+  await show(
+    <AccountSignInViaBrowser
+      portalUrl={PORTAL}
+      onSignedIn={vi.fn()}
+      initialEmail='old@example.com'
+    />,
+  );
+
+  const field = screen.getByLabelText<HTMLInputElement>('Email');
+  expect(field.value).toBe('old@example.com');
+  fireEvent.change(field, { target: { value: 'new@example.com' } });
+  await press(EMAIL_LINK);
+
+  expect(state.openExternal).toHaveBeenCalledExactlyOnceWith(
+    `${PORTAL}/link?code=ABCD-EFGH&via=email&email=new%40example.com`,
+  );
+  expect(screen.getByTestId('link-user-code').textContent).toContain(
+    'ABCD-EFGH',
+  );
+});
+
+it('names the product on its own account service', async () => {
+  await show(
+    <AccountSignInViaBrowser
+      portalUrl='https://atomic.place/'
+      onSignedIn={vi.fn()}
+    />,
+  );
+
+  expect(
+    screen.getByRole('button', { name: 'Sign in with atomic.place' }),
+  ).toBeTruthy();
+});
+
+it('keeps the same request when either way in is pressed again', async () => {
+  await show(
+    <AccountSignInViaBrowser
+      portalUrl={PORTAL}
+      onSignedIn={vi.fn()}
+      initialEmail='me@example.com'
+    />,
+  );
+
+  await press(SIGN_IN);
+  await press(EMAIL_LINK);
+  await press(SIGN_IN);
+
+  expect(state.requested).toHaveLength(1);
+  expect(state.awaitLink).toHaveBeenCalledOnce();
+  expect(state.openExternal.mock.calls).toEqual([
+    [`${PORTAL}/link?code=ABCD-EFGH`],
+    [`${PORTAL}/link?code=ABCD-EFGH&via=email&email=me%40example.com`],
+    [`${PORTAL}/link?code=ABCD-EFGH`],
+  ]);
+});
+
+it.each([
+  ['expired', () => Promise.resolve('expired')],
+  ['failed', () => Promise.reject(new Error('Lost contact'))],
+])('can start again after a request that %s', async (_name, outcome) => {
   const onSignedIn = vi.fn();
+  state.awaitLink.mockImplementationOnce(outcome);
   await show(
     <AccountSignInViaBrowser portalUrl={PORTAL} onSignedIn={onSignedIn} />,
   );
 
-  await act(async () => {
-    screen.getByRole('button', { name: 'Google' }).click();
-  });
+  await press(SIGN_IN);
+  expect(screen.getByRole('alert').textContent).toContain('expired');
+  expect(screen.queryByTestId('link-user-code')).toBeNull();
+  expect(onSignedIn).not.toHaveBeenCalled();
+
+  state.awaitLink.mockResolvedValueOnce('linked');
+  await press(SIGN_IN);
+  expect(state.requested).toHaveLength(2);
+  expect(onSignedIn).toHaveBeenCalledOnce();
+});
+
+it('signs in with a secret without opening the browser', async () => {
+  const keys = await Agent.generateKeyPair();
+  const secret = Agent.buildSecret(
+    keys.privateKey,
+    `did:ad:agent:${keys.publicKey}`,
+  );
+  const onSignedIn = vi.fn();
+  await show(
+    <AccountSignInViaBrowser
+      portalUrl={PORTAL}
+      onSignedIn={onSignedIn}
+      offerSecret
+    />,
+  );
+
+  await press('Sign in with secret');
+  const field = screen.getByLabelText('Your Atomic secret');
+
+  const submit = async (value: string) => {
+    fireEvent.change(field, { target: { value } });
+
+    await press('Sign in');
+  };
+
+  await submit('nonsense');
+  expect(screen.getByRole('alert').textContent).toContain(
+    'not an Atomic secret',
+  );
+  expect(onSignedIn).not.toHaveBeenCalled();
+
+  await submit(secret);
+  expect(state.signInWithAgent).toHaveBeenCalledOnce();
+  expect(onSignedIn).toHaveBeenCalledOnce();
+  expect(state.requested).toEqual([]);
+  expect(state.openExternal).not.toHaveBeenCalled();
+});
+
+it('in the desktop app, signing in in the browser is enough', async () => {
+  state.inTauri = true;
+  const onSignedIn = vi.fn();
+  await show(
+    <AccountSignInViaBrowser
+      portalUrl={PORTAL}
+      onSignedIn={onSignedIn}
+      initialEmail='me@example.com'
+    />,
+  );
+
+  await press(SIGN_IN);
+  await press(EMAIL_LINK);
 
   expect(state.requested).toEqual(['C']);
-  expect(state.openExternal).toHaveBeenLastCalledWith(
-    `${PORTAL}/link?code=ABCD-EFGH&via=google&return=app`,
-  );
+  expect(state.openExternal.mock.calls).toEqual([
+    [`${PORTAL}/link?code=ABCD-EFGH&return=app`],
+    [
+      `${PORTAL}/link?code=ABCD-EFGH&via=email&return=app&email=me%40example.com`,
+    ],
+  ]);
 
   // Another request's handoff is not this one's.
   await act(async () => {
@@ -152,7 +310,6 @@ it('in the desktop app, signing in in the browser is enough', async () => {
   });
   expect(state.redeem).toHaveBeenCalledWith(PORTAL, 'DC', 'H1', 'V');
   expect(onSignedIn).toHaveBeenCalledOnce();
-  state.inTauri = false;
 });
 
 it('offers the passkey only where this device has something to sign in with', async () => {

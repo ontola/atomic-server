@@ -4,6 +4,8 @@ This changelog covers all five packages, as they are (for now) updated as a whol
 
 ## UNRELEASED
 
+- In the desktop and Android apps and on a self-hosted server, signing in to your account is an email field, or one button, **Sign in with atomic.place**, instead of a button for each option that all opened the browser. You choose a passkey, Google or another way there. Both also work for a new account. **Sign in with secret** stays inside the app.
+
 - Cloud Vault says when the last backup attempt failed and still shows when the last backup was made. A slow first backup no longer holds up signup. (#2558)
 - File contents that are missing on this device can be recovered from Cloud Vault, without changing anything else in the drive. (#2579)
 - Cloud Vault backups made in the browser include the plugins installed in the drive, and restoring a snapshot brings them back. (#3017)

@@ -18644,3 +18644,8 @@ msgstr[0] "Isi # berkas tidak ada di perangkat ini."
 #: ../data-browser/src/components/Vault/VaultPanel.tsx
 msgid "Recover from Cloud Vault"
 msgstr "Ambil dari Cloud Vault"
+
+#. 0: providerName(portalUrl)
+#: ../data-browser/src/views/getting-started/AccountSignInPanel.tsx
+msgid "Sign in with {0}"
+msgstr "Masuk dengan {0}"
