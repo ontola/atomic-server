@@ -6,6 +6,7 @@ import 'files.dart';
 import 'lists.dart';
 import 'exceptions.dart';
 import 'resource.dart';
+import 'server_search.dart';
 import 'urls.dart';
 import 'value.dart';
 
@@ -45,6 +46,11 @@ class Store {
   /// has them (the bridge and [InMemoryBackend] do).
   ListsBackend? get lists =>
       backend is ListsBackend ? backend as ListsBackend : null;
+
+  /// Search on the server, when the backend can (the bridge and
+  /// [InMemoryBackend] do).
+  ServerSearchBackend? get serverSearch =>
+      backend is ServerSearchBackend ? backend as ServerSearchBackend : null;
 
   final _driveChanges = StreamController<String?>.broadcast();
   String? _drive;

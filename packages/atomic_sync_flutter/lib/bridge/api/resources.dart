@@ -9,7 +9,7 @@ import 'error.dart';
 import 'node.dart';
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 
-// These functions are ignored because they are not marked as `pub`: `atomic_to_sub_resource`, `atomic_to_value`, `build`, `edit`, `forget_agent`, `global`, `list_to_propvals`, `new_default`, `node`, `parse`, `pin_drive`, `propvals_to_list`, `pusher`, `scalar`, `sub_resource_to_value`, `switch_agent`, `value_to_atomic`
+// These functions are ignored because they are not marked as `pub`: `atomic_to_sub_resource`, `atomic_to_value`, `build`, `edit`, `forget_agent`, `from_row`, `global`, `list_to_propvals`, `new_default`, `node`, `parse`, `pin_drive`, `propvals_to_list`, `pusher`, `scalar`, `sub_resource_to_value`, `switch_agent`, `value_to_atomic`
 // These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`
 
 /// [`AtomicStore::get_resource_data`] on the default store.
@@ -469,6 +469,15 @@ abstract class AtomicStore implements RustOpaqueInterface {
   /// (a class URL) only resources of that class are returned; the class is
   /// filtered in the index, before `limit`.
   Future<List<SearchHit>> searchResources(
+      {required String query, String? drive, required int limit, String? isA});
+
+  /// [`AtomicStore::search_resources`] on the server this handle's session is
+  /// open on, for what this device does not hold (yet). The server ranks and
+  /// returns only what this agent may read; `score` is 0. Hits outside the
+  /// drives this session follows are fetched into the local store, so each
+  /// hit can be read with [`AtomicStore::get_resource_data`]. Fails with
+  /// `Network` without an open session.
+  Future<List<SearchHit>> searchServer(
       {required String query, String? drive, required int limit, String? isA});
 
   /// Post `text` in a meeting or chat room as this device's agent, as the web

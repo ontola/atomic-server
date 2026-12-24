@@ -90,6 +90,11 @@ class ChatScreen extends StatefulWidget {
   /// Gets photos and files to attach; [defaultAttachmentPicker] when null.
   final AttachmentPicker? attachmentPicker;
 
+  /// Files pushed into the composer from outside the attach sheet (for example
+  /// desktop Cmd+V clipboard images or drag-and-drop). Each batch goes through
+  /// the same validation and shrinking as the attach button.
+  final Stream<List<PickedFile>>? incomingFiles;
+
   /// The tools the model may call; the assistant's own ([assistantTools],
   /// the shell) when null. Only an AI that reports tool calls gets
   /// them.
@@ -133,6 +138,7 @@ class ChatScreen extends StatefulWidget {
     this.tools,
     this.toolBridge,
     this.attachmentPicker,
+    this.incomingFiles,
   });
 
   @override
@@ -290,6 +296,10 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
   /// Photos and files to go with the next message.
   final List<FilePart> _files = [];
 
+  /// Files delivered through [ChatScreen.incomingFiles] before [_ai] was ready.
+  final List<PickedFile> _earlyFiles = [];
+  StreamSubscription<List<PickedFile>>? _incomingFilesSub;
+
   /// What the picker offers, once read.
   List<DriveInfo>? _drives;
   List<(String drive, RecentResource)>? _recent;
@@ -368,6 +378,7 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
     _input.addListener(_inputChanged);
     _outputInst = widget.speechOutput;
     _chat = widget.subject;
+    _subscribeIncomingFiles();
     _readMessages();
     final prompt = widget.initialPrompt?.trim() ?? '';
     final attached = widget.initialContext;
@@ -431,7 +442,31 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
   }
 
   @override
+  void didUpdateWidget(covariant ChatScreen oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.incomingFiles != widget.incomingFiles) {
+      _incomingFilesSub?.cancel();
+      _incomingFilesSub = null;
+      _subscribeIncomingFiles();
+    }
+  }
+
+  void _subscribeIncomingFiles() {
+    final stream = widget.incomingFiles;
+    if (stream == null) return;
+    _incomingFilesSub = stream.listen((files) {
+      if (!mounted || files.isEmpty) return;
+      if (_ai == null && !_aiLooked) {
+        _earlyFiles.addAll(files);
+        return;
+      }
+      unawaited(_addPickedFiles(files));
+    });
+  }
+
+  @override
   void dispose() {
+    _incomingFilesSub?.cancel();
     // An answer on its way is NOT cancelled by leaving the screen: it runs to
     // its end, is saved, and a screen opened meanwhile shows it live (see
     // [_LiveRun]). Cancelling here lost the whole answer.
@@ -1150,6 +1185,11 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
           _aiLooked = true;
         });
         if (ai != null) _signedUp();
+        if (ai != null && _earlyFiles.isNotEmpty) {
+          final queued = List<PickedFile>.of(_earlyFiles);
+          _earlyFiles.clear();
+          unawaited(_addPickedFiles(queued));
+        }
         // Warm at open: boot the hidden page and read its tools and prompt
         // now, so the first answer does not wait for them.
         if (ai != null && ai.supportsTools) {
@@ -2175,6 +2215,12 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
       if (mounted) setState(() => _error = "Couldn't attach: $e");
       return;
     }
+    await _addPickedFiles(files);
+  }
+
+  Future<void> _addPickedFiles(List<PickedFile> files) async {
+    final ai = _ai;
+    if (ai == null || files.isEmpty) return;
     String? problem;
     final parts = <FilePart>[];
     for (final f in files) {

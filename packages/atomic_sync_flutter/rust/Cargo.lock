@@ -311,6 +311,7 @@ dependencies = [
  "loro",
  "miniz_oxide",
  "pkarr",
+ "quick_cache",
  "rand 0.8.8",
  "redb",
  "regex",

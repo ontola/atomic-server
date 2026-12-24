@@ -16314,3 +16314,7 @@ msgstr "Comprueba que el secreto que guardaste abre esta cuenta. Búscalo donde 
 #: ../data-browser/src/components/RecoveryCheck.tsx
 msgid "Check recovery"
 msgstr "Comprobar la recuperación"
+
+#: ../data-browser/src/views/getting-started/GettingStartedFlow.tsx
+msgid "Could not prepare your personal drive."
+msgstr "No se ha podido preparar tu unidad personal."

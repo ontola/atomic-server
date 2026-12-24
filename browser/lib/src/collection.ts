@@ -310,6 +310,9 @@ export class Collection {
   public readonly __internalObject = this;
   private store: Store;
   private pages = new Map<number, Resource<Collections.Collection>>();
+  /** Numbers the server reads in the order they start, and holds which one
+   *  filled each page. Shared with clones, like `pages`. */
+  private serverReads = { started: 0, filled: new Map<number, number>() };
   /** Where the time of each page load in flight went, for the client's
    *  timing telemetry (`collection.load` and its parts). */
   private loadTimings = new Map<number, LoadParts>();
@@ -906,6 +909,7 @@ export class Collection {
     collection._totalMembers = this._totalMembers;
     collection._waitForReady = this._waitForReady;
     collection.pages = this.pages;
+    collection.serverReads = this.serverReads;
     // Share the index too — both clones look at the same `pages` Map,
     // so they should observe the same membership.
     collection._memberIndex = this._memberIndex;
@@ -1116,25 +1120,48 @@ export class Collection {
       return;
     }
 
-    // On desktop the drive's node can answer a signed HTTP query while
-    // the new socket is still authenticating. Nested pages also need HTTP
-    // once connected: a socket GET carries only the query's own snapshot,
-    // without the referenced children. Keep the socket fallback on failure.
+    // On a first visit the local database is new: it has nothing to answer
+    // with, so do not wait for it to open. A returning visitor keeps the
+    // local-first path below.
+    const serverFirst = this.serverAnswersFirst();
+
+    // On desktop, and on a first visit, the drive's node can answer a signed
+    // HTTP query while the new socket is still authenticating. Nested pages
+    // also need HTTP once connected: a socket GET carries only the query's own
+    // snapshot, without the referenced children. Keep the socket fallback on
+    // failure.
     if (
-      this.store.requireOnlineWrites &&
-      (!this.store.serverConnected || this.params.include_nested) &&
-      !this.store.getClientDb() &&
+      (serverFirst ||
+        (this.store.requireOnlineWrites &&
+          (!this.store.serverConnected || this.params.include_nested) &&
+          !this.store.getClientDb())) &&
       this.params.property === core.properties.parent &&
       this.params.drive &&
       canonicalizeScheme(this.params.drive) ===
         canonicalizeScheme(this.params.value)
     ) {
       try {
-        await this.fetchPageFromServer(page, { noWebSocket: true });
+        await this.store.withinServerFirstDeadline(
+          this.buildSubject(page),
+          this.fetchPageFromServer(page, { noWebSocket: true }),
+        );
 
         return;
       } catch {
         // The socket may still come up.
+      } finally {
+        this.store.settleRootList();
+      }
+    } else if (serverFirst) {
+      try {
+        await this.store.withinServerFirstDeadline(
+          this.buildSubject(page),
+          this.fetchPageFromServer(page),
+        );
+
+        return;
+      } catch {
+        // Fall through to the local database.
       }
     }
 
@@ -1169,7 +1196,14 @@ export class Collection {
     // user's WS log as 30+ duplicate frames after refresh. Reversed
     // here. The cold-load case pays at most one extra OPFS wait
     // before the server fetch fires.
-    if ((await this.fetchPageFromLocalDb(page)) === 'ok') {
+    const answered = (await this.fetchPageFromLocalDb(page)) === 'ok';
+
+    // It turned out to be new while this query waited for it.
+    if (!answered && !serverFirst && this.serverAnswersFirst()) {
+      return this.fetchPageUntimed(page);
+    }
+
+    if (answered) {
       // Only a drive synced into this client has its whole membership here.
       // Anything else holds what this client happened to fetch or create: a
       // guest in a chatroom shared from someone else's drive had their own
@@ -1216,12 +1250,35 @@ export class Collection {
       await this.store.waitForServerConnected(3000);
     }
 
-    if (this.store.serverConnected) {
+    // Without a socket, a first visit waits for the request that still runs.
+    // Ending here would show an empty list, and its answer would not be drawn.
+    if (this.store.serverConnected || serverFirst) {
       await this.fetchPageFromServer(page).catch(error => {
         if (this.throwOnError) throw error;
       });
       this.retryAfterDriveSync();
     }
+  }
+
+  /** {@link Store.serverAnswersFirst} for this query. Not when the server in
+   *  use does not have the drive, nor while a write to the drive waits to be
+   *  sent: its list would lack it. */
+  private serverAnswersFirst(): boolean {
+    const drive = this.queryDrive;
+
+    return (
+      !this.localOnly &&
+      this.store.serverAnswersFirst(this.params.value!, drive) &&
+      !this.store.outbox
+        .pending()
+        .some(
+          ({ subject }) =>
+            !drive ||
+            !this.store.resources.has(subject) ||
+            canonicalizeScheme(this.store.driveOfSubject(subject)) ===
+              canonicalizeScheme(drive),
+        )
+    );
   }
 
   /**
@@ -1402,13 +1459,22 @@ export class Collection {
     }
 
     // On cold start the worker may still be attaching after agent-key initialization.
-    if (!(await this.store.waitForClientDb())) return 'no-db';
+    if (
+      !(await this.store.unlessServerFirst(this.store.waitForClientDb(), () =>
+        this.serverAnswersFirst(),
+      ))
+    )
+      return 'no-db';
 
     const clientDb = this.store.getClientDb();
     if (!clientDb) return 'no-db';
 
     if (!clientDb.isReady) {
-      await this.waitForLocalIndex(clientDb.waitForReady());
+      await this.store.unlessServerFirst(
+        this.waitForLocalIndex(clientDb.waitForReady()),
+        () => this.serverAnswersFirst(),
+      );
+      // Not ready in time, or new: `fetchPage` asks the server.
       if (!clientDb.isReady) return 'no-db';
     }
 
@@ -1868,6 +1934,8 @@ export class Collection {
         Collection.legacyQueryServers.get(this.store)?.has(this.server))
     )
       return this.fetchLegacyPage(page);
+    const { serverReads } = this;
+    const read = ++serverReads.started;
     const subject = this.buildSubject(page);
     const resource =
       await this.store.fetchResourceFromServer<Collections.Collection>(
@@ -1928,6 +1996,10 @@ export class Collection {
     if (!isNumber(answeredTotal)) {
       throw new Error('Invalid collection: total-members is not a number');
     }
+
+    // A read past its deadline goes on, and can answer after its replacement.
+    if ((serverReads.filled.get(page) ?? 0) > read) return;
+    serverReads.filled.set(page, read);
 
     // The answer is the store's copy of the query resource, shared by every
     // collection that asks the same question. Members added live are written

@@ -19,6 +19,17 @@ See [STATUS.md](server/STATUS.md) to learn more about which features will remain
 - Sync keeps all edits when a batch contains several updates to the same resource, including an edit that arrives before its base. Subscribing to a resource and its drive delivers each change once.
 - Bulk sync defers full-text indexing until the search worker runs. An interrupted index rebuild resumes on the next open.
 - The desktop filesystem reads the latest file after a successful flush and preserves edits made during the write.
+- Links to a resource (`/app/show?subject=…`) now get a title, description and image in link previews when anyone may read the resource, and the page brings the resource along, so it shows without another request. A private resource looks the same as one that does not exist, and nothing is fetched from other servers. A resource of more than 256 KB is left out of the page.
+- `GET /query` with `include_nested=true` can answer with the members too: ask with `Accept: application/ad+json;nested=array` and the answer is an array, the members and then the query itself. The members were looked up but dropped. With a plain `Accept: application/ad+json` the answer is one object, as before.
+- The first visit to a drive in a browser with nothing stored is faster: see the [browser changelog](browser/CHANGELOG.md).
+
+- Search understands `"words in a row"`, `-word` to leave something out and `OR` between alternatives, on the server, in the browser and in Flutter apps. Quoted and left-out words match as they are spelled.
+- Rebuilding the search index (`--rebuild-indexes search`, or the rebuild after some upgrades) no longer forgets the text of documents. If documents are only found by their title, run that rebuild once.
+
+- Reading recently written or frequently queried resources reuses verified Loro snapshots. Each database caches up to 8 MiB of snapshot data.
+
+- Flutter apps can search on the connected server through `atomic_sync` (`store.serverSearch`), for resources the device does not hold. The hits can be opened on the device afterwards.
+
 - The browser also asks before you leave while a pasted text or new row is still being saved, and while an edit is being signed. Those edits could be lost without a question. (#2013)
 - Starting a timer with "One at a time" is faster in a table with many rows. (#2090)
 - The "Verify your secret" step after signup now says so when you paste another account's secret or something that is not a secret, and lets you try again. It used to do nothing. (#2562)

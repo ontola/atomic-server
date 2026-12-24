@@ -16317,3 +16317,7 @@ msgstr "Prüfe, ob das Geheimnis, das du gespeichert hast, dieses Konto öffnet.
 #: ../data-browser/src/components/RecoveryCheck.tsx
 msgid "Check recovery"
 msgstr "Wiederherstellung prüfen"
+
+#: ../data-browser/src/views/getting-started/GettingStartedFlow.tsx
+msgid "Could not prepare your personal drive."
+msgstr "Dein persönliches Laufwerk konnte nicht vorbereitet werden."

@@ -4,6 +4,7 @@
 //! body into the existing store trees so OPFS / redb / sled all get the same
 //! engine. Queries AND tokens together, rank with BM25, and match a 1-edit
 //! prefix-fuzzy bar (`avacado` finds `avocado`, `avo` typeahead works).
+//! `"in a row"`, `-without` and `OR` are read by [`syntax`].
 //! Property filters reuse the PropValSub index (exact `property:"value"`, AND).
 //! Empty `q` + filters lists matching subjects (file picker, class selector).
 //!
@@ -26,6 +27,7 @@ use crate::{
 
 mod fuzzy;
 mod keys;
+mod syntax;
 mod tokenize;
 
 pub use fuzzy::{min_prefix_levenshtein, one_edits};
@@ -50,6 +52,10 @@ const BM25_B: f32 = 0.75;
 /// still length-normalizes. Good enough that we don't need a `SearchMeta` tree.
 const AVGDL: f32 = 32.0;
 const DEFAULT_LIMIT: u32 = 30;
+/// Stored texts one query reads to check words in a row. A read decodes the
+/// whole document, about 0.8 ms at 1650 words, so this many take a quarter of
+/// a second (`bench_words_in_a_row_in_document_bodies`).
+const MAX_PHRASE_READS: usize = 300;
 const MAX_PARENT_WALK: usize = crate::hierarchy::MAX_PARENT_DEPTH;
 /// Generate the full 1-edit neighborhood (and prefix-scan it) up to this
 /// token length. Longer tokens use trigrams + verify.
@@ -302,7 +308,8 @@ pub fn build_search_index(store: &Db) -> AtomicResult<()> {
         store.kv.clear_tree(tree)?;
     }
     let mut transaction = Transaction::new();
-    for (i, resource) in store.all_resources(true).enumerate() {
+    for (i, mut resource) in store.all_resources(true).enumerate() {
+        attach_body(store, &mut resource);
         index_resource(store, &resource, &mut transaction)?;
         let count = i + 1;
         if transaction.len() >= 2000 || count % 100 == 0 {
@@ -453,7 +460,7 @@ pub fn query_timed(
     opts: &SearchOpts,
 ) -> AtomicResult<(Vec<SearchHit>, QueryTimings)> {
     let mut timings = QueryTimings::default();
-    let tokens: Vec<String> = tokenize(query_str);
+    let syntax::ParsedQuery { any_of, none } = syntax::parse(query_str);
     let filter_pairs = opts_filter_pairs(opts);
     let filter_set = if filter_pairs.is_empty() {
         None
@@ -470,12 +477,29 @@ pub fn query_timed(
         .map(|p| Subject::from(p).pure_id())
         .collect();
 
-    if tokens.is_empty() {
-        let Some(allowed) = filter_set else {
+    let mut excluded: HashSet<DocId> = HashSet::new();
+    let mut phrases = PhraseCheck {
+        store,
+        excluded: Vec::new(),
+        reads_left: MAX_PHRASE_READS,
+    };
+    for words in none {
+        let docs = docs_with_words(store, &words)?;
+        if words.len() == 1 {
+            excluded.extend(docs);
+        } else {
+            phrases.excluded.push((words, docs));
+        }
+    }
+
+    if any_of.is_empty() {
+        let Some(mut allowed) = filter_set else {
             return Ok((Vec::new(), timings));
         };
+        allowed.retain(|subject| !excluded.contains(&doc_id(subject)));
+        let trashed = opts.include_trashed;
         return Ok((
-            filter_only_hits(store, allowed, &parents, limit, opts.include_trashed)?,
+            filter_only_hits(store, allowed, &parents, limit, trashed, phrases)?,
             timings,
         ));
     }
@@ -490,56 +514,60 @@ pub fn query_timed(
         .map(|allowed| allowed.iter().map(|s| doc_id(s)).collect());
     let mut candidates = Candidates::new(store, parents, allowed_ids, opts.include_trashed);
 
-    // Per query token: document -> best score for that token. Only documents
-    // that pass the scope filter are scored (and have their length read); a
-    // term's document frequency still counts every posting, so the scores of
-    // surviving documents are exactly what an unscoped run would give them.
     let started = web_time::Instant::now();
-    let mut per_token: Vec<HashMap<DocId, f32>> = Vec::with_capacity(tokens.len());
-    // One or two letters typed: only titles. A prefix that short matches a
-    // large part of every body's vocabulary, whose postings cost 7-10 ms per
-    // keystroke on a store of 1000 AI chats, and title hits outrank body hits
-    // anyway; the next letter searches everything.
-    let fields: &[Field] = if tokens.len() == 1 && tokens[0].chars().count() < MIN_FUZZY_LEN {
-        &[Field::Title]
-    } else {
-        &Field::ALL
-    };
-    for token in &tokens {
-        per_token.push(score_token(store, token, n_docs, fields, &mut candidates)?);
-    }
-
-    // AND: a doc must score on every query token.
-    let ranking = web_time::Instant::now();
-    let mut ids: Vec<DocId> = per_token[0].keys().copied().collect();
-    for map in per_token.iter().skip(1) {
-        ids.retain(|id| map.contains_key(id));
-    }
-
-    let mut hits: Vec<SearchHit> = Vec::with_capacity(ids.len());
-    for id in ids {
-        let Some(subject) = candidates.subject(id) else {
-            continue;
-        };
-        let mut score = 0.0;
-        for map in &per_token {
-            score += map.get(&id).copied().unwrap_or(0.0);
+    let mut ranking = std::time::Duration::ZERO;
+    // (score, alternative, document)
+    let mut scored: Vec<(f32, usize, DocId)> = Vec::new();
+    for (alternative, words) in any_of.iter().enumerate() {
+        let per_token = score_words(store, words, n_docs, &mut candidates)?;
+        let combining = web_time::Instant::now();
+        // AND: a doc must score on every query token.
+        'docs: for id in per_token[0].keys() {
+            if excluded.contains(id) {
+                continue;
+            }
+            let mut score = 0.0;
+            for map in &per_token {
+                let Some(add) = map.get(id) else {
+                    continue 'docs;
+                };
+                score += add;
+            }
+            scored.push((score, alternative, *id));
         }
+        ranking += combining.elapsed();
+    }
+
+    let sorting = web_time::Instant::now();
+    let mut scored: Vec<(f32, &str, usize, DocId)> = scored
+        .into_iter()
+        .filter_map(|(score, alternative, id)| {
+            Some((score, candidates.subject(id)?, alternative, id))
+        })
+        .collect();
+    scored.sort_by(|a, b| {
+        b.0.partial_cmp(&a.0)
+            .unwrap_or(std::cmp::Ordering::Equal)
+            .then_with(|| a.1.cmp(b.1))
+    });
+    let mut taken: HashSet<DocId> = HashSet::new();
+    let mut hits: Vec<SearchHit> = Vec::new();
+    for (score, subject, alternative, id) in scored {
+        if hits.len() >= limit {
+            break;
+        }
+        if taken.contains(&id) || !phrases.allow(id, subject, &any_of[alternative].exact) {
+            continue;
+        }
+        taken.insert(id);
         hits.push(SearchHit {
             subject: Subject::from(subject.to_string()),
             score,
         });
     }
+    ranking += sorting.elapsed();
 
-    hits.sort_by(|a, b| {
-        b.score
-            .partial_cmp(&a.score)
-            .unwrap_or(std::cmp::Ordering::Equal)
-            .then_with(|| a.subject.as_str().cmp(b.subject.as_str()))
-    });
-    hits.truncate(limit);
-
-    timings.rank = ranking.elapsed();
+    timings.rank = ranking;
     timings.scope = candidates.spent;
     timings.score = started
         .elapsed()
@@ -547,6 +575,122 @@ pub fn query_timed(
     timings.candidates = candidates.seen.len();
     timings.in_scope = candidates.seen.values().filter(|c| c.is_some()).count();
     Ok((hits, timings))
+}
+
+/// Per word: document -> best score for that word. Only documents that pass the
+/// scope filter are scored (and have their length read); a term's document
+/// frequency still counts every posting, so the scores of surviving documents
+/// are exactly what an unscoped run would give them.
+fn score_words(
+    store: &Db,
+    words: &syntax::Words,
+    n_docs: f32,
+    candidates: &mut Candidates,
+) -> AtomicResult<Vec<HashMap<DocId, f32>>> {
+    // One or two letters typed: only titles. A prefix that short matches a
+    // large part of every body's vocabulary, whose postings cost 7-10 ms per
+    // keystroke on a store of 1000 AI chats, and title hits outrank body hits
+    // anyway; the next letter searches everything.
+    let tokens = &words.tokens;
+    let short = tokens.len() == 1 && tokens[0].chars().count() < MIN_FUZZY_LEN;
+    let fields: &[Field] = if short && words.exact.is_empty() {
+        &[Field::Title]
+    } else {
+        &Field::ALL
+    };
+    let mut per_token = Vec::with_capacity(tokens.len());
+    for token in tokens {
+        per_token.push(score_token(store, token, n_docs, fields, candidates)?);
+    }
+    // Quoted words count only as they are spelled.
+    for phrase in &words.exact {
+        let spelled = docs_with_words(store, phrase)?;
+        per_token[0].retain(|id, _| spelled.contains(id));
+    }
+    Ok(per_token)
+}
+
+/// The documents with exactly these `words`, all in the same field.
+fn docs_with_words(store: &Db, words: &[String]) -> AtomicResult<HashSet<DocId>> {
+    let mut found = HashSet::new();
+    for field in Field::ALL {
+        let mut in_field: Option<HashSet<DocId>> = None;
+        for word in words {
+            let mut ids = HashSet::new();
+            for pair in store
+                .kv
+                .scan_prefix(Tree::SearchPostings, &posting_prefix(field, word))
+            {
+                let (key, _) = pair?;
+                ids.extend(posting_from_key(&key, field).map(|(_, id)| id));
+            }
+            if let Some(so_far) = &in_field {
+                ids.retain(|id| so_far.contains(id));
+            }
+            in_field = Some(ids);
+        }
+        found.extend(in_field.unwrap_or_default());
+    }
+    Ok(found)
+}
+
+/// The index has no word positions, so words in a row are looked up in the
+/// text itself, for as many documents as one query may read.
+struct PhraseCheck<'a> {
+    store: &'a Db,
+    /// Words left out, with the documents that may have them in a row.
+    excluded: Vec<(Vec<String>, HashSet<DocId>)>,
+    reads_left: usize,
+}
+
+impl PhraseCheck<'_> {
+    /// Whether the document has all `required` phrases and none of the
+    /// excluded ones. No when that takes a read and none are left.
+    fn allow(&mut self, id: DocId, subject: &str, required: &[Vec<String>]) -> bool {
+        let mut required = required.iter().filter(|words| words.len() > 1).peekable();
+        let mut excluded = self
+            .excluded
+            .iter()
+            .filter(|(_, docs)| docs.contains(&id))
+            .peekable();
+        if required.peek().is_none() && excluded.peek().is_none() {
+            return true;
+        }
+        if self.reads_left == 0 {
+            return false;
+        }
+        self.reads_left -= 1;
+        let text = StoredText::read(self.store, subject);
+        required.all(|words| text.has(words)) && !excluded.any(|(words, _)| text.has(words))
+    }
+}
+
+/// Give a resource read from its stored row what [`body_text`] reads: a
+/// document's body is only in its snapshot.
+fn attach_body(store: &Db, resource: &mut Resource) {
+    if let Some(snapshot) = store.get_loro_snapshot(resource.get_subject()) {
+        resource.insert_propval_raw(urls::LORO_UPDATE.into(), Value::LoroDoc(snapshot));
+    }
+}
+
+/// The words of a stored resource per field, in order.
+struct StoredText(Vec<Vec<String>>);
+
+impl StoredText {
+    fn read(store: &Db, subject: &str) -> Self {
+        let Ok(mut resource) = store.get_resource_shallow(&Subject::from(subject)) else {
+            return Self(Vec::new());
+        };
+        attach_body(store, &mut resource);
+        let fields = extract_fields(store, &resource);
+        Self(fields.iter().map(|(_, text)| tokenize(text)).collect())
+    }
+
+    fn has(&self, words: &[String]) -> bool {
+        self.0
+            .iter()
+            .any(|field| field.windows(words.len()).any(|w| w == words))
+    }
 }
 
 /// A candidate document that passed scoping.
@@ -775,6 +919,7 @@ fn filter_only_hits(
     parents: &[String],
     limit: usize,
     include_trashed: bool,
+    mut phrases: PhraseCheck,
 ) -> AtomicResult<Vec<SearchHit>> {
     let mut doc_cache: HashMap<DocId, SearchDoc> = HashMap::new();
     let scope_ids: HashSet<DocId> = parents.iter().map(|p| doc_id(p)).collect();
@@ -823,6 +968,9 @@ fn filter_only_hits(
                 continue;
             }
         }
+        if !ranked && !phrases.allow(doc_id(&subject), &subject, &[]) {
+            continue;
+        }
         found.push((rank, subject));
         if !ranked && found.len() >= limit {
             break;
@@ -832,6 +980,8 @@ fn filter_only_hits(
     found.sort_by_key(|(rank, _)| *rank);
     Ok(found
         .into_iter()
+        // Several parents: only now is it known which come first.
+        .filter(|(_, subject)| !ranked || phrases.allow(doc_id(subject), subject, &[]))
         .take(limit)
         .map(|(_, subject)| SearchHit {
             subject: Subject::from(subject),

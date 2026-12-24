@@ -325,7 +325,11 @@ export class Client {
     try {
       Client.tryValidSubject(subject);
       let requestHeaders: HeadersObject = {
-        Accept: JSON_AD_MIME,
+        // The server answers with an array, the members and then the query,
+        // only when asked in so many words: other clients expect one object.
+        Accept: subject.includes('include_nested=true')
+          ? `${JSON_AD_MIME};nested=array`
+          : JSON_AD_MIME,
       };
 
       if (method === 'POST' && !bodyReq) {
