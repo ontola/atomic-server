@@ -4,6 +4,9 @@ This changelog covers all five packages, as they are (for now) updated as a whol
 
 ## UNRELEASED
 
+- Making a new drive asks where to keep it: on this device, or on one of your servers. It starts with your last choice, not with the server of the drive you have open. With one possible place it is made at once, as before. Cloud Server is in the list where your account service sells it: the drive is made on this device and its Sync page opens, where you decide whether to turn it on. Nothing starts and nothing is paid before that. The Flutter app offers your servers too, and says so when a server does not take the drive.
+- `@tomic/lib`: `store.createDrive(name, { server })` makes a drive on that server while the store stays connected to another one. If the server does not accept it, `createDrive` throws and nothing is kept.
+
 - The search page and Cmd+K show a task's circle, open or done, with its project, progress, due date and who it is assigned to, instead of all its fields. A card no longer shows an identifier as the kind of a resource.
 - Dialogs fit on a phone: they stay above the on-screen keyboard and clear of the system bars, a long title is shown in full, and only the content scrolls. In the Flutter app this includes the Reassign dialog.
 - My tasks is more compact on a phone, also in the Flutter app: a task takes its title and one line with the project, progress and date, with the buttons to reassign and time it beside them. Check-ins without a count and linked edits are on the task's own page there.
