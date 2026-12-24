@@ -7,6 +7,8 @@ environment:
   sdk: '>=3.4.0 <4.0.0'
   flutter: '>=3.44.0'
 dependencies:
+  atomic_agent_tools:
+    path: ../atomic_agent_tools
   atomic_sync_ui:
     path: ../atomic_sync_ui
   atomic_embed:
@@ -27,6 +29,7 @@ dev_dependencies:
   flutter_test:
     sdk: flutter
   flutter_lints: ^6.0.0
+  http: ^1.2.0
 flutter:
   uses-material-design: true
   # Font Awesome Free 6 (fontawesome.com; icons CC BY 4.0, fonts SIL OFL 1.1),

@@ -1021,6 +1021,102 @@ pub fn broadcast_live_update(store: &Db, subject_key: &str, loro_bytes: &[u8]) {
     });
 }
 
+/// Whole documents sent a moment ago. A change without a delta is sent as the
+/// stored snapshot, and an import (a bulk pull, a Cloud Vault restore) writes
+/// one document many times in a row. The first change goes out at once; of those
+/// right after it only the last is worth sending.
+#[derive(Default)]
+struct RecentSnapshots(HashMap<String, RecentSnapshot>);
+
+struct RecentSnapshot {
+    sent: tokio::time::Instant,
+    changed: tokio::time::Instant,
+    /// What changed since it was sent: the peer it came from, when all of it
+    /// came from that one.
+    waiting: Option<Option<String>>,
+}
+
+impl RecentSnapshots {
+    /// Sent again once the document was left alone this long.
+    const QUIET: std::time::Duration = std::time::Duration::from_millis(300);
+    /// And at least this often while it keeps changing.
+    const LONGEST: std::time::Duration = std::time::Duration::from_secs(10);
+
+    /// `subject` changed. True when it is to be sent now, false when
+    /// [`Self::take_due`] will give it.
+    fn changed(
+        &mut self,
+        subject: &str,
+        from_peer: &Option<String>,
+        now: tokio::time::Instant,
+    ) -> bool {
+        let Some(recent) = self.0.get_mut(subject) else {
+            self.0.insert(
+                subject.to_string(),
+                RecentSnapshot {
+                    sent: now,
+                    changed: now,
+                    waiting: None,
+                },
+            );
+            return true;
+        };
+        recent.changed = now;
+        recent.waiting = Some(match recent.waiting.take() {
+            Some(other) if other != *from_peer => None,
+            _ => from_peer.clone(),
+        });
+        false
+    }
+
+    fn due(recent: &RecentSnapshot) -> tokio::time::Instant {
+        (recent.changed + Self::QUIET).min(recent.sent + Self::LONGEST)
+    }
+
+    /// When to call [`Self::take_due`] next.
+    fn next(&self) -> Option<tokio::time::Instant> {
+        self.0.values().map(Self::due).min()
+    }
+
+    /// Those to send now. What did not change since it was sent is forgotten.
+    fn take_due(&mut self, now: tokio::time::Instant) -> Vec<(String, Option<String>)> {
+        let mut send = Vec::new();
+        self.0.retain(|subject, recent| {
+            if Self::due(recent) > now {
+                return true;
+            }
+            let Some(from_peer) = recent.waiting.take() else {
+                return false;
+            };
+            send.push((subject.clone(), from_peer));
+            recent.sent = now;
+            recent.changed = now;
+            true
+        });
+        send
+    }
+}
+
+/// Send the stored snapshot of `subject_key` to the peers that may read it.
+async fn send_stored_snapshot(store: &Db, subject_key: &str, from_peer: Option<&str>) {
+    let bytes = store
+        .kv
+        .get(
+            crate::db::trees::Tree::LoroSnapshots,
+            subject_key.as_bytes(),
+        )
+        .ok()
+        .flatten()
+        .filter(|b| !b.is_empty());
+    let Some(bytes) = bytes else { return };
+    let allowed = readable_live_peers(store, subject_key).await;
+    send_live_update_wire_msg_except(
+        &|wire| encode_live_update_wire_msg(subject_key, &bytes, wire),
+        from_peer,
+        &allowed,
+    );
+}
+
 /// Start the live sync system. Watches for local changes and pushes to all connected peers.
 pub(crate) fn start_live_sync(store: Db) {
     // Spawn the push loop: watches db_events, pushes deltas/destroys to live peers
@@ -1031,7 +1127,12 @@ pub(crate) fn start_live_sync(store: Db) {
         let mut missed: Vec<crate::Subject> = Vec::new();
         let mut lag = crate::db::write_log::LagCursor::new(&store);
 
+        let mut recent = RecentSnapshots::default();
         loop {
+            // Checked before the next event too: a long import never pauses.
+            for (subject, from_peer) in recent.take_due(tokio::time::Instant::now()) {
+                send_stored_snapshot(&store, &subject, from_peer.as_deref()).await;
+            }
             let event = if let Some(subject) = missed.pop() {
                 // Sent as the current state, like any change without a delta.
                 crate::DbEvent::Changed {
@@ -1045,7 +1146,14 @@ pub(crate) fn start_live_sync(store: Db) {
                 if rx.is_empty() {
                     lag.caught_up(&store);
                 }
-                match rx.recv().await {
+                let received = match recent.next() {
+                    Some(due) => match tokio::time::timeout_at(due, rx.recv()).await {
+                        Ok(received) => received,
+                        Err(_) => continue,
+                    },
+                    None => rx.recv().await,
+                };
+                match received {
                     Ok(e) => e,
                     // The channel holds 64 events and a bulk import sends
                     // hundreds. The dropped ones used to be lost to every
@@ -1079,15 +1187,14 @@ pub(crate) fn start_live_sync(store: Db) {
                 crate::DbEvent::Changed {
                     delta: Some(delta), ..
                 } if !delta.is_empty() => Some(delta.clone()),
-                crate::DbEvent::Changed { .. } => store
-                    .kv
-                    .get(
-                        crate::db::trees::Tree::LoroSnapshots,
-                        subject_key.as_bytes(),
-                    )
-                    .ok()
-                    .flatten()
-                    .filter(|b| !b.is_empty()),
+                crate::DbEvent::Changed { .. } => {
+                    if !live_peers().is_empty()
+                        && recent.changed(&subject_key, &from_peer, tokio::time::Instant::now())
+                    {
+                        send_stored_snapshot(&store, &subject_key, from_peer.as_deref()).await;
+                    }
+                    continue;
+                }
                 // A destroy crosses the link as the signed commit that caused
                 // it (planning/serverless-p2p.md, principle 3): the peer
                 // validates signature and rights exactly as for any other
@@ -5116,6 +5223,59 @@ mod unsaved_peers_tests {
 }
 
 #[cfg(test)]
+mod recent_snapshot_tests {
+    use super::*;
+    use std::time::Duration;
+
+    #[test]
+    fn a_document_written_many_times_is_sent_first_and_last() {
+        let start = tokio::time::Instant::now();
+        let mut recent = RecentSnapshots::default();
+        for i in 0..200 {
+            let now = start + Duration::from_millis(i);
+            assert_eq!(recent.changed("chat", &None, now), i == 0);
+            assert!(recent.take_due(now).is_empty());
+        }
+        let end = start + Duration::from_millis(199) + RecentSnapshots::QUIET;
+        assert_eq!(recent.next(), Some(end));
+        assert_eq!(recent.take_due(end), vec![("chat".to_string(), None)]);
+        // Nothing since: forgotten, and the next change goes out at once.
+        let later = end + RecentSnapshots::QUIET;
+        assert!(recent.take_due(later).is_empty());
+        assert_eq!(recent.next(), None);
+        assert!(recent.changed("chat", &None, later));
+    }
+
+    #[test]
+    fn a_document_that_never_rests_is_still_sent() {
+        let start = tokio::time::Instant::now();
+        let mut recent = RecentSnapshots::default();
+        let sent: usize = (0..250)
+            .map(|i| {
+                let now = start + Duration::from_millis(i * 100);
+                usize::from(recent.changed("chat", &None, now)) + recent.take_due(now).len()
+            })
+            .sum();
+        assert_eq!(sent, 3);
+    }
+
+    #[test]
+    fn it_goes_back_to_a_peer_only_when_others_changed_it_too() {
+        let now = tokio::time::Instant::now();
+        let mut recent = RecentSnapshots::default();
+        let peer = Some("peer".to_string());
+        for subject in ["theirs", "both"] {
+            recent.changed(subject, &peer, now);
+            recent.changed(subject, &peer, now);
+        }
+        recent.changed("both", &None, now);
+        let mut due = recent.take_due(now + RecentSnapshots::QUIET);
+        due.sort();
+        assert_eq!(due, vec![("both".into(), None), ("theirs".into(), peer)]);
+    }
+}
+
+#[cfg(test)]
 mod live_push_read_filter_tests {
     use super::initiator_trust_tests::private_drive_with_child;
     use super::*;
@@ -5123,7 +5283,8 @@ mod live_push_read_filter_tests {
     fn register_as(key: &str, agent: ForAgent) -> (u64, tokio::sync::mpsc::Receiver<Vec<u8>>) {
         let generation =
             LIVE_PEER_GENERATION.fetch_add(1, std::sync::atomic::Ordering::Relaxed) + 1;
-        let (tx, rx) = tokio::sync::mpsc::channel(8);
+        // Room for what other tests in this process push to every live peer.
+        let (tx, rx) = tokio::sync::mpsc::channel(4096);
         live_peers().insert(
             normalize_node_id(key),
             LivePeer {
@@ -5140,6 +5301,12 @@ mod live_push_read_filter_tests {
 
     fn allowed(set: &std::collections::HashSet<(String, u64)>, key: &str, g: u64) -> bool {
         set.contains(&(normalize_node_id(key), g))
+    }
+
+    /// Whether `frame` arrived. The live peer map is shared by the whole
+    /// process, so public data of other tests can arrive around it.
+    fn received(rx: &mut tokio::sync::mpsc::Receiver<Vec<u8>>, frame: &[u8]) -> bool {
+        std::iter::from_fn(|| rx.try_recv().ok()).any(|got| got == frame)
     }
 
     /// A live peer without read rights gets nothing for a private subject,
@@ -5176,10 +5343,17 @@ mod live_push_read_filter_tests {
         assert!(!allowed(&set, paired, g_paired));
 
         // The send itself honours the set.
-        send_live_update_wire_msg_except(&|_| vec![1, 2, 3], None, &set);
-        assert!(rx_stranger.try_recv().is_err(), "stranger got private data");
-        assert_eq!(rx_reader.try_recv().unwrap(), vec![1, 2, 3]);
-        assert!(rx_paired.try_recv().is_err(), "pairing alone must not leak");
+        let frame = b"live_push_filter private frame".to_vec();
+        send_live_update_wire_msg_except(&|_| frame.clone(), None, &set);
+        assert!(
+            !received(&mut rx_stranger, &frame),
+            "stranger got private data"
+        );
+        assert!(received(&mut rx_reader, &frame));
+        assert!(
+            !received(&mut rx_paired, &frame),
+            "pairing alone must not leak"
+        );
 
         // A subject that is not a resource we hold: nobody, not even a reader.
         let missing = readable_live_peers(&db, "did:ad:doesnotexist").await;

@@ -4,6 +4,9 @@ This changelog covers all five packages, as they are (for now) updated as a whol
 
 ## UNRELEASED
 
+- Signing an app in to your account no longer says "This account has no backup yet" when the account service refused to answer, for example after too many requests. It shows the real reason, and so does the sign-in screen.
+- The page that signs an app in to your account opens when another tab of the site is using the local database. It used to stop at "This browser could not open local storage".
+
 - Sharing a drive that is on no server no longer offers a usage limit, which made copying the link fail. The invite page says the inviter needs Atomic open, since that can now be the Flutter app as well as a browser.
 - New forms no longer show the identifier the app made or fields the server calculates, and a resource made from a link with `parentSubject` (a new chat room in the Flutter app) lands in that drive instead of outside it.
 

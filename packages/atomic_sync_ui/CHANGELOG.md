@@ -1,5 +1,9 @@
 ## Unreleased
 
+* `AtomicSecretSignIn`: the field and button that sign in with a secret key, for
+  an app's own sign-in screen. `AtomicUserPanel` uses it too.
+* `AtomicVaultClient`: the portal's Cloud Vault requests (enrolling, the wrapped
+  key, signed uploads and downloads, checkpoints) for an account session.
 * Renamed from `atomic_flutter` to `atomic_sync_ui` and published on pub.dev.
   Change `package:atomic_flutter/atomic_flutter.dart` to
   `package:atomic_sync_ui/atomic_sync_ui.dart`.

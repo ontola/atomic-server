@@ -141,6 +141,55 @@ session is kept in the keychain (`SecureAccountSessionStore`, or pass your own
 is linked, and sign-out removes it. `AtomicNodeSettings(node, accountProvider:
 ...)` takes the same parameters. Opening the browser uses `url_launcher` (pass `openUrl` to change that).
 
+### Back up to Cloud Vault
+
+With an account linked, the person's own drives can be backed up to it, end to
+end encrypted, in the same vaults the web app uses:
+
+```dart
+final backup = VaultBackup.forNode(node, session: accountSession)..start();
+
+StreamBuilder(
+  stream: backup.watch,
+  builder: (context, s) => Text(switch (s.data?.state) {
+    VaultBackupState.backedUp => 'Backed up at ${s.data!.at}',
+    VaultBackupState.full => 'Your backup is full',
+    _ => s.data?.message ?? 'Not backed up',
+  }),
+)
+```
+
+`accountSession` is the store `AtomicNodeSettings` keeps the session in. Keep
+one `VaultBackup` per node, and `dispose()` it. From `start()` on it:
+
+- backs up the private drive and the drives this identity made that no server
+  hosts, enrolling them the first time. `setEnabled(drive, false)` stops that. A
+  drive that was switched off on another device is not enrolled again.
+- sends changes 5 seconds after the last one (30 at most), looks every minute
+  for what other devices did, and sends the rest when the app is hidden or quits.
+- retries by itself, and continues after a restart. `backedUp` is only said once
+  the portal confirmed everything. When the account is full, that is the
+  `full` state; nothing is bought.
+- counts files whose bytes are not on this device (`filesNotHere`) or that are
+  too large for the vault (`filesTooLarge`). Those are not backed up from here.
+
+Nothing is sent when the account does not provably belong to the signed-in
+identity (`otherIdentity`): its recovery backup, a hosted drive or an existing
+vault has to name it.
+
+On a new device, after signing in with the same identity:
+
+```dart
+for (final found in await backup.restorable()) {
+  final got = await backup.restore(found.drive);
+  if (!got.complete) print('${got.filesMissing} files are missing');
+}
+```
+
+A restore merges with what is on the device. The drive key is made, unwrapped
+and used in the native library; Dart only handles sealed bytes. Not in the web
+build: use the web app's own backup there.
+
 ## What you get
 
 - `AtomicFlutter.init()` loads the native library (call it once).

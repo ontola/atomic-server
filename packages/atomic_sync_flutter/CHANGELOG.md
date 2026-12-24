@@ -1,5 +1,9 @@
 ## Unreleased
 
+* `VaultBackup` backs the signed-in person's own drives, with their files, up to
+  their account's Cloud Vault and restores them: after every change, for the
+  work of their other devices, and when the app is put away. Off until the app
+  starts it. See the README.
 * Renamed from `atomic_store_flutter` to `atomic_sync_flutter` and published on
   pub.dev (`flutter pub add atomic_sync_flutter atomic_sync`). Change
   `package:atomic_store_flutter/atomic_store_flutter.dart` to

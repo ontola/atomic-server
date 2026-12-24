@@ -239,12 +239,13 @@ msgid "This is not a whole secret key. Copy it again and paste it here."
 msgstr ""
 
 #: ../lib/src/account/link_dialog.dart
+#: ../lib/src/account/secret_sign_in.dart
 #: ../lib/src/user_panel.dart
 msgid "Secret key"
 msgstr ""
 
 #: ../lib/src/account/link_dialog.dart
-#: ../lib/src/user_panel.dart
+#: ../lib/src/account/secret_sign_in.dart
 msgid "Sign in"
 msgstr "Se connecter"
 
