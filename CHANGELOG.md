@@ -14,6 +14,46 @@ See [STATUS.md](server/STATUS.md) to learn more about which features will remain
 - Restoring or catching up from Cloud Vault no longer sends connected devices the same document again for every piece that is read. A document that changes many times in a row is sent at the first change and after the last, and reading a piece again that brings nothing new sends nothing.
 - The assistant in the mobile app can still search the web and read web pages when the web app's tools do not load. It only opens addresses you wrote or that it found in a search or on a page it read. New Dart package `atomic_agent_tools` has these tools for other Flutter apps, and read-only access to folders you link on a computer.
 - Flutter apps on `atomic_sync_flutter` can back up their person's own drives to Cloud Vault by themselves, files included, and bring them back on a new device (`VaultBackup`). The backups are the ones the web app makes and reads, end to end encrypted. No app does this until it starts the service.
+- The meeting call in Flutter apps (`atomic_embed`) is easier to use with a keyboard or screen reader: the small call window is a named button, its buttons are 48 dp to touch, and their names are translated.
+
+- Sync keeps all edits when a batch contains several updates to the same resource, including an edit that arrives before its base. Subscribing to a resource and its drive delivers each change once.
+- Bulk sync defers full-text indexing until the search worker runs. An interrupted index rebuild resumes on the next open.
+- The desktop filesystem reads the latest file after a successful flush and preserves edits made during the write.
+
+- The starters for an empty drive are new. **Student** has assignments that show up in My tasks and flashcards to practise with, **Household** (instead of Personal) a week menu that puts ingredients on the groceries, **Freelancer** projects with a rate, hours and revenue on a dashboard, **Team** a chat room, a meeting and a dashboard, and **Event** an RSVP form with a check-in for at the door. They come with sample rows, in the language of the app.
+- An empty drive has an **Ask AI** button that opens the assistant, when AI is on. It replaces the separate template chat.
+- Table templates are in the language of the app too, and Status, Due date, Todo and the other shared columns and options show in your language everywhere. The Issue Tracker opens on its issue list, and the owner of a CRM deal is a person, so your deals show in My tasks. Job applications and Inventory are gone; tables made from them stay as they are.
+- A select in a new template table holds one answer: a new choice replaces the old one, in the table and in the form ([#1980](https://github.com/ontola/atomic-server/issues/1980)). Tables you already have are unchanged.
+- Searching a select, a tag or a table finds a shared option by the word you see, such as "Te doen", as well as by its English name.
+- A column's minimum and maximum are enforced when you type, paste, fill in the form or use a row action ([#1984](https://github.com/ontola/atomic-server/issues/1984), [#1976](https://github.com/ontola/atomic-server/issues/1976)). Pasting says how many values were left out, and a +1 or -1 button brings a value that is out of range back to the nearest limit.
+- A total in a narrow column shortens its label instead of cutting off the amount.
+- Filtering a checkbox column on false also finds rows where nobody ever ticked it ([#1990](https://github.com/ontola/atomic-server/issues/1990)), and `if(checkbox, a, b)` works in a formula.
+- Renaming a table while you create it from a template keeps the template's word for one row ([#1974](https://github.com/ontola/atomic-server/issues/1974)).
+- The Website template is no longer on the new-resource page; use the website builder. The content for `npm create @tomic/template` is at `/app/new?template=website`.
+- Table columns start as wide as their kind of value and heading need, instead of all equally wide, so more of them fit on the screen. Widths you set yourself stay.
+- The totals under a table are filled in every view of a drive that no server hosts. They showed a dash after switching to another view, and where a count was 0.
+- The totals, dashboards, choices in a form and the buttons on an empty drive are in the language of the app. An assignee without a name shows as You or Someone, and computed numbers follow your language's decimal sign.
+- Reloading a table in a drive that no server hosts no longer hides columns. No data was lost.
+- Apps: **Connect** and installing a packaged app now work in drives that are not on a server, which includes every drive that only has a Cloud Vault backup. The app is stored in the drive itself, so it also comes back when the drive is restored. Before, Connect there ended in a raw "DID Resource … not found locally" error. A package with server code still needs a drive on a server, and says so. Pausing, revoking or uninstalling such an app stops it there too, also where it is already open, and an update or uninstall removes the old copy of its code from the drive. An app cannot change what is installed: its code, grants, status or agent.
+- Community apps and **Upload App** are hidden in a drive that no server hosts: they put the app on a server that does not have the drive.
+- Apps you made or installed in a drive that is not on a server now open in the web app. They stayed blank, because the page's Content-Security-Policy blocked their code.
+- Apps you made in a drive that was not on a server can save again after the drive moves to one. The app gets a new identity at its first change there, and the earlier one loses its rights when the server takes the new key right away. If the key arrives later, the earlier identity stays listed in the app's rights (its secret was never kept, so nobody can use it) and an open app reloads once.
+
+- Rights, sync and live updates look up the drive of a resource through its parents, and use its `drive` property only when a parent is missing. An edit also brings a `drive` that is behind up to date.
+
+- App, plugin and upload endpoints answer 404 for a resource this server does not hold, and one refused redirect no longer makes the server skip that whole host for five minutes.
+
+- Links to a resource (`/app/show?subject=…`) now get a title, description and image in link previews when anyone may read the resource, and the page brings the resource along, so it shows without another request. A private resource looks the same as one that does not exist, and nothing is fetched from other servers. A resource of more than 256 KB is left out of the page.
+- `GET /query` with `include_nested=true` can answer with the members too: ask with `Accept: application/ad+json;nested=array` and the answer is an array, the members and then the query itself. The members were looked up but dropped. With a plain `Accept: application/ad+json` the answer is one object, as before.
+- The first visit to a drive in a browser with nothing stored is faster: see the [browser changelog](browser/CHANGELOG.md).
+
+- Search understands `"words in a row"`, `-word` to leave something out and `OR` between alternatives, on the server, in the browser and in Flutter apps. Quoted and left-out words match as they are spelled.
+- Rebuilding the search index (`--rebuild-indexes search`, or the rebuild after some upgrades) no longer forgets the text of documents. If documents are only found by their title, run that rebuild once.
+
+- Reading recently written or frequently queried resources reuses verified Loro snapshots. Each database caches up to 8 MiB of snapshot data.
+
+- Flutter apps can search on the connected server through `atomic_sync` (`store.serverSearch`), for resources the device does not hold. The hits can be opened on the device afterwards.
+
 - The browser also asks before you leave while a pasted text or new row is still being saved, and while an edit is being signed. Those edits could be lost without a question. (#2013)
 - Starting a timer with "One at a time" is faster in a table with many rows. (#2090)
 - The "Verify your secret" step after signup now says so when you paste another account's secret or something that is not a secret, and lets you try again. It used to do nothing. (#2562)

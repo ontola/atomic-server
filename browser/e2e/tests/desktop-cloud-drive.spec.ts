@@ -3,6 +3,8 @@ import {
   commits,
   core,
   dataBrowser,
+  enableLoro,
+  LoroLoader,
   notifications,
   server,
 } from '@tomic/lib';
@@ -31,6 +33,23 @@ const child = {
   [core.properties.parent]: project,
   [core.properties.name]: 'Folder only on the Cloud Server',
 };
+
+/** `child` as a server nests it in a list: with its Loro history. */
+async function nestedChild(): Promise<Record<string, unknown>> {
+  await enableLoro();
+  const doc = new LoroLoader.Loro.LoroDoc();
+  const properties = doc.getMap('properties');
+  const { '@id': _id, ...propVals } = child;
+  for (const [property, value] of Object.entries(propVals))
+    properties.set(property, value);
+  doc.commit();
+  const history = Buffer.from(doc.export({ mode: 'snapshot' }));
+
+  return {
+    ...child,
+    [commits.properties.loroUpdate]: history.toString('base64'),
+  };
+}
 
 for (const placement of ['enrolled', 'shared', 'shared, disconnected']) {
   const shared = placement !== 'enrolled';
@@ -108,6 +127,7 @@ for (const placement of ['enrolled', 'shared', 'shared, disconnected']) {
         'The SDK reports the deliberate local 404 once.',
       );
 
+      const nestedFolder = await nestedChild();
       const reads = { root: 0, children: 0, individual: 0 };
       const room = 'atomic:cloud-chat';
       const notice = 'atomic:chat-notification';
@@ -147,7 +167,7 @@ for (const placement of ['enrolled', 'shared', 'shared, disconnected']) {
           const nested = url.searchParams.get('include_nested') === 'true';
           json[core.properties.isA] = [collections.classes.collection];
           json[collections.properties.members] = children
-            ? [nested ? child : folder]
+            ? [nested ? nestedFolder : folder]
             : [];
           json[collections.properties.totalMembers] = children ? 1 : 0;
         }
@@ -178,6 +198,11 @@ for (const placement of ['enrolled', 'shared', 'shared, disconnected']) {
         else await waitForServerConnected(page);
 
         await tasks.click();
+        // The quick-add form can mount before the first assignment query
+        // settles. A refresh during Enter can replace the draft input.
+        await expect(
+          main.getByText('No open tasks assigned to you', { exact: true }),
+        ).toBeVisible();
         const input = await openTaskInput(main);
         await input.fill(title);
         await input.press('Enter');

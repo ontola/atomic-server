@@ -199,8 +199,9 @@ const FLUSH_TICK: Duration = Duration::from_millis(250);
 /// the staged bytes so an editor's write-then-read is consistent before flush.
 struct StagedFile {
   subject: String,
-  data: Vec<u8>,
-  dirty: bool,
+  // During a flush the snapshot shares these bytes. A concurrent edit uses
+  // copy-on-write, so the allocation identifies the exact generation saved.
+  data: Arc<Vec<u8>>,
   last_write: Instant,
 }
 
@@ -221,6 +222,16 @@ impl Staging {
       return Err(nfsstat3::NFS3ERR_JUKEBOX);
     }
     Ok(files)
+  }
+
+  fn finish_flush(&self, id: fileid3, saved: &Arc<Vec<u8>>) {
+    let mut files = self.files.lock().unwrap();
+    if files
+      .get(&id)
+      .is_some_and(|file| Arc::ptr_eq(&file.data, saved))
+    {
+      files.remove(&id);
+    }
   }
 }
 
@@ -525,58 +536,54 @@ impl AtomicNfsFs {
       .map(|file| file.data.len() as u64)
   }
 
-  /// Reject a mutation aimed at a read-only link (`.inetloc`) resource before it
-  /// gets staged as if it were a File — staging + flushing one would overwrite
-  /// the real resource with location-file bytes. Only checks on first touch (an
-  /// already-staged id is a real file being edited), so real writes pay nothing
-  /// after the first.
-  fn deny_if_link(&self, id: fileid3) -> Result<(), nfsstat3> {
-    if self.staging.files.lock().unwrap().contains_key(&id) {
-      return Ok(());
-    }
-
-    if is_link_resource(&self.get_shallow(id)?) {
-      return Err(nfsstat3::NFS3ERR_ROFS);
-    }
-
-    Ok(())
-  }
-
-  /// Preserve the original bytes for partial edits. An explicit replacement
-  /// starts empty, so a file can be replaced before its old blobs arrive.
-  async fn ensure_staged(
+  /// Apply the edit under the same lock as the staged lookup. Otherwise a
+  /// successful flush could evict the buffer between those two operations.
+  fn edit_staged(
     &self,
     id: fileid3,
-    subject: &str,
-    preserve_existing: bool,
-  ) -> Result<(), nfsstat3> {
-    if self.staging.files.lock().unwrap().contains_key(&id) {
-      return Ok(());
+    replaces_all: impl Fn(&Resource) -> bool,
+    edit: impl FnOnce(&mut Vec<u8>),
+  ) -> Result<u64, nfsstat3> {
+    let mut files = self.staging.writable_files()?;
+    while !files.contains_key(&id) {
+      let resource = self.get_shallow(id)?;
+      // Link files project read-only resources. A flush must never overwrite
+      // the underlying resource with the projected location-file bytes.
+      if is_link_resource(&resource) {
+        return Err(nfsstat3::NFS3ERR_ROFS);
+      }
+
+      // An explicit replacement works even before the old blobs arrive.
+      let data = if replaces_all(&resource) {
+        Vec::new()
+      } else {
+        // Loading large blobs must not hold up reads or edits of other files.
+        drop(files);
+        let data = read_blob(&self.store, &resource)?;
+        files = self.staging.writable_files()?;
+        // Another writer may have staged or even flushed while we loaded.
+        if files.contains_key(&id)
+          || self.get_shallow(id)?.get(urls::INTERNAL_ID).ok()
+            != resource.get(urls::INTERNAL_ID).ok()
+        {
+          continue;
+        }
+        data
+      };
+      files.insert(
+        id,
+        StagedFile {
+          subject: resource.get_subject().to_string(),
+          data: Arc::new(data),
+          last_write: Instant::now(),
+        },
+      );
     }
 
-    let current = if preserve_existing {
-      let resource = self
-        .store
-        .get_resource(&Subject::from(subject))
-        .await
-        .map_err(|_| nfsstat3::NFS3ERR_IO)?;
-      read_blob(&self.store, &resource)?
-    } else {
-      Vec::new()
-    };
-    self
-      .staging
-      .files
-      .lock()
-      .unwrap()
-      .entry(id)
-      .or_insert_with(|| StagedFile {
-        subject: subject.to_string(),
-        data: current,
-        dirty: false,
-        last_write: Instant::now(),
-      });
-    Ok(())
+    let file = files.get_mut(&id).unwrap();
+    edit(Arc::make_mut(&mut file.data));
+    file.last_write = Instant::now();
+    Ok(file.data.len() as u64)
   }
 
   /// Create an empty, valid File under `parent` and return its fileid.
@@ -885,15 +892,8 @@ impl NFSFileSystem for AtomicNfsFs {
     // Staged (unflushed) bytes win, so a read right after a write is consistent.
     // Bytes are read lazily — only on `read`, never on readdir/getattr (the
     // doc's no-prefetch contract).
-    if let Some(data) = self
-      .staging
-      .files
-      .lock()
-      .unwrap()
-      .get(&id)
-      .map(|file| file.data.clone())
-    {
-      return Ok(slice_read(&data, offset, count));
+    if let Some(file) = self.staging.files.lock().unwrap().get(&id) {
+      return Ok(slice_read(&file.data, offset, count));
     }
 
     // A shallow read (no Loro decode) is enough to project the file; each `read`
@@ -958,18 +958,11 @@ impl NFSFileSystem for AtomicNfsFs {
         return Err(nfsstat3::NFS3ERR_FBIG);
       }
 
-      self.deny_if_link(id)?;
-
-      let subject = self.ids.subject(id).ok_or(nfsstat3::NFS3ERR_NOENT)?;
-      self.ensure_staged(id, &subject, new_size != 0).await?;
-
-      let mut files = self.staging.writable_files()?;
-
-      if let Some(file) = files.get_mut(&id) {
-        file.data.resize(new_size as usize, 0);
-        file.dirty = true;
-        file.last_write = Instant::now();
-      }
+      self.edit_staged(
+        id,
+        |_| new_size == 0,
+        |bytes| bytes.resize(new_size as usize, 0),
+      )?;
     }
 
     self.getattr(id).await
@@ -982,30 +975,21 @@ impl NFSFileSystem for AtomicNfsFs {
       return Err(nfsstat3::NFS3ERR_FBIG);
     }
 
-    self.deny_if_link(id)?;
-
-    let subject = self.ids.subject(id).ok_or(nfsstat3::NFS3ERR_NOENT)?;
-    // A write beginning at zero can still be only a prefix. Skip the old
-    // bytes only when this write covers their complete declared extent.
-    let replaces_all = offset == 0
-      && matches!(self.get_shallow(id)?.get(urls::FILESIZE),
-        Ok(Value::Integer(size)) if *size >= 0 && data.len() as u64 >= *size as u64);
-    self.ensure_staged(id, &subject, !replaces_all).await?;
-
-    let size = {
-      let mut files = self.staging.writable_files()?;
-      let file = files.get_mut(&id).ok_or(nfsstat3::NFS3ERR_IO)?;
-
-      if file.data.len() < end {
-        file.data.resize(end, 0);
-      }
-
-      file.data[offset as usize..end].copy_from_slice(data);
-      file.dirty = true;
-      file.last_write = Instant::now();
-      file.data.len() as u64
-    };
-
+    let size = self.edit_staged(
+      id,
+      // A write beginning at zero can still be only a prefix.
+      |resource| {
+        offset == 0
+          && matches!(resource.get(urls::FILESIZE),
+        Ok(Value::Integer(size)) if *size >= 0 && data.len() as u64 >= *size as u64)
+      },
+      |bytes| {
+        if bytes.len() < end {
+          bytes.resize(end, 0);
+        }
+        bytes[offset as usize..end].copy_from_slice(data);
+      },
+    )?;
     Ok(file_attr(id, size))
   }
 
@@ -1567,40 +1551,25 @@ fn store_bytes(
   Ok(Some(refs))
 }
 
-/// Flush files whose writes have quiesced (or all dirty files when `gated` is
-/// false). Snapshots the ready set, releases the lock, commits, then clears the
-/// dirty flag only if no newer write arrived meanwhile.
+/// Snapshot quiescent writes (or all writes during shutdown) and commit
+/// outside the lock. Only failed and superseded writes stay in staging.
 async fn flush_ready(store: &Db, staging: &Staging, gated: bool) -> std::io::Result<()> {
-  let ready: Vec<(fileid3, String, Vec<u8>, Instant)> = {
+  let ready: Vec<_> = {
     let files = staging.files.lock().unwrap();
     files
       .iter()
-      .filter(|(_, file)| file.dirty && (!gated || file.last_write.elapsed() >= WRITE_DEBOUNCE))
-      .map(|(id, file)| {
-        (
-          *id,
-          file.subject.clone(),
-          file.data.clone(),
-          file.last_write,
-        )
-      })
+      .filter(|(_, file)| !gated || file.last_write.elapsed() >= WRITE_DEBOUNCE)
+      .map(|(id, file)| (*id, file.subject.clone(), file.data.clone()))
       .collect()
   };
 
   let mut failures = Vec::new();
-  for (id, subject, data, wrote_at) in ready {
+  for (id, subject, data) in ready {
     if let Err(error) = commit_file(store, &subject, &data).await {
       failures.push(format!("{subject}: {error}"));
       continue;
     }
-
-    let mut files = staging.files.lock().unwrap();
-
-    if let Some(file) = files.get_mut(&id) {
-      if file.last_write == wrote_at {
-        file.dirty = false;
-      }
-    }
+    staging.finish_flush(id, &data);
   }
 
   if failures.is_empty() {
@@ -2237,7 +2206,7 @@ mod tests {
       };
       assert!(error.contains("injected blob write failure"));
       assert!(
-        fs.staging.files.lock().unwrap()[&id].dirty,
+        fs.staging.files.lock().unwrap().contains_key(&id),
         "failed writes must be retried"
       );
       assert_ne!(
@@ -2254,7 +2223,7 @@ mod tests {
       let (reply, _second_result) = std::sync::mpsc::channel();
       stop.send(reply).unwrap();
       assert!(flusher.await.unwrap().is_some());
-      assert!(!fs.staging.files.lock().unwrap()[&id].dirty);
+      assert!(!fs.staging.files.lock().unwrap().contains_key(&id));
       assert!(matches!(
         fs.write(id, 0, b"late").await,
         Err(nfsstat3::NFS3ERR_JUKEBOX)
@@ -2351,6 +2320,55 @@ mod tests {
     let fs = AtomicNfsFs::new(store.clone());
     let id = fs.ids.get_or_alloc(&subject);
     (store, fs, id, subject)
+  }
+
+  #[tokio::test]
+  async fn flushed_files_follow_external_edits_even_after_cached_reads() {
+    let (store, fs, id, subject) = file_without_cached_bytes("vfs_external_edit").await;
+    let original = vec![b'a'; 256 * 1024];
+    fs.write(id, 0, &original).await.unwrap();
+    for offset in (0..original.len()).step_by(4096) {
+      let (bytes, eof) = fs.read(id, offset as u64, 4096).await.unwrap();
+      assert_eq!(bytes, &original[offset..offset + 4096]);
+      assert_eq!(eof, offset + 4096 == original.len());
+    }
+    assert_eq!(fs.staged_size(id), Some(original.len() as u64));
+    flush_ready(&store, &fs.staging, false).await.unwrap();
+    assert!(fs.staging.files.lock().unwrap().is_empty());
+
+    // Warm the read cache, then change the blob from outside this mount.
+    assert_eq!(fs.read(id, 0, 4).await.unwrap(), (b"aaaa".to_vec(), false));
+    commit_file(&store, &subject, b"new contents")
+      .await
+      .unwrap();
+    assert_eq!(fs.getattr(id).await.unwrap().size, 12);
+    assert_eq!(fs.read(id, 0, 4).await.unwrap(), (b"new ".to_vec(), false));
+    assert_eq!(
+      fs.read(id, 4, 8).await.unwrap(),
+      (b"contents".to_vec(), true)
+    );
+
+    fs.write(id, 1, b"o").await.unwrap();
+    flush_ready(&store, &fs.staging, false).await.unwrap();
+    assert_eq!(fs.read(id, 0, 64).await.unwrap().0, b"now contents");
+    assert!(fs.staging.files.lock().unwrap().is_empty());
+  }
+
+  #[tokio::test]
+  async fn a_write_during_flush_keeps_the_newer_generation() {
+    let (store, fs, id, subject) = file_without_cached_bytes("vfs_write_during_flush").await;
+    fs.write(id, 0, b"first version").await.unwrap();
+    // Interleave with the flusher deterministically, between its snapshot
+    // and successful completion. The snapshot must keep the original bytes.
+    let snapshot = fs.staging.files.lock().unwrap()[&id].data.clone();
+    fs.write(id, 0, b"later").await.unwrap();
+    assert_eq!(snapshot.as_slice(), b"first version");
+    commit_file(&store, &subject, &snapshot).await.unwrap();
+    fs.staging.finish_flush(id, &snapshot);
+    assert_eq!(fs.read(id, 0, 64).await.unwrap().0, b"later version");
+    flush_ready(&store, &fs.staging, false).await.unwrap();
+    assert!(fs.staging.files.lock().unwrap().is_empty());
+    assert_eq!(fs.read(id, 0, 64).await.unwrap().0, b"later version");
   }
 
   #[tokio::test]

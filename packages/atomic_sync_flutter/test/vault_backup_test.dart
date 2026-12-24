@@ -663,7 +663,7 @@ void main() {
       portal.broken['recovery-secret'] = () => http.Response('{}', 429);
       final refused = await service().backUpNow();
       expect(refused.state, VaultBackupState.failed);
-      expect(refused.message, contains('too often'));
+      expect(refused.message, contains('within an hour'));
       expect(portal.calls.where((c) => !c.startsWith('GET')), isEmpty);
 
       portal.broken.clear();

@@ -34,6 +34,42 @@ describe('wasm/pkg in Node', () => {
     expect(Array.from(round!)).toEqual(Array.from(data));
   });
 
+  it('reports the skipped positions in a mixed pull and replays an early edit', async () => {
+    await init({ module_or_path: await readFile(wasmPath) });
+    const db = await ClientDb.newInMemory(undefined);
+
+    try {
+      const doc = new LoroDoc();
+      const name = 'https://atomicdata.dev/properties/name';
+      const description = 'https://atomicdata.dev/properties/description';
+      const props = doc.getMap('properties');
+      props.set(name, 'original');
+      doc.commit();
+      const base = doc.export({ mode: 'snapshot' });
+      const from = doc.version();
+      props.set(description, 'dependent');
+      doc.commit();
+      const delta = doc.export({ mode: 'update', from });
+      await expect(
+        db.applyStateUpdates(['atomic:early'], [], true),
+      ).rejects.toThrow('Expected one state per subject');
+      const skipped: number[] = [];
+      const applied = await db.applyStateUpdates(
+        ['atomic:early', 'atomic:bad', 'did:ad:early'],
+        [delta, new Uint8Array([0, 1]), base],
+        true,
+        skipped,
+      );
+      expect(applied).toBe(1);
+      expect(skipped).toEqual([0, 1]);
+      const row = JSON.parse((await db.getResource('atomic:early'))!);
+      expect(row[name]).toBe('original');
+      expect(row[description]).toBe('dependent');
+    } finally {
+      db.free();
+    }
+  });
+
   it('NodeClientDb adapter exposes the same surface', async () => {
     const db = new NodeClientDb({ wasmPath });
     await db.init('http://localhost:9883');

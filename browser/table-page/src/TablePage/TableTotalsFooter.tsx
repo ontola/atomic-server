@@ -34,7 +34,8 @@ import { useLiveOutcomes } from './useTableAggregates.js';
 import { useColumnLabel } from './helpers/useColumnLabel.js';
 import type { DerivedColumnSpec } from './derivedColumns.js';
 import {
-  AGGREGATE_FUNCTION_LABELS,
+  aggregateFunctionLabel,
+  aggregateLabel,
   aggregateKey,
   aggregateRowCount,
   formatAggregateValue,
@@ -366,7 +367,7 @@ function TotalCell({
 
   const value = configured ? (
     <Value>
-      <Label>{AGGREGATE_FUNCTION_LABELS[configured.function]}</Label>
+      <Label>{aggregateFunctionLabel(configured.function)}</Label>
       <Amount>
         {formatAggregateValue(
           outcome?.value,
@@ -386,7 +387,7 @@ function TotalCell({
     { id: 'none', label: 'None', onClick: () => onPick(undefined) },
     ...functions.map(fn => ({
       id: fn,
-      label: AGGREGATE_FUNCTION_LABELS[fn],
+      label: aggregateFunctionLabel(fn),
       onClick: () => onPick(fn),
     })),
   ];
@@ -397,7 +398,7 @@ function TotalCell({
         value={{
           content: value ?? <Hint data-hint={!standalone}>Σ</Hint>,
           title: configured
-            ? `${AGGREGATE_FUNCTION_LABELS[configured.function]} of ${label} — click to change`
+            ? `${aggregateLabel(configured.function, label)} — click to change`
             : standalone
               ? `Total ${label}`
               : 'Total this column',

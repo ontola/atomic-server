@@ -34,8 +34,8 @@ export async function undoSpan(
   if (!doc) throw new Error('Loro is not available.');
 
   resource.sealPendingEdits();
-  resource.markDirty();
   undoSpanIn(doc, span);
+  resource.markDirty();
   resource.sealPendingEdits();
   await resource.save();
 }

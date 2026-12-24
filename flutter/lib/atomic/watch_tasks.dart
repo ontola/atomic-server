@@ -15,7 +15,12 @@ class WatchTasks {
     agent: () async => (await AtomicClient.getActiveAgent())?.subject,
     list: () async => [
       for (final task in await AtomicClient.myTasks())
-        (subject: task.subject, title: task.title, due: task.due),
+        (
+          subject: task.subject,
+          title: task.title,
+          due: task.due,
+          progress: task.progress
+        ),
     ],
     complete: (subject) async {
       await AtomicClient.setTaskDone(subject, true);

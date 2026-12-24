@@ -14,7 +14,7 @@ use serde::{Deserialize, Serialize};
 /// An individual Value in an Atom.
 /// Note that creating values using `Value::from` might result in the wrong Datatype, as the from conversion makes assumptions (e.g. integers are Integers, not Timestamps).
 /// Use `Value::SomeDataType()` for explicit creation.
-#[derive(Clone, Debug, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub enum Value {
     AtomicUrl(Subject),
     Date(String),
@@ -39,7 +39,7 @@ pub enum Value {
 }
 
 /// A resource in a Json-AD body can be any of these
-#[derive(Clone, Debug, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub enum SubResource {
     // I was considering using Resources for these, but that would involve
     // storing the paths in both the NestedResource as well as its parent
@@ -49,7 +49,7 @@ pub enum SubResource {
 }
 
 /// When the Datatype of a Value is not handled by this library
-#[derive(Clone, Debug, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct UnsupportedValue {
     pub value: String,
     /// URL of the datatype

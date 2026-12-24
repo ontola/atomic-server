@@ -10,7 +10,7 @@ The content stays where you write it, with the same rights and the same history,
 
 ## Websites in atomic.place
 
-Start from the *Website* template.
+Search for *Website* on the *Create something new* page, or ask the assistant to build one.
 A website has pages, and you build a page from documents, table rows and images that are already in your drive.
 You see a preview while you work, and review a release before it goes out.
 

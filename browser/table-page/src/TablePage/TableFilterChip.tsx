@@ -51,7 +51,7 @@ export function TableFilterChip({
   const label = derived
     ? derived.label
     : column
-      ? columnLabel(name, column.shortname)
+      ? columnLabel(name, column.shortname, column.subject)
       : 'Unavailable column';
   const operators = derived
     ? DERIVED_FILTER_OPERATORS

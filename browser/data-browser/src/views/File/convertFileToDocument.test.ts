@@ -27,29 +27,8 @@ vi.mock('@chunks/RTE/ImagePicker', async () => {
   return { ExtendedImage: Image };
 });
 
-vi.mock('@components/forms/FilePicker/FilePickerDialog', () => ({
-  FilePickerDialog: () => null,
-}));
-
 vi.mock('@components/AtomicLink', () => ({ AtomicLink: 'a' }));
 
-vi.mock('@chunks/RTE/ResourceExtension/ResourceNode', async () => {
-  const { Node } = await import('@tiptap/core');
-
-  return {
-    ResourceNode: Node.create({
-      name: 'atomic-data-resource',
-      group: 'block',
-      atom: true,
-    }),
-    ResourceNodeInline: Node.create({
-      name: 'atomic-data-resource-inline',
-      group: 'inline',
-      inline: true,
-      atom: true,
-    }),
-  };
-});
 import {
   convertFileToDocument,
   ensureDocumentName,

@@ -223,19 +223,19 @@ test.describe('computed columns', () => {
   }) => {
     test.slow();
 
-    // Inventory's Value is Quantity × Unit price, so typing either one has to
+    // The Workout log's Total reps is Sets × Reps, so typing either one has to
     // move it — in place, without a reload. A computed cell used to keep
     // whatever it computed when it mounted, because reading the row during
     // render let the React Compiler cache the result on a resource identity
     // that never changes.
     await createTableFromDialog(page, {
-      template: /Inventory/,
+      template: /Workout log/,
       name: 'Live values',
     });
     await waitForGridMounted(page);
-    await setCell(page, 2, 2, 'Bolts');
-    await setCell(page, 2, 4, '4');
-    await setCell(page, 2, 5, '0.25');
+    await setCell(page, 2, 2, 'Squats');
+    await setCell(page, 2, 5, '4');
+    await setCell(page, 2, 6, '5');
 
     // Reload once, so the row under test is a saved row rather than the trailing
     // draft — a draft's cells are a separate story (see the gaps list).
@@ -243,15 +243,15 @@ test.describe('computed columns', () => {
     await page.reload();
     await waitForGridMounted(page);
 
-    const bolts = row(page, 'Bolts');
-    await expect(bolts.getByTestId('derived-value')).toHaveText('1', {
+    const squats = row(page, 'Squats');
+    await expect(squats.getByTestId('derived-total-reps')).toHaveText('20', {
       timeout: 15_000,
     });
 
     // Change one factor: the product follows, in place, with no reload. This is
     // the assertion the old behaviour could not pass.
-    await setCell(page, 2, 4, '8', { replace: true });
-    await expect(bolts.getByTestId('derived-value')).toHaveText('2', {
+    await setCell(page, 2, 5, '8', { replace: true });
+    await expect(squats.getByTestId('derived-total-reps')).toHaveText('40', {
       timeout: 15_000,
     });
   });

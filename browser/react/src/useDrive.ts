@@ -1,26 +1,17 @@
 import { StoreEvents } from '@tomic/lib';
-import { useCallback, useEffect, useState } from 'react';
-import { useStore } from './index.js';
+import { useCallback, useSyncExternalStore } from 'react';
+import { useStore } from './hooks.js';
 
-/**
- * A hook for using and adjusting the current Drive.
- */
+/** The drive switcher's current selection, including a server's home page. */
 export const useDrive = (): [string | undefined, (drive: string) => void] => {
   const store = useStore();
-  const [drive, setDrive] = useState<string | undefined>(store.getDrive());
-
-  const set = useCallback(
-    (value: string) => {
-      store.setDrive(value);
-    },
+  const subscribe = useCallback(
+    (notify: () => void) => store.on(StoreEvents.DriveChanged, notify),
     [store],
   );
-
-  useEffect(() => {
-    return store.on(StoreEvents.DriveChanged, newDrive => {
-      setDrive(newDrive);
-    });
-  }, [store]);
+  const read = () => store.getDriveSelection();
+  const drive = useSyncExternalStore(subscribe, read, read);
+  const set = useCallback((value: string) => store.setDrive(value), [store]);
 
   return [drive, set];
 };

@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:typed_data';
 
@@ -301,5 +302,36 @@ void main() {
     expect(_enabled(tester, 'attach-camera'), isFalse);
     expect(_enabled(tester, 'attach-file'), isFalse);
     expect(_enabled(tester, 'attach-drive'), isTrue);
+  });
+
+  testWidgets(
+      'incomingFiles stages pasted images in the composer and shows them in '
+      'the sent bubble', (tester) async {
+    final api = _Api(acceptsImages: true);
+    final incoming = StreamController<List<PickedFile>>.broadcast();
+    addTearDown(incoming.close);
+
+    await tester.pumpWidget(_app(ChatScreen(
+      api: api,
+      incomingFiles: incoming.stream,
+      tools: const [],
+    )));
+    await tester.pumpAndSettle();
+
+    incoming.add([
+      PickedFile(name: 'pasted.png', mediaType: 'image/png', bytes: _png),
+    ]);
+    await tester.pumpAndSettle();
+
+    // Thumbnail appears in the composer chip strip immediately.
+    expect(find.byType(AttachmentThumb), findsOneWidget);
+
+    // Send with no text: image is sent to the AI and rendered in the bubble.
+    await tester.tap(find.byTooltip('Send'));
+    await tester.pumpAndSettle();
+
+    final content = api.sent.single.last['content'] as List;
+    expect(content.any((p) => (p as Map)['type'] == 'image_url'), isTrue);
+    expect(find.byType(AttachmentThumb), findsOneWidget);
   });
 }

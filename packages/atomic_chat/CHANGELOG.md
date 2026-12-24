@@ -8,6 +8,8 @@
   app sign in to the AI's account on its own page.
 * Web search and web pages for the assistant when the web app's tools are not
   there (`WebTools` of `atomic_agent_tools`).
+* While a meeting call fills the screen, the keyboard and a screen reader skip
+  the pages behind it.
 * Hardening: a link in a chat message is handed to the OS only when it is
   `http`, `https`, `mailto` or `tel` (`launchableLink`); any other scheme
   shows "Could not open". The embedded page stays on its own origin, compared
