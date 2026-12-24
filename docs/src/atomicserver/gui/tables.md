@@ -16,7 +16,7 @@ This name will be used as the title of the table as well as the name for the und
 This new class will already have a `name` property. Using the `name` property as titles on your resources is a best practice as it helps with compatibility between other tools and makes your resources findable by AtomicServer's search functionality.
 If you do not want to use the `name` property, you can remove it by clicking on the three dots in the column header and selecting "Remove".
 
-While creating a new table you can also choose to use an existing class by selecting "Use existing class" in the dialog and selecting the desired class from the dropdown.
+While creating a new table you can also choose to use an existing class by selecting "Use an existing row type" in the dialog and selecting the desired class from the dropdown.
 
 Classes created by tables are automatically added to the default ontology of the drive. Same goes for the columns of the table.
 If you chose to use an existing class, any columns created will be added to the ontology containing that class.

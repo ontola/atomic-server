@@ -5,6 +5,7 @@
 import FlutterMacOS
 import Foundation
 
+import atomic_agent_tools
 import file_selector_macos
 import flutter_secure_storage_macos
 import flutter_tts
@@ -20,6 +21,7 @@ import webview_flutter_wkwebview
 import workmanager_apple
 
 func RegisterGeneratedPlugins(registry: FlutterPluginRegistry) {
+  AtomicAgentToolsPlugin.register(with: registry.registrar(forPlugin: "AtomicAgentToolsPlugin"))
   FileSelectorPlugin.register(with: registry.registrar(forPlugin: "FileSelectorPlugin"))
   FlutterSecureStoragePlugin.register(with: registry.registrar(forPlugin: "FlutterSecureStoragePlugin"))
   FlutterTtsPlugin.register(with: registry.registrar(forPlugin: "FlutterTtsPlugin"))

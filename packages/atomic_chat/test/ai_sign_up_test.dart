@@ -35,7 +35,38 @@ final _ai = HostedAi(
   enable: () async => {},
 );
 
+/// A host with a sign-in page of its own.
+class _ConnectApi extends _SignUpApi {
+  @override
+  bool get canConnectAccount => true;
+
+  @override
+  Future<void> connectAccount(BuildContext context) async {
+    final failure = failWith;
+    if (failure != null) throw failure;
+    account = _ai;
+  }
+}
+
 void main() {
+  testWidgets('a host that signs in itself gets the button, also to retry',
+      (tester) async {
+    final api = _ConnectApi()..failWith = StateError('No connection');
+    await tester.pumpWidget(app(ChatScreen(api: api)));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('sign-up-open')), findsNothing);
+    await tester.tap(find.byKey(const Key('connect-account')));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('No connection'), findsOneWidget);
+
+    api.failWith = null;
+    await tester.tap(find.byKey(const Key('connect-account')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('connect-account')), findsNothing);
+    expect(find.textContaining('No connection'), findsNothing);
+    expect(find.text('AI chat needs an atomic.place account'), findsNothing);
+  });
+
   testWidgets('no button on a host that cannot sign up', (tester) async {
     await tester.pumpWidget(app(ChatScreen(api: _SignUpApi(canSignUp: false))));
     await tester.pumpAndSettle();

@@ -85,7 +85,7 @@ function drivePlacement(
   if (local)
     return only(
       'local',
-      'Local',
+      'On this device',
       'This drive stays on your devices. You can pair devices to sync it.',
     );
 

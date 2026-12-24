@@ -1,4 +1,5 @@
 import 'package:atomic_app/atomic/background_sync.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 class _FakeScheduler implements BackgroundScheduler {
@@ -65,6 +66,25 @@ void main() {
         readEnabled: () async => enabledPref,
         writeEnabled: (v) async => enabledPref = v,
       );
+
+  group('compacting the store', () {
+    tearDown(() => debugDefaultTargetPlatformOverride = null);
+
+    test('is left to the task on a phone, unless it is switched off', () async {
+      for (final phone in [TargetPlatform.android, TargetPlatform.iOS]) {
+        debugDefaultTargetPlatformOverride = phone;
+        enabledPref = true;
+        expect(await make().compactsTheStore(), isTrue);
+        enabledPref = false;
+        expect(await make().compactsTheStore(), isFalse);
+      }
+    });
+
+    test('is not left to it on a desktop, where it does not run', () async {
+      debugDefaultTargetPlatformOverride = TargetPlatform.linux;
+      expect(await make().compactsTheStore(), isFalse);
+    });
+  });
 
   group('runOnce', () {
     test('no session: nothing is resumed, and it is done', () async {

@@ -6,7 +6,7 @@
 import '../../frb_generated.dart';
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 
-// These functions are ignored because they are not marked as `pub`: `answers_for`, `before_sign_in`, `canonical_origin`, `catch_up_drive`, `catch_up`, `check`, `clear_denied`, `clear`, `client`, `close`, `compare_moved`, `confirm_drive`, `connect`, `connection`, `deliver`, `denied_lock`, `deny`, `drain_outbox`, `drain`, `drive_belongs_to_origin`, `fetch_hit`, `fetch_resource_state`, `follow_and_catch_up`, `follow_drive`, `follow`, `follows`, `forward_presence`, `host_of`, `is_access_denied`, `is_denied_anywhere`, `is_drive_denied`, `is_open`, `key`, `leave_account`, `note_undelivered`, `note_undelivered`, `open`, `origin`, `post_commit`, `run`, `search`, `sendable`, `set_origin`, `subscribe`
+// These functions are ignored because they are not marked as `pub`: `answers_for`, `before_sign_in`, `canonical_origin`, `catch_up_drive`, `catch_up`, `check`, `clear_denied`, `clear`, `client_telemetry_server`, `client`, `close`, `compare_moved`, `confirm_drive`, `connect`, `connection`, `deliver`, `denied_lock`, `deny`, `drain_outbox`, `drain`, `drive_belongs_to_origin`, `fetch_hit`, `fetch_resource_state`, `follow_and_catch_up`, `follow_drive`, `follow`, `follows`, `forward_presence`, `host_of`, `is_access_denied`, `is_denied_anywhere`, `is_drive_denied`, `is_open`, `key`, `leave_account`, `note_undelivered`, `note_undelivered`, `open`, `origin`, `post_commit`, `run`, `search`, `sendable`, `set_origin`, `subscribe`, `wants_client_telemetry`
 // These types are ignored because they are neither used by any `pub` functions nor (for structs and enums) marked `#[frb(unignore)]`: `Connection`, `DeniedDrives`, `Link`, `Live`, `SyncSession`
 // These functions are ignored (category: IgnoreBecauseExplicitAttribute): `drain_outbox`
 // These functions are ignored (category: IgnoreBecauseOwnerTyShouldIgnore): `default`, `default`, `default`, `default`
@@ -18,6 +18,12 @@ Future<String> serverOriginToWsUrl({required String origin}) =>
 
 Future<void> closeWsSync() =>
     RustLib.instance.api.crateApiSimpleWsSyncCloseWsSync();
+
+/// Where the app may report how long its start took (`POST
+/// /telemetry/client`), or null: only the server it is signed in to, and only
+/// when that server asked for it. A server that did not never gets a report.
+String? clientTelemetryServer() =>
+    RustLib.instance.api.crateApiSimpleWsSyncClientTelemetryServer();
 
 Future<void> openWsSync({required String serverOrigin, required bool chosen}) =>
     RustLib.instance.api.crateApiSimpleWsSyncOpenWsSync(

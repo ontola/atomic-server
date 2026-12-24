@@ -1,4 +1,5 @@
-//! `POST /telemetry/client`: the browser's own timings.
+//! `POST /telemetry/client`: the browser's own timings, and how long the
+//! Flutter app took to start.
 //!
 //! Much of the app's work happens in the browser (the local database, list
 //! assembly, waiting for the server), so the server's spans only show half of
@@ -8,8 +9,12 @@
 //! `atomic.client.op.duration` histogram, and every operation over
 //! [`SLOW_MS`] a `client.slow_op` span with its breakdown.
 //!
+//! The Flutter app sends one report per cold start
+//! ([`APP_OP_KINDS`], `flutter/lib/atomic/startup_timings.dart`), in the same
+//! shape: its `browser` is the kind of app (`android-app`).
+//!
 //! Only while OpenTelemetry export is on; otherwise this answers 404 and the
-//! browser was never told to send anything (it only reports to a server whose
+//! client was never told to send anything (it only reports to a server whose
 //! `AUTH_OK` lists `client-telemetry`). A report carries operation kinds from
 //! a fixed list, durations, counts, the app version and a browser family:
 //! never a subject, URL, content or agent. Anything else in the body is
@@ -59,7 +64,14 @@ pub const OP_KINDS: &[&str] = &[
     "longtask",
 ];
 
+/// The parts of a cold start the Flutter app may report. Must match
+/// `StartupTimings.kinds` in `flutter/lib/atomic/startup_timings.dart`.
+pub const APP_OP_KINDS: &[&str] = &["app.first_frame", "app.db_open", "app.ready"];
+
+/// What a report may call its client: a browser family, or a Flutter app by
+/// the platform it runs on.
 const BROWSERS: &[&str] = &["chrome", "edge", "firefox", "safari", "other"];
+const APPS: &[&str] = &["android-app", "ios-app", "desktop-app"];
 
 #[derive(Deserialize)]
 struct RawReport {
@@ -129,7 +141,11 @@ pub struct SlowOp {
 }
 
 fn known_kind(kind: &str) -> Option<&'static str> {
-    OP_KINDS.iter().copied().find(|k| *k == kind)
+    OP_KINDS
+        .iter()
+        .chain(APP_OP_KINDS)
+        .copied()
+        .find(|k| *k == kind)
 }
 
 fn clamp_ms(ms: f64) -> Option<f64> {
@@ -173,7 +189,13 @@ pub fn parse_report(body: &[u8]) -> Result<Report, &'static str> {
     let browser = raw
         .browser
         .as_deref()
-        .and_then(|b| BROWSERS.iter().copied().find(|known| *known == b))
+        .and_then(|b| {
+            BROWSERS
+                .iter()
+                .chain(APPS)
+                .copied()
+                .find(|known| *known == b)
+        })
         .unwrap_or("other");
     let mut budget = MAX_RECORDS;
     let mut ops = Vec::new();
@@ -449,6 +471,56 @@ mod tests {
             compact.contains(&format!("CLIENT_BUCKETS_MS=[{boundaries}]")),
             "CLIENT_BUCKETS_MS must be [{boundaries}]"
         );
+    }
+
+    #[test]
+    fn an_app_reports_its_start() {
+        let mut ready = buckets(0);
+        ready[9] = 1;
+        for app in APPS {
+            let report = parse_report(&body(serde_json::json!({
+                "v": 1,
+                "app": "0.42.2",
+                "browser": app,
+                "ops": [{ "k": "app.ready", "b": ready }],
+                "slow": [{ "k": "app.ready", "ms": 1830 }],
+            })))
+            .unwrap();
+            assert_eq!(report.browser, *app);
+            assert_eq!(report.ops, vec![("app.ready", ready.clone())]);
+            assert_eq!(report.slow[0].kind, "app.ready");
+            assert_eq!(report.slow[0].ms, 1830.0);
+        }
+    }
+
+    #[test]
+    fn app_kinds_match_the_flutter_app() {
+        // The app's lists, as written in its source. They are not the
+        // browser's, so they are not in `ClientOpKind`.
+        let source: String = include_str!("../../../flutter/lib/atomic/startup_timings.dart")
+            .chars()
+            .filter(|c| !c.is_whitespace())
+            .collect();
+        let quoted = |names: &[&str]| names.iter().map(|n| format!("'{n}',")).collect::<String>();
+        for (name, list) in [
+            ("kinds", quoted(APP_OP_KINDS)),
+            ("families", quoted(APPS)),
+            (
+                "bucketsMs",
+                DURATION_BOUNDARIES_MS
+                    .iter()
+                    .map(|b| format!("{b},"))
+                    .collect(),
+            ),
+        ] {
+            assert!(
+                source.contains(&format!("{name}=[{list}]")),
+                "{name} in startup_timings.dart must be [{list}]"
+            );
+        }
+        for kind in APP_OP_KINDS {
+            assert!(!OP_KINDS.contains(kind));
+        }
     }
 
     #[actix_rt::test]

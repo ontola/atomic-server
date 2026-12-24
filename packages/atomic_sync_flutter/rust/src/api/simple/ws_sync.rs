@@ -153,6 +153,13 @@ impl SyncSession {
             .ok_or_else(|| "WS session not open".to_string())
     }
 
+    /// The server this session is on, when it asks for client timings: it
+    /// lists `client-telemetry` in its `AUTH_OK` (it exports telemetry itself).
+    pub(crate) fn client_telemetry_server(&self) -> Option<String> {
+        let client = self.client().ok()?;
+        wants_client_telemetry(&client.server_capabilities()).then(|| client.origin().to_string())
+    }
+
     pub(crate) fn close(&self) {
         *self.connection() = Connection::default();
     }
@@ -807,6 +814,19 @@ pub async fn close_ws_sync() {
     }
 }
 
+/// Where the app may report how long its start took (`POST
+/// /telemetry/client`), or null: only the server it is signed in to, and only
+/// when that server asked for it. A server that did not never gets a report.
+#[flutter_rust_bridge::frb(sync)]
+pub fn client_telemetry_server() -> Option<String> {
+    default_store().ok()?.sync.client_telemetry_server()
+}
+
+/// Must equal `CAP_CLIENT_TELEMETRY` in `server/src/telemetry.rs`.
+fn wants_client_telemetry(capabilities: &[String]) -> bool {
+    capabilities.iter().any(|c| c == "client-telemetry")
+}
+
 pub async fn open_ws_sync(server_origin: &str, chosen: bool) -> Result<(), String> {
     default_store()?
         .open_ws_sync(server_origin.to_string(), chosen)
@@ -944,6 +964,14 @@ impl DeniedDrives {
 #[cfg(test)]
 mod denied_tests {
     use super::*;
+
+    #[test]
+    fn timings_go_only_to_a_server_that_asks() {
+        let caps = |names: &[&str]| names.iter().map(|n| n.to_string()).collect::<Vec<_>>();
+        assert!(wants_client_telemetry(&caps(&["keepalive", "client-telemetry"])));
+        assert!(!wants_client_telemetry(&caps(&["keepalive"])));
+        assert_eq!(SyncSession::default().client_telemetry_server(), None);
+    }
 
     #[test]
     fn detects_refusals() {

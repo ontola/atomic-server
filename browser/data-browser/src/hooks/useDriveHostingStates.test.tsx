@@ -76,7 +76,7 @@ it('does not lend the current host to another drive when switching', async () =>
     expect(label('atomic:private')).toBe('self.example');
     expect(label('atomic:cloud')).toBe('Cloud server');
     expect(label('atomic:other')).toBe('Server not found yet');
-    expect(label('atomic:local')).toBe('Local');
+    expect(label('atomic:local')).toBe('On this device');
     expect(label('https://old.example/drive')).toBe('old.example');
   }
 });
@@ -86,7 +86,9 @@ it('keeps the embedded home local when a cloud drive is in view', async () => {
   state.origins.set('atomic:home', 'http://localhost:9883');
   const { result } = renderHook(useDriveHostingStates);
   await waitFor(() =>
-    expect(result.current.state('atomic:home').label).toBe('Local · Vault'),
+    expect(result.current.state('atomic:home').label).toBe(
+      'On this device · Vault',
+    ),
   );
 });
 

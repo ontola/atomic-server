@@ -830,7 +830,7 @@ the existing local backend and WASM assets, not a fresh Rust build.
 
 [Blank-table retry](browser/e2e/tests/blank-table-retry.spec.ts) rejects the first table save after its row class has been saved. It queries the server over signed HTTP after each attempt, checks that the original class is reused, and reads the saved table’s class reference. The [dialog test](browser/data-browser/src/components/forms/NewForm/CustomCreateActions/CustomForms/NewTableDialog.test.tsx) exercises the retry with the real SDK store.
 
-New Table's "Use existing class" picker (`SearchBoxWindow.test.tsx`, vitest):
+New Table's "Use an existing row type" picker (`SearchBoxWindow.test.tsx`, vitest):
 an external class the store already fetched is found by a partial shortname,
 name or description, marked with its origin and not listed twice next to the
 server's results, and a pasted URL is still selected directly. The server search
@@ -899,7 +899,11 @@ and reporter `client-telemetry.test.ts` covers. `server/src/trace.rs` checks
 that the OpenTelemetry trace layer keeps only the request and frame roots and
 field-free spans of the server (not a span recording a subject, not events)
 and that exported logs start at `warn`; `server/src/metrics.rs` that HTTP
-methods are a fixed set. **Gap:** nothing checks the
+methods are a fixed set. The Flutter app's start-up report is covered by
+`flutter/test/atomic/startup_timings_test.dart` (when it is sent, and what is
+in it); the server test compares its kinds, families and buckets with the Dart
+source. The native side of a cold start (`MainActivity.noteStart`,
+`AppDelegate`) and the launch screens have no test. **Gap:** nothing checks the
 spans and metrics that reach a collector, and no e2e checks that the app
 reports after `AUTH_OK`. Both were checked by hand on 21 Dec 2026 against a
 local `otelcol` with the debug exporter, before the HTTP root span was rebuilt
@@ -2061,6 +2065,10 @@ whose schema is unavailable.
   enabled policy. Deleted 128 KiB payloads put initial bloat above an 8 MiB
   floor; assertions also require ordinary post-startup growth to remain below
   that floor, modeling the separation provided by the production 256 MiB floor.
+  A 1 MiB resource written last and kept pins the dead pages in the middle of
+  the file, and the test waits until the store has closed its file before
+  copying or measuring it: `drop(store)` returns earlier when a background
+  thread still holds a handle.
   Disabled initialization
   must record no compaction, retain every resource and leave at least 30%
   reclaimable space. After the normal database open and statistics collection,
@@ -2403,6 +2411,7 @@ product bug it is kept and marked (`#[ignore = "known bug: ..."]`,
 | Two devices edit the same subject while apart, then reconcile (diverged version vectors, `pull` + `pullFrom`) | `lib/src/sync/engine.rs::diverged_reconcile_tests` | green |
 | After linking, the reconcile gate backs the personal drive up in Cloud Vault (not after a refused link) | `IdentityReconcileGate.test.tsx`; the journey (a fresh browser sees the drive) is saas `email-only-round-trip.spec.ts` | green |
 | Guest Save row says "Only saved on this device" only for an unhosted drive (the sidebar's condition), not while the drive is on the server | `get-started.spec.ts`, `GettingStartedPanel.test.tsx` | green |
+| Every Get started task opens its dialog, page or panel in one click from My tasks and ticks itself off when done, in order, as a guest in the hosted app (register by email, Cloud Vault backup, invite link, form, table, timer); Register and Invite on a phone | `onboarding-journey.spec.ts` (`@signin`, account service mocked in the test), routing per task in `onboardingGuide.test.ts`. Send a message offers to invite while you are alone (`NewMessageDialog.test.tsx`). Gaps: finishing Send a message, the AI tasks and the desktop install (click only) | green |
 | Sidebar "Only on this device" shows exactly for an unhosted drive, leads to the sync settings, goes after promotion | `get-started.spec.ts` | new |
 | The signup check takes only the key just made: another agent's valid key, or text that is no secret, shows an error, saves and opens nothing, and can be retried; the settings recovery check does the same for the signed-in agent, keeps no key and leaves the session alone | `NewIdentitySection.verify.test.tsx`, `RecoveryCheck.test.tsx`, `verifyAgentSecret.test.ts`; the right key in a browser: `onboarding.spec.ts` | green |
 | `from_portal` link in a browser that holds an identity: keeps it and opens the app (cold load); a different `#secret=` asks first; no identity still creates one | `GettingStartedFlow.test.tsx`, `get-started.spec.ts` (`@signin`, no account service: the gate's adoption is covered in `IdentityReconcileGate.test.tsx` and saas `identity-reconcile.spec.ts`) | green |
@@ -4349,6 +4358,8 @@ did not arrive. `store.refused-drive.test.ts` covers a queued delete on a
 refused drive, `syncProblem.test.ts` what the Sync page says. `vaultOptIn.test.ts`
 covers confirming an older opt-in and keeping an opt-out, `vaultRestore.test.ts` a document with an old
 `drive` stamp. Not covered: a move between two real servers.
+
+Cloud Vault from Flutter (December 2026, `planning/flutter-vault-backup.md`): `lib/src/host/vault_backup_tests.rs` runs backup, restore on an empty device (files included), two devices, the web app's own export and import on the other end, another identity or key, a failed and an unrecorded upload, and a copied database. `packages/atomic_sync_flutter/rust/src/api/vault.rs` does a round trip over the bridge's functions on disk. `packages/atomic_sync_ui/test/vault_backup_test.dart` covers the portal's answers, `packages/atomic_sync_flutter/test/vault_backup_test.dart` the service: when it runs, what counts as backed up, retries, sign-out halfway and restore, with a fake portal and a fake native side. Not covered: the Dart service on the real native library, a real portal with storage, and an app the system stops during an upload.
 
 ## Unsaved edits, embedded tables and live totals
 
