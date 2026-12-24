@@ -1309,7 +1309,9 @@ export class ClientDbWorker {
 
   // Writes made in the same tick leave as one message: a chunk of pushed
   // resources is applied in a loop, and one transaction per resource made a
-  // 1200-folder first sync keep the worker busy for minutes.
+  // 1200-folder first sync keep the worker busy for minutes. Writes made
+  // while one is being flushed to disk leave together when that is done: each
+  // flush takes the worker tens of milliseconds, whatever it holds.
   private queuePut<K extends SnapshotPut>(
     type: K,
     item: RpcReq<K>,
@@ -1317,13 +1319,15 @@ export class ClientDbWorker {
     return new Promise<void>((resolve, reject) => {
       this.pendingPuts.push({ type, item, resolve, reject });
 
-      if (this.pendingPuts.length === 1) {
+      if (this.pendingPuts.length === 1 && this.putsInFlight === 0) {
         queueMicrotask(() => this.flushPendingPuts());
       }
     });
   }
 
   private pendingPuts: PendingPut[] = [];
+  /** Messages with writes that the worker has not acknowledged yet. */
+  private putsInFlight = 0;
 
   /** Send the writes queued by {@link putResourceWithSnapshot} and
    *  {@link putLoroSnapshot}. Called before any other message too, so the
@@ -1348,10 +1352,16 @@ export class ClientDbWorker {
         run.length === 1
           ? { type, ...item }
           : { type: batchPut[type], items: run.map(put => put.item) };
-      this.send(message).then(
-        () => run.forEach(put => put.resolve()),
-        e => run.forEach(put => put.reject(e)),
-      );
+      this.putsInFlight++;
+      this.send(message)
+        .then(
+          () => run.forEach(put => put.resolve()),
+          e => run.forEach(put => put.reject(e)),
+        )
+        .finally(() => {
+          this.putsInFlight--;
+          if (this.putsInFlight === 0) this.flushPendingPuts();
+        });
       start = end;
     }
   }

@@ -156,6 +156,39 @@ it('forwards only adjacent writes together, before the next read', async () => {
   ]);
 });
 
+it('sends the writes made during a flush together, and never after a later read', async () => {
+  const tab = await openTab();
+  const worker = workers[0];
+  const start = worker.messages.length;
+  const sent = () => worker.messages.slice(start).map(message => message.type);
+  worker.heldType = 'putLoroSnapshot';
+  const snapshot = new Uint8Array([5, 6]);
+  const first = tab.putLoroSnapshot('a', snapshot);
+  await vi.advanceTimersByTimeAsync(0);
+  const second = tab.putLoroSnapshot('b', snapshot);
+  await vi.advanceTimersByTimeAsync(1);
+  const third = tab.putLoroSnapshot('c', snapshot);
+  await vi.advanceTimersByTimeAsync(1);
+  expect(sent()).toEqual(['putLoroSnapshot']);
+
+  const { id } = worker.messages[start];
+  worker.onmessage?.({ data: { id, type: 'result' } });
+  await vi.advanceTimersByTimeAsync(10);
+  await Promise.all([first, second, third]);
+  expect(sent()).toEqual(['putLoroSnapshot', 'putLoroSnapshots']);
+
+  void tab.putLoroSnapshot('d', snapshot).catch(() => undefined);
+  await vi.advanceTimersByTimeAsync(0);
+  void tab.putLoroSnapshot('e', snapshot).catch(() => undefined);
+  void tab.getResource('e');
+  await vi.advanceTimersByTimeAsync(10);
+  expect(sent().slice(2)).toEqual([
+    'putLoroSnapshot',
+    'putLoroSnapshot',
+    'getResource',
+  ]);
+});
+
 it('rejects every queued write when the batch flush fails', async () => {
   const tab = await openTab();
   const worker = workers[0];
