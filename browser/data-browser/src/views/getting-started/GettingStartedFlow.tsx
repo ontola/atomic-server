@@ -742,6 +742,9 @@ export function GettingStartedFlow({
   const retryWorkspace = useRef<(() => void) | null>(null);
   /** The connect-device step is restoring; a late retry must not unmount it. */
   const restoringWorkspace = useRef(false);
+  /** Finishes signing in once the missing drive arrived. */
+  const finishWorkspace = useRef<(() => void) | null>(null);
+  const [stepRestored, setStepRestored] = useState(false);
   useEffect(
     () => () => {
       retryWorkspace.current = null;
@@ -834,6 +837,12 @@ export function GettingStartedFlow({
     function offerWorkspaceRecovery(drive?: string, reason?: string) {
       if (!current()) return;
       retryWorkspace.current = retry;
+
+      finishWorkspace.current = () => {
+        setStep('opening-workspace');
+        void openWorkspace(newAgent, outcome);
+      };
+
       restoringWorkspace.current = false;
       setMissingDrive(drive);
       setMissingDriveVaultReason(reason);
@@ -1691,11 +1700,22 @@ export function GettingStartedFlow({
             vaultReason={missingDriveVaultReason}
             portalUrl={knownPortalUrl}
             onRetry={() => retryWorkspace.current?.()}
-            onRestoreStart={() => {
-              restoringWorkspace.current = true;
+            autoRestore={!stepRestored}
+            onRestoring={running => {
+              restoringWorkspace.current = running;
+              setStepRestored(true);
             }}
             onConnected={target => {
               retryWorkspace.current = null;
+
+              // The drive this sign-in was for: do the rest of it too, such
+              // as the drive list and the backup.
+              if (missingDrive && sameDrive(target, missingDrive)) {
+                finishWorkspace.current?.();
+
+                return;
+              }
+
               setDrive(target);
               navigate(constructOpenURL(target));
             }}

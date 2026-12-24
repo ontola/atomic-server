@@ -198,14 +198,18 @@ vi.mock('../../components/NewIdentitySection', () => ({
 vi.mock('./ConnectDeviceStep', () => ({
   ConnectDeviceStep: ({
     onRetry,
-    onRestoreStart,
+    onRestoring,
+    onConnected,
   }: {
     onRetry: () => void;
-    onRestoreStart: () => void;
+    onRestoring: (running: boolean) => void;
+    onConnected: (drive: string) => void;
   }) => (
     <>
       <button onClick={onRetry}>Connect device</button>
-      <button onClick={onRestoreStart}>Restore starts</button>
+      <button onClick={() => onRestoring(true)}>Restore starts</button>
+      <button onClick={() => onConnected('did:ad:home')}>Home arrives</button>
+      <button onClick={() => onConnected('did:ad:other')}>Other arrives</button>
     </>
   ),
 }));
@@ -888,6 +892,35 @@ it('leaves a restore in the recovery step alone when the account answers late', 
   } finally {
     vi.useRealTimers();
   }
+});
+
+it('finishes signing in when the missing drive arrives in the recovery step', async () => {
+  state.hasData = false;
+  state.restoreVault.mockResolvedValue({
+    status: 'failed',
+    error: new Error('Vault is temporarily unreachable'),
+  });
+  await signInOnDesktop();
+  expect(ensureVaultBackup).not.toHaveBeenCalled();
+  state.hasData = true;
+  await act(async () => fireEvent.click(screen.getByText('Home arrives')));
+  expect(state.navigate).toHaveBeenCalledWith('/app/show?subject=did:ad:home');
+  expect(state.store.ensurePrivateDrive).toHaveBeenCalledOnce();
+  expect(ensureVaultBackup).toHaveBeenCalledWith(state.store, 'did:ad:home');
+  expect(state.prepareIdentitySwitch).toHaveBeenCalledOnce();
+});
+
+it('opens another restored drive without looking for the home again', async () => {
+  state.hasData = false;
+  state.restoreVault.mockResolvedValue({
+    status: 'no-backup',
+    reason: 'drive is not backed up',
+    otherBackupAvailable: true,
+  });
+  await signInOnDesktop();
+  await act(async () => fireEvent.click(screen.getByText('Other arrives')));
+  expect(state.navigate).toHaveBeenCalledWith('/app/show?subject=did:ad:other');
+  expect(state.restoreVault).toHaveBeenCalledOnce();
 });
 
 describe('a slow Cloud Vault restore', () => {

@@ -90,8 +90,10 @@ interface ConnectDeviceStepProps {
   portalUrl: string | null;
   /** Retry opening the drive with the identity already unlocked on this device. */
   onRetry?: () => void;
-  /** A restore started here, by itself or by hand. */
-  onRestoreStart?: () => void;
+  /** False once a restore ran here: a second one waits for a click. */
+  autoRestore?: boolean;
+  /** A restore started here, by itself or by hand, or it failed. */
+  onRestoring?: (running: boolean) => void;
   /** Enter the app anyway, without its data. */
   onSkip: () => void;
   /** The drive's data arrived — open it. */
@@ -105,8 +107,8 @@ interface ConnectDeviceStepProps {
  * A backup in Cloud Vault is restored without asking, once. The person only
  * chooses when there are several to choose from, or when it failed. The import
  * merges, so nothing this device already holds is overwritten. The exception
- * is a drive whose own server did not answer: that server may hold newer data,
- * so the step waits for it and keeps the backup under a fold.
+ * is a drive in the desktop app whose own server did not answer: that server may
+ * hold newer data, so the step waits for it and keeps the backup under a fold.
  *
  * Both directions of the QR work, because a peer sync reconciles both ways:
  * scan the other device's code from here (phones have the camera), or let the
@@ -123,7 +125,8 @@ export function ConnectDeviceStep({
   vaultReason,
   portalUrl,
   onRetry,
-  onRestoreStart,
+  autoRestore = true,
+  onRestoring,
   onSkip,
   onConnected,
 }: ConnectDeviceStepProps): JSX.Element {
@@ -296,39 +299,48 @@ export function ConnectDeviceStep({
   async function restoreFromVault() {
     if (!vaultDrive) return;
 
-    onRestoreStart?.();
+    onRestoring?.(true);
     setReopenError(undefined);
 
     try {
       // `restore` reports its own failure through `vault.error`.
-      if (!(await vault.restore())) return;
+      if (!(await vault.restore())) {
+        onRestoring?.(false);
+
+        return;
+      }
 
       // The other drives this workspace lists follow while it opens.
       void restoreListedDrives(store, vaultDrive);
       if (mounted.current) onConnected(vaultDrive);
     } catch (e) {
+      onRestoring?.(false);
       setReopenError((e as Error).message);
     }
   }
 
   // Once per drive: a failure waits for "Try again" instead of looping.
   const autoRestored = useRef(new Set<string>());
-  const autoRestore = useEffectEvent(() => {
+  // As it was on arrival: it turns false as soon as the restore starts.
+  const [onArrival] = useState(autoRestore);
+  const chosen = choices.some(e => e.drive_subject === vaultDrive);
+  const startsItself = onArrival || chosen;
+  const startRestore = useEffectEvent(() => {
     if (!vaultDrive || autoRestored.current.has(vaultDrive)) return;
 
     autoRestored.current.add(vaultDrive);
     void restoreFromVault();
   });
   useEffect(() => {
-    if (hasBackup && !hosted) autoRestore();
-  }, [hasBackup, hosted, vaultDrive]);
+    if (hasBackup && !hosted && startsItself) startRestore();
+  }, [hasBackup, hosted, startsItself, vaultDrive]);
 
   // Picked from the list, and its backup is still being looked up.
-  const picked =
-    choices.some(e => e.drive_subject === vaultDrive) &&
-    vault.status.state === 'loading';
+  const picked = chosen && vault.status.state === 'loading';
   const restoring =
-    vault.busy || picked || (hasBackup && !hosted && !restoreError);
+    vault.busy ||
+    picked ||
+    (hasBackup && !hosted && startsItself && !restoreError);
 
   /** One look — for the "did connecting a server fix this?" check below. */
   async function driveIsHere(): Promise<string | undefined> {

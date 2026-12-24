@@ -9881,7 +9881,8 @@ export class Store {
     }
 
     const update = this._commitLogUpdates.get(entry.id);
-    if (!update) return undefined;
+    // Before Loro loads there is no answer yet, so do not remember one.
+    if (!update || !LoroLoader.isLoaded()) return undefined;
     const summaries = this.diffCommitProperties(entry.subject, update);
     this._commitLogSummaries.set(entry.id, summaries);
 

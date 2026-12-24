@@ -25,7 +25,8 @@ const state = vi.hoisted(() => ({
   reopen: vi.fn(),
   restore: vi.fn(),
   restoreListed: vi.fn(),
-  restoreStart: vi.fn(),
+  restoring: vi.fn(),
+  autoRestore: true,
   skip: vi.fn(),
   /** Drives with a backup, by their name. */
   backups: {} as Record<string, string>,
@@ -107,6 +108,7 @@ beforeEach(() => {
   vi.resetAllMocks();
   drive = 'atomic:home';
   state.native = true;
+  state.autoRestore = true;
   state.backups = {};
   state.error = null;
   state.route = 'default';
@@ -124,7 +126,8 @@ function step() {
         portalUrl='https://atomic.place'
         onRetry={state.retry}
         onConnected={state.connect}
-        onRestoreStart={state.restoreStart}
+        autoRestore={state.autoRestore}
+        onRestoring={state.restoring}
         onSkip={state.skip}
       />
     </ThemeProvider>
@@ -161,7 +164,7 @@ it('restores the missing drive without asking, and opens it', async () => {
   show();
   expect(await screen.findByTestId('vault-restore-progress')).toBeTruthy();
   expect(screen.queryByRole('button', { name: 'Try again' })).toBeNull();
-  expect(state.restoreStart).toHaveBeenCalledOnce();
+  expect(state.restoring.mock.calls).toEqual([[true]]);
   await act(async () => restored.resolve({ resourcesRestored: 3 }));
   expect(state.restore).toHaveBeenCalledExactlyOnceWith(drive);
   expect(state.connect).toHaveBeenCalledExactlyOnceWith(drive);
@@ -213,8 +216,20 @@ it('shows a failed restore once and waits for "Try again"', async () => {
   await act(async () => rerender(step()));
   expect(state.restore).toHaveBeenCalledOnce();
   expect(state.connect).not.toHaveBeenCalled();
+  expect(state.restoring).toHaveBeenLastCalledWith(false);
   fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
   expect(state.restore).toHaveBeenCalledTimes(2);
+});
+
+it('waits for a click when a restore already ran during this sign-in', async () => {
+  state.autoRestore = false;
+  signedInWith({ [drive]: 'Home' });
+  state.restore.mockResolvedValue({ resourcesRestored: 3 });
+  show();
+  const button = await screen.findByTestId('vault-restore-now');
+  expect(state.restore).not.toHaveBeenCalled();
+  fireEvent.click(button);
+  await waitFor(() => expect(state.connect).toHaveBeenCalledWith(drive));
 });
 
 it('does not open the drive after Skip, when the restore finishes', async () => {
