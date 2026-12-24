@@ -11,7 +11,6 @@ import React, {
 } from 'react';
 import { styled } from 'styled-components';
 import { useSettings } from '../../../../../helpers/AppSettings';
-import { BetaBadge } from '../../../../BetaBadge';
 import { Button } from '@tomic/ui/components/Button';
 import { Row } from '@tomic/ui/components/Row';
 import {
@@ -271,10 +270,9 @@ export const NewTableDialog: FC<NewTableDialogProps> = ({
     <Dialog {...dialogProps} disableLightDismiss={creating}>
       {isOpen && (
         <>
-          <RelativeDialogTitle key='title'>
+          <DialogTitle key='title'>
             <h1 key='heading'>New Table</h1>
-            <BetaBadge key='badge' />
-          </RelativeDialogTitle>
+          </DialogTitle>
           <WiderDialogContent key='content'>
             <form id={formId} onSubmit={onSubmit}>
               <Field key='template' label='Start from'>
@@ -354,8 +352,8 @@ export const NewTableDialog: FC<NewTableDialogProps> = ({
                 <Field
                   key='row-name'
                   required
-                  label='Each row is a'
-                  helper='Names the class of the rows — e.g. every row of an Employees table is an Employee.'
+                  label='Name for one row'
+                  helper='For example, every row of an Employees table is an Employee.'
                 >
                   <InputWrapper>
                     <InputStyled
@@ -379,7 +377,7 @@ export const NewTableDialog: FC<NewTableDialogProps> = ({
                       checked={useExistingClass}
                       onChange={setUseExistingClass}
                     />
-                    Use existing class
+                    Use an existing row type
                   </CheckboxLabel>
                   <Field key='selector'>
                     {useExistingClass && (
@@ -483,10 +481,4 @@ const TemplateDescription = styled.span`
   -webkit-line-clamp: 2;
   -webkit-box-orient: vertical;
   overflow: hidden;
-`;
-
-const RelativeDialogTitle = styled(DialogTitle)`
-  display: flex;
-  align-items: flex-start;
-  gap: 1ch;
 `;

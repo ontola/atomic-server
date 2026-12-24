@@ -529,6 +529,71 @@ async fn my_tasks_are_listed_and_marked_done_through_the_bridge() {
     set_task_done(subject.clone(), true).await.unwrap();
     let list: Vec<Json> = serde_json::from_str(&list_my_tasks().await.unwrap()).unwrap();
     assert!(list.iter().all(|t| t["subject"] != subject));
+
+    // The same from a watch, whose tap arrives later.
+    set_task_done(subject.clone(), false).await.unwrap();
+    let tap = || check_off_task(subject.clone(), "tap".into(), 5_000);
+    assert!(tap().await.unwrap());
+    assert!(!tap().await.unwrap());
+    let list: Vec<Json> = serde_json::from_str(&list_my_tasks().await.unwrap()).unwrap();
+    assert!(list.iter().all(|t| t["subject"] != subject));
+}
+
+#[tokio::test]
+async fn the_task_timer_and_the_panel_lists_answer_through_the_bridge() {
+    let _one_at_a_time = crate::api::simple::tests::PRIVATE_DRIVE.lock().await;
+    let drive = shared_drive().await;
+    let store = db().unwrap();
+    let task = store
+        .create_resource(atomic_lib::urls::DOCUMENT_V2, drive, "Timed", None)
+        .await
+        .unwrap();
+    // No Task time table yet: nothing to show or start.
+    assert_eq!(task_timer().await.unwrap(), "null");
+    assert_eq!(start_task_timer(task.clone()).await.unwrap(), "null");
+
+    let home = store.ensure_private_drive().await.unwrap();
+    store
+        .create_resource(
+            atomic_lib::urls::TABLE,
+            &home,
+            "Task time",
+            Some(vec![
+                (
+                    atomic_lib::urls::LOCAL_ID,
+                    Value::String("installation:atomic.task-time.v1:x".into()),
+                ),
+                (
+                    atomic_lib::urls::CLASSTYPE_PROP,
+                    Value::AtomicUrl(atomic_lib::urls::FOLDER.into()),
+                ),
+            ]),
+        )
+        .await
+        .unwrap();
+    let timer: Json = serde_json::from_str(&start_task_timer(task.clone()).await.unwrap()).unwrap();
+    assert_eq!(timer["task"], task);
+    assert_eq!(timer["title"], "Timed");
+    assert_eq!(timer["paused"], false);
+    let timer: Json = serde_json::from_str(&pause_task_timer().await.unwrap()).unwrap();
+    assert_eq!(timer["paused"], true);
+    let same: Json = serde_json::from_str(&task_timer().await.unwrap()).unwrap();
+    assert_eq!(same, timer);
+
+    let ontology = store
+        .create_resource(atomic_lib::urls::ONTOLOGY, drive, "Bridge terms", None)
+        .await
+        .unwrap();
+    let list = list_ontologies(drive.to_string()).await.unwrap();
+    assert!(list.contains(&ontology), "{list}");
+    let app = store
+        .create_resource(atomic_lib::urls::INSTALLATION, drive, "Bridge app", None)
+        .await
+        .unwrap();
+    let list = list_apps(drive.to_string()).await.unwrap();
+    assert!(list.contains(&app), "{list}");
+    let shared: Vec<Json> = serde_json::from_str(&list_shared_with_me(5).await.unwrap()).unwrap();
+    assert!(shared.len() <= 5);
 }
 
 #[tokio::test]
@@ -617,4 +682,50 @@ async fn a_script_of_the_assistant_writes_as_the_agent_and_is_queued_for_sync() 
     .unwrap();
     assert_ne!(refused["exitCode"], 0, "{refused}");
     assert!(shell_tool_description(true).contains("create --class"));
+}
+
+#[tokio::test]
+async fn the_practice_tasks_are_found_and_synced_through_the_bridge() {
+    let _one_at_a_time = crate::api::simple::tests::PRIVATE_DRIVE.lock().await;
+    shared_drive().await;
+    let store = db().unwrap();
+    let home = store.ensure_private_drive().await.unwrap();
+    let me = store.get_default_agent().unwrap().subject.to_string();
+    assert!(!has_onboarding_board().await.unwrap());
+    assert!(!sync_onboarding().await.unwrap());
+
+    let id = |s: &str| (atomic_lib::urls::LOCAL_ID, Value::String(s.into()));
+    let board = store
+        .create_resource(
+            atomic_lib::urls::TABLE,
+            &home,
+            "Getting started",
+            Some(vec![id("atomic.onboarding.v1")]),
+        )
+        .await
+        .unwrap();
+    let assigned = Value::ResourceArray(vec![me.as_str().into()]);
+    let row = store
+        .create_resource(
+            atomic_lib::urls::DOCUMENT_V2,
+            &board,
+            "Make a form",
+            Some(vec![
+                id("atomic.onboarding.v1:form"),
+                (tasks::ASSIGNEES, assigned),
+            ]),
+        )
+        .await
+        .unwrap();
+    assert!(has_onboarding_board().await.unwrap());
+    let list: Vec<Json> = serde_json::from_str(&list_my_tasks().await.unwrap()).unwrap();
+    let found = list.iter().find(|t| t["subject"] == row).unwrap();
+    assert_eq!(found["onboarding"], "form");
+
+    store
+        .create_resource(atomic_lib::urls::FORM, &home, "Sign up", None)
+        .await
+        .unwrap();
+    assert!(sync_onboarding().await.unwrap());
+    assert!(!sync_onboarding().await.unwrap());
 }

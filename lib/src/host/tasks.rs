@@ -8,20 +8,29 @@
 //! row, a document, a message. It is assigned when its `task/v1/assignees`
 //! names the agent (in either spelling of its scheme). The legacy free-text
 //! `assignee` is not read, as on the web.
+//!
+//! The task timer (`src/helpers/tasks/taskTimer.ts`) is here too: intervals in
+//! the private Task time table, of which at most one is open. The web creates
+//! that table on the first Play; until then there is nothing to start here.
 
 mod routines;
 
 use super::{
+    create::{child_builder, create_and_push},
     rows::{name_of, row_resource, with_icon, DriveCache},
     LocalWritePusher,
 };
 use crate::{
+    agents::ForAgent,
     aggregate::{civil_from_days, days_from_civil, days_from_iso_date},
     errors::AtomicResult,
     identifiers::{canonicalize_scheme, to_legacy_scheme},
     runtime::AtomicNode,
     storelike::Query,
-    urls, Db, Resource, Storelike, Subject, Value,
+    urls,
+    utils::random_string,
+    verbs::LocalStore,
+    Db, Resource, Storelike, Subject, Value,
 };
 use serde_json::{json, Value as Json};
 use std::collections::{HashMap, HashSet};
@@ -41,6 +50,22 @@ pub const TODO: &str = "https://atomicdata.dev/task/v1/todo";
 pub const DOING: &str = "https://atomicdata.dev/task/v1/doing";
 pub const BLOCKED: &str = "https://atomicdata.dev/task/v1/blocked";
 pub const DONE: &str = "https://atomicdata.dev/task/v1/done";
+
+/// On a table: the select property that holds its rows' workflow state, and
+/// the options of it that mean Todo, Doing and Done (`taskWorkflowOf`).
+pub const STATUS_PROPERTY: &str = "https://atomicdata.dev/task/v1/status-property";
+pub const TODO_STATUS: &str = "https://atomicdata.dev/task/v1/todo-status";
+pub const DOING_STATUS: &str = "https://atomicdata.dev/task/v1/doing-status";
+pub const DONE_STATUS: &str = "https://atomicdata.dev/task/v1/done-status";
+
+/// The fields of an interval in the Task time table (`workSchema`).
+pub const WORK_START: &str = "https://atomicdata.dev/work/v1/start";
+pub const WORK_END: &str = "https://atomicdata.dev/work/v1/end";
+pub const WORK_PROJECT: &str = "https://atomicdata.dev/work/v1/project";
+
+/// How the `localId` of the Task time table starts: the timer's installation
+/// names it, so renaming the table keeps it.
+pub(super) const TIME_TABLE_LOCAL_ID: &str = "installation:atomic.task-time.v1:";
 
 /// The web's query page for My tasks: a person's open tasks are more than the
 /// default page.
@@ -166,6 +191,12 @@ pub fn is_done(resource: &Resource, clock: Clock) -> bool {
     true
 }
 
+/// Whether there is nothing left to do on a task now: it is done, or the goal
+/// of a repeating one (`progress`) is met or skipped for this period.
+fn is_closed(resource: &Resource, progress: Option<&routines::Progress>, clock: Clock) -> bool {
+    progress.map_or_else(|| is_done(resource, clock), |p| p.hidden())
+}
+
 /// Whether `completed-at` counts today: it is there, and in the current period
 /// of a repeating task.
 fn checked(resource: &Resource, clock: Clock) -> bool {
@@ -217,11 +248,67 @@ fn text_snippet(text: &str, max: usize) -> String {
     format!("{}…", cut.trim_end())
 }
 
-fn text(resource: &Resource, property: &str) -> String {
+pub(super) fn text(resource: &Resource, property: &str) -> String {
     resource
         .get(property)
         .map(|v| v.to_string())
         .unwrap_or_default()
+}
+
+/// What a task is called and what opening it shows (`useTaskLink`).
+struct TaskLink {
+    title: String,
+    /// The task itself, or what it is about. The task bar above it still
+    /// belongs to the task.
+    open: String,
+}
+
+/// The [`TaskLink`] of `task`. Anything can be assigned, and not all of it has
+/// a name: a message shows its text, the task of a comment the comment's, the
+/// task of a checklist item the item's.
+async fn task_link(store: &Db, task: &Resource, subject: &str) -> TaskLink {
+    let about = text(task, urls::ABOUT);
+    let parent = text(task, urls::PARENT);
+    let or = |a: &str, b: &str| if a.is_empty() { b } else { a }.to_string();
+    // Only what is on this device: a list never waits on the network.
+    let target = about.split('#').next().unwrap_or_default();
+    let held = !target.is_empty() && store.has_stored_resource(&Subject::from(target));
+
+    let is_comment = about.contains('#');
+    let comment = match is_comment && held {
+        true => crate::notify::comment_of(store, task).await,
+        false => None,
+    };
+    let item = match !is_comment && held {
+        true => crate::notify::doc_item_of(store, task, subject).await,
+        false => None,
+    };
+    let named = |s: &str, fallback: &str| or(&text_snippet(s, 80), fallback);
+    let own = name_of(task);
+    let title = if !own.is_empty() {
+        own
+    } else if is_comment {
+        named(comment.as_ref().map_or("", |c| c.text.as_str()), "Comment")
+    } else if let Some(item) = &item {
+        named(&item.text, "Checklist item")
+    } else {
+        text_snippet(&text(task, urls::DESCRIPTION), 80)
+    };
+    let open = if is_comment {
+        comment.map(|c| c.about).unwrap_or_default()
+    } else if item.is_some() {
+        about
+    } else if task.has_class(urls::MESSAGE) || super::onboarding::step_of(task).is_some() {
+        or(&about, &parent)
+    } else if task.get_subjects(STATUS).is_empty() {
+        String::new()
+    } else {
+        about
+    };
+    TaskLink {
+        title,
+        open: or(&open, subject),
+    }
 }
 
 /// The subjects of every resource on this device whose assignees name
@@ -249,11 +336,15 @@ async fn assigned_subjects(store: &Db, agent: &str) -> AtomicResult<Vec<String>>
 /// order: by due date (none last), then the oldest first. A repeating task is
 /// due on its chosen day or at period end, and has no status until checked. Each is
 /// `{subject, title, class_name, class_url, status, due, progress, created_at,
-/// open, drive, drive_name, parent_name, emoji?, icon_file?, image_url?}`:
+/// open, drive, drive_name, parent_name, onboarding, emoji?, icon_file?,
+/// image_url?}`:
 /// `status` the tag's subject ("" without one), `due` `YYYY-MM-DD` ("" without
-/// one), `progress` how far a routine of several check-ins is (`1/2`, else ""), `open` what a tap shows (a message opens its chat or the resource it
-/// comments on), `parent_name` the name of its parent when that is not the
-/// drive (the table of a row). Done ones are left out, as on the web.
+/// one), `progress` how far a routine of several check-ins is (`1/2`, else ""),
+/// `open` what a tap shows (the commented resource or the chat of a comment,
+/// the document of a checklist item; see [`task_link`]), `parent_name` the name
+/// of its parent when that is not the drive (the table of a row), `onboarding`
+/// the step a practice task is about (null for any other task; see
+/// [`super::onboarding`]). Done ones are left out, as on the web.
 pub async fn my_tasks(store: &Db, agent: &str, clock: Clock) -> AtomicResult<Vec<Json>> {
     let mut drives = DriveCache::default();
     let mut names: HashMap<String, String> = HashMap::new();
@@ -264,28 +355,11 @@ pub async fn my_tasks(store: &Db, agent: &str, clock: Clock) -> AtomicResult<Vec
         };
         // The index can lag a change that unassigned it.
         let progress = routines::progress(&resource, agent, clock);
-        if !is_assigned_to(&resource, agent)
-            || progress
-                .as_ref()
-                .map_or_else(|| is_done(&resource, clock), |p| p.hidden())
-        {
+        if !is_assigned_to(&resource, agent) || is_closed(&resource, progress.as_ref(), clock) {
             continue;
         }
-        let mut name = name_of(&resource);
-        if name.is_empty() {
-            name = text_snippet(&text(&resource, urls::DESCRIPTION), 80);
-        }
+        let link = task_link(store, &resource, &subject).await;
         let parent = text(&resource, urls::PARENT);
-        let open = if resource.has_class(urls::MESSAGE) {
-            let about = text(&resource, urls::ABOUT);
-            if about.is_empty() {
-                parent.clone()
-            } else {
-                about
-            }
-        } else {
-            subject.clone()
-        };
         let drive = drives.of(store, &resource);
         let mut name_of_subject = |s: &str| -> String {
             if s.is_empty() {
@@ -331,17 +405,18 @@ pub async fn my_tasks(store: &Db, agent: &str, clock: Clock) -> AtomicResult<Vec
             store,
             json!({
                 "subject": subject,
-                "title": name,
+                "title": link.title,
                 "class_name": super::rows::class_name_of(store, &resource).await,
                 "class_url": super::rows::first_class(&resource),
                 "status": status,
                 "due": due,
                 "progress": progress.map(|p| p.label()).unwrap_or_default(),
                 "created_at": created_at,
-                "open": open,
+                "open": link.open,
                 "drive": drive,
                 "drive_name": drive_name,
                 "parent_name": parent_name,
+                "onboarding": super::onboarding::step_of(&resource),
             }),
             &resource,
         );
@@ -357,13 +432,32 @@ pub async fn my_tasks(store: &Db, agent: &str, clock: Clock) -> AtomicResult<Vec
             b.2["subject"].as_str(),
         ))
     });
-    Ok(tasks.into_iter().map(|t| t.2).collect())
+    let mut tasks: Vec<Json> = tasks.into_iter().map(|t| t.2).collect();
+    order_practice_tasks(&mut tasks);
+    Ok(tasks)
+}
+
+/// `orderPracticeTasks`: older boards started with two demos (the timer and
+/// checking off). They go last among the undated practice tasks, in the places
+/// those have; every other task stays where it is.
+fn order_practice_tasks(tasks: &mut [Json]) {
+    let slots: Vec<usize> = (0..tasks.len())
+        .filter(|i| tasks[*i]["due"] == "" && tasks[*i]["onboarding"].is_string())
+        .collect();
+    let mut practice: Vec<Json> = slots.iter().map(|i| tasks[*i].clone()).collect();
+    practice.sort_by_key(|t| matches!(t["onboarding"].as_str(), Some("timer" | "finish")));
+    for (slot, task) in slots.into_iter().zip(practice) {
+        tasks[slot] = task;
+    }
 }
 
 /// Marks `subject` done or open again and saves it (`setDone`). A resource
 /// with a task status gets Done, or Todo when reopened; `completed-at` is
 /// stamped (once, or once per period of a repeating task) when done and cleared
-/// when reopened. One without a status is done by `completed-at` alone. Returns whether anything was written.
+/// when reopened. One without a status is done by `completed-at` alone. A row
+/// of a table with a task workflow also moves to its Done option, or from there
+/// back to Todo. Marking the timed task done pauses its timer. Returns whether
+/// the task was changed.
 pub async fn set_done(
     node: &AtomicNode,
     pusher: &dyn LocalWritePusher,
@@ -371,21 +465,111 @@ pub async fn set_done(
     done: bool,
     clock: Clock,
 ) -> AtomicResult<bool> {
-    let store = node.db();
-    let mut resource = store.get_resource(&Subject::from(subject)).await?;
-    let (mut changed, done) = if frequency(&resource).is_some() {
-        let actor = store.get_default_agent()?.subject.to_string();
-        match routines::check(&mut resource, &actor, clock, done)? {
-            routines::Edit::Unchanged => return Ok(false),
-            routines::Edit::Individual => {
-                super::save_and_push(node, pusher, &mut resource).await?;
-                return Ok(true);
-            }
-            routines::Edit::Shared(closed) => (true, closed),
-        }
-    } else {
-        (false, done)
+    let resource = node.db().get_resource(&Subject::from(subject)).await?;
+    let check = routines::CheckIn {
+        id: &random_string(32),
+        at: clock.now,
     };
+    write_done(node, pusher, resource, done, check, clock).await
+}
+
+/// Marks `subject` done for a tap at `at` (ms) that arrives later, from a
+/// device without a store of its own. It counts for the period of the tap,
+/// like a backdated check-in on the web (`recordRoutineAction`). `id` names
+/// the tap: a repeated call writes nothing. Returns false when there is
+/// nothing to write, also when the task is gone or no longer this agent's.
+pub async fn check_off(
+    node: &AtomicNode,
+    pusher: &dyn LocalWritePusher,
+    subject: &str,
+    id: &str,
+    at: i64,
+    clock: Clock,
+) -> AtomicResult<bool> {
+    let store = node.db();
+    let subject = Subject::from(subject);
+    // Asked first: a full read of a task this device lacks goes to the network.
+    if !store.has_stored_resource(&subject) {
+        return Ok(false);
+    }
+    let resource = store.get_resource(&subject).await?;
+    let agent = store.get_default_agent()?.subject.to_string();
+    let check = routines::CheckIn {
+        id,
+        at: at.clamp(1, clock.now),
+    };
+    let refused = if frequency(&resource).is_some() {
+        !routines::accepts(&resource, &check, clock)
+    } else {
+        is_done(&resource, clock)
+    };
+    if refused || !is_assigned_to(&resource, &agent) {
+        return Ok(false);
+    }
+    write_done(node, pusher, resource, true, check, clock).await
+}
+
+async fn write_done(
+    node: &AtomicNode,
+    pusher: &dyn LocalWritePusher,
+    mut resource: Resource,
+    done: bool,
+    check: routines::CheckIn<'_>,
+    clock: Clock,
+) -> AtomicResult<bool> {
+    let store = node.db();
+    let mut changed = false;
+    // What this makes of the task itself, and since when; a personal goal
+    // leaves it as it is.
+    let mut state = Some((done, check.at));
+    if frequency(&resource).is_some() {
+        let actor = store.get_default_agent()?.subject.to_string();
+        (changed, state) = match routines::check(&mut resource, &actor, clock, &check, done)? {
+            routines::Edit::Unchanged => (false, None),
+            routines::Edit::Individual => (true, None),
+            routines::Edit::Shared(completed) => (
+                true,
+                Some((completed.is_some(), completed.unwrap_or(check.at))),
+            ),
+        };
+    }
+    if let Some((done, at)) = state {
+        changed |= project_done(store, &mut resource, done, at, clock).await?;
+    }
+    if changed {
+        super::save_and_push(node, pusher, &mut resource).await?;
+    }
+    if done {
+        let subject = resource.get_subject().to_string();
+        // The task is done whatever happens to its timer.
+        if let Err(e) = pause_timer_of(node, pusher, Some(&subject), check.at, clock).await {
+            tracing::warn!("Could not pause the timer of a finished task: {e}");
+        }
+    }
+    Ok(changed)
+}
+
+/// Puts done or open in what the task shows: its table's Done option, its
+/// status and `completed-at` (`projectCompletion`). Returns whether any of it
+/// changed; saving is up to the caller. `at` is when it was done.
+async fn project_done(
+    store: &Db,
+    resource: &mut Resource,
+    done: bool,
+    at: i64,
+    clock: Clock,
+) -> AtomicResult<bool> {
+    let mut changed = false;
+    if let Some(workflow) = workflow_of(store, resource).await? {
+        let in_done = resource
+            .get_subjects(&workflow.status)
+            .contains(&workflow.done);
+        if in_done != done {
+            let option = if done { workflow.done } else { workflow.todo };
+            resource.set_unsafe(workflow.status, Value::ResourceArray(vec![option.into()]))?;
+            changed = true;
+        }
+    }
     let statuses = resource.get_subjects(STATUS);
     let is_done_status = statuses.iter().any(|s| s == DONE);
     if !statuses.is_empty() && is_done_status != done {
@@ -393,23 +577,329 @@ pub async fn set_done(
         resource.set_unsafe(STATUS.into(), Value::ResourceArray(vec![tag.into()]))?;
         changed = true;
     }
-    if done && !checked(&resource, clock) {
-        resource.set_unsafe(COMPLETED_AT.into(), Value::Timestamp(clock.now))?;
+    if done && !checked(resource, clock) {
+        resource.set_unsafe(COMPLETED_AT.into(), Value::Timestamp(at))?;
         changed = true;
     } else if !done && resource.get(COMPLETED_AT).is_ok() {
         resource.remove_propval(COMPLETED_AT)?;
         changed = true;
     }
-    if changed {
-        super::save_and_push(node, pusher, &mut resource).await?;
-    }
     Ok(changed)
+}
+
+/// A table's task workflow: which options of which property mean Todo, Doing
+/// and Done (`TaskWorkflow`).
+struct Workflow {
+    status: String,
+    todo: String,
+    doing: String,
+    done: String,
+}
+
+/// The workflow of the table `task` is a row of, `None` when it has none (all
+/// three roles must be picked) or when the table is not on this device: its
+/// column only shows the state, `completed-at` is what makes a task done.
+async fn workflow_of(store: &Db, task: &Resource) -> AtomicResult<Option<Workflow>> {
+    let parent = text(task, urls::PARENT);
+    let Some(table) = held(store, &parent).await? else {
+        return Ok(None);
+    };
+    let [status, todo, doing, done] =
+        [STATUS_PROPERTY, TODO_STATUS, DOING_STATUS, DONE_STATUS].map(|p| text(&table, p));
+    if [&status, &todo, &doing, &done].iter().any(|s| s.is_empty()) {
+        return Ok(None);
+    }
+    if status == STATUS {
+        return Err(format!(
+            "{parent} maps task/v1/status, which keeps its own Todo, Doing and Done."
+        )
+        .into());
+    }
+    Ok(Some(Workflow {
+        status,
+        todo,
+        doing,
+        done,
+    }))
+}
+
+/// A full read of a resource this device holds, `None` for any other (never
+/// fetched).
+pub(super) async fn held(store: &Db, subject: &str) -> AtomicResult<Option<Resource>> {
+    let subject = Subject::from(subject);
+    if subject.as_str().is_empty() || !store.has_stored_resource(&subject) {
+        return Ok(None);
+    }
+    store.get_resource(&subject).await.map(Some)
+}
+
+/// Moves a task from Todo to Doing when work on it starts, if the person may
+/// edit it: by its table's workflow, or else by the canonical status. Any
+/// other status (review, blocked, several) stays (`startMappedTask`).
+async fn start_mapped_task(
+    node: &AtomicNode,
+    pusher: &dyn LocalWritePusher,
+    task: &mut Resource,
+) -> AtomicResult<()> {
+    let store = node.db();
+    let (status, todo, doing) = match workflow_of(store, task).await? {
+        Some(w) => (w.status, w.todo, w.doing),
+        None => (STATUS.to_string(), TODO.to_string(), DOING.to_string()),
+    };
+    if task.get_subjects(&status) != [todo] {
+        return Ok(());
+    }
+    // Asked of a view without an agent of its own: the store's own agent may
+    // write everything in its store, also what the drive's server refuses.
+    let me = ForAgent::AgentSubject(store.get_default_agent()?.subject);
+    if crate::hierarchy::check_write(&LocalStore(store, me.clone()), task, &me)
+        .await
+        .is_err()
+    {
+        return Ok(());
+    }
+    task.set_unsafe(status, Value::ResourceArray(vec![doing.into()]))?;
+    super::save_and_push(node, pusher, task).await
+}
+
+/// One timer change at a time: two quick taps must not both find the old
+/// interval closed and leave two open ones.
+static TIMER: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+
+pub(super) fn same(a: &str, b: &str) -> bool {
+    canonicalize_scheme(a) == canonicalize_scheme(b)
+}
+
+/// Whether only `me` may read, write or append to `resource` (`onlyMe`).
+pub(super) fn only_me(resource: &Resource, me: &str) -> bool {
+    [urls::READ, urls::WRITE, urls::APPEND]
+        .iter()
+        .flat_map(|p| resource.get_subjects(p))
+        .all(|s| same(&s, me))
+}
+
+/// The Task time table in the private drive and its newest interval, which has
+/// no end while its timer runs (`findTimeLog`).
+async fn find_time_log(store: &Db) -> AtomicResult<(Option<Resource>, Option<Resource>)> {
+    let home = store.private_drive_subject()?;
+    let children = |parent: &str| {
+        let mut query = Query::new_prop_val(urls::PARENT, parent);
+        query.drive = Some(Subject::from(home.as_str()));
+        query.include_nested = false;
+        query.exclude_trashed = true;
+        query
+    };
+    let tables = children(&home).filter(urls::IS_A, Value::AtomicUrl(urls::TABLE.into()));
+    let mut table = None;
+    for subject in store.query(&tables).await?.subjects {
+        let Some(candidate) = held(store, subject.as_str()).await? else {
+            continue;
+        };
+        if text(&candidate, urls::LOCAL_ID).starts_with(TIME_TABLE_LOCAL_ID) {
+            table = Some(candidate);
+            break;
+        }
+    }
+    let Some(table) = table else {
+        return Ok((None, None));
+    };
+    let mut rows = children(table.get_subject().as_str());
+    rows.sort_by = Some(WORK_START.into());
+    rows.sort_desc = true;
+    rows.limit = Some(1);
+    let latest = match store.query(&rows).await?.subjects.first() {
+        Some(subject) => held(store, subject.as_str()).await?,
+        None => None,
+    };
+    Ok((Some(table), latest))
+}
+
+fn time(row: &Resource, property: &str) -> Option<i64> {
+    row.get(property).ok().and_then(|v| v.to_int().ok())
+}
+
+/// An interval as the app shows it: `{task, title, started_at, ended_at,
+/// paused, done}`, `ended_at` null while it runs, `done` whether the task is.
+/// `None` when the row names no task or start.
+async fn timer_json(store: &Db, row: &Resource, clock: Clock) -> Option<Json> {
+    let task = text(row, urls::ABOUT);
+    let started_at = time(row, WORK_START)?;
+    if task.is_empty() {
+        return None;
+    }
+    let ended_at = time(row, WORK_END);
+    // The task may be gone from this device: the interval kept its name.
+    let (title, done) = match row_resource(store, &Subject::from(task.as_str())).await {
+        Some(r) => {
+            let me = store.get_default_agent().ok()?.subject.to_string();
+            let done = is_closed(&r, routines::progress(&r, &me, clock).as_ref(), clock);
+            (task_link(store, &r, &task).await.title, done)
+        }
+        None => (String::new(), false),
+    };
+    let title = if title.is_empty() {
+        name_of(row)
+    } else {
+        title
+    };
+    Some(json!({
+        "task": task,
+        "title": title,
+        "started_at": started_at,
+        "ended_at": ended_at,
+        "paused": ended_at.is_some(),
+        "done": done,
+    }))
+}
+
+/// The task timer: the newest interval of this person's Task time table, as
+/// `{task, title, started_at, ended_at, paused, done}`. `None` when no timer
+/// was ever started.
+pub async fn task_timer(store: &Db, clock: Clock) -> AtomicResult<Option<Json>> {
+    match find_time_log(store).await? {
+        (_, Some(latest)) => Ok(timer_json(store, &latest, clock).await),
+        _ => Ok(None),
+    }
+}
+
+/// Ends the open interval `row`.
+async fn close_interval(
+    node: &AtomicNode,
+    pusher: &dyn LocalWritePusher,
+    row: &mut Resource,
+    now: i64,
+) -> AtomicResult<()> {
+    let Some(start) = time(row, WORK_START) else {
+        return Ok(());
+    };
+    row.set_unsafe(WORK_END.into(), Value::Timestamp(now.max(start)))?;
+    super::save_and_push(node, pusher, row).await
+}
+
+/// Pauses the running timer at `at`, only if it is on `task` when that is
+/// given. One that started after an earlier `at` keeps running.
+async fn pause_timer_of(
+    node: &AtomicNode,
+    pusher: &dyn LocalWritePusher,
+    task: Option<&str>,
+    at: i64,
+    clock: Clock,
+) -> AtomicResult<Option<Json>> {
+    let _one_at_a_time = TIMER.lock().await;
+    let (_, Some(mut latest)) = find_time_log(node.db()).await? else {
+        return Ok(None);
+    };
+    let wanted = task.is_none_or(|t| same(t, &text(&latest, urls::ABOUT)));
+    let ran = at >= clock.now || time(&latest, WORK_START).is_some_and(|start| start <= at);
+    if wanted && ran && time(&latest, WORK_END).is_none() {
+        close_interval(node, pusher, &mut latest, at).await?;
+    }
+    Ok(timer_json(node.db(), &latest, clock).await)
+}
+
+/// Pauses the running timer and returns it as [`task_timer`] does; a paused
+/// one stays as it is (`pauseTaskTimer`). Finishes the practice task about
+/// this timer when it was the one timed.
+pub async fn pause_task_timer(
+    node: &AtomicNode,
+    pusher: &dyn LocalWritePusher,
+    clock: Clock,
+) -> AtomicResult<Option<Json>> {
+    let mut timer = pause_timer_of(node, pusher, None, clock.now, clock).await?;
+    if let Some(timer) = timer.as_mut() {
+        let task = timer["task"].as_str().unwrap_or_default();
+        // The timer is paused either way.
+        match super::onboarding::timer_paused(node, pusher, task, clock).await {
+            Ok(true) => timer["done"] = json!(true),
+            Ok(false) => {}
+            Err(e) => tracing::warn!("Could not finish the timer practice task: {e}"),
+        }
+    }
+    Ok(timer)
+}
+
+/// Starts a new interval on `subject` after closing the open one, and returns
+/// it as [`task_timer`] does. The one that already runs for it is returned as
+/// it is. A task that was in Todo moves to Doing (not when its timer resumes).
+///
+/// `None` when this person has no Task time table yet: the web's first Play
+/// creates that from its Time tracker template (`startTaskTimer`).
+pub async fn start_task_timer(
+    node: &AtomicNode,
+    pusher: &dyn LocalWritePusher,
+    subject: &str,
+    clock: Clock,
+) -> AtomicResult<Option<Json>> {
+    let _one_at_a_time = TIMER.lock().await;
+    let store = node.db();
+    let agent = store.get_default_agent()?;
+    let me = agent.subject.to_string();
+    let (Some(table), latest) = find_time_log(store).await? else {
+        return Ok(None);
+    };
+    let on_task = latest
+        .as_ref()
+        .is_some_and(|l| same(&text(l, urls::ABOUT), subject));
+    let open = latest.as_ref().is_some_and(|l| time(l, WORK_END).is_none());
+    if let (true, true, Some(latest)) = (on_task, open, &latest) {
+        return Ok(timer_json(store, latest, clock).await);
+    }
+
+    let home = store.private_drive_subject()?;
+    let private = held(store, &home)
+        .await?
+        .is_some_and(|d| text(&d, urls::PARENT).is_empty() && only_me(&d, &me));
+    if !private {
+        return Err("Task timers need your unshared personal drive.".into());
+    }
+    let row_class = text(&table, urls::CLASSTYPE_PROP);
+    if !only_me(&table, &me) || row_class.is_empty() {
+        return Err("The task time log is not private.".into());
+    }
+    let mut task = held(store, subject)
+        .await?
+        .ok_or("This task is not on this device.")?;
+
+    // The newest interval is the one that started last, so a clock that was
+    // set back must not put this one behind the previous.
+    let mut start = clock.now;
+    if let Some(mut latest) = latest {
+        if open {
+            close_interval(node, pusher, &mut latest, clock.now).await?;
+        }
+        start = start.max(time(&latest, WORK_START).unwrap_or(0) + 1);
+    }
+    let link = task_link(store, &task, subject).await;
+    let mut row = child_builder(table.get_subject().as_str(), &row_class);
+    row.set(urls::NAME.into(), Value::String(link.title));
+    row.set(urls::CREATED_AT.into(), Value::Timestamp(start));
+    row.set(WORK_START.into(), Value::Timestamp(start));
+    row.set(urls::ABOUT.into(), Value::AtomicUrl(subject.into()));
+    let drive = text(&task, urls::DRIVE_PROP);
+    if !drive.is_empty() {
+        row.set(WORK_PROJECT.into(), Value::AtomicUrl(drive.into()));
+    }
+    let row = create_and_push(node, pusher, &agent, row).await?;
+
+    if !on_task {
+        // The timer runs either way.
+        if let Err(e) = start_mapped_task(node, pusher, &mut task).await {
+            tracing::warn!("Could not move a started task to Doing: {e}");
+        }
+    }
+    match held(store, &row).await? {
+        Some(row) => Ok(timer_json(store, &row, clock).await),
+        None => Ok(None),
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::host::{test_support::Device, NoPush};
+    use crate::host::{
+        test_support::{at, Device},
+        NoPush,
+    };
 
     fn me(d: &Device) -> String {
         d.store.get_default_agent().unwrap().subject.to_string()
@@ -439,14 +929,6 @@ mod tests {
             .create_resource(urls::DOCUMENT_V2, parent, name, Some(props))
             .await
             .unwrap()
-    }
-
-    /// A clock in UTC.
-    fn at(now: i64) -> Clock {
-        Clock {
-            now,
-            local_day: |ms| ms.div_euclid(DAY),
-        }
     }
 
     const DAY: i64 = 86_400_000;
@@ -688,12 +1170,16 @@ mod tests {
 
     /// A weekly task with this log, not saved yet.
     async fn weekly(d: &Device, events: &[Json]) -> (Subject, Resource) {
+        routine(d, "weekly", events).await
+    }
+
+    async fn routine(d: &Device, rule: &str, events: &[Json]) -> (Subject, Resource) {
         let subject = task(d, &d.drive, "Gym", &[&me(d)], Some(TODO), None).await;
         let key = Subject::from(subject.as_str());
         let mut r = d.store.get_resource(&key).await.unwrap();
         r.set_unsafe(
             REPEAT.into(),
-            Value::ResourceArray(vec!["https://atomicdata.dev/task/v1/weekly".into()]),
+            Value::ResourceArray(vec![format!("https://atomicdata.dev/task/v1/{rule}").into()]),
         )
         .unwrap();
         for event in events {
@@ -837,6 +1323,136 @@ mod tests {
         assert!(my_tasks(&d.store, &agent, today).await.unwrap().is_empty());
     }
 
+    async fn completed_at(d: &Device, key: &Subject) -> Option<i64> {
+        let r = d.store.get_resource(key).await.unwrap();
+        r.get(COMPLETED_AT).ok().map(|v| v.to_int().unwrap())
+    }
+
+    #[tokio::test]
+    async fn a_late_check_counts_for_the_day_of_the_tap() {
+        let today = at(day(2026, 12, 23) * DAY + DAY / 2);
+        let yesterday = today.now - DAY;
+        // With and without a log: a new routine has none yet.
+        for events in [
+            vec![plan("goal", "daily", 1, false, today.now - 3 * DAY)],
+            vec![],
+        ] {
+            let d = Device::new().await;
+            let agent = me(&d);
+            let (key, mut r) = routine(&d, "daily", &events).await;
+            d.node.save_locally(&mut r).await.unwrap();
+            let check = |id, tap| check_off(&d.node, &NoPush, key.as_str(), id, tap, today);
+
+            assert!(check("late", yesterday).await.unwrap());
+            assert_eq!(my_tasks(&d.store, &agent, today).await.unwrap().len(), 1);
+            assert!(my_tasks(&d.store, &agent, at(yesterday))
+                .await
+                .unwrap()
+                .is_empty());
+            let events = log(&d, &key).await;
+            let event = events.last().unwrap();
+            assert_eq!(event["id"], "late");
+            assert_eq!(event["agent"], agent);
+            assert_eq!(event["at"].as_f64(), Some(yesterday as f64));
+            assert_eq!(event["recordedAt"].as_f64(), Some(today.now as f64));
+            assert_eq!(completed_at(&d, &key).await, None);
+
+            // The same tap again, also for a day that is still open: nothing.
+            assert!(!check("late", yesterday).await.unwrap());
+            assert!(!check("late", today.now).await.unwrap());
+            assert_eq!(log(&d, &key).await.len(), events.len());
+
+            // A clock that runs ahead does not check off tomorrow.
+            assert!(check("ahead", today.now + DAY).await.unwrap());
+            assert_eq!(completed_at(&d, &key).await, Some(today.now));
+            assert_eq!(
+                my_tasks(&d.store, &agent, at(today.now + DAY))
+                    .await
+                    .unwrap()
+                    .len(),
+                1
+            );
+        }
+    }
+
+    #[tokio::test]
+    async fn an_older_check_leaves_the_newer_period_done() {
+        let d = Device::new().await;
+        let agent = me(&d);
+        let today = at(day(2026, 12, 23) * DAY + DAY / 2);
+        let goal = plan("goal", "daily", 1, false, today.now - DAY);
+        let (key, mut r) = routine(&d, "daily", &[goal]).await;
+        d.node.save_locally(&mut r).await.unwrap();
+        let check = |id, tap| check_off(&d.node, &NoPush, key.as_str(), id, tap, today);
+        assert!(check("today", today.now - 5).await.unwrap());
+        assert!(check("yesterday", today.now - DAY).await.unwrap());
+        assert_eq!(completed_at(&d, &key).await, Some(today.now - 5));
+        let r = d.store.get_resource(&key).await.unwrap();
+        assert_eq!(r.get_subjects(STATUS), vec![DONE]);
+        assert!(my_tasks(&d.store, &agent, today).await.unwrap().is_empty());
+        // Before the schedule started: refused, as on the web.
+        assert!(!check("before", today.now - 2 * DAY).await.unwrap());
+        assert_eq!(log(&d, &key).await.len(), 3);
+    }
+
+    #[tokio::test]
+    async fn two_late_checks_reach_a_goal_of_two() {
+        let d = Device::new().await;
+        let agent = me(&d);
+        let today = at(day(2026, 12, 23) * DAY);
+        let goal = plan("goal", "weekly", 2, false, today.now - DAY);
+        let (key, mut r) = weekly(&d, &[goal]).await;
+        d.node.save_locally(&mut r).await.unwrap();
+        for (id, left) in [("one", 1), ("one", 1), ("two", 0)] {
+            check_off(&d.node, &NoPush, key.as_str(), id, today.now - 9, today)
+                .await
+                .unwrap();
+            let list = my_tasks(&d.store, &agent, today).await.unwrap();
+            assert_eq!(list.len(), left);
+            if left > 0 {
+                assert_eq!(list[0]["progress"], "1/2");
+            }
+        }
+        assert_eq!(completed_at(&d, &key).await, Some(today.now - 9));
+    }
+
+    #[tokio::test]
+    async fn a_late_check_of_an_ordinary_task_keeps_the_time_of_the_tap() {
+        let d = Device::new().await;
+        let me = me(&d);
+        let row = task(&d, &d.drive, "Row", &[&me], Some(TODO), None).await;
+        let theirs = task(&d, &d.drive, "Theirs", &["did:ad:agent:other"], None, None).await;
+        let gone = task(&d, &d.drive, "Gone", &[&me], None, None).await;
+        d.store
+            .get_resource(&Subject::from(gone.as_str()))
+            .await
+            .unwrap()
+            .destroy(&d.store)
+            .await
+            .unwrap();
+        let now = at(9_000);
+        for (subject, tap, written) in [
+            (row.as_str(), 5_000, true),
+            (row.as_str(), 6_000, false),
+            (theirs.as_str(), 5_000, false),
+            (gone.as_str(), 5_000, false),
+            ("https://example.com/never-seen", 5_000, false),
+        ] {
+            let wrote = check_off(&d.node, &NoPush, subject, "tap", tap, now)
+                .await
+                .unwrap();
+            assert_eq!(wrote, written, "{subject}");
+        }
+        let key = Subject::from(row.as_str());
+        assert_eq!(completed_at(&d, &key).await, Some(5_000));
+        let r = d.store.get_resource(&key).await.unwrap();
+        assert_eq!(r.get_subjects(STATUS), vec![DONE]);
+        assert_eq!(
+            completed_at(&d, &Subject::from(theirs.as_str())).await,
+            None
+        );
+    }
+
     fn titles(list: &[Json]) -> Vec<&str> {
         list.iter().map(|t| t["title"].as_str().unwrap()).collect()
     }
@@ -855,6 +1471,24 @@ mod tests {
     fn a_message_without_a_name_gets_the_start_of_its_text() {
         assert_eq!(text_snippet("  **Fix** the\n `door` ", 80), "Fix the door");
         assert_eq!(text_snippet("abcdefghij", 5), "abcd…");
+    }
+
+    #[test]
+    fn the_demos_of_an_older_board_go_after_its_other_practice_tasks() {
+        let row = |title: &str, due: &str, step: Option<&str>| json!({ "title": title, "due": due, "onboarding": step });
+        let mut list = vec![
+            row("Dated demo", "2030-01-02", Some("timer")),
+            row("Timer", "", Some("timer")),
+            row("Mine", "", None),
+            row("Finish", "", Some("finish")),
+            row("Name", "", Some("profile")),
+            row("Create", "", Some("create")),
+        ];
+        order_practice_tasks(&mut list);
+        assert_eq!(
+            titles(&list),
+            vec!["Dated demo", "Name", "Mine", "Create", "Timer", "Finish"]
+        );
     }
 
     #[tokio::test]
@@ -1056,5 +1690,379 @@ mod tests {
             titles(&my_tasks(&d.store, &me, at(0)).await.unwrap()),
             vec!["Ship it"]
         );
+    }
+
+    async fn read(d: &Device, subject: &str) -> Resource {
+        d.store.get_resource(&Subject::from(subject)).await.unwrap()
+    }
+
+    /// The table the web's first Play installs in the private drive.
+    async fn time_table(d: &Device) -> String {
+        let home = d.store.ensure_private_drive().await.unwrap();
+        d.store
+            .create_resource(
+                urls::TABLE,
+                &home,
+                "My hours",
+                Some(vec![
+                    (
+                        urls::LOCAL_ID,
+                        Value::String(format!("{TIME_TABLE_LOCAL_ID}abc")),
+                    ),
+                    (urls::CLASSTYPE_PROP, Value::AtomicUrl(urls::FOLDER.into())),
+                ]),
+            )
+            .await
+            .unwrap()
+    }
+
+    /// The intervals in `table`, as (task, end), oldest first.
+    async fn intervals(d: &Device, table: &str) -> Vec<(String, Option<i64>)> {
+        let mut rows = Vec::new();
+        for s in d
+            .store
+            .query(&Query::new_prop_val(urls::PARENT, table))
+            .await
+            .unwrap()
+            .subjects
+        {
+            let r = read(d, s.as_str()).await;
+            rows.push((
+                time(&r, WORK_START),
+                text(&r, urls::ABOUT),
+                time(&r, WORK_END),
+            ));
+        }
+        rows.sort();
+        rows.into_iter()
+            .map(|(_, about, end)| (about, end))
+            .collect()
+    }
+
+    #[tokio::test]
+    async fn without_a_time_table_there_is_no_timer_to_start() {
+        let d = Device::new().await;
+        let me = me(&d);
+        let t = task(&d, &d.drive, "Row", &[&me], Some(TODO), None).await;
+        assert!(task_timer(&d.store, at(0)).await.unwrap().is_none());
+        let started = start_task_timer(&d.node, &NoPush, &t, at(1_000))
+            .await
+            .unwrap();
+        assert!(started.is_none());
+        assert!(pause_task_timer(&d.node, &NoPush, at(1_000))
+            .await
+            .unwrap()
+            .is_none());
+        // The app opens the web page instead, which starts it: still Todo.
+        assert_eq!(read(&d, &t).await.get_subjects(STATUS), vec![TODO]);
+    }
+
+    #[tokio::test]
+    async fn a_timer_starts_pauses_resumes_and_moves_to_another_task() {
+        let d = Device::new().await;
+        let me = me(&d);
+        let table = time_table(&d).await;
+        let a = task(&d, &d.drive, "First", &[&me], Some(TODO), None).await;
+        let b = task(&d, &d.drive, "Second", &[&me], Some(BLOCKED), None).await;
+        let start = |s: String, now: i64| {
+            let node = &d.node;
+            async move { start_task_timer(node, &NoPush, &s, at(now)).await.unwrap() }
+        };
+
+        let timer = start(a.clone(), 1_000).await.unwrap();
+        assert_eq!(
+            timer,
+            json!({
+                "task": a, "title": "First", "started_at": 1_000,
+                "ended_at": null, "paused": false, "done": false,
+            })
+        );
+        assert_eq!(
+            task_timer(&d.store, at(0)).await.unwrap(),
+            Some(timer.clone())
+        );
+        // Work on it started, so it is in Doing.
+        assert_eq!(read(&d, &a).await.get_subjects(STATUS), vec![DOING]);
+        // The row is what the web writes.
+        let row = d
+            .store
+            .query(&Query::new_prop_val(urls::PARENT, &table))
+            .await
+            .unwrap()
+            .subjects;
+        let row = read(&d, row[0].as_str()).await;
+        assert_eq!(name_of(&row), "First");
+        assert_eq!(text(&row, WORK_PROJECT), d.drive);
+        assert_eq!(time(&row, urls::CREATED_AT), Some(1_000));
+        assert!(row.has_class(urls::FOLDER));
+
+        // Again on the same task: the same interval.
+        assert_eq!(start(a.clone(), 2_000).await, Some(timer));
+        assert_eq!(intervals(&d, &table).await.len(), 1);
+
+        let paused = pause_task_timer(&d.node, &NoPush, at(3_000))
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(paused["paused"], true);
+        assert_eq!(paused["ended_at"], 3_000);
+        // Paused again: the end stays.
+        let again = pause_task_timer(&d.node, &NoPush, at(9_000)).await.unwrap();
+        assert_eq!(again, Some(paused));
+
+        // Resumed: a new interval. Set back to Todo meanwhile, it stays there.
+        set_status(&d, &a, TODO).await;
+        assert_eq!(start(a.clone(), 4_000).await.unwrap()["paused"], false);
+        assert_eq!(read(&d, &a).await.get_subjects(STATUS), vec![TODO]);
+
+        // Another task closes it. Blocked is not Todo, so it stays.
+        assert_eq!(start(b.clone(), 5_000).await.unwrap()["task"], b);
+        assert_eq!(read(&d, &b).await.get_subjects(STATUS), vec![BLOCKED]);
+        assert_eq!(
+            intervals(&d, &table).await,
+            vec![
+                (a.clone(), Some(3_000)),
+                (a.clone(), Some(5_000)),
+                (b.clone(), None)
+            ]
+        );
+    }
+
+    #[tokio::test]
+    async fn a_late_check_pauses_a_timer_from_before_the_tap() {
+        // Tapped at 5_000, handled at 9_000.
+        for (started, ended) in [(1_000, Some(5_000)), (6_000, None)] {
+            let d = Device::new().await;
+            let me = me(&d);
+            let table = time_table(&d).await;
+            let t = task(&d, &d.drive, "Row", &[&me], Some(TODO), None).await;
+            start_task_timer(&d.node, &NoPush, &t, at(started))
+                .await
+                .unwrap();
+            assert!(check_off(&d.node, &NoPush, &t, "tap", 5_000, at(9_000))
+                .await
+                .unwrap());
+            assert_eq!(intervals(&d, &table).await, vec![(t.clone(), ended)]);
+            assert_eq!(read(&d, &t).await.get_subjects(STATUS), vec![DONE]);
+        }
+    }
+
+    async fn set_status(d: &Device, subject: &str, tag: &str) {
+        let mut r = read(d, subject).await;
+        r.set_unsafe(STATUS.into(), Value::ResourceArray(vec![tag.into()]))
+            .unwrap();
+        d.node.save_locally(&mut r).await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn two_quick_starts_leave_one_open_interval() {
+        let d = Device::new().await;
+        let me = me(&d);
+        let table = time_table(&d).await;
+        let a = task(&d, &d.drive, "A", &[&me], None, None).await;
+        let b = task(&d, &d.drive, "B", &[&me], None, None).await;
+        let (x, y) = tokio::join!(
+            start_task_timer(&d.node, &NoPush, &a, at(1_000)),
+            start_task_timer(&d.node, &NoPush, &b, at(1_000)),
+        );
+        x.unwrap();
+        y.unwrap();
+        let open = intervals(&d, &table).await;
+        assert_eq!(open.len(), 2);
+        assert_eq!(open.iter().filter(|(_, end)| end.is_none()).count(), 1);
+        // And it is the one the timer shows, though the clock stood still.
+        let timer = task_timer(&d.store, at(0)).await.unwrap().unwrap();
+        assert_eq!(timer["paused"], false, "{timer}");
+    }
+
+    #[tokio::test]
+    async fn a_shared_time_table_is_not_written_to() {
+        let d = Device::new().await;
+        let me = me(&d);
+        let table = time_table(&d).await;
+        let mut r = read(&d, &table).await;
+        r.set_unsafe(
+            urls::READ.into(),
+            Value::ResourceArray(vec!["did:ad:agent:someoneelse".into()]),
+        )
+        .unwrap();
+        d.node.save_locally(&mut r).await.unwrap();
+        let t = task(&d, &d.drive, "Row", &[&me], None, None).await;
+        let err = start_task_timer(&d.node, &NoPush, &t, at(1_000))
+            .await
+            .unwrap_err();
+        assert!(err.to_string().contains("not private"), "{err}");
+        assert!(intervals(&d, &table).await.is_empty());
+    }
+
+    #[tokio::test]
+    async fn finishing_the_timed_task_pauses_its_timer_only() {
+        let d = Device::new().await;
+        let me = me(&d);
+        time_table(&d).await;
+        let a = task(&d, &d.drive, "A", &[&me], Some(TODO), None).await;
+        let b = task(&d, &d.drive, "B", &[&me], None, None).await;
+        start_task_timer(&d.node, &NoPush, &a, at(1_000))
+            .await
+            .unwrap();
+
+        set_done(&d.node, &NoPush, &b, true, at(2_000))
+            .await
+            .unwrap();
+        let timer = task_timer(&d.store, at(0)).await.unwrap().unwrap();
+        assert_eq!(timer["paused"], false);
+
+        set_done(&d.node, &NoPush, &a, true, at(3_000))
+            .await
+            .unwrap();
+        let timer = task_timer(&d.store, at(0)).await.unwrap().unwrap();
+        assert_eq!(timer["ended_at"], 3_000);
+        assert_eq!(timer["done"], true);
+    }
+
+    #[tokio::test]
+    async fn a_table_workflow_moves_its_own_column() {
+        let d = Device::new().await;
+        let me = me(&d);
+        time_table(&d).await;
+        let stage = "https://example.com/stage";
+        let option = |o: &str| format!("https://example.com/{o}");
+        let map = |p: &'static str, v: String| (p, Value::AtomicUrl(v.into()));
+        let table = d
+            .store
+            .create_resource(
+                urls::TABLE,
+                &d.drive,
+                "Releases",
+                Some(vec![
+                    map(STATUS_PROPERTY, stage.into()),
+                    map(TODO_STATUS, option("queued")),
+                    map(DOING_STATUS, option("building")),
+                    map(DONE_STATUS, option("shipped")),
+                ]),
+            )
+            .await
+            .unwrap();
+        let row = task(&d, &table, "Ship it", &[&me], None, None).await;
+        let mut r = read(&d, &row).await;
+        r.set_unsafe(
+            stage.into(),
+            Value::ResourceArray(vec![option("queued").into()]),
+        )
+        .unwrap();
+        d.node.save_locally(&mut r).await.unwrap();
+
+        start_task_timer(&d.node, &NoPush, &row, at(1_000))
+            .await
+            .unwrap();
+        let r = read(&d, &row).await;
+        assert_eq!(r.get_subjects(stage), vec![option("building")]);
+
+        set_done(&d.node, &NoPush, &row, true, at(2_000))
+            .await
+            .unwrap();
+        let r = read(&d, &row).await;
+        assert_eq!(r.get_subjects(stage), vec![option("shipped")]);
+        assert_eq!(time(&r, COMPLETED_AT), Some(2_000));
+        assert!(r.get(STATUS).is_err());
+
+        set_done(&d.node, &NoPush, &row, false, at(3_000))
+            .await
+            .unwrap();
+        let r = read(&d, &row).await;
+        assert_eq!(r.get_subjects(stage), vec![option("queued")]);
+        assert!(r.get(COMPLETED_AT).is_err());
+    }
+
+    /// A classless task `about` something, as assigning a comment or a
+    /// checklist item makes.
+    async fn task_about(d: &Device, parent: &str, about: &str) -> String {
+        let agent = d.store.get_default_agent().unwrap();
+        let mut builder = crate::commit::CommitBuilder::new("placeholder".into());
+        builder.set(urls::PARENT.into(), Value::AtomicUrl(parent.into()));
+        builder.set(urls::ABOUT.into(), Value::AtomicUrl(about.into()));
+        builder.set(
+            ASSIGNEES.into(),
+            Value::ResourceArray(vec![me(d).as_str().into()]),
+        );
+        create_and_push(&d.node, &NoPush, &agent, builder)
+            .await
+            .unwrap()
+    }
+
+    #[tokio::test]
+    async fn an_assigned_comment_shows_its_text_and_opens_its_chat() {
+        let d = Device::new().await;
+        let me = me(&d);
+        let chat = d.new_chat("Team").await;
+        let entry = crate::chat_log::Entry::new(me.clone(), "Can you **check** this?", 1_000);
+        d.add_page(&chat, &[("1-00000001", entry)]).await;
+        let page = d
+            .store
+            .query(&Query::new_prop_val(urls::PARENT, &chat))
+            .await
+            .unwrap()
+            .subjects[0]
+            .to_string();
+        let t = task_about(&d, &d.drive, &format!("{page}#1-00000001")).await;
+        let gone = task_about(&d, &d.drive, "did:ad:notonthisdevice#1-00000001").await;
+
+        let list = my_tasks(&d.store, &me, at(0)).await.unwrap();
+        let find = |s: &str| list.iter().find(|t| t["subject"] == s).unwrap();
+        assert_eq!(find(&t)["title"], "Can you check this?");
+        assert_eq!(find(&t)["open"], chat);
+        // Not here (yet): it says what it is, and opens the task itself.
+        assert_eq!(find(&gone)["title"], "Comment");
+        assert_eq!(find(&gone)["open"], gone);
+    }
+
+    #[tokio::test]
+    async fn an_assigned_checklist_item_shows_its_line_and_opens_its_document() {
+        use loro::{LoroList, LoroMap, LoroText};
+        let d = Device::new().await;
+        let me = me(&d);
+        let doc = d
+            .store
+            .create_resource(urls::DOCUMENT_V2, &d.drive, "Plan", None)
+            .await
+            .unwrap();
+        let t = task_about(&d, &doc, &doc).await;
+        let list = my_tasks(&d.store, &me, at(0)).await.unwrap();
+        assert_eq!(list[0]["title"], "Checklist item");
+        assert_eq!(list[0]["open"], doc);
+
+        // The item in the document points back at its task.
+        let resource = read(&d, &doc).await;
+        let state = resource.build_state_doc().unwrap();
+        let vv = state.oplog_vv();
+        let node = |list: &LoroList, name: &str, task: Option<&str>| {
+            let map = list.push_container(LoroMap::new()).unwrap();
+            map.insert("nodeName", name).unwrap();
+            let attrs = map.insert_container("attributes", LoroMap::new()).unwrap();
+            if let Some(task) = task {
+                attrs.insert("task", task).unwrap();
+            }
+            map.insert_container("children", LoroList::new()).unwrap()
+        };
+        let root = state.doc().get_map("doc");
+        root.insert("nodeName", "doc").unwrap();
+        root.insert_container("attributes", LoroMap::new()).unwrap();
+        let children = root.insert_container("children", LoroList::new()).unwrap();
+        let item = node(&node(&children, "taskList", None), "taskItem", Some(&t));
+        let line = node(&item, "paragraph", None);
+        let text = line.push_container(LoroText::new()).unwrap();
+        text.insert(0, "Book the room").unwrap();
+        state.commit();
+        let mut builder = crate::commit::CommitBuilder::new(Subject::from(doc.as_str()));
+        builder.set_loro_update(state.export_updates_since(&vv));
+        let agent = d.store.get_default_agent().unwrap();
+        let commit = builder.sign(&agent, &d.store, &resource).await.unwrap();
+        crate::host::apply_and_push(&d.node, &NoPush, commit)
+            .await
+            .unwrap();
+
+        let list = my_tasks(&d.store, &me, at(0)).await.unwrap();
+        assert_eq!(titles(&list), vec!["Book the room"]);
+        assert_eq!(list[0]["parent_name"], "Plan");
     }
 }

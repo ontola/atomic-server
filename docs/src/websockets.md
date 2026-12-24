@@ -1032,6 +1032,17 @@ agent may write is accepted even though the relaying peer authenticates as a
 different agent: a server holding your drive is not you, and gating on its
 identity is what made a phone stop receiving a browser's edits.
 
+That covers the drive the node dialled the peer for. In live mode it also
+covers the other drives the node has dialled that same peer for, so one link
+can carry them all. For any other drive the relaying peer needs write rights
+of its own.
+
+Entries are also judged by their id. A `prop:` or `lens:` entry is stored only
+if the fields it carries hash to its id, a `commit:` entry is never stored (a
+commit is recorded by applying it), and an `agent:` entry is its own root, so
+only that agent can write it. An entry that does not pass is left out and
+logged, without refusing the rest of the push.
+
 ## Deletes
 
 There are three separate paths and they do not share a mechanism.

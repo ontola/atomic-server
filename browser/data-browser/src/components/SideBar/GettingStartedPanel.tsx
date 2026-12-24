@@ -25,6 +25,7 @@ import {
 import { useUserSetting, userSettingProps } from '@hooks/useUserSetting';
 import { getAccountServiceUrl } from '@helpers/managed/cloudSync';
 import { newWelcomeDrive } from '@helpers/startWelcomeDrive';
+import { showAppAI } from '../../embed/settings';
 import { installTarget } from '@helpers/tasks/installation';
 import {
   findOnboardingBoard,
@@ -45,8 +46,7 @@ export function practiceTasks(
     {
       id: 'profile',
       title: 'Set your name',
-      description:
-        'Open your profile, enter the name others will see and press Enter.',
+      description: 'Enter the name others will see and press Enter.',
     },
   ];
 
@@ -55,34 +55,30 @@ export function practiceTasks(
       {
         id: 'name',
         title: 'Name your drive',
-        description:
-          'Open your welcome drive from the top of the sidebar. Click the title, type a new name and press Enter.',
+        description: 'Type a new name for this drive and press Enter.',
       },
       {
         id: 'edit',
         title: 'Edit the document',
         description: 'Type a sentence or select some text and make it bold.',
       },
-      {
-        id: 'create',
-        title: 'Make something',
-        description:
-          'Choose New in the sidebar and add something of your choice to your welcome drive.',
-      },
-      {
-        id: 'invite',
-        title: 'Invite someone',
-        description:
-          'If you want to collaborate, open your welcome drive and choose Share. Check who can read the drive before sending an invitation. You can also check off this task to skip it.',
-      },
     );
 
+  // Before inviting: an email invitation needs an account.
   if (workspace && getAccountServiceUrl())
     tasks.push({
       id: 'save',
       title: 'Register with email',
       description:
-        'Open Sync & devices in Settings to link your email address.',
+        'Register to keep a backup of your work and open it on your other devices.',
+    });
+
+  if (workspace)
+    tasks.push({
+      id: 'invite',
+      title: 'Invite someone',
+      description:
+        'Send an invitation or copy an invite link to work on this drive together. Working alone? Check off this task to skip it.',
     });
 
   tasks.push(
@@ -90,19 +86,18 @@ export function practiceTasks(
       id: 'table',
       title: 'Make a table',
       description:
-        'Choose New, then Table. Try a template or add your own columns. Switch to a board view to arrange rows by status.',
+        'Pick a template or start with an empty table and add your own columns.',
     },
     {
       id: 'form',
       title: 'Make a form',
-      description:
-        'Choose New, then Form. Add a question and preview the form before you share it.',
+      description: 'Add a question and preview the form before you share it.',
     },
     {
       id: 'message',
       title: 'Send a message',
       description:
-        'Open Messages in the sidebar. Choose the plus button, pick a person and send a message.',
+        'Pick someone who joined your drive and send them a message. Nobody here yet? Invite someone first.',
     },
   );
 
@@ -111,14 +106,13 @@ export function practiceTasks(
       {
         id: 'ai',
         title: 'Talk to the AI',
-        description:
-          'Open AI and ask it to suggest a checklist for your next project.',
+        description: 'Ask it to suggest a checklist for your next project.',
       },
       {
         id: 'app',
         title: 'Build an app with AI',
         description:
-          'Start a new AI chat and describe the app you want. Try asking for a dashboard for one of your tables.',
+          'Describe the app you want in a new AI chat. Try asking for a dashboard for one of your tables.',
       },
     );
 
@@ -128,7 +122,7 @@ export function practiceTasks(
           id: 'mobile',
           title: 'Add Atomic to your home screen',
           description:
-            'Open Atomic in your mobile browser. Choose Add to Home Screen from the Share menu or Install app from the browser menu. Open Atomic from the new icon.',
+            'Choose Add to Home Screen from the Share menu of your browser, or Install app from its menu. Then open Atomic from the new icon.',
         }
       : {
           id: 'desktop',
@@ -140,13 +134,13 @@ export function practiceTasks(
       id: 'timer',
       title: 'Track time on this task',
       description:
-        'Open My tasks and press Play beside this task. Pause the timer to finish the task. You can review your private time log in My tasks.',
+        'Press Play on this task, then Pause to finish it. Only you can see the time you logged, under This week in My tasks.',
     },
     {
       id: 'finish',
       title: 'Check off this task',
       description:
-        'Click the circle to the left of the title in My tasks. Find the task again under Done to reopen it.',
+        'Click the circle to the left of the title. You find the task again under Done in My tasks.',
     },
   );
 
@@ -216,7 +210,9 @@ function WatchBoard({
   seedTable?: WelcomeTable;
 }) {
   const store = useStore();
-  const { enableAI } = useAISettings();
+  const { enableAI, needsAccountForAI } = useAISettings();
+  // A guest gets the AI tasks too: they start with registering.
+  const offerAI = enableAI || needsAccountForAI;
   const [board, setBoard] = useState<OnboardingBoard>();
   const edited = useEditedWelcomeDocument(
     seedTable?.document,
@@ -233,7 +229,7 @@ function WatchBoard({
             store,
             me,
             'Getting started',
-            practiceTasks(true, enableAI),
+            practiceTasks(true, offerAI),
             table,
           )
         : await findOnboardingBoard(store, me);
@@ -264,7 +260,7 @@ function WatchBoard({
       cancelled = true;
       off();
     };
-  }, [store, me, seedTable, drive.subject, enableAI, setOpen]);
+  }, [store, me, seedTable, drive.subject, offerAI, setOpen]);
 
   // A private drive already has the practice table. Its contents cannot
   // count as progress on a task about the separate Welcome drive.
@@ -320,7 +316,7 @@ export function StartOnboardingButton() {
 
 function StartButton({ me }: { me: string }) {
   const store = useStore();
-  const { enableAI } = useAISettings();
+  const { enableAI, needsAccountForAI } = useAISettings();
   const [available, setAvailable] = useState(false);
   const [pending, setPending] = useState(false);
 
@@ -349,7 +345,7 @@ function StartButton({ me }: { me: string }) {
         store,
         me,
         'Getting started',
-        practiceTasks(false, enableAI),
+        practiceTasks(false, showAppAI(enableAI) || needsAccountForAI),
       );
       setAvailable(false);
       await store.notifyResourceManuallyCreated(

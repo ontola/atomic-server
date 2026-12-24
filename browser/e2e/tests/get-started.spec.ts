@@ -35,6 +35,21 @@ const mobileTest = test.extend({
   viewport: { width: 390, height: 844 },
 });
 
+/** Boards made before "Make something" was dropped still have that row. Turns
+ * the last task into it, so its guide stays covered. */
+async function addMakeSomething(page: Page) {
+  const subject = (await lesson(page, 'finish'))!.subject;
+  await page.evaluate(
+    async ([row, name, localId]) => {
+      const task = await window.store.getResource(row);
+      await task.set(name, 'Make something');
+      await task.set(localId, 'atomic.onboarding.v1:create');
+      await task.save();
+    },
+    [subject, core.properties.name, core.properties.localId],
+  );
+}
+
 async function openTasks(page: Page) {
   const panel = page.getByTestId('tasks-panel');
   await expect(
@@ -160,7 +175,6 @@ journeyTest(
       'Set your name',
       'Name your drive',
       'Edit the document',
-      'Make something',
       'Invite someone',
       'Install the desktop app',
       'Track time on this task',
@@ -365,7 +379,6 @@ test('Edit the document opens the original document and only a body edit complet
   await editor.click();
   await page.keyboard.type('My first edit');
   await expect.poll(() => lesson(page, 'edit')).toMatchObject({ done: true });
-  expect((await lesson(page, 'create'))?.done).toBe(false);
   await waitForSynced(page);
   await page.reload();
   await expect(page.locator('#document-editor')).toContainText('My first edit');
@@ -400,69 +413,69 @@ test('Set your name focuses the profile and completes independently of the drive
   expect((await lesson(page, 'name'))?.done).toBe(false);
 });
 
-test('Feature lessons point to the actual controls from My tasks, the sidebar and the practice board', async ({
+test('Feature lessons open the thing itself from My tasks, the sidebar and the practice board', async ({
   workspacePage: page,
 }) => {
   const main = await openTasks(page);
+  await addMakeSomething(page);
 
   const open = async (name: string) => {
     await main.getByRole('link', { name, exact: true }).click();
-  };
-
-  const hint = async (target: string, text: string) => {
-    await expect(page.getByTestId('ui-hint-' + target)).toHaveText(text);
-    await page.getByTestId('ui-hint-close').click();
   };
 
   await open('Make something');
   const newButton = page.getByTestId('sidebar-new-resource');
   await newButton.hover();
 
-  // Check geometry as well as text. New and Table share the same row.
-  const pointsAt = async (target: typeof newButton) => {
-    await expect
-      .poll(async () => {
-        const button = await target.boundingBox();
-        const arrow = await page.getByTestId('ui-hint-arrow').boundingBox();
-        if (!button || !arrow) return Infinity;
+  // Check geometry as well as text: the arrow points at the button.
+  await expect
+    .poll(async () => {
+      const button = await newButton.boundingBox();
+      const arrow = await page.getByTestId('ui-hint-arrow').boundingBox();
+      if (!button || !arrow) return Infinity;
 
-        return Math.abs(
-          arrow.x + arrow.width / 2 - (button.x + button.width / 2),
-        );
-      })
-      .toBeLessThan(3);
-  };
-
-  await pointsAt(newButton);
-  await hint('new-row', 'Choose New to see what you can make');
-  await expect(page).toHaveURL(/\/app\/my-tasks/);
-  await open('Make a table');
-  const shortcut = page
-    .getByTestId('sidebar')
-    .getByTitle('New Table', { exact: true });
-  await expect(shortcut).toBeInViewport();
-  await expect(page.getByTestId('sidebar').locator('[data-table]')).toHaveCSS(
-    'opacity',
-    '1',
+      return Math.abs(
+        arrow.x + arrow.width / 2 - (button.x + button.width / 2),
+      );
+    })
+    .toBeLessThan(3);
+  await expect(page.getByTestId('ui-hint-new-row')).toHaveText(
+    'Choose New to see what you can make',
   );
-  await pointsAt(shortcut);
-  await hint('new-table', 'Make a table here');
-  await expect(page.getByTestId('kanban-board')).toHaveCount(0);
+  await page.getByTestId('ui-hint-close').click();
+  await expect(page).toHaveURL(/\/app\/my-tasks/);
+  const dialog = currentDialog(page);
+  await open('Make a table');
+  await expect(page.getByPlaceholder('New Table')).toBeVisible();
+  await expect(page).toHaveURL(/\/app\/my-tasks/);
+  await page.keyboard.press('Escape');
+  await expect(dialog).toBeHidden();
 
+  // From the sidebar.
   const panel = page.getByTestId('tasks-panel');
   await panel.getByRole('link', { name: 'Name your drive' }).click();
-  await hint('drive-title', 'Click to name your drive');
-  await expect(editableTitle(page)).toHaveText('Welcome to Atomic');
+  await expect(page.getByTestId('ui-hint-drive-title')).toHaveText(
+    'Name your drive here',
+  );
+  await expect(editableTitle(page)).toBeFocused();
+  await page.keyboard.press('Escape');
   await panel.getByTestId('tasks-open-page').click();
   await open('Send a message');
-  await hint('new-message', 'Send a message here');
+  await expect(
+    dialog.getByRole('heading', { name: 'New message' }),
+  ).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(dialog).toBeHidden();
+
+  // From its card on the board.
   await panel.getByTestId('tasks-open-page').click();
   await open('Track time on this task');
   const invite = await lesson(page, 'invite');
   const card = page.locator(`[data-kanban-card-subject="${invite?.subject}"]`);
   await card.click({ position: { x: 8, y: 8 } });
-  await hint('share-button', 'Share this drive here');
-  await expect(editableTitle(page)).toHaveText('Welcome to Atomic');
+  await expect(
+    dialog.getByRole('heading', { name: 'Share Welcome to Atomic' }),
+  ).toBeVisible();
   await expect(page.getByTestId('kanban-board')).toHaveCount(0);
 });
 
@@ -492,7 +505,7 @@ test('Opening a practice task shows its instructions and updates its Kanban from
   await main.getByRole('link', { name: title, exact: true }).click();
   const bar = page.getByTestId('task-bar');
   await expect(bar.getByText(title, { exact: true })).toBeVisible();
-  await expect(bar).toContainText('Pause the timer to finish the task.');
+  await expect(bar).toContainText('Press Play on this task, then Pause');
   const board = page.getByTestId('kanban-board');
   const cardIn = (status: string) =>
     board
@@ -707,18 +720,22 @@ test('Renaming the welcome drive completes its real assignment', async ({
 });
 
 mobileTest(
-  'A phone opens the drawer for New and closes it for the Share guide',
+  'A phone opens the drawer for New and closes it for the Share dialog',
   async ({ workspacePage: page }) => {
     await page.getByRole('button', { name: /Show \/ hide sidebar/ }).click();
     const main = await openTasks(page);
+    await addMakeSomething(page);
     await main.getByRole('link', { name: 'Make something' }).click();
     await expect(page.getByTestId('ui-hint-new-row')).toBeInViewport();
     await expect(page.getByTestId('sidebar-new-resource')).toBeInViewport();
     await page.getByTestId('ui-hint-close').click();
     await page.getByRole('button', { name: /Show \/ hide sidebar/ }).click();
     await main.getByRole('link', { name: 'Invite someone' }).click();
-    await expect(page.getByTestId('ui-hint-share-button')).toBeInViewport();
-    await expect(editableTitle(page)).toHaveText('Welcome to Atomic');
+    await expect(
+      currentDialog(page).getByRole('heading', {
+        name: 'Share Welcome to Atomic',
+      }),
+    ).toBeInViewport();
     await expect(page.getByTestId('sidebar-new-resource')).not.toBeInViewport();
   },
 );
@@ -730,7 +747,7 @@ mobileTest.describe('mobile browser', () => {
       'Mozilla/5.0 (iPhone) AppleWebKit/605.1.15 Mobile/15E148 Safari/604.1',
   });
   mobileTest(
-    'offers a home screen task and reveals the table shortcut without hover',
+    'offers a home screen task and opens the New Table dialog over the page',
     async ({ workspacePage: page }) => {
       await page.getByRole('button', { name: /Show \/ hide sidebar/ }).click();
       const main = await openTasks(page);
@@ -739,14 +756,10 @@ mobileTest.describe('mobile browser', () => {
       ).toBeVisible();
       await expect(main.getByText('Install the desktop app')).toHaveCount(0);
       await main.getByRole('link', { name: 'Make a table' }).click();
-      await expect(page.getByTestId('ui-hint-new-table')).toBeInViewport();
-      const table = page
-        .getByTestId('sidebar')
-        .getByTitle('New Table', { exact: true });
-      await expect(table).toBeInViewport();
-      await table.tap();
-      await expect(page.getByTestId('ui-hint-new-table')).toHaveCount(0);
-      await expect(page.getByPlaceholder('New Table')).toBeVisible();
+      await expect(page.getByPlaceholder('New Table')).toBeInViewport();
+      await expect(
+        page.getByTestId('sidebar-new-resource'),
+      ).not.toBeInViewport();
     },
   );
 });
@@ -875,7 +888,7 @@ test(
     await expect(page).not.toHaveURL(/\/app\/welcome/, { timeout: 30_000 });
     await expect(page).not.toHaveURL(/from_portal/);
     await expect(
-      page.getByRole('heading', { name: 'How your colleagues see you' }),
+      page.getByRole('heading', { name: 'Your name and picture' }),
     ).toHaveCount(0);
     expect(await page.evaluate(() => window.store.getAgent()?.subject)).toBe(
       held,

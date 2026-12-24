@@ -230,10 +230,16 @@ impl AtomicStore {
 
     // ── Identity ──
 
-    /// Stop signing: the agent is forgotten by this handle (the data stays in
-    /// the store; keep the secret to sign in again). Closes the server session.
+    /// Stop signing: the agent is forgotten by this handle and no drive is open
+    /// (the data stays in the store; keep the secret to sign in again). Closes
+    /// the server session.
     pub async fn sign_out(&self) {
         self.sync.close();
+        // Without this the next agent would start in the drive of this one.
+        if let Err(e) = self.db.put_away_drives() {
+            tracing::warn!("Could not put the drives away: {e}");
+        }
+        self.unpin_drive();
         self.db.clear_default_agent();
     }
 
@@ -517,6 +523,55 @@ mod tests {
 
         store.sign_out().await;
         assert_eq!(store.agent_subject(), None);
+        std::fs::remove_dir_all(dir).ok();
+    }
+
+    /// Two people on one device: signing out leaves nothing open for the next
+    /// one, and signing in again finds everything back. Nothing is shared.
+    #[tokio::test]
+    async fn accounts_on_one_device_stay_apart() {
+        let dir = temp_dir("accounts");
+        let open = |secret: Option<String>| {
+            AtomicStore::open(dir.to_string_lossy().into_owned(), secret, None, None)
+        };
+        let store = open(None).await.unwrap();
+        let alice = store.setup("Alice".into()).await.unwrap();
+        // The drive Alice works in is not the one her secret names.
+        let house = store.new_drive("House".into()).await.unwrap();
+
+        store.sign_out().await;
+        assert_eq!(store.drive(), None);
+        // Neither the peer search nor the auto-connect loop has a drive now.
+        assert_eq!(store.db.get_active_drive(), None);
+        assert!(store.db.private_drive_subject().is_err());
+
+        // A restart while signed out starts clean too.
+        let store = open(None).await.unwrap();
+        assert_eq!(store.drive(), None);
+        let bob = store.setup("Bob".into()).await.unwrap();
+        assert_eq!(store.drive(), Some(bob.drive.clone()));
+        let drives = store.list_drives_info().await.unwrap();
+        assert_eq!(drives.len(), 1, "Bob sees only his own drive: {drives:?}");
+
+        // Switching is signing out first: nothing of Bob goes to Alice.
+        store.sign_out().await;
+        let back = store.sign_in(alice.agent_secret.clone()).await.unwrap();
+        assert!(back.brought_along.is_empty());
+        assert_eq!(back.previous_secret, None);
+        assert_eq!(store.drive(), Some(house.clone()), "where Alice left off");
+        let subjects: Vec<_> = store
+            .list_drives_info()
+            .await
+            .unwrap()
+            .into_iter()
+            .map(|d| d.subject)
+            .collect();
+        assert!(subjects.contains(&alice.drive) && subjects.contains(&house));
+        assert!(!subjects.contains(&bob.drive));
+
+        // A restart as Alice stays there.
+        let store = open(Some(alice.agent_secret)).await.unwrap();
+        assert_eq!(store.drive(), Some(house));
         std::fs::remove_dir_all(dir).ok();
     }
 

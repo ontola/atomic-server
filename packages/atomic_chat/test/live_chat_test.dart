@@ -230,6 +230,84 @@ void main() {
     await _pass(tester, 1000);
   });
 
+  testWidgets(
+      'typed after hanging up waits until the call has done all its work',
+      (tester) async {
+    final first = StreamController<Map<String, dynamic>>();
+    final second = StreamController<Map<String, dynamic>>();
+    final r = _Rig(steps: [
+      () => first.stream,
+      // After its tool call.
+      () => Stream.fromIterable([_text('In mei.')]),
+      // The chat's name.
+      () => Stream.fromIterable([_text('Reis')]),
+      () => second.stream,
+      () => Stream.fromIterable([_text('Typed answer.')]),
+    ]);
+    await _call(tester, r);
+    r.socket.heard('Wanneer is mijn reis?', 0, 1200);
+    r.socket.delegate('d1');
+    await _pass(tester, 1000);
+    expect(r.requests, hasLength(1));
+    // Asked while the first is being worked on.
+    r.socket.heard('En het hotel?', 1500, 2500);
+    r.socket.delegate('d2');
+    await _pass(tester, 100);
+    await tester.tap(_stop);
+    await _pass(tester, 100);
+    await tester.enterText(find.byType(TextField), 'Zoek ook de trein');
+    await tester.pump();
+    await tester.tap(find.byTooltip('Send'));
+    await _pass(tester, 100);
+    expect(find.byKey(const Key('chat-queued')), findsOneWidget);
+    expect(tester.widget<ButtonStyleButton>(_start).enabled, isFalse,
+        reason: 'no call while a message waits');
+    // Tool calls end a step, but what was asked aloud is finished first.
+    first.add(_sh('search Lisbon'));
+    await first.close();
+    await _pass(tester, 500);
+    second.add(_text('Hotel Lisboa.'));
+    await _pass(tester, 100);
+    expect(r.requests, hasLength(4));
+    expect(find.byKey(const Key('chat-queued')), findsOneWidget);
+    await second.close();
+    await _pass(tester, 2000);
+    expect(find.byKey(const Key('chat-queued')), findsNothing);
+    final typed = [
+      for (final q in r.requests)
+        if ('${q.last['content']}' == 'Zoek ook de trein') q,
+    ];
+    expect(typed, hasLength(1));
+    expect('${typed.single}', contains('Hotel Lisboa.'));
+    await tester.pumpWidget(const SizedBox());
+    await _pass(tester, 11000);
+    expect(r.api.added.where((a) => '${a.$2}'.contains('de trein')),
+        hasLength(1));
+  });
+
+  testWidgets('typed after hanging up is kept when the person leaves',
+      (tester) async {
+    final open = StreamController<Map<String, dynamic>>();
+    final r = _Rig(steps: [() => open.stream]);
+    await _call(tester, r);
+    r.socket.heard('Wanneer is mijn reis?', 0, 1200);
+    r.socket.delegate('d1');
+    await _pass(tester, 1000);
+    await tester.tap(_stop);
+    await _pass(tester, 100);
+    await tester.enterText(find.byType(TextField), 'Zoek de trein');
+    await tester.pump();
+    await tester.tap(find.byTooltip('Send'));
+    await _pass(tester, 100);
+    await tester.pumpWidget(const SizedBox());
+    open.add(_text('In mei.'));
+    await open.close();
+    await _pass(tester, 11000);
+    expect(r.requests, hasLength(1));
+    expect([for (final (role, _) in r.api.added) role],
+        ['user', 'assistant', 'user']);
+  });
+
   testWidgets('a failed answer is told to the voice', (tester) async {
     final r = _Rig(steps: [() => Stream.error(Exception('nope'))]);
     await _call(tester, r);

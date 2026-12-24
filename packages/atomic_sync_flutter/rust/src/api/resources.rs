@@ -383,12 +383,12 @@ impl AtomicStore {
         #[cfg(not(target_arch = "wasm32"))]
         let _opening = OPEN_DB_LOCK.lock().await;
         let (shared, _recovery, fresh) =
-            super::simple::open_shared(std::path::Path::new(&path), store_key)
+            super::simple::open_shared(std::path::Path::new(&path), store_key, true)
                 .await
                 .map_err(AtomicError::storage)?;
         #[cfg(not(target_arch = "wasm32"))]
         if fresh {
-            super::simple::catch_up_search_index(shared.db.clone()).await;
+            super::simple::start_search_catch_up(shared.db.clone()).await;
             shared.start_recents(std::path::Path::new(&path));
         }
         #[cfg(target_arch = "wasm32")]
@@ -433,6 +433,12 @@ impl AtomicStore {
         if !self.default {
             *self.drive.lock().unwrap_or_else(|e| e.into_inner()) = Some(drive.to_string());
         }
+    }
+
+    /// Work in no drive, after signing out.
+    #[flutter_rust_bridge::frb(ignore)]
+    pub(crate) fn unpin_drive(&self) {
+        *self.drive.lock().unwrap_or_else(|e| e.into_inner()) = None;
     }
 
     /// Whether the store file is encrypted at rest. False for a store that
@@ -764,12 +770,23 @@ impl AtomicStore {
     /// `previous_secret` is the old agent's secret whenever there was a
     /// different old agent, work or not. The package never stores it: the app
     /// decides where it is archived.
+    ///
+    /// Signed out first ([`AtomicStore::sign_out`]) nothing is brought along:
+    /// that is how an app switches between accounts.
     pub async fn sign_in(&self, secret: String) -> Result<StoreSignIn, AtomicError> {
         let previous = self.db.get_default_agent().ok();
         self.sync.before_sign_in(&secret)?;
         let loaded = self.db.load_agent_from_secret(&secret).await?;
         if let Some(drive) = &loaded.agent.initial_drive {
             self.pin_drive(&drive.to_string());
+        }
+        // Signed out here before: its drives are listed again, and with nobody
+        // signed in just now it continues in the one it had open.
+        let mut needs_sync = loaded.drive_needs_sync;
+        if let (Some(drive), None) = (self.db.take_back_drives()?, &previous) {
+            self.db.set_active_drive(&drive)?;
+            self.pin_drive(&drive);
+            needs_sync = !self.db.has_stored_resource(&drive.as_str().into());
         }
         let mut brought_along = Vec::new();
         let mut previous_secret = None;
@@ -787,7 +804,7 @@ impl AtomicStore {
         super::simple::peer_search_again();
         Ok(StoreSignIn {
             agent_subject: loaded.agent.subject.to_string(),
-            needs_sync: loaded.drive_needs_sync,
+            needs_sync,
             brought_along,
             previous_secret,
         })

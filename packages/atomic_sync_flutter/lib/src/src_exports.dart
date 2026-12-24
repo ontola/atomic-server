@@ -1,5 +1,5 @@
 export 'drives.dart' show Drives, DriveInfo;
-export 'identity.dart' show Identity, Profile, SignIn;
+export 'identity.dart' show Identity, DeviceAccount, Profile, SignIn;
 export 'pairing.dart';
 export 'peers.dart'
     show

@@ -1,9 +1,12 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:math' as math;
 import 'dart:typed_data';
 import 'package:cryptography/cryptography.dart';
 import 'package:http/http.dart' as http;
 import 'identity_handback.dart';
+
+part 'vault_backup.dart';
 
 /// The portal mails no more sign-in links to new addresses without a bot
 /// check, which only its own page can show. A [StateError] with the portal's
@@ -85,6 +88,18 @@ class AtomicAccountClient {
     _cookie = null;
   }
 
+  /// An agent as the portal names it. An older secret spells its agent as a
+  /// page of a server (`https://atomicdata.dev/agents/<key>`), which the portal
+  /// takes for one without an account.
+  static String _agentName(String subject) {
+    final key = RegExp(r'^https?://[^/]+/agents/([A-Za-z0-9+/_-]{43}=?)$')
+        .firstMatch(subject)
+        ?.group(1);
+    return key == null
+        ? subject
+        : 'atomic:agent:${key.replaceAll('+', '-').replaceAll('/', '_')}';
+  }
+
   /// Sign in with the Atomic agent, as the web app does: the portal issues a
   /// challenge, [sign] signs `"<challenge> <timestamp>"` with the agent key,
   /// and the portal answers 204 with a session cookie. Returns false when the
@@ -93,7 +108,8 @@ class AtomicAccountClient {
   Future<bool> signInWithAgent(
       String agentSubject, Future<String> Function(String message) sign) async {
     final issued = await _request('POST', 'auth/agent/challenge',
-        authenticated: false, body: {'agent_subject': agentSubject});
+        authenticated: false,
+        body: {'agent_subject': _agentName(agentSubject)});
     if (issued.statusCode != 200) return false;
     final challenge = _decode(issued.body);
     if (challenge is! Map ||
@@ -169,7 +185,8 @@ class AtomicAccountClient {
   Future<String?> signUpWithAgent(String email, String agentSubject,
       Future<String> Function(String message) sign) async {
     final issued = await _request('POST', 'auth/agent/challenge',
-        authenticated: false, body: {'agent_subject': agentSubject});
+        authenticated: false,
+        body: {'agent_subject': _agentName(agentSubject)});
     final challenge = _decode(issued.body);
     if (issued.statusCode != 200 ||
         challenge is! Map ||

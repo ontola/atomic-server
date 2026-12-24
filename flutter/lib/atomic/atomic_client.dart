@@ -18,7 +18,8 @@ import 'package:atomic_chat/atomic_chat.dart'
         NotificationItem,
         RecentResource,
         SearchHit,
-        TaskItem;
+        TaskItem,
+        TaskTimer;
 import 'package:atomic_chat/atomic_chat.dart' as chat show driveKey;
 import 'package:flutter/foundation.dart';
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart'
@@ -43,6 +44,7 @@ import 'package:atomic_sync_flutter/bridge/api/simple/presence.dart'
 import 'package:atomic_sync_flutter/bridge/api/simple/resource.dart' as ffi;
 import 'package:atomic_sync_flutter/bridge/api/simple/store.dart' as ffi;
 import 'package:atomic_sync_flutter/bridge/api/simple/sync.dart' as ffi;
+import 'package:atomic_sync_flutter/bridge/api/simple/ws_sync.dart' as ws_ffi;
 import 'package:atomic_sync_flutter/bridge/api/simple/types.dart'
     show AgentInfo, VersionMetadata;
 
@@ -66,8 +68,11 @@ class AtomicClient {
   /// Where the store was opened, for a second handle on the same file.
   static String? dbPath;
 
-  static Future<void> openDb(String path) async {
-    await ffi.openDb(path: path);
+  /// [allowCompaction] is false for a start somebody waits for, when a later
+  /// open can do it: see `BackgroundSync.compactsTheStore`.
+  static Future<void> openDb(String path,
+      {bool allowCompaction = true}) async {
+    await ffi.openDb(path: path, allowCompaction: allowCompaction);
     dbPath = path;
   }
 
@@ -234,6 +239,41 @@ class AtomicClient {
   /// Marks a resource done or open again, synced like any other edit.
   static Future<void> setTaskDone(String subject, bool done) =>
       assistant.setTaskDone(subject: subject, done: done);
+
+  /// Marks a task done for a tap at [at] (ms) on the watch, once per [id].
+  static Future<bool> checkOffTask(String subject, String id, int at) =>
+      assistant.checkOffTask(subject: subject, id: id, at: at);
+
+  /// The newest interval of the person's Task time table; null without one.
+  static Future<TaskTimer?> taskTimer() async =>
+      AssistantJson.parseTaskTimer(await assistant.taskTimer());
+
+  /// Starts the timer on [subject]; null when there is no Task time table yet.
+  static Future<TaskTimer?> startTaskTimer(String subject) async =>
+      AssistantJson.parseTaskTimer(
+          await assistant.startTaskTimer(subject: subject));
+
+  static Future<void> pauseTaskTimer() => assistant.pauseTaskTimer();
+
+  /// Whether the person has the practice tasks of the getting started board.
+  static Future<bool> hasOnboardingBoard() => assistant.hasOnboardingBoard();
+
+  /// Marks the practice tasks done that the person has done; true when that
+  /// changed any.
+  static Future<bool> syncOnboarding() => assistant.syncOnboarding();
+
+  /// What other people shared with this person, newest first.
+  static Future<List<RecentResource>> sharedWithMe({int limit = 100}) async =>
+      AssistantJson.parseRecentResources(
+          await assistant.listSharedWithMe(limit: limit));
+
+  static Future<List<RecentResource>> ontologies(String drive) async =>
+      AssistantJson.parseRecentResources(
+          await assistant.listOntologies(drive: drive));
+
+  static Future<List<RecentResource>> apps(String drive) async =>
+      AssistantJson.parseRecentResources(
+          await assistant.listApps(drive: drive));
 
   /// The person's conversations (DMs and group chats), titled by who is in
   /// them, newest message first.
@@ -672,6 +712,9 @@ class AtomicClient {
       ffi.openWsSync(serverUrl: serverUrl);
 
   static Future<void> closeWsSync() => ffi.closeWsSync();
+
+  /// The server signed in to, when it asks for client timings; else null.
+  static String? clientTelemetryServer() => ws_ffi.clientTelemetryServer();
 
   /// Push the active drive to `serverUrl`, so it is hosted there too.
   /// Returns the number of resources pushed.

@@ -1856,6 +1856,48 @@ impl Db {
         Ok(())
     }
 
+    /// Where [`Db::put_away_drives`] keeps what `agent` had open.
+    fn put_away_key(agent: &crate::agents::Agent) -> Vec<u8> {
+        format!("put_away_drives:{}", agent.subject).into_bytes()
+    }
+
+    /// Before the signed-in agent signs out: remember its open drives under its
+    /// name and leave none open, so the next agent on this device neither
+    /// starts in one of them nor sees them in its drive list. The drives
+    /// themselves stay stored. [`Db::take_back_drives`] undoes it.
+    pub fn put_away_drives(&self) -> AtomicResult<()> {
+        let agent = self.get_default_agent()?;
+        let put_away = (self.get_active_drive(), self.opened_drives());
+        self.kv.insert(
+            trees::Tree::PluginMeta,
+            &Self::put_away_key(&agent),
+            &serde_json::to_vec(&put_away)?,
+        )?;
+        self.kv.remove(trees::Tree::PluginMeta, b"active_drive")?;
+        self.kv.remove(trees::Tree::PluginMeta, b"opened_drives")?;
+        self.flush()?;
+        Ok(())
+    }
+
+    /// After signing in again: list the drives [`Db::put_away_drives`] put away
+    /// for this agent once more. Returns the one it worked in.
+    pub fn take_back_drives(&self) -> AtomicResult<Option<String>> {
+        let key = Self::put_away_key(&self.get_default_agent()?);
+        let Some(bytes) = self.kv.get(trees::Tree::PluginMeta, &key)? else {
+            return Ok(None);
+        };
+        let (active, mut opened): (Option<String>, Vec<String>) = serde_json::from_slice(&bytes)?;
+        for drive in self.opened_drives() {
+            if !opened.contains(&drive) {
+                opened.push(drive);
+            }
+        }
+        self.save_opened_drives(&opened)?;
+        self.kv.remove(trees::Tree::PluginMeta, &key)?;
+        self.flush()?;
+        Ok(active)
+    }
+
     /// Remove entries from this device's history without touching drive data.
     #[cfg(not(target_arch = "wasm32"))]
     pub(crate) fn retain_opened_drives(&self, keep: impl Fn(&str) -> bool) -> AtomicResult<()> {

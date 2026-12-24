@@ -420,7 +420,9 @@ async function expectPrivateHome(page: Page, home: string) {
   await expect(main).toHaveAttribute('about', home);
   await expect(main.getByText('Folder on this device').first()).toBeVisible();
   expect(await page.evaluate(() => window.store.getServerUrl())).toBe(embedded);
-  await expect(main.getByTestId('drive-hosting-tag')).toHaveText('Local');
+  await expect(main.getByTestId('drive-hosting-tag')).toHaveText(
+    'On this device',
+  );
   await expect(page.locator('html')).not.toHaveAttribute(
     'data-startup-error',
     /./,

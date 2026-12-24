@@ -29,7 +29,7 @@ test.describe('onboarding', signInJourney, () => {
 
     // Wait for the profile step (after identity is created)
     await expect(
-      page.getByRole('heading', { name: 'How your colleagues see you' }),
+      page.getByRole('heading', { name: 'Your name and picture' }),
     ).toBeVisible({ timeout: 10000 });
 
     // Set a profile name — a private home drive is created automatically

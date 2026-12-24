@@ -8,7 +8,7 @@ export type DriveHostingKind = 'server' | 'local' | 'remote' | 'problem';
  * Service receipts describe copies, not this device's current connection.
  *
  * A Cloud Server already includes the encrypted backup, so a hosted drive just
- * says "Cloud server". Without one, the drive is Local or named after the
+ * says "Cloud server". Without one, it is "On this device" or named after the
  * server that hosts it (`host`, from `driveServerLabel`; "Remote" when it is
  * not known), followed by the state of its Cloud Vault backup when there is
  * one. Each label has a hint, one sentence on what it means, for the tag's
@@ -67,7 +67,7 @@ export function driveHostingState(
   }
 
   // A server's name is not translated: it is the host, shown as-is.
-  const labels = [local ? 'Local' : (host ?? 'Remote')];
+  const labels = [local ? 'On this device' : (host ?? 'Remote')];
   const hints = [
     local
       ? 'No server hosts this drive. It stays on your devices, and syncs between the ones you pair.'

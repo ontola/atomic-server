@@ -1,5 +1,5 @@
 import 'package:atomic_sync_ui/atomic_sync_ui.dart'
-    show AppColors, AppColorsExt;
+    show AppColors, AppColorsExt, tOf;
 import 'package:flutter/material.dart';
 
 import 'home_sections.dart';
@@ -14,6 +14,9 @@ IconData homeSectionIcon(HomeSection s) => switch (s) {
       HomeSection.chats => Icons.auto_awesome_outlined,
       HomeSection.favorites => Icons.star_border,
       HomeSection.messages => Icons.forum_outlined,
+      HomeSection.sharedWithMe => Icons.group_outlined,
+      HomeSection.ontologies => Icons.hub_outlined,
+      HomeSection.apps => Icons.widgets_outlined,
     };
 
 /// Opens "Home sections": a checkbox per section to show or hide it, and
@@ -124,7 +127,7 @@ class _HomeSectionsBodyState extends State<_HomeSectionsBody> {
             Icon(homeSectionIcon(s), size: 22, color: c.textSecondary),
             const SizedBox(width: 12),
             Expanded(
-              child: Text(s.title,
+              child: Text(s.label(tOf(context)),
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                   style: TextStyle(color: c.textPrimary, fontSize: 15)),

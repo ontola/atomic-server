@@ -20,7 +20,7 @@ pub(crate) async fn shared_drive() -> &'static str {
             let _ = std::fs::remove_dir_all(&dir);
             std::fs::create_dir_all(&dir).unwrap();
 
-            open_db(dir.to_string_lossy().into_owned()).await.unwrap();
+            open_db(dir.to_string_lossy().into_owned(), true).await.unwrap();
             setup("Test device".to_string())
                 .await
                 .unwrap()
