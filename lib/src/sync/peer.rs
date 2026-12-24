@@ -195,6 +195,13 @@ pub async fn start(store: Db) -> anyhow::Result<(NodeId, Router)> {
     let bg_store = store.clone();
     let router = Router::builder(endpoint.clone())
         .accept(
+            super::app_stream::APP_ALPN,
+            super::app_stream::AppHandler {
+                store: store.clone(),
+                my_node_id: node_id.to_string(),
+            },
+        )
+        .accept(
             ATOMIC_ALPN,
             AtomicHandler {
                 store,

@@ -6,6 +6,9 @@
 // `policy` and `protocol` are std-only; the rest needs the `db`
 // feature. The module itself stays ungated so `Storelike::sync_policy`
 // (always compiled) can reference `sync::policy` in a no-features build.
+/// An app's own traffic (messages, datagrams) to a peer of a drive.
+#[cfg(all(feature = "iroh", feature = "db"))]
+pub mod app_stream;
 #[cfg(all(feature = "iroh", feature = "db"))]
 pub mod call;
 #[cfg(feature = "iroh")]
