@@ -216,6 +216,7 @@ type LoroEphemeralCallback = (update: Uint8Array) => void;
 /** Callback for drive-scoped presence updates */
 type PresenceCallback = (update: Uint8Array) => void;
 type SubjectCallback = (subject: string, drive?: string) => void;
+type AppCodeCallback = (app: string, code: string | Uint8Array) => void;
 
 /** The public key an agent subject names, whatever its spelling. */
 function agentKeyOf(subject: string): string {
@@ -526,6 +527,8 @@ export enum StoreEvents {
    * the SideBar.
    */
   ResourceManuallyCreated = 'resource-manually-created',
+  /** This page saved the code of an app: see {@link Store.notifyAppCodeSaved}. */
+  AppCodeSaved = 'app-code-saved',
   /** Event that gets called whenever the stores agent changes */
   AgentChanged = 'agent-changed',
   /** Event that gets called whenever the server url changes */
@@ -627,6 +630,7 @@ type StoreEventHandlers = {
   [StoreEvents.ResourceSaved]: ResourceCallback;
   [StoreEvents.ResourceRemoved]: SubjectCallback;
   [StoreEvents.ResourceManuallyCreated]: ResourceCallback;
+  [StoreEvents.AppCodeSaved]: AppCodeCallback;
   [StoreEvents.AgentChanged]: AgentCallback;
   [StoreEvents.ServerURLChanged]: ServerURLCallback;
   [StoreEvents.DriveChanged]: DriveCallback;
@@ -8431,6 +8435,18 @@ export class Store {
 
     this.recentlyCreatedSubjects.set(resource.subject, now);
     await this.eventManager.emit(StoreEvents.ResourceManuallyCreated, resource);
+  }
+
+  /**
+   * Tells listeners that the person's own action in this page gave `app` this
+   * exact `code`. Only for code that was just saved, never for code that is
+   * merely found on a resource.
+   */
+  public async notifyAppCodeSaved(
+    app: string,
+    code: string | Uint8Array,
+  ): Promise<void> {
+    await this.eventManager.emit(StoreEvents.AppCodeSaved, app, code);
   }
 
   /**

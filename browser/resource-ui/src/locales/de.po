@@ -6318,7 +6318,7 @@ msgstr "Hintergrunddurchläufe ohne Rückfrage anwenden"
 msgid "This app has no entry point, so there is nothing to open."
 msgstr "Diese App hat keinen Einstiegspunkt, daher gibt es nichts zu öffnen."
 
-#: ../data-browser/src/chunks/AppPage/AppFrame.tsx
+#: ../data-browser/src/chunks/AppPage/appCode.ts
 msgid "Sign in to open this app."
 msgstr "Melde dich an, um diese App zu öffnen."
 
@@ -18207,10 +18207,6 @@ msgstr "Apps und Schlüssel"
 msgid "Can add"
 msgstr "Darf hinzufügen"
 
-#: ../data-browser/src/views/Canvas/history-helpers.ts
-msgid "QuotaExceededError"
-msgstr "QuotaExceededError"
-
 #. 0: ' '
 #: ../data-browser/src/components/CreateKeyDialog.tsx
 msgid "The name could not be saved. Your list calls this key{0} <0/>."
@@ -18326,3 +18322,25 @@ msgstr "Blockierung von {0} aufheben"
 #: ../data-browser/src/views/ChatRoom/commentPeople.tsx
 msgid "Block {0}"
 msgstr "{0} blockieren"
+
+#. 0: title
+#: ../data-browser/src/chunks/AppPage/OpenAppGate.tsx
+msgid "Open “{0}” again?"
+msgstr "„{0}“ erneut öffnen?"
+
+#: ../data-browser/src/chunks/AppPage/OpenAppGate.tsx
+msgid "The code of this app changed since you last opened it."
+msgstr "Der Code dieser App hat sich geändert, seit du sie zuletzt geöffnet hast."
+
+#: ../data-browser/src/chunks/AppPage/OpenAppGate.tsx
+msgid "Once open, it can read everything you can read, also in your other drives. Only open it if you trust who changed it."
+msgstr "Sobald sie geöffnet ist, kann sie alles lesen, was du lesen kannst, auch in deinen anderen Laufwerken. Öffne sie nur, wenn du der Person vertraust, die sie geändert hat."
+
+#. 0: name
+#: ../data-browser/src/chunks/AppPage/OpenAppGate.tsx
+msgid "The last edit we know of is by {0}."
+msgstr "Die letzte uns bekannte Änderung ist von {0}."
+
+#: ../data-browser/src/chunks/AppPage/OpenAppGate.tsx
+msgid "We can't tell who changed it."
+msgstr "Wir wissen nicht, wer sie geändert hat."

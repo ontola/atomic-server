@@ -269,6 +269,10 @@ import { startAppKeyRecovery } from './chunks/AppPage/appKeyHandover';
 const stopAppKeyRecovery = startAppKeyRecovery(store);
 if (import.meta.hot) import.meta.hot.dispose(stopAppKeyRecovery);
 
+import { rememberSavedAppCode } from './chunks/AppPage/openedApps';
+const stopRememberingAppCode = rememberSavedAppCode(store);
+if (import.meta.hot) import.meta.hot.dispose(stopRememberingAppCode);
+
 // Make the Store available globally for debugging
 window.store = store;
 

@@ -630,6 +630,7 @@ async function setAppSource(
             set(p: string, v: unknown): Promise<void>;
             save(): Promise<unknown>;
           }>;
+          notifyAppCodeSaved(app: string, code: string): Promise<void>;
         };
       }
     ).store;
@@ -655,6 +656,9 @@ async function setAppSource(
 
       await child.set(sourceProp, next);
       await child.save();
+      // As the code editor does: this person changed the code here, so the
+      // app opens without asking again.
+      await store.notifyAppCodeSaved(subject, next);
 
       return;
     }

@@ -18,6 +18,7 @@ See [STATUS.md](server/STATUS.md) to learn more about which features will remain
 
 - Opening a link to an app, or to a table with an app tab, works while another drive is open. The app looked for its data in the open drive, so it could not find it.
 - An app from someone else's drive asks once before it opens.
+- An app asks again when its code changed since you last opened it. `/plugin-view-token` also returns `codeHash`, and its token admits only that code.
 
 - atomicdata.dev no longer imports the syncables terms (`https://atomicdata.dev/syncables/v1/...`) from a copy built into the server at startup. A GitHub Action in ontola/atomic-plugins publishes them instead, add-only, so the server binary no longer carries them.
 

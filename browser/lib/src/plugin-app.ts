@@ -396,6 +396,7 @@ async function createParts(
     },
   });
   await entrypoint.save();
+  await store.notifyAppCodeSaved?.(app.subject, options.source);
 
   return { schema, app, ontology, entrypoint };
 }
@@ -573,6 +574,7 @@ export async function updateApp(
     const script = await store.getResource(current.entrypoint);
     await script.set(sourceProp, options.source);
     await script.save();
+    await store.notifyAppCodeSaved?.(options.app, options.source);
   }
 
   if (options.name !== undefined || options.emoji !== undefined) {

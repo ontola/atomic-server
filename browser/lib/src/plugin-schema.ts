@@ -94,6 +94,8 @@ export interface SchemaStore {
    * it cannot carry values across a retyped property, so it never migrates one.
    */
   activateLens?(lens: never): Promise<void>;
+  /** See `Store.notifyAppCodeSaved`. */
+  notifyAppCodeSaved?(app: string, code: string): Promise<void>;
 }
 
 /**

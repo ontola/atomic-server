@@ -423,6 +423,23 @@ describe('describeApp / updateApp', () => {
     expect(resources.get(created.agent)).toBeDefined();
   });
 
+  it('says which code it saved, and nothing when only the name changes', async () => {
+    const { store } = fakeStore();
+    const saved: unknown[] = [];
+    store.notifyAppCodeSaved = async (...args) => void saved.push(args);
+
+    const { app } = await createApp(store, {
+      drive: 'drive',
+      name: 'Habits',
+      source: SOURCE,
+    });
+    await updateApp(store, 'drive', { app, name: 'Daily habits' });
+    expect(saved).toEqual([[app, SOURCE]]);
+
+    await updateApp(store, 'drive', { app, source: 'export {}' });
+    expect(saved.slice(1)).toEqual([[app, 'export {}']]);
+  });
+
   it('renames and re-badges without touching the source', async () => {
     const { store } = fakeStore();
 

@@ -6319,7 +6319,7 @@ msgstr "Terapkan eksekusi latar belakang tanpa bertanya kepada saya"
 msgid "This app has no entry point, so there is nothing to open."
 msgstr "Aplikasi ini tidak memiliki titik masuk, jadi tidak ada yang dapat dibuka."
 
-#: ../data-browser/src/chunks/AppPage/AppFrame.tsx
+#: ../data-browser/src/chunks/AppPage/appCode.ts
 msgid "Sign in to open this app."
 msgstr "Masuk untuk membuka aplikasi ini."
 
@@ -18195,10 +18195,6 @@ msgstr "Aplikasi dan kunci"
 msgid "Can add"
 msgstr "Dapat menambahkan"
 
-#: ../data-browser/src/views/Canvas/history-helpers.ts
-msgid "QuotaExceededError"
-msgstr "QuotaExceededError"
-
 #. 0: ' '
 #: ../data-browser/src/components/CreateKeyDialog.tsx
 msgid "The name could not be saved. Your list calls this key{0} <0/>."
@@ -18314,3 +18310,25 @@ msgstr "Buka blokir {0}"
 #: ../data-browser/src/views/ChatRoom/commentPeople.tsx
 msgid "Block {0}"
 msgstr "Blokir {0}"
+
+#. 0: title
+#: ../data-browser/src/chunks/AppPage/OpenAppGate.tsx
+msgid "Open “{0}” again?"
+msgstr "Buka “{0}” lagi?"
+
+#: ../data-browser/src/chunks/AppPage/OpenAppGate.tsx
+msgid "The code of this app changed since you last opened it."
+msgstr "Kode aplikasi ini berubah sejak terakhir kali Anda membukanya."
+
+#: ../data-browser/src/chunks/AppPage/OpenAppGate.tsx
+msgid "Once open, it can read everything you can read, also in your other drives. Only open it if you trust who changed it."
+msgstr "Setelah dibuka, aplikasi ini dapat membaca semua yang dapat Anda baca, juga di drive Anda yang lain. Buka hanya jika Anda memercayai orang yang mengubahnya."
+
+#. 0: name
+#: ../data-browser/src/chunks/AppPage/OpenAppGate.tsx
+msgid "The last edit we know of is by {0}."
+msgstr "Perubahan terakhir yang kami ketahui dibuat oleh {0}."
+
+#: ../data-browser/src/chunks/AppPage/OpenAppGate.tsx
+msgid "We can't tell who changed it."
+msgstr "Kami tidak tahu siapa yang mengubahnya."

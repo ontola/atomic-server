@@ -1,6 +1,7 @@
 import {
   applyHostFromStore,
   applyPlan,
+  core,
   ensureSchema,
   findSchema,
   planHostFromStore,
@@ -173,6 +174,11 @@ export async function setPluginSource(
       association.connections,
     );
   await resource.save();
+
+  const parent = resource.get(core.properties.parent);
+  const app = parent ? await store.getResource(parent) : undefined;
+  if (app?.get(schema.properties.entrypoint) === resource.subject)
+    await store.notifyAppCodeSaved(app.subject, source);
 }
 
 /**

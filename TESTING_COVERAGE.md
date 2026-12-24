@@ -3141,8 +3141,10 @@ extractor skipped or a word left in English. The other languages are only checke
 `pnpm check:translations`. Of the starters' apps only Flashcards is opened in a browser
 (`drive-template-onboarding.spec.ts`), in a hosted drive and in one without a server.
 That spec also opens it from a link as a second person who has another drive open and may
-only read: they click once to open it, the cards load and an answer is refused.
+only read: they click once to open it, the cards load and an answer is refused. After the
+owner changes its code they are asked again, and it opens with the new code.
 `OpenAppGate.test.tsx` (data-browser) covers when an app starts at once and when it asks,
+also after its code changed, hosted and not; `app_endpoints_test.rs` that a token serves only the code it was made for,
 `AppPage.test.tsx` how the app's drive is found (parents, stale stamp, unreadable or missing parents,
 a loop) and `TableResource.session.test.tsx` the same for an app tab on a table. Not
 covered: an app whose drive is on another server than the open one.

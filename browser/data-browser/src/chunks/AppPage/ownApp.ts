@@ -1,9 +1,10 @@
 // @wc-ignore-file
-import { core, server, type Resource, type Store } from '@tomic/react';
+import { commits, core, server, type Resource, type Store } from '@tomic/react';
 import {
   canonicalizeScheme,
   decodeB64,
   decodeGenesisCert,
+  GENESIS,
   genesisSignerDid,
   identifierBody,
   verifyGenesisCert,
@@ -11,8 +12,7 @@ import {
 } from '@tomic/lib';
 import { sameAgentKey } from '@helpers/verifyAgentSecret';
 import { sameDrive } from '@helpers/driveSubjects';
-
-const GENESIS_PROP = 'https://atomicdata.dev/properties/genesis';
+import { appAgentOf } from './appAgent';
 
 /** Same limit as the server (`MAX_PARENT_DEPTH` in `hierarchy.rs`). */
 const MAX_PARENTS = 64;
@@ -21,28 +21,36 @@ const MAX_PARENTS = 64;
 const WAIT_MS = 10_000;
 
 export interface AppOrigin {
-  /** The account made the app itself, in a drive that it also made. */
+  /** The account made the app, in a drive it also made, and only it can write there. */
   own: boolean;
   /** The name of the drive, when it could be read and someone else made it. */
   driveName?: string;
+}
+
+interface AppPlace {
+  app: string;
+  /** The resource that holds the app's code. */
+  code: string;
+  /** The drive the app is about to run in. */
+  drive: string;
 }
 
 /**
  * Where an app comes from, as far as it is known for `agent`.
  *
  * Goes by birth certificates: a resource's subject is its maker's signature
- * over one. `own` means that this account made the app, everything between it
- * and its drive, and the drive, and made them where they are now. Values such
- * as `parent`, `drive` and `createdBy` do not settle it, nor do write rights.
+ * over one. `own` means that this account made the app, its code resource,
+ * everything between those and the drive, and the drive, and made them where
+ * they are now. Values such as `parent`, `drive` and `createdBy` do not settle
+ * it. It also means that none of them can be written by anyone else now, other
+ * than by the app itself.
  *
  * Anything unknown (an unreadable parent, no certificate, no answer in time)
  * is not own. Never rejects.
  */
 export async function findAppOrigin(
-  store: Pick<Store, 'getResource'>,
-  app: string,
-  /** The drive the app is about to run in. */
-  drive: string,
+  store: Store,
+  place: AppPlace,
   agent: string | undefined,
 ): Promise<AppOrigin> {
   let timer: ReturnType<typeof setTimeout> | undefined;
@@ -51,7 +59,7 @@ export async function findAppOrigin(
   });
 
   try {
-    return await Promise.race([readOrigin(store, app, drive, agent), tooLong]);
+    return await Promise.race([readOrigin(store, place, agent), tooLong]);
   } catch {
     return { own: false };
   } finally {
@@ -60,27 +68,36 @@ export async function findAppOrigin(
 }
 
 async function readOrigin(
-  store: Pick<Store, 'getResource'>,
-  app: string,
-  drive: string,
+  store: Store,
+  { app, code, drive }: AppPlace,
   agent: string | undefined,
 ): Promise<AppOrigin> {
   const chain = await readChain(store, app);
   const root = chain?.at(-1);
   if (!chain || !root) return { own: false };
 
-  const certs = await Promise.all(chain.map(birthCertificate));
-  const isMine = (cert: GenesisCert | undefined): cert is GenesisCert =>
-    !!cert && !!agent && sameAgentKey(genesisSignerDid(cert), agent);
-  const subjects = new Set(chain.map(r => canonicalizeScheme(r.subject)));
+  const madeChain = async (resources: Resource[]) => {
+    const subjects = new Set(resources.map(r => canonicalizeScheme(r.subject)));
+    const certs = await Promise.all(resources.map(birthCertificate));
 
-  const own =
-    sameDrive(root.subject, drive) &&
-    certs.every(
-      (cert, i) =>
-        isMine(cert) &&
-        (chain[i] === root || subjects.has(canonicalizeScheme(cert.drive))),
+    return (
+      sameDrive(resources.at(-1)!.subject, drive) &&
+      certs.every(
+        (cert, i) =>
+          isBy(cert, agent) &&
+          (i === resources.length - 1 ||
+            subjects.has(canonicalizeScheme(cert.drive))),
+      )
     );
+  };
+
+  const codeChain = code === app ? chain : await readChain(store, code);
+  const own =
+    !!agent &&
+    !!codeChain &&
+    (await madeChain(chain)) &&
+    (await madeChain(codeChain)) &&
+    (await onlyWriter(store, { app, drive }, [...chain, ...codeChain], agent));
 
   if (own) return { own };
 
@@ -89,10 +106,71 @@ async function readOrigin(
   return {
     own,
     driveName:
-      !isMine(certs.at(-1)) && typeof name === 'string' && name
+      !isBy(await birthCertificate(root), agent) &&
+      typeof name === 'string' &&
+      name
         ? name
         : undefined,
   };
+}
+
+const isBy = (
+  cert: GenesisCert | undefined,
+  agent: string | undefined,
+): cert is GenesisCert =>
+  !!cert && !!agent && sameAgentKey(genesisSignerDid(cert), agent);
+
+/** Whether `agent` and the app itself are all who can write `resources`. */
+async function onlyWriter(
+  store: Store,
+  { app, drive }: { app: string; drive: string },
+  resources: Resource[],
+  agent: string,
+): Promise<boolean> {
+  if (
+    resources.some(
+      r => r.hasClasses(server.classes.drive) && r.get(core.properties.parent),
+    )
+  )
+    return false;
+
+  const others = resources
+    .flatMap(r => (r.get(core.properties.write) as unknown) ?? [])
+    .filter(w => typeof w !== 'string' || !sameAgentKey(w, agent));
+  if (others.length === 0) return true;
+
+  // An unhosted drive's own word is all there is on which agent is the app's.
+  if (!store.noServer && store.isUnhostedDrive(drive)) return false;
+  const appAgent = await appAgentOf(store, { app, drive });
+
+  return others.every(w => typeof w === 'string' && sameAgentKey(w, appAgent));
+}
+
+/**
+ * The name of who signed the last known edit of `subject`, when that is known
+ * and not `agent`. Never rejects.
+ */
+export async function findLastEditor(
+  store: Store,
+  subject: string,
+  agent: string,
+): Promise<string | undefined> {
+  try {
+    const commit = (await store.getResource(subject)).get(
+      commits.properties.lastCommit,
+    );
+    if (typeof commit !== 'string') return undefined;
+    const signer = (await store.getResource(commit)).get(
+      commits.properties.signer,
+    );
+    if (typeof signer !== 'string' || sameAgentKey(signer, agent))
+      return undefined;
+    const name = (await store.getResource(signer)).get(core.properties.name);
+
+    return typeof name === 'string' && name ? name : undefined;
+  } catch {
+    return undefined;
+  }
 }
 
 /** The app and its parents up to the drive; undefined if one can't be read. */
@@ -120,7 +198,7 @@ async function readChain(
 async function birthCertificate(
   resource: Resource,
 ): Promise<GenesisCert | undefined> {
-  const encoded = resource.get(GENESIS_PROP) as unknown;
+  const encoded = resource.get(GENESIS) as unknown;
   const signature = identifierBody(resource.subject);
   if (typeof encoded !== 'string' || !signature) return undefined;
 
