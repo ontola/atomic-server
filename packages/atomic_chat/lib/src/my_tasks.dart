@@ -17,11 +17,14 @@ String formatElapsed(int milliseconds) {
   return '${d.inSeconds}s';
 }
 
-/// The line under a task's title: `1/2 · Today`. The watch shows the same
-/// (`Item.details` in flutter/wear). Null when there is neither.
-String? taskDetails(BuildContext context, TaskItem task, {DateTime? now}) {
+/// The line under a task's title: `1/2 · ☑ 2/4 · Today`, a routine's own
+/// progress, how many [subtasks] are done (with the icon the web has there)
+/// and the due date. The watch shows the same without the subtasks
+/// (`Item.details` in flutter/wear). Null when there is none of them.
+InlineSpan? taskDetails(
+    BuildContext context, TaskItem task, List<Subtask> subtasks) {
   final t = tOf(context);
-  now ??= DateTime.now();
+  final now = DateTime.now();
   final date = DateTime.tryParse(task.due);
   final due = date == null
       ? ''
@@ -30,8 +33,100 @@ String? taskDetails(BuildContext context, TaskItem task, {DateTime? now}) {
           : DateUtils.isSameDay(date, DateUtils.addDaysToDate(now, 1))
               ? t('Tomorrow')
               : MaterialLocalizations.of(context).formatShortMonthDay(date);
-  final line = [task.progress, due].where((s) => s.isNotEmpty).join(' · ');
-  return line.isEmpty ? null : line;
+  final done = subtasks.where((s) => s.done).length;
+  final parts = [
+    if (task.progress.isNotEmpty) TextSpan(text: task.progress),
+    if (subtasks.isNotEmpty)
+      TextSpan(children: [
+        WidgetSpan(
+          alignment: PlaceholderAlignment.middle,
+          child: Padding(
+            padding: const EdgeInsetsDirectional.only(end: 3),
+            child: Builder(
+                builder: (context) => Icon(Icons.checklist_rounded,
+                    size: 14, color: DefaultTextStyle.of(context).style.color)),
+          ),
+        ),
+        TextSpan(
+          text: '$done/${subtasks.length}',
+          semanticsLabel: t('{done} of {total} subtasks done',
+              {'done': done, 'total': subtasks.length}),
+        ),
+      ]),
+    if (due.isNotEmpty) TextSpan(text: due),
+  ];
+  if (parts.isEmpty) return null;
+  return TextSpan(children: [
+    for (final (i, part) in parts.indexed) ...[
+      if (i > 0) const TextSpan(text: ' · '),
+      part,
+    ],
+  ]);
+}
+
+/// The last line of a task's unfolded subtasks: a name and Enter add one, and
+/// the field stays for the next. On the grid of the rows above it.
+class AddSubtaskField extends StatefulWidget {
+  final ValueChanged<String> onAdd;
+
+  const AddSubtaskField({super.key, required this.onAdd});
+
+  @override
+  State<AddSubtaskField> createState() => _AddSubtaskFieldState();
+}
+
+class _AddSubtaskFieldState extends State<AddSubtaskField> {
+  final _name = TextEditingController();
+  final _focus = FocusNode();
+
+  @override
+  void dispose() {
+    _name.dispose();
+    _focus.dispose();
+    super.dispose();
+  }
+
+  void _add() {
+    final title = _name.text.trim();
+    if (title.isEmpty) return _focus.unfocus();
+    _name.clear();
+    widget.onAdd(title);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.appColors;
+    final m = SidebarMetrics.of(context);
+    final label = tOf(context)('Add subtask');
+    return Padding(
+      padding:
+          EdgeInsetsDirectional.only(start: m.hPad + m.indent, end: m.hPad),
+      child: Row(children: [
+        SizedBox(
+            width: m.iconSlot,
+            child: Icon(Icons.add, size: m.iconSize, color: c.textSecondary)),
+        SizedBox(width: m.gap),
+        Expanded(
+          child: TextField(
+            controller: _name,
+            focusNode: _focus,
+            textCapitalization: TextCapitalization.sentences,
+            textInputAction: TextInputAction.done,
+            onEditingComplete: _add,
+            style: TextStyle(color: c.textPrimary, fontSize: m.textSize),
+            decoration: InputDecoration(
+              hintText: label,
+              hintStyle: TextStyle(color: c.textSecondary),
+              border: InputBorder.none,
+              constraints: BoxConstraints(
+                  minHeight:
+                      m.compact ? m.rowHeight : kMinInteractiveDimension),
+            ),
+          ),
+        ),
+      ]),
+    );
+  }
 }
 
 /// The time on [timer]. Only this widget ticks, on the interval's own full

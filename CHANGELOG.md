@@ -7,7 +7,7 @@ See [STATUS.md](server/STATUS.md) to learn more about which features will remain
 
 ## UNRELEASED
 
-- Tasks can have subtasks. Add them on the task's own page or in its open row, tick, assign and reorder them there; My tasks, the Task list view, the board and the table show how many are done, and in the two lists that count unfolds them. Subtasks of a repeating task start over each round, and closing a task takes its open subtasks out of My tasks.
+- Tasks can have subtasks. Add them on the task's own page or in its open row, tick, assign and reorder them there; My tasks, the Task list view, the board and the table show how many are done, and in the two lists that count unfolds them. On the phone and tablet, My tasks on the home screen shows the count too, and its subtasks unfold to tick, reopen or add one. Subtasks of a repeating task start over each round, and closing a task takes its open subtasks out of My tasks.
 - `atomic_lib`: `my_tasks` lists each task's `subtasks` and leaves out open subtasks of a finished task, `add_subtask` creates one, and `set_done` and `check_off` work on a subtask, also under a repeating task.
 - The tasks in Get started open what they are about in one click: Register with email opens the register dialog, Invite someone the Share dialog, and Make a table, Make a form and Send a message their own dialog or page. They used to point at a button to click next. Registering now comes before inviting.
 - Making a form no longer checks off "Make a table", and your name no longer disappears from the sidebar after a reload before you have an account.

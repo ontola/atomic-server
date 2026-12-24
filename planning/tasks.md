@@ -224,8 +224,11 @@ project-management module.
   list or due date label any more. Play without a Task time table opens the
   task's page, whose own Play makes the table.
 - [ ] Flutter: assignee picker.
-- [ ] Flutter: subtasks. `my_tasks` returns them and `add_subtask` creates one;
-  the bridge and the screens are not there yet.
+- [x] Flutter: subtasks (2026-12-24). The count is in the task's detail line
+  (`taskDetails`), after the web's icon to keep it apart from a routine's own
+  `1/2`. A chevron unfolds them in place, to tick, reopen, open or add one.
+  A goal each person meets on their own refuses a new one (`add_subtask`), but
+  the rows don't tell, so the field still shows there. Not on the watch.
 - [ ] My tasks for drives not yet stored on this device (#2472).
 
 ## Personal task timers

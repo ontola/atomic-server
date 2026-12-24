@@ -240,6 +240,10 @@ class AtomicClient {
   static Future<void> setTaskDone(String subject, bool done) =>
       assistant.setTaskDone(subject: subject, done: done);
 
+  /// Adds a subtask to the task [parent], synced like any other edit.
+  static Future<void> addSubtask(String parent, String title) =>
+      assistant.addSubtask(parent: parent, title: title);
+
   /// Marks a task done for a tap at [at] (ms) on the watch, once per [id].
   static Future<bool> checkOffTask(String subject, String id, int at) =>
       assistant.checkOffTask(subject: subject, id: id, at: at);

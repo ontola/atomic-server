@@ -525,6 +525,21 @@ async fn my_tasks_are_listed_and_marked_done_through_the_bridge() {
     let found = list.iter().find(|t| t["subject"] == subject).unwrap();
     assert_eq!(found["title"], "Bridge task");
     assert_eq!(found["status"], tasks::DOING);
+    assert_eq!(found["subtasks"], json!([]));
+
+    let subtask = add_subtask(subject.clone(), "Bridge subtask".into())
+        .await
+        .unwrap();
+    for done in [false, true, false] {
+        set_task_done(subtask.clone(), done).await.unwrap();
+        let list: Vec<Json> = serde_json::from_str(&list_my_tasks().await.unwrap()).unwrap();
+        let found = list.iter().find(|t| t["subject"] == subject).unwrap();
+        assert_eq!(
+            found["subtasks"],
+            json!([{"subject": subtask, "title": "Bridge subtask", "done": done}])
+        );
+    }
+    assert!(add_subtask(subtask, "Deeper".into()).await.is_err());
 
     set_task_done(subject.clone(), true).await.unwrap();
     let list: Vec<Json> = serde_json::from_str(&list_my_tasks().await.unwrap()).unwrap();

@@ -35,6 +35,11 @@ Future<void> setTaskDone({required String subject, required bool done}) =>
     RustLib.instance.api
         .crateApiAssistantSetTaskDone(subject: subject, done: done);
 
+/// [`AtomicStore::add_subtask`] on the default store.
+Future<String> addSubtask({required String parent, required String title}) =>
+    RustLib.instance.api
+        .crateApiAssistantAddSubtask(parent: parent, title: title);
+
 /// [`AtomicStore::check_off_task`] on the default store.
 Future<bool> checkOffTask(
         {required String subject,

@@ -81,6 +81,10 @@ abstract class AtomicStore implements RustOpaqueInterface {
   /// Remember a paired device. A non-empty `name` renames a known one.
   void addKnownPeer({required String nodeId, required String name});
 
+  /// Adds a subtask named `title` at the end of the task `parent` and returns
+  /// its subject. Synced like any other edit.
+  Future<String> addSubtask({required String parent, required String title});
+
   /// The subject of the agent that signs, if one is set.
   String? agentSubject();
 
@@ -284,7 +288,8 @@ abstract class AtomicStore implements RustOpaqueInterface {
   /// device's agent, in every drive on this device, by due date (none last)
   /// then oldest first, as the web app's My tasks lists them. JSON
   /// `[{subject, title, class_name, class_url, status, due, created_at, open,
-  /// drive, drive_name, parent_name, emoji?, icon_file?, image_url?}]`.
+  /// drive, drive_name, parent_name, subtasks, emoji?, icon_file?,
+  /// image_url?}]`, with `subtasks` as `[{subject, title, done}]`.
   /// Empty without an agent.
   Future<String> listMyTasks();
 

@@ -142,7 +142,8 @@ impl AtomicStore {
     /// device's agent, in every drive on this device, by due date (none last)
     /// then oldest first, as the web app's My tasks lists them. JSON
     /// `[{subject, title, class_name, class_url, status, due, created_at, open,
-    /// drive, drive_name, parent_name, emoji?, icon_file?, image_url?}]`.
+    /// drive, drive_name, parent_name, subtasks, emoji?, icon_file?,
+    /// image_url?}]`, with `subtasks` as `[{subject, title, done}]`.
     /// Empty without an agent.
     pub async fn list_my_tasks(&self) -> Result<String, AtomicError> {
         use atomic_lib::Storelike;
@@ -168,6 +169,20 @@ impl AtomicStore {
         )
         .await
         .map(|_| ())
+        .map_err(AtomicError::from)
+    }
+
+    /// Adds a subtask named `title` at the end of the task `parent` and returns
+    /// its subject. Synced like any other edit.
+    pub async fn add_subtask(&self, parent: String, title: String) -> Result<String, AtomicError> {
+        tasks::add_subtask(
+            &self.node(),
+            self.pusher().as_ref(),
+            &parent,
+            &title,
+            local_clock(),
+        )
+        .await
         .map_err(AtomicError::from)
     }
 
@@ -973,6 +988,11 @@ pub async fn list_my_tasks() -> Result<String, String> {
 /// [`AtomicStore::set_task_done`] on the default store.
 pub async fn set_task_done(subject: String, done: bool) -> Result<(), String> {
     store()?.set_task_done(subject, done).await.map_err(msg)
+}
+
+/// [`AtomicStore::add_subtask`] on the default store.
+pub async fn add_subtask(parent: String, title: String) -> Result<String, String> {
+    store()?.add_subtask(parent, title).await.map_err(msg)
 }
 
 /// [`AtomicStore::check_off_task`] on the default store.
