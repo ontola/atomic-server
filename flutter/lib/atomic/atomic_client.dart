@@ -43,6 +43,7 @@ import 'package:atomic_sync_flutter/bridge/api/simple/presence.dart'
 import 'package:atomic_sync_flutter/bridge/api/simple/resource.dart' as ffi;
 import 'package:atomic_sync_flutter/bridge/api/simple/store.dart' as ffi;
 import 'package:atomic_sync_flutter/bridge/api/simple/sync.dart' as ffi;
+import 'package:atomic_sync_flutter/bridge/api/simple/ws_sync.dart' as ws_ffi;
 import 'package:atomic_sync_flutter/bridge/api/simple/types.dart'
     show AgentInfo, VersionMetadata;
 
@@ -66,8 +67,11 @@ class AtomicClient {
   /// Where the store was opened, for a second handle on the same file.
   static String? dbPath;
 
-  static Future<void> openDb(String path) async {
-    await ffi.openDb(path: path);
+  /// [allowCompaction] is false for a start somebody waits for, when a later
+  /// open can do it: see `BackgroundSync.compactsTheStore`.
+  static Future<void> openDb(String path,
+      {bool allowCompaction = true}) async {
+    await ffi.openDb(path: path, allowCompaction: allowCompaction);
     dbPath = path;
   }
 
@@ -676,6 +680,9 @@ class AtomicClient {
       ffi.openWsSync(serverUrl: serverUrl);
 
   static Future<void> closeWsSync() => ffi.closeWsSync();
+
+  /// The server signed in to, when it asks for client timings; else null.
+  static String? clientTelemetryServer() => ws_ffi.clientTelemetryServer();
 
   /// Push the active drive to `serverUrl`, so it is hosted there too.
   /// Returns the number of resources pushed.

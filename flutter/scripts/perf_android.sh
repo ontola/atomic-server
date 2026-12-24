@@ -279,7 +279,7 @@ if [ "$SEED_LONG" -gt 0 ]; then
 fi
 
 # ── Cold start ────────────────────────────────────────────────────────────
-marks=("main" "rust init" "documents dir" "db open" "runApp" "first frame" "session loaded" "session restored" "home data" "home painted" "warm ready")
+marks=("main" "startup screen" "first frame" "rust init" "documents dir" "db open" "runApp" "session loaded" "session restored" "home data" "home painted" "warm ready")
 if step cold || step memory; then
   for i in $(seq "$RUNS"); do
     start_cold

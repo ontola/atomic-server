@@ -1,7 +1,9 @@
 # Flutter app performance
 
-> **Status:** 2026-10-20. Measured on the emulator and the Mac; the owner's
-> phones still to do (below). The round-by-round logs that led here are in
+> **Status:** 2026-12-24. Measured on the emulator and the Mac (2026-10-20,
+> before the start-up screen); the owner's phones still to do (below). On a
+> Xiaomi with a 956 MB store one start of 0.42.0 took 23.9 s to an open store,
+> 23.66 s of it the compaction check's page walk. The round-by-round logs that led here are in
 > git: `git show 72d0a00:planning/flutter-performance.md`.
 
 ## How to measure
@@ -27,6 +29,10 @@ scripts/perf_android.sh --seed-long 100000 --only longchat,memory
   (`packages/atomic_sync_ui/lib/src/perf.dart`): start-up marks, Home lists,
   opens, search, chats, and per burst of frames janky % and build/raster
   percentiles (`dumpsys gfxinfo` does not see Flutter's surface).
+- In production: the app reports each cold start (`app.first_frame`,
+  `app.db_open`, `app.ready`) to a server that asks for client timings
+  (`flutter/lib/atomic/startup_timings.dart`, queries in
+  `deploy/signoz/README.md`). Release builds too.
 - Rust side, on the Mac: `lib/tests/stress_chats.rs` (ignored tests,
   `--profile e2e`, see the file's header for the env vars).
 - Timing is not a CI check. `scripts/check_embed_size.sh` reports the embed
@@ -72,8 +78,20 @@ flings give 1.2 % janky frames, PSS ~250 MB.
 
 ## Design notes that hold
 
+- `main` paints `StartupScreen` before it loads the library or opens the store
+  (`bootstrap.dart`), so `first frame` no longer depends on the store. The
+  native launch screens show the same mark and background, and the sign-in
+  screen's loading step carries the same widget on.
 - The startup compaction check walks every redb page; it runs once a week or
-  when the file grew by a quarter (`compaction-check` next to the store).
+  when the file grew by a quarter (`compaction-check` next to the store). It
+  needs the file to itself, so only an open can do it. On Android and iOS that
+  is the background sync task's own open, never the app's (`allow_compaction`);
+  on a desktop, or with background sync off, it is the app's. An app opened
+  while the task is compacting waits for it, on the start-up screen.
+- Indexing for search never holds the open: the once-per-install rebuild files
+  every resource as pending, and `start_search_catch_up` works that list off in
+  batches of 50, each under its resources' locks. A process that ends on the
+  way goes on at the next open.
 - redb's read cache is 48 MiB in the app (`init_redb_file_with_cache`), the
   server keeps the 1 GiB default.
 - Search: typo variants from three letters on; one or two letters scan titles
@@ -110,8 +128,16 @@ flings give 1.2 % janky frames, PSS ~250 MB.
 - [ ] Chat text is not searchable (titles, descriptions, documents only).
       Indexing it is a product decision: ~100 MB more postings for the
       1000-chat store and re-tokenising a page per appended message.
-- [ ] Compacting a big store, when due, runs before the first frame (once
-      60.7 s for 1 GB). Compact in the background or with a time budget.
+- [ ] Compacting (once 60.7 s for 1 GB) still has no time budget. A check is
+      recorded before it starts, so one the OS stops halfway waits a week (or
+      for the store to grow by a quarter). A phone where the background task
+      never gets to open the store itself (always killed, battery saver, iOS
+      that never schedules it) never compacts.
+- [ ] `Db::open` itself still does one-off work before it returns: key and
+      message migrations, the snapshot backfill and the `ontology-titles`
+      search rebuild. Each runs once per store; the caption covers it.
+- [ ] What a bulk sync stores without search entries is indexed at the next
+      open only, not when the sync is done.
 - [ ] Store size is ~10x the text (row copy of the last commit, Loro
       snapshot, commit envelope, outbox, redb slack).
 - [ ] 3-letter queries are the slowest warm case (5-10 ms on the Mac).

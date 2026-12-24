@@ -208,6 +208,13 @@ class BackgroundSync {
     }
   }
 
+  /// Whether checking and compacting the store is left to this task's own
+  /// open. It needs the file to itself, so it can only happen while opening,
+  /// and on a big store that takes a minute: not something to wait for on the
+  /// way into the app. False where the task does not run (a desktop, or
+  /// switched off); there the app's own open does it.
+  Future<bool> compactsTheStore() async => supported && await isEnabled();
+
   // ── Schedule ─────────────────────────────────────────────────────────────
 
   /// Whether the person wants it. On unless switched off.

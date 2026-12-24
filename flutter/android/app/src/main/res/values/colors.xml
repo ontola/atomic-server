@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- The app's page background (AppColors.light.pageBg), so the launch
+         screen goes over into the app without a flash. -->
+    <color name="launch_background">#F5F5F5</color>
+</resources>
