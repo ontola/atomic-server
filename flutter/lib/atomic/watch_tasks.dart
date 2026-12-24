@@ -78,10 +78,13 @@ class WatchTasks {
     unawaited(_guarded(() => wear.listen(null)));
   }
 
-  /// Empties the watch, after any sync that is still running.
+  /// Empties the watch and drops the words that wait for the AI, after any
+  /// sync that is still running.
   Future<void> signOut() async {
     disconnect();
-    if (enabled) await _enqueue(wear.clear);
+    if (!enabled) return;
+    await _enqueue(wear.clear);
+    await _enqueue(ai.forget);
   }
 
   void _syncSoon() => _soon ??= Timer(const Duration(seconds: 1), () {

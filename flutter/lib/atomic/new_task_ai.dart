@@ -88,6 +88,15 @@ class NewTaskAi {
           SharedPreferences prefs, String id, Map<String, Object?> task) =>
       prefs.setString('$_prefix$id', jsonEncode(task));
 
+  /// Drops all words that still wait, at sign-out.
+  Future<void> forget() async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.reload();
+    for (final key in prefs.getKeys().where((k) => k.startsWith(_prefix))) {
+      await prefs.remove(key);
+    }
+  }
+
   /// Improves the tasks of [agent] that wait for it, one at a time. Returns
   /// whether any changed. Never throws.
   Future<bool> improve(Future<String?> Function() agent) async {
@@ -107,7 +116,10 @@ class NewTaskAi {
         AiUsage? usage;
         try {
           ai ??= await hosted().timeout(limit);
-          if (ai == null || !ai.available || !ai.consent) {
+          await prefs.reload();
+          if (!prefs.containsKey('$_prefix$id')) {
+            outcome = 'dropped, signed out';
+          } else if (ai == null || !ai.available || !ai.consent) {
             outcome = 'left as said, no AI';
           } else {
             // Before the request, so that it counts when the app stops halfway.

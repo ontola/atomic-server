@@ -115,6 +115,20 @@ void main() {
     expect(written, isEmpty);
   });
 
+  test('signing out drops the words, also while a try is starting', () async {
+    final account = Completer<HostedAi?>();
+    final ai = make(hosted: () => account.future);
+    await remember(ai, 'one');
+    await remember(ai, 'two', owner: 'other');
+    final running = improve(ai);
+    await pumpEventQueue();
+    await ai.forget();
+    account.complete(await make().hosted());
+    expect(await running, isFalse);
+    expect(requests, isEmpty);
+    expect((await SharedPreferences.getInstance()).getKeys(), isEmpty);
+  });
+
   test('an answer that can not be used is not asked for again', () async {
     answer = 'Sure! $good';
     final ai = make();

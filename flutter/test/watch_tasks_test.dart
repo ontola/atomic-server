@@ -396,9 +396,11 @@ void main() {
       agent: () async => owner,
       tasks: () => slow.future,
     )..connect();
+    await watch.ai.remember(owner!, 'x', 'buy milk', 1);
     final out = watch.signOut();
     slow.complete(tasks);
     await out;
+    expect((await SharedPreferences.getInstance()).getKeys(), isEmpty);
     expect(calls, ['publish', 'clear']);
     expect(wear.changed, isNull);
   });
