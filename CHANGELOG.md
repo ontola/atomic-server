@@ -7,7 +7,7 @@ See [STATUS.md](server/STATUS.md) to learn more about which features will remain
 
 ## UNRELEASED
 
-- App and plugin endpoints check who is asking before they load the app or plugin, and one refused redirect no longer makes the server skip that whole host for five minutes.
+- App, plugin and upload endpoints answer 404 for a resource this server does not hold, and one refused redirect no longer makes the server skip that whole host for five minutes.
 
 ## [v0.42.2] - 2026-12-23
 

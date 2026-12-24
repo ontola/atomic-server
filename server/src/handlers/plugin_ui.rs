@@ -110,9 +110,8 @@ pub async fn handle_mint_view_token(
     }
 
     let store = &appstate.store;
-    // First who is asking: loading the plugin can fetch a URL from the body.
     let agent = crate::helpers::authenticate(&req, &appstate, &context, &raw).await?;
-    let resource = store.get_resource(&body.plugin.as_str().into()).await?;
+    let resource = crate::helpers::get_own_resource(store, &body.plugin).await?;
     check_read(store, &resource, &agent).await?;
 
     let now = atomic_lib::utils::now();

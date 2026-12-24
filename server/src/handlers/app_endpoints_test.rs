@@ -1253,6 +1253,52 @@ async fn plugin_routes_bind_the_body_with_v2() {
     assert_eq!(garbled.status(), 400);
 }
 
+/// The server answers 404 for a named app or plugin that it does not hold.
+#[actix_rt::test]
+async fn a_named_resource_on_another_host_is_never_requested() {
+    let (fixture, _app) = app_fixture("never_requested").await;
+    let service = test::init_service(
+        App::new()
+            .app_data(Data::new(fixture.appstate.clone()))
+            .configure(crate::routes::config_routes),
+    )
+    .await;
+    // The address guard would refuse this one with another error, so a 404
+    // means that no fetch was attempted.
+    let elsewhere = "http://127.0.0.1:1/app";
+
+    let drive = &fixture.drive;
+    for (path, body) in [
+        (
+            "/plugin-schedule",
+            format!(r#"{{"drive":{drive:?},"plugin":{elsewhere:?},"intervalSeconds":null}}"#),
+        ),
+        (
+            "/plugin-run",
+            format!(r#"{{"drive":{drive:?},"plugin":{elsewhere:?},"source":"","input":""}}"#),
+        ),
+        (
+            "/app-write",
+            format!(r#"{{"drive":{drive:?},"app":{elsewhere:?},"op":"create","propVals":{{}}}}"#),
+        ),
+        (
+            "/plugin-view-token",
+            format!(r#"{{"drive":{drive:?},"plugin":{elsewhere:?}}}"#),
+        ),
+    ] {
+        let response = test::call_service(
+            &service,
+            TestRequest::with_uri(path)
+                .method(actix_web::http::Method::POST)
+                .insert_header(("Content-Type", "application/json"))
+                .set_payload(body)
+                .to_request(),
+        )
+        .await;
+        assert_eq!(response.status(), 404, "{path}: {}", body_of(response));
+    }
+}
+
 /// Publishes a package with a `ui.js` view (and, `with_wasm`, a server
 /// module) and installs it in the fixture's drive. Returns the Installation.
 async fn install_view_package(fixture: &Fixture, with_wasm: bool) -> String {
