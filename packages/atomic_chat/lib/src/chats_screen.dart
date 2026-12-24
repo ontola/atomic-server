@@ -10,6 +10,7 @@ import 'package:atomic_sync_ui/atomic_sync_ui.dart'
         AppScrollPhysics,
         Perf,
         SectionHeaderStyle,
+        atomicCheckboxTheme,
         tOf;
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
@@ -129,12 +130,20 @@ class _ChatsScreenState extends State<ChatsScreen> {
 
   List<TaskItem> _assigned = const [];
   final _completing = <String>{};
+
+  /// Those of [_completing] whose row still shows its check, for
+  /// [_checkShown].
+  final _checked = <String>{};
+  static const _checkShown = Duration(milliseconds: 420);
+
+  bool _left(String task) =>
+      _completing.contains(task) && !_checked.contains(task);
   int _taskRead = 0;
 
   /// The timed task while it is worth pinning: not once it is done.
   TaskTimer? get _pinned {
     final timer = _timer;
-    return timer == null || timer.done || _completing.contains(timer.task)
+    return timer == null || timer.done || _left(timer.task)
         ? null
         : timer;
   }
@@ -151,7 +160,7 @@ class _ChatsScreenState extends State<ChatsScreen> {
       for (final task in _assigned)
         if (driveKey(task.drive) == driveKey(_drive) &&
             task.subject != timer?.task &&
-            !_completing.contains(task.subject))
+            !_left(task.subject))
           task,
     ];
   }
@@ -518,17 +527,15 @@ class _ChatsScreenState extends State<ChatsScreen> {
 
   /// The Home button's menu picked a section: its full list opens. A section
   /// on the home that has rows is unfolded and scrolled into view first; one
-  /// that is empty, hidden from the home or not on it (the activity next to
-  /// the detail pane) just opens its page, and stays as it is.
+  /// that is empty or hidden from the home just opens its page, and stays as
+  /// it is.
   void _onSectionRequest() {
     final req = _shell?.sectionRequest.value;
     if (req == null || req.n == _handledRequest) return;
     _handledRequest = req.n;
     final id = req.section;
-    final onHome = _layout.visible.contains(id) &&
-        !(_shell?.split == true && id == HomeSection.activity);
     final state = _sectionKeys[id]?.currentState;
-    if (onHome && state != null && state.hasRows) {
+    if (_layout.visible.contains(id) && state != null && state.hasRows) {
       if (_layout.collapsed.contains(id)) {
         _setLayout(_layout.toggleCollapsed(id));
       }
@@ -760,8 +767,8 @@ class _ChatsScreenState extends State<ChatsScreen> {
   }
 
   /// Hands the activity feed to the shell, for the detail pane while nothing
-  /// is open next to the home (the split layout shows it there, big, instead
-  /// of as a section). The rows are the home's own.
+  /// is open next to the home (the split layout shows it there, big, also
+  /// when the section is off). The rows are the home's own.
   void _publishActivity() {
     final shell = _shell;
     if (shell == null) return;
@@ -1081,15 +1088,18 @@ class _ChatsScreenState extends State<ChatsScreen> {
           subject: task.subject,
           leadingAction: Tooltip(
             message: t('Mark done'),
-            child: Checkbox(
-              key: ValueKey('task-done-${task.subject}'),
-              semanticLabel: '${t('Mark done')} $title',
-              shape: const CircleBorder(),
-              value: false,
-              onChanged: (_) => _markTaskDone(task),
+            child: CheckboxTheme(
+              data: atomicCheckboxTheme(Theme.of(context), task: true),
+              child: Checkbox(
+                key: ValueKey('task-done-${task.subject}'),
+                semanticLabel: '${t('Mark done')} $title',
+                value: _completing.contains(task.subject),
+                onChanged: (_) => _markTaskDone(task),
+              ),
             ),
           ),
           title: title,
+          detail: taskDetails(context, task),
           trailing: TaskTimerButton(
             key: ValueKey('task-timer-${task.subject}'),
             timer: timer,
@@ -1138,7 +1148,7 @@ class _ChatsScreenState extends State<ChatsScreen> {
   /// Play, pause or resume. The buttons wait for the answer: starting one
   /// task ends the other's interval.
   Future<void> _toggleTimer(TaskItem task) async {
-    if (_timing) return;
+    if (_timing || _completing.contains(task.subject)) return;
     final timer = _timer;
     final pause = timer != null && timer.task == task.subject && !timer.paused;
     HapticFeedback.lightImpact();
@@ -1201,8 +1211,13 @@ class _ChatsScreenState extends State<ChatsScreen> {
   Future<void> _markTaskDone(TaskItem task) async {
     if (!_completing.add(task.subject)) return;
     HapticFeedback.lightImpact();
-    setState(() {
-      _tasks = Future.value(_visibleTasks());
+    setState(() => _checked.add(task.subject));
+    // Saving starts at once; the row leaves when its check has been seen.
+    final shown = Future.delayed(_checkShown, () {
+      if (!mounted || !_checked.remove(task.subject)) return;
+      setState(() {
+        _tasks = Future.value(_visibleTasks());
+      });
     });
     try {
       await widget.api.setTaskDone(task.subject, true);
@@ -1211,6 +1226,7 @@ class _ChatsScreenState extends State<ChatsScreen> {
         await widget.api.pauseTaskTimer().catchError(
             (Object e) => debugPrint('Timer of a done task not ended: $e'));
       }
+      await shown;
       if (!mounted) return;
       if (_timer?.task == task.subject) _timer = null;
       _completing.remove(task.subject);
@@ -1220,6 +1236,7 @@ class _ChatsScreenState extends State<ChatsScreen> {
       });
     } catch (_) {
       if (!mounted) return;
+      _checked.remove(task.subject);
       _completing.remove(task.subject);
       setState(() {
         _tasks = Future.value(_visibleTasks());
@@ -1527,14 +1544,9 @@ class _ChatsScreenState extends State<ChatsScreen> {
   }
 
   /// The sections the home lists, a hairline above each but the first.
-  List<HomeSection> _panelIds(bool split) => [
-        for (final id in _layout.visible)
-          if (!(split && id == HomeSection.activity)) id
-      ];
-
-  List<Widget> _shownSections(bool split) {
+  List<Widget> _shownSections() {
     final c = context.appColors;
-    final ids = _panelIds(split);
+    final ids = _layout.visible;
     return [
       for (var i = 0; i < ids.length; i++)
         _sectionFor(ids[i], c, divider: i > 0),
@@ -1711,7 +1723,6 @@ class _ChatsScreenState extends State<ChatsScreen> {
   @override
   Widget build(BuildContext context) {
     final c = context.appColors;
-    final split = ShellScope.layoutOf(context) == ShellLayout.split;
     // "Show icons in the sidebar" off: the rows below are text only.
     _enforceAccordion();
     return SidebarMetricsScope(
@@ -1754,7 +1765,7 @@ class _ChatsScreenState extends State<ChatsScreen> {
                 top: false,
                 bottom: false,
                 child: LayoutBuilder(builder: (context, box) {
-                  final shown = _panelIds(split);
+                  final shown = _layout.visible;
                   final open = [
                     for (final s in shown)
                       if (!_layout.collapsed.contains(s)) s
@@ -1811,7 +1822,7 @@ class _ChatsScreenState extends State<ChatsScreen> {
                   }
                   final panels = Column(
                       mainAxisSize: MainAxisSize.min,
-                      children: _shownSections(split));
+                      children: _shownSections());
                   return Column(children: [
                     if (_shell != null && _drive.isNotEmpty)
                       LiveMeetingBanner(

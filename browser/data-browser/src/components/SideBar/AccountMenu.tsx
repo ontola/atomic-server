@@ -10,7 +10,6 @@ import {
 } from 'react';
 import { styled } from 'styled-components';
 import { HeaderButton, HeaderRow, HeaderTitle } from './SidebarSectionHeader';
-import { UiHint } from '../UiHint';
 import { FaGear, FaUser } from 'react-icons/fa6';
 import {
   LuDownload,
@@ -26,6 +25,7 @@ import {
   useCanWrite,
   useCurrentAgent,
   useResource,
+  useResourceSnapshot,
   useStore,
   useString,
 } from '@tomic/react';
@@ -206,17 +206,15 @@ export function AccountMenu({
           onClick={goTo(agent ? paths.profileSettings : paths.accountSettings)}
         />
         <DropdownMenu Trigger={MoreTrigger} items={items} searchable={false} />
-        <UiHint target='save-row'>
-          <AccountIconButton
-            color='textLight'
-            title={`Sync: ${getSyncLabel(syncStatus)}`}
-            aria-label='Sync'
-            data-testid='sidebar-sync-button'
-            onClick={goToSync}
-          >
-            {getSyncIcon(syncStatus)}
-          </AccountIconButton>
-        </UiHint>
+        <AccountIconButton
+          color='textLight'
+          title={`Sync: ${getSyncLabel(syncStatus)}`}
+          aria-label='Sync'
+          data-testid='sidebar-sync-button'
+          onClick={goToSync}
+        >
+          {getSyncIcon(syncStatus)}
+        </AccountIconButton>
         <AccountIconButton
           color='textLight'
           title='Settings'
@@ -265,7 +263,11 @@ function MoreTrigger({
 function AccountButton({ onClick }: { onClick: () => void }) {
   const { showSidebarIcons } = useSettings();
   const [agent] = useCurrentAgent();
-  const agentResource = useResource(agent?.subject ?? unknownSubject);
+  // `loading` from the snapshot: a plain read of the stable resource object
+  // stays at what the first render saw.
+  const { resource: agentResource, loading } = useResourceSnapshot(
+    agent?.subject ?? unknownSubject,
+  );
   // `useString`, not `agentResource.get(...)`: the resource object is stable
   // across renders, so the compiler caches a plain read of it and the row kept
   // the 'User' it first rendered, before the profile had loaded or after a
@@ -279,7 +281,7 @@ function AccountButton({ onClick }: { onClick: () => void }) {
   const name = agent
     ? (agentName ??
       fallbackAccountName({
-        loading: agentResource.loading,
+        loading,
         hasAccount,
         linked,
         email: accountAddress,

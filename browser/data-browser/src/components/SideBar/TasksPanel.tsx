@@ -154,7 +154,7 @@ function Task({
   const resource = useResource(task.subject);
   const canWrite = useCanWrite(resource);
   const { title, path, onGuideClick } = useTaskLink(resource);
-  const { toggle, saving, notice } = useTaskCompletion(
+  const { toggle, notice } = useTaskCompletion(
     resource,
     false,
     canWrite,
@@ -169,10 +169,13 @@ function Task({
     >
       <Checkbox.Label>
         <Checkbox
+          task
           aria-label={`Done ${title}`}
           checked={checking}
-          disabled={!canWrite || checking || saving}
-          onChange={value => void toggle(value)}
+          disabled={!canWrite}
+          onChange={value => {
+            if (!checking) void toggle(value);
+          }}
         />
       </Checkbox.Label>
       <TaskLink
@@ -203,21 +206,6 @@ const TaskRow = styled(SideBarMenuRow)`
     @media (pointer: coarse) {
       padding: 0.875rem 0.875rem 0.875rem 0.5rem;
     }
-  }
-
-  input {
-    border-radius: 50%;
-    margin: 0;
-    border-color: ${p => p.theme.colors.textLight};
-
-    &::before {
-      border-radius: inherit;
-    }
-  }
-
-  input:disabled:not(:checked) {
-    opacity: 0.5;
-    cursor: default;
   }
 
   a:focus-visible {

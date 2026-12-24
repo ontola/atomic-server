@@ -54,6 +54,7 @@ import { server } from './ontologies/server.js';
 import {
   recordFirstPeriod,
   recordSchedule,
+  readRoutine,
   recordRoutineStatus,
   routineState,
 } from './task-routines.js';
@@ -115,6 +116,9 @@ export type PropVals = Map<string, AtomicValue>;
 
 export interface MergeOptions {
   replaceLoroDocs?: boolean;
+  /** The incoming state is the local database's own copy, so taking it over
+   *  does not have to replace what is stored there by now. */
+  fromLocalDatabase?: boolean;
   /**
    * Property keys to skip when merging: keep local values and do not delete them
    * when missing from the remote resource.
@@ -2109,7 +2113,7 @@ export class Resource<C extends OptionalClass = any> {
         }
 
         if (options.replaceLoroDocs) {
-          this.noteLoroDocSwap();
+          if (!options.fromLocalDatabase) this.noteLoroDocSwap();
           this.cloneLoroStateFrom(resourceB);
           this._loroSnapshotBytes = resourceB._loroSnapshotBytes;
           this.#cache = structuredClone(resourceB.#cache);
@@ -3020,7 +3024,8 @@ export class Resource<C extends OptionalClass = any> {
    *
    * A routine's check-ins are never restored: the log stays, and while the
    * version repeats so do the status and `completed-at` that follow from it.
-   * Another interval is a new schedule, with the goal of that version.
+   * Another interval, or the other way to count it, is a new schedule, with the
+   * goal of that version.
    */
   public async setVersion(version: Version): Promise<void> {
     const { repeat, routineLog, status, completedAt } = taskSchema.properties;
@@ -3031,14 +3036,19 @@ export class Resource<C extends OptionalClass = any> {
       ...(rule ? [status, completedAt] : []),
     ]);
 
+    const { plan } = routineState(
+      rule,
+      version.propvals.get(routineLog),
+      undefined,
+      undefined,
+    );
+
     // Before anything else, so the plan starts from the state as it is now.
-    if (rule && rule !== frequency(this.get(repeat))) {
-      const { plan } = routineState(
-        rule,
-        version.propvals.get(routineLog),
-        undefined,
-        undefined,
-      );
+    if (
+      rule &&
+      (rule !== frequency(this.get(repeat)) ||
+        plan?.from !== readRoutine(this).plan?.from)
+    ) {
       recordSchedule(this, this.get(repeat), next, plan);
       await this.set(repeat, next, true, undefined, false);
     } else if (!rule && this.get(repeat)) {
@@ -4005,6 +4015,11 @@ export class Resource<C extends OptionalClass = any> {
    * internally by `store.newResource`, not by callers — there is no
    * public "mark this as genesis" step.
    */
+  /** @internal A first commit still held by this resource, before the outbox takes it. */
+  public get hasPendingGenesis(): boolean {
+    return this.new || !!this._pendingGenesis;
+  }
+
   /** @internal — set by `store.newResource` to hand off the
    *  DID-derivation genesis commit. Held until the first `save()`. */
   public stashGenesis(commit: Commit): void {
@@ -4253,6 +4268,28 @@ export class Resource<C extends OptionalClass = any> {
       return this.saveUnhosted(agent, hasChanges);
     }
 
+    // Without Web Locks or OPFS there is nowhere to checkpoint an offline
+    // save. Let the server handshake finish before enqueuing a new write.
+    if (
+      !this.store.canCommit &&
+      this.store.getClientDb()?.unsupportedEnvironment
+    ) {
+      const destination = this.store.serverForSubject(this.subject);
+      await this.store.waitForServerConnected(3_000);
+
+      if (
+        agent !== this.store.getAgent() ||
+        destination !== this.store.serverForSubject(this.subject) ||
+        this.store.isUnhostedSubject(this.subject)
+      ) {
+        throw new RequestCancelledError(
+          'Save destination changed while connecting',
+        );
+      }
+      // A timeout still follows the offline path. It keeps the draft for
+      // retry and rejects the save if it cannot persist a local copy.
+    }
+
     try {
       // A genesis signed at creation time by `store.newResource` is held
       // on the resource (`_pendingGenesis`) — NOT the outbox — so an
@@ -4339,7 +4376,11 @@ export class Resource<C extends OptionalClass = any> {
         // A drive the node does not host is being moved to this device by the
         // app (or the person is told, by name, if it cannot): the edit is
         // queued, not a failure to throw at the caller.
-        if (this.store.isRefusalHandledByApp(entry.lastAttemptFailure.cause)) {
+        // Neither is a file that still has to follow its accepted document.
+        if (
+          entry.fileOwed ||
+          this.store.isRefusalHandledByApp(entry.lastAttemptFailure.cause)
+        ) {
           throw new SaveQueuedError();
         }
 
@@ -4880,7 +4921,16 @@ export class Resource<C extends OptionalClass = any> {
     if (actor && this.get(repeat)) recordRoutineStatus(this, actor, done);
 
     if (done) {
-      if (!isResourceDone(stamp, undefined, this.get(repeat)))
+      const { plan } = readRoutine(this);
+      if (
+        !isResourceDone(
+          stamp,
+          undefined,
+          this.get(repeat),
+          undefined,
+          plan?.from,
+        )
+      )
         this.writeLocal(completedAt, Date.now());
     } else if (stamp !== undefined) {
       this.remove(completedAt);
@@ -4897,13 +4947,15 @@ export class Resource<C extends OptionalClass = any> {
     if (prop === taskSchema.properties.repeatOn)
       return recordFirstPeriod(this, next);
     if (prop !== repeat) return;
+    const from = readRoutine(this).plan?.from;
     recordSchedule(this, this.get(repeat), next);
     if (frequency(next)) return;
 
     const rule = this.get(repeat);
     const state = this.get(status);
     const stamp = this.get(completedAt);
-    if (!frequency(rule) || isResourceDone(stamp, state, rule)) return;
+    if (!frequency(rule) || isResourceDone(stamp, state, rule, undefined, from))
+      return;
 
     if ([state].flat().includes(taskSchema.tags.Done))
       this.writeLocal(status, [taskSchema.tags.Todo]);

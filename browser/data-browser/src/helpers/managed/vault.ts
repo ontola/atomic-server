@@ -620,7 +620,9 @@ const backupProblemListeners = new Set<(driveSubject: string) => void>();
 export function getVaultBackupProblem(
   driveSubject: string | null | undefined,
 ): VaultBackupProblem | undefined {
-  return driveSubject ? backupProblems.get(driveSubject) : undefined;
+  return driveSubject
+    ? backupProblems.get(canonicalizeScheme(driveSubject))
+    : undefined;
 }
 
 /** Called with the drive whose problem appeared or went away. */
@@ -639,12 +641,13 @@ export function setVaultBackupProblem(
   driveSubject: string,
   problem: VaultBackupProblem | undefined,
 ): void {
-  const before = backupProblems.get(driveSubject);
+  const key = canonicalizeScheme(driveSubject);
+  const before = backupProblems.get(key);
 
   if (!problem && !before) return;
 
-  if (problem) backupProblems.set(driveSubject, problem);
-  else backupProblems.delete(driveSubject);
+  if (problem) backupProblems.set(key, problem);
+  else backupProblems.delete(key);
 
   for (const listener of [...backupProblemListeners]) listener(driveSubject);
 }
@@ -819,6 +822,7 @@ export async function enrollVault(
   agentSubject: string,
   metadata?: { name?: string; emoji?: string },
   signal?: AbortSignal,
+  explicit?: true,
 ): Promise<VaultEnrollment> {
   const created = await api<{ enrollment: VaultEnrollment }>(
     '/cloud-vault/enroll',
@@ -830,6 +834,7 @@ export async function enrollVault(
         agent_subject: agentSubject,
         drive_name: metadata?.name,
         drive_emoji: metadata?.emoji,
+        explicit,
       }),
     },
   );
@@ -889,12 +894,13 @@ export type VaultDriveSummary =
       backed_up_by: string | null;
     };
 
-/**
- * Whether a drive summary describes a backup that counts: enabled and not
- * suspended. The one answer for the sidebar warning and the Vault panel.
- */
+/** Enrollment alone is not evidence that any backup has arrived. */
 export function isBackedUp(summary: VaultDriveSummary): boolean {
-  return summary.enabled && !summary.suspended;
+  return (
+    summary.enabled &&
+    !summary.suspended &&
+    typeof summary.last_backup_at === 'number'
+  );
 }
 
 /**
@@ -2512,6 +2518,7 @@ export type ScratchVaultDb = {
  * in the live one, because importing only merges and the newer edits would stay.
  */
 export async function readVaultSnapshot({
+  driveSubject,
   drivePseudonym,
   snapshotId,
   driveKey,
@@ -2520,6 +2527,7 @@ export async function readVaultSnapshot({
   openScratchDb,
   onProgress,
 }: {
+  driveSubject: string;
   drivePseudonym: string;
   snapshotId: string;
   driveKey: Uint8Array;
@@ -2527,7 +2535,15 @@ export async function readVaultSnapshot({
   devicePubkey: string;
   openScratchDb: () => Promise<ScratchVaultDb>;
   onProgress?: (done: number, total: number) => void;
-}): Promise<{ state: Map<string, Uint8Array>; sealed: SealedObject[] }> {
+}): Promise<{
+  state: Map<string, Uint8Array>;
+  /**
+   * What the snapshot holds but its own data places in another drive, such as
+   * a document whose `drive` was never updated after a move. Not in `state`.
+   */
+  leftOut: Set<string>;
+  sealed: SealedObject[];
+}> {
   const vaultState = await getVaultState(drivePseudonym);
   const checkpoint = vaultState.checkpoints.find(c => c.id === snapshotId);
 
@@ -2563,38 +2579,51 @@ export async function readVaultSnapshot({
     objectKey: o.object_key,
     sealed: bodies[i],
   }));
-  const scratch = await openScratchDb();
 
-  try {
-    // A fresh store already holds the built-in vocabulary; only what the
-    // checkpoint adds is the drive.
-    const builtIn = new Set(await scratch.allSubjects());
-    const summary = await scratch.vaultImport(
-      driveKey,
-      keyEpoch,
-      drivePseudonym,
-      devicePubkey,
-      sealed,
-    );
+  const read = async (scope?: string) => {
+    const scratch = await openScratchDb();
 
-    if (summary.packsRead !== 1 || summary.objectsUnreadable > 0) {
-      throw new Error('This snapshot could not be opened.');
+    try {
+      // A fresh store already holds the built-in vocabulary; only what the
+      // checkpoint adds is the drive.
+      const builtIn = new Set(await scratch.allSubjects());
+      const summary = await scratch.vaultImport(
+        driveKey,
+        keyEpoch,
+        drivePseudonym,
+        devicePubkey,
+        sealed,
+        scope,
+      );
+
+      if (summary.packsRead !== 1 || summary.objectsUnreadable > 0) {
+        throw new Error('This snapshot could not be opened.');
+      }
+
+      const state = new Map<string, Uint8Array>();
+
+      for (const subject of await scratch.allSubjects()) {
+        if (builtIn.has(subject)) continue;
+
+        const bytes = await scratch.getLoroSnapshot(subject);
+
+        if (bytes) state.set(subject, bytes);
+      }
+
+      return { state, outOfScope: summary.outOfScope };
+    } finally {
+      scratch.free?.();
     }
+  };
 
-    const state = new Map<string, Uint8Array>();
+  const { state, outOfScope } = await read(driveSubject);
+  // The import only counts what it leaves out. Read again without the scope to
+  // learn which those are, so a rollback does not take them for new items.
+  const leftOut = outOfScope
+    ? [...(await read()).state.keys()].filter(subject => !state.has(subject))
+    : [];
 
-    for (const subject of await scratch.allSubjects()) {
-      if (builtIn.has(subject)) continue;
-
-      const bytes = await scratch.getLoroSnapshot(subject);
-
-      if (bytes) state.set(subject, bytes);
-    }
-
-    return { state, sealed };
-  } finally {
-    scratch.free?.();
-  }
+  return { state, leftOut: new Set(leftOut), sealed };
 }
 
 /**
@@ -2632,7 +2661,10 @@ export async function setUpVaultForDrive({
   agentSecret,
   metadata,
   signal,
+  explicit,
 }: {
+  /** Only a click on "Turn on" can re-enable a previously deleted vault. */
+  explicit?: true;
   signal?: AbortSignal;
   metadata?: { name?: string; emoji?: string };
   keys: VaultKeyOps;
@@ -2646,6 +2678,7 @@ export async function setUpVaultForDrive({
     agentSubject,
     metadata,
     signal,
+    explicit,
   );
   const existing = await getVaultKeyEnvelopeRecord(
     enrollment.drive_pseudonym,

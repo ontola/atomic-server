@@ -110,11 +110,7 @@ export function CommentTaskLine({
   const [dueValue] = useString(resource, taskSchema.properties.dueDate);
   const due = dueDateKey(dueValue);
   const done = useTaskDone(resource);
-  const { toggle, saving, notice } = useTaskCompletion(
-    resource,
-    done,
-    canWrite,
-  );
+  const { toggle, notice } = useTaskCompletion(resource, done, canWrite);
 
   if (assignees.length === 0) return null;
 
@@ -129,8 +125,9 @@ export function CommentTaskLine({
   return (
     <TaskLine data-testid='comment-task' data-done={done || undefined}>
       <Checkbox
+        task
         checked={done}
-        disabled={!canWrite || saving}
+        disabled={!canWrite}
         aria-label='Done'
         title={done ? 'Done. Press to reopen.' : 'Mark done'}
         onChange={checked => void toggle(checked)}
@@ -163,10 +160,6 @@ const TaskLine = styled.div`
   margin-top: 0.25rem;
   font-size: 0.8rem;
   color: ${p => p.theme.colors.textLight};
-
-  input[type='checkbox']:checked::before {
-    background-color: ${p => p.theme.colors.success};
-  }
 
   /* "Add date" only while the message is pointed at or in focus. */
   & [data-empty] {

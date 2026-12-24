@@ -2,9 +2,10 @@
 
 Add the **Atomic tasks** tile to see two open tasks at a time with a swipe
 from your watch face. The arrows below the tasks show the previous or next
-pair. Tap the square to the left of a title to check off that task. Tap the
-count to refresh, or a title or **All tasks** to open the scrollable watch
-list. Only the checkbox marks a task done.
+pair. Tap the square to the left of a title to check off that task. Tap a
+title or **All tasks** to open the scrollable watch list. Only the checkbox
+marks a task done. The watch keeps the list itself, so all of this also works
+without the phone.
 
 ## Try it on a paired phone and watch
 
@@ -27,38 +28,56 @@ These builds can update a debug installation signed with the same key.
 Keep existing app data if Android reports a signing conflict.
 
 1. Open **atomic.place (debug)** on the phone and sign in. Use a test task
-   assigned to yourself. For the first test leave the phone app open.
+   assigned to yourself.
 2. On a Galaxy Watch, swipe left to **Add tiles** and choose **Atomic tasks
    (debug)**. On a Dutch watch the debug build appears as **Atomic-taken
    (debug)**. The app list also opens the full task list directly.
 3. Tap the checkbox beside your task. Check the updated list on both
    devices. A routine can stay open until it reaches its goal.
-4. Disconnect the phone or sign out and refresh. Reconnect and refresh
-   before trying another change if the result was uncertain.
+4. Put the watch in flight mode, check off another task and reopen the list:
+   the task is gone and the list says "1 waiting for your phone". Turn flight
+   mode off with the phone app open. The line disappears once the phone has
+   recorded the check.
+5. Sign out on the phone. The watch asks you to open the phone app.
 
 ## How it works
 
-The Android app opts in with `ATOMIC_WEAR`. It registers a Google Play services
-Wearable Data Layer RPC handler while the signed-in Flutter engine is alive.
-The watch needs that process to answer. There is no independent watch login,
-background worker or offline write queue.
+The phone and the watch share a few items in the
+[Wearable Data Layer](https://developer.android.com/training/wearables/data/data-items).
+Play services stores them on both devices and syncs them when the devices are
+connected. The watch has no login, database or sync engine of its own.
 
-The phone uses the local Atomic store and normal sync, including the same
-routine check-in path as My Tasks.
-The list sends pages of 24 titles, due dates and progress with opaque one-use
-actions. A routine of several check-ins shows its progress, such as 1/2. If a
-reply was lost, refresh and compare it before tapping again. A button from
-before the check is refused.
-The tile requests a refresh after four minutes. If a list has expired,
-refresh and check the title before tapping again.
-Each action expires after five minutes, at midnight or on a session change.
-The phone checks the account, requesting device and current open task before
-writing. A failed response is never automatically retried.
+- `/atomic/tasks/list`, written by the phone: the agent, the number of open
+  tasks and up to 200 rows (subject, title, due date, progress). An item holds
+  at most 100 KB, so very long lists are cut at the end.
+- `/atomic/tasks/check/<key>`, written by the watch for each tap: the row as it
+  was shown, the time of the tap and a random id. The key is a hash of that
+  row, so tapping an old tile again adds nothing.
+
+The watch shows the list with its own checks applied
+([`TaskStore.kt`](app/src/main/kotlin/io/ontola/atomic/wear/TaskStore.kt)). A
+check that matches no row changes nothing.
+
+The phone applies the checks, publishes the new list and only then removes the
+checks ([`watch_tasks.dart`](../lib/atomic/watch_tasks.dart)). A check counts at
+the time of the tap: yesterday's check of a daily routine leaves today's open.
+Its id becomes the id in the routine's log, so a check that is applied twice
+counts once. Checks of another account wait until that account signs in, for at
+most 30 days.
+
+This happens when the app starts or resumes, when tasks change or a check
+arrives while it runs, and in the background sync (about every 15 minutes when
+the phone is online and its battery is not low). The app opts in with
+`ATOMIC_WEAR`. Its native half is the plugin [`wear_sync`](../wear_sync), so
+that the background sync, which has no activity, can use it too.
+
+The watch does not calculate when a routine repeats. A new day's routine
+appears once the phone has published that day's list.
 
 ## Tests
 
 ```sh
-flutter test test/watch_task_session_test.dart
+flutter test test/watch_tasks_test.dart test/background_sync_test.dart
 ./android/gradlew -p wear :app:testDebugUnitTest :app:lintDebug
 ```
 

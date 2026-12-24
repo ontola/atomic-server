@@ -154,6 +154,12 @@ class AiToolFinished extends AiEvent {
   const AiToolFinished(this.part);
 }
 
+/// All tool calls of one round ended; the model is asked again after this. The
+/// answer can be left off here with nothing half done.
+class AiStepFinished extends AiEvent {
+  const AiStepFinished();
+}
+
 /// The included AI of a linked account: chat completions through the account
 /// provider, paid from the account's credits.
 class HostedAi {
@@ -238,6 +244,10 @@ class HostedAi {
   /// The note shown when the web app's tools or its search are not there.
   static const webUnavailableNotice =
       'Web tools and search are unavailable for this answer.';
+
+  /// The same when the device can search and read the web itself.
+  static const webToolsUnavailableNotice =
+      'Some tools are unavailable for this answer.';
 
   /// The most of an attached text file sent to the model.
   static const maxFileChars = 20000;
@@ -474,7 +484,8 @@ class HostedAi {
         // Not ready: wait a moment at most (a warm page answers at once).
         web = await webState.future.timeout(webGrace, onTimeout: () => null);
       }
-      if (web != null && !_hasSearch(web)) {
+      final ownSearch = builtIn.any((t) => t.name == webSearchTool);
+      if (web != null && !_hasSearch(web) && !ownSearch) {
         // The page adds web search once its MCP server connects, which can
         // be after it was first read: read it again before going without.
         _refreshWeb(bridge!);
@@ -488,8 +499,9 @@ class HostedAi {
         usedWeb = true;
         webReady = true;
       }
-      if (web == null || !_hasSearch(web)) {
-        yield const AiNotice(webUnavailableNotice);
+      if (web == null || !(_hasSearch(web) || ownSearch)) {
+        yield AiNotice(
+            ownSearch ? webToolsUnavailableNotice : webUnavailableNotice);
       }
     }
     final system = [
@@ -620,6 +632,7 @@ class HostedAi {
             'content': result,
           });
         }
+        yield const AiStepFinished();
       }
     } finally {
       debugPrint('[ai-perf] done +${clock.elapsedMilliseconds}ms '

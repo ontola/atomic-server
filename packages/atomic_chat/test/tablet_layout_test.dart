@@ -1213,8 +1213,6 @@ void main() {
           .getRect(find.descendant(of: feed, matching: find.text('Activity')));
       expect(title.left - feedRect.left,
           greaterThanOrEqualTo((feedRect.width - 720) / 2));
-      // Not a section of the sidebar as well.
-      expect(find.byKey(const ValueKey('home-panel-activity')), findsNothing);
       await tester.tap(row);
       await _settle(tester);
       expect(find.byType(ResourceView), findsOneWidget);
@@ -1232,6 +1230,41 @@ void main() {
       await _settle(tester);
       expect(find.textContaining('Nothing yet'), findsOneWidget);
       await _done(tester);
+    });
+
+    testWidgets('the sidebar has Activity when its checkbox is on, only then',
+        (tester) async {
+      _size(tester, _landscape);
+      final panel = find.byKey(const ValueKey('home-panel-activity'));
+      final feed = find.byKey(const Key('home-activity'));
+      // The sections these tests leave out stay out, so the rows have room.
+      final off = [for (final s in HomeLayout.fresh.hidden) s.name];
+      for (final (checked, none) in [
+        (true, false),
+        (true, true),
+        (false, false),
+      ]) {
+        SharedPreferences.setMockInitialValues({
+          homeHiddenKey: [...off, if (!checked) 'activity'],
+        });
+        await tester.pumpWidget(_shell(withActivity(none: none)));
+        await _settle(tester);
+        expect(panel, checked ? findsOneWidget : findsNothing);
+        expect(find.text('No activity from others yet'),
+            checked && none ? findsOneWidget : findsNothing);
+        // The feed next to it stays, whatever the checkbox says.
+        expect(feed, findsOneWidget);
+        if (checked && !none) {
+          // The same entry in both; the sidebar's opens next to it.
+          expect(find.text('Budget'), findsNWidgets(2));
+          await tester.tap(find.descendant(
+              of: find.byType(ChatsScreen), matching: find.text('Budget')));
+          await _settle(tester);
+          expect(find.byType(ResourceView), findsOneWidget);
+          expect(panel, findsOneWidget);
+        }
+        await _done(tester);
+      }
     });
 
     testWidgets('a phone keeps Activity as a section of the home',
@@ -1440,8 +1473,9 @@ void main() {
       await tester.tap(chip);
       await _settle(tester);
       expect(tester.widget<FilterChip>(chip).selected, isTrue);
-      expect(find.text('My notes'), findsOneWidget);
-      expect(find.text('You'), findsOneWidget);
+      // The section in the sidebar follows.
+      expect(find.text('My notes'), findsNWidgets(2));
+      expect(find.text('You'), findsNWidgets(2));
       final prefs = await SharedPreferences.getInstance();
       expect(prefs.getBool('activity_show_mine'), isTrue);
       // A fresh start keeps it.
@@ -1449,7 +1483,7 @@ void main() {
       await tester.pumpWidget(_shell(_MineApi()));
       await _settle(tester);
       expect(tester.widget<FilterChip>(chip).selected, isTrue);
-      expect(find.text('My notes'), findsOneWidget);
+      expect(find.text('My notes'), findsNWidgets(2));
       await _done(tester);
     });
 

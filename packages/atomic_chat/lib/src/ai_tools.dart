@@ -1,19 +1,48 @@
+import 'package:atomic_agent_tools/web_tools.dart' show WebTools;
+
 import 'assistant_api.dart';
+import 'chat_parts.dart';
 import 'hosted_ai.dart';
 import 'models.dart';
 
-/// The data tool the assistant gives the model: `sh`, a script in the agent
+/// The tools the assistant gives the model. For the person's data: `sh`, a script in the agent
 /// shell of `atomic_lib`, run on this device's store as the person (see
 /// `planning/agent-shell.md`). The web app's assistant has the same tool.
-/// None on a host without the shell.
+/// None on a host without the shell. For the web: those of [web], which are
+/// used when the web app's page (whose tools of the same name go first) cannot
+/// be reached.
 ///
 /// [drive] gives the subject of the drive the person is in (`$DRIVE`).
 List<AiTool> assistantTools(AssistantApi api,
-    {Future<String> Function()? drive}) {
+    {Future<String> Function()? drive, WebTools? web}) {
   final description = api.shellToolDescription();
   return [
     if (description != null) shellTool(api, description, drive: drive),
+    if (web != null)
+      for (final t in web.tools)
+        AiTool(
+          name: t.name,
+          description: t.description,
+          parameters: t.parameters,
+          execute: t.execute,
+          rawResult: t.rawResult,
+        ),
   ];
+}
+
+/// Lets [web] open the addresses the person wrote in [messages], and those in
+/// its own earlier results there.
+void allowLinksOf(List<ChatEntry> messages, WebTools web) {
+  for (final m in messages) {
+    for (final p in m.parts) {
+      if (p is TextPart && m.role == 'user') web.allowFromPerson(p.text);
+      if (p is ToolPart &&
+          (p.toolName == WebTools.searchName ||
+              p.toolName == WebTools.fetchName)) {
+        web.allowFromResult(p.output);
+      }
+    }
+  }
 }
 
 /// `sh`: one bash-like script that reads and changes the person's data.

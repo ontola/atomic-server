@@ -1,5 +1,6 @@
 import { canonicalizeScheme } from '@tomic/lib';
-import type { OutboxEntry, StoreSyncStatus } from '@tomic/react';
+import type { DriveRoute, OutboxEntry, StoreSyncStatus } from '@tomic/react';
+import { serverLabel } from './serverUrl';
 
 /** What the person can do about a sync problem, from the banner. */
 export type SyncProblemAction =
@@ -8,6 +9,7 @@ export type SyncProblemAction =
   | 'review-sync'
   | 'review-identity'
   | 'discard'
+  | 'switch-server'
   | 'storage';
 
 /**
@@ -29,6 +31,8 @@ export type SyncProblem = {
   detail?: string;
   /** The changes a 'discard' action would drop. */
   subjects?: string[];
+  /** The server a 'switch-server' action connects to. */
+  server?: string;
   /**
    * Sentry already has this one: the outbox reports a commit that keeps
    * failing by itself, so reporting it again would count it twice.
@@ -50,7 +54,11 @@ export type SyncProblemInput = {
   >[];
   /** The server in use, as a person reads it: `atomicserver.eu`. */
   serverName: string;
-  /** `store.driveOfSubject`: the drive an outbox entry belongs to. */
+  /** `store.heldRoute`: where a change belongs that cannot go to the server in
+   *  use, or undefined when it can. */
+  heldRoute?: (subject: string) => DriveRoute | undefined;
+  /** `store.driveOfSubject`: the drive an outbox entry belongs to, or undefined
+   *  when nothing says. */
   driveOf?: (subject: string) => string | undefined;
   /** The drive's name, or undefined while it cannot be loaded. */
   driveTitle?: (drive: string) => string | undefined;
@@ -66,6 +74,7 @@ const NO_ACCESS =
   /unauthori[sz]ed|forbidden|no write|write right|not allowed|permission|\b40[13]\b/i;
 const MISSING_PARENT = /Parent of .+ not found/;
 const NOT_FOUND = /DID Resource .+ not found locally/;
+const TOO_LARGE = /\(HTTP 413\)/;
 const NOT_ENROLLED = /is not enrolled for sync on this node/;
 
 function firstEntry(
@@ -114,6 +123,18 @@ function fromMessage(
       title: 'Your storage is full',
       body: 'New changes stay on this device until there is room. Free up space or move to a bigger plan, and they will sync.',
       actions: ['storage'],
+      detail: message,
+      reported,
+    };
+  }
+
+  if (TOO_LARGE.test(message)) {
+    return {
+      key: 'file-too-large',
+      cause: 'you',
+      title: 'A file is too large for this server',
+      body: `${serverName} does not accept a file of this size. The file stays on this device. Remove it or add a smaller version.`,
+      actions: ['try-again'],
       detail: message,
       reported,
     };
@@ -181,6 +202,79 @@ function ours(
   };
 }
 
+/** Changes of this drive that the server in use must not get. */
+function heldHere(input: SyncProblemInput): SyncProblem | null {
+  const held = input.entries
+    .filter(e => isViewed(input, e))
+    .map(({ subject }) => ({ subject, route: input.heldRoute?.(subject) }))
+    .filter(({ route }) => isHeld(route));
+  const shared = { cause: 'you', reported: true } as const;
+
+  for (const { route } of held) {
+    if (route?.at === 'server') {
+      const host = serverLabel(route.url);
+
+      return {
+        ...shared,
+        key: 'other-server',
+        title: `Some changes are waiting for ${host}`,
+        body: `This drive syncs with ${host}, but the app is connected to ${input.serverName}. The changes stay on this device until you connect to ${host}.`,
+        actions: ['switch-server'],
+        server: route.url,
+      };
+    }
+  }
+
+  if (held.some(e => input.driveOf?.(e.subject))) {
+    return {
+      ...shared,
+      key: 'no-server',
+      title: 'Some older changes have not been sent',
+      body: `This device does not know which server they belong to. If this drive is on ${input.serverName}, press Try again to send them there.`,
+      actions: ['try-again'],
+    };
+  }
+
+  const subjects = held.map(e => e.subject);
+
+  return subjects.length
+    ? {
+        ...shared,
+        key: 'no-drive',
+        title: 'Some older changes cannot be sent',
+        body: 'This device no longer knows which drive they belong to. If something you deleted comes back, delete it again. Then discard these changes.',
+        actions: ['discard'],
+        subjects,
+      }
+    : null;
+}
+
+/** Changes of a drive that is not in view and waits for another server. */
+export function describeChangesElsewhere(
+  input: SyncProblemInput,
+): SyncProblem | null {
+  const entry = input.entries.find(
+    e => !isViewed(input, e) && isHeld(input.heldRoute?.(e.subject)),
+  );
+  if (!entry) return null;
+
+  const drive = input.driveOf?.(entry.subject);
+  const name = (drive && input.driveTitle?.(drive)) ?? 'another drive';
+
+  return {
+    key: 'other-drive',
+    cause: 'you',
+    title: `Some changes in ${name} are waiting`,
+    body: 'They cannot go to the server you are connected to, so they stay on this device. Open that drive and return to this page to see which server they need.',
+    actions: [],
+    reported: true,
+  };
+}
+
+/** A local drive keeps its changes on purpose. */
+const isHeld = (route: DriveRoute | undefined): boolean =>
+  !!route && route.at !== 'local';
+
 /**
  * The one thing most worth telling the person about why this drive is not
  * syncing, or null when nothing is wrong.
@@ -195,7 +289,7 @@ export function describeSyncProblem(
 ): SyncProblem | null {
   const { status, refusedByServer, serverName } = input;
 
-  if (input.unhostedOnProvider) return null;
+  if (input.unhostedOnProvider) return describeChangesElsewhere(input);
   // Only this drive: problems of others show once you open them.
   const entries = input.entries.filter(e => isViewed(input, e));
 
@@ -221,6 +315,9 @@ export function describeSyncProblem(
       reported: true,
     };
   }
+
+  const held = heldHere(input);
+  if (held) return held;
 
   const driveError =
     status.lastDriveSyncError &&
@@ -269,5 +366,5 @@ export function describeSyncProblem(
     );
   }
 
-  return null;
+  return describeChangesElsewhere(input);
 }

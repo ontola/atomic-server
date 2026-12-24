@@ -182,6 +182,20 @@ void main() {
           }
         });
 
+    test('an agent spelled as a page of a server is the same agent', () async {
+      final asked = <String>[];
+      final client = AtomicAccountClient('https://provider.example',
+          client: MockClient((request) async {
+        asked.add((jsonDecode(request.body) as Map)['agent_subject'] as String);
+        return http.Response('', 404);
+      }));
+      final key = '${'a' * 41}+/';
+      await client.signInWithAgent(
+          'https://atomicdata.dev/agents/$key=', (_) async => '');
+      await client.signInWithAgent('atomic:agent:x', (_) async => '');
+      expect(asked, ['atomic:agent:${'a' * 41}-_=', 'atomic:agent:x']);
+    });
+
     test('204 makes a cookie session that is sent on later requests', () async {
       final seen = <http.Request>[];
       final client = AtomicAccountClient(

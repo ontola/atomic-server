@@ -8,8 +8,9 @@ import 'assistant.dart';
 import 'error.dart';
 import 'node.dart';
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
+import 'vault.dart';
 
-// These functions are ignored because they are not marked as `pub`: `atomic_to_sub_resource`, `atomic_to_value`, `build`, `edit`, `from_row`, `global`, `list_to_propvals`, `new_default`, `node`, `parse`, `pin_drive`, `propvals_to_list`, `pusher`, `scalar`, `sub_resource_to_value`, `value_to_atomic`
+// These functions are ignored because they are not marked as `pub`: `atomic_to_sub_resource`, `atomic_to_value`, `build`, `edit`, `forget_agent`, `from_row`, `global`, `list_to_propvals`, `new_default`, `node`, `parse`, `pin_drive`, `propvals_to_list`, `pusher`, `scalar`, `sub_resource_to_value`, `switch_agent`, `value_to_atomic`
 // These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`
 
 /// [`AtomicStore::get_resource_data`] on the default store.
@@ -89,6 +90,11 @@ abstract class AtomicStore implements RustOpaqueInterface {
   /// id (`<page>#<key>`).
   Future<String> appendChatEntry(
       {required String chat, required String role, required String partsJson});
+
+  /// Marks a task done for a tap at `at` (ms) on a watch. `id` names the tap,
+  /// so it counts once. False when there was nothing to write.
+  Future<bool> checkOffTask(
+      {required String subject, required String id, required PlatformInt64 at});
 
   /// Close this handle's session. Writes wait in the outbox for the next
   /// [`AtomicStore::open_ws_sync`].
@@ -213,6 +219,9 @@ abstract class AtomicStore implements RustOpaqueInterface {
   /// was created before encryption was asked for (it stays plaintext).
   bool isEncryptedAtRest();
 
+  /// Whether `agent` is the signed-in agent, however it is written.
+  bool isSignedInAs({required String agent});
+
   /// Whether the session is open now.
   bool isSyncing();
 
@@ -322,6 +331,9 @@ abstract class AtomicStore implements RustOpaqueInterface {
   /// Returns its subject.
   Future<String> newDrive({required String name});
 
+  /// Make a drive key; returns it wrapped for the signed-in agent.
+  Future<String> newVaultKey();
+
   /// Record that this device opened `subject` in `drive`. Local to the device:
   /// nothing is committed or synced.
   void noteResourceOpened({required String drive, required String subject});
@@ -348,12 +360,26 @@ abstract class AtomicStore implements RustOpaqueInterface {
           drive: drive,
           storeKey: storeKey);
 
+  /// Open the vault of `drive` with its wrapped key. Takes over from an
+  /// earlier opening of the same vault.
+  Future<AtomicVault> openVault(
+      {required String drive,
+      required String pseudonym,
+      required String envelope,
+      required int keyEpoch});
+
   /// Open this handle's own WebSocket session to the server at
   /// `server_origin`: sign in as this handle's agent, subscribe to its
   /// drive (fetching it when missing), apply what the server sends, and send
   /// what waits in the store's outbox. Replaces the session this handle had.
-  /// Writes through this handle go out over it from now on.
-  Future<void> openWsSync({required String serverOrigin});
+  /// Writes through this handle go out over it from now on. `chosen`:
+  /// the person, or their account, named this server for this drive, so it
+  /// may replace the one the drive has. [`ErrorKind::NotFound`] means that the session is open but
+  /// this server does not serve the drive.
+  Future<void> openWsSync({required String serverOrigin, required bool chosen});
+
+  /// The drives of the signed-in agent that are its own to back up.
+  Future<List<OwnVaultDrive>> ownVaultDrives();
 
   /// Pauses the running timer. Answers as [`Self::task_timer`].
   Future<String> pauseTaskTimer();
@@ -523,6 +549,16 @@ abstract class AtomicStore implements RustOpaqueInterface {
   /// again, as the web app does. Synced like any other edit.
   Future<void> setTaskDone({required String subject, required bool done});
 
+  /// Remember, over restarts, what the account behind `session` said.
+  Future<void> setVaultAccountConfirmed(
+      {required String agent,
+      required String session,
+      required bool confirmed});
+
+  /// Remember whether `drive` is to be backed up from this device.
+  Future<void> setVaultChoice(
+      {required String drive, required VaultChoice choice});
+
   /// Create an agent named `name` and its private drive in this store, and
   /// sign with that agent from now on, working in the new drive. Returns
   /// the agent's secret (to keep) and the drive's subject.
@@ -540,10 +576,14 @@ abstract class AtomicStore implements RustOpaqueInterface {
   /// `previous_secret` is the old agent's secret whenever there was a
   /// different old agent, work or not. The package never stores it: the app
   /// decides where it is archived.
+  ///
+  /// Signed out first ([`AtomicStore::sign_out`]) nothing is brought along:
+  /// that is how an app switches between accounts.
   Future<StoreSignIn> signIn({required String secret});
 
-  /// Stop signing: the agent is forgotten by this handle (the data stays in
-  /// the store; keep the secret to sign in again). Closes the server session.
+  /// Stop signing: the agent is forgotten by this handle and no drive is open
+  /// (the data stays in the store; keep the secret to sign in again). Closes
+  /// the server session.
   Future<void> signOut();
 
   /// Start the Iroh peer (once per process) and return this device's node
@@ -569,8 +609,8 @@ abstract class AtomicStore implements RustOpaqueInterface {
   /// Sync this handle's drive with one device, in both directions.
   Future<PeerSyncOutcome> syncWithPeer({required String nodeId});
 
-  /// Sync this handle's drive with every paired and every connected device,
-  /// at once, each bounded in time. Starts the peer when needed.
+  /// Sync this handle's drive with its paired and connected replicas.
+  /// Each attempt is bounded in time. Starts the peer when needed.
   Future<PeersSyncOutcome> syncWithPeers();
 
   /// The task timer: the newest interval of the person's private Task time
@@ -594,6 +634,10 @@ abstract class AtomicStore implements RustOpaqueInterface {
       required String filename,
       required String mimetype,
       required List<int> bytes});
+
+  /// Whether the account behind `session` last said it belongs to `agent`.
+  Future<bool> vaultAccountConfirmed(
+      {required String agent, required String session});
 
   /// Wait until `subject` changes or is destroyed, or `timeout_ms` passes.
   /// Call it in a loop (re-reading the resource on `Changed`) to watch a

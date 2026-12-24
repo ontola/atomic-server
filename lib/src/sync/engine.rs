@@ -230,8 +230,8 @@ impl WireScheme {
 /// how a hub registers the connection for commit fan-out — the engine owns
 /// the `SUB`/`UNSUB` tags (parse + `check_read`) but has no actor mailbox,
 /// so the server's WebSocket handler is the one that `do_send`s to the
-/// commit monitor. A peer stream that is not a hub ignores them; Iroh live
-/// mode does not speak `SUB`.
+/// commit monitor. Iroh live mode uses these commands to update the drives
+/// followed on a particular link.
 #[derive(Debug, Default, Clone)]
 pub struct HandleOutput {
     pub frames: Vec<Vec<u8>>,

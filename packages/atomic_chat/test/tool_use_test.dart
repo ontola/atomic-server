@@ -47,6 +47,10 @@ class _Fake {
   HostedAi ai() => HostedAi(
         status: {'enabled': true, 'consent': true, 'model': 'm'},
         completions: (messages, model, tools) {
+          // Naming a new chat is not one of the steps.
+          if ('${messages.first['content']}'.contains('generates titles')) {
+            return const Stream.empty();
+          }
           // A copy: the run adds to its list after the request.
           requests.add([
             for (final m in messages)
@@ -111,7 +115,8 @@ void main() {
               _text('Let me look. '),
               _call(0, id: 'c1', name: 'sh', args: '{"script":'),
               _call(0,
-                  args: '"search Lisbon","description":"Searching for Lisbon"}'),
+                  args:
+                      '"search Lisbon","description":"Searching for Lisbon"}'),
             ]),
         () => Stream.fromIterable([_text('Found '), _text('it.')]),
       ]);
@@ -127,6 +132,7 @@ void main() {
         AiTextDelta,
         AiToolStarted,
         AiToolFinished,
+        AiStepFinished,
         AiTextDelta,
         AiTextDelta,
       ]);
@@ -181,8 +187,7 @@ void main() {
       final fake = _Fake([
         for (var i = 0; i < 20; i++)
           () => Stream.fromIterable([
-                _call(0,
-                    id: 'c$i', name: 'sh', args: '{"script":"ls"}'),
+                _call(0, id: 'c$i', name: 'sh', args: '{"script":"ls"}'),
               ]),
       ]);
       final events = await fake.ai().run(
@@ -389,8 +394,7 @@ void main() {
       final gate = Completer<String>();
       final fake = _Fake([
         () => Stream.fromIterable([
-              _call(0,
-                  id: 'c1', name: 'sh', args: '{"script":"ls"}'),
+              _call(0, id: 'c1', name: 'sh', args: '{"script":"ls"}'),
             ]),
       ]);
       final api = _SlowShell(fake.ai(), gate.future);
@@ -405,6 +409,198 @@ void main() {
       expect(find.byIcon(Icons.close_rounded), findsOneWidget);
       expect(api.added.last.$2.single['errorText'], 'Stopped');
       gate.complete('');
+    });
+
+    testWidgets("a host names its own tools' steps; what is saved stays",
+        (tester) async {
+      final fake = _Fake([
+        () => Stream.fromIterable([
+              _call(0, id: 'c1', name: 'add_space', args: '{"name":"Hall"}'),
+              _call(1, id: 'c2', name: 'web_search_exa', args: '{}'),
+            ]),
+        () => Stream.fromIterable([_text('Done.')]),
+      ]);
+      final api = _Api(fake.ai());
+      await tester.pumpWidget(_app(ChatScreen(
+        api: api,
+        tools: [
+          for (final name in ['add_space', 'web_search_exa'])
+            AiTool(
+                name: name,
+                description: name,
+                parameters: const {'type': 'object'},
+                execute: (_) async => 'ok'),
+        ],
+        toolLook: (p) => p.toolName == 'add_space'
+            ? ToolLook(
+                '${p.state.running ? 'Proposing' : 'Proposed'} room: '
+                '${(p.input! as Map)['name']}',
+                icon: Icons.meeting_room_outlined)
+            : null,
+      )));
+      await tester.pumpAndSettle();
+      await _type(tester, 'Add a hall');
+      await tester.pumpAndSettle();
+
+      expect(find.text('Proposed room: Hall'), findsOneWidget);
+      expect(find.byIcon(Icons.meeting_room_outlined), findsOneWidget);
+      expect(find.text('Searched online'), findsOneWidget);
+      expect(api.added.last.$2.map((p) => p['type']),
+          ['tool-add_space', 'tool-web_search_exa', 'text']);
+    });
+
+    group('a message sent during an answer', () {
+      late StreamController<Map<String, dynamic>> open;
+      setUp(() => open = StreamController());
+
+      Future<(_Fake, _Api)> asked(WidgetTester tester,
+          {required bool tool}) async {
+        final fake = _Fake([
+          () => tool
+              ? Stream.fromIterable([
+                  _call(0, id: 'c1', name: 'slow', args: '{}'),
+                  _call(1, id: 'c2', name: 'quick', args: '{}'),
+                ])
+              : open.stream,
+          () => Stream.fromIterable([_text('Understood.')]),
+        ]);
+        final api = _Api(fake.ai());
+        await tester.pumpWidget(_app(ChatScreen(api: api, tools: [
+          for (final (name, wait) in [('slow', 1), ('quick', 0)])
+            AiTool(
+                name: name,
+                description: name,
+                parameters: const {'type': 'object'},
+                execute: (_) => Future.delayed(
+                    Duration(seconds: wait), () => '$name done')),
+        ])));
+        await tester.pumpAndSettle();
+        await _type(tester, 'Draw the rooms');
+        await tester.pump(const Duration(milliseconds: 50));
+        expect(find.byTooltip('Send'), findsNothing);
+        await _type(tester, 'Make them blue');
+        expect(find.byKey(const Key('chat-queued')), findsOneWidget);
+        expect(find.text('Next: Make them blue'), findsOneWidget);
+        expect(find.byKey(const Key('chat-stop')), findsOneWidget);
+        expect(fake.requests, hasLength(1));
+        return (fake, api);
+      }
+
+      testWidgets('gets to the AI after its tool calls', (tester) async {
+        final (fake, api) = await asked(tester, tool: true);
+        await tester.pump(const Duration(seconds: 1));
+        await tester.pumpAndSettle();
+        expect(find.byKey(const Key('chat-queued')), findsNothing);
+        expect(fake.requests, hasLength(2));
+        final sent = fake.requests.last;
+        expect(sent.last, {'role': 'user', 'content': 'Make them blue'});
+        expect([
+          for (final m in sent)
+            if (m['role'] == 'tool') m['content'],
+        ], [
+          contains('slow done'),
+          contains('quick done'),
+        ]);
+        expect('${sent.where((m) => m['role'] == 'system')}',
+            contains('still working'));
+        expect([
+          for (final a in api.added) a.$1,
+        ], [
+          'user',
+          'assistant',
+          'user',
+          'assistant',
+        ]);
+        expect(find.text('Understood.'), findsOneWidget);
+      });
+
+      testWidgets('waits for an answer without tool calls', (tester) async {
+        final (fake, api) = await asked(tester, tool: false);
+        open.add(_text('All drawn.'));
+        await tester.pump(const Duration(milliseconds: 50));
+        expect(fake.requests, hasLength(1));
+        await open.close();
+        await tester.pumpAndSettle();
+        expect(fake.requests.last.last['content'], 'Make them blue');
+        expect('${fake.requests.last}', isNot(contains('still working')));
+        expect(find.text('All drawn.'), findsOneWidget);
+        expect(api.added, hasLength(4));
+      });
+
+      testWidgets('is back in the field after Stop', (tester) async {
+        final (fake, _) = await asked(tester, tool: false);
+        await tester.enterText(find.byType(TextField), 'and round');
+        await tester.tap(find.byKey(const Key('chat-stop')));
+        await tester.pumpAndSettle();
+        expect(fake.requests, hasLength(1));
+        expect(find.byKey(const Key('chat-queued')), findsNothing);
+        expect(
+            tester.widget<TextField>(find.byType(TextField)).controller!.text,
+            'Make them blue\n\nand round');
+        unawaited(open.close());
+      });
+
+      testWidgets('is kept when the person leaves', (tester) async {
+        final (fake, api) = await asked(tester, tool: false);
+        await tester.pumpWidget(_app(const SizedBox()));
+        open.add(_text('All drawn.'));
+        await tester.runAsync(open.close);
+        await tester.pumpAndSettle();
+        expect(fake.requests, hasLength(1));
+        expect(
+            [for (final a in api.added) a.$1], ['user', 'assistant', 'user']);
+      });
+    });
+
+    testWidgets('what the person points at goes with the next message',
+        (tester) async {
+      final fake = _Fake([
+        () => Stream.fromIterable([_text('Done.')]),
+        () => Stream.fromIterable([_text('Yes.')]),
+      ]);
+      final api = _Api(fake.ai());
+      final pointer = ValueNotifier<ChatPointer?>(null);
+      addTearDown(pointer.dispose);
+      final opened = <String>[];
+      await tester.pumpWidget(_app(ChatScreen(
+        api: api,
+        tools: const [],
+        pointer: pointer,
+        onLink: (url) {
+          opened.add(url);
+          return true;
+        },
+      )));
+      await tester.pumpAndSettle();
+      final chip = find.byKey(const Key('chat-pointer'));
+      expect(chip, findsNothing);
+      const hall =
+          ChatPointer('Hall', 'At [the hall](atomic:hall)', focus: true);
+      pointer.value = hall;
+      await tester.pumpAndSettle();
+      expect(find.descendant(of: chip, matching: find.text('Hall')),
+          findsOneWidget);
+      expect(
+          tester.widget<TextField>(find.byType(TextField)).focusNode!.hasFocus,
+          true);
+      await tester
+          .tap(find.descendant(of: chip, matching: find.byIcon(Icons.close)));
+      await tester.pumpAndSettle();
+      expect((pointer.value, chip.evaluate().length), (null, 0));
+
+      pointer.value = hall;
+      await _type(tester, 'Make this wider');
+      await tester.pumpAndSettle();
+      expect((pointer.value, chip.evaluate().length), (null, 0));
+      List<Object?> texts(int i) =>
+          [for (final p in api.added[i].$2) p['text']];
+      expect(texts(0), ['Make this wider', 'At [the hall](atomic:hall)']);
+      await tester.tapOnText(find.textRange.ofSubstring('the hall'));
+      expect(opened, ['atomic:hall']);
+
+      await _type(tester, 'Thanks');
+      await tester.pumpAndSettle();
+      expect(texts(2), ['Thanks']);
     });
 
     testWidgets('history shows tool steps as the web stored them',
