@@ -62,7 +62,7 @@ class TasksActivityTest {
         assertTrue(name.startsWith("atomic.place"))
         assertTrue(name.endsWith(" (debug)"))
         render("Lijst-geen-lijst", null)
-        assertEquals(listOf("Open $name op je telefoon en log in."), labels())
+        assertEquals(listOf("Nog geen taken ontvangen. Open $name op je telefoon en kijk of je daar bent ingelogd."), labels())
     }
 
     @Test fun oneTapChecksJustTheSelectedTask() {

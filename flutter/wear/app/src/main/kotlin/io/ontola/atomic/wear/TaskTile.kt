@@ -82,7 +82,7 @@ class TaskTile : TileService() {
             val message = if (result.isFailure) getString(R.string.failed)
                 else getString(R.string.connect, getString(R.string.phone_app_name))
             val column = Column.Builder().addContent(Box.Builder().setWidth(dp(width * .76f))
-                .addContent(text(message, 13f, Color.WHITE, 4)).build())
+                .addContent(text(message, 13f, Color.WHITE, 6)).build())
             if (result.isFailure) column.addContent(gap())
                 .addContent(button(getString(R.string.more), "open", width * .62f, 48f, openList()))
             return column.build()

@@ -88,8 +88,15 @@ class WatchTasks {
   }
 
   Future<void> _sync() async {
+    // Counts and times only, never titles: the first question when the watch
+    // stays empty is whether the phone shared a list.
+    final clock = Stopwatch()..start();
+    debugPrint('[watch] sync');
     final owner = await agent();
-    if (owner == null || owner.isEmpty) return;
+    if (owner == null || owner.isEmpty) {
+      debugPrint('[watch] nothing shared: not signed in');
+      return;
+    }
 
     final expired =
         now().subtract(const Duration(days: 30)).millisecondsSinceEpoch;
@@ -126,10 +133,12 @@ class WatchTasks {
     }
     if (changed) AtomicClient.notifyStoreChanged();
 
-    final list = listJson(owner, await tasks());
+    final open = await tasks();
     // Another account signed in meanwhile: these are not its tasks.
     if (await agent() != owner) return;
-    await wear.publish(list);
+    await wear.publish(listJson(owner, open));
+    debugPrint('[watch] shared ${open.length} tasks, handled '
+        '${handled.length} checks in ${clock.elapsedMilliseconds} ms');
     // Last, or the watch would briefly show a checked task as open again.
     for (final path in handled) {
       await wear.remove(path);
