@@ -4,6 +4,7 @@ This changelog covers all five packages, as they are (for now) updated as a whol
 
 ## UNRELEASED
 
+- Dialogs fit on a phone: they stay above the on-screen keyboard and clear of the system bars, a long title is shown in full, and only the content scrolls. In the Flutter app this includes the Reassign dialog.
 - My tasks is more compact on a phone, also in the Flutter app: a task takes its title and one line with the project, progress and date, with the buttons to reassign and time it beside them. Check-ins without a count and linked edits are on the task's own page there.
 - My tasks opens on your last choice between This drive and All drives, also in the Flutter app. When this drive has no tasks for you, a button shows those of all drives.
 - `@tomic/lib`: `queryLocalDb` asks the database that is attached now when the local database was replaced or detached while it was opening. It failed with a warning before, for instance right after creating a drive.
