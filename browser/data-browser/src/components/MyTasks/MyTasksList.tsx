@@ -24,6 +24,7 @@ import {
 } from '@tomic/react';
 import {
   IssueRow,
+  NARROW_TASK_ROW,
   TASK_COMPLETION_MS,
 } from '@tomic/table-page/TablePage/Issues/IssueRow';
 import { selectStatusModel } from '@tomic/table-page/TablePage/Issues/issueStatus';
@@ -45,11 +46,12 @@ import { useAssignedTasks } from './useAssignedTasks';
 import { DriveLoadNotice } from '../Drives/DriveLoadNotice';
 import { useTaskLink } from './useTaskLink';
 
-import { DueDateChip } from '../DueDateChip';
+import { DueDateChip, shortDueLabel } from '../DueDateChip';
 import { TaskAssignees } from '@tomic/table-page/TablePage/TaskAssignees';
 import { TaskGroupCreate } from './TaskGroupCreate';
 import { QuickTask, type CreateTask, useQuickTaskSchedule } from './QuickTask';
-import { TaskActions } from './TaskActions';
+import { TaskActions, TaskDue } from './TaskActions';
+import { TaskHistoryButton } from './TaskWork';
 import { StartOnboardingButton } from '../SideBar/GettingStartedPanel';
 import { TaskTimeWeek } from './TaskTimeWeek';
 import { useTaskTimer } from './TaskTimerControl';
@@ -556,6 +558,10 @@ function MyTaskRow({
     showDrive && driveSubject
       ? driveDisplayName(drive.error ? undefined : driveTitle, driveSubject)
       : undefined;
+  const frequencyText =
+    plan && (table || !canWrite) && frequencyLabel(plan.rule, plan.from);
+  const hasSource =
+    comment || docItem || showSource || driveName || frequencyText;
 
   return (
     <IssueRow
@@ -589,52 +595,115 @@ function MyTaskRow({
       meta={
         <>
           {table && <TaskAssignees resource={resource} label='Assignees' />}
-          {comment && <span>Comment</span>}
-          {docItem && <span>Document</span>}
-
-          {showSource && (
-            <SourceLink subject={source} clean>
-              {sourceTitle}
-            </SourceLink>
-          )}
-          {showSource && driveName && <span aria-hidden>·</span>}
-          {driveName && driveSubject && (
-            <SourceLink subject={driveSubject} clean>
-              {driveName}
-            </SourceLink>
-          )}
-
-          {plan && (table || !canWrite) && (
-            <span>{frequencyLabel(plan.rule, plan.from)}</span>
+          {hasSource && (
+            <Source>
+              {comment && <Kind>Comment</Kind>}
+              {docItem && <Kind>Document</Kind>}
+              {(comment || docItem) && showSource && ' '}
+              {showSource && (
+                <SourceLink subject={source} clean>
+                  {sourceTitle}
+                </SourceLink>
+              )}
+              {showSource && driveName && <span aria-hidden> · </span>}
+              {driveName && driveSubject && (
+                <SourceLink subject={driveSubject} clean>
+                  {driveName}
+                </SourceLink>
+              )}
+              {frequencyText && <span> {frequencyText}</span>}
+            </Source>
           )}
           {!canWrite && (!done || again) && due && (
             <DueDateChip value={due} again={again} />
           )}
-          {notice}
         </>
+      }
+      notice={notice}
+      details={
+        me && (
+          <DueDetails>
+            <TaskDue
+              resource={resource}
+              me={me}
+              title={title}
+              today={today}
+              done={done}
+              canWrite={canWrite}
+              due={due}
+              repeat={plan?.rule}
+            />
+          </DueDetails>
+        )
       }
       actions={
         me && (
-          <TaskActions
-            canReassign={
-              !table ||
-              isAssignedTo(resource.get(taskSchema.properties.assignees), me)
-            }
-            resource={resource}
-            me={me}
-            title={title}
-            today={today}
-            done={done}
-            canWrite={canWrite}
-            driveSubject={driveSubject}
-            due={due}
-            repeat={plan?.rule}
-          />
+          <>
+            <TaskActions
+              canReassign={
+                !table ||
+                isAssignedTo(resource.get(taskSchema.properties.assignees), me)
+              }
+              resource={resource}
+              me={me}
+              title={title}
+              done={done}
+              canWrite={canWrite}
+              driveSubject={driveSubject}
+            />
+            <WideOnly>
+              <TaskHistoryButton title={title} resource={resource} />
+            </WideOnly>
+          </>
         )
       }
     />
   );
 }
+
+/** Everything about where the task lives, cut off as one text when narrow. */
+const Source = styled.span`
+  display: contents;
+
+  ${NARROW_TASK_ROW} {
+    display: block;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+`;
+
+const Kind = styled.span`
+  ${NARROW_TASK_ROW} {
+    &:not(:last-child)::after {
+      content: ' ·';
+    }
+  }
+`;
+
+/** On a phone, check-ins show only as a count. The task's own page has the
+ * button, also without a goal to count, and its linked edits. */
+const DueDetails = styled.span`
+  display: contents;
+
+  ${NARROW_TASK_ROW} {
+    ${shortDueLabel}
+
+    [data-check-ins='none'],
+    [data-check-ins] svg {
+      display: none;
+    }
+  }
+`;
+
+const WideOnly = styled.span`
+  display: contents;
+
+  ${NARROW_TASK_ROW} {
+    display: none;
+  }
+`;
 
 const SourceLink = styled(AtomicLink)`
   color: inherit;
@@ -703,8 +772,8 @@ const Scope = styled.div`
   padding: 3px;
   border-radius: ${p => p.theme.radius};
 
-  @container (max-width: 22rem) {
-    width: 100%;
+  ${NARROW_TASK_ROW} {
+    padding: 0;
   }
 `;
 
@@ -715,6 +784,20 @@ const ScopeButton = styled(ButtonClean)`
   font-weight: 600;
   color: ${p => p.theme.colors.textLight};
   border-radius: calc(${p => p.theme.radius} - 2px);
+
+  ${NARROW_TASK_ROW} {
+    position: relative;
+    height: 2rem;
+    padding: 0 0.5rem;
+    font-size: 0.8125rem;
+
+    /* As tall as a finger. */
+    &::after {
+      content: '';
+      position: absolute;
+      inset: -0.25rem 0;
+    }
+  }
 
   &:hover,
   &[aria-pressed='true'] {
@@ -736,6 +819,10 @@ const GroupHeader = styled.div`
   gap: 0.35rem;
   align-items: center;
   margin-bottom: 0.5rem;
+
+  ${NARROW_TASK_ROW} {
+    margin-bottom: -0.25rem;
+  }
 `;
 
 const GroupTitle = styled.h2`
