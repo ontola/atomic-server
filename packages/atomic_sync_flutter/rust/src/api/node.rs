@@ -541,7 +541,9 @@ mod tests {
 
         store.sign_out().await;
         assert_eq!(store.drive(), None);
-        assert!(crate::api::simple::peer_search::search_drives(&store.db).is_empty());
+        // Neither the peer search nor the auto-connect loop has a drive now.
+        assert_eq!(store.db.get_active_drive(), None);
+        assert!(store.db.private_drive_subject().is_err());
 
         // A restart while signed out starts clean too.
         let store = open(None).await.unwrap();
