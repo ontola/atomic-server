@@ -62,8 +62,8 @@ const Map<String, Map<String, String>> kTranslations = {
         'Een gesprek gebruikt de AI-credits van je account.',
     'A call costs {credits} credits per minute, plus the usual credits when the assistant looks something up.':
         'Een gesprek kost {credits} credits per minuut, plus de gewone credits als de assistent iets opzoekt.',
-    'Your voice goes through OpenRouter to OpenAI.':
-        'Je stem gaat via OpenRouter naar OpenAI.',
+    'Your voice and recent messages of this chat go through OpenRouter to OpenAI.':
+        'Je stem en recente berichten uit deze chat gaan via OpenRouter naar OpenAI.',
     'Allow the microphone in the system settings to call.':
         'Sta de microfoon toe in de systeeminstellingen om te bellen.',
     'The call ended: another app is using the sound.':
@@ -472,8 +472,8 @@ const Map<String, Map<String, String>> kTranslations = {
         'Ein Anruf verbraucht die KI-Credits deines Kontos.',
     'A call costs {credits} credits per minute, plus the usual credits when the assistant looks something up.':
         'Ein Anruf kostet {credits} Credits pro Minute, dazu die üblichen Credits, wenn der Assistent etwas nachschlägt.',
-    'Your voice goes through OpenRouter to OpenAI.':
-        'Deine Stimme geht über OpenRouter an OpenAI.',
+    'Your voice and recent messages of this chat go through OpenRouter to OpenAI.':
+        'Deine Stimme und aktuelle Nachrichten aus diesem Chat gehen über OpenRouter an OpenAI.',
     'Allow the microphone in the system settings to call.':
         'Erlaube das Mikrofon in den Systemeinstellungen, um anzurufen.',
     'The call ended: another app is using the sound.':
@@ -669,8 +669,8 @@ const Map<String, Map<String, String>> kTranslations = {
         'Un appel utilise les crédits IA de votre compte.',
     'A call costs {credits} credits per minute, plus the usual credits when the assistant looks something up.':
         'Un appel coûte {credits} crédits par minute, plus les crédits habituels quand l’assistant fait une recherche.',
-    'Your voice goes through OpenRouter to OpenAI.':
-        'Votre voix passe par OpenRouter vers OpenAI.',
+    'Your voice and recent messages of this chat go through OpenRouter to OpenAI.':
+        'Votre voix et les messages récents de ce chat passent par OpenRouter vers OpenAI.',
     'Allow the microphone in the system settings to call.':
         'Autorisez le micro dans les réglages du système pour appeler.',
     'The call ended: another app is using the sound.':
@@ -863,8 +863,8 @@ const Map<String, Map<String, String>> kTranslations = {
         'Una llamada usa los créditos de IA de tu cuenta.',
     'A call costs {credits} credits per minute, plus the usual credits when the assistant looks something up.':
         'Una llamada cuesta {credits} créditos por minuto, más los créditos habituales cuando el asistente busca algo.',
-    'Your voice goes through OpenRouter to OpenAI.':
-        'Tu voz va a OpenAI a través de OpenRouter.',
+    'Your voice and recent messages of this chat go through OpenRouter to OpenAI.':
+        'Tu voz y los mensajes recientes de este chat van a OpenAI a través de OpenRouter.',
     'Allow the microphone in the system settings to call.':
         'Permite el micrófono en los ajustes del sistema para llamar.',
     'The call ended: another app is using the sound.':
@@ -1059,8 +1059,8 @@ const Map<String, Map<String, String>> kTranslations = {
         'Panggilan memakai kredit AI akun Anda.',
     'A call costs {credits} credits per minute, plus the usual credits when the assistant looks something up.':
         'Panggilan memakan {credits} kredit per menit, ditambah kredit biasa saat asisten mencari sesuatu.',
-    'Your voice goes through OpenRouter to OpenAI.':
-        'Suara Anda dikirim ke OpenAI melalui OpenRouter.',
+    'Your voice and recent messages of this chat go through OpenRouter to OpenAI.':
+        'Suara Anda dan pesan terbaru di chat ini dikirim ke OpenAI melalui OpenRouter.',
     'Allow the microphone in the system settings to call.':
         'Izinkan mikrofon di pengaturan sistem untuk menelepon.',
     'The call ended: another app is using the sound.':

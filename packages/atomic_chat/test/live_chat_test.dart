@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 
 import 'package:atomic_chat/atomic_chat.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -69,14 +70,18 @@ class _Rig {
     LiveVoiceStatus? status =
         const LiveVoiceStatus(enabled: true, creditsPerMinute: 50),
     bool ownKey = false,
+    bool consent = true,
+    Uri? portal,
     this.steps = const [],
     this.refused,
     this.unreachable = false,
     FakeLiveAudio? audio,
   }) : audio = audio ?? FakeLiveAudio() {
     ai = HostedAi(
-      status: {'enabled': true, 'consent': true, 'model': 'm'},
-      enable: () async => {},
+      status: {'enabled': true, 'consent': consent, 'model': 'm'},
+      enable: () async => {'enabled': true, 'consent': true, 'model': 'm'},
+      ownKey: ownKey,
+      portal: portal,
       completions: (messages, model, tools) {
         requests.add([
           for (final m in messages)
@@ -191,6 +196,65 @@ void main() {
     expect(cost, isNot(contains('credits')));
   });
 
+  for (final ownKey in [false, true]) {
+    testWidgets(
+        'without consent nothing is called or heard, '
+        '${ownKey ? 'own key' : 'account'}', (tester) async {
+      // The price was read before, so with consent the call begins at once.
+      final before = _Rig(ownKey: ownKey);
+      await tester.pumpWidget(_app(before.screen));
+      await _pass(tester);
+      await tester.tap(_start);
+      await _pass(tester);
+      expect(before.connects, 1);
+      await tester.pumpWidget(const SizedBox());
+      await _pass(tester, 21000);
+
+      final r = _Rig(ownKey: ownKey, consent: false);
+      await tester.pumpWidget(_app(r.screen));
+      await _pass(tester, 1000);
+      expect(_start, findsNothing);
+      expect(find.byKey(const Key('voice-talk')), findsNothing);
+      expect(r.connects, 0);
+      expect(r.audio.starts, 0);
+      expect(r.input.starts, 0);
+      expect(
+          tester.widget<Text>(find.byKey(const Key('ai-consent-text'))).data,
+          allOf(contains('live voice call'), contains('recent messages'),
+              contains('OpenRouter'), contains('OpenAI')));
+
+      // Leaving without agreeing starts nothing either.
+      await tester.pumpWidget(const SizedBox());
+      await _pass(tester);
+      expect(r.connects, 0);
+      expect(r.audio.starts, 0);
+    });
+  }
+
+  testWidgets('no way to buy credits from a call on iOS', (tester) async {
+    for (final (platform, shown) in [
+      (TargetPlatform.android, findsOneWidget),
+      (TargetPlatform.iOS, findsNothing),
+    ]) {
+      SharedPreferences.setMockInitialValues({});
+      debugDefaultTargetPlatformOverride = platform;
+      try {
+        final r =
+            _Rig(refused: 402, portal: Uri.parse('https://portal.example'));
+        await tester.pumpWidget(_app(r.screen));
+        await _pass(tester);
+        await tester.tap(_start);
+        await _pass(tester);
+        expect(find.textContaining('credits are used up'), findsOneWidget);
+        expect(find.textContaining('Buy credits'), shown);
+        await tester.pumpWidget(const SizedBox());
+        await _pass(tester);
+      } finally {
+        debugDefaultTargetPlatformOverride = null;
+      }
+    }
+  });
+
   testWidgets('a spoken question gets the chat\'s own answer, tools and all',
       (tester) async {
     final r = _Rig(steps: [
@@ -284,8 +348,8 @@ void main() {
     expect('${typed.single}', contains('Hotel Lisboa.'));
     await tester.pumpWidget(const SizedBox());
     await _pass(tester, 11000);
-    expect(r.api.added.where((a) => '${a.$2}'.contains('de trein')),
-        hasLength(1));
+    expect(
+        r.api.added.where((a) => '${a.$2}'.contains('de trein')), hasLength(1));
   });
 
   testWidgets('typed after hanging up is kept when the person leaves',

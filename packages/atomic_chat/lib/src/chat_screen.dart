@@ -1027,7 +1027,13 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
 
   Future<void> _startCall() async {
     final live = _ai?.live;
-    if (live == null || _calling || _busy || _queued.isNotEmpty) return;
+    if (live == null ||
+        _ai?.consent != true ||
+        _calling ||
+        _busy ||
+        _queued.isNotEmpty) {
+      return;
+    }
     if (ShellScope.maybeOf(context)?.call?.active ?? false) {
       setState(() => _error =
           tOf(context)('Leave the meeting call first, then start a voice call.'));

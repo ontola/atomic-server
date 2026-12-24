@@ -30,7 +30,7 @@ String liveCostLine(Translate t, LiveVoiceStatus status,
                       ? credits.round()
                       : credits
                 });
-  return '$cost ${t('Your voice goes through OpenRouter to OpenAI.')}';
+  return '$cost ${t('Your voice and recent messages of this chat go through OpenRouter to OpenAI.')}';
 }
 
 /// Why a call ended or did not begin; null when there is nothing to say.

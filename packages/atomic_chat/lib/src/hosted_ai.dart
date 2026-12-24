@@ -300,8 +300,8 @@ class HostedAi {
 
   /// What the person agrees to before the AI is used: what is sent, and to
   /// whom. The route is OpenRouter for both the account (which adds its own
-  /// server in between) and an own key; voice goes to the model each uses for
-  /// transcription.
+  /// server in between) and an own key; recordings go to the model each uses
+  /// for transcription, a live voice call to GPT-Live.
   String get consentText {
     final company = modelCompany(model);
     final by = company == null
@@ -310,13 +310,17 @@ class HostedAi {
     const what = 'Your messages, the files you add and what the assistant '
         'reads in your drives to answer';
     const search = 'Web searches go to Exa.';
+    const live = 'the sound of a live voice call and recent messages of its '
+        'chat';
     return ownKey
         ? '$what are sent to OpenRouter with your key, and from there to $by. '
-            'Voice recordings go through OpenRouter to Google. $search '
+            'Voice recordings go through OpenRouter to Google; $live go '
+            'through OpenRouter to OpenAI. $search '
             'OpenRouter bills your key.'
         : '$what are sent to ${portal?.host ?? 'your account provider'}, from '
-            'there to OpenRouter, and then to $by. Voice recordings go the '
-            "same way to OpenAI. $search This uses your account's credits.";
+            'there to OpenRouter, and then to $by. Voice recordings, and '
+            '$live, go the same way to OpenAI. $search This uses your '
+            "account's credits.";
   }
 
   /// Whether the model can be given tools (the stream reports tool calls).

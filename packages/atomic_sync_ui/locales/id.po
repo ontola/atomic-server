@@ -201,8 +201,8 @@ msgid "A call costs {credits} credits per minute, plus the usual credits when th
 msgstr "Panggilan memakan {credits} kredit per menit, ditambah kredit biasa saat asisten mencari sesuatu."
 
 #: ../../atomic_chat/lib/src/live/live_call_bar.dart
-msgid "Your voice goes through OpenRouter to OpenAI."
-msgstr "Suara Anda dikirim ke OpenAI melalui OpenRouter."
+msgid "Your voice and recent messages of this chat go through OpenRouter to OpenAI."
+msgstr "Suara Anda dan pesan terbaru di chat ini dikirim ke OpenAI melalui OpenRouter."
 
 #: ../../atomic_chat/lib/src/live/live_call_bar.dart
 msgid "Allow the microphone in the system settings to call."
@@ -1376,6 +1376,9 @@ msgstr ""
 #: ../lib/src/user_panel.dart
 msgid "User"
 msgstr "Pengguna"
+
+#~ msgid "Your voice goes through OpenRouter to OpenAI."
+#~ msgstr "Suara Anda dikirim ke OpenAI melalui OpenRouter."
 
 #~ msgid "Could not connect: {why}"
 #~ msgstr ""

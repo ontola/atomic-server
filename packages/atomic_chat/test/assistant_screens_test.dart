@@ -2472,6 +2472,13 @@ void main() {
       final own = of('openrouter/auto', ownKey: true).consentText;
       expect(own, allOf(contains('OpenRouter'), contains('to Google')));
       expect(own, isNot(contains('atomic.place')));
+      // A live voice call goes to OpenAI, whatever the chat's model is.
+      for (final text in [included, own]) {
+        expect(
+            text,
+            allOf(contains('live voice call'), contains('recent messages'),
+                contains('to OpenAI')));
+      }
     });
 
     testWidgets('says so, without more, when there is no AI', (tester) async {
