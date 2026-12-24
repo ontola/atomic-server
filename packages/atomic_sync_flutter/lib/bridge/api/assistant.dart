@@ -35,6 +35,25 @@ Future<void> setTaskDone({required String subject, required bool done}) =>
     RustLib.instance.api
         .crateApiAssistantSetTaskDone(subject: subject, done: done);
 
+/// [`AtomicStore::task_timer`] on the default store.
+Future<String> taskTimer() => RustLib.instance.api.crateApiAssistantTaskTimer();
+
+/// [`AtomicStore::start_task_timer`] on the default store.
+Future<String> startTaskTimer({required String subject}) =>
+    RustLib.instance.api.crateApiAssistantStartTaskTimer(subject: subject);
+
+/// [`AtomicStore::pause_task_timer`] on the default store.
+Future<String> pauseTaskTimer() =>
+    RustLib.instance.api.crateApiAssistantPauseTaskTimer();
+
+/// [`AtomicStore::has_onboarding_board`] on the default store.
+Future<bool> hasOnboardingBoard() =>
+    RustLib.instance.api.crateApiAssistantHasOnboardingBoard();
+
+/// [`AtomicStore::sync_onboarding`] on the default store.
+Future<bool> syncOnboarding() =>
+    RustLib.instance.api.crateApiAssistantSyncOnboarding();
+
 /// [`AtomicStore::list_activity`] on the default store.
 Future<List<ActivityEntry>> listActivity(
         {required int limit, required bool includeOwn}) =>
@@ -72,6 +91,18 @@ Future<String> listChildren({required String parent, required int limit}) =>
 /// [`AtomicStore::list_favorites`] on the default store.
 Future<String> listFavorites({required int limit}) =>
     RustLib.instance.api.crateApiAssistantListFavorites(limit: limit);
+
+/// [`AtomicStore::list_shared_with_me`] on the default store.
+Future<String> listSharedWithMe({required int limit}) =>
+    RustLib.instance.api.crateApiAssistantListSharedWithMe(limit: limit);
+
+/// [`AtomicStore::list_ontologies`] on the default store.
+Future<String> listOntologies({required String drive}) =>
+    RustLib.instance.api.crateApiAssistantListOntologies(drive: drive);
+
+/// [`AtomicStore::list_apps`] on the default store.
+Future<String> listApps({required String drive}) =>
+    RustLib.instance.api.crateApiAssistantListApps(drive: drive);
 
 /// [`AtomicStore::list_conversations`] on the default store.
 Future<String> listConversations({required int limit}) =>

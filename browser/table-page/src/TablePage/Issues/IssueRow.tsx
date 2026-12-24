@@ -20,7 +20,7 @@ import {
 
 export const TASK_COMPLETION_MS = 420;
 
-// Task titles wrap and on narrow screens the actions take a second line.
+// Task titles wrap and on narrow screens the actions sit below the title.
 // Measure only the row leaving the list so the rows below slide into place.
 function measureExit(row: HTMLLIElement | null) {
   if (row) row.style.setProperty('--task-height', `${row.offsetHeight}px`);
@@ -107,8 +107,8 @@ export function IssueRow({
       ) : (
         <StateIcon done={closed} issue />
       )}
-      <Body>
-        <TitleLine>
+      <Body $task={isTask}>
+        <TitleLine $task={isTask}>
           <TitleLink
             subject={linkPath ? undefined : (linkTo ?? subject)}
             about={linkTo ?? subject}
@@ -121,7 +121,7 @@ export function IssueRow({
             <Tag key={tag} subject={tag} />
           ))}
         </TitleLine>
-        <Meta>
+        <Meta $task={isTask}>
           {shownNumber !== undefined && <span>#{shownNumber}</span>}
           {meta ?? (opened && <span>opened {opened}</span>)}
         </Meta>
@@ -204,10 +204,12 @@ const Row = styled.li<{ $task: boolean }>`
     css`
       display: grid;
       grid-template-columns: auto minmax(0, 1fr) auto;
-      row-gap: 0.25rem;
 
+      /* Narrow: the title gets the full width, and the actions share the
+         line below it with the details. */
       @container (max-width: 24rem) {
-        grid-template-columns: auto minmax(0, 1fr);
+        row-gap: 0;
+        padding-block: 0.4rem 0.2rem;
       }
     `}
 
@@ -403,19 +405,35 @@ const StateIcon = styled(TaskStateIcon)`
   font-size: 1.05em;
 `;
 
-const Body = styled.div`
+const Body = styled.div<{ $task: boolean }>`
   flex: 1;
   min-width: 0;
   display: flex;
   flex-direction: column;
   gap: 0.15rem;
+
+  ${p =>
+    p.$task &&
+    css`
+      @container (max-width: 24rem) {
+        display: contents;
+      }
+    `}
 `;
 
-const TitleLine = styled.div`
+const TitleLine = styled.div<{ $task: boolean }>`
   display: flex;
   align-items: center;
   flex-wrap: wrap;
   gap: 0.4rem;
+
+  ${p =>
+    p.$task &&
+    css`
+      @container (max-width: 24rem) {
+        grid-column: 2 / -1;
+      }
+    `}
 `;
 
 const TitleLink = styled(AtomicLink)`
@@ -435,7 +453,7 @@ const TitleLink = styled(AtomicLink)`
   }
 `;
 
-const Meta = styled.div`
+const Meta = styled.div<{ $task: boolean }>`
   display: flex;
   align-items: center;
   flex-wrap: wrap;
@@ -443,6 +461,15 @@ const Meta = styled.div`
   overflow-wrap: anywhere;
   font-size: 0.8em;
   color: ${p => resourceTheme(p.theme).colors.textLight};
+
+  ${p =>
+    p.$task &&
+    css`
+      @container (max-width: 24rem) {
+        grid-area: 2 / 2;
+        align-self: center;
+      }
+    `}
 `;
 
 const Side = styled.div<{ $task: boolean }>`
@@ -461,8 +488,9 @@ const Side = styled.div<{ $task: boolean }>`
       gap: 0.25rem;
 
       @container (max-width: 24rem) {
-        grid-column: 1 / -1;
-        gap: 0.125rem;
+        grid-area: 2 / 3;
+        flex-wrap: nowrap;
+        gap: 0;
       }
 
       &:empty {

@@ -32,7 +32,7 @@ function ResourceField({
   label: labelProp,
   commit,
   commitDebounceInterval,
-}: IFieldProps): JSX.Element {
+}: IFieldProps): JSX.Element | null {
   const fieldId = useId();
   const labelId = useId();
 
@@ -55,6 +55,9 @@ function ResourceField({
   const label =
     labelProp ??
     (property.error ? generateErrorPropName(property) : property.shortname);
+
+  // The server calculates it once the resource exists; a draft has no value.
+  if (property.isDynamic && resource.new) return null;
 
   if (property.isDynamic) {
     return (

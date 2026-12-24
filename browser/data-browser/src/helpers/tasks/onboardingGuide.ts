@@ -16,6 +16,8 @@ import {
   type UiHintTarget,
 } from '../../hooks/uiHint';
 import { paths } from '../../routes/paths';
+import { isEmbedded } from '../embedMode';
+import { hasActionsHost, openPractice } from '../../embed/hostActions';
 import { constructOpenURL, constructURL } from '../navigation';
 import { onboardingTaskId } from './onboardingBoard';
 
@@ -77,6 +79,24 @@ export function openTaskGuide(
 
   const hint = lesson(step);
   const board = row.get(core.properties.parent);
+
+  // What the lessons point at is the Flutter app's own there: it opens the
+  // place, or the page shows the board with the task's instructions above it.
+  if (isEmbedded()) {
+    if (!hint || !hasActionsHost() || typeof board !== 'string') return false;
+    const drive = row.get('https://atomicdata.dev/properties/drive');
+    void openPractice(step, row.subject, typeof drive === 'string' ? drive : '')
+      .then(async opened => {
+        if (!opened)
+          await navigate(
+            constructURL(paths.show, { subject: board, task: row.subject }),
+          );
+      })
+      .catch(error => store.notifyError(error as Error));
+
+    return true;
+  }
+
   const me = store.getAgent()?.subject;
   if (!hint || !me || typeof board !== 'string') return false;
   const [target, text] = hint;

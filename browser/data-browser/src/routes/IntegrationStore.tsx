@@ -66,6 +66,7 @@ import { useSettings } from '@helpers/AppSettings';
 import { useAISidebar } from '@components/AI/AISidebarContext';
 import { BUILD_APP_PROMPT } from '@components/AI/buildAppPrompt';
 import { useNavigateWithTransition } from '@hooks/useNavigateWithTransition';
+import { showWebAI } from '../embed/settings';
 import { constructOpenURL } from '../helpers/navigation';
 
 const ProxyCatalogApps = lazy(() =>
@@ -381,9 +382,11 @@ function IntegrationStore(): React.JSX.Element {
           </Button>
         }
         create={
-          <PanelCreate onClick={() => askAI({ prompt: BUILD_APP_PROMPT })}>
-            Build with AI
-          </PanelCreate>
+          showWebAI() && (
+            <PanelCreate onClick={() => askAI({ prompt: BUILD_APP_PROMPT })}>
+              Build with AI
+            </PanelCreate>
+          )
         }
       >
         <Section aria-label='Discover apps'>

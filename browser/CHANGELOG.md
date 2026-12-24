@@ -4,6 +4,9 @@ This changelog covers all five packages, as they are (for now) updated as a whol
 
 ## UNRELEASED
 
+- Sharing a drive that is on no server no longer offers a usage limit, which made copying the link fail. The invite page says the inviter needs Atomic open, since that can now be the Flutter app as well as a browser.
+- New forms no longer show the identifier the app made or fields the server calculates, and a resource made from a link with `parentSubject` (a new chat room in the Flutter app) lands in that drive instead of outside it.
+
 - Tables whose columns are defined on another server, such as the ones Syncables makes, show their columns again instead of none.
 - A filter on a field that is not a column of the table shows the name of that field instead of "Unavailable column".
 

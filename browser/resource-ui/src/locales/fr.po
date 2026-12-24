@@ -2551,10 +2551,6 @@ msgid "Will be uploaded when resource is saved"
 msgstr "Sera téléversé lorsque la ressource sera enregistrée"
 
 #: src/components/forms/NewForm/SubjectField.tsx
-msgid "The identifier of the resource. DID subjects are determined by the genesis commit signature."
-msgstr "L'identifiant de la ressource. Les sujets DID sont déterminés par la signature de validation de la genèse."
-
-#: src/components/forms/NewForm/SubjectField.tsx
 msgid "URL of the new resource..."
 msgstr "URL de la nouvelle ressource..."
 
@@ -6102,10 +6098,6 @@ msgid "Join drive"
 msgstr "Rejoindre le lecteur"
 
 #: ../data-browser/src/views/PeerInvitePage.tsx
-msgid "Looking for the inviter’s browser…"
-msgstr "Recherche du navigateur de la personne qui vous invite…"
-
-#: ../data-browser/src/views/PeerInvitePage.tsx
 msgid "Sign in to join"
 msgstr "Se connecter pour rejoindre"
 
@@ -6116,10 +6108,6 @@ msgstr "Ouvrir le lecteur"
 #: ../data-browser/src/views/PeerInvitePage.tsx
 msgid "This invitation is invalid or has expired. Ask for a new invitation."
 msgstr "Cette invitation est invalide ou a expiré. Demandez une nouvelle invitation."
-
-#: ../data-browser/src/views/PeerInvitePage.tsx
-msgid "This drive syncs between browsers. The person who invited you needs to keep their browser open while you join."
-msgstr "Ce lecteur se synchronise entre navigateurs. La personne qui vous a invité doit garder son navigateur ouvert pendant que vous rejoignez le lecteur."
 
 #. 0: status
 #: ../data-browser/src/components/BrowserPeerPanel.tsx
@@ -6307,8 +6295,7 @@ msgstr "Révoquer {0}"
 msgid "Store"
 msgstr "Stocker"
 
-#: ../data-browser/src/chunks/PluginRuns/PluginSchedule.tsx
-#: ../data-browser/src/chunks/PluginRuns/PluginSecrets.tsx
+#: ../data-browser/src/chunks/PluginRuns/pluginRequest.ts
 #: ../data-browser/src/components/Cloud/SyncProviderAccount.tsx
 msgid "Not signed in"
 msgstr "Non connecté"
@@ -7626,10 +7613,6 @@ msgstr "Non"
 #: ../table-page/src/TablePage/Dashboard/DashboardView.tsx
 msgid "This view has no dashboard yet."
 msgstr "Cette vue n’a pas encore de tableau de bord."
-
-#: ../data-browser/src/views/PeerInvitePage.tsx
-msgid "This is taking longer than it should. The person who invited you needs to have this drive open in their browser. Try again, or ask them for a new invitation."
-msgstr "Cela prend plus de temps que prévu. La personne qui vous a invité doit garder ce lecteur ouvert dans son navigateur. Réessayez ou demandez-lui une nouvelle invitation."
 
 #: ../data-browser/src/chunks/AI/AISidebar.tsx
 #: ../data-browser/src/components/LauncherResourcePreview.tsx
@@ -12126,14 +12109,6 @@ msgstr "Ces éléments synchronisent vos autres lecteurs, pas celui-ci."
 msgid "Local storage did not open. Reload the page to try again."
 msgstr "Le stockage local ne s’est pas ouvert. Rechargez la page pour réessayer."
 
-#: ../data-browser/src/components/Share/ShareDialog.tsx
-msgid "This drive is not on a server. People you invite can open it only while one of your devices has it open in a browser."
-msgstr "Ce lecteur n’est pas sur un serveur. Les personnes invitées peuvent l’ouvrir uniquement lorsqu’un de vos appareils le garde ouvert dans un navigateur."
-
-#: ../data-browser/src/components/Share/ShareDialog.tsx
-msgid "A Cloud Server keeps this drive online for everyone, so nobody has to keep a browser open."
-msgstr "Un serveur cloud garde ce lecteur en ligne pour tout le monde, sans que personne ait à garder un navigateur ouvert."
-
 #: ../data-browser/src/components/PanelPage/PanelPage.tsx
 msgid "Search messages"
 msgstr "Rechercher des messages"
@@ -12708,6 +12683,7 @@ msgid "Register with email"
 msgstr "S'inscrire avec un e-mail"
 
 #: ../data-browser/src/components/Share/PeopleWithAccess.tsx
+#: ../data-browser/src/components/Share/ShareDialog.tsx
 msgid "Invite link"
 msgstr "Lien d'invitation"
 
@@ -15929,6 +15905,26 @@ msgstr "Les commentaires n’ont pas pu être envoyés d’ici (un bloqueur de p
 msgid "{0} is paused in this drive. Resume it, then connect again."
 msgstr "{0} est en pause dans ce drive. Reprenez-le, puis connectez-vous à nouveau."
 
+#: ../data-browser/src/views/PeerInvitePage.tsx
+msgid "This is taking longer than it should. The person who invited you needs to have Atomic open. Try again, or ask them for a new invitation."
+msgstr "Cela prend plus de temps que prévu. La personne qui vous a invité doit avoir Atomic ouvert. Réessayez ou demandez-lui une nouvelle invitation."
+
+#: ../data-browser/src/views/PeerInvitePage.tsx
+msgid "Looking for the inviter’s device…"
+msgstr "Recherche de l’appareil de la personne qui vous invite…"
+
+#: ../data-browser/src/views/PeerInvitePage.tsx
+msgid "This drive lives on the devices of its members. The person who invited you needs to keep Atomic open while you join."
+msgstr "Ce lecteur se trouve sur les appareils de ses membres. La personne qui vous a invité doit garder Atomic ouvert pendant que vous le rejoignez."
+
+#: ../data-browser/src/components/Share/ShareDialog.tsx
+msgid "This drive is not on a server. People you invite can open it only while one of your devices has Atomic open."
+msgstr "Ce lecteur n’est pas sur un serveur. Les personnes que vous invitez ne peuvent l’ouvrir que lorsqu’Atomic est ouvert sur l’un de vos appareils."
+
+#: ../data-browser/src/components/Share/ShareDialog.tsx
+msgid "A Cloud Server keeps this drive online for everyone, so nobody has to keep a device on."
+msgstr "Un Cloud Server garde ce lecteur en ligne pour tout le monde, pour que personne n’ait à laisser un appareil allumé."
+
 #: ../data-browser/src/chunks/Conference/ConferenceRoom.tsx
 msgid "Via the LiveKit server"
 msgstr "Via le serveur LiveKit"
@@ -17624,6 +17620,10 @@ msgstr "{0} continue de travailler sur {1} en votre absence. <0/> <1/>"
 msgid "After a pause, for a new version for instance, it stays off until you turn it on again."
 msgstr "Après une pause, pour une nouvelle version par exemple, cela reste désactivé jusqu'à ce que vous le réactiviez."
 
+#: ../data-browser/src/components/Share/ShareDialog.tsx
+msgid "Anyone with this link can join. It expires after 30 days."
+msgstr "Toute personne disposant de ce lien peut rejoindre. Il expire après 30 jours."
+
 #. 0: ' '
 #: ../data-browser/src/components/PasskeyWaiting.tsx
 msgid "No passkey prompt showing?{0} <0>Cancel</0>"
@@ -17839,3 +17839,6 @@ msgstr "Vérifier la récupération"
 msgid "Could not prepare your personal drive."
 msgstr "Impossible de préparer votre lecteur personnel."
 
+#: ../data-browser/src/views/Canvas/history-helpers.ts
+msgid "QuotaExceededError"
+msgstr ""
