@@ -17,6 +17,7 @@ import {
   selectDesktopDrive,
 } from '../helpers/managed/desktopDrive';
 import type { ManagedEnrollmentSummary } from '../helpers/managed/enrollmentApi';
+import { noteManagedSessionChanged } from '../helpers/managed/session';
 import { serverURLStorage } from '../helpers/serverURLStorage';
 import { useMyTasks } from './useMyTasks';
 
@@ -29,6 +30,7 @@ const garden = 'atomic:garden';
 
 const account = vi.hoisted(() => ({
   enrollments: vi.fn<() => Promise<ManagedEnrollmentSummary[]>>(),
+  read: vi.fn<() => Promise<{ email: string } | null>>(),
   drives: [] as string[],
 }));
 
@@ -47,7 +49,7 @@ vi.mock('../helpers/managed/enrollmentApi', () => ({
 }));
 vi.mock('../helpers/managed/session', async importOriginal => ({
   ...(await importOriginal<typeof import('../helpers/managed/session')>()),
-  getManagedAccount: async () => ({ email: 'someone@example.com' }),
+  getManagedAccount: () => account.read(),
 }));
 vi.mock('../helpers/AppSettings', () => ({
   useSettings: () => ({
@@ -114,6 +116,7 @@ beforeEach(async () => {
   vi.stubGlobal('fetch', portal);
   // Opening the first drive must not leave a fresh answer behind.
   account.enrollments.mockReset().mockRejectedValue(new Error('offline'));
+  account.read.mockReset().mockResolvedValue({ email: 'someone@example.com' });
   account.drives = [open, garden];
   nodes = { [CLOUD]: { [open]: [] }, [LOCAL]: {}, [HOST]: {} };
   down = new Set();
@@ -338,14 +341,14 @@ it('keeps an edit in the outbox while the drive’s node is down, and never offe
   });
 });
 
-it('gives up the detour once the drive gets another server', async () => {
+it('sends edits to the new server once the drive moves', async () => {
   nodes[LOCAL][garden] = ['atomic:water'];
   await allTasks();
   expect(store.serverForSubject(garden)).toBe(LOCAL);
   // What moving the drive to a Cloud Server does.
   store.setDriveServer(garden, HOST);
   expect(store.getKnownDriveServer(garden)).toBe(HOST);
-  expect(store.serverForSubject(garden)).toBe(CLOUD);
+  expect(store.serverForSubject(garden)).toBe(HOST);
 });
 
 it('opens a found cloud drive on its own server, although its root is in the store', async () => {
@@ -357,4 +360,119 @@ it('opens a found cloud drive on its own server, although its root is in the sto
   account.enrollments.mockRejectedValue(new Error('offline'));
   selectDesktopDrive(store, garden);
   expect(store.getServerUrl()).toBe(HOST);
+});
+
+/** Opens `garden` on `origin`, then goes back to the first drive. */
+async function visitGarden(origin: string) {
+  connectTo(LOCAL);
+  nodes[LOCAL][open] = [];
+  nodes[origin] = { ...nodes[origin], [garden]: ['atomic:signs'] };
+  account.enrollments.mockResolvedValue([enrollment(garden, origin)]);
+  selectDesktopDrive(store, garden);
+  await vi.waitFor(() => expect(store.getServerUrl()).toBe(origin));
+  await vi.waitFor(() =>
+    expect(desktopDriveRoute(store, garden)?.pending).toBeUndefined(),
+  );
+  account.enrollments.mockResolvedValue([]);
+  selectDesktopDrive(store, open);
+  await vi.waitFor(() =>
+    expect(desktopDriveRoute(store, open)?.pending).toBeUndefined(),
+  );
+  connectTo(LOCAL);
+}
+
+it('sends an edit to the server of a drive that was just left', async () => {
+  await visitGarden(HOST);
+  const { result } = await allTasks();
+  expect(result.current.subjects).toEqual(['atomic:signs']);
+  await tick('atomic:signs', garden);
+  expect(commitsTo()).toEqual([HOST]);
+  expect(store.outbox.size).toBe(0);
+  expect(store.getServerUrl()).toBe(LOCAL);
+});
+
+it('keeps sending edits there after the account signs in or out', async () => {
+  nodes[HOST][garden] = ['atomic:signs'];
+  account.enrollments.mockResolvedValue([enrollment(garden, HOST)]);
+  await allTasks();
+  noteManagedSessionChanged();
+  await tick('atomic:signs', garden);
+  expect(commitsTo()).toEqual([HOST]);
+});
+
+it.each([
+  ['session', () => account.read.mockRejectedValue(new Error('offline'))],
+  ['hosting', () => account.enrollments.mockRejectedValue(new Error('502'))],
+])(
+  'remembers nothing while the account’s %s cannot be read, and asks again',
+  async (_what, fail) => {
+    connectTo(LOCAL);
+    nodes[LOCAL] = { [open]: [], [garden]: ['atomic:old'] };
+    nodes[HOST][garden] = ['atomic:signs'];
+    account.enrollments.mockResolvedValue([enrollment(garden, HOST)]);
+    fail();
+    const offline = await allTasks();
+    expect(offline.result.current.subjects).toEqual(['atomic:old']);
+    expect(offline.result.current.failures).toEqual([]);
+    expect(store.getKnownDriveServer(garden)).toBeUndefined();
+    offline.unmount();
+
+    // Past the pause after a failed read, well within that of an answer.
+    vi.spyOn(Date, 'now').mockReturnValue(Date.now() + 6_000);
+    account.read.mockResolvedValue({ email: 'someone@example.com' });
+    account.enrollments.mockResolvedValue([enrollment(garden, HOST)]);
+    const online = await allTasks();
+    await waitFor(() =>
+      expect(online.result.current.subjects).toEqual(['atomic:signs']),
+    );
+    await tick('atomic:signs', garden);
+    expect(commitsTo()).toEqual([HOST]);
+  },
+);
+
+it('takes a signed-out account as an answer', async () => {
+  account.read.mockResolvedValue(null);
+  nodes[LOCAL][garden] = ['atomic:water'];
+  await allTasks();
+  expect(store.getKnownDriveServer(garden)).toBe(LOCAL);
+  expect(account.enrollments).not.toHaveBeenCalled();
+});
+
+it('prefers the account’s host over a copy the embedded node was known for', async () => {
+  store.setDriveServer(garden, LOCAL);
+  nodes[LOCAL][garden] = ['atomic:old'];
+  nodes[HOST][garden] = ['atomic:signs'];
+  account.enrollments.mockResolvedValue([enrollment(garden, HOST)]);
+  const { result } = await allTasks();
+  expect(result.current.subjects).toEqual(['atomic:signs']);
+  await tick('atomic:signs', garden);
+  expect(commitsTo()).toEqual([HOST]);
+});
+
+it('opens the copy on this device when the drive’s server does not answer', async () => {
+  // Its own origin: the client remembers an unreachable one for a while.
+  const asleep = 'https://silent.example';
+  connectTo(LOCAL);
+  down.add(asleep);
+  store.setDriveServer(garden, asleep);
+  nodes[LOCAL] = { [open]: [], [garden]: ['atomic:water'] };
+  const { result } = await allTasks();
+  expect(result.current.subjects).toEqual(['atomic:water']);
+  selectDesktopDrive(store, garden);
+  await vi.waitFor(() =>
+    expect(desktopDriveRoute(store, garden)?.pending).toBeUndefined(),
+  );
+  expect(store.getServerUrl()).toBe(LOCAL);
+});
+
+it('reads the open drive where its edits go', async () => {
+  // Opened here while the account could not be read.
+  connectTo(LOCAL);
+  store.setDriveServer(open, LOCAL);
+  nodes[LOCAL][open] = ['atomic:old'];
+  nodes[HOST][open] = ['atomic:signs'];
+  account.drives = [open];
+  account.enrollments.mockResolvedValue([enrollment(open, HOST)]);
+  const { result } = await allTasks();
+  expect(result.current.subjects).toEqual(['atomic:old']);
 });

@@ -59,7 +59,8 @@ no reachable node is named instead of an empty list, a drive opened from a
 Cloud Server is asked there with signed queries, and the tasks of a restored
 drive appear without Retry. It also restarts with a Cloud Server drive that was
 never opened, reads and edits a local drive's task while connected to the cloud
-node (the commit must reach the local node), and removes the drives of dead
+node (the commit must reach the local node), edits the cloud drive's task after
+leaving that drive, and removes the drives of dead
 servers from the list in one go, also after a reload. `useMyTasks.test.ts`
 covers routing and recovery; `useMyTasks.desktop.test.ts` covers which server is
 asked, in what order, how often, and where an edit then goes.

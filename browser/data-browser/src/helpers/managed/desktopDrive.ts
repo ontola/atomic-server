@@ -47,6 +47,7 @@ const FRESH_MS = 30_000;
 const FAILED_READ_MS = 5_000;
 // A plain HTTP request has no time limit of its own.
 const HOLDER_DEADLINE_MS = 10_000;
+const ACCOUNT_DEADLINE_MS = 6_500;
 
 function nodeOrigin(value: unknown, api: string): string | undefined {
   if (typeof value !== 'string') return;
@@ -117,9 +118,6 @@ function desktopRouter(store: Store) {
     | undefined;
   let active: Route | undefined;
   const shared = new Map<string, { origin: string; at: number }>();
-  // Servers seen to hold a drive that is not open. Edits go there without
-  // switching the session, as long as it is still the drive's own server.
-  const companions = new Map<string, string>();
   const located = new Map<
     string,
     { server: string; known?: string; at: number }
@@ -161,16 +159,14 @@ function desktopRouter(store: Store) {
 
   // The timer remains available when the user visits another drive. Its
   // private log must stay on the personal node, even during a socket switch.
-  // My tasks edits tasks of any drive: those go to the server seen to hold it.
+  // My tasks edits tasks of any drive: those go to the server the store
+  // remembers for it, without switching the session.
   function serverForDrive(drive: string, remembered?: string) {
     const agent = store.getAgent();
     if (!agent) return;
     const key = canonicalizeScheme(drive);
-    const companion = companions.get(key);
-    if (!companion && !isPrivate(key)) return;
     if (serverURLStorage.chosenOverEmbeddedNode() || isActive(key)) return;
-    if (!isPrivate(key))
-      return companion === remembered ? remembered : undefined;
+    if (!isPrivate(key)) return remembered;
 
     const api = hasManagedApi() ? getManagedApiBase() : '';
     const personal =
@@ -181,17 +177,18 @@ function desktopRouter(store: Store) {
     return (personal ? host(personal, api) : shared.get(key)?.origin) ?? home();
   }
 
+  /** Empty when signed out. Rejects when the account could not be read. */
   async function readPlacements(agent: string, api: string) {
-    if (!(await getManagedAccount().catch(() => null))) return;
-    const servers = await getManagedEnrollments(true).catch(() => undefined);
-    if (!servers) return;
+    if (!(await getManagedAccount())) return [];
+    const servers = await getManagedEnrollments(true);
     if (store.getAgent()?.subject === agent && getManagedApiBase() === api)
       placements = { agent, api, at: Date.now(), servers };
 
     return servers;
   }
 
-  /** Where the account keeps `key`. One read answers a whole list of drives. */
+  /** Where the account keeps `key`, if it does. One read answers a whole list
+   * of drives. Rejects when the account could not be read. */
   async function enrolledHost(key: string) {
     const agent = store.getAgent()?.subject;
     const api = hasManagedApi() ? getManagedApiBase() : '';
@@ -213,15 +210,21 @@ function desktopRouter(store: Store) {
       accountRead?.scope !== scope ||
       Date.now() - accountRead.at >= FAILED_READ_MS
     ) {
-      const servers = readPlacements(agent, api);
+      const servers = withinTime(
+        readPlacements(agent, api),
+        ACCOUNT_DEADLINE_MS,
+      );
       const read = { scope, at: Infinity, servers };
       accountRead = read;
-      void servers.finally(() => {
+
+      const settled = () => {
         read.at = Date.now();
-      });
+      };
+
+      servers.then(settled, settled);
     }
 
-    const owned = placement((await accountRead.servers) ?? [], key);
+    const owned = placement(await accountRead.servers, key);
 
     return owned && host(owned, api);
   }
@@ -252,12 +255,17 @@ function desktopRouter(store: Store) {
       : undefined;
   }
 
-  async function findHolder(drive: string, key: string): Promise<string> {
+  /** `sure` is false when the account could not say whether it hosts the
+   * drive: the copy found may be an old one, so nothing is remembered. */
+  async function findHolder(
+    drive: string,
+    key: string,
+  ): Promise<{ holder: string; sure: boolean }> {
     const agent = store.getAgent();
     // The open drive has a search of its own. Don't race it.
     if (isActive(key)) await active?.pending;
     const answered = recent(drive, key);
-    if (answered) return answered;
+    if (answered) return { holder: answered, sure: true };
     const chosen = serverURLStorage.chosenOverEmbeddedNode();
     const known = store.getKnownDriveServer(drive);
     const asked = new Map<string, Error | undefined>();
@@ -277,10 +285,19 @@ function desktopRouter(store: Store) {
     };
 
     let enrolled: string | undefined;
-    let found = (await holds(known)) ? known : undefined;
+    let sure = true;
+    // The embedded node can hold an older copy of a hosted drive: the account
+    // goes first. Edits of the open drive go where it was opened.
+    const askFirst = isActive(key) || known !== home();
+    let found = askFirst && (await holds(known)) ? known : undefined;
 
     if (!found) {
-      if (!chosen) enrolled = await enrolledHost(key).catch(() => undefined);
+      if (!chosen)
+        enrolled = await enrolledHost(key).catch(() => {
+          sure = false;
+
+          return undefined;
+        });
 
       for (const origin of [enrolled, home(), store.getServerUrl()]) {
         if (await holds(origin)) {
@@ -319,6 +336,7 @@ function desktopRouter(store: Store) {
 
     // Opening a drive and the personal drive have routes of their own.
     if (
+      sure &&
       !chosen &&
       agent === store.getAgent() &&
       !isActive(key) &&
@@ -336,18 +354,13 @@ function desktopRouter(store: Store) {
       const destination = placed ?? known ?? found;
       store.setDriveServer(drive, destination);
 
-      if (!asked.get(destination) || silent(destination)) {
-        companions.set(key, destination);
-        // Opening it goes there at once, instead of taking the copy of its
-        // root in the store for a drive on this device.
-        if (destination !== home())
-          shared.set(key, { origin: destination, at: Date.now() });
-      } else {
-        companions.delete(key);
-      }
+      // Opening it goes there at once, instead of taking the copy of its root
+      // in the store for a drive on this device. Not to a server that is down.
+      if (destination === found && destination !== home())
+        shared.set(key, { origin: destination, at: Date.now() });
     }
 
-    return found;
+    return { holder: found, sure };
   }
 
   /** The first server that holds the drive, of those this app already trusts:
@@ -361,8 +374,8 @@ function desktopRouter(store: Store) {
     if (pending) return pending;
 
     const search = findHolder(drive, key)
-      .then(holder => {
-        if (locating.get(key) === search)
+      .then(({ holder, sure }) => {
+        if (sure && locating.get(key) === search)
           located.set(key, {
             server: holder,
             known: store.getKnownDriveServer(drive),
@@ -382,7 +395,6 @@ function desktopRouter(store: Store) {
   function reset() {
     placements = undefined;
     accountRead = undefined;
-    companions.clear();
     located.clear();
     locating.clear();
     shared.clear();

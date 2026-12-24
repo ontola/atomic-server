@@ -39,8 +39,8 @@ const issues: DriveLoadIssue[] = [
     summary: 'Couldn’t reach old.example',
     reason: '2 drives there: Garden',
     removable: [
-      { subject: 'http://old.example/a', label: 'Garden' },
-      { subject: 'http://old.example/b', label: 'http://old.example/b' },
+      { subject: 'http://old.example/a', name: 'Garden' },
+      { subject: 'http://old.example/b' },
     ],
   },
 ];
@@ -76,9 +76,13 @@ it('asks first, naming each drive, and then removes exactly those in one go', as
     await screen.findByText('Remove 2 drives from your list?'),
   ).toBeTruthy();
   expect(screen.getByText(/Nothing in the drives is deleted/)).toBeTruthy();
-  expect(
-    [...screen.getByTestId('forget-drives').children].map(e => e.textContent),
-  ).toEqual(['Garden', 'http://old.example/b']);
+  // The list can be the only place that holds the address.
+  const [named, unnamed] = screen.getByTestId('forget-drives').children;
+  expect([...named.childNodes].map(node => node.textContent)).toEqual([
+    'Garden',
+    'http://old.example/a',
+  ]);
+  expect(unnamed.textContent).toBe('http://old.example/b');
   expect(mocks.forget).not.toHaveBeenCalled();
 
   const confirm = screen.getAllByRole('button', {

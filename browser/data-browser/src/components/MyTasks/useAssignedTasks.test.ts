@@ -5,6 +5,7 @@ import {
   AtomicError,
   core,
   ErrorType,
+  localNetworkHeldError,
   Resource,
   Store,
   taskSchema,
@@ -149,8 +150,8 @@ it('gives one line per server that cannot be reached, with names and never an ad
   expect(issues.map(({ removable }) => removable?.length)).toEqual([9, 2, 1]);
   // In the confirmation the address does tell unnamed drives apart.
   expect(issues[0].removable?.slice(3, 5)).toEqual([
-    { subject: old[3], label: old[3] },
-    { subject: old[4], label: 'Recipes' },
+    { subject: old[3], name: undefined },
+    { subject: old[4], name: 'Recipes' },
   ]);
 
   vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(false);
@@ -178,6 +179,33 @@ it.each([
   const { result } = renderHook(() => useAssignedTasks('atomic:me', 'all'));
   expect(result.current.loadNotice?.issues).toHaveLength(1);
   expect(result.current.loadNotice?.issues[0].removable).toBeUndefined();
+});
+
+it('does not call a server down that was never asked', () => {
+  failures.push(
+    {
+      drive: 'http://nas.local/drive/a',
+      error: localNetworkHeldError('http://nas.local/drive/a'),
+    },
+    {
+      drive: 'http://localhost:9883/drive/b',
+      error: new AtomicError(
+        'Not fetched: http://localhost:9883/drive/b is on this device’s loopback address',
+        ErrorType.Transport,
+      ),
+    },
+  );
+  names.set('http://nas.local/drive/a', 'Recipes');
+  names.set('http://localhost:9883/drive/b', 'Garden');
+  const { result } = renderHook(() => useAssignedTasks('atomic:me', 'all'));
+  const issues = result.current.loadNotice!.issues;
+  expect(issues).toMatchObject([
+    {
+      summary: 'Couldn’t load tasks from Recipes, Garden',
+      reason: expect.stringMatching(/^Open the drives to check/),
+    },
+  ]);
+  expect(issues[0].removable).toBeUndefined();
 });
 
 it('retries hosted tasks on their original drive and keeps unhosted retries local', async () => {

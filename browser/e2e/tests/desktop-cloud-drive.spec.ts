@@ -688,8 +688,7 @@ test('desktop My tasks reads a drive from its own server and names one it cannot
     expect(await page.evaluate(() => window.store.getServerUrl())).toBe(cloud);
   });
 
-  await test.step('shows the tasks of a restored drive without a retry', async () => {
-    // A restore writes to the embedded node, with that node connected.
+  await test.step('after leaving the Cloud Server’s drive, still sends a check there', async () => {
     await sideBarDriveSwitcher(page).click();
     await page
       .getByRole('menu')
@@ -701,6 +700,18 @@ test('desktop My tasks reads a drive from its own server and names one it cannot
       .toBe(embedded);
     await page.evaluate(() => window.store.setServerConnected(true));
     await openAllTasks();
+    commitsTo.length = 0;
+    await row('Order the signs').getByRole('checkbox').click();
+    await expect
+      .poll(() => new Set(commitsTo.map(String)))
+      .toEqual(new Set([[cloudTask, cloud].join()]));
+    await expect
+      .poll(() => page.evaluate(() => window.store.outbox.size))
+      .toBe(0);
+  });
+
+  await test.step('shows the tasks of a restored drive without a retry', async () => {
+    // A restore writes to the embedded node, which is connected.
     await expect(notice).toContainText('Garden project');
     await expect(notice.getByRole('button', { name: 'Retry' })).toBeEnabled();
 

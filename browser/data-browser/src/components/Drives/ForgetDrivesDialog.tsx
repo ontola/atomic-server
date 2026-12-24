@@ -6,12 +6,13 @@ import { useForgetDrive } from '../../hooks/useForgetDrive';
 
 export type ForgettableDrive = {
   subject: string;
-  /** Its name, or its address when the name is not known here. */
-  label: string;
+  /** When it is known here. */
+  name?: string;
 };
 
 /**
- * Asks before taking drives off the person's list, naming each of them.
+ * Asks before taking drives off the person's list, with the name and address
+ * of each: the list can be the only place that has the address.
  * Mount it only while it is open: the hooks behind it look up the person's
  * own drive.
  */
@@ -52,8 +53,11 @@ export function ForgetDrivesDialog({
           : 'Only the entries in your list go. Nothing in the drives is deleted.'}
       </p>
       <List data-testid='forget-drives'>
-        {drives.map(({ subject, label }) => (
-          <li key={subject}>{label}</li>
+        {drives.map(({ subject, name }) => (
+          <li key={subject}>
+            {name || subject}
+            {name && <Address>{subject}</Address>}
+          </li>
         ))}
       </List>
     </ConfirmationDialog>
@@ -65,4 +69,10 @@ const List = styled.ul`
   overflow-y: auto;
   margin-bottom: 0;
   overflow-wrap: anywhere;
+`;
+
+const Address = styled.span`
+  display: block;
+  font-size: 0.875rem;
+  color: ${p => p.theme.colors.textLight};
 `;

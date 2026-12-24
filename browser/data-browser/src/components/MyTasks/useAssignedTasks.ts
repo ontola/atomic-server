@@ -65,7 +65,7 @@ function driveIssues(
     const removable = forgettable.length
       ? forgettable.map(drive => ({
           subject: drive,
-          label: knownName(drive) || drive,
+          name: knownName(drive),
         }))
       : undefined;
 

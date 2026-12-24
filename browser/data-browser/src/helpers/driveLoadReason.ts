@@ -1,6 +1,7 @@
 import {
   ErrorType,
   isAtomicError,
+  isLocalNetworkHeldError,
   isNotAvailableLocally,
   isNotFound,
   isServerUnreachable,
@@ -13,11 +14,19 @@ const isTimeout = (error: Error): boolean =>
   error.name === /* @wc-ignore */ 'TimeoutError' ||
   /timed? out|timeout|no answer in time/i.test(error.message);
 
-/** Whether the server could not be reached. Not when it was slow, or when only
- * this device was asked. */
+/** No request was made: it waits for permission to use the local network, or a
+ * hosted page cannot reach this computer. That says nothing about the server. */
+const wasNeverAsked = (error: Error): boolean =>
+  isLocalNetworkHeldError(error) ||
+  (isTransportError(error) &&
+    error.message.startsWith(/* @wc-ignore */ 'Not fetched:'));
+
+/** Whether the server could not be reached. Not when it was slow or never
+ * asked, or when only this device was asked. */
 export const isDriveServerDown = (error: Error): boolean =>
   isServerUnreachable(error) ||
   (isTransportError(error) &&
+    !wasNeverAsked(error) &&
     !isNotAvailableLocally(error) &&
     !isTimeout(error));
 
@@ -64,7 +73,7 @@ export function driveLoadReason(
     return 'The request timed out. Try again in a moment.';
   }
 
-  if (isTransportError(error))
+  if (isTransportError(error) && !wasNeverAsked(error))
     return 'Couldn’t reach the server. Check your connection.';
 
   if (isAtomicError(error) && error.type === ErrorType.Server) {
