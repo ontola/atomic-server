@@ -1349,7 +1349,7 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
   /// would run a second time (the web app's "Try again").
   void _retry() {
     final asked = _messages;
-    if (_sending || _ai == null) return;
+    if (_sending || _ai?.consent != true) return;
     final at = asked.lastIndexWhere((m) => m.role == 'user');
     if (at < 0) return;
     _answer(asked[at], asked, saveQuestion: false);
@@ -1358,7 +1358,7 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
   /// Drops the last answer and writes another to the question before it.
   void _regenerate() {
     final asked = _messages;
-    if (_sending || _ai == null || asked.isEmpty) return;
+    if (_sending || _ai?.consent != true || asked.isEmpty) return;
     final reply = asked.last;
     if (reply.role != 'assistant') return;
     final before = asked.sublist(0, asked.length - 1);
@@ -1432,6 +1432,8 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
     final ai = _ai;
     if ((text.isEmpty && _files.isEmpty) ||
         ai == null ||
+        // A prompt handed to the chat waits in the field until they agree.
+        !ai.consent ||
         _sending ||
         _transcribing) {
       return;
@@ -2437,8 +2439,8 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
             mainAxisSize: MainAxisSize.min,
             children: [
               Text(
-                'Messages you send here are processed by your account '
-                "provider's AI, and use your account's credits.",
+                ai.consentText,
+                key: const Key('ai-consent-text'),
                 style: TextStyle(
                     color: c.textSecondary,
                     fontSize: ChatTextStyles.statusSize),
