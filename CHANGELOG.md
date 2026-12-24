@@ -10,6 +10,7 @@ See [STATUS.md](server/STATUS.md) to learn more about which features will remain
 - The tasks in Get started open what they are about in one click: Register with email opens the register dialog, Invite someone the Share dialog, and Make a table, Make a form and Send a message their own dialog or page. They used to point at a button to click next. Registering now comes before inviting.
 - Making a form no longer checks off "Make a table", and your name no longer disappears from the sidebar after a reload before you have an account.
 - "New message" says so when nobody else is in the drive, with a button to invite someone. The drive label "Local" is now "On this device", the New Table dialog and the step that asks your name have clearer labels, and the AI panel says to set up a model instead of naming an API key.
+- Sharing a drive that is not on a server shows one calm line about when invited people can open it, instead of a red warning.
 - "Get the desktop app" opens atomic.place/app, with a download button for your system, instead of the list of files on GitHub.
 - The meeting call in Flutter apps (`atomic_embed`) is easier to use with a keyboard or screen reader: the small call window is a named button, its buttons are 48 dp to touch, and their names are translated.
 

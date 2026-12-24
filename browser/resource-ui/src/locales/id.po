@@ -544,7 +544,6 @@ msgstr "Memeriksa server…"
 msgid "Not responding"
 msgstr "Tidak merespons"
 
-#: ../data-browser/src/components/Share/ShareDialog.tsx
 #: src/components/datatypes/Markdown.tsx
 msgid "Read more"
 msgstr "Baca selengkapnya "
@@ -12096,14 +12095,6 @@ msgstr "Ini menyinkronkan drive Anda yang lain — bukan drive ini."
 msgid "Local storage did not open. Reload the page to try again."
 msgstr "Penyimpanan lokal tidak terbuka. Muat ulang halaman untuk mencoba lagi."
 
-#: ../data-browser/src/components/Share/ShareDialog.tsx
-msgid "This drive is not on a server. People you invite can open it only while one of your devices has it open in a browser."
-msgstr "Drive ini tidak berada di server. Orang yang Anda undang hanya dapat membukanya saat salah satu perangkat Anda membukanya di browser."
-
-#: ../data-browser/src/components/Share/ShareDialog.tsx
-msgid "A Cloud Server keeps this drive online for everyone, so nobody has to keep a browser open."
-msgstr "Cloud Server menjaga drive ini tetap online untuk semua orang, sehingga tidak ada yang harus membiarkan browser tetap terbuka."
-
 #: ../data-browser/src/components/PanelPage/PanelPage.tsx
 msgid "Search messages"
 msgstr "Cari pesan"
@@ -17799,3 +17790,11 @@ msgstr "<0/> Gunakan jenis baris yang ada"
 #: ../data-browser/src/views/getting-started/GettingStartedFlow.tsx
 msgid "Could not prepare your personal drive."
 msgstr "Tidak dapat menyiapkan drive pribadi Anda."
+
+#: ../data-browser/src/components/HostingHint.tsx
+msgid "People you invite can open this drive only while one of your devices has it open."
+msgstr "Orang yang Anda undang hanya dapat membuka drive ini selama salah satu perangkat Anda membukanya."
+
+#: ../data-browser/src/components/HostingHint.tsx
+msgid "Keep it online with a Cloud Server"
+msgstr "Jaga tetap online dengan Cloud Server"

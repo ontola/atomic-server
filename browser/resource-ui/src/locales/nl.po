@@ -544,7 +544,6 @@ msgstr "Server controleren…"
 msgid "Not responding"
 msgstr "Reageert niet"
 
-#: ../data-browser/src/components/Share/ShareDialog.tsx
 #: src/components/datatypes/Markdown.tsx
 msgid "Read more"
 msgstr "Meer lezen "
@@ -12099,14 +12098,6 @@ msgstr "Deze synchroniseren je andere schijven — niet deze schijf."
 msgid "Local storage did not open. Reload the page to try again."
 msgstr "Lokale opslag is niet geopend. Laad de pagina opnieuw om het nogmaals te proberen."
 
-#: ../data-browser/src/components/Share/ShareDialog.tsx
-msgid "This drive is not on a server. People you invite can open it only while one of your devices has it open in a browser."
-msgstr "Deze schijf staat niet op een server. Mensen die je uitnodigt kunnen deze alleen openen zolang een van je apparaten de schijf open heeft in een browser."
-
-#: ../data-browser/src/components/Share/ShareDialog.tsx
-msgid "A Cloud Server keeps this drive online for everyone, so nobody has to keep a browser open."
-msgstr "Een Cloud Server houdt deze schijf voor iedereen online, zodat niemand een browser open hoeft te houden."
-
 #: ../data-browser/src/components/PanelPage/PanelPage.tsx
 msgid "Search messages"
 msgstr "Berichten zoeken"
@@ -17812,3 +17803,11 @@ msgstr "<0/> Bestaand rijtype gebruiken"
 #: ../data-browser/src/views/getting-started/GettingStartedFlow.tsx
 msgid "Could not prepare your personal drive."
 msgstr "Kan je persoonlijke schijf niet klaarzetten."
+
+#: ../data-browser/src/components/HostingHint.tsx
+msgid "People you invite can open this drive only while one of your devices has it open."
+msgstr "Mensen die je uitnodigt, kunnen deze drive alleen openen zolang een van je apparaten hem open heeft staan."
+
+#: ../data-browser/src/components/HostingHint.tsx
+msgid "Keep it online with a Cloud Server"
+msgstr "Houd hem online met een Cloud Server"

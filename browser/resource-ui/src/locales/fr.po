@@ -544,7 +544,6 @@ msgstr "Vérification du serveur…"
 msgid "Not responding"
 msgstr "Ne répond pas"
 
-#: ../data-browser/src/components/Share/ShareDialog.tsx
 #: src/components/datatypes/Markdown.tsx
 msgid "Read more"
 msgstr "En savoir plus"
@@ -12093,14 +12092,6 @@ msgstr "Ces éléments synchronisent vos autres lecteurs, pas celui-ci."
 msgid "Local storage did not open. Reload the page to try again."
 msgstr "Le stockage local ne s’est pas ouvert. Rechargez la page pour réessayer."
 
-#: ../data-browser/src/components/Share/ShareDialog.tsx
-msgid "This drive is not on a server. People you invite can open it only while one of your devices has it open in a browser."
-msgstr "Ce lecteur n’est pas sur un serveur. Les personnes invitées peuvent l’ouvrir uniquement lorsqu’un de vos appareils le garde ouvert dans un navigateur."
-
-#: ../data-browser/src/components/Share/ShareDialog.tsx
-msgid "A Cloud Server keeps this drive online for everyone, so nobody has to keep a browser open."
-msgstr "Un serveur cloud garde ce lecteur en ligne pour tout le monde, sans que personne ait à garder un navigateur ouvert."
-
 #: ../data-browser/src/components/PanelPage/PanelPage.tsx
 msgid "Search messages"
 msgstr "Rechercher des messages"
@@ -17806,3 +17797,11 @@ msgstr "<0/> Utiliser un type de ligne existant"
 #: ../data-browser/src/views/getting-started/GettingStartedFlow.tsx
 msgid "Could not prepare your personal drive."
 msgstr "Impossible de préparer votre lecteur personnel."
+
+#: ../data-browser/src/components/HostingHint.tsx
+msgid "People you invite can open this drive only while one of your devices has it open."
+msgstr "Les personnes que vous invitez ne peuvent ouvrir ce lecteur que lorsqu’il est ouvert sur l’un de vos appareils."
+
+#: ../data-browser/src/components/HostingHint.tsx
+msgid "Keep it online with a Cloud Server"
+msgstr "Gardez-le en ligne avec un Cloud Server"

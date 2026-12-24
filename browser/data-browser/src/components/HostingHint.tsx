@@ -15,19 +15,23 @@ export type HostingHintReason =
   | 'peer-limit'
   | 'own-server'
   | 'new-device'
-  | 'no-local-storage';
+  | 'no-local-storage'
+  | 'invited-people';
 
 /**
  * The one place the app mentions hosting by the account service: a muted line
- * and a plain link. A local peer limit remains visible without an offer. The price
- * is the service's, and only asked for once the hint is on screen.
+ * and a plain link. The peer limit and what invited people can expect stay
+ * visible without an offer. The price is the service's, and only asked for once
+ * the hint is on screen.
  */
 export function HostingHint({
   reason,
   drive,
+  driveName,
 }: {
   reason: HostingHintReason;
   drive?: string;
+  driveName?: string;
 }): JSX.Element | null {
   const service = getAccountServiceUrl();
   const [price, setPrice] = useState<string>();
@@ -69,14 +73,21 @@ export function HostingHint({
       'A Cloud Server keeps your drives online, so any browser can open them.',
       'Get a Cloud Server',
     ],
+    'invited-people': [
+      'People you invite can open this drive only while one of your devices has it open.',
+      'Keep it online with a Cloud Server',
+    ],
   };
   const [text, link] = copy[reason];
 
   if (!service || hosted) {
-    return reason === 'peer-limit' ? <small role='status'>{text}</small> : null;
+    if (reason === 'peer-limit') return <small role='status'>{text}</small>;
+    if (reason === 'invited-people') return <Hint role='note'>{text}</Hint>;
+
+    return null;
   }
 
-  const url = cloudServerSalesUrl(service, drive);
+  const url = cloudServerSalesUrl(service, drive, driveName);
 
   return (
     <Hint role='note' data-testid={`hosting-hint-${reason}`}>

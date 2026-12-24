@@ -37,7 +37,7 @@ import {
 } from './profileReviewed';
 import { useIsPrivateDrive } from '@hooks/useIsPrivateDrive';
 import { useInheritedRights } from '../../routes/Share/useInheritedRights';
-import { openCloudServerSales } from '../../helpers/openCloudServerSales';
+import { HostingHint } from '../HostingHint';
 import { getAccountServiceUrl } from '../../helpers/managed/cloudSync';
 import { useHasManagedAccount } from '../../hooks/useHasManagedAccount';
 import {
@@ -334,10 +334,10 @@ function ShareOverview({
         <Stack>
           {isPrivateDrive && <PrivateDriveWarning />}
           {isUnhostedDrive && (
-            <UnhostedDriveNotice
-              subject={resource.subject}
-              offerHosting={!!getAccountServiceUrl()}
-              onDone={onDone}
+            <HostingHint
+              reason='invited-people'
+              drive={resource.subject}
+              driveName={title}
             />
           )}
           {canWrite && (
@@ -642,58 +642,6 @@ function PrivateDriveWarning(): JSX.Element {
   );
 }
 
-function UnhostedDriveNotice({
-  subject,
-  offerHosting,
-  onDone,
-}: {
-  subject: string;
-  offerHosting: boolean;
-  onDone: () => void;
-}): JSX.Element {
-  return (
-    <PrivateDriveWarningBox role='note' data-test='unhosted-drive-notice'>
-      <FaTriangleExclamation />
-      <UnhostedBody>
-        <span>
-          This drive is not on a server. People you invite can open it only
-          while one of your devices has it open in a browser.
-        </span>
-        {offerHosting && <UpgradePitch subject={subject} onDone={onDone} />}
-      </UnhostedBody>
-    </PrivateDriveWarningBox>
-  );
-}
-
-function UpgradePitch({
-  subject,
-  onDone,
-}: {
-  subject: string;
-  onDone: () => void;
-}): JSX.Element {
-  const [name] = useString(useResource(subject), core.properties.name);
-
-  return (
-    <>
-      <span>
-        <strong>
-          A Cloud Server keeps this drive online for everyone, so nobody has to
-          keep a browser open.
-        </strong>
-      </span>
-      <UpgradeButton
-        onClick={() => {
-          onDone();
-          void openCloudServerSales(subject, name);
-        }}
-      >
-        Read more
-      </UpgradeButton>
-    </>
-  );
-}
-
 /** Long names are cut off, not wrapped, so the close button keeps its place. */
 const ShareTitle = styled.h1`
   margin: 0;
@@ -826,20 +774,6 @@ const LinkText = styled.span<{ $muted: boolean }>`
   white-space: nowrap;
   color: ${p => (p.$muted ? p.theme.colors.textLight : p.theme.colors.text)};
   user-select: all;
-`;
-
-const UnhostedBody = styled.span`
-  display: flex;
-  flex-direction: column;
-  align-items: flex-start;
-  gap: 0.6rem;
-  min-width: 0;
-`;
-
-const UpgradeButton = styled(Button)`
-  max-width: 100%;
-  white-space: normal;
-  text-align: start;
 `;
 
 /**
