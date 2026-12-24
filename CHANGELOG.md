@@ -7,6 +7,8 @@ See [STATUS.md](server/STATUS.md) to learn more about which features will remain
 
 ## UNRELEASED
 
+- Reading recently written or frequently queried resources reuses verified Loro snapshots. Each database caches up to 8 MiB of snapshot data.
+
 - Flutter apps can search on the connected server through `atomic_sync` (`store.serverSearch`), for resources the device does not hold. The hits can be opened on the device afterwards.
 
 - The browser also asks before you leave while a pasted text or new row is still being saved, and while an edit is being signed. Those edits could be lost without a question. (#2013)
