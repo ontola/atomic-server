@@ -2032,3 +2032,166 @@ async fn a_mention_in_an_item_whose_task_comes_later_skips_only_the_assignee() {
     );
     assert_eq!(d[1].body, "Bert: @Anna and @Carol");
 }
+
+/// Bert makes a drive with an Inbox that mails and pushes to him and follows
+/// the council, then gives the drive to `to`: `(drive, inbox)`.
+async fn given_away(w: &World, to: &Agent) -> (String, String) {
+    let drive = create_as(
+        &w.store,
+        &w.bert,
+        urls::DRIVE,
+        None,
+        "For you",
+        vec![
+            (urls::WRITE, agents(&[&w.bert])),
+            (urls::READ, agents(&[&w.bert])),
+        ],
+    )
+    .await;
+    let inbox = create_as(
+        &w.store,
+        &w.bert,
+        INBOX_CLASS,
+        Some(&drive),
+        "Inbox",
+        vec![(NOTIFY_EMAIL, Value::String("bert@example.test".into()))],
+    )
+    .await;
+    push_as(w, &w.bert, &inbox, "https://push.example.test/up/bert").await;
+    let follow = vec![
+        (urls::ABOUT, Value::AtomicUrl(w.council.as_str().into())),
+        (FOLLOW_LEVEL, Value::String("everything".into())),
+    ];
+    create_as(&w.store, &w.bert, FOLLOW, Some(&inbox), "Follow", follow).await;
+    edit_as(&w.store, &w.bert, &drive, urls::READ, agents(&[to])).await;
+    edit_as(&w.store, &w.bert, &drive, urls::WRITE, agents(&[to])).await;
+    (drive, inbox)
+}
+
+async fn push_as(w: &World, by: &Agent, inbox: &str, endpoint: &str) {
+    let props = vec![(PUSH_ENDPOINT, Value::String(endpoint.into()))];
+    create_as(&w.store, by, PUSH_REGISTRATION, Some(inbox), "Phone", props).await;
+}
+
+#[tokio::test]
+async fn an_inbox_from_someone_else_has_no_addresses_until_its_owner_sets_them() {
+    let w = World::new().await;
+    let carl = person(&w.store, "Carl").await;
+    let team = team(&w, &[&w.anna, &carl]).await;
+    let (_, inbox) = given_away(&w, &carl).await;
+    let n = w.notifier();
+    n.tick(crate::utils::now()).await.unwrap();
+    let row = create_as(&w.store, &w.anna, MEETING, Some(&team), "Secret", vec![]).await;
+    edit_as(&w.store, &w.anna, &row, ASSIGNEES, agents(&[&carl])).await;
+    let told: Vec<_> = n.tick(later()).await.unwrap();
+    assert!(told.iter().any(|d| d.kind == "assigned"), "{told:?}");
+    for d in &told {
+        assert_eq!(d.email, None, "{d:?}");
+        assert!(d.push_endpoints.is_empty(), "{d:?}");
+    }
+
+    // Carl's own choice counts, also in an Inbox somebody made for him.
+    let mail = Value::String("carl@example.test".into());
+    edit_as(&w.store, &carl, &inbox, NOTIFY_EMAIL, mail).await;
+    push_as(&w, &carl, &inbox, "https://push.example.test/up/carl").await;
+    let owner = n.owners().await.remove(&pure(&inbox)).unwrap();
+    assert_eq!(owner.prefs.email.as_deref(), Some("carl@example.test"));
+    assert_eq!(
+        owner.prefs.push_endpoints,
+        vec!["https://push.example.test/up/carl".to_string()]
+    );
+}
+
+#[tokio::test]
+async fn an_own_inbox_goes_before_one_that_was_given() {
+    let w = World::new().await;
+    let dirk = Agent::new(Some("Dirk")).unwrap();
+    w.store
+        .add_resource(&dirk.to_resource().unwrap())
+        .await
+        .unwrap();
+    // Several, since a map has no order.
+    for _ in 0..4 {
+        given_away(&w, &w.anna).await;
+        given_away(&w, &dirk).await;
+    }
+    let team = team(&w, &[&w.anna, &w.bert, &dirk]).await;
+    let n = w.notifier();
+    n.tick(crate::utils::now()).await.unwrap();
+    let row = create_as(&w.store, &w.bert, MEETING, Some(&team), "Plan", vec![]).await;
+    edit_as(&w.store, &w.bert, &row, ASSIGNEES, agents(&[&w.anna])).await;
+    let told = n.tick(later()).await.unwrap();
+    let [told] = told.as_slice() else {
+        panic!("{told:?}");
+    };
+    assert_eq!(told.email.as_deref(), Some("anna@example.test"));
+    assert_eq!(w.inbox_items().await.len(), 1);
+
+    // Dirk has a private drive without an Inbox: he gets one there.
+    let own = vec![
+        (urls::WRITE, agents(&[&dirk])),
+        (urls::READ, agents(&[&dirk])),
+    ];
+    let private = create_as(&w.store, &dirk, urls::DRIVE, None, "Dirk", own).await;
+    edit_as(
+        &w.store,
+        &dirk,
+        dirk.subject.as_str(),
+        urls::PRIVATE_DRIVE,
+        Value::AtomicUrl(private.as_str().into()),
+    )
+    .await;
+    let row = create_as(&w.store, &w.bert, MEETING, Some(&team), "Next", vec![]).await;
+    edit_as(&w.store, &w.bert, &row, ASSIGNEES, agents(&[&dirk])).await;
+    let told = n.tick(later() + 60_000).await.unwrap();
+    assert_eq!(told.len(), 1, "{told:?}");
+    let drive = w.store.get_resource(&Subject::from(private)).await.unwrap();
+    let inbox = subjects(&drive, INBOX);
+    let owners = n.owners().await;
+    assert!(owners[&pure(&inbox[0])].own);
+    let written = w
+        .store
+        .get_resource(&Subject::from(told[0].notification.clone()))
+        .await
+        .unwrap();
+    assert_eq!(
+        text(&written, urls::PARENT).map(|p| pure(&p)),
+        Some(pure(&inbox[0]))
+    );
+}
+
+#[tokio::test]
+async fn addresses_in_an_inbox_the_server_made_keep_working() {
+    let w = World::new().await;
+    let own = vec![
+        (urls::WRITE, agents(&[&w.anna])),
+        (urls::READ, agents(&[&w.anna])),
+    ];
+    let drive = create_as(&w.store, &w.anna, urls::DRIVE, None, "Second", own).await;
+    let inbox = ensure_inbox(&w.store, &drive).await.unwrap();
+    let mail = |a: &str| Value::String(a.into());
+    let server = w.store.get_default_agent().unwrap();
+    edit_as(&w.store, &server, &inbox, NOTIFY_EMAIL, mail("a@x.test")).await;
+    let n = w.notifier();
+    let email = |owners: HashMap<String, Owner>| owners[&pure(&inbox)].prefs.email.clone();
+    assert_eq!(email(n.owners().await).as_deref(), Some("a@x.test"));
+    edit_as(&w.store, &w.anna, &inbox, NOTIFY_EMAIL, mail("b@x.test")).await;
+    assert_eq!(email(n.owners().await).as_deref(), Some("b@x.test"));
+
+    // A device somebody else registered is not Anna's.
+    push_as(&w, &w.bert, &inbox, "https://push.example.test/up/bert").await;
+    let owners = n.owners().await;
+    assert!(owners[&pure(&inbox)].prefs.push_endpoints.is_empty());
+
+    // As a synced copy has it: no commits kept, the creation says who.
+    let anna = &w.inbox;
+    let prefix = Subject::from(anna.clone()).pure_id();
+    for row in w.store.kv.scan_prefix(Tree::Envelopes, prefix.as_bytes()) {
+        w.store.kv.remove(Tree::Envelopes, &row.unwrap().0).unwrap();
+    }
+    let owners = n.owners().await;
+    assert_eq!(
+        owners[&pure(anna)].prefs.email.as_deref(),
+        Some("anna@example.test")
+    );
+}

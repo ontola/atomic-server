@@ -7,6 +7,8 @@ See [STATUS.md](server/STATUS.md) to learn more about which features will remain
 
 ## UNRELEASED
 
+- Notifications: mail and push use the address you set yourself. If someone else filled in the address in an Inbox they made for you, set it once more; notifications in the app keep arriving.
+
 - atomicdata.dev no longer imports the syncables terms (`https://atomicdata.dev/syncables/v1/...`) from a copy built into the server at startup. A GitHub Action in ontola/atomic-plugins publishes them instead, add-only, so the server binary no longer carries them.
 
 - Repeating tasks can count from the last time they were done, also in the phone app's My tasks. See the [browser changelog](browser/CHANGELOG.md).
