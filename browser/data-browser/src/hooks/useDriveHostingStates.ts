@@ -17,8 +17,8 @@ import { knownServerName } from '../helpers/managedServer';
 
 type Services = {
   agent: string | undefined;
-  servers: ManagedEnrollmentSummary[];
-  vaults: VaultEnrollment[];
+  servers?: ManagedEnrollmentSummary[];
+  vaults?: VaultEnrollment[];
 };
 
 /** Fetch once per menu opening, never once per drive. Unknown is not Off. */
@@ -26,18 +26,7 @@ export function useDriveHostingStates() {
   const store = useStore();
   const [origin] = useServerURL();
   const agent = store.getAgent()?.subject;
-  // A desktop Vault home is served by this device's embedded HTTP node.
-  // The unhosted registry only tracks drives in browser storage.
-  const personal = store.getAgent()?.privateDrive;
   const active = store.getDrive();
-  const embeddedHome =
-    personal &&
-    isRunningInTauri() &&
-    origin === getLocalServerOrigin() &&
-    active &&
-    canonicalizeScheme(active) === canonicalizeScheme(personal)
-      ? canonicalizeScheme(personal)
-      : undefined;
   const [services, setServices] = useState<Services | null>(null);
   const [unavailable, setUnavailable] = useState(false);
   const generation = useRef(0);
@@ -59,8 +48,8 @@ export function useDriveHostingStates() {
       const [servers, vaults] = await Promise.all([
         // Opening the menu is an explicit refresh. A short metadata cache
         // can still hold the empty placement from before the first upload.
-        managedFetch('/sync-enrollments', { cache: 'no-store' }).then(
-          async response => {
+        managedFetch('/sync-enrollments', { cache: 'no-store' })
+          .then(async response => {
             if (!response.ok) throw new Error('Hosting status unavailable');
             const body = await response.json();
             const list = Array.isArray(body) ? body : body.enrollments;
@@ -71,9 +60,9 @@ export function useDriveHostingStates() {
               rememberDesktopHosting(store, agent, list);
 
             return list;
-          },
-        ),
-        listVaultDrives(),
+          })
+          .catch(() => undefined),
+        listVaultDrives().catch(() => undefined),
       ]);
 
       if (request !== generation.current) return;
@@ -105,18 +94,35 @@ export function useDriveHostingStates() {
     /** One drive's hosting: a dot colour, a short label and its tooltip. */
     state: (subject: string) => {
       const canonical = canonicalizeScheme(subject);
+      const server = store.getKnownDriveServer(subject);
+      const embedded =
+        isRunningInTauri() &&
+        (server ??
+          (active && canonicalizeScheme(active) === canonical
+            ? origin
+            : undefined)) === getLocalServerOrigin();
       const { kind, labels, hints } = driveHostingState(
-        store.isUnhostedDrive(subject) || embeddedHome === canonical,
-        current?.servers.find(
+        store.isUnhostedDrive(subject) || embedded,
+        current?.servers?.find(
           e => canonicalizeScheme(e.drive_subject) === canonical,
         ),
         findVaultEnrollment(current?.vaults ?? [], subject),
         driveServerLabel(
           subject,
-          store.getServerUrl(),
-          knownServerName(store.getServerUrl()),
+          server,
+          server ? knownServerName(server) : undefined,
         ),
       );
+
+      if (current && !current.servers) {
+        labels.push('Cloud server unknown');
+        hints.push('Could not check cloud hosting for this drive.');
+      }
+
+      if (current && !current.vaults) {
+        labels.push('Vault unknown');
+        hints.push('Could not check the encrypted backup for this drive.');
+      }
 
       if (offered && !current) {
         labels.push(unavailable ? 'Cloud unknown' : 'Checking cloud…');
@@ -131,7 +137,7 @@ export function useDriveHostingStates() {
         kind,
         label: labels.join(' · '),
         hint: hints.join(' '),
-        known: !offered || !!current,
+        known: !offered || (!!current?.servers && !!current.vaults),
       };
     },
   };

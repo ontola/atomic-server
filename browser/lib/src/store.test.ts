@@ -488,10 +488,16 @@ describe('Store', () => {
       deferGenesis: true,
     });
     const formSubject = parent.subject;
+    const upload = vi.fn(async () => new Response(null, { status: 204 }));
+    store.injectFetch(upload);
+    let blob: Uint8Array | undefined;
     (store as unknown as { clientDb: unknown }).clientDb = {
       isReady: true,
       blake3Hash: async () => new Uint8Array(32),
-      putBlob: async () => undefined,
+      putBlob: async (_hash: Uint8Array, data: Uint8Array) => {
+        blob = data;
+      },
+      getBlob: async () => blob,
       flush: async () => undefined,
       putLoroSnapshot: async () => undefined,
     };
@@ -517,6 +523,13 @@ describe('Store', () => {
     snapshot.setStore(store);
     snapshot.importLoroUpdate(genesis.loroUpdate!);
     expect(snapshot.get('https://example.com/required-file')).toBe(subject);
+    expect(upload).toHaveBeenCalledWith(
+      'https://example.com/blob/' + '0'.repeat(64),
+      expect.objectContaining({
+        method: 'PUT',
+        body: new TextEncoder().encode('hello'),
+      }),
+    );
     expect(
       posted.some(commit => commit.subject === subject && commit.isGenesis),
     ).toBe(true);

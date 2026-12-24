@@ -134,6 +134,25 @@ const settle = () => new Promise(resolve => setTimeout(resolve, 20));
 afterEach(() => vi.restoreAllMocks());
 
 describe('a query on a first visit', () => {
+  it('waits for the database when the server in use lacks the drive', async () => {
+    const { store, requests, open } = await setup({ isNew: false });
+    store.setDriveServer(DRIVE, 'https://other.example');
+    // The class itself is public, so only the drive can keep this local.
+    const list = new CollectionBuilder(store)
+      .setDrive(DRIVE)
+      .setProperty(core.properties.isA)
+      .setValue(core.classes.class)
+      .buildAndFetch();
+    await settle();
+    store.setClientDbIsNew(true);
+    await settle();
+    expect(requests).toEqual([]);
+
+    open();
+    expect((await list).totalMembers).toBe(1);
+    expect(requests).toEqual([]);
+  });
+
   it.each([DRIVE, FOLDER])(
     'asks the server while the database is still opening (%s)',
     async parent => {

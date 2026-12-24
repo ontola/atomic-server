@@ -11,6 +11,7 @@ import { SkipNav } from './SkipNav';
 import { ShareDialogHost } from './Share/ShareDialogHost';
 import { AssignDialogHost } from './Assign/AssignDialogHost';
 import { SaveWorkDialogHost } from './SaveWork/SaveWorkDialog';
+import { TaskGuideHost } from './MyTasks/TaskGuideHost';
 import { CalculatedPageHeight } from '@tomic/ui/globalCssVars';
 import { AISidebarContextProvider } from './AI/AISidebarContext';
 import { AISidebarContainer } from './AI/AISidebarContainer';
@@ -160,6 +161,7 @@ export function NavWrapper({ children }: NavWrapperProps): JSX.Element {
             <ShareDialogHost />
             <AssignDialogHost />
             <SaveWorkDialogHost />
+            <TaskGuideHost />
           </AppSetupProvider>
         </AppVerifierProvider>
       </AISidebarContextProvider>

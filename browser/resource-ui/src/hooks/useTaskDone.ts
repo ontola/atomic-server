@@ -54,13 +54,20 @@ export function useTaskProgress(resource: Resource) {
   const [agent] = useCurrentAgent();
   const today = useToday();
   const { state, completed } = useRoutineState(resource);
+  const [repeatOn] = useValue(resource, taskSchema.properties.repeatOn);
   const plan = state?.plan;
   const progress =
     state &&
     plan &&
-    routineProgress(state.entries, plan, today, agent?.subject);
+    routineProgress(state.entries, plan, today, agent?.subject, repeatOn);
 
-  return { state, progress, done: progress?.done ?? completed };
+  return {
+    state,
+    progress,
+    done: progress?.done ?? completed,
+    /** Closed until `progress.due`, when it opens again. */
+    again: !!plan?.from && !!(progress?.done || progress?.skipped),
+  };
 }
 
 export function useTaskDone(resource: Resource) {

@@ -204,22 +204,22 @@ struct FollowRow {
 }
 
 /// A chat log entry that was assigned, as an `assigned` notification names it.
-struct Comment {
+pub(crate) struct Comment {
     /// What the comment is on (or the chat it is in): what the notification opens.
-    about: String,
+    pub(crate) about: String,
     /// `<page>#<entry key>`.
-    entry: String,
+    pub(crate) entry: String,
     /// The message, without mention markup.
-    text: String,
+    pub(crate) text: String,
 }
 
 /// A checklist item of a document that was assigned (`/assign` in the
 /// document), as an `assigned` notification names it.
-struct DocItem {
+pub(crate) struct DocItem {
     /// The document: what the notification opens, and must be readable.
-    document: Resource,
+    pub(crate) document: Resource,
     /// The item's first line, when the document already points at the task.
-    text: String,
+    pub(crate) text: String,
 }
 
 /// One event waiting to be delivered, merged with the ones after it.
@@ -417,6 +417,64 @@ fn body_of(r: &Resource) -> serde_json::Value {
 /// A task subject in one spelling, to compare (`atomic:` or `did:ad:`).
 fn task_key(task: &str) -> String {
     canonicalize_scheme(&pure(task))
+}
+
+/// The comment a task resource stands for: one `about` a chat log entry
+/// (`<page>#<entry key>`, see `chat_log`), made when someone assigns a
+/// comment, since an entry cannot hold assignees itself.
+pub(crate) async fn comment_of(store: &Db, task: &Resource) -> Option<Comment> {
+    let entry = text(task, urls::ABOUT)?;
+    let (page, key) = entry.split_once('#')?;
+    let page = store
+        .get_resource(&Subject::from(page.to_string()))
+        .await
+        .ok()?;
+    if !classes_of(&page).iter().any(|c| c == urls::CHAT_LOG) {
+        return None;
+    }
+    let message = page
+        .build_state_doc()
+        .ok()?
+        .get_entry(key)
+        .as_ref()
+        .and_then(crate::chat_log::entry_text)
+        .map(plain_text)
+        .unwrap_or_default();
+    let about = text(&page, urls::ABOUT)
+        .or_else(|| text(&page, urls::PARENT))
+        .map(|s| pure(&s))?;
+    Some(Comment {
+        about,
+        entry: format!("{}#{key}", pure(&page.get_subject().to_string())),
+        text: message,
+    })
+}
+
+/// The document item a task resource stands for: one `about` a
+/// document (made when someone assigns a checklist item there), which the
+/// item points back at with its `task` attribute. The item's text is
+/// empty when the document does not point at the task (yet).
+pub(crate) async fn doc_item_of(store: &Db, task: &Resource, subject: &str) -> Option<DocItem> {
+    // Classless, like a comment's task: an assigned Message about a
+    // document is not one of its items.
+    if !classes_of(task).is_empty() {
+        return None;
+    }
+    let about = text(task, urls::ABOUT)?;
+    if about.contains('#') {
+        return None;
+    }
+    let document = store
+        .get_resource(&Subject::from(about.clone()))
+        .await
+        .ok()?;
+    if !classes_of(&document).iter().any(|c| c == urls::DOCUMENT_V2) {
+        return None;
+    }
+    let want = task_key(subject);
+    let text = crate::document_text::task_item_text(&body_of(&document), &|t| task_key(t) == want)
+        .unwrap_or_default();
+    Some(DocItem { document, text })
 }
 
 /// How long a mention in an item whose task is not stored yet waits for the
@@ -924,10 +982,10 @@ impl Notifier {
         };
         // A comment's task: the notification is about the comment. A
         // document item's task: about the document, naming the item.
-        let comment = self.comment_of(&resource).await;
+        let comment = comment_of(&self.store, &resource).await;
         let doc_item = match comment {
             Some(_) => None,
-            None => self.doc_item_of(&resource, &subject).await,
+            None => doc_item_of(&self.store, &resource, &subject).await,
         };
         let about = comment
             .as_ref()
@@ -996,67 +1054,6 @@ impl Notifier {
             })?;
         }
         Ok(())
-    }
-
-    /// The comment a task resource stands for: one `about` a chat log entry
-    /// (`<page>#<entry key>`, see `chat_log`), made when someone assigns a
-    /// comment, since an entry cannot hold assignees itself.
-    async fn comment_of(&self, task: &Resource) -> Option<Comment> {
-        let entry = text(task, urls::ABOUT)?;
-        let (page, key) = entry.split_once('#')?;
-        let page = self
-            .store
-            .get_resource(&Subject::from(page.to_string()))
-            .await
-            .ok()?;
-        if !classes_of(&page).iter().any(|c| c == urls::CHAT_LOG) {
-            return None;
-        }
-        let message = page
-            .build_state_doc()
-            .ok()?
-            .get_entry(key)
-            .as_ref()
-            .and_then(crate::chat_log::entry_text)
-            .map(plain_text)
-            .unwrap_or_default();
-        let about = text(&page, urls::ABOUT)
-            .or_else(|| text(&page, urls::PARENT))
-            .map(|s| pure(&s))?;
-        Some(Comment {
-            about,
-            entry: format!("{}#{key}", pure(&page.get_subject().to_string())),
-            text: message,
-        })
-    }
-
-    /// The document item a task resource stands for: one `about` a
-    /// document (made when someone assigns a checklist item there), which the
-    /// item points back at with its `task` attribute. The item's text is
-    /// empty when the document does not point at the task (yet).
-    async fn doc_item_of(&self, task: &Resource, subject: &str) -> Option<DocItem> {
-        // Classless, like a comment's task: an assigned Message about a
-        // document is not one of its items.
-        if !classes_of(task).is_empty() {
-            return None;
-        }
-        let about = text(task, urls::ABOUT)?;
-        if about.contains('#') {
-            return None;
-        }
-        let document = self
-            .store
-            .get_resource(&Subject::from(about.clone()))
-            .await
-            .ok()?;
-        if !classes_of(&document).iter().any(|c| c == urls::DOCUMENT_V2) {
-            return None;
-        }
-        let want = task_key(subject);
-        let text =
-            crate::document_text::task_item_text(&body_of(&document), &|t| task_key(t) == want)
-                .unwrap_or_default();
-        Some(DocItem { document, text })
     }
 
     /// Drops the queued `mention` of `agent` about `about` that waits for

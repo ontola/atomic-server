@@ -18,13 +18,17 @@ import {
 import { styled } from 'styled-components';
 import type { DropdownTriggerProps } from '@tomic/ui/components/Dropdown/DropdownTrigger';
 import { calendarDateToLocalDate } from '@tomic/ui/helpers/dates/calendarDate';
+import { DueLabel } from '../DueDateChip';
 import { DropdownMenu, type DropdownItem } from '../Dropdown';
 import { formatDueDate } from '../../helpers/tasks/myTasks';
 
 type Props = {
   repeat?: Frequency;
   repeatOn?: string;
-  onRepeat?: (next?: Frequency, date?: string) => void;
+  /** Set when it repeats an interval after the last time: when it is due, or
+   * opens `again` while it is closed. */
+  last?: { due: string; again: boolean };
+  onRepeat?: (next?: Frequency, date?: string, from?: 'last') => void;
   title: string;
   today: string;
   value?: string;
@@ -115,11 +119,14 @@ export function TaskSchedule({
   value,
   onChange,
   repeat,
-  repeatOn,
+  repeatOn: chosenDay,
+  last,
   onRepeat,
 }: Props) {
   const { locale } = useLocale();
-  const deadline = repeat ? routineDue(repeat, today, repeatOn) : value;
+  const repeatOn = last ? undefined : chosenDay;
+  const deadline =
+    last?.due ?? (repeat ? routineDue(repeat, today, repeatOn) : value);
   const weekday =
     repeat === 'weekly' && repeatOn && deadline
       ? calendarDateToLocalDate(deadline)?.toLocaleDateString(locale, {
@@ -139,7 +146,7 @@ export function TaskSchedule({
   const [choosingRepeat, setChoosingRepeat] = useState(false);
   const [picking, setPicking] = useState<boolean | Frequency>(false);
   const triggerLabel = repeat
-    ? `Change repeat schedule for ${title} · ${frequencyLabel(repeat)}`
+    ? `Change repeat schedule for ${title} · ${frequencyLabel(repeat, last && 'last')}`
     : `Set due date for ${title}`;
   const DeadlineIcon = repeat ? LuRepeat2 : LuCalendarDays;
   const Trigger = useMemo(
@@ -148,14 +155,15 @@ export function TaskSchedule({
         triggerLabel,
         deadline ? (
           <>
-            <DeadlineIcon aria-hidden /> Due {dueLabel}
+            <DeadlineIcon aria-hidden />
+            <DueLabel date={dueLabel!} again={last?.again} />
           </>
         ) : (
           <LuCalendarPlus aria-hidden />
         ),
         !!deadline && deadline < today,
       ),
-    [triggerLabel, deadline, DeadlineIcon, today, dueLabel],
+    [triggerLabel, deadline, DeadlineIcon, today, dueLabel, last?.again],
   );
 
   if (picking) {
@@ -226,6 +234,12 @@ export function TaskSchedule({
         onClick: () => setChoosingDay(undefined),
       },
       {
+        id: 'repeat-last',
+        label: frequencyLabel(rule, 'last'),
+        suffix: current && last && <DayOption>✓</DayOption>,
+        onClick: () => onRepeat(rule, undefined, 'last'),
+      },
+      {
         id: 'day-heading',
         header: true,
         disabled: true,
@@ -237,7 +251,9 @@ export function TaskSchedule({
         label: 'Any day',
         suffix: (
           <DayOption>
-            {current && !repeatOn ? '✓' : formatDueDate(periodEnd(rule, today))}
+            {current && !last && !repeatOn
+              ? '✓'
+              : formatDueDate(periodEnd(rule, today))}
           </DayOption>
         ),
         onClick: () => onRepeat(rule),

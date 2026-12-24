@@ -1,5 +1,9 @@
 ## Unreleased
 
+* `VaultBackup` backs the signed-in person's own drives, with their files, up to
+  their account's Cloud Vault and restores them: after every change, for the
+  work of their other devices, and when the app is put away. Off until the app
+  starts it. See the README.
 * Renamed from `atomic_store_flutter` to `atomic_sync_flutter` and published on
   pub.dev (`flutter pub add atomic_sync_flutter atomic_sync`). Change
   `package:atomic_store_flutter/atomic_store_flutter.dart` to
@@ -8,6 +12,7 @@
 * The published package reaches `atomic_lib` on crates.io, so an app needs no
   checkout of the repository. With a release's precompiled binaries it needs no
   Rust either.
+* Several accounts on one device: `Identity.accounts`, `switchTo`, `secretOf` and `forget`, and `signOut(keepOnDevice: true)`. **Changed:** after `signOut` `store.drive` is null and `drives.watchCurrent` says so; show a signed-out state then. An `Identity` of your own has to implement the new members.
 * `AtomicStore.searchServer`: search on the connected server; the hits can be
   read on this device afterwards.
 

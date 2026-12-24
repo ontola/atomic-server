@@ -100,14 +100,30 @@ class WebIdentity implements Identity {
     return SignIn(agentSubject: found, drive: home, needsSync: false);
   }
 
+  static Never _keepsNone() => throw const StoreException(
+      StoreErrorKind.invalid, 'A browser keeps no other accounts.');
+
   @override
-  Future<void> signOut() async {
+  Future<void> signOut({bool keepOnDevice = false}) async {
+    if (keepOnDevice) _keepsNone();
     await _bridge.call('signOut');
     _subject = _secret = _home = null;
     _node.store
       ..clearCache()
       ..drive = null;
   }
+
+  @override
+  Future<List<DeviceAccount>> accounts() async => const [];
+
+  @override
+  Future<SignIn> switchTo(String subject) async => _keepsNone();
+
+  @override
+  Future<String> secretOf(String subject) async => _keepsNone();
+
+  @override
+  Future<void> forget(String subject) async {}
 
   Future<Resource> _agent() async {
     final subject = _subject;

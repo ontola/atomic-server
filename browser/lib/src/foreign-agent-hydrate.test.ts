@@ -24,7 +24,7 @@ describe('foreign Agent resource hydration', () => {
     store.addResource(resource);
 
     resource.getLoroDoc(); // e.g. a render reading the doc
-    // `_revalidatedAgents` refetch: a second server response lands.
+    // `_revalidated` refetch: a second server response lands.
     resource.applyHydratedValues([[core.properties.name, 'Polle Pas 1']]);
 
     await new Promise(r => setTimeout(r, 50));

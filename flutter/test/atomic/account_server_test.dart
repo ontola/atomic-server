@@ -87,4 +87,40 @@ void main() {
     expect(origin, isNull);
     expect(reopened, guessed);
   });
+
+  test('a server the person picks while the account is asked stays', () async {
+    var chosen = false;
+    final origin = await AtomicClient.adoptAccountServer(
+      drive,
+      serverChosen: () async => chosen,
+      activeServer: () async => chosen ? 'https://my.server' : guessed,
+      hostedServer: (_) async {
+        chosen = true;
+        return hosted;
+      },
+      connect: (_) async => fail('must not connect'),
+      remember: (_) async => fail('must not remember'),
+    );
+    expect(origin, isNull);
+  });
+
+  test('a server the person picks during the connect stays', () async {
+    for (final replaced in [true, false]) {
+      var chosen = false, reopened = false;
+      final origin = await AtomicClient.adoptAccountServer(
+        drive,
+        serverChosen: () async => chosen,
+        activeServer: () async => chosen ? 'https://my.server' : guessed,
+        hostedServer: (_) async => hosted,
+        connect: (_) async {
+          chosen = true;
+          if (replaced) throw StateError('Session replaced during open');
+        },
+        reconnect: (_) async => reopened = true,
+        remember: (_) async => fail('must not remember'),
+      );
+      expect(origin, isNull);
+      expect(reopened, isFalse);
+    }
+  });
 }

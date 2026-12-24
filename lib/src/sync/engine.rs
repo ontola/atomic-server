@@ -230,8 +230,8 @@ impl WireScheme {
 /// how a hub registers the connection for commit fan-out — the engine owns
 /// the `SUB`/`UNSUB` tags (parse + `check_read`) but has no actor mailbox,
 /// so the server's WebSocket handler is the one that `do_send`s to the
-/// commit monitor. A peer stream that is not a hub ignores them; Iroh live
-/// mode does not speak `SUB`.
+/// commit monitor. Iroh live mode uses these commands to update the drives
+/// followed on a particular link.
 #[derive(Debug, Default, Clone)]
 pub struct HandleOutput {
     pub frames: Vec<Vec<u8>>,
@@ -2402,6 +2402,43 @@ fn prepare_sync_entry(
     Some((resource, snapshot))
 }
 
+/// Whether state a peer sent without a commit may be stored under `subject`,
+/// for the kinds of id that say themselves what may be stored there. It is the
+/// rule a commit is held to:
+///
+/// - a Property or Lens id is the hash of fields of the resource, which must
+///   be the fields it carries. A stored one keeps them.
+/// - a commit id names a signed commit, which is only recorded by applying it.
+/// - an Agent id holds a public key. One that names a key always resolves (as
+///   its own root, see `Db::get_resource`), so only a malformed one is new.
+///
+/// Other kinds of id are not judged here.
+pub(crate) fn check_pushed_identity(
+    subject: &str,
+    incoming: &crate::Resource,
+    existing: Option<&crate::Resource>,
+) -> crate::errors::AtomicResult<()> {
+    use crate::commit::{is_content_addressed_id, verify_content_addressed_genesis};
+
+    if is_content_addressed_id(subject) {
+        let verify =
+            |r: &crate::Resource| verify_content_addressed_genesis(subject, r.get_propvals());
+        // A row stored before this rule can disagree with its id. Refusing it
+        // now would stop its updates, which may include the correction.
+        if existing.is_some_and(|r| verify(r).is_err()) {
+            return Ok(());
+        }
+        return verify(incoming);
+    }
+    if existing.is_none() && crate::identifiers::is_commit_id(subject) {
+        return Err("a commit is recorded by applying it, not by its state".into());
+    }
+    if existing.is_none() && crate::identifiers::is_agent_id(subject) {
+        return Err("not the id of an agent".into());
+    }
+    Ok(())
+}
+
 /// Import resources from a SYNC_PUSH message into the local store.
 ///
 /// `for_agent` is the identity the sending peer proved. `trust_owned` is true
@@ -2667,6 +2704,11 @@ pub async fn import_sync_push(
                         break 'entry;
                     }
                 }
+            }
+
+            if let Err(e) = check_pushed_identity(snapshot_key, &resource, existing_resource) {
+                tracing::warn!("import_sync_push: {} skipped: {e}", entry.subject);
+                break 'entry;
             }
 
             // All scope checks have passed. Inspect the resource before moving
@@ -3419,6 +3461,205 @@ mod bootstrap_and_sub_tests {
                 .to_string(),
             "Original"
         );
+    }
+
+    /// The state of a resource stamped into `drive`, with `props`.
+    fn stamped_state(drive: &str, props: &[(&str, crate::Value)]) -> Vec<u8> {
+        let doc = AtomicLoroDoc::new();
+        doc.set_property(
+            crate::urls::DRIVE_PROP,
+            &crate::Value::AtomicUrl(drive.into()),
+        )
+        .unwrap();
+        for (property, value) in props {
+            doc.set_property(property, value).unwrap();
+        }
+        doc.export_snapshot()
+    }
+
+    async fn push_entry(
+        db: &Db,
+        drive: &str,
+        agent: &crate::agents::Agent,
+        subject: &str,
+        state: &[u8],
+    ) -> Result<usize, SyncPushRejected> {
+        let frame = protocol::encode_sync_push(drive, &[(subject, state)], true);
+        let push = protocol::decode_sync_push(&frame[1..]).unwrap();
+        import_sync_push(&push, db, &ForAgent::from(agent), false)
+            .await
+            .map(|(count, _)| count)
+    }
+
+    fn property_state(drive: &str, shortname: &str, datatype: &str) -> Vec<u8> {
+        stamped_state(
+            drive,
+            &[
+                (crate::urls::PARENT, crate::Value::AtomicUrl(drive.into())),
+                (crate::urls::SHORTNAME, crate::Value::Slug(shortname.into())),
+                (
+                    crate::urls::DATATYPE_PROP,
+                    crate::Value::AtomicUrl(datatype.into()),
+                ),
+            ],
+        )
+    }
+
+    /// The id of a property is the hash of its parent, shortname and
+    /// datatype, for state that arrives in a push as for a commit.
+    #[tokio::test]
+    async fn a_pushed_property_matches_the_hash_in_its_id() {
+        let db = Db::init_temp("push_property_identity").await.unwrap();
+        let (alice, drive) = db.setup("Alice").await.unwrap();
+        let id =
+            crate::property_identity::property_id(&drive, "size", crate::urls::INTEGER).unwrap();
+        let other_datatype = property_state(&drive, "size", crate::urls::STRING);
+        let own_fields = property_state(&drive, "size", crate::urls::INTEGER);
+
+        for spelling in [id.clone(), crate::identifiers::to_legacy_scheme(&id)] {
+            let count = push_entry(&db, &drive, &alice, &spelling, &other_datatype).await;
+            assert_eq!(count, Ok(0), "{spelling}");
+            let no_fields = stamped_state(&drive, &[]);
+            let count = push_entry(&db, &drive, &alice, &spelling, &no_fields).await;
+            assert_eq!(count, Ok(0), "{spelling}");
+        }
+        assert!(db.get_resource(&id.as_str().into()).await.is_err());
+
+        assert_eq!(
+            push_entry(&db, &drive, &alice, &id, &own_fields).await,
+            Ok(1)
+        );
+
+        // Edits keep syncing as long as those three fields stay as they are.
+        let stored = db.get_loro_snapshot_bytes(&id).unwrap();
+        let edited = |property: &str, value: crate::Value| {
+            let doc = AtomicLoroDoc::from_snapshot(&stored).unwrap();
+            doc.use_fresh_peer().unwrap();
+            doc.set_property(property, &value).unwrap();
+            doc.commit_with_message("edit");
+            doc.export_snapshot()
+        };
+        let datatype = edited(
+            crate::urls::DATATYPE_PROP,
+            crate::Value::AtomicUrl(crate::urls::STRING.into()),
+        );
+        assert_eq!(push_entry(&db, &drive, &alice, &id, &datatype).await, Ok(0));
+        let description = edited(
+            crate::urls::DESCRIPTION,
+            crate::Value::Markdown("In pixels".into()),
+        );
+        assert_eq!(
+            push_entry(&db, &drive, &alice, &id, &description).await,
+            Ok(1)
+        );
+        let kept = db.get_resource(&id.as_str().into()).await.unwrap();
+        assert_eq!(
+            kept.get(crate::urls::DATATYPE_PROP).unwrap().to_string(),
+            crate::urls::INTEGER
+        );
+        assert_eq!(
+            kept.get(crate::urls::DESCRIPTION).unwrap().to_string(),
+            "In pixels"
+        );
+    }
+
+    #[tokio::test]
+    async fn a_pushed_lens_matches_the_hash_in_its_id() {
+        let db = Db::init_temp("push_lens_identity").await.unwrap();
+        let (alice, drive) = db.setup("Alice").await.unwrap();
+        let state = |transform: serde_json::Value| {
+            stamped_state(
+                &drive,
+                &[
+                    (
+                        crate::urls::PARENT,
+                        crate::Value::AtomicUrl(drive.clone().into()),
+                    ),
+                    (
+                        crate::urls::LENS_FROM,
+                        crate::Value::AtomicUrl(crate::urls::NAME.into()),
+                    ),
+                    (
+                        crate::urls::LENS_TO,
+                        crate::Value::AtomicUrl(crate::urls::SHORTNAME.into()),
+                    ),
+                    (crate::urls::LENS_TRANSFORM, crate::Value::Json(transform)),
+                ],
+            )
+        };
+        let transform = serde_json::json!({"op": "rename"});
+        let id =
+            crate::lens::lens_id(crate::urls::NAME, crate::urls::SHORTNAME, &transform).unwrap();
+
+        let other = state(serde_json::json!({"op": "wrap"}));
+        assert_eq!(push_entry(&db, &drive, &alice, &id, &other).await, Ok(0));
+        let own = state(transform);
+        assert_eq!(push_entry(&db, &drive, &alice, &id, &own).await, Ok(1));
+    }
+
+    /// A push does not create resources under a commit id: a commit is only
+    /// recorded by applying it.
+    #[tokio::test]
+    async fn a_push_does_not_create_commit_resources() {
+        let db = Db::init_temp("push_commit_identity").await.unwrap();
+        let (alice, drive) = db.setup("Alice").await.unwrap();
+        let signature = crate::agents::encode_base64(&[7u8; 64]);
+        for id in [
+            crate::identifiers::commit_subject(&signature),
+            format!("did:ad:commit:{signature}"),
+        ] {
+            let state = stamped_state(&drive, &[]);
+            assert_eq!(push_entry(&db, &drive, &alice, &id, &state).await, Ok(0));
+            assert!(db.get_resource(&id.as_str().into()).await.is_err());
+        }
+    }
+
+    /// An Agent resource is only written by the agent its id names, whichever
+    /// drive the push or the state names.
+    #[tokio::test]
+    async fn a_pushed_agent_resource_comes_from_that_agent() {
+        let db = Db::init_temp("push_agent_identity").await.unwrap();
+        db.setup("Node").await.unwrap();
+        let alice = crate::agents::Agent::new(Some("Alice")).unwrap();
+        let bob = crate::agents::Agent::new(Some("Bob")).unwrap();
+        let drive = {
+            let source = Db::init_temp("push_agent_identity_source").await.unwrap();
+            source.set_default_agent(alice.clone());
+            let drive = source.create_drive("Alice's").await.unwrap();
+            let root = source.get_loro_snapshot_bytes(&drive).unwrap();
+            assert_eq!(push_entry(&db, &drive, &alice, &drive, &root).await, Ok(1));
+            drive
+        };
+        let name = (crate::urls::NAME, crate::Value::String("Pushed".into()));
+        let state = stamped_state(&drive, std::slice::from_ref(&name));
+
+        let bobs = bob.subject.to_string();
+        for id in [
+            bobs.clone(),
+            crate::identifiers::to_legacy_scheme(&bobs),
+            "atomic:agent:not-a-key".to_string(),
+        ] {
+            assert_eq!(
+                push_entry(&db, &drive, &alice, &id, &state).await,
+                Ok(0),
+                "{id}"
+            );
+            assert!(db
+                .get_loro_snapshot_bytes(&crate::Subject::from_raw(&id, None).pure_id())
+                .is_none());
+        }
+
+        // An agent's resource is its own root. Named as the drive of the
+        // push, it takes the agent itself to write it.
+        let own_state = {
+            let doc = AtomicLoroDoc::new();
+            doc.set_property(name.0, &name.1).unwrap();
+            doc.export_snapshot()
+        };
+        assert!(push_entry(&db, &bobs, &alice, &bobs, &own_state)
+            .await
+            .is_err());
+        assert_eq!(push_entry(&db, &bobs, &bob, &bobs, &own_state).await, Ok(1));
     }
 
     /// Drive and unstamped child (`parent` set, no `drive`), as an older

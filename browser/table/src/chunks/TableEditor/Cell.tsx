@@ -439,7 +439,7 @@ const RowActions = styled.div`
     min-width: 0;
   }
 
-  & button:focus-visible {
+  & button:not([role='checkbox']):focus-visible {
     outline-offset: -2px;
   }
 `;

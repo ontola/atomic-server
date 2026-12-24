@@ -83,6 +83,20 @@ it('shows the content once local storage opens', async () => {
   expect(await screen.findByText('Welcome content')).toBeTruthy();
 });
 
+it('opens a screen that keeps nothing here while another tab holds the database', () => {
+  env.check.mockRejectedValue(new Error('NoModificationAllowedError'));
+  render(
+    <ThemeProvider theme={buildTheme(false, '#1b50d8')}>
+      <Shell skipStorageCheck>
+        <p>Approve the app</p>
+      </Shell>
+    </ThemeProvider>,
+  );
+
+  expect(screen.getByText('Approve the app')).toBeTruthy();
+  expect(env.check).not.toHaveBeenCalled();
+});
+
 it('says plainly that a browser without OPFS cannot keep a drive', () => {
   env.opfs = false;
   renderShell(vi.fn());

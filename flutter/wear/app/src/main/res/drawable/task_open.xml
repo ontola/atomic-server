@@ -1,0 +1,6 @@
+<!-- The round task checkbox of the web and phone app, on the same 18 x 18 grid. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="22dp" android:height="22dp" android:viewportWidth="18" android:viewportHeight="18">
+    <path android:pathData="M9,0.75 A8.25,8.25 0 1,1 9,17.25 A8.25,8.25 0 1,1 9,0.75 Z"
+        android:strokeColor="#AAAAAA" android:strokeWidth="1.5"/>
+</vector>

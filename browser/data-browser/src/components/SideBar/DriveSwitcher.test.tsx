@@ -49,7 +49,7 @@ vi.mock('../../hooks/useAccountDriveCatalog', () => ({
 }));
 vi.mock('../../hooks/useDriveHostingStates', () => ({
   useDriveHostingStates: () => ({
-    state: () => ({ kind: 'local', label: 'Local', hint: '' }),
+    state: () => ({ kind: 'local', label: 'On this device', hint: '' }),
     refresh: vi.fn(),
   }),
 }));

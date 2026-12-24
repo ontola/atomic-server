@@ -19,7 +19,6 @@ const _signature = 'https://atomicdata.dev/properties/signature';
 const _isGenesis = 'https://atomicdata.dev/properties/isGenesis';
 const _read = 'https://atomicdata.dev/properties/read';
 const _write = 'https://atomicdata.dev/properties/write';
-const _publicAgent = 'https://atomicdata.dev/agents/publicAgent';
 const _driveClass = 'https://atomicdata.dev/classes/Drive';
 
 // ── Agent ──────────────────────────────────────────────────────────────────
@@ -122,7 +121,7 @@ Future<String> createDrive(String name) async {
     _isA: [_driveClass],
     _name: name,
     _write: [_agentSubject],
-    _read: [_publicAgent],
+    _read: [_agentSubject],
   });
   _driveSubject = did;
   return did;

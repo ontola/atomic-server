@@ -61,6 +61,21 @@ project-management module.
   (old client, concurrent edit) never hides a reopened task. The server never
   stamps. `setDone` (My tasks,
   Mark done) sets it and moves a task status along (Done, Todo on reopen).
+- **Repeating** (2026-12-24): `task/v1/repeat` is the interval; how it counts
+  is in the active `plan` event of `task/v1/routine-log`. Without `from` a
+  check counts for its calendar period (a week is Monday to Sunday). With
+  `from: 'last'` ("A week after the last time") the next deadline is the local
+  day of the latest check or skip plus the interval, clamped to the end of a
+  shorter month; until then the task is closed. The latest entry is looked for
+  across plans, so switching a task that was just done keeps it done. Never
+  done: due on the day the plan started. Missed intervals do not pile up,
+  doing it early (from Check-ins) starts the interval again, and unchecking
+  undoes the checks of the last day only. The goal is always one check, shared
+  or per person, and `repeat-on` does not apply. No new property: older clients
+  ignore `from` and show a calendar task. Same rules in
+  `browser/lib/src/task-routines.ts` and `lib/src/host/tasks/routines.rs`.
+  The Repeat column shows the interval only, and quick entry in a Routines view
+  makes calendar tasks.
 - **"Assigned to me"**: the filter marker `did:ad:agent:me` (`ME_VALUE`; a bare
   `me` on `task/v1/assignees` from older views) on an Agent column is resolved to
   the viewer when the query is compiled (`splitFilters`), so a view is per
@@ -189,14 +204,17 @@ project-management module.
 - [x] Playwright coverage for My tasks and New task in `my-tasks.spec.ts`.
 - [ ] Due-date reminders (`due` kind).
 - [ ] Assignment notifications for drives no server hosts.
-- [x] Flutter: My tasks (2026-12-15). A Home section (`HomeSection.tasks`,
-  after Notifications) lists the open tasks from `atomic_lib::host::tasks`
-  (`my_tasks`: the same `assignees` lookup per agent spelling, limit 1000,
-  done ones left out, by due date then age), with status, where it is and a
-  check that marks it done (`set_done`, the web's `setDone`). Due dates show
-  as "Overdue", "Today" or a short date; the section has no group headings.
-  Like Messages and Favorites the panel is left out while empty; the Home
-  menu still opens its page with the empty text.
+- [x] Flutter: My tasks (2026-12-15, brought level with the web sidebar
+  2026-12-22). The Home section (`HomeSection.tasks`, after Notifications)
+  works as the web's TasksPanel: the timed task pinned on top with its clock,
+  then at most three open tasks from `atomic_lib::host::tasks` (`my_tasks`),
+  each with a check that marks it done and a play/pause button. Folded, the
+  heading keeps the running clock and its pause. The panel stays when nothing
+  is assigned. Its title and "Show all" open the web page `/app/my-tasks`
+  (`scope=all`, as the panel lists every drive), and a task opens in the web
+  view with the task passed along, for the task bar; there is no native full
+  list or due date label any more. Play without a Task time table opens the
+  task's page, whose own Play makes the table.
 - [ ] Flutter: assignee picker.
 - [ ] My tasks for drives not yet stored on this device (#2472).
 
@@ -229,9 +247,15 @@ The document lesson opens the original welcome document and completes on a
 local body edit. The timer and completion lessons open the board. Lessons
 about features such as sharing open a hint at the relevant control.
 
+The Flutter app has the web page make the same tasks: with the Welcome drive
+(`embed/welcomeCall.ts`), or for an existing account on request
+(`atomicEmbed.startOnboarding()`). `lib/src/host/onboarding.rs` checks off what
+happened in the app; the document lesson is checked off by the page
+(`embed/EditLesson.tsx`). Not automatic there: `save` and `desktop`.
+
 The current timer is the newest row of that table: running while it has no
-end. Every device reads it from the synced table, and Flutter can do the same
-later. Starting a task first ends the open interval, so there is at most one.
+end. Every device reads it from the synced table; the Flutter home does so
+through `AssistantApi.taskTimer`, `startTaskTimer` and `pauseTaskTimer`. Starting a task first ends the open interval, so there is at most one.
 Two devices that start at the same moment can still each close the old
 interval and open one; the rows can be corrected in the table. There are no
 per-tick writes, invoices or team permissions for time logs.

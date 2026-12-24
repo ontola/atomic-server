@@ -8,8 +8,16 @@ msgstr ""
 "Content-Transfer-Encoding: 8bit\n"
 
 #: ../../atomic_chat/lib/src/chats_screen.dart
-msgid "Nothing assigned to you"
-msgstr "Niets aan jou toegewezen"
+msgid "Could not add the practice tasks"
+msgstr "Oefentaken toevoegen is niet gelukt"
+
+#: ../../atomic_chat/lib/src/chats_screen.dart
+msgid "Adding tasks…"
+msgstr "Taken toevoegen…"
+
+#: ../../atomic_chat/lib/src/chats_screen.dart
+msgid "Add practice tasks"
+msgstr "Oefentaken toevoegen"
 
 #: ../../atomic_chat/lib/src/chats_screen.dart
 msgid "Untitled"
@@ -20,18 +28,97 @@ msgid "Mark done"
 msgstr "Markeer als afgerond"
 
 #: ../../atomic_chat/lib/src/chats_screen.dart
+#: ../../atomic_chat/lib/src/my_tasks.dart
+msgid "Pause task timer"
+msgstr "Taaktimer pauzeren"
+
+#: ../../atomic_chat/lib/src/chats_screen.dart
+#: ../../atomic_chat/lib/src/my_tasks.dart
+msgid "Start task timer"
+msgstr "Taaktimer starten"
+
+#: ../../atomic_chat/lib/src/chats_screen.dart
 #: ../lib/src/account/link_dialog.dart
 #: ../lib/src/user_panel.dart
 msgid "Try again"
 msgstr "Opnieuw proberen"
 
-#: ../../atomic_chat/lib/src/my_tasks.dart
-msgid "Overdue"
-msgstr "Te laat"
+#: ../../atomic_chat/lib/src/chats_screen.dart
+msgid "No open tasks assigned to you"
+msgstr "Er zijn geen open taken aan jou toegewezen"
+
+#: ../../atomic_chat/lib/src/chats_screen.dart
+msgid "No favorites yet"
+msgstr "Nog geen favorieten"
+
+#: ../../atomic_chat/lib/src/chats_screen.dart
+msgid "No messages yet"
+msgstr "Nog geen berichten"
+
+#: ../../atomic_chat/lib/src/chats_screen.dart
+msgid "Nothing has been shared with you yet."
+msgstr "Er is nog niets met je gedeeld."
+
+#: ../../atomic_chat/lib/src/chats_screen.dart
+msgid "No ontologies yet"
+msgstr "Nog geen ontologieën"
+
+#: ../../atomic_chat/lib/src/chats_screen.dart
+msgid "Discover apps"
+msgstr "Apps ontdekken"
+
+#: ../../atomic_chat/lib/src/home_sections.dart
+#: ../lib/src/peer_details_sheet.dart
+msgid "Drives"
+msgstr "Drives"
+
+#: ../../atomic_chat/lib/src/home_sections.dart
+msgid "Notifications"
+msgstr "Meldingen"
+
+#: ../../atomic_chat/lib/src/home_sections.dart
+msgid "My tasks"
+msgstr "Mijn taken"
+
+#: ../../atomic_chat/lib/src/home_sections.dart
+msgid "Activity"
+msgstr "Activiteit"
+
+#: ../../atomic_chat/lib/src/home_sections.dart
+msgid "Messages"
+msgstr "Berichten"
+
+#: ../../atomic_chat/lib/src/home_sections.dart
+msgid "Favorites"
+msgstr "Favorieten"
+
+#: ../../atomic_chat/lib/src/home_sections.dart
+msgid "Shared with me"
+msgstr "Met mij gedeeld"
+
+#: ../../atomic_chat/lib/src/home_sections.dart
+msgid "AI chats"
+msgstr "AI-chats"
+
+#: ../../atomic_chat/lib/src/home_sections.dart
+msgid "Ontologies"
+msgstr "Ontologieën"
+
+#: ../../atomic_chat/lib/src/home_sections.dart
+msgid "Apps"
+msgstr "Apps"
 
 #: ../../atomic_chat/lib/src/my_tasks.dart
 msgid "Today"
 msgstr "Vandaag"
+
+#: ../../atomic_chat/lib/src/my_tasks.dart
+msgid "Tomorrow"
+msgstr "Morgen"
+
+#: ../../atomic_chat/lib/src/my_tasks.dart
+msgid "Resume task timer"
+msgstr "Taaktimer hervatten"
 
 #: ../../atomic_embed/lib/src/meeting_call_overlay.dart
 msgid "Expand call"
@@ -50,6 +137,7 @@ msgid "Leave call"
 msgstr "Gesprek verlaten"
 
 #: ../../atomic_sync_flutter/lib/src/settings_backend.dart
+#: ../lib/src/user_panel.dart
 msgid "Account"
 msgstr "Account"
 
@@ -159,12 +247,13 @@ msgid "This is not a whole secret key. Copy it again and paste it here."
 msgstr "Dit is geen hele geheime sleutel. Kopieer hem opnieuw en plak hem hier."
 
 #: ../lib/src/account/link_dialog.dart
+#: ../lib/src/account/secret_sign_in.dart
 #: ../lib/src/user_panel.dart
 msgid "Secret key"
 msgstr "Geheime sleutel"
 
 #: ../lib/src/account/link_dialog.dart
-#: ../lib/src/user_panel.dart
+#: ../lib/src/account/secret_sign_in.dart
 msgid "Sign in"
 msgstr "Inloggen"
 
@@ -327,10 +416,6 @@ msgid "Not yet"
 msgstr "Nog niet"
 
 #: ../lib/src/peer_details_sheet.dart
-msgid "Drives"
-msgstr "Drives"
-
-#: ../lib/src/peer_details_sheet.dart
 #: ../lib/src/user_panel.dart
 msgid "Syncing…"
 msgstr "Synchroniseren…"
@@ -348,8 +433,8 @@ msgid "Just now"
 msgstr "Zojuist"
 
 #: ../lib/src/server_settings_section.dart
-msgid "Could not connect: {why}"
-msgstr "Kon geen verbinding maken: {why}"
+msgid "Connecting did not finish: {why}"
+msgstr "Het verbinden is niet afgerond: {why}"
 
 #: ../lib/src/server_settings_section.dart
 msgid "Already up to date"
@@ -420,6 +505,7 @@ msgid "Switch to this"
 msgstr "Hierop overschakelen"
 
 #: ../lib/src/server_settings_section.dart
+#: ../lib/src/user_panel.dart
 msgid "Remove"
 msgstr "Verwijderen"
 
@@ -621,12 +707,72 @@ msgid "Your data stays on this device, but you'll need your secret key to sign b
 msgstr "Je gegevens blijven op dit apparaat, maar om weer in te loggen heb je je geheime sleutel nodig."
 
 #: ../lib/src/user_panel.dart
+msgid "Keep this account on this device to switch back to it later. Anyone who can open this app can then do that too. If you remove it, only your secret key opens your data again, so save a copy of the key first."
+msgstr "Bewaar dit account op dit apparaat om er later naar terug te wisselen. Iedereen die deze app kan openen, kan dat dan ook. Als je het verwijdert, open je je gegevens alleen nog met je geheime sleutel. Bewaar dus eerst een kopie van de sleutel."
+
+#: ../lib/src/user_panel.dart
 msgid "Sign out"
 msgstr "Uitloggen"
 
 #: ../lib/src/user_panel.dart
+msgid "Copy secret key"
+msgstr "Geheime sleutel kopiëren"
+
+#: ../lib/src/user_panel.dart
+msgid "Sign out and remove"
+msgstr "Uitloggen en verwijderen"
+
+#: ../lib/src/user_panel.dart
+msgid "Sign out and keep"
+msgstr "Uitloggen en bewaren"
+
+#: ../lib/src/user_panel.dart
 msgid "Could not sign out"
 msgstr "Kon niet uitloggen"
+
+#: ../lib/src/user_panel.dart
+msgid "Could not switch account"
+msgstr "Wisselen van account is niet gelukt"
+
+#: ../lib/src/user_panel.dart
+msgid "New account"
+msgstr "Nieuw account"
+
+#: ../lib/src/user_panel.dart
+msgid "Could not make the account"
+msgstr "Het account kon niet worden gemaakt"
+
+#: ../lib/src/user_panel.dart
+msgid "Remove {name} from this device?"
+msgstr "{name} van dit apparaat verwijderen?"
+
+#: ../lib/src/user_panel.dart
+msgid "This removes the secret key of this account from this device. Without a copy of the key nobody can open its data here any more, so save the key first."
+msgstr "Dit verwijdert de geheime sleutel van dit account van dit apparaat. Zonder kopie van de sleutel kan niemand de gegevens hier nog openen. Bewaar dus eerst de sleutel."
+
+#: ../lib/src/user_panel.dart
+msgid "Could not remove the account"
+msgstr "Het account kon niet worden verwijderd"
+
+#: ../lib/src/user_panel.dart
+msgid "Switch to this account"
+msgstr "Wissel naar dit account"
+
+#: ../lib/src/user_panel.dart
+msgid "Remove from this device"
+msgstr "Van dit apparaat verwijderen"
+
+#: ../lib/src/user_panel.dart
+msgid "Starts with an empty drive"
+msgstr "Begint met een lege Drive"
+
+#: ../lib/src/user_panel.dart
+msgid "View the demo"
+msgstr "Demo bekijken"
+
+#: ../lib/src/user_panel.dart
+msgid "Made-up data, apart from your own"
+msgstr "Verzonnen gegevens, los van die van jou"
 
 #: ../lib/src/user_panel.dart
 msgid "Open an invite"
@@ -685,10 +831,6 @@ msgid "Edit your name"
 msgstr "Je naam bewerken"
 
 #: ../lib/src/user_panel.dart
-msgid "Copy secret key"
-msgstr "Geheime sleutel kopiëren"
-
-#: ../lib/src/user_panel.dart
 msgid "Sign in to another account"
 msgstr "Inloggen met een ander account"
 
@@ -736,6 +878,12 @@ msgstr "{n} andere drives staan nog niet op dit apparaat"
 msgid "User"
 msgstr "Gebruiker"
 
+#~ msgid "Could not connect: {why}"
+#~ msgstr "Kon geen verbinding maken: {why}"
+
+#~ msgid "Nothing assigned to you"
+#~ msgstr "Niets aan jou toegewezen"
+
 #~ msgid "Todo"
 #~ msgstr "Te doen"
 
@@ -744,3 +892,6 @@ msgstr "Gebruiker"
 
 #~ msgid "Blocked"
 #~ msgstr "Geblokkeerd"
+
+#~ msgid "Overdue"
+#~ msgstr "Te laat"

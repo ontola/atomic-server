@@ -256,8 +256,3 @@ Import the Ontology resource before the Classes and Properties (their `parent` i
 the Ontology, and a term needs its parent stored first), or add `--force` to skip
 the checks. The signing agent needs `append` on the parent.
 
-`atomicdata.dev` publishes the syncables terms
-(`https://atomicdata.dev/syncables/v1/...`, generated in ontola/atomic-plugins)
-this way at startup, from a copy built into the server
-(`server/src/published_vocabularies.rs`). Only the server whose origin is
-`atomicdata.dev` imports it, and it makes the terms publicly readable.

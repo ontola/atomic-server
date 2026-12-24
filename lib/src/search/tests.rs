@@ -1522,7 +1522,15 @@ async fn quoted_words_are_found_in_a_documents_body() {
     assert!(find("\"lessons xylophone\"").is_empty());
 
     super::rebuild_search_index(&store).unwrap();
-    assert_eq!(find("xylophone"), vec![id], "a rebuild keeps the body");
+    assert_eq!(
+        find("xylophone"),
+        vec![id.clone()],
+        "a rebuild keeps the body"
+    );
+
+    super::rebuild_search_index_later(&store, "test").unwrap();
+    while super::index_pending(&store, 50).await.unwrap() > 0 {}
+    assert_eq!(find("xylophone"), vec![id], "so does one in the background");
 }
 
 async fn add_text(store: &Db, drive: &str, subject: &str, name: &str, text: &str) {
@@ -1554,6 +1562,10 @@ fn extra_reads(store: &Db, q: &str, like: &str, opts: &SearchOpts) -> (Vec<Strin
 async fn one_query_reads_a_bounded_number_of_texts() {
     let (store, drive) = setup_store("phrase_cap").await;
     let max = super::MAX_PHRASE_READS;
+    let incomplete = |q: &str, opts: &SearchOpts| {
+        let (_, timings) = super::query_timed(&store, q, opts).unwrap();
+        timings.incomplete
+    };
     for i in 0..max + 10 {
         let subject = format!("atomic:cap-{i:04}");
         add_text(&store, &drive, &subject, "Item", "heating network").await;
@@ -1570,11 +1582,18 @@ async fn one_query_reads_a_bounded_number_of_texts() {
     let (hits, reads) = extra_reads(&store, nowhere, "network heating", &opts);
     assert!(hits.is_empty(), "{hits:?}");
     assert_eq!(reads, max);
+    assert!(incomplete(nowhere, &opts));
+    assert!(!incomplete("network heating", &opts), "needs no reads");
+    assert!(
+        !incomplete("\"heating network\"", &opts),
+        "a full page before the reads run out"
+    );
 
     let left_out = "heating -\"heating network\"";
     let (hits, reads) = extra_reads(&store, left_out, "heating", &opts);
     assert_eq!(hits, ["atomic:cap-y"]);
     assert_eq!(reads, max);
+    assert!(incomplete(left_out, &opts));
 
     let mut opts = opts_filter(&drive, urls::IS_A, urls::FOLDER);
     opts.limit = Some(1000);
@@ -1582,6 +1601,27 @@ async fn one_query_reads_a_bounded_number_of_texts() {
     assert!(hits.contains(&"atomic:cap-y".to_string()), "{hits:?}");
     assert!(!hits.contains(&"atomic:cap-x".to_string()), "{hits:?}");
     assert_eq!(reads, max);
+    assert!(incomplete("-\"heating network\"", &opts));
+    assert!(!incomplete("", &opts));
+}
+
+#[tokio::test]
+#[timeout(120000)]
+async fn spending_the_last_read_is_not_incomplete() {
+    let (store, drive) = setup_store("phrase_exact").await;
+    for i in 0..super::MAX_PHRASE_READS {
+        let subject = format!("atomic:exact-{i:04}");
+        add_text(&store, &drive, &subject, "Item", "heating network").await;
+    }
+    let incomplete = || {
+        let opts = opts_parents(&drive);
+        let (hits, timings) = super::query_timed(&store, "\"network heating\"", &opts).unwrap();
+        assert!(hits.is_empty());
+        timings.incomplete
+    };
+    assert!(!incomplete());
+    add_text(&store, &drive, "atomic:one-more", "Item", "heating network").await;
+    assert!(incomplete());
 }
 
 #[tokio::test]
@@ -1628,4 +1668,20 @@ async fn only_texts_that_can_hold_the_left_out_words_are_read() {
     assert_eq!(hits[22], "atomic:b-19");
     assert_eq!(hits[23..], ["atomic:0-00", "atomic:0-01"]);
     assert_eq!(reads, 24);
+}
+
+/// A resource removed after it was filed is not looked up, which would ask its
+/// server for it while the batch holds its locks.
+#[tokio::test]
+async fn index_pending_drops_the_marker_of_a_removed_resource() {
+    let (store, _) = setup_store("pending_removed").await;
+    while super::index_pending(&store, 50).await.unwrap() > 0 {}
+    let mut transaction = super::Transaction::new();
+    transaction.push(super::pending_marker("https://example.invalid/gone"));
+    store.apply_transaction(&mut transaction).unwrap();
+
+    store.reset_fetch_counters();
+    assert_eq!(super::index_pending(&store, 50).await.unwrap(), 1);
+    assert_eq!(store.get_resource_call_count(), 0);
+    assert_eq!(super::index_pending(&store, 50).await.unwrap(), 0);
 }
