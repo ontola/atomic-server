@@ -15952,3 +15952,7 @@ msgstr "One check for all assignees"
 #: ../data-browser/src/helpers/tasks/routines.ts
 msgid "Quarterly"
 msgstr "Quarterly"
+
+#: ../data-browser/src/views/getting-started/GettingStartedFlow.tsx
+msgid "Could not prepare your personal drive."
+msgstr "Could not prepare your personal drive."

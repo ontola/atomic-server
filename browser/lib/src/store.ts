@@ -5544,6 +5544,20 @@ export class Store {
     }
   }
 
+  /** `work`, which reads `subject` from the server, or a rejection when it
+   *  takes so long that the local database should be tried. */
+  public async withinServerFirstDeadline<T>(
+    subject: string,
+    work: Promise<T>,
+  ): Promise<T> {
+    try {
+      return await withinTime(work, SERVER_FIRST_DEADLINE_MS);
+    } catch (e) {
+      this.reads.markStalled(this.normalizeSubject(subject));
+      throw e;
+    }
+  }
+
   /** The read of {@link serverAnswersFirst}. False when the server could not
    *  answer: the caller then goes on with the local database. */
   private async readServerFirst(
@@ -5551,9 +5565,9 @@ export class Store {
     opts: FetchOpts,
   ): Promise<boolean> {
     try {
-      const { error } = await withinTime(
+      const { error } = await this.withinServerFirstDeadline(
+        subject,
         this.fetchResourceFromServer(subject, opts),
-        SERVER_FIRST_DEADLINE_MS,
       );
       if (!error) return true;
 
@@ -5825,7 +5839,15 @@ export class Store {
     const request =
       opts.method === 'POST'
         ? fetch()
-        : this.reads.fetch(normalizedSubject, fetch, opts.setLoading);
+        : this.reads.fetch(
+            normalizedSubject,
+            fetch,
+            opts.setLoading ||
+              // The socket can answer what a hanging request does not.
+              // Without one there is only that request to wait for.
+              (this._serverConnected &&
+                this.reads.isStalled(normalizedSubject)),
+          );
     const pending = this.getResolved(normalizedSubject);
 
     try {

@@ -11,11 +11,7 @@ import { dataBrowser } from './ontologies/dataBrowser.js';
 import { isCommitSubject } from './commit.js';
 import { canonicalizeScheme } from './subject.js';
 import { core } from './ontologies/core.js';
-import {
-  SERVER_FIRST_DEADLINE_MS,
-  withDeadline,
-  withinTime,
-} from './withDeadline.js';
+import { withDeadline } from './withDeadline.js';
 import {
   pageClock,
   recordClientOp,
@@ -1085,9 +1081,9 @@ export class Collection {
       !this.store.isUnhostedSubject(this.params.value)
     ) {
       try {
-        await withinTime(
+        await this.store.withinServerFirstDeadline(
+          this.buildSubject(page),
           this.fetchPageFromServer(page, { noWebSocket: true }),
-          SERVER_FIRST_DEADLINE_MS,
         );
 
         return;
@@ -1098,9 +1094,9 @@ export class Collection {
       }
     } else if (serverFirst) {
       try {
-        await withinTime(
+        await this.store.withinServerFirstDeadline(
+          this.buildSubject(page),
           this.fetchPageFromServer(page),
-          SERVER_FIRST_DEADLINE_MS,
         );
 
         return;
@@ -1210,7 +1206,9 @@ export class Collection {
       await this.store.waitForServerConnected(3000);
     }
 
-    if (this.store.serverConnected) {
+    // Without a socket, a first visit waits for the request that still runs.
+    // Ending here would show an empty list, and its answer would not be drawn.
+    if (this.store.serverConnected || serverFirst) {
       await this.fetchPageFromServer(page).catch(error => {
         if (this.throwOnError) throw error;
       });

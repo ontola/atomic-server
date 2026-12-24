@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { Agent } from './agent.js';
 import type { ClientDbWorker } from './client-db.js';
 import { CollectionBuilder } from './collectionBuilder.js';
@@ -283,6 +283,61 @@ describe('a read on a first visit', () => {
     } finally {
       vi.useRealTimers();
     }
+  });
+
+  describe('when the first request hangs and the local database is empty', () => {
+    const list = (url: string) =>
+      Response.json({
+        '@id': url,
+        [collections.properties.members]: [CHILD],
+        [collections.properties.totalMembers]: 1,
+      });
+
+    const hanging = async () => {
+      const first = Promise.withResolvers<Response>();
+      const visit = await setup({ isNew: true });
+      const urls: string[] = [];
+      visit.store.injectFetch(async input => {
+        urls.push(String(input));
+
+        return urls.length === 1 ? first.promise : list(String(input));
+      });
+      visit.query.mockResolvedValue({ subjects: [], count: 0 });
+      visit.open();
+
+      return { ...visit, first, urls };
+    };
+
+    beforeEach(() => void vi.useFakeTimers());
+    afterEach(() => void vi.useRealTimers());
+
+    it('asks again once the socket is connected', async () => {
+      const { store, urls } = await hanging();
+      const pending = childrenOf(store, DRIVE);
+      await vi.advanceTimersByTimeAsync(1000);
+      vi.spyOn(store, 'serverConnected', 'get').mockReturnValue(true);
+      (store as unknown as { _serverConnected: boolean })._serverConnected =
+        true;
+      await vi.advanceTimersByTimeAsync(5000);
+
+      expect((await pending).totalMembers).toBe(1);
+      expect(urls).toHaveLength(2);
+    });
+
+    it('waits for that request without a socket, instead of showing no members', async () => {
+      const { store, first, urls } = await hanging();
+      let done = false;
+      const pending = childrenOf(store, DRIVE).finally(() => {
+        done = true;
+      });
+      await vi.advanceTimersByTimeAsync(20_000);
+      expect(done).toBe(false);
+
+      first.resolve(list(urls[0]));
+      await vi.advanceTimersByTimeAsync(100);
+      expect((await pending).totalMembers).toBe(1);
+      expect(urls).toHaveLength(1);
+    });
   });
 
   it('leaves a subject with an unsent edit to the local database', async () => {
