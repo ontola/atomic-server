@@ -9,6 +9,9 @@ interface SearchResults {
   results: string[];
   loading: boolean;
   error?: Error;
+  /** Matches may be missing, because too many resources contain the words to
+   * check them all. Another word in the query helps. */
+  incomplete: boolean;
 }
 
 interface SearchOptsHook extends SearchOpts {
@@ -41,6 +44,8 @@ export function useServerSearch(
   const [results, setResults] = useState<string[]>([]);
   const [error, setError] = useState<Error | undefined>(undefined);
   const [loading, setLoading] = useState(false);
+  // The search that was incomplete, so that it never says so about another.
+  const [incompleteSearch, setIncompleteSearch] = useState<string>();
   const immediate = resetOnChange && debounce === 0;
   // Keep the debounce input stable when bypassed. A zero-delay timer would
   // otherwise render the whole palette again for a value it never reads.
@@ -48,12 +53,13 @@ export function useServerSearch(
   const debouncedQuery = (immediate ? query : delayed) ?? '';
 
   // Inline options are a new object each render. Only data affects the
-  // query signature. The hook supplies its own onPartial below.
+  // query signature. The hook supplies its own callbacks below.
   const searchOptsKey = JSON.stringify(searchOpts);
   const memoizedSearchOpts = useMemo<SearchOpts>(
     () => JSON.parse(searchOptsKey),
     [searchOptsKey],
   );
+  const searchKey = JSON.stringify([debouncedQuery, searchOptsKey]);
 
   useOnValueChange(
     () => {
@@ -122,14 +128,25 @@ export function useServerSearch(
         updateResults(partial, debouncedQuery, memoizedSearchOpts);
       };
 
+      let incomplete = false;
+
+      const onIncomplete = () => {
+        incomplete = true;
+      };
+
       store
-        .search(debouncedQuery, { ...memoizedSearchOpts, onPartial })
+        .search(debouncedQuery, {
+          ...memoizedSearchOpts,
+          onPartial,
+          onIncomplete,
+        })
         .then(r => {
           if (cancelled) {
             return;
           }
 
           updateResults(r, debouncedQuery, memoizedSearchOpts);
+          setIncompleteSearch(incomplete ? searchKey : undefined);
           setError(undefined);
 
           if (r.length === 0 && attempt < MAX_RETRIES) {
@@ -175,7 +192,7 @@ export function useServerSearch(
         clearTimeout(retryTimer);
       }
     };
-  }, [store, allowEmptyQuery, debouncedQuery, memoizedSearchOpts]);
+  }, [store, allowEmptyQuery, debouncedQuery, memoizedSearchOpts, searchKey]);
 
   // Remove cached results when component unmounts.
   useEffect(() => {
@@ -185,12 +202,17 @@ export function useServerSearch(
   }, [store]);
 
   if (resetOnChange && (query ?? '') !== debouncedQuery) {
-    return { results: [], loading: !!query || allowEmptyQuery };
+    return {
+      results: [],
+      loading: !!query || allowEmptyQuery,
+      incomplete: false,
+    };
   }
 
   return {
     results,
     loading,
     error,
+    incomplete: incompleteSearch === searchKey,
   };
 }

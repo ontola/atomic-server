@@ -127,9 +127,10 @@ abstract interface class Identity {
   /// in the file. Writes fail until [signIn], [switchTo] or [create], which
   /// starts with an empty drive.
   ///
-  /// With [keepOnDevice] the agent stays in [accounts]. Without it its secret
-  /// is removed from this device: **whoever has no copy of the secret cannot
-  /// open the data any more.**
+  /// With [keepOnDevice] the agent stays in [accounts]. Without it the secret
+  /// in use is deleted: **whoever has no copy of it cannot open the data any
+  /// more.** A copy kept earlier, by the app or by [switchTo], is left alone;
+  /// [forget] removes that one too.
   Future<void> signOut({bool keepOnDevice = false});
 
   /// The other accounts kept on this device, the last used first: signed out
@@ -177,12 +178,10 @@ mixin KeptAccounts implements Identity {
 
   @override
   Future<void> signOut({bool keepOnDevice = false}) async {
-    final (secret, subject) = (this.secret, this.subject);
+    final secret = this.secret;
     // Kept before anything is forgotten: a crash halfway loses no account.
     if (keepOnDevice && secret != null) await archive.add(secret);
     await leave();
-    // An earlier switch may have left a copy.
-    if (!keepOnDevice && subject != null) await archive.remove(subject);
   }
 
   @override

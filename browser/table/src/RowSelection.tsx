@@ -1,7 +1,8 @@
 import { ghostButtonStyles } from '@tomic/ui/components/Button';
+import { checkboxStyles } from '@tomic/ui/components/forms/Checkbox';
 import type { ButtonHTMLAttributes, ComponentType, ReactNode } from 'react';
 import { styled } from 'styled-components';
-import { FaCheck, FaTrash, FaXmark } from 'react-icons/fa6';
+import { FaTrash, FaXmark } from 'react-icons/fa6';
 import { tableTheme } from './theme.js';
 
 export interface TableRowSelectCheckboxProps {
@@ -31,9 +32,7 @@ export function TableRowSelectCheckbox({
         event.stopPropagation();
         onToggle();
       }}
-    >
-      <FaCheck aria-hidden />
-    </Box>
+    />
   );
 }
 export interface TableRowSelectionActionsProps {
@@ -92,31 +91,15 @@ const SelectionCount = styled.span`
   color: ${p => tableTheme(p.theme).colors.textLight};
 `;
 const Box = styled.button`
-  display: grid;
-  place-items: center;
-  border: none;
-  padding: 0;
-  background: transparent;
-  cursor: pointer;
+  ${checkboxStyles()}
+  place-self: center;
 
-  svg {
-    box-sizing: border-box;
-    width: 1rem;
-    height: 1rem;
-    padding: 2px;
-    border: 1px solid ${p => tableTheme(p.theme).colors.textLight};
-    border-radius: 3px;
-    color: transparent;
-  }
-
-  &:is(:hover, :focus-visible) svg {
-    border-color: ${p => tableTheme(p.theme).colors.text};
-  }
-
-  &[aria-checked='true'] svg {
-    border-color: transparent;
-    background: ${p => tableTheme(p.theme).colors.textLight};
-    color: ${p => tableTheme(p.theme).colors.bg};
+  /* The whole slot is the hit target. */
+  &::after {
+    content: '';
+    position: absolute;
+    inset: calc((100% - var(--table-row-height)) / 2)
+      calc((100% - var(--table-select-width)) / 2);
   }
 `;
 

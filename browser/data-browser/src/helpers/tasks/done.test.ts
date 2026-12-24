@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import { core, Resource, Store, taskSchema, type Agent } from '@tomic/react';
 import { currentRoutine, readRoutine, localDateKey } from '@tomic/lib';
-import { saveRoutineEdit, setDone, stopRepeating } from './done';
+import { saveRoutineEdit, setDone, setRepeat, stopRepeating } from './done';
 import { applyTaskCompletion } from '@tomic/table-page/TablePage/taskCompletion';
 import { TASK_DRIVE, TaskParentError } from './workflow';
 
@@ -116,6 +116,70 @@ describe('setDone', () => {
       done: false,
       skipped: true,
     });
+    expect(r.get(status)).toEqual([Todo]);
+    expect(r.get(completedAt)).toBeUndefined();
+  });
+
+  it('switches to an interval after the last time and back, in one save each', async () => {
+    const { r, save, store } = await resource({ [status]: [Todo] });
+    const { repeatOn } = taskSchema.properties;
+    vi.spyOn(store, 'getAgent').mockReturnValue({
+      subject: 'atomic:agent:jo',
+    } as Agent);
+    await setRepeat(r, 'weekly', localDateKey(new Date()));
+    const goal = { personal: true, target: 2, unit: 'L' };
+    const { id } = readRoutine(r).plan!;
+    await saveRoutineEdit(r, store, { kind: 'goal', goal }, id);
+    save.mockClear();
+    const plans = () => readRoutine(r).events.filter(e => e.kind === 'plan');
+
+    await setRepeat(r, 'monthly', undefined, 'last');
+    expect(save).toHaveBeenCalledTimes(1);
+    expect(plans()).toHaveLength(3);
+    expect(readRoutine(r).plan).toMatchObject({
+      rule: 'monthly',
+      from: 'last',
+      personal: true,
+      target: 1,
+      unit: '',
+    });
+    expect(r.get(repeatOn)).toBeUndefined();
+    await setRepeat(r, 'monthly');
+    expect(plans()).toHaveLength(4);
+    expect(readRoutine(r).plan).not.toHaveProperty('from');
+    expect(save).toHaveBeenCalledTimes(2);
+  });
+
+  it('stamps the check that counts for an interval after the last time', async () => {
+    const { r, store } = await resource({ [status]: [Todo] });
+    vi.spyOn(store, 'getAgent').mockReturnValue({
+      subject: 'atomic:agent:jo',
+    } as Agent);
+    await setRepeat(r, 'weekly', undefined, 'last');
+    // Created nine days ago and done three days ago.
+    const daysAgo = (days: number) => Date.now() - days * 86_400_000;
+    const [plan] = readRoutine(r).events;
+    const log = taskSchema.properties.routineLog;
+    await r.set(log, [{ ...plan, at: daysAgo(9) }] as never, false);
+    const edit = (at?: number) =>
+      saveRoutineEdit(
+        r,
+        store,
+        { kind: 'check', amount: 1, at, again: true },
+        plan.id,
+      );
+    const [first, older] = [daysAgo(3), daysAgo(5)];
+    await edit(first);
+    expect(r.get(completedAt)).toBe(first);
+    await edit(older);
+    expect(r.get(completedAt)).toBe(first);
+    await edit();
+    expect(r.get(completedAt)).toBeGreaterThan(first);
+    await setDone(r, false, store);
+    expect(r.get(status)).toEqual([Done]);
+    expect(r.get(completedAt)).toBe(first);
+    await setDone(r, false, store);
+    await setDone(r, false, store);
     expect(r.get(status)).toEqual([Todo]);
     expect(r.get(completedAt)).toBeUndefined();
   });

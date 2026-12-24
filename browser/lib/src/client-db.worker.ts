@@ -6,6 +6,7 @@
  */
 
 import { openClientDb, isStorageBlockedDbError } from './client-db-open.js';
+import type { LocalSearchAnswer } from './search.js';
 import { wasmBinaryUrl } from './wasm-url.js';
 import { shellSigner, type ClientDbShellRun } from './shell-signer.js';
 import type {
@@ -200,8 +201,9 @@ export interface ClientDbRpc {
       parents?: string | string[];
       filters?: Record<string, string | number | string[]>;
       includeTrashed?: boolean;
+      withStatus?: boolean;
     },
-    string[] | null,
+    LocalSearchAnswer,
   ];
   allSubjects: [object, string[]];
   populate: [object, void];
@@ -497,6 +499,7 @@ const handlers: Handlers = {
       m.parents ?? null,
       m.filters ?? null,
       m.includeTrashed ?? null,
+      m.withStatus ?? null,
     ),
   allSubjects: () => db!.allSubjects(),
   populate: async () => {

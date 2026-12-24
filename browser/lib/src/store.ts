@@ -124,13 +124,15 @@ import {
 /** How long a connected store waits on its local database before asking the server. */
 const LOCAL_READ_DEADLINE_MS = 1_000;
 /**
- * The same deadline while a drive sync runs. The sync keeps the local
+ * The same deadline while a drive sync pulls. The pull keeps the local
  * database's worker busy writing what the server sends, so a read queues
  * behind those writes for most of the second above, and a device opening a
  * large drive painted each sidebar item a second late. The server answers in
- * tens of milliseconds, so it is asked almost at once.
+ * tens of milliseconds, so it is asked almost at once. A sync that only
+ * compares does not count: every page load starts with one, and the first
+ * reads then share the worker with the database's own start.
  */
-const LOCAL_READ_DEADLINE_DURING_SYNC_MS = 150;
+const LOCAL_READ_DEADLINE_DURING_PULL_MS = 150;
 import { BLOB, endpoints, INTERNAL_ID } from './urls.js';
 import {
   hasLocalNetworkConsent,
@@ -3510,8 +3512,17 @@ export class Store {
 
     if (this.clientDb) {
       try {
-        if (!this.clientDb.isReady && !(await this.clientDb.waitForReady())) {
-          throw new Error('Local database is not ready');
+        if (!this.clientDb.isReady) {
+          if (!(await this.clientDb.waitForReady())) {
+            throw new Error('Local database is not ready');
+          }
+
+          // The page's first reads waited for the same moment. The worker
+          // answers in order, and behind this scan they miss the short
+          // deadline a read has during a sync.
+          await new Promise(resolve => setTimeout(resolve, 0));
+
+          if (!this.clientDb) throw new Error('Local database was detached');
         }
 
         // Scoped to THIS drive via the same parent-index walk the server uses
@@ -3658,17 +3669,22 @@ export class Store {
   public async queryLocalDb(
     opts: ClientDbQueryOpts,
   ): Promise<ClientDbQueryResult | null> {
-    if (!this.clientDb) return null;
+    const clientDb = this.clientDb;
+
+    if (!clientDb) return null;
 
     // Wait for the DB to be ready
-    if (!this.clientDb.isReady) {
-      const ready = await this.clientDb.waitForReady();
+    if (!clientDb.isReady) {
+      const ready = await clientDb.waitForReady();
+
+      // Another identity's database, or none, was attached in the meantime.
+      if (this.clientDb !== clientDb) return this.queryLocalDb(opts);
 
       if (!ready) return null;
     }
 
     try {
-      return await this.clientDb.query(opts);
+      return await clientDb.query(opts);
     } catch (e) {
       console.warn('[ClientDb] query failed:', e);
 
@@ -5471,6 +5487,7 @@ export class Store {
                 parents: parentScope,
                 filters: opts.filters,
                 includeTrashed: opts.includeTrashed,
+                onIncomplete: opts.onIncomplete,
               }),
             )
             .then(hits => {
@@ -5541,6 +5558,12 @@ export class Store {
     try {
       const searchResource = await serverSearch;
       results = searchResource.get(server.properties.results) ?? [];
+
+      // Either index is enough to report it. A server that does not is no
+      // proof that nothing is missing: it only tells who may read every parent.
+      if (searchResource.get(server.properties.searchIncomplete)) {
+        opts.onIncomplete?.();
+      }
     } catch (e) {
       // The host failing (404/401/500, unreachable) must not discard what the
       // local index found.
@@ -8248,9 +8271,11 @@ export class Store {
   /** How long a read waits for the local database before asking the
    *  connected server instead. */
   public localReadDeadlineMs(): number {
-    return this.hasActiveDriveSync()
-      ? LOCAL_READ_DEADLINE_DURING_SYNC_MS
-      : LOCAL_READ_DEADLINE_MS;
+    for (const record of this.driveSyncs.values()) {
+      if (record.active?.pulling) return LOCAL_READ_DEADLINE_DURING_PULL_MS;
+    }
+
+    return LOCAL_READ_DEADLINE_MS;
   }
 
   /** A partially populated local index cannot yet answer collection queries. */

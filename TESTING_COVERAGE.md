@@ -17,6 +17,12 @@ offers the last successful pick once. `doc-assign.spec.ts` and
 `table-row-comments.spec.ts` check initial focus. `my-tasks.spec.ts`
 checks keyboard selection in the task's drive and notification delivery.
 
+Incomplete searches (more documents than one query checks for words in a row).
+`lib/src/search/tests.rs` covers when it is reported, `server/src/tests.rs` to
+whom, `store-search-server.test.ts` and `client-db.native.test.ts` the local
+index and older hosts, `useServerSearch.test.tsx` stale requests. Not covered:
+the line on the search page and the WASM answer.
+
 Search relevance. `rankSearchHits.test.ts`, `chatMatches.test.ts` and
 `searchResultHint.test.ts` cover ordered title phrases, significant symbols
 and original highlight offsets. `recentResources.test.ts` covers per-account
@@ -620,6 +626,12 @@ completion, searching completed rows and keeping the active tab visible on a
 phone. It also checks that quick entry remembers a due date choice across
 reloads and that section dates take precedence. `QuickTask.test.tsx` covers
 per-agent defaults, week rollover and retrying a one-off date.
+Repeating an interval after the last time instead of every calendar period:
+`task-routines.test.ts` and `lib/src/host/tasks.rs` hold the same rules (late,
+early, skips, undo, personal, switching both ways, malformed plans),
+`routines.test.ts` the history, `TaskSchedule.test.tsx` the menu and
+`task-list-view.spec.ts` one switch and back. The check-ins dialog for it is
+not covered in Playwright.
 `task-context.spec.ts` checks that the compact task bar retains its controls
 without duplicating the title on the task page, and keeps the title when
 showing an assigned comment.

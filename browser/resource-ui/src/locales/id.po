@@ -14223,11 +14223,7 @@ msgid "Assigned to"
 msgstr "Ditugaskan kepada"
 
 #. 0: formatDueDate(value)
-#. 0: formatDueDate(value)
-#. 0: dueLabel
 #: ../data-browser/src/components/DueDateChip.tsx
-#: ../data-browser/src/components/DueDateChip.tsx
-#: ../data-browser/src/components/MyTasks/TaskSchedule.tsx
 msgid "<0/> Due {0}"
 msgstr "<0/> Tenggat {0}"
 
@@ -15728,7 +15724,7 @@ msgstr "Tidak ada tugas berulang di tampilan ini."
 msgid "Add a routine or choose Repeat in a task’s calendar menu."
 msgstr "Tambahkan rutinitas atau pilih Ulangi di menu kalender tugas."
 
-#. 0: title; 1: frequencyLabel(repeat)
+#. 0: title; 1: frequencyLabel(repeat, last && 'last')
 #: ../data-browser/src/components/MyTasks/TaskSchedule.tsx
 msgid "Change repeat schedule for {0} · {1}"
 msgstr "Ubah jadwal pengulangan untuk {0} · {1}"
@@ -17897,3 +17893,46 @@ msgstr "Jaga tetap online dengan Cloud Server"
 #: ../data-browser/src/views/getting-started/GettingStartedFlow.tsx
 msgid "Could not load encrypted recovery backup."
 msgstr "Tidak dapat memuat cadangan pemulihan terenkripsi."
+
+#: ../data-browser/src/routes/Search/SearchRoute.tsx
+msgid "Some matches may be missing, because many items contain these words. Add a word to narrow it down."
+msgstr "Beberapa hasil mungkin tidak ditampilkan, karena banyak item berisi kata-kata ini. Tambahkan kata untuk mempersempit pencarian."
+
+#. 0: date
+#: ../data-browser/src/components/DueDateChip.tsx
+msgid "Again on {0}"
+msgstr "Lagi pada {0}"
+
+#. 0: date
+#: ../data-browser/src/components/DueDateChip.tsx
+msgid "Due {0}"
+msgstr "Tenggat {0}"
+
+#: ../data-browser/src/components/MyTasks/RoutineCheckIns.tsx
+msgid ", after 1 day"
+msgstr ", setelah 1 hari"
+
+#. 0: days
+#: ../data-browser/src/components/MyTasks/RoutineCheckIns.tsx
+msgid ", after {0} days"
+msgstr ", setelah {0} hari"
+
+#: ../data-browser/src/helpers/tasks/routines.ts
+msgid "A week after the last time"
+msgstr "Seminggu setelah terakhir kali"
+
+#: ../data-browser/src/helpers/tasks/routines.ts
+msgid "A month after the last time"
+msgstr "Sebulan setelah terakhir kali"
+
+#: ../data-browser/src/helpers/tasks/routines.ts
+msgid "Three months after the last time"
+msgstr "Tiga bulan setelah terakhir kali"
+
+#: ../data-browser/src/helpers/tasks/routines.ts
+msgid "A year after the last time"
+msgstr "Setahun setelah terakhir kali"
+
+#: ../data-browser/src/views/Canvas/history-helpers.ts
+msgid "QuotaExceededError"
+msgstr "QuotaExceededError"

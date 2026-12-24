@@ -205,12 +205,6 @@ impl AppState {
                 .map_err(|e| format!("Failed to repopulate defaults. {}", e))?;
         }
 
-        // Vocabularies whose address is this node, e.g. the syncables terms on
-        // atomicdata.dev. A no-op on every other node.
-        crate::published_vocabularies::publish_own(&store)
-            .await
-            .map_err(|e| format!("Failed to publish vocabularies. {}", e))?;
-
         // Legacy `Plugin` + `pluginFile` resources become Installations, once.
         // After the default agent is set (the migration commits as the server)
         // and before the modules are loaded, so a migrated plugin loads too.

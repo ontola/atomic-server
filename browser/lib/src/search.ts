@@ -1,5 +1,5 @@
 import type { Resource } from './resource.js';
-import { Store } from './store.js';
+import type { Store } from './store.js';
 
 export interface SearchOpts {
   /** Query HTTP directly, without waiting for the local index or WebSocket.
@@ -19,6 +19,12 @@ export interface SearchOpts {
    * `search()` includes these hits too. Not called when there are no local hits.
    */
   onPartial?: (subjects: string[]) => void;
+  /**
+   * Called before `search()` resolves when matches may be missing, because too
+   * many resources contain the words to check them all. Can be called twice:
+   * for the local index and for the server.
+   */
+  onIncomplete?: () => void;
   /** Subjects of resource to scope the search to. This should be a list of parents of the resources you're looking for. */
   parents?: string[] | string;
   /** Property-Value pair of set filters. */
@@ -27,6 +33,25 @@ export interface SearchOpts {
   };
   /** Also return trashed resources. Hidden by default, like the server. */
   includeTrashed?: boolean;
+}
+
+/** What a local index answers. One of another version (a native host, the tab
+ * that owns the database) may know only the plain list. */
+export type LocalSearchAnswer =
+  | string[]
+  | { subjects: string[]; incomplete: boolean }
+  | null
+  | undefined;
+
+/** The hits in `answer`, reporting when some may be missing. */
+export function readLocalSearchAnswer(
+  answer: LocalSearchAnswer,
+  onIncomplete?: () => void,
+): string[] {
+  if (!answer || Array.isArray(answer)) return answer ?? [];
+  if (answer.incomplete) onIncomplete?.();
+
+  return answer.subjects;
 }
 
 export interface SemanticSearchOpts {

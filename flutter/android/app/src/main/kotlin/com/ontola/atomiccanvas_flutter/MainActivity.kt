@@ -20,7 +20,6 @@ class MainActivity: FlutterActivity() {
     private val CHANNEL = "app.atomicdata.app/deeplink"
     private val NETWORK_CHANNEL = "app.atomicdata.app/network"
     private var dartListening = false
-    private var watchTasks: WatchTasks? = null
     private var initialLink: String? = null
     private var channel: MethodChannel? = null
     private var networkChannel: MethodChannel? = null
@@ -75,7 +74,6 @@ class MainActivity: FlutterActivity() {
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
-        watchTasks = WatchTasks(this, flutterEngine.dartExecutor.binaryMessenger)
         holdBackTts(flutterEngine)
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "app.atomicdata.app/startup")
             .setMethodCallHandler { call, result ->
@@ -169,12 +167,6 @@ class MainActivity: FlutterActivity() {
 
     private fun notifyNetworkChanged() {
         runOnUiThread { networkChannel?.invokeMethod("changed", null) }
-    }
-
-    override fun cleanUpFlutterEngine(flutterEngine: FlutterEngine) {
-        watchTasks?.stop()
-        watchTasks = null
-        super.cleanUpFlutterEngine(flutterEngine)
     }
 
     override fun onNewIntent(intent: Intent) {

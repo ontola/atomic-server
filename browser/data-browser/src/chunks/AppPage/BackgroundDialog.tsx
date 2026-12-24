@@ -8,6 +8,7 @@ import {
   useDialog,
 } from '@tomic/resource-ui/components/Dialog/index';
 import { Button } from '@tomic/ui/components/Button';
+import { Checkbox } from '@tomic/ui/components/forms/Checkbox';
 import { SimpleErrorBlock } from '@tomic/resource-ui/components/ErrorLook';
 import { getAppLocale } from '@tomic/resource-ui/helpers/appLocale';
 
@@ -121,11 +122,10 @@ export function BackgroundDialog({
         </Lead>
         {writeReason && (
           <Choice htmlFor={writesId}>
-            <input
+            <Checkbox
               id={writesId}
-              type='checkbox'
               checked={writes}
-              onChange={e => setWrites(e.target.checked)}
+              onChange={setWrites}
               data-testid='background-external-writes'
             />
             <span>
@@ -191,9 +191,7 @@ const Choice = styled.label`
   cursor: pointer;
 
   input {
-    flex: none;
-    margin-top: 0.3em;
-    accent-color: ${p => p.theme.colors.main};
+    margin-top: 0.2em;
   }
 `;
 

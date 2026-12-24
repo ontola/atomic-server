@@ -109,6 +109,14 @@ msgid "Apps"
 msgstr "Aplikasi"
 
 #: ../../atomic_chat/lib/src/my_tasks.dart
+msgid "Today"
+msgstr "Hari ini"
+
+#: ../../atomic_chat/lib/src/my_tasks.dart
+msgid "Tomorrow"
+msgstr "Besok"
+
+#: ../../atomic_chat/lib/src/my_tasks.dart
 msgid "Resume task timer"
 msgstr "Lanjutkan pengatur waktu tugas"
 
@@ -966,6 +974,3 @@ msgstr "Pengguna"
 
 #~ msgid "Overdue"
 #~ msgstr "Terlambat"
-
-#~ msgid "Today"
-#~ msgstr "Hari ini"

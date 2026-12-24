@@ -6,6 +6,10 @@
   take.
 * `KeyValueRow`: the label of a `stacked` row wraps, and a trailing control
   wider than 48 dp (a switch) gets the room it needs.
+* Checkboxes look the same as in the web app and on the watch: `withCalmInteraction`
+  makes every `Checkbox` a rounded square in the main colour, and
+  `atomicCheckboxTheme(theme, task: true)` is the round, green one that
+  completes a task.
 * `AtomicSecretSignIn`: the field and button that sign in with a secret key, for
   an app's own sign-in screen. `AtomicUserPanel` uses it too.
 * `AtomicVaultClient`: the portal's Cloud Vault requests (enrolling, the wrapped
