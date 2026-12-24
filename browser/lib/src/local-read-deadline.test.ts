@@ -43,7 +43,7 @@ it('asks the server when the local database does not answer in time', async () =
   expect(resource.get(core.properties.name)).toBe('Home');
 });
 
-it('asks the server almost at once while a drive sync is running', async () => {
+it('asks the server almost at once while a drive sync pulls', async () => {
   vi.useFakeTimers();
   const store = new Store({
     serverUrl: 'https://app.example.com',
@@ -52,7 +52,7 @@ it('asks the server almost at once while a drive sync is running', async () => {
   (store as unknown as { _serverConnected: boolean })._serverConnected = true;
   // A drive sync keeps the worker busy writing what the server sends, so a
   // read queues behind those writes.
-  store.startDriveSync();
+  store.startDriveSyncPull();
   store.setClientDb({
     isReady: true,
     isInitialized: true,

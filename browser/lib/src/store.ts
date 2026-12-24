@@ -124,13 +124,15 @@ import {
 /** How long a connected store waits on its local database before asking the server. */
 const LOCAL_READ_DEADLINE_MS = 1_000;
 /**
- * The same deadline while a drive sync runs. The sync keeps the local
+ * The same deadline while a drive sync pulls. The pull keeps the local
  * database's worker busy writing what the server sends, so a read queues
  * behind those writes for most of the second above, and a device opening a
  * large drive painted each sidebar item a second late. The server answers in
- * tens of milliseconds, so it is asked almost at once.
+ * tens of milliseconds, so it is asked almost at once. A sync that only
+ * compares does not count: every page load starts with one, and the first
+ * reads then share the worker with the database's own start.
  */
-const LOCAL_READ_DEADLINE_DURING_SYNC_MS = 150;
+const LOCAL_READ_DEADLINE_DURING_PULL_MS = 150;
 import { BLOB, endpoints, INTERNAL_ID } from './urls.js';
 import {
   hasLocalNetworkConsent,
@@ -8269,9 +8271,11 @@ export class Store {
   /** How long a read waits for the local database before asking the
    *  connected server instead. */
   public localReadDeadlineMs(): number {
-    return this.hasActiveDriveSync()
-      ? LOCAL_READ_DEADLINE_DURING_SYNC_MS
-      : LOCAL_READ_DEADLINE_MS;
+    for (const record of this.driveSyncs.values()) {
+      if (record.active?.pulling) return LOCAL_READ_DEADLINE_DURING_PULL_MS;
+    }
+
+    return LOCAL_READ_DEADLINE_MS;
   }
 
   /** A partially populated local index cannot yet answer collection queries. */
