@@ -18570,3 +18570,63 @@ msgstr "Vous n'avez pas accès à la corbeille de ce drive. Ces lignes et tout c
 #: ../table-page/src/TablePage/helpers/deleteRow.ts
 msgid "This row has items below it, such as subtasks, and you have no access to the Trash of this drive."
 msgstr "Cette ligne contient des éléments, comme des sous-tâches, et vous n'avez pas accès à la corbeille de ce drive."
+
+#: ../data-browser/src/components/Vault/VaultPanel.tsx
+msgid "The backup file is saved."
+msgstr "Le fichier de sauvegarde est enregistré."
+
+#: ../data-browser/src/components/Vault/VaultPanel.tsx
+msgid "Get changes from the backup"
+msgstr "Récupérer les changements de la sauvegarde"
+
+#: ../data-browser/src/components/Vault/VaultPanel.tsx
+msgid "Adds what your other devices backed up and this device does not have yet. What they deleted is deleted here too."
+msgstr "Ajoute ce que vos autres appareils ont sauvegardé et que cet appareil n’a pas encore. Ce qu’ils ont supprimé est aussi supprimé ici."
+
+#: ../data-browser/src/components/Vault/VaultPanel.tsx
+msgid "Restore an earlier version…"
+msgstr "Restaurer une version antérieure…"
+
+#: ../data-browser/src/components/Vault/VaultPanel.tsx
+msgid "Puts this drive back to how it was at an earlier moment."
+msgstr "Remet ce lecteur dans l’état où il était à un moment antérieur."
+
+#: ../data-browser/src/components/Vault/VaultPanel.tsx
+msgid "Save backup as a file…"
+msgstr "Enregistrer la sauvegarde dans un fichier…"
+
+#: ../data-browser/src/components/Vault/VaultPanel.tsx
+msgid "Saves one encrypted file on this device, as an extra copy. Only you can open it."
+msgstr "Enregistre un fichier chiffré sur cet appareil, comme copie supplémentaire. Vous seul pouvez l’ouvrir."
+
+#: ../data-browser/src/components/Vault/VaultPanel.tsx
+msgid "Restore from a backup file…"
+msgstr "Restaurer depuis un fichier de sauvegarde…"
+
+#: ../data-browser/src/components/Vault/VaultPanel.tsx
+msgid "Brings back what is in a backup file you saved earlier."
+msgstr "Récupère le contenu d’un fichier de sauvegarde enregistré auparavant."
+
+#: ../data-browser/src/components/Vault/VaultPanel.tsx
+msgid "Manage storage…"
+msgstr "Gérer le stockage…"
+
+#: ../data-browser/src/components/Vault/VaultPanel.tsx
+msgid "Shows what uses space in the backup, and frees it."
+msgstr "Montre ce qui occupe de l’espace dans la sauvegarde et permet de le libérer."
+
+#: ../data-browser/src/components/Vault/VaultPanel.tsx
+msgid "Turn off and delete backups…"
+msgstr "Désactiver et supprimer les sauvegardes…"
+
+#: ../data-browser/src/components/Vault/VaultPanel.tsx
+msgid "Saving the backup file…"
+msgstr "Enregistrement du fichier de sauvegarde…"
+
+#: ../data-browser/src/components/Vault/VaultPanel.tsx
+msgid "Getting changes…"
+msgstr "Récupération des changements…"
+
+#: ../data-browser/src/components/Vault/VaultPanel.tsx
+msgid "More options"
+msgstr "Plus d’options"

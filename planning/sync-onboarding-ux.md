@@ -350,8 +350,9 @@ Developer.
   Cloud Server plan: the vault's allowance there is a Cloud Server entitlement
   (50 GiB, against 100 MB for free Cloud Vault), and quoting it on the vault
   row reads as the vault's own limit. The bar returns at 90% of the quota even
-  when included. Cloud Vault adds a **Manage storage**
-  action in its row actions (subtle, like Restore and Turn off) that opens a
+  when included. Cloud Vault shows only **Back up now** as a
+  button; restore, the backup file, turning off and **Manage storage** sit in
+  its **More options** menu. Manage storage opens a
   **dialog** (`VaultStorage`), not a nested card: one stacked bar (Snapshots,
   Change history, Files and images, Other) sized by bytes, a legend with count
   and size per item ("Snapshots · 3 · 21 MB"), and, when the control plane sends

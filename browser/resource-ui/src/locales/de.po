@@ -18573,3 +18573,63 @@ msgstr "Du hast keinen Zugriff auf den Papierkorb dieses Drives. Diese Zeilen un
 #: ../table-page/src/TablePage/helpers/deleteRow.ts
 msgid "This row has items below it, such as subtasks, and you have no access to the Trash of this drive."
 msgstr "Unter dieser Zeile befinden sich Elemente, etwa Unteraufgaben, und du hast keinen Zugriff auf den Papierkorb dieses Drives."
+
+#: ../data-browser/src/components/Vault/VaultPanel.tsx
+msgid "The backup file is saved."
+msgstr "Die Sicherungsdatei ist gespeichert."
+
+#: ../data-browser/src/components/Vault/VaultPanel.tsx
+msgid "Get changes from the backup"
+msgstr "Änderungen aus der Sicherung holen"
+
+#: ../data-browser/src/components/Vault/VaultPanel.tsx
+msgid "Adds what your other devices backed up and this device does not have yet. What they deleted is deleted here too."
+msgstr "Fügt hinzu, was deine anderen Geräte gesichert haben und auf diesem Gerät noch fehlt. Was sie gelöscht haben, wird auch hier gelöscht."
+
+#: ../data-browser/src/components/Vault/VaultPanel.tsx
+msgid "Restore an earlier version…"
+msgstr "Frühere Version wiederherstellen…"
+
+#: ../data-browser/src/components/Vault/VaultPanel.tsx
+msgid "Puts this drive back to how it was at an earlier moment."
+msgstr "Setzt dieses Laufwerk auf den Stand eines früheren Zeitpunkts zurück."
+
+#: ../data-browser/src/components/Vault/VaultPanel.tsx
+msgid "Save backup as a file…"
+msgstr "Sicherung als Datei speichern…"
+
+#: ../data-browser/src/components/Vault/VaultPanel.tsx
+msgid "Saves one encrypted file on this device, as an extra copy. Only you can open it."
+msgstr "Speichert eine verschlüsselte Datei auf diesem Gerät, als zusätzliche Kopie. Nur du kannst sie öffnen."
+
+#: ../data-browser/src/components/Vault/VaultPanel.tsx
+msgid "Restore from a backup file…"
+msgstr "Aus einer Sicherungsdatei wiederherstellen…"
+
+#: ../data-browser/src/components/Vault/VaultPanel.tsx
+msgid "Brings back what is in a backup file you saved earlier."
+msgstr "Holt zurück, was in einer zuvor gespeicherten Sicherungsdatei enthalten ist."
+
+#: ../data-browser/src/components/Vault/VaultPanel.tsx
+msgid "Manage storage…"
+msgstr "Speicher verwalten…"
+
+#: ../data-browser/src/components/Vault/VaultPanel.tsx
+msgid "Shows what uses space in the backup, and frees it."
+msgstr "Zeigt, was in der Sicherung Speicherplatz belegt, und gibt ihn frei."
+
+#: ../data-browser/src/components/Vault/VaultPanel.tsx
+msgid "Turn off and delete backups…"
+msgstr "Deaktivieren und Sicherungen löschen…"
+
+#: ../data-browser/src/components/Vault/VaultPanel.tsx
+msgid "Saving the backup file…"
+msgstr "Sicherungsdatei wird gespeichert…"
+
+#: ../data-browser/src/components/Vault/VaultPanel.tsx
+msgid "Getting changes…"
+msgstr "Änderungen werden geholt…"
+
+#: ../data-browser/src/components/Vault/VaultPanel.tsx
+msgid "More options"
+msgstr "Weitere Optionen"

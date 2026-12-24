@@ -1,12 +1,18 @@
 import { useRef, useState } from 'react';
 import { styled } from 'styled-components';
 import {
-  FaRotateLeft,
+  FaChartPie,
+  FaChevronDown,
+  FaCloudArrowDown,
   FaCloudArrowUp,
-  FaDownload,
-  FaFileImport,
+  FaFileArrowDown,
+  FaFileArrowUp,
+  FaRotateLeft,
+  FaTrash,
 } from 'react-icons/fa6';
 import { Button } from '@tomic/ui/components/Button';
+import type { DropdownTriggerProps } from '@tomic/ui/components/Dropdown/DropdownTrigger';
+import { DIVIDER, DropdownMenu, type DropdownItem } from '../Dropdown';
 import { ServiceRow, type ServiceStanding } from '../Cloud/ServiceRow';
 import { UsageMeter } from '../Cloud/UsageMeter';
 import { VaultStorage } from './VaultStorage';
@@ -45,7 +51,11 @@ export function VaultPanel({
   onRestored?: () => void;
   /** Cloud Server is on, so the vault is part of it rather than the plan. */
   included?: boolean;
-  /** A native node merges the latest state. Point-in-time rollback needs the browser database. */
+  /**
+   * A native node merges the latest state: point-in-time rollback needs the
+   * browser database. It also needs the click, because the automatic passes
+   * only back up there (`nodeVault` has no `vaultPullPlan`).
+   */
   mergeOnly?: boolean;
 }) {
   const {
@@ -57,6 +67,7 @@ export function VaultPanel({
   } = vault;
   const [storageOpen, setStorageOpen] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
+  const [savingFile, setSavingFile] = useState(false);
   const [snapshots, setSnapshots] = useState<VaultSnapshotUsage[] | null>(null);
   const fileInput = useRef<HTMLInputElement>(null);
   // What Cloud Vault is: the same sentence in every state. Declared in here,
@@ -129,9 +140,11 @@ export function VaultPanel({
 
   async function handleDownload() {
     setNotice(null);
+    setSavingFile(true);
     const outcome = await vault.downloadBackup();
+    setSavingFile(false);
 
-    if (outcome === 'saved') setNotice('Backup saved to this device.');
+    if (outcome === 'saved') setNotice('The backup file is saved.');
 
     if (outcome === 'empty') setNotice('Nothing is backed up yet.');
   }
@@ -260,6 +273,72 @@ export function VaultPanel({
   const quota = enrollment.quota_bytes > 0 ? enrollment.quota_bytes : null;
   const nearlyFull = quota !== null && enrollment.used_bytes >= quota * 0.9;
   const showQuota = !included || nearlyFull;
+  const empty = details.confirmed_objects === 0;
+
+  // Only "Back up now" is a button of its own. The rest is rarely needed, and
+  // each label says what happens to the drive, the backup or the file.
+  const options: DropdownItem[] = [
+    mergeOnly
+      ? {
+          id: 'vault-restore',
+          label: 'Get changes from the backup',
+          helper:
+            'Adds what your other devices backed up and this device does not have yet. What they deleted is deleted here too.',
+          icon: <FaCloudArrowDown />,
+          onClick: () => void handleRestoreClick(),
+          disabled: busy || empty,
+        }
+      : {
+          id: 'vault-restore',
+          label: 'Restore an earlier version…',
+          helper: 'Puts this drive back to how it was at an earlier moment.',
+          icon: <FaRotateLeft />,
+          onClick: () => void handleRestoreClick(),
+          disabled: busy || empty,
+        },
+    {
+      id: 'vault-download',
+      label: 'Save backup as a file…',
+      helper:
+        'Saves one encrypted file on this device, as an extra copy. Only you can open it.',
+      icon: <FaFileArrowDown />,
+      onClick: () => void handleDownload(),
+      disabled: busy || empty,
+    },
+    {
+      id: 'vault-restore-file',
+      label: 'Restore from a backup file…',
+      helper: 'Brings back what is in a backup file you saved earlier.',
+      icon: <FaFileArrowUp />,
+      onClick: () => fileInput.current?.click(),
+      disabled: busy,
+    },
+    {
+      id: 'vault-manage-storage',
+      label: 'Manage storage…',
+      helper: 'Shows what uses space in the backup, and frees it.',
+      icon: <FaChartPie />,
+      onClick: () => setStorageOpen(true),
+      disabled: busy,
+    },
+    DIVIDER,
+    {
+      id: 'vault-disable',
+      label: 'Turn off and delete backups…',
+      icon: <FaTrash />,
+      danger: true,
+      onClick: () => {
+        if (
+          window.confirm(
+            'Turn off Cloud Vault and permanently delete all cloud backups of this drive? You will lose access to these backups immediately. This cannot be undone.',
+          )
+        ) {
+          void vault.disable();
+        }
+      },
+      disabled: busy,
+    },
+  ];
 
   return (
     <>
@@ -278,7 +357,12 @@ export function VaultPanel({
                   tone: 'busy',
                   text: (
                     <span data-testid='vault-restore-progress'>
-                      Restoring… {Math.round(restoreProgress * 100)}%
+                      {savingFile
+                        ? 'Saving the backup file…'
+                        : mergeOnly
+                          ? 'Getting changes…'
+                          : 'Restoring…'}{' '}
+                      {Math.round(restoreProgress * 100)}%
                     </span>
                   ),
                 }
@@ -371,31 +455,11 @@ export function VaultPanel({
               <FaCloudArrowUp />{' '}
               <span>{busy ? 'Working…' : 'Back up now'}</span>
             </Button>
-            <Button
-              data-testid='vault-restore'
-              subtle
-              onClick={() => void handleRestoreClick()}
-              disabled={busy || details.confirmed_objects === 0}
-            >
-              <FaRotateLeft />{' '}
-              <span>{mergeOnly ? 'Merge latest backup' : 'Restore'}</span>
-            </Button>
-            <Button
-              data-testid='vault-download'
-              subtle
-              onClick={handleDownload}
-              disabled={busy || details.confirmed_objects === 0}
-            >
-              <FaDownload /> <span>Download backup</span>
-            </Button>
-            <Button
-              data-testid='vault-restore-file'
-              subtle
-              onClick={() => fileInput.current?.click()}
-              disabled={busy}
-            >
-              <FaFileImport /> <span>Restore from file</span>
-            </Button>
+            <DropdownMenu
+              items={options}
+              Trigger={MoreOptionsTrigger}
+              searchable={false}
+            />
             <HiddenInput
               ref={fileInput}
               data-testid='vault-file-input'
@@ -411,34 +475,33 @@ export function VaultPanel({
                 void handleFile(file);
               }}
             />
-            <Button
-              data-testid='vault-manage-storage'
-              subtle
-              onClick={() => setStorageOpen(true)}
-              disabled={busy}
-            >
-              Manage storage
-            </Button>
-            <Button
-              data-testid='vault-disable'
-              subtle
-              onClick={() => {
-                if (
-                  window.confirm(
-                    'Turn off Cloud Vault and permanently delete all cloud backups of this drive? You will lose access to these backups immediately. This cannot be undone.',
-                  )
-                ) {
-                  void vault.disable();
-                }
-              }}
-              disabled={busy}
-            >
-              Turn off and delete backups
-            </Button>
           </>
         }
       />
     </>
+  );
+}
+
+function MoreOptionsTrigger({
+  onClick,
+  menuId,
+  isActive,
+  ref,
+  id,
+}: DropdownTriggerProps) {
+  return (
+    <Button
+      subtle
+      id={id}
+      ref={ref}
+      data-testid='vault-more-options'
+      aria-controls={menuId}
+      aria-expanded={isActive}
+      aria-haspopup='menu'
+      onClick={onClick}
+    >
+      <span>More options</span> <FaChevronDown />
+    </Button>
   );
 }
 

@@ -18576,3 +18576,63 @@ msgstr "Je hebt geen toegang tot de prullenbak van deze drive. Deze rijen en all
 #: ../table-page/src/TablePage/helpers/deleteRow.ts
 msgid "This row has items below it, such as subtasks, and you have no access to the Trash of this drive."
 msgstr "Onder deze rij staan items, zoals subtaken, en je hebt geen toegang tot de prullenbak van deze drive."
+
+#: ../data-browser/src/components/Vault/VaultPanel.tsx
+msgid "The backup file is saved."
+msgstr "Het back-upbestand is opgeslagen."
+
+#: ../data-browser/src/components/Vault/VaultPanel.tsx
+msgid "Get changes from the backup"
+msgstr "Wijzigingen uit de back-up ophalen"
+
+#: ../data-browser/src/components/Vault/VaultPanel.tsx
+msgid "Adds what your other devices backed up and this device does not have yet. What they deleted is deleted here too."
+msgstr "Voegt toe wat je andere apparaten hebben geback-upt en dit apparaat nog niet heeft. Wat zij hebben verwijderd, wordt hier ook verwijderd."
+
+#: ../data-browser/src/components/Vault/VaultPanel.tsx
+msgid "Restore an earlier version…"
+msgstr "Eerdere versie herstellen…"
+
+#: ../data-browser/src/components/Vault/VaultPanel.tsx
+msgid "Puts this drive back to how it was at an earlier moment."
+msgstr "Zet deze schijf terug naar hoe die op een eerder moment was."
+
+#: ../data-browser/src/components/Vault/VaultPanel.tsx
+msgid "Save backup as a file…"
+msgstr "Back-up opslaan als bestand…"
+
+#: ../data-browser/src/components/Vault/VaultPanel.tsx
+msgid "Saves one encrypted file on this device, as an extra copy. Only you can open it."
+msgstr "Slaat één versleuteld bestand op dit apparaat op, als extra kopie. Alleen jij kunt het openen."
+
+#: ../data-browser/src/components/Vault/VaultPanel.tsx
+msgid "Restore from a backup file…"
+msgstr "Herstellen uit een back-upbestand…"
+
+#: ../data-browser/src/components/Vault/VaultPanel.tsx
+msgid "Brings back what is in a backup file you saved earlier."
+msgstr "Zet terug wat in een back-upbestand staat dat je eerder hebt opgeslagen."
+
+#: ../data-browser/src/components/Vault/VaultPanel.tsx
+msgid "Manage storage…"
+msgstr "Opslag beheren…"
+
+#: ../data-browser/src/components/Vault/VaultPanel.tsx
+msgid "Shows what uses space in the backup, and frees it."
+msgstr "Laat zien wat ruimte inneemt in de back-up, en maakt die vrij."
+
+#: ../data-browser/src/components/Vault/VaultPanel.tsx
+msgid "Turn off and delete backups…"
+msgstr "Uitzetten en back-ups verwijderen…"
+
+#: ../data-browser/src/components/Vault/VaultPanel.tsx
+msgid "Saving the backup file…"
+msgstr "Back-upbestand opslaan…"
+
+#: ../data-browser/src/components/Vault/VaultPanel.tsx
+msgid "Getting changes…"
+msgstr "Wijzigingen ophalen…"
+
+#: ../data-browser/src/components/Vault/VaultPanel.tsx
+msgid "More options"
+msgstr "Meer opties"

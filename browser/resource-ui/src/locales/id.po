@@ -18561,3 +18561,63 @@ msgstr "Anda tidak memiliki akses ke Sampah drive ini. Baris-baris ini dan semua
 #: ../table-page/src/TablePage/helpers/deleteRow.ts
 msgid "This row has items below it, such as subtasks, and you have no access to the Trash of this drive."
 msgstr "Baris ini memiliki item di bawahnya, seperti subtugas, dan Anda tidak memiliki akses ke Sampah drive ini."
+
+#: ../data-browser/src/components/Vault/VaultPanel.tsx
+msgid "The backup file is saved."
+msgstr "File cadangan sudah disimpan."
+
+#: ../data-browser/src/components/Vault/VaultPanel.tsx
+msgid "Get changes from the backup"
+msgstr "Ambil perubahan dari cadangan"
+
+#: ../data-browser/src/components/Vault/VaultPanel.tsx
+msgid "Adds what your other devices backed up and this device does not have yet. What they deleted is deleted here too."
+msgstr "Menambahkan yang dicadangkan perangkat Anda yang lain dan belum ada di perangkat ini. Yang dihapus di sana juga dihapus di sini."
+
+#: ../data-browser/src/components/Vault/VaultPanel.tsx
+msgid "Restore an earlier version…"
+msgstr "Pulihkan versi sebelumnya…"
+
+#: ../data-browser/src/components/Vault/VaultPanel.tsx
+msgid "Puts this drive back to how it was at an earlier moment."
+msgstr "Mengembalikan drive ini ke keadaan pada waktu sebelumnya."
+
+#: ../data-browser/src/components/Vault/VaultPanel.tsx
+msgid "Save backup as a file…"
+msgstr "Simpan cadangan sebagai file…"
+
+#: ../data-browser/src/components/Vault/VaultPanel.tsx
+msgid "Saves one encrypted file on this device, as an extra copy. Only you can open it."
+msgstr "Menyimpan satu file terenkripsi di perangkat ini sebagai salinan tambahan. Hanya Anda yang dapat membukanya."
+
+#: ../data-browser/src/components/Vault/VaultPanel.tsx
+msgid "Restore from a backup file…"
+msgstr "Pulihkan dari file cadangan…"
+
+#: ../data-browser/src/components/Vault/VaultPanel.tsx
+msgid "Brings back what is in a backup file you saved earlier."
+msgstr "Mengembalikan isi file cadangan yang Anda simpan sebelumnya."
+
+#: ../data-browser/src/components/Vault/VaultPanel.tsx
+msgid "Manage storage…"
+msgstr "Kelola penyimpanan…"
+
+#: ../data-browser/src/components/Vault/VaultPanel.tsx
+msgid "Shows what uses space in the backup, and frees it."
+msgstr "Menampilkan yang memakai ruang di cadangan, dan mengosongkannya."
+
+#: ../data-browser/src/components/Vault/VaultPanel.tsx
+msgid "Turn off and delete backups…"
+msgstr "Nonaktifkan dan hapus cadangan…"
+
+#: ../data-browser/src/components/Vault/VaultPanel.tsx
+msgid "Saving the backup file…"
+msgstr "Menyimpan file cadangan…"
+
+#: ../data-browser/src/components/Vault/VaultPanel.tsx
+msgid "Getting changes…"
+msgstr "Mengambil perubahan…"
+
+#: ../data-browser/src/components/Vault/VaultPanel.tsx
+msgid "More options"
+msgstr "Opsi lainnya"
