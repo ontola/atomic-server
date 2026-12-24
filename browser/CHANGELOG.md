@@ -4,6 +4,12 @@ This changelog covers all five packages, as they are (for now) updated as a whol
 
 ## UNRELEASED
 
+- Switching drives updates the sidebar and open lists from the same selection. Collection queries in React now respect the option to include trashed items.
+- `@tomic/react`: `useCanWrite` rechecks when the write rights, parent or drive that it consulted change. It keeps its last answer during that recheck, never for another resource or agent. `useCollectionPage` returns no rows for a new query or page until they have loaded, instead of those of the previous one, and accepts `undefined` while a query loads. New: `useAllMembers`, with the same rule. `useCollection` also reloads when the agent or the current drive changes and follows `include_trashed`.
+- Opening an older document stops before editing it if a referenced block could not load. Editing controls follow the current agent’s write access.
+- Re-created documents keep their own commit history. Sync counts a scheduled, saving and queued edit to the same resource once.
+- Large local collections share page loads and bulk queries. Live lists update only changed rows, search results release old queries, and canvas undo history uses less storage.
+
 - The starters for an empty drive are new. **Student** has assignments that show up in My tasks and flashcards to practise with, **Household** (instead of Personal) a week menu that puts ingredients on the groceries, **Freelancer** projects with a rate, hours and revenue on a dashboard, **Team** a chat room, a meeting and a dashboard, and **Event** an RSVP form with a check-in for at the door. They come with sample rows, in the language of the app.
 - An empty drive has an **Ask AI** button that opens the assistant, when AI is on. It replaces the separate template chat.
 - Table templates are in the language of the app too, and Status, Due date, Todo and the other shared columns and options show in your language everywhere. The Issue Tracker opens on its issue list, and the owner of a CRM deal is a person, so your deals show in My tasks. Job applications and Inventory are gone; tables made from them stay as they are.

@@ -495,9 +495,11 @@ impl Handler<ExternalChange> for CommitMonitor {
         );
 
         let source = msg.source_id.as_deref();
+        #[allow(clippy::mutable_key_type)]
+        let mut sent = HashSet::new();
 
         if let Some(subscribers) = self.subscriptions.get(&subject) {
-            send_scheme_frames(subscribers, &frames, |s| {
+            send_scheme_frames(subscribers, &mut sent, &frames, |s| {
                 skip_same_source(source, &s.source_id)
             });
         }
@@ -519,7 +521,7 @@ impl Handler<ExternalChange> for CommitMonitor {
             if !owners.iter().any(|o| o.is_within_drive(&drive_subject)) {
                 continue;
             }
-            send_scheme_frames(subscribers, &frames, |s| {
+            send_scheme_frames(subscribers, &mut sent, &frames, |s| {
                 skip_same_source(source, &s.source_id)
             });
         }
@@ -977,6 +979,8 @@ impl Handler<CommitMessage> for CommitMonitor {
         #[allow(clippy::mutable_key_type)]
         let mut parent_subscribers: Vec<(Addr<WebSocketConnection>, Subscriber)> = Vec::new();
         if let Some(frames) = frames.as_ref() {
+            #[allow(clippy::mutable_key_type)]
+            let mut sent = HashSet::new();
             // Per-resource subscribers
             if let Some(subscribers) = self.subscriptions.get(&target_subject) {
                 tracing::debug!(
@@ -986,7 +990,7 @@ impl Handler<CommitMessage> for CommitMonitor {
                 );
                 // The author's own connection is included on purpose: see
                 // `skip_same_source`.
-                send_scheme_frames(subscribers, frames, |_| false);
+                send_scheme_frames(subscribers, &mut sent, frames, |_| false);
             } else {
                 tracing::debug!("No subscribers for {}", target_subject);
             }
@@ -1016,15 +1020,12 @@ impl Handler<CommitMessage> for CommitMonitor {
             // pre-local-first server made them) is not under its drive's
             // path; its `parent` chain is what puts it in the drive.
             let owners = atomic_lib::sync::engine::drive_owner_chain(&self.store, owner);
-            #[allow(clippy::mutable_key_type)]
-            let mut sent: HashSet<&Addr<WebSocketConnection>> = HashSet::new();
             for (drive, subscribers) in &self.drive_subscriptions {
                 let drive_subject = atomic_lib::Subject::from_raw(drive, base_domain.as_deref());
                 if !owners.iter().any(|o| o.is_within_drive(&drive_subject)) {
                     continue;
                 }
-                send_scheme_frames(subscribers, frames, |_| false);
-                sent.extend(subscribers.keys());
+                send_scheme_frames(subscribers, &mut sent, frames, |_| false);
             }
 
             // Subscribers of the parent. Someone given one resource out of a
@@ -1034,9 +1035,6 @@ impl Handler<CommitMessage> for CommitMonitor {
             // they loaded never arrived. A connection already reached above,
             // through the drive or the resource itself, is skipped so it
             // doesn't get the frame twice.
-            if let Some(subscribers) = self.subscriptions.get(&target_subject) {
-                sent.extend(subscribers.keys());
-            }
             let parent = msg
                 .commit_response
                 .resource_new
@@ -1229,13 +1227,14 @@ impl<'a> SchemeFrames<'a> {
 /// Send each subscriber the frame in the scheme it listed: `canonical_scheme`
 /// peers get `atomic:`, everyone else `did:ad:`.
 #[allow(clippy::mutable_key_type)]
-fn send_scheme_frames(
-    subscribers: &Subscribers,
+fn send_scheme_frames<'a>(
+    subscribers: &'a Subscribers,
+    sent: &mut HashSet<&'a Addr<WebSocketConnection>>,
     frames: &SchemeFrames<'_>,
     skip: impl Fn(&Subscriber) -> bool,
 ) {
     for (connection, subscriber) in subscribers {
-        if skip(subscriber) {
+        if skip(subscriber) || !sent.insert(connection) {
             continue;
         }
         connection.do_send(SendFrame {

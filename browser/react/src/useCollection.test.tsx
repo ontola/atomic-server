@@ -1,10 +1,12 @@
 import { act, renderHook, waitFor } from '@testing-library/react';
 import {
+  Resource,
   Store,
   collections,
   commits,
   core,
   type ClientDbWorker,
+  type QueryFilter,
 } from '@tomic/lib';
 import { LoroDoc } from 'loro-crdt';
 import { createElement, type ReactNode } from 'react';
@@ -17,7 +19,7 @@ import { useChildren } from './useChildren.js';
 vi.mock('loro-crdt/web', () => import('loro-crdt/nodejs'));
 
 const PRIVATE_DRIVE = 'did:ad:private-drive';
-const query = {
+const query: QueryFilter = {
   property: 'https://atomicdata.dev/properties/isA',
   value: 'https://atomicdata.dev/classes/Notification',
 };
@@ -33,6 +35,48 @@ function childHistory(name: string, parent: string): string {
 }
 
 describe('useCollection', () => {
+  it('keeps a settled offline folder live when a child is created and moved', async () => {
+    const store = new Store({
+      connect: false,
+      serverUrl: 'https://example.com',
+    });
+    store.registerUnhostedDrive(PRIVATE_DRIVE);
+    const localQuery = vi.fn(async () => ({
+      subjects: [],
+      resources: [],
+      count: 0,
+    }));
+    store.setClientDb({
+      isReady: true,
+      waitForReady: async () => true,
+      query: localQuery,
+    } as unknown as ClientDbWorker);
+    const wrapper = ({ children }: { children: ReactNode }) =>
+      createElement(StoreContext.Provider, { value: store }, children);
+    const { result } = renderHook(
+      () => useChildren(PRIVATE_DRIVE, { drive: PRIVATE_DRIVE }),
+      { wrapper },
+    );
+    await waitFor(() => expect(result.current.loading).toBe(false));
+    expect(result.current.subjects).toEqual([]);
+    expect(localQuery).toHaveBeenCalledTimes(1);
+    const child = new Resource('atomic:offline-child');
+    child.new = false;
+    act(() => {
+      child.applyHydratedValues([[core.properties.parent, PRIVATE_DRIVE]]);
+      store.addResource(child);
+      store.notifyResourceManuallyCreated(child);
+    });
+    await waitFor(() =>
+      expect(result.current.subjects).toEqual([child.subject]),
+    );
+    act(() => {
+      child.applyHydratedValues([[core.properties.parent, 'atomic:other']]);
+      store.notifyResourceUpdated(child);
+    });
+    await waitFor(() => expect(result.current.subjects).toEqual([]));
+  });
+
   it('clears the drive listing and reloads the same query on a new server', async () => {
     const local = 'https://local.example.com';
     const hosted = 'https://node.example.com';
@@ -93,6 +137,42 @@ describe('useCollection', () => {
     expect(
       requests.every(url => url.searchParams.get('include_nested') === 'true'),
     ).toBe(true);
+  });
+
+  it('shares equivalent filters and rebuilds when trash visibility changes', async () => {
+    const store = new Store({
+      serverUrl: 'https://example.com',
+      connect: false,
+      requireOnlineWrites: true,
+    });
+    store.setServerConnected(true);
+    const requests: URLSearchParams[] = [];
+    store.injectFetch(async input => {
+      const url = new URL(String(input));
+      requests.push(url.searchParams);
+
+      return Response.json({
+        '@id': url.href,
+        [collections.properties.members]: [],
+        [collections.properties.totalMembers]: 0,
+      });
+    });
+    const wrapper = ({ children }: { children: ReactNode }) =>
+      createElement(StoreContext.Provider, { value: store }, children);
+    const { result, rerender } = renderHook(
+      (filter: QueryFilter) => useCollection(filter),
+      { wrapper, initialProps: query },
+    );
+    await waitFor(() => expect(result.current.ready).toBe(true));
+    rerender({ value: query.value, filters: [], property: query.property });
+    expect(result.current.ready).toBe(true);
+    rerender({ ...query, include_trashed: true });
+    expect(result.current.ready).toBe(false);
+    await waitFor(() => expect(result.current.ready).toBe(true));
+    expect(requests.map(params => params.get('include_trashed'))).toEqual([
+      null,
+      'true',
+    ]);
   });
 
   it('preserves explicit server overrides and HTTP parent authorities', async () => {

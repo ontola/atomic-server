@@ -239,9 +239,7 @@ echo "$id"`,
     await undo();
 
     expect(folder.get(core.properties.name)).toBe('Travel');
-    expect(folder.get(core.properties.description)).toBe(
-      'typed by the person',
-    );
+    expect(folder.get(core.properties.description)).toBe('typed by the person');
     await until('the undo is on the server', async () => {
       return (await read(core.properties.name)) === 'Travel';
     });
@@ -311,16 +309,19 @@ echo "$id"`,
       throw new TypeError('fetch failed');
     };
 
-    const { edits } = await edit(
-      `set ${subject} name="Roadmap 2027" description="draft"`,
-    );
-    expect(folder.get(core.properties.name)).toBe('Roadmap 2027');
-    expect(refused).toBeGreaterThan(0);
-    expect(store.outbox.getEntry(subject)).toBeDefined();
-    await edits[0].undo().catch(() => {});
-    expect(folder.get(core.properties.name)).toBe('Roadmap');
+    try {
+      const { edits } = await edit(
+        `set ${subject} name="Roadmap 2027" description="draft"`,
+      );
+      expect(folder.get(core.properties.name)).toBe('Roadmap 2027');
+      expect(refused).toBeGreaterThan(0);
+      expect(store.outbox.getEntry(subject)).toBeDefined();
+      await edits[0].undo().catch(() => {});
+      expect(folder.get(core.properties.name)).toBe('Roadmap');
+    } finally {
+      store.postCommit = postCommit;
+    }
 
-    store.postCommit = postCommit;
     await until('the queue is empty', async () => {
       await store.syncDirtyResources().catch(() => {});
 
@@ -343,7 +344,9 @@ echo "$id"`,
         drive,
       });
 
-      return stored.stdout === 'Archive\n' && (await nameOnServer()) === 'Archive';
+      return (
+        stored.stdout === 'Archive\n' && (await nameOnServer()) === 'Archive'
+      );
     });
     // As after a reload that showed another page: only the database has it.
     store.resources.delete(subject);

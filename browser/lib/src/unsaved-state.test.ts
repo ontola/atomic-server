@@ -12,6 +12,7 @@
  * what the UI shows.
  */
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { spanSince, undoSpan } from './undo-span.js';
 import { core } from './ontologies/core.js';
 import { Resource, ResourceEvents } from './resource.js';
 import { mockLocalPersistence, testStore } from './test-store.js';
@@ -117,6 +118,25 @@ describe('unsaved state', () => {
     expect(posted).toHaveLength(1);
     expect(posted[0].isGenesis).toBe(true);
     expect(resource.hasUnsavedChanges()).toBe(false);
+    store.setServerConnected(false);
+  });
+
+  it('publishes the reverted value on the first change notification', async () => {
+    const { store, resource } = await savedFolder('Budget');
+    const doc = resource.getLoroDoc()!;
+    const start = doc.oplogVersion();
+    await resource.set(core.properties.name, 'Budget 2027', false);
+    await resource.save();
+    const span = spanSince(doc, start)!;
+    expect(resource.get(core.properties.name)).toBe('Budget 2027');
+    const seen: unknown[] = [];
+    resource.on(ResourceEvents.LocalChange, () => {
+      seen.push(resource.get(core.properties.name));
+    });
+
+    await undoSpan(store, resource.subject, span);
+    expect(seen[0]).toBe('Budget');
+    expect(resource.get(core.properties.name)).toBe('Budget');
     store.setServerConnected(false);
   });
 

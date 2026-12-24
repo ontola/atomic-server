@@ -2,12 +2,15 @@ import { useCallback, useEffect, useState } from 'react';
 import { styled } from 'styled-components';
 import toast from 'react-hot-toast';
 import { FaClock } from 'react-icons/fa6';
-import { errorMessageFromResponse, signRequest, useStore } from '@tomic/react';
+import { useStore } from '@tomic/react';
 import { setPluginSchedule } from './runScript';
 import { Button } from '@tomic/ui/components/Button';
 import { Column, Row } from '@tomic/ui/components/Row';
 import { BasicSelect } from '@tomic/ui/components/forms/BasicSelect';
 import { Checkbox } from '@tomic/ui/components/forms/Checkbox';
+import { pluginUrl, requestPlugin } from './pluginRequest';
+
+const request = requestPlugin<ScheduleInfo | null>;
 
 /**
  * Running a plugin when nobody is watching.
@@ -57,15 +60,13 @@ export function PluginSchedule({
   const [schedule, setSchedule] = useState<ScheduleInfo | null>();
 
   const endpoint = `${store.getServerUrl()}/plugin-schedule`;
-  const params = `drive=${encodeURIComponent(drive)}&plugin=${encodeURIComponent(plugin)}`;
+  const url = pluginUrl(endpoint, drive, plugin);
 
   const load = useCallback(async () => {
-    const result = await request(store, `${endpoint}?${params}`, {
-      method: 'GET',
-    });
+    const result = await request(store, url);
 
-    setSchedule(result.ok ? (result.body as ScheduleInfo | null) : null);
-  }, [store, endpoint, params]);
+    setSchedule(result.ok ? result.body : null);
+  }, [store, url]);
 
   useEffect(() => {
     void load();
@@ -107,18 +108,18 @@ export function PluginSchedule({
         return;
       }
 
-      setSchedule(result.body as ScheduleInfo | null);
+      setSchedule(result.body);
     },
     [store, drive, plugin],
   );
 
   const clearPending = useCallback(async () => {
-    const result = await request(store, `${endpoint}?${params}`, {
+    const result = await request(store, url, {
       method: 'DELETE',
     });
 
-    if (result.ok) setSchedule(result.body as ScheduleInfo | null);
-  }, [store, endpoint, params]);
+    if (result.ok) setSchedule(result.body);
+  }, [store, url]);
 
   useEffect(() => {
     if (reviewedNonce === 0) return;
@@ -142,7 +143,7 @@ export function PluginSchedule({
       return;
     }
 
-    setSchedule(result.body as ScheduleInfo | null);
+    setSchedule(result.body);
   };
 
   const pending = schedule?.pendingVerdict ?? undefined;
@@ -259,46 +260,6 @@ async function attemptSchedule(
     await setPluginSchedule(store, target, intervalSeconds);
 
     return { ok: true };
-  } catch (e) {
-    return { ok: false, error: (e as Error).message };
-  }
-}
-
-type RequestResult = { ok: true; body: unknown } | { ok: false; error: string };
-
-async function request(
-  store: ReturnType<typeof useStore>,
-  url: string,
-  init: RequestInit,
-): Promise<RequestResult> {
-  const agent = store.getAgent();
-
-  if (!agent) return { ok: false, error: 'Not signed in' };
-
-  try {
-    // A request with a body is signed over its method and exact body, so a
-    // captured header cannot be replayed with another body.
-    const headers = await signRequest(
-      url,
-      agent,
-      {},
-      typeof init.body === 'string'
-        ? { method: init.method ?? 'POST', body: init.body }
-        : undefined,
-    );
-    const response = await fetch(url, {
-      ...init,
-      headers: { ...headers, 'Content-Type': 'application/json' },
-    });
-
-    if (!response.ok) {
-      return {
-        ok: false,
-        error: errorMessageFromResponse(await response.text(), response.status),
-      };
-    }
-
-    return { ok: true, body: await response.json() };
   } catch (e) {
     return { ok: false, error: (e as Error).message };
   }

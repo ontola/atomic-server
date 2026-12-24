@@ -17870,3 +17870,4 @@ msgstr "Wiederherstellung prüfen"
 #: ../data-browser/src/views/getting-started/GettingStartedFlow.tsx
 msgid "Could not prepare your personal drive."
 msgstr "Dein persönliches Laufwerk konnte nicht vorbereitet werden."
+

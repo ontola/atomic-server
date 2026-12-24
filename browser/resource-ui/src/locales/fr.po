@@ -17867,3 +17867,4 @@ msgstr "Vérifier la récupération"
 #: ../data-browser/src/views/getting-started/GettingStartedFlow.tsx
 msgid "Could not prepare your personal drive."
 msgstr "Impossible de préparer votre lecteur personnel."
+

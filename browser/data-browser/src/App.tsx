@@ -175,11 +175,11 @@ const storedDrive = driveStorage.get();
 // `setDrive` will not follow a foreign origin. See `restoredDrive`.
 const initialDrive = restoredDrive(storedDrive);
 
-if (initialDrive !== (storedDrive ?? '')) driveStorage.set(initialDrive);
-
 if (initialDrive) {
   if (isRunningInTauri()) await prepareDesktopDrive(store, initialDrive);
   store.setDrive(initialDrive);
+} else if (storedDrive) {
+  driveStorage.set('');
 }
 
 // On an origin with no node, a signed-in device with no drive of its own
@@ -200,7 +200,6 @@ if (
   try {
     const home = await initalAgent.privateDriveSubject();
     store.registerUnhostedDrive(home);
-    driveStorage.set(home);
     store.setDrive(home);
   } catch (e) {
     // A key that signs non-deterministically and no cached subject: the
