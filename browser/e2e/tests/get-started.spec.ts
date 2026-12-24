@@ -3,6 +3,7 @@ import { test as journeyTest, expect, type Page } from './fixtures';
 import {
   FRONTEND_URL,
   clickGetStartedWhenReady,
+  confirmNewDrivePlace,
   currentDialog,
   devDrive,
   signInJourney,
@@ -666,6 +667,7 @@ test('Creating a new drive leaves the existing Welcome board intact', async ({
 
   await sideBarDriveSwitcher(page).click();
   await page.getByTestId('menu-item-new-drive').click();
+  await confirmNewDrivePlace(page);
   // Get started made the personal drive "My drive", so the new one is numbered.
   await expect(page.getByTestId('current-drive-title')).toHaveText(
     'My drive 2',

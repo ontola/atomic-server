@@ -1499,6 +1499,12 @@ which the browser specs never exercise. `desktop-app.spec.ts` fakes the app via
 `pretendToBeTheApp` (test-utils) and covers creating a new drive; it regressed
 before because drive creation required local browser storage.
 
+Where a new drive goes: `newDrivePlaces.test.ts` covers the choices and the
+default, `create-drive-on-server.test.ts` and its integration twin (two real
+servers) cover creating on a server the store is not connected to, and
+`new-drive-place.spec.ts` the dialog and the page. The dialog with two real
+servers, and a desktop drive on another server, are not covered end to end.
+
 Still uncovered: `PairingLinkHandler`'s deep-link entry (the system camera
 launching the app) and `IdentityReconcileGate`. Anything that genuinely calls
 `invoke` needs a real desktop harness, not a faked global.

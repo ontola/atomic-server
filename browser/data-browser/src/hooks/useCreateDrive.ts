@@ -1,6 +1,11 @@
 import { core, useResources, useStore, type Resource } from '@tomic/react';
 import { useSettings } from '../helpers/AppSettings';
+import { rememberDesktopDriveServer } from '../helpers/managed/desktopDrive';
 import { constructOpenURL } from '../helpers/navigation';
+import {
+  createOptionsFor,
+  type NewDrivePlace,
+} from '../helpers/newDrivePlaces';
 import { prepareTemplateDrive } from '../chunks/Templates/prepareTemplateDrive';
 import { showUiHint } from './uiHint';
 import { useSavedDrives } from './useSavedDrives';
@@ -25,24 +30,26 @@ export function nextDriveName(existing: Iterable<string | undefined>): string {
 }
 
 /**
- * Returns a function that creates a drive named "My drive" (numbered when
- * the device already has one), makes it the current drive and opens it. The
- * name is changed later on the drive page.
+ * Returns a function that creates a drive on `place`, named "My drive"
+ * (numbered when the device already has one), makes it the current drive and
+ * opens it. The name is changed later on the drive page.
  * Rejects when creating fails; callers must show the error.
  */
-export function useCreateDrive(): (options?: {
-  skipNavigation?: boolean;
-}) => Promise<Resource> {
+export function useCreateDrive(): (
+  place: NewDrivePlace,
+  options?: { skipNavigation?: boolean },
+) => Promise<Resource> {
   const store = useStore();
   const { drive: previousDrive, setDrive } = useSettings();
   const navigate = useNavigateWithTransition();
   const [savedDrives] = useSavedDrives();
   const savedResources = useResources(savedDrives);
 
-  return options => {
+  return (place, options) => {
     inFlight ??= (async () => {
       try {
-        const unhosted = await prepareTemplateDrive(store);
+        await prepareTemplateDrive(store);
+        const where = createOptionsFor(store, place);
         const resource = await store.createDrive(
           nextDriveName(
             savedDrives.map(
@@ -54,9 +61,11 @@ export function useCreateDrive(): (options?: {
           ),
           {
             personal: false,
-            unhosted,
+            ...where,
           },
         );
+        if (where.server)
+          rememberDesktopDriveServer(store, resource.subject, where.server);
         await store.notifyResourceManuallyCreated(resource);
         // Only worth pointing at the switcher when there is a drive to go back to.
         if (previousDrive && previousDrive !== resource.subject)

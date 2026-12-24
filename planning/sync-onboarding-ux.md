@@ -487,6 +487,25 @@ turn backup on that v0.41.5 or v0.41.6 stored without the account. A
 self-hosted app without any choice stored on the device waits for a click on
 "Turn on".
 
+### Where a new drive goes
+
+`helpers/newDrivePlaces.ts` is the one place that decides this for the web app,
+the desktop app and the page the Flutter app opens for a new drive. The places
+are this device (a browser: unhosted; desktop: the embedded node; Flutter: the
+app's own store) and every known server that is open and takes new drives. A
+managed node is never offered: it refuses drives that are not enrolled.
+
+The first choice is the last one the person made, if still possible. Without
+one: this device on desktop and in Flutter, else the server that serves the
+app, else this device. The server of the drive that is open plays no part. With
+one possible place nothing is asked, unless the expected server gave no answer.
+
+`createDrive({ server })` sends the drive to the chosen server without switching
+the store. That server has to accept it before the drive is listed.
+Desktop remembers such a drive's server in `desktopDrive.ts`. Automatic drives
+(welcome, personal, dev) and Flutter's native "New drive" in `atomic_sync_ui`
+do not ask; the latter always creates on the device.
+
 ### Native drive destinations
 
 Flutter keeps the active drive and recent drives per identity in the local

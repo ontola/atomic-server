@@ -4,6 +4,16 @@ import { appRoute } from './RootRoutes';
 import { pathNames, paths } from './paths';
 import { useSettings } from '../helpers/AppSettings';
 import { useNavigateWithTransition } from '../hooks/useNavigateWithTransition';
+import {
+  hasPlaceChoice,
+  rememberNewDrivePlace,
+  type NewDrivePlace,
+} from '../helpers/newDrivePlaces';
+import {
+  NewDrivePlaceField,
+  useNewDrivePlaces,
+} from '../components/NewDrivePlaceField';
+import { Row } from '../components/Row';
 import { useCreateDrive } from '../hooks/useCreateDrive';
 import { Page, Shell, Subtitle, Title } from '../views/getting-started/chrome';
 import { Button } from '../components/Button';
@@ -15,36 +25,48 @@ export const NewDriveRoute = createRoute({
   component: () => <NewDrivePage />,
 });
 
-// Reached from the managed portal's dashboard ("+ New drive"). The drive is
-// created *here* rather than in the portal because the portal only ever holds
-// a session cookie, never the agent's private key. It makes the drive on load
-// and opens it, empty; the drive page offers what to put in it.
+// Reached from the managed portal's dashboard ("+ New drive") and from the
+// Flutter app. The drive is created *here* rather than in the portal because
+// the portal only ever holds a session cookie, never the agent's private key.
+// With one possible place it makes the drive on load; otherwise it asks where
+// first. The drive opens empty; its page offers what to put in it.
 function NewDrivePage(): JSX.Element {
   const { agent } = useSettings();
   const navigate = useNavigateWithTransition();
   const createDrive = useCreateDrive();
+  const options = useNewDrivePlaces();
   const started = useRef(false);
+  const [picked, setPicked] = useState<NewDrivePlace>();
+  const [creating, setCreating] = useState(false);
   const [error, setError] = useState<Error>();
+  const ask = !!options && hasPlaceChoice(options);
+  const place = picked ?? options?.initial;
 
-  function create() {
+  function create(where: NewDrivePlace) {
     setError(undefined);
-    createDrive().catch(e =>
-      setError(e instanceof Error ? e : new Error(String(e))),
+    setCreating(true);
+    createDrive(where).then(
+      () => {
+        if (ask) rememberNewDrivePlace(where);
+      },
+      e => {
+        setCreating(false);
+        setError(e instanceof Error ? e : new Error(String(e)));
+      },
     );
   }
 
   useEffect(() => {
-    if (!agent) {
-      navigate(paths.welcome);
-
-      return;
-    }
-
-    if (started.current) return;
-    started.current = true;
-    create();
+    if (!agent) navigate(paths.welcome);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [agent]);
+
+  useEffect(() => {
+    if (!agent || !options || ask || started.current) return;
+    started.current = true;
+    create(options.initial);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [agent, options, ask]);
 
   if (!agent) return <Shell />;
 
@@ -52,11 +74,25 @@ function NewDrivePage(): JSX.Element {
     <Shell>
       <Page>
         <Title>New drive</Title>
-        {error ? (
-          <>
-            <ErrorBlock error={error} />
-            <Button onClick={create}>Try again</Button>
-          </>
+        {ask && place && (
+          <NewDrivePlaceField
+            options={options}
+            value={place}
+            onChange={setPicked}
+            disabled={creating}
+          />
+        )}
+        {error && <ErrorBlock error={error} />}
+        {place && (ask || error) ? (
+          <Row>
+            <Button
+              onClick={() => create(place)}
+              disabled={creating}
+              loading={creating ? 'Creating' : undefined}
+            >
+              {ask ? 'Create' : 'Try again'}
+            </Button>
+          </Row>
         ) : (
           <Subtitle>Creating your drive…</Subtitle>
         )}

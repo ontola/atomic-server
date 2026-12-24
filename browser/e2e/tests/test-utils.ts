@@ -841,6 +841,14 @@ export async function devDrive(page: Page): Promise<string> {
  * Create a new drive, go to it, and set it as the current drive. Returns URL of
  * drive and its name
  */
+/** Confirms the place that the new drive dialog or page suggests. */
+export async function confirmNewDrivePlace(page: Page) {
+  await expect(page.getByLabel('Keep this drive on')).toBeVisible({
+    timeout: 30_000,
+  });
+  await page.getByRole('button', { name: 'Create', exact: true }).click();
+}
+
 export async function newDrive(page: Page) {
   // Create new drive to prevent polluting the main drive
   const driveTitle = `testdrive-${timestamp()}`;
@@ -851,8 +859,9 @@ export async function newDrive(page: Page) {
   const newDriveButton = page.getByTestId('menu-item-new-drive');
   await expect(newDriveButton).toBeVisible({ timeout: 10000 });
   await newDriveButton.click();
-  // Creating a drive is immediate: no dialog, and it is named 'My drive'.
+  // The dialog only asks where to keep it: the drive is named 'My drive'.
   // Rename it afterwards, as a user would.
+  await confirmNewDrivePlace(page);
 
   // Wait for the URL to change to did:ad: (newly created drive)
   await page.waitForURL(/(?:did(?:%3A|:)ad|atomic)(?:%3A|:)/, {
