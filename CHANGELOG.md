@@ -7,6 +7,9 @@ See [STATUS.md](server/STATUS.md) to learn more about which features will remain
 
 ## UNRELEASED
 
+- Search also finds a word inside longer words, such as `begroting` in `meerjarenbegroting`: from five letters, in words of twelve letters or more, below the other results. No rebuild is needed.
+- Flutter: `SearchQuery` in `atomic_sync` reads the search syntax (`"words in a row"`, `-word`, `OR`) in Dart, and the in-memory backend for tests uses it.
+
 - Edits made on another device to something inside a folder that moved to another drive are no longer skipped when that drive syncs in bulk.
 
 - In the native app you can report a message and block who wrote it: press and hold a message in a direct message, group chat or chat room, or use the flag in the header of a direct message. A report goes to the Atomic team only when you press Send, and shows exactly what is sent. A blocked person's direct messages and notifications disappear and what they write is hidden, on all your devices. The list is on the User page, under **Blocked people**; only you can read it. The menu of someone else's comment, which now always shows on a touch screen, has **Report comment** and **Block** too, and a blocked person's comments are hidden until you press **Show**.
