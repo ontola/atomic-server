@@ -92,6 +92,7 @@ it('never asks people to share or rename their private drive or use unavailable 
     'table',
     'form',
     'message',
+    'connect',
     'desktop',
     'timer',
     'finish',

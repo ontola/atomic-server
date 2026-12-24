@@ -117,6 +117,13 @@ export function practiceTasks(
       },
     );
 
+  more.push({
+    id: 'connect',
+    title: 'Connect an app',
+    description:
+      'Install an app from the catalog, or connect a service you already use. In New, search for one by name.',
+  });
+
   more.push(
     installTarget() === 'mobile'
       ? {

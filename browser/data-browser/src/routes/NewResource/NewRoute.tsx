@@ -8,6 +8,8 @@ import {
   forms,
 } from '@tomic/react';
 import {
+  lazy,
+  Suspense,
   useCallback,
   useEffect,
   useRef,
@@ -53,6 +55,8 @@ import {
   isUntouchedSuggestion,
   matchesCreationSearch,
 } from './creationCatalog';
+
+const NewPageApps = lazy(() => import('./NewPageApps'));
 
 export interface NewRouteSearchParams {
   classSubject: string | undefined;
@@ -119,6 +123,7 @@ function NewResourceSelector() {
   const [prompt, setPrompt] = useState('');
   const [creating, setCreating] = useState(false);
   const [creatingTemplate, setCreatingTemplate] = useState<string>();
+  const [foundApps, setFoundApps] = useState(false);
   const clearCreate = NewRoute.useNavigate();
   const started = useRef(false);
 
@@ -184,6 +189,7 @@ function NewResourceSelector() {
   const showUpload = matchesCreationSearch(query, 'files upload');
   const noMatches =
     !showUpload &&
+    !foundApps &&
     basic.length + tables.length + custom.length === 0 &&
     !loading;
 
@@ -290,7 +296,7 @@ function NewResourceSelector() {
               autoFocus
               type='search'
               aria-label='Search templates and resource types'
-              placeholder='Search templates and resource types…'
+              placeholder='Search templates, resource types and apps…'
               value={query}
               onChange={e => {
                 setQuery(e.target.value);
@@ -501,6 +507,13 @@ function NewResourceSelector() {
             </BasicGrid>
           </section>
         )}
+        {searching && drive && (
+          <Suspense fallback={null}>
+            <NewPageApps query={query} drive={drive} onFound={setFoundApps}>
+              <AppsSectionHeading />
+            </NewPageApps>
+          </Suspense>
+        )}
         {error && <p role='alert'>Your resource types could not be loaded.</p>}
         {!searching && (
           <details>
@@ -526,6 +539,10 @@ function NewResourceSelector() {
 
 function ChooseClassSummary() {
   return <summary>Choose a class by URL</summary>;
+}
+
+function AppsSectionHeading() {
+  return <SectionHeading>Apps and services</SectionHeading>;
 }
 
 function TemplateSectionHeading() {

@@ -6095,10 +6095,6 @@ msgid "Search templates and resource types"
 msgstr "Sjablonen en resourcetypen zoeken"
 
 #: ../data-browser/src/routes/NewResource/NewRoute.tsx
-msgid "Search templates and resource types…"
-msgstr "Sjablonen en resourcetypen zoeken…"
-
-#: ../data-browser/src/routes/NewResource/NewRoute.tsx
 #: ../data-browser/src/routes/NewResource/NewRoute.tsx
 msgid "Start blank"
 msgstr "Leeg beginnen"
@@ -7098,7 +7094,6 @@ msgstr "Hele dag"
 msgid "{0} · Recurring meeting (opens its series or exception)"
 msgstr "{0} · Terugkerende vergadering (opent de reeks of uitzondering)"
 
-#: ../data-browser/src/chunks/PluginRuns/ProxyCatalogApps.tsx
 #: ../data-browser/src/components/Settings/IntegrationSettings.tsx
 msgid "Integration proxy"
 msgstr "Integratieproxy"
@@ -11244,6 +11239,7 @@ msgstr "Paneel ‘Met mij gedeeld’ tonen"
 msgid "An app"
 msgstr "Een app"
 
+#: ../data-browser/src/components/SideBar/GettingStartedPanel.tsx
 #: ../data-browser/src/routes/AuthorizeMcpRoute.tsx
 #: ../data-browser/src/routes/AuthorizeMcpRoute.tsx
 #: ../data-browser/src/routes/AuthorizeMcpRoute.tsx
@@ -18533,3 +18529,21 @@ msgstr "- Opdrachten die op jouw naam staan, vind je ook bij **Mijn taken**, in 
 #: ../data-browser/src/chunks/Templates/starters/team.ts
 msgid "What is assigned to you is also in **My tasks**, in the menu (☰)."
 msgstr "Wat aan jou is toegewezen, staat ook bij **Mijn taken**, in het menu (☰)."
+
+#: ../data-browser/src/chunks/PluginRuns/CatalogApps.tsx
+#: ../data-browser/src/chunks/PluginRuns/ProxyCatalogApps.tsx
+msgid "Experimental"
+msgstr "Experimenteel"
+
+#: ../data-browser/src/components/SideBar/GettingStartedPanel.tsx
+msgid "Install an app from the catalog, or connect a service you already use. In New, search for one by name."
+msgstr "Installeer een app uit de catalogus, of koppel een dienst die je al gebruikt. Zoek er in Nieuw een op naam."
+
+#: ../data-browser/src/routes/NewResource/NewPageApps.tsx
+#: ../data-browser/src/routes/NewResource/NewRoute.tsx
+msgid "Apps and services"
+msgstr "Apps en diensten"
+
+#: ../data-browser/src/routes/NewResource/NewRoute.tsx
+msgid "Search templates, resource types and apps…"
+msgstr "Sjablonen, resourcetypen en apps zoeken…"
