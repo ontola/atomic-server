@@ -7,8 +7,11 @@ See [STATUS.md](server/STATUS.md) to learn more about which features will remain
 
 ## UNRELEASED
 
-- Profile changes reach paired devices on the personal drive even while another drive is open.
+- atomicdata.dev no longer imports the syncables terms (`https://atomicdata.dev/syncables/v1/...`) from a copy built into the server at startup. A GitHub Action in ontola/atomic-plugins publishes them instead, add-only, so the server binary no longer carries them.
 
+- Repeating tasks can count from the last time they were done, also in the phone app's My tasks. See the [browser changelog](browser/CHANGELOG.md).
+
+- Profile changes reach paired devices on the personal drive even while another drive is open.
 - Flutter app and SDK: every edit and deletion you make offline stays with its drive and your account, and is only sent to the server that keeps that drive. New drives are private to their creator by default. Existing access rules stay unchanged.
 - Flutter app and SDK: when you switch to another server, the drive you have open moves there: your new edits, the ones the old server refused, and what the new server still misses of the drive. Your other drives stay on their own server. The same happens when your atomic.place account says where your drive is kept. A server the app only found by itself never replaces one you picked. If the server you switch to does not have your drive, the Devices list says so.
 - Flutter app: when edits cannot be sent, the sync status says why: the server refused them, their server is not connected, or no server keeps that drive yet. The reason is shown in full, and a switch to a server that does not have the drive says so above the list of devices.
@@ -16,12 +19,17 @@ See [STATUS.md](server/STATUS.md) to learn more about which features will remain
 - Two of your own devices keep all your drives up to date with each other, not only the drive they were connected for. Someone else's device still only gets what it may read. Devices paired with an older version keep syncing by themselves.
 - A server that works with its own agent keeps its active drive after an upgrade.
 
+- Checkboxes look the same everywhere, also in the Flutter app and on the watch: round and green for completing a task, square and blue for everything else.
+
+- Search reports when matches may be missing, because very many documents contain the words in quotes or left out: `/search` sets `search-incomplete` on its answer, only when `parents` is given and you may read all of them.
+
 - The tasks in Get started open what they are about in one click: Register with email opens the register dialog, Invite someone the Share dialog, and Make a table, Make a form and Send a message their own dialog or page. They used to point at a button to click next. Registering now comes before inviting.
 - Making a form no longer checks off "Make a table", and your name no longer disappears from the sidebar after a reload before you have an account.
 - "New message" says so when nobody else is in the drive, with a button to invite someone. The drive label "Local" is now "On this device", the New Table dialog and the step that asks your name have clearer labels, and the AI panel says to set up a model instead of naming an API key.
 - Sharing a drive that is not on a server shows one calm line about when invited people can open it, instead of a red warning.
 - "Get the desktop app" opens atomic.place/app, with a download button for your system, instead of the list of files on GitHub.
 
+- My tasks in the Flutter app shows how far a routine is and when a task is due, under the title ("1/2 · Today").
 - The Flutter app no longer opens on a long white screen. It shows its mark right away, on the app's own light or dark background, and says so when preparing your data takes longer than 3 seconds. Indexing for search now happens after the app is open, and on Android and iOS compacting the local database is left to the background sync task.
 - A server that exports OpenTelemetry also receives how long the Flutter app takes to start (`app.first_frame`, `app.db_open`, `app.ready`): durations, app version and platform only.
 
@@ -38,6 +46,7 @@ See [STATUS.md](server/STATUS.md) to learn more about which features will remain
 - Flutter app: My tasks in the sidebar lists the open drive's tasks, as in the web app, and an older account's demo tasks come last. An invite link made in the app points at the server that has the drive (it pointed nowhere), and "Invite someone" opens the Share dialog.
 - New forms no longer show the identifier the app made or fields the server calculates, and a resource made from a link with `parentSubject` (a new chat room in the Flutter app) lands in that drive instead of outside it.
 - Flutter app: the home's sidebar has the same panels as the web app. Shared with me, Ontologies (off until you turn it on under Home sections) and Apps are new, and My tasks, Messages and Favorites stay visible when they are empty. My tasks has the task timer: the task you are timing is pinned on top with its running clock, every task has a play and pause button, and the clock stays in the heading when the panel is folded. The full pages of My tasks, Shared with me, Ontologies and Apps are the same as on desktop.
+- Flutter app: on a tablet, Activity shows in the sidebar when it is on under Home sections, as on a phone. It was left out there.
 - Flutter app: a new account gets the practice tasks in its Welcome drive, as in the web app. The app checks off a task when you did what it asks.
 - Flutter app: a document opened on a page that was not loaded ahead no longer shows up empty.
 

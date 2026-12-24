@@ -10,6 +10,8 @@ import {
   readRoutine,
   recordRoutineAction,
   recordRoutineStatus,
+  recordSchedule,
+  reopenRoutine,
   routineDue,
   routineEvents,
   routineProgress,
@@ -284,6 +286,202 @@ describe('routine check-ins', () => {
     copy(b, a);
     recordRoutineStatus(a, jo, false);
     expect(readRoutine(a).entries).toHaveLength(0);
+  });
+
+  describe('an interval after the last time', () => {
+    const { repeatOn, completedAt } = taskSchema.properties;
+    const last = {
+      target: 1,
+      unit: '',
+      personal: false,
+      from: 'last',
+    } as const;
+    const calendar = { ...last, from: undefined };
+    const at = (day: string, time = '12:00') =>
+      new Date(`${day}T${time}:00`).getTime();
+    const go = (day: string, time?: string) => vi.setSystemTime(at(day, time));
+    const switchTo = (r: Resource, goal: typeof last | typeof calendar) =>
+      recordSchedule(r, r.get(repeat), r.get(repeat), goal);
+
+    /** Weekly after the last time, from Friday 25 December 2026. */
+    async function plants(personal = false) {
+      go('2026-12-25');
+      const r = row();
+      await r.set(repeat, [weekly], false);
+      switchTo(r, { ...last, personal } as typeof last);
+
+      return r;
+    }
+
+    const on = (r: Resource, day: string, agent = jo) => {
+      const { done, skipped, due } = currentRoutine(r, day, agent)!;
+
+      return [done ? 'done' : skipped ? 'skipped' : 'open', due];
+    };
+
+    const check = (r: Resource, agent = jo) =>
+      recordRoutineAction(r, agent, { kind: 'check', amount: 1 });
+
+    it('done on Sunday is not open on Monday, but a week later', async () => {
+      const r = await plants();
+      expect(on(r, '2026-12-25')).toEqual(['open', '2026-12-25']);
+      expect(on(r, '2026-12-27')).toEqual(['open', '2026-12-25']);
+      go('2026-12-27', '23:59');
+      check(r);
+      expect(on(r, '2026-12-28')).toEqual(['done', '2027-01-03']);
+      expect(on(r, '2027-01-02')).toEqual(['done', '2027-01-03']);
+      expect(on(r, '2027-01-03')).toEqual(['open', '2027-01-03']);
+      expect(on(r, '2027-02-03')).toEqual(['open', '2027-01-03']);
+      // Late: missed weeks do not pile up.
+      go('2027-01-20', '00:01');
+      check(r);
+      expect(on(r, '2027-01-20')).toEqual(['done', '2027-01-27']);
+    });
+
+    it('can be done early, only on purpose, and keeps an earlier entry in its place', async () => {
+      const r = await plants();
+      go('2026-12-27');
+      check(r);
+      go('2026-12-30');
+      check(r);
+      recordRoutineStatus(r, jo, true);
+      expect(readRoutine(r).entries).toHaveLength(1);
+      const again = { kind: 'check', amount: 1, again: true } as const;
+      recordRoutineAction(r, lee, again);
+      expect(on(r, '2026-12-30')).toEqual(['done', '2027-01-06']);
+      recordRoutineAction(r, jo, { ...again, at: at('2026-12-26') });
+      expect(readRoutine(r).entries).toHaveLength(3);
+      expect(on(r, '2026-12-30')).toEqual(['done', '2027-01-06']);
+    });
+
+    it('can start from a time before the task repeated', async () => {
+      const r = await plants();
+      const before = {
+        kind: 'check',
+        amount: 1,
+        at: at('2026-12-22'),
+      } as const;
+      recordRoutineAction(r, jo, before);
+      expect(on(r, '2026-12-28')).toEqual(['done', '2026-12-29']);
+      switchTo(r, calendar);
+      expect(() => recordRoutineAction(r, jo, before)).toThrow('schedule');
+    });
+
+    it('a skip moves it an interval on, and a check still counts', async () => {
+      const r = await plants();
+      recordRoutineAction(r, jo, { kind: 'skip' });
+      recordRoutineAction(r, jo, { kind: 'skip' });
+      expect(readRoutine(r).entries).toHaveLength(1);
+      expect(on(r, '2026-12-31')).toEqual(['skipped', '2027-01-01']);
+      expect(on(r, '2027-01-01')).toEqual(['open', '2027-01-01']);
+      go('2026-12-28');
+      check(r);
+      expect(on(r, '2026-12-28')).toEqual(['done', '2027-01-04']);
+    });
+
+    it('unchecking undoes every check of the last day and none before', async () => {
+      const r = await plants();
+      check(r);
+      go('2026-12-28', '09:00');
+      const again = { kind: 'check', amount: 1, again: true } as const;
+      recordRoutineAction(r, jo, again);
+      go('2026-12-28', '10:00');
+      recordRoutineAction(r, lee, again);
+      reopenRoutine(r, jo);
+      expect(readRoutine(r).entries.map(e => e.at)).toEqual([at('2026-12-25')]);
+      expect(on(r, '2026-12-28')).toEqual(['done', '2027-01-01']);
+      reopenRoutine(r, jo);
+      expect(on(r, '2026-12-28')).toEqual(['open', '2026-12-25']);
+    });
+
+    it('counts per person when it is personal', async () => {
+      const r = await plants(true);
+      check(r, lee);
+      expect(on(r, '2026-12-28', lee)).toEqual(['done', '2027-01-01']);
+      expect(on(r, '2026-12-28', jo)).toEqual(['open', '2026-12-25']);
+      reopenRoutine(r, jo);
+      expect(readRoutine(r).entries).toHaveLength(1);
+      changeRoutineGoal(r, { target: 1, unit: '', personal: false });
+      expect(readRoutine(r).plan).toMatchObject({ ...last, personal: false });
+      expect(on(r, '2026-12-28', jo)).toEqual(['done', '2027-01-01']);
+      expect(() =>
+        changeRoutineGoal(r, { target: 2, unit: '', personal: false }),
+      ).toThrow('Invalid');
+    });
+
+    it('a task just done stays done when it switches, and can be unchecked', async () => {
+      go('2026-12-22');
+      const r = row();
+      await r.set(repeat, [weekly], false);
+      await r.set(repeatOn, '2026-12-27', false);
+      go('2026-12-27');
+      await r.set(status, [taskSchema.tags.Done], false);
+      switchTo(r, last);
+      expect(r.get(repeatOn)).toBeUndefined();
+      expect(on(r, '2026-12-28')).toEqual(['done', '2027-01-03']);
+      const { events } = readRoutine(r);
+      switchTo(r, last);
+      expect(readRoutine(r).events).toHaveLength(events.length);
+      // A day in the week, from an older client, does not apply.
+      await r.set(repeatOn, '2026-12-23', false);
+      expect(on(r, '2026-12-28')).toEqual(['done', '2027-01-03']);
+      expect(readRoutine(r).events).toHaveLength(events.length);
+      reopenRoutine(r, jo);
+      expect(on(r, '2026-12-28')).toEqual(['open', '2026-12-27']);
+    });
+
+    it('switches back to a plain calendar plan', async () => {
+      const r = await plants();
+      check(r);
+      switchTo(r, calendar);
+      expect(readRoutine(r).plan).not.toHaveProperty('from');
+      expect(on(r, '2026-12-25')).toEqual(['open', '2026-12-27']);
+      check(r);
+      expect(on(r, '2026-12-27')).toEqual(['done', '2026-12-27']);
+      expect(on(r, '2026-12-28')).toEqual(['open', '2027-01-03']);
+    });
+
+    it('keeps counting from the last time when only the interval changes', async () => {
+      const r = await plants();
+      check(r);
+      await r.set(repeat, [taskSchema.intervals.monthly], false);
+      expect(on(r, '2027-01-24')).toEqual(['done', '2027-01-25']);
+      await r.set(repeat, [daily], false);
+      expect(readRoutine(r).plan).not.toHaveProperty('from');
+    });
+
+    it('stays done when it stops repeating within the interval', async () => {
+      const r = await plants();
+      go('2026-12-27');
+      await r.set(status, [taskSchema.tags.Done], false);
+      go('2026-12-28');
+      await r.set(status, [taskSchema.tags.Done], false);
+      expect(r.get(completedAt)).toBe(at('2026-12-27'));
+      r.remove(repeat);
+      expect(r.get(status)).toEqual([taskSchema.tags.Done]);
+      expect(r.get(completedAt)).toBe(at('2026-12-27'));
+    });
+
+    it('restores the kind of an earlier version', async () => {
+      const r = await plants();
+      vi.spyOn(r, 'save').mockResolvedValue(undefined as never);
+      const version = {
+        propvals: new Map(Object.entries(structuredClone(r.getPropVals()))),
+      } as unknown as Version;
+      switchTo(r, calendar);
+      await r.setVersion(version);
+      expect(readRoutine(r).plan?.from).toBe('last');
+    });
+
+    it.each([{ from: 'first' }, { from: null }, { target: 2 }, { unit: 'L' }])(
+      'ignores a plan with %o',
+      async changes => {
+        const r = await plants();
+        const { plan } = readRoutine(r);
+        r.pushListItem(routineLog, { ...plan, id: 'bad', ...changes } as never);
+        expect(readRoutine(r).plan).toEqual(plan);
+      },
+    );
   });
 
   describe('restoring a version', () => {

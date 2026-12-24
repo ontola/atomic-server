@@ -14228,11 +14228,7 @@ msgid "Assigned to"
 msgstr "Attribué à"
 
 #. 0: formatDueDate(value)
-#. 0: formatDueDate(value)
-#. 0: dueLabel
 #: ../data-browser/src/components/DueDateChip.tsx
-#: ../data-browser/src/components/DueDateChip.tsx
-#: ../data-browser/src/components/MyTasks/TaskSchedule.tsx
 msgid "<0/> Due {0}"
 msgstr "<0/> Échéance {0}"
 
@@ -15733,7 +15729,7 @@ msgstr "Aucune tâche récurrente dans cette vue."
 msgid "Add a routine or choose Repeat in a task’s calendar menu."
 msgstr "Ajoutez une routine ou choisissez Répéter dans le menu du calendrier d’une tâche."
 
-#. 0: title; 1: frequencyLabel(repeat)
+#. 0: title; 1: frequencyLabel(repeat, last && 'last')
 #: ../data-browser/src/components/MyTasks/TaskSchedule.tsx
 msgid "Change repeat schedule for {0} · {1}"
 msgstr "Modifier la répétition de {0} · {1}"
@@ -17904,3 +17900,46 @@ msgstr "Gardez-le en ligne avec un Cloud Server"
 #: ../data-browser/src/views/getting-started/GettingStartedFlow.tsx
 msgid "Could not load encrypted recovery backup."
 msgstr "Impossible de charger la sauvegarde de récupération chiffrée."
+
+#: ../data-browser/src/routes/Search/SearchRoute.tsx
+msgid "Some matches may be missing, because many items contain these words. Add a word to narrow it down."
+msgstr "Certains résultats peuvent manquer, car beaucoup d’éléments contiennent ces mots. Ajoutez un mot pour affiner la recherche."
+
+#. 0: date
+#: ../data-browser/src/components/DueDateChip.tsx
+msgid "Again on {0}"
+msgstr "À nouveau le {0}"
+
+#. 0: date
+#: ../data-browser/src/components/DueDateChip.tsx
+msgid "Due {0}"
+msgstr "Échéance {0}"
+
+#: ../data-browser/src/components/MyTasks/RoutineCheckIns.tsx
+msgid ", after 1 day"
+msgstr ", après 1 jour"
+
+#. 0: days
+#: ../data-browser/src/components/MyTasks/RoutineCheckIns.tsx
+msgid ", after {0} days"
+msgstr ", après {0} jours"
+
+#: ../data-browser/src/helpers/tasks/routines.ts
+msgid "A week after the last time"
+msgstr "Une semaine après la dernière fois"
+
+#: ../data-browser/src/helpers/tasks/routines.ts
+msgid "A month after the last time"
+msgstr "Un mois après la dernière fois"
+
+#: ../data-browser/src/helpers/tasks/routines.ts
+msgid "Three months after the last time"
+msgstr "Trois mois après la dernière fois"
+
+#: ../data-browser/src/helpers/tasks/routines.ts
+msgid "A year after the last time"
+msgstr "Un an après la dernière fois"
+
+#: ../data-browser/src/views/Canvas/history-helpers.ts
+msgid "QuotaExceededError"
+msgstr "QuotaExceededError"

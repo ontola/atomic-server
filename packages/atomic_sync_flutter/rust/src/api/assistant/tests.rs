@@ -529,6 +529,14 @@ async fn my_tasks_are_listed_and_marked_done_through_the_bridge() {
     set_task_done(subject.clone(), true).await.unwrap();
     let list: Vec<Json> = serde_json::from_str(&list_my_tasks().await.unwrap()).unwrap();
     assert!(list.iter().all(|t| t["subject"] != subject));
+
+    // The same from a watch, whose tap arrives later.
+    set_task_done(subject.clone(), false).await.unwrap();
+    let tap = || check_off_task(subject.clone(), "tap".into(), 5_000);
+    assert!(tap().await.unwrap());
+    assert!(!tap().await.unwrap());
+    let list: Vec<Json> = serde_json::from_str(&list_my_tasks().await.unwrap()).unwrap();
+    assert!(list.iter().all(|t| t["subject"] != subject));
 }
 
 #[tokio::test]

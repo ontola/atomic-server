@@ -2630,15 +2630,16 @@ export function SyncSettings({ requestedDrive }: { requestedDrive?: string }) {
           <DevRow>
             <DetailLabel>WebSocket debug</DetailLabel>
             <DetailValue>
-              <DebugToggle
-                type='checkbox'
-                checked={wsDebug}
-                onChange={e => {
-                  setWsDebug(e.target.checked);
-                  store.setWebSocketDebug(e.target.checked);
-                }}
-              />
-              <span>{wsDebug ? 'Logging to console' : 'Off'}</span>
+              <Checkbox.Label>
+                <Checkbox
+                  checked={wsDebug}
+                  onChange={checked => {
+                    setWsDebug(checked);
+                    store.setWebSocketDebug(checked);
+                  }}
+                />
+                <span>{wsDebug ? 'Logging to console' : 'Off'}</span>
+              </Checkbox.Label>
             </DetailValue>
           </DevRow>
         </DevGrid>
@@ -2761,10 +2762,9 @@ function LocalDbControl({
   return (
     <LocalDbStack>
       <LocalDbRow>
-        <DebugToggle
-          type='checkbox'
+        <Checkbox
           checked={enabled}
-          onChange={e => onToggle(e.target.checked)}
+          onChange={onToggle}
           aria-label='Enable local WASM DB'
         />
         <StatusDot $state={state} aria-hidden />
@@ -3510,11 +3510,6 @@ const ErrorText = styled.div`
   font-size: 0.9rem;
 `;
 
-const DebugToggle = styled.input`
-  margin-right: 0.5rem;
-  cursor: pointer;
-`;
-
 // These are spans (not divs) so they render legally inside <DetailValue>,
 // which is itself a <span>. Using flex on a span still works fine.
 const LocalDbStack = styled.span`
@@ -3527,7 +3522,7 @@ const LocalDbStack = styled.span`
 const LocalDbRow = styled.span`
   display: flex;
   align-items: center;
-  gap: 0.1rem;
+  gap: 0.5rem;
 `;
 
 const LocalDbLabel = styled.span`

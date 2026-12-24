@@ -4,11 +4,14 @@ This changelog covers all five packages, as they are (for now) updated as a whol
 
 ## UNRELEASED
 
+- `@tomic/lib`: `queryLocalDb` asks the database that is attached now when the local database was replaced or detached while it was opening. It failed with a warning before, for instance right after creating a drive.
+- Repeating tasks can count from the last time they were done: choose **A week after the last time** (or a month, three months, a year) under Repeat. Water the plants on Sunday and the task is back next Sunday, not on Monday. A completed one shows when it returns, and its history the days between check-ins. Doing it early or late moves the next date, and you can log a time from before the task repeated. Existing tasks keep following the calendar. An older version of the app treats such a task as a calendar one.
+- `@tomic/lib`: `isResourceDone` takes `from: 'last'` for a task that repeats an interval after the last time, `routineProgress` and `currentRoutine` return `due`, and `dueAfter` and `routineEntries` are new.
+
 - In browsers without Web Locks or OPFS, saves to a server wait briefly for the connection and stop if the account or destination changes.
 - When the tab managing local storage closes, the next tab keeps its database lock during a slow startup.
 - Local drives wait for their own index on startup and keep list queries on this device even when another drive has a server connection.
 - Restoring a Cloud Vault snapshot checks that it belongs to the selected drive. Profiles included in the backup no longer count as missing documents or get rolled back with the drive.
-
 - Waiting edits belong to a drive and follow it when the drive gets another server. Choosing another server does not redirect them. Edits that waited since an older version find their drive again (a profile change follows your personal drive), and the Sync page says why an edit cannot be sent and offers to connect to the drive's server. If that server is gone, the server you are connected to can take the drive over with “Switch”.
 - If a document arrives before its attachment, `save()` throws `SaveQueuedError` and reconnecting retries the upload. A file the server refuses, such as one that is too large, is no longer sent over and over and is named on the Sync page. The message about it names the file and says what to do. The server card says “Changes pending” instead of “In sync” while an edit or file of the drive has not been delivered.
 - Connecting a drive to a server waits until the server has every document and attachment, also for large files on a slow connection. Tabs share local drive choices.
@@ -18,6 +21,10 @@ This changelog covers all five packages, as they are (for now) updated as a whol
 - `@tomic/lib`: `OutboxEntry` has two new fields, `drive` and `queuedFor` (older stored rows are still read). New: `Store.routeOf`, `Store.heldRoute`, `Store.isDrainOwned`, `Client.hasBlob` and `Client.putBlob`. `WSClient.fetchBlobs` no longer takes `verifyOnly`, and keeps a file that arrives after the timeout.
 - Cloud Vault keeps the choice to back up that was made in v0.41.5 and v0.41.6 on self-hosted sites. One document that was moved from another drive no longer stops a rollback to a snapshot; it stays as it is.
 - The drive menu and Sync settings distinguish local storage, server hosting, paired devices and confirmed Cloud Vault uploads. Backup scheduling follows the drive that changed, even when another drive is open.
+
+- Checkboxes look the same everywhere, also in the Flutter app and on the watch: round and green for completing a task, square and blue for everything else.
+
+- The search page says so when matches may be missing, because very many items contain the words you put in quotes or left out, and suggests adding a word. `@tomic/react`: `useServerSearch` returns `incomplete`; `@tomic/lib`: `Store.search` has an `onIncomplete` callback.
 
 - The tasks in Get started open what they are about in one click: Register with email opens the register dialog, Invite someone the Share dialog, and Make a table, Make a form and Send a message their own dialog or page. They used to point at a button to click next. Registering now comes before inviting.
 - Making a form no longer checks off "Make a table", and your name no longer disappears from the sidebar after a reload before you have an account.

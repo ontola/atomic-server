@@ -61,6 +61,21 @@ project-management module.
   (old client, concurrent edit) never hides a reopened task. The server never
   stamps. `setDone` (My tasks,
   Mark done) sets it and moves a task status along (Done, Todo on reopen).
+- **Repeating** (2026-12-24): `task/v1/repeat` is the interval; how it counts
+  is in the active `plan` event of `task/v1/routine-log`. Without `from` a
+  check counts for its calendar period (a week is Monday to Sunday). With
+  `from: 'last'` ("A week after the last time") the next deadline is the local
+  day of the latest check or skip plus the interval, clamped to the end of a
+  shorter month; until then the task is closed. The latest entry is looked for
+  across plans, so switching a task that was just done keeps it done. Never
+  done: due on the day the plan started. Missed intervals do not pile up,
+  doing it early (from Check-ins) starts the interval again, and unchecking
+  undoes the checks of the last day only. The goal is always one check, shared
+  or per person, and `repeat-on` does not apply. No new property: older clients
+  ignore `from` and show a calendar task. Same rules in
+  `browser/lib/src/task-routines.ts` and `lib/src/host/tasks/routines.rs`.
+  The Repeat column shows the interval only, and quick entry in a Routines view
+  makes calendar tasks.
 - **"Assigned to me"**: the filter marker `did:ad:agent:me` (`ME_VALUE`; a bare
   `me` on `task/v1/assignees` from older views) on an Agent column is resolved to
   the viewer when the query is compiled (`splitFilters`), so a view is per

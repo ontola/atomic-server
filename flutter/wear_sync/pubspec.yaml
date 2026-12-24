@@ -1,0 +1,19 @@
+name: wear_sync
+description: The tasks shared with a paired Wear OS watch.
+version: 0.1.0
+publish_to: none
+
+environment:
+  sdk: '>=3.4.0 <4.0.0'
+  flutter: '>=3.44.0'
+
+dependencies:
+  flutter:
+    sdk: flutter
+
+flutter:
+  plugin:
+    platforms:
+      android:
+        package: io.ontola.atomic.wear_sync
+        pluginClass: WearSyncPlugin
