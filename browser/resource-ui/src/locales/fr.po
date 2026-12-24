@@ -126,6 +126,7 @@ msgstr "Agents IA"
 #: ../data-browser/src/components/MyTasks/RoutineCheckIns.tsx
 #: ../data-browser/src/components/MyTasks/TaskGroupCreate.tsx
 #: ../data-browser/src/components/ParentPicker/ParentPickerDialog.tsx
+#: ../data-browser/src/components/RecoveryCheck.tsx
 #: ../data-browser/src/components/Settings/DriveSettings.tsx
 #: ../data-browser/src/components/Settings/DriveSettings.tsx
 #: ../data-browser/src/components/Settings/GuestSignOutConfirm.tsx
@@ -2442,10 +2443,6 @@ msgstr "Copiez le secret ou enregistrez le fichier de sauvegarde pour continuer"
 #: ../data-browser/src/components/NewIdentitySection.tsx
 msgid "Verify your secret"
 msgstr "Vérifiez votre secret"
-
-#: ../data-browser/src/components/NewIdentitySection.tsx
-msgid "Paste your secret here"
-msgstr "Collez votre secret ici"
 
 #: ../data-browser/src/components/NewIdentitySection.tsx
 msgid "Enter your Agent Secret"
@@ -5348,10 +5345,12 @@ msgid "Set up email recovery"
 msgstr "Configurer la récupération par e-mail"
 
 #: ../data-browser/src/components/AccountRecoveryCard.tsx
+#: ../data-browser/src/components/RecoveryCheck.tsx
 msgid "That does not look like an agent secret."
 msgstr "Ceci ne semble pas être un secret d’agent."
 
 #: ../data-browser/src/components/AccountRecoveryCard.tsx
+#: ../data-browser/src/components/RecoveryCheck.tsx
 msgid "That secret belongs to a different account than the one signed in here."
 msgstr "Ce secret appartient à un autre compte que celui connecté ici."
 
@@ -16293,3 +16292,25 @@ msgstr "Connectez-vous avant d’ajouter une entrée."
 #: ../data-browser/src/helpers/tasks/done.ts
 msgid "The active schedule or account changed. Please try again."
 msgstr "Le calendrier ou le compte a changé. Veuillez réessayer."
+
+#. 0: phase.link.deviceName
+#: ../data-browser/src/routes/SendIdentityRoute.tsx
+msgid "Type the code that {0} shows or your recovery code, or paste your secret."
+msgstr "Saisissez le code affiché par {0} ou votre code de récupération, ou collez votre secret."
+
+#: ../data-browser/src/routes/SendIdentityRoute.tsx
+msgid "Code or secret"
+msgstr "Code ou secret"
+
+#. 0: new Date(checkedAt).toLocaleDateString()
+#: ../data-browser/src/components/RecoveryCheck.tsx
+msgid "Your saved secret opens this account. Last checked in this browser on {0}."
+msgstr "Le secret que vous avez enregistré ouvre ce compte. Dernière vérification dans ce navigateur : {0}."
+
+#: ../data-browser/src/components/RecoveryCheck.tsx
+msgid "Check that the secret you saved opens this account. Get it from where you keep it. It is only compared in this browser, not stored or sent."
+msgstr "Vérifiez que le secret que vous avez enregistré ouvre ce compte. Récupérez-le là où vous le conservez. Il est seulement comparé dans ce navigateur, ni stocké ni envoyé."
+
+#: ../data-browser/src/components/RecoveryCheck.tsx
+msgid "Check recovery"
+msgstr "Vérifier la récupération"

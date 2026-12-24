@@ -1192,7 +1192,7 @@ dependencies = [
 
 [[package]]
 name = "atomic-cli"
-version = "0.42.1"
+version = "0.42.2"
 dependencies = [
  "actix-rt",
  "assert_cmd",
@@ -1260,7 +1260,7 @@ dependencies = [
 
 [[package]]
 name = "atomic-server"
-version = "0.42.1"
+version = "0.42.2"
 dependencies = [
  "actix",
  "actix-cors",
@@ -1354,7 +1354,7 @@ dependencies = [
 
 [[package]]
 name = "atomic-server-tauri"
-version = "0.42.1"
+version = "0.42.2"
 dependencies = [
  "actix-rt",
  "async-trait",
@@ -1410,7 +1410,7 @@ dependencies = [
 
 [[package]]
 name = "atomic_lib"
-version = "0.42.1"
+version = "0.42.2"
 dependencies = [
  "anyhow",
  "argon2",
@@ -1455,6 +1455,7 @@ dependencies = [
  "serde_json",
  "sha2 0.10.9",
  "sled",
+ "tempfile",
  "tokio",
  "tokio-tungstenite 0.29.0",
  "toml 1.1.2+spec-1.1.0",

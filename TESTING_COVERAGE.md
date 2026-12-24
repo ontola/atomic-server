@@ -183,7 +183,7 @@ Cloud Vault backup download (#2560): `browser/data-browser/src/helpers/managed/v
 
 Resource.set(undefined) (#2315): `browser/lib/src/resource.set-undefined.test.ts` covers removing optional string/date values with default and known-datatype validation, avoiding unnecessary Property reads, exactly one LocalChange event, removal in an exported/reopened Loro snapshot, and rejection of invalid non-undefined values. These are library unit checks; no server is required.
 
-Browser state across reloads: `browser/lib/src/sync-delta-local-base.test.ts` verifies that local query results preserve document history and that opening a result restores its stored snapshot. `browser/resource-ui/src/hooks/useChatLog.test.tsx` covers a chat entry arriving between render and subscription. `browser/lib/src/make-drive-local.test.ts` covers waiting for an in-progress sync before verifying a drive for local use.
+Browser state across reloads: `reload-while-typing.spec.ts` reloads 0 to 700 ms after typing in a hosted document, an unhosted document and an unhosted meeting, and fails when text is lost without the browser asking first; `local-save-persistence.test.ts` holds the signing and the local write to check that both count as not stored yet. `browser/lib/src/sync-delta-local-base.test.ts` verifies that local query results preserve document history and that opening a result restores its stored snapshot. `browser/resource-ui/src/hooks/useChatLog.test.tsx` covers a chat entry arriving between render and subscription. `browser/lib/src/make-drive-local.test.ts` covers waiting for an in-progress sync before verifying a drive for local use.
 
 Chat log entries (2026-10-09, `planning/chat-log.md`): `lib/tests/chat_log.rs` applies signed commits through the real rights path for a `ChatLog` page: an author adds, edits and deletes own entries; a member cannot touch another's entry, claim or forge one, or change page properties; a writer on the chat moderates; page genesis grants no `write` and refuses a self-granted one; entries more than ten minutes ahead of the server clock are rejected. `lib/src/db/test.rs` checks entries reach no propval, index or search row, and `measure_chat_log_entry_bytes` (ignored) prints bytes per message. `browser/lib/src/chat-log.test.ts` covers the TS helpers and that entry changes ride in a saved commit's `loroUpdate`. Step 2 (group chat and comments in the log): `browser/lib/tests/chat-log.integration.test.ts` runs two agents against a real server (an appender adds, edits and removes own entries, is refused on another's, a writer moderates). `helpers/chatLog.test.ts` covers entry ids, the merge and window of old messages and entries, and the page choice; `messageNotification.test.ts` covers entry notifications. Playwright: `chat-log.spec.ts` (entry, edit, reply, copy link, delete, reload, a second member seeing entries and edits live and no edit buttons on another's), `e2e.spec.ts` chatroom, `offline-chatroom.spec.ts`, `chat-mention.spec.ts`, `table-row-comments.spec.ts` (comment and count as entries) and `notifications.spec.ts` (chat, reply and comment toasts for entries, unseen badge). Migration of existing messages (`planning/chat-log.md`, "Existing messages"): `lib/src/db/chat_migration_test.rs` checks grouping by chat and by commented item, the split at 256 with the oldest on the first page, authors and times kept, deterministic keys, replies mapped across pages and left alone for an outside target, follow events keeping their kind, an edited message getting `e`, the old resource and its genesis commit row, snapshot, envelopes and indexes gone, a re-run being a no-op, a run that stopped after the pages and a straggler arriving meanwhile, the slices resuming from the stored state, a member editing own migrated entry and not another's while the chat owner can, a cache of a hosted drive only dropping rows that have their entry, opening a store migrating it, and the bytes per message before and after (`migrating_a_chat_shrinks_the_store`). `client-db.worker.migration.test.ts` covers the worker running the message slices after the index rebuild with progress and the unhosted drives; `migratedEntryKey` has one test vector in Rust and TS; `helpers/chatLog.test.ts` covers hiding migrated old messages. Playwright: `chat-log-migration.spec.ts` shows old Message resources, then the same chat once their entries exist (stale copies hidden, one without an entry still listed, order kept); `meetings.spec.ts` covers follow events as entries. Not covered: the browser worker migrating an unhosted drive end to end (WASM and OPFS), a real server restart with old messages in an e2e run, and an edited message's genesis commit row (kept). Not covered: concurrent edits of one entry by two members, a chat past one page (256 entries) in the browser, scrolling to a linked entry (not built), and DMs (later step).
 
@@ -1212,7 +1212,7 @@ loading notifications before exposing a resource to callers such as table column
 | Browser unit (vitest) | `cd browser && pnpm run -r test` | `jsTest` |
 | Browser integration (vitest + real server) | `cd browser/lib && pnpm run test:integration` | `jsTestIntegration` |
 | Browser e2e light (`@smoke`) | `cd browser && pnpm run test-e2e:light` | Local diagnostic |
-| Browser e2e full | `cd browser && pnpm run test-e2e` | `endToEnd` on dispatched batches, `develop`, and `v*` tags |
+| Browser e2e full | `cd browser && pnpm run test-e2e` | `endToEnd` on dispatched batches and `develop` |
 | Flutter Dart | `cd flutter && flutter test` | `flutterTest` |
 | Flutter Rust bridge | `cargo test --manifest-path packages/atomic_sync_flutter/rust/Cargo.toml` | `flutterTest` |
 
@@ -2134,6 +2134,8 @@ re-creation clears the remembered deletion.
 
 `vaultHttp.test.ts` also publishes a checkpoint whose number another device took first (409) and checks that the pass seals again under the next number and commits the lane once. `vaultAutoBackup.test.ts` checks that a session change for the same account during first sign-in does not stop the restore, and that a different account still stops it before import. The Rust Vault test `a_pending_recreation_still_clears_its_tombstone` restores an edit whose creating delta is unreadable onto a device that had the subject tombstoned, and checks the stored resource is no longer tombstoned.
 
+`lib/src/vault/multi_device_tests.rs` covers the plugin Releases a drive's Installations pin (#3017): restored from the node's release cache with their package, shipped once by a delta, and refused when they do not hash to their id. Not covered: a browser backup, whose store has no Release to ship.
+
 The unit tests in `lib/src/vault/used_property_tests.rs` cover checkpoint and delta restore, private ontologies, and forwarding cached definitions from a peer or a different Vault.
 
 ### Cloud Vault restore of tables, JSON values and Installations
@@ -2380,6 +2382,7 @@ product bug it is kept and marked (`#[ignore = "known bug: ..."]`,
 | After linking, the reconcile gate backs the personal drive up in Cloud Vault (not after a refused link) | `IdentityReconcileGate.test.tsx`; the journey (a fresh browser sees the drive) is saas `email-only-round-trip.spec.ts` | green |
 | Guest Save row says "Only saved on this device" only for an unhosted drive (the sidebar's condition), not while the drive is on the server | `get-started.spec.ts`, `GettingStartedPanel.test.tsx` | green |
 | Sidebar "Only on this device" shows exactly for an unhosted drive, leads to the sync settings, goes after promotion | `get-started.spec.ts` | new |
+| The signup check takes only the key just made: another agent's valid key, or text that is no secret, shows an error, saves and opens nothing, and can be retried; the settings recovery check does the same for the signed-in agent, keeps no key and leaves the session alone | `NewIdentitySection.verify.test.tsx`, `RecoveryCheck.test.tsx`, `verifyAgentSecret.test.ts`; the right key in a browser: `onboarding.spec.ts` | green |
 | `from_portal` link in a browser that holds an identity: keeps it and opens the app (cold load); a different `#secret=` asks first; no identity still creates one | `GettingStartedFlow.test.tsx`, `get-started.spec.ts` (`@signin`, no account service: the gate's adoption is covered in `IdentityReconcileGate.test.tsx` and saas `identity-reconcile.spec.ts`) | green |
 
 Playwright fixes in the same pass: `onboarding.spec.ts` no longer accepts the
@@ -2847,7 +2850,7 @@ Paired SaaS `portal/e2e/recovery-passkey.spec.ts` uses Chromium virtual PRF auth
 - Existing-drive migration to browser-only storage and fresh-account email onboarding through a peer invitation remain unverified.
 
 - `browser/data-browser/src/helpers/passkeySupport.test.ts` checks secure-context and credential API availability. `browser/e2e/tests/passkey-unavailable.spec.ts` removes WebAuthn from the browser and verifies that account settings explain the limitation, hide passkey setup, and preserve recovery-code access. Native credential-provider failures with the API present remain outside this check.
-- A browser that takes the passkey call and never answers (GeckoView inside another app): `helpers/passkeyPrompt.test.ts` checks the own deadline and cancel for `get` and `create`, `recovery-enrollment.test.ts` that giving up starts no prompt for the next RP, and `SendIdentityRoute.test.tsx` and `GettingStartedFlow.test.tsx` the Cancel button and the unlock form after it. All use a stubbed `navigator.credentials`; no real GeckoView app is covered.
+- A browser that takes the passkey call and never answers (GeckoView inside another app): `helpers/passkeyPrompt.test.ts` checks the own deadline and cancel for `get` and `create`, `recovery-enrollment.test.ts` that giving up starts no prompt for the next RP, and `SendIdentityRoute.test.tsx` and `GettingStartedFlow.test.tsx` the Cancel button and the unlock form after it. `SendIdentityRoute.test.tsx` also checks that the requesting device's code is accepted only after such an ended prompt, never after a dismissed one. All use a stubbed `navigator.credentials`; no real GeckoView app is covered.
 
 
 
@@ -4275,3 +4278,12 @@ did not arrive. `store.refused-drive.test.ts` covers a queued delete on a
 refused drive, `syncProblem.test.ts` what the Sync page says. `vaultOptIn.test.ts`
 covers confirming an older opt-in and keeping an opt-out, `vaultRestore.test.ts` a document with an old
 `drive` stamp. Not covered: a move between two real servers.
+
+## Unsaved edits, embedded tables and live totals
+
+- Leaving the page with an edit in flight (#2013): `saveBeforeLeaving.test.ts` checks the flush and the prompt, `local-save-persistence.test.ts` when an edit counts as stored. No Playwright spec reloads right after typing.
+- Comment drafts (#2009): `ChatRoomView.test.tsx`. Restoring the reply target is not tested.
+- A table inside a document (#2097): `TableEditor.keyboard.test.tsx` checks that a focused cell claims clipboard and input events. Not covered: pasting while a kanban card in an embed has focus.
+- Pasting into Select columns (#2107): `useHandlePaste.test.tsx`.
+- Grouping by a list (#2026): `lib/tests/query_aggregates.rs` and `tableAggregates.test.ts` for its browser twin.
+- Live totals and hidden running timers (#2090, #2091): `useLiveOutcomes.test.tsx`, `TimerToolbar.test.tsx` and `timer.spec.ts`.

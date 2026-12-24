@@ -5,6 +5,7 @@ import type { ClientDbOutboxWrite, ClientDbWorker } from './client-db.js';
 import type { Commit } from './commit.js';
 import { JSCryptoProvider } from './CryptoProvider.js';
 import { core } from './ontologies/core.js';
+import { dataBrowser } from './ontologies/dataBrowser.js';
 import { server } from './ontologies/server.js';
 import { Store } from './store.js';
 
@@ -691,3 +692,244 @@ describe('the outbox in the client database', () => {
     );
   });
 });
+
+describe('local-first saves', () => {
+  async function durableTab() {
+    const agent = await newAgent();
+    const db = Object.assign(new FakeClientDb(), {
+      supportsDurablePersistence: true,
+    });
+    const opened = await tab(agent, db, true);
+
+    return { agent, db, ...opened };
+  }
+
+  /** Hold every commit POST until the returned release is called. */
+  function holdPosts(spy: ReturnType<typeof vi.fn>) {
+    const gate = Promise.withResolvers<void>();
+    const original = spy.getMockImplementation()!;
+    spy.mockImplementation(async (commit: Commit) => {
+      await gate.promise;
+
+      return original(commit);
+    });
+
+    return gate.resolve;
+  }
+
+  /** Let the macrotask-scheduled drain start and reach its POST. */
+  const tick = () => new Promise(resolve => setTimeout(resolve, 0));
+
+  it('resolves at the local checkpoint and delivers in the background', async () => {
+    const { agent, db, store, posted, postCommitSpy } = await durableTab();
+    const release = holdPosts(postCommitSpy);
+    const resource = await store.newResource({
+      isA: server.classes.drive,
+      noParent: true,
+    });
+
+    await expect(
+      resource.saveWithReceipt({ localFirst: true }),
+    ).resolves.toEqual({ status: 'persisted', boundary: 'local-checkpoint' });
+    // Snapshot and queue row were written together, before any receipt.
+    expect(posted).toHaveLength(0);
+    expect(db.rows.has(resource.subject)).toBe(true);
+    expect(
+      db.putCalls.some(call =>
+        call.outbox?.puts.some(row => row.subject === resource.subject),
+      ),
+    ).toBe(true);
+    expect(store.outbox.hasPending(resource.subject)).toBe(true);
+
+    // A reload before the server answers finds the creation queued.
+    const reloaded = await tab(agent, db, false);
+    expect(reloaded.store.outbox.hasPending(resource.subject)).toBe(true);
+
+    release();
+    await vi.waitFor(() => expect(posted).toHaveLength(1));
+    await vi.waitFor(() =>
+      expect(store.outbox.hasPending(resource.subject)).toBe(false),
+    );
+    await store.outbox.flush();
+    expect(db.queued(agent.subject!)).toEqual([]);
+    store.setServerConnected(false);
+  });
+
+  it('stores an edit of an acknowledged resource without waiting for the server', async () => {
+    const { db, store, posted, postCommitSpy } = await durableTab();
+    const resource = await store.newResource({
+      isA: server.classes.drive,
+      noParent: true,
+    });
+    await resource.save();
+    expect(posted).toHaveLength(1);
+
+    const release = holdPosts(postCommitSpy);
+    await resource.set(core.properties.name, 'Renamed', false);
+    await expect(resource.save({ localFirst: true })).resolves.toBe(
+      'persisted',
+    );
+    expect(posted).toHaveLength(1);
+    expect(db.rows.get(resource.subject)?.jsonAd).toContain('Renamed');
+    expect(store.getSaveState(resource).kind).toBe('queued');
+
+    release();
+    await vi.waitFor(() =>
+      expect(store.outbox.hasPending(resource.subject)).toBe(false),
+    );
+    expect(posted).toHaveLength(2);
+    expect(store.getSaveState(resource).kind).toBe('idle');
+    store.setServerConnected(false);
+  });
+
+  it('reports a refused delivery in the save state instead of rejecting', async () => {
+    const { store, postCommitSpy } = await durableTab();
+    const resource = await store.newResource({
+      isA: server.classes.drive,
+      noParent: true,
+    });
+    await resource.save();
+    vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    postCommitSpy.mockRejectedValue(new Error('Server is on fire'));
+
+    await resource.set(core.properties.name, 'Refused', false);
+    await expect(resource.save({ localFirst: true })).resolves.toBe(
+      'persisted',
+    );
+    await vi.waitFor(() =>
+      expect(store.outbox.getEntry(resource.subject)?.lastAttemptError).toBe(
+        'Server is on fire',
+      ),
+    );
+    expect(store.outbox.hasPending(resource.subject)).toBe(true);
+    store.setServerConnected(false);
+  });
+
+  it('delivers a child saved locally after its parent in parent order', async () => {
+    const { store, posted, postCommitSpy } = await durableTab();
+    const release = holdPosts(postCommitSpy);
+    const drive = await store.newResource({
+      isA: server.classes.drive,
+      noParent: true,
+    });
+    await drive.save({ localFirst: true });
+    const child = await store.newResource({
+      parent: drive.subject,
+      isA: dataBrowser.classes.folder,
+    });
+    await expect(child.save({ localFirst: true })).resolves.toBe('persisted');
+    expect(posted).toHaveLength(0);
+
+    release();
+    await vi.waitFor(() =>
+      expect(store.outbox.hasPending(child.subject)).toBe(false),
+    );
+    expect(posted.map(commit => commit.subject)).toEqual([
+      drive.subject,
+      child.subject,
+    ]);
+    store.setServerConnected(false);
+  });
+
+  it('waits for the server when the database is not durable', async () => {
+    const agent = await newAgent();
+    const { store, posted } = await tab(agent, new FakeClientDb(), true);
+    const resource = await store.newResource({
+      isA: server.classes.drive,
+      noParent: true,
+    });
+
+    await expect(
+      resource.saveWithReceipt({ localFirst: true }),
+    ).resolves.toEqual({ status: 'persisted', boundary: 'server-accepted' });
+    expect(posted).toHaveLength(1);
+    store.setServerConnected(false);
+  });
+
+  it('writes overlapping checkpoints of one subject in order', async () => {
+    const { db, store, postCommitSpy } = await durableTab();
+    const resource = await store.newResource({
+      isA: server.classes.drive,
+      noParent: true,
+    });
+    await resource.save();
+    holdPosts(postCommitSpy);
+
+    await resource.set(core.properties.name, 'First', false);
+    await resource.save({ localFirst: true });
+
+    // Hold the drain's own pre-send checkpoint, which carries "First".
+    const put = db.putLoroSnapshot.bind(db);
+    const drainWrite = Promise.withResolvers<void>();
+    let held = false;
+    vi.spyOn(db, 'putLoroSnapshot').mockImplementation(async (...args) => {
+      if (args[0] === resource.subject && args[3] && !held) {
+        held = true;
+        await drainWrite.promise;
+      }
+
+      await put(...args);
+    });
+    await vi.waitFor(() => expect(held).toBe(true));
+
+    // The next edit's checkpoint must land after it, not before.
+    await resource.set(core.properties.name, 'Second', false);
+    const second = resource.save({ localFirst: true });
+    await tick();
+    drainWrite.resolve();
+    await second;
+
+    expect(nameIn(db, resource.subject)).toBe('Second');
+    store.setServerConnected(false);
+  });
+
+  it('leaves no queue row behind when an acknowledgement lands during a checkpoint', async () => {
+    const { agent, db, store, postCommitSpy } = await durableTab();
+    const resource = await store.newResource({
+      isA: server.classes.drive,
+      noParent: true,
+    });
+    await resource.save();
+
+    const release = holdPosts(postCommitSpy);
+    await resource.set(core.properties.name, 'Acked', false);
+    await resource.save({ localFirst: true });
+    // The drain checkpointed and is now waiting for the server.
+    await vi.waitFor(() => expect(postCommitSpy).toHaveBeenCalledTimes(2));
+
+    const put = db.putLoroSnapshot.bind(db);
+    const write = Promise.withResolvers<void>();
+    let held = false;
+    vi.spyOn(db, 'putLoroSnapshot').mockImplementation(async (...args) => {
+      if (args[3] && !held) {
+        held = true;
+        await write.promise;
+      }
+
+      await put(...args);
+    });
+
+    // A second explicit save while the edit is still unacknowledged.
+    const again = resource.saveWithReceipt({ localFirst: true });
+    await vi.waitFor(() => expect(held).toBe(true));
+    release();
+    await vi.waitFor(() =>
+      expect(store.outbox.hasPending(resource.subject)).toBe(false),
+    );
+    write.resolve();
+
+    await expect(again).resolves.toMatchObject({ status: 'persisted' });
+    await store.outbox.flush();
+    expect(db.queued(agent.subject!)).toEqual([]);
+    store.setServerConnected(false);
+  });
+});
+
+/** Which of the test names the stored row holds. */
+function nameIn(db: FakeClientDb, subject: string): string {
+  const row = db.rows.get(subject)?.jsonAd ?? '';
+  if (row.includes('Second')) return 'Second';
+
+  return row.includes('First') ? 'First' : '';
+}

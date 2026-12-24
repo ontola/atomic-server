@@ -126,7 +126,11 @@ export function useAssignedTasks(
 // An errored resource may not have its drive stamp yet. Route the read by
 // the drive that returned the subject, and keep unhosted data local.
 async function retryTask(store: Store, drive: string, subject: string) {
-  if (store.isUnhostedDrive(drive) || store.isUnhostedSubject(subject)) {
+  if (
+    store.noServer ||
+    store.isUnhostedDrive(drive) ||
+    store.isUnhostedSubject(subject)
+  ) {
     return store.getLocalResource(subject);
   }
 

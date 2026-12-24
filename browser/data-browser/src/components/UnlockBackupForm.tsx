@@ -16,6 +16,7 @@ type Props = {
    * the backup's own code (it then arrives as a `code` unlock).
    */
   inputLabel?: string;
+  autoFocus?: boolean;
 };
 
 /**
@@ -30,6 +31,7 @@ export function UnlockBackupForm({
   error,
   onUnlock,
   inputLabel,
+  autoFocus,
 }: Props) {
   const [value, setValue] = useState('');
 
@@ -89,6 +91,7 @@ export function UnlockBackupForm({
             }
           }}
           type='password'
+          autoFocus={autoFocus}
           autoComplete='off'
           spellCheck={false}
           disabled={busy}

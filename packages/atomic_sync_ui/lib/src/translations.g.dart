@@ -7,9 +7,6 @@ const Map<String, Map<String, String>> kTranslations = {
   'nl': {
     'Nothing assigned to you': 'Niets aan jou toegewezen',
     'Untitled': 'Naamloos',
-    'Todo': 'Te doen',
-    'Doing': 'Bezig',
-    'Blocked': 'Geblokkeerd',
     'Mark done': 'Markeer als afgerond',
     'Try again': 'Opnieuw proberen',
     'Overdue': 'Te laat',
@@ -49,8 +46,13 @@ const Map<String, Map<String, String>> kTranslations = {
     'Close': 'Sluiten',
     'Add device': 'Apparaat toevoegen',
     'That code expired. Start again.': 'Deze code is verlopen. Begin opnieuw.',
+    'This is not a whole secret key. Copy it again and paste it here.':
+        'Dit is geen hele geheime sleutel. Kopieer hem opnieuw en plak hem hier.',
+    'Secret key': 'Geheime sleutel',
+    'Sign in': 'Inloggen',
     'Too many attempts. Wait a minute, then try again.':
         'Te veel pogingen. Wacht een minuut en probeer het opnieuw.',
+    'Sign in with a secret key': 'Inloggen met een geheime sleutel',
     'Connect to {host}': 'Verbinden met {host}',
     'Finish signing in with your browser. It checks that you are not a bot, then emails {email} a link. Approve this code there:':
         'Log verder in met je browser. Daar wordt gecontroleerd of je geen bot bent en daarna krijgt {email} een link. Keur daar deze code goed:',
@@ -160,7 +162,6 @@ const Map<String, Map<String, String>> kTranslations = {
     'Name': 'Naam',
     'Could not create the drive': 'Kon de drive niet maken',
     'Could not switch drive': 'Kon niet wisselen van drive',
-    'Secret key': 'Geheime sleutel',
     'Could not copy the secret key': 'Kon de geheime sleutel niet kopiëren',
     'Could not show the secret key': 'Kon de geheime sleutel niet tonen',
     'Sign out?': 'Uitloggen?',
@@ -190,10 +191,8 @@ const Map<String, Map<String, String>> kTranslations = {
     'Hide secret key': 'Geheime sleutel verbergen',
     'Sign in with {provider}': 'Inloggen met {provider}',
     'Linked to {provider}': 'Gekoppeld aan {provider}',
-    'Sign in with a secret key': 'Inloggen met een geheime sleutel',
     'What you made on this device is added to it.':
         'Je werk op dit apparaat wordt toegevoegd.',
-    'Sign in': 'Inloggen',
     'No drive': 'Geen drive',
     'Could not load drives': 'Kon de drives niet laden',
     'Invite someone': 'Iemand uitnodigen',
@@ -215,6 +214,7 @@ const Map<String, Map<String, String>> kTranslations = {
     'Add a device': 'Gerät hinzufügen',
     'Copy code': 'Code kopieren',
     'Close': 'Schließen',
+    'Sign in': 'Anmelden',
     'Finish signing in with your browser. It checks that you are not a bot, then emails {email} a link. Approve this code there:':
         'Schließe die Anmeldung in deinem Browser ab. Dort wird geprüft, dass du kein Bot bist, danach erhält {email} einen Link. Genehmige dort diesen Code:',
     'Cancel': 'Abbrechen',
@@ -251,7 +251,6 @@ const Map<String, Map<String, String>> kTranslations = {
     'Copy invite link': 'Einladungslink kopieren',
     'You': 'Du',
     'Edit profile': 'Profil bearbeiten',
-    'Sign in': 'Anmelden',
     'Could not load drives': 'Laufwerke konnten nicht geladen werden',
     'Invite someone': 'Jemanden einladen',
     'User': 'Benutzer',
@@ -268,6 +267,7 @@ const Map<String, Map<String, String>> kTranslations = {
     'Add a device': 'Ajouter un appareil',
     'Copy code': 'Copier le code',
     'Close': 'Fermer',
+    'Sign in': 'Se connecter',
     'Finish signing in with your browser. It checks that you are not a bot, then emails {email} a link. Approve this code there:':
         'Terminez la connexion dans votre navigateur. Il vérifie que vous n’êtes pas un robot, puis {email} reçoit un lien. Approuvez-y ce code :',
     'Cancel': 'Annuler',
@@ -303,7 +303,6 @@ const Map<String, Map<String, String>> kTranslations = {
     'Copy invite link': 'Copier le lien d’invitation',
     'You': 'Vous',
     'Edit profile': 'Modifier le profil',
-    'Sign in': 'Se connecter',
     'Could not load drives': 'Impossible de charger les lecteurs',
     'Invite someone': 'Inviter quelqu’un',
     'User': 'Utilisateur',
@@ -320,6 +319,7 @@ const Map<String, Map<String, String>> kTranslations = {
     'Add a device': 'Añadir un dispositivo',
     'Copy code': 'Copiar código',
     'Close': 'Cerrar',
+    'Sign in': 'Iniciar sesión',
     'Finish signing in with your browser. It checks that you are not a bot, then emails {email} a link. Approve this code there:':
         'Termina de iniciar sesión en tu navegador. Allí se comprueba que no eres un bot y después {email} recibe un enlace. Aprueba allí este código:',
     'Cancel': 'Cancelar',
@@ -356,7 +356,6 @@ const Map<String, Map<String, String>> kTranslations = {
     'Copy invite link': 'Copiar enlace de invitación',
     'You': 'Tú',
     'Edit profile': 'Editar perfil',
-    'Sign in': 'Iniciar sesión',
     'Could not load drives': 'No se pudieron cargar las unidades',
     'Invite someone': 'Invitar a alguien',
     'User': 'Usuario',
@@ -373,6 +372,7 @@ const Map<String, Map<String, String>> kTranslations = {
     'Add a device': 'Tambahkan perangkat',
     'Copy code': 'Salin kode',
     'Close': 'Tutup',
+    'Sign in': 'Masuk',
     'Finish signing in with your browser. It checks that you are not a bot, then emails {email} a link. Approve this code there:':
         'Selesaikan proses masuk di browser Anda. Di sana diperiksa bahwa Anda bukan bot, lalu {email} menerima tautan. Setujui kode ini di sana:',
     'Cancel': 'Batal',
@@ -408,7 +408,6 @@ const Map<String, Map<String, String>> kTranslations = {
     'Copy invite link': 'Salin tautan undangan',
     'You': 'Anda',
     'Edit profile': 'Edit profil',
-    'Sign in': 'Masuk',
     'Could not load drives': 'Gagal memuat drive',
     'Invite someone': 'Undang seseorang',
     'User': 'Pengguna',

@@ -68,7 +68,7 @@ export function useHandleClearCells(
           }
         }
 
-        await res.save();
+        await res.save({ localFirst: true });
       };
 
       await Promise.all(

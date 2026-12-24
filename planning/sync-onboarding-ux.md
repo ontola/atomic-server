@@ -289,6 +289,14 @@ that this device did not choose itself never starts a sync.
 
 The browser/Tauri Account recovery card offers recovery-code unlock independently of passkeys, including after a WebAuthn failure. A portal session plus the existing recovery code can add a passkey without replacing the code or older passkeys. Each passkey uses its own PRF salt. Flutter has no corresponding envelope-management card yet.
 
+**Check recovery** (`RecoveryCheck.tsx`, under Account recovery) lets a person
+test the secret they saved. It is compared in the browser with the signed-in
+agent and dropped; only the date of the last check that passed is kept, per
+agent, in this browser. There is no reminder: we do not prompt for it. The
+signup check (`NewIdentitySection`) uses the same form and comparison, but does
+not count as a check, because the secret can still be on the clipboard then.
+Flutter has neither: its Get started makes an identity without a verify step.
+
 ### One set of account sign-in options
 
 Every screen that signs in to the account (the portal's sign-in page and its

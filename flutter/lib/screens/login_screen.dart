@@ -496,6 +496,8 @@ class LoginScreenState extends State<LoginScreen> {
       store: AccountStore.sessionStore,
       deviceName: 'atomic.place',
       email: email,
+      // This screen has its own step for it.
+      offerSecret: false,
       client: widget.accountClient?.call(),
       openUrl: widget.openBrowser ??
           (url) async {

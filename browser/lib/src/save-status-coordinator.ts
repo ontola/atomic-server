@@ -12,6 +12,13 @@ interface SaveStatusDependencies {
   onError: (error: Error) => void;
 }
 
+export interface SaveSchedulerOptions {
+  shouldSave?: () => boolean;
+  onError?: (error: Error) => void;
+  /** Save with `localFirst`: see `SaveOptions` in `resource.ts`. */
+  localFirst?: boolean;
+}
+
 /** Derives save status and owns scheduler accounting, never persistence itself. */
 export class SaveStatusCoordinator {
   constructor(private dependencies: SaveStatusDependencies) {}
@@ -62,10 +69,7 @@ export class SaveStatusCoordinator {
   /** One owner per debounce slot. Resource identity survives genesis renaming. */
   createScheduler(
     resource: Resource,
-    options: {
-      shouldSave?: () => boolean;
-      onError?: (error: Error) => void;
-    } = {},
+    options: SaveSchedulerOptions = {},
   ): ScheduledSave {
     const target = resource.__internalObject;
 
@@ -74,7 +78,10 @@ export class SaveStatusCoordinator {
         if (options.shouldSave?.() === false) return;
 
         try {
-          await target.save({ background: true });
+          await target.save({
+            background: true,
+            localFirst: options.localFirst,
+          });
         } catch (error) {
           // A queued edit is a normal state, visible through getState.
           if (error instanceof SaveQueuedError) return;

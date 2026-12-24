@@ -7870,7 +7870,13 @@ async fn unsorted_prop_val_query_is_scoped_to_its_drive() {
     query.drive = Some(drive_a.clone().into());
     query.include_nested = true;
 
+    store.reset_fetch_counters();
     let result = store.query(&query).await.unwrap();
+    assert_eq!(
+        store.get_resource_shallow_call_count(),
+        4,
+        "one drive lookup and one read per candidate, including the other drive"
+    );
     let mut got: Vec<String> = result.subjects.iter().map(|s| s.to_string()).collect();
     got.sort();
     in_a.sort();

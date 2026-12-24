@@ -568,6 +568,12 @@ interface PersistedEntry extends OutboxOrigin {
   serverLacks?: boolean;
 }
 
+interface CheckpointOptions {
+  baseVersion?: string;
+  replaceBaseVersion?: boolean;
+  dirty: boolean;
+}
+
 export class LocalOutbox {
   private entries = new Map<string, OutboxEntry>();
   private drainInFlight: Promise<void> | undefined;
@@ -887,17 +893,41 @@ export class LocalOutbox {
    *
    * `baseVersion` is the last-synced save cursor (see
    * {@link OutboxEntry.baseVersion}); `dirty` marks the subject for the drain.
+   *
+   * Checkpoints of one subject run one after another: a local-first save
+   * and the drain's own pre-send checkpoint can overlap, and the newer
+   * snapshot must land last.
    */
   async recordOfflineSave(
     subject: string,
-    opts: {
-      baseVersion?: string;
-      replaceBaseVersion?: boolean;
-      dirty: boolean;
-    },
+    opts: CheckpointOptions,
     persist: (outbox: ClientDbOutboxWrite | undefined) => Promise<boolean>,
   ): Promise<void> {
     const generation = this.bindGeneration;
+    const previous = this.checkpoints.get(subject);
+    const run = () => this.writeCheckpoint(subject, opts, persist, generation);
+    const write = previous ? previous.then(run) : run();
+    const settled = write.catch(() => undefined);
+    this.checkpoints.set(subject, settled);
+
+    try {
+      await write;
+    } finally {
+      if (this.checkpoints.get(subject) === settled) {
+        this.checkpoints.delete(subject);
+      }
+    }
+  }
+
+  /** The last checkpoint of each subject, settled either way. */
+  private checkpoints = new Map<string, Promise<void>>();
+
+  private async writeCheckpoint(
+    subject: string,
+    opts: CheckpointOptions,
+    persist: (outbox: ClientDbOutboxWrite | undefined) => Promise<boolean>,
+    generation: number,
+  ): Promise<void> {
     // Capture the database and row only after binding has loaded the old
     // queue. Otherwise a slow open writes a snapshot without its outbox row.
     // Include attach (5s), short init (17s) and write-open (30s) budgets.
@@ -929,14 +959,23 @@ export class LocalOutbox {
 
     const wrote = await persist(write);
 
+    if (generation !== this.bindGeneration || db !== this.database) {
+      throw new RequestCancelledError('Save queue changed during persistence');
+    }
+
+    // The row is in the database now, even if the entry changed meanwhile
+    // (an acknowledgement settled it, or it was discarded). Record it, so the
+    // flush below replaces or deletes it instead of leaving a stale row that
+    // the next open would replay.
+    if (wrote && value !== undefined) this.written.set(subject, value);
+
     if (
-      generation !== this.bindGeneration ||
-      db !== this.database ||
       // `reroute` replaces the entry; that is still the same queued edit.
       (existing &&
         this.entries.get(subject)?.enqueuedAt !== existing.enqueuedAt) ||
       this.entries.get(subject)?.signedDestroy !== staged?.signedDestroy
     ) {
+      await this.flush().catch(() => undefined);
       throw new RequestCancelledError('Save queue changed during persistence');
     }
 
@@ -964,10 +1003,6 @@ export class LocalOutbox {
     }
 
     if (opts.dirty) this.markDirty(subject);
-
-    if (wrote && value !== undefined && this.database === db) {
-      this.written.set(subject, value);
-    }
   }
 
   /** Mark a subject as having local Loro edits that need to drain.
