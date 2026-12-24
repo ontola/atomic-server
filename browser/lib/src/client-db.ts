@@ -565,6 +565,7 @@ export class ClientDbWorker {
   async init(baseUrl?: string): Promise<void> {
     this.baseUrl = baseUrl;
     if (this.initPromise) return this.initPromise;
+    this.watchPage(true);
     this.initPromise = this.doInit(baseUrl);
 
     return this.initPromise;
@@ -1311,7 +1312,9 @@ export class ClientDbWorker {
   // resources is applied in a loop, and one transaction per resource made a
   // 1200-folder first sync keep the worker busy for minutes. Writes made
   // while one is being flushed to disk leave together when that is done: each
-  // flush takes the worker tens of milliseconds, whatever it holds.
+  // flush takes the worker tens of milliseconds, whatever it holds. A page that
+  // is hidden or leaving may be gone by then, and what it holds with it, so its
+  // writes do not wait for that.
   private queuePut<K extends SnapshotPut>(
     type: K,
     item: RpcReq<K>,
@@ -1319,10 +1322,38 @@ export class ClientDbWorker {
     return new Promise<void>((resolve, reject) => {
       this.pendingPuts.push({ type, item, resolve, reject });
 
-      if (this.pendingPuts.length === 1 && this.putsInFlight === 0) {
+      if (
+        this.pendingPuts.length === 1 &&
+        (this.putsInFlight === 0 || this.pageMayGo())
+      ) {
         queueMicrotask(() => this.flushPendingPuts());
       }
     });
+  }
+
+  /** Set from `pagehide` until the page comes back (`pageshow`). */
+  private pageLeft = false;
+
+  private pageMayGo(): boolean {
+    return (
+      this.pageLeft ||
+      (typeof document !== 'undefined' && document.visibilityState === 'hidden')
+    );
+  }
+
+  private onPageChange = (event: Event): void => {
+    if (event.type !== 'visibilitychange')
+      this.pageLeft = event.type === 'pagehide';
+    if (this.pageMayGo()) this.flushPendingPuts();
+  };
+
+  /** Neither exists in Node, and a worker has no document. */
+  private watchPage(watch: boolean): void {
+    const method = watch ? 'addEventListener' : 'removeEventListener';
+    if (typeof document !== 'undefined')
+      document[method]?.('visibilitychange', this.onPageChange);
+    globalThis[method]?.('pagehide', this.onPageChange);
+    globalThis[method]?.('pageshow', this.onPageChange);
   }
 
   private pendingPuts: PendingPut[] = [];
@@ -1346,16 +1377,26 @@ export class ClientDbWorker {
       while (end < batch.length && batch[end].type === type) end++;
 
       // Only payloads cross the worker or tab boundary. Every caller in
-      // this run waits for the same flush, including when it fails.
+      // this run waits for the same flush, including when it fails. An item
+      // the database refuses fails its own caller only (`BatchErrors`).
       const run = batch.slice(start, end);
       const message =
         run.length === 1
           ? { type, ...item }
-          : { type: batchPut[type], items: run.map(put => put.item) };
+          : {
+              type: batchPut[type],
+              items: run.map(put => put.item),
+              perItem: true,
+            };
       this.putsInFlight++;
       this.send(message)
         .then(
-          () => run.forEach(put => put.resolve()),
+          errors =>
+            run.forEach((put, i) => {
+              const error = Array.isArray(errors) ? errors[i] : undefined;
+              if (typeof error === 'string') put.reject(new Error(error));
+              else put.resolve();
+            }),
           e => run.forEach(put => put.reject(e)),
         )
         .finally(() => {
@@ -1936,6 +1977,7 @@ export class ClientDbWorker {
 
   destroy(): void {
     this.destroyed = true;
+    this.watchPage(false);
     this.ready = false;
     this.settleOpenWaiters(false);
     // Release the leader lock FIRST. If we're the leader, resolving the hold

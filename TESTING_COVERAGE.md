@@ -635,7 +635,8 @@ icons are accepted.
 Installing a drive app: `plugin-app.test.ts` (lib) counts the saves of a new app and how
 many wait for one another, since each is a round trip to the server, and checks what is
 left when a part or the app's key cannot be saved. `catalog-app.test.ts` checks that the
-download overlaps the vocabulary and that a refused module leaves no app. Not covered:
+download overlaps the vocabulary, that a refused module leaves no app, and that an
+install that failed never says it is creating one. Not covered:
 the time an install takes against a real server.
 
 Drive apps call the integration proxy through the host. `proxyConnections.test.ts`
@@ -2061,7 +2062,10 @@ whose schema is unavailable.
   reload (a second `Store` on the same database) and the reconnect drain.
   `tests/outbox-client-db.integration.test.ts` repeats those against the real
   WASM database in Node, plus per-agent isolation. `client-db-durable-put.test.ts`
-  checks the worker writes the row with the snapshot under one flush.
+  checks the worker writes the row with the snapshot under one flush, and that a
+  batch with one refused item stores the others in order. `client-db-handoff.test.ts`
+  checks that a hidden or leaving page does not hold writes back; closing a real
+  tab with writes waiting is not covered.
   `outbox-client-db.test.ts` also covers checkpointing before online delivery,
   restart recovery of an interrupted create or edit, and refusal to send when
   a checkpoint fails. `offline-persistence.spec.ts` exercises both interrupted
@@ -3236,7 +3240,8 @@ extractor skipped or a word left in English. The other languages are only checke
 (`drive-template-onboarding.spec.ts`), in a hosted drive and in one without a server.
 That spec also opens it from a link as a second person who has another drive open and may
 only read: they click once to open it, the cards load and an answer is refused.
-`OpenAppGate.test.tsx` (data-browser) covers when an app starts at once and when it asks,
+`OpenAppGate.test.tsx` (data-browser) covers the refresh offered when an open app's source
+changed (not covered: two real devices), when an app starts at once and when it asks,
 `AppPage.test.tsx` how the app's drive is found (parents, stale stamp, unreadable or missing parents,
 a loop) and `TableResource.session.test.tsx` the same for an app tab on a table. Not
 covered: an app whose drive is on another server than the open one.

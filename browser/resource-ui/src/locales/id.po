@@ -18550,3 +18550,11 @@ msgstr "Mengunduh…"
 #: ../data-browser/src/chunks/PluginRuns/CatalogApps.tsx
 msgid "Creating the app…"
 msgstr "Membuat aplikasi…"
+
+#: ../data-browser/src/chunks/AppPage/AppFrame.tsx
+msgid "This app was updated. Refresh to use the new version."
+msgstr "Aplikasi ini telah diperbarui. Muat ulang untuk memakai versi baru."
+
+#: ../data-browser/src/chunks/AppPage/AppFrame.tsx
+msgid "Refresh"
+msgstr "Muat ulang"

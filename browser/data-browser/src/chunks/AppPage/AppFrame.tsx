@@ -79,12 +79,13 @@ export function AppFrame(
 function InstalledAppFrame(props: Parameters<typeof AppFrameSession>[0]) {
   const store = useStore();
   const [actor] = useCurrentAgent();
-  const [identityRevision, setIdentityRevision] = useState(0);
+  // Another one starts the app again: with its new key, or its new source.
+  const [revision, setRevision] = useState(0);
   useEffect(
     () =>
       subscribeAppKeyHandover(store, recovered => {
         if (recovered.app === props.app && recovered.drive === props.drive)
-          setIdentityRevision(revision => revision + 1);
+          setRevision(current => current + 1);
       }),
     [store, props.app, props.drive],
   );
@@ -97,10 +98,11 @@ function InstalledAppFrame(props: Parameters<typeof AppFrameSession>[0]) {
         props.table,
         props.view,
         props.resource,
-        identityRevision,
+        revision,
         actor?.subject,
       ])}
       {...props}
+      onRefresh={() => setRevision(current => current + 1)}
     />
   );
 
@@ -144,6 +146,7 @@ function AppFrameSession({
   onOutcome,
   silent,
   withoutData,
+  onRefresh,
 }: {
   app: string;
   drive: string;
@@ -183,6 +186,8 @@ function AppFrameSession({
    * runs code nobody has read yet.
    */
   withoutData?: boolean;
+  /** Start over, which runs the source this device has by then. */
+  onRefresh?: () => void;
 }): React.JSX.Element {
   const store = useStore();
   const [actor] = useCurrentAgent();
@@ -190,6 +195,8 @@ function AppFrameSession({
   const [srcDoc, setSrcDoc] = useState<string>();
   // The app's code, when `src` is this build's own frame, which waits for it.
   const [ownSource, setOwnSource] = useState<string>();
+  // This device got other code for the app than what is running.
+  const [outdated, setOutdated] = useState(false);
   const [entrypoint, setEntrypoint] = useState<string | null>();
   const [problem, setProblem] = useState<string>();
   const [appError, setAppError] = useState<AppError>();
@@ -274,6 +281,7 @@ function AppFrameSession({
     if (!entrypoint) return;
 
     let cancelled = false;
+    let running: string | undefined;
 
     // A drive app's source is an ordinary property that this device already
     // has, so it runs from there: asking the server would download it again
@@ -296,6 +304,8 @@ function AppFrameSession({
             return;
           }
 
+          running = source;
+
           if (!store.noServer) {
             setOwnSource(source);
             setSrc(appFrameUrl);
@@ -315,8 +325,24 @@ function AppFrameSession({
           if (!cancelled) setProblem(e.message);
         });
 
+      // The copy here can be behind, or the app changed on another device
+      // meanwhile. The person decides when to start over: the page cannot see
+      // what they were typing in the frame.
+      const unfollow =
+        entrypoint === app
+          ? undefined
+          : store.subscribe(entrypoint, () => {
+              appSourceOf(store, drive, entrypoint)
+                .then(source => {
+                  if (cancelled || running === undefined || !source) return;
+                  setOutdated(source !== running);
+                })
+                .catch(() => undefined);
+            });
+
       return () => {
         cancelled = true;
+        unfollow?.();
       };
     }
 
@@ -736,9 +762,9 @@ function AppFrameSession({
     <Wrapper>
       {appError && !silent && (
         <ErrorBar role='alert'>
-          <ErrorText>
+          <BarText>
             <strong>This app hit an error.</strong> {appError.message}
-          </ErrorText>
+          </BarText>
           <Row gap='0.5rem'>
             <Button onClick={fixIt}>Fix it</Button>
             <Button subtle onClick={() => setAppError(undefined)}>
@@ -746,6 +772,14 @@ function AppFrameSession({
             </Button>
           </Row>
         </ErrorBar>
+      )}
+      {outdated && !silent && (
+        <Bar role='status'>
+          <BarText>
+            This app was updated. Refresh to use the new version.
+          </BarText>
+          <Button onClick={onRefresh}>Refresh</Button>
+        </Bar>
       )}
       {hostUI.element}
       {connectAsk && (
@@ -1008,7 +1042,7 @@ const Frame = styled.iframe`
   background: ${p => p.theme.colors.bg};
 `;
 
-/** Keeps the frame filling whatever is left once the error bar has taken its height. */
+/** Keeps the frame filling whatever is left once a bar has taken its height. */
 const Wrapper = styled.div`
   display: flex;
   flex-direction: column;
@@ -1021,20 +1055,24 @@ const Wrapper = styled.div`
  * is usually still readable, and throwing away what the user can see is a
  * worse trade than showing a bar over it.
  */
-const ErrorBar = styled.div`
+const Bar = styled.div`
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 1rem;
   flex-wrap: wrap;
   padding: 0.5rem 0.75rem;
-  border: 1px solid ${p => p.theme.colors.alert};
+  border: 1px solid ${p => p.theme.colors.bg2};
   border-radius: ${p => p.theme.radius};
   background-color: ${p => p.theme.colors.bg1};
   margin-bottom: 0.5rem;
 `;
 
-const ErrorText = styled.span`
+const ErrorBar = styled(Bar)`
+  border-color: ${p => p.theme.colors.alert};
+`;
+
+const BarText = styled.span`
   color: ${p => p.theme.colors.textLight};
   overflow-wrap: anywhere;
   min-width: 0;

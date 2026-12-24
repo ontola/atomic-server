@@ -523,7 +523,8 @@ export interface AppDescription {
 
 /**
  * The source of an app's entry point (its `plugin-source`), or undefined when
- * the drive has no plugin schema or the entry point has none.
+ * the drive has no plugin schema or the entry point has none. Throws when the
+ * entry point could not be read.
  */
 export async function appSourceOf(
   store: SchemaStore,
@@ -532,8 +533,13 @@ export async function appSourceOf(
 ): Promise<string | undefined> {
   const schema = await readSchema(store, drive);
   const script = await store.getResource(entrypoint);
+  const source = asString(
+    await schemaValue(store, schema, script, 'plugin-source'),
+  );
 
-  return asString(await schemaValue(store, schema, script, 'plugin-source'));
+  if (source === undefined && script.error) throw script.error;
+
+  return source;
 }
 
 /** The drive's plugin schema, or none when the drive's ontology can't be read. */

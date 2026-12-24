@@ -18565,3 +18565,11 @@ msgstr "Downloaden…"
 #: ../data-browser/src/chunks/PluginRuns/CatalogApps.tsx
 msgid "Creating the app…"
 msgstr "App aanmaken…"
+
+#: ../data-browser/src/chunks/AppPage/AppFrame.tsx
+msgid "This app was updated. Refresh to use the new version."
+msgstr "Deze app is bijgewerkt. Vernieuw om de nieuwe versie te gebruiken."
+
+#: ../data-browser/src/chunks/AppPage/AppFrame.tsx
+msgid "Refresh"
+msgstr "Vernieuwen"

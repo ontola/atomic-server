@@ -189,6 +189,98 @@ it('sends the writes made during a flush together, and never after a later read'
   ]);
 });
 
+it('does not hold writes in a page that is hidden or leaving', async () => {
+  const page = new EventTarget() as EventTarget & { visibilityState: string };
+  page.visibilityState = 'visible';
+  vi.stubGlobal('document', page);
+  const win = new EventTarget();
+  vi.stubGlobal('addEventListener', win.addEventListener.bind(win));
+  vi.stubGlobal('removeEventListener', win.removeEventListener.bind(win));
+
+  const tab = await openTab();
+  const worker = workers[0];
+  const start = worker.messages.length;
+  const sent = () => worker.messages.length - start;
+  worker.heldType = 'putLoroSnapshot';
+
+  const put = async (subject: string) => {
+    void tab.putLoroSnapshot(subject, new Uint8Array([1])).catch(() => {});
+    await vi.advanceTimersByTimeAsync(0);
+  };
+
+  await put('a');
+  await put('b');
+  expect(sent()).toBe(1);
+
+  // Hidden: what waited goes at once, and nothing waits while it stays so.
+  page.visibilityState = 'hidden';
+  page.dispatchEvent(new Event('visibilitychange'));
+  expect(sent()).toBe(2);
+  await put('c');
+  expect(sent()).toBe(3);
+
+  page.visibilityState = 'visible';
+  page.dispatchEvent(new Event('visibilitychange'));
+  await put('d');
+  expect(sent()).toBe(3);
+
+  // Leaving, which not every browser announces as hidden first.
+  win.dispatchEvent(new Event('pagehide'));
+  expect(sent()).toBe(4);
+  await put('e');
+  expect(sent()).toBe(5);
+
+  // Back from the back/forward cache.
+  win.dispatchEvent(new Event('pageshow'));
+  await put('f');
+  expect(sent()).toBe(5);
+
+  const removed = vi.spyOn(page, 'removeEventListener');
+  const stopped = vi.fn();
+  vi.stubGlobal('removeEventListener', stopped);
+  tab.destroy();
+  expect(removed).toHaveBeenCalledWith(
+    'visibilitychange',
+    expect.any(Function),
+  );
+  expect(stopped.mock.calls.map(([type]) => type)).toEqual([
+    'pagehide',
+    'pageshow',
+  ]);
+});
+
+it('fails only the write the database refused, in this tab and in a follower', async () => {
+  const leader = await openTab();
+  const follower = await openTab();
+  const worker = workers[0];
+  worker.heldType = 'putLoroSnapshots';
+
+  for (const tab of [leader, follower]) {
+    const start = worker.messages.length;
+    const results = Promise.allSettled(
+      ['a', 'bad', 'c'].map(subject =>
+        tab.putLoroSnapshot(subject, new Uint8Array([1])),
+      ),
+    );
+    await vi.advanceTimersByTimeAsync(5);
+    const batch = worker.messages[start];
+    expect(batch).toMatchObject({ type: 'putLoroSnapshots', perItem: true });
+    worker.onmessage?.({
+      data: {
+        id: batch.id,
+        type: 'ok',
+        data: [null, 'does not import', null],
+      },
+    });
+    await vi.advanceTimersByTimeAsync(5);
+    expect(await results).toEqual([
+      { status: 'fulfilled', value: undefined },
+      { status: 'rejected', reason: new Error('does not import') },
+      { status: 'fulfilled', value: undefined },
+    ]);
+  }
+});
+
 it('rejects every queued write when the batch flush fails', async () => {
   const tab = await openTab();
   const worker = workers[0];

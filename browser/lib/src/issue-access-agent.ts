@@ -101,7 +101,8 @@ export async function issueAccessAgent(
   // The server accepts an Agent resource only from the key it names, so the
   // new key signs its own profile (and the targets recorded on it). The
   // grants on the targets are still the signed-in person's commits.
-  const release = store.signOwnResourceAs(Agent.fromSecret(secret, 'js'));
+  const issued = Agent.fromSecret(secret, 'js');
+  const release = store.signOwnResourceAs(issued);
 
   try {
     await publishIssuedAgentProfile(store, {
@@ -112,7 +113,18 @@ export async function issueAccessAgent(
       description: opts.description,
       targets: opts.targets,
     });
-    await opts.beforeGrant?.();
+
+    try {
+      await opts.beforeGrant?.();
+    } catch (e) {
+      // Nothing names this key yet, so its published profile can go again.
+      await store
+        .getResource(subject)
+        .then(profile => profile.destroy(issued))
+        .catch(() => undefined);
+      throw e;
+    }
+
     await grantAccessAgent(store, subject, opts.targets, opts.write);
   } catch (e) {
     // All or nothing for the new key's own resource: leave no queued commit

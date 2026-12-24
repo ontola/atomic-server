@@ -160,6 +160,32 @@ describe('installCatalogApp', () => {
     ).toEqual([{ subject: app, id: 'pets', version: '0.1.0', kind: 'app' }]);
   });
 
+  it('does not say it is creating when the vocabulary failed before the download was in', async () => {
+    let served: () => void = () => undefined;
+    const waiting = new Promise<void>(resolve => (served = resolve));
+    const onCreate = vi.fn();
+    const { store } = fakeSchemaStore(async () => {
+      throw new Error('no rights');
+    });
+
+    await expect(
+      installCatalogApp(store, {
+        drive: 'drive',
+        app: await pets(),
+        transport: async () => {
+          await waiting;
+
+          return new Response(SOURCE);
+        },
+        onCreate,
+      }),
+    ).rejects.toThrow('no rights');
+
+    served();
+    await new Promise(resolve => setTimeout(resolve, 20));
+    expect(onCreate).not.toHaveBeenCalled();
+  });
+
   it('leaves no app behind when the module is refused', async () => {
     const { store, resources } = fakeSchemaStore();
     await expect(

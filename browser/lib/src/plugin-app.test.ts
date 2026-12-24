@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
+  appSourceOf,
   createApp,
   createAppShell,
   describeApp,
@@ -523,6 +524,37 @@ describe('describeApp / updateApp', () => {
     expect(after.name).toBe('Daily habits');
     expect(after.emoji).toBe('✅');
     expect(after.source).toBe(SOURCE);
+  });
+});
+
+describe('appSourceOf', () => {
+  it('says why the entry point could not be read, and only then', async () => {
+    const { store } = fakeStore();
+    const made = await createApp(store, {
+      drive: 'drive',
+      name: 'Habits',
+      source: SOURCE,
+    });
+    const read = store.getResource.bind(store);
+    let values = false;
+
+    store.getResource = async subject => {
+      const resource = await read(subject);
+      if (subject !== made.entrypoint) return resource;
+
+      return {
+        ...resource,
+        error: new Error('Unauthorized'),
+        get: property => (values ? resource.get(property) : undefined),
+      };
+    };
+
+    await expect(appSourceOf(store, 'drive', made.entrypoint)).rejects.toThrow(
+      'Unauthorized',
+    );
+    // A copy from before a failed refresh still runs.
+    values = true;
+    expect(await appSourceOf(store, 'drive', made.entrypoint)).toBe(SOURCE);
   });
 });
 

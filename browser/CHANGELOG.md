@@ -6,10 +6,10 @@ This changelog covers all five packages, as they are (for now) updated as a whol
 
 - A link to an app (`/app/apps?app=…`) shows only that app, also when it is experimental, with **All apps** to see the rest. Without an account it offers **Get started**, which comes back to the app.
 - Installing an app in a drive on a server takes less time, and the button says what it is doing.
-- Going back to an app opens it at once: the app runs from the copy in your drive instead of being downloaded from the server on every visit. This does not change packaged plugins.
+- Going back to an app opens it at once: the app runs from the copy in your drive instead of being downloaded from the server on every visit. When the app is updated on another device while it is open, a bar offers **Refresh**. This does not change packaged plugins.
 - Services on the Apps page show their own logo when the integration proxy has one. Cards in a row are equally high, with their buttons on one line.
 - `@tomic/lib`: `createApp` saves an app's parts together instead of one by one, and takes `values` for the app itself. `installCatalogApp` takes `onCreate`, called when the download is done. `issueAccessAgent` takes `beforeGrant`. `store.proxy.platforms()` in an app can give an `icon` per service.
-- `@tomic/lib`: writes to the local database that arrive while another write is busy go out together, so many saves at once finish sooner.
+- `@tomic/lib`: writes to the local database that arrive while another write is busy go out together, so many saves at once finish sooner. A write the database refuses fails alone, and a page that is hidden or closing does not hold writes back.
 
 - Sign in with Microsoft (work and school accounts), where the account service offers it.
 - `@tomic/lib`: `store.disconnect(false)` closes the connection without remembering it, so a next store on the same origin still connects.

@@ -66,6 +66,8 @@ export interface EnsuredSchema {
 
 export interface SchemaResource {
   subject: string;
+  /** Why it could not be read, if so. */
+  error?: Error;
   get(property: string): unknown;
   set(property: string, value: JSONValue): Promise<void>;
   save(): Promise<unknown>;

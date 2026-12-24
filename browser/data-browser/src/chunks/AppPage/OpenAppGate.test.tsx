@@ -23,6 +23,7 @@ import { AppFrame } from './AppFrame';
 
 const DRIVE_PROP = 'https://atomicdata.dev/properties/drive';
 const GENESIS = 'https://atomicdata.dev/properties/genesis';
+const LAST_COMMIT = 'https://atomicdata.dev/properties/lastCommit';
 const PUBLIC_AGENT = 'https://atomicdata.dev/agents/publicAgent';
 
 const bridges = vi.hoisted(() => {
@@ -31,13 +32,19 @@ const bridges = vi.hoisted(() => {
   globalThis.Uint8Array = Object.getPrototypeOf(Buffer.prototype)
     .constructor as typeof Uint8Array;
 
-  return { started: 0, sourceRead: false };
+  return {
+    started: 0,
+    sourceRead: false,
+    source: '',
+    ready: undefined as (() => void) | undefined,
+  };
 });
 
 vi.mock('@helpers/extensions/FrameBridge', () => ({
   FrameBridge: class {
-    public constructor() {
+    public constructor(...args: unknown[]) {
       bridges.started += 1;
+      bridges.ready = args[4] as () => void;
     }
     public setStyle() {}
     public close() {}
@@ -50,7 +57,7 @@ vi.mock('@tomic/lib', async importOriginal => ({
   appSourceOf: async () => {
     bridges.sourceRead = true;
 
-    return 'export function view() {}';
+    return bridges.source;
   },
 }));
 
@@ -125,6 +132,7 @@ const fetched: string[] = [];
 beforeEach(async () => {
   bridges.started = 0;
   bridges.sourceRead = false;
+  bridges.source = 'export function view() {}';
   fetched.length = 0;
   localStorage.clear();
   store = new Store({ serverUrl: 'http://localhost:9883' });
@@ -466,4 +474,56 @@ it('asks when a parent never answers', async () => {
 
   await act(async () => vi.advanceTimersByTimeAsync(6_000));
   expectAsks();
+});
+
+it('offers a refresh when the source changed on another device', async () => {
+  const drive = await makeDrive(me);
+  const app = await makeApp(me, drive.subject);
+  await show({ app: app.subject, drive: drive.subject });
+
+  const refresh = () =>
+    [...document.querySelectorAll('button')].find(
+      b => b.textContent === 'Refresh',
+    );
+
+  // What the frame is given once it says it is ready.
+  const runs = () => {
+    const post = vi
+      .spyOn(frame()!.contentWindow!, 'postMessage')
+      .mockImplementation(() => undefined);
+    bridges.ready!();
+
+    return (post.mock.calls[0][0] as { source: string }).source;
+  };
+
+  let commits = 0;
+
+  const arrive = async () => {
+    hydrated('urn:script', {
+      [core.properties.name]: 'Script',
+      [LAST_COMMIT]: `urn:commit-${++commits}`,
+    });
+    await settle();
+  };
+
+  const first = frame();
+  const old = bridges.source;
+  expect(runs()).toBe(old);
+
+  // The entry point changed, its code did not.
+  await arrive();
+  expect(refresh()).toBeUndefined();
+
+  // What runs now stays until the person says so.
+  bridges.source = 'export function view() { /* new */ }';
+  await arrive();
+  expect(refresh()).toBeDefined();
+  expect(frame()).toBe(first);
+  expect(runs()).toBe(old);
+
+  fireEvent.click(refresh()!);
+  await settle();
+  expect(refresh()).toBeUndefined();
+  expect(frame()).not.toBe(first);
+  expect(runs()).toBe(bridges.source);
 });

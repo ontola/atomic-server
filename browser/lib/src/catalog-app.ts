@@ -322,17 +322,14 @@ export async function installCatalogApp(
     drive: string;
     app: CatalogApp;
     transport?: typeof fetch;
-    /** Told when it moves on from downloading, which is where it starts. */
+    /** Told when the download is in and it starts on the app itself. Never
+     *  called when the install failed before that. */
     onCreate?: () => void;
   },
 ): Promise<CreatedApp> {
   const { drive, app } = options;
   const [source, schema] = await Promise.all([
-    fetchCatalogAppModule(app, options.transport).then(text => {
-      options.onCreate?.();
-
-      return text;
-    }),
+    fetchCatalogAppModule(app, options.transport),
     ensureSchema(store, drive, {
       properties: [
         ...pluginSchema().properties,
@@ -341,6 +338,7 @@ export async function installCatalogApp(
       classes: pluginSchema().classes,
     }),
   ]);
+  options.onCreate?.();
 
   return createApp(store, {
     drive,
