@@ -15,6 +15,7 @@ import {
   type JSONValue,
   LoroLoader,
   type Resource,
+  SaveQueuedError,
   Store,
   StoreEvents,
   Agent as AgentClass,
@@ -44,6 +45,9 @@ const PAGE_CAPACITY = 256;
 /** `MAX_UPLOAD_BYTES` in lib/src/host/files.rs. */
 const MAX_UPLOAD_BYTES = 64 * 1024 * 1024;
 const FOLLOW_TIMEOUT_MS = 60_000;
+/** How long a write may wait for a server that says it is busy. */
+const QUEUED_TIMEOUT_MS = 60_000;
+const RESYNC_RETRY_MS = 5_000;
 
 type Kind =
   | 'notFound'
@@ -91,14 +95,22 @@ function asBridgeError(e: unknown): BridgeError {
   );
 }
 
+type OutboxEntry = NonNullable<ReturnType<Store['outbox']['getEntry']>>;
 type Listener = (kind: string, subject: string) => void;
+
+const notConnected = () =>
+  new BridgeError('network', 'Not connected to a server.');
 
 class Bridge {
   private store: Store | undefined;
   private agent: Agent | undefined;
   private origin: string | undefined;
   private stop: (() => void)[] = [];
+  /** What is followed, and the loading of what will be. */
   private readonly followed = new Set<string>();
+  private readonly loading = new Map<string, Promise<void>>();
+  /** Reconnected, but not yet told what changed in between. */
+  private behind = false;
 
   /** The children by parent, and which resources changed since it was made. */
   private readonly children = new Map<string, Set<string>>();
@@ -153,8 +165,9 @@ class Bridge {
 
   // The server
 
+  /** With the server, and up to date with it. */
   public isConnected(): boolean {
-    return this.store?.serverConnected ?? false;
+    return !this.behind && (this.store?.serverConnected ?? false);
   }
 
   public async connect(origin: string, timeoutMs = 15_000): Promise<void> {
@@ -182,9 +195,13 @@ class Bridge {
   public close(): void {
     for (const stop of this.stop) stop();
     this.stop = [];
-    this.store?.disconnect();
+    // Not remembered: that would also keep the next store on this origin, or
+    // a data browser there, from connecting.
+    this.store?.disconnect(false);
     this.store = undefined;
+    this.behind = false;
     this.followed.clear();
+    this.loading.clear();
     this.children.clear();
     this.parents.clear();
     this.stale.clear();
@@ -207,14 +224,47 @@ class Bridge {
         this.emit('destroyed', subject);
       }),
       store.on(StoreEvents.ConnectionChanged, connected => {
-        this.emit('connection', '');
         // The live subscriptions come back by themselves; what changed while
         // away does not.
-        if (connected) for (const d of this.followed) void this.pull(d);
+        this.behind = connected && this.followed.size > 0;
+        this.emit('connection', '');
+        if (this.behind) void this.catchUp(store);
       }),
     ];
+    // Someone who chose to be offline in a data browser on this origin did
+    // not choose that here, where nothing works without the server.
+    store.openWebSocket(serverUrl);
 
     return store;
+  }
+
+  /** Fetches what changed while away, until it worked or the server is gone. */
+  private async catchUp(store: Store): Promise<void> {
+    const current = () => this.store === store && store.serverConnected;
+
+    while (current() && this.behind) {
+      try {
+        await Promise.all(
+          [...this.followed].map(async subject => {
+            try {
+              await this.fetch(store, subject);
+            } catch (e) {
+              // Deleted, or no longer shared: nothing to wait for.
+              const { kind } = asBridgeError(e);
+              if (kind === 'notFound' || kind === 'unauthorized') return;
+              throw e;
+            }
+
+            await this.pull(subject);
+          }),
+        );
+        if (!current()) return;
+        this.behind = false;
+        this.emit('connection', '');
+      } catch {
+        await new Promise(resolve => setTimeout(resolve, RESYNC_RETRY_MS));
+      }
+    }
   }
 
   /**
@@ -222,28 +272,54 @@ class Bridge {
    * date. Another resource is followed on its own.
    */
   public async follow(subject: string): Promise<void> {
-    const store = this.open_();
     const drive = canonicalIdentifier(subject);
     if (this.followed.has(drive) && this.ready(drive)) return;
+    let loading = this.loading.get(drive);
 
-    const resource = await store.fetchResourceFromServer(drive);
-    if (resource.error) throw resource.error;
-    this.changed(resource);
-    if (!this.followed.has(drive)) this.stop.push(store.subscribeLive(drive));
-    this.followed.add(drive);
+    if (!loading) {
+      loading = this.load(this.open_(), drive).finally(() => {
+        if (this.loading.get(drive) === loading) this.loading.delete(drive);
+      });
+      this.loading.set(drive, loading);
+    }
+
+    await loading;
+  }
+
+  private async load(store: Store, drive: string): Promise<void> {
+    await this.fetch(store, drive);
+    const unsubscribe = this.followed.has(drive)
+      ? undefined
+      : store.subscribeLive(drive);
 
     try {
       await this.pull(drive);
+      if (this.store !== store) throw notConnected();
     } catch (e) {
-      this.followed.delete(drive);
+      unsubscribe?.();
       throw e;
     }
+
+    if (unsubscribe) this.stop.push(unsubscribe);
+    this.followed.add(drive);
   }
 
+  private async fetch(store: Store, subject: string): Promise<void> {
+    const resource = await store.fetchResourceFromServer(subject);
+    if (resource.error) throw resource.error;
+    this.changed(resource);
+  }
+
+  private isDrive(subject: string): boolean {
+    return !!this.store?.resources
+      .get(subject)
+      ?.hasClasses(server.classes.drive);
+  }
+
+  /** Everything of a drive that changed; nothing for another resource. */
   private async pull(drive: string): Promise<void> {
-    const store = this.store;
-    const resource = store?.resources.get(drive);
-    if (!store || !resource?.hasClasses(server.classes.drive)) return;
+    const store = this.open_();
+    if (!this.isDrive(drive)) return;
 
     await store.getWebSocketForSubject(drive)?.resyncDrive(drive);
     await new Promise<void>((resolve, reject) => {
@@ -285,7 +361,7 @@ class Bridge {
     set: TypedProps,
     remove: string[],
   ): Promise<void> {
-    const resource = this.get(subject);
+    const resource = this.writable(subject);
     await this.put(resource, set);
     for (const property of remove) resource.remove(property);
     await this.save(resource);
@@ -315,7 +391,7 @@ class Bridge {
     values: TypedProps,
     before?: (resource: Resource) => void,
   ): Promise<string> {
-    const resource = await this.open_().newResource({
+    const resource = await this.online().newResource({
       parent,
       isA,
       deferGenesis: true,
@@ -328,7 +404,7 @@ class Bridge {
   }
 
   public async createDrive(name: string): Promise<string> {
-    const drive = await this.open_().createDrive(name, { personal: false });
+    const drive = await this.online().createDrive(name, { personal: false });
     this.changed(drive);
     await this.follow(drive.subject);
 
@@ -336,7 +412,32 @@ class Bridge {
   }
 
   public async destroyResource(subject: string): Promise<void> {
-    await this.get(subject).destroy();
+    const store = this.online();
+    const resource = this.get(subject);
+
+    try {
+      // It also returns when the delete only waits in the queue, and throws
+      // when a busy server will still take it.
+      const failure = await resource.destroy().then(
+        () => undefined,
+        (e: unknown) => e,
+      );
+      const queued = store.outbox.getEntry(resource.subject);
+      if (queued && !queued.lastAttemptFailure) await this.sent(store, queued);
+      else if (failure) throw failure;
+      else if (queued) throw queued.lastAttemptFailure!.cause;
+    } catch (e) {
+      // Everyone else still has it, so this page does too.
+      store.outbox.discard(resource.subject);
+
+      if (this.store === store) {
+        store.clearDestroyed(resource.subject);
+        store.addResource(resource, { skipCommitCompare: true });
+        this.changed(resource);
+      }
+
+      throw e;
+    }
   }
 
   public childSubjects(parent: string, limit: number): string[] {
@@ -411,7 +512,7 @@ class Bridge {
     remove: number[],
     push: JSONValue[],
   ): Promise<void> {
-    const resource = this.get(subject);
+    const resource = this.writable(subject);
     resource.ensureUndoManager();
     const now = resource.get(property);
     const items = Array.isArray(now) ? ([...now] as JSONArray) : [];
@@ -433,7 +534,7 @@ class Bridge {
   }
 
   public async undo(subject: string): Promise<boolean> {
-    const resource = this.get(subject);
+    const resource = this.writable(subject);
     if (!resource.undo()) return false;
     await this.save(resource);
 
@@ -441,7 +542,7 @@ class Bridge {
   }
 
   public async redo(subject: string): Promise<boolean> {
-    const resource = this.get(subject);
+    const resource = this.writable(subject);
     if (!resource.redo()) return false;
     await this.save(resource);
 
@@ -565,6 +666,7 @@ class Bridge {
       throw new BridgeError('invalid', 'Cannot post an empty comment');
     }
 
+    this.online();
     const target = canonicalIdentifier(about);
     const audience = drive ?? this.driveOf(this.get(target));
 
@@ -619,7 +721,7 @@ class Bridge {
     entry: ChatLogEntry;
   } {
     const at = id.lastIndexOf('#');
-    const page = this.get(id.slice(0, at));
+    const page = this.writable(id.slice(0, at));
     const key = id.slice(at + 1);
     const entry = page.getChatLogEntry(key);
     if (!entry) throw new BridgeError('notFound', `No comment ${id}`);
@@ -766,11 +868,25 @@ class Bridge {
   }
 
   private open_(): Store {
-    if (!this.store) {
-      throw new BridgeError('network', 'Not connected to a server.');
-    }
+    if (!this.store) throw notConnected();
 
     return this.store;
+  }
+
+  /** The store, when a write can reach the server: asked before anything
+   * changes, so that what is on the page stays as it was. */
+  private online(): Store {
+    const store = this.open_();
+    if (!store.canCommit) throw notConnected();
+
+    return store;
+  }
+
+  /** The resource `subject`, to write to. */
+  private writable(subject: string): Resource {
+    this.online();
+
+    return this.get(subject);
   }
 
   private ready(subject: string): boolean {
@@ -801,13 +917,18 @@ class Bridge {
    * the page does not go on with an edit nobody else will see.
    */
   private async save(resource: Resource): Promise<void> {
+    const store = this.open_();
     const isNew = resource.new;
 
     try {
-      await resource.save();
+      await resource.save().catch(async (e: unknown) => {
+        if (!(e instanceof SaveQueuedError)) throw e;
+        const queued = store.outbox.getEntry(resource.subject);
+        if (queued) await this.sent(store, queued);
+        resource.commitError = undefined;
+      });
       if (resource.commitError) throw resource.commitError;
     } catch (e) {
-      const store = this.open_();
       store.outbox.discard(resource.subject);
       store.evictResource(resource.subject, false);
 
@@ -821,6 +942,25 @@ class Bridge {
     }
 
     this.changed(resource);
+  }
+
+  /** Waits for a write a busy server asked to send again later. The queue
+   * does the sending. */
+  private async sent(store: Store, write: OutboxEntry): Promise<void> {
+    const until = Date.now() + QUEUED_TIMEOUT_MS;
+
+    while (store.outbox.getEntry(write.subject) === write) {
+      if (write.lastAttemptFailure) break;
+      if (this.store !== store || !store.canCommit) throw notConnected();
+
+      if (Date.now() > until) {
+        throw new BridgeError('network', 'The server is too busy.');
+      }
+
+      await new Promise(resolve => setTimeout(resolve, 100));
+    }
+
+    if (write.lastAttemptFailure) throw write.lastAttemptFailure.cause;
   }
 
   private link(resource: Resource, property: string): string | undefined {

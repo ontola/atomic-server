@@ -1,6 +1,6 @@
 /** The bridge as Dart calls it: two people on one real server. */
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
-import { Agent } from '@tomic/lib';
+import { Agent, AtomicError, ErrorType, Store } from '@tomic/lib';
 import {
   startServer,
   type ServerHandle,
@@ -18,6 +18,10 @@ class Person {
   private readonly web = openAtomicWeb((kind, subject) =>
     this.events.push(`${kind} ${subject}`),
   );
+
+  public get connected() {
+    return this.web.isConnected();
+  }
 
   public async ask(method: string, ...args: unknown[]): Promise<Answer> {
     return JSON.parse(await this.web.call(method, JSON.stringify(args)));
@@ -43,6 +47,24 @@ class Person {
     const bytes = await this.web.readFile(file);
 
     return typeof bytes === 'string' ? bytes : new TextDecoder().decode(bytes);
+  }
+}
+
+/** The network of one page: its sockets can be cut and kept from opening. */
+class Network extends WebSocket {
+  public static readonly open = new Set<Network>();
+  public static down = false;
+
+  public constructor(url: string | URL, protocols?: string | string[]) {
+    // Port 9 is `discard`: nothing answers.
+    super(Network.down ? 'ws://127.0.0.1:9' : url, protocols);
+    Network.open.add(this);
+  }
+
+  public static cut() {
+    Network.down = true;
+    for (const socket of Network.open) socket.close();
+    Network.open.clear();
   }
 }
 
@@ -159,7 +181,124 @@ describe('the bridge on a server', () => {
     );
   });
 
-  it('drops an edit the server refuses', async () => {
+  it('connects again after closing, also when a data browser is offline', async () => {
+    const kept = new Map<string, string>();
+    vi.stubGlobal('localStorage', {
+      getItem: (key: string) => kept.get(key) ?? null,
+      setItem: (key: string, value: string) => kept.set(key, value),
+      removeItem: (key: string) => kept.delete(key),
+    });
+
+    try {
+      const person = new Person();
+      await person.do('signIn', await secret(), false);
+      await person.do('connect', node.serverUrl);
+      await person.do('close');
+      expect(kept.has('ws-disconnected')).toBe(false);
+      await person.do('connect', node.serverUrl);
+      await person.do('close');
+
+      kept.set('ws-disconnected', '1');
+      await person.do('connect', node.serverUrl);
+      await person.do('close');
+      expect(kept.get('ws-disconnected')).toBe('1');
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it('refuses writes while offline, then catches up', async () => {
+    vi.stubGlobal('WebSocket', Network);
+    const away = new Person();
+
+    try {
+      await away.do('signIn', await secret(), false);
+      await away.do('connect', node.serverUrl);
+      const origin = new URL(node.serverUrl).origin;
+      const token = await owner.do('inviteToken', drive, true, null, 1, origin);
+      await away.do('acceptInvite', token);
+
+      // Followed on its own, without its drive.
+      const shared = await owner.do('createDrive', 'Other');
+      const alone = await folder(shared, 'Alone');
+      const other = await owner.do('inviteToken', alone, true, null, 1, origin);
+      await away.do('acceptInvite', other);
+      await away.do('follow', alone);
+
+      const gone = await folder(shared, 'Gone');
+      const last = await owner.do('inviteToken', gone, true, null, 1, origin);
+      await away.do('acceptInvite', last);
+      await away.do('follow', gone);
+
+      const item = await folder(drive, 'Item');
+      // Two callers at once: both wait for the whole drive.
+      await Promise.all([
+        away.do('follow', drive),
+        away.do('follow', drive).then(() => away.do('getResource', item)),
+      ]);
+
+      Network.cut();
+      await vi.waitFor(() => expect(away.connected).toBe(false), 10_000);
+
+      const name = { [`${P}name`]: ['string', 'Offline'] };
+      const destroyed = await away.ask('destroyResource', item);
+      expect(destroyed.error?.kind).toBe('network');
+      const saved = await away.ask('saveChanges', item, name, []);
+      expect(saved.error?.kind).toBe('network');
+      const { props } = await away.do('getResource', item);
+      expect(props[`${P}name`]).toEqual(['string', 'Item']);
+
+      const renamed = { [`${P}name`]: ['string', 'Meanwhile'] };
+      await owner.do('saveChanges', item, renamed, []);
+      await owner.do('saveChanges', alone, renamed, []);
+      await owner.do('destroyResource', gone);
+      Network.down = false;
+      await vi.waitFor(() => expect(away.connected).toBe(true), 40_000);
+
+      for (const subject of [item, alone]) {
+        const now = await away.do('getResource', subject);
+        expect(now.props[`${P}name`]).toEqual(['string', 'Meanwhile']);
+      }
+    } finally {
+      Network.down = false;
+      await away.do('close');
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it('waits for a busy server', async () => {
+    const item = await folder(drive, 'Busy');
+
+    const busyOnce = () => {
+      const busy = new AtomicError('Busy', ErrorType.Server);
+      busy.retryAfterMs = 300;
+
+      return vi
+        .spyOn(Store.prototype, 'postCommit')
+        .mockRejectedValueOnce(busy);
+    };
+
+    const post = busyOnce();
+
+    try {
+      const name = { [`${P}name`]: ['string', 'Later'] };
+      await owner.do('saveChanges', item, name, []);
+      const { props } = await owner.do('getResource', item);
+      expect(props[`${P}name`]).toEqual(['string', 'Later']);
+      busyOnce();
+      await owner.do('destroyResource', item);
+      expect(post.mock.calls.length).toBeGreaterThanOrEqual(4);
+    } finally {
+      post.mockRestore();
+    }
+
+    await vi.waitFor(async () => {
+      const { error } = await guest.ask('getResource', item);
+      expect(error?.kind).toBe('notFound');
+    }, 10_000);
+  });
+
+  it('drops an edit or a delete the server refuses', async () => {
     const own = await owner.do('createDrive', 'Read only');
     const token = await owner.do(
       'inviteToken',
@@ -180,5 +319,12 @@ describe('the bridge on a server', () => {
     expect(edit.error?.kind).toBe('unauthorized');
     const { props } = await guest.do('getResource', own);
     expect(props[`${P}name`]).toEqual(['string', 'Read only']);
+
+    const item = await folder(own, 'Item');
+    await vi.waitFor(() => guest.do('getResource', item), 10_000);
+    const gone = await guest.ask('destroyResource', item);
+    expect(gone.error?.kind).toBe('unauthorized');
+    expect((await guest.do('getResource', item)).subject).toBe(item);
+    expect(await guest.do('childSubjects', own, 10)).toContain(item);
   });
 });

@@ -9204,8 +9204,13 @@ export class Store {
     });
   }
 
-  /** Close the WebSocket connection. Persists across refresh until reconnect(). */
-  public disconnect(): void {
+  /**
+   * Close the WebSocket connection. Persists across refresh until
+   * reconnect(), for every store on this origin; not with `remember` false,
+   * for a host that is done with this store rather than a person who wants
+   * to be offline.
+   */
+  public disconnect(remember = true): void {
     const existing = this.webSockets.get(this.serverUrl);
 
     if (existing) {
@@ -9214,7 +9219,7 @@ export class Store {
       this.reads.detachServer();
     }
 
-    if (typeof localStorage !== 'undefined') {
+    if (remember && typeof localStorage !== 'undefined') {
       try {
         localStorage.setItem('ws-disconnected', '1');
       } catch (e) {
