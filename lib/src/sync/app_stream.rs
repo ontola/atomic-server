@@ -316,9 +316,7 @@ impl AppHandler {
         let payload = &auth[1..];
         let requested = std::str::from_utf8(payload)
             .ok()
-            .and_then(|json| {
-                serde_json::from_str::<crate::authentication::AuthValues>(json).ok()
-            })
+            .and_then(|json| serde_json::from_str::<crate::authentication::AuthValues>(json).ok())
             .map(|a| a.requested_subject)
             .ok_or("AUTH does not parse")?;
         let (drive, node) = protocol::split_challenge_fragment(&requested);

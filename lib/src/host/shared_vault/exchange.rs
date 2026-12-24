@@ -219,7 +219,7 @@ async fn answer_inner(
 #[cfg(test)]
 pub(crate) mod tests {
     use super::*;
-    use crate::host::shared_vault::client::tests::family;
+    use crate::host::shared_vault::client::{tests::family, Auth, HttpTransport};
     use tokio::sync::{mpsc, Mutex};
 
     struct Wire(
@@ -274,6 +274,126 @@ pub(crate) mod tests {
         f.sync_b(true).await?;
         f.sync_a(false).await?;
         assert_eq!(f.entries(&f.a).await?, ["feeding", "sleep"]);
+        Ok(())
+    }
+
+    /// An account at a development account service whose identity is `agent`,
+    /// the way an app makes one: sign the challenge, open the mailed link,
+    /// then sign in with the agent.
+    async fn account(origin: &str, email: &str, agent: &crate::agents::Agent) -> HttpTransport {
+        let http = reqwest::Client::builder().build().unwrap();
+        let post = |path: &str, body: serde_json::Value| {
+            http.post(format!("{origin}/api/{path}"))
+                .header("Origin", origin)
+                .json(&body)
+                .send()
+        };
+        let proof = async || {
+            let subject = agent.subject.to_string();
+            let c = post(
+                "auth/agent/challenge",
+                serde_json::json!({ "agent_subject": subject }),
+            )
+            .await
+            .unwrap()
+            .json::<serde_json::Value>()
+            .await
+            .unwrap();
+            let timestamp = crate::utils::now();
+            let message = format!("{} {timestamp}", c["challenge"].as_str().unwrap());
+            let key = agent.private_key.as_ref().unwrap();
+            let signature = crate::agents::sign_message(message.as_bytes(), key).unwrap();
+            // The standard alphabet, as the Dart apps send it.
+            use base64::Engine;
+            let signature = base64::engine::general_purpose::STANDARD
+                .encode(crate::agents::decode_base64(&signature).unwrap());
+            serde_json::json!({
+                "nonce": c["nonce"], "timestamp": timestamp, "signature": signature,
+            })
+        };
+        let made = post(
+            "signup",
+            serde_json::json!({ "email": email, "agent": proof().await }),
+        )
+        .await
+        .unwrap();
+        let made = made.error_for_status().unwrap();
+        let made: serde_json::Value = made.json().await.unwrap();
+        let link = url::Url::parse(made["magic_link"].as_str().unwrap()).unwrap();
+        let token = link.query_pairs().find(|(k, _)| k == "token").unwrap().1;
+        post("login", serde_json::json!({ "token": token }))
+            .await
+            .unwrap()
+            .error_for_status()
+            .unwrap();
+        let signed_in = post("auth/agent?if_linked=true", proof().await)
+            .await
+            .unwrap();
+        assert_eq!(signed_in.status(), 204, "{email} has no session");
+        let cookie = signed_in.headers()["set-cookie"].to_str().unwrap();
+        let cookie = cookie.split(';').next().unwrap();
+        let cookie = cookie.strip_prefix("session_token=").unwrap();
+        HttpTransport::new(origin, Auth::Cookie(cookie.into())).unwrap()
+    }
+
+    /// Against a running account service with development magic links and an
+    /// S3 bucket: `ATOMIC_VAULT_E2E_ORIGIN=http://localhost:49237 cargo test
+    /// -p atomic_lib --features db-redb,iroh --lib real_service -- --ignored`.
+    #[tokio::test]
+    #[ignore = "needs a local account service"]
+    async fn two_phones_share_through_a_real_service() -> AtomicResult<()> {
+        let origin = std::env::var("ATOMIC_VAULT_E2E_ORIGIN").unwrap();
+        let f = family("vault_e2e").await?;
+        let alice = f.a.get_default_agent()?;
+        let run = crate::utils::now();
+        let phone_a = account(&origin, &format!("alice-{run}@example.com"), &alice).await;
+        let phone_b = account(&origin, &format!("bob-{run}@example.com"), &f.bob).await;
+        let pair = async |replace| -> AtomicResult<()> {
+            let (left, right) = wires();
+            let owner = alice.subject.to_string();
+            let pipes: &[&dyn Pipe] = &[&left];
+            let (asked, answered) = tokio::join!(
+                invite(&f.a, &phone_a, &f.drive, pipes, replace),
+                answer(&f.b, &phone_b, &owner, &right)
+            );
+            assert_eq!(asked?, [f.bob.subject.to_string()]);
+            assert_eq!(answered?, f.drive.to_string());
+            Ok(())
+        };
+        pair(false).await?;
+
+        f.log(&f.a, "feeding").await?;
+        let first = client::sync(&f.a, &phone_a, &f.drive, true).await?;
+        assert!(first.uploaded, "{first:?}");
+        let got = client::sync(&f.b, &phone_b, &f.drive, true).await?;
+        assert_eq!(got.downloaded, 1, "{got:?}");
+        assert_eq!(f.entries(&f.b).await?, ["feeding"]);
+
+        // Both write while the other is away.
+        f.log(&f.a, "diaper").await?;
+        f.log(&f.b, "sleep").await?;
+        let one_entry = client::sync(&f.b, &phone_b, &f.drive, true).await?;
+        client::sync(&f.a, &phone_a, &f.drive, true).await?;
+        client::sync(&f.b, &phone_b, &f.drive, false).await?;
+        for db in [&f.a, &f.b] {
+            assert_eq!(f.entries(db).await?, ["diaper", "feeding", "sleep"]);
+        }
+        let idle = client::sync(&f.a, &phone_a, &f.drive, false).await?;
+        assert_eq!((idle.downloaded, idle.uploaded, idle.bytes), (0, false, 0));
+        println!("first {first:?}\none entry {one_entry:?}");
+
+        // A new pairing rotates the key; earlier entries stay readable.
+        // The owner goes first under a new key, also without news.
+        pair(false).await?;
+        f.log(&f.b, "bath").await?;
+        assert!(client::sync(&f.b, &phone_b, &f.drive, true).await.is_err());
+        assert!(client::sync(&f.a, &phone_a, &f.drive, true).await?.uploaded);
+        client::sync(&f.b, &phone_b, &f.drive, true).await?;
+        client::sync(&f.a, &phone_a, &f.drive, true).await?;
+        assert_eq!(
+            f.entries(&f.a).await?,
+            ["bath", "diaper", "feeding", "sleep"]
+        );
         Ok(())
     }
 
