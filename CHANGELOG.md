@@ -7,6 +7,8 @@ See [STATUS.md](server/STATUS.md) to learn more about which features will remain
 
 ## UNRELEASED
 
+- Columns on a board can be renamed, recolored, moved, added and deleted from their menu. The new `option-overrides` term lets a table show a shared status, such as Doing, under its own name and color. See the [browser changelog](browser/CHANGELOG.md).
+
 - Opening a link to an app, or to a table with an app tab, works while another drive is open. The app looked for its data in the open drive, so it could not find it.
 - An app from someone else's drive asks once before it opens.
 

@@ -4,6 +4,10 @@ This changelog covers all five packages, as they are (for now) updated as a whol
 
 ## UNRELEASED
 
+- The menu of a column on a board now does everything you expect of a column: give it another name, color or emoji, move it left or right, add a column next to it, and delete it. Deleting a column keeps its cards: they move to “No status”. On boards with the shared statuses (Todo, Doing, Blocked, Done) a new name or color applies to that table only, in every view of it. Todo, Doing and Done cannot be deleted there, because completing and timing a task use them.
+- “New tasks start here by default” in that menu is a choice with a check mark, instead of “Stop starting new tasks here”.
+- Deleting an option of a select column asks first, says how many rows have it, and clears it from those rows. Before, they kept pointing at a deleted option.
+
 - Choosing a template on the New page makes the table at once, without a dialog. Rename it on its own page. The descriptions and the AI suggestions on that page are in the language of the app, no longer always in English.
 - The Household chores template opens on Routines, which is now its first tab.
 

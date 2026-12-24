@@ -1,6 +1,6 @@
 import { resourceTheme } from '@tomic/resource-ui/theme';
 import { JSONValue, useResources, useStore } from '@tomic/react';
-import { useMemo, useRef, useState, type JSX } from 'react';
+import { useContext, useMemo, useRef, useState, type JSX } from 'react';
 import { styled } from 'styled-components';
 import { IconButton } from '@tomic/ui/components/IconButton/IconButton';
 import { TagButton, Tag } from '@tomic/resource-ui/components/Tag/index';
@@ -10,6 +10,7 @@ import {
   InputWrapper,
 } from '@tomic/ui/components/forms/InputStyles';
 import { termsShowing } from '@tomic/resource-ui/helpers/termLabel';
+import { OptionOverridesContext } from '@tomic/resource-ui/components/Tag/optionOverrides';
 import { Row } from '@tomic/ui/components/Row';
 import { loopingIndex } from '@tomic/ui/helpers/loopingIndex';
 import { fadeIn } from '@tomic/resource-ui/helpers/commonAnimations';
@@ -45,6 +46,7 @@ function SelectCellEdit({
   const optionKey = allowsOnly.join('\n');
   const optionList = useMemo(() => allowsOnly, [optionKey]);
   useResources(optionList);
+  const { overrides } = useContext(OptionOverridesContext);
   const [query, setQuery] = useState('');
 
   // `maxItems` caps how many tags may be picked at once. It is how
@@ -57,6 +59,7 @@ function SelectCellEdit({
       store,
       allowsOnly.filter(v => !val.includes(v)),
       query,
+      overrides,
     );
   const filteredTags = matchingTags();
 

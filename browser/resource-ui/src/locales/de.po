@@ -2015,7 +2015,7 @@ msgstr "Neues Laufwerk"
 msgid "New Article"
 msgstr "Neuer Artikel"
 
-#: src/components/Tag/Tag.tsx
+#: src/components/Tag/TagEditorPopover.tsx
 msgid "<0/> Delete"
 msgstr "<0/> Löschen"
 
@@ -8004,21 +8004,6 @@ msgstr "Mikrofonnamen anzeigen …"
 msgid "There is nothing to restore for {0} yet. Create your account to accept the invitation."
 msgstr "Für {0} gibt es noch nichts wiederherzustellen. Erstelle dein Konto, um die Einladung anzunehmen."
 
-#. 0: lowerRowName
-#: ../table-page/src/TablePage/Kanban/KanbanColumn.tsx
-msgid "Stop starting new {0}s here"
-msgstr "Neue Einträge vom Typ {0} nicht mehr hier starten"
-
-#. 0: lowerRowName
-#: ../table-page/src/TablePage/Kanban/KanbanColumn.tsx
-msgid "Start new {0}s here"
-msgstr "Neue Einträge vom Typ {0} hier starten"
-
-#. 0: lowerRowName
-#: ../table-page/src/TablePage/Kanban/KanbanColumn.tsx
-msgid "New {0}s start here"
-msgstr "Neue Einträge vom Typ {0} beginnen hier"
-
 #: ../data-browser/src/components/AI/MicrophoneSelect.tsx
 msgid "Saved microphone"
 msgstr "Gespeichertes Mikrofon"
@@ -9198,7 +9183,7 @@ msgstr "Formular erstellen"
 msgid "Forms"
 msgstr "Formulare"
 
-#: src/components/Tag/Tag.tsx
+#: src/components/Tag/TagEditorPopover.tsx
 msgid "Tag name"
 msgstr "Tag-Name"
 
@@ -12521,10 +12506,6 @@ msgstr "Feld hinzufügen"
 #: ../data-browser/src/chunks/FormBuilder/FormAccessSection.tsx
 msgid "Export invite links"
 msgstr "Einladungslinks exportieren"
-
-#: ../table-page/src/TablePage/Kanban/KanbanColumn.tsx
-msgid "Lane options"
-msgstr "Spaltenoptionen"
 
 #: ../table-page/src/TablePage/TableFilterBar.tsx
 msgid "Add filter"
@@ -18041,3 +18022,109 @@ msgstr "Eigene Tabelle"
 #: ../data-browser/src/routes/NewResource/creationCatalog.ts
 msgid "Build a table for tracking "
 msgstr "Erstelle eine Tabelle zum Erfassen von "
+
+#: ../table-page/src/TablePage/DeleteOptionDialog.tsx
+msgid "It has # card. That card is kept and moves to “No status”."
+msgid_plural "It has # cards. They are kept and move to “No status”."
+msgstr[0] "Sie enthält # Karte. Diese bleibt erhalten und kommt zu „Kein Status“."
+msgstr[1] "Sie enthält # Karten. Diese bleiben erhalten und kommen zu „Kein Status“."
+
+#: ../table-page/src/TablePage/DeleteOptionDialog.tsx
+msgid "# row has it. That row is kept, without this option."
+msgid_plural "# rows have it. They are kept, without this option."
+msgstr[0] "# Zeile hat sie. Diese Zeile bleibt erhalten, ohne diese Option."
+msgstr[1] "# Zeilen haben sie. Diese bleiben erhalten, ohne diese Option."
+
+#: ../table-page/src/TablePage/DeleteOptionDialog.tsx
+msgid "It has no cards."
+msgstr "Sie enthält keine Karten."
+
+#: ../table-page/src/TablePage/DeleteOptionDialog.tsx
+msgid "The label itself is deleted too."
+msgstr "Das Label selbst wird auch gelöscht."
+
+#: ../table-page/src/TablePage/DeleteOptionDialog.tsx
+msgid "Are you sure you want to delete <0/>?"
+msgstr "Möchtest du <0/> wirklich löschen?"
+
+#: ../table-page/src/TablePage/DeleteOptionDialog.tsx
+#: ../table-page/src/TablePage/Kanban/KanbanColumn.tsx
+msgid "Delete column"
+msgstr "Spalte löschen"
+
+#: ../table-page/src/TablePage/DeleteOptionDialog.tsx
+msgid "Delete option"
+msgstr "Option löschen"
+
+#: src/components/Tag/TagEditorPopover.tsx
+msgid "Edit label"
+msgstr "Label bearbeiten"
+
+#: src/components/Tag/TagEditorPopover.tsx
+msgid "Changes show everywhere this label is used."
+msgstr "Änderungen erscheinen überall, wo dieses Label verwendet wird."
+
+#: src/components/Tag/TagEditorPopover.tsx
+msgid "Changes show in this table only."
+msgstr "Änderungen erscheinen nur in dieser Tabelle."
+
+#: src/components/Tag/tagColours.ts
+msgid "Blue"
+msgstr "Blau"
+
+#: src/components/Tag/tagColours.ts
+msgid "Green"
+msgstr "Grün"
+
+#: src/components/Tag/tagColours.ts
+msgid "Orange"
+msgstr "Orange"
+
+#: src/components/Tag/tagColours.ts
+msgid "Pink"
+msgstr "Rosa"
+
+#: src/components/Tag/tagColours.ts
+msgid "Yellow"
+msgstr "Gelb"
+
+#: src/components/Tag/tagColours.ts
+msgid "Purple"
+msgstr "Lila"
+
+#: src/components/Tag/tagColours.ts
+msgid "Teal"
+msgstr "Blaugrün"
+
+#: src/components/Tag/tagColours.ts
+msgid "Brown"
+msgstr "Braun"
+
+#: ../table-page/src/TablePage/Kanban/KanbanColumn.tsx
+msgid "Rename or change color"
+msgstr "Name oder Farbe ändern"
+
+#: ../table-page/src/TablePage/Kanban/KanbanColumn.tsx
+msgid "Move left"
+msgstr "Nach links"
+
+#: ../table-page/src/TablePage/Kanban/KanbanColumn.tsx
+msgid "Move right"
+msgstr "Nach rechts"
+
+#: ../table-page/src/TablePage/Kanban/KanbanColumn.tsx
+msgid "Add column to the right"
+msgstr "Spalte rechts hinzufügen"
+
+#: ../table-page/src/TablePage/Kanban/KanbanColumn.tsx
+msgid "Column options"
+msgstr "Spaltenoptionen"
+
+#: ../table-page/src/TablePage/Kanban/KanbanView.tsx
+msgid "New column"
+msgstr "Neue Spalte"
+
+#. 0: lowerRowName
+#: ../table-page/src/TablePage/Kanban/KanbanColumn.tsx
+msgid "New {0}s start here by default"
+msgstr "Neue Einträge vom Typ {0} beginnen standardmäßig hier"

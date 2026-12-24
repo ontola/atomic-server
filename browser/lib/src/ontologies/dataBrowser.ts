@@ -88,6 +88,7 @@ export const dataBrowser = {
     tableViews: 'https://atomicdata.dev/properties/table-views',
     tableDefaultView: 'https://atomicdata.dev/properties/table-default-view',
     tableRowDefaults: 'https://atomicdata.dev/properties/table-row-defaults',
+    optionOverrides: 'https://atomicdata.dev/properties/option-overrides',
     viewKind: 'https://atomicdata.dev/properties/view-kind',
     viewRenderer: 'https://atomicdata.dev/properties/view-renderer',
     viewFilters: 'https://atomicdata.dev/properties/view-filters',
@@ -542,6 +543,7 @@ declare module '../index.js' {
     [dataBrowser.properties.tableViews]: string[];
     [dataBrowser.properties.tableDefaultView]: string;
     [dataBrowser.properties.tableRowDefaults]: JSONObject;
+    [dataBrowser.properties.optionOverrides]: JSONObject;
     [dataBrowser.properties.viewKind]: string;
     [dataBrowser.properties.viewRenderer]: JSONObject;
     [dataBrowser.properties.viewDashboard]: string;
@@ -666,6 +668,7 @@ declare module '../index.js' {
     [dataBrowser.properties.tableViews]: 'tableViews';
     [dataBrowser.properties.tableDefaultView]: 'tableDefaultView';
     [dataBrowser.properties.tableRowDefaults]: 'tableRowDefaults';
+    [dataBrowser.properties.optionOverrides]: 'optionOverrides';
     [dataBrowser.properties.viewKind]: 'viewKind';
     [dataBrowser.properties.viewRenderer]: 'viewRenderer';
     [dataBrowser.properties.viewDashboard]: 'viewDashboard';

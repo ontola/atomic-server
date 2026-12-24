@@ -5,8 +5,11 @@ import {
   createTableFromDialog,
   expandAdvancedMenu,
   FRONTEND_URL,
+  openSubject,
   reloadReconnected,
   smoke,
+  useUnhostedDrive,
+  waitForClientDbFlush,
 } from './test-utils';
 
 const NAME_PROP = 'https://atomicdata.dev/properties/name';
@@ -115,6 +118,14 @@ async function createIssueTracker(page: Page, name: string) {
   await expect(page.getByTestId('kanban-board')).toBeVisible();
 }
 
+async function openColumnMenu(page: Page, col: Locator) {
+  await col.getByRole('button', { name: 'Column options' }).click();
+  const menu = page.getByRole('menu');
+  await expect(menu).toBeVisible();
+
+  return menu;
+}
+
 /**
  * Adds a card with `title` to the given column via its inline "Add …"
  * button. The label is the table's singular row name.
@@ -180,7 +191,7 @@ test.describe('kanban', () => {
   }) => {
     await createTableFromDialog(page, { template: /Reading list/ });
     const options = column(page, 'Reading').getByRole('button', {
-      name: 'Lane options',
+      name: 'Column options',
     });
     const menu = page.getByRole('menu');
     const selected = menu.getByRole('img', { name: 'Current' });
@@ -242,7 +253,7 @@ test.describe('kanban', () => {
     await expect(cardIn(doing, title)).toBeVisible();
 
     const map = async (lane: Locator, event: string) => {
-      await lane.getByRole('button', { name: 'Lane options' }).click();
+      await lane.getByRole('button', { name: 'Column options' }).click();
       await page.getByRole('menuitem', { name: event }).click();
     };
 
@@ -399,7 +410,7 @@ test.describe('kanban', () => {
 
     // Another lane can be made the default from its menu.
     const doing = column(page, 'doing');
-    await doing.getByRole('button', { name: 'Lane options' }).click();
+    await doing.getByRole('button', { name: 'Column options' }).click();
     await page.getByTestId('menu-item-default-lane').click();
     await expect(doing.getByTestId('kanban-column-default')).toBeVisible();
     await expect(
@@ -419,6 +430,132 @@ test.describe('kanban', () => {
       timeout: 30_000,
     });
     await expect(breakdown).not.toContainText('0 rows');
+  });
+
+  test('a shared status gets its own name and color in one table', async ({
+    page,
+  }) => {
+    await createIssueTracker(page, 'Bugs');
+    const doing = column(page, 'doing');
+    await addCard(page, doing, 'Login button misaligned');
+    const tag = (await doing
+      .getByTestId('kanban-column-body')
+      .getAttribute('data-kanban-column-id'))!;
+    const sharedTag = () =>
+      page.evaluate(async subject => {
+        const resource = await window.store.getResource(subject);
+
+        return [
+          resource.title,
+          resource.get('https://atomicdata.dev/properties/color'),
+        ];
+      }, tag);
+    const original = await sharedTag();
+
+    const menu = await openColumnMenu(page, doing);
+    // Working on and completing tasks write this status, so it has to stay.
+    await expect(
+      menu.getByRole('menuitem', { name: 'Delete column' }),
+    ).toHaveCount(0);
+    await menu.getByRole('menuitem', { name: 'Rename or change' }).click();
+    const editor = page.getByRole('dialog', { name: 'Edit label' });
+    await expect(editor).toContainText('in this table only');
+    await expect(editor.getByLabel('Tag name')).toBeFocused();
+    await editor.getByRole('button', { name: 'Teal' }).click();
+    await expect(
+      editor.getByRole('button', { name: 'Teal', pressed: true }),
+    ).toBeVisible();
+    await editor.getByLabel('Tag name').fill('In review');
+    await editor.getByLabel('Tag name').press('Enter');
+    await expect(editor).toHaveCount(0);
+
+    const renamed = column(page, 'In review');
+    await expect(cardIn(renamed, 'Login button misaligned')).toBeVisible();
+
+    await reloadReconnected(page);
+    await expect(cardIn(renamed, 'Login button misaligned')).toBeVisible({
+      timeout: 30_000,
+    });
+    await expect(renamed.getByTestId('kanban-column-body')).toHaveAttribute(
+      'data-kanban-column-id',
+      tag,
+    );
+    expect(await sharedTag()).toEqual(original);
+
+    await page.getByRole('tab', { name: 'All issues' }).click();
+    await expect(
+      page.getByRole('gridcell', { name: 'In review' }).first(),
+    ).toBeVisible({ timeout: 15_000 });
+  });
+
+  // On a drive no server hosts, which is what most people have.
+  test('columns are added, moved and deleted, and their cards are kept', async ({
+    page,
+  }) => {
+    await openSubject(page, await useUnhostedDrive(page));
+    await createIssueTracker(page, 'Bugs');
+    const names = () =>
+      page
+        .getByTestId('kanban-column')
+        .evaluateAll(columns =>
+          columns.map(
+            el =>
+              el
+                .querySelector('[data-testid=kanban-column-title]')
+                ?.textContent?.toLowerCase() ?? 'no status',
+          ),
+        );
+
+    const pick = async (col: Locator, name: string) => {
+      const menu = await openColumnMenu(page, col);
+      await menu.getByRole('menuitem', { name }).click();
+    };
+
+    const initial = await names();
+    await pick(column(page, 'todo'), 'Add column to the right');
+    const editor = page.getByRole('dialog', { name: 'Edit label' });
+    const name = editor.getByLabel('Tag name');
+    await expect(name).toHaveValue('New column');
+    await expect(name).toBeFocused();
+    await expect(editor).toContainText('everywhere this label is used');
+    // The name is selected, so typing replaces it.
+    await page.keyboard.type('Waiting');
+    await page.keyboard.press('Enter');
+
+    const waiting = column(page, 'Waiting');
+    await expect
+      .poll(names)
+      .toEqual([initial[0], 'waiting', ...initial.slice(1)]);
+
+    await addCard(page, waiting, 'Order new screens');
+    await pick(waiting, 'Move left');
+    await expect.poll(names).toEqual(['waiting', ...initial]);
+    await pick(waiting, 'New issues start here by default');
+    await expect(waiting.getByTestId('kanban-column-default')).toBeVisible();
+
+    await waitForClientDbFlush(page);
+    await page.reload();
+    await expect(cardIn(waiting, 'Order new screens')).toBeVisible({
+      timeout: 30_000,
+    });
+    expect(await names()).toEqual(['waiting', ...initial]);
+
+    await pick(waiting, 'Delete column');
+    const dialog = page.getByRole('dialog');
+    await expect(dialog).toContainText('It has 1 card.');
+    await expect(dialog).toContainText('The label itself is deleted too.');
+    await dialog.getByRole('button', { name: 'Delete' }).click();
+    await expect(
+      cardIn(column(page, 'No status'), 'Order new screens'),
+    ).toBeVisible();
+    await expect.poll(names).toEqual([...initial, 'no status']);
+    await expect(page.getByTestId('kanban-column-default')).toHaveCount(0);
+
+    await waitForClientDbFlush(page);
+    await page.reload();
+    await expect(
+      cardIn(column(page, 'No status'), 'Order new screens'),
+    ).toBeVisible({ timeout: 30_000 });
   });
 
   test('clicking a card opens it in the expanded modal (not full-screen)', async ({
