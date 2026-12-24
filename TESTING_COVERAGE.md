@@ -550,6 +550,12 @@ PostgreSQL, run by hand until its pinned server has background runs.
 
 # Testing coverage map
 
+Columns that arrive late: `table-page/src/TablePage/useTableColumns.test.tsx`
+covers a row class or property that comes in after the table asked for it, and
+the retry. `embed/embedStore.test.ts` covers the phone page asking its host again
+for what was missing, and `changes_between_two_polls_are_told_too` (Flutter
+bridge) the store events the app relies on. No test opens the app during a sync.
+
 First saved-view drafts: `useTableView.debounce.test.tsx` holds initial view
 creation/table linking while later filter edits arrive, then verifies the latest
 owned draft is saved. It also covers coalesced creation, table/view navigation,
@@ -671,7 +677,8 @@ date-group creation and reload, board membership, opening discussions,
 completion, searching completed rows and keeping the active tab visible on a
 phone. It also checks that quick entry remembers a due date choice across
 reloads and that section dates take precedence. `QuickTask.test.tsx` covers
-per-agent defaults, week rollover and retrying a one-off date.
+per-agent defaults, week rollover, retrying a one-off date or repeat, and
+routines; `done.test.ts` that a task made with a repeat matches setting it later.
 Repeating an interval after the last time instead of every calendar period:
 `task-routines.test.ts` and `lib/src/host/tasks.rs` hold the same rules (late,
 early, skips, undo, personal, switching both ways, malformed plans),
@@ -1363,6 +1370,7 @@ Two things worth knowing about the runners:
 | Remote update merge, drive-spoof rejection, tombstones | `lib/src/sync/ws_apply.rs`, `tombstones.rs` |
 | An `UPDATE` that arrives before its base is parked and lands once the base arrives; on Iroh's live link an all-pending one is parked only after `admitted_for_drive` on the stored resource's drive, and dropped with no stored resource | `lib/src/sync/ws_apply.rs` (`pending_deps_tests`), `peer.rs` (`parked_live_update_is_admitted_before_it_is_kept`). Not covered: the same over two real Iroh nodes |
 | `DbEvent::Destroyed` for a removed resource and its cascade-deleted children arrives only after the removal is applied (the store no longer holds them when a listener hears), each subject announced exactly once | `lib/src/db/test.rs` (`destroyed_events_follow_the_applied_removal`) |
+| Identical queries that run while the index for them is still being built all get every row, also a row written during the build; a build that fails is done again by the next query. Not covered: a commit that changes a row between the build reading it and writing its index | `lib/src/db/test.rs` (`a_query_during_the_index_build_of_an_identical_one_sees_every_row`, `identical_queries_started_together_all_see_every_row`, `a_failed_index_build_is_done_again_by_the_next_query`) |
 | Pairing envelope encode/decode | `browser/lib/src/pairing.test.ts` |
 | A batch state apply (`ws_apply::apply_state_updates`, WS catch-up, wasm, Flutter) racing local commits on the same subject keeps both (E1) | `lib/tests/concurrent_commit_and_peer_apply.rs` (`a_local_edit_racing_a_batch_state_apply_keeps_both`) |
 | A node that does not hold a drive answers a full `SYNC` with no entries `ERROR UNAUTHORIZED_READ` ("drive not held here"), never `SYNC_OK`, and the probe enrolls nothing; a held drive with matching state still gets `SYNC_OK` (E4) | `lib/src/sync/engine.rs` (`a_drive_not_held_here_is_never_answered_in_sync`, `a_held_drive_with_matching_state_is_in_sync`) |
@@ -1546,6 +1554,16 @@ The desktop app runs without a browser database (`isClientDbEnabled()` is false)
 which the browser specs never exercise. `desktop-app.spec.ts` fakes the app via
 `pretendToBeTheApp` (test-utils) and covers creating a new drive; it regressed
 before because drive creation required local browser storage.
+
+Where a new drive goes: `newDrivePlaces.test.ts` covers the choices and the
+default, `create-drive-on-server.test.ts` and its integration twin (two real
+servers) cover creating on a server the store is not connected to, and
+`new-drive-place.spec.ts` the dialog and the page. The dialog with two real
+servers, and a desktop drive on another server, are not covered end to end.
+That choosing Cloud Server starts nothing is in the same spec, signed in and out,
+and in `useCreateDrive.place.test.ts`. For the Flutter app, `hostActions.test.ts`
+covers the page's calls and `flutter/test/atomic/new_drive_server_test.dart` the
+answers with a fake client; the copy to a real server through the bridge is not covered.
 
 Still uncovered: `PairingLinkHandler`'s deep-link entry (the system camera
 launching the app) and `IdentityReconcileGate`. Anything that genuinely calls
@@ -2471,7 +2489,7 @@ product bug it is kept and marked (`#[ignore = "known bug: ..."]`,
 | Two devices edit the same subject while apart, then reconcile (diverged version vectors, `pull` + `pullFrom`) | `lib/src/sync/engine.rs::diverged_reconcile_tests` | green |
 | After linking, the reconcile gate backs the personal drive up in Cloud Vault (not after a refused link) | `IdentityReconcileGate.test.tsx`; the journey (a fresh browser sees the drive) is saas `email-only-round-trip.spec.ts` | green |
 | Guest Save row says "Only saved on this device" only for an unhosted drive (the sidebar's condition), not while the drive is on the server | `get-started.spec.ts`, `GettingStartedPanel.test.tsx` | green |
-| Every Get started task opens its dialog, page or panel in one click from My tasks and ticks itself off when done, in order, as a guest in the hosted app (register by email, Cloud Vault backup, invite link, form, table, timer); Register and Invite on a phone | `onboarding-journey.spec.ts` (`@signin`, account service mocked in the test), routing per task in `onboardingGuide.test.ts`. Send a message offers to invite while you are alone (`NewMessageDialog.test.tsx`). Gaps: finishing Send a message, the AI tasks and the desktop install (click only) | green |
+| Every Get started task opens its dialog, page or panel in one click on its line in the Start here document and ticks itself off there and in My tasks when done, in order, as a guest in the hosted app (register by email, Cloud Vault backup, invite link, form, table, timer); a phone starts in the menu, a tap on a task opens it without the keyboard and a tap beside its words edits it; Register and Invite on a phone | `onboarding-journey.spec.ts` (`@signin`, account service mocked in the test), routing per task in `onboardingGuide.test.ts`, making and finding the tasks (document, and the table of older accounts) in `onboardingBoard.test.ts` and `lib/src/host/onboarding.rs`, pressing an item in `docTasksExtension.test.ts`. Send a message offers to invite while you are alone (`NewMessageDialog.test.tsx`). Gaps: finishing Send a message, the AI tasks and the desktop install (click only) | green |
 | Sidebar "Only on this device" shows exactly for an unhosted drive, leads to the sync settings, goes after promotion | `get-started.spec.ts` | new |
 | The signup check takes only the key just made: another agent's valid key, or text that is no secret, shows an error, saves and opens nothing, and can be retried; the settings recovery check does the same for the signed-in agent, keeps no key and leaves the session alone | `NewIdentitySection.verify.test.tsx`, `RecoveryCheck.test.tsx`, `verifyAgentSecret.test.ts`; the right key in a browser: `onboarding.spec.ts` | green |
 | `from_portal` link in a browser that holds an identity: keeps it and opens the app (cold load); a different `#secret=` asks first; no identity still creates one | `GettingStartedFlow.test.tsx`, `get-started.spec.ts` (`@signin`, no account service: the gate's adoption is covered in `IdentityReconcileGate.test.tsx` and saas `identity-reconcile.spec.ts`) | green |
@@ -4146,6 +4164,8 @@ Installation scopes (2026-10-16, host ABI step 2): `server/src/plugins/host_abi/
 `browser/e2e/tests/agent-page.spec.ts` (full suite, not `@smoke`) opens another agent's page: the conversation started from its Send message button is listed, a private note typed there survives a reload and is not on the other agent's own page, and a resource that agent created in a shared folder shows under Created (as a resource row), and favoriting the agent from its page menu lists it in the sidebar Favorites. Your own agent page has no messages and no notes. `hasMember` is unit tested in `conversations.test.ts`. Not covered: the Created list is by creator, not by last editor (no index of who edited what, see `planning/auditability-loro-history.md` "Secondary indexes"), and the note's `PlainText` also shows in the private drive's resource list.
 
 Sync probe hash cache: Rust unit tests in `lib/src/db/write_log.rs` check that an unchanged drive is served from the cache (hit counter) and equals a cold computation, and that an edit, a new child, a move out of and into the drive, a ring overflow, `clear_tree` and a committed batch each force a recompute, while a write in another drive and an uncommitted batch do not. Agents keep separate entries (Public and a stranger still get an error after the owner is cached). Not covered: a change to a `drive`-stamp resource outside the drive, and the HTTP-URL drive path (never cached).
+
+Moves between drives: `derive_drive_tests::what_is_below_a_moved_resource_leaves_the_old_drive` in `lib/src/commit.rs` moves a folder and checks reading, new children, later edits and peer pushes for everything below it, with and without rights checks.
 
 `lib/src/sync/engine.rs` tests that a missing blob is requested once even if the client is ahead. They check that the pull and removal lists match their metadata keys for both canonical and legacy identifiers.
 

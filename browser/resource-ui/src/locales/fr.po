@@ -895,11 +895,6 @@ msgstr "Échec de la persistance de l'agent après avoir accepté l'invitation"
 msgid "Invite accepted, but no destination was returned."
 msgstr "Invitation acceptée, mais aucune destination n'a été renvoyée."
 
-#. 0: write ? 'edit' \\: 'view'; 1: resourceName ? ` "${resourceName}"` \\: ''
-#: ../data-browser/src/views/InvitePage.tsx
-msgid "You've been invited to {0} {1}"
-msgstr "Vous avez été invité à {0} {1}"
-
 #: ../data-browser/src/views/InvitePage.tsx
 msgid "Sorry, this invite has no usages left. Ask for a new one."
 msgstr "Désolé, cette invitation n'a plus d'utilisations restantes. Demandez-en une nouvelle."
@@ -919,6 +914,7 @@ msgstr "J'ai déjà un compte"
 #: ../data-browser/src/views/File/ConvertToDocumentButton.tsx
 #: ../data-browser/src/views/Meeting/MeetingAudio.tsx
 #: ../data-browser/src/views/PeerInvitePage.tsx
+#: ../table-page/src/TablePage/TableResource.tsx
 msgid "Retry"
 msgstr "Réessayer"
 
@@ -1453,6 +1449,7 @@ msgstr "Synchronisé"
 msgid "Error: Expected atomic:node:<node-id>"
 msgstr "Erreur : atomic:node:<node-id> attendu"
 
+#: ../data-browser/src/components/NewDrivePlaceField.tsx
 #: ../data-browser/src/components/Settings/AccountSettings.tsx
 #: ../data-browser/src/components/Settings/SyncSettings.tsx
 #: ../data-browser/src/helpers/managed/deviceLink.ts
@@ -1786,6 +1783,7 @@ msgstr "Choisir si cette ressource apparaît dans vos favoris."
 #: ../data-browser/src/actions/resourceActions.tsx
 #: ../data-browser/src/chunks/PluginRuns/CatalogApps.tsx
 #: ../data-browser/src/chunks/PluginRuns/ProxyCatalogApps.tsx
+#: ../data-browser/src/chunks/RTE/DocTasks/DocTaskChip.tsx
 #: ../data-browser/src/components/LauncherResourcePreview.tsx
 #: ../data-browser/src/components/MyTasks/TaskBar.tsx
 #: ../data-browser/src/components/Settings/DriveSettings.tsx
@@ -1915,10 +1913,12 @@ msgstr "Sélectionnez une ressource"
 msgid "Assign"
 msgstr "Attribuer"
 
+#: ../data-browser/src/components/NewIdentitySection.tsx
 #: src/components/CodeBlock.tsx
 msgid "Copied to clipboard"
 msgstr "Copié dans le presse-papier"
 
+#: ../data-browser/src/components/NewIdentitySection.tsx
 #: src/components/CodeBlock.tsx
 msgid "Clipboard access is blocked. Select the text and copy it."
 msgstr "L'accès au presse-papiers est bloqué. Sélectionnez le texte et copiez-le."
@@ -1961,6 +1961,7 @@ msgstr "Shortname"
 
 #: ../data-browser/src/components/forms/NewForm/CustomCreateActions/CustomForms/CreateResourceDialog.tsx
 #: ../data-browser/src/components/forms/NewForm/CustomCreateActions/CustomForms/NewTableDialog.tsx
+#: ../data-browser/src/routes/NewDriveRoute.tsx
 #: ../data-browser/src/views/Drive/DriveHome.tsx
 #: ../table-page/src/TablePage/PropertyForm/NewPropertyDialog.tsx
 msgid "Create"
@@ -2439,10 +2440,6 @@ msgstr "Oui, je l'ai stocké — déconnectez-moi pour vérifier"
 #: ../data-browser/src/views/getting-started/GettingStartedFlow.tsx
 msgid "Yes, I've stored it safely"
 msgstr "Oui, je l'ai stocké en toute sécurité"
-
-#: ../data-browser/src/components/NewIdentitySection.tsx
-msgid "Copy the secret or save the backup file to continue"
-msgstr "Copiez le secret ou enregistrez le fichier de sauvegarde pour continuer"
 
 #: ../data-browser/src/components/NewIdentitySection.tsx
 msgid "Verify your secret"
@@ -3329,8 +3326,6 @@ msgstr "Appliquer"
 msgid "Choose date and time"
 msgstr "Choisir une date et une heure"
 
-#: ../data-browser/src/components/MyTasks/QuickTask.tsx
-#: ../data-browser/src/components/MyTasks/QuickTask.tsx
 #: ../data-browser/src/components/MyTasks/TaskSchedule.tsx
 #: ../data-browser/src/components/MyTasks/TaskSchedule.tsx
 #: ../ui/src/components/forms/DatePicker.tsx
@@ -3492,10 +3487,6 @@ msgstr "Annuler (Ctrl+Z) — faites glisser horizontalement pour parcourir l’h
 #: ../data-browser/src/views/InvitePage.tsx
 msgid "{0}'s Drive"
 msgstr "Lecteur de {0}"
-
-#: ../data-browser/src/components/NewIdentitySection.tsx
-msgid "Are you sure you've stored this secret somewhere safe? You cannot recover it if you lose it."
-msgstr "Êtes-vous sûr d'avoir stocké ce secret en lieu sûr ? Vous ne pourrez pas le récupérer si vous le perdez."
 
 #: ../data-browser/src/components/NewIdentitySection.tsx
 msgid "You have been signed out to verify that you saved your secret. Enter it below to sign in."
@@ -4230,6 +4221,7 @@ msgid "Local storage is off, so this server is the only data source. Enable loca
 msgstr "Le stockage local est désactivé : ce serveur est donc la seule source de données. Activez le stockage local ci-dessous pour travailler sans connexion."
 
 #: ../data-browser/src/components/MetaSetter.tsx
+#: ../data-browser/src/components/forms/NewForm/CustomCreateActions/CustomForms/NewDriveDialog.tsx
 #: ../data-browser/src/routes/NewDriveRoute.tsx
 msgid "New drive"
 msgstr "Nouveau lecteur"
@@ -4472,20 +4464,6 @@ msgid "Show my agent secret"
 msgstr "Afficher le secret de mon agent"
 
 #: ../data-browser/src/components/NewIdentitySection.tsx
-msgid "This is your account"
-msgstr "Ceci est votre compte"
-
-#. 0: PRODUCT_NAME
-#: ../data-browser/src/components/NewIdentitySection.tsx
-msgid "Anyone who has this <0>is</0> you — on any device, forever. It can't be changed or revoked. It's also the only thing that still works if {0} disappears."
-msgstr "Toute personne qui détient ceci <0>est</0> vous, sur n’importe quel appareil, pour toujours. Ce secret ne peut être ni modifié ni révoqué. C’est aussi le seul moyen qui fonctionnera encore si {0} disparaît."
-
-#. 0: ' '
-#: ../data-browser/src/components/NewIdentitySection.tsx
-msgid "Store it like a passport, not a password: a password manager, or{0} <0>Save backup file</0> below and move it somewhere private. Never email or chat it."
-msgstr "Conservez-le comme un passeport, pas comme un mot de passe : dans un gestionnaire de mots de passe, ou{0} <0>Enregistrer un fichier de sauvegarde</0> ci-dessous, puis déplacez-le vers un endroit privé. Ne l’envoyez jamais par e-mail ou par messagerie."
-
-#: ../data-browser/src/components/NewIdentitySection.tsx
 msgid "Protect your account"
 msgstr "Protégez votre compte"
 
@@ -4521,11 +4499,6 @@ msgstr "Ignorer cette étape ?"
 #: ../data-browser/src/components/NewIdentitySection.tsx
 msgid "<0>Then it's all on you.</0> We'll show you your secret next — it's the only copy that will ever exist, nobody can reset it for you, and losing it means losing your account and everything in it. Fine if you'll genuinely keep it safe."
 msgstr "<0>Vous en assumez alors toute la responsabilité.</0> Nous allons vous montrer votre secret : ce sera l’unique copie, personne ne pourra le réinitialiser pour vous, et le perdre signifie perdre votre compte et tout son contenu. Cela convient si vous le conservez vraiment en lieu sûr."
-
-#. 0: PRODUCT_NAME; 1: ' '
-#: ../data-browser/src/components/AccountRecoveryCard.tsx
-msgid "This <0>is</0> your account — anyone holding it is you, on any device, forever. It can't be changed or revoked, and it's the only thing that still works if {0}{1} disappears. Store it like a passport, not a password."
-msgstr "Ceci <0>est</0> votre compte : quiconque le détient est vous, sur n’importe quel appareil, pour toujours. Il ne peut être ni modifié ni révoqué, et c’est le seul moyen qui fonctionnera encore si {0}{1} disparaît. Conservez-le comme un passeport, pas comme un mot de passe."
 
 #: ../data-browser/src/views/getting-started/GettingStartedFlow.tsx
 msgid "We've replaced your old recovery password with a stronger generated code. Keep it somewhere safe — you'll need it, plus your email, to get back in. We can't show it again, but you can generate a new one from Settings any time."
@@ -5114,6 +5087,7 @@ msgstr "Documents, tables, fichiers, discussions et applications personnalisées
 msgid "Bearer {0}"
 msgstr "Bearer {0}"
 
+#: ../data-browser/src/components/NewDrivePlaceField.tsx
 #: ../data-browser/src/components/Settings/SyncSettings.tsx
 #: ../data-browser/src/components/Settings/SyncSettings.tsx
 msgid "Cloud Server"
@@ -5786,6 +5760,7 @@ msgstr "Nouvelle instance"
 #: ../data-browser/src/chunks/AI/AIChatMessageParts/MessageToolPart.tsx
 #: ../data-browser/src/components/CreateKeyDialog.tsx
 #: ../data-browser/src/components/forms/NewForm/CustomCreateActions/CustomForms/CreateResourceDialog.tsx
+#: ../data-browser/src/routes/NewDriveRoute.tsx
 msgid "Creating"
 msgstr "Création de"
 
@@ -6055,6 +6030,7 @@ msgstr "Rejoindre le lecteur"
 msgid "Sign in to join"
 msgstr "Se connecter pour rejoindre"
 
+#: ../data-browser/src/routes/NewDriveRoute.tsx
 #: ../data-browser/src/views/PeerInvitePage.tsx
 msgid "Open drive"
 msgstr "Ouvrir le lecteur"
@@ -8253,10 +8229,12 @@ msgstr "Installer {0}"
 
 #. 0: app.name
 #. 0: entry.name
+#. 0: title
 #. 0: driveName
 #. 0: driveName
 #: ../data-browser/src/chunks/PluginRuns/CatalogApps.tsx
 #: ../data-browser/src/chunks/PluginRuns/ProxyCatalogApps.tsx
+#: ../data-browser/src/chunks/RTE/DocTasks/DocTaskChip.tsx
 #: ../data-browser/src/components/SideBar/SideBarDrive.tsx
 #: ../data-browser/src/components/SideBar/SideBarDrive.tsx
 msgid "Open {0}"
@@ -9917,7 +9895,6 @@ msgstr "Connecté sur un autre appareil ? Utilisez un code"
 msgid "Could not save the repeat: {0}"
 msgstr "Impossible d’enregistrer la récurrence : {0}"
 
-#: ../data-browser/src/components/MyTasks/QuickTask.tsx
 #: ../table-page/src/TablePage/Calendar/RepeatField.tsx
 #: ../table-page/src/TablePage/NewColumnButton.tsx
 #: ../table-page/src/TablePage/tableTemplates.ts
@@ -10260,10 +10237,6 @@ msgstr "Démarrer une conversation"
 #: ../data-browser/src/components/NewIdentitySection.tsx
 msgid "Your profile picture could not be uploaded. You can add it later in your profile."
 msgstr "tificationList.tsx"
-
-#: ../data-browser/src/views/InvitePage.tsx
-msgid "Account created"
-msgstr "Compte créé"
 
 #: ../data-browser/src/components/MetaSetter.tsx
 msgid "Welcome"
@@ -12227,7 +12200,6 @@ msgid "Invite someone"
 msgstr "Inviter quelqu’un"
 
 #: ../data-browser/src/components/SideBar/GettingStartedPanel.tsx
-#: ../data-browser/src/components/SideBar/GettingStartedPanel.tsx
 msgid "Getting started"
 msgstr "Premiers pas"
 
@@ -13004,31 +12976,9 @@ msgstr "Le lecteur par lequel commence une nouvelle personne."
 msgid "Start here"
 msgstr "Commence ici"
 
-#: ../data-browser/src/chunks/Templates/welcome.ts
-msgid "Welcome to Atomic. This is a small drive to play in, at your own pace. There is nothing you have to do."
-msgstr "Bienvenue dans Atomic. Voici un petit lecteur pour essayer, à ton rythme. Tu n'as rien à faire."
-
-#. 0: TASKS_LINK; 1: SKETCH_LINK
-#: ../data-browser/src/chunks/Templates/welcome.ts
-msgid "In it you will find a {0} table to keep track of things and a {1} canvas to draw on."
-msgstr "Tu y trouveras un tableau {0} pour suivre tes affaires et un canevas {1} pour dessiner."
-
-#: ../data-browser/src/chunks/Templates/welcome.ts
-msgid "Select text in this document to make it **bold**, a heading or a list."
-msgstr "Sélectionne du texte dans ce document pour le mettre en **gras**, en faire un titre ou une liste."
-
-#: ../data-browser/src/chunks/Templates/welcome.ts
-msgid "Everything is stored on this device and only you can read it. You can edit or delete anything here, including this document."
-msgstr "Tout est enregistré sur cet appareil et toi seul peux le lire. Tu peux modifier ou supprimer n'importe quoi ici, y compris ce document."
-
 #: ../data-browser/src/chunks/Templates/starters/team.ts
-#: ../data-browser/src/chunks/Templates/welcome.ts
 msgid "Tasks"
 msgstr "Tâches"
-
-#: ../data-browser/src/chunks/Templates/welcome.ts
-msgid "Sketch"
-msgstr "Croquis"
 
 #: ../data-browser/src/views/Canvas/CanvasPage.tsx
 msgid "Shape: drag to draw a block with text (tap again to switch between rectangle and ellipse)"
@@ -13862,7 +13812,6 @@ msgid "Later"
 msgstr "Plus tard"
 
 #: ../data-browser/src/components/MyTasks/MyTasksList.tsx
-#: ../data-browser/src/components/MyTasks/QuickTask.tsx
 msgid "No date"
 msgstr "Sans date"
 
@@ -14208,6 +14157,8 @@ msgstr "<0/> Échéance {0}"
 #: ../data-browser/src/chunks/Templates/starters/student.ts
 #: ../data-browser/src/components/DueDateChip.tsx
 #: ../data-browser/src/components/MyTasks/TaskFields.tsx
+#: ../data-browser/src/components/MyTasks/TaskSchedule.tsx
+#: ../data-browser/src/components/MyTasks/TaskSchedule.tsx
 #: ../data-browser/src/components/MyTasks/TaskSchedule.tsx
 #: ../table-page/src/TablePage/tableTemplates.ts
 #: src/helpers/sharedTermLabel.ts
@@ -15063,10 +15014,6 @@ msgid "More sidebar items"
 msgstr "Autres éléments de la barre latérale"
 
 #: ../data-browser/src/components/SideBar/GettingStartedPanel.tsx
-msgid "Edit the document"
-msgstr "Modifier le document"
-
-#: ../data-browser/src/components/SideBar/GettingStartedPanel.tsx
 msgid "Type a sentence or select some text and make it bold."
 msgstr "Écrivez une phrase ou sélectionnez du texte et mettez-le en gras."
 
@@ -15126,15 +15073,6 @@ msgstr "Ajouter une tâche pour le {0}"
 #: ../data-browser/src/components/MyTasks/TaskGroupCreate.tsx
 msgid "Add task without a due date"
 msgstr "Ajouter une tâche sans échéance"
-
-#: ../data-browser/src/components/MyTasks/QuickTask.tsx
-msgid "Table default"
-msgstr "Par défaut du tableau"
-
-#: ../data-browser/src/components/MyTasks/QuickTask.tsx
-#: ../data-browser/src/components/MyTasks/QuickTask.tsx
-msgid "Default due date"
-msgstr "Échéance par défaut"
 
 #: ../data-browser/src/components/Vault/VaultPanel.tsx
 msgid "Merge latest backup"
@@ -15694,7 +15632,7 @@ msgstr "Aucune tâche récurrente dans cette vue."
 msgid "Add a routine or choose Repeat in a task’s calendar menu."
 msgstr "Ajoutez une routine ou choisissez Répéter dans le menu du calendrier d’une tâche."
 
-#. 0: title; 1: frequencyLabel(repeat, last && 'last')
+#. 0: title; 1: interval
 #: ../data-browser/src/components/MyTasks/TaskSchedule.tsx
 msgid "Change repeat schedule for {0} · {1}"
 msgstr "Modifier la répétition de {0} · {1}"
@@ -16937,10 +16875,6 @@ msgid "- [ ] Add a book to {{books}}"
 msgstr "- [ ] Ajoutez un livre à {{books}}"
 
 #: ../data-browser/src/chunks/Templates/starters/student.ts
-msgid "- Assignments with your name on them are also in **My tasks** in the sidebar."
-msgstr "- Les devoirs à votre nom se trouvent aussi dans **Mes tâches**, dans la barre latérale."
-
-#: ../data-browser/src/chunks/Templates/starters/student.ts
 msgid "- Your own cards go in {{cards}}: the question is the name, and the app decides when you see it again."
 msgstr "- Vos propres cartes vont dans {{cards}} : la question est le nom, et l’application décide quand vous la revoyez."
 
@@ -17151,10 +17085,6 @@ msgstr "- [ ] Dites bonjour dans {{chat}}"
 #: ../data-browser/src/chunks/Templates/starters/team.ts
 msgid "- [ ] Use {{weekly}} for your next meeting"
 msgstr "- [ ] Utilisez {{weekly}} pour votre prochaine réunion"
-
-#: ../data-browser/src/chunks/Templates/starters/team.ts
-msgid "What is assigned to you is also in **My tasks** in the sidebar."
-msgstr "Ce qui vous est attribué se trouve aussi dans **Mes tâches**, dans la barre latérale."
 
 #: ../data-browser/src/chunks/Templates/starters/team.ts
 msgid "Add task"
@@ -17698,18 +17628,14 @@ msgstr "À faire"
 msgid "· Skipped"
 msgstr "· Ignorée"
 
-#: ../data-browser/src/components/MyTasks/QuickTask.tsx
-#: ../data-browser/src/components/MyTasks/QuickTask.tsx
 #: ../data-browser/src/components/MyTasks/TaskSchedule.tsx
 msgid "Any day"
 msgstr "Jour au choix"
 
-#: ../data-browser/src/components/MyTasks/QuickTask.tsx
 #: ../data-browser/src/components/MyTasks/TaskSchedule.tsx
 msgid "Day of week"
 msgstr "Jour de la semaine"
 
-#: ../data-browser/src/components/MyTasks/QuickTask.tsx
 #: ../data-browser/src/components/MyTasks/TaskSchedule.tsx
 #: ../data-browser/src/components/MyTasks/TaskSchedule.tsx
 msgid "First due date"
@@ -17752,10 +17678,6 @@ msgstr "Vérifiez que le secret que vous avez enregistré ouvre ce compte. Récu
 #: ../data-browser/src/components/RecoveryCheck.tsx
 msgid "Check recovery"
 msgstr "Vérifier la récupération"
-
-#: ../data-browser/src/chunks/Templates/welcome.ts
-msgid "Open **My tasks** in the sidebar for a few things to try. On a phone, tap the menu button first. Most tasks check themselves off when you are done."
-msgstr "Ouvrez **Mes tâches** dans la barre latérale pour essayer quelques fonctionnalités. Sur un téléphone, touchez d’abord le bouton de menu. La plupart des tâches se cochent d’elles-mêmes une fois terminées."
 
 #: ../data-browser/src/components/SideBar/GettingStartedPanel.tsx
 msgid "Enter the name others will see and press Enter."
@@ -17812,14 +17734,6 @@ msgstr "Nommez votre lecteur ici"
 #: ../data-browser/src/views/Conversation/NewMessageDialog.tsx
 msgid "Name or Atomic ID"
 msgstr "Nom ou Atomic ID"
-
-#: ../data-browser/src/components/ProfileForm.tsx
-msgid "Your name and picture"
-msgstr "Votre nom et votre photo"
-
-#: ../data-browser/src/components/ProfileForm.tsx
-msgid "This is how people recognize you when you share or work together. You can change both later in your profile."
-msgstr "C’est ainsi que les autres vous reconnaissent quand vous partagez ou travaillez ensemble. Vous pourrez les modifier plus tard dans votre profil."
 
 #. 0: accountServiceHost
 #: ../data-browser/src/chunks/AI/RealAIChat.tsx
@@ -17915,6 +17829,43 @@ msgstr "Trois mois après la dernière fois"
 #: ../data-browser/src/helpers/tasks/routines.ts
 msgid "A year after the last time"
 msgstr "Un an après la dernière fois"
+
+#: ../data-browser/src/components/NewDrivePlaceField.tsx
+#: ../data-browser/src/components/NewDrivePlaceField.tsx
+msgid "Keep this drive on"
+msgstr "Conserver ce lecteur sur"
+
+#. 0: missing
+#: ../data-browser/src/components/NewDrivePlaceField.tsx
+msgid "{0} does not answer right now."
+msgstr "{0} ne répond pas pour le moment."
+
+#: ../data-browser/src/components/NewDrivePlaceField.tsx
+msgid "Cloud Vault keeps an encrypted backup of it."
+msgstr "Cloud Vault en conserve une sauvegarde chiffrée."
+
+#: ../data-browser/src/components/NewDrivePlaceField.tsx
+msgid "Only on this device, without a backup."
+msgstr "Uniquement sur cet appareil, sans sauvegarde."
+
+#. 0: serverLabel(server); 1: why
+#: ../data-browser/src/hooks/useCreateDrive.ts
+msgid "The drive is on this device. It could not be put on {0}: {1}"
+msgstr "Le lecteur est sur cet appareil. Il n’a pas pu être placé sur {0} : {1}"
+
+#. 0: price
+#: ../data-browser/src/components/NewDrivePlaceField.tsx
+msgid "The drive stays on this device until you turn on Cloud Server, available from {0}. You do that on the next page, and pay nothing before you confirm."
+msgstr "Le lecteur reste sur cet appareil jusqu’à ce que vous activiez Cloud Server, à partir de {0}. Cela se fait à la page suivante, et vous ne payez rien avant d’avoir confirmé."
+
+#. 0: inUse; 1: chosen
+#: ../data-browser/src/components/NewDrivePlaceField.tsx
+msgid "The app is connected to {0}. Later changes to this drive wait on this device until you switch to {1}."
+msgstr "L’application est connectée à {0}. Les modifications ultérieures de ce lecteur attendent sur cet appareil jusqu’à ce que vous passiez à {1}."
+
+#: ../data-browser/src/components/NewDrivePlaceField.tsx
+msgid "Looking for your servers…"
+msgstr "Recherche de vos serveurs…"
 
 #. 0: driveName
 #: ../data-browser/src/chunks/AppPage/OpenAppGate.tsx
@@ -18461,6 +18412,123 @@ msgstr "<0/> pourra modifier tout l’espace « {0} »"
 #: ../data-browser/src/components/Assign/InviteByEmail.tsx
 msgid "<0/> can open and edit the whole drive “{0}”, with everything in it."
 msgstr "<0/> pourra ouvrir et modifier tout l’espace « {0} », avec tout son contenu."
+
+#. 0: summary
+#: ../data-browser/src/components/MyTasks/TaskSchedule.tsx
+msgid "Repeat · {0}"
+msgstr "Répéter · {0}"
+
+#. 0: dueLabel
+#: ../data-browser/src/components/MyTasks/TaskSchedule.tsx
+msgid "Due date · {0}"
+msgstr "Date d'échéance · {0}"
+
+#: ../data-browser/src/components/MyTasks/TaskSchedule.tsx
+msgid "Do not repeat"
+msgstr "Ne pas répéter"
+
+#: ../table-page/src/TablePage/TableResource.tsx
+msgid "The columns of this table could not be loaded. They appear here as soon as they are available."
+msgstr "Les colonnes de ce tableau n’ont pas pu être chargées. Elles apparaîtront ici dès qu’elles seront disponibles."
+
+#: ../table-page/src/TablePage/TableResource.tsx
+msgid "Some columns of this table could not be loaded."
+msgstr "Certaines colonnes de ce tableau n’ont pas pu être chargées."
+
+#: ../table-page/src/TablePage/TableResource.tsx
+msgid "Loading columns…"
+msgstr "Chargement des colonnes…"
+
+#: ../data-browser/src/components/AccountRecoveryCard.tsx
+#: ../data-browser/src/components/NewIdentitySection.tsx
+msgid "Copy this and save it in your password manager."
+msgstr "Copiez ceci et enregistrez-le dans votre gestionnaire de mots de passe."
+
+#: ../data-browser/src/components/AccountRecoveryCard.tsx
+msgid "This is your secret. You use it to sign in on other devices. Anyone who has it can use your account, so never share it."
+msgstr "Ceci est votre secret. Il vous sert à vous connecter sur d’autres appareils. Toute personne qui l’a peut utiliser votre compte : ne le partagez jamais."
+
+#: ../data-browser/src/components/NewIdentitySection.tsx
+msgid "Copy secret"
+msgstr "Copier le secret"
+
+#: ../data-browser/src/components/NewIdentitySection.tsx
+msgid "Have you saved your secret? You need it to sign in again."
+msgstr "Avez-vous enregistré votre secret ? Vous en aurez besoin pour vous reconnecter."
+
+#: ../data-browser/src/components/NewIdentitySection.tsx
+msgid "Save your secret"
+msgstr "Enregistrez votre secret"
+
+#: ../data-browser/src/components/NewIdentitySection.tsx
+msgid "This is your secret. You use it to sign in on other devices. Anyone who has it can use your account, so never share it. If you lose it, nobody can recover it for you."
+msgstr "Ceci est votre secret. Il vous sert à vous connecter sur d’autres appareils. Toute personne qui l’a peut utiliser votre compte : ne le partagez jamais. Si vous le perdez, personne ne pourra le récupérer pour vous."
+
+#: ../data-browser/src/components/ProfileForm.tsx
+msgid "How others see you"
+msgstr "Comment les autres vous voient"
+
+#: ../data-browser/src/components/ProfileForm.tsx
+msgid "People see your name and picture when you share or work together. You can change both later in your profile."
+msgstr "Les autres voient votre nom et votre photo quand vous partagez ou travaillez ensemble. Vous pourrez les modifier plus tard dans votre profil."
+
+#. 0: name
+#: ../data-browser/src/views/InvitePage.tsx
+msgid "You've been invited to edit \"{0}\""
+msgstr "Vous êtes invité à modifier « {0} »"
+
+#. 0: name
+#: ../data-browser/src/views/InvitePage.tsx
+msgid "You've been invited to view \"{0}\""
+msgstr "Vous êtes invité à consulter « {0} »"
+
+#: ../data-browser/src/views/InvitePage.tsx
+msgid "You've been invited to edit"
+msgstr "Vous êtes invité à modifier"
+
+#: ../data-browser/src/views/InvitePage.tsx
+msgid "You've been invited to view"
+msgstr "Vous êtes invité à consulter"
+
+#: ../data-browser/src/components/NewIdentitySection.tsx
+msgid "Save in password manager"
+msgstr "Enregistrer dans le gestionnaire de mots de passe"
+
+#: ../data-browser/src/components/NewIdentitySection.tsx
+msgid "Did your password manager not ask? Copy the secret and save it there yourself."
+msgstr "Votre gestionnaire de mots de passe n'a rien demandé ? Copiez le secret et enregistrez-le vous-même."
+
+#: ../data-browser/src/components/SideBar/GettingStartedPanel.tsx
+msgid "Edit this document"
+msgstr "Modifier ce document"
+
+#: ../data-browser/src/chunks/Templates/welcome.ts
+msgid "Welcome to Atomic. This drive is yours to play in: change or delete anything you like, including this page. Only you can read it."
+msgstr "Bienvenue dans Atomic. Ce lecteur est à toi pour essayer : modifie ou supprime ce que tu veux, y compris cette page. Toi seul peux le lire."
+
+#: ../data-browser/src/chunks/Templates/welcome.ts
+msgid "Pick a task below to open it. Most tasks check themselves off when you are done."
+msgstr "Choisis une tâche ci-dessous pour l'ouvrir. La plupart se cochent toutes seules quand tu as terminé."
+
+#: ../data-browser/src/chunks/Templates/welcome.ts
+msgid "Lost? Open the menu (☰) and choose **Start here** to come back to this page."
+msgstr "Perdu ? Ouvre le menu (☰) et choisis **Commence ici** pour revenir à cette page."
+
+#: ../data-browser/src/chunks/Templates/welcome.ts
+msgid "First steps"
+msgstr "Premiers pas"
+
+#: ../data-browser/src/chunks/Templates/welcome.ts
+msgid "Discover more"
+msgstr "Découvrir plus"
+
+#: ../data-browser/src/chunks/Templates/starters/student.ts
+msgid "- Assignments with your name on them are also in **My tasks**, in the menu (☰)."
+msgstr "- Les devoirs à votre nom se trouvent aussi dans **Mes tâches**, dans le menu (☰)."
+
+#: ../data-browser/src/chunks/Templates/starters/team.ts
+msgid "What is assigned to you is also in **My tasks**, in the menu (☰)."
+msgstr "Ce qui vous est attribué se trouve aussi dans **Mes tâches**, dans le menu (☰)."
 
 #. 0: done; 1: total
 #. 0: done; 1: total

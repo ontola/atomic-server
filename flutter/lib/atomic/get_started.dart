@@ -1,6 +1,7 @@
 import 'package:atomic_chat/atomic_chat.dart' show PracticeTasks, WelcomeDrive;
 import 'package:atomic_sync_flutter/bridge/api/simple/drive.dart'
     show privateDriveSubject;
+import 'package:atomic_sync_ui/atomic_sync_ui.dart' show placeholderAgentName;
 import 'package:flutter/foundation.dart';
 
 import 'atomic_client.dart';
@@ -21,7 +22,8 @@ class NewIdentity {
   /// The drive the app opens in: the Welcome drive, else [personalDrive].
   final String drive;
 
-  /// The Welcome document to open on landing; null when the Welcome drive
+  /// The "Start here" document to start with (marked in the menu on a phone,
+  /// opened next to it on a tablet); null when the Welcome drive
   /// could not be made and the person lands in the personal drive.
   final String? landing;
 
@@ -33,8 +35,8 @@ class NewIdentity {
 /// "Get started" as the web app does it (`startLocalIdentity` +
 /// `startWelcomeDrive`): no name, no email and no secret to read first. A real
 /// identity is minted on this device, its personal drive made at once, and a
-/// "Welcome to Atomic" drive built on top; the person lands on its Welcome
-/// document.
+/// "Welcome to Atomic" drive built on top; the person lands in it (see
+/// `AppShell.landOn`).
 ///
 /// The identity lives on the app's own Rust node, so it needs no unhosted
 /// flag: with no server set, nothing here is sent anywhere (a server can be
@@ -57,7 +59,7 @@ Future<NewIdentity> startNewIdentity({
   // The Rust node wants a name for the agent and the drive it makes; the
   // profile is the person's to fill in later, as on the web. The drive gets
   // the web's name for a personal drive at once.
-  final made = await setup(_placeholderName);
+  final made = await setup(placeholderAgentName);
   final personal = made.driveSubject;
   try {
     await renameDrive(personal, 'My drive');
@@ -99,8 +101,6 @@ Future<NewIdentity> startNewIdentity({
     secretStored: stored,
   );
 }
-
-const _placeholderName = 'Me';
 
 Future<void> _renameDrive(String drive, String name) =>
     AtomicClient.setProperty(

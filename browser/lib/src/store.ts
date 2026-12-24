@@ -604,6 +604,13 @@ function searchDebug(...args: unknown[]): void {
 export interface CreateDriveOpts {
   /** Create the drive unhosted: no server hosts it until explicit hosting enrollment. */
   unhosted?: boolean;
+  /**
+   * Origin of the server that hosts the drive, also when the Store is connected
+   * to another one. That server has to accept the drive: if it cannot be
+   * reached or refuses, `createDrive` throws and nothing is kept or listed.
+   * Without it the drive goes to the Store's own server, or waits for it.
+   */
+  server?: string;
   /** Shown on the drive page. Personal drives default to 'Your personal drive.'. */
   description?: string;
   /** Subdomain to serve the drive on (e.g. 'my-drive'). */
@@ -5047,30 +5054,71 @@ export class Store {
       subject: personalSubject,
     });
 
+    const key = this.normalizeSubject(drive.subject);
     if (opts.unhosted) this.registerUnhostedDrive(drive.subject);
-    await drive.save();
+    else if (opts.server) this.creatingOn.set(key, new URL(opts.server).origin);
 
-    if (personal) {
-      const oldPointer = await this.linkPrivateDrive(
-        drive,
-        agent.subject,
-        agentName,
-      );
-      await this.maybeMigrateOldPrivateDrive(drive, [
-        oldPointer,
-        agent.initialDrive,
-      ]);
-    } else {
-      await this.addToSavedDrives(drive, privateDriveResource!);
+    try {
+      await this.saveNewDrive(drive);
+
+      if (personal) {
+        const oldPointer = await this.linkPrivateDrive(
+          drive,
+          agent.subject,
+          agentName,
+        );
+        await this.maybeMigrateOldPrivateDrive(drive, [
+          oldPointer,
+          agent.initialDrive,
+        ]);
+      } else {
+        await this.addToSavedDrives(drive, privateDriveResource!);
+      }
+
+      // Every drive gets a default Ontology: the home for classes and
+      // properties created inside the drive (e.g. table Row classes), so they
+      // don't pile up directly under the drive itself. Skip if a previous
+      // device already created one — two random ontology DIDs would fork.
+      await this.ensureDefaultOntology(drive);
+    } finally {
+      this.creatingOn.delete(key);
     }
 
-    // Every drive gets a default Ontology: the home for classes and
-    // properties created inside the drive (e.g. table Row classes), so they
-    // don't pile up directly under the drive itself. Skip if a previous
-    // device already created one — two random ontology DIDs would fork.
-    await this.ensureDefaultOntology(drive);
-
     return drive;
+  }
+
+  /** Drives {@link createDrive} is making right now, with the server chosen
+   *  for each. Their commits go there without switching the Store's server. */
+  private readonly creatingOn = new Map<string, string>();
+
+  /** The first save of a new drive. With a chosen server, only that server's
+   *  acceptance counts; a drive it did not take is dropped again. */
+  private async saveNewDrive(drive: Resource): Promise<void> {
+    const key = this.normalizeSubject(drive.subject);
+    const chosen = this.creatingOn.get(key);
+
+    if (!chosen) {
+      await drive.save();
+
+      return;
+    }
+
+    this.setDriveServer(key, chosen);
+
+    try {
+      const { boundary } = await drive.saveWithReceipt();
+
+      if (boundary !== 'server-accepted')
+        throw new AtomicError(
+          `${new URL(chosen).host} could not be reached, so the drive was not created.`,
+          ErrorType.Transport,
+        );
+    } catch (e) {
+      this.outbox.discard(drive.subject);
+      this.forgetDriveServer(key);
+      this.removeResource(drive.subject);
+      throw e;
+    }
   }
 
   /**
@@ -6948,6 +6996,17 @@ export class Store {
     this.scheduleOutboxDrain();
   }
 
+  private forgetDriveServer(key: string): void {
+    this.driveServers.delete(key);
+    const storageKey = this.driveHostKey(key);
+
+    try {
+      if (storageKey) localStorage.removeItem(storageKey);
+    } catch {
+      /* Storage is optional. */
+    }
+  }
+
   /** `drive` moved to another server: what the previous one refused or lacked
    *  says nothing about this one. */
   private moveQueuedEdits(drive: string, serverUrl: string): void {
@@ -6976,11 +7035,17 @@ export class Store {
 
   /** Returns the base URL of the companion server for this drive. */
   public getServerUrl(drive?: string): string {
-    return (drive && this.driveServerResolver?.(drive)) || this.serverUrl;
+    return (
+      (drive &&
+        (this.creatingOn.get(this.normalizeSubject(drive)) ??
+          this.driveServerResolver?.(drive))) ||
+      this.serverUrl
+    );
   }
 
   public serverForSubject(subject: string): string {
-    if (!this.driveServerResolver) return this.serverUrl;
+    if (!this.driveServerResolver && !this.creatingOn.size)
+      return this.serverUrl;
 
     return this.getServerUrl(this.driveOfSubject(subject));
   }
@@ -7930,7 +7995,7 @@ export class Store {
     return (
       !this.heldRoute(subject) &&
       (this.canCommit ||
-        (this.requireOnlineWrites &&
+        ((this.requireOnlineWrites || this.creatingOn.size > 0) &&
           this.serverForSubject(subject) !== this.serverUrl))
     );
   }

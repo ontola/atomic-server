@@ -5,6 +5,8 @@
 /// without an entry stays English.
 const Map<String, Map<String, String>> kTranslations = {
   'nl': {
+    'Menu': 'Menu',
+    'Menu sections': 'Menuonderdelen',
     'That did not work': 'Dat is niet gelukt',
     'Blocked people': 'Geblokkeerde personen',
     'You have not blocked anyone. Press and hold a message to block who wrote it.':
@@ -39,6 +41,7 @@ const Map<String, Map<String, String>> kTranslations = {
     'No ontologies yet': 'Nog geen ontologieën',
     'Discover apps': 'Apps ontdekken',
     'Report or block': 'Melden of blokkeren',
+    'New': 'Nieuw',
     'Send feedback': 'Feedback verzenden',
     'Report a bug or suggest an improvement. Your message and optional email go to the Atomic team through Sentry. Please leave out private content.':
         'Meld een fout of stel een verbetering voor. Je bericht en je e-mailadres (optioneel) gaan via Sentry naar het Atomic-team. Laat privégegevens weg.',
@@ -380,6 +383,8 @@ const Map<String, Map<String, String>> kTranslations = {
     'User': 'Gebruiker',
   },
   'de': {
+    'Menu': 'Menü',
+    'Menu sections': 'Menübereiche',
     'That did not work': 'Das hat nicht geklappt',
     'Blocked people': 'Blockierte Personen',
     'You have not blocked anyone. Press and hold a message to block who wrote it.':
@@ -408,6 +413,7 @@ const Map<String, Map<String, String>> kTranslations = {
         'Noch niemand hat etwas mit dir geteilt.',
     'Discover apps': 'Apps entdecken',
     'Report or block': 'Melden oder blockieren',
+    'New': 'Neu',
     'Send feedback': 'Feedback senden',
     'Report a bug or suggest an improvement. Your message and optional email go to the Atomic team through Sentry. Please leave out private content.':
         'Melde einen Fehler oder schlage eine Verbesserung vor. Deine Nachricht und deine E-Mail-Adresse (optional) gehen über Sentry an das Atomic-Team. Bitte lass private Inhalte weg.',
@@ -534,6 +540,8 @@ const Map<String, Map<String, String>> kTranslations = {
     'User': 'Benutzer',
   },
   'fr': {
+    'Menu': 'Menu',
+    'Menu sections': 'Sections du menu',
     'That did not work': 'Cela n\'a pas fonctionné',
     'Blocked people': 'Personnes bloquées',
     'You have not blocked anyone. Press and hold a message to block who wrote it.':
@@ -562,6 +570,7 @@ const Map<String, Map<String, String>> kTranslations = {
         'Aucun élément n’a encore été partagé avec vous.',
     'Discover apps': 'Découvrir des applications',
     'Report or block': 'Signaler ou bloquer',
+    'New': 'Nouveau',
     'Send feedback': 'Envoyer un commentaire',
     'Report a bug or suggest an improvement. Your message and optional email go to the Atomic team through Sentry. Please leave out private content.':
         'Signalez un problème ou proposez une amélioration. Votre message et votre e-mail (facultatif) sont envoyés à l\'équipe Atomic via Sentry. N\'incluez pas de contenu privé.',
@@ -687,6 +696,8 @@ const Map<String, Map<String, String>> kTranslations = {
     'User': 'Utilisateur',
   },
   'es': {
+    'Menu': 'Menú',
+    'Menu sections': 'Secciones del menú',
     'That did not work': 'Eso no funcionó',
     'Blocked people': 'Personas bloqueadas',
     'You have not blocked anyone. Press and hold a message to block who wrote it.':
@@ -714,6 +725,7 @@ const Map<String, Map<String, String>> kTranslations = {
         'Todavía no se ha compartido nada contigo.',
     'Discover apps': 'Descubrir aplicaciones',
     'Report or block': 'Denunciar o bloquear',
+    'New': 'Nuevo',
     'Send feedback': 'Enviar comentarios',
     'Report a bug or suggest an improvement. Your message and optional email go to the Atomic team through Sentry. Please leave out private content.':
         'Informa de un error o sugiere una mejora. Tu mensaje y tu correo (opcional) se envían al equipo de Atomic a través de Sentry. No incluyas contenido privado.',
@@ -840,6 +852,8 @@ const Map<String, Map<String, String>> kTranslations = {
     'User': 'Usuario',
   },
   'id': {
+    'Menu': 'Menu',
+    'Menu sections': 'Bagian menu',
     'That did not work': 'Itu tidak berhasil',
     'Blocked people': 'Orang yang diblokir',
     'You have not blocked anyone. Press and hold a message to block who wrote it.':
@@ -868,6 +882,7 @@ const Map<String, Map<String, String>> kTranslations = {
         'Belum ada yang dibagikan dengan Anda.',
     'Discover apps': 'Temukan aplikasi',
     'Report or block': 'Laporkan atau blokir',
+    'New': 'Baru',
     'Send feedback': 'Kirim masukan',
     'Report a bug or suggest an improvement. Your message and optional email go to the Atomic team through Sentry. Please leave out private content.':
         'Laporkan bug atau sarankan perbaikan. Pesan dan email Anda (opsional) dikirim ke tim Atomic melalui Sentry. Jangan sertakan isi pribadi.',

@@ -80,6 +80,11 @@ Future<void> connectHomeServer(
         .crateApiSimpleSyncConnectHomeServer(origin: origin, chosen: chosen);
 
 /// Block until a local DB event arrives. Returns JSON, or None on timeout.
+///
+/// One receiver for all polls, so what changes between two of them is told by
+/// the next. When a sync outruns the reader the oldest are dropped, never the
+/// last ones: the app always hears something after everything is in the store.
+/// For one caller at a time (two would each get part of the events).
 Future<String?> pollDbEvent({required int timeoutMs}) =>
     RustLib.instance.api.crateApiSimpleSyncPollDbEvent(timeoutMs: timeoutMs);
 

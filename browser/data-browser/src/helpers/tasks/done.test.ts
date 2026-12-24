@@ -8,7 +8,13 @@ import {
   taskSchema,
   type Agent,
 } from '@tomic/react';
-import { currentRoutine, readRoutine, localDateKey } from '@tomic/lib';
+import {
+  currentRoutine,
+  readRoutine,
+  localDateKey,
+  scheduleValues,
+  type Frequency,
+} from '@tomic/lib';
 import { saveRoutineEdit, setDone, setRepeat, stopRepeating } from './done';
 import { isTaskDone } from './subtasks';
 import { applyTaskCompletion } from '@tomic/table-page/TablePage/taskCompletion';
@@ -158,6 +164,40 @@ describe('setDone', () => {
     expect(readRoutine(r).plan).not.toHaveProperty('from');
     expect(save).toHaveBeenCalledTimes(2);
   });
+
+  it.each<[Frequency, string?, 'last'?]>([
+    ['daily'],
+    ['weekly'],
+    ['weekly', localDateKey(new Date(Date.now() + 6 * 86_400_000))],
+    ['monthly', localDateKey(new Date())],
+    ['weekly', undefined, 'last'],
+    ['yearly', undefined, 'last'],
+  ])(
+    'creates a task that repeats %s on %s from %s as setting it later does',
+    async (rule, repeatOn, from) => {
+      const later = await resource({ [status]: [Todo] });
+      await setRepeat(later.r, rule, repeatOn, from);
+      const values = scheduleValues({ repeat: rule, repeatOn, from });
+      expect(values[taskSchema.properties.dueDate]).toBeNull();
+      delete values[taskSchema.properties.dueDate];
+      const store = new Store({ connect: false });
+      vi.spyOn(store, 'getAgent').mockReturnValue(undefined as never);
+      const created = await store.newResource({
+        subject: 'https://example.com/created',
+        parent: 'https://example.com/table',
+        propVals: { [status]: [Todo], ...values } as never,
+      });
+      const schedule = (r: Resource) => ({
+        repeat: r.get(repeat),
+        repeatOn: r.get(taskSchema.properties.repeatOn),
+        log: readRoutine(r).events.map(event => ({ ...event, id: '', at: 0 })),
+      });
+      expect(schedule(created)).toEqual(schedule(later.r));
+      expect(
+        readRoutine(created).events.filter(e => e.kind === 'plan'),
+      ).toHaveLength(1);
+    },
+  );
 
   it('stamps the check that counts for an interval after the last time', async () => {
     const { r, store } = await resource({ [status]: [Todo] });

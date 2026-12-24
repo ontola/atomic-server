@@ -3,6 +3,7 @@ import { test as journeyTest, expect, type Page } from './fixtures';
 import {
   FRONTEND_URL,
   clickGetStartedWhenReady,
+  confirmNewDrivePlace,
   currentDialog,
   devDrive,
   signInJourney,
@@ -22,6 +23,10 @@ const test = journeyTest.extend<{ workspacePage: Page }>({
     async ({ page }, use) => {
       await page.goto(`${FRONTEND_URL}/app/welcome`);
       await clickGetStartedWhenReady(page);
+      // On a phone it starts in the menu, which has the document.
+      const start = sidebarResourceLink(page, 'Start here');
+      await expect(start).toBeVisible({ timeout: 60_000 });
+      if (page.viewportSize()!.width < 600) await start.click();
       await expect(editableTitle(page)).toHaveText('Start here', {
         timeout: 60_000,
       });
@@ -36,28 +41,25 @@ const mobileTest = test.extend({
 });
 
 /** Boards made before "Make something" was dropped still have that row. Turns
- * the last task into it, so its guide stays covered. */
+ * the last task into it, so its guide stays covered. Its line keeps its words. */
+const MAKE_SOMETHING = 'Check off this task';
+
 async function addMakeSomething(page: Page) {
   const subject = (await lesson(page, 'finish'))!.subject;
   await page.evaluate(
-    async ([row, name, localId]) => {
+    async ([row, localId]) => {
       const task = await window.store.getResource(row);
-      await task.set(name, 'Make something');
       await task.set(localId, 'atomic.onboarding.v1:create');
       await task.save();
     },
-    [subject, core.properties.name, core.properties.localId],
+    [subject, core.properties.localId],
   );
 }
 
 async function openTasks(page: Page) {
   const panel = page.getByTestId('tasks-panel');
-  await expect(
-    panel.getByRole('checkbox', { name: 'Done Edit the document' }),
-  ).toBeVisible({ timeout: 60_000 });
-  // The first task can appear before the remaining assignments are saved.
   await expect
-    .poll(() => lesson(page, 'timer'), { timeout: 30_000 })
+    .poll(() => lesson(page, 'timer'), { timeout: 60_000 })
     .toMatchObject({ private: false, mine: true, done: false });
   await page.keyboard.press('Escape');
   await panel.getByTestId('tasks-open-page').click();
@@ -70,7 +72,7 @@ async function openTasks(page: Page) {
   return main;
 }
 
-/** Find the welcome table or an existing private board by stable identity. */
+/** Find the welcome document's task or an existing private board by stable identity. */
 async function lesson(page: Page, lessonId: string) {
   return page.evaluate(
     async ({ id, parent, done, status, assignees, welcomeDrive }) => {
@@ -142,15 +144,21 @@ journeyTest(
     await expect(page).not.toHaveURL(/\/app\/welcome/, { timeout: 60_000 });
 
     // They land on the Start here document of the ready-made drive, with the
-    // drive tree unchanged. The assignments belong to its Tasks table.
+    // drive tree beside it. The tasks to try are checklist items in it.
     await expect(editableTitle(page)).toHaveText('Start here', {
       timeout: 30_000,
     });
     await expect(
-      page.getByText('There is nothing you have to do'),
+      page.getByText('This drive is yours to play in'),
     ).toBeVisible();
-    // The welcome is prose: no checkboxes to tick.
-    await expect(page.getByRole('main').getByRole('checkbox')).toHaveCount(0);
+    const editor = page.locator('#document-editor');
+    await expect(
+      editor.getByRole('heading', { name: 'First steps' }),
+    ).toBeVisible();
+    await expect(
+      editor.getByRole('heading', { name: 'Discover more' }),
+    ).toBeVisible();
+    await expect(editor.getByRole('checkbox')).toHaveCount(13);
     // Arriving is not an invitation to rename: the title is not being edited.
     await expect(
       page.locator('[data-testid="editable-title"]:focus'),
@@ -165,16 +173,17 @@ journeyTest(
 
     await expect(main.getByTestId('getting-started-tasks')).toHaveCount(0);
 
-    await expect(page.getByTestId('tasks-panel').getByRole('link')).toHaveText([
-      'Set your name',
-      'Name your drive',
-      'Edit the document',
-    ]);
+    // Not unfolded for someone who just arrived: the document has them too.
+    await expect(
+      page
+        .getByTestId('tasks-panel')
+        .getByRole('link', { name: 'Set your name' }),
+    ).toHaveCount(0);
 
     for (const step of [
+      'Edit this document',
       'Set your name',
       'Name your drive',
-      'Edit the document',
       'Invite someone',
       'Install the desktop app',
       'Track time on this task',
@@ -187,7 +196,7 @@ journeyTest(
 
     await expect(sidebarResourceLink(page, 'Start here')).toBeVisible();
     const items = page.locator('[data-sidebar-id]');
-    await expect(items).toHaveText(['Start here', 'Tasks', 'Sketch']);
+    await expect(items).toHaveText(['Start here']);
 
     // Not a disposable guest: the agent has a personal drive of its own.
     await expect
@@ -228,27 +237,21 @@ journeyTest(
   },
 );
 
-test('Welcome Tasks is the same board as My tasks, including quick add and no sample rows', async ({
+test('A quick added task goes in a table of its own, beside the practice tasks', async ({
   workspacePage: page,
 }) => {
   const main = await openTasks(page);
-  const timer = await lesson(page, 'timer');
   const add = await openTaskInput(main);
   await add.fill('Plan the first event');
   await add.press('Enter');
   await expect(
     main.getByRole('link', { name: 'Plan the first event' }),
   ).toBeVisible();
-  const tasks = sidebarResourceLink(page, 'Tasks');
-  await tasks.click();
+  await sidebarResourceLink(page, 'Project tasks').click();
   await expect(page.getByTestId('kanban-board')).toBeVisible();
-  expect(new URL(page.url()).searchParams.get('subject')).toBe(timer?.board);
-  const cards = page.getByTestId('kanban-card');
-  await expect(
-    cards.filter({ hasText: 'Track time on this task' }),
-  ).toHaveAttribute('data-kanban-card-subject', timer!.subject);
-  await expect(cards.filter({ hasText: 'Plan the first event' })).toBeVisible();
-  await expect(cards.filter({ hasText: /Example task/i })).toHaveCount(0);
+  await expect(page.getByTestId('kanban-card')).toHaveText([
+    /Plan the first event/,
+  ]);
 });
 
 test('The practice tasks are ordinary assignments with a private timer and a manual checkbox', async ({
@@ -260,20 +263,14 @@ test('The practice tasks are ordinary assignments with a private timer and a man
   });
   await check.click();
   await expect(check).toHaveCount(0);
-  await expect
-    .poll(() => lesson(page, 'finish'))
-    .toMatchObject({ done: true, status: [taskSchema.tags.Done] });
+  await expect.poll(() => lesson(page, 'finish')).toMatchObject({ done: true });
   const timer = main
     .getByTestId('issue-row')
     .filter({ hasText: 'Track time on this task' });
   await timer.getByRole('button', { name: 'Start task timer' }).click();
-  await expect
-    .poll(() => lesson(page, 'timer'))
-    .toMatchObject({ done: false, status: [taskSchema.tags.Doing] });
+  await expect.poll(() => lesson(page, 'timer')).toMatchObject({ done: false });
   await main.getByRole('button', { name: 'Pause task timer' }).click();
-  await expect
-    .poll(() => lesson(page, 'timer'))
-    .toMatchObject({ done: true, status: [taskSchema.tags.Done] });
+  await expect.poll(() => lesson(page, 'timer')).toMatchObject({ done: true });
   const timed = await lesson(page, 'timer');
   const privateLog = await page.evaluate(
     async ({ localId, parent, about, subject, tableClass }) => {
@@ -332,9 +329,6 @@ mobileTest(
     await drawer.click();
     const sidebar = page.getByTestId('sidebar');
     const tasks = sidebar.getByTestId('tasks-open-page');
-    await expect(
-      sidebar.getByRole('link', { name: 'Set your name' }),
-    ).toBeVisible();
     await tasks.click({ button: 'right' });
     await page.getByRole('menuitem', { name: 'My tasks' }).click();
     await page.keyboard.press('Escape');
@@ -352,7 +346,7 @@ mobileTest(
   },
 );
 
-test('Edit the document opens the original document and only a body edit completes it', async ({
+test('Edit this document opens the original document and only a body edit completes it', async ({
   workspacePage: page,
 }) => {
   const landing = new URL(page.url()).searchParams.get('subject');
@@ -369,14 +363,14 @@ test('Edit the document opens the original document and only a body edit complet
   await expect(editableTitle(page)).toHaveText('My first note');
   const main = await openTasks(page);
   await main
-    .getByRole('link', { name: 'Edit the document', exact: true })
+    .getByRole('link', { name: 'Edit this document', exact: true })
     .click();
   await expect(page.getByTestId('task-bar')).toContainText('Type a sentence');
   expect(new URL(page.url()).searchParams.get('subject')).toBe(landing);
   const editor = page.locator('#document-editor');
   await expect(editor).toContainText('Welcome to Atomic.');
   expect((await lesson(page, 'edit'))?.done).toBe(false);
-  await editor.click();
+  await editor.locator('p').first().click();
   await page.keyboard.type('My first edit');
   await expect.poll(() => lesson(page, 'edit')).toMatchObject({ done: true });
   await waitForSynced(page);
@@ -390,7 +384,7 @@ test('A first edit on the landing page counts without opening the task', async (
 }) => {
   const editor = page.locator('#document-editor');
   await expect(editor).toContainText('Welcome to Atomic.');
-  await editor.click();
+  await editor.locator('p').first().click();
   await page.keyboard.type('Writing straight away');
   await expect
     .poll(() => lesson(page, 'edit'), { timeout: 30_000 })
@@ -413,7 +407,7 @@ test('Set your name focuses the profile and completes independently of the drive
   expect((await lesson(page, 'name'))?.done).toBe(false);
 });
 
-test('Feature lessons open the thing itself from My tasks, the sidebar and the practice board', async ({
+test('Feature lessons open the thing itself from My tasks and the sidebar', async ({
   workspacePage: page,
 }) => {
   const main = await openTasks(page);
@@ -423,7 +417,7 @@ test('Feature lessons open the thing itself from My tasks, the sidebar and the p
     await main.getByRole('link', { name, exact: true }).click();
   };
 
-  await open('Make something');
+  await open(MAKE_SOMETHING);
   const newButton = page.getByTestId('sidebar-new-resource');
   await newButton.hover();
 
@@ -453,6 +447,7 @@ test('Feature lessons open the thing itself from My tasks, the sidebar and the p
 
   // From the sidebar.
   const panel = page.getByTestId('tasks-panel');
+  await panel.getByRole('button', { expanded: false }).click();
   await panel.getByRole('link', { name: 'Name your drive' }).click();
   await expect(page.getByTestId('ui-hint-drive-title')).toHaveText(
     'Name your drive here',
@@ -466,17 +461,6 @@ test('Feature lessons open the thing itself from My tasks, the sidebar and the p
   ).toBeVisible();
   await page.keyboard.press('Escape');
   await expect(dialog).toBeHidden();
-
-  // From its card on the board.
-  await panel.getByTestId('tasks-open-page').click();
-  await open('Track time on this task');
-  const invite = await lesson(page, 'invite');
-  const card = page.locator(`[data-kanban-card-subject="${invite?.subject}"]`);
-  await card.click({ position: { x: 8, y: 8 } });
-  await expect(
-    dialog.getByRole('heading', { name: 'Share Welcome to Atomic' }),
-  ).toBeVisible();
-  await expect(page.getByTestId('kanban-board')).toHaveCount(0);
 });
 
 test('install task follows the device, and a download link does not itself complete it', async ({
@@ -496,10 +480,16 @@ test('install task follows the device, and a download link does not itself compl
     .toMatchObject({ done: true });
 });
 
-test('Opening a practice task shows its instructions and updates its Kanban from the task bar', async ({
-  workspacePage: page,
+test('A practice board in a private drive opens from My tasks, its cards and its task bar', async ({
+  page,
 }) => {
-  const main = await openTasks(page);
+  await devDrive(page);
+  await page.getByTestId('tasks-open-page').click();
+  const main = page.getByRole('main');
+  await main.getByRole('button', { name: 'Add practice tasks' }).click();
+  await expect
+    .poll(() => lesson(page, 'timer'), { timeout: 30_000 })
+    .toMatchObject({ done: false });
   const title = 'Track time on this task';
   const timer = await lesson(page, 'timer');
   await main.getByRole('link', { name: title, exact: true }).click();
@@ -517,6 +507,13 @@ test('Opening a practice task shows its instructions and updates its Kanban from
   await bar.getByRole('button', { name: 'Pause task timer' }).click();
   await expect(cardIn(taskSchema.tags.Done)).toBeVisible();
   await expect(bar.getByRole('checkbox')).toBeChecked();
+
+  // A card opens what its task is about too.
+  const form = await lesson(page, 'form');
+  await board
+    .locator(`[data-kanban-card-subject="${form?.subject}"]`)
+    .click({ position: { x: 8, y: 8 } });
+  await expect(page.getByTitle('Add field')).toBeVisible({ timeout: 30_000 });
 });
 
 journeyTest(
@@ -590,8 +587,7 @@ test(
     await driveIsOnTheServer(page);
     await expect(note).toHaveCount(0);
 
-    // The template adds practice tasks after the drive is created. Wait for
-    // the final row, then use the same local transition as the Sync page.
+    // Then the same local transition as the Sync page.
     await expect
       .poll(() => lesson(page, 'finish'), { timeout: 30_000 })
       .toBeDefined();
@@ -666,6 +662,7 @@ test('Creating a new drive leaves the existing Welcome board intact', async ({
 
   await sideBarDriveSwitcher(page).click();
   await page.getByTestId('menu-item-new-drive').click();
+  await confirmNewDrivePlace(page);
   // Get started made the personal drive "My drive", so the new one is numbered.
   await expect(page.getByTestId('current-drive-title')).toHaveText(
     'My drive 2',
@@ -728,7 +725,7 @@ mobileTest(
     await page.getByRole('button', { name: /Show \/ hide sidebar/ }).click();
     const main = await openTasks(page);
     await addMakeSomething(page);
-    await main.getByRole('link', { name: 'Make something' }).click();
+    await main.getByRole('link', { name: MAKE_SOMETHING }).click();
     await expect(page.getByTestId('ui-hint-new-row')).toBeInViewport();
     await expect(page.getByTestId('sidebar-new-resource')).toBeInViewport();
     await page.getByTestId('ui-hint-close').click();
@@ -891,7 +888,7 @@ test(
     await expect(page).not.toHaveURL(/\/app\/welcome/, { timeout: 30_000 });
     await expect(page).not.toHaveURL(/from_portal/);
     await expect(
-      page.getByRole('heading', { name: 'Your name and picture' }),
+      page.getByRole('heading', { name: 'How others see you' }),
     ).toHaveCount(0);
     expect(await page.evaluate(() => window.store.getAgent()?.subject)).toBe(
       held,

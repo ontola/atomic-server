@@ -12,6 +12,7 @@ import {
 } from './task-schema.js';
 import { canonicalizeScheme } from './subject.js';
 import { randomUUID } from './uuid.js';
+import type { JSONValue } from './value.js';
 
 const props = taskSchema.properties;
 
@@ -87,6 +88,53 @@ export type RoutineEntry = {
   recordedAt: number;
   amount: number;
 };
+
+function planEvent(
+  rule: Frequency,
+  { from, target, unit, personal }: RoutineGoal & Pick<RoutinePlan, 'from'>,
+): RoutinePlan {
+  return {
+    kind: 'plan',
+    id: randomUUID(),
+    at: Date.now(),
+    rule,
+    ...(from && { from }),
+    target,
+    unit,
+    personal,
+  };
+}
+
+/** When a new task is due, or how it repeats. */
+export type TaskScheduleDraft = {
+  /** Absent keeps the default of the table, `null` is explicitly no date. */
+  due?: string | null;
+  repeat?: Frequency;
+  repeatOn?: string;
+  from?: 'last';
+};
+
+/** The values that make a new task start with a schedule, in its first save.
+ * `null` leaves a property out. Keep the order: setting `repeat` starts a
+ * calendar plan, which the log replaces when it counts from the last time. */
+export function scheduleValues({
+  due,
+  repeat,
+  repeatOn,
+  from,
+}: TaskScheduleDraft): Record<string, JSONValue | null> {
+  if (!repeat) return due === undefined ? {} : { [props.dueDate]: due };
+
+  return {
+    [props.dueDate]: null,
+    [props.repeat]: [taskSchema.intervals[repeat]],
+    ...(repeatOn && { [props.repeatOn]: repeatOn }),
+    ...(from && {
+      [props.routineLog]: [planEvent(repeat, { ...defaultGoal, from })],
+    }),
+  };
+}
+
 type Correction = {
   kind: 'undo';
   id: string;
@@ -346,14 +394,7 @@ export function changeRoutineGoal(resource: Resource, goal: RoutineGoal) {
   )
     return;
   persistInitial(resource, state);
-  resource.pushListItem(props.routineLog, {
-    kind: 'plan',
-    id: randomUUID(),
-    at: Date.now(),
-    rule,
-    ...goal,
-    ...(from && { from }),
-  });
+  resource.pushListItem(props.routineLog, planEvent(rule, { ...goal, from }));
 }
 
 /** Remember when an edit moves the first deadline across a period boundary.
@@ -403,23 +444,11 @@ export function recordSchedule(
   if (rule === old && (!rule || from === state.plan?.from)) return;
   if (old && resource.get(props.repeatOn)) resource.remove(props.repeatOn);
   persistInitial(resource, state);
-  const { target, unit, personal } = plan;
-  const id = randomUUID(),
-    at = Date.now();
   resource.pushListItem(
     props.routineLog,
     rule
-      ? {
-          kind: 'plan',
-          id,
-          at,
-          rule,
-          ...(from && { from }),
-          target,
-          unit,
-          personal,
-        }
-      : { kind: 'stop', id, at },
+      ? planEvent(rule, { ...plan, from })
+      : { kind: 'stop', id: randomUUID(), at: Date.now() },
   );
 }
 

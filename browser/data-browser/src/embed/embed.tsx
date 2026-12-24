@@ -552,7 +552,7 @@ const showRoute = createRoute({
             }
           />
         </EmbedHeader>
-        {task && <EditLesson key={task} task={task} />}
+        <EditLesson key={`${subject} ${task}`} document={subject} task={task} />
         <BelowHeader>
           {driveOf === subject && (
             <ResourcePage

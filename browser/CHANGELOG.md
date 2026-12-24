@@ -5,6 +5,9 @@ This changelog covers all five packages, as they are (for now) updated as a whol
 ## UNRELEASED
 
 - Tasks can have subtasks. Add them on the task's own page or in its open row, tick, assign and reorder them there; My tasks, the Task list view, the board and the table show how many are done, and in the two lists that count unfolds them. Subtasks of a repeating task start over each round, and closing a task takes its open subtasks out of My tasks.
+- Making a new drive asks where to keep it: on this device, or on one of your servers. It starts with your last choice, not with the server of the drive you have open. With one possible place it is made at once, as before. Cloud Server is in the list where your account service sells it: the drive is made on this device and its Sync page opens, where you decide whether to turn it on. Nothing starts and nothing is paid before that. The Flutter app offers your servers too, and says so when a server does not take the drive.
+- `@tomic/lib`: `store.createDrive(name, { server })` makes a drive on that server while the store stays connected to another one. If the server does not accept it, `createDrive` throws and nothing is kept.
+
 - The search page and Cmd+K show a task's circle, open or done, with its project, progress, due date and who it is assigned to, instead of all its fields. A card no longer shows an identifier as the kind of a resource.
 - Dialogs fit on a phone: they stay above the on-screen keyboard and clear of the system bars, a long title is shown in full, and only the content scrolls. In the Flutter app this includes the Reassign dialog.
 - My tasks is more compact on a phone, also in the Flutter app: a task takes its title and one line with the project, progress and date, with the buttons to reassign and time it beside them. Check-ins without a count and linked edits are on the task's own page there.
@@ -30,8 +33,10 @@ This changelog covers all five packages, as they are (for now) updated as a whol
 - `@tomic/lib`: `taskSchema.properties.invited` lists the open invites of a task.
 
 - `@tomic/lib`: `queryLocalDb` asks the database that is attached now when the local database was replaced or detached while it was opening. It failed with a warning before, for instance right after creating a drive.
+- A table whose columns are still loading, or could not be loaded, says so and offers **Retry** instead of showing only row numbers. A column that arrives later appears by itself.
 - Repeating tasks can count from the last time they were done: choose **A week after the last time** (or a month, three months, a year) under Repeat. Water the plants on Sunday and the task is back next Sunday, not on Monday. A completed one shows when it returns, and its history the days between check-ins. Doing it early or late moves the next date, and you can log a time from before the task repeated. Existing tasks keep following the calendar. An older version of the app treats such a task as a calendar one.
-- `@tomic/lib`: `isResourceDone` takes `from: 'last'` for a task that repeats an interval after the last time, `routineProgress` and `currentRoutine` return `due`, and `dueAfter` and `routineEntries` are new.
+- A new task gets its date from the same menu as existing tasks, so it can repeat from the start, also a week after the last time. This goes for the form above the list, the + beside each group and new routines. Today, Tomorrow and Next week are still remembered; a specific date or a repeat is only for the task you are adding.
+- `@tomic/lib`: `isResourceDone` takes `from: 'last'` for a task that repeats an interval after the last time, `routineProgress` and `currentRoutine` return `due`, and `dueAfter` and `routineEntries` are new. `scheduleValues` gives the properties of a new task with a date or a repeat.
 
 - In browsers without Web Locks or OPFS, saves to a server wait briefly for the connection and stop if the account or destination changes.
 - When the tab managing local storage closes, the next tab keeps its database lock during a slow startup.
@@ -53,11 +58,14 @@ This changelog covers all five packages, as they are (for now) updated as a whol
 
 - The search page says so when matches may be missing, because very many items contain the words you put in quotes or left out, and suggests adding a word. `@tomic/react`: `useServerSearch` returns `incomplete`; `@tomic/lib`: `Store.search` has an `onIncomplete` callback.
 
+- Get started: the tasks to try are now a checklist in the "Start here" document, under "First steps" and "Discover more". Press one to open it; it is the same task as in My tasks and is checked off in both. New accounts no longer get a separate Tasks table, and My tasks no longer unfolds by itself. On a phone, Get started opens the menu first, with "Start here" at the top. Existing accounts keep their list.
+- The task of a checklist item or comment no longer shows below its document in the sidebar.
 - The tasks in Get started open what they are about in one click: Register with email opens the register dialog, Invite someone the Share dialog, and Make a table, Make a form and Send a message their own dialog or page. They used to point at a button to click next. Registering now comes before inviting.
 - Making a form no longer checks off "Make a table", and your name no longer disappears from the sidebar after a reload before you have an account.
 - "New message" says so when nobody else is in the drive, with a button to invite someone. The drive label "Local" is now "On this device", the New Table dialog and the step that asks your name have clearer labels, and the AI panel says to set up a model instead of naming an API key.
 - Sharing a drive that is not on a server shows one calm line about when invited people can open it, instead of a red warning.
 - "Get the desktop app" opens atomic.place/app, with a download button for your system, instead of the list of files on GitHub.
+- Accepting an invite works on a small phone: nothing falls off the screen any more. The step for your name and picture is headed "How others see you". A new account's secret is shown in the page instead of in a dialog, and says what to do with it: copy it and save it in your password manager. A button there asks your password manager to save it, and the sign-in field accepts the saved secret from it.
 
 - Signing an app in to your account no longer says "This account has no backup yet" when the account service refused to answer, for example after too many requests. It shows the real reason, and so does the sign-in screen.
 - The page that signs an app in to your account opens when another tab of the site is using the local database. It used to stop at "This browser could not open local storage".

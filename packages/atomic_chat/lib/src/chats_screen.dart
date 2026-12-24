@@ -264,7 +264,7 @@ class _ChatsScreenState extends State<ChatsScreen> {
       if (offer != _practiceDrive) setState(() => _practiceDrive = offer);
       if (!has && pending && !_practiceTried) {
         _practiceTried = true;
-        await _addPractice(home);
+        await _addPractice(home, unfold: false);
       }
     } catch (e) {
       // No offer while it is not known whether they are there.
@@ -275,13 +275,15 @@ class _ChatsScreenState extends State<ChatsScreen> {
   /// The automatic install runs once per start; after that it is a tap.
   bool _practiceTried = false;
 
-  Future<void> _addPractice(String home) async {
+  /// [unfold]: the person asked for them, so My tasks opens to show them. A
+  /// new account finds them in its "Start here" document.
+  Future<void> _addPractice(String home, {bool unfold = true}) async {
     if (_addingPractice) return;
     setState(() => _addingPractice = true);
     try {
       await PracticeTasks.install(widget.api, home, _shell?.warm);
       if (!mounted) return;
-      if (_layout.collapsed.contains(HomeSection.tasks)) {
+      if (unfold && _layout.collapsed.contains(HomeSection.tasks)) {
         _setLayout(_accordion
             ? _layout.openOnly(HomeSection.tasks)
             : _layout.toggleCollapsed(HomeSection.tasks));
@@ -294,7 +296,7 @@ class _ChatsScreenState extends State<ChatsScreen> {
       debugPrint('Practice tasks not added: $e');
       if (mounted) {
         _retry(tOf(context)('Could not add the practice tasks'),
-            () => _addPractice(home));
+            () => _addPractice(home, unfold: unfold));
       }
     } finally {
       if (mounted) setState(() => _addingPractice = false);
@@ -1866,7 +1868,7 @@ class _ChatsScreenState extends State<ChatsScreen> {
       if (ids.isEmpty)
         SidebarRow(
           key: const Key('home-sections-row'),
-          title: 'Home sections',
+          title: tOf(context)('Menu sections'),
           icon: const Icon(Icons.tune),
           onTap: _customize,
         ),

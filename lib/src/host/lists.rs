@@ -576,6 +576,13 @@ pub async fn list_children(store: &Db, parent: &str, limit: usize) -> AtomicResu
         if resource.has_class(urls::PLAIN_TEXT) && about.starts_with("did:ad:agent:") {
             continue;
         }
+        // The task of a checklist item or comment, shown there (`isItemTask`).
+        if !about.is_empty()
+            && resource.get_subjects(urls::IS_A).is_empty()
+            && resource.get(super::tasks::ASSIGNEES).is_ok()
+        {
+            continue;
+        }
         let mut row = resource_row(store, &subject, &resource, ("expandable", json!(false))).await;
         row["expandable"] = json!(!keeps_own_children(&resource));
         rows.push(row);

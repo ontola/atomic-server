@@ -895,11 +895,6 @@ msgstr "Gagal menyimpan agen setelah menerima undangan"
 msgid "Invite accepted, but no destination was returned."
 msgstr "Undangan diterima, tetapi tujuan tidak dikembalikan."
 
-#. 0: write ? 'edit' \\: 'view'; 1: resourceName ? ` "${resourceName}"` \\: ''
-#: ../data-browser/src/views/InvitePage.tsx
-msgid "You've been invited to {0} {1}"
-msgstr "Anda telah diundang ke {0} {1}"
-
 #: ../data-browser/src/views/InvitePage.tsx
 msgid "Sorry, this invite has no usages left. Ask for a new one."
 msgstr "Maaf, undangan ini sudah habis digunakan. Mintalah undangan baru."
@@ -919,6 +914,7 @@ msgstr "Saya sudah memiliki akun"
 #: ../data-browser/src/views/File/ConvertToDocumentButton.tsx
 #: ../data-browser/src/views/Meeting/MeetingAudio.tsx
 #: ../data-browser/src/views/PeerInvitePage.tsx
+#: ../table-page/src/TablePage/TableResource.tsx
 msgid "Retry"
 msgstr "Coba lagi"
 
@@ -1453,6 +1449,7 @@ msgstr "Tersinkron"
 msgid "Error: Expected atomic:node:<node-id>"
 msgstr "Kesalahan: Diharapkan atomic:node:<node-id>"
 
+#: ../data-browser/src/components/NewDrivePlaceField.tsx
 #: ../data-browser/src/components/Settings/AccountSettings.tsx
 #: ../data-browser/src/components/Settings/SyncSettings.tsx
 #: ../data-browser/src/helpers/managed/deviceLink.ts
@@ -1786,6 +1783,7 @@ msgstr "Atur apakah sumber daya ini muncul di Favorit Anda."
 #: ../data-browser/src/actions/resourceActions.tsx
 #: ../data-browser/src/chunks/PluginRuns/CatalogApps.tsx
 #: ../data-browser/src/chunks/PluginRuns/ProxyCatalogApps.tsx
+#: ../data-browser/src/chunks/RTE/DocTasks/DocTaskChip.tsx
 #: ../data-browser/src/components/LauncherResourcePreview.tsx
 #: ../data-browser/src/components/MyTasks/TaskBar.tsx
 #: ../data-browser/src/components/Settings/DriveSettings.tsx
@@ -1915,10 +1913,12 @@ msgstr "Pilih sumber daya"
 msgid "Assign"
 msgstr "Tetapkan"
 
+#: ../data-browser/src/components/NewIdentitySection.tsx
 #: src/components/CodeBlock.tsx
 msgid "Copied to clipboard"
 msgstr "Disalin ke papan klip"
 
+#: ../data-browser/src/components/NewIdentitySection.tsx
 #: src/components/CodeBlock.tsx
 msgid "Clipboard access is blocked. Select the text and copy it."
 msgstr "Akses papan klip diblokir. Pilih teks dan salin."
@@ -1961,6 +1961,7 @@ msgstr "Nama singkat"
 
 #: ../data-browser/src/components/forms/NewForm/CustomCreateActions/CustomForms/CreateResourceDialog.tsx
 #: ../data-browser/src/components/forms/NewForm/CustomCreateActions/CustomForms/NewTableDialog.tsx
+#: ../data-browser/src/routes/NewDriveRoute.tsx
 #: ../data-browser/src/views/Drive/DriveHome.tsx
 #: ../table-page/src/TablePage/PropertyForm/NewPropertyDialog.tsx
 msgid "Create"
@@ -2438,10 +2439,6 @@ msgstr "Ya, saya sudah menyimpannya — keluarkan saya untuk memverifikasi"
 #: ../data-browser/src/views/getting-started/GettingStartedFlow.tsx
 msgid "Yes, I've stored it safely"
 msgstr "Ya, saya sudah menyimpannya dengan aman"
-
-#: ../data-browser/src/components/NewIdentitySection.tsx
-msgid "Copy the secret or save the backup file to continue"
-msgstr "Salin kunci rahasia atau simpan file cadangan untuk melanjutkan"
 
 #: ../data-browser/src/components/NewIdentitySection.tsx
 msgid "Verify your secret"
@@ -3327,8 +3324,6 @@ msgstr "Terapkan"
 msgid "Choose date and time"
 msgstr "Pilih tanggal dan waktu"
 
-#: ../data-browser/src/components/MyTasks/QuickTask.tsx
-#: ../data-browser/src/components/MyTasks/QuickTask.tsx
 #: ../data-browser/src/components/MyTasks/TaskSchedule.tsx
 #: ../data-browser/src/components/MyTasks/TaskSchedule.tsx
 #: ../ui/src/components/forms/DatePicker.tsx
@@ -3490,10 +3485,6 @@ msgstr "Urungkan (Ctrl+Z) — seret secara horizontal untuk menelusuri riwayat, 
 #: ../data-browser/src/views/InvitePage.tsx
 msgid "{0}'s Drive"
 msgstr "Drive {0}"
-
-#: ../data-browser/src/components/NewIdentitySection.tsx
-msgid "Are you sure you've stored this secret somewhere safe? You cannot recover it if you lose it."
-msgstr "Yakin sudah menyimpan kunci rahasia ini di tempat yang aman? Anda tidak dapat memulihkannya jika hilang."
 
 #: ../data-browser/src/components/NewIdentitySection.tsx
 msgid "You have been signed out to verify that you saved your secret. Enter it below to sign in."
@@ -4234,6 +4225,7 @@ msgid "Local storage is off, so this server is the only data source. Enable loca
 msgstr "Penyimpanan lokal nonaktif, jadi server ini adalah satu-satunya sumber data. Aktifkan penyimpanan lokal di bawah untuk bekerja tanpa koneksi."
 
 #: ../data-browser/src/components/MetaSetter.tsx
+#: ../data-browser/src/components/forms/NewForm/CustomCreateActions/CustomForms/NewDriveDialog.tsx
 #: ../data-browser/src/routes/NewDriveRoute.tsx
 msgid "New drive"
 msgstr "Drive baru"
@@ -4476,20 +4468,6 @@ msgid "Show my agent secret"
 msgstr "Tampilkan kunci rahasia agen saya"
 
 #: ../data-browser/src/components/NewIdentitySection.tsx
-msgid "This is your account"
-msgstr "Ini adalah akun Anda"
-
-#. 0: PRODUCT_NAME
-#: ../data-browser/src/components/NewIdentitySection.tsx
-msgid "Anyone who has this <0>is</0> you — on any device, forever. It can't be changed or revoked. It's also the only thing that still works if {0} disappears."
-msgstr "Siapa pun yang memiliki ini <0>adalah</0> Anda — di perangkat apa pun, selamanya. Ini tidak dapat diubah atau dicabut. Ini juga satu-satunya yang tetap berfungsi jika {0} tidak ada lagi."
-
-#. 0: ' '
-#: ../data-browser/src/components/NewIdentitySection.tsx
-msgid "Store it like a passport, not a password: a password manager, or{0} <0>Save backup file</0> below and move it somewhere private. Never email or chat it."
-msgstr "Simpan seperti paspor, bukan kata sandi: di pengelola kata sandi, atau{0} <0>Simpan file cadangan</0> di bawah dan pindahkan ke tempat pribadi. Jangan pernah mengirimkannya lewat email atau obrolan."
-
-#: ../data-browser/src/components/NewIdentitySection.tsx
 msgid "Protect your account"
 msgstr "Lindungi akun Anda"
 
@@ -4525,11 +4503,6 @@ msgstr "Lewati ini?"
 #: ../data-browser/src/components/NewIdentitySection.tsx
 msgid "<0>Then it's all on you.</0> We'll show you your secret next — it's the only copy that will ever exist, nobody can reset it for you, and losing it means losing your account and everything in it. Fine if you'll genuinely keep it safe."
 msgstr "<0>Maka semuanya menjadi tanggung jawab Anda.</0> Berikutnya kami akan menampilkan kunci rahasia Anda — itu satu-satunya salinan yang akan ada, tidak ada yang dapat meresetnya untuk Anda, dan kehilangannya berarti kehilangan akun beserta seluruh isinya. Tidak masalah jika Anda benar-benar akan menjaganya dengan aman."
-
-#. 0: PRODUCT_NAME; 1: ' '
-#: ../data-browser/src/components/AccountRecoveryCard.tsx
-msgid "This <0>is</0> your account — anyone holding it is you, on any device, forever. It can't be changed or revoked, and it's the only thing that still works if {0}{1} disappears. Store it like a passport, not a password."
-msgstr "Ini <0>adalah</0> akun Anda — siapa pun yang memegangnya adalah Anda, di perangkat apa pun, selamanya. Ini tidak dapat diubah atau dicabut, dan satu-satunya yang tetap berfungsi jika {0}{1} tidak ada lagi. Simpan seperti paspor, bukan kata sandi."
 
 #: ../data-browser/src/views/getting-started/GettingStartedFlow.tsx
 msgid "We've replaced your old recovery password with a stronger generated code. Keep it somewhere safe — you'll need it, plus your email, to get back in. We can't show it again, but you can generate a new one from Settings any time."
@@ -5118,6 +5091,7 @@ msgstr "Dokumen, tabel, file, obrolan, dan aplikasi kustom di satu tempat. Atomi
 msgid "Bearer {0}"
 msgstr "Bearer {0}"
 
+#: ../data-browser/src/components/NewDrivePlaceField.tsx
 #: ../data-browser/src/components/Settings/SyncSettings.tsx
 #: ../data-browser/src/components/Settings/SyncSettings.tsx
 msgid "Cloud Server"
@@ -5790,6 +5764,7 @@ msgstr "Instans baru"
 #: ../data-browser/src/chunks/AI/AIChatMessageParts/MessageToolPart.tsx
 #: ../data-browser/src/components/CreateKeyDialog.tsx
 #: ../data-browser/src/components/forms/NewForm/CustomCreateActions/CustomForms/CreateResourceDialog.tsx
+#: ../data-browser/src/routes/NewDriveRoute.tsx
 msgid "Creating"
 msgstr "Membuat"
 
@@ -6059,6 +6034,7 @@ msgstr "Gabung drive"
 msgid "Sign in to join"
 msgstr "Masuk untuk bergabung"
 
+#: ../data-browser/src/routes/NewDriveRoute.tsx
 #: ../data-browser/src/views/PeerInvitePage.tsx
 msgid "Open drive"
 msgstr "Buka drive"
@@ -8257,10 +8233,12 @@ msgstr "Instal {0}"
 
 #. 0: app.name
 #. 0: entry.name
+#. 0: title
 #. 0: driveName
 #. 0: driveName
 #: ../data-browser/src/chunks/PluginRuns/CatalogApps.tsx
 #: ../data-browser/src/chunks/PluginRuns/ProxyCatalogApps.tsx
+#: ../data-browser/src/chunks/RTE/DocTasks/DocTaskChip.tsx
 #: ../data-browser/src/components/SideBar/SideBarDrive.tsx
 #: ../data-browser/src/components/SideBar/SideBarDrive.tsx
 msgid "Open {0}"
@@ -9920,7 +9898,6 @@ msgstr "Sudah masuk di perangkat lain? Gunakan kode"
 msgid "Could not save the repeat: {0}"
 msgstr "Tidak dapat menyimpan pengulangan: {0}"
 
-#: ../data-browser/src/components/MyTasks/QuickTask.tsx
 #: ../table-page/src/TablePage/Calendar/RepeatField.tsx
 #: ../table-page/src/TablePage/NewColumnButton.tsx
 #: ../table-page/src/TablePage/tableTemplates.ts
@@ -10263,10 +10240,6 @@ msgstr "Mulai percakapan"
 #: ../data-browser/src/components/NewIdentitySection.tsx
 msgid "Your profile picture could not be uploaded. You can add it later in your profile."
 msgstr "Foto profil Anda tidak dapat diunggah. Anda dapat menambahkannya nanti di profil."
-
-#: ../data-browser/src/views/InvitePage.tsx
-msgid "Account created"
-msgstr "Akun dibuat"
 
 #: ../data-browser/src/components/MetaSetter.tsx
 msgid "Welcome"
@@ -12230,7 +12203,6 @@ msgid "Invite someone"
 msgstr "Undang seseorang"
 
 #: ../data-browser/src/components/SideBar/GettingStartedPanel.tsx
-#: ../data-browser/src/components/SideBar/GettingStartedPanel.tsx
 msgid "Getting started"
 msgstr "Memulai"
 
@@ -12999,31 +12971,9 @@ msgstr "Drive tempat orang baru memulai."
 msgid "Start here"
 msgstr "Mulai di sini"
 
-#: ../data-browser/src/chunks/Templates/welcome.ts
-msgid "Welcome to Atomic. This is a small drive to play in, at your own pace. There is nothing you have to do."
-msgstr "Selamat datang di Atomic. Ini drive kecil untuk bereksperimen, sesuai kecepatanmu sendiri. Tidak ada yang wajib kamu lakukan."
-
-#. 0: TASKS_LINK; 1: SKETCH_LINK
-#: ../data-browser/src/chunks/Templates/welcome.ts
-msgid "In it you will find a {0} table to keep track of things and a {1} canvas to draw on."
-msgstr "Di dalamnya ada tabel {0} untuk mencatat berbagai hal dan kanvas {1} untuk menggambar."
-
-#: ../data-browser/src/chunks/Templates/welcome.ts
-msgid "Select text in this document to make it **bold**, a heading or a list."
-msgstr "Pilih teks di dokumen ini untuk membuatnya **tebal**, judul, atau daftar."
-
-#: ../data-browser/src/chunks/Templates/welcome.ts
-msgid "Everything is stored on this device and only you can read it. You can edit or delete anything here, including this document."
-msgstr "Semuanya disimpan di perangkat ini dan hanya kamu yang bisa membacanya. Kamu bisa mengubah atau menghapus apa pun di sini, termasuk dokumen ini."
-
 #: ../data-browser/src/chunks/Templates/starters/team.ts
-#: ../data-browser/src/chunks/Templates/welcome.ts
 msgid "Tasks"
 msgstr "Tugas"
-
-#: ../data-browser/src/chunks/Templates/welcome.ts
-msgid "Sketch"
-msgstr "Sketsa"
 
 #: ../data-browser/src/views/Canvas/CanvasPage.tsx
 msgid "Shape: drag to draw a block with text (tap again to switch between rectangle and ellipse)"
@@ -13857,7 +13807,6 @@ msgid "Later"
 msgstr "Nanti"
 
 #: ../data-browser/src/components/MyTasks/MyTasksList.tsx
-#: ../data-browser/src/components/MyTasks/QuickTask.tsx
 msgid "No date"
 msgstr "Tanpa tanggal"
 
@@ -14203,6 +14152,8 @@ msgstr "<0/> Tenggat {0}"
 #: ../data-browser/src/chunks/Templates/starters/student.ts
 #: ../data-browser/src/components/DueDateChip.tsx
 #: ../data-browser/src/components/MyTasks/TaskFields.tsx
+#: ../data-browser/src/components/MyTasks/TaskSchedule.tsx
+#: ../data-browser/src/components/MyTasks/TaskSchedule.tsx
 #: ../data-browser/src/components/MyTasks/TaskSchedule.tsx
 #: ../table-page/src/TablePage/tableTemplates.ts
 #: src/helpers/sharedTermLabel.ts
@@ -15058,10 +15009,6 @@ msgid "More sidebar items"
 msgstr "Item bilah sisi lainnya"
 
 #: ../data-browser/src/components/SideBar/GettingStartedPanel.tsx
-msgid "Edit the document"
-msgstr "Edit dokumen"
-
-#: ../data-browser/src/components/SideBar/GettingStartedPanel.tsx
 msgid "Type a sentence or select some text and make it bold."
 msgstr "Ketik satu kalimat atau pilih beberapa kata lalu cetak tebal."
 
@@ -15121,15 +15068,6 @@ msgstr "Tambahkan tugas dengan tenggat {0}"
 #: ../data-browser/src/components/MyTasks/TaskGroupCreate.tsx
 msgid "Add task without a due date"
 msgstr "Tambahkan tugas tanpa tenggat"
-
-#: ../data-browser/src/components/MyTasks/QuickTask.tsx
-msgid "Table default"
-msgstr "Bawaan tabel"
-
-#: ../data-browser/src/components/MyTasks/QuickTask.tsx
-#: ../data-browser/src/components/MyTasks/QuickTask.tsx
-msgid "Default due date"
-msgstr "Tenggat bawaan"
 
 #: ../data-browser/src/components/Vault/VaultPanel.tsx
 msgid "Merge latest backup"
@@ -15689,7 +15627,7 @@ msgstr "Tidak ada tugas berulang di tampilan ini."
 msgid "Add a routine or choose Repeat in a task’s calendar menu."
 msgstr "Tambahkan rutinitas atau pilih Ulangi di menu kalender tugas."
 
-#. 0: title; 1: frequencyLabel(repeat, last && 'last')
+#. 0: title; 1: interval
 #: ../data-browser/src/components/MyTasks/TaskSchedule.tsx
 msgid "Change repeat schedule for {0} · {1}"
 msgstr "Ubah jadwal pengulangan untuk {0} · {1}"
@@ -16932,10 +16870,6 @@ msgid "- [ ] Add a book to {{books}}"
 msgstr "- [ ] Tambahkan buku ke {{books}}"
 
 #: ../data-browser/src/chunks/Templates/starters/student.ts
-msgid "- Assignments with your name on them are also in **My tasks** in the sidebar."
-msgstr "- Tugas atas nama Anda juga ada di **Tugas saya** di bilah sisi."
-
-#: ../data-browser/src/chunks/Templates/starters/student.ts
 msgid "- Your own cards go in {{cards}}: the question is the name, and the app decides when you see it again."
 msgstr "- Kartu Anda sendiri masuk ke {{cards}}: pertanyaannya menjadi nama, dan aplikasi menentukan kapan Anda melihatnya lagi."
 
@@ -17146,10 +17080,6 @@ msgstr "- [ ] Sapa tim di {{chat}}"
 #: ../data-browser/src/chunks/Templates/starters/team.ts
 msgid "- [ ] Use {{weekly}} for your next meeting"
 msgstr "- [ ] Gunakan {{weekly}} untuk rapat berikutnya"
-
-#: ../data-browser/src/chunks/Templates/starters/team.ts
-msgid "What is assigned to you is also in **My tasks** in the sidebar."
-msgstr "Yang ditugaskan kepada Anda juga ada di **Tugas saya** di bilah sisi."
 
 #: ../data-browser/src/chunks/Templates/starters/team.ts
 msgid "Add task"
@@ -17691,18 +17621,14 @@ msgstr "Belum dikerjakan"
 msgid "· Skipped"
 msgstr "· Dilewati"
 
-#: ../data-browser/src/components/MyTasks/QuickTask.tsx
-#: ../data-browser/src/components/MyTasks/QuickTask.tsx
 #: ../data-browser/src/components/MyTasks/TaskSchedule.tsx
 msgid "Any day"
 msgstr "Hari apa saja"
 
-#: ../data-browser/src/components/MyTasks/QuickTask.tsx
 #: ../data-browser/src/components/MyTasks/TaskSchedule.tsx
 msgid "Day of week"
 msgstr "Hari dalam seminggu"
 
-#: ../data-browser/src/components/MyTasks/QuickTask.tsx
 #: ../data-browser/src/components/MyTasks/TaskSchedule.tsx
 #: ../data-browser/src/components/MyTasks/TaskSchedule.tsx
 msgid "First due date"
@@ -17745,10 +17671,6 @@ msgstr "Periksa apakah kunci rahasia yang kamu simpan membuka akun ini. Ambil da
 #: ../data-browser/src/components/RecoveryCheck.tsx
 msgid "Check recovery"
 msgstr "Periksa pemulihan"
-
-#: ../data-browser/src/chunks/Templates/welcome.ts
-msgid "Open **My tasks** in the sidebar for a few things to try. On a phone, tap the menu button first. Most tasks check themselves off when you are done."
-msgstr "Buka **Tugas saya** di bilah sisi untuk mencoba beberapa fitur. Di ponsel, ketuk tombol menu terlebih dahulu. Sebagian besar tugas tercentang sendiri setelah selesai."
 
 #: ../data-browser/src/components/SideBar/GettingStartedPanel.tsx
 msgid "Enter the name others will see and press Enter."
@@ -17805,14 +17727,6 @@ msgstr "Beri nama drive Anda di sini"
 #: ../data-browser/src/views/Conversation/NewMessageDialog.tsx
 msgid "Name or Atomic ID"
 msgstr "Nama atau Atomic ID"
-
-#: ../data-browser/src/components/ProfileForm.tsx
-msgid "Your name and picture"
-msgstr "Nama dan foto Anda"
-
-#: ../data-browser/src/components/ProfileForm.tsx
-msgid "This is how people recognize you when you share or work together. You can change both later in your profile."
-msgstr "Dengan ini orang mengenali Anda saat Anda berbagi atau bekerja bersama. Anda dapat mengubah keduanya nanti di profil."
 
 #. 0: accountServiceHost
 #: ../data-browser/src/chunks/AI/RealAIChat.tsx
@@ -17908,6 +17822,43 @@ msgstr "Tiga bulan setelah terakhir kali"
 #: ../data-browser/src/helpers/tasks/routines.ts
 msgid "A year after the last time"
 msgstr "Setahun setelah terakhir kali"
+
+#: ../data-browser/src/components/NewDrivePlaceField.tsx
+#: ../data-browser/src/components/NewDrivePlaceField.tsx
+msgid "Keep this drive on"
+msgstr "Simpan drive ini di"
+
+#. 0: missing
+#: ../data-browser/src/components/NewDrivePlaceField.tsx
+msgid "{0} does not answer right now."
+msgstr "{0} tidak merespons saat ini."
+
+#: ../data-browser/src/components/NewDrivePlaceField.tsx
+msgid "Cloud Vault keeps an encrypted backup of it."
+msgstr "Cloud Vault menyimpan cadangan terenkripsinya."
+
+#: ../data-browser/src/components/NewDrivePlaceField.tsx
+msgid "Only on this device, without a backup."
+msgstr "Hanya di perangkat ini, tanpa cadangan."
+
+#. 0: serverLabel(server); 1: why
+#: ../data-browser/src/hooks/useCreateDrive.ts
+msgid "The drive is on this device. It could not be put on {0}: {1}"
+msgstr "Drive ada di perangkat ini. Drive tidak dapat ditempatkan di {0}: {1}"
+
+#. 0: price
+#: ../data-browser/src/components/NewDrivePlaceField.tsx
+msgid "The drive stays on this device until you turn on Cloud Server, available from {0}. You do that on the next page, and pay nothing before you confirm."
+msgstr "Drive tetap di perangkat ini sampai Anda mengaktifkan Cloud Server, mulai dari {0}. Anda melakukannya di halaman berikutnya, dan tidak membayar apa pun sebelum mengonfirmasi."
+
+#. 0: inUse; 1: chosen
+#: ../data-browser/src/components/NewDrivePlaceField.tsx
+msgid "The app is connected to {0}. Later changes to this drive wait on this device until you switch to {1}."
+msgstr "Aplikasi terhubung ke {0}. Perubahan berikutnya pada drive ini menunggu di perangkat ini sampai Anda beralih ke {1}."
+
+#: ../data-browser/src/components/NewDrivePlaceField.tsx
+msgid "Looking for your servers…"
+msgstr "Mencari server Anda…"
 
 #. 0: driveName
 #: ../data-browser/src/chunks/AppPage/OpenAppGate.tsx
@@ -18452,6 +18403,123 @@ msgstr "<0/> dapat mengedit seluruh drive “{0}”"
 #: ../data-browser/src/components/Assign/InviteByEmail.tsx
 msgid "<0/> can open and edit the whole drive “{0}”, with everything in it."
 msgstr "<0/> dapat membuka dan mengedit seluruh drive “{0}” beserta semua isinya."
+
+#. 0: summary
+#: ../data-browser/src/components/MyTasks/TaskSchedule.tsx
+msgid "Repeat · {0}"
+msgstr "Ulangi · {0}"
+
+#. 0: dueLabel
+#: ../data-browser/src/components/MyTasks/TaskSchedule.tsx
+msgid "Due date · {0}"
+msgstr "Tanggal tenggat · {0}"
+
+#: ../data-browser/src/components/MyTasks/TaskSchedule.tsx
+msgid "Do not repeat"
+msgstr "Jangan ulangi"
+
+#: ../table-page/src/TablePage/TableResource.tsx
+msgid "The columns of this table could not be loaded. They appear here as soon as they are available."
+msgstr "Kolom tabel ini tidak dapat dimuat. Kolom akan muncul di sini begitu tersedia."
+
+#: ../table-page/src/TablePage/TableResource.tsx
+msgid "Some columns of this table could not be loaded."
+msgstr "Beberapa kolom tabel ini tidak dapat dimuat."
+
+#: ../table-page/src/TablePage/TableResource.tsx
+msgid "Loading columns…"
+msgstr "Memuat kolom…"
+
+#: ../data-browser/src/components/AccountRecoveryCard.tsx
+#: ../data-browser/src/components/NewIdentitySection.tsx
+msgid "Copy this and save it in your password manager."
+msgstr "Salin ini dan simpan di pengelola kata sandi Anda."
+
+#: ../data-browser/src/components/AccountRecoveryCard.tsx
+msgid "This is your secret. You use it to sign in on other devices. Anyone who has it can use your account, so never share it."
+msgstr "Ini kunci rahasia Anda. Anda memakainya untuk masuk di perangkat lain. Siapa pun yang memilikinya dapat memakai akun Anda, jadi jangan pernah membagikannya."
+
+#: ../data-browser/src/components/NewIdentitySection.tsx
+msgid "Copy secret"
+msgstr "Salin kunci rahasia"
+
+#: ../data-browser/src/components/NewIdentitySection.tsx
+msgid "Have you saved your secret? You need it to sign in again."
+msgstr "Sudah menyimpan kunci rahasia Anda? Anda membutuhkannya untuk masuk lagi."
+
+#: ../data-browser/src/components/NewIdentitySection.tsx
+msgid "Save your secret"
+msgstr "Simpan kunci rahasia Anda"
+
+#: ../data-browser/src/components/NewIdentitySection.tsx
+msgid "This is your secret. You use it to sign in on other devices. Anyone who has it can use your account, so never share it. If you lose it, nobody can recover it for you."
+msgstr "Ini kunci rahasia Anda. Anda memakainya untuk masuk di perangkat lain. Siapa pun yang memilikinya dapat memakai akun Anda, jadi jangan pernah membagikannya. Jika hilang, tidak ada yang dapat memulihkannya untuk Anda."
+
+#: ../data-browser/src/components/ProfileForm.tsx
+msgid "How others see you"
+msgstr "Cara orang lain melihat Anda"
+
+#: ../data-browser/src/components/ProfileForm.tsx
+msgid "People see your name and picture when you share or work together. You can change both later in your profile."
+msgstr "Orang melihat nama dan foto Anda saat Anda berbagi atau bekerja bersama. Anda dapat mengubah keduanya nanti di profil."
+
+#. 0: name
+#: ../data-browser/src/views/InvitePage.tsx
+msgid "You've been invited to edit \"{0}\""
+msgstr "Anda diundang untuk mengedit \"{0}\""
+
+#. 0: name
+#: ../data-browser/src/views/InvitePage.tsx
+msgid "You've been invited to view \"{0}\""
+msgstr "Anda diundang untuk melihat \"{0}\""
+
+#: ../data-browser/src/views/InvitePage.tsx
+msgid "You've been invited to edit"
+msgstr "Anda diundang untuk mengedit"
+
+#: ../data-browser/src/views/InvitePage.tsx
+msgid "You've been invited to view"
+msgstr "Anda diundang untuk melihat"
+
+#: ../data-browser/src/components/NewIdentitySection.tsx
+msgid "Save in password manager"
+msgstr "Simpan di pengelola kata sandi"
+
+#: ../data-browser/src/components/NewIdentitySection.tsx
+msgid "Did your password manager not ask? Copy the secret and save it there yourself."
+msgstr "Pengelola kata sandi Anda tidak bertanya? Salin kunci rahasianya dan simpan sendiri di sana."
+
+#: ../data-browser/src/components/SideBar/GettingStartedPanel.tsx
+msgid "Edit this document"
+msgstr "Edit dokumen ini"
+
+#: ../data-browser/src/chunks/Templates/welcome.ts
+msgid "Welcome to Atomic. This drive is yours to play in: change or delete anything you like, including this page. Only you can read it."
+msgstr "Selamat datang di Atomic. Drive ini milikmu untuk bereksperimen: ubah atau hapus apa pun sesukamu, termasuk halaman ini. Hanya kamu yang bisa membacanya."
+
+#: ../data-browser/src/chunks/Templates/welcome.ts
+msgid "Pick a task below to open it. Most tasks check themselves off when you are done."
+msgstr "Pilih tugas di bawah untuk membukanya. Sebagian besar tugas tercentang sendiri setelah kamu selesai."
+
+#: ../data-browser/src/chunks/Templates/welcome.ts
+msgid "Lost? Open the menu (☰) and choose **Start here** to come back to this page."
+msgstr "Tersesat? Buka menu (☰) dan pilih **Mulai di sini** untuk kembali ke halaman ini."
+
+#: ../data-browser/src/chunks/Templates/welcome.ts
+msgid "First steps"
+msgstr "Langkah pertama"
+
+#: ../data-browser/src/chunks/Templates/welcome.ts
+msgid "Discover more"
+msgstr "Jelajahi lebih banyak"
+
+#: ../data-browser/src/chunks/Templates/starters/student.ts
+msgid "- Assignments with your name on them are also in **My tasks**, in the menu (☰)."
+msgstr "- Tugas atas nama Anda juga ada di **Tugas saya**, di menu (☰)."
+
+#: ../data-browser/src/chunks/Templates/starters/team.ts
+msgid "What is assigned to you is also in **My tasks**, in the menu (☰)."
+msgstr "Yang ditugaskan kepada Anda juga ada di **Tugas saya**, di menu (☰)."
 
 #. 0: done; 1: total
 #. 0: done; 1: total
