@@ -48,10 +48,6 @@ when the app could register it; another app may already use it.
 The window opens at 1280 by 800, or smaller when the screen is. After that it
 keeps the size and place it was given (`tauri-plugin-window-state`).
 
-With `--config tauri.dev.conf.json` the app has its own identifier, so it can run
-next to an installed one. Debug builds say "atomic.place (dev)" at the top of the
-tray menu.
-
 The macOS menu bar icon is `icons/tray-template.png`, a template image generated
 by `brand/generate.mjs`. Windows and Linux show the colour app icon.
 
@@ -127,6 +123,18 @@ installs; a stable `vX.Y.Z` release does.
 ## Running in development
 
 `cargo tauri dev` starts the front-end for you — `beforeDevCommand` in `tauri.conf.json` runs `pnpm -C browser/data-browser dev:tauri`, and the app points at `localhost:6747` (`devUrl`).
+
+A debug build is separate from an installed app, so both can run at the same time:
+
+- its own node on port 9894 instead of 9883, and the page always uses that node;
+- its own data, settings and cache in `~/.config/atomic-dev`;
+- its own identifier (`io.ontola.atomicserver.dev`);
+- "atomic.place (dev)" at the top of the tray menu.
+
+`ATOMIC_PORT`, `ATOMIC_DATA_DIR`, `ATOMIC_CONFIG_DIR` and `ATOMIC_CACHE_DIR`, or the
+matching command line options, override this. Set a different port through
+`ATOMIC_PORT`, so that vite gets it too.
+
 If you only want to work on the _server side_ of things, you can remove `devUrl` in `tauri.conf.json`.
 
 `cargo tauri build` likewise runs `beforeBuildCommand` to produce `browser/data-browser/dist-tauri` before bundling.

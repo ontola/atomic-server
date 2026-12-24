@@ -632,14 +632,52 @@ fn hide_when_fullscreen_ends(app: &tauri::AppHandle) -> tauri::Result<()> {
   Ok(())
 }
 
+/// The port of the embedded node in a debug build. `vite-tauri.mjs` has the same
+/// number.
+#[cfg(debug_assertions)]
+const DEV_PORT: u32 = 9894;
+
+/// Whether an option was set by the environment (`.env` included) or on the
+/// command line.
+fn is_given(env: &str, flags: &[&str]) -> bool {
+  std::env::var_os(env).is_some()
+    || std::env::args().any(|arg| {
+      flags
+        .iter()
+        .any(|flag| arg == *flag || arg.starts_with(&format!("{flag}=")))
+    })
+}
+
+/// A debug build runs next to the installed app, so it gets its own port and
+/// folders. With the defaults of the installed app it would talk to that app's
+/// node, or be locked out of its database. Explicit options still win.
+#[cfg(debug_assertions)]
+fn separate_from_installed_app(opts: &mut atomic_server_lib::config::Opts) {
+  if !is_given("ATOMIC_PORT", &["--port", "-p"]) {
+    opts.port = DEV_PORT;
+  }
+  let home = atomic_lib::config::default_config_dir_path()
+    .expect("the default config folder")
+    .with_file_name("atomic-dev");
+  opts.data_dir.get_or_insert_with(|| home.join("data"));
+  opts.cache_dir.get_or_insert_with(|| home.join("cache"));
+  opts.config_dir.get_or_insert(home);
+}
+
 pub fn run() {
   let mut opts = atomic_server_lib::config::read_opts();
+  #[cfg(debug_assertions)]
+  separate_from_installed_app(&mut opts);
   // Peers reach the node over Iroh. Keep its default HTTP listener on loopback.
-  if std::env::var_os("ATOMIC_IP").is_none()
-    && !std::env::args().any(|a| a == "--ip" || a.starts_with("--ip="))
-  {
+  if !is_given("ATOMIC_IP", &["--ip"]) {
     opts.ip = std::net::IpAddr::V4(std::net::Ipv4Addr::LOCALHOST);
   }
+  #[allow(unused_mut)]
+  let mut context = tauri::generate_context!();
+  // The single-instance check goes by identifier: with the same one, a debug
+  // build would only bring the installed app forward and exit.
+  #[cfg(debug_assertions)]
+  context.config_mut().identifier.push_str(".dev");
   // The frontend constructs its Store during module evaluation, before it
   // can await IPC. Publish only the configured HTTP port before it loads.
   let embedded_port = opts.port;
@@ -829,6 +867,7 @@ pub fn run() {
       let _ = node_for_server
         .config_file
         .set(config.config_file_path.clone());
+      let app_handle = app.handle().clone();
       // This is not the cleanest solution, but running actix inside the tauri / tokio runtime is not
       std::thread::spawn(move || {
         let rt = actix_rt::Runtime::new().unwrap();
@@ -841,12 +880,17 @@ pub fn run() {
           },
         ));
 
-        // Don't panic: this thread has no one to unwind to, and the window
-        // outlives it either way. Record the reason so the UI can show it.
-        if let Err(e) = result {
-          let reason = explain_startup_failure(&e.to_string());
-          eprintln!("[node] the embedded server stopped: {reason}");
-          let _ = node_for_server.stopped_because.set(reason);
+        match result {
+          // The server handles SIGTERM and SIGINT and stops. Without this the
+          // app would stay behind in the tray without its node.
+          Ok(()) => app_handle.exit(0),
+          // Don't panic: this thread has no one to unwind to, and the window
+          // outlives it either way. Record the reason so the UI can show it.
+          Err(e) => {
+            let reason = explain_startup_failure(&e.to_string());
+            eprintln!("[node] the embedded server stopped: {reason}");
+            let _ = node_for_server.stopped_because.set(reason);
+          }
         }
       });
 
@@ -870,7 +914,7 @@ pub fn run() {
 
       Ok(())
     })
-    .build(tauri::generate_context!())
+    .build(context)
     .expect("Tauri Error.")
     .run(move |app, event| match event {
       // Local MCP servers must not outlive the app.
