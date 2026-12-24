@@ -4007,6 +4007,8 @@ Installation scopes (2026-10-16, host ABI step 2): `server/src/plugins/host_abi/
 
 Sync probe hash cache: Rust unit tests in `lib/src/db/write_log.rs` check that an unchanged drive is served from the cache (hit counter) and equals a cold computation, and that an edit, a new child, a move out of and into the drive, a ring overflow, `clear_tree` and a committed batch each force a recompute, while a write in another drive and an uncommitted batch do not. Agents keep separate entries (Public and a stranger still get an error after the owner is cached). Not covered: a change to a `drive`-stamp resource outside the drive, and the HTTP-URL drive path (never cached).
 
+Moves between drives: `derive_drive_tests::what_is_below_a_moved_resource_leaves_the_old_drive` in `lib/src/commit.rs` moves a folder and checks reading, new children, later edits and peer pushes for everything below it, with and without rights checks. There is no test with two live server connections for this.
+
 `lib/src/sync/engine.rs` tests that a missing blob is requested once even if the client is ahead. They check that the pull and removal lists match their metadata keys for both canonical and legacy identifiers.
 
 ## Batched SYNC_PUSH persistence

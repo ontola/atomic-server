@@ -374,10 +374,16 @@ async fn external_change(
         .and_then(|r| r.get(atomic_lib::urls::LAST_COMMIT).ok())
         .map(|v| v.to_string())
         .filter(|s| !s.is_empty());
+    // This decides which drive's subscribers get the content, so it goes by
+    // where the resource is now and not by a stamp from before a move.
+    let drive = match &resource {
+        Some(resource) => atomic_lib::hierarchy::current_drive(store, resource).await,
+        None => None,
+    };
 
     Some(ExternalChange {
         subject: subject.to_string(),
-        drive: resource.as_ref().and_then(|r| r.get_drive()),
+        drive,
         loro_snapshot: Some(Arc::from(snapshot.into_boxed_slice())),
         commit_id,
         destroyed: false,

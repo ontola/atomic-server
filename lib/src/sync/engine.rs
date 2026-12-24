@@ -2294,7 +2294,7 @@ pub(crate) fn admit_unknown_drive(
 
 /// Whether `subject` is stored here with a drive other than `drive`, so
 /// `import_sync_push` would skip it. Uses the same rule as the import: the
-/// explicit drive stamp, else the drive of the parent chain. A resource without
+/// drive of the parent chain, else the drive stamp. A resource without
 /// either (or one only re-parented) is left to be pulled.
 async fn held_in_another_drive(store: &Db, subject: &str, drive: &str) -> bool {
     let base = store.get_base_domain();
@@ -2304,17 +2304,10 @@ async fn held_in_another_drive(store: &Db, subject: &str, drive: &str) -> bool {
     else {
         return false;
     };
-    let stored = if let Ok(d) = resource.get(crate::urls::DRIVE_PROP) {
-        d.to_string()
-    } else if let Ok(parent) = resource.get(crate::urls::PARENT) {
-        let parent = crate::Subject::from(parent.to_string());
-        crate::hierarchy::drive_of_parent(store, &parent, None)
-            .await
-            .or_last()
-            .unwrap_or_else(|| resource.get_subject().to_string())
-    } else {
-        resource.get_subject().to_string()
-    };
+    let stored = crate::hierarchy::drive_of_resource(store, &resource, None)
+        .await
+        .or_last()
+        .unwrap_or_else(|| resource.get_subject().to_string());
     normalize(&stored) != normalize(drive)
 }
 
@@ -2537,16 +2530,16 @@ pub async fn import_sync_push(
                 cached.as_ref()
             };
             if let Some(existing) = existing_resource {
-                let stored_drive = if let Ok(drive) = existing.get(crate::urls::DRIVE_PROP) {
-                    drive.to_string()
-                } else if let Ok(parent) = existing.get(crate::urls::PARENT) {
-                    let parent_subject = crate::Subject::from(parent.to_string());
-                    staged_parent_drive(store, &parent_subject, &admitted_drive, &staged_by_subject)
-                        .await
-                        .unwrap_or_else(|| existing.get_subject().to_string())
-                } else {
-                    existing.get_subject().to_string()
+                let staged_drive = |key: &str| {
+                    staged_by_subject
+                        .contains_key(key)
+                        .then(|| admitted_drive.to_owned())
                 };
+                let stored_drive =
+                    crate::hierarchy::drive_of_resource(store, existing, Some(&staged_drive))
+                        .await
+                        .or_last()
+                        .unwrap_or_else(|| existing.get_subject().to_string());
                 if normalize(&stored_drive) != admitted_drive {
                     tracing::warn!(
                     "import_sync_push: {} belongs to drive {}, not to {} this push was admitted for; skipped",
@@ -2566,10 +2559,18 @@ pub async fn import_sync_push(
                 break 'entry;
             };
             // A staged row is subsequently authoritative for its children. Its
-            // explicit drive stamp must agree with the drive we admitted.
-            if resource
-                .get(crate::urls::DRIVE_PROP)
-                .is_ok_and(|v| normalize(&v.to_string()) != admitted_drive)
+            // explicit drive stamp must agree with the drive we admitted. A
+            // stamp that was already stored may be out of date (its parent
+            // moved here from another drive); the check above went by the
+            // parent chain.
+            let drive_stamp = |r: &crate::Resource| {
+                r.get(crate::urls::DRIVE_PROP)
+                    .ok()
+                    .map(|v| normalize(&v.to_string()))
+            };
+            let stamp = drive_stamp(&resource);
+            if stamp.as_ref().is_some_and(|s| *s != admitted_drive)
+                && stamp != existing_resource.and_then(drive_stamp)
             {
                 break 'entry;
             }
