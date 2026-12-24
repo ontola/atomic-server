@@ -1,106 +1,199 @@
 package io.ontola.atomic.wear
 
-import android.app.Activity
+import android.app.RemoteInput
+import android.content.Intent
 import android.graphics.Color
-import android.graphics.drawable.GradientDrawable
 import android.graphics.drawable.InsetDrawable
 import android.os.Bundle
 import android.os.SystemClock
-import android.text.SpannableString
-import android.text.Spanned
-import android.text.style.ForegroundColorSpan
-import android.text.style.RelativeSizeSpan
+import android.speech.RecognizerIntent
 import android.view.Gravity
 import android.view.HapticFeedbackConstants
 import android.view.View
+import android.view.accessibility.AccessibilityManager
+import android.view.accessibility.AccessibilityNodeInfo
+import android.view.accessibility.AccessibilityNodeInfo.AccessibilityAction
+import android.widget.Button
 import android.widget.CheckBox
+import android.widget.ImageButton
 import android.widget.LinearLayout
-import android.widget.ScrollView
 import android.widget.TextView
-import androidx.wear.tiles.TileService
-import com.google.android.gms.wearable.DataClient
-import com.google.android.gms.wearable.Wearable
-import java.util.concurrent.Executors
+import androidx.wear.input.RemoteInputIntentHelper
+import java.time.LocalDate
+import java.util.UUID
 
-class TasksActivity : Activity() {
-    private val worker = Executors.newSingleThreadExecutor()
-    private lateinit var list: LinearLayout
-    private val data by lazy { Wearable.getDataClient(this) }
-    private val changed = DataClient.OnDataChangedListener { refresh() }
-    /** Until then the tapped box stays checked, and a double tap can't hit the row that moves up. */
-    private var holdUntil = 0L
+/** All tasks. A tap on the circle is done, on the title opens the task, and a
+ * swipe to the left puts it off. Above them the + for a new one. */
+class TasksActivity : Screen() {
+    private var shown: Snapshot? = null
+
+    /** From the + of the tile: ask once there is a list to add to. */
+    private var ask = false
+
+    /** New tasks that could not be saved: the words are only here. */
+    private val unsaved = mutableListOf<Tap>()
+
+    /** A swipe or removal that can still be undone. Only here: nothing is saved yet. */
+    private var postponed: Tap? = null
+    private val savePostponed = Runnable { flush() }
 
     override fun onCreate(state: Bundle?) {
         super.onCreate(state)
-        list = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            gravity = Gravity.CENTER_HORIZONTAL
-            val pad = (resources.displayMetrics.widthPixels * .08f).toInt()
-            setPadding(pad, pad + dp(3), pad, pad + dp(16))
-        }
-        setContentView(ScrollView(this).apply {
-            setBackgroundColor(Color.BLACK)
-            addView(list)
-        })
+        ask = state == null && intent.getBooleanExtra(ADD, false)
     }
 
-    override fun onResume() {
-        super.onResume()
-        data.addListener(changed)
-        refresh()
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        ask = intent.getBooleanExtra(ADD, false)
     }
 
     override fun onPause() {
-        data.removeListener(changed)
+        flush()
         super.onPause()
     }
 
-    override fun onDestroy() {
-        worker.shutdownNow()
-        super.onDestroy()
+    /** The swipe or removal was already felt. */
+    public override fun saved(tap: Tap) {
+        unsaved.removeAll { it.key == tap.key }
+        if (tap.action == Change.DONE || tap.action == Change.ADD) super.saved(tap)
     }
 
-    /** Shows the list, after checking off the row with this [key], if any. */
-    private fun refresh(key: String? = null) = worker.execute {
-        val result = runCatching {
-            if (key == null) TaskStore.load(this) else TaskStore.check(this, key)
-        }
-        // A check that was not saved is still open.
-        val shown = result.recoverCatching { TaskStore.load(this) }.getOrNull()
-        runOnUiThread {
-            if (shown?.checked == true) {
-                list.performHapticFeedback(HapticFeedbackConstants.CONFIRM)
-                TileService.getUpdater(applicationContext).requestUpdate(TaskTile::class.java)
-            }
-            list.postDelayed({
-                if (!isDestroyed) showTasks(shown, result.isFailure)
-            }, (holdUntil - SystemClock.uptimeMillis()).coerceAtLeast(0))
-        }
+    public override fun notSaved(tap: Tap) {
+        if (tap.action == Change.ADD && unsaved.none { it.key == tap.key }) unsaved.add(tap)
     }
 
-    internal fun showTasks(
-        snapshot: Snapshot?,
-        failed: Boolean = false,
-        onCheck: (String) -> Unit = { refresh(it) }
-    ) {
+    override fun show(snapshot: Snapshot?, failed: Boolean) {
+        shown = snapshot
         // Rebuilt before the next layout, so the scroll position stays.
-        list.removeAllViews()
-        if (failed) label(getString(R.string.failed))
+        column.removeAllViews()
         if (snapshot == null) {
-            if (!failed) label(getString(R.string.connect, getString(R.string.phone_app_name)))
-            return
+            noTasks(failed)
+            return unsaved.forEach { column.addView(unsavedRow(it), rowParams()) }
         }
-        label(getString(R.string.open, snapshot.count))
+        if (failed) label(getString(R.string.failed))
+        header(getString(R.string.open, snapshot.count))
+        column.addView(addRow(), rowParams())
+        unsaved.forEach { column.addView(unsavedRow(it), rowParams()) }
+        // Next to the +, so that what was just said is in sight.
+        for (new in snapshot.added) {
+            val tap = postponed?.takeIf { it.key == new.id }
+            column.addView(if (tap == null) waitingRow(new) else undoRow(tap), rowParams())
+        }
         if (snapshot.pending > 0) {
             label(resources.getQuantityString(R.plurals.pending, snapshot.pending, snapshot.pending), 12f, 0)
         }
         if (snapshot.count == 0) label(getString(R.string.done))
-        for (item in snapshot.items) taskRow(item) { onCheck(item.key(snapshot.owner)) }
+        for (item in snapshot.items) {
+            val key = item.key(snapshot.owner)
+            val tap = postponed?.takeIf { it.key == key }
+            column.addView(if (tap == null) taskRow(item, key) else undoRow(tap), rowParams())
+        }
+        if (ask) {
+            ask = false
+            speak()
+        }
     }
 
-    private fun taskRow(item: Item, onCheck: () -> Unit) {
-        val title = item.title.ifBlank { getString(R.string.noTitle) }
+    private fun addRow() = LinearLayout(this).apply {
+        addView(Button(context).apply {
+            text = getString(R.string.plus, getString(R.string.add))
+            contentDescription = getString(R.string.add)
+            isAllCaps = false
+            setTextColor(Look.main)
+            textSize = Look.TITLE_SP
+            setPadding(0, 0, 0, 0)
+            background = surface()
+            stateListAnimator = null
+            setOnClickListener { speak() }
+        }, LinearLayout.LayoutParams(0, dp(48), 1f).apply { marginEnd = dp(5) })
+        addView(ImageButton(context).apply {
+            setImageResource(R.drawable.keyboard)
+            contentDescription = getString(R.string.type)
+            background = surface()
+            setOnClickListener { type() }
+        }, dp(48), dp(48))
+    }
+
+    /** The system listens, so this app needs no microphone permission. */
+    private fun speak() {
+        val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH)
+            .putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+            .putExtra(RecognizerIntent.EXTRA_PROMPT, getString(R.string.add))
+        // Not every watch has a recognizer, or lets another app open it.
+        if (!opened(intent, SPOKEN)) type()
+    }
+
+    /** The system's own screen for text, with whatever keyboard the watch has. */
+    private fun type() {
+        val input = RemoteInput.Builder(TEXT).setLabel(getString(R.string.add)).build()
+        val intent = RemoteInputIntentHelper.createActionRemoteInputIntent()
+        RemoteInputIntentHelper.putRemoteInputsExtra(intent, listOf(input))
+        if (!opened(intent, TYPED)) show(shown, failed = true)
+    }
+
+    private fun opened(intent: Intent, request: Int) =
+        runCatching { startActivityForResult(intent, request) }.isSuccess
+
+    @Deprecated("The replacement is in androidx.activity, which this app does not use")
+    override fun onActivityResult(request: Int, result: Int, data: Intent?) {
+        super.onActivityResult(request, result, data)
+        // The recognizer failed, such as without a network.
+        if (request == SPOKEN && result != RESULT_OK && result != RESULT_CANCELED) return type()
+        if (result != RESULT_OK || data == null) return
+        val text = if (request == SPOKEN) data.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS)?.firstOrNull()
+            else RemoteInput.getResultsFromIntent(data)?.getCharSequence(TEXT)
+        if (!text.isNullOrBlank()) send(Tap(UUID.randomUUID().toString(), Change.ADD, text = text.toString()))
+    }
+
+    /** It has no address yet, so it can only be taken back. */
+    private fun waitingRow(new: Added): View = plainRow(new.text, getString(R.string.waiting)).apply {
+        addView(ImageButton(context).apply {
+            setImageResource(R.drawable.remove)
+            contentDescription = getString(R.string.remove, new.text)
+            background = null
+            setOnClickListener { hold(Tap(new.id, Change.REMOVE)) }
+        }, dp(48), dp(48))
+    }
+
+    private fun unsavedRow(tap: Tap): View = plainRow(tap.text, getString(R.string.notSaved)).apply {
+        setOnClickListener {
+            isEnabled = false
+            send(tap)
+        }
+    }
+
+    private fun plainRow(title: String, caption: String) = LinearLayout(this).apply {
+        gravity = Gravity.CENTER_VERTICAL
+        background = surface()
+        addView(TextView(context).apply {
+            text = captioned(title, caption)
+            setTextColor(Look.title)
+            textSize = Look.TITLE_SP
+            minimumHeight = dp(48)
+            gravity = Gravity.START or Gravity.CENTER_VERTICAL
+            setPaddingRelative(dp(14), dp(6), 0, dp(6))
+        }, LinearLayout.LayoutParams(0, -2, 1f))
+    }
+
+    /** The same as above the tasks in the tile. */
+    private fun header(count: String) {
+        val mark = getDrawable(R.drawable.place_mark)!!
+        val size = dp(Look.MARK_DP.toInt())
+        mark.setBounds(0, 0, size, size)
+        column.addView(TextView(this).apply {
+            text = count
+            setTextColor(Look.title)
+            textSize = Look.COUNT_SP
+            gravity = Gravity.CENTER_VERTICAL
+            setCompoundDrawablesRelative(mark, null, null, null)
+            compoundDrawablePadding = dp(Look.MARK_GAP_DP.toInt())
+        }, LinearLayout.LayoutParams(-2, dp(48)))
+    }
+
+    private fun taskRow(item: Item, key: String): View {
+        val title = item.name()
         val details = item.details(this)
+        val choices = item.choices(this)
         val row = LinearLayout(this).apply {
             gravity = Gravity.CENTER_VERTICAL
             background = surface()
@@ -117,42 +210,118 @@ class TasksActivity : Activity() {
             background = null
             setOnClickListener {
                 if (!isEnabled) return@setOnClickListener
+                // Shows the check, and a double tap can't hit the row that moves up.
                 holdUntil = SystemClock.uptimeMillis() + 420
-                list.touchables.forEach { it.isEnabled = false }
-                onCheck()
+                column.touchables.forEach { it.isEnabled = false }
+                send(Tap(key))
             }
         }
         row.addView(check, dp(48), dp(48))
         row.addView(TextView(this).apply {
-            importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
-            text = if (details.isBlank()) title else SpannableString("$title\n$details").apply {
-                setSpan(RelativeSizeSpan(Look.CAPTION_SP / Look.TITLE_SP), title.length + 1, length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
-                setSpan(ForegroundColorSpan(Look.caption), title.length + 1, length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
-            }
+            text = captioned(title, details)
             setTextColor(Look.title)
             textSize = Look.TITLE_SP
-            gravity = Gravity.START
+            gravity = Gravity.START or Gravity.CENTER_VERTICAL
             setPaddingRelative(0, dp(6), dp(10), dp(6))
+            minimumHeight = dp(48)
+            setOnClickListener {
+                startActivity(Intent(this@TasksActivity, TaskActivity::class.java)
+                    .putExtra(TaskActivity.ID, item.id))
+            }
+            accessibilityDelegate = actions(choices) { hold(it.tap(key)) }
         }, LinearLayout.LayoutParams(0, -2, 1f))
-        list.addView(row, rowParams())
-    }
-
-    private fun dp(value: Int) = (value * resources.displayMetrics.density).toInt()
-
-    private fun surface() = GradientDrawable().apply {
-        cornerRadius = Look.CORNER_DP * resources.displayMetrics.density
-        setColor(Look.surface)
-    }
-
-    private fun rowParams() = LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(5) }
-
-    private fun label(value: String, size: Float = 15f, side: Int = 18) {
-        list.addView(TextView(this).apply {
-            text = value
-            setTextColor(Look.title)
-            textSize = size
+        val swipe = choices.firstOrNull() ?: return row
+        val behind = TextView(this).apply {
+            text = captioned(swipe.label, swipe.date?.let { shortDate(this@TasksActivity, it) }.orEmpty(), Color.BLACK)
+            importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+            setTextColor(Color.BLACK)
+            textSize = Look.CAPTION_SP
             gravity = Gravity.CENTER
-            setPadding(dp(side), dp(6), dp(side), dp(6))
-        })
+            background = surface(Look.main)
+        }
+        return SwipeRow(this, row, behind,
+            onHold = { holdUntil = SystemClock.uptimeMillis() + it }) { hold(swipe.tap(key)) }
+    }
+
+    /** What the swipe does, for who can't swipe. */
+    private fun actions(choices: List<Choice>, onChoose: (Choice) -> Unit) = object : View.AccessibilityDelegate() {
+        val ids = listOf(R.id.postpone, R.id.postpone_longer)
+
+        override fun onInitializeAccessibilityNodeInfo(host: View, info: AccessibilityNodeInfo) {
+            super.onInitializeAccessibilityNodeInfo(host, info)
+            info.className = Button::class.java.name
+            ids.zip(choices) { id, choice -> info.addAction(AccessibilityAction(id, choice.label)) }
+        }
+
+        override fun performAccessibilityAction(host: View, action: Int, args: Bundle?): Boolean {
+            val choice = choices.getOrNull(ids.indexOf(action))
+                ?: return super.performAccessibilityAction(host, action, args)
+            onChoose(choice)
+            return true
+        }
+    }
+
+    private fun undoRow(tap: Tap): View {
+        val result = when (tap.action) {
+            Change.SKIP -> getString(R.string.skipped)
+            Change.REMOVE -> getString(R.string.removed)
+            // The date stays on one line.
+            else -> getString(R.string.movedTo, shortDate(this, LocalDate.parse(tap.date)).replace(' ', '\u00a0'))
+        }
+        val row = LinearLayout(this).apply {
+            gravity = Gravity.CENTER_VERTICAL
+            background = surface()
+        }
+        row.addView(TextView(this).apply {
+            text = result
+            setTextColor(Look.title)
+            textSize = Look.CAPTION_SP
+            setPaddingRelative(dp(14), 0, 0, 0)
+        }, LinearLayout.LayoutParams(0, -2, 1f))
+        val undo = TextView(this).apply {
+            text = getString(R.string.undo)
+            contentDescription = "$result, $text"
+            setTextColor(Look.main)
+            textSize = Look.TITLE_SP
+            gravity = Gravity.CENTER
+            setPaddingRelative(dp(8), 0, dp(14), 0)
+            setOnClickListener {
+                if (postponed !== tap) return@setOnClickListener
+                main.removeCallbacks(savePostponed)
+                postponed = null
+                show(shown)
+            }
+        }
+        row.addView(undo, -2, dp(48))
+        // A screen reader was on the row that this replaces.
+        main.post { undo.performAccessibilityAction(AccessibilityNodeInfo.ACTION_ACCESSIBILITY_FOCUS, null) }
+        return row
+    }
+
+    private fun hold(tap: Tap) {
+        flush()
+        postponed = tap
+        column.performHapticFeedback(HapticFeedbackConstants.CONFIRM)
+        show(shown)
+        val time = getSystemService(AccessibilityManager::class.java)
+            .getRecommendedTimeoutMillis(UNDO_MS, AccessibilityManager.FLAG_CONTENT_CONTROLS)
+        main.postDelayed(savePostponed, time.toLong())
+    }
+
+    /** Saves it: the time to undo it is over, or the person leaves. */
+    private fun flush() {
+        main.removeCallbacks(savePostponed)
+        val tap = postponed ?: return
+        postponed = null
+        send(tap)
+    }
+
+    companion object {
+        /** The extra that opens the input at once. */
+        const val ADD = "add"
+        private const val UNDO_MS = 4000
+        private const val TEXT = "text"
+        internal const val SPOKEN = 1
+        internal const val TYPED = 2
     }
 }

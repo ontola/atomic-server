@@ -57,7 +57,7 @@ function fixture() {
   } as unknown as Store;
   const context = {
     table,
-    tableClass: { subject: rowClass, title: 'Row' },
+    tableClass: { subject: rowClass, title: 'Row', get: () => undefined },
     collection: {
       getAllMembers: async () => [
         mine.subject,

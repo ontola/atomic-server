@@ -382,6 +382,11 @@ const Icon = styled(FaPencil)`
   ${Title}:hover & {
     opacity: 1;
   }
+
+  /* Never shown on a touch screen, so it takes no room from the text there. */
+  @media (hover: none) {
+    display: none;
+  }
 `;
 
 /** Keeps the emoji next to the input while the title is being edited. */

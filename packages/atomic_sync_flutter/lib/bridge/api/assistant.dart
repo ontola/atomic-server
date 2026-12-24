@@ -6,7 +6,7 @@
 import '../frb_generated.dart';
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 
-// These functions are ignored because they are not marked as `pub`: `activity_entry`, `conversations_in_json_ad`, `follow_conversations_in_background`, `follow_conversations`, `json`, `local_clock`, `msg`, `store`
+// These functions are ignored because they are not marked as `pub`: `activity_entry`, `conversations_in_json_ad`, `follow_conversations_in_background`, `follow_conversations`, `json`, `local_clock`, `msg`, `rows_json`, `store`
 
 /// [`AtomicStore::resource_icons`] on the default store.
 Future<String> resourceIcons({required List<String> subjects}) =>
@@ -47,6 +47,42 @@ Future<bool> checkOffTask(
         required PlatformInt64 at}) =>
     RustLib.instance.api
         .crateApiAssistantCheckOffTask(subject: subject, id: id, at: at);
+
+/// [`AtomicStore::add_task`] on the default store.
+Future<bool> addTask(
+        {required String text,
+        required String id,
+        required PlatformInt64 at}) =>
+    RustLib.instance.api.crateApiAssistantAddTask(text: text, id: id, at: at);
+
+/// [`AtomicStore::refine_task`] on the default store.
+Future<bool> refineTask(
+        {required String text,
+        required String id,
+        required String title,
+        required String due,
+        required String repeat}) =>
+    RustLib.instance.api.crateApiAssistantRefineTask(
+        text: text, id: id, title: title, due: due, repeat: repeat);
+
+/// [`AtomicStore::skip_task`] on the default store.
+Future<bool> skipTask(
+        {required String subject,
+        required String id,
+        required PlatformInt64 at}) =>
+    RustLib.instance.api
+        .crateApiAssistantSkipTask(subject: subject, id: id, at: at);
+
+/// [`AtomicStore::undo_skip_task`] on the default store.
+Future<bool> undoSkipTask({required String subject, required String id}) =>
+    RustLib.instance.api
+        .crateApiAssistantUndoSkipTask(subject: subject, id: id);
+
+/// [`AtomicStore::snooze_task`] on the default store.
+Future<bool> snoozeTask(
+        {required String subject, required String from, required String to}) =>
+    RustLib.instance.api
+        .crateApiAssistantSnoozeTask(subject: subject, from: from, to: to);
 
 /// [`AtomicStore::task_timer`] on the default store.
 Future<String> taskTimer() => RustLib.instance.api.crateApiAssistantTaskTimer();
@@ -184,6 +220,18 @@ Future<String> sendChatRoomMessage(
         {required String subject, required String text, String? replyTo}) =>
     RustLib.instance.api.crateApiAssistantSendChatRoomMessage(
         subject: subject, text: text, replyTo: replyTo);
+
+/// [`AtomicStore::list_blocked_people`] on the default store.
+Future<String> listBlockedPeople() =>
+    RustLib.instance.api.crateApiAssistantListBlockedPeople();
+
+/// [`AtomicStore::block_person`] on the default store.
+Future<void> blockPerson({required String agent}) =>
+    RustLib.instance.api.crateApiAssistantBlockPerson(agent: agent);
+
+/// [`AtomicStore::unblock_person`] on the default store.
+Future<void> unblockPerson({required String agent}) =>
+    RustLib.instance.api.crateApiAssistantUnblockPerson(agent: agent);
 
 /// [`AtomicStore::search`] on the default store.
 Future<String> search(

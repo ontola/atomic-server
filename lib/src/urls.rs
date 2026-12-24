@@ -132,6 +132,9 @@ pub const CONVERSATION_KEYS: &str = "https://atomicdata.dev/properties/conversat
 pub const SEALED: &str = "https://atomicdata.dev/properties/sealed";
 /// On a private drive: the Conversations its owner is in.
 pub const CONVERSATIONS: &str = "https://atomicdata.dev/properties/conversations";
+/// On a private drive: who its owner has blocked, each item sealed for the
+/// owner alone. See `host::blocked`.
+pub const BLOCKED_AGENTS: &str = "https://atomicdata.dev/properties/blockedAgents";
 pub const AVAILABLE_DOMAINS: &str = "https://atomicdata.dev/properties/availableDomains";
 /// Identifies a version in a resource's Loro history. See [crate::history].
 pub const VERSION_ID: &str = "https://atomicdata.dev/properties/versionId";
@@ -387,3 +390,5 @@ pub const TASK_COMPLETED_AT: &str = "https://atomicdata.dev/task/v1/completed-at
 pub const TASK_REPEAT: &str = "https://atomicdata.dev/task/v1/repeat";
 /// Who checked in or skipped a period of a repeating task.
 pub const ROUTINE_LOG: &str = "https://atomicdata.dev/task/v1/routine-log";
+/// Who is assigned to a task once they accept their emailed invitation.
+pub const TASK_INVITED: &str = "https://atomicdata.dev/task/v1/invited";

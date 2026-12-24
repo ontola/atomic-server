@@ -117,6 +117,7 @@ msgstr "Agents IA"
 #: ../data-browser/src/components/Assign/AssignDialogHost.tsx
 #: ../data-browser/src/components/Cloud/DriveAddress.tsx
 #: ../data-browser/src/components/ConnectAppForm.tsx
+#: ../data-browser/src/components/CreateKeyDialog.tsx
 #: ../data-browser/src/components/HostUI/hostUIDialogs.tsx
 #: ../data-browser/src/components/MoveResourceDialog.tsx
 #: ../data-browser/src/components/MyTasks/RoutineCheckIns.tsx
@@ -176,6 +177,7 @@ msgstr "Nom de l'agent"
 #: ../data-browser/src/chunks/AI/MCPConfigTab.tsx
 #: ../data-browser/src/chunks/AI/SkillsConfigTab.tsx
 #: ../data-browser/src/chunks/FormBuilder/PageSettingsPanel.tsx
+#: ../data-browser/src/components/CreateKeyDialog.tsx
 #: ../data-browser/src/components/forms/NewForm/CustomCreateActions/CustomForms/NewDashboardDialog.tsx
 #: ../data-browser/src/components/forms/NewForm/CustomCreateActions/CustomForms/NewTableDialog.tsx
 #: ../table-page/src/TablePage/DerivedColumnDialog.tsx
@@ -291,6 +293,8 @@ msgid "Choose a default model"
 msgstr "Choisir un modèle par défaut"
 
 #: ../data-browser/src/chunks/AI/AISetupPanel.tsx
+#: ../data-browser/src/components/Assign/AssignDialogHost.tsx
+#: ../data-browser/src/components/Assign/InviteByEmail.tsx
 #: ../data-browser/src/views/getting-started/AccountSignInPanel.tsx
 msgid "Back"
 msgstr "Retour"
@@ -624,6 +628,7 @@ msgid "Thinking"
 msgstr "Réflexion"
 
 #: ../data-browser/src/chunks/AI/ModelSelect/OllamaModelSelector.tsx
+#: ../data-browser/src/components/Assign/AssigneePicker.tsx
 #: ../data-browser/src/components/MyTasks/TaskWork.tsx
 #: ../data-browser/src/routes/DataRoute.tsx
 #: ../data-browser/src/views/File/FilePreview.tsx
@@ -683,6 +688,8 @@ msgid "Ontologies"
 msgstr "Ontologies"
 
 #: ../data-browser/src/chunks/AppPage/AppFrame.tsx
+#: ../data-browser/src/routes/NewResource/creationCatalog.ts
+#: ../data-browser/src/routes/NewResource/creationCatalog.ts
 msgid "App"
 msgstr "Application"
 
@@ -2013,7 +2020,7 @@ msgstr "Nouveau lecteur"
 msgid "New Article"
 msgstr "Nouvel article"
 
-#: src/components/Tag/Tag.tsx
+#: src/components/Tag/TagEditorPopover.tsx
 msgid "<0/> Delete"
 msgstr "<0/> Supprimer"
 
@@ -3894,6 +3901,7 @@ msgstr "Ouvrir l’espace de travail"
 
 #: ../data-browser/src/chunks/AI/ReportAIChatDialog.tsx
 #: ../data-browser/src/chunks/PluginRuns/RunPluginDialog.tsx
+#: ../data-browser/src/components/CreateKeyDialog.tsx
 #: ../data-browser/src/components/SideBar/FeedbackButton.tsx
 #: ../data-browser/src/components/Vault/VaultStorage.tsx
 #: ../data-browser/src/components/WindowControls.tsx
@@ -4979,6 +4987,7 @@ msgid "A button on every row: \"Watered\", \"Mark done\", \"+1\"."
 msgstr "Un bouton sur chaque ligne : « Arrosé », « Marquer comme terminé », « +1 »."
 
 #: ../data-browser/src/components/forms/NewForm/CustomCreateActions/CustomForms/NewTableDialog.tsx
+#: ../data-browser/src/routes/NewResource/NewRoute.tsx
 msgid "Creating table…"
 msgstr "Création de la table…"
 
@@ -5063,6 +5072,7 @@ msgstr "Décrivez l’action du bouton"
 msgid "That table has no row class yet"
 msgstr "Cette table n’a pas encore de classe de ligne"
 
+#: ../data-browser/src/routes/NewResource/creationCatalog.ts
 #: ../data-browser/src/routes/NewResource/creationCatalog.ts
 #: ../table-page/src/TablePage/useTableView.ts
 msgid "Dashboard"
@@ -5646,6 +5656,7 @@ msgstr "État du cloud inconnu"
 msgid "Checking cloud…"
 msgstr "Vérification du cloud…"
 
+#: ../data-browser/src/components/CreateKeyDialog.tsx
 #: ../data-browser/src/views/DriveUnavailable.tsx
 msgid "Server"
 msgstr "Serveur"
@@ -5773,6 +5784,7 @@ msgstr "Nouvelle instance"
 
 #: ../data-browser/src/chunks/AI/AIChatMessageParts/MessageToolPart.tsx
 #: ../data-browser/src/chunks/AI/AIChatMessageParts/MessageToolPart.tsx
+#: ../data-browser/src/components/CreateKeyDialog.tsx
 #: ../data-browser/src/components/forms/NewForm/CustomCreateActions/CustomForms/CreateResourceDialog.tsx
 msgid "Creating"
 msgstr "Création de"
@@ -6075,10 +6087,6 @@ msgstr "Saisissez votre code de récupération pour déverrouiller votre sauvega
 #: ../data-browser/src/components/Settings/SyncSettings.tsx
 msgid "Checking local copy…"
 msgstr "Vérification de la copie locale…"
-
-#: ../data-browser/src/components/forms/NewForm/CustomCreateActions/CustomForms/NewTableDialog.tsx
-msgid "Change template"
-msgstr "Changer de modèle"
 
 #: ../data-browser/src/routes/NewResource/NewRoute.tsx
 msgid "In"
@@ -7157,6 +7165,7 @@ msgstr "{0} places d’éditeur disponibles sur {1} dans ce lecteur."
 msgid "Editor seat availability for this drive is unavailable."
 msgstr "La disponibilité des places d’éditeur pour ce lecteur est inconnue."
 
+#: ../data-browser/src/components/Assign/InviteByEmail.tsx
 #: ../data-browser/src/components/Share/ShareDialog.tsx
 msgid "Preparing invite…"
 msgstr "Préparation de l’invitation…"
@@ -7480,6 +7489,7 @@ msgid "Published releases. Open one to review what it can do before installing i
 msgstr "Versions publiées. Ouvrez-en une pour examiner ses possibilités avant de l’installer dans ce lecteur, ou créez un brouillon pour adapter son code."
 
 #: ../data-browser/src/routes/IntegrationStore.tsx
+#: ../data-browser/src/views/PeerInvitePage.tsx
 msgid "Opening…"
 msgstr "Ouverture…"
 
@@ -7853,6 +7863,8 @@ msgid "<0/> Copy link"
 msgstr "<0/> Copier le lien"
 
 #: ../data-browser/src/chunks/FormBuilder/ConditionsEditor.tsx
+#: ../data-browser/src/components/Assign/InviteByEmail.tsx
+#: ../data-browser/src/components/CreateKeyDialog.tsx
 #: ../data-browser/src/components/LauncherResourcePreview.tsx
 #: ../data-browser/src/components/MyTasks/TaskBar.tsx
 #: ../data-browser/src/components/MyTasks/TaskFields.tsx
@@ -8002,21 +8014,6 @@ msgstr "Afficher les noms des microphones…"
 msgid "There is nothing to restore for {0} yet. Create your account to accept the invitation."
 msgstr "Il n’y a encore rien à restaurer pour {0}. Créez votre compte pour accepter l’invitation."
 
-#. 0: lowerRowName
-#: ../table-page/src/TablePage/Kanban/KanbanColumn.tsx
-msgid "Stop starting new {0}s here"
-msgstr "Ne plus démarrer les nouveaux éléments {0} ici"
-
-#. 0: lowerRowName
-#: ../table-page/src/TablePage/Kanban/KanbanColumn.tsx
-msgid "Start new {0}s here"
-msgstr "Démarrer les nouveaux éléments {0} ici"
-
-#. 0: lowerRowName
-#: ../table-page/src/TablePage/Kanban/KanbanColumn.tsx
-msgid "New {0}s start here"
-msgstr "Les nouveaux éléments {0} commencent ici"
-
 #: ../data-browser/src/components/AI/MicrophoneSelect.tsx
 msgid "Saved microphone"
 msgstr "Microphone enregistré"
@@ -8083,7 +8080,9 @@ msgstr "de {0}"
 msgid "Share {0}"
 msgstr "Partager {0}"
 
+#. 0: email
 #. 0: emails[0]
+#: ../data-browser/src/components/Assign/InviteByEmail.tsx
 #: ../data-browser/src/components/Share/ShareDialog.tsx
 msgid "Invite sent to {0}"
 msgstr "Invitation envoyée à {0}"
@@ -8125,6 +8124,7 @@ msgid "Role for people who join with the link"
 msgstr "Rôle des personnes qui rejoignent via le lien"
 
 #: ../data-browser/src/chunks/FormBuilder/FormAccessSection.tsx
+#: ../data-browser/src/components/Assign/InviteByEmail.tsx
 #: ../data-browser/src/components/Share/ShareDialog.tsx
 #: ../data-browser/src/components/Share/ShareDialog.tsx
 msgid "Copy invite link"
@@ -8153,6 +8153,7 @@ msgid "{0} more through {1} <0/>"
 msgstr "{0} de plus via {1} <0/>"
 
 #: ../data-browser/src/components/Share/PeopleWithAccess.tsx
+#: ../data-browser/src/views/ChatRoom/ChatRoomView.tsx
 msgid "Show"
 msgstr "Afficher"
 
@@ -9196,7 +9197,7 @@ msgstr "Créer le formulaire"
 msgid "Forms"
 msgstr "Formulaires"
 
-#: src/components/Tag/Tag.tsx
+#: src/components/Tag/TagEditorPopover.tsx
 msgid "Tag name"
 msgstr "Nom de l’étiquette"
 
@@ -11148,18 +11149,10 @@ msgstr "Ne peut pas être inférieur au minimum de la colonne de la table ({0}).
 msgid "Invite people and manage who has access."
 msgstr "Inviter des personnes et gérer les accès."
 
-#: ../data-browser/src/components/ConnectedAppsCard.tsx
-msgid "No apps yet. An AI assistant connected through the Atomic MCP server shows up here."
-msgstr "Aucune application pour le moment. Un assistant IA connecté via le serveur MCP Atomic apparaît ici."
-
-#. 0: subject.slice(-8)
-#: ../data-browser/src/components/ConnectedAppsCard.tsx
+#. 0: agent.slice(-8)
+#: ../data-browser/src/helpers/connectedApps.ts
 msgid "App {0}"
 msgstr "Application {0}"
-
-#: ../data-browser/src/components/ConnectedAppsCard.tsx
-msgid "No access left"
-msgstr "Aucun accès restant"
 
 #: ../data-browser/src/components/ConnectedAppsCard.tsx
 msgid "Revoking"
@@ -11299,10 +11292,12 @@ msgid "Sign in first, then open this link again."
 msgstr "Connectez-vous d’abord, puis ouvrez ce lien à nouveau."
 
 #: ../data-browser/src/components/ConnectAppForm.tsx
+#: ../data-browser/src/components/CreateKeyDialog.tsx
 msgid "Read only"
 msgstr "Lecture seule"
 
 #: ../data-browser/src/components/ConnectAppForm.tsx
+#: ../data-browser/src/components/CreateKeyDialog.tsx
 msgid "Read and edit"
 msgstr "Lecture et modification"
 
@@ -11344,10 +11339,6 @@ msgstr "Paramètres du compte"
 #: ../data-browser/src/routes/ConnectAgentRoute.tsx
 msgid "<0/> asks to use your Atomic data. It has its own key, so your secret stays with you, and you can revoke it at any time."
 msgstr "<0/> demande à utiliser vos données Atomic. Elle a sa propre clé, votre secret reste donc avec vous, et vous pouvez révoquer son accès à tout moment."
-
-#: ../data-browser/src/components/Settings/AccountSettings.tsx
-msgid "Connected apps"
-msgstr "Applications connectées"
 
 #: ../data-browser/src/components/Settings/SyncSettings.tsx
 msgid "Cloud Server setup: no portal configured"
@@ -11789,6 +11780,7 @@ msgstr "Serveur par lequel les membres se retrouvent pour la synchronisation gra
 msgid "Browser sync server"
 msgstr "Serveur de synchronisation entre navigateurs"
 
+#: ../data-browser/src/components/MyTasks/MyTasksList.tsx
 #: ../data-browser/src/components/SideBar/DriveSwitcher.tsx
 msgid "View all drives"
 msgstr "Voir tous les lecteurs"
@@ -12261,7 +12253,9 @@ msgstr "Impossible de donner à {0} accès à {1} : {2}"
 msgid "A drive"
 msgstr "Un lecteur"
 
+#: ../data-browser/src/components/Assign/InvitedPeople.tsx
 #: ../data-browser/src/components/Share/PeopleWithAccess.tsx
+#: src/components/InviteLabel.tsx
 msgid "Invited"
 msgstr "Invité"
 
@@ -12485,16 +12479,6 @@ msgid_plural "# custom headers"
 msgstr[0] "# en-tête personnalisé"
 msgstr[1] "# en-têtes personnalisés"
 
-#. 0: reasons
-#: ../data-browser/src/components/ConnectedAppsCard.tsx
-msgid "Still has access to 1 resource: {0}"
-msgstr "A encore accès à 1 ressource : {0}"
-
-#. 0: report.failed.length; 1: reasons
-#: ../data-browser/src/components/ConnectedAppsCard.tsx
-msgid "Still has access to {0} resources: {1}"
-msgstr "A encore accès à {0} ressources : {1}"
-
 #. 0: propertyNames
 #: ../data-browser/src/components/ForkBar.tsx
 msgid "One property also changed on the original since this fork was made ({0}). Merging will overwrite it with this fork's version. Continue?"
@@ -12519,10 +12503,6 @@ msgstr "Ajouter un champ"
 #: ../data-browser/src/chunks/FormBuilder/FormAccessSection.tsx
 msgid "Export invite links"
 msgstr "Exporter les liens d’invitation"
-
-#: ../table-page/src/TablePage/Kanban/KanbanColumn.tsx
-msgid "Lane options"
-msgstr "Options de la colonne"
 
 #: ../table-page/src/TablePage/TableFilterBar.tsx
 msgid "Add filter"
@@ -12577,6 +12557,7 @@ msgstr "Vous êtes connecté, mais l'enregistrement de votre travail dans votre 
 msgid "Register with email"
 msgstr "S'inscrire avec un e-mail"
 
+#: ../data-browser/src/components/Assign/InviteByEmail.tsx
 #: ../data-browser/src/components/Share/PeopleWithAccess.tsx
 #: ../data-browser/src/components/Share/ShareDialog.tsx
 msgid "Invite link"
@@ -13758,11 +13739,6 @@ msgstr "Copier le lien vers cette ressource."
 msgid "Open Atomic"
 msgstr "Ouvrir Atomic"
 
-#. 0: name; 1: write ? 'read and edit' \\: 'read'
-#: ../data-browser/src/routes/ConnectAgentRoute.tsx
-msgid "{0} can now {1} what you shared. To stop it, revoke it under Connected apps in your account settings."
-msgstr "{0} peut maintenant {1} ce que vous avez partagé. Pour l’arrêter, révoquez son accès dans Applications connectées dans les paramètres de votre compte."
-
 #. 0: ' '
 #: ../table-page/src/TablePage/DerivedColumnDialog.tsx
 msgid "Read a column through a link with a dot, like{0} <0/>, or use another computed column by its name. <1>How formulas work</1>"
@@ -13932,10 +13908,6 @@ msgstr "Votre nom, avatar, connexion et déconnexion."
 #: ../data-browser/src/actions/appActions.ts
 msgid "Security settings"
 msgstr "Paramètres de sécurité"
-
-#: ../data-browser/src/actions/appActions.ts
-msgid "Recovery, connected apps and this device."
-msgstr "Récupération, applications connectées et cet appareil."
 
 #: ../data-browser/src/actions/appActions.ts
 msgid "All your drives, and removing them."
@@ -14482,10 +14454,6 @@ msgid "Assign someone"
 msgstr "Attribuer à quelqu’un"
 
 #: ../data-browser/src/components/AI/AISettings.tsx
-msgid "Let Claude, ChatGPT, Claude Code, Codex and other agents read and edit your drives. You approve each one and can revoke it under Connected apps."
-msgstr "Laissez Claude, ChatGPT, Claude Code, Codex et d'autres agents lire et modifier vos drives. Vous approuvez chacun et pouvez le révoquer sous Applications connectées."
-
-#: ../data-browser/src/components/AI/AISettings.tsx
 msgid "Connect other agents"
 msgstr "Connecter d'autres agents"
 
@@ -14514,11 +14482,6 @@ msgstr "{0} se connecte depuis internet et ne peut donc pas atteindre{1} <0/>. C
 #: ../data-browser/src/components/ConnectAgents/ConnectAgentsDialog.tsx
 msgid "Add Atomic to {0}"
 msgstr "Ajouter Atomic à {0}"
-
-#. 0: client.name
-#: ../data-browser/src/components/ConnectAgents/ConnectAgentsDialog.tsx
-msgid "{0} opens Atomic in your browser. Choose the drives it may use and whether it may edit them. You can revoke it at any time under Connected apps."
-msgstr "{0} ouvre Atomic dans votre navigateur. Choisissez les drives qu'il peut utiliser et s'il peut les modifier. Vous pouvez le révoquer à tout moment sous Applications connectées."
 
 #: ../data-browser/src/components/ConnectAgents/ConnectAgentsDialog.tsx
 msgid "Sign in and approve"
@@ -17891,22 +17854,14 @@ msgstr "<0/> Utiliser un type de ligne existant"
 msgid "Could not prepare your personal drive."
 msgstr "Impossible de préparer votre lecteur personnel."
 
-#. 0: done; 1: total
-#. 0: done; 1: total
-#: ../data-browser/src/components/MyTasks/Subtasks.tsx
-#: src/components/SubtaskCount.tsx
-msgid "{0} of {1} subtasks done"
-msgstr "{0} sous-tâches terminées sur {1}"
+#: ../data-browser/src/chunks/AppPage/OpenAppGate.tsx
+msgid "Open app"
+msgstr "Ouvrir l’application"
 
-#: ../data-browser/src/components/MyTasks/Subtasks.tsx
-#: ../data-browser/src/components/MyTasks/Subtasks.tsx
-msgid "Subtasks"
-msgstr "Sous-tâches"
-
-#: ../data-browser/src/components/MyTasks/Subtasks.tsx
-#: ../data-browser/src/components/MyTasks/Subtasks.tsx
-msgid "Add subtask"
-msgstr "Ajouter une sous-tâche"
+#. 0: title
+#: ../data-browser/src/chunks/AppPage/OpenAppGate.tsx
+msgid "Open “{0}”?"
+msgstr "Ouvrir « {0} » ?"
 
 #: ../data-browser/src/components/HostingHint.tsx
 msgid "People you invite can open this drive only while one of your devices has Atomic open."
@@ -17920,10 +17875,6 @@ msgstr "Gardez-le en ligne avec un Cloud Server"
 msgid "Could not load encrypted recovery backup."
 msgstr "Impossible de charger la sauvegarde de récupération chiffrée."
 
-#: ../data-browser/src/components/MyTasks/TaskFields.tsx
-msgid "Part of"
-msgstr "Fait partie de"
-
 #: ../data-browser/src/routes/Search/SearchRoute.tsx
 msgid "Some matches may be missing, because many items contain these words. Add a word to narrow it down."
 msgstr "Certains résultats peuvent manquer, car beaucoup d’éléments contiennent ces mots. Ajoutez un mot pour affiner la recherche."
@@ -17934,7 +17885,9 @@ msgid "Again on {0}"
 msgstr "À nouveau le {0}"
 
 #. 0: date
+#. 0: formatDueDate(due)
 #: ../data-browser/src/components/DueDateChip.tsx
+#: src/hooks/useTaskDetails.ts
 msgid "Due {0}"
 msgstr "Échéance {0}"
 
@@ -17962,3 +17915,570 @@ msgstr "Trois mois après la dernière fois"
 #: ../data-browser/src/helpers/tasks/routines.ts
 msgid "A year after the last time"
 msgstr "Un an après la dernière fois"
+
+#. 0: driveName
+#: ../data-browser/src/chunks/AppPage/OpenAppGate.tsx
+msgid "From the drive “{0}”"
+msgstr "Du lecteur « {0} »"
+
+#: ../data-browser/src/chunks/AppPage/OpenAppGate.tsx
+msgid "Someone else may have made this app. Once open, it can read everything you can read, also in your other drives. Only open it if you trust who made it."
+msgstr "Cette application a peut-être été créée par quelqu’un d’autre. Une fois ouverte, elle peut lire tout ce que vous pouvez lire, y compris dans vos autres lecteurs. Ne l’ouvrez que si vous faites confiance à la personne qui l’a créée."
+
+#: ../data-browser/src/routes/NewResource/creationCatalog.ts
+msgid "Organize data in rows, boards and other views."
+msgstr "Organisez vos données en lignes, tableaux et autres vues."
+
+#: ../data-browser/src/routes/NewResource/creationCatalog.ts
+msgid "Write notes, plans or something worth sharing."
+msgstr "Écrivez des notes, des plans ou quelque chose à partager."
+
+#: ../data-browser/src/routes/NewResource/creationCatalog.ts
+msgid "Keep related work together."
+msgstr "Gardez ensemble ce qui va ensemble."
+
+#: ../data-browser/src/routes/NewResource/creationCatalog.ts
+msgid "Bring tables, charts and resources together."
+msgstr "Réunissez tableaux, graphiques et autres contenus."
+
+#: ../data-browser/src/routes/NewResource/creationCatalog.ts
+msgid "Capture a conversation and its notes."
+msgstr "Gardez une trace d’une conversation et de ses notes."
+
+#: ../data-browser/src/routes/NewResource/creationCatalog.ts
+msgid "Start a conversation with your team."
+msgstr "Lancez une conversation avec votre équipe."
+
+#: ../data-browser/src/routes/NewResource/creationCatalog.ts
+msgid "Arrange ideas on a shared canvas."
+msgstr "Disposez vos idées sur un canevas partagé."
+
+#: ../data-browser/src/routes/NewResource/creationCatalog.ts
+msgid "Define reusable resource types and properties."
+msgstr "Définissez des types de données et des propriétés réutilisables."
+
+#: ../data-browser/src/routes/NewResource/creationCatalog.ts
+msgid "Collect answers from anyone with a link, into a table."
+msgstr "Recueillez dans un tableau les réponses de toute personne ayant le lien."
+
+#: ../data-browser/src/routes/NewResource/creationCatalog.ts
+msgid "Start a dedicated conversation with an assistant."
+msgstr "Lancez une conversation à part avec un assistant."
+
+#: ../data-browser/src/routes/NewResource/creationCatalog.ts
+msgid "Plugin"
+msgstr "Plugin"
+
+#: ../data-browser/src/routes/NewResource/creationCatalog.ts
+msgid "Create a script or automation and review its proposed changes."
+msgstr "Créez un script ou une automatisation et vérifiez les modifications proposées."
+
+#: ../data-browser/src/routes/NewResource/creationCatalog.ts
+#: ../data-browser/src/routes/NewResource/creationCatalog.ts
+msgid "Website"
+msgstr "Site web"
+
+#: ../data-browser/src/routes/NewResource/creationCatalog.ts
+msgid "Build a website from your documents and tables."
+msgstr "Créez un site web à partir de vos documents et tableaux."
+
+#: ../data-browser/src/routes/NewResource/creationCatalog.ts
+msgid "Create an interactive app backed by its own data."
+msgstr "Créez une application interactive avec ses propres données."
+
+#: ../data-browser/src/routes/NewResource/creationCatalog.ts
+msgid "Build an app that "
+msgstr "Crée une application qui "
+
+#: ../data-browser/src/routes/NewResource/creationCatalog.ts
+msgid "Build a website for "
+msgstr "Crée un site web pour "
+
+#: ../data-browser/src/routes/NewResource/creationCatalog.ts
+msgid "Build a dashboard showing "
+msgstr "Crée un tableau de bord qui affiche "
+
+#: ../data-browser/src/routes/NewResource/creationCatalog.ts
+msgid "Custom table"
+msgstr "Tableau sur mesure"
+
+#: ../data-browser/src/routes/NewResource/creationCatalog.ts
+msgid "Build a table for tracking "
+msgstr "Crée un tableau pour suivre "
+
+#: ../table-page/src/TablePage/DeleteOptionDialog.tsx
+msgid "It has # card. That card is kept and moves to “No status”."
+msgid_plural "It has # cards. They are kept and move to “No status”."
+msgstr[0] "Elle contient # carte. Celle-ci est conservée et passe dans « Aucun statut »."
+msgstr[1] "Elle contient # cartes. Celles-ci sont conservées et passent dans « Aucun statut »."
+
+#: ../table-page/src/TablePage/DeleteOptionDialog.tsx
+msgid "# row has it. That row is kept, without this option."
+msgid_plural "# rows have it. They are kept, without this option."
+msgstr[0] "# ligne l'a. Elle est conservée, sans cette option."
+msgstr[1] "# lignes l'ont. Elles sont conservées, sans cette option."
+
+#: ../table-page/src/TablePage/DeleteOptionDialog.tsx
+msgid "It has no cards."
+msgstr "Elle ne contient aucune carte."
+
+#: ../table-page/src/TablePage/DeleteOptionDialog.tsx
+msgid "Are you sure you want to delete <0/>?"
+msgstr "Voulez-vous vraiment supprimer <0/> ?"
+
+#: ../table-page/src/TablePage/DeleteOptionDialog.tsx
+#: ../table-page/src/TablePage/Kanban/KanbanColumn.tsx
+msgid "Delete column"
+msgstr "Supprimer la colonne"
+
+#: ../table-page/src/TablePage/DeleteOptionDialog.tsx
+msgid "Delete option"
+msgstr "Supprimer l'option"
+
+#: src/components/Tag/TagEditorPopover.tsx
+msgid "Edit label"
+msgstr "Modifier l'étiquette"
+
+#: src/components/Tag/TagEditorPopover.tsx
+msgid "Changes show everywhere this label is used."
+msgstr "Les modifications apparaissent partout où cette étiquette est utilisée."
+
+#: src/components/Tag/TagEditorPopover.tsx
+msgid "Changes show in this table only."
+msgstr "Les modifications apparaissent uniquement dans ce tableau."
+
+#: src/components/Tag/tagColours.ts
+msgid "Blue"
+msgstr "Bleu"
+
+#: src/components/Tag/tagColours.ts
+msgid "Green"
+msgstr "Vert"
+
+#: src/components/Tag/tagColours.ts
+msgid "Orange"
+msgstr "Orange"
+
+#: src/components/Tag/tagColours.ts
+msgid "Pink"
+msgstr "Rose"
+
+#: src/components/Tag/tagColours.ts
+msgid "Yellow"
+msgstr "Jaune"
+
+#: src/components/Tag/tagColours.ts
+msgid "Purple"
+msgstr "Violet"
+
+#: src/components/Tag/tagColours.ts
+msgid "Teal"
+msgstr "Bleu-vert"
+
+#: src/components/Tag/tagColours.ts
+msgid "Brown"
+msgstr "Marron"
+
+#: ../table-page/src/TablePage/Kanban/KanbanColumn.tsx
+msgid "Rename or change color"
+msgstr "Modifier le nom ou la couleur"
+
+#: ../table-page/src/TablePage/Kanban/KanbanColumn.tsx
+msgid "Move left"
+msgstr "Déplacer vers la gauche"
+
+#: ../table-page/src/TablePage/Kanban/KanbanColumn.tsx
+msgid "Move right"
+msgstr "Déplacer vers la droite"
+
+#: ../table-page/src/TablePage/Kanban/KanbanColumn.tsx
+msgid "Add column to the right"
+msgstr "Ajouter une colonne à droite"
+
+#: ../table-page/src/TablePage/Kanban/KanbanColumn.tsx
+msgid "Column options"
+msgstr "Options de la colonne"
+
+#: ../table-page/src/TablePage/Kanban/KanbanView.tsx
+msgid "New column"
+msgstr "Nouvelle colonne"
+
+#. 0: lowerRowName
+#: ../table-page/src/TablePage/Kanban/KanbanColumn.tsx
+msgid "New {0}s start here by default"
+msgstr "Les nouveaux éléments {0} commencent ici par défaut"
+
+#: ../data-browser/src/components/ConnectedAppsCard.tsx
+msgid "No apps or keys yet. An AI assistant connected through the Atomic MCP server, or a key you make for a script, shows up here."
+msgstr "Aucune application ni clé pour le moment. Un assistant IA connecté via le serveur MCP Atomic, ou une clé que vous créez pour un script, apparaît ici."
+
+#: ../data-browser/src/components/ConnectedAppsCard.tsx
+msgid "Some access may be left: there was more than one search could show. Revoke again to continue."
+msgstr "Il reste peut-être des accès : il y en avait plus qu'une recherche ne peut en afficher. Révoquez à nouveau pour continuer."
+
+#: ../data-browser/src/components/CreateKeyDialog.tsx
+msgid "You have not copied the key yet, and it cannot be shown again. If you close now, revoke it and make a new one."
+msgstr "Vous n'avez pas encore copié la clé, et elle ne pourra plus être affichée. Si vous fermez maintenant, révoquez-la et créez-en une autre."
+
+#: ../data-browser/src/components/CreateKeyDialog.tsx
+msgid "Close without copying?"
+msgstr "Fermer sans copier ?"
+
+#: ../data-browser/src/components/CreateKeyDialog.tsx
+msgid "<0/> Create key"
+msgstr "<0/> Créer une clé"
+
+#: ../data-browser/src/components/CreateKeyDialog.tsx
+#: ../data-browser/src/components/CreateKeyDialog.tsx
+msgid "Create key"
+msgstr "Créer une clé"
+
+#: ../data-browser/src/components/CreateKeyDialog.tsx
+msgid "For example: GitHub Action"
+msgstr "Par exemple : GitHub Action"
+
+#: ../data-browser/src/components/CreateKeyDialog.tsx
+msgid "Where"
+msgstr "Où"
+
+#: ../data-browser/src/components/CreateKeyDialog.tsx
+msgid "No server hosts this drive, so a script cannot reach it. A key only works in a drive that a server hosts."
+msgstr "Aucun serveur n'héberge ce drive, un script ne peut donc pas y accéder. Une clé ne fonctionne que dans un drive hébergé par un serveur."
+
+#: ../data-browser/src/components/CreateKeyDialog.tsx
+msgid "You can only make a key for a place you can edit."
+msgstr "Vous ne pouvez créer une clé que pour un emplacement que vous pouvez modifier."
+
+#: ../data-browser/src/components/CreateKeyDialog.tsx
+msgid "The key works here and in everything below it."
+msgstr "La clé fonctionne ici et dans tout ce qui se trouve en dessous."
+
+#: ../data-browser/src/components/CreateKeyDialog.tsx
+msgid "Read and add"
+msgstr "Lecture et ajout"
+
+#: ../data-browser/src/components/CreateKeyDialog.tsx
+msgid "Can also change and delete everything there, and change who has access."
+msgstr "Peut aussi tout y modifier et supprimer, et changer qui y a accès."
+
+#: ../data-browser/src/components/CreateKeyDialog.tsx
+msgid "What can the key do?"
+msgstr "Que peut faire la clé ?"
+
+#: ../data-browser/src/components/CreateKeyDialog.tsx
+msgid "For a script or service that works in one place. This makes a new key, separate from your own account."
+msgstr "Pour un script ou un service qui travaille à un seul endroit. Cela crée une nouvelle clé, distincte de votre propre compte."
+
+#: ../data-browser/src/components/CreateKeyDialog.tsx
+msgid "Copy your key"
+msgstr "Copiez votre clé"
+
+#: ../data-browser/src/components/CreateKeyDialog.tsx
+msgid "Key"
+msgstr "Clé"
+
+#. 0: title
+#: ../data-browser/src/components/CreateKeyDialog.tsx
+msgid "Address of {0}"
+msgstr "Adresse de {0}"
+
+#: ../data-browser/src/components/CreateKeyDialog.tsx
+msgid "This server runs on this computer, so only scripts on this computer can reach it."
+msgstr "Ce serveur fonctionne sur cet ordinateur, seuls les scripts de cet ordinateur peuvent donc y accéder."
+
+#: ../data-browser/src/components/CreateKeyDialog.tsx
+msgid "<0>You will see this key only once.</0> It is not the key of your own account."
+msgstr "<0>Vous ne verrez cette clé qu'une seule fois.</0> Ce n'est pas la clé de votre propre compte."
+
+#: ../data-browser/src/components/CreateKeyDialog.tsx
+msgid "Lost or leaked? Revoke it under Apps and keys in your account settings and make a new one."
+msgstr "Perdue ou divulguée ? Révoquez-la sous Applications et clés dans les paramètres de votre compte et créez-en une autre."
+
+#: ../data-browser/src/actions/appActions.ts
+msgid "Recovery, apps and keys, and this device."
+msgstr "Récupération, applications et clés, et cet appareil."
+
+#. 0: name; 1: write ? 'read and edit' \\: 'read'
+#: ../data-browser/src/routes/ConnectAgentRoute.tsx
+msgid "{0} can now {1} what you shared. To stop it, revoke it under Apps and keys in your account settings."
+msgstr "{0} peut maintenant {1} ce que vous avez partagé. Pour l’arrêter, révoquez son accès dans Applications et clés dans les paramètres de votre compte."
+
+#: ../data-browser/src/components/AI/AISettings.tsx
+msgid "Let Claude, ChatGPT, Claude Code, Codex and other agents read and edit your drives. You approve each one and can revoke it under Apps and keys."
+msgstr "Laissez Claude, ChatGPT, Claude Code, Codex et d'autres agents lire et modifier vos drives. Vous approuvez chacun et pouvez le révoquer sous Applications et clés."
+
+#. 0: client.name
+#: ../data-browser/src/components/ConnectAgents/ConnectAgentsDialog.tsx
+msgid "{0} opens Atomic in your browser. Choose the drives it may use and whether it may edit them. You can revoke it at any time under Apps and keys."
+msgstr "{0} ouvre Atomic dans votre navigateur. Choisissez les drives qu'il peut utiliser et s'il peut les modifier. Vous pouvez le révoquer à tout moment sous Applications et clés."
+
+#: ../data-browser/src/components/Settings/AccountSettings.tsx
+msgid "Apps and keys"
+msgstr "Applications et clés"
+
+#: ../data-browser/src/components/Share/RoleSelect.tsx
+#: ../data-browser/src/components/Share/RoleSelect.tsx
+msgid "Can add"
+msgstr "Peut ajouter"
+
+#. 0: ' '
+#: ../data-browser/src/components/CreateKeyDialog.tsx
+msgid "The name could not be saved. Your list calls this key{0} <0/>."
+msgstr "Le nom n'a pas pu être enregistré. Dans votre liste, cette clé s'appelle{0} <0/>."
+
+#: ../data-browser/src/components/ConnectedAppsCard.tsx
+msgid "can edit"
+msgstr "lecture et modification"
+
+#: ../data-browser/src/components/ConnectedAppsCard.tsx
+msgid "can add"
+msgstr "lecture et ajout"
+
+#: ../data-browser/src/components/ConnectedAppsCard.tsx
+msgid "read only"
+msgstr "lecture seule"
+
+#: ../data-browser/src/helpers/createKey.ts
+msgid "No server hosts this place, so a key cannot reach it."
+msgstr "Aucun serveur n'héberge cet emplacement, une clé ne peut donc pas y accéder."
+
+#. 0: reason
+#: ../data-browser/src/helpers/createKey.ts
+msgid "No key was made, because it could not be added to your list of keys: {0}"
+msgstr "Aucune clé n'a été créée, car elle n'a pas pu être ajoutée à votre liste de clés : {0}"
+
+#: ../data-browser/src/helpers/createKey.ts
+msgid "Making a key needs a connection to the server."
+msgstr "Créer une clé nécessite une connexion au serveur."
+
+#: ../data-browser/src/components/ConnectedAppsCard.tsx
+msgid "Your apps and keys could not be loaded."
+msgstr "Vos applications et clés n'ont pas pu être chargées."
+
+#: ../data-browser/src/components/ConnectedAppsCard.tsx
+msgid "Could not check what this has access to"
+msgstr "Impossible de vérifier à quoi ceci a accès"
+
+#: ../data-browser/src/components/ConnectedAppsCard.tsx
+msgid "No access found on this server"
+msgstr "Aucun accès trouvé sur ce serveur"
+
+#. 0: servers
+#: ../data-browser/src/components/ConnectedAppsCard.tsx
+msgid "No answer from {0}, so this may still have access. Check your connection and revoke again."
+msgstr "Pas de réponse de {0} : l'accès existe peut-être encore. Vérifiez votre connexion et révoquez à nouveau."
+
+#: ../data-browser/src/components/ConnectedAppsCard.tsx
+msgid "No access was found on this server. It may still work on another server. If you no longer need it here, you can remove it from this list. That does not take away any access."
+msgstr "Aucun accès n'a été trouvé sur ce serveur. Cela peut encore fonctionner sur un autre serveur. Si vous n'en avez plus besoin ici, vous pouvez le retirer de cette liste. Cela ne retire aucun accès."
+
+#: ../data-browser/src/components/ConnectedAppsCard.tsx
+msgid "Remove from list"
+msgstr "Retirer de la liste"
+
+#: ../data-browser/src/components/ConnectedAppsCard.tsx
+msgid "An item"
+msgstr "Un élément"
+
+#: ../data-browser/src/components/CreateKeyDialog.tsx
+msgid "Cannot change or delete what is already there. It can change and delete what it added itself, and what others later put inside that."
+msgstr "Ne peut ni modifier ni supprimer ce qui s'y trouve déjà. Elle peut modifier et supprimer ce qu'elle a ajouté elle-même, et ce que d'autres y placent ensuite."
+
+#. 0: hostOf(failure.elsewhere)
+#: ../data-browser/src/components/ConnectedAppsCard.tsx
+msgid "this still has access there, on {0}. Open that drive and revoke again."
+msgstr "l'accès y existe encore, sur {0}. Ouvrez ce lecteur et révoquez à nouveau."
+
+#. 0: failure.reason
+#: ../data-browser/src/components/ConnectedAppsCard.tsx
+msgid "this may still have access. {0}"
+msgstr "l'accès existe peut-être encore. {0}"
+
+#: ../data-browser/src/components/ConnectedAppsCard.tsx
+msgid "You can also remove this from the list. That does not take away any access, so it may still work."
+msgstr "Vous pouvez aussi le retirer de la liste. Cela ne retire aucun accès : il peut donc encore fonctionner."
+
+#: ../data-browser/src/components/ConnectedAppsCard.tsx
+msgid "Not found: <0/>"
+msgstr "Introuvable : <0/>"
+
+#: ../data-browser/src/components/ConnectedAppsCard.tsx
+msgid "Access revoked: <0/>"
+msgstr "Accès révoqué : <0/>"
+
+#: ../data-browser/src/components/ConnectedAppsCard.tsx
+msgid "Other servers were not checked, so it may still work there. If you no longer need it here, you can remove it from this list. That does not take away any access."
+msgstr "Les autres serveurs n'ont pas été vérifiés : cela peut donc encore y fonctionner. Si vous n'en avez plus besoin ici, vous pouvez le retirer de cette liste. Cela ne retire aucun accès."
+
+#: ../data-browser/src/components/SideBar/FeedbackButton.tsx
+#: ../data-browser/src/views/ChatRoom/commentPeople.tsx
+msgid "Report comment"
+msgstr "Signaler le commentaire"
+
+#: ../data-browser/src/components/SideBar/FeedbackButton.tsx
+msgid "Tell us what is wrong with this comment. The text below and your optional email go to the Atomic team through Sentry, with technical details about your setup (app version, server address and status)."
+msgstr "Dites-nous ce qui ne va pas dans ce commentaire. Le texte ci-dessous et votre e-mail facultatif sont envoyés à l’équipe Atomic via Sentry, avec des détails techniques sur votre installation (version de l’application, adresse et état du serveur)."
+
+#: ../data-browser/src/views/ChatRoom/ChatRoomView.tsx
+msgid "Comment from a blocked person"
+msgstr "Commentaire d’une personne bloquée"
+
+#: ../data-browser/src/views/ChatRoom/ChatRoomView.tsx
+msgid "to a comment from a blocked person"
+msgstr "à un commentaire d’une personne bloquée"
+
+#. 0: name
+#: ../data-browser/src/views/ChatRoom/commentPeople.tsx
+msgid "Unblock {0}"
+msgstr "Débloquer {0}"
+
+#. 0: name
+#: ../data-browser/src/views/ChatRoom/commentPeople.tsx
+msgid "Block {0}"
+msgstr "Bloquer {0}"
+
+#: src/components/InviteLabel.tsx
+msgid "Invite expired"
+msgstr "Invitation expirée"
+
+#: src/components/InviteLabel.tsx
+msgid "· invite expired"
+msgstr "· invitation expirée"
+
+#: src/components/InviteLabel.tsx
+msgid "· invited"
+msgstr "· invité"
+
+#. 0: email
+#: ../data-browser/src/components/Assign/AssigneePicker.tsx
+msgid "Invite {0}"
+msgstr "Inviter {0}"
+
+#: ../data-browser/src/components/Assign/InviteElsewhere.tsx
+msgid "You cannot invite someone by email to one comment or checklist item. Share the page with them first, then assign it to them here."
+msgstr "Vous ne pouvez pas inviter quelqu’un par e-mail pour un seul commentaire ou élément de liste. Partagez d’abord la page avec cette personne, puis attribuez-le-lui ici."
+
+#: ../data-browser/src/components/Assign/InviteElsewhere.tsx
+msgid "You cannot invite someone here, because you may not edit this. Ask someone who can to share the page with them first, then assign it."
+msgstr "Vous ne pouvez inviter personne ici, car vous n’avez pas le droit de modifier ceci. Demandez à quelqu’un qui l’a de partager d’abord la page avec cette personne, puis attribuez-le."
+
+#: ../data-browser/src/components/Assign/InviteElsewhere.tsx
+msgid "You cannot invite someone to your personal drive. It would share your AI chats, notifications and favourites too. Move this to another drive first, then assign it."
+msgstr "Vous ne pouvez inviter personne dans votre espace personnel. Cela partagerait aussi vos chats IA, notifications et favoris. Déplacez d’abord ceci ailleurs, puis attribuez-le."
+
+#: ../data-browser/src/components/Assign/InvitedPeople.tsx
+msgid "If you cancel, accepting no longer assigns this. The link itself keeps giving access until it expires."
+msgstr "Si vous annulez, accepter n’attribuera plus ceci. Le lien lui-même donne accès jusqu’à son expiration."
+
+#. 0: address
+#: ../data-browser/src/components/Assign/InvitedPeople.tsx
+msgid "Cancel the invite of {0}"
+msgstr "Annuler l’invitation de {0}"
+
+#: ../data-browser/src/components/Assign/InvitedPeople.tsx
+msgid "Cancel invite"
+msgstr "Annuler l’invitation"
+
+#: ../data-browser/src/components/Assign/InviteByEmail.tsx
+msgid "Send the link"
+msgstr "Envoyez le lien"
+
+#: ../data-browser/src/components/Assign/InviteByEmail.tsx
+msgid "Send this link to <0/> yourself. They are assigned once they open it and accept."
+msgstr "Envoyez vous-même ce lien à <0/>. L’attribution se fait dès que la personne l’ouvre et accepte."
+
+#: ../data-browser/src/components/Assign/InviteByEmail.tsx
+msgid "Invite by email"
+msgstr "Inviter par e-mail"
+
+#: ../data-browser/src/components/Assign/InviteByEmail.tsx
+msgid "Not only this task. This drive lives only on the devices of its members, so it can only be shared as a whole."
+msgstr "Pas seulement cette tâche. Cet espace se trouve uniquement sur les appareils de ses membres et ne peut donc être partagé qu’en entier."
+
+#: ../data-browser/src/components/Assign/InviteByEmail.tsx
+msgid "Anyone with the link can join until it expires after 30 days."
+msgstr "Toute personne disposant du lien peut rejoindre l’espace jusqu’à l’expiration du lien, après 30 jours."
+
+#: ../data-browser/src/components/Assign/InviteByEmail.tsx
+msgid "The invitation works for one person and expires after 30 days."
+msgstr "L’invitation est valable pour une personne et expire après 30 jours."
+
+#: ../data-browser/src/components/Assign/InviteByEmail.tsx
+msgid "They are assigned once they accept."
+msgstr "La tâche est attribuée dès que la personne accepte."
+
+#: ../data-browser/src/components/Assign/InviteByEmail.tsx
+msgid "This app cannot send mail here, so you send them the link yourself."
+msgstr "L’application ne peut pas envoyer d’e-mail ici, vous envoyez donc le lien vous-même."
+
+#: ../data-browser/src/components/Assign/InviteByEmail.tsx
+msgid "Share the drive and send invite"
+msgstr "Partager l’espace et envoyer l’invitation"
+
+#: ../data-browser/src/components/Assign/InviteByEmail.tsx
+msgid "Send invite"
+msgstr "Envoyer l’invitation"
+
+#: ../data-browser/src/components/Assign/InviteByEmail.tsx
+msgid "Share the drive and copy link"
+msgstr "Partager l’espace et copier le lien"
+
+#: ../data-browser/src/components/Assign/InviteByEmail.tsx
+msgid "This device is offline. Try again when it is connected."
+msgstr "Cet appareil est hors ligne. Réessayez une fois connecté."
+
+#: ../data-browser/src/components/Assign/AssigneePicker.tsx
+msgid "Invite someone else"
+msgstr "Inviter quelqu’un d’autre"
+
+#. 0: title
+#: ../data-browser/src/components/Assign/InviteByEmail.tsx
+msgid "<0/> can open and edit “{0}” and what is inside it. They get no access to the rest of the drive."
+msgstr "<0/> pourra ouvrir et modifier « {0} » et ce qu’il contient. Cette personne n’aura pas accès au reste de l’espace."
+
+#: ../data-browser/src/components/Assign/InviteByEmail.tsx
+msgid "You stay assigned until they accept."
+msgstr "La tâche vous reste attribuée jusqu’à l’acceptation."
+
+#: ../data-browser/src/components/Assign/InviteElsewhere.tsx
+msgid "Next"
+msgstr "Suivant"
+
+#: ../data-browser/src/components/Assign/InviteElsewhere.tsx
+msgid "This person is already assigned."
+msgstr "Cette personne est déjà assignée."
+
+#: ../data-browser/src/components/Assign/InviteElsewhere.tsx
+msgid "Email address or Atomic ID"
+msgstr "Adresse e-mail ou Atomic ID"
+
+#. 0: targetTitle
+#: ../data-browser/src/components/Assign/InviteByEmail.tsx
+msgid "<0/> gets to edit the whole drive “{0}”"
+msgstr "<0/> pourra modifier tout l’espace « {0} »"
+
+#. 0: targetTitle
+#: ../data-browser/src/components/Assign/InviteByEmail.tsx
+msgid "<0/> can open and edit the whole drive “{0}”, with everything in it."
+msgstr "<0/> pourra ouvrir et modifier tout l’espace « {0} », avec tout son contenu."
+
+#. 0: done; 1: total
+#. 0: done; 1: total
+#: ../data-browser/src/components/MyTasks/Subtasks.tsx
+#: src/components/SubtaskCount.tsx
+msgid "{0} of {1} subtasks done"
+msgstr "{0} sous-tâches terminées sur {1}"
+
+#: ../data-browser/src/components/MyTasks/Subtasks.tsx
+#: ../data-browser/src/components/MyTasks/Subtasks.tsx
+msgid "Subtasks"
+msgstr "Sous-tâches"
+
+#: ../data-browser/src/components/MyTasks/Subtasks.tsx
+#: ../data-browser/src/components/MyTasks/Subtasks.tsx
+msgid "Add subtask"
+msgstr "Ajouter une sous-tâche"
+
+#: ../data-browser/src/components/MyTasks/TaskFields.tsx
+msgid "Part of"
+msgstr "Fait partie de"

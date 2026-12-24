@@ -17,6 +17,32 @@ offers the last successful pick once. `doc-assign.spec.ts` and
 `table-row-comments.spec.ts` check initial focus. `my-tasks.spec.ts`
 checks keyboard selection in the task's drive and notification delivery.
 
+Tasks in search. `lib/src/host/tasks.rs` covers the state and details of a
+task in a host row (also a routine and a class that is not on the device), the
+bridge's `assistant/tests.rs` that recents and hits carry them,
+`search_task_rows_test.dart` the Flutter rows, no identifiers and reading a
+stale state again. `useTaskDetails.test.tsx` covers the web line and
+`search.spec.ts` the search page and Cmd+K.
+
+The Assign window. `AssigneePicker.test.tsx` covers the plain list up to six
+people, the search field from seven, the field for someone else, nobody to
+choose from, waiting for profiles, initial focus and arrow keys. No end-to-end
+test has more than six people in a drive.
+
+Assigning by email address. `AssigneePicker.test.tsx` covers a typed address,
+people listed first, Enter and the reasons it is not offered.
+`useInviteTarget.test.tsx` covers what gets shared per kind of drive, and that
+the task of a comment or checklist item is not.
+`InviteByEmail.test.tsx` covers the wording, that nothing happens before the
+button, a failed mail or save, and that neither the address nor the token is on
+the task. `inviteTask.test.ts` covers the stored entry and claiming it.
+`done.test.ts` covers completing a task whose table you may not read.
+`assign-by-email.spec.ts` covers the whole flow without an account: an invited
+person who can read only the task, a used-up link, someone who was already a
+member, Reassign, a cancelled invite, and joining a drive no server hosts over
+WebRTC. The mail is tested in atomic-saas. Not covered: a real mail end to end,
+and two people claiming one invite while apart.
+
 Incomplete searches (more documents than one query checks for words in a row).
 `lib/src/search/tests.rs` covers when it is reported, `server/src/tests.rs` to
 whom, `store-search-server.test.ts` and `client-db.native.test.ts` the local
@@ -109,6 +135,26 @@ Full-page sidebar panels. `sidebar-shortcuts.spec.ts`, `ai-chat-discovery.spec.t
 `sidebar-shortcuts.spec.ts` checks full-page navigation and independent carets at 200px, keyboard access, multiple panels and completing an assignment in a single line without dates. It checks the full list after a reload. `sidebar-section-resize.spec.ts` covers dragging the panel header, saved heights and tapping a checkbox on mobile. Flutter tests in `my_tasks_section_test.dart` and `drive_home_test.dart` cover compact rows, completion, failed saves, icons and resizing.
 
 `initClientDb.handoff.test.ts` checks same-account worker handoff during reload. `useMyTasks.test.ts` verifies simultaneous panels only query once per drive and agent spelling.
+
+Access keys. `agent-grants.test.ts` checks the three levels, that `append` is
+reported and revoked, that revoking goes past one page of search results, and
+that it stops when a resource fails or the index lags. It also checks that only
+a server's own answer counts as revoked: with a place on another server, no
+connection, a failed search next to a local hit, a place that is refused, and a
+recorded place that its server does not have, with the server that holds it now
+confirming or not. `connectedApps.test.ts` covers where an app was given access, and rows
+from before that was kept. `ConnectedAppsCard.test.tsx` checks when a row goes,
+and what it says when it stays. `createKey.test.ts`
+checks the order (grant, list, then name), that a failed grant or list entry
+leaves no key, and that a failed name keeps it. `CreateKeyDialog.test.tsx`
+checks that a failure shows no secret, the copy failure, a drive without a
+server, and that the secret reaches no storage, URL, console or toast.
+`useShareRights.test.ts` covers `append` when a role changes or is removed.
+`access-keys.spec.ts` makes a key of each level in the app and proves with
+`@tomic/lib` and the shown secret what the server allows, before and after
+Revoke, and that a key stays listed while the server cannot be reached. Not
+covered: two real servers, more than 500 real resources, and a key that adds
+something while it is being revoked.
 
 Background reads. `browser/lib/src/store.test.ts` holds a shared load open
 through a second reader’s ten-second deadline. It checks subscription cleanup,
@@ -771,6 +817,8 @@ when the pointer retargets without changing viewport coordinates. Actual mouse
 movement switches input mode; the next arrow restores selection, skips disabled
 items and dividers, and Escape closes the menu. These DOM tests synthesize the
 retargeting events; they do not establish which event fired in a past CI trace.
+`columnOptions.test.ts` checks adding, moving and deleting board columns: changes made at once, where a new tag goes, that a shared property or tag is never written, that deleting a column keeps its tag, and that a failure halfway leaves the column in place. `KanbanColumn.test.tsx` checks which items the column menu offers, `optionOverrides.test.ts` how a table's own names and colors for shared options are read and merged. `kanban.spec.ts` renames and recolors a shared status (the tag itself unchanged, also shown in the table view) and adds, moves and deletes a column with a card on a drive without a server. Not covered: two people changing the columns of one board at the same moment (the last one wins).
+
 `KanbanCard.test.tsx` checks empty and multiple assignees, the accessible column label, avatars and separate navigation for profiles and cards.
 
 The Kanban browser test waits for filter focus and distinct non-null selections
@@ -2731,7 +2779,7 @@ Clockify), with 567 client tests, native checks and offline certifications passi
 ### Searchable creation catalog (2026-09-08)
 
 `new-resource-catalog.spec.ts` verifies searchable table and website templates in
-folders, selection passed to table setup, server-confirmed nesting for table and
+folders, a chosen template made at once without a dialog, server-confirmed nesting for table and
 website imports (both parent URL parameters), and the minimal assistant prompt
 on a 390px viewport. It checks that the request remains editable when a model
 needs connecting; it does not send a live model request. The blank-table setup
@@ -3118,6 +3166,12 @@ up in the Dutch catalog instead, builds each starter with that, and fails on a l
 extractor skipped or a word left in English. The other languages are only checked by
 `pnpm check:translations`. Of the starters' apps only Flashcards is opened in a browser
 (`drive-template-onboarding.spec.ts`), in a hosted drive and in one without a server.
+That spec also opens it from a link as a second person who has another drive open and may
+only read: they click once to open it, the cards load and an answer is refused.
+`OpenAppGate.test.tsx` (data-browser) covers when an app starts at once and when it asks,
+`AppPage.test.tsx` how the app's drive is found (parents, stale stamp, unreadable or missing parents,
+a loop) and `TableResource.session.test.tsx` the same for an app tab on a table. Not
+covered: an app whose drive is on another server than the open one.
 `sharedVocabulary.test.ts` checks the limits a template puts on its row class (one
 answer per select, a rating from 1 to 5) and `NewTableDialog.test.tsx` that renaming
 the table keeps the template's row name.
@@ -4203,7 +4257,8 @@ Reassign suggestions. `recentPeople.test.ts` checks the five-person limit,
 per-account and per-drive history, one-to-one conversations, former members,
 aliases and co-assignees. `my-tasks.spec.ts` selects a suggested writer by
 name, checks the notification, switches drives and verifies the suggestion
-follows the task in All drives. It also exercises cancellation and typed search.
+follows the task in All drives. It also exercises
+cancellation, arrow keys and a drive with nobody else in it.
 
 Notification tests in `lib/src/notify/tests.rs` cover direct and inherited grants, changes after queueing, independently shared unread items, and the delivery channels. Mentions (`mention` kind): the same file covers a comment mention reaching the mentioned agent once (an edit without a new mention is quiet, a new one tells only the one it adds), own and muted mentions, a mention of someone who cannot read the thread, an Inbox made in the private drive of someone who had none, a mention right after the drive was shared, and the markup parser. `chatMention.test.ts` covers a re-picked mention storing the last pick, `mentionSearch.test.ts` people ranked before documents, `CommandList.test.tsx` (resource-ui) the highlight staying on its item when later results arrive. Playwright: `mention-notification.spec.ts` (the owner mentions an invited member in a comment; the member gets the server notification and opens the thread from it). Not covered: mentions in documents (no notification is sent for those), push or mail for a mention. Assigned comments (`assigned` kind through a comment's task resource): `notify/tests.rs` covers the notification being about the commented item with the entry as source and the message as body, no second mention when the entry gets its `task` link, and taking a comment yourself being quiet; `commentTask.test.ts` the task resource and entry link, `inbox.test.ts` opening the comments for it; Playwright `comment-assign.spec.ts` (the owner assigns a comment to an invited member, who finds it in My tasks, gets the notification, opens the comment from it and marks it done). Not covered: Assign to me on a comment by a member without write rights (the menu hides it). The native client helper tests cover the exact private push origin, including port matching. Server-side push requests use the filtered DNS resolver and disable redirects and proxies.
 

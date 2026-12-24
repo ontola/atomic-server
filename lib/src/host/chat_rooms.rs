@@ -15,6 +15,7 @@
 //! the text parts of an AI-style entry); an entry without any text is left out.
 
 use super::{
+    blocked::BlockList,
     chats::{
         append_entry, chat_entries, entry_json, read_log_after, read_log_before, LogCursor,
         LogWindow,
@@ -58,7 +59,8 @@ impl ChatRooms {
     }
 
     /// The lines of `chat`, oldest first, as JSON `[{id, author, author_name,
-    /// mine, kind, text, c, reply_to?, about?, about_title?}]`. `kind` is
+    /// mine, kind, text, c, reply_to?, about?, about_title?, blocked?}]`
+    /// (`blocked`: by someone this person blocked, to hide). `kind` is
     /// `text` or `event` (see the module docs), `author_name` the cached name
     /// or "Unknown member", `c` the time in ms. Read from the local store only.
     pub async fn read(&self, store: &Db, chat: &str) -> AtomicResult<Vec<Json>> {
@@ -174,6 +176,7 @@ impl ChatRooms {
             .get_default_agent()
             .map(|a| a.subject.to_string())
             .unwrap_or_default();
+        let blocked = BlockList::read(store).await;
         let mut names: std::collections::HashMap<String, String> = Default::default();
         let mut out = Vec::with_capacity(lines.len());
         for line in lines {
@@ -192,6 +195,9 @@ impl ChatRooms {
             });
             if let Some(reply_to) = &line.reply_to {
                 message["reply_to"] = json!(reply_to);
+            }
+            if blocked.contains(&line.author) {
+                message["blocked"] = json!(true);
             }
             if line.event {
                 if let Some((title, subject)) = parse_trail(&line.text) {

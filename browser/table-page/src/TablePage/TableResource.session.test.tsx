@@ -16,10 +16,12 @@ import {
   StoreContext,
   core,
   dataBrowser,
+  server,
   type DataBrowser,
   type Property,
   type Store,
 } from '@tomic/react';
+import type { ResourceUIHost } from '@tomic/resource-ui/ResourceUIHost';
 import { testStore } from '../../../lib/src/test-store.js';
 import { buildTheme, ThemeProvider } from '../../test/providers.js';
 import { TableResource } from './TableResource.js';
@@ -105,9 +107,13 @@ afterEach(() => {
 async function setup(
   activeView?: string,
   initial: Partial<ReturnType<typeof useTableData>> = {},
+  open?: { drive: string; resources: Resource[] },
+  hostOverrides?: Omit<Partial<ResourceUIHost>, 'settings'>,
 ) {
   const { store, posted } = await testStore({ connect: false });
   stores.push(store);
+  if (open) store.setDrive(open.drive);
+  for (const resource of open?.resources ?? []) store.addResource(resource);
   const tableClass = await store.newResource({
     isA: core.classes.class,
     noParent: true,
@@ -221,15 +227,16 @@ async function setup(
   };
   const ui = () => (
     <StoreContext value={store}>
-      <ThemeProvider theme={buildTheme()}>
+      <ThemeProvider theme={buildTheme()} hostOverrides={hostOverrides}>
         <TableResource resource={table} embedded />
       </ThemeProvider>
     </StoreContext>
   );
   const { rerender } = render(ui());
-  const subject = query.current.schemaLoading
-    ? undefined
-    : (await screen.findByTestId('row-subject-0')).textContent!;
+  const subject =
+    query.current.schemaLoading || query.current.appView
+      ? undefined
+      : (await screen.findByTestId('row-subject-0')).textContent!;
   const row = store.getResourceLoading(subject ?? table.subject);
 
   return {
@@ -382,4 +389,39 @@ it('shows the table anyway when the schema never finishes loading', async () => 
   } finally {
     vi.useRealTimers();
   }
+});
+
+it("runs an app tab in the app's own drive, not in the open one", async () => {
+  const HOME = 'atomic:app-home';
+  const app = 'atomic:tab-app';
+  const drives: string[] = [];
+
+  const hydrated = (subject: string, property: string, value: unknown) => {
+    const made = new Resource(subject);
+    made.applyHydratedValues([[property, value as never]]);
+
+    return made;
+  };
+
+  await setup(
+    'https://example.com/views/app',
+    { appView: app },
+    {
+      drive: 'atomic:open-drive',
+      resources: [
+        hydrated(HOME, core.properties.isA, [server.classes.drive]),
+        hydrated(app, core.properties.parent, HOME),
+      ],
+    },
+    {
+      AppFrame: props => {
+        if ('app' in props) drives.push(props.drive);
+
+        return <p>the app</p>;
+      },
+    },
+  );
+
+  await screen.findByText('the app');
+  expect(new Set(drives)).toEqual(new Set([HOME]));
 });

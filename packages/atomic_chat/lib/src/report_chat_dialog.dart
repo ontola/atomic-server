@@ -1,11 +1,12 @@
+import 'package:atomic_sync_ui/atomic_sync_ui.dart' show tOf;
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart' show Clipboard, ClipboardData;
 
 import 'assistant_api.dart';
 import 'chat_parts.dart';
+import 'send_to_team_dialog.dart';
 
-/// The longest report the dialog sends (the web app's limit).
-const maxAiChatReportLength = 60000;
+/// The longest report the dialog sends.
+const maxAiChatReportLength = maxTeamMessageLength;
 
 String _formatEntry(ChatEntry m, int index) {
   final errors = <String>[];
@@ -96,165 +97,67 @@ class ReportChatDialog extends StatefulWidget {
 class _ReportChatDialogState extends State<ReportChatDialog> {
   final _details = TextEditingController();
   late final _transcript = TextEditingController(text: widget.transcript);
-  final _email = TextEditingController();
-  bool _sending = false;
-  bool _sent = false;
-  bool _failed = false;
-  bool _copied = false;
-  bool _badEmail = false;
 
   @override
   void dispose() {
     _details.dispose();
     _transcript.dispose();
-    _email.dispose();
     super.dispose();
-  }
-
-  bool get _canSend => widget.api.canSendFeedback;
-  bool get _hasText => _transcript.text.trim().isNotEmpty;
-
-  Future<void> _copy() async {
-    await Clipboard.setData(
-        ClipboardData(text: _reportText(_details.text, _transcript.text)));
-    if (mounted) setState(() => _copied = true);
-  }
-
-  Future<void> _send() async {
-    final email = _email.text.trim();
-    if (email.isNotEmpty && !RegExp(r'^\S+@\S+\.\S+$').hasMatch(email)) {
-      setState(() => _badEmail = true);
-      return;
-    }
-    setState(() {
-      _badEmail = false;
-      _sending = true;
-      _failed = false;
-    });
-    try {
-      await widget.api.sendFeedback(
-        message: _reportText(_details.text, _transcript.text),
-        email: email.isEmpty ? null : email,
-        source: 'ai-chat',
-      );
-      if (mounted) setState(() => _sent = true);
-    } catch (_) {
-      if (mounted) setState(() => _failed = true);
-    } finally {
-      if (mounted) setState(() => _sending = false);
-    }
   }
 
   @override
   Widget build(BuildContext context) {
-    final error = Theme.of(context).colorScheme.error;
-    return AlertDialog(
-      title: const Text('Report AI chat'),
-      content: SizedBox(
-        width: 560,
-        child: SingleChildScrollView(
-          child: _sent
-              ? const Text('Thank you. Your AI chat report has been sent.',
-                  key: Key('report-sent'))
-              : Column(
-                  mainAxisSize: MainAxisSize.min,
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    const Text(
-                        'Pressing Send report shares the reviewed chat text, '
-                        'error messages, and your optional description and '
-                        'email with the Atomic team through Sentry. '
-                        'Attachments, tool payloads, and reasoning are '
-                        'excluded. Remove private information before '
-                        'sending.'),
-                    const SizedBox(height: 12),
-                    TextField(
-                      key: const Key('report-details'),
-                      controller: _details,
-                      enabled: !_sending,
-                      minLines: 3,
-                      maxLines: 5,
-                      maxLength: 2000,
-                      decoration: const InputDecoration(
-                          labelText: 'What went wrong?',
-                          border: OutlineInputBorder()),
-                    ),
-                    const SizedBox(height: 12),
-                    TextField(
-                      key: const Key('report-transcript'),
-                      controller: _transcript,
-                      enabled: !_sending,
-                      minLines: 6,
-                      maxLines: 10,
-                      maxLength: maxAiChatReportLength,
-                      onChanged: (_) => setState(() {}),
-                      decoration: const InputDecoration(
-                          labelText: 'Chat transcript (editable)',
-                          border: OutlineInputBorder()),
-                    ),
-                    if (widget.omitted > 0)
-                      Text(
-                          '${widget.omitted} earlier messages were omitted to '
-                          'fit the report. The most recent messages are '
-                          'included.',
-                          key: const Key('report-omitted')),
-                    const SizedBox(height: 12),
-                    TextField(
-                      key: const Key('report-email'),
-                      controller: _email,
-                      enabled: !_sending,
-                      keyboardType: TextInputType.emailAddress,
-                      decoration: InputDecoration(
-                          labelText: 'Email for a reply (optional)',
-                          errorText:
-                              _badEmail ? 'Enter a valid email address' : null,
-                          border: const OutlineInputBorder()),
-                    ),
-                    if (!_canSend)
-                      const Padding(
-                        padding: EdgeInsets.only(top: 8),
-                        child: Text(
-                            'Feedback reporting is unavailable on this '
-                            'installation. You can copy the report instead.',
-                            key: Key('report-unavailable')),
-                      ),
-                    if (_copied)
-                      const Padding(
-                        padding: EdgeInsets.only(top: 8),
-                        child: Text('Report copied to clipboard.',
-                            key: Key('report-copied')),
-                      ),
-                    if (_failed)
-                      Padding(
-                        padding: const EdgeInsets.only(top: 8),
-                        child: Text(
-                            'The report could not be sent. Your text is '
-                            'still here; try again.',
-                            key: const Key('report-failed'),
-                            style: TextStyle(color: error)),
-                      ),
-                  ],
-                ),
-        ),
+    final t = tOf(context);
+    return SendToTeamDialog(
+      api: widget.api,
+      changes: _transcript,
+      message: () => _transcript.text.trim().isEmpty
+          ? ''
+          : _reportText(_details.text, _transcript.text),
+      canCopy: true,
+      form: SendToTeamForm(
+        keyPrefix: 'report',
+        source: 'ai-chat',
+        title: t('Report AI chat'),
+        intro: t(
+            'Pressing Send report shares the reviewed chat text, error messages, and your optional description and email with the Atomic team through Sentry. Attachments, tool payloads, and reasoning are excluded. Remove private information before sending.'),
+        sent: t('Thank you. Your AI chat report has been sent.'),
+        unavailable: t(
+            'Feedback reporting is unavailable on this installation. You can copy the report instead.'),
+        failed: t(
+            'The report could not be sent. Your text is still here; try again.'),
+        send: t('Send report'),
+        sending: t('Sending report'),
       ),
-      actions: [
-        TextButton(
-          key: const Key('report-close'),
-          onPressed: _sending ? null : () => Navigator.pop(context),
-          child: const Text('Close'),
+      fields: (context, enabled) => [
+        TextField(
+          key: const Key('report-details'),
+          controller: _details,
+          enabled: enabled,
+          minLines: 3,
+          maxLines: 5,
+          maxLength: 2000,
+          decoration: InputDecoration(
+              labelText: t('What went wrong?'),
+              border: const OutlineInputBorder()),
         ),
-        if (!_sent) ...[
-          TextButton(
-            key: const Key('report-copy'),
-            onPressed: _sending || !_hasText ? null : _copy,
-            child: const Text('Copy report'),
-          ),
-          FilledButton(
-            key: const Key('report-send'),
-            onPressed: _sending || !_canSend || !_hasText ? null : _send,
-            child: Text(_sending ? 'Sending report' : 'Send report'),
-          ),
-        ],
+        const SizedBox(height: 12),
+        TextField(
+          key: const Key('report-transcript'),
+          controller: _transcript,
+          enabled: enabled,
+          minLines: 6,
+          maxLines: 10,
+          maxLength: maxAiChatReportLength,
+          decoration: InputDecoration(
+              labelText: t('Chat transcript (editable)'),
+              border: const OutlineInputBorder()),
+        ),
+        if (widget.omitted > 0)
+          Text(
+              t('{count} earlier messages were omitted to fit the report. The most recent messages are included.',
+                  {'count': widget.omitted}),
+              key: const Key('report-omitted')),
       ],
     );
   }

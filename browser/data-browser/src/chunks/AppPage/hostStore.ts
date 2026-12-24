@@ -21,6 +21,7 @@ import {
   signRequest,
 } from '@tomic/react';
 import { readSchema, schemaValue } from '@tomic/lib';
+import { findOwningDrive } from '@tomic/resource-ui/helpers/owningDrive';
 
 /**
  * Answers the data requests an app's view makes.
@@ -398,6 +399,9 @@ export async function handleRequest(
       return await runViewQuery(
         store,
         parseViewQuery(request as unknown as Record<string, unknown>),
+        // On a table tab the rows are asked for, and those are in the table's
+        // drive, which need not be the app's.
+        (table && (await findOwningDrive(store, table))) || drive,
       );
 
     case 'search':

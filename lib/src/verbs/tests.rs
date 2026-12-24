@@ -470,7 +470,8 @@ async fn log_lists_every_edit_with_what_it_changed() {
 }
 
 /// The check-ins of a repeating task are kept, in whatever version it is put
-/// back: also in one from before its first check-in.
+/// back: also in one from before its first check-in. So are its open
+/// invitations: an accepted one must not come back.
 #[tokio::test]
 async fn revert_keeps_the_check_ins_of_a_routine() {
     const LOG: &str = urls::ROUTINE_LOG;
@@ -493,7 +494,10 @@ async fn revert_keeps_the_check_ins_of_a_routine() {
         let ::loro::LoroValue::Map(properties) = root["properties"].clone() else {
             panic!()
         };
-        properties[LOG].clone()
+        (
+            properties[LOG].clone(),
+            properties.get(urls::TASK_INVITED).cloned(),
+        )
     };
     for (at, name) in [(1_797_940_800_000_i64, "Wash up"), (1_797_940_900_000, "x")] {
         let mut resource = backend.fetch(&task).await.unwrap();
@@ -509,6 +513,16 @@ async fn revert_keeps_the_check_ins_of_a_routine() {
         resource
             .set_unsafe(urls::NAME.into(), Value::String(name.into()))
             .unwrap();
+        if name == "x" {
+            resource
+                .set_unsafe(
+                    urls::TASK_INVITED.into(),
+                    Value::Json(
+                        serde_json::json!([{"id": "ab", "by": "atomic:agent:jo", "at": at}]),
+                    ),
+                )
+                .unwrap();
+        }
         let commit = resource
             .sign_pending(&w.owner, &w.db)
             .await
@@ -518,7 +532,8 @@ async fn revert_keeps_the_check_ins_of_a_routine() {
     }
 
     let log = stored().await;
-    assert_eq!(log.as_list().unwrap().len(), 2);
+    assert_eq!(log.0.as_list().unwrap().len(), 2);
+    assert!(log.1.is_some());
     let versions = rows(&ok(&w, &w.owner, &format!("log {task}")).await);
     for name in ["Wash up", "Dishes"] {
         let version = versions

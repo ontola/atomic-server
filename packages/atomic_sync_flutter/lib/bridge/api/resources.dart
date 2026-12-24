@@ -85,6 +85,12 @@ abstract class AtomicStore implements RustOpaqueInterface {
   /// its subject. Synced like any other edit.
   Future<String> addSubtask({required String parent, required String title});
 
+  /// Adds a task that was said on a watch at `at` (ms) to the person's own
+  /// drive. `id` names it, so it is added once. False when it was there
+  /// already, an error when it can't be added yet.
+  Future<bool> addTask(
+      {required String text, required String id, required PlatformInt64 at});
+
   /// The subject of the agent that signs, if one is set.
   String? agentSubject();
 
@@ -94,6 +100,10 @@ abstract class AtomicStore implements RustOpaqueInterface {
   /// id (`<page>#<key>`).
   Future<String> appendChatEntry(
       {required String chat, required String role, required String partsJson});
+
+  /// Block `agent`: their DMs, messages and notifications are hidden on every
+  /// device of this person. Nobody else can see it.
+  Future<void> blockPerson({required String agent});
 
   /// Marks a task done for a tap at `at` (ms) on a watch. `id` names the tap,
   /// so it counts once. False when there was nothing to write.
@@ -259,6 +269,10 @@ abstract class AtomicStore implements RustOpaqueInterface {
   /// rows like [`Self::list_favorites`].
   Future<String> listApps({required String drive});
 
+  /// The people this person blocked, newest first, as JSON `[{subject, name,
+  /// blocked_at, picture?}]`. Read from the local store.
+  Future<String> listBlockedPeople();
+
   /// The children of `parent` in the web sidebar's order, as JSON `{total,
   /// children: [{subject, title, class_name, expandable, emoji?, icon_file?,
   /// image_url?}]}`: the first `limit` by `sortOrder` (else creation time),
@@ -287,9 +301,9 @@ abstract class AtomicStore implements RustOpaqueInterface {
   /// My tasks: the open resources whose `task/v1/assignees` name this
   /// device's agent, in every drive on this device, by due date (none last)
   /// then oldest first, as the web app's My tasks lists them. JSON
-  /// `[{subject, title, class_name, class_url, status, due, created_at, open,
-  /// drive, drive_name, parent_name, subtasks, emoji?, icon_file?,
-  /// image_url?}]`, with `subtasks` as `[{subject, title, done}]`.
+  /// `[{subject, title, class_name, class_url, status, due, repeat,
+  /// created_at, open, drive, drive_name, parent_name, subtasks, emoji?,
+  /// icon_file?, image_url?}]`, with `subtasks` as `[{subject, title, done}]`.
   /// Empty without an agent.
   Future<String> listMyTasks();
 
@@ -303,8 +317,10 @@ abstract class AtomicStore implements RustOpaqueInterface {
   Future<String> listOntologies({required String drive});
 
   /// The `limit` resources of `drive` this device opened last, newest first, as
-  /// JSON `[{subject, title, class_name, opened_at}]`. Resources that are gone
-  /// are left out.
+  /// JSON `[{subject, title, class_name, opened_at, task?, parent_name?}]`.
+  /// Resources that are gone are left out. `task` is `{done, due, progress,
+  /// assignees}` for a task, `parent_name` the table or folder of a task, or
+  /// of a row whose class has no name here.
   Future<String> listRecentResources(
       {required String drive, required int limit});
 
@@ -448,8 +464,8 @@ abstract class AtomicStore implements RustOpaqueInterface {
 
   /// The comments about `about` (every comment, when `None`), in `drive` or in
   /// every drive this store holds, oldest first, as JSON `[{id, page, drive,
-  /// about, author, mine, text, c, reply_to?, edited?, mentions}]`. `drive` of
-  /// a comment is the drive its page lives in: who can read it. Read from the
+  /// about, author, mine, text, c, reply_to?, edited?, mentions, blocked?}]`.
+  /// `drive` of a comment is the drive its page lives in: who can read it. Read from the
   /// local store, never waiting on the network.
   Future<String> readComments({String? about, String? drive});
 
@@ -479,6 +495,16 @@ abstract class AtomicStore implements RustOpaqueInterface {
 
   /// Do again what [`AtomicStore::undo`] took back on `subject`.
   Future<bool> redo({required String subject});
+
+  /// Gives the task that `add_task` made of `text` a better `title`, a `due`
+  /// date and a `repeat` interval ("" is none). False and nothing written when
+  /// someone changed the task since.
+  Future<bool> refineTask(
+      {required String text,
+      required String id,
+      required String title,
+      required String due,
+      required String repeat});
 
   /// Forget a paired device.
   void removeKnownPeer({required String nodeId});
@@ -591,6 +617,16 @@ abstract class AtomicStore implements RustOpaqueInterface {
   /// the server session.
   Future<void> signOut();
 
+  /// Leaves out the period of a repeating task that `at` (ms) is in. `id`
+  /// names the tap, so it counts once. False when there was nothing to write.
+  Future<bool> skipTask(
+      {required String subject, required String id, required PlatformInt64 at});
+
+  /// Moves the due date (`YYYY-MM-DD`, "" for none) of an open task. False,
+  /// and nothing written, when it is no longer `from`.
+  Future<bool> snoozeTask(
+      {required String subject, required String from, required String to});
+
   /// Start the Iroh peer (once per process) and return this device's node
   /// id. The peer serves this handle's store when it is the first to start
   /// one; later handles on other stores get an `Other` error. Search for the
@@ -624,10 +660,16 @@ abstract class AtomicStore implements RustOpaqueInterface {
   /// runs), or `null` when no timer was ever started or without an agent.
   Future<String> taskTimer();
 
+  /// Take `agent` off the list again.
+  Future<void> unblockPerson({required String agent});
+
   /// Take back this handle's last [`AtomicStore::edit_list`] on `subject`
   /// (not another device's), as a signed commit like any edit. False when
   /// there is nothing to undo, also after the app restarted.
   Future<bool> undo({required String subject});
+
+  /// Takes back the skip `id`. False when there is none.
+  Future<bool> undoSkipTask({required String subject, required String id});
 
   /// Keep `bytes` as a blob (named by its BLAKE3 hash) and create a `File`
   /// for them under `parent`, as the web app does: the data browser shows

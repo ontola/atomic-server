@@ -12,6 +12,7 @@ const _minute = 60 * 1000;
 ChatRoomMessage _msg(String id, String who, String text, int at,
         {bool mine = false}) =>
     (
+      blocked: false,
       id: id,
       kind: ChatRoomKind.text,
       author: 'did:ad:agent:$who',
@@ -26,6 +27,7 @@ ChatRoomMessage _msg(String id, String who, String text, int at,
 ChatRoomMessage _event(String id, String who, String text, int at,
         {String? about, String title = ''}) =>
     (
+      blocked: false,
       id: id,
       kind: ChatRoomKind.event,
       author: 'did:ad:agent:$who',
@@ -137,10 +139,9 @@ void main() {
     await _open(tester, api);
     expect(
         tester
-            .widget<Text>(
-                find.descendant(
-                    of: find.byType(AppBar),
-                    matching: find.byKey(const Key('chat-header-title'))))
+            .widget<Text>(find.descendant(
+                of: find.byType(AppBar),
+                matching: find.byKey(const Key('chat-header-title'))))
             .data,
         'Standup');
 
@@ -301,6 +302,7 @@ class _NoPage implements EmbedPage {
 
 extension on ChatRoomMessage {
   ChatRoomMessage toNamelessForTest() => (
+        blocked: false,
         id: id,
         kind: kind,
         author: author,
