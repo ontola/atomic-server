@@ -41,9 +41,6 @@ on:
     branches: [develop]
     types: [completed]
 
-# Mancave, for the same reason the pipeline prefers it: three musl targets
-# are built here, and a cold cross-compile of all of them on a hosted runner
-# is hours of work Dagger would otherwise have cached.
 jobs:
   # What to build and whether to. workflow_dispatch inputs are empty on a
   # workflow_run, so the sha and tags are computed once here and every later
@@ -100,8 +97,10 @@ jobs:
     concurrency:
       group: publish-develop-image
       cancel-in-progress: false
-    runs-on: ${{ fromJSON(vars.CI_RUNNER_OVERRIDE || '{"group":"mac-linux","labels":["self-hosted","Linux","X64"]}') }}
-    timeout-minutes: 120
+    # Match release.yml's multi-arch build. Allow for a cold Dagger cache and
+    # leave both warm mac-linux runners available for CI.
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
     permissions:
       contents: read
       packages: write
@@ -180,12 +179,10 @@ jobs:
         uses: dagger/dagger-for-github@8.0.0
         with:
           version: "latest"
-          # Keep the shared engine up: Mancave runs several jobs at once, and the
-          # default stop would kill the engine under a job still using it.
           engine-stop: "false"
           cloud-token: ${{ secrets.DAGGER_CLOUD_TOKEN }}
           verb: call
-          args: --cache-namespace ${{ runner.environment == 'self-hosted' && runner.name || 'hosted' }} create-docker-images --tags ${{ needs.resolve.outputs.tags }}
+          args: --cache-namespace hosted create-docker-images --tags ${{ needs.resolve.outputs.tags }}
 
       - name: Say what shipped
         if: steps.recheck.outputs.current == 'true'

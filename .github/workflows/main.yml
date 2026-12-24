@@ -27,9 +27,8 @@ concurrency:
   cancel-in-progress: ${{ github.ref_type == 'branch' }}
 
 # Main prefers Mancave (self-hosted) so Dagger cache volumes stay warm.
-# Self-hosted jobs run in the "mac-linux" runner group (the Hetzner CI
-# machines), not on any self-hosted Linux runner: the Mancave's Linux runners
-# also serve other projects and time out under that load.
+# Dagger defaults to the "mac-linux" group (the Hetzner CI machines).
+# The private downstream job has its own trusted group selector.
 # Heavy CI runs on GitHub-hosted only when explicitly selected, never as a
 # retry after a red test suite.
 #
@@ -200,19 +199,18 @@ jobs:
   # Skipped when `pick` finds nothing atomic-saas compiles in a dispatched
   # branch's diff (see its `saas` step); `Main` accepts a skipped result.
   #
-  # Mancave only. The token can read a private repo, and fork PRs never run
-  # here; PR events are routed to GitHub-hosted heavy CI by `pick`, which also
-  # keeps this job off them. `clean: false` keeps both target/ dirs warm, the same
-  # measured reason atomic-saas's own CI gives.
+  # This reads a private repository. Limit it to trusted pushes and dispatches
+  # on the approved group. The hosted override skips this job.
   downstream-saas:
     name: Downstream (atomic-saas builds against this commit)
     needs: pick
     if: >-
       needs.pick.outputs.host == 'mancave' &&
       needs.pick.outputs.saas_relevant == 'true' &&
-      github.event_name != 'pull_request' &&
-      github.event_name != 'pull_request_target'
-    runs-on: ${{ fromJSON(vars.CI_RUNNER_OVERRIDE || '{"group":"mac-linux","labels":["self-hosted","Linux","X64"]}') }}
+      (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
+    runs-on:
+      group: ${{ vars.CI_DOWNSTREAM_RUNNER_GROUP || 'mac-linux' }}
+      labels: [self-hosted, Linux, X64]
     timeout-minutes: 30
     permissions:
       contents: read
@@ -225,7 +223,7 @@ jobs:
         uses: actions/checkout@v4
         with:
           path: atomic-server
-          clean: false
+          persist-credentials: false
 
       - name: Pick the atomic-saas branch
         id: saas
@@ -277,10 +275,6 @@ jobs:
           ref: ${{ steps.saas.outputs.ref }}
           token: ${{ secrets.ATOMIC_SAAS_DISPATCH_TOKEN }}
           path: atomic-saas
-          clean: false
-          # Nothing below pushes to atomic-saas, so the PAT has no business
-          # staying in atomic-saas/.git/config on the self-hosted runner
-          # (where `clean: false` keeps the checkout around between runs).
           persist-credentials: false
 
       - name: Set up Python for Rust alignment checks
@@ -294,6 +288,26 @@ jobs:
         uses: dtolnay/rust-toolchain@1.98.1
         with:
           components: clippy
+
+      # Main CI checks out at the parent of both nested repositories. Its
+      # git clean wipes their target/ directories. Keep only Cargo outputs
+      # outside the checkout, isolated even when runners share a home.
+      - id: cargo-cache
+        name: Select downstream Cargo directories
+        working-directory: atomic-saas
+        run: |
+          set -euo pipefail
+          if [[ "$RUNNER_ENVIRONMENT" == self-hosted && "$GITHUB_RUN_ATTEMPT" == 1 ]]; then
+            key=$( { printf '%s\n' "$GITHUB_REPOSITORY_ID" "$RUNNER_NAME"; rustc -vV; } | sha256sum)
+            target="$HOME/.cache/atomic-downstream/${key%% *}"
+            mkdir -p -m 700 "$target"
+          else
+            # A rerun can rule out a stale cache without clearing other jobs.
+            target=$(mktemp -d "$RUNNER_TEMP/atomic-downstream.XXXXXX")
+          fi
+          # Override any machine-wide build.build-dir as well.
+          echo "CARGO_TARGET_DIR=$target" >> "$GITHUB_ENV"
+          echo "CARGO_BUILD_BUILD_DIR=$target" >> "$GITHUB_ENV"
 
       # Resolve the full path dependency graph before building either embed.
       # --no-deps misses stale versions of atomic_lib and atomic-server.

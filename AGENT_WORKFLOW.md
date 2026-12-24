@@ -38,8 +38,14 @@ more.
   `Cargo.lock` diff. So a change that moves shared Rust dependencies (or
   breaks an API atomic-saas uses) needs a same-named atomic-saas branch with an
   open PR and an updated `Cargo.lock`. See "Coordinated Rust updates" in
-  `CONTRIBUTING.md` and `scripts/check-rust-alignment.py`. The job only runs
-  on the Mancave runner.
+  `CONTRIBUTING.md` and `scripts/check-rust-alignment.py`. Downstream defaults
+  to the `mac-linux` group. Only override `CI_DOWNSTREAM_RUNNER_GROUP` with
+  a group trusted to read the private SaaS checkout and token. The first attempt
+  keeps Cargo outputs under `~/.cache/atomic-downstream` per repository,
+  runner and compiler. Reruns get an empty temporary target directory.
+- **Develop images.** The three-architecture Docker build uses a fresh
+  GitHub-hosted runner like the release job, independent of the PR pool.
+  Its publication may take longer with a cold cache.
 
 ## Plugin pin candidates
 
