@@ -5,7 +5,7 @@ import {
   isAtomicIdentifier,
 } from '@tomic/react';
 import { isOriginWithoutNode } from './originNode';
-import { stampedDrive } from './inviteHostDrive';
+import { stampedDrive } from '@tomic/resource-ui/helpers/owningDrive';
 
 /**
  * When the app is opened via a deep link to a resource (a `?subject=` on the

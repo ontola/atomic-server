@@ -11,6 +11,7 @@ class _Api extends UnimplementedApi {
   Future<List<ChatRoomMessage>> chatRoomMessages(String s) async => [
         for (var i = 0; i < 60; i++)
           (
+            blocked: false,
             id: 'm$i',
             kind: ChatRoomKind.text,
             author: 'did:ad:agent:a',

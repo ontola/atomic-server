@@ -5,7 +5,6 @@ import {
   fillSearchBox,
   getCurrentSubject,
   openNewResourcePage,
-  waitForTableBuild,
 } from './test-utils';
 
 // Cold drive preparation took 26 s in CI. Keep its finite budget separate
@@ -116,7 +115,11 @@ test('creation catalog searches and filters templates and selects one with the k
   await expect(page.getByText(/No matches. Try another search/)).toBeVisible();
   await search.fill('Reading list');
   await search.press('Enter');
-  await expect(page.getByPlaceholder('New Table')).toHaveValue('Reading list');
+  // No dialog: the table is made at once, and renamed on its page.
+  await expect(page).toHaveURL(url => url.pathname === '/app/show');
+  await expect(page.getByTestId('editable-title').first()).toHaveText(
+    'Reading list',
+  );
 });
 
 test('creation catalog creates a selected table inside a folder', async ({
@@ -142,12 +145,7 @@ test('creation catalog creates a selected table inside a folder', async ({
   });
   await search.fill('Reading list');
   await search.press('Enter');
-  await expect(page.getByPlaceholder('New Table')).toHaveValue('Reading list');
-  await page
-    .locator('dialog[open]')
-    .getByRole('button', { name: 'Create', exact: true })
-    .click();
-  await waitForTableBuild(page);
+  await expect(page).toHaveURL(url => url.pathname === '/app/show');
   const savedParent = await page.evaluate(async () => {
     const subject = new URL(location.href).searchParams.get('subject')!;
 
@@ -275,14 +273,6 @@ test('search selection follows arrows, resets on edits, and clear restores the c
   await expect(selected).toContainText('Guest list');
   await search.press('ArrowUp');
   await expect(selected).toContainText('Grocery list');
-  await search.press('Enter');
-  await expect(page.getByPlaceholder('New Table')).toHaveValue('Grocery list');
-  await page
-    .locator('dialog[open]')
-    .getByRole('button', { name: 'Cancel', exact: true })
-    .click();
-  // Cancel animates out before the page becomes interactive again.
-  await expect(page.locator('body')).not.toHaveAttribute('inert', '');
   await search.fill('Reading');
   await expect(selected).toContainText('Reading list');
   await page.getByRole('button', { name: 'Clear search', exact: true }).click();

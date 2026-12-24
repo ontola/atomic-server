@@ -1,8 +1,9 @@
-import 'package:atomic_sync_ui/atomic_sync_ui.dart' show ErrorText, AtomicSpinner;
+import 'package:atomic_sync_ui/atomic_sync_ui.dart'
+    show ErrorText, AtomicSpinner;
 import 'dart:async';
 
 import 'package:atomic_sync_ui/atomic_sync_ui.dart'
-    show AppColors, AppColorsExt, Perf;
+    show AppColors, AppColorsExt, Perf, tOf;
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart' show ScrollCacheExtent;
 import 'app_top_bar.dart';
@@ -15,6 +16,7 @@ import 'scroll_to_bottom_button.dart';
 import 'models.dart';
 import 'assistant_api.dart';
 import 'list_and_field.dart';
+import 'people_actions.dart';
 import 'resource_chrome.dart';
 
 /// How often the open conversation is read again for messages that arrived
@@ -164,6 +166,7 @@ class _ConversationScreenState extends State<ConversationScreen>
       mine: true,
       text: text,
       createdAt: DateTime.now().millisecondsSinceEpoch,
+      blocked: false,
     );
     setState(() {
       _pending.add(pending);
@@ -214,12 +217,37 @@ class _ConversationScreenState extends State<ConversationScreen>
                       api: widget.api,
                       drive: widget.drive,
                       subject: widget.subject),
-                  actions: const [ResourceMoreButton()],
+                  actions: [
+                    if (_other case final other?)
+                      IconButton(
+                        key: const Key('conversation-person'),
+                        tooltip: tOf(context)('Report or block'),
+                        icon: const Icon(Icons.flag_outlined),
+                        onPressed: () => _personMenu(other),
+                      ),
+                    const ResourceMoreButton(),
+                  ],
                 ),
                 body: ListAndField(
                     fullWidthField: true, list: _list(c), field: _composer(c)),
               ),
             )));
+  }
+
+  /// The one other person who wrote here, for the header's menu; null while
+  /// nobody did, and in a group (its messages have a menu each).
+  ReportedPerson? get _other {
+    final others = {
+      for (final m in _window.items)
+        if (!m.mine && m.author.isNotEmpty) m.author: m,
+    };
+    return others.length == 1 ? _personOf(others.values.single) : null;
+  }
+
+  Future<void> _personMenu(ReportedPerson person) async {
+    final changed =
+        await showPersonActions(context, api: widget.api, person: person);
+    if (changed && mounted) await _window.open();
   }
 
   /// Who is in it: a direct message, or the people seen in a group so far.
@@ -292,9 +320,7 @@ class _ConversationScreenState extends State<ConversationScreen>
                     padding: EdgeInsets.all(12),
                     child: Center(
                         child: SizedBox(
-                            width: 16,
-                            height: 16,
-                            child: AtomicSpinner())),
+                            width: 16, height: 16, child: AtomicSpinner())),
                   );
                 }
                 _scroll.built(i);
@@ -306,20 +332,24 @@ class _ConversationScreenState extends State<ConversationScreen>
                 final newDay = index == 0 && !_window.hasOlder ||
                     index > 0 &&
                         otherDay(shown[index - 1].createdAt, m.createdAt);
-                final bubble = MessageRow(
-                  mine: m.mine,
-                  first: first,
-                  last: last,
-                  name: group && !m.mine && first ? _nameOf(m) : null,
-                  avatarOf: m.mine ? null : m.authorName,
-                  time: last ? clockTime(m.createdAt) : null,
-                  sending: m.id.startsWith('pending-'),
-                  listWidth: box.maxWidth -
-                      2 *
-                          (ChatTextStyles.gutter +
-                              readableSideInset(box.maxWidth)),
-                  content: _text(c, m),
-                );
+                final Widget bubble = m.blocked && !_shownAnyway.contains(m.id)
+                    ? BlockedMessageLine(
+                        onShow: () => setState(() => _shownAnyway.add(m.id)))
+                    : MessageRow(
+                        mine: m.mine,
+                        first: first,
+                        last: last,
+                        name: group && !m.mine && first ? _nameOf(m) : null,
+                        avatarOf: m.mine ? null : m.authorName,
+                        time: last ? clockTime(m.createdAt) : null,
+                        sending: m.id.startsWith('pending-'),
+                        listWidth: box.maxWidth -
+                            2 *
+                                (ChatTextStyles.gutter +
+                                    readableSideInset(box.maxWidth)),
+                        onMenu: m.mine ? null : () => _menu(m),
+                        content: _text(c, m),
+                      );
                 return KeyedSubtree(
                   key: ValueKey(m.id),
                   child: RowEntrance(
@@ -342,13 +372,37 @@ class _ConversationScreenState extends State<ConversationScreen>
     ]);
   }
 
+  /// Messages of blocked people shown anyway.
+  final _shownAnyway = <String>{};
+
+  /// Report or block who wrote [m]; the messages are read again when who is
+  /// blocked changed.
+  Future<void> _menu(ConversationMessage m) async {
+    final changed = await showPersonActions(
+      context,
+      api: widget.api,
+      person: _personOf(m),
+      message: (id: m.id, text: m.text),
+    );
+    if (changed && mounted) await _window.open();
+  }
+
+  ReportedPerson _personOf(ConversationMessage m) => ReportedPerson(
+      subject: m.author,
+      name: m.authorName,
+      where: widget.subject,
+      blocked: m.blocked);
+
   String _nameOf(ConversationMessage m) =>
       m.authorName.isEmpty ? 'Unknown member' : m.authorName;
 
   Widget _text(AppColors c, ConversationMessage m) {
     final styles = ChatTextStyles.of(context);
     return m.text != null
-        ? SelectableText(m.text!, style: m.mine ? styles.bodyMine : styles.body)
+        ? m.mine
+            ? SelectableText(m.text!, style: styles.bodyMine)
+            // A long press opens the message's menu (see [_menu]).
+            : Text(m.text!, style: styles.body)
         : Text(
             "This message can't be opened",
             style: styles.body.copyWith(

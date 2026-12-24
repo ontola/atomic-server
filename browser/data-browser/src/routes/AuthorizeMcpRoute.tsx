@@ -49,7 +49,7 @@ const text = (value: unknown) => (typeof value === 'string' ? value : '');
  * Allow the app asks the node for an identity for that client, gives it read
  * rights on the drives picked (to edit as well, if allowed), and sends the
  * browser back to the client. The client can only reach what is picked here;
- * revoke it under Connected apps in account settings.
+ * revoke it under Apps and keys in account settings.
  */
 export const AuthorizeMcpRoute = createRoute({
   path: pathNames.authorizeMcp,
@@ -233,14 +233,24 @@ function AuthorizeMcpPage() {
       );
 
       try {
-        await grantAgent(store, issued.agent, selected, canEdit);
+        await grantAgent(
+          store,
+          issued.agent,
+          selected,
+          canEdit ? 'write' : 'read',
+        );
       } catch (e) {
-        throw e instanceof GrantAgentError
-          ? new Error(await describeFailure(e))
-          : e;
+        if (!(e instanceof GrantAgentError)) throw e;
+
+        // Some drives did get it: keep those revocable.
+        if (e.granted.length > 0) {
+          await rememberConnectedApp(store, home, issued.agent, e.granted);
+        }
+
+        throw new Error(await describeFailure(e));
       }
 
-      await rememberConnectedApp(store, home, issued.agent);
+      await rememberConnectedApp(store, home, issued.agent, selected);
 
       const redirect = await approveAuthorization(store, search.server, {
         clientId: search.client_id,

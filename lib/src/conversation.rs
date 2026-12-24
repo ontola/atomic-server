@@ -611,6 +611,29 @@ pub fn open_revealed_message(
     )
 }
 
+/// Seals a short private value for whoever holds `key`, bound to `aad` (what
+/// it belongs to): base64url of `version(1) | nonce(24) | ciphertext+tag`.
+pub(crate) fn seal_value(key: &[u8; KEY_LEN], aad: &str, plaintext: &[u8]) -> AtomicResult<String> {
+    let nonce = random_nonce();
+    let mut out = vec![SEALED_VERSION];
+    out.extend_from_slice(&nonce);
+    out.extend(aead_seal(key, &nonce, plaintext, aad.as_bytes())?);
+    Ok(b64(&out))
+}
+
+/// Opens what [`seal_value`] made.
+pub(crate) fn open_value(key: &[u8; KEY_LEN], aad: &str, sealed: &str) -> AtomicResult<Vec<u8>> {
+    let raw = crate::agents::decode_base64(sealed)?;
+    match raw.split_first() {
+        Some((&SEALED_VERSION, rest)) if rest.len() > NONCE_LEN => {
+            let (nonce, ciphertext) = rest.split_at(NONCE_LEN);
+            let nonce = nonce.try_into().map_err(|_| "bad nonce")?;
+            aead_open(key, nonce, ciphertext, aad.as_bytes())
+        }
+        _ => Err("not a sealed value".into()),
+    }
+}
+
 fn file_aad(conversation: &str) -> Vec<u8> {
     [FILE_CONTEXT.as_bytes(), conversation.as_bytes()].concat()
 }

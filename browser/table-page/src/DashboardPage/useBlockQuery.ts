@@ -20,7 +20,7 @@ import { quantizedNow, type TableFilter } from '../TablePage/tableFiltering.js';
 import { effectiveViewDerivedColumns } from '../TablePage/Timer/timerProperties.js';
 import { normalizeViewKind } from '../TablePage/tableViewKinds.js';
 import { compileViewPredicates } from '../TablePage/viewQuery.js';
-import { getTableDrive } from '../TablePage/tableDrive.js';
+import { loadedOwningDrive } from '@tomic/resource-ui/helpers/owningDrive';
 import { useClassProperties } from './useClassProperties.js';
 
 export interface BlockQuery {
@@ -120,7 +120,7 @@ export function useBlockQuery(
     filters: predicates.filters,
     expressionFilters: predicates.expressionFilters,
     derivedColumns,
-    drive: sourceSubject ? getTableDrive(store, source) : undefined,
+    drive: sourceSubject ? loadedOwningDrive(store, source) : undefined,
     now,
     ready:
       !!sourceSubject && predicates.classReady && viewReady && !unavailable,

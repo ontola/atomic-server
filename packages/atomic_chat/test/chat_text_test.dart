@@ -44,6 +44,7 @@ Widget _app(Widget home) => MaterialApp(
 ChatRoomMessage _room(String id, String who, String text, int at,
         {bool mine = false}) =>
     (
+      blocked: false,
       id: id,
       kind: ChatRoomKind.text,
       author: 'did:ad:agent:$who',
@@ -58,6 +59,7 @@ ChatRoomMessage _room(String id, String who, String text, int at,
 ConversationMessage _dm(String id, String who, String text, int at,
         {bool mine = false}) =>
     (
+      blocked: false,
       id: id,
       author: 'did:ad:agent:$who',
       authorName: who,
@@ -73,12 +75,17 @@ double _size(WidgetTester tester, Finder f) {
       DefaultTextStyle.of(tester.element(f)).style.fontSize!;
 }
 
+/// A message's text: selectable when it is one's own, plain in someone else's.
 Finder _sel(String t) => find.byWidgetPredicate(
-    (w) => w is SelectableText && (w.data ?? '').startsWith(t),
+    (w) =>
+        (w is SelectableText && (w.data ?? '').startsWith(t)) ||
+        (w is Text && (w.data ?? '').startsWith(t)),
     skipOffstage: false);
 
-double _selSize(WidgetTester tester, Finder f) =>
-    tester.widget<SelectableText>(f).style!.fontSize!;
+double _selSize(WidgetTester tester, Finder f) => switch (tester.widget(f)) {
+      SelectableText(:final style) => style!.fontSize!,
+      final other => (other as Text).style!.fontSize!,
+    };
 
 double _fieldSize(WidgetTester tester) =>
     tester.widget<TextField>(find.byType(TextField)).style!.fontSize!;
@@ -143,8 +150,7 @@ void main() {
         final f = _sel(t);
         expect(_selSize(tester, f), greaterThanOrEqualTo(16));
         expect(tester.getSize(f).height, greaterThan(60), reason: 'wraps');
-        expect(_textWidth(tester, f),
-            lessThanOrEqualTo(cap()));
+        expect(_textWidth(tester, f), lessThanOrEqualTo(cap()));
       }
       expect(_fieldSize(tester), greaterThanOrEqualTo(16));
       expect(_size(tester, find.byKey(const Key('message-time')).first),
