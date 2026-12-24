@@ -9,6 +9,7 @@ import {
   dataBrowser,
   taskSchema,
   unknownSubject,
+  useCanWrite,
   useResource,
   useResources,
   useStore,
@@ -40,9 +41,20 @@ import {
   useTaskWorkflow,
   type TaskRole,
 } from './useTaskWorkflow.js';
-import { KanbanColumn, UNCATEGORIZED_COLUMN_ID } from './KanbanColumn.js';
+import {
+  KanbanColumn,
+  UNCATEGORIZED_COLUMN_ID,
+  type ColumnActions,
+} from './KanbanColumn.js';
 import { KanbanCard } from './KanbanCard.js';
 import { ExpandedRowDialog } from '../ExpandedRowDialog.js';
+import { DeleteOptionDialog } from '../DeleteOptionDialog.js';
+import {
+  addColumnOption,
+  editColumnOptions,
+  isFixedOption,
+  moveOption,
+} from '../columnOptions.js';
 import { useKanbanGroupBy } from './useKanbanGroupBy.js';
 import { DEFAULT_STATUS_TAGS } from './createSelectProperty.js';
 import { TablePresenceContext } from '../TablePresence.js';
@@ -161,6 +173,43 @@ export function KanbanView({
     () => JSON.parse(optionsKey) as string[],
     [optionsKey],
   );
+
+  // The columns are options on the row class, so changing them takes rights
+  // there, not just on the table.
+  const canEditColumns = useCanWrite(tableClass) && !readOnly;
+  const [editingColumn, setEditingColumn] = useState<string>();
+  const [deletingColumn, setDeletingColumn] = useState<string>();
+
+  const columnActions = (columnId: string): ColumnActions | undefined => {
+    if (!groupBy || !canEditColumns || columnId === UNCATEGORIZED_COLUMN_ID) {
+      return undefined;
+    }
+
+    const index = columnTags.indexOf(columnId);
+    const fail = (error: unknown) => store.notifyError(error as Error);
+
+    const move = (step: number) => () =>
+      void editColumnOptions(store, tableClass, groupBy, options =>
+        moveOption(options, columnId, step),
+      ).catch(fail);
+
+    return {
+      onMoveLeft: index > 0 ? move(-1) : undefined,
+      onMoveRight: index < columnTags.length - 1 ? move(1) : undefined,
+      onAddRight: () =>
+        void addColumnOption(
+          store,
+          tableClass,
+          groupBy,
+          'New column',
+          columnId,
+        ).then(setEditingColumn, fail),
+      onDelete:
+        columnTags.length > 1 && !isFixedOption(groupBy, columnId)
+          ? () => setDeletingColumn(columnId)
+          : undefined,
+    };
+  };
 
   // Bucket each row into its column by the first value of the group-by
   // property. Reactive: `useResources` re-snapshots when a card's status
@@ -596,6 +645,11 @@ export function KanbanView({
                       : isDefault =>
                           handleSetDefaultLane(isDefault ? columnId : undefined)
                   }
+                  actions={columnActions(columnId)}
+                  editing={columnId === editingColumn}
+                  onEditingChange={editing =>
+                    setEditingColumn(editing ? columnId : undefined)
+                  }
                   onAddCard={name =>
                     handleCreateCard(
                       isUncategorized ? undefined : columnId,
@@ -622,6 +676,18 @@ export function KanbanView({
           ) : null}
         </DragOverlay>
       </DndContext>
+      {deletingColumn && groupBy && (
+        <DeleteOptionDialog
+          onBoard
+          target={{
+            table,
+            tableClass,
+            property: groupBy,
+            option: deletingColumn,
+          }}
+          onClose={() => setDeletingColumn(undefined)}
+        />
+      )}
       <ExpandedRowDialog
         subject={expandedSubject ?? unknownSubject}
         open={showExpanded}

@@ -325,8 +325,8 @@ const householdChores = (): TableTemplate => ({
       assigneesColumn(),
     ],
     views: [
-      { key: 'schedule', name: 'Schedule', kind: 'table', default: true },
-      { key: 'routines', name: 'Routines', kind: 'routines' },
+      { key: 'routines', name: 'Routines', kind: 'routines', default: true },
+      { key: 'schedule', name: 'Schedule', kind: 'table' },
       assignedToMeView(),
     ],
   },

@@ -16,6 +16,7 @@ import {
 } from '@tomic/react';
 import { useNavigate } from '@tanstack/react-router';
 import { paths } from '../routes/paths';
+import { useOwningOrOpenDrive } from '@tomic/resource-ui/hooks/useOwningDrive';
 import { useSettings } from '../helpers/AppSettings';
 import { addRecentResource } from '../helpers/recentResources';
 import { isDrivePlaceholder } from '../components/Drives/useDrivePresentation';
@@ -148,11 +149,14 @@ function ResourceContent({
   const { getPluginForClass, getUIPluginData, loading } = useCustomViews();
   const [isAList] = useArray(resource, core.properties.isA);
   const isA = isAList[0];
-  const isPlugin = useIsPlugin(resource);
   const { drive, agent } = useSettings();
   const placeholder = isDrivePlaceholder(subject, drive, isAList);
   const waiting = !error && (resourceLoading || placeholder);
-  const appClass = useAppClass(drive);
+  // App and plugin classes are minted per drive, and a link can lead into
+  // another drive than the open one.
+  const ownDrive = useOwningOrOpenDrive(error ? undefined : subject);
+  const isPlugin = useIsPlugin(resource, ownDrive);
+  const appClass = useAppClass(ownDrive);
   // The drive's schema can be unread on a device that has only part of the
   // drive (the embedded app has no server to ask), so an app is also known
   // by its class: the plugin schema's `app`.
@@ -284,16 +288,17 @@ function ResourceContent({
 
     // A plugin's class is minted per drive, so it has no fixed subject and
     // cannot be a case in `selectComponent`. It gets a real page all the same.
-    if (isPlugin) {
+    if (isPlugin && ownDrive) {
       return (
         <ErrorBoundary>
           <Suspense fallback={<Spinner centered />}>
-            <AtomicPluginPage resource={resource} drive={drive!} />
+            <AtomicPluginPage resource={resource} drive={ownDrive} />
           </Suspense>
         </ErrorBoundary>
       );
     }
 
+    // These views are installed in the open drive, so that is their drive.
     const plugin = getPluginForClass(isA);
     const packagedView = plugin ? getUIPluginData(plugin)?.app : undefined;
 

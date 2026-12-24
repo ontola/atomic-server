@@ -102,6 +102,13 @@ If it is ever needed, MLS's exporter secret becomes the epoch key and
 - [ ] Notifications for new messages (needs the notifier, see
       `planning/notifications.md`).
 - [ ] Conversations hosted on another server than the reader's.
-- [ ] Report-by-reveal on the host.
+- [ ] Report-by-reveal on the host. The Flutter app's "Report message" sends
+      the opened text and the message's subject, which the team can't verify;
+      `reveal_message_key` would prove it.
 - [ ] Local search over decrypted messages.
-- [ ] Flutter client.
+- [x] Flutter client: reading, sending, report and block. The block list is
+      `blockedAgents` on the person's private drive, each item sealed with a
+      key only their own agent derives (`lib/src/host/blocked.rs`).
+- [ ] The web app: read and write the same block list. Until then blocking
+      filters nothing in the browser or in the web views of the native app,
+      which includes comments.

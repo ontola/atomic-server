@@ -341,3 +341,63 @@ export function reportCallTransport(transport: 'livekit' | 'mesh'): void {
 export function leaveCall(): void {
   host?.call('leaveCall', []).catch(() => undefined);
 }
+
+/**
+ * The agents this person blocked. Undefined when there is no app, or it keeps
+ * no such list (an older app, the desktop mock).
+ */
+export async function readBlockedPeople(): Promise<string[] | undefined> {
+  try {
+    const list = await host?.call('blockedPeople', []);
+
+    return Array.isArray(list) ? (list as string[]) : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+/** Asks the app to block `agent`. It asks the person first; false when they
+ *  changed their mind. Throws when it failed. */
+export async function askBlockPerson(
+  agent: string,
+  name: string,
+): Promise<boolean> {
+  return (await host?.call('blockPerson', [agent, name])) === true;
+}
+
+/** Asks the app to unblock `agent`. Throws when it failed. */
+export async function askUnblockPerson(agent: string): Promise<void> {
+  await host?.call('unblockPerson', [agent]);
+}
+
+/** A comment someone reports to the Atomic team. */
+export interface ReportedComment {
+  id: string;
+  text: string;
+  author: string;
+  authorName: string;
+  /** The resource commented on. */
+  about: string;
+}
+
+/**
+ * Opens the app's own report dialog for `comment`. False when there is no app
+ * or it has none: then the page shows its own.
+ */
+export async function reportCommentInApp(
+  comment: ReportedComment,
+): Promise<boolean> {
+  try {
+    return (
+      (await host?.call('reportComment', [
+        comment.author,
+        comment.authorName,
+        comment.about,
+        comment.id,
+        comment.text,
+      ])) === true
+    );
+  } catch {
+    return false;
+  }
+}

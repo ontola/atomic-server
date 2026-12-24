@@ -13,6 +13,7 @@ class _Api extends UnimplementedApi {
   final List<ConversationMessage> convo = [
     for (var i = 0; i < 60; i++)
       (
+        blocked: false,
         id: 'c$i',
         author: 'a',
         authorName: 'A',
@@ -24,6 +25,7 @@ class _Api extends UnimplementedApi {
   final List<ChatRoomMessage> room = [
     for (var i = 0; i < 60; i++)
       (
+        blocked: false,
         id: 'r$i',
         kind: ChatRoomKind.text,
         author: 'a',
@@ -149,6 +151,7 @@ void main() {
       for (var i = 0; i < 2; i++) {
         if (room) {
           api.room.add((
+            blocked: false,
             id: 'rn$i',
             kind: ChatRoomKind.text,
             author: 'a',
@@ -161,6 +164,7 @@ void main() {
           ));
         } else {
           api.convo.add((
+            blocked: false,
             id: 'cn$i',
             author: 'a',
             authorName: 'A',

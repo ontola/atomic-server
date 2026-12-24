@@ -5,6 +5,7 @@
 //! makes them.
 
 use super::{
+    blocked::BlockList,
     create,
     lists::private_drive_list,
     profiles::AgentProfiles,
@@ -189,10 +190,13 @@ impl Conversations {
     /// `conversation`. `peer` (`{subject, name, emoji?, icon_file?,
     /// image_url?}`, from the agent's profile on this device) is the other
     /// member of a DM; `group` is true when there are several others.
+    /// A DM with someone this person blocked is left out, and `last_message`
+    /// is "" when such a person wrote it.
     pub async fn list(&self, store: &Db, limit: usize) -> AtomicResult<Vec<Json>> {
         let agent = store.get_default_agent()?;
         let me = agent.subject.to_string();
         let proof = vault_proof(&agent).ok();
+        let blocked = BlockList::read(store).await;
         let mut out: Vec<(i64, Json)> = Vec::new();
         let mut subjects = private_drive_list(store, urls::CONVERSATIONS).await?;
         // Conversations someone else started are not in the private drive's
@@ -212,6 +216,13 @@ impl Conversations {
             else {
                 continue;
             };
+            let others: Vec<String> = members_of(&conversation)
+                .into_iter()
+                .filter(|m| !same_agent(m, &me))
+                .collect();
+            if matches!(others.as_slice(), [other] if blocked.contains(other)) {
+                continue;
+            }
             let title = self.title(store, &conversation, &me).await;
             let (mut last_at, mut last_text) = (0, String::new());
             if let Some(proof) = &proof {
@@ -223,7 +234,9 @@ impl Conversations {
                             .await
                         {
                             last_at = m.created_at;
-                            last_text = m.text.unwrap_or_default();
+                            if !blocked.contains(&m.author) {
+                                last_text = m.text.unwrap_or_default();
+                            }
                         }
                     }
                 }
@@ -241,10 +254,6 @@ impl Conversations {
                 &conversation,
             );
             // A DM shows the other person's picture, a group is marked as one.
-            let others: Vec<String> = members_of(&conversation)
-                .into_iter()
-                .filter(|m| !same_agent(m, &me))
-                .collect();
             match others.as_slice() {
                 [] => {}
                 [other] => {
@@ -262,11 +271,13 @@ impl Conversations {
     }
 
     /// The messages of a conversation, oldest first, as `[{id, author,
-    /// author_name, mine, text, c, reply_to?}]`: `id` the message's subject,
+    /// author_name, mine, text, c, reply_to?, blocked?}]`: `id` the message's subject,
     /// `author` who signed it (an agent subject), `author_name` their name
     /// (never waiting on the network), `mine` when this device's agent wrote
     /// it, `text` the decrypted text (null when this agent cannot open it) and
-    /// `c` its time in ms. Read from the local store.
+    /// `c` its time in ms. `blocked` is true for a message by someone this
+    /// person blocked: it is still here, for the app to hide until asked.
+    /// Read from the local store.
     pub async fn read(&self, store: &Db, subject: &str) -> AtomicResult<Vec<Json>> {
         let agent = store.get_default_agent()?;
         let me = agent.subject.to_string();
@@ -427,6 +438,7 @@ impl Conversations {
         messages: Vec<(i64, String, OpenedMessage)>,
     ) -> Vec<Json> {
         let me = me.to_string();
+        let blocked = BlockList::read(store).await;
         let mut names: HashMap<String, String> = Default::default();
         let mut out = Vec::new();
         for (_, id, m) in messages {
@@ -444,6 +456,9 @@ impl Conversations {
             });
             if let Some(reply) = m.reply_to {
                 row["reply_to"] = json!(reply);
+            }
+            if blocked.contains(&m.author) {
+                row["blocked"] = json!(true);
             }
             out.push(row);
         }
@@ -976,6 +991,50 @@ mod tests {
         assert_eq!(messages.len(), 3);
         assert_eq!(messages[0]["author"], talk.other.subject.to_string());
         assert!(messages[0]["c"].as_i64().unwrap() > 0);
+    }
+
+    #[tokio::test]
+    async fn a_blocked_persons_dm_leaves_the_list_and_their_messages_are_marked() {
+        use crate::host::blocked::{block_person, unblock_person};
+        let d = Device::new().await;
+        let dm = new_talk(&d, "Alice").await;
+        dm.say_as_other(&d, "Hoi!").await;
+        let group = new_talk(&d, "Bob").await;
+        group.say_as_other(&d, "Hi all").await;
+        let mut r = d
+            .store
+            .get_resource(&Subject::from(group.conversation.as_str()))
+            .await
+            .unwrap();
+        let mut members = members_of(&r);
+        members.push("did:ad:agent:third".into());
+        let members = Value::ResourceArray(members.iter().map(|m| m.as_str().into()).collect());
+        r.set_unsafe(urls::READ.into(), members).unwrap();
+        d.node.save_locally(&mut r).await.unwrap();
+
+        let c = conversations();
+        assert_eq!(c.list(&d.store, 10).await.unwrap().len(), 2);
+        let (alice, bob) = (
+            dm.other.subject.to_string(),
+            group.other.subject.to_string(),
+        );
+        for agent in [&alice, &bob] {
+            block_person(&d.node, &NoPush, agent, 1).await.unwrap();
+        }
+
+        let list = c.list(&d.store, 10).await.unwrap();
+        assert_eq!(list.len(), 1);
+        assert_eq!(list[0]["subject"], group.conversation.as_str());
+        assert_eq!(list[0]["last_message"], "");
+        // The messages stay readable for the app to show when asked.
+        let messages = c.read(&d.store, &dm.conversation).await.unwrap();
+        assert_eq!(messages[0]["blocked"], true);
+        assert_eq!(messages[0]["text"], "Hoi!");
+
+        unblock_person(&d.node, &NoPush, &alice).await.unwrap();
+        assert_eq!(c.list(&d.store, 10).await.unwrap().len(), 2);
+        let messages = c.read(&d.store, &dm.conversation).await.unwrap();
+        assert!(messages[0].get("blocked").is_none());
     }
 
     #[tokio::test]

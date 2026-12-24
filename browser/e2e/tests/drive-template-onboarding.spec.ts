@@ -4,7 +4,9 @@ import {
   confirmNewDrivePlace,
   devDrive,
   FRONTEND_URL,
+  makeDrivePublic,
   useUnhostedDrive,
+  waitForSynced,
 } from './test-utils';
 
 test.beforeEach(async ({ context }) => {
@@ -133,6 +135,72 @@ test('a starter fills the empty drive it is chosen in, with checklists', async (
   await expect(app.getByText('3 cards to review')).toBeVisible({
     timeout: 60000,
   });
+});
+
+// The guest keeps their own drive open. The app has to be read, signed and run
+// for the drive it lives in, or its frame says it does not belong there. It is
+// someone else's app, so it opens after a click, once.
+test('an app opened from a link works while another drive is open, read-only', async ({
+  page,
+  browser,
+}) => {
+  test.setTimeout(180000);
+  await devDrive(page);
+  await page.goto(`${FRONTEND_URL}/app/new-drive`);
+  await expect(page).not.toHaveURL(/new-drive/, { timeout: 60000 });
+  await useFirstStarter(page);
+  await makeDrivePublic(page);
+  await page.getByRole('link', { name: 'Flashcards' }).first().click();
+  await expect(
+    page.frameLocator('iframe[title="App"]').getByText('4 cards to review'),
+  ).toBeVisible({ timeout: 60000 });
+  await waitForSynced(page);
+  const link = page.url();
+  const ownerDrive = await page.evaluate(() => window.store.getDrive());
+
+  const context = await browser.newContext({ deviceScaleFactor: 2 });
+
+  try {
+    await installEmptyDiscoveryRoom(context);
+    const guest = await context.newPage();
+    await devDrive(guest);
+    const guestDrive = await guest.evaluate(() => window.store.getDrive());
+    expect(guestDrive).not.toBe(ownerDrive);
+
+    await guest.goto(link);
+    const open = guest.getByRole('button', { name: 'Open app', exact: true });
+    await expect(open).toBeVisible({ timeout: 60000 });
+    await expect(guest.locator('iframe[title="App"]')).toHaveCount(0);
+    await open.click();
+    const app = guest.frameLocator('iframe[title="App"]');
+    await expect(app.getByText('4 cards to review')).toBeVisible({
+      timeout: 60000,
+    });
+    expect(await guest.evaluate(() => window.store.getDrive())).toBe(
+      guestDrive,
+    );
+
+    // Reading is all they may do: the app's write is refused, nothing changes.
+    await app.getByRole('button', { name: 'Show answer' }).click();
+    await app.getByRole('button', { name: /^Good/ }).click();
+    await expect(app.getByRole('alert')).toContainText(
+      'You can only view this, not change it.',
+    );
+    await expect(app.getByText('4 cards to review')).toBeVisible();
+
+    await guest.reload();
+    await expect(app.getByText('4 cards to review')).toBeVisible({
+      timeout: 60000,
+    });
+    await expect(open).toHaveCount(0);
+  } finally {
+    await context.close();
+  }
+
+  await page.reload();
+  await expect(
+    page.frameLocator('iframe[title="App"]').getByText('4 cards to review'),
+  ).toBeVisible({ timeout: 60000 });
 });
 
 /**

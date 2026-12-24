@@ -3,32 +3,32 @@ import {
   Resource,
   core,
   dataBrowser,
-  getEffectiveConstraint,
-  setClassConstraint,
   useArray,
   useEffectiveConstraint,
   useResource,
   useStore,
 } from '@tomic/react';
-import { useCallback, useContext, useEffect, type JSX } from 'react';
+import { useContext, useEffect, useState, type JSX } from 'react';
 import { Row } from '@tomic/ui/components/Row';
 import { PropertyCategoryFormProps } from './PropertyCategoryFormProps.js';
 import {
   CreateTagRow,
   EditableTag,
 } from '@tomic/resource-ui/components/Tag/index';
-import { isContentAddressed } from '@tomic/resource-ui/helpers/propertyIdentity';
 import { TablePageContext } from '../tablePageContext.js';
 import { optionSubjects } from '../useColumnConstraint.js';
+import {
+  editColumnOptions,
+  insertOption,
+  isFixedOption,
+  optionParent,
+} from '../columnOptions.js';
+import { DeleteOptionDialog } from '../DeleteOptionDialog.js';
 
 const valueOpts = {
   commit: false,
   validate: false,
 };
-
-function removeFromArray<T>(array: T[], item: T) {
-  return array.filter(i => i !== item);
-}
 
 /**
  * The options of a select column. While the column is being created the
@@ -42,7 +42,8 @@ export function SelectPropertyForm({
 }: PropertyCategoryFormProps): JSX.Element {
   const isDraft = !existingProperty;
   const store = useStore();
-  const { tableClassSubject } = useContext(TablePageContext);
+  const { tableSubject, tableClassSubject } = useContext(TablePageContext);
+  const table = useResource(tableSubject);
   const tableClass = useResource(tableClassSubject);
 
   const [draftOptions, setDraftOptions] = useArray(
@@ -56,69 +57,59 @@ export function SelectPropertyForm({
   );
   const options = isDraft ? draftOptions : optionSubjects(constraint);
 
+  // Where a new tag goes. The row class until we know the property is ours: a
+  // shared property never gets tags of one table.
+  const [parent, setParent] = useState(
+    isDraft ? resource.subject : tableClassSubject,
+  );
+  const [deleting, setDeleting] = useState<string>();
+
+  useEffect(() => {
+    if (isDraft) return;
+
+    let active = true;
+    void optionParent(store, tableClass.stable, resource.subject).then(
+      subject => active && setParent(subject),
+    );
+
+    return () => {
+      active = false;
+    };
+  }, [store, isDraft, tableClass.stable, resource.subject]);
+
   // The list as it is when a handler runs. A closure over the rendered list
   // makes several tags added in a row each start from the same stale one.
-  const readOptions = useCallback(
-    (): string[] =>
-      isDraft
-        ? ((resource.get(core.properties.allowsOnly) ?? []) as string[])
-        : optionSubjects(
-            getEffectiveConstraint(
-              store,
-              [tableClassSubject],
-              resource.subject,
-            ),
-          ),
-    [isDraft, resource, store, tableClassSubject],
-  );
+  const editDraft = (edit: (options: string[]) => string[]) =>
+    setDraftOptions(
+      edit((resource.get(core.properties.allowsOnly) ?? []) as string[]),
+    );
 
-  const setOptions = useCallback(
-    async (next: string[]) => {
-      if (isDraft) {
-        await setDraftOptions(next);
+  const handleNewTag = async (tag: Resource) => {
+    // On a draft (new column) the tags are only seeds: the property does not
+    // exist yet, and its tags are created under its final ID on confirm.
+    if (isDraft) {
+      await editDraft(current => insertOption(current, tag.subject));
 
-        return;
-      }
+      return;
+    }
 
-      await setClassConstraint(tableClass, resource.subject, {
-        enum: next.length > 0 ? next : undefined,
-      });
-      await tableClass.save();
+    try {
+      await tag.save();
+      await editColumnOptions(store, tableClass, resource.subject, current =>
+        insertOption(current, tag.subject),
+      );
+    } catch (error) {
+      store.notifyError(error as Error);
+    }
+  };
 
-      // A legacy property keeps its own list in step, for readers that
-      // predate the class map. A content-addressed one is immutable.
-      if (!isContentAddressed(resource.subject)) {
-        await setDraftOptions(next);
-        await resource.save();
-      }
-    },
-    [resource, isDraft, tableClass, setDraftOptions],
-  );
-
-  const handleNewTag = useCallback(
-    async (tag: Resource) => {
-      // On a draft (new column) the tags are only seeds: the property does not
-      // exist yet, and its tags are created under its final ID on confirm.
-      if (!isDraft) {
-        await tag.save();
-      }
-
-      await setOptions([...readOptions(), tag.subject]);
-    },
-    [readOptions, setOptions, isDraft],
-  );
-
-  const handleDeleteTag = useCallback(
-    async (subject: string) => {
-      await setOptions(removeFromArray(readOptions(), subject));
-
-      if (!isDraft) {
-        const tag = store.getResourceLoading(subject);
-        tag.destroy();
-      }
-    },
-    [store, isDraft, setOptions, readOptions],
-  );
+  const handleDeleteTag = (subject: string) => {
+    if (isDraft) {
+      void editDraft(current => current.filter(option => option !== subject));
+    } else {
+      setDeleting(subject);
+    }
+  };
 
   useEffect(() => {
     // An existing select column already is one, and its Property is immutable.
@@ -136,10 +127,29 @@ export function SelectPropertyForm({
     <>
       <Row wrapItems>
         {options.map(tag => (
-          <EditableTag subject={tag} key={tag} onDelete={handleDeleteTag} />
+          <EditableTag
+            subject={tag}
+            key={tag}
+            onDelete={
+              !isDraft && isFixedOption(resource.subject, tag)
+                ? undefined
+                : handleDeleteTag
+            }
+          />
         ))}
       </Row>
-      <CreateTagRow parent={resource.subject} onNewTag={handleNewTag} />
+      <CreateTagRow parent={parent} onNewTag={handleNewTag} />
+      {deleting && (
+        <DeleteOptionDialog
+          target={{
+            table,
+            tableClass,
+            property: resource.subject,
+            option: deleting,
+          }}
+          onClose={() => setDeleting(undefined)}
+        />
+      )}
     </>
   );
 }

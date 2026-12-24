@@ -110,6 +110,26 @@ Full-page sidebar panels. `sidebar-shortcuts.spec.ts`, `ai-chat-discovery.spec.t
 
 `initClientDb.handoff.test.ts` checks same-account worker handoff during reload. `useMyTasks.test.ts` verifies simultaneous panels only query once per drive and agent spelling.
 
+Access keys. `agent-grants.test.ts` checks the three levels, that `append` is
+reported and revoked, that revoking goes past one page of search results, and
+that it stops when a resource fails or the index lags. It also checks that only
+a server's own answer counts as revoked: with a place on another server, no
+connection, a failed search next to a local hit, a place that is refused, and a
+recorded place that its server does not have, with the server that holds it now
+confirming or not. `connectedApps.test.ts` covers where an app was given access, and rows
+from before that was kept. `ConnectedAppsCard.test.tsx` checks when a row goes,
+and what it says when it stays. `createKey.test.ts`
+checks the order (grant, list, then name), that a failed grant or list entry
+leaves no key, and that a failed name keeps it. `CreateKeyDialog.test.tsx`
+checks that a failure shows no secret, the copy failure, a drive without a
+server, and that the secret reaches no storage, URL, console or toast.
+`useShareRights.test.ts` covers `append` when a role changes or is removed.
+`access-keys.spec.ts` makes a key of each level in the app and proves with
+`@tomic/lib` and the shown secret what the server allows, before and after
+Revoke, and that a key stays listed while the server cannot be reached. Not
+covered: two real servers, more than 500 real resources, and a key that adds
+something while it is being revoked.
+
 Background reads. `browser/lib/src/store.test.ts` holds a shared load open
 through a second reader’s ten-second deadline. It checks subscription cleanup,
 a private error result without an internal ID, and a late success with one GET.
@@ -771,6 +791,8 @@ when the pointer retargets without changing viewport coordinates. Actual mouse
 movement switches input mode; the next arrow restores selection, skips disabled
 items and dividers, and Escape closes the menu. These DOM tests synthesize the
 retargeting events; they do not establish which event fired in a past CI trace.
+`columnOptions.test.ts` checks adding, moving and deleting board columns: changes made at once, where a new tag goes, that a shared property or tag is never written, that deleting a column keeps its tag, and that a failure halfway leaves the column in place. `KanbanColumn.test.tsx` checks which items the column menu offers, `optionOverrides.test.ts` how a table's own names and colors for shared options are read and merged. `kanban.spec.ts` renames and recolors a shared status (the tag itself unchanged, also shown in the table view) and adds, moves and deletes a column with a card on a drive without a server. Not covered: two people changing the columns of one board at the same moment (the last one wins).
+
 `KanbanCard.test.tsx` checks empty and multiple assignees, the accessible column label, avatars and separate navigation for profiles and cards.
 
 The Kanban browser test waits for filter focus and distinct non-null selections
@@ -2741,7 +2763,7 @@ Clockify), with 567 client tests, native checks and offline certifications passi
 ### Searchable creation catalog (2026-09-08)
 
 `new-resource-catalog.spec.ts` verifies searchable table and website templates in
-folders, selection passed to table setup, server-confirmed nesting for table and
+folders, a chosen template made at once without a dialog, server-confirmed nesting for table and
 website imports (both parent URL parameters), and the minimal assistant prompt
 on a 390px viewport. It checks that the request remains editable when a model
 needs connecting; it does not send a live model request. The blank-table setup
@@ -3128,6 +3150,12 @@ up in the Dutch catalog instead, builds each starter with that, and fails on a l
 extractor skipped or a word left in English. The other languages are only checked by
 `pnpm check:translations`. Of the starters' apps only Flashcards is opened in a browser
 (`drive-template-onboarding.spec.ts`), in a hosted drive and in one without a server.
+That spec also opens it from a link as a second person who has another drive open and may
+only read: they click once to open it, the cards load and an answer is refused.
+`OpenAppGate.test.tsx` (data-browser) covers when an app starts at once and when it asks,
+`AppPage.test.tsx` how the app's drive is found (parents, stale stamp, unreadable or missing parents,
+a loop) and `TableResource.session.test.tsx` the same for an app tab on a table. Not
+covered: an app whose drive is on another server than the open one.
 `sharedVocabulary.test.ts` checks the limits a template puts on its row class (one
 answer per select, a rating from 1 to 5) and `NewTableDialog.test.tsx` that renaming
 the table keeps the template's row name.
