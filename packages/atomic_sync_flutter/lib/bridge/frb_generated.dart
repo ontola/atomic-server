@@ -588,7 +588,8 @@ abstract class RustLibApi extends BaseApi {
 
   Future<OntologyInstall> crateApiResourcesOntologyInstallDefault();
 
-  Future<void> crateApiSimpleStoreOpenDb({required String path});
+  Future<void> crateApiSimpleStoreOpenDb(
+      {required String path, required bool allowCompaction});
 
   Future<WebRtcLinkStart> crateApiSimpleWebrtcPeerOpenWebrtcLink(
       {required String drive, required String binding, String? expectedPeer});
@@ -4862,11 +4863,13 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       );
 
   @override
-  Future<void> crateApiSimpleStoreOpenDb({required String path}) {
+  Future<void> crateApiSimpleStoreOpenDb(
+      {required String path, required bool allowCompaction}) {
     return handler.executeNormal(NormalTask(
       callFfi: (port_) {
         final serializer = SseSerializer(generalizedFrbRustBinding);
         sse_encode_String(path, serializer);
+        sse_encode_bool(allowCompaction, serializer);
         pdeCallFfi(generalizedFrbRustBinding, serializer,
             funcId: 148, port: port_);
       },
@@ -4875,14 +4878,14 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
         decodeErrorData: sse_decode_String,
       ),
       constMeta: kCrateApiSimpleStoreOpenDbConstMeta,
-      argValues: [path],
+      argValues: [path, allowCompaction],
       apiImpl: this,
     ));
   }
 
   TaskConstMeta get kCrateApiSimpleStoreOpenDbConstMeta => const TaskConstMeta(
         debugName: "open_db",
-        argNames: ["path"],
+        argNames: ["path", "allowCompaction"],
       );
 
   @override

@@ -66,8 +66,11 @@ class AtomicClient {
   /// Where the store was opened, for a second handle on the same file.
   static String? dbPath;
 
-  static Future<void> openDb(String path) async {
-    await ffi.openDb(path: path);
+  /// [allowCompaction] is false for a start somebody waits for, when a later
+  /// open can do it: see `BackgroundSync.compactsTheStore`.
+  static Future<void> openDb(String path,
+      {bool allowCompaction = true}) async {
+    await ffi.openDb(path: path, allowCompaction: allowCompaction);
     dbPath = path;
   }
 

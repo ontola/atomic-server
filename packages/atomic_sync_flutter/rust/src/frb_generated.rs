@@ -7372,11 +7372,14 @@ fn wire__crate__api__simple__store__open_db_impl(
             let mut deserializer =
                 flutter_rust_bridge::for_generated::SseDeserializer::new(message);
             let api_path = <String>::sse_decode(&mut deserializer);
+            let api_allow_compaction = <bool>::sse_decode(&mut deserializer);
             deserializer.end();
             move |context| async move {
                 transform_result_sse::<_, String>(
                     (move || async move {
-                        let output_ok = crate::api::simple::store::open_db(api_path).await?;
+                        let output_ok =
+                            crate::api::simple::store::open_db(api_path, api_allow_compaction)
+                                .await?;
                         Ok(output_ok)
                     })()
                     .await,

@@ -31,7 +31,7 @@ async fn a_second_open_db_keeps_the_store_that_is_open() {
     tests::shared_drive().await;
     let before = db().unwrap().clone();
     let elsewhere = temp_dir("second");
-    open_db(elsewhere.to_string_lossy().into_owned())
+    open_db(elsewhere.to_string_lossy().into_owned(), true)
         .await
         .unwrap();
     assert!(std::sync::Arc::ptr_eq(&before, db().unwrap()));
@@ -49,7 +49,7 @@ async fn a_second_open_db_keeps_the_store_that_is_open() {
 async fn a_store_shorter_than_its_header_is_kept_and_replaced() {
     let dir = temp_dir("short");
     {
-        let (store, recovery) = open_native_store(&dir, None).await.unwrap();
+        let (store, recovery) = open_native_store(&dir, None, true).await.unwrap();
         assert_eq!(recovery, None);
         store
             .kv
@@ -72,7 +72,7 @@ async fn a_store_shorter_than_its_header_is_kept_and_replaced() {
         .unwrap();
     let damaged = std::fs::read(&path).unwrap();
 
-    let (_store, recovery) = open_native_store(&dir, None).await.unwrap();
+    let (_store, recovery) = open_native_store(&dir, None, true).await.unwrap();
     let recovery = recovery.expect("a damaged store is reported");
     assert!(
         atomic_lib::db::recovery::is_damaged_store_error(&recovery.reason),
@@ -93,7 +93,7 @@ async fn a_store_shorter_than_its_header_is_kept_and_replaced() {
 async fn a_file_that_is_not_a_store_is_kept_and_an_empty_store_opens() {
     let dir = temp_dir("garbage");
     std::fs::write(dir.join("atomic.redb"), vec![0x42u8; 9000]).unwrap();
-    let (store, recovery) = open_native_store(&dir, None).await.unwrap();
+    let (store, recovery) = open_native_store(&dir, None, true).await.unwrap();
     let recovery = recovery.expect("a file that is not a store is reported");
     assert!(!recovery.repaired, "{recovery:?}");
     assert_eq!(
@@ -130,7 +130,7 @@ async fn an_encrypted_store_is_ciphertext_on_disk_and_needs_its_key() {
     let dir = temp_dir("encrypted");
     let path = dir.join("atomic.redb");
     {
-        let (store, recovery) = open_native_store(&dir, Some(&KEY)).await.unwrap();
+        let (store, recovery) = open_native_store(&dir, Some(&KEY), true).await.unwrap();
         assert_eq!(recovery, None);
         write_marker(&store);
     }
@@ -148,7 +148,7 @@ async fn an_encrypted_store_is_ciphertext_on_disk_and_needs_its_key() {
 
     // Same key: the data is back.
     {
-        let (store, recovery) = open_native_store(&dir, Some(&KEY)).await.unwrap();
+        let (store, recovery) = open_native_store(&dir, Some(&KEY), true).await.unwrap();
         assert_eq!(recovery, None);
         let got = store
             .kv
@@ -160,7 +160,7 @@ async fn an_encrypted_store_is_ciphertext_on_disk_and_needs_its_key() {
     let before_failures = std::fs::read(&path).unwrap();
 
     // Wrong key: an error that says so, and the file is not set aside.
-    let wrong = match open_native_store(&dir, Some(&[8u8; 32])).await {
+    let wrong = match open_native_store(&dir, Some(&[8u8; 32]), true).await {
         Ok(_) => panic!("opened with the wrong key"),
         Err(e) => e,
     };
@@ -171,7 +171,7 @@ async fn an_encrypted_store_is_ciphertext_on_disk_and_needs_its_key() {
     assert!(!atomic_lib::db::recovery::is_damaged_store_error(&wrong));
 
     // No key: an error, not a "damaged store".
-    let none = match open_native_store(&dir, None).await {
+    let none = match open_native_store(&dir, None, true).await {
         Ok(_) => panic!("opened without the key"),
         Err(e) => e,
     };
@@ -198,11 +198,11 @@ async fn an_encrypted_store_is_ciphertext_on_disk_and_needs_its_key() {
 async fn an_existing_plaintext_store_stays_plaintext() {
     let dir = temp_dir("plain-with-key");
     {
-        let (store, _) = open_native_store(&dir, None).await.unwrap();
+        let (store, _) = open_native_store(&dir, None, true).await.unwrap();
         write_marker(&store);
     }
     wait_until_closed(&dir);
-    let (store, recovery) = open_native_store(&dir, Some(&KEY)).await.unwrap();
+    let (store, recovery) = open_native_store(&dir, Some(&KEY), true).await.unwrap();
     assert_eq!(recovery, None);
     assert_eq!(
         store
@@ -257,7 +257,7 @@ async fn pending_search_entries_are_indexed_after_the_open() {
     let dir = temp_dir("search-later");
     let subject = "did:ad:later000000000000000000000000000000000000000000000000000000000000000000==";
     {
-        let (store, _) = open_native_store(&dir, None).await.unwrap();
+        let (store, _) = open_native_store(&dir, None, true).await.unwrap();
         let mut authored = atomic_lib::Resource::new(subject.to_string());
         for (property, value) in [
             (urls::PARENT, Value::AtomicUrl("did:ad:driveLATER".into())),
@@ -293,5 +293,20 @@ async fn pending_search_entries_are_indexed_after_the_open() {
         assert!(started.elapsed().as_secs() < 60, "never indexed");
         tokio::time::sleep(std::time::Duration::from_millis(10)).await;
     }
+    std::fs::remove_dir_all(dir).ok();
+}
+
+/// An open somebody waits for leaves the check to the next open that may do
+/// it: nothing is recorded, so it stays due.
+#[tokio::test]
+async fn an_open_without_compaction_leaves_the_check_due() {
+    let dir = temp_dir("no-compaction");
+    let record = dir.join("compaction-check");
+    drop(open_native_store(&dir, None, false).await.unwrap());
+    wait_until_closed(&dir);
+    assert!(!record.exists());
+    drop(open_native_store(&dir, None, true).await.unwrap());
+    wait_until_closed(&dir);
+    assert!(record.exists());
     std::fs::remove_dir_all(dir).ok();
 }

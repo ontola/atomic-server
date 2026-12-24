@@ -77,7 +77,8 @@ void main() async {
 /// Open the store; the error as text, or null once it is open.
 Future<String?> _openDb(String path) async {
   try {
-    await AtomicClient.openDb(path);
+    await AtomicClient.openDb(path,
+        allowCompaction: !await BackgroundSync().compactsTheStore());
     return null;
   } catch (e) {
     debugPrint('Opening the local store failed: $e');

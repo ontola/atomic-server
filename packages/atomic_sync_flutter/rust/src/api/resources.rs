@@ -370,7 +370,7 @@ impl AtomicStore {
         #[cfg(not(target_arch = "wasm32"))]
         let _opening = OPEN_DB_LOCK.lock().await;
         let (shared, _recovery, fresh) =
-            super::simple::open_shared(std::path::Path::new(&path), store_key)
+            super::simple::open_shared(std::path::Path::new(&path), store_key, true)
                 .await
                 .map_err(AtomicError::storage)?;
         #[cfg(not(target_arch = "wasm32"))]
