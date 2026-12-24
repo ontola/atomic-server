@@ -1,4 +1,9 @@
-import { Resource, useCollection, properties } from '@tomic/react';
+import {
+  Resource,
+  formatMemberCount,
+  useCollection,
+  properties,
+} from '@tomic/react';
 
 import { UsageCard } from './UsageCard.js';
 import { Column } from '@tomic/ui/components/Row';
@@ -37,6 +42,11 @@ export function PropertyUsage({ resource }: PropertyUsageProps): JSX.Element {
   const instanceTotal = instancesWithPropCollection.totalMembers;
   const requiresTotal = requiresPropCollection.totalMembers;
   const recommendsTotal = recommendsPropCollection.totalMembers;
+  // `1000+` when the server stopped counting.
+  const instanceCount = formatMemberCount(
+    instanceTotal,
+    instancesWithPropCollection.totalMembersIsLowerBound,
+  );
 
   return (
     <Column>
@@ -46,7 +56,7 @@ export function PropertyUsage({ resource }: PropertyUsageProps): JSX.Element {
           collection={instancesWithPropCollection}
           title={
             <span>
-              <strong>{instanceTotal}</strong> resources have a {resource.title}{' '}
+              <strong>{instanceCount}</strong> resources have a {resource.title}{' '}
               property
             </span>
           }

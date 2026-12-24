@@ -13,6 +13,15 @@ import {
 const today = new Date(2026, 11, 10, 15, 30);
 const { Todo, Doing, Done } = taskSchema.tags;
 
+it('keeps explicitly skipped tasks out of open and completed counts', () => {
+  const { open, done } = groupTasks(
+    [{ subject: 'x', skipped: true, due: undefined, status: undefined }],
+    today,
+  );
+  expect(open).toEqual([]);
+  expect(done).toEqual([]);
+});
+
 describe('dueGroup', () => {
   it.each([
     ['2026-12-09', 'overdue'],

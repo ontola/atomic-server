@@ -268,21 +268,13 @@ impl InviteToken {
         // subject and a legacy `https://host/agents/{key}` URL both carry it, and
         // rights checks treat either as that same agent, so it is taken from the
         // subject itself: a resource stored or fetched at such a URL may carry
-        // any `publicKey`, and must not decide whose invite this is. Only a
-        // signer that names no key falls back to its resource.
-        let public_key = match self
+        // any `publicKey`, and must not decide whose invite this is. A signer
+        // that names no key is refused, not looked up.
+        let public_key = self
             .signer_public_key()
             .map(str::to_string)
             .or_else(|| crate::agents::legacy_agent_pubkey(self.signer.as_str()))
-        {
-            Some(pk) => pk,
-            None => {
-                let signer_resource = store.get_resource(&self.signer).await.map_err(|e| {
-                    format!("Could not fetch invite issuer ({}): {}", self.signer, e)
-                })?;
-                signer_resource.get(urls::PUBLIC_KEY)?.to_string()
-            }
-        };
+            .ok_or_else(|| format!("Invite issuer ({}) names no public key", self.signer))?;
         self.verify_signature(&public_key)?;
 
         self.check_signer_may_write(store).await
@@ -494,6 +486,23 @@ mod test {
         let store = crate::Store::init().await.unwrap();
         let error = token.verify(&store).await.unwrap_err().to_string();
         assert!(error.contains("Invalid signature"), "{error}");
+    }
+
+    #[tokio::test]
+    async fn a_signer_that_names_no_key_is_refused_without_a_lookup() {
+        let mut token = InviteToken::new(
+            "https://example.com/drive".into(),
+            true,
+            4_102_444_800_000,
+            &agent(),
+            None,
+        )
+        .unwrap();
+        token.signer = Subject::from("https://attacker.example/someone".to_string());
+
+        let store = crate::Store::init().await.unwrap();
+        let error = token.verify(&store).await.unwrap_err().to_string();
+        assert!(error.contains("names no public key"), "{error}");
     }
 
     #[test]

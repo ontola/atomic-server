@@ -449,7 +449,7 @@ node tools/flutter-i18n.mjs --check            # Flutter package translations (l
 cd browser/lib && pnpm test                      # JS unit tests
 cd browser && pnpm run -r build                  # Full workspace build
 cd browser && pnpm run test-e2e:light            # Playwright @smoke + @signin (light gate)
-cd browser && pnpm run test-e2e                  # Full Playwright suite (batch / develop / tags)
+cd browser && pnpm run test-e2e                  # Full Playwright suite (batch / develop)
 ```
 
 When you restart an `atomic-server` for tests, gate on `curl` returning HTTP

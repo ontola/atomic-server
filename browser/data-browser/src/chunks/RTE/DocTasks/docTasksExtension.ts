@@ -113,7 +113,7 @@ export const DocTasks = Extension.create<DocTasksOptions>({
             // After the transaction, not inside it: the task is saved.
             queueMicrotask(() => {
               for (const { task, checked } of changes) {
-                handlers.current?.checkedChanged(task, checked);
+                handlers.current?.checkedChanged(editor, task, checked);
               }
             });
           }

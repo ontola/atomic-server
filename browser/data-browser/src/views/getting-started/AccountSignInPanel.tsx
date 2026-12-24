@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { styled, useTheme } from 'styled-components';
 import { AccountSignIn } from '@tomic/service-ui';
 import '@tomic/service-ui/styles.css';
+import { PasskeyWaiting } from '../../components/PasskeyWaiting';
 import { ServiceTheme } from '../../components/ServiceTheme';
 import {
   BotCheckRequiredError,
@@ -305,7 +306,13 @@ export function AccountSignInPanel({
         theme={theme.darkMode ? 'dark' : 'light'}
         assistedRecovery={providers.assisted_recovery}
         showInfo={!hideInfo}
-        notice={error ? <ErrorText role='alert'>{error}</ErrorText> : null}
+        notice={
+          error ? (
+            <ErrorText role='alert'>{error}</ErrorText>
+          ) : busy ? (
+            <PasskeyWaiting />
+          ) : null
+        }
       />
     </ServiceTheme>
   );

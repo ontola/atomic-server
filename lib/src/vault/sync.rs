@@ -34,7 +34,7 @@ pub use super::object_key::{
 use super::pack::{Deletions, Pack, PackEntry};
 use super::parts::{self, ObjectSplit, Sealed};
 use super::store::VaultObjectStore;
-use crate::db::Db;
+use crate::db::{plugin_release::PluginRelease, Db};
 use crate::errors::AtomicResult;
 use crate::loro::AtomicLoroDoc;
 use crate::resources::Resource;
@@ -127,6 +127,10 @@ pub struct LaneState {
     /// [`MAX_CONTAINED_CHECKPOINTS`].
     #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
     pub held_checkpoints: BTreeSet<u64>,
+    /// Ids of the pinned plugin Releases that are in the vault already
+    /// ([`Pack::releases`]), so a delta carries each one once.
+    #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
+    pub releases: BTreeSet<String>,
 }
 
 /// How many earlier checkpoints one checkpoint declares it contains
@@ -400,6 +404,8 @@ struct ImportProgress {
     /// [`LaneState::deleted_at`] of every subject this import changed it for.
     /// Empty means the record is dropped.
     deleted_at: BTreeMap<String, Deletions>,
+    /// Plugin Releases an imported object carried ([`LaneState::releases`]).
+    releases: BTreeSet<String>,
 }
 
 impl ImportProgress {
@@ -479,6 +485,7 @@ fn record_restore_progress(
         }
     }
     state.remember_tombstones(store, progress.tombstones);
+    state.releases.extend(progress.releases);
     store.kv.insert(
         Tree::PluginMeta,
         &lane_state_key(drive_pseudonym, device_pubkey),
@@ -881,6 +888,55 @@ async fn drive_agent_subjects(store: &Db, drive: &Subject) -> Vec<String> {
         .collect()
 }
 
+/// The plugin Releases that Installations among `subjects` pin, by id, as far
+/// as this node's release cache holds them. A browser's store holds none of
+/// its own, only what a vault brought it.
+async fn pinned_releases(
+    store: &Db,
+    subjects: &HashSet<String>,
+) -> BTreeMap<String, PluginRelease> {
+    let mut query = crate::storelike::Query::new_class(crate::urls::INSTALLATION);
+    query.for_agent = crate::agents::ForAgent::Sudo;
+    query.include_nested = false;
+    let installations = match store.query(&query).await {
+        Ok(found) => found.subjects,
+        Err(e) => {
+            tracing::warn!("Cloud Vault: cannot list plugin installations: {e}");
+            return BTreeMap::new();
+        }
+    };
+
+    let mut releases = BTreeMap::new();
+    for subject in installations {
+        if !subjects.contains(&subject.pure_id()) {
+            continue;
+        }
+        let Ok(installation) = store.get_resource(&subject).await else {
+            continue;
+        };
+        let Ok(id) = installation.get(crate::urls::RELEASE_ID) else {
+            continue;
+        };
+        let id = id.to_string();
+        if let Ok(release) = store.get_plugin_release(&id) {
+            releases.insert(id, release);
+        }
+    }
+    releases
+}
+
+/// Put a Release from a pack in this node's release cache, if it is the one
+/// `id` names. An Installation pins the id, and the id is the content's hash,
+/// so nothing else can take its place.
+fn restore_release(store: &Db, id: &str, json: &str) -> AtomicResult<()> {
+    let release: PluginRelease = serde_json::from_str(json)?;
+    if release.id()? != id {
+        return Err("its content does not match its id".into());
+    }
+    store.publish_plugin_release(&release)?;
+    Ok(())
+}
+
 /// This resource's current oplog version vector, read without rebuilding it.
 ///
 /// `vv_map_from_snapshot` parses the stored blob's header instead of replaying
@@ -1205,6 +1261,16 @@ pub async fn export_vault_segment_split(
         )
     };
 
+    // Pins this device has no Release for are not marked as shipped: a later
+    // pass carries them once the node has them.
+    let pinned = pinned_releases(store, &subjects).await;
+    state.releases.retain(|id| !full && pinned.contains_key(id));
+    for (id, release) in &pinned {
+        if state.releases.insert(id.clone()) {
+            pack.releases
+                .insert(id.clone(), serde_json::to_string(release)?);
+        }
+    }
     pack.recreated_after = recreated_after;
     pack.contains = contains.clone();
     let contains: Vec<u64> = contains.into_iter().collect();
@@ -1993,6 +2059,14 @@ pub async fn import_vault_objects_into(
         // The drive's scope first, then the deletion rule: an entry outside
         // the drive is never written and never moves the ledger.
         store.cache_property_schema(&pack.schema)?;
+        for (id, json) in &pack.releases {
+            match restore_release(store, id, json) {
+                Ok(()) => {
+                    progress.releases.insert(id.clone());
+                }
+                Err(e) => tracing::warn!("Cloud Vault restore: plugin release {id} rejected: {e}"),
+            }
+        }
         for entry in pack.entries {
             let admitted = match &scope {
                 None => vec![(object, entry)],
@@ -2632,10 +2706,17 @@ pub async fn restore_blob_group(
 }
 
 /// Distinct `File.internalId` hashes (lower-case hex BLAKE3) referenced by
-/// File resources under `drive`.
+/// File resources under `drive`, and the packages of the plugin Releases its
+/// Installations pin.
 pub async fn drive_file_hashes(store: &Db, drive: &Subject) -> Vec<String> {
-    let mut hashes = std::collections::BTreeSet::new();
-    for subject_str in crate::sync::engine::collect_drive_subjects(store, drive).await {
+    let subjects = crate::sync::engine::collect_drive_subjects(store, drive).await;
+    let mut hashes: BTreeSet<String> = pinned_releases(store, &subjects)
+        .await
+        .into_values()
+        .filter_map(|release| release.package)
+        .map(|package| package.to_ascii_lowercase())
+        .collect();
+    for subject_str in subjects {
         let subject = Subject::from_raw(&subject_str, store.get_base_domain().as_deref());
         let Ok(resource) = store.get_resource(&subject).await else {
             continue;

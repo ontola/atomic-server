@@ -131,5 +131,6 @@ it('leaves out a remembered task that was assigned to somebody else since', () =
   expect(result.current.tasks.map(task => task.subject)).toEqual([
     'atomic:mine',
   ]);
+  expect(result.current.tasks[0].drive).toBe(work);
   expect(result.current.pending).toBe(false);
 });

@@ -3,7 +3,7 @@ use actix_web::{
     dev::{ServiceRequest, ServiceResponse},
     middleware, web, Error, HttpServer,
 };
-use atomic_lib::Storelike;
+use atomic_lib::{db::kv_store::WriteFailure, Storelike};
 use tracing_actix_web::RootSpanBuilder;
 
 /// An explicit width bypasses the default eight-thread cap, but every worker
@@ -574,6 +574,7 @@ where
         );
     }
 
+    let store = appstate.store.clone();
     let server = HttpServer::new(move || {
         actix_web::App::new()
             .app_data(web::PayloadConfig::new(PAYLOAD_MAX))
@@ -649,7 +650,11 @@ where
     match config.host_mode.mode {
         crate::host_mode::HostMode::Owner => {
             message.push_str(&format!(
-                "Only its owner can create new Drives here ({}).\n\n",
+                "Only its owner{} can create new Drives here ({}).\n\n",
+                match &config.host_mode.member_drive {
+                    Some(drive) => format!(" and the members of {drive}"),
+                    None => String::new(),
+                },
                 config
                     .host_mode
                     .owner_agent
@@ -689,12 +694,12 @@ where
                 let endpoint = format!("{}:{}", config.opts.ip, config.opts.port_https);
                 tracing::info!("Binding HTTPS server to endpoint {}", endpoint);
                 println!("{}", message);
-                server
+                let server = server
                     .bind_rustls_0_23(&endpoint, https_config)
                     .map_err(|e| format!("Cannot bind to endpoint {}: {}", endpoint, e))?
                     .shutdown_timeout(TIMEOUT)
-                    .run()
-                    .await?;
+                    .run();
+                run_until_store_fails(server, || store.write_failure()).await?;
             }
         } else {
             return Err("The HTTPS feature has been disabled for this build. Please compile atomic-server with the HTTP feature. `cargo install atomic-server`".into());
@@ -703,12 +708,12 @@ where
         let endpoint = format!("{}:{}", config.opts.ip, config.opts.port);
         tracing::info!("Binding HTTP server to endpoint {}", endpoint);
         println!("{}", message);
-        server
+        let server = server
             .bind(&endpoint)
             .map_err(|e| format!("Cannot bind to endpoint {}: {}", endpoint, e))?
             .shutdown_timeout(TIMEOUT)
-            .run()
-            .await?;
+            .run();
+        run_until_store_fails(server, || store.write_failure()).await?;
     }
 
     tracing::info!("Cleaning up");
@@ -720,6 +725,51 @@ where
 
     tracing::info!("Server stopped");
     Ok(())
+}
+
+/// How often to log again that the disk is full, until someone restarts.
+const DISK_FULL_REMINDER: std::time::Duration = std::time::Duration::from_secs(10 * 60);
+
+/// Serve until the server stops, or until the store refuses all writes. Then
+/// return an error, so that whoever runs the server restarts it: opening the
+/// file again repairs it, and until then no change is saved and reads can
+/// fail. On a full disk a restart would only fail as well, so there it keeps
+/// serving what it can still read.
+///
+/// Not a graceful stop: dropping the server closes the listener and tells the
+/// workers to stop without waiting for them.
+async fn run_until_store_fails(
+    server: actix_web::dev::Server,
+    write_failure: impl Fn() -> Option<WriteFailure>,
+) -> AtomicServerResult<()> {
+    let store_failed = async {
+        let failure = loop {
+            tokio::time::sleep(std::time::Duration::from_secs(1)).await;
+            if let Some(failure) = write_failure() {
+                break failure;
+            }
+        };
+        if failure.disk_full {
+            loop {
+                tracing::error!(
+                    "The disk is full and the database no longer accepts changes ({}). Reading may still work. Free up space, then restart the server.",
+                    failure.reason
+                );
+                tokio::time::sleep(DISK_FULL_REMINDER).await;
+            }
+        }
+        failure.reason
+    };
+    tokio::select! {
+        result = server => Ok(result?),
+        reason = store_failed => {
+            let message = format!(
+                "The server stopped because the database no longer accepts changes ({reason}). Starting it again repairs the database."
+            );
+            tracing::error!("{message}");
+            Err(message.into())
+        }
+    }
 }
 
 /// Unsent bytes a connection's kernel send buffer may hold before the socket
@@ -877,5 +927,56 @@ mod connection_budget_tests {
             super::process_fd_soft_limit().is_some_and(|soft| soft >= 1024),
             "the raised limit should be readable and no smaller than the stock default"
         );
+    }
+}
+
+#[cfg(test)]
+mod store_failure_tests {
+    use super::{run_until_store_fails, WriteFailure};
+    use std::time::Duration;
+
+    /// Serves with a request in progress that never ends, on a store that
+    /// refuses writes. `Err` from the timeout means it kept serving.
+    async fn serve_with_failure(
+        disk_full: bool,
+    ) -> (
+        std::net::SocketAddr,
+        Result<crate::errors::AtomicServerResult<()>, tokio::time::error::Elapsed>,
+    ) {
+        let server = actix_web::HttpServer::new(|| {
+            actix_web::App::new().default_service(actix_web::web::to(|| async {
+                std::future::pending::<actix_web::HttpResponse>().await
+            }))
+        })
+        .workers(1)
+        .bind("127.0.0.1:0")
+        .unwrap();
+        let address = server.addrs()[0];
+        let mut client = std::net::TcpStream::connect(address).unwrap();
+        std::io::Write::write_all(&mut client, b"GET / HTTP/1.1\r\nHost: x\r\n\r\n").unwrap();
+        let running = run_until_store_fails(server.run(), || {
+            Some(WriteFailure {
+                reason: "injected".into(),
+                disk_full,
+            })
+        });
+        (
+            address,
+            tokio::time::timeout(Duration::from_secs(4), running).await,
+        )
+    }
+
+    #[actix_rt::test]
+    async fn a_failed_store_stops_the_server_with_its_reason() {
+        let (address, result) = serve_with_failure(false).await;
+        let error = result.expect("the server stops").unwrap_err();
+        assert!(error.message.contains("injected"), "{}", error.message);
+        std::net::TcpStream::connect(address).expect_err("the listener is closed");
+    }
+
+    #[actix_rt::test]
+    async fn a_full_disk_does_not_stop_the_server() {
+        let (_, result) = serve_with_failure(true).await;
+        assert!(result.is_err(), "the server must keep running");
     }
 }

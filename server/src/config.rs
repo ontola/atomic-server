@@ -425,6 +425,12 @@ pub struct Opts {
     /// the `subject` field of your saved secret.
     #[clap(long, env = "ATOMIC_OWNER_AGENT")]
     pub owner_agent: Option<String>,
+
+    /// A Drive whose members may create Drives on this node too, next to the
+    /// `--owner-agent`. A member is an Agent named in that Drive's read, write
+    /// or append rights; making the Drive public makes nobody a member.
+    #[clap(long, env = "ATOMIC_MEMBER_DRIVE")]
+    pub member_drive: Option<String>,
     /// Use the GPU (if available) for processing vector search embeddings.
     #[clap(long, env = "ATOMIC_GPU_INDEXING")]
     pub gpu_indexing: bool,
@@ -798,6 +804,11 @@ pub fn build_config(opts: Opts) -> AtomicServerResult<Config> {
     // fail here, not after the socket is open. Mirrors the `--https` without
     // `--email` refusal above.
     let host_mode = crate::host_mode::resolve(opts.host_mode, opts.owner_agent.as_deref())?;
+    let host_mode = crate::host_mode::with_member_drive(
+        host_mode,
+        opts.host_mode,
+        opts.member_drive.as_deref(),
+    )?;
 
     let base_domain = opts.base_domain.clone();
 

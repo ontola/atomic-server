@@ -117,14 +117,13 @@ impl Resource {
         // divergent branches as LWW — silently dropping writes at random
         // (peer-id tiebreak).
         //
-        // Import the server's doc rather than replacing the instance: the
-        // shared client ops already match (same op identities), so only the
-        // server's extra ops are merged in, the doc converges to the
-        // server's state, and the live `UndoManager` survives — a snapshot
-        // clone would discard it.
+        // Import what the server's doc has on top rather than replacing the
+        // instance: the shared client ops already match (same op
+        // identities), so the doc converges to the server's state, and the
+        // live `UndoManager` survives — a snapshot clone would discard it.
         match (&self.loro, &new.loro) {
             (Some(doc), Some(new_doc)) => {
-                doc.import_update(&new_doc.export_snapshot())?;
+                doc.import_update(&new_doc.export_updates_since(&doc.oplog_vv()))?;
             }
             (None, Some(new_doc)) => {
                 self.loro = Some(Self::clone_loro_state(new_doc));
@@ -329,7 +328,10 @@ impl Resource {
                             propvals.insert(urls::PARENT.into(), v);
                         }
                     }
-                    if !cert.drive.is_empty() && !propvals.contains_key(urls::DRIVE_PROP) {
+                    // Only fills a gap: a stamp that was removed (a move
+                    // below a parent whose drive is unknown) must not come
+                    // back as the drive the resource was created in.
+                    if !cert.drive.is_empty() && !doc.has_touched_property(urls::DRIVE_PROP) {
                         if let Ok(v) = Value::new(&cert.drive, &DataType::AtomicUrl) {
                             propvals.insert(urls::DRIVE_PROP.into(), v);
                         }

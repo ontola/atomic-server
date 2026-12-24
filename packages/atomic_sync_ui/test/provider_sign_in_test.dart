@@ -96,4 +96,85 @@ void main() {
     expect(found, isA<StateError>());
     expect(await store.read(), isNull);
   });
+
+  String secret({int keyLength = 32, String driveKey = 'initial_drive'}) =>
+      base64.encode(utf8.encode(jsonEncode({
+        'privateKey': base64.encode(List.filled(keyLength, 7)),
+        'subject': 'did:ad:agent:test',
+        driveKey: 'did:ad:drive',
+      })));
+
+  test('a pasted secret is read as a mail or notes app left it', () {
+    final s = secret();
+    final wrapped =
+        parsePastedSecret(' "${s.substring(0, 40)}\n${s.substring(40)}" ');
+    expect(wrapped?.secret, s);
+    expect(wrapped?.subject, 'did:ad:agent:test');
+    expect(wrapped?.drive, 'did:ad:drive');
+    // The web app's spelling of the same field.
+    expect(parsePastedSecret(secret(driveKey: 'initialDrive'))?.drive,
+        'did:ad:drive');
+    expect(parsePastedSecret(utf8.decode(base64.decode(s)))?.secret, s);
+    for (final wrong in [
+      '',
+      'hello',
+      s.substring(0, 60),
+      secret(keyLength: 9)
+    ]) {
+      expect(parsePastedSecret(wrong), isNull, reason: wrong);
+    }
+  });
+
+  Future<Object?> openDialog(
+      WidgetTester tester, AtomicAccountSessionStore store,
+      {bool offerSecret = true}) async {
+    final result = <Object?>[];
+    await tester.pumpWidget(MaterialApp(
+        home: Builder(
+            builder: (context) => TextButton(
+                onPressed: () async => result.add(
+                    await signInWithAccountProvider(context,
+                        provider: Uri.parse('https://accounts.example'),
+                        store: store,
+                        openUrl: (_) async {},
+                        offerSecret: offerSecret,
+                        client: AtomicAccountClient('https://accounts.example',
+                            client: MockClient(
+                                (_) async => http.Response('down', 500))))),
+                child: const Text('go')))));
+    await tester.tap(find.text('go'));
+    await tester.pumpAndSettle();
+    return result;
+  }
+
+  testWidgets('a secret key signs in, also when the provider is unreachable',
+      (tester) async {
+    final store = MemoryAccountSessionStore();
+    final result = await openDialog(tester, store) as List<Object?>;
+    await tester.tap(find.text('Sign in with a secret key'));
+    await tester.pumpAndSettle();
+
+    final field = find.byKey(const ValueKey('account-link-secret'));
+    await tester.enterText(field, 'hello');
+    await tester.tap(find.text('Sign in'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('not a whole secret key'), findsOneWidget);
+    expect(result, isEmpty);
+
+    await tester.enterText(field, secret());
+    await tester.tap(find.text('Sign in'));
+    await tester.pumpAndSettle();
+    final found = result.single as AtomicRecoveredIdentity;
+    expect(found.secret, secret());
+    expect(found.address, isEmpty);
+    expect(found.drive, 'did:ad:drive');
+    expect(await store.read(), isNull);
+  });
+
+  testWidgets('an app with its own secret field can leave it out',
+      (tester) async {
+    await openDialog(tester, MemoryAccountSessionStore(), offerSecret: false);
+    expect(find.text('Cancel'), findsOneWidget);
+    expect(find.text('Sign in with a secret key'), findsNothing);
+  });
 }

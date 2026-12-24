@@ -445,6 +445,23 @@ or by people you invited.
 New Drives you create are enrolled automatically, because you are the owner. Your
 second device is the same Agent, so it needs nothing extra.
 
+### Letting your members create Drives too
+
+An organisation often wants its own people to have private Drives on its server,
+without opening it to strangers. Point the server at the Drive you share with
+them:
+
+```ini
+ATOMIC_OWNER_AGENT=atomic:agent:AbCd...
+ATOMIC_MEMBER_DRIVE=atomic:XyZ...
+```
+
+Everyone named in the rights of that Drive (read, write or append) may then
+create Drives here. Making the Drive public does not make visitors members.
+Whoever may edit that Drive decides who the members are. When you take someone
+off it, they can no longer create Drives, but the Drives they already have here
+stay. There is no storage limit per member.
+
 ### If you are behind a reverse proxy or a tunnel
 
 **The server cannot detect this, and will not warn you.** With nginx, Caddy,

@@ -647,3 +647,24 @@ describe('typing on a selected number cell (#1825)', () => {
     expect((screen.getByRole('textbox') as HTMLInputElement).value).toBe('1.5');
   });
 });
+
+describe('closing the cell editor', () => {
+  it('saves the edit locally at once instead of after the typing debounce', async () => {
+    const row = await renderCell(countProperty, 42);
+    const save = vi
+      .spyOn(row.__internalObject, 'save')
+      .mockResolvedValue('persisted');
+
+    await typeOnSelectedCell('7');
+    save.mockClear();
+
+    await act(async () => {
+      fireEvent.keyDown(screen.getByRole('textbox'), { key: 'Enter' });
+    });
+    // Well inside the 200 ms debounce.
+    await act(() => new Promise(resolve => setTimeout(resolve, 50)));
+
+    expect(row.get(COUNT)).toBe(7);
+    expect(save).toHaveBeenCalledWith({ background: true, localFirst: true });
+  });
+});

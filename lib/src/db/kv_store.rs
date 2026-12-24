@@ -17,6 +17,15 @@ pub type KvIter = Box<dyn Iterator<Item = AtomicResult<KvPair>> + Send>;
 pub type ValueReader<'a> = Box<dyn Fn(&[u8]) -> AtomicResult<Option<Vec<u8>>> + 'a>;
 pub type KeyReader<'a> = Box<dyn Fn(&[u8]) -> AtomicResult<bool> + 'a>;
 
+/// Why a store refuses every write until it is opened again.
+#[derive(Clone, Debug)]
+pub struct WriteFailure {
+    pub reason: String,
+    /// The disk (or the quota on it) is full: opening the store again only
+    /// helps once there is space.
+    pub disk_full: bool,
+}
+
 /// A storage backend for the Db.
 /// All methods operate on named trees (namespaces).
 ///
@@ -51,6 +60,19 @@ pub trait KvStore: Send + Sync {
     /// Iterate over entries in key range [start, end).
     /// If `reverse` is true, iterate in reverse lexicographic order.
     fn range(&self, tree: Tree, start: Vec<u8>, end: Vec<u8>, reverse: bool) -> KvIter;
+
+    /// [`KvStore::scan_prefix`] that reads entries as they are consumed, so a
+    /// caller that stops early pays for what it read, not for the prefix.
+    /// Queries use it to stop at a full page. Defaults to `scan_prefix`.
+    fn scan_prefix_lazy(&self, tree: Tree, prefix: &[u8]) -> KvIter {
+        self.scan_prefix(tree, prefix)
+    }
+
+    /// [`KvStore::range`] that reads entries as they are consumed; see
+    /// [`KvStore::scan_prefix_lazy`]. Defaults to `range`.
+    fn range_lazy(&self, tree: Tree, start: Vec<u8>, end: Vec<u8>, reverse: bool) -> KvIter {
+        self.range(tree, start, end, reverse)
+    }
 
     /// Bounded range read. Backends with eager iterators should override this so
     /// the limit is applied before copying values into memory.
@@ -119,6 +141,12 @@ pub trait KvStore: Send + Sync {
 
     /// Flush all pending writes to durable storage. No-op for in-memory backends.
     fn flush(&self) -> AtomicResult<()>;
+
+    /// Set once the store refuses all further writes, and may fail reads, until
+    /// it is opened again. A single failed write or read does not set it.
+    fn write_failure(&self) -> Option<WriteFailure> {
+        None
+    }
 
     /// Start buffering writes. All `insert`, `remove`, and `apply_batch` calls
     /// will be accumulated until `commit_batch()` is called.

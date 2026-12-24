@@ -146,7 +146,7 @@ async fn iroh_sync_handler(
     // A drive this node already holds: the caller must be able to write it.
     // A drive it has never seen is a bootstrap pull, which is a new drive
     // arriving here; the sync policy decides who may do that (any signed-in
-    // agent on an open node, only the owner in Owner mode).
+    // agent on an open node, only the owner and members in Owner mode).
     match appstate
         .store
         .get_resource(&atomic_lib::Subject::from(drive))
@@ -157,11 +157,7 @@ async fn iroh_sync_handler(
                 .await?;
         }
         Err(_) => {
-            if !appstate
-                .store
-                .sync_policy()
-                .may_enroll_drive(drive, &for_agent)
-            {
+            if !appstate.store.may_enroll_drive(drive, &for_agent) {
                 return Err(atomic_lib::errors::AtomicError::unauthorized(format!(
                     "{for_agent} may not bring drive {drive} onto this node"
                 ))

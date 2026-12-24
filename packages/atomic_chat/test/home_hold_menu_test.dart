@@ -108,11 +108,11 @@ void main() {
   });
 
   testWidgets('every empty section opens a page that says so', (tester) async {
+    // Tasks opens the web editor instead: see my_tasks_section_test.dart.
     const expected = {
       HomeSection.notifications: 'No notifications',
       HomeSection.chats: 'New AI chat',
       HomeSection.messages: 'No messages yet',
-      HomeSection.tasks: 'Nothing assigned to you',
     };
     for (final e in expected.entries) {
       await tester.pumpWidget(_shell(api));

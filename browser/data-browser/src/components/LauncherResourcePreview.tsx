@@ -4,7 +4,8 @@ import {
   ai,
   core,
   dataBrowser,
-  isResourceDone,
+  localDateKey,
+  taskIsDone,
   taskSchema,
   useChildren,
   useResources,
@@ -72,7 +73,7 @@ export function LauncherResourcePreview({
     );
   }
 
-  const { status, body, dueDate, completedAt, repeat } = taskSchema.properties;
+  const { status, body, dueDate, completedAt } = taskSchema.properties;
   const state = resource.get(status);
   const due = dueDateKey(resource.get(dueDate));
   const task =
@@ -83,7 +84,7 @@ export function LauncherResourcePreview({
       ?.get(core.properties.shortname) === 'task';
   const meta = [
     task &&
-      (isResourceDone(resource.get(completedAt), state, resource.get(repeat))
+      (taskIsDone(resource, localDateKey(new Date()), store.getAgent()?.subject)
         ? 'Done'
         : 'Open'),
     due && formatDueDate(due),

@@ -15,6 +15,7 @@ import {
 import { readFile } from 'node:fs/promises';
 
 import type {
+  ClientDbCsvExport,
   ClientDbOutboxWrite,
   ClientDbQueryOpts,
   ClientDbQueryResult,
@@ -324,6 +325,13 @@ export class NodeClientDb {
     }
 
     return (await db.importEnvelopes(JSON.stringify(envelopes))) as number;
+  }
+
+  async exportCsv(
+    subject: string,
+    displayRefsAsName: boolean,
+  ): Promise<ClientDbCsvExport> {
+    return this.requireDb().exportCsv(subject, displayRefsAsName);
   }
 
   async historyAttribution(
