@@ -64,6 +64,32 @@ void main() {
     });
   }
 
+  testWidgets('an account only the browser can delete offers to open it',
+      (tester) async {
+    var opened = 0;
+    var failure = AtomicAccountDeletionFailure.offline;
+    await _show(
+        tester,
+        DeleteAccountDialog(
+            address: 'me@example.com',
+            provider: 'atomic.place',
+            openInBrowser: () async => opened++,
+            request: (_) async => throw AtomicAccountDeletionError(failure)));
+    await tester.enterText(find.byKey(field), 'me@example.com');
+    await tester.pump();
+    await tester.tap(find.byKey(send));
+    await tester.pumpAndSettle();
+    const browser = Key('delete-account-browser');
+    expect(find.byKey(browser), findsNothing);
+
+    failure = AtomicAccountDeletionFailure.browserOnly;
+    await tester.tap(find.byKey(send));
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(find.byKey(browser));
+    await tester.tap(find.byKey(browser));
+    expect(opened, 1);
+  });
+
   testWidgets('removing device data warns, asks twice and says it failed',
       (tester) async {
     var tries = 0;

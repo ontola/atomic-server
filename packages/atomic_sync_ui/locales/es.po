@@ -458,6 +458,10 @@ msgid "Your email"
 msgstr ""
 
 #: ../lib/src/account/delete_account_dialog.dart
+msgid "Open {provider}"
+msgstr ""
+
+#: ../lib/src/account/delete_account_dialog.dart
 msgid "Remove this device's data"
 msgstr ""
 

@@ -13,11 +13,15 @@ Future<bool> showDeleteAccountDialog(
   required String address,
   required String provider,
   required Future<void> Function(String address) request,
+  Future<void> Function()? openInBrowser,
 }) async =>
     await showDialog<bool>(
       context: context,
       builder: (_) => DeleteAccountDialog(
-          address: address, provider: provider, request: request),
+          address: address,
+          provider: provider,
+          request: request,
+          openInBrowser: openInBrowser),
     ) ??
     false;
 
@@ -27,6 +31,7 @@ class DeleteAccountDialog extends StatefulWidget {
     required this.address,
     required this.provider,
     required this.request,
+    this.openInBrowser,
   });
 
   final String address;
@@ -34,6 +39,10 @@ class DeleteAccountDialog extends StatefulWidget {
 
   /// Throws [AtomicAccountDeletionError].
   final Future<void> Function(String address) request;
+
+  /// Opens the provider's own page in the browser, offered when this app
+  /// cannot delete the account.
+  final Future<void> Function()? openInBrowser;
 
   @override
   State<DeleteAccountDialog> createState() => _DeleteAccountDialogState();
@@ -169,6 +178,18 @@ class _DeleteAccountDialogState extends State<DeleteAccountDialog> {
                           child: Text(_sentence(t, failure),
                               key: const Key('delete-account-failed'),
                               style: TextStyle(color: error)),
+                        ),
+                      ),
+                    if (failure == AtomicAccountDeletionFailure.browserOnly &&
+                        widget.openInBrowser != null)
+                      Padding(
+                        padding: const EdgeInsets.only(top: SyncGap.s),
+                        child: OutlinedButton.icon(
+                          key: const Key('delete-account-browser'),
+                          onPressed: widget.openInBrowser,
+                          icon: const Icon(Icons.open_in_new, size: 18),
+                          label: Text(t('Open {provider}',
+                              {'provider': widget.provider})),
                         ),
                       ),
                   ],

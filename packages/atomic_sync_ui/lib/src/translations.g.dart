@@ -149,6 +149,7 @@ const Map<String, Map<String, String>> kTranslations = {
     'Type {address} to get an email with a link to confirm.':
         'Typ {address} om een e-mail te krijgen met een link om te bevestigen.',
     'Your email': 'Je e-mailadres',
+    'Open {provider}': '{provider} openen',
     'Remove this device\'s data': 'Gegevens van dit apparaat verwijderen',
     'Sending…': 'Verzenden…',
     'Send confirmation email': 'Bevestigingsmail verzenden',

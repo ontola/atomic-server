@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:atomic_sync_ui/atomic_sync_ui.dart' show withCalmInteraction;
 
+import 'atomic/device_data.dart' show UnfinishedRemoval;
 import 'screens/startup_failed_screen.dart';
 import 'screens/store_recovery_screen.dart';
 
@@ -25,6 +26,7 @@ Future<void> bootstrap({
 }) async {
   final run = show ?? runApp;
   var rustLoaded = false;
+  var removingData = false;
 
   /// A startup error as text, or null once the app runs. A store that does
   /// not open has its own screen; anything else lands in the general one.
@@ -44,6 +46,7 @@ Future<void> bootstrap({
       mark?.call('db open');
       await ready();
     } catch (e, st) {
+      removingData = e is UnfinishedRemoval;
       debugPrint('Starting the app failed: $e\n$st');
       return '$e\n\n$st';
     }
@@ -67,6 +70,7 @@ Future<void> bootstrap({
   if (first != null) {
     run(_fallbackApp(StartupFailedScreen(
       error: first,
+      removingData: removingData,
       onRetry: attempt,
     )));
   }

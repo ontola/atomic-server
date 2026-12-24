@@ -11,6 +11,16 @@ import 'own_ai.dart';
 import 'peer_sync_host.dart';
 import 'session.dart';
 
+/// [DeviceData.finishRemoval] could not remove everything. It stays pending,
+/// so trying again (or the next start) goes on with it.
+class UnfinishedRemoval implements Exception {
+  const UnfinishedRemoval(this.cause);
+  final Object cause;
+
+  @override
+  String toString() => "Removing this device's data failed: $cause";
+}
+
 /// Removing everything the app keeps on this device: the identity and the ones
 /// before it, the account session, the store and the settings.
 ///
@@ -48,15 +58,20 @@ class DeviceData {
 
   /// Before the store in [path] is opened. False when a removal is pending
   /// but this process still has the old store open: the app must be closed.
+  /// Throws [UnfinishedRemoval], which `bootstrap` shows with Try again.
   static Future<bool> finishRemoval(String path,
       {@visibleForTesting Future<bool> Function()? storeIsOpen}) async {
     final prefs = await SharedPreferences.getInstance();
     if (prefs.getBool(_pending) != true) return true;
     if (await (storeIsOpen ?? AtomicClient.storeIsOpen)()) return false;
-    await _removeSecrets();
-    await _clearSettings(prefs);
-    await _removeFiles(path);
-    await prefs.remove(_pending);
+    try {
+      await _removeSecrets();
+      await _clearSettings(prefs);
+      await _removeFiles(path);
+      await prefs.remove(_pending);
+    } catch (e) {
+      throw UnfinishedRemoval(e);
+    }
     return true;
   }
 

@@ -79,6 +79,7 @@ bool _removed = false;
 /// Open the store; the error as text, or null once it is open.
 Future<String?> _openDb(String path) async {
   // Outside the try: a removal that fails is not a store that will not open.
+  // `bootstrap` catches it and shows the startup failure screen.
   _removed = !await DeviceData.finishRemoval(path);
   if (_removed) return null;
   try {

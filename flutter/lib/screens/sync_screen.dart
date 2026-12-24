@@ -99,6 +99,15 @@ class _BackgroundSyncRowState extends State<_BackgroundSyncRow> {
       );
 }
 
+/// In the system browser: it is where the emailed sign-in link will open, and
+/// where a passkey lives.
+Future<void> _openInBrowser(BuildContext context, Uri url) async {
+  final opened = await launchUrl(url, mode: LaunchMode.externalApplication);
+  if (!opened && context.mounted) {
+    shared.showErrorSnack(context, 'Could not open the browser: ${url.host}');
+  }
+}
+
 /// The circle for an identity: its picture, else emoji, else initial.
 Widget agentAvatar(shared.AtomicIdentity? agent, {double radius = 16}) =>
     ProfileAvatar(
@@ -258,6 +267,9 @@ class _SyncScreenState extends State<SyncScreen> {
       address: account.address,
       provider: account.portal.host,
       request: widget.requestDeletion ?? AccountStore.requestDeletion,
+      // Delete account is at the bottom of the dashboard.
+      openInBrowser: () =>
+          _openInBrowser(context, account.portal.resolve('/dashboard')),
     );
     if (alsoDevice && mounted) await _removeDeviceData();
   }
@@ -589,13 +601,6 @@ class _AccountSectionState extends State<_AccountSection> {
     ));
   }
 
-  /// In the system browser: it is where the emailed sign-in link will open,
-  /// and where a passkey lives.
-  Future<void> _openInBrowser(Uri url) async {
-    final opened = await launchUrl(url, mode: LaunchMode.externalApplication);
-    if (!opened && mounted) _fail('Could not open the browser', url.host);
-  }
-
   Future<void> _link(String portal) async {
     try {
       if (widget.linkAccount != null) {
@@ -610,7 +615,7 @@ class _AccountSectionState extends State<_AccountSection> {
                 ? 'atomic.place'
                 : widget.info.deviceName,
             save: AccountStore.save,
-            openInBrowser: _openInBrowser,
+            openInBrowser: (url) => _openInBrowser(context, url),
           ),
         );
       }

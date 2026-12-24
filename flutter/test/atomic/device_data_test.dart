@@ -95,6 +95,16 @@ void main() {
     expect(AtomicSession.lastLoadProblem, isNull);
   });
 
+  test('a removal the next start cannot finish stays pending', () async {
+    await remove();
+    AtomicSession.secureStorage = const _LockedStorage();
+    Future<bool> finish() => DeviceData.finishRemoval(dir.path,
+        storeIsOpen: () async => false);
+    await expectLater(finish(), throwsA(isA<UnfinishedRemoval>()));
+    AtomicSession.secureStorage = createSecureStorage();
+    expect(await finish(), isTrue);
+  });
+
   test('a start without a pending removal touches nothing', () async {
     expect(await DeviceData.finishRemoval(dir.path), isTrue);
     expect(files(), hasLength(5));
