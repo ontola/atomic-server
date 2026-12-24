@@ -1272,6 +1272,31 @@ mod tests {
         assert_eq!(stamp(&d, &key).await, Some(sunday + 9 * DAY));
     }
 
+    /// Tapped on the watch without a connection, then switched to this kind of
+    /// repeat before the phone handled the tap.
+    #[tokio::test]
+    async fn a_late_check_from_before_the_plan_starts_the_interval() {
+        let sunday = day(2026, 12, 27) * DAY;
+        let monday = at(sunday + DAY);
+        for (event, written, expected) in [
+            (after_last(false, monday.now), true, None),
+            (
+                plan("calendar", "weekly", 1, false, monday.now),
+                false,
+                Some("2027-01-03"),
+            ),
+        ] {
+            let d = Device::new().await;
+            let (key, mut r) = weekly(&d, &[event]).await;
+            d.node.save_locally(&mut r).await.unwrap();
+            let wrote = check_off(&d.node, &NoPush, key.as_str(), "tap", sunday, monday);
+            assert_eq!(wrote.await.unwrap(), written);
+            assert_eq!(due(&d, monday.now).await.as_deref(), expected);
+            let week = due(&d, sunday + 7 * DAY).await;
+            assert_eq!(week.as_deref(), Some("2027-01-03"));
+        }
+    }
+
     /// Unchecking undoes the last day only. A check of the day before still
     /// counts, and so does one from before the task got this kind of repeat.
     #[tokio::test]

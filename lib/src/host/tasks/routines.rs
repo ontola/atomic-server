@@ -263,7 +263,7 @@ pub(super) struct CheckIn<'a> {
 }
 
 /// Whether a late check-in can be logged: only once, and not before the day
-/// the schedule started, as on the web.
+/// the schedule started, unless it counts from the last time. As on the web.
 pub(super) fn accepts(resource: &Resource, check: &CheckIn, clock: Clock) -> bool {
     let then = Clock {
         now: check.at,
@@ -275,9 +275,10 @@ pub(super) fn accepts(resource: &Resource, check: &CheckIn, clock: Clock) -> boo
     let day = |at: i64| (clock.local_day)(at);
     let start = events.iter().rfind(|e| e["kind"] == "plan");
     !events.iter().any(|e| e["id"] == check.id)
-        && start
-            .and_then(|plan| plan["at"].as_f64())
-            .is_some_and(|at| day(at as i64) <= day(check.at))
+        && start.is_some_and(|plan| {
+            let at = plan["at"].as_f64();
+            plan["from"] == "last" || at.is_some_and(|at| day(at as i64) <= day(check.at))
+        })
 }
 
 /// One tap counts one visit. For a quantity, checking the box confirms the
