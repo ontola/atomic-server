@@ -32,18 +32,24 @@ class AtomicAccountButton extends StatelessWidget {
       required this.node,
       this.accountProvider,
       this.accountProviderLabel,
-      this.accountSession});
+      this.accountSession,
+      this.openDemo});
 
   final AtomicParts node;
   final Uri? accountProvider;
   final String? accountProviderLabel;
   final ui.AtomicAccountSessionStore? accountSession;
 
+  /// Opens the app's demo; the panel then lists it with the accounts and
+  /// closes first.
+  final VoidCallback? openDemo;
+
   @override
   Widget build(BuildContext context) => IconButton(
         icon: const Icon(Icons.account_circle_outlined),
         tooltip: ui.tOf(context)('Account'),
         onPressed: () => ui.showAtomicUserDialog(context,
+            openDemo: openDemo,
             backend: AtomicNodeSettings(node,
                 accountProvider: accountProvider,
                 accountProviderLabel: accountProviderLabel,
@@ -229,6 +235,40 @@ class AtomicNodeSettings extends ui.AtomicSettingsBackend {
         await _identity.signOut();
         await accountSession?.clear();
       };
+
+  @override
+  Future<void> Function()? get signOutAndKeep => () async {
+        await _identity.signOut(keepOnDevice: true);
+        await accountSession?.clear();
+      };
+
+  @override
+  Future<List<ui.AtomicIdentity>> otherAccounts() async => [
+        for (final a in await _identity.accounts())
+          ui.AtomicIdentity(subject: a.subject, name: a.name)
+      ];
+
+  @override
+  Future<void> Function(String subject)? get switchAccount => (subject) async {
+        await _identity.switchTo(subject);
+        // The session belongs to the account that was just left.
+        await accountSession?.clear();
+      };
+
+  @override
+  Future<void> Function(String subject)? get forgetAccount => _identity.forget;
+
+  @override
+  Future<String> exportAccountSecret(String subject) =>
+      _identity.secretOf(subject);
+
+  @override
+  Future<void> Function(String name)? get createAccount =>
+      _identity.subject != null
+          ? null
+          : (name) async {
+              await _identity.create(name);
+            };
 
   @override
   String? get accountProviderName => accountProvider == null

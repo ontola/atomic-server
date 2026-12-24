@@ -10,7 +10,7 @@ export 'src/agent_secrets.dart'
     show AgentSecretStore, SecureAgentSecrets, MemoryAgentSecrets;
 export 'src/atomic_flutter.dart' show AtomicFlutter, AtomicNode, AtomicParts;
 export 'src/drives.dart' show Drives, DriveInfo, BridgeDrives, drivesFromBridge;
-export 'src/identity.dart' show Identity, Profile, SignIn, BridgeIdentity;
+export 'src/identity.dart' show Identity, DeviceAccount, Profile, SignIn, BridgeIdentity;
 export 'src/pairing.dart' show PairingCode;
 export 'src/peers.dart'
     show

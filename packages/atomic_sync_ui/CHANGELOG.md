@@ -6,6 +6,8 @@
 * Replace `AtomicStrings` with `t('English sentence')` and `locales/*.po` catalogs (nl, de, fr, es, id; see the README). `AtomicStrings.override` is now `AtomicLocale.override`, a language code.
 
 * `signInWithAccountProvider` also offers a secret key (`offerSecret`, on by default); the identity it returns then has an empty `address`. `AtomicAccountLinkDialog.onSecret` and `parsePastedSecret` are the parts.
+* `AtomicSystemBars` for `MaterialApp.builder`: readable system bars in light and dark, edge to edge.
+* The user panel lists the other accounts of the device (`otherAccounts`, `switchAccount`, `forgetAccount`, `createAccount`, `signOutAndKeep` of `AtomicSettingsBackend`, all optional) and an app's demo (`openDemo`). `showAtomicUserDialog` closes after signing out.
 
 ## 0.1.0
 

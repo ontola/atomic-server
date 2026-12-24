@@ -107,8 +107,9 @@ so changes to `lib/` are picked up; that always builds from source.
 One line in your app bar opens the shared user panel (the one the Atomic app
 shows as its User page) in a dialog: change your name, switch or create
 workspaces, show your secret or sign in with one, copy or open an invite link, add
-another device and sign out. The secret and sign-in rows stay closed until
-tapped.
+another device, switch between the accounts of this device and sign out. The
+secret and sign-in rows stay closed until tapped. Pass `openDemo` to list your
+app's demo there.
 
 ```dart
 AppBar(title: Text('Notes'), actions: [AtomicAccountButton(node: node)])
@@ -167,7 +168,8 @@ a private drive, both on this device only; nothing is sent anywhere. The Rust
 node does not remember its agent in the database file, so `open` keeps the
 secret itself: in `flutter_secure_storage` (the keychain on macOS/iOS), under a
 key made from `path`, and uses it when you pass no `agentSecret`. It is
-rewritten on every `create` / `signIn` and deleted on `signOut`.
+rewritten on every `create` / `signIn` and deleted on `signOut` (or kept with the
+other accounts, see [Identity](#identity-nodeidentity)).
 
 ```dart
 final node = await AtomicFlutter.open(path: dir, agentName: 'Alice');
@@ -293,8 +295,28 @@ final found = await node.identity.signIn(secret);    // an existing agent
 if (found.needsSync) { /* drive is not here yet: node.sync or node.peers */ }
 await node.identity.updateProfile(name: 'Alice B');
 final me = await node.identity.profile();
-await node.identity.signOut();                       // forget the agent here
+await node.identity.signOut();                       // remove the agent here
 ```
+
+**Several accounts on one device.** `signOut(keepOnDevice: true)` keeps the
+secret in the keychain, and `switchTo` signs in as one of the kept accounts.
+Unlike `signIn` it brings no work along: each account keeps its own drives.
+
+```dart
+await node.identity.signOut(keepOnDevice: true);
+await node.identity.create('Bob');                   // starts with an empty drive
+final others = await node.identity.accounts();       // Alice
+await node.identity.switchTo(others.first.subject);  // back in Alice's drive
+```
+
+After signing out `node.store.drive` is null and `node.drives.watchCurrent()`
+says so. Show a signed-out state then, and read nothing: a query without a drive
+searches the whole file, which holds the data of every account. The accounts are
+kept apart by the app, not by encryption: whoever can open the app can switch.
+
+`signOut()` without `keepOnDevice` and `forget(subject)` remove the secret from
+this device. Without a copy of it (`secretOf`) that account's data cannot be
+opened again. The user panel offers all of this.
 
 **Whoever has the secret is the agent.** `open` keeps it (see above). `signIn` makes the store work in the drive the
 secret names (`node.drive`, `node.store.drive`).

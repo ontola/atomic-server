@@ -1,4 +1,5 @@
 import 'package:atomic_sync/atomic_sync.dart';
+import 'package:atomic_sync_ui/atomic_sync_ui.dart' show parsePastedSecret;
 import 'package:flutter/services.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 
@@ -11,8 +12,8 @@ abstract interface class AgentSecretStore {
   Future<void> delete(String key);
 
   /// Keeps the secret of an agent that was signed in before, so it can still
-  /// be signed in as (see `SignIn.previousSecret`). Stored under `$key.old`,
-  /// one per line.
+  /// be signed in as (see `Identity.accounts`). Stored under `$key.old`, one
+  /// per line: [read], [write] and [delete] of that key work on the same list.
   Future<void> archive(String key, String secret);
 }
 
@@ -85,6 +86,49 @@ class MemoryAgentSecrets implements AgentSecretStore {
   @override
   Future<void> archive(String key, String secret) async {
     final old = values['$key.old'];
+    if (old != null && old.split('\n').contains(secret)) return;
     values['$key.old'] = old == null ? secret : '$old\n$secret';
   }
+}
+
+/// The accounts an [AgentSecretStore] keeps beside the one signed in, by the
+/// subject inside each archived secret.
+class ArchivedAgents {
+  const ArchivedAgents(this._secrets, this._key);
+
+  final AgentSecretStore _secrets;
+  final String _key;
+
+  /// Secret per subject, the last one kept first. A line that is no secret is
+  /// left out here but stays stored.
+  Future<Map<String, String>> read() async => {
+        for (final line in (await _lines()).reversed)
+          if (parsePastedSecret(line) case final found?) found.subject: line,
+      };
+
+  Future<void> add(String secret) => _secrets.archive(_key, secret);
+
+  Future<void> remove(String subject) async {
+    final lines = await _lines();
+    final kept = [
+      for (final line in lines)
+        if (!sameAgent(parsePastedSecret(line)?.subject, subject)) line
+    ];
+    if (kept.length == lines.length) return;
+    if (kept.isEmpty) return _secrets.delete('$_key.old');
+    await _secrets.write('$_key.old', kept.join('\n'));
+  }
+
+  Future<List<String>> _lines() async => [
+        for (final line in (await _secrets.read('$_key.old') ?? '').split('\n'))
+          if (line.trim().isNotEmpty) line
+      ];
+}
+
+/// Whether two agent subjects name the same key: an old secret can spell its
+/// agent as `https://<server>/agents/<key>`.
+bool sameAgent(String? a, String? b) {
+  String? key(String? s) =>
+      s?.replaceFirst(RegExp(r'^(did:ad:agent:|atomic:agent:|https?://.*?/agents/)'), '');
+  return a != null && key(a) == key(b);
 }
