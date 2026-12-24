@@ -2149,8 +2149,8 @@ pub fn sync_push_chunks_for_wire(
 /// agent, not ours, yet is faithfully relaying updates to a drive WE own. Gating
 /// on the transport peer's identity would reject every such update (this is why
 /// a phone stops receiving a browser's edits once its drive already exists on
-/// the server). So when we initiated the connection, we also accept updates to
-/// drives our own agent may write — the drive owner acting as the authority over
+/// the server). So for a device that somebody asked us to dial for the drive, we
+/// also accept updates to drives our own agent may write — the drive owner acting as the authority over
 /// their own replica. We never relax this for connections dialed *into* us: a
 /// stranger who dials us does not get to write our drives just because we own
 /// them.
@@ -2442,7 +2442,8 @@ pub(crate) fn check_pushed_identity(
 /// Import resources from a SYNC_PUSH message into the local store.
 ///
 /// `for_agent` is the identity the sending peer proved. `trust_owned` is true
-/// when WE dialed this peer, which lets a relayed push to a drive we own through
+/// when this peer was dialed for the drive because somebody asked (or for the
+/// chunks of a drive we did not hold), which lets a relayed push to a drive we own through
 /// even though the relaying peer is a different agent (see
 /// [`may_accept_drive_write`]). When importing locally, pass `Sudo`.
 ///

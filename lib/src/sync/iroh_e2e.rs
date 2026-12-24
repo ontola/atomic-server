@@ -1237,10 +1237,12 @@ async fn a_fresh_device_finds_the_other_through_the_peer_search() {
     #[async_trait]
     impl PeerDialer for Dialer {
         async fn dial(&self, node_id: &str, drive: &str) -> Result<(), String> {
-            crate::sync::peer::sync_drive_with_peer_using(&self.ep, node_id, drive, &self.db, false)
-                .await
-                .map(|_| ())
-                .map_err(|e| e.to_string())
+            crate::sync::peer::sync_drive_with_peer_automatically(
+                &self.ep, node_id, drive, &self.db, false,
+            )
+            .await
+            .map(|_| ())
+            .map_err(|e| e.to_string())
         }
         fn live(&self) -> Vec<String> {
             crate::sync::peer::live_peer_ids()
@@ -1284,6 +1286,9 @@ async fn a_fresh_device_finds_the_other_through_the_peer_search() {
         .get_resource(&page.as_str().into())
         .await
         .expect("B has the page made on A");
+    let known = crate::sync::peer::get_known_peers(&pair.db_b);
+    assert_eq!(known.len(), 1, "a device of the same account is remembered");
+    assert!(known[0].drives.is_empty(), "but paired for no drive");
 }
 
 // ---- Invites redeemed at the inviter's device (no server) ----
@@ -1740,6 +1745,29 @@ impl DialedLink {
         wait_for_live_peers(2, std::time::Duration::from_secs(5)).await;
     }
 
+    /// A dial that Bob's app makes by itself, over a new link.
+    async fn dial_automatically(&self, drive: &str) {
+        crate::sync::peer::sync_drive_with_peer_automatically(
+            &self.ep_bob,
+            &self.node_id,
+            drive,
+            &self.db_bob,
+            true,
+        )
+        .await
+        .expect("Bob's app syncs the drive with the node");
+        wait_for_live_peers(2, std::time::Duration::from_secs(5)).await;
+    }
+
+    /// The drives Bob's device has the node down for. `None` when it does not
+    /// know the node.
+    fn paired_drives(&self) -> Option<Vec<String>> {
+        crate::sync::peer::get_known_peers(&self.db_bob)
+            .into_iter()
+            .find(|p| p.node_id == self.node_id)
+            .map(|p| p.drives)
+    }
+
     /// Send `frame` to Bob over the node's end of the link.
     fn send_to_bob(&self, frame: &[u8]) {
         assert!(crate::sync::peer::send_frame_to_live_peer_for_test(
@@ -1750,6 +1778,17 @@ impl DialedLink {
 
     /// The node sends Bob a state of `subject` in which it is called `name`.
     fn send_rename(&self, subject: &str, name: &str) {
+        self.send_to_bob(&crate::sync::protocol::encode_update(
+            0,
+            0,
+            subject,
+            None,
+            &self.renamed(subject, name),
+        ));
+    }
+
+    /// Bob's state of `subject`, renamed by someone else.
+    fn renamed(&self, subject: &str, name: &str) -> Vec<u8> {
         let key = crate::Subject::from_raw(subject, None).pure_id();
         let stored = self.db_bob.get_loro_snapshot_bytes(&key).unwrap();
         let doc = crate::loro::AtomicLoroDoc::from_snapshot(&stored).unwrap();
@@ -1757,13 +1796,7 @@ impl DialedLink {
         doc.set_property(crate::urls::NAME, &crate::Value::String(name.into()))
             .unwrap();
         doc.commit_with_message("rename");
-        self.send_to_bob(&crate::sync::protocol::encode_update(
-            0,
-            0,
-            subject,
-            None,
-            &doc.export_snapshot(),
-        ));
+        doc.export_snapshot()
     }
 
     async fn name_at_bob(&self, subject: &str) -> String {
@@ -1880,6 +1913,98 @@ async fn e2e_a_relay_updates_every_drive_it_was_dialed_for() {
         link.send_rename(drive, name);
         assert!(link.is_renamed_at_bob(drive, name).await, "{name}");
     }
+}
+
+/// The app reconnects by itself to a device of the same account for a drive the
+/// device was never paired for. The drive syncs on the rights of the account,
+/// and the device is not down as paired for it: signed in as someone else, it
+/// has the rights of that person. A dial somebody asks for does pair it.
+#[tokio::test]
+async fn e2e_an_automatic_dial_does_not_pair_the_device_for_the_drive() {
+    let link = dialed_link("auto_own").await;
+    let first = link.db_bob.create_drive("First").await.unwrap();
+    let_read(&link.db_bob, &first, &link.node_agent).await;
+    let page = link
+        .db_bob
+        .create_resource(CANVAS_CLASS, &first, "Page", None)
+        .await
+        .unwrap();
+    let shared = link.db_node.create_drive("Shared").await.unwrap();
+    let_read(&link.db_node, &shared, &link.bob).await;
+
+    link.db_node.set_default_agent(link.bob.clone());
+    link.dial_automatically(&first).await;
+    let has_page = wait_until(std::time::Duration::from_secs(5), || async {
+        link.db_node.has_resource_locally(&page)
+    })
+    .await;
+    assert!(has_page, "the drive syncs");
+    link.send_rename(&first, "From my other device");
+    assert!(link.is_renamed_at_bob(&first, "From my other device").await);
+    assert_eq!(link.paired_drives(), Some(vec![]), "known, for no drive");
+
+    // Someone else signs in there. The node has a newer name for the drive,
+    // Bob has a new page.
+    link.db_node.set_default_agent(link.node_agent.clone());
+    let newer = link.renamed(&first, "Newer at the node");
+    crate::sync::ws_apply::apply_state_update(&link.db_node, &first, &newer)
+        .await
+        .unwrap();
+    let late = link
+        .db_bob
+        .create_resource(CANVAS_CLASS, &first, "Late", None)
+        .await
+        .unwrap();
+    link.dial_automatically(&shared).await;
+    link.dial_automatically(&first).await;
+    let has_late = wait_until(std::time::Duration::from_secs(5), || async {
+        link.db_node.has_resource_locally(&late)
+    })
+    .await;
+    assert!(has_late, "Bob's own work still reaches the node");
+    // Frames are handled in order, so the first is handled once the second
+    // landed.
+    link.send_rename(&first, "Relayed");
+    link.send_rename(&shared, "Shared, renamed");
+    assert!(link.is_renamed_at_bob(&shared, "Shared, renamed").await);
+    assert_eq!(link.name_at_bob(&first).await, "From my other device");
+    assert_eq!(link.paired_drives(), Some(vec![]));
+
+    link.dial(&first, true).await;
+    assert_eq!(link.paired_drives(), Some(vec![first.clone()]));
+    assert!(link.is_renamed_at_bob(&first, "Newer at the node").await);
+    link.send_rename(&first, "Relayed after all");
+    assert!(link.is_renamed_at_bob(&first, "Relayed after all").await);
+}
+
+/// A server that was paired for a drive keeps relaying it when the app
+/// reconnects by itself, also over a link opened for another drive.
+#[tokio::test]
+async fn e2e_a_paired_device_keeps_relaying_after_an_automatic_reconnect() {
+    let link = dialed_link("auto_relay").await;
+    let paired = link.db_bob.create_drive("Paired").await.unwrap();
+    let other = link.db_bob.create_drive("Other").await.unwrap();
+    for drive in [&paired, &other] {
+        let_read(&link.db_bob, drive, &link.node_agent).await;
+    }
+    link.dial(&paired, true).await;
+
+    // The node learned of a change from another device while Bob was away.
+    let newer = link.renamed(&paired, "Changed meanwhile");
+    crate::sync::ws_apply::apply_state_update(&link.db_node, &paired, &newer)
+        .await
+        .unwrap();
+    link.dial_automatically(&paired).await;
+    assert!(link.is_renamed_at_bob(&paired, "Changed meanwhile").await);
+    link.send_rename(&paired, "Relayed");
+    assert!(link.is_renamed_at_bob(&paired, "Relayed").await);
+
+    link.dial_automatically(&other).await;
+    link.send_rename(&other, "Not paired for this one");
+    link.send_rename(&paired, "Relayed again");
+    assert!(link.is_renamed_at_bob(&paired, "Relayed again").await);
+    assert_eq!(link.name_at_bob(&other).await, "Other");
+    assert_eq!(link.paired_drives(), Some(vec![paired]));
 }
 
 /// State on a live link is held to the id it names, as in a push.

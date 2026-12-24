@@ -392,6 +392,8 @@ pub(crate) async fn sync_one(store: &Db, drive: &str, id: &str) -> Result<PeerSy
     })
 }
 
+/// Dials every device in `ids`. The app picked them, so this pairs none of them
+/// for `drive`; [`sync_one`] does.
 pub(crate) async fn sync_peers(store: &Db, drive: &str, ids: &[String]) -> PeersSyncOutcome {
     let results = dial_all(ids, PEER_SYNC_ATTEMPT_TIMEOUT, |id| async move {
         peer::sync_drive_with_peer_if_needed(&id, drive, store)
@@ -869,7 +871,9 @@ async fn fetch_drive_from_peer(
         match atomic_lib::sync::peer::endpoint() {
             Some(endpoint) => {
                 let dial = || {
-                    peer::sync_drive_with_peer_using(endpoint, node_id, drive, store, follows)
+                    peer::sync_drive_with_peer_automatically(
+                        endpoint, node_id, drive, store, follows,
+                    )
                 };
                 let mut answer = dial().await;
                 // Being dialled for another drive: this one is next.

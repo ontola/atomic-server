@@ -1374,6 +1374,7 @@ Both matter because `iroh_transport` holds the router and node identity in
 | Devices that are gone hold up neither a reachable one nor a new search | `lib/src/host/peer_search.rs` | Paused time |
 | A secret without a drive opens the private drive and needs a sync until it is here | `packages/atomic_sync_flutter/rust/src/api/resources.rs` (`a_secret_without_a_drive_opens_the_private_drive`) | |
 | An edit deferred while a link was replaced goes out over the next one; a background sync leaves the active drive alone | `lib/src/sync/iroh_e2e.rs` | |
+| A dial the app makes by itself pairs the device for no drive, a device of the same account still syncs, a paired one keeps relaying after a reconnect, a dial somebody asks for pairs | `lib/src/sync/iroh_e2e.rs` (`e2e_an_automatic_dial_*`, `e2e_a_paired_device_keeps_relaying_*`) | Dials the entry point `start()` uses, not the reconnect loop itself |
 | Bridge known-peer bookkeeping (add / rename / dedupe / forget) | `packages/atomic_sync_flutter/rust/src/api/simple/peer_tests.rs` | |
 | Bridge `peer_sync` to an unreachable node errors rather than hanging | `packages/atomic_sync_flutter/rust/src/api/simple/peer_tests.rs` | |
 | **`POST /iroh-sync` request shape, both sides** | `testdata/pairing-request.json` + `pairing.test.ts` + `iroh_pairing.rs` | shared fixture binds them |
