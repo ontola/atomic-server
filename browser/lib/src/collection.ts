@@ -310,6 +310,9 @@ export class Collection {
   public readonly __internalObject = this;
   private store: Store;
   private pages = new Map<number, Resource<Collections.Collection>>();
+  /** Numbers the server reads in the order they start, and holds which one
+   *  filled each page. Shared with clones, like `pages`. */
+  private serverReads = { started: 0, filled: new Map<number, number>() };
   /** Where the time of each page load in flight went, for the client's
    *  timing telemetry (`collection.load` and its parts). */
   private loadTimings = new Map<number, LoadParts>();
@@ -902,6 +905,7 @@ export class Collection {
     collection._totalMembers = this._totalMembers;
     collection._waitForReady = this._waitForReady;
     collection.pages = this.pages;
+    collection.serverReads = this.serverReads;
     // Share the index too — both clones look at the same `pages` Map,
     // so they should observe the same membership.
     collection._memberIndex = this._memberIndex;
@@ -1910,6 +1914,8 @@ export class Collection {
         Collection.legacyQueryServers.get(this.store)?.has(this.server))
     )
       return this.fetchLegacyPage(page);
+    const { serverReads } = this;
+    const read = ++serverReads.started;
     const subject = this.buildSubject(page);
     const resource =
       await this.store.fetchResourceFromServer<Collections.Collection>(
@@ -1970,6 +1976,10 @@ export class Collection {
     if (!isNumber(answeredTotal)) {
       throw new Error('Invalid collection: total-members is not a number');
     }
+
+    // A read past its deadline goes on, and can answer after its replacement.
+    if ((serverReads.filled.get(page) ?? 0) > read) return;
+    serverReads.filled.set(page, read);
 
     // The answer is the store's copy of the query resource, shared by every
     // collection that asks the same question. Members added live are written

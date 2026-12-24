@@ -286,11 +286,11 @@ describe('a read on a first visit', () => {
   });
 
   describe('when the first request hangs and the local database is empty', () => {
-    const list = (url: string) =>
+    const list = (url: string, members = [CHILD]) =>
       Response.json({
         '@id': url,
-        [collections.properties.members]: [CHILD],
-        [collections.properties.totalMembers]: 1,
+        [collections.properties.members]: members,
+        [collections.properties.totalMembers]: members.length,
       });
 
     const hanging = async () => {
@@ -312,7 +312,7 @@ describe('a read on a first visit', () => {
     afterEach(() => void vi.useRealTimers());
 
     it('asks again once the socket is connected', async () => {
-      const { store, urls } = await hanging();
+      const { store, first, urls } = await hanging();
       const pending = childrenOf(store, DRIVE);
       await vi.advanceTimersByTimeAsync(1000);
       vi.spyOn(store, 'serverConnected', 'get').mockReturnValue(true);
@@ -320,8 +320,15 @@ describe('a read on a first visit', () => {
         true;
       await vi.advanceTimersByTimeAsync(5000);
 
-      expect((await pending).totalMembers).toBe(1);
+      const collection = await pending;
+      expect(collection.totalMembers).toBe(1);
       expect(urls).toHaveLength(2);
+
+      // The first answer is older than the list on screen.
+      first.resolve(list(urls[0], []));
+      await vi.advanceTimersByTimeAsync(100);
+      expect(collection.totalMembers).toBe(1);
+      expect(await collection.getAllMembers()).toEqual([CHILD]);
     });
 
     it('waits for that request without a socket, instead of showing no members', async () => {
