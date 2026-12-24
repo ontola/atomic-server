@@ -85,6 +85,75 @@ it('gives a drive app and a packaged view one store API', () => {
 });
 
 it.each(['packaged', 'drive app'])(
+  'reads and writes a document body as Markdown, and imports a file by URL: %s',
+  async kind => {
+    const f = frame();
+    vi.stubGlobal('window', f.window);
+    const store = kind === 'packaged' ? new ViewStore() : driveAppStore(f);
+
+    const answer = (result: unknown) => {
+      const request = f.parent.postMessage.mock.calls.at(-1)![0];
+      expect(isViewRequest(request)).toBe(true);
+      f.reply({
+        type: 'atomic.view.response',
+        version: 1,
+        id: request.id,
+        result,
+      });
+
+      return request;
+    };
+
+    const reading = store.documents.getMarkdown('did:ad:page');
+    expect(answer('# Title')).toMatchObject({
+      op: 'getMarkdown',
+      args: { subject: 'did:ad:page' },
+    });
+    expect(await reading).toBe('# Title');
+
+    const writing = store.documents.setMarkdown('did:ad:page', '# New');
+    expect(answer({ subject: 'did:ad:page' })).toMatchObject({
+      op: 'setMarkdown',
+      args: { subject: 'did:ad:page', markdown: '# New' },
+    });
+    expect(await writing).toBeUndefined();
+
+    const read = store.documents.read('did:ad:page');
+    expect(answer({ markdown: '# New', version: 'v1' })).toMatchObject({
+      op: 'readMarkdown',
+      args: { subject: 'did:ad:page' },
+    });
+    expect(await read).toEqual({ markdown: '# New', version: 'v1' });
+
+    const guarded = store.documents.setMarkdown('did:ad:page', '# Newer', {
+      ifVersion: 'v1',
+    });
+    expect(answer({ subject: 'did:ad:page' })).toMatchObject({
+      op: 'setMarkdown',
+      args: { subject: 'did:ad:page', markdown: '# Newer', ifVersion: 'v1' },
+    });
+    await guarded;
+
+    const importing = store.files.importFromUrl({
+      url: 'https://files.example/a.png',
+      parent: 'did:ad:page',
+      filename: 'a.png',
+      mimeType: 'image/png',
+    });
+    expect(answer({ subject: 'did:ad:file' })).toMatchObject({
+      op: 'importFile',
+      args: {
+        url: 'https://files.example/a.png',
+        parent: 'did:ad:page',
+        filename: 'a.png',
+        mimeType: 'image/png',
+      },
+    });
+    expect(await importing).toEqual({ subject: 'did:ad:file' });
+  },
+);
+
+it.each(['packaged', 'drive app'])(
   'carries File and Blob values over the shared file protocol: %s',
   async kind => {
     const f = frame();

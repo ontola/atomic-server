@@ -24,7 +24,7 @@ pub fn find_in_prop_val_sub_index(store: &Db, prop: &str, val: Option<&Value>) -
     Box::new(
         store
             .kv
-            .scan_prefix(Tree::PropValSub, &prefix)
+            .scan_prefix_lazy(Tree::PropValSub, &prefix)
             .map(move |kv| {
                 let (key, _value) = kv?;
                 key_to_index_atom(&key, base_domain.as_deref())

@@ -1,7 +1,6 @@
 import {
   unknownSubject,
   type AggregateFunction,
-  type AggregateOutcome,
   type Collection,
   type Property,
   type Resource,
@@ -12,7 +11,11 @@ import { AddItemToHistoryStack } from './helpers/useTableHistory.js';
 import { TableFilter, FilterOperator } from './tableFiltering.js';
 import type { DerivedColumnSpec } from './derivedColumns.js';
 import type { RowActionSpec } from './rowActions.js';
-import type { GroupGranularity, TableAggregate } from './tableAggregates.js';
+import type {
+  GroupGranularity,
+  TableAggregate,
+  TimedOutcome,
+} from './tableAggregates.js';
 
 /**
  * Which column a statistic describes: a stored property, or a column this view
@@ -60,7 +63,7 @@ export interface TablePageContextType {
   /** The statistics this view shows, as configured. */
   aggregates: TableAggregate[];
   /** What the store computed for them, over every matching row. */
-  aggregateOutcomes: AggregateOutcome[];
+  aggregateOutcomes: TimedOutcome[];
   /** Total rows the view matches — what the footer says on the left. */
   rowCount: number;
   /** The rows have not arrived yet, so `rowCount` is not an answer. */

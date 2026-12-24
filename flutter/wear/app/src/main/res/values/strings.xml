@@ -1,0 +1,18 @@
+<resources>
+    <string name="app_name">Atomic tasks</string>
+    <string name="open">%1$d open</string>
+    <string name="more">All tasks</string>
+    <string name="tile_description">Browse and complete your atomic.place tasks.</string>
+    <string name="done">All caught up</string>
+    <string name="connect">Open %1$s on your phone and sign in.</string>
+    <string name="retry">Refresh</string>
+    <string name="fetching">Loading tasks…</string>
+    <string name="stale">List changed. Refresh first.</string>
+    <string name="noTitle">Untitled task</string>
+    <string name="mark">Complete %1$s</string>
+    <string name="unknown">Check your phone before trying again</string>
+    <string name="previous">Previous page</string>
+    <string name="next">Next page</string>
+    <string name="today">Today</string>
+    <string name="tomorrow">Tomorrow</string>
+</resources>

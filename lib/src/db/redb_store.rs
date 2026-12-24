@@ -2,18 +2,19 @@
 //! Uses InMemoryBackend by default. Can be swapped to OPFS backend for persistence.
 
 use std::collections::{BTreeMap, HashMap};
+use std::panic::{catch_unwind, AssertUnwindSafe};
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::Arc;
+use std::sync::{Arc, OnceLock};
 
 use redb::{
     backends::InMemoryBackend, Database, ReadableDatabase, ReadableTable, ReadableTableMetadata,
     TableDefinition,
 };
 
-use crate::errors::AtomicResult;
+use crate::errors::{AtomicError, AtomicResult};
 
 use super::{
-    kv_store::{KeyReader, KvIter, KvPair, KvStore, ValueReader},
+    kv_store::{KeyReader, KvIter, KvPair, KvStore, ValueReader, WriteFailure},
     trees::{Method, Operation, Tree},
 };
 
@@ -49,11 +50,30 @@ fn create_all_tables(tx: &redb::WriteTransaction) {
     }
 }
 
+/// Closes the database when dropped, without the panic redb's own `drop`
+/// raises when an earlier panic poisoned its state. Whoever drops a broken
+/// store is on the way to reporting why.
+struct OpenDatabase(Option<Database>);
+
+impl std::ops::Deref for OpenDatabase {
+    type Target = Database;
+    fn deref(&self) -> &Database {
+        self.0.as_ref().expect("only `drop` takes the database")
+    }
+}
+
+impl Drop for OpenDatabase {
+    fn drop(&mut self) {
+        let db = self.0.take();
+        let _ = catch_unwind(AssertUnwindSafe(|| drop(db)));
+    }
+}
+
 /// A KvStore backed by redb.
 /// Supports InMemoryBackend (default) or OPFS backend (WASM persistent).
 /// Thread-safe via redb's internal locking (MVCC).
 pub struct RedbStore {
-    db: Arc<Database>,
+    db: OpenDatabase,
     /// When Some, operations are buffered instead of committed immediately.
     /// Reads consult the buffer first (read-your-writes within a batch).
     /// Call `commit_batch()` to flush all buffered ops in a single transaction.
@@ -61,18 +81,15 @@ pub struct RedbStore {
     /// Set by every `Durability::None` commit, cleared by `flush`. Lets the
     /// durable-flush tick skip the fsync (and the sentinel write) when nothing
     /// changed, which is most ticks on an idle node or a phone in a pocket.
-    dirty: AtomicBool,
+    dirty: Arc<AtomicBool>,
     /// Serializes `flush`, so a second caller waits for the first one's
     /// durable commit instead of seeing a cleared `dirty` and returning early.
     flush_lock: std::sync::Mutex<()>,
-    /// Keeps opening a snapshot and publishing a `Durability::None` commit
-    /// apart. redb before 4.3 registers a reader under the latest commit id
-    /// and only then looks up that commit's root. A non-durable commit landing
-    /// in between hands out a root that the registered id does not protect, so
-    /// later commits free and reuse pages the reader is still walking. Readers
-    /// hold it only while opening, never while reading. Durable commits don't
-    /// need it: the pages they publish are not freed early.
-    snapshot_gate: std::sync::RwLock<()>,
+    /// Held for each write transaction until its outcome is recorded, so the
+    /// writer behind a failed one never sees redb refuse without the cause.
+    /// redb runs one write transaction at a time anyway.
+    write_lock: std::sync::Mutex<()>,
+    write_failure: OnceLock<WriteFailure>,
     /// Keeps this process from opening the file a second time while `db`
     /// has it (see `recovery::OpenFileGuard`). Declared last so it is
     /// released after the database closes.
@@ -114,8 +131,7 @@ impl BatchBuffer {
 /// Compaction itself is `O(file size)` and intentionally slow; for a
 /// multi-GB store expect several minutes. The win is that subsequent
 /// boots `fsync` a much smaller file, which on macOS is the dominant
-/// cost of `Database::create` (see redb `begin_writable()` at
-/// `page_manager.rs:361-367`).
+/// cost of `Database::create` (see redb's `begin_writable()`).
 #[cfg(all(feature = "db", not(target_arch = "wasm32")))]
 pub fn compact_file(path: &std::path::Path) -> AtomicResult<(u64, u64, bool)> {
     let size_before = std::fs::metadata(path).map(|m| m.len()).unwrap_or(0);
@@ -201,8 +217,8 @@ impl RedbStore {
         // (see redb issue #1055). The Builder lets us drop the cache
         // to fit-for-purpose; per-transaction `set_quick_repair(true)`
         // below persists the allocator state on every commit so the
-        // next open is "almost instant" (redb transactions.rs:1246-1258
-        // describes the mechanism).
+        // next open is "almost instant" (redb's `set_quick_repair` docs
+        // describe the mechanism).
         let open_guard = super::recovery::OpenFileGuard::acquire(path)?;
         let t = std::time::Instant::now();
         // A damaged file makes redb panic; this says so in an error instead.
@@ -248,12 +264,8 @@ impl RedbStore {
 
         Ok((
             RedbStore {
-                db: Arc::new(db),
-                batch_buffer: std::sync::Mutex::new(None),
-                dirty: AtomicBool::new(false),
-                flush_lock: std::sync::Mutex::new(()),
-                snapshot_gate: std::sync::RwLock::new(()),
                 _open_guard: Some(open_guard),
+                ..Self::from_database(db)
             },
             compaction,
         ))
@@ -277,15 +289,20 @@ impl RedbStore {
                 .map_err(|e| format!("Failed to commit initial tables: {e}"))?;
         }
 
-        Ok(RedbStore {
-            db: Arc::new(db),
+        Ok(Self::from_database(db))
+    }
+
+    fn from_database(db: Database) -> Self {
+        RedbStore {
+            db: OpenDatabase(Some(db)),
             batch_buffer: std::sync::Mutex::new(None),
-            dirty: AtomicBool::new(false),
+            dirty: Arc::new(AtomicBool::new(false)),
             flush_lock: std::sync::Mutex::new(()),
-            snapshot_gate: std::sync::RwLock::new(()),
+            write_lock: std::sync::Mutex::new(()),
+            write_failure: OnceLock::new(),
             #[cfg(not(target_arch = "wasm32"))]
             _open_guard: None,
-        })
+        }
     }
 
     /// Create a RedbStore held in memory, seeded from `bytes` (a previous
@@ -320,18 +337,7 @@ impl RedbStore {
                 .map_err(|e| format!("Failed to commit initial tables: {e}"))?;
         }
 
-        Ok((
-            RedbStore {
-                db: Arc::new(db),
-                batch_buffer: std::sync::Mutex::new(None),
-                dirty: AtomicBool::new(false),
-                flush_lock: std::sync::Mutex::new(()),
-                snapshot_gate: std::sync::RwLock::new(()),
-                #[cfg(not(target_arch = "wasm32"))]
-                _open_guard: None,
-            },
-            handle,
-        ))
+        Ok((Self::from_database(db), handle))
     }
 
     /// Create a RedbStore backed by OPFS for persistent storage in WASM Workers.
@@ -371,13 +377,7 @@ impl RedbStore {
                 .map_err(|e| format!("Failed to commit initial tables: {e}"))?;
         }
 
-        Ok(RedbStore {
-            db: Arc::new(db),
-            batch_buffer: std::sync::Mutex::new(None),
-            dirty: AtomicBool::new(false),
-            flush_lock: std::sync::Mutex::new(()),
-            snapshot_gate: std::sync::RwLock::new(()),
-        })
+        Ok(Self::from_database(db))
     }
 
     fn write_batch(&self, operations: &[Operation], durable: bool) -> AtomicResult<()> {
@@ -399,51 +399,109 @@ impl RedbStore {
             }
         }
 
-        let mut tx = self
-            .db
-            .begin_write()
-            .map_err(|e| format!("redb write tx: {e}"))?;
-        if durable {
-            // Immediate durability is the default. Also persist allocator
-            // state for quick recovery after the app is killed.
-            tx.set_quick_repair(true);
-        } else {
-            tx.set_durability(redb::Durability::None)
-                .map_err(|e| format!("redb set_durability: {e}"))?;
-        }
-        {
+        self.write("batch", durable, |tx| {
+            // Index updates interleave writes to the same few trees. Keep
+            // their handles until commit without reordering any operations.
+            use std::collections::hash_map::Entry;
+            let mut tables = HashMap::new();
             for op in operations {
-                let mut table = tx
-                    .open_table(table_def(op.tree))
-                    .map_err(|e| format!("redb open table: {e}"))?;
-
+                let table = match tables.entry(op.tree) {
+                    Entry::Occupied(entry) => entry.into_mut(),
+                    Entry::Vacant(entry) => entry.insert(tx.open_table(table_def(op.tree))?),
+                };
                 match op.method {
                     Method::Insert => {
-                        let val = op.val.as_deref().unwrap_or(b"");
-                        table
-                            .insert(op.key.as_slice(), val)
-                            .map_err(|e| format!("redb batch insert: {e}"))?;
+                        table.insert(op.key.as_slice(), op.val.as_deref().unwrap_or(b""))?;
                     }
                     Method::Delete => {
-                        table
-                            .remove(op.key.as_slice())
-                            .map_err(|e| format!("redb batch remove: {e}"))?;
+                        table.remove(op.key.as_slice())?;
                     }
                 }
             }
+            Ok(())
+        })
+    }
+
+    /// Run `body` in a write transaction and commit it. `durable` waits for
+    /// the disk; otherwise the next `flush` makes the commit durable.
+    ///
+    /// Every write goes through here so that the store notices when redb is
+    /// done for. After an I/O error (`PreviousIo`), or an error or panic part
+    /// way through a commit (`Corrupted`, "Allocator state was discarded"),
+    /// `begin_write` fails until the file is opened again; after some panics
+    /// it panics itself, on a poisoned lock. Any other error, and a panic
+    /// outside a commit, leaves the store usable. So after a failure this asks
+    /// redb with an empty transaction, and records the failure when it
+    /// refuses. A panic in redb becomes an error.
+    fn write(
+        &self,
+        what: &str,
+        durable: bool,
+        body: impl FnOnce(&redb::WriteTransaction) -> Result<(), redb::Error>,
+    ) -> AtomicResult<()> {
+        let _guard = self.write_lock.lock().unwrap_or_else(|e| e.into_inner());
+        if let Some(failure) = self.write_failure.get() {
+            return Err(format!("redb {what}: {}", failure.reason).into());
         }
-        if durable {
-            tx.commit()
-        } else {
-            self.commit_non_durable(tx)
+        let run = || -> Result<(), redb::Error> {
+            let mut tx = self.db.begin_write()?;
+            if durable {
+                // Immediate durability is the default. Also persist allocator
+                // state for quick recovery after the app is killed.
+                tx.set_quick_repair(true);
+            } else {
+                tx.set_durability(redb::Durability::None)?;
+            }
+            body(&tx)?;
+            Ok(tx.commit()?)
+        };
+        let failure = match catch_unwind(AssertUnwindSafe(run)) {
+            Ok(Ok(())) => {
+                if !durable {
+                    self.dirty.store(true, Ordering::SeqCst);
+                }
+                return Ok(());
+            }
+            Ok(Err(e)) => WriteFailure {
+                reason: e.to_string(),
+                disk_full: matches!(&e, redb::Error::Io(io) if matches!(
+                    io.kind(),
+                    std::io::ErrorKind::StorageFull | std::io::ErrorKind::QuotaExceeded
+                )),
+            },
+            Err(panic) => WriteFailure {
+                reason: format!("panic: {}", panic_message(&panic)),
+                disk_full: false,
+            },
+        };
+        let error = format!("redb {what}: {}", failure.reason);
+        let usable = catch_unwind(AssertUnwindSafe(|| self.db.begin_write().is_ok()));
+        if !usable.unwrap_or(false) {
+            let _ = self.write_failure.set(failure);
         }
-        .map_err(|e| format!("redb commit batch: {e}"))?;
-        if !durable {
-            self.dirty.store(true, Ordering::SeqCst);
-        }
-        Ok(())
+        Err(error.into())
+    }
+
+    /// A failed read can be the I/O error after which redb refuses everything.
+    /// Marking the store dirty makes the next flush find out.
+    fn read_error(&self, what: &str, e: impl std::fmt::Display) -> AtomicError {
+        self.dirty.store(true, Ordering::SeqCst);
+        format!("redb {what}: {e}").into()
     }
 }
+
+pub fn panic_message(panic: &Box<dyn std::any::Any + Send>) -> String {
+    if let Some(s) = panic.downcast_ref::<&str>() {
+        (*s).to_string()
+    } else if let Some(s) = panic.downcast_ref::<String>() {
+        s.clone()
+    } else {
+        "unknown panic".to_string()
+    }
+}
+
+type BytesTable = redb::ReadOnlyTable<&'static [u8], &'static [u8]>;
+type BytesRange = redb::Range<'static, &'static [u8], &'static [u8]>;
 
 /// Compute the exclusive upper bound for a prefix scan.
 fn prefix_upper_bound(prefix: &[u8]) -> Option<Vec<u8>> {
@@ -463,33 +521,89 @@ fn prefix_upper_bound(prefix: &[u8]) -> Option<Vec<u8>> {
 }
 
 impl RedbStore {
-    /// Every read of the store starts here, see `snapshot_gate`.
-    fn begin_read(&self) -> Result<redb::ReadTransaction, redb::TransactionError> {
-        // The gate guards no data, so a panic elsewhere must not block reads.
-        let _gate = self.snapshot_gate.read().unwrap_or_else(|e| e.into_inner());
-        self.db.begin_read()
-    }
-
-    /// Commit a `Durability::None` transaction, see `snapshot_gate`.
-    fn commit_non_durable(&self, tx: redb::WriteTransaction) -> Result<(), redb::CommitError> {
-        let _gate = self
-            .snapshot_gate
-            .write()
-            .unwrap_or_else(|e| e.into_inner());
-        tx.commit()
-    }
-
     /// The table owns a guard keeping its read transaction alive.
-    fn read_table(
+    fn read_table(&self, tree: Tree) -> AtomicResult<BytesTable> {
+        let tx = self
+            .db
+            .begin_read()
+            .map_err(|e| self.read_error("read tx", e))?;
+        tx.open_table(table_def(tree))
+            .map_err(|e| self.read_error("open table", e))
+    }
+
+    /// The rows a scan covers, collected so they outlive the read transaction.
+    /// Stops at the first row that cannot be read: redb repeats that error
+    /// forever, and a list without the row would look complete.
+    fn rows(
         &self,
         tree: Tree,
-    ) -> AtomicResult<redb::ReadOnlyTable<&'static [u8], &'static [u8]>> {
-        let tx = self
-            .begin_read()
-            .map_err(|e| format!("redb read tx: {e}"))?;
-        Ok(tx
-            .open_table(table_def(tree))
-            .map_err(|e| format!("redb open table: {e}"))?)
+        scan: impl FnOnce(&BytesTable) -> Result<BytesRange, redb::StorageError>,
+    ) -> AtomicResult<Vec<KvPair>> {
+        let table = self.read_table(tree)?;
+        let collect = || -> Result<Vec<KvPair>, redb::StorageError> {
+            scan(&table)?
+                .map(|row| row.map(|(k, v)| (k.value().to_vec(), v.value().to_vec())))
+                .collect()
+        };
+        collect().map_err(|e| {
+            // Logged here because some callers cannot report an error.
+            tracing::error!("Could not read {tree} from the database: {e}");
+            self.read_error("scan", e)
+        })
+    }
+
+    /// Rows in `bounds`, read from one read transaction as the iterator is
+    /// consumed. Like [Self::rows], this sees committed data only (not a
+    /// pending batch) and ends with an error at the first row that cannot be
+    /// read.
+    fn lazy_rows(
+        &self,
+        tree: Tree,
+        bounds: impl std::ops::RangeBounds<Vec<u8>>,
+        reverse: bool,
+    ) -> KvIter {
+        let start = bounds.start_bound().map(Vec::as_slice);
+        let end = bounds.end_bound().map(Vec::as_slice);
+        // The range owns its transaction, so it outlives the table.
+        let range = self.read_table(tree).and_then(|table| {
+            table
+                .range::<&[u8]>((start, end))
+                .map_err(|e| self.read_error("range", e))
+        });
+        let mut range = match range {
+            Ok(range) => range,
+            Err(e) => return Box::new(std::iter::once(Err(e))),
+        };
+        let dirty = self.dirty.clone();
+        let mut failed = false;
+        Box::new(std::iter::from_fn(move || {
+            if failed {
+                return None;
+            }
+            let row = if reverse {
+                range.next_back()
+            } else {
+                range.next()
+            }?;
+            Some(match row {
+                Ok((k, v)) => Ok((k.value().to_vec(), v.value().to_vec())),
+                Err(e) => {
+                    failed = true;
+                    // Logged here because some callers cannot report an error.
+                    tracing::error!("Could not read {tree} from the database: {e}");
+                    // The same as `read_error`: the next flush finds out.
+                    dirty.store(true, Ordering::SeqCst);
+                    Err(format!("redb scan: {e}").into())
+                }
+            })
+        }))
+    }
+}
+
+fn into_kv_iter(rows: AtomicResult<Vec<KvPair>>) -> KvIter {
+    match rows {
+        Ok(rows) => Box::new(rows.into_iter().map(Ok)),
+        Err(e) => Box::new(std::iter::once(Err(e))),
     }
 }
 
@@ -505,7 +619,7 @@ impl KvStore for RedbStore {
             }
         }
         let table = self.read_table(tree)?;
-        let result = table.get(key).map_err(|e| format!("redb get: {e}"))?;
+        let result = table.get(key).map_err(|e| self.read_error("get", e))?;
         Ok(result.map(|guard| guard.value().to_vec()))
     }
 
@@ -515,7 +629,7 @@ impl KvStore for RedbStore {
         if self.batch_buffer.lock().unwrap().is_none() {
             if let Ok(table) = self.read_table(tree) {
                 return Box::new(move |key| {
-                    let row = table.get(key).map_err(|e| format!("redb get: {e}"))?;
+                    let row = table.get(key).map_err(|e| self.read_error("get", e))?;
                     Ok(row.map(|guard| guard.value().to_vec()))
                 });
             }
@@ -531,7 +645,7 @@ impl KvStore for RedbStore {
         Box::new(move |key| {
             Ok(table
                 .get(key)
-                .map_err(|e| format!("redb contains_key: {e}"))?
+                .map_err(|e| self.read_error("contains_key", e))?
                 .is_some())
         })
     }
@@ -558,75 +672,36 @@ impl KvStore for RedbStore {
         let table = self.read_table(tree)?;
         let result = table
             .get(key)
-            .map_err(|e| format!("redb contains_key: {e}"))?;
+            .map_err(|e| self.read_error("contains_key", e))?;
 
         Ok(result.is_some())
     }
 
     fn scan_prefix(&self, tree: Tree, prefix: &[u8]) -> KvIter {
-        let tx = match self.begin_read() {
-            Ok(tx) => tx,
-            Err(e) => return Box::new(std::iter::once(Err(format!("redb read tx: {e}").into()))),
-        };
-        let table = match tx.open_table(table_def(tree)) {
-            Ok(t) => t,
-            Err(e) => {
-                return Box::new(std::iter::once(Err(format!("redb open table: {e}").into())))
-            }
-        };
-
-        // Collect results to avoid lifetime issues with the read transaction
-        let results: Vec<KvPair> = if let Some(end) = prefix_upper_bound(prefix) {
-            table
-                .range(prefix..end.as_slice())
-                .map(|iter| {
-                    iter.filter_map(|r| r.ok())
-                        .map(|(k, v)| (k.value().to_vec(), v.value().to_vec()))
-                        .collect()
-                })
-                .unwrap_or_default()
-        } else {
-            table
-                .range(prefix..)
-                .map(|iter| {
-                    iter.filter_map(|r| r.ok())
-                        .map(|(k, v)| (k.value().to_vec(), v.value().to_vec()))
-                        .collect()
-                })
-                .unwrap_or_default()
-        };
-
-        Box::new(results.into_iter().map(Ok))
+        let rows = self.rows(tree, |table| match prefix_upper_bound(prefix) {
+            Some(end) => table.range(prefix..end.as_slice()),
+            None => table.range(prefix..),
+        });
+        into_kv_iter(rows)
     }
 
     fn range(&self, tree: Tree, start: Vec<u8>, end: Vec<u8>, reverse: bool) -> KvIter {
-        let tx = match self.begin_read() {
-            Ok(tx) => tx,
-            Err(e) => return Box::new(std::iter::once(Err(format!("redb read tx: {e}").into()))),
-        };
-        let table = match tx.open_table(table_def(tree)) {
-            Ok(t) => t,
-            Err(e) => {
-                return Box::new(std::iter::once(Err(format!("redb open table: {e}").into())))
-            }
-        };
-
-        let results: Vec<KvPair> = table
-            .range(start.as_slice()..end.as_slice())
-            .map(|iter| {
-                iter.filter_map(|r| r.ok())
-                    .map(|(k, v)| (k.value().to_vec(), v.value().to_vec()))
-                    .collect()
-            })
-            .unwrap_or_default();
-
-        if reverse {
-            let mut reversed = results;
-            reversed.reverse();
-            Box::new(reversed.into_iter().map(Ok))
-        } else {
-            Box::new(results.into_iter().map(Ok))
+        let mut rows = self.rows(tree, |table| table.range(start.as_slice()..end.as_slice()));
+        if let (true, Ok(rows)) = (reverse, &mut rows) {
+            rows.reverse();
         }
+        into_kv_iter(rows)
+    }
+
+    fn scan_prefix_lazy(&self, tree: Tree, prefix: &[u8]) -> KvIter {
+        match prefix_upper_bound(prefix) {
+            Some(end) => self.range_lazy(tree, prefix.to_vec(), end, false),
+            None => self.lazy_rows(tree, prefix.to_vec().., false),
+        }
+    }
+
+    fn range_lazy(&self, tree: Tree, start: Vec<u8>, end: Vec<u8>, reverse: bool) -> KvIter {
+        self.lazy_rows(tree, start..end, reverse)
     }
 
     fn range_page(
@@ -636,18 +711,13 @@ impl KvStore for RedbStore {
         end: Vec<u8>,
         limit: usize,
     ) -> crate::errors::AtomicResult<Vec<KvPair>> {
-        let tx = self
-            .begin_read()
-            .map_err(|e| format!("redb read tx: {e}"))?;
-        let table = tx
-            .open_table(table_def(tree))
-            .map_err(|e| format!("redb open table: {e}"))?;
+        let table = self.read_table(tree)?;
         let rows = table
             .range(start.as_slice()..end.as_slice())
-            .map_err(|e| format!("redb range: {e}"))?;
+            .map_err(|e| self.read_error("range", e))?;
         rows.take(limit)
             .map(|row| {
-                let (k, v) = row.map_err(|e| format!("redb range entry: {e}"))?;
+                let (k, v) = row.map_err(|e| self.read_error("range entry", e))?;
                 Ok((k.value().to_vec(), v.value().to_vec()))
             })
             .collect()
@@ -660,89 +730,44 @@ impl KvStore for RedbStore {
         end: Vec<u8>,
         limit: usize,
     ) -> AtomicResult<Vec<(Vec<u8>, u64)>> {
-        let tx = self
-            .begin_read()
-            .map_err(|e| format!("redb read tx: {e}"))?;
-        let table = tx
-            .open_table(table_def(tree))
-            .map_err(|e| format!("redb open table: {e}"))?;
+        let table = self.read_table(tree)?;
         let rows = table
             .range(start.as_slice()..end.as_slice())
-            .map_err(|e| format!("redb range: {e}"))?;
+            .map_err(|e| self.read_error("range", e))?;
         rows.take(limit)
             .map(|row| {
-                let (k, v) = row.map_err(|e| format!("redb range entry: {e}"))?;
+                let (k, v) = row.map_err(|e| self.read_error("range entry", e))?;
                 Ok((k.value().to_vec(), v.value().len() as u64))
             })
             .collect()
     }
 
     fn first_entry(&self, tree: Tree) -> AtomicResult<Option<KvPair>> {
-        let tx = self
-            .begin_read()
-            .map_err(|e| format!("redb read tx: {e}"))?;
-        let table = tx
-            .open_table(table_def(tree))
-            .map_err(|e| format!("redb open table: {e}"))?;
+        let table = self.read_table(tree)?;
         let first = table
             .first()
-            .map_err(|e| format!("redb first entry: {e}"))?;
+            .map_err(|e| self.read_error("first entry", e))?;
         Ok(first.map(|(key, value)| (key.value().to_vec(), value.value().to_vec())))
     }
 
     fn iter_tree(&self, tree: Tree) -> KvIter {
-        let tx = match self.begin_read() {
-            Ok(tx) => tx,
-            Err(e) => return Box::new(std::iter::once(Err(format!("redb read tx: {e}").into()))),
-        };
-        let table = match tx.open_table(table_def(tree)) {
-            Ok(t) => t,
-            Err(e) => {
-                return Box::new(std::iter::once(Err(format!("redb open table: {e}").into())))
-            }
-        };
-
-        let results: Vec<KvPair> = table
-            .iter()
-            .map(|iter| {
-                iter.filter_map(|r| r.ok())
-                    .map(|(k, v)| (k.value().to_vec(), v.value().to_vec()))
-                    .collect()
-            })
-            .unwrap_or_default();
-
-        Box::new(results.into_iter().map(Ok))
+        into_kv_iter(self.rows(tree, |table| table.range::<&[u8]>(..)))
     }
 
     fn clear_tree(&self, tree: Tree) -> AtomicResult<()> {
-        let mut tx = self
-            .db
-            .begin_write()
-            .map_err(|e| format!("redb write tx: {e}"))?;
-        tx.set_quick_repair(true);
-        {
-            // Delete and recreate the table
-            let mut table = tx
-                .open_table(table_def(tree))
-                .map_err(|e| format!("redb open table: {e}"))?;
+        self.write("clear", true, |tx| {
             // redb doesn't have a clear() — we drain the table
-            let keys: Vec<Vec<u8>> = table
-                .iter()
-                .map(|iter| {
-                    iter.filter_map(|r| r.ok())
-                        .map(|(k, _)| k.value().to_vec())
-                        .collect()
-                })
-                .unwrap_or_default();
+            let mut table = tx.open_table(table_def(tree))?;
+            let keys = table
+                .iter()?
+                .map(|row| Ok(row?.0.value().to_vec()))
+                .collect::<Result<Vec<_>, redb::StorageError>>()?;
 
             for key in keys {
-                table
-                    .remove(key.as_slice())
-                    .map_err(|e| format!("redb remove in clear: {e}"))?;
+                table.remove(key.as_slice())?;
             }
-        }
-        tx.commit().map_err(|e| format!("redb commit clear: {e}"))?;
-        Ok(())
+            Ok(())
+        })
     }
 
     fn apply_batch(&self, operations: &[Operation]) -> AtomicResult<()> {
@@ -758,10 +783,7 @@ impl KvStore for RedbStore {
         // caller then waits for the first one's durable commit instead of
         // seeing `dirty == false` and acknowledging durability too early; once
         // it gets the lock it either finds nothing left to do or flushes again.
-        let _guard = self
-            .flush_lock
-            .lock()
-            .map_err(|e| format!("redb flush lock poisoned: {e}"))?;
+        let _guard = self.flush_lock.lock().unwrap_or_else(|e| e.into_inner());
         // Nothing committed since the last durable point: skip. A write that
         // lands between this swap and the commit below sets the flag again
         // and is picked up by the next flush.
@@ -778,8 +800,13 @@ impl KvStore for RedbStore {
         result
     }
 
+    fn write_failure(&self) -> Option<WriteFailure> {
+        self.write_failure.get().cloned()
+    }
+
     fn len(&self, tree: Tree) -> AtomicResult<usize> {
         let tx = self
+            .db
             .begin_read()
             .map_err(|e| format!("redb read tx: {e}"))?;
         let table = tx
@@ -803,37 +830,24 @@ impl KvStore for RedbStore {
         if trees.is_empty() {
             return Ok(());
         }
-        let mut tx = self
-            .db
-            .begin_write()
-            .map_err(|e| format!("redb write tx: {e}"))?;
-        tx.set_durability(redb::Durability::None)
-            .map_err(|e| format!("redb set_durability: {e}"))?;
         // Bootstrap writes thousands of index keys. Open each table once and
         // apply its final values in key order in the same atomic transaction.
-        for (tree, entries) in trees {
-            let mut table = tx
-                .open_table(table_def(tree))
-                .map_err(|e| format!("redb open table: {e}"))?;
-            for (key, value) in entries {
-                match value {
-                    Some(value) => {
-                        table
-                            .insert(key.as_slice(), value.as_slice())
-                            .map_err(|e| format!("redb batch insert: {e}"))?;
-                    }
-                    None => {
-                        table
-                            .remove(key.as_slice())
-                            .map_err(|e| format!("redb batch remove: {e}"))?;
+        self.write("commit batch", false, |tx| {
+            for (tree, entries) in trees {
+                let mut table = tx.open_table(table_def(tree))?;
+                for (key, value) in entries {
+                    match value {
+                        Some(value) => {
+                            table.insert(key.as_slice(), value.as_slice())?;
+                        }
+                        None => {
+                            table.remove(key.as_slice())?;
+                        }
                     }
                 }
             }
-        }
-        self.commit_non_durable(tx)
-            .map_err(|e| format!("redb commit batch: {e}"))?;
-        self.dirty.store(true, Ordering::SeqCst);
-        Ok(())
+            Ok(())
+        })
     }
 }
 
@@ -847,26 +861,14 @@ impl RedbStore {
     /// persists redb's allocator state so an unclean shutdown still boots
     /// fast.
     fn flush_commit(&self) -> AtomicResult<()> {
-        let mut tx = self
-            .db
-            .begin_write()
-            .map_err(|e| format!("redb flush begin_write: {e}"))?;
-        tx.set_quick_repair(true);
-        // Touch a sentinel key so the transaction is non-empty and redb
-        // definitely writes (and, at Immediate durability, fsyncs) a new
-        // commit point that persists all prior Durability::None commits.
-        {
-            let mut table = tx
-                .open_table(table_def(Tree::DriveMapping))
-                .map_err(|e| format!("redb flush open table: {e}"))?;
-            table
-                .insert(b"__flush_sentinel__".as_slice(), b"".as_slice())
-                .map_err(|e| format!("redb flush sentinel: {e}"))?;
-        }
-        // Immediate is the default durability; committing flushes + fsyncs all
-        // prior Durability::None commits.
-        tx.commit().map_err(|e| format!("redb flush commit: {e}"))?;
-        Ok(())
+        self.write("flush", true, |tx| {
+            // Touch a sentinel key so the transaction is non-empty and redb
+            // definitely writes (and, at Immediate durability, fsyncs) a new
+            // commit point that persists all prior Durability::None commits.
+            tx.open_table(table_def(Tree::DriveMapping))?
+                .insert(b"__flush_sentinel__".as_slice(), b"".as_slice())?;
+            Ok(())
+        })
     }
 }
 
@@ -886,6 +888,32 @@ mod tests {
         ));
         std::fs::create_dir_all(&dir).unwrap();
         dir.join("atomic.redb")
+    }
+
+    #[test]
+    fn interleaved_writes_keep_operation_order_per_table() {
+        let op = |tree, method, value: Option<&[u8]>| Operation {
+            tree,
+            method,
+            key: b"shared".to_vec(),
+            val: value.map(Vec::from),
+        };
+        let operations = [
+            op(Tree::Resources, Method::Insert, Some(b"first")),
+            op(Tree::PluginMeta, Method::Insert, Some(b"other")),
+            op(Tree::Resources, Method::Delete, None),
+            op(Tree::PluginMeta, Method::Delete, None),
+            op(Tree::Resources, Method::Insert, Some(b"last")),
+        ];
+        for durable in [false, true] {
+            let store = RedbStore::new_memory().unwrap();
+            store.write_batch(&operations, durable).unwrap();
+            assert_eq!(
+                store.get(Tree::Resources, b"shared").unwrap(),
+                Some(b"last".to_vec())
+            );
+            assert_eq!(store.get(Tree::PluginMeta, b"shared").unwrap(), None);
+        }
     }
 
     #[test]
@@ -1081,48 +1109,30 @@ mod tests {
     }
 
     /// The store lost on Android: a second handle on a file that is still
-    /// open. Dropping it trims the file to what that handle thinks is free;
-    /// the first handle's next commit writes its own, longer, layout into
-    /// the header. After a kill the header describes more file than there
-    /// is and `Database::create` panics in redb's page manager.
+    /// open. Dropping it trims the file to what that handle thinks is free,
+    /// which cuts off what the first handle wrote and still uses. (redb 4.1
+    /// then left a header describing more file than there is.)
     #[test]
-    fn a_second_handle_on_an_open_file_leaves_it_shorter_than_its_header() {
+    fn a_second_handle_on_an_open_file_cuts_off_the_first_ones_data() {
         let path = temp_path("second-handle");
         let first = unlocked(&path);
-        let table = TableDefinition::<u32, &[u8]>::new("t");
-        let write = |db: &Database, keys: std::ops::Range<u32>, len: usize, durable: bool| {
-            let mut tx = db.begin_write().unwrap();
-            if !durable {
-                tx.set_durability(redb::Durability::None).unwrap();
-            }
-            tx.set_quick_repair(true);
-            {
-                let mut t = tx.open_table(table).unwrap();
-                for k in keys {
-                    t.insert(k, vec![1u8; len].as_slice()).unwrap();
-                }
-            }
-            tx.commit().unwrap();
-        };
-        write(&first, 0..5, 100, true);
+        let mut tx = first.begin_write().unwrap();
         // Unflushed app writes: the file has grown, its header not yet.
-        write(&first, 0..200, 20_000, false);
+        tx.set_durability(redb::Durability::None).unwrap();
         {
-            let second = unlocked(&path);
-            drop(second);
+            let mut t = tx
+                .open_table(TableDefinition::<u32, &[u8]>::new("t"))
+                .unwrap();
+            for k in 0..200 {
+                t.insert(k, vec![1u8; 20_000].as_slice()).unwrap();
+            }
         }
-        write(&first, 0..10, 100, true);
-        // The app is killed: no destructor runs.
+        tx.commit().unwrap();
+        let len = || std::fs::metadata(&path).unwrap().len();
+        let before = len();
+        drop(unlocked(&path));
+        assert!(len() < before / 10, "{} of {before} bytes left", len());
         std::mem::forget(first);
-        let check = crate::db::recovery::inspect(&path).unwrap().unwrap();
-        assert!(check.is_short(), "{check:?}");
-        let Err(err) = crate::db::recovery::create_database(&path) else {
-            panic!("redb cannot open a file shorter than its header");
-        };
-        assert!(
-            crate::db::recovery::is_damaged_store_error(&err.to_string()),
-            "{err}"
-        );
         std::fs::remove_dir_all(path.parent().unwrap()).ok();
     }
 
@@ -1314,7 +1324,7 @@ mod tests {
     }
 
     /// Readers that open a snapshot around a `Durability::None` commit must
-    /// keep every page of it. Without `snapshot_gate` redb 4.1 frees pages
+    /// keep every page of it. redb before 4.3 freed pages
     /// under them: a debug build panics in redb's `free_helper`, usually well
     /// within a second here, and a release build reads reused pages. Each
     /// flush followed by a few plain writes is one chance to hit the race.
@@ -1387,5 +1397,284 @@ mod tests {
             reader.join().expect("a reader saw a damaged snapshot");
         }
         written.expect("a commit freed a page that a reader still holds");
+    }
+
+    #[derive(Clone, Copy, Debug)]
+    enum Fault {
+        Write(std::io::ErrorKind),
+        Read,
+        Panic,
+    }
+
+    /// A store file that fails on demand.
+    #[derive(Debug)]
+    struct FaultyFile(UnlockedFile, Arc<std::sync::Mutex<Option<Fault>>>);
+
+    impl FaultyFile {
+        fn check_write(&self) -> std::io::Result<()> {
+            match *self.1.lock().unwrap() {
+                Some(Fault::Write(kind)) => Err(std::io::Error::new(kind, "injected")),
+                Some(Fault::Panic) => std::panic::resume_unwind(Box::new("injected")),
+                _ => Ok(()),
+            }
+        }
+    }
+
+    impl redb::StorageBackend for FaultyFile {
+        fn len(&self) -> std::io::Result<u64> {
+            self.0.len()
+        }
+        fn read(&self, offset: u64, out: &mut [u8]) -> std::io::Result<()> {
+            if let Some(Fault::Read) = *self.1.lock().unwrap() {
+                return Err(std::io::Error::other("injected"));
+            }
+            self.0.read(offset, out)
+        }
+        fn set_len(&self, len: u64) -> std::io::Result<()> {
+            self.check_write()?;
+            self.0.set_len(len)
+        }
+        fn sync_data(&self) -> std::io::Result<()> {
+            self.check_write()?;
+            self.0.sync_data()
+        }
+        fn write(&self, offset: u64, data: &[u8]) -> std::io::Result<()> {
+            self.check_write()?;
+            self.0.write(offset, data)
+        }
+    }
+
+    /// A store with `kept` on disk, reopened on a file that starts failing
+    /// when the returned fault is set.
+    fn faulty_store(path: &std::path::Path) -> (RedbStore, Arc<std::sync::Mutex<Option<Fault>>>) {
+        let store = RedbStore::new_file(path).unwrap();
+        store.insert(Tree::PluginMeta, b"kept", b"1").unwrap();
+        // More than the cache below holds, so reading it needs the file.
+        for k in 0..40u8 {
+            store
+                .insert(Tree::PluginMeta, &[k, 0], &[k; 100_000])
+                .unwrap();
+        }
+        drop(store);
+        let fault = Arc::new(std::sync::Mutex::new(None));
+        let file = std::fs::OpenOptions::new()
+            .read(true)
+            .write(true)
+            .open(path)
+            .unwrap();
+        let db = Database::builder()
+            .set_cache_size(1 << 20)
+            .create_with_backend(FaultyFile(UnlockedFile(file), fault.clone()))
+            .unwrap();
+        (RedbStore::from_database(db), fault)
+    }
+
+    fn assert_reopens_with_kept_data(path: &std::path::Path) {
+        let store = RedbStore::new_file(path).unwrap();
+        assert_eq!(
+            store.get(Tree::PluginMeta, b"kept").unwrap(),
+            Some(b"1".to_vec())
+        );
+        store.insert(Tree::PluginMeta, b"after", b"1").unwrap();
+        store.flush().unwrap();
+        assert!(store.write_failure().is_none());
+        drop(store);
+        std::fs::remove_dir_all(path.parent().unwrap()).ok();
+    }
+
+    #[test]
+    fn a_lazy_scan_ends_with_one_error_when_a_row_cannot_be_read() {
+        for reverse in [false, true] {
+            let path = temp_path("lazy-read-fault");
+            let (store, fault) = faulty_store(&path);
+            let mut rows = store.range_lazy(Tree::PluginMeta, vec![], vec![255], reverse);
+            rows.next().unwrap().unwrap();
+            *fault.lock().unwrap() = Some(Fault::Read);
+            // redb repeats a read error forever, so an unbounded scan would hang.
+            let rest: Vec<_> = rows.by_ref().take(100).collect();
+            assert_eq!(rest.iter().filter(|row| row.is_err()).count(), 1);
+            assert!(rest.last().unwrap().is_err());
+            assert!(rows.next().is_none());
+            assert!(store.dirty.load(Ordering::SeqCst));
+            *fault.lock().unwrap() = None;
+            drop(rows);
+            drop(store);
+            std::fs::remove_dir_all(path.parent().unwrap()).ok();
+        }
+    }
+
+    #[test]
+    fn a_failed_disk_write_is_recorded_and_a_reopen_repairs_it() {
+        for (kind, disk_full) in [
+            (std::io::ErrorKind::Other, false),
+            (std::io::ErrorKind::StorageFull, true),
+            (std::io::ErrorKind::QuotaExceeded, true),
+        ] {
+            let path = temp_path("write-fault");
+            let (store, fault) = faulty_store(&path);
+            store.get(Tree::PluginMeta, b"kept").unwrap();
+            *fault.lock().unwrap() = Some(Fault::Write(kind));
+            // Several writers: one meets the error, the others only redb's
+            // refusal after it. The recorded reason must be the error.
+            std::thread::scope(|s| {
+                for k in 0..4u8 {
+                    let store = &store;
+                    s.spawn(move || {
+                        let op = Operation {
+                            tree: Tree::PluginMeta,
+                            method: Method::Insert,
+                            key: vec![k],
+                            val: None,
+                        };
+                        store.apply_durable_batch(&[op]).unwrap_err();
+                    });
+                }
+            });
+            let failure = store.write_failure().expect("the failure is recorded");
+            assert_eq!(failure.reason, "I/O error: injected");
+            assert_eq!(failure.disk_full, disk_full);
+            // What redb has in memory still reads; writes stay refused.
+            assert!(store.get(Tree::PluginMeta, b"kept").unwrap().is_some());
+            *fault.lock().unwrap() = None;
+            store.insert(Tree::PluginMeta, b"k", b"v").unwrap_err();
+            drop(store);
+            assert_reopens_with_kept_data(&path);
+        }
+    }
+
+    #[test]
+    fn a_failed_disk_read_is_recorded_by_the_next_flush() {
+        let path = temp_path("read-fault");
+        let (store, fault) = faulty_store(&path);
+        *fault.lock().unwrap() = Some(Fault::Read);
+        let failed = |k| store.get(Tree::PluginMeta, &[k, 0]).is_err();
+        assert!((0..40).any(failed), "every row was cached");
+        store.flush().unwrap_err();
+        assert!(store.write_failure().is_some_and(|f| !f.disk_full));
+        drop(store);
+        assert_reopens_with_kept_data(&path);
+    }
+
+    /// A scan used to leave out the rows it could not read, and since redb 4.3
+    /// it would never have ended.
+    #[test]
+    fn a_scan_that_meets_a_failed_disk_read_ends_with_the_error() {
+        type Scan = fn(&RedbStore) -> KvIter;
+        let scans: [Scan; 4] = [
+            |s| s.iter_tree(Tree::PluginMeta),
+            |s| s.scan_prefix(Tree::PluginMeta, b""),
+            |s| s.range(Tree::PluginMeta, vec![], vec![0xff], false),
+            |s| s.range(Tree::PluginMeta, vec![], vec![0xff], true),
+        ];
+        for scan in scans {
+            let path = temp_path("scan-fault");
+            let (store, fault) = faulty_store(&path);
+            assert_eq!(scan(&store).filter(|row| row.is_ok()).count(), 41);
+            *fault.lock().unwrap() = Some(Fault::Read);
+            // Only the error: a partial list could pass for a complete one.
+            let rows: Vec<_> = scan(&store).collect();
+            assert!(matches!(rows.as_slice(), [Err(_)]));
+            store.flush().unwrap_err();
+            assert!(store.write_failure().is_some());
+            drop(store);
+            assert_reopens_with_kept_data(&path);
+        }
+    }
+
+    /// The durable-flush thread used to die on a panic in redb, and the
+    /// process went on without anything reaching the disk.
+    #[test]
+    fn a_panic_in_the_durable_flush_is_recorded() {
+        let path = temp_path("panic-fault");
+        let (store, fault) = faulty_store(&path);
+        let db = crate::Db::from_kv(std::path::PathBuf::new(), Arc::new(store), None);
+        *fault.lock().unwrap() = Some(Fault::Panic);
+        db.kv.insert(Tree::PluginMeta, b"lost", b"1").unwrap();
+        db.spawn_durable_flush(std::time::Duration::from_millis(10));
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
+        let failure = loop {
+            if let Some(failure) = db.write_failure() {
+                break failure;
+            }
+            assert!(std::time::Instant::now() < deadline, "not recorded");
+            std::thread::sleep(std::time::Duration::from_millis(10));
+        };
+        assert_eq!(failure.reason, "panic: injected");
+        assert!(!failure.disk_full);
+        drop(db);
+        // The flush thread may hold the last handle for one more tick.
+        std::thread::sleep(std::time::Duration::from_millis(100));
+        assert_reopens_with_kept_data(&path);
+    }
+
+    #[test]
+    fn a_reader_panic_or_a_refused_operation_leaves_the_store_usable() {
+        let path = temp_path("usable");
+        let store = RedbStore::new_file(&path).unwrap();
+        store.insert(Tree::PluginMeta, b"kept", b"1").unwrap();
+        std::thread::scope(|s| {
+            let reader = s.spawn(|| {
+                let _table = store.read_table(Tree::PluginMeta).unwrap();
+                std::panic::resume_unwind(Box::new("reader"));
+            });
+            reader.join().unwrap_err();
+        });
+        // An error, and a panic, inside a transaction that never commits.
+        store
+            .write("test", false, |tx| {
+                let wrong = TableDefinition::<u32, u32>::new(Tree::PluginMeta.name());
+                tx.open_table(wrong)?;
+                Ok(())
+            })
+            .unwrap_err();
+        store
+            .write("test", false, |tx| {
+                tx.open_table(table_def(Tree::PluginMeta))?
+                    .insert(b"half".as_slice(), b"1".as_slice())?;
+                std::panic::resume_unwind(Box::new("writer"))
+            })
+            .unwrap_err();
+        assert!(store.write_failure().is_none());
+        assert_eq!(store.get(Tree::PluginMeta, b"half").unwrap(), None);
+        store.flush().unwrap();
+        drop(store);
+        assert_reopens_with_kept_data(&path);
+    }
+
+    /// redb locks the file through the backend, so the encrypted wrapper has
+    /// to pass its lock calls on. The child process is refused, and so is a
+    /// second handle in this process that goes around `OpenFileGuard`.
+    #[test]
+    fn an_encrypted_file_is_locked_against_a_second_handle() {
+        const CHILD_ENV: &str = "ATOMIC_REDB_LOCK_CHILD_PATH";
+        let open = |path: &std::path::Path| {
+            crate::db::recovery::create_encrypted_database(path, None, &[7; 32])
+        };
+        let assert_refused = |path: &std::path::Path| {
+            let Err(err) = open(path) else {
+                panic!("a second handle must be refused");
+            };
+            assert!(err.to_string().contains("already open"), "{err}");
+        };
+        if let Ok(path) = std::env::var(CHILD_ENV) {
+            assert_refused(std::path::Path::new(&path));
+            return;
+        }
+        let path = temp_path("encrypted-lock");
+        let first = open(&path).unwrap();
+        assert_refused(&path);
+        let status = std::process::Command::new(std::env::current_exe().unwrap())
+            .args([
+                "--exact",
+                "db::redb_store::tests::an_encrypted_file_is_locked_against_a_second_handle",
+            ])
+            .env(CHILD_ENV, &path)
+            .stdout(std::process::Stdio::null())
+            .status()
+            .unwrap();
+        assert!(status.success(), "another process must be refused");
+        drop(first);
+        open(&path).expect("a closed file opens again");
+        std::fs::remove_dir_all(path.parent().unwrap()).ok();
     }
 }

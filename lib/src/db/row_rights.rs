@@ -190,9 +190,12 @@ impl Db {
             || self
                 .kv
                 .scan_prefix(Tree::Resources, prefix.as_bytes())
-                .flatten()
-                .filter_map(|(_, row)| decode_propvals(&row).ok())
-                .any(|lens| {
+                .any(|row| {
+                    // Could not look, so it may.
+                    let Ok((_, row)) = row else { return true };
+                    let Ok(lens) = decode_propvals(&row) else {
+                        return false;
+                    };
                     [urls::LENS_FROM, urls::LENS_TO].iter().any(|end| {
                         lens.get(*end).is_some_and(|prop| {
                             let prop = crate::identifiers::canonicalize_scheme(&prop.to_string());

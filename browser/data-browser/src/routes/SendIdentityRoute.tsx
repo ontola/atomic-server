@@ -26,6 +26,8 @@ import {
   unlockForSend,
   type LinkDescription,
 } from '../helpers/managed/sendIdentity';
+import { PasskeyPromptEndedError } from '../helpers/passkeyPrompt';
+import { PasskeyWaiting } from '../components/PasskeyWaiting';
 import { UnlockBackupForm } from '../components/UnlockBackupForm';
 import { ExternalLink } from '../components/ExternalLink';
 import { fetchManagedInfo } from '../helpers/managedServer';
@@ -73,10 +75,13 @@ type Phase =
       methods: UnlockMethod[];
       /** Why the silent unlock did not open the backup, when known. */
       reason?: string;
+      /** The signed-in account can open the backup by itself. */
+      assisted: boolean;
       /**
-       * The backup has no passkey and no recovery code, only the account's own
-       * way in. Then typing the code the device shows is what stands for the
-       * person being here, before the account opens the backup.
+       * Whether the code the device shows is accepted: typing it stands for
+       * the person being here, before the account opens the backup. Only when
+       * `assisted`, and the backup has no passkey and no recovery code or this
+       * browser never showed the passkey prompt.
        */
       pairingCode: boolean;
     }
@@ -100,7 +105,8 @@ type Phase =
  * The key comes from whoever asked, so being signed in is not enough to hand
  * the identity over: the page says where the request came from, and the person
  * shows they are here with a passkey, a recovery code or secret, or, when the
- * backup has none of those, by typing the code their device shows.
+ * backup has none of those or this browser never shows the passkey prompt, by
+ * typing the code their device shows.
  */
 function SendIdentityPage() {
   const { code } = SendIdentityRoute.useSearch();
@@ -215,6 +221,10 @@ function SendIdentityPage() {
         return;
       }
 
+      if (err instanceof PasskeyPromptEndedError && p.assisted) {
+        setPhase({ ...p, pairingCode: true });
+      }
+
       setError(
         err instanceof Error ? err.message : 'Could not unlock your backup.',
       );
@@ -229,13 +239,16 @@ function SendIdentityPage() {
     method: UnlockMethod,
     input?: string,
   ): Promise<string> {
-    // Anything typed that is not a secret can only be the device's code here.
+    // Anything typed that is not a secret is the device's code here, or else
+    // the recovery code when the backup has one.
     if (p.pairingCode && method !== 'passkey' && method !== 'secret') {
-      if (!isSamePairingCode(input ?? '', code)) {
-        throw new Error('That is not the code your device shows.');
+      if (isSamePairingCode(input ?? '', code)) {
+        return unlockBackup(p.recovery, 'assisted');
       }
 
-      return unlockBackup(p.recovery, 'assisted');
+      if (!p.methods.includes('code')) {
+        throw new Error('That is not the code your device shows.');
+      }
     }
 
     return unlockForSend(p.recovery, method, input, store.getAgent()?.subject);
@@ -267,15 +280,21 @@ function SendIdentityPage() {
       if ('secret' in outcome) {
         await deliver(link, recovery, outcome.secret);
       } else {
+        const assisted = unlockMethods(recovery, account.email).includes(
+          'assisted',
+        );
+
         setPhase({
           name: 'unlock',
           link,
           recovery,
           methods: outcome.methods,
           reason: outcome.reason,
+          assisted,
           pairingCode:
-            outcome.methods.every(method => method === 'secret') &&
-            unlockMethods(recovery, account.email).includes('assisted'),
+            assisted &&
+            (!!outcome.passkeyEnded ||
+              outcome.methods.every(method => method === 'secret')),
         });
       }
     } catch (err) {
@@ -381,13 +400,19 @@ function SendIdentityPage() {
                 Use another account
               </PillButton>
             </ButtonStack>
+            <PasskeyWaiting />
           </>
         ) : null}
 
         {phase.name === 'unlock' ? (
           <>
             <Title>Confirm it’s you</Title>
-            {phase.pairingCode ? (
+            {phase.pairingCode && phase.methods.includes('code') ? (
+              <Subtitle>
+                Type the code that {phase.link.deviceName} shows or your
+                recovery code, or paste your secret.
+              </Subtitle>
+            ) : phase.pairingCode ? (
               <Subtitle>
                 Type the code that {phase.link.deviceName} shows, or paste your
                 secret.
@@ -399,7 +424,11 @@ function SendIdentityPage() {
             )}
             <UnlockBackupForm
               inputLabel={
-                phase.pairingCode ? 'Code from your device' : undefined
+                !phase.pairingCode
+                  ? undefined
+                  : phase.methods.includes('code')
+                    ? 'Code or secret'
+                    : 'Code from your device'
               }
               methods={phase.methods}
               busy={busy}
@@ -409,6 +438,7 @@ function SendIdentityPage() {
                 void unlockStep(phase, method, input)
               }
             />
+            <PasskeyWaiting />
           </>
         ) : null}
 

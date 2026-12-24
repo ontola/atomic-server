@@ -12,6 +12,7 @@ import {
 import type { AppFrameHostProps } from '@tomic/resource-ui/collectionView';
 import { useSettings } from './helpers/AppSettings';
 import { useAllDrives } from './hooks/useAllDrives';
+import { useStableSubjects } from './hooks/useStableSubjects';
 import {
   DEFAULT_VIEW_CATALOG_URL,
   useViewCatalogUrl,
@@ -29,6 +30,7 @@ const LazyAppFrame = lazy(() =>
   import('./chunks/AppPage/AppFrame').then(m => ({ default: m.AppFrame })),
 );
 const ResourceCard = lazy(() => import('./views/Card/ResourceCard'));
+const TaskFields = lazy(() => import('./components/MyTasks/TaskFields'));
 const TaskListView = lazy(() => import('./components/MyTasks/TableTaskList'));
 const TableRTE = lazy(() =>
   import('./chunks/RTE/TableRTE').then(m => ({ default: m.TableRTE })),
@@ -120,11 +122,10 @@ export function AtomicResourceUIHost({ children }: PropsWithChildren) {
   const appSettings = useSettings();
   // Class pickers also search the user's other drives.
   const { drives: allDrives } = useAllDrives();
-  const drivesKey = allDrives.join('\n');
+  const drives = useStableSubjects(allDrives);
   const settings = useMemo(
-    () => ({ ...appSettings, drives: allDrives }),
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-    [appSettings, drivesKey],
+    () => ({ ...appSettings, drives }),
+    [appSettings, drives],
   );
   const viewCatalogUrl = useViewCatalogUrl();
   const navigate = useNavigate();
@@ -156,6 +157,7 @@ export function AtomicResourceUIHost({ children }: PropsWithChildren) {
       errorFallback: ErrorFallback,
       TaskTimerControl: KanbanTaskTimerControl,
       TaskListView,
+      TaskFields,
       RowComments,
       openTaskGuide: row =>
         openTaskGuide(row, store, settings, navigateWithTransition),

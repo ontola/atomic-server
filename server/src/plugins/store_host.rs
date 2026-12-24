@@ -109,7 +109,7 @@ impl StoreApplyHost {
             .ok_or_else(|| "installation identity is missing or revoked".to_string())
     }
 
-    async fn commit(&self, resource: &mut Resource, what: &str) -> Result<(), String> {
+    pub(crate) async fn commit(&self, resource: &mut Resource, what: &str) -> Result<(), String> {
         let result = match self.app_agent()? {
             Some(agent) => resource.save_as(&agent, &self.store).await,
             None => resource.save(&self.store).await,
@@ -199,6 +199,55 @@ impl StoreApplyHost {
             Some(parent) => self.may_write(parent).await,
             None => Ok(()),
         }
+    }
+
+    /// Replaces the rich-text body of `subject` with `markdown`, under the
+    /// same rights as `set`. The whole body is replaced: the edit is made on
+    /// the resource's existing Loro doc, so the old body stays in its
+    /// history, but what someone typed into it since the caller read it is
+    /// no longer in the document. With `if_version` (what
+    /// [`atomic_lib::document_markdown::body_version`] gave the caller) the
+    /// write is refused instead, as a conflict, when the body is no longer
+    /// that one; the check and the write are one step for every other commit
+    /// on the resource.
+    pub async fn set_document_markdown(
+        &self,
+        subject: &str,
+        markdown: &str,
+        if_version: Option<&str>,
+    ) -> Result<(), String> {
+        use atomic_lib::document_markdown::{body_version, write_document_text};
+        self.may_write(subject).await?;
+
+        let mut resource = self
+            .store
+            .get_resource(&subject.into())
+            .await
+            .map_err(|e| format!("{subject} could not be read: {e}"))?;
+        let doc = resource.live_doc().map_err(|e| e.to_string())?;
+        write_document_text(doc.doc(), markdown).map_err(|e| e.to_string())?;
+
+        let Some(version) = if_version else {
+            return self
+                .commit(&mut resource, &format!("could not write {subject}"))
+                .await;
+        };
+        let agent = match self.app_agent()? {
+            Some(agent) => agent,
+            None => self.store.get_default_agent().map_err(|e| e.to_string())?,
+        };
+        resource
+            .save_as_if(&agent, &self.store, &|stored| {
+                if body_version(stored.live_doc()?.doc()) == version {
+                    return Ok(());
+                }
+                Err(atomic_lib::AtomicError::from(format!(
+                    "{subject} was edited since it was read; nothing was written"
+                ))
+                .with_code(atomic_lib::sync::protocol::error_code::CAUSALITY_CONFLICT))
+            })
+            .await
+            .map_err(|e| self.refused(e))
     }
 
     async fn value_for(&self, property: &str, value: Json) -> Result<Value, String> {

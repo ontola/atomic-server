@@ -469,12 +469,9 @@ pub fn envelopes_checked(store: &Db, subject: &str) -> Retained {
         unreadable: 0,
         newest_unreadable: false,
     };
-    for (k, v) in store
-        .kv
-        .scan_prefix(Tree::Envelopes, &prefix(subject))
-        .filter_map(|entry| entry.ok())
-    {
-        match decode(store, &k, v) {
+    for entry in store.kv.scan_prefix(Tree::Envelopes, &prefix(subject)) {
+        // A failed scan is one error in place of the rows.
+        match entry.ok().and_then(|(k, v)| decode(store, &k, v)) {
             Some(Decoded::Row(row)) => {
                 out.rows.push(row);
                 out.newest_unreadable = false;

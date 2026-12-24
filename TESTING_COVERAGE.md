@@ -183,7 +183,7 @@ Cloud Vault backup download (#2560): `browser/data-browser/src/helpers/managed/v
 
 Resource.set(undefined) (#2315): `browser/lib/src/resource.set-undefined.test.ts` covers removing optional string/date values with default and known-datatype validation, avoiding unnecessary Property reads, exactly one LocalChange event, removal in an exported/reopened Loro snapshot, and rejection of invalid non-undefined values. These are library unit checks; no server is required.
 
-Browser state across reloads: `browser/lib/src/sync-delta-local-base.test.ts` verifies that local query results preserve document history and that opening a result restores its stored snapshot. `browser/resource-ui/src/hooks/useChatLog.test.tsx` covers a chat entry arriving between render and subscription. `browser/lib/src/make-drive-local.test.ts` covers waiting for an in-progress sync before verifying a drive for local use.
+Browser state across reloads: `reload-while-typing.spec.ts` reloads 0 to 700 ms after typing in a hosted document, an unhosted document and an unhosted meeting, and fails when text is lost without the browser asking first; `local-save-persistence.test.ts` holds the signing and the local write to check that both count as not stored yet. `browser/lib/src/sync-delta-local-base.test.ts` verifies that local query results preserve document history and that opening a result restores its stored snapshot. `browser/resource-ui/src/hooks/useChatLog.test.tsx` covers a chat entry arriving between render and subscription. `browser/lib/src/make-drive-local.test.ts` covers waiting for an in-progress sync before verifying a drive for local use.
 
 Chat log entries (2026-10-09, `planning/chat-log.md`): `lib/tests/chat_log.rs` applies signed commits through the real rights path for a `ChatLog` page: an author adds, edits and deletes own entries; a member cannot touch another's entry, claim or forge one, or change page properties; a writer on the chat moderates; page genesis grants no `write` and refuses a self-granted one; entries more than ten minutes ahead of the server clock are rejected. `lib/src/db/test.rs` checks entries reach no propval, index or search row, and `measure_chat_log_entry_bytes` (ignored) prints bytes per message. `browser/lib/src/chat-log.test.ts` covers the TS helpers and that entry changes ride in a saved commit's `loroUpdate`. Step 2 (group chat and comments in the log): `browser/lib/tests/chat-log.integration.test.ts` runs two agents against a real server (an appender adds, edits and removes own entries, is refused on another's, a writer moderates). `helpers/chatLog.test.ts` covers entry ids, the merge and window of old messages and entries, and the page choice; `messageNotification.test.ts` covers entry notifications. Playwright: `chat-log.spec.ts` (entry, edit, reply, copy link, delete, reload, a second member seeing entries and edits live and no edit buttons on another's), `e2e.spec.ts` chatroom, `offline-chatroom.spec.ts`, `chat-mention.spec.ts`, `table-row-comments.spec.ts` (comment and count as entries) and `notifications.spec.ts` (chat, reply and comment toasts for entries, unseen badge). Migration of existing messages (`planning/chat-log.md`, "Existing messages"): `lib/src/db/chat_migration_test.rs` checks grouping by chat and by commented item, the split at 256 with the oldest on the first page, authors and times kept, deterministic keys, replies mapped across pages and left alone for an outside target, follow events keeping their kind, an edited message getting `e`, the old resource and its genesis commit row, snapshot, envelopes and indexes gone, a re-run being a no-op, a run that stopped after the pages and a straggler arriving meanwhile, the slices resuming from the stored state, a member editing own migrated entry and not another's while the chat owner can, a cache of a hosted drive only dropping rows that have their entry, opening a store migrating it, and the bytes per message before and after (`migrating_a_chat_shrinks_the_store`). `client-db.worker.migration.test.ts` covers the worker running the message slices after the index rebuild with progress and the unhosted drives; `migratedEntryKey` has one test vector in Rust and TS; `helpers/chatLog.test.ts` covers hiding migrated old messages. Playwright: `chat-log-migration.spec.ts` shows old Message resources, then the same chat once their entries exist (stale copies hidden, one without an entry still listed, order kept); `meetings.spec.ts` covers follow events as entries. Not covered: the browser worker migrating an unhosted drive end to end (WASM and OPFS), a real server restart with old messages in an e2e run, and an edited message's genesis commit row (kept). Not covered: concurrent edits of one entry by two members, a chat past one page (256 entries) in the browser, scrolling to a linked entry (not built), and DMs (later step).
 
@@ -466,6 +466,31 @@ Installation prerequisites: `browser/lib/src/plugin-installation.test.ts` checks
 unhosted rejection without a server call, missing server resources, network
 failure and successful server visibility. The provider setup browser flows
 (`app-setup.spec.ts`) moved to atomic-plugins with the providers.
+
+Plugin background runs: `server/src/handlers/app_background_test.rs` runs a
+generic JS module through `POST /app-background` and the runner: nothing runs
+before a person turns it on, slices continue and failures back off, a new
+release, a lost right and a foreground claim stop a run, a target outside the
+drive is refused and the `background` declaration is validated. A scripted
+module checks the rights during a slice: a paused or revoked Installation and
+an actor who lost write stop the next call, a write outside the scope or on a
+plugin's own records is `forbidden`, bodies and imported Files are signed by
+the Installation's agent, only the actor gives a run a `request`, `net.fetch`
+is `unsupported` (so it cannot carry the key grant), and a spent write budget
+ends the slice with the run continuing later and no failure recorded. Not
+covered here: two nodes competing for the lease, and the per-slice byte cap
+for imports with real downloads. Without consent to write, the same
+file checks against a stub proxy that a `POST` goes out only to a proxy that
+advertises `read-only-requests`, always carries `x-atomic-read-only`, that the
+proxy's `read_only` refusal reaches the plugin as "needs approval", and that
+no `PATCH` leaves the server. `app_endpoints_test.rs` imports an image through
+the test-only fetch hook: the File is under the row, the body shows it by its
+download URL, a second import adds nothing, and bytes equal to someone else's
+File leave that File alone. The whole path with a real package (a Notion
+workspace, a kill mid-sync, the confirmation dialog) is
+`integrations/syncables/e2e/background-sync.e2e.mjs` in atomic-plugins, against
+a mock proxy or (`E2E_PROXY=real`) the integration proxy's own code with
+PostgreSQL, run by hand until its pinned server has background runs.
 
 # Testing coverage map
 
@@ -813,6 +838,22 @@ unless `include_trashed` or the query lists the Trash itself.
 the `include_trashed` HTTP query param on `/search` and collections (no server
 integration test), the Flutter `delete_canvas` move-to-trash (the bridge crate
 has no trash test), and concurrent first-use creating two Trash folders.
+
+## Collection page cost
+
+`lib/src/db/collection_perf_test.rs` (`cargo test -p atomic_lib --features
+db-redb --lib -- collection_perf_test`) pins what a page of a large collection
+reads, by `get_resource_shallow` counts rather than wall clock: a first page
+of 2000 commits (anonymous agent) counts up to `COLLECTION_COUNT_LIMIT` (1000)
+and stops, on the unsorted and the sorted (`createdAt` desc) path, reporting
+`totalMembersIsLowerBound`; a page past the limit (page 40 of 30) still lists
+its members; a collection of 300 or of exactly 1000 stays exact without the
+flag; commits about a resource moved out of a public folder never count.
+`bench_commits_collection` (ignored, `COMMITS=200000 ... --release --
+--ignored --nocapture`) prints timings. `browser/lib/src/collection-lower-bound.test.ts`
+covers the client: the flag, "1000+", and a list that grows past the count
+page by page and ends at the last member. Not covered: no HTTP-level test, no
+e2e of the "1000+" display.
 
 ## Pre-commit lint gate
 
@@ -1280,6 +1321,10 @@ Both matter because `iroh_transport` holds the router and node identity in
 | Drive reconciles across a real OS process boundary | `lib/tests/cross_process_sync.rs` |
 | Iroh NodeID survives an unclean kill (`abort()`, no flush) | `lib/tests/identity_durability.rs` |
 | Paired peer + its relay/direct addresses survive a kill | `lib/tests/identity_durability.rs` |
+| A snapshot opened while a commit lands stays intact (redb race before 4.3; timing-dependent) | `lib/src/db/redb_store.rs` `readers_keep_their_snapshot_during_non_durable_commits` |
+| A failed disk write, disk read or panic inside redb is recorded (`Db::write_failure`), a full disk apart, and a reopen has the durable data; a reader panic or refused operation is not recorded | `lib/src/db/redb_store.rs` tests on a file that fails on demand |
+| The server stops with the reason when its store refuses writes, also with a request in progress, and keeps running on a full disk | `server/src/serve.rs` `store_failure_tests`. Not covered: the whole binary (checked by hand with a file size limit and a full tmpfs), the desktop app's message |
+| Another process or handle cannot open an encrypted store that is open | `lib/src/db/redb_store.rs` `an_encrypted_file_is_locked_against_a_second_handle` |
 | Two whole servers pair via `POST /iroh-sync` and reconcile | `server/tests/it/iroh_pairing.rs` |
 | `/iroh-sync` refuses malformed node ids with a UI-showable error | `server/tests/it/iroh_pairing.rs` |
 
@@ -1322,9 +1367,11 @@ Both matter because `iroh_transport` holds the router and node identity in
 | Tokenizer + prefix-Levenshtein | protocol | `lib/src/search/tokenize.rs`, `fuzzy.rs` |
 | Query latency vs N (1k / 10k / 50k) | protocol | `lib/benches/search_bench.rs` (`--features db-redb`) |
 | `Store.search` offline hits `ClientDb.search` | JS | `browser/lib/src/store.test.ts` |
+| `Store.semanticSearch` on an unhosted drive: local word matches with their text as the chunk, no `/vector_search` request; a question ranked by how many of its words a resource holds; a hosted drive still asks `/vector_search` (#3136) | JS | `browser/lib/src/store.unhosted-search-export.test.ts` |
+| CSV export of a Table: column order from the class, rows, formula-safe quoting, RFC 3339 timestamps (matching `chrono` in `server/src/handlers/export.rs`); on an unhosted drive `Store.exportCsv` runs it in the real WASM database with no request (#1978) | protocol + JS | `lib/src/export.rs`, `browser/lib/src/store.unhosted-search-export.test.ts`, `browser/lib/tests/export-csv.integration.test.ts`; signed-in `/export` by session cookie and by signed URL, anonymous refused: `server/tests/it/export_csv.rs` |
 | Search-result excerpts: document preference, exact/prefix before fuzzy, Unicode source offsets, token boundaries, bounded context including long matches | JS | `browser/data-browser/src/helpers/searchResultHint.test.ts` |
 
-Not covered: table `contains`; Playwright search overlay on the KV path and assertion for the search-result excerpt; the Flutter bridge `search` end to end only through `assistant/tests.rs` (one prefix query; the logic in `lib/src/host/lists.rs`). Hosted `/search` is `atomic_lib::search` (Tantivy and MiniSearch are gone). Offline E2E polls `ClientDb.search`. Filters (`isA`, tags) are covered by `lib/src/search/tests.rs` and `server/tests/it/file_search_repro.rs`.
+Not covered: the export dialog's Blob download and the assistant's `semantic_search` tool on an unhosted drive in Playwright; table `contains`; Playwright search overlay on the KV path and assertion for the search-result excerpt; the Flutter bridge `search` end to end only through `assistant/tests.rs` (one prefix query; the logic in `lib/src/host/lists.rs`). Hosted `/search` is `atomic_lib::search` (Tantivy and MiniSearch are gone). Offline E2E polls `ClientDb.search`. Filters (`isA`, tags) are covered by `lib/src/search/tests.rs` and `server/tests/it/file_search_repro.rs`.
 
 ### Flow — the thin layer
 
@@ -2085,6 +2132,8 @@ re-creation clears the remembered deletion.
 
 `vaultHttp.test.ts` also publishes a checkpoint whose number another device took first (409) and checks that the pass seals again under the next number and commits the lane once. `vaultAutoBackup.test.ts` checks that a session change for the same account during first sign-in does not stop the restore, and that a different account still stops it before import. The Rust Vault test `a_pending_recreation_still_clears_its_tombstone` restores an edit whose creating delta is unreadable onto a device that had the subject tombstoned, and checks the stored resource is no longer tombstoned.
 
+`lib/src/vault/multi_device_tests.rs` covers the plugin Releases a drive's Installations pin (#3017): restored from the node's release cache with their package, shipped once by a delta, and refused when they do not hash to their id. Not covered: a browser backup, whose store has no Release to ship.
+
 The unit tests in `lib/src/vault/used_property_tests.rs` cover checkpoint and delta restore, private ontologies, and forwarding cached definitions from a peer or a different Vault.
 
 ### Cloud Vault restore of tables, JSON values and Installations
@@ -2331,6 +2380,7 @@ product bug it is kept and marked (`#[ignore = "known bug: ..."]`,
 | After linking, the reconcile gate backs the personal drive up in Cloud Vault (not after a refused link) | `IdentityReconcileGate.test.tsx`; the journey (a fresh browser sees the drive) is saas `email-only-round-trip.spec.ts` | green |
 | Guest Save row says "Only saved on this device" only for an unhosted drive (the sidebar's condition), not while the drive is on the server | `get-started.spec.ts`, `GettingStartedPanel.test.tsx` | green |
 | Sidebar "Only on this device" shows exactly for an unhosted drive, leads to the sync settings, goes after promotion | `get-started.spec.ts` | new |
+| The signup check takes only the key just made: another agent's valid key, or text that is no secret, shows an error, saves and opens nothing, and can be retried; the settings recovery check does the same for the signed-in agent, keeps no key and leaves the session alone | `NewIdentitySection.verify.test.tsx`, `RecoveryCheck.test.tsx`, `verifyAgentSecret.test.ts`; the right key in a browser: `onboarding.spec.ts` | green |
 | `from_portal` link in a browser that holds an identity: keeps it and opens the app (cold load); a different `#secret=` asks first; no identity still creates one | `GettingStartedFlow.test.tsx`, `get-started.spec.ts` (`@signin`, no account service: the gate's adoption is covered in `IdentityReconcileGate.test.tsx` and saas `identity-reconcile.spec.ts`) | green |
 
 Playwright fixes in the same pass: `onboarding.spec.ts` no longer accepts the
@@ -2798,6 +2848,7 @@ Paired SaaS `portal/e2e/recovery-passkey.spec.ts` uses Chromium virtual PRF auth
 - Existing-drive migration to browser-only storage and fresh-account email onboarding through a peer invitation remain unverified.
 
 - `browser/data-browser/src/helpers/passkeySupport.test.ts` checks secure-context and credential API availability. `browser/e2e/tests/passkey-unavailable.spec.ts` removes WebAuthn from the browser and verifies that account settings explain the limitation, hide passkey setup, and preserve recovery-code access. Native credential-provider failures with the API present remain outside this check.
+- A browser that takes the passkey call and never answers (GeckoView inside another app): `helpers/passkeyPrompt.test.ts` checks the own deadline and cancel for `get` and `create`, `recovery-enrollment.test.ts` that giving up starts no prompt for the next RP, and `SendIdentityRoute.test.tsx` and `GettingStartedFlow.test.tsx` the Cancel button and the unlock form after it. `SendIdentityRoute.test.tsx` also checks that the requesting device's code is accepted only after such an ended prompt, never after a dismissed one. All use a stubbed `navigator.credentials`; no real GeckoView app is covered.
 
 
 
@@ -3080,6 +3131,22 @@ rest, and refuses more than 100 subjects or a non-array before reading any.
 `viewProtocol.test.ts` checks the generated client makes one request for the
 batch, hands back resources like `getResource`'s, asks nothing for an empty
 list and refuses 101 without asking.
+
+App frame document bodies and file imports (`store.documents.getMarkdown` /
+`setMarkdown`, `store.files.importFromUrl`): `lib/src/document_markdown.rs`
+round-trips every construct both ways (marks, lists, images, pipe tables,
+`> [!NOTE]` note blocks, hard breaks), checks that other tags stay text, and
+that `body_version` follows the body and nothing else.
+`app_endpoints_test.rs` writes a body through `/app-write` as the app, reads
+it back through `/app-document-markdown`, checks that `ifVersion` writes only
+over the version that was read (`409` otherwise), and that a body or a file
+import outside the app is refused, the import before any fetch.
+`lib/src/client/helpers.rs` checks the URL guard (HTTPS only, no private,
+loopback, link-local or metadata address, no credentials or custom port).
+`hostStore.test.ts` checks what the host sends and what it refuses before
+sending, and `browser/plugin/src/store.test.ts` the two clients' wire shape.
+Not tested: a real download (the guard allows no local server to fetch from),
+and the frame end to end in a browser.
 
 App frame theme (#1738): `views/PluginView/useCreateThemeVars.test.ts` checks
 the frame stylesheet carries `--t-color-success` and `color-scheme` from the
@@ -3473,6 +3540,7 @@ indistinguishable from an idempotent replay. This lost a real user's
 | Idempotent replay of an already-applied commit is still accepted | `lib/src/commit.rs::idempotent_commit_replay_is_accepted` |
 | Drain reacts to the pending-deps rejection by clearing the cursor and re-sending a self-contained snapshot | `browser/lib/src/store.test.ts` ("recovers from a server pending-deps rejection…") |
 | A pending-deps refusal that repeats after the cursor was cleared is bounded: one retry, one recovery (refetch, replace the doc with the server's, re-apply the properties written by ops the server lacks), then park and report once. A shallow doc whose cut the server lacks is parked, not resent forever (Sentry ATOMIC-SERVER-R) | `browser/lib/src/local-outbox.test.ts` ("a repeated pending-deps refusal"), `browser/lib/src/store.pending-deps.test.ts` (server simulated by a Loro doc). Not covered: a real server, and the durable (OPFS) checkpoint of the recovered doc |
+| A resource (or its parent) that the server does not have, seen as `PENDING_DEPS` followed by a 404, or as a missing parent, is announced and reported once per drive across edits and reloads (`OutboxEntry.serverLacks`), stays queued with the 404 as its error, and is sent after a drive resync delivers it; another refusal is announced (Sentry ATOMIC-BROWSER-8K) | `browser/lib/src/store.pending-deps.test.ts` ("a resource the server does not have", 404 at the fetch layer), `store.blocked-toast.test.ts` ("when the server lacks the parent"), `local-outbox.test.ts` ("an entry the server said it does not have"), `local-outbox-database.test.ts`. Not covered: a real server, and the toast in the app |
 | Any definite server refusal parks after `BLOCK_AFTER_FAILURES` with one `onBlocked`, also one this client has no code for (an HTTP 500 the server wrote, a WS `ERROR` with `UNKNOWN`, an HTTP 4xx; Sentry ATOMIC-SERVER-Z, "Import identity already exists"). No answer (fetch `TypeError`, a POST with no response, COMMIT timeout, a closed or unopened socket, a ClientDb timeout or crash), a proxy's 500 page, 502/504, 429, `BUSY` and `AUTH_REQUIRED` retry without end; `Client.postCommit` and the WS `ERROR` handler set `AtomicError.refusal` | `browser/lib/src/local-outbox.test.ts` ("an unknown server refusal"), `client-commit-pace.test.ts` ("marks server refusals"), `websockets.test.ts` ("an ERROR settles only the commit…"). Not covered: a real server (no integration test posts a refused commit through the store), and `commitTransport` (embed, native) errors, which carry no mark and so retry as before |
 | `clone()` / `merge(replaceLoroDocs)` carries the cursor VALUE, not the current doc version | `browser/lib/src/resource.test.ts` ("clone preserves the save cursor value…") |
 | Imports/echoes don't advance the cursor past unsigned local edits | `browser/lib/src/resource.test.ts` ("importLoroUpdate does not advance…") |
@@ -4198,3 +4266,12 @@ Cross-client save coverage still has these distinct limits:
 The audit behind this coverage was performed on `b9e16447a`; it is coverage history, not a claim that every remaining scenario has now run.
 
 Meeting transcripts (December 2026, `planning/meetings.md`): `views/Meeting/meetingTranscript.test.ts` checks that lines go into one `MeetingTranscript` child resource (saved empty before the first line so its genesis commit holds none, the oldest reused after, a deleted one skipped) and never the meeting's own document, and that only valid transcript entries are read. `meetingCapture.test.ts` covers splitting both inputs on their own pauses, the 20 s cap, releasing devices on every failure path and the silent/stalled/too-quiet level hints; `meetingListener.test.ts` the bounded queue, retries without paying twice and the recording edges; `generateMinutes.test.ts` excerpts, consent and error codes. Playwright `meeting-listener.spec.ts` runs the real browser audio pipeline on synthetic tones: two inputs, labels, minutes review, the recording banner for a second tab, the transcript absent from the meeting document and chat, no line in the transcript's sent genesis commit, Delete transcript destroying the resource, the extra confirmation on a public meeting, the phone mic path and ending a silent recording. Not covered: real microphones, a second agent recording into the same transcript at once, and rights set on the transcript apart from the meeting.
+
+## Unsaved edits, embedded tables and live totals
+
+- Leaving the page with an edit in flight (#2013): `saveBeforeLeaving.test.ts` checks the flush and the prompt, `local-save-persistence.test.ts` when an edit counts as stored. No Playwright spec reloads right after typing.
+- Comment drafts (#2009): `ChatRoomView.test.tsx`. Restoring the reply target is not tested.
+- A table inside a document (#2097): `TableEditor.keyboard.test.tsx` checks that a focused cell claims clipboard and input events. Not covered: pasting while a kanban card in an embed has focus.
+- Pasting into Select columns (#2107): `useHandlePaste.test.tsx`.
+- Grouping by a list (#2026): `lib/tests/query_aggregates.rs` and `tableAggregates.test.ts` for its browser twin.
+- Live totals and hidden running timers (#2090, #2091): `useLiveOutcomes.test.tsx`, `TimerToolbar.test.tsx` and `timer.spec.ts`.

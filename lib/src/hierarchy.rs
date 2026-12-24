@@ -391,6 +391,76 @@ pub async fn check_parent_chain<S: Storelike>(
     Err(format!("The parent chain of {subject} is deeper than {MAX_PARENT_DEPTH} levels").into())
 }
 
+/// What [`drive_of_parent`] found above a resource.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) enum ParentDrive {
+    Found(String),
+    /// The chain has an ancestor that is not held here, loops, or is longer
+    /// than [`MAX_PARENT_DEPTH`]. `last` is the furthest ancestor the walk
+    /// reached (where a loop closes), `None` when the parent itself is missing.
+    Unknown {
+        last: Option<String>,
+    },
+}
+
+impl ParentDrive {
+    /// The drive, or the furthest known ancestor when there is none. For
+    /// checks that must not fall back to what the resource says of itself.
+    #[cfg(feature = "db")]
+    pub(crate) fn or_last(self) -> Option<String> {
+        match self {
+            ParentDrive::Found(drive) => Some(drive),
+            ParentDrive::Unknown { last } => last,
+        }
+    }
+}
+
+/// The drive of a resource (by `pure_id`) that is about to be written but is
+/// not stored yet, `None` to read the store instead.
+pub(crate) type StagedDrives<'a> = dyn Fn(&str) -> Option<String> + Sync + 'a;
+
+/// The drive a child of `parent` belongs to, found by walking up from
+/// `parent`. The first ancestor with a `drive` stamp decides. Without one, the
+/// drive is the first ancestor that is a Drive or has no parent.
+pub(crate) async fn drive_of_parent(
+    store: &impl Storelike,
+    parent: &crate::Subject,
+    staged: Option<&StagedDrives<'_>>,
+) -> ParentDrive {
+    let mut seen = std::collections::HashSet::new();
+    let mut current = parent.clone();
+    let mut last = None;
+    for _ in 0..MAX_PARENT_DEPTH {
+        let key = store.normalize_subject(&current).pure_id();
+        if let Some(drive) = staged.and_then(|lookup| lookup(&key)) {
+            return ParentDrive::Found(drive);
+        }
+        if !seen.insert(key) {
+            last = Some(current.to_string());
+            break;
+        }
+        let Ok(ancestor) = store.get_resource_shallow(&current).await else {
+            break;
+        };
+        if let Ok(drive) = ancestor.get(urls::DRIVE_PROP) {
+            return ParentDrive::Found(drive.to_string());
+        }
+        let is_drive = ancestor
+            .get(urls::IS_A)
+            .ok()
+            .and_then(|v| v.to_subjects(None).ok())
+            .is_some_and(|classes| classes.iter().any(|c| c == urls::DRIVE));
+        match ancestor.get(urls::PARENT) {
+            Ok(next) if !is_drive => {
+                last = Some(current.to_string());
+                current = crate::Subject::from(next.to_string());
+            }
+            _ => return ParentDrive::Found(current.to_string()),
+        }
+    }
+    ParentDrive::Unknown { last }
+}
+
 /// Whether `resource` is a Commit, going by what it is rather than by the
 /// properties it carries: a commit id (`atomic:commit:` / `did:ad:commit:`),
 /// or a pre-DID commit row (`…/commits/{signature}` with `isA: Commit`).
@@ -612,6 +682,18 @@ fn check_top_level_drive_creation(
     )))
 }
 
+/// The one spelling of `agent` that rights are compared in.
+///
+/// A store migrated from the pre-DID era holds its grants as
+/// `internal:/agents/{pubkey}`, while the agent signing in is
+/// `did:ad:agent:{pubkey}`. Same key, same identity, two spellings, and rights
+/// are compared as strings, so without the translation the owner of a resource
+/// silently loses every explicit right to it.
+pub(crate) fn normalize_agent(store: &impl Storelike, agent: &str) -> crate::Subject {
+    let migrated = crate::agents::migrate_legacy_agent_subject(agent);
+    store.normalize_subject(&migrated.as_str().into())
+}
+
 /// Same key as `a` and `b`, in whatever spelling either arrives in.
 pub(crate) fn same_agent_key(a: &str, b: &str) -> bool {
     let strip = |s: &str| crate::identifiers::agent_public_key(s).map(|k| k.to_string());
@@ -695,11 +777,7 @@ fn check_rights_impl<'a, S: Storelike>(
         // Translated on this side too, so both operands of every comparison
         // below are in the same (DID) form regardless of which spelling the
         // caller arrived with. Idempotent for an already-DID agent.
-        let normalized_for_agent = store.normalize_subject(
-            &crate::agents::migrate_legacy_agent_subject(&for_agent)
-                .as_str()
-                .into(),
-        );
+        let normalized_for_agent = normalize_agent(store, &for_agent);
         if resource.get_subject() == &normalized_for_agent {
             return Ok("Agents can always edit themselves or their children.".into());
         }
@@ -765,9 +843,20 @@ fn check_rights_impl<'a, S: Storelike>(
                 Right::Read => {
                     // Commits can be read when their subject / target is readable.
                     let commit_subject = resource.get(urls::SUBJECT)?;
-                    let target =
-                        fetch_for_rights(store, &commit_subject.to_string().as_str().into())
-                            .await?;
+                    // Many commits are about one resource. Its verdict is
+                    // memoized after the first, so don't load it again: a
+                    // commits collection would otherwise read every target
+                    // once per commit.
+                    // Normalized like the loaded row's subject, which is
+                    // what the memo is keyed by.
+                    let target_subject =
+                        store.normalize_subject(&commit_subject.to_string().as_str().into());
+                    match cached_outcome(cache, right, &target_subject) {
+                        Some(true) => return Ok(cached_allow_msg()),
+                        Some(false) => return Err(cached_deny_err(right, for_agent_enum)),
+                        None => {}
+                    }
+                    let target = fetch_for_rights(store, &target_subject).await?;
                     check_rights_step(
                         store,
                         &target,
@@ -806,17 +895,7 @@ fn check_rights_impl<'a, S: Storelike>(
                             ));
                         }
                         agent => {
-                            // A store migrated from the pre-DID era holds its
-                            // grants as `internal:/agents/{pubkey}`, while the
-                            // agent signing in is `did:ad:agent:{pubkey}`.
-                            // Same key, same identity, two spellings — and
-                            // this is a string comparison, so without the
-                            // translation the owner of a resource silently
-                            // loses every explicit right to it.
-                            let migrated = crate::agents::migrate_legacy_agent_subject(agent);
-                            let normalized_agent =
-                                store.normalize_subject(&migrated.as_str().into());
-                            if normalized_agent == normalized_for_agent {
+                            if normalize_agent(store, agent) == normalized_for_agent {
                                 return Ok(format!(
                                     "Right has been explicitly set in {}",
                                     resource.get_subject()

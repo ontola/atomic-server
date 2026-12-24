@@ -59,25 +59,28 @@ const PAIR_LINK_RETRY_WINDOW: std::time::Duration = std::time::Duration::from_se
 struct EmbeddedNode {
   store: std::sync::OnceLock<atomic_lib::Db>,
   config_file: std::sync::OnceLock<std::path::PathBuf>,
-  /// Why the node never came up, if it didn't. The server runs on its own
-  /// thread, so a boot failure there used to be an unwind into nothing: the
+  /// Why the node is not running, if it isn't: it never came up, or it stopped
+  /// later because its database no longer accepts changes. The server runs on
+  /// its own thread, so a failure there used to be an unwind into nothing: the
   /// window stayed open, `store` stayed empty, and every node-backed feature
   /// reported "still starting up" forever. Recording the reason lets the UI say
   /// what actually went wrong.
-  startup_error: std::sync::OnceLock<String>,
+  stopped_because: std::sync::OnceLock<String>,
 }
 
 impl EmbeddedNode {
   /// The store, or an explanation of why there isn't one.
   fn require_store(&self) -> Result<atomic_lib::Db, String> {
-    if let Some(store) = self.store.get() {
-      return Ok(store.clone());
+    // Before the store: it stays set when the node stops later.
+    if let Some(error) = self.stopped_because.get() {
+      return Err(format!("The local node is not running: {error}"));
     }
 
-    Err(match self.startup_error.get() {
-      Some(error) => format!("The local node failed to start: {error}"),
-      None => "The local node has not finished starting up.".to_string(),
-    })
+    self
+      .store
+      .get()
+      .cloned()
+      .ok_or_else(|| "The local node has not finished starting up.".to_string())
   }
 }
 
@@ -732,7 +735,7 @@ pub fn run() {
         if let Err(e) = result {
           let reason = explain_startup_failure(&e.to_string());
           eprintln!("[node] the embedded server stopped: {reason}");
-          let _ = node_for_server.startup_error.set(reason);
+          let _ = node_for_server.stopped_because.set(reason);
         }
       });
 
