@@ -41,32 +41,33 @@ Future<void> connectDriveServer({
   Future<bool> Function(String url)? answers,
   Future<void> Function(String url, {required bool chosen})? open,
 }) async {
-  activeDrive ??= AtomicClient.getActiveDrive;
-  driveServer ??= AtomicClient.driveServer;
-  account ??= () async => (await AtomicClient.getActiveAgent())?.subject;
-  answers ??= _answers;
-  open ??= AtomicClient.openWsSync;
+  final driveInUse = activeDrive ?? AtomicClient.getActiveDrive;
+  final serverOf = driveServer ?? AtomicClient.driveServer;
+  final signedInAs =
+      account ?? () async => (await AtomicClient.getActiveAgent())?.subject;
+  final isUp = answers ?? _answers;
+  final connect = open ?? AtomicClient.openWsSync;
   try {
     await oneSessionAtATime(() async {
-      final drive = activeDrive!();
-      final server = drive == null ? null : driveServer!(drive);
+      final drive = driveInUse();
+      final server = drive == null ? null : serverOf(drive);
       final previous = await AtomicSession.activeServer();
       if (server == null || sameOrigin(server, previous)) return;
       // Opening a session ends the one that is open.
-      if (!await answers!(server) || activeDrive() != drive) return;
-      final signedIn = await account!();
+      if (!await isUp(server) || driveInUse() != drive) return;
+      final signedIn = await signedInAs();
       try {
-        await open!(server, chosen: false);
+        await connect(server, chosen: false);
       } catch (e) {
         debugPrint('[drive server] $server: $e');
         // Signing out or in ends the session as well.
-        if (await account() != signedIn) return;
+        if (await signedInAs() != signedIn) return;
         if (!'$e'.contains(lacksDrive)) {
-          if (previous != null) await open!(previous, chosen: false);
+          if (previous != null) await connect(previous, chosen: false);
           return;
         }
       }
-      if (await account() == signedIn) {
+      if (await signedInAs() == signedIn) {
         await AtomicSession.useDriveServer(server);
       }
     });
