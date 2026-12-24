@@ -11788,6 +11788,7 @@ msgstr "Serveur par lequel les membres se retrouvent pour la synchronisation gra
 msgid "Browser sync server"
 msgstr "Serveur de synchronisation entre navigateurs"
 
+#: ../data-browser/src/components/MyTasks/MyTasksList.tsx
 #: ../data-browser/src/components/SideBar/DriveSwitcher.tsx
 msgid "View all drives"
 msgstr "Voir tous les lecteurs"
@@ -17939,7 +17940,3 @@ msgstr "Trois mois après la dernière fois"
 #: ../data-browser/src/helpers/tasks/routines.ts
 msgid "A year after the last time"
 msgstr "Un an après la dernière fois"
-
-#: ../data-browser/src/views/Canvas/history-helpers.ts
-msgid "QuotaExceededError"
-msgstr "QuotaExceededError"

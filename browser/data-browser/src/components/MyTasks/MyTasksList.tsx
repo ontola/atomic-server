@@ -214,6 +214,9 @@ export function MyTasksList({
         changeStatus={changeStatus}
         week={week}
         onShowWeek={() => setWeek(true)}
+        onShowAllDrives={
+          all ? undefined : () => onChange({ ...filters, scope: 'all' })
+        }
         all={all}
         search={search}
         onCreate={create}
@@ -233,6 +236,7 @@ interface TaskListProps {
   changeStatus: (status: TaskFilters['status']) => void;
   week?: boolean;
   onShowWeek?: () => void;
+  onShowAllDrives?: () => void;
   all?: boolean;
   search?: Pick<PanelSearch, 'term' | 'clear'>;
   onCreate?: CreateTask;
@@ -257,6 +261,7 @@ export function TaskList({
   changeStatus,
   week,
   onShowWeek,
+  onShowAllDrives,
   all = false,
   search,
   onCreate,
@@ -429,6 +434,11 @@ export function TaskList({
                     appear here.
                   </p>
                 )
+              )}
+              {onShowAllDrives && (
+                <Button subtle onClick={onShowAllDrives}>
+                  View all drives
+                </Button>
               )}
             </PanelEmpty>
           )}

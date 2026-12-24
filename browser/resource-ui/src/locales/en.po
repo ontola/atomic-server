@@ -11794,6 +11794,7 @@ msgstr "Server members meet through for free browser sync."
 msgid "Browser sync server"
 msgstr "Browser sync server"
 
+#: ../data-browser/src/components/MyTasks/MyTasksList.tsx
 #: ../data-browser/src/components/SideBar/DriveSwitcher.tsx
 msgid "View all drives"
 msgstr "View all drives"
@@ -17945,7 +17946,3 @@ msgstr "Three months after the last time"
 #: ../data-browser/src/helpers/tasks/routines.ts
 msgid "A year after the last time"
 msgstr "A year after the last time"
-
-#: ../data-browser/src/views/Canvas/history-helpers.ts
-msgid "QuotaExceededError"
-msgstr "QuotaExceededError"

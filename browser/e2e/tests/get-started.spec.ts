@@ -64,7 +64,7 @@ async function openTasks(page: Page) {
   await expect(page).toHaveURL(/\/app\/my-tasks/);
   const main = page.getByRole('main');
   await expect(
-    main.getByRole('button', { name: 'All drives' }),
+    main.getByRole('button', { name: 'All drives', exact: true }),
   ).toHaveAttribute('aria-pressed', 'true');
 
   return main;

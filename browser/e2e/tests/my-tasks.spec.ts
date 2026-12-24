@@ -476,7 +476,7 @@ test.describe('My tasks', () => {
     await create.click();
     await expect(field).toBeHidden();
 
-    await main.getByRole('button', { name: 'All drives' }).click();
+    await main.getByRole('button', { name: 'All drives', exact: true }).click();
     const title = 'Water the Plants';
     await search.fill(`  ${title}  `);
     await create.click();
@@ -873,7 +873,7 @@ test.describe('My tasks', () => {
 
     const main = page.getByRole('main');
     const notice = main.getByTestId('drive-load-notice');
-    await main.getByRole('button', { name: 'All drives' }).click();
+    await main.getByRole('button', { name: 'All drives', exact: true }).click();
     await expect(notice).toContainText('Couldn’t load tasks from Dev drive');
     await expect(notice).toContainText('The request timed out');
     await expect(notice).not.toContainText('private query parameters');
@@ -899,7 +899,7 @@ test.describe('My tasks', () => {
     ).toBeVisible();
   });
 
-  test('defaults to this drive and can include another drive', async ({
+  test('defaults to this drive and remembers a choice for all drives', async ({
     page,
   }) => {
     await openMyTasks(page);
@@ -913,14 +913,24 @@ test.describe('My tasks', () => {
     await expect(here).toHaveAttribute('aria-pressed', 'true');
     await expect(main.getByText('No open tasks')).toBeVisible();
 
-    await addTask(page, 'Review the proposal');
     const previous = main.getByText('Plan the workshop', { exact: true });
+    await main.getByRole('button', { name: 'View all drives' }).click();
+    await expect(all).toHaveAttribute('aria-pressed', 'true');
+    await expect(previous).toBeVisible();
+    await here.click();
+
+    await addTask(page, 'Review the proposal');
     const current = main.getByText('Review the proposal', { exact: true });
     await expect(previous).toBeHidden();
     await all.click();
     await expect(all).toHaveAttribute('aria-pressed', 'true');
     await expect(previous).toBeVisible();
     await expect(current).toBeVisible();
+    // Opened again without a scope, and after a reload: the last choice.
+    await openMyTasks(page);
+    await expect(all).toHaveAttribute('aria-pressed', 'true');
+    await page.reload();
+    await expect(all).toHaveAttribute('aria-pressed', 'true');
     await here.click();
     await expect(previous).toBeHidden();
     await expect(current).toBeVisible();
