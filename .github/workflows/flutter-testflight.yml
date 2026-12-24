@@ -1,5 +1,9 @@
 name: Atomic Flutter iOS
 on:
+  pull_request:
+    paths:
+      - 'packages/atomic_sync_flutter/ios/**'
+      - '.github/workflows/flutter-testflight.yml'
   push:
     branches: [codex/atomic-flutter-testflight]
     paths-ignore:
@@ -18,6 +22,11 @@ on:
         type: string
   workflow_dispatch:
     inputs:
+      ios_version:
+        description: "Optional App Store version, e.g. 1.0. Leave empty for the normal TestFlight version."
+        type: string
+        required: false
+        default: ''
       ref:
         description: "Commit or branch to build (default: the selected ref)"
         required: false
@@ -30,6 +39,7 @@ concurrency:
   cancel-in-progress: false
 jobs:
   ios:
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
     # Apple requires the iOS 27 SDK (Xcode 27) for uploads from April 2027
     # (ITMS-90725). macos-latest is macOS 26 with Xcode 26.x; the xcode-27
     # image carries Xcode 27.
@@ -37,11 +47,22 @@ jobs:
     timeout-minutes: 60
     env:
       ATOMIC_CARGO_TARGET_DIR: ${{ github.workspace }}/packages/atomic_sync_flutter/rust/target
-      HAS_APP_STORE_CONNECT_KEY: ${{ secrets.APP_STORE_CONNECT_PRIVATE_KEY != '' }}
+      HAS_APP_STORE_CONNECT_KEY: ${{ github.event_name != 'pull_request' && secrets.APP_STORE_CONNECT_PRIVATE_KEY != '' }}
     steps:
       - uses: actions/checkout@v4
         with:
           ref: ${{ inputs.ref || github.sha }}
+      - name: Choose iOS marketing version
+        env:
+          REQUESTED: ${{ inputs.ios_version }}
+        run: |
+          version="${REQUESTED:-$(awk '/^version: / {split($2, v, /[+]/); print v[1]; exit}' flutter/pubspec.yaml)}"
+          if ! [[ "$version" =~ ^[0-9]+[.][0-9]+([.][0-9]+)?$ ]]; then
+            echo "::error::Use a numeric iOS version like 1.0 or 1.0.1"
+            exit 1
+          fi
+          echo "IOS_MARKETING_VERSION=$version" >> "$GITHUB_ENV"
+          echo "iOS marketing version $version" >> "$GITHUB_STEP_SUMMARY"
       - name: Compute build number
         id: build
         # Minutes since the Unix epoch: always increases and beats every earlier
@@ -80,9 +101,9 @@ jobs:
       - name: Build iOS release
         if: env.HAS_APP_STORE_CONNECT_KEY != 'true'
         working-directory: flutter
-        run: flutter build ios --release --no-codesign --build-number=${{ steps.build.outputs.build_number }}
+        run: flutter build ios --release --build-name="$IOS_MARKETING_VERSION" --no-codesign --build-number=${{ steps.build.outputs.build_number }}
       - uses: actions/upload-artifact@v4
-        if: env.HAS_APP_STORE_CONNECT_KEY != 'true'
+        if: github.event_name != 'pull_request' && env.HAS_APP_STORE_CONNECT_KEY != 'true'
         with:
           name: atomic-ios-unsigned
           path: flutter/build/ios/iphoneos/Runner.app
@@ -113,7 +134,18 @@ jobs:
       - name: Build signed IPA
         if: steps.signing.outcome == 'success'
         working-directory: flutter
-        run: flutter build ipa --release --export-options-plist="$RUNNER_TEMP/ios-signing/ExportOptions.plist" --build-number=${{ steps.build.outputs.build_number }}
+        env:
+          MOBILE_SENTRY_DSN: ${{ vars.MOBILE_SENTRY_DSN }}
+        run: |
+          if [ -z "$MOBILE_SENTRY_DSN" ]; then
+            echo "Sentry is disabled for this build (MOBILE_SENTRY_DSN is unset)." >> "$GITHUB_STEP_SUMMARY"
+          elif ! [[ "$MOBILE_SENTRY_DSN" =~ ^https://[a-zA-Z0-9_-]+@[a-zA-Z0-9.-]+(:[0-9]+)?/[0-9]+$ ]]; then
+            echo "::error::Use the public project DSN for MOBILE_SENTRY_DSN."
+            exit 1
+          else
+            echo "Mobile Sentry DSN configured. Verify event delivery after installation." >> "$GITHUB_STEP_SUMMARY"
+          fi
+          flutter build ipa --release --build-name="$IOS_MARKETING_VERSION" --dart-define="MOBILE_SENTRY_DSN=$MOBILE_SENTRY_DSN" --dart-define="MOBILE_BUILD=${{ steps.build.outputs.build_number }}" --export-options-plist="$RUNNER_TEMP/ios-signing/ExportOptions.plist" --build-number=${{ steps.build.outputs.build_number }}
       - uses: actions/upload-artifact@v4
         if: steps.signing.outcome == 'success'
         with:
@@ -137,7 +169,7 @@ jobs:
           APP_STORE_CONNECT_KEY_ID: ${{ secrets.APP_STORE_CONNECT_KEY_ID }}
           APP_STORE_CONNECT_ISSUER_ID: ${{ secrets.APP_STORE_CONNECT_ISSUER_ID }}
           APP_STORE_CONNECT_PRIVATE_KEY: ${{ secrets.APP_STORE_CONNECT_PRIVATE_KEY }}
-        if: always() && steps.signing.outcome != 'skipped'
+        if: always() && github.event_name != 'pull_request' && steps.signing.outcome != 'skipped'
         working-directory: flutter
         run: |
           if [ -d "$RUNNER_TEMP/ios-signing" ]; then

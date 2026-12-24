@@ -6,7 +6,10 @@ The Android application ID is the same. These are the main product's identities,
 independent of Flutter or any future implementation.
 
 `.github/workflows/flutter-testflight.yml` builds the renderer and Rust-backed
-Flutter app on macOS. It supports manual runs and the initial release branch.
+Flutter app on macOS. It runs from a passing current `develop` tip and supports
+[manual runs](https://github.com/ontola/atomic-server/actions/workflows/flutter-testflight.yml).
+See [internal error reporting](../android/PLAY.md#flutter-error-reports-for-internal-distribution)
+for Sentry configuration and the device smoke test.
 Without credentials it produces an unsigned iOS build. With all three
 repository secrets below, it builds an IPA and uploads to TestFlight:
 
@@ -55,3 +58,11 @@ release: reassess the French declaration requirements before that release.
 true, Apple rejects every upload (error 90592) until an approved encryption
 document's `ITSEncryptionExportComplianceCode` is also set. Add both together once
 Apple shows the Key under App Encryption Documentation.
+
+### Selecting an App Store version
+
+For a review candidate, enter the version shown in the editable App Store
+record in `ios_version` when running the workflow manually. For example, enter
+`1.0` for the first 1.0 record. The build number stays automatic and Android
+is unchanged. An empty field preserves the ordinary TestFlight version.
+Check the version and build in App Store Connect after processing.
