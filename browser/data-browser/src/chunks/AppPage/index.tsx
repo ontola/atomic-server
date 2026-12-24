@@ -1,5 +1,6 @@
 import { styled } from 'styled-components';
-import { useStore, type Resource } from '@tomic/react';
+import type { Resource } from '@tomic/react';
+import { useOwningOrOpenDrive } from '@tomic/resource-ui/hooks/useOwningDrive';
 import { LoaderBlock } from '@tomic/ui/components/Loader';
 import { AppFrame } from './AppFrame';
 
@@ -15,8 +16,9 @@ export function AppPage({
 }: {
   resource: Resource;
 }): React.JSX.Element {
-  const store = useStore();
-  const drive = store.getDrive();
+  // The app's own drive: its schema, view token and agent are found under it,
+  // whichever drive is open.
+  const drive = useOwningOrOpenDrive(resource.subject);
 
   if (!drive) {
     return <LoaderBlock />;

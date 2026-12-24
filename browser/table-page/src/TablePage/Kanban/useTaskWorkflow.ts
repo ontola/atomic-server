@@ -70,3 +70,18 @@ export async function toggleTaskRole(
 
   await table.save();
 }
+
+/** Takes the role of `tag` away, when it has one in the table's workflow. */
+export async function clearTaskRole(
+  table: Resource,
+  property: string,
+  tag: string,
+) {
+  if (table.get(statusProperty) !== property) return;
+
+  const role = (Object.keys(taskRoles) as TaskRole[]).find(
+    r => table.get(taskRoles[r]) === tag,
+  );
+
+  if (role) await toggleTaskRole(table, property, role, tag);
+}

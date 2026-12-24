@@ -109,7 +109,6 @@ it.each(['table', 'ontology'])(
           <DialogGlobalContextProvider>
             <NewTableDialog
               parent={drive.subject}
-              initialTemplateId='blank'
               onCreated={onCreated}
               onClose={close}
             />
@@ -162,7 +161,6 @@ it('keeps what a template calls its rows when the table is renamed (#1974)', asy
         <DialogGlobalContextProvider>
           <NewTableDialog
             parent='https://example.com/drive'
-            initialTemplateId='expenses'
             onClose={() => undefined}
           />
         </DialogGlobalContextProvider>
@@ -172,13 +170,13 @@ it('keeps what a template calls its rows when the table is renamed (#1974)', asy
 
   const name = await screen.findByPlaceholderText('New Table');
   const rowName = screen.getByPlaceholderText<HTMLInputElement>('Row');
+  fireEvent.click(screen.getByRole('button', { name: /^Expenses/ }));
   expect(rowName.value).toBe('Expense');
 
   fireEvent.change(name, { target: { value: 'Chemistry project budget' } });
   expect(rowName.value).toBe('Expense');
 
   // A blank table has no name for its rows, so there it follows the table's.
-  fireEvent.click(screen.getByRole('button', { name: 'Change template' }));
   fireEvent.click(screen.getByRole('button', { name: /^Blank/ }));
   fireEvent.change(name, { target: { value: 'Employees' } });
   expect(rowName.value).toBe('Employee');

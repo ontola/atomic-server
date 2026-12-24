@@ -36,6 +36,8 @@ import {
 interface UseFeedbackDialogOptions {
   /** Prefills the message with details of this error. */
   reportError?: Error;
+  /** Reports this comment, prefilled with its text and who wrote it. */
+  reportComment?: string;
   /** Receives focus again when the dialog closes. */
   triggerRef?: RefObject<HTMLElement | null>;
   /** Called once the dialog has closed. */
@@ -49,10 +51,15 @@ interface UseFeedbackDialogOptions {
  */
 export function useFeedbackDialog({
   reportError,
+  reportComment,
   triggerRef,
   onClosed,
 }: UseFeedbackDialogOptions = {}) {
-  const feedbackTitle = reportError ? 'Report this error' : 'Send feedback';
+  const feedbackTitle = reportComment
+    ? 'Report comment'
+    : reportError
+      ? 'Report this error'
+      : 'Send feedback';
   const formId = useId();
   const messageId = useId();
   const emailId = useId();
@@ -77,7 +84,11 @@ export function useFeedbackDialog({
     setFailed(false);
 
     try {
-      await submitFeedback(message, email, reportError ? 'error' : 'sidebar');
+      await submitFeedback(
+        message,
+        email,
+        reportComment ? 'content-report' : reportError ? 'error' : 'sidebar',
+      );
       setSent(true);
       setMessage('');
       setBusy(false);
@@ -91,6 +102,7 @@ export function useFeedbackDialog({
   function open() {
     setSent(false);
     if (reportError) setMessage(errorFeedbackMessage(reportError));
+    if (reportComment) setMessage(reportComment.slice(0, 10_000));
     showDialog();
 
     // Prefill the signed-in account's address. Asked only now, when someone
@@ -115,12 +127,21 @@ export function useFeedbackDialog({
           <p role='status'>Thank you. Your feedback has been received.</p>
         ) : (
           <Column as='form' id={formId} onSubmit={send}>
-            <p>
-              Report a bug or suggest an improvement. Your message and optional
-              email go to the Atomic team through Sentry, with technical details
-              about your setup (app version, server address and status). Please
-              leave out private workspace content.
-            </p>
+            {reportComment ? (
+              <p>
+                Tell us what is wrong with this comment. The text below and your
+                optional email go to the Atomic team through Sentry, with
+                technical details about your setup (app version, server address
+                and status).
+              </p>
+            ) : (
+              <p>
+                Report a bug or suggest an improvement. Your message and
+                optional email go to the Atomic team through Sentry, with
+                technical details about your setup (app version, server address
+                and status). Please leave out private workspace content.
+              </p>
+            )}
             <label htmlFor={messageId}>
               Feedback
               <InputWrapper>
@@ -190,17 +211,24 @@ export function useFeedbackDialog({
 }
 
 /**
- * The "Report this error" dialog for `error`, open as soon as it mounts. Used
- * by the error toast; the caller unmounts it from `onClosed`.
+ * The dialog that reports `error` or `comment`, open as soon as it mounts.
+ * Used by the error toast and a comment's menu; the caller unmounts it from
+ * `onClosed`.
  */
-export function ErrorReportDialog({
+export function ReportDialog({
   error,
+  comment,
   onClosed,
 }: {
-  error: Error;
+  error?: Error;
+  comment?: string;
   onClosed: () => void;
 }) {
-  const { open, dialog } = useFeedbackDialog({ reportError: error, onClosed });
+  const { open, dialog } = useFeedbackDialog({
+    reportError: error,
+    reportComment: comment,
+    onClosed,
+  });
   const opened = useRef(false);
 
   useEffect(() => {

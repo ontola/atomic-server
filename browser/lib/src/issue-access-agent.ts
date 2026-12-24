@@ -139,7 +139,9 @@ export function agentSubjectFromPublicKey(value: string): {
   };
 }
 
-async function publishIssuedAgentProfile(
+/** @internal Publish the Agent resource of a key the store currently signs for
+ * (`Store.signOwnResourceAs`). Fails unless it was delivered now. */
+export async function publishIssuedAgentProfile(
   store: Store,
   opts: {
     subject: string;
@@ -147,7 +149,7 @@ async function publishIssuedAgentProfile(
     name: string;
     parent?: string;
     description?: string;
-    targets: string[];
+    targets?: string[];
   },
 ): Promise<void> {
   const resource = await store.newResource({
@@ -159,7 +161,7 @@ async function publishIssuedAgentProfile(
       [core.properties.publicKey]: opts.publicKey,
       [core.properties.name]: opts.name,
       [core.properties.read]: [instances.publicAgent],
-      [GRANT_TARGETS]: opts.targets,
+      ...(opts.targets ? { [GRANT_TARGETS]: opts.targets } : {}),
       ...(opts.description
         ? { [core.properties.description]: opts.description }
         : {}),

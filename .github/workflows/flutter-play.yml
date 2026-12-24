@@ -90,7 +90,7 @@ jobs:
           PY
       - name: Build signed Play bundle
         working-directory: flutter
-        run: flutter build appbundle --release -Patomic.storeRelease=true --target-platform android-arm64 --build-number=${{ steps.build.outputs.build_number }}
+        run: flutter build appbundle --release -Patomic.storeRelease=true --dart-define=ATOMIC_WEAR=true --target-platform android-arm64 --build-number=${{ steps.build.outputs.build_number }} --dart-define=SENTRY_DSN=https://b08842f7f4ac1d5bea3415049eb226c0@o1378995.ingest.us.sentry.io/4512015907291136
       - name: Verify signature and native page alignment
         run: |
           jarsigner -verify flutter/build/app/outputs/bundle/release/app-release.aab
@@ -113,6 +113,44 @@ jobs:
         if: env.HAS_PLAY_SERVICE_ACCOUNT != 'true'
         run: |
           echo "Play upload skipped, because the PLAY_SERVICE_ACCOUNT_JSON secret is not set. The signed .aab is only attached as an artifact." >> "$GITHUB_STEP_SUMMARY"
+      # The watch app comes after the phone upload, so that a failure here turns
+      # the job red without holding back the phone app.
+      - name: Build signed watch bundle
+        working-directory: flutter
+        # Phone and watch share one application ID, so their version codes may
+        # never be equal. The watch counts from 100 million.
+        env:
+          BUILD_NUMBER: ${{ steps.build.outputs.build_number }}
+        run: |
+          code=$(( 100000000 + BUILD_NUMBER ))
+          name=$(sed -n 's/^version: *\([^+ ]*\).*/\1/p' pubspec.yaml)
+          test -n "$name"
+          ./android/gradlew -p wear :app:bundleRelease -Patomic.storeRelease=true \
+            -Patomic.wearVersionCode="$code" -Patomic.wearVersionName="$name"
+          echo "Watch app $name, version code $code." >> "$GITHUB_STEP_SUMMARY"
+      - name: Verify watch signature
+        # jarsigner also exits with 0 for an unsigned file, so check what it says.
+        run: |
+          jarsigner -verify flutter/wear/app/build/outputs/bundle/release/app-release.aab | tee "$RUNNER_TEMP/watch-signature.txt"
+          grep -q '^jar verified' "$RUNNER_TEMP/watch-signature.txt"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: atomic-tasks-wear-aab
+          path: flutter/wear/app/build/outputs/bundle/release/app-release.aab
+          if-no-files-found: error
+      - name: Upload watch app to Play internal testing
+        if: env.HAS_PLAY_SERVICE_ACCOUNT == 'true' && vars.PLAY_WEAR_UPLOAD == 'true'
+        uses: r0adkll/upload-google-play@v1
+        with:
+          serviceAccountJsonPlainText: ${{ secrets.PLAY_SERVICE_ACCOUNT_JSON }}
+          packageName: io.ontola.atomic
+          releaseFiles: flutter/wear/app/build/outputs/bundle/release/app-release.aab
+          track: wear:qa
+          status: completed
+      - name: Note skipped watch upload
+        if: env.HAS_PLAY_SERVICE_ACCOUNT != 'true' || vars.PLAY_WEAR_UPLOAD != 'true'
+        run: |
+          echo "Watch upload skipped: it needs the PLAY_SERVICE_ACCOUNT_JSON secret and the repository variable PLAY_WEAR_UPLOAD set to 'true' (see flutter/android/PLAY.md). The signed watch .aab is only attached as an artifact." >> "$GITHUB_STEP_SUMMARY"
       - name: Clean up signing material
         if: always()
         run: rm -f "$RUNNER_TEMP/atomic-upload.p12" flutter/android/key.properties

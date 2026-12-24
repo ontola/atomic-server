@@ -54,6 +54,7 @@ import {
 import { appAgentOf, refuseInactive } from './appAgent';
 import { subscribeAppKeyHandover } from './appKeyHandover';
 import { ConnectDialog } from './ConnectDialog';
+import { OpenAppGate } from './OpenAppGate';
 import {
   BackgroundDialog,
   type BackgroundDeclaration,
@@ -88,7 +89,7 @@ function InstalledAppFrame(props: Parameters<typeof AppFrameSession>[0]) {
     [store, props.app, props.drive],
   );
 
-  return (
+  const session = (
     <AppFrameSession
       key={JSON.stringify([
         props.app,
@@ -101,6 +102,15 @@ function InstalledAppFrame(props: Parameters<typeof AppFrameSession>[0]) {
       ])}
       {...props}
     />
+  );
+
+  // The automatic check, which nobody is there to answer for.
+  if (props.withoutData) return session;
+
+  return (
+    <OpenAppGate app={props.app} drive={props.drive}>
+      {session}
+    </OpenAppGate>
   );
 }
 
