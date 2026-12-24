@@ -18,6 +18,7 @@
 //! - [`lists`]: the home lists (AI chats, favorites, recently opened, activity),
 //!   icons and full-text search across drives.
 //! - [`chats`]: AI chats stored as `ChatLog` pages: read, start, append.
+//! - [`log`]: a log under any resource, many small records as `ChatLog` entries.
 //! - [`chat_rooms`]: the chat of a meeting or chat room (`ChatLog` entries): read, send.
 //! - [`conversations`]: end-to-end encrypted conversations: list, read, send.
 //! - [`context`]: a resource as plain text, to hand to an AI.
@@ -64,6 +65,7 @@ pub mod create;
 pub mod embed;
 pub mod files;
 pub mod lists;
+pub mod log;
 pub mod move_resource;
 pub mod notifications;
 pub mod onboarding;
