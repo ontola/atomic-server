@@ -45,6 +45,26 @@ class WarmResourceWebView with WidgetsBindingObserver, ChangeNotifier {
     this.livenessTimeout = const Duration(milliseconds: 500),
   }) : _customBuilder = builder {
     WidgetsBinding.instance.addObserver(this);
+    _changes = api.resourceChanges?.listen(_noteChanged);
+  }
+
+  StreamSubscription<List<String>>? _changes;
+
+  /// How many missed changes are kept for a spare: the newest ones.
+  static const maxMissed = 20;
+
+  void _noteChanged(List<String> subjects) {
+    final page = _warm;
+    if (page == null) return;
+    final missed = missedChanges[page] ??= {};
+    for (final s in subjects) {
+      missed
+        ..remove(s)
+        ..add(s);
+    }
+    while (missed.length > maxMissed) {
+      missed.remove(missed.first);
+    }
   }
 
   /// The pool for this device, or null where there is no web view the app
@@ -91,6 +111,12 @@ class WarmResourceWebView with WidgetsBindingObserver, ChangeNotifier {
   /// What a spare rendered ahead, by page ([showAhead]). Whoever takes the
   /// page reloads it before showing anything: it may have changed since.
   static final shownAhead = Expando<String>('shownAhead');
+
+  /// What changed in the store while a page was the spare, by page. Its store
+  /// may hold an older copy (the task timer started in the sidebar, say), so
+  /// whoever takes the page reloads these too. Read then, not as they change:
+  /// a hidden page does no work.
+  static final missedChanges = Expando<Set<String>>('missedChanges');
 
   /// A spare exists (loading or ready).
   bool get hasSpare => _warm != null || _starting;
@@ -279,6 +305,7 @@ class WarmResourceWebView with WidgetsBindingObserver, ChangeNotifier {
     page.onMessage = (m) => _answer(page, m);
     page.onLoaded = null;
     shownAhead[page] = subject;
+    missedChanges[page] = null;
     unawaited(page
         .runJavaScript('(function(e){if(e)e.show("")})(window.atomicEmbed)'));
     unawaited(_tellScheme(page));
@@ -286,6 +313,57 @@ class WarmResourceWebView with WidgetsBindingObserver, ChangeNotifier {
     debugPrint('[warm] page given back as the spare');
     _changed();
     return true;
+  }
+
+  /// Runs [script] in the spare while nobody sees it, and waits until the page
+  /// posts `{"method": [answer], "ok": true}`; `ok: false` throws its `error`.
+  /// The page's reads and writes go to the store as always. It is the spare
+  /// again afterwards. Waits for a spare that is still loading; [timeout] is
+  /// for the whole.
+  Future<void> runHidden(String script,
+      {required String answer, required Duration timeout}) async {
+    final clock = Stopwatch()..start();
+    Duration left() {
+      final d = timeout - clock.elapsed;
+      return d.isNegative ? Duration.zero : d;
+    }
+
+    while (!isReady) {
+      if (_disposed) throw StateError('The page is gone');
+      if (left() == Duration.zero) {
+        throw TimeoutException('No page to run in', timeout);
+      }
+      ensureSpare();
+      await Future<void>.delayed(const Duration(milliseconds: 100));
+    }
+    final page = take()!;
+    final done = Completer<void>();
+    page.onMessage = (message) {
+      if (!message.contains('"$answer"')) {
+        unawaited(_answer(page, message));
+        return;
+      }
+      final Object? json;
+      try {
+        json = jsonDecode(message);
+      } catch (_) {
+        return;
+      }
+      if (json is! Map || json['method'] != answer || done.isCompleted) return;
+      if (json['ok'] == true) {
+        done.complete();
+      } else {
+        done.completeError(StateError('${json['error']}'));
+      }
+    };
+    var kept = false;
+    try {
+      await page.runJavaScript(script);
+      await done.future.timeout(left());
+      kept = giveBack(page);
+    } finally {
+      if (!kept) page.release();
+    }
   }
 
   void _scheduleRewarm() => _later(rewarmDelay);
@@ -423,6 +501,7 @@ class WarmResourceWebView with WidgetsBindingObserver, ChangeNotifier {
     if (_disposed) return;
     release();
     _disposed = true;
+    unawaited(_changes?.cancel());
     WidgetsBinding.instance.removeObserver(this);
     super.dispose();
   }
@@ -468,6 +547,7 @@ class WarmResourceWebView with WidgetsBindingObserver, ChangeNotifier {
       // call: false hides the page's call button, and no chat: false makes
       // "Fix it" fall back to the page's own handling.)
       if (method == 'openNative' ||
+          method == 'openPractice' ||
           method == 'joinCall' ||
           method == 'askAssistant') {
         await page.runJavaScript(

@@ -20,11 +20,22 @@ import 'live_meeting_banner.dart';
 import 'meeting_lead.dart';
 import 'models.dart';
 import 'native_views.dart';
+import 'onboarding.dart';
 import 'page_swipe.dart';
 import 'people_actions.dart';
 import 'presence_facepile.dart';
 import 'resource_chrome.dart';
 import 'warm_resource_web_view.dart';
+
+/// The route of a web page that lists [drive]'s things (My tasks, Apps,
+/// Ontologies, Shared with me). The page keeps no drive of its own, so every
+/// such route names it here.
+String panelPagePath(String page, String drive,
+        [Map<String, String> query = const {}]) =>
+    Uri(path: '/app/$page', queryParameters: {
+      ...query,
+      if (drive.isNotEmpty) 'drive': drive,
+    }).toString();
 
 /// A resource as the web app draws it, without the web app around it: the
 /// bundled renderer (`assets/embed`) in a web view, reading from this device's
@@ -44,6 +55,13 @@ class ResourceView extends StatefulWidget {
   /// page's own ask to open it natively is declined (a meeting's notes,
   /// opened from its native screen).
   final bool webPage;
+
+  /// The assignment (its own subject) [subject] is opened for: the page shows
+  /// that task's bar above the resource.
+  final String? task;
+
+  /// Opened to share it: the page's Share dialog shows over it.
+  final bool share;
 
   /// Where the bundled page comes from. A test swaps it for one that fails
   /// fast instead of starting a real server.
@@ -92,6 +110,8 @@ class ResourceView extends StatefulWidget {
     this.title = '',
     this.path,
     this.webPage = false,
+    this.task,
+    this.share = false,
     this.call,
     this.menuAnchor,
   });
@@ -192,8 +212,10 @@ class _ResourceViewState extends State<ResourceView>
 
   /// What the app knows of the resource before the page has read it, for the
   /// page's breadcrumb (`setCrumbHint` in `BreadCrumbs.tsx`): the row's title
-  /// and the drive it was tapped in.
+  /// and the drive it was tapped in; and the task it is opened for.
   Map<String, String> get _crumbHint => {
+        if (widget.task case final task?) 'task': task,
+        if (widget.share) 'share': 'true',
         if (widget.title.isNotEmpty) 'title': widget.title,
         if (widget.drive.isNotEmpty && widget.subject != widget.drive) ...{
           'parent': widget.drive,
@@ -366,8 +388,13 @@ class _ResourceViewState extends State<ResourceView>
       // What the spare rendered ahead is read from the store again: it may
       // have changed while the page was hidden.
       final ahead = WarmResourceWebView.shownAhead[page];
-      final reload =
-          ahead == null ? '' : 'e.changed&&e.changed([${jsonEncode(ahead)}]);';
+      final stale = {
+        if (ahead != null) ahead,
+        ...?WarmResourceWebView.missedChanges[page],
+      };
+      final reload = stale.isEmpty
+          ? ''
+          : 'e.changed&&e.changed(${jsonEncode(stale.toList())});';
       // `open` replaces the page's blank first entry, so back leaves the
       // resource; an older bundle only has `show`.
       final hint = jsonEncode(_crumbHint);
@@ -970,6 +997,10 @@ class _ResourceViewState extends State<ResourceView>
       await _answerPeople(id, method, request['args']);
       return;
     }
+    if (method == 'openPractice') {
+      await _answerOpenPractice(id, request['args']);
+      return;
+    }
     if (method == 'joinCall') {
       await _answerJoinCall(id, request['args']);
       return;
@@ -1241,6 +1272,36 @@ class _ResourceViewState extends State<ResourceView>
       await _page?.runJavaScript('window.__atomicReply($id,$reply)');
     } catch (e) {
       debugPrint('[embed] reply to $method not delivered: $e');
+    }
+  }
+
+  /// A practice task was tapped in the page (`openPractice(step, task,
+  /// drive)`): what it teaches is the app's own. False when it has no place
+  /// for it, and the page shows the task itself.
+  Future<void> _answerOpenPractice(int id, Object? args) async {
+    var handled = false;
+    if (mounted && args is List && args.length >= 3) {
+      final left = openPracticeStep(
+        widget.api,
+        ShellScope.maybeOf(context),
+        step: '${args[0]}',
+        task: '${args[1]}',
+        drive: '${args[2]}'.isEmpty ? widget.drive : '${args[2]}',
+        push: (page) =>
+            Navigator.of(context).push(SlideBackRoute<void>(builder: (_) => page)),
+      );
+      if (left != null) {
+        handled = true;
+        // The list under it shows what was done there.
+        unawaited(left.then((_) => widget.api.syncOnboarding()).then<void>((_) {},
+            onError: (Object e) => debugPrint('[embed] practice step: $e')));
+      }
+    }
+    try {
+      await _page?.runJavaScript('window.__atomicReply($id,true,'
+          '${jsonEncode(jsonEncode(handled))})');
+    } catch (e) {
+      debugPrint('[embed] reply to openPractice not delivered: $e');
     }
   }
 

@@ -1,10 +1,6 @@
 name: Atomic Flutter Android
+# Runs from flutter-develop.yml (green develop) or by hand, never on a push.
 on:
-  push:
-    branches: [codex/atomic-flutter-testflight]
-    paths:
-      - '.github/workflows/flutter-play.yml'
-      - 'flutter/android/**'
   workflow_call:
     inputs:
       ref:

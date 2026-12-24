@@ -18,6 +18,7 @@ void main() {
   Future<NewIdentity> run({
     required Future<WelcomeDrive> Function(String) welcome,
     bool stored = true,
+    Future<void> Function()? practice,
     Future<void> Function(String drive)? activate,
   }) =>
       startNewIdentity(
@@ -32,6 +33,7 @@ void main() {
           calls.add('save [$serverUrl] $secret $drive');
           return stored;
         },
+        askPracticeTasks: practice ?? () async => calls.add('practice'),
         activate: activate ??
             (drive) async {
               calls.add('activate $drive');
@@ -59,9 +61,19 @@ void main() {
       'setup Me',
       'rename did:ad:personal My drive',
       'save [] secret did:ad:personal',
+      'practice',
       'welcome did:ad:personal',
       'activate did:ad:welcome',
     ]);
+  });
+
+  test('a mark for the practice tasks that fails never blocks', () async {
+    final made = await run(
+      practice: () async => throw StateError('no prefs'),
+      welcome: (_) async =>
+          const WelcomeDrive(drive: 'did:ad:welcome', landing: 'did:ad:doc'),
+    );
+    expect(made.drive, 'did:ad:welcome');
   });
 
   test('a Welcome drive that fails never blocks: land in the personal drive',

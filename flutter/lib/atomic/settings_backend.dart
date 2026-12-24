@@ -188,6 +188,7 @@ class AppSettingsBackend extends shared.AtomicSettingsBackend {
   shared.AtomicServerBackend get servers => AppServerBackend();
   @override
   Future<void> Function() get signOut => () async {
+        await AtomicClient.clearAgent();
         await AccountStore.clear();
         await AtomicSession.clear();
       };
@@ -215,7 +216,7 @@ class AppServerBackend extends shared.AtomicServerBackend {
     await AtomicClient.closeWsSync();
     // Picked by the person: never replaced by the account's answer.
     await AtomicSession.setActiveServer(url, chosen: true);
-    await AtomicClient.openWsSync(url);
+    await AtomicClient.openWsSync(url, chosen: true);
   }
 
   @override
@@ -225,6 +226,7 @@ class AppServerBackend extends shared.AtomicServerBackend {
     if (shared.sameOrigin(url, await AtomicSession.activeServer())) {
       await AtomicClient.closeWsSync();
     }
+    await AtomicClient.forgetServer(url);
     await AtomicSession.removeKnownServer(url);
   }
 

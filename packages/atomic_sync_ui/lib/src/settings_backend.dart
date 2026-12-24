@@ -74,7 +74,31 @@ abstract class AtomicSettingsBackend {
 
   /// Optional capabilities; unavailable actions are not displayed.
   AtomicServerBackend? get servers => null;
+
+  /// Signs out. With [signOutAndKeep] this one also removes the account's secret key from
+  /// the device, and the panel lets the person choose between the two.
   Future<void> Function()? get signOut => null;
+
+  /// Signs out and keeps the account in [otherAccounts].
+  Future<void> Function()? get signOutAndKeep => null;
+
+  /// The accounts kept on this device that are not signed in, to switch to.
+  Future<List<AtomicIdentity>> otherAccounts() async => const [];
+
+  /// Signs out, keeping this account, and in as [otherAccounts]' `subject`.
+  /// Null: no switching, and [otherAccounts] is not asked.
+  Future<void> Function(String subject)? get switchAccount => null;
+
+  /// Removes one of [otherAccounts] and its secret key from this device.
+  Future<void> Function(String subject)? get forgetAccount => null;
+
+  /// The secret key of one of [otherAccounts].
+  Future<String> exportAccountSecret(String subject) =>
+      throw UnsupportedError('This app keeps no other accounts');
+
+  /// Starts a new account with this name and an empty drive. Offered while
+  /// nobody is signed in.
+  Future<void> Function(String name)? get createAccount => null;
 
   /// Signs in as the agent of a pasted secret and says what happened, in a
   /// line to show. Throws for a text that is no secret. Null: no such row.

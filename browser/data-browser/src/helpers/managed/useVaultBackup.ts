@@ -1,3 +1,4 @@
+import { canonicalizeScheme } from '@tomic/lib';
 import type { Store } from '@tomic/react';
 import { getManagedAccount } from './session';
 import {
@@ -24,7 +25,6 @@ import {
   restoreDrive,
   mergeImportedIntoStore,
   runVaultBackup,
-  isBackedUp,
   setUpVaultForDrive,
   type DriveKeyHandle,
   type RestoreOutcome,
@@ -311,19 +311,17 @@ export function useVaultBackup({
       const enrollment = findVaultEnrollment(drives, driveSubject);
 
       if (!enrollment) {
-        // Not ours does not mean not backed up: the account that pays may be
-        // someone else. A control plane without this endpoint reads as off.
-        const summary = await getVaultDriveSummary(driveSubject).catch(
-          () => null,
-        );
+        // A failed check for a shared backup must not look like a confirmed
+        // absence. Let the unavailable state below report it.
+        const summary = await getVaultDriveSummary(driveSubject);
 
         setStatus(
-          summary?.enabled && !summary.is_yours
+          summary.enabled && !summary.is_yours
             ? {
                 state: 'other',
                 backedUpBy: summary.backed_up_by,
                 lastBackupAt: summary.last_backup_at,
-                suspended: !isBackedUp(summary),
+                suspended: summary.suspended,
               }
             : { state: 'off' },
         );
@@ -349,7 +347,11 @@ export function useVaultBackup({
   useEffect(
     () =>
       onVaultChanged(changed => {
-        if (changed === driveSubject) void refresh();
+        if (
+          driveSubject &&
+          canonicalizeScheme(changed) === canonicalizeScheme(driveSubject)
+        )
+          void refresh();
       }),
     [driveSubject, refresh],
   );
@@ -450,6 +452,7 @@ export function useVaultBackup({
         driveKey: key,
         keyEpoch,
       } = await setUpVaultForDrive({
+        explicit: true,
         metadata: await getDisplayMetadata?.(),
         keys: keys!,
         driveSubject: driveSubject!,
@@ -464,7 +467,7 @@ export function useVaultBackup({
       };
       // Turning it on by hand lifts an earlier opt-out, so automatic backups
       // resume as well.
-      setVaultOptOut(driveSubject!, false);
+      setVaultOptOut(driveSubject!, false, agentSubject!);
       // First backup immediately, so enabling produces something restorable
       // rather than an empty vault waiting on a tick the user cannot see.
       await runVaultBackup({
@@ -501,10 +504,10 @@ export function useVaultBackup({
       driveKey.current = null;
       // Backup is on for everyone by default; switching it off here must not
       // be undone by the next sign-in (see vaultAutoBackup.ts).
-      setVaultOptOut(driveSubject!, true);
+      setVaultOptOut(driveSubject!, true, agentSubject!);
       await refresh();
     });
-  }, [run, status, driveSubject, refresh]);
+  }, [run, status, driveSubject, agentSubject, refresh]);
 
   const backupNow = useCallback(async () => {
     if (status.state !== 'on') return;

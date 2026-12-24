@@ -249,8 +249,17 @@ class _ServerSettingsSectionState extends State<ServerSettingsSection> {
       await _loadActiveDetails();
     } catch (e) {
       // The server stays selected: it is the one the session now points at, and
-      // saying so beats silently snapping back to the old one.
-      if (mounted) setState(() => _error = t('Could not connect: {why}', {'why': '$e'}));
+      // saying so beats silently snapping back to the old one. It can also be
+      // connected and only lack the drive, which "Sync drive here" on its card
+      // solves.
+      final active = await widget.backend.servers!.activeServer();
+      if (!mounted) return;
+      setState(() {
+        _active = active;
+        _error = t('Connecting did not finish: {why}', {'why': '$e'});
+      });
+      // Best effort: the card must not call a server that answers unreachable.
+      await _loadActiveDetails().catchError((_) {});
     } finally {
       if (mounted) setState(() => _busy = false);
     }
@@ -383,6 +392,12 @@ class _ServerSettingsSectionState extends State<ServerSettingsSection> {
       children: [
         const SizedBox(height: SyncGap.m),
         SyncHeader(t('Devices')),
+        if (_error != null)
+          Padding(
+            padding: const EdgeInsets.only(bottom: SyncGap.s),
+            child: SyncNote(_error!,
+                tone: SyncTone.error, icon: Icons.error_outline),
+          ),
         if (_search != null) _searchStatus(c, _search!),
         if (_servers.isEmpty && _peers.isEmpty)
           Padding(
@@ -401,12 +416,6 @@ class _ServerSettingsSectionState extends State<ServerSettingsSection> {
           SyncHeader(t('Connected now')),
           for (final peer in _unsaved) _unsavedCard(c, peer),
         ],
-        if (_error != null)
-          Padding(
-            padding: const EdgeInsets.only(bottom: SyncGap.s),
-            child: SyncNote(_error!,
-                tone: SyncTone.error, icon: Icons.error_outline),
-          ),
         const SizedBox(height: SyncGap.xs),
         if (_showAdd) _addField(c) else _addButton(),
       ],

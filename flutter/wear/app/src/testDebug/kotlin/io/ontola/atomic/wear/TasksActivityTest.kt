@@ -8,7 +8,6 @@ import android.view.View
 import android.view.ViewGroup
 import android.widget.CheckBox
 import android.widget.TextView
-import org.json.JSONObject
 import org.junit.After
 import org.junit.Assert.*
 import org.junit.Test
@@ -28,27 +27,29 @@ class TasksActivityTest {
     private val screen = controller.get()
     private val root = screen.findViewById<ViewGroup>(android.R.id.content).getChildAt(0)
     private val calls = mutableListOf<String>()
-    private val page = Snapshot(3, listOf(
-        Item("a", "Plantjes water geven", LocalDate.now().toString()),
-        Item("b", "Vaatwasser uitruimen", ""),
-        Item("c", "Vitamines", "")
-    ))
+    private val plants = Item("a", "Plantjes water geven", LocalDate.now().toString())
+    private val dishes = Item("b", "Vaatwasser uitruimen", "")
+    private val page = Snapshot(3, listOf(plants, dishes, Item("c", "Vitamines", "")), "me")
 
     @After fun close() { controller.destroy() }
 
-    private fun render(snapshot: Snapshot, width: Int = 192) {
-        screen.showTasks(snapshot) { calls.add(it) }
+    private fun render(name: String, snapshot: Snapshot?, width: Int = 192, failed: Boolean = false) {
+        screen.showTasks(snapshot, failed) { calls.add(it) }
         val px = (width * screen.resources.displayMetrics.density).toInt()
         val spec = View.MeasureSpec.makeMeasureSpec(px, View.MeasureSpec.EXACTLY)
         root.measure(spec, spec)
         root.layout(0, 0, px, px)
+        capture(name, px)
+    }
+
+    private fun capture(name: String, px: Int = root.width) {
         System.getProperty("wear.screenshots")?.let { dir ->
             val bitmap = Bitmap.createBitmap(px, px, Bitmap.Config.ARGB_8888)
             val canvas = Canvas(bitmap)
             canvas.clipPath(Path().apply { addCircle(px/2f, px/2f, px/2f, Path.Direction.CW) })
             canvas.drawColor(Color.BLACK)
             root.draw(canvas)
-            File(dir, "Lijst-$width-${snapshot.count}.png").outputStream().use {
+            File(dir, "$name.png").outputStream().use {
                 bitmap.compress(Bitmap.CompressFormat.PNG, 100, it)
             }
         }
@@ -60,26 +61,30 @@ class TasksActivityTest {
     private fun checkboxes() = children(root).filterIsInstance<CheckBox>()
     private fun labels() = children(root).filterIsInstance<TextView>().map { it.text.toString() }
 
-    @Test fun connectionPromptNamesTheDebugPhoneApp() {
+    @Test fun withoutAListThePromptNamesTheDebugPhoneApp() {
         val name = screen.getString(R.string.phone_app_name)
         assertTrue(name.startsWith("atomic.place"))
         assertTrue(name.endsWith(" (debug)"))
-        assertEquals("Open $name op je telefoon en log in.", screen.getString(R.string.connect, name))
+        render("Lijst-geen-lijst", null)
+        assertEquals(listOf("Nog geen taken ontvangen. Open $name op je telefoon en kijk of je daar bent ingelogd."), labels())
     }
 
     @Test fun oneTapChecksJustTheSelectedTask() {
-        render(page)
+        render("Lijst", page)
         val boxes = checkboxes()
         assertEquals(3, boxes.size)
         assertTrue(boxes[1].performClick())
         assertTrue(boxes[1].isChecked)
+        boxes[1].jumpDrawablesToCurrentState()
+        capture("Lijst-aangevinkt")
         assertFalse(boxes[0].isChecked)
-        assertTrue(boxes.none { it.isEnabled })
-        assertEquals(listOf("b"), calls)
+        // A double tap must not check off the next row, which moves up.
+        assertEquals(listOf(false, false, false), boxes.map { it.isEnabled })
+        assertEquals(listOf(dishes.key("me")), calls)
     }
 
     @Test fun onlyTheLeftCheckboxCanCompleteATaskOnASmallScreen() {
-        render(page, 170)
+        render("Lijst-170", page, 170)
         val check = checkboxes().first()
         val row = check.parent as ViewGroup
         val title = row.getChildAt(1) as TextView
@@ -92,29 +97,38 @@ class TasksActivityTest {
         assertFalse(row.performClick())
         assertTrue(calls.isEmpty())
         check.performClick()
-        assertEquals(listOf("a"), calls)
+        assertEquals(listOf(plants.key("me")), calls)
     }
 
     @Test fun emptyListHasNoCheckableRow() {
-        render(Snapshot(0, emptyList()))
+        render("Lijst-klaar", Snapshot(0, emptyList()))
         assertTrue(labels().contains("Alles klaar"))
         assertTrue(checkboxes().isEmpty())
     }
 
-    @Test fun listShowsTitlesAndCanPageThroughTasks() {
-        val result = Phone.parse(JSONObject("""{"state":"ok","count":36,"rows":[{"title":"Vitamines","due":"","action":"c"}],"next":"list/24"}"""))
-        assertEquals("list/24", result.next)
-        assertNull(result.previous)
-        render(result)
-        assertTrue(labels().contains("Vitamines"))
-        assertTrue(labels().contains("Volgende pagina"))
+    @Test fun allTasksAreInOneListThatKeepsItsPlace() {
+        val tasks = List(60) { Item("$it", "Taak $it", "") }
+        render("Lijst-lang", Snapshot(60, tasks))
+        assertEquals(60, checkboxes().size)
+        root.scrollTo(0, 900)
+        render("Lijst-gescrold", Snapshot(59, tasks.drop(1)))
+        assertEquals(900, root.scrollY)
     }
 
-    @Test fun aRoutineShowsItsProgress() {
-        val result = Phone.parse(JSONObject("""{"state":"ok","count":1,"rows":[{"title":"Sporten","due":"${LocalDate.now()}","action":"c","progress":"1/2"}]}"""))
-        render(result)
+    @Test fun aRoutineShowsItsProgressAndPendingChecksACount() {
+        val gym = Item("g", "Sporten", LocalDate.now().toString(), "1/2")
+        render("Lijst-wachtend", Snapshot(4, listOf(gym) + page.items, pending = 2))
         assertTrue(labels().contains("Sporten\n1/2 · Vandaag"))
-        assertTrue(checkboxes().single().contentDescription.contains("1/2"))
+        assertTrue(checkboxes().first().contentDescription.contains("1/2"))
+        assertTrue(labels().contains("2 wachten op je telefoon"))
+        render("Lijst", page)
+        assertFalse(labels().any { it.contains("telefoon") })
+    }
+
+    @Test fun aFailedCheckIsSaidAboveTheList() {
+        render("Lijst-mislukt", page, failed = true)
+        assertEquals(screen.getString(R.string.failed), labels().first())
+        assertEquals(3, checkboxes().size)
     }
 
     @Test fun dueLabelsFollowTheLocalCalendar() {
@@ -124,10 +138,5 @@ class TasksActivityTest {
         assertEquals("Morgen", due("2027-01-01"))
         assertTrue(due("2026-12-23").startsWith("23 dec"))
         assertEquals("", due("not a date"))
-    }
-
-    @Test(expected = StaleAction::class)
-    fun invalidActionIsNeverTreatedAsCompletion() {
-        Phone.parse(JSONObject("""{"state":"stale"}"""))
     }
 }

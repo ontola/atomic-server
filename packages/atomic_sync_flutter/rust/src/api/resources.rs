@@ -10,7 +10,7 @@
 //! free functions are the same calls on the process-wide default store that
 //! `open_db` and `load_agent` set.
 
-use super::error::AtomicError;
+use super::error::{AtomicError, ErrorKind};
 use super::simple::state::OpenStore;
 use super::simple::ws_sync::SyncSession;
 use atomic_lib::host::{
@@ -383,12 +383,12 @@ impl AtomicStore {
         #[cfg(not(target_arch = "wasm32"))]
         let _opening = OPEN_DB_LOCK.lock().await;
         let (shared, _recovery, fresh) =
-            super::simple::open_shared(std::path::Path::new(&path), store_key)
+            super::simple::open_shared(std::path::Path::new(&path), store_key, true)
                 .await
                 .map_err(AtomicError::storage)?;
         #[cfg(not(target_arch = "wasm32"))]
         if fresh {
-            super::simple::catch_up_search_index(shared.db.clone()).await;
+            super::simple::start_search_catch_up(shared.db.clone()).await;
             shared.start_recents(std::path::Path::new(&path));
         }
         #[cfg(target_arch = "wasm32")]
@@ -452,7 +452,7 @@ impl AtomicStore {
     /// sign with that agent from now on, working in the new drive. Returns
     /// the agent's secret (to keep) and the drive's subject.
     pub async fn setup(&self, name: String) -> Result<StoreSetup, AtomicError> {
-        self.sync.close();
+        self.forget_agent();
         let (agent, drive) = self.db.setup(&name).await?;
         self.pin_drive(&drive);
         // Other devices find this one in the new drive's record.
@@ -739,16 +739,34 @@ impl AtomicStore {
 
     // ── Agent ──
 
+    #[flutter_rust_bridge::frb(ignore)]
+    pub(crate) fn forget_agent(&self) {
+        self.sync.leave_account();
+        self.db.clear_default_agent();
+        atomic_lib::host::activity_status::set_undelivered(None);
+        *self.drive.lock().unwrap_or_else(|e| e.into_inner()) = None;
+    }
+
+    #[flutter_rust_bridge::frb(ignore)]
+    async fn switch_agent(&self, secret: &str) -> Result<atomic_lib::db::AgentLoadResult, AtomicError> {
+        self.sync.before_sign_in(secret)?;
+        let previous = self.agent_subject();
+        let loaded = self.db.load_agent_from_secret(secret).await?;
+        if previous.as_deref() != Some(&loaded.agent.subject.to_string()) {
+            *self.drive.lock().unwrap_or_else(|e| e.into_inner()) = None;
+        }
+        if let Some(drive) = &loaded.agent.initial_drive {
+            self.pin_drive(&drive.to_string());
+        }
+        Ok(loaded)
+    }
+
     /// Sign as the agent of `secret` from now on (this handle only). When
     /// the secret names a drive, this handle works in it. `needs_sync` says
     /// that drive is not in the store yet: fetch it from a server
     /// ([`AtomicStore::open_ws_sync`]) or a paired device first.
     pub async fn load_agent(&self, secret: String) -> Result<StoreAgentLoad, AtomicError> {
-        self.sync.before_sign_in(&secret)?;
-        let loaded = self.db.load_agent_from_secret(&secret).await?;
-        if let Some(drive) = &loaded.agent.initial_drive {
-            self.pin_drive(&drive.to_string());
-        }
+        let loaded = self.switch_agent(&secret).await?;
         Ok(StoreAgentLoad {
             agent_subject: loaded.agent.subject.to_string(),
             needs_sync: loaded.drive_needs_sync,
@@ -764,12 +782,26 @@ impl AtomicStore {
     /// `previous_secret` is the old agent's secret whenever there was a
     /// different old agent, work or not. The package never stores it: the app
     /// decides where it is archived.
+    ///
+    /// Signed out first ([`AtomicStore::sign_out`]) nothing is brought along:
+    /// that is how an app switches between accounts.
     pub async fn sign_in(&self, secret: String) -> Result<StoreSignIn, AtomicError> {
         let previous = self.db.get_default_agent().ok();
-        self.sync.before_sign_in(&secret)?;
-        let loaded = self.db.load_agent_from_secret(&secret).await?;
-        if let Some(drive) = &loaded.agent.initial_drive {
-            self.pin_drive(&drive.to_string());
+        // Nobody signed in just now: continue in the drive this account last
+        // had open here, which need not be the one in its secret.
+        let left_off = match previous {
+            None => {
+                let agent = atomic_lib::agents::Agent::from_secret(&secret)?;
+                self.db.with_own_agent(Some(agent)).get_active_drive()
+            }
+            Some(_) => None,
+        };
+        let loaded = self.switch_agent(&secret).await?;
+        let mut needs_sync = loaded.drive_needs_sync;
+        if let Some(drive) = left_off {
+            self.db.set_active_drive(&drive)?;
+            self.pin_drive(&drive);
+            needs_sync = !self.db.has_stored_resource(&drive.as_str().into());
         }
         let mut brought_along = Vec::new();
         let mut previous_secret = None;
@@ -787,7 +819,7 @@ impl AtomicStore {
         super::simple::peer_search_again();
         Ok(StoreSignIn {
             agent_subject: loaded.agent.subject.to_string(),
-            needs_sync: loaded.drive_needs_sync,
+            needs_sync,
             brought_along,
             previous_secret,
         })
@@ -799,14 +831,26 @@ impl AtomicStore {
     /// `server_origin`: sign in as this handle's agent, subscribe to its
     /// drive (fetching it when missing), apply what the server sends, and send
     /// what waits in the store's outbox. Replaces the session this handle had.
-    /// Writes through this handle go out over it from now on.
-    pub async fn open_ws_sync(&self, server_origin: String) -> Result<(), AtomicError> {
+    /// Writes through this handle go out over it from now on. `chosen`:
+    /// the person, or their account, named this server for this drive, so it
+    /// may replace the one the drive has. [`ErrorKind::NotFound`] means that the session is open but
+    /// this server does not serve the drive.
+    pub async fn open_ws_sync(
+        &self,
+        server_origin: String,
+        chosen: bool,
+    ) -> Result<(), AtomicError> {
         let drive = self.drive();
-        let have_drive = self
+        let served = self
             .sync
-            .open(&self.db, drive.clone(), &server_origin)
-            .await
-            .map_err(AtomicError::network)?;
+            .open(&self.db, drive.clone(), &server_origin, chosen)
+            .await;
+        self.sync.note_undelivered(&self.db).await;
+        let served = served.map_err(AtomicError::network)?;
+        // The other drives can be here even when this one is not.
+        let have_drive = drive
+            .as_deref()
+            .is_some_and(|d| self.db.has_resource_locally(d));
         if have_drive {
             if let (true, Some(drive)) = (self.default, drive) {
                 // The person's other drives may be on the server; the
@@ -815,7 +859,21 @@ impl AtomicStore {
             }
             super::assistant::follow_conversations_in_background(self);
         }
-        Ok(())
+        served.map_err(|why| {
+            // "Not found" adds nothing here but the drive's id.
+            let why = if why.contains("not found") {
+                String::new()
+            } else {
+                format!(" ({why})")
+            };
+            AtomicError::new(
+                ErrorKind::NotFound,
+                format!(
+                    "{server_origin} does not have this drive{why}. \
+                     Use \u{201c}Sync drive here\u{201d} to put it there."
+                ),
+            )
+        })
     }
 
     /// Close this handle's session. Writes wait in the outbox for the next
@@ -1018,7 +1076,6 @@ pub async fn wait_for_store_event(timeout_ms: u32) -> Result<StoreEvent, AtomicE
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::api::error::ErrorKind;
     use crate::api::simple::tests::shared_drive;
     use atomic_lib::urls;
 

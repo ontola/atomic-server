@@ -12,6 +12,58 @@ See [STATUS.md](server/STATUS.md) to learn more about which features will remain
 - The assistant in the native app names the companies your messages go to before you turn it on, and asks this for your own OpenRouter key too.
 - On iOS, **Buy credits** and **Manage in the portal** are gone, because of Apple's rules on digital purchases.
 
+- atomicdata.dev no longer imports the syncables terms (`https://atomicdata.dev/syncables/v1/...`) from a copy built into the server at startup. A GitHub Action in ontola/atomic-plugins publishes them instead, add-only, so the server binary no longer carries them.
+
+- Repeating tasks can count from the last time they were done, also in the phone app's My tasks. See the [browser changelog](browser/CHANGELOG.md).
+
+- Profile changes reach paired devices on the personal drive even while another drive is open.
+- Flutter app and SDK: every edit and deletion you make offline stays with its drive and your account, and is only sent to the server that keeps that drive. New drives are private to their creator by default. Existing access rules stay unchanged.
+- Flutter app and SDK: when you switch to another server, the drive you have open moves there: your new edits, the ones the old server refused, and what the new server still misses of the drive. Your other drives stay on their own server. The same happens when your atomic.place account says where your drive is kept. A server the app only found by itself never replaces one you picked. If the server you switch to does not have your drive, the Devices list says so.
+- Flutter app: when edits cannot be sent, the sync status says why: the server refused them, their server is not connected, or no server keeps that drive yet. The reason is shown in full, and a switch to a server that does not have the drive says so above the list of devices.
+- Edits you make in a single document someone shared with you are delivered again.
+- Two of your own devices keep all your drives up to date with each other, not only the drive they were connected for. Someone else's device still only gets what it may read. Devices paired with an older version keep syncing by themselves.
+- A server that works with its own agent keeps its active drive after an upgrade.
+
+- Checkboxes look the same everywhere, also in the Flutter app and on the watch: round and green for completing a task, square and blue for everything else.
+
+- Search reports when matches may be missing, because very many documents contain the words in quotes or left out: `/search` sets `search-incomplete` on its answer, only when `parents` is given and you may read all of them.
+
+- The tasks in Get started open what they are about in one click: Register with email opens the register dialog, Invite someone the Share dialog, and Make a table, Make a form and Send a message their own dialog or page. They used to point at a button to click next. Registering now comes before inviting.
+- Making a form no longer checks off "Make a table", and your name no longer disappears from the sidebar after a reload before you have an account.
+- "New message" says so when nobody else is in the drive, with a button to invite someone. The drive label "Local" is now "On this device", the New Table dialog and the step that asks your name have clearer labels, and the AI panel says to set up a model instead of naming an API key.
+- Sharing a drive that is not on a server shows one calm line about when invited people can open it, instead of a red warning.
+- "Get the desktop app" opens atomic.place/app, with a download button for your system, instead of the list of files on GitHub.
+
+- My tasks in the Flutter app shows how far a routine is and when a task is due, under the title ("1/2 · Today").
+- The Flutter app no longer opens on a long white screen. It shows its mark right away, on the app's own light or dark background, and says so when preparing your data takes longer than 3 seconds. Indexing for search now happens after the app is open, and on Android and iOS compacting the local database is left to the background sync task.
+- A server that exports OpenTelemetry also receives how long the Flutter app takes to start (`app.first_frame`, `app.db_open`, `app.ready`): durations, app version and platform only.
+
+- Cloud Vault backup in Flutter apps leaves out old drives that have a web address. Cloud Vault refuses those, so one such drive made the app report that the backup had failed.
+- `atomic_chat`: a message can be sent while the AI is still answering. The AI gets it after the tool calls it is busy with, or after its answer.
+- `atomic_chat`: what the person points at in the app around the chat (`ChatScreen.pointer`) shows over the message field and goes with the next message. The app can open links of messages itself (`onLink`).
+- Flutter apps download the pieces of a Cloud Vault backup eight at a time, so that a drive with many small changes is read much sooner.
+- Restoring or catching up from Cloud Vault no longer sends connected devices the same document again for every piece that is read. A document that changes many times in a row is sent at the first change and after the last, and reading a piece again that brings nothing new sends nothing.
+- The assistant in the mobile app can still search the web and read web pages when the web app's tools do not load. It only opens addresses you wrote or that it found in a search or on a page it read. New Dart package `atomic_agent_tools` has these tools for other Flutter apps, and read-only access to folders you link on a computer.
+- Flutter apps on `atomic_sync_flutter` can back up their person's own drives to Cloud Vault by themselves, files included, and bring them back on a new device (`VaultBackup`). The backups are the ones the web app makes and reads, end to end encrypted. No app does this until it starts the service.
+
+- Flutter app: a link to a website in a page (and buttons such as "Read more" in the Share dialog) opens in your browser. It did nothing.
+- Flutter app: you can invite people to a drive that is on no server. The link opens in their browser, which connects to your device directly, so Atomic has to be open on it while they join. The Share dialog says so, and hides the usage limit, which only a server can enforce.
+- Flutter app: My tasks in the sidebar lists the open drive's tasks, as in the web app, and an older account's demo tasks come last. An invite link made in the app points at the server that has the drive (it pointed nowhere), and "Invite someone" opens the Share dialog.
+- New forms no longer show the identifier the app made or fields the server calculates, and a resource made from a link with `parentSubject` (a new chat room in the Flutter app) lands in that drive instead of outside it.
+- Flutter app: the home's sidebar has the same panels as the web app. Shared with me, Ontologies (off until you turn it on under Home sections) and Apps are new, and My tasks, Messages and Favorites stay visible when they are empty. My tasks has the task timer: the task you are timing is pinned on top with its running clock, every task has a play and pause button, and the clock stays in the heading when the panel is folded. The full pages of My tasks, Shared with me, Ontologies and Apps are the same as on desktop.
+- Flutter app: on a tablet, Activity shows in the sidebar when it is on under Home sections, as on a phone. It was left out there.
+- Flutter app: a new account gets the practice tasks in its Welcome drive, as in the web app. The app checks off a task when you did what it asks.
+- Flutter app: a document opened on a page that was not loaded ahead no longer shows up empty.
+
+- Sync between devices: a peer you connected to can relay changes to the drives you connected it for; for any other drive it needs write rights itself. A Property or Lens that arrives by sync must match the hash in its id, as with a commit. A server that runs as another agent no longer relays live changes to your own Agent resource.
+
+- Tables whose columns are defined on another server, such as the ones Syncables makes, show their columns again instead of none.
+- A filter on a field that is not a column of the table shows the name of that field instead of "Unavailable column".
+
+- On a server without an account portal, "I already have an account" on an invite now asks you to sign in and then accepts the invite. It used to open account settings and drop the invite. (#3163)
+- Opening an invite you already accepted, for example on another device, opens and saves the drive it belongs to, also for an invite to a folder. Before, only an invite to a drive itself was opened, and the drive was not saved to your list. (#3162)
+- Someone who can read part of a drive but not the drive itself now sees the current version of those resources after a reload. The copy stored in the browser was never refreshed, because that drive gets no live updates. (#2995)
+
 - The meeting call in Flutter apps (`atomic_embed`) is easier to use with a keyboard or screen reader: the small call window is a named button, its buttons are 48 dp to touch, and their names are translated.
 
 - Sync keeps all edits when a batch contains several updates to the same resource, including an edit that arrives before its base. Subscribing to a resource and its drive delivers each change once.
@@ -62,6 +114,9 @@ See [STATUS.md](server/STATUS.md) to learn more about which features will remain
 - Commits on redb reuse open index tables within each transaction. Single-filter queries scoped to a drive reuse the rows read for the drive check.
 
 - Flutter apps that sign in with `signInWithAccountProvider` (`atomic_sync_ui`) now also offer "Sign in with a secret key" in that dialog, so signing in works without the browser or when the account service is unreachable. An app with its own field passes `offerSecret: false`. `parsePastedSecret` checks a pasted key first.
+
+- Flutter apps built on `atomic_sync_flutter` can hold several accounts on one device. The user panel lists the other accounts, switches between them without mixing their drives, and signing out asks whether to keep the account on the device or remove its secret key. After signing out no drive is open, so nothing of the old account stays on screen; before, the app kept showing it. An app can also list its demo there (`openDemo`).
+- `AtomicSystemBars` (`atomic_sync_ui`) keeps Android's navigation bar readable in light and dark, and the user panel no longer ends behind that bar.
 
 - On the phone, open My tasks from Home to search, create, schedule and check off tasks across drives. The compact checklist remains on Home.
 

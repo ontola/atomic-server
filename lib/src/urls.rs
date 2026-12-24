@@ -200,6 +200,7 @@ pub const SEARCH_LIMIT: &str = "https://atomicdata.dev/properties/search/limit";
 pub const SEARCH_PROPERTY: &str = "https://atomicdata.dev/properties/search/property";
 pub const SETUP_RESET: &str = "https://atomicdata.dev/properties/setup/reset";
 pub const SEARCH_CHUNKS: &str = "https://atomicdata.dev/properties/search/chunks";
+pub const SEARCH_INCOMPLETE: &str = "https://atomicdata.dev/properties/search/incomplete";
 pub const URL: &str = "https://atomicdata.dev/property/url";
 pub const IMAGE_URL: &str = "https://atomicdata.dev/properties/imageUrl";
 // ... for Hierarchy / Drive

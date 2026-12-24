@@ -325,7 +325,7 @@ function SendIdentityPage() {
   };
 
   return (
-    <Shell>
+    <Shell skipStorageCheck>
       <Page>
         {phase.name === 'loading' || phase.name === 'sending' ? (
           <Subtitle>

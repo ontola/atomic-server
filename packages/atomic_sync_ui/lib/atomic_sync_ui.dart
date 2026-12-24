@@ -12,6 +12,7 @@ export 'src/account/identity_handback.dart';
 export 'src/account/link_dialog.dart';
 export 'src/account/pasted_secret.dart';
 export 'src/account/provider_sign_in.dart';
+export 'src/account/secret_sign_in.dart';
 export 'src/account/session_store.dart';
 
 export 'src/theme.dart';
@@ -30,4 +31,5 @@ export 'src/paired_device.dart';
 export 'src/remove_device_data.dart';
 export 'src/peer_details_sheet.dart';
 export 'src/sync_widgets.dart';
+export 'src/system_bars.dart';
 export 'src/this_device_card.dart';

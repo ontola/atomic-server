@@ -9,6 +9,9 @@
 //! starts the app many times a day, and the space it could reclaim only
 //! changes as fast as the store does, so the check runs at most once a week,
 //! or sooner when the file grew by a quarter since the last one.
+//!
+//! On a phone not even then while somebody waits for the app: there the open
+//! of the background sync task does it (`allow_compaction` of `open_db`).
 
 use std::path::{Path, PathBuf};
 
@@ -40,10 +43,11 @@ pub(crate) fn check_due(base_path: &Path, now_ms: i64) -> bool {
         || disk_bytes > checked_bytes.saturating_add(checked_bytes / 4)
 }
 
-/// The policy for this start: the library's default when a check is due,
-/// otherwise none (the file is opened without the page walk).
-pub(crate) fn startup_policy(base_path: &Path, now_ms: i64) -> CompactionPolicy {
-    if check_due(base_path, now_ms) {
+/// The policy for this start: the library's default when it is allowed and a
+/// check is due, otherwise none (the file is opened without the page walk). A
+/// check that was not allowed is not recorded, so it stays due.
+pub(crate) fn startup_policy(base_path: &Path, now_ms: i64, allowed: bool) -> CompactionPolicy {
+    if allowed && check_due(base_path, now_ms) {
         CompactionPolicy::default()
     } else {
         CompactionPolicy::disabled()
@@ -77,10 +81,12 @@ mod tests {
         std::fs::write(&store, vec![1u8; 400_000]).unwrap();
         let now = 1_000_000_000_000;
         assert!(check_due(&d, now), "never checked");
+        assert_eq!(startup_policy(&d, now, false), CompactionPolicy::disabled());
+        assert_eq!(startup_policy(&d, now, true), CompactionPolicy::default());
 
         record_check(&d, now);
         assert!(!check_due(&d, now + 60_000), "checked a minute ago");
-        assert_eq!(startup_policy(&d, now + 60_000), CompactionPolicy::disabled());
+        assert_eq!(startup_policy(&d, now + 60_000, true), CompactionPolicy::disabled());
         assert!(check_due(&d, now + CHECK_EVERY_MS), "a week later");
         assert!(check_due(&d, now - 1), "the clock went back");
 

@@ -49,6 +49,8 @@ class _BackgroundActivityRow extends StatelessWidget {
           key: const Key('background-activity-row'),
           label: 'Background activity',
           value: activity.summary,
+          // The reason ends with what to do: never cut off.
+          stacked: activity.problem,
           // A failure's text is copied with a tap.
           copy: activity.problem ? activity.lastError : null,
           copyLabel: 'Error',
@@ -117,6 +119,18 @@ Widget agentAvatar(shared.AtomicIdentity? agent, {double radius = 16}) =>
         imageBytes: agent?.imageBytes,
         emoji: agent?.emoji,
         radius: radius);
+
+/// The editor of the signed-in person's profile, shown through [push].
+Future<void> editOwnProfile(Future<void> Function(Widget page) push) async {
+  final backend = AppSettingsBackend();
+  final agent = await backend.getActiveAgent();
+  if (agent == null) return;
+  await push(EditProfileScreen(
+      agent: agent,
+      save: backend.saveProfile,
+      pickPicture: backend.pickProfilePicture,
+      editName: true));
+}
 
 /// Hides the portal's own top bar: the app already has its own.
 const portalChromeCss = 'nav.topbar{display:none!important}';
@@ -505,7 +519,13 @@ class _AccountSectionState extends State<_AccountSection> {
   @override
   void didUpdateWidget(_AccountSection old) {
     super.didUpdateWidget(old);
-    if (old.info.loads != widget.info.loads) _loadAccount();
+    if (old.info.activeDrive != widget.info.activeDrive) {
+      _account = null;
+      _accountError = null;
+      _loadAccount();
+    } else if (old.info.loads != widget.info.loads) {
+      _loadAccount();
+    }
   }
 
   /// Where an account can be linked: the portal a known server reports for
@@ -535,7 +555,10 @@ class _AccountSectionState extends State<_AccountSection> {
     }
   }
 
+  int _accountRequest = 0;
+
   Future<void> _loadAccount() async {
+    final request = ++_accountRequest;
     AccountSummary? account;
     String? accountError;
     String? portal;
@@ -546,7 +569,7 @@ class _AccountSectionState extends State<_AccountSection> {
       accountError = '$e';
     }
     if (account == null) portal = await _findPortal();
-    if (!mounted) return;
+    if (!mounted || request != _accountRequest) return;
     setState(() {
       _account = account;
       _accountError = accountError;
@@ -675,14 +698,20 @@ class _AccountSectionState extends State<_AccountSection> {
       shared.SyncRow(
         icon: Icons.shield_outlined,
         title: 'Cloud Vault',
-        subtitle:
-            vault == null ? 'Off for ${_driveLabel()}' : _vaultLine(vault),
+        subtitle: !account.vaultKnown
+            ? 'Status unavailable'
+            : vault == null
+                ? 'Off for ${_driveLabel()}'
+                : _vaultLine(vault),
       ),
       shared.SyncRow(
         icon: Icons.cloud_outlined,
         title: 'Cloud Server',
-        subtitle:
-            server == null ? 'Off for ${_driveLabel()}' : _serverLine(server),
+        subtitle: !account.serverKnown
+            ? 'Status unavailable'
+            : server == null
+                ? 'Off for ${_driveLabel()}'
+                : _serverLine(server),
       ),
       _aiSettingsRow,
       // The portal's dashboard sells credits and servers.
@@ -710,11 +739,17 @@ class _AccountSectionState extends State<_AccountSection> {
     ]);
   }
 
+  String _enrollmentStatus(Map<String, dynamic> row) => switch (row['status']) {
+        'Active' || null => 'On',
+        String status => status,
+        _ => 'Status unavailable',
+      };
+
   String _vaultLine(Map<String, dynamic> vault) {
     final last = vault['last_backup_at'];
     final used = vault['used_bytes'];
     return [
-      'On',
+      _enrollmentStatus(vault),
       if (last is num && last > 0)
         'last backup ${timeAgo(last.toInt() > 100000000000 ? last.toInt() : last.toInt() * 1000)}',
       if (used is num) shared.formatBytes(used.toInt()),
@@ -727,7 +762,7 @@ class _AccountSectionState extends State<_AccountSection> {
     final bytes = ((server['blob_bytes'] as num?) ?? 0) +
         ((server['loro_bytes'] as num?) ?? 0);
     return [
-      'On',
+      _enrollmentStatus(server),
       if (origin is String && origin.isNotEmpty) Uri.parse(origin).host,
       if (count is num) '${count.toInt()} resources',
       if (bytes > 0) shared.formatBytes(bytes.toInt()),

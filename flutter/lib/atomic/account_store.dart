@@ -20,17 +20,55 @@ class AccountSummary {
     required this.portal,
     this.vault,
     this.server,
+    this.vaultKnown = true,
+    this.serverKnown = true,
   });
 
   final String address;
   final Uri portal;
 
-  /// The drive's Cloud Vault enrollment as the control plane reports it, or
-  /// null when it is off (or could not be read).
+  /// A successful lookup with no matching enrollment means off. A failed
+  /// lookup says nothing about that service or the other service.
   final Map<String, dynamic>? vault;
-
-  /// The drive's Cloud Server enrollment, null when off.
   final Map<String, dynamic>? server;
+  final bool vaultKnown;
+  final bool serverKnown;
+
+  static Future<AccountSummary> forDrive({
+    required String address,
+    required Uri portal,
+    required String? drive,
+    required Future<List<Map<String, dynamic>>> vaults,
+    required Future<List<Map<String, dynamic>>> servers,
+  }) async {
+    Future<({bool known, Map<String, dynamic>? row})> lookup(
+        Future<List<Map<String, dynamic>>> list) async {
+      try {
+        final rows = await list;
+        if (drive == null || drive.isEmpty) return (known: false, row: null);
+        final key = AtomicClient.driveKey(drive);
+        final row = rows.where((e) {
+          final id = e['drive_subject'];
+          return id is String &&
+              AtomicClient.driveKey(id) == key &&
+              e['status'] != 'Disabled';
+        }).firstOrNull;
+        return (known: true, row: row);
+      } catch (_) {
+        return (known: false, row: null);
+      }
+    }
+
+    final (vault, server) = await (lookup(vaults), lookup(servers)).wait;
+    return AccountSummary(
+      address: address,
+      portal: portal,
+      vault: vault.row,
+      server: server.row,
+      vaultKnown: vault.known,
+      serverKnown: server.known,
+    );
+  }
 }
 
 /// The linked account's session, kept by the shared secure store
@@ -385,26 +423,14 @@ class AccountStore {
       } on StateError catch (e) {
         if (renewed || e.message != expiredMessage) rethrow;
         await renewExpired();
-        return summary(drive, renewed: true);
+        return await summary(drive, renewed: true);
       }
-      Future<Map<String, dynamic>?> forDrive(
-          Future<List<Map<String, dynamic>>> list) async {
-        try {
-          final all = await list;
-          return all
-              .where((e) => e['drive_subject'] == drive)
-              .where((e) => e['status'] != 'Disabled')
-              .firstOrNull;
-        } catch (_) {
-          return null;
-        }
-      }
-
-      return AccountSummary(
+      return await AccountSummary.forDrive(
         address: (me['address'] ?? me['email']) as String,
         portal: origin,
-        vault: await forDrive(client.vaultDrives()),
-        server: await forDrive(client.enrollments()),
+        drive: drive,
+        vaults: client.vaultDrives(),
+        servers: client.enrollments(),
       );
     } finally {
       client.close();

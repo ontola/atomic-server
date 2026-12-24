@@ -202,3 +202,11 @@ impl Device {
         subject.to_string()
     }
 }
+
+/// A clock in UTC.
+pub fn at(now: i64) -> super::tasks::Clock {
+    super::tasks::Clock {
+        now,
+        local_day: |ms| ms.div_euclid(86_400_000),
+    }
+}

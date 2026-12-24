@@ -116,7 +116,7 @@ class DeviceData {
     await view.clearCache();
   }
 
-  static Future<void> _watch() async => WatchTasks().disconnect();
+  static Future<void> _watch() => WatchTasks().signOut();
 
   /// Where a desktop install kept its store before it moved, else null.
   static Future<String?> _legacyDirectory() async => storeInSupportDirectory

@@ -21,6 +21,7 @@ import type {
   ClientDbQueryResult,
 } from './client-db.js';
 import { asError } from './error.js';
+import { readLocalSearchAnswer, type LocalSearchAnswer } from './search.js';
 import { shellSigner, type ClientDbShellRun } from './shell-signer.js';
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -272,16 +273,22 @@ export class NodeClientDb {
       limit?: number;
       parents?: string | string[];
       filters?: Record<string, string | number | string[]>;
+      onIncomplete?: () => void;
     } = {},
   ): Promise<string[]> {
-    const r = this.requireDb().search(
+    const answer = await this.requireDb().search(
       query,
       opts.limit ?? null,
       opts.parents ?? null,
       opts.filters ?? null,
+      null,
+      true,
     );
 
-    return ((await r) as string[]) ?? [];
+    return readLocalSearchAnswer(
+      answer as LocalSearchAnswer,
+      opts.onIncomplete,
+    );
   }
 
   async allSubjects(): Promise<string[]> {

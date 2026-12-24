@@ -61,6 +61,7 @@ export function Search(): JSX.Element {
     results: driveResults,
     loading,
     error,
+    incomplete,
   } = useServerSearch(query, {
     debounce: 0,
     parents: scope || drive,
@@ -155,6 +156,12 @@ export function Search(): JSX.Element {
                 </span>
               </Heading>
               {error && <ErrorLook>{error.message}</ErrorLook>}
+              {incomplete && (
+                <MutedText>
+                  Some matches may be missing, because many items contain these
+                  words. Add a word to narrow it down.
+                </MutedText>
+              )}
               {tags.length > 0 && (
                 <Row center gap='1ch'>
                   <TagHeading>With Tags:</TagHeading>
@@ -251,6 +258,11 @@ const QueryText = styled.span`
 const TagHeading = styled.span`
   color: ${p => p.theme.colors.textLight};
   font-weight: bold;
+`;
+
+const MutedText = styled.p`
+  color: ${p => p.theme.colors.textLight};
+  margin: 0;
 `;
 
 const HelperMessage = styled.p`

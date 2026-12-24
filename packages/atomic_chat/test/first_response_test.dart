@@ -136,7 +136,7 @@ void main() {
     expect(requests, hasLength(1));
     expect(find.textContaining('First words'), findsWidgets);
     // The chat says the web tools are missing from this answer.
-    expect(find.textContaining('Web tools and search are unavailable'),
+    expect(find.textContaining('Some tools are unavailable'),
         findsWidgets);
     expect(api.saved, isEmpty);
     // Sent with the short prompt: the page is not up.

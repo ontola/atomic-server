@@ -2,7 +2,7 @@
 // @wc-ignore-file
 import React from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { cleanup, render, screen } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { ThemeProvider } from 'styled-components';
 import { buildTheme } from '../../styling';
 
@@ -26,20 +26,24 @@ function renderCard({
   managed,
   refused,
   cloudEnrolled,
+  driveServer = SERVER,
 }: {
   managed: boolean;
   refused: boolean;
   cloudEnrolled: boolean | null;
+  driveServer?: string;
 }) {
+  const onSwitch = vi.fn();
   store = {
     isUnhostedDrive: () => false,
-    isLiveSyncedDrive: () => true,
+    isLiveSyncedDrive: () => driveServer === SERVER,
+    routeOf: () => ({ at: 'server', url: driveServer }),
     isDriveRefusedByServer: () => refused,
     disconnect: vi.fn(),
     reconnect: vi.fn(),
   };
 
-  return render(
+  render(
     <ThemeProvider theme={buildTheme(false, '#1b50d8')}>
       <ServerCard
         server={SERVER}
@@ -58,11 +62,13 @@ function renderCard({
         nodeUsage={null}
         quotaBytes={null}
         serverNodeId={null}
-        onSwitch={() => undefined}
+        onSwitch={onSwitch}
         onRemove={() => undefined}
       />
     </ThemeProvider>,
   );
+
+  return onSwitch;
 }
 
 const checkbox = () =>
@@ -74,20 +80,24 @@ describe('the server card for a drive the managed node does not host', () => {
   it.each([
     ['refused by the node', true, null],
     ['not enrolled by the account', false, false],
-  ])('says it lives on the devices when %s', (_, refused, cloudEnrolled) => {
+  ])('does not claim active hosting when %s', (_, refused, cloudEnrolled) => {
     renderCard({ managed: true, refused, cloudEnrolled });
 
     expect(checkbox()).toBeNull();
     expect(screen.queryByText('Not hosted here')).toBeNull();
     expect(screen.queryByText(/refuses its changes/)).toBeNull();
-    expect(screen.getByText(/not stored on this server/)).toBeTruthy();
+    expect(
+      screen.getByText(/does not report active hosting for this drive/),
+    ).toBeTruthy();
     expect(screen.getByTestId('hosting-hint')).toBeTruthy();
   });
 
   it('shows nothing about hosting while the enrollment is unknown', () => {
     renderCard({ managed: true, refused: false, cloudEnrolled: null });
 
-    expect(screen.queryByText(/not stored on this server/)).toBeNull();
+    expect(
+      screen.queryByText(/does not report active hosting for this drive/),
+    ).toBeNull();
     expect(screen.queryByTestId('hosting-hint')).toBeNull();
   });
 
@@ -97,6 +107,22 @@ describe('the server card for a drive the managed node does not host', () => {
     expect(checkbox()).toBeTruthy();
     expect(screen.getByText(/refuses its changes/)).toBeTruthy();
     expect(screen.getByText('Not hosted here')).toBeTruthy();
-    expect(screen.queryByText(/not stored on this server/)).toBeNull();
+    expect(
+      screen.queryByText(/does not report active hosting for this drive/),
+    ).toBeNull();
   });
+});
+
+it('can take over a drive that waits for another server', () => {
+  const props = { managed: false, refused: false, cloudEnrolled: null };
+  renderCard(props);
+  expect(screen.queryByRole('button', { name: 'Switch' })).toBeNull();
+  cleanup();
+
+  const onSwitch = renderCard({
+    ...props,
+    driveServer: 'https://dead.example',
+  });
+  fireEvent.click(screen.getByRole('button', { name: 'Switch' }));
+  expect(onSwitch).toHaveBeenCalledWith(SERVER);
 });
