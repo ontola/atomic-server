@@ -41,6 +41,14 @@ logical pixels):
   text). The home publishes the feed it read and its own rows to
   `ShellController.activity`; the Activity section leaves the sidebar in
   `split` (the phone keeps it).
+- **Panels as in the web sidebar** (2026-12-22): Notifications, My tasks,
+  Messages, Favorites, Shared with me, AI chats, Ontologies (off by default)
+  and Apps, in that order, also when they are empty (Drives and Activity are
+  the app's own and start off). A saved layout gets a new panel at its place,
+  with its default. Ontologies and Apps follow the current drive. The full
+  pages of My tasks, Shared with me, Ontologies and Apps are the web app's,
+  opened by path (`panelPagePath`). When the headings leave the drive tree
+  less than two rows, the panels take half the column and scroll as one list.
 - **Search on a tablet is a card over the window** (Joep: like ⌘K):
   `showSearchPalette` on the root navigator, a dimmed backdrop, a card of
   at most 640 dp in the upper part (as high as fits above the keyboard, up

@@ -2551,10 +2551,6 @@ msgid "Will be uploaded when resource is saved"
 msgstr "Wird beim Speichern der Ressource hochgeladen"
 
 #: src/components/forms/NewForm/SubjectField.tsx
-msgid "The identifier of the resource. DID subjects are determined by the genesis commit signature."
-msgstr "Die Kennung der Ressource. DID-Subjekte werden durch die Signatur des Genesis-Commits bestimmt."
-
-#: src/components/forms/NewForm/SubjectField.tsx
 msgid "URL of the new resource..."
 msgstr "URL der neuen Ressource …"
 
@@ -6105,10 +6101,6 @@ msgid "Join drive"
 msgstr "Laufwerk beitreten"
 
 #: ../data-browser/src/views/PeerInvitePage.tsx
-msgid "Looking for the inviter’s browser…"
-msgstr "Browser der einladenden Person wird gesucht …"
-
-#: ../data-browser/src/views/PeerInvitePage.tsx
 msgid "Sign in to join"
 msgstr "Anmelden, um beizutreten"
 
@@ -6119,10 +6111,6 @@ msgstr "Laufwerk öffnen"
 #: ../data-browser/src/views/PeerInvitePage.tsx
 msgid "This invitation is invalid or has expired. Ask for a new invitation."
 msgstr "Diese Einladung ist ungültig oder abgelaufen. Bitte um eine neue Einladung."
-
-#: ../data-browser/src/views/PeerInvitePage.tsx
-msgid "This drive syncs between browsers. The person who invited you needs to keep their browser open while you join."
-msgstr "Dieses Laufwerk wird zwischen Browsern synchronisiert. Die Person, die dich eingeladen hat, muss ihren Browser während deines Beitritts geöffnet lassen."
 
 #. 0: status
 #: ../data-browser/src/components/BrowserPeerPanel.tsx
@@ -6310,8 +6298,7 @@ msgstr "{0} widerrufen"
 msgid "Store"
 msgstr "Speichern"
 
-#: ../data-browser/src/chunks/PluginRuns/PluginSchedule.tsx
-#: ../data-browser/src/chunks/PluginRuns/PluginSecrets.tsx
+#: ../data-browser/src/chunks/PluginRuns/pluginRequest.ts
 #: ../data-browser/src/components/Cloud/SyncProviderAccount.tsx
 msgid "Not signed in"
 msgstr "Nicht angemeldet"
@@ -7629,10 +7616,6 @@ msgstr "Nein"
 #: ../table-page/src/TablePage/Dashboard/DashboardView.tsx
 msgid "This view has no dashboard yet."
 msgstr "Diese Ansicht hat noch kein Dashboard."
-
-#: ../data-browser/src/views/PeerInvitePage.tsx
-msgid "This is taking longer than it should. The person who invited you needs to have this drive open in their browser. Try again, or ask them for a new invitation."
-msgstr "Das dauert länger als erwartet. Die Person, die dich eingeladen hat, muss dieses Laufwerk in ihrem Browser geöffnet haben. Versuche es erneut oder bitte um eine neue Einladung."
 
 #: ../data-browser/src/chunks/AI/AISidebar.tsx
 #: ../data-browser/src/components/LauncherResourcePreview.tsx
@@ -12129,14 +12112,6 @@ msgstr "Diese synchronisieren deine anderen Laufwerke – nicht dieses."
 msgid "Local storage did not open. Reload the page to try again."
 msgstr "Lokaler Speicher konnte nicht geöffnet werden. Lade die Seite neu, um es erneut zu versuchen."
 
-#: ../data-browser/src/components/Share/ShareDialog.tsx
-msgid "This drive is not on a server. People you invite can open it only while one of your devices has it open in a browser."
-msgstr "Dieses Laufwerk liegt auf keinem Server. Eingeladene Personen können es nur öffnen, während eines deiner Geräte es in einem Browser geöffnet hat."
-
-#: ../data-browser/src/components/Share/ShareDialog.tsx
-msgid "A Cloud Server keeps this drive online for everyone, so nobody has to keep a browser open."
-msgstr "Ein Cloud Server hält dieses Laufwerk für alle online, sodass niemand einen Browser geöffnet lassen muss."
-
 #: ../data-browser/src/components/PanelPage/PanelPage.tsx
 msgid "Search messages"
 msgstr "Nachrichten suchen"
@@ -12711,6 +12686,7 @@ msgid "Register with email"
 msgstr "Mit E-Mail registrieren"
 
 #: ../data-browser/src/components/Share/PeopleWithAccess.tsx
+#: ../data-browser/src/components/Share/ShareDialog.tsx
 msgid "Invite link"
 msgstr "Einladungslink"
 
@@ -15932,6 +15908,26 @@ msgstr "Feedback konnte von hier aus nicht gesendet werden (ein Werbeblocker kan
 msgid "{0} is paused in this drive. Resume it, then connect again."
 msgstr "{0} ist in diesem Drive pausiert. Setze es fort und verbinde dann erneut."
 
+#: ../data-browser/src/views/PeerInvitePage.tsx
+msgid "This is taking longer than it should. The person who invited you needs to have Atomic open. Try again, or ask them for a new invitation."
+msgstr "Das dauert länger als erwartet. Die Person, die dich eingeladen hat, muss Atomic geöffnet haben. Versuche es erneut oder bitte um eine neue Einladung."
+
+#: ../data-browser/src/views/PeerInvitePage.tsx
+msgid "Looking for the inviter’s device…"
+msgstr "Gerät der einladenden Person wird gesucht …"
+
+#: ../data-browser/src/views/PeerInvitePage.tsx
+msgid "This drive lives on the devices of its members. The person who invited you needs to keep Atomic open while you join."
+msgstr "Dieses Laufwerk liegt auf den Geräten seiner Mitglieder. Die Person, die dich eingeladen hat, muss Atomic während deines Beitritts geöffnet lassen."
+
+#: ../data-browser/src/components/Share/ShareDialog.tsx
+msgid "This drive is not on a server. People you invite can open it only while one of your devices has Atomic open."
+msgstr "Dieses Laufwerk liegt auf keinem Server. Eingeladene Personen können es nur öffnen, während Atomic auf einem deiner Geräte geöffnet ist."
+
+#: ../data-browser/src/components/Share/ShareDialog.tsx
+msgid "A Cloud Server keeps this drive online for everyone, so nobody has to keep a device on."
+msgstr "Ein Cloud Server hält dieses Laufwerk für alle online, sodass niemand ein Gerät eingeschaltet lassen muss."
+
 #: ../data-browser/src/chunks/Conference/ConferenceRoom.tsx
 msgid "Via the LiveKit server"
 msgstr "Über den LiveKit-Server"
@@ -17626,6 +17622,10 @@ msgstr "{0} arbeitet weiter an {1}, wenn du nicht da bist. <0/> <1/>"
 #: ../data-browser/src/chunks/AppPage/BackgroundDialog.tsx
 msgid "After a pause, for a new version for instance, it stays off until you turn it on again."
 msgstr "Nach einer Pause, etwa wegen einer neuen Version, bleibt es aus, bis du es wieder einschaltest."
+
+#: ../data-browser/src/components/Share/ShareDialog.tsx
+msgid "Anyone with this link can join. It expires after 30 days."
+msgstr "Jeder mit diesem Link kann beitreten. Er läuft nach 30 Tagen ab."
 
 #. 0: ' '
 #: ../data-browser/src/components/PasskeyWaiting.tsx

@@ -315,6 +315,16 @@ pub struct ResolvedUpdate {
     pending: Option<(String, Vec<u8>)>,
 }
 
+impl ResolvedUpdate {
+    /// [`super::engine::check_pushed_identity`] for an update of `subject`.
+    #[cfg(feature = "iroh")]
+    pub(crate) async fn check_identity(&self, store: &Db, subject: &str) -> AtomicResult<()> {
+        let subject = crate::Subject::from_raw(subject, store.get_base_domain().as_deref());
+        let existing = store.get_resource(&subject).await.ok();
+        super::engine::check_pushed_identity(&subject.pure_id(), &self.resource, existing.as_ref())
+    }
+}
+
 enum Resolution {
     Update(Box<ResolvedUpdate>),
     /// Every op of the delta waits for a missing base; nothing to apply yet.
