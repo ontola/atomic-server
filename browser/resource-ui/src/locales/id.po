@@ -18558,3 +18558,8 @@ msgstr "Aplikasi ini telah diperbarui. Muat ulang untuk memakai versi baru."
 #: ../data-browser/src/chunks/AppPage/AppFrame.tsx
 msgid "Refresh"
 msgstr "Muat ulang"
+
+#. 0: (error as Error).message
+#: ../data-browser/src/chunks/AppPage/appAgent.ts
+msgid "The server refused the new app, so it is only on this device: {0}"
+msgstr "Server menolak aplikasi baru ini, jadi aplikasi hanya ada di perangkat ini: {0}"

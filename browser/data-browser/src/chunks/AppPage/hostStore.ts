@@ -10,7 +10,7 @@ import {
 import { parseViewQuery, runViewQuery } from '@helpers/extensions/viewQuery';
 import { noServerHost } from './noServer';
 import { appAgentOf, refuseInactive } from './appAgent';
-import { giveMissingAppKey } from './missingAppKey';
+import { appDelivered, giveMissingAppKey } from './missingAppKey';
 import { appUploadFile, readViewFile } from './viewFiles';
 import { ViewChanges } from '@helpers/extensions/viewApply';
 import { parseViewSearch, runViewSearch } from '@helpers/extensions/viewSearch';
@@ -294,6 +294,7 @@ export async function handleRequest(
     case 'uploadFile': {
       const file = appUploadFile(request.file);
       if (!store.getAgent()) throw new Error('Sign in before uploading a file');
+      await appDelivered(store, { drive, app });
       const [subject] = await store.uploadFiles([file], app);
       if (!subject) throw new Error('The upload did not create a file');
 
@@ -664,15 +665,17 @@ const NO_KEY = 'This app has no key of its own';
  *
  * An app made before a server hosted this drive has no key there. The node
  * refuses before it writes anything, so once the app has a key the same write
- * can go again, still as this person.
+ * can go again, still as this person. A new app opens before the node has it;
+ * its writes wait until it does.
  */
 async function sendAppWrite(
   store: Store,
   drive: string,
   app: string,
-  request: object,
+  request: { parent?: string; subject?: string },
 ): Promise<{ subject: string }> {
   const agent = store.getAgent();
+  await appDelivered(store, { drive, app }, [request.parent, request.subject]);
   const send = () =>
     postSigned<{ subject: string }>(store, '/app-write', {
       drive,

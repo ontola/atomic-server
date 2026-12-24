@@ -18573,3 +18573,8 @@ msgstr "Deze app is bijgewerkt. Vernieuw om de nieuwe versie te gebruiken."
 #: ../data-browser/src/chunks/AppPage/AppFrame.tsx
 msgid "Refresh"
 msgstr "Vernieuwen"
+
+#. 0: (error as Error).message
+#: ../data-browser/src/chunks/AppPage/appAgent.ts
+msgid "The server refused the new app, so it is only on this device: {0}"
+msgstr "De server heeft de nieuwe app geweigerd, dus hij staat alleen op dit apparaat: {0}"

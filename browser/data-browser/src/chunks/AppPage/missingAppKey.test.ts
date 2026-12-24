@@ -1,11 +1,14 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
+  AtomicError,
   core,
   reissueAppKey,
   revokeAccessAgent,
   server,
+  type LocalFirstApp,
   type Store,
 } from '@tomic/react';
+import { finishNewApp } from './appAgent';
 import { handOverAppKey } from './appKeyHandover';
 import { handleRequest } from './hostStore';
 
@@ -29,18 +32,28 @@ type State = { state: 'missing' | 'active' | 'revoked'; agent?: string };
 /** What the server holds for the app. */
 let held: State;
 let writes: number;
+/** What this device made and the server has not seen, and until when. */
+let unsent: Set<string>;
+let delivery: Promise<void>;
+let log: string[];
 
 beforeEach(() => {
   vi.useFakeTimers({ shouldAdvanceTime: true, advanceTimeDelta: 500 });
   held = { state: 'missing' };
   writes = 0;
+  unsent = new Set();
+  delivery = Promise.resolve();
+  log = [];
   vi.mocked(reissueAppKey).mockResolvedValue({
     agent: 'new',
     secret: 'secret',
     previous: ['old'],
   });
   vi.mocked(handOverAppKey).mockImplementation(async () => {
+    log.push('key');
     held = { state: 'active', agent: 'new' };
+
+    return true;
   });
   vi.stubGlobal(
     'fetch',
@@ -48,6 +61,7 @@ beforeEach(() => {
       if (url.includes('/app-agent'))
         return Response.json({ handover: 'initialize-only-v1', ...held });
       writes++;
+      log.push('write');
 
       return held.state === 'active'
         ? Response.json({ subject: 'did:ad:row' })
@@ -70,6 +84,11 @@ function fakeStore({ mayWrite = true, isA = 'did:ad:app-class' } = {}) {
     getServerUrl: () => 'https://node.test',
     isUnhostedDrive: () => false,
     isUnhostedSubject: () => false,
+    outbox: {
+      whenHydrated: async () => undefined,
+      getEntry: (subject: string) =>
+        unsent.has(subject) ? { signedGenesis: {} } : undefined,
+    },
     getResource: async (subject: string) => ({
       subject,
       get: (property: string) =>
@@ -79,6 +98,11 @@ function fakeStore({ mayWrite = true, isA = 'did:ad:app-class' } = {}) {
       getPropVals: () => ({}),
       hasClasses: (...classes: string[]) => classes.includes(isA),
       canWrite: async () => [mayWrite, undefined],
+      save: async () => {
+        await delivery;
+        log.push(`deliver ${subject}`);
+        unsent.delete(subject);
+      },
     }),
   } as unknown as Store;
 }
@@ -101,8 +125,6 @@ describe('an app the server holds no key for', () => {
       app: APP,
       drive: DRIVE,
       secret: 'secret',
-      // Or the open app would reload in the middle of its write.
-      quiet: true,
     });
     // The identity whose key is gone loses its rights, and only that one.
     expect(vi.mocked(revokeAccessAgent).mock.calls).toEqual([
@@ -137,6 +159,8 @@ describe('an app the server holds no key for', () => {
   it('keeps the key of the device that was first', async () => {
     vi.mocked(handOverAppKey).mockImplementation(async () => {
       held = { state: 'active', agent: 'other-device' };
+
+      return false;
     });
     const store = fakeStore();
     await save(store);
@@ -187,5 +211,90 @@ describe('an app the server holds no key for', () => {
     );
     await expect(save(fakeStore())).rejects.toThrow('Not allowed');
     expect(fetch).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('an app that is opened before the server has it', () => {
+  const ROW = 'did:ad:row';
+
+  /** What `createLocalFirstApp` returns; `deliver` ends with `release`. */
+  function made() {
+    let release!: () => void;
+    let refuse!: (error: Error) => void;
+    delivery = new Promise((resolve, reject) => {
+      release = resolve;
+      refuse = reject;
+    });
+    const deliver = vi.fn(async () => {
+      await delivery;
+      log.push('app');
+
+      return { agent: 'new', secret: 'secret' };
+    });
+
+    return {
+      release,
+      refuse,
+      deliver,
+      app: { app: APP, deliver } as unknown as LocalFirstApp,
+    };
+  }
+
+  const told = (store: Store) => {
+    const notifyError = vi.fn();
+    Object.assign(store, { notifyError });
+
+    return notifyError;
+  };
+
+  it('holds its writes until the one key it gets is there', async () => {
+    const store = fakeStore();
+    const { app, deliver, release } = made();
+    // Resolves with the server still silent.
+    await finishNewApp(store, DRIVE, app);
+    const saves = [save(store), save(store)];
+    await new Promise(resolve => setTimeout(resolve, 20));
+    expect(log).toEqual([]);
+    release();
+    await expect(Promise.all(saves)).resolves.toHaveLength(2);
+    expect(log).toEqual(['app', 'key', 'write', 'write']);
+    expect(deliver).toHaveBeenCalledTimes(1);
+    expect(reissueAppKey).not.toHaveBeenCalled();
+    expect(revokeAccessAgent).not.toHaveBeenCalled();
+  });
+
+  it('delivers itself first when a reload cut that off, then gets a key', async () => {
+    unsent = new Set([APP, ROW]);
+    await expect(save(fakeStore())).resolves.toEqual({ subject: ROW });
+    // The first write is what tells that the key is gone.
+    expect(log).toEqual([
+      `deliver ${APP}`,
+      `deliver ${ROW}`,
+      'write',
+      'key',
+      'write',
+    ]);
+    expect(reissueAppKey).toHaveBeenCalledTimes(1);
+  });
+
+  it('tells the person when the server refuses it, and its writes why', async () => {
+    const store = fakeStore();
+    const notifyError = told(store);
+    const { app, refuse } = made();
+    await finishNewApp(store, DRIVE, app);
+    const saving = save(store);
+    refuse(Object.assign(new AtomicError('Over quota'), { refusal: true }));
+    await expect(saving).rejects.toThrow('Over quota');
+    expect(writes).toBe(0);
+    await vi.waitFor(() => expect(notifyError).toHaveBeenCalledOnce());
+    expect(notifyError.mock.calls[0][0].message).toContain('Over quota');
+  });
+
+  it('is waited for when the person may not write the drive', async () => {
+    const store = fakeStore({ mayWrite: false });
+    const { app, refuse } = made();
+    const finishing = finishNewApp(store, DRIVE, app);
+    refuse(new Error('Not allowed'));
+    await expect(finishing).rejects.toThrow('Not allowed');
   });
 });

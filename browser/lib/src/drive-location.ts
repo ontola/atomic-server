@@ -1,6 +1,6 @@
 import { isNotFound } from './error.js';
 import { core } from './ontologies/core.js';
-import type { Resource } from './resource.js';
+import type { Resource, SaveOptions } from './resource.js';
 import type { Store } from './store.js';
 
 /**
@@ -20,6 +20,8 @@ export function getOrCreateDriveLocation(
   driveSubject: string,
   pointerProperty: string,
   create: { isA: string; name: string },
+  /** How a location made here is saved. */
+  save?: SaveOptions,
 ): Promise<string> {
   // Single-flight per (drive, pointer): callers in one tab (a menu, a panel and
   // a drop handler at once) would otherwise each find no pointer, each create
@@ -36,7 +38,13 @@ export function getOrCreateDriveLocation(
 
   if (pending) return pending;
 
-  const request = findOrCreate(store, driveSubject, pointerProperty, create);
+  const request = findOrCreate(
+    store,
+    driveSubject,
+    pointerProperty,
+    create,
+    save,
+  );
   requests.set(key, request);
   // Settled either way: a later call re-reads the (now set) pointer, or retries.
   const forget = () => requests.delete(key);
@@ -52,6 +60,7 @@ async function findOrCreate(
   driveSubject: string,
   pointerProperty: string,
   create: { isA: string; name: string },
+  save?: SaveOptions,
 ): Promise<string> {
   // An unhosted drive has no server to ask: only this device's copy answers
   // (filled by a Cloud Vault restore or a paired device, when there is one).
@@ -94,11 +103,11 @@ async function findOrCreate(
     isA: create.isA,
     propVals: { [core.properties.name]: create.name },
   });
-  await resource.save();
+  await resource.save(save);
   store.notifyResourceManuallyCreated(resource);
 
   await drive.set(pointerProperty, resource.subject);
-  await drive.save();
+  await drive.save(save);
 
   return resource.subject;
 }

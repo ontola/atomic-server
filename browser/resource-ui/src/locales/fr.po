@@ -18567,3 +18567,8 @@ msgstr "Cette application a été mise à jour. Actualisez pour utiliser la nouv
 #: ../data-browser/src/chunks/AppPage/AppFrame.tsx
 msgid "Refresh"
 msgstr "Actualiser"
+
+#. 0: (error as Error).message
+#: ../data-browser/src/chunks/AppPage/appAgent.ts
+msgid "The server refused the new app, so it is only on this device: {0}"
+msgstr "Le serveur a refusé la nouvelle application, elle n’est donc que sur cet appareil : {0}"

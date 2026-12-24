@@ -64,6 +64,7 @@ function fakeStore(parents: Record<string, string | undefined> = {}) {
     getServerUrl: () => 'https://node.test',
     isUnhostedDrive: () => false,
     isUnhostedSubject: () => false,
+    outbox: { whenHydrated: async () => undefined, getEntry: () => undefined },
     getResource: async (subject: string) => ({
       subject,
       error: undefined,

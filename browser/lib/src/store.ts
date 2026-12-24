@@ -2861,7 +2861,8 @@ export class Store {
 
   /**
    * Outbox sort order: agents → current drive → everything else,
-   * with shallow-parent before deep within the last tier. Agents
+   * with shallow-parent before deep (and a class before what is made of it)
+   * within the last tier. Agents
    * must exist on the server before their commits validate (except an
    * agent whose parent is queued too: see `hasQueuedParent`); the
    * drive must exist before its children's `parent` references
@@ -2876,12 +2877,15 @@ export class Store {
       this.canCommitSubject(entry.subject),
     );
 
-    return eligible.sort((a, b) => {
-      const [pa, da] = this.outboxTier(a.subject);
-      const [pb, db] = this.outboxTier(b.subject);
-      if (pa !== pb) return pa - pb;
+    const tiers = new Map(
+      eligible.map(entry => [entry, this.outboxTier(entry.subject)]),
+    );
 
-      return da - db;
+    return eligible.sort((a, b) => {
+      const [pa, da] = tiers.get(a)!;
+      const [pb, db] = tiers.get(b)!;
+
+      return pa - pb || da - db;
     });
   };
 
@@ -2897,19 +2901,40 @@ export class Store {
     if (isAgentSubject(subject) && !this.hasQueuedParent(subject)) priority = 0;
     else if (subject === this.drive) priority = 1;
 
-    let depth = 0;
-    let current = subject;
+    return [priority, this.outboxDepth(subject)];
+  }
 
-    while (depth < 20) {
-      const r = this.resources.get(current);
-      if (!r) break;
-      const parent = r.get(core.properties.parent) as string | undefined;
-      if (!parent || parent === current) break;
-      depth++;
-      current = parent;
-    }
+  /**
+   * How many levels `subject` is below its drive. A class that is queued too
+   * counts like a parent: the server refuses an instance ("Failed getting
+   * class") until it has the class, which often is deeper in the tree, such as
+   * the drive's app class for an app.
+   */
+  private outboxDepth(subject: string, above: string[] = []): number {
+    const resource = this.resources.get(subject);
+    const parent = resource?.get(core.properties.parent);
 
-    return [priority, depth];
+    if (
+      typeof parent !== 'string' ||
+      !parent ||
+      parent === subject ||
+      above.includes(subject) ||
+      above.length >= 20
+    )
+      return 0;
+
+    const isA = resource?.get(core.properties.isA);
+    const queuedClasses = (Array.isArray(isA) ? isA : []).filter(
+      c => typeof c === 'string' && c !== parent && this.outbox.hasPending(c),
+    ) as string[];
+    const path = [...above, subject];
+
+    return (
+      1 +
+      Math.max(
+        ...[parent, ...queuedClasses].map(s => this.outboxDepth(s, path)),
+      )
+    );
   }
 
   /**
@@ -5456,6 +5481,20 @@ export class Store {
     }
 
     return local.subjects;
+  }
+
+  /** See `SchemaStore.savedChildren` in `plugin-schema.ts`. */
+  public async savedChildren(
+    drive: string,
+    parent: string,
+    onDevice = false,
+  ): Promise<string[]> {
+    if (onDevice)
+      return this.localDriveSubjects(drive, core.properties.parent, parent);
+
+    const { readConnectionSubjects } = await import('./plugin-connection.js');
+
+    return readConnectionSubjects(this, drive, core.properties.parent, parent);
   }
 
   /** Authoritative import/setup identity lookup; never infer absence from an incomplete cache. */
