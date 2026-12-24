@@ -1,4 +1,6 @@
-import 'package:atomic_chat/atomic_chat.dart' show WelcomeDrive;
+import 'package:atomic_chat/atomic_chat.dart' show PracticeTasks, WelcomeDrive;
+import 'package:atomic_sync_flutter/bridge/api/simple/drive.dart'
+    show privateDriveSubject;
 import 'package:flutter/foundation.dart';
 
 import 'atomic_client.dart';
@@ -49,6 +51,7 @@ Future<NewIdentity> startNewIdentity({
   Future<bool> Function(
           {required String serverUrl, required String secret, String? drive})
       saveSession = _saveSession,
+  Future<void> Function() askPracticeTasks = _askPracticeTasks,
   Future<void> Function(String drive) activate = _activate,
 }) async {
   // The Rust node wants a name for the agent and the drive it makes; the
@@ -67,6 +70,13 @@ Future<NewIdentity> startNewIdentity({
     secret: made.agentSecret,
     drive: personal,
   );
+  // Only here is an account new. The home adds the tasks, so starting does
+  // not wait for them.
+  try {
+    await askPracticeTasks();
+  } catch (e) {
+    debugPrint('Practice tasks not asked for: $e');
+  }
 
   WelcomeDrive? welcome;
   try {
@@ -99,6 +109,9 @@ Future<void> _renameDrive(String drive, String name) =>
 Future<bool> _saveSession(
         {required String serverUrl, required String secret, String? drive}) =>
     AtomicSession.save(serverUrl: serverUrl, secret: secret, drive: drive);
+
+Future<void> _askPracticeTasks() async =>
+    PracticeTasks.markPending(await privateDriveSubject());
 
 Future<void> _activate(String drive) async {
   await AtomicClient.setActiveDrive(drive);

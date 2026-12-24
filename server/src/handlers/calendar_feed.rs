@@ -65,7 +65,10 @@ pub async fn handle_calendar_feed(
 mod tests {
     use super::*;
     use actix_web::{http::StatusCode, test, App};
-    use atomic_lib::{calendar_feed::*, urls, Resource, Storelike, Value};
+    use atomic_lib::{
+        agents::Agent, calendar_feed::*, commit::CommitBuilder, commit::CommitOpts, urls, Commit,
+        Storelike, Value,
+    };
 
     /// A calendar app has only the link: no agent, no cookie, and an `Accept`
     /// of its own.
@@ -73,17 +76,29 @@ mod tests {
     async fn a_calendar_app_reads_the_link_and_nothing_else() {
         let appstate = crate::tests::init_test_appstate(&[]).await;
         let store = appstate.store.clone();
-        let agent = store.get_default_agent().unwrap().subject.to_string();
-        let only_me = Value::ResourceArray(vec![agent.into()]);
+        let me = Agent::new(Some("Me")).unwrap();
+        store
+            .add_resource(&me.to_resource().unwrap())
+            .await
+            .unwrap();
+        let only_me = Value::ResourceArray(vec![me.subject.to_string().into()]);
         let create = |props: Vec<(&'static str, Value)>| {
-            let store = store.clone();
+            let (store, me) = (store.clone(), me.clone());
             async move {
-                let mut r = Resource::new("did:ad:placeholder".into());
+                // As apps do it: with the certificate of who made it.
+                let mut builder = CommitBuilder::new("placeholder".into());
                 for (p, v) in props {
-                    r.set_unsafe(p.into(), v).unwrap();
+                    builder.set(p.into(), v);
                 }
-                r.save_as_genesis(&store).await.unwrap();
-                r.get_subject().to_string()
+                let commit = Commit::create_did(builder, &me, &store).await.unwrap();
+                let subject = commit.subject.to_string();
+                let opts = CommitOpts {
+                    validate_signature: true,
+                    update_index: true,
+                    ..CommitOpts::no_validations_no_index()
+                };
+                store.apply_commit(commit, &opts).await.unwrap();
+                subject
             }
         };
         let class = "https://example.test/Event";

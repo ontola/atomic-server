@@ -10,6 +10,7 @@ import {
 } from '../components/forms/InputStyles.jsx';
 import { styled } from 'styled-components';
 import { Column } from '@tomic/ui/components/Row';
+import { Checkbox, CheckboxLabel } from '@tomic/ui/components/forms/Checkbox';
 import { useCurrentSubject } from '../helpers/useCurrentSubject';
 import { Title } from '@tomic/resource-ui/components/Title';
 import toast from 'react-hot-toast';
@@ -111,14 +112,13 @@ function JsonAdImport({
         </Field>
         <Header>Options</Header>
         <Group>
-          <Label>
-            <input
-              type='checkbox'
+          <CheckboxLabel>
+            <Checkbox
               checked={overwriteOutside}
-              onChange={e => setOverwriteOutside(e.target.checked)}
+              onChange={setOverwriteOutside}
             />
             {`Overwrite resources that are outside the scope of the parent. Do this only if you trust the imported data.`}
-          </Label>
+          </CheckboxLabel>
           <Field
             label='Target parent'
             helper='This URL will be used as the default Parent for imported resources.'
@@ -148,12 +148,6 @@ function JsonAdImport({
     </>
   );
 }
-
-const Label = styled.label`
-  display: flex;
-  gap: 1ch;
-  align-items: center;
-`;
 
 const Group = styled.div`
   display: flex;

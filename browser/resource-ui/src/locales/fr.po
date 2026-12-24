@@ -55,10 +55,6 @@ msgid "Can't reach Ollama{0}. Make sure it's running, or switch to a cloud model
 msgstr "Impossible d'atteindre Ollama{0}. Assurez-vous qu'il est en cours d'exécution, ou passez à un modèle cloud — vous pouvez continuer à taper en attendant."
 
 #: ../data-browser/src/chunks/AI/RealAIChat.tsx
-msgid "No OpenRouter API key is set. Add one or switch to a local Ollama model — you can keep typing in the meantime."
-msgstr "Aucune clé API OpenRouter n'est définie. Ajoutez-en une ou passez à un modèle Ollama local — vous pouvez continuer à taper en attendant."
-
-#: ../data-browser/src/chunks/AI/RealAIChat.tsx
 msgid "No AI model provider is available. Set one up to send — you can keep typing in the meantime."
 msgstr "Aucun fournisseur de modèle d'IA n'est disponible. Configurez-en un pour envoyer — vous pouvez continuer à taper en attendant."
 
@@ -548,7 +544,6 @@ msgstr "Vérification du serveur…"
 msgid "Not responding"
 msgstr "Ne répond pas"
 
-#: ../data-browser/src/components/Share/ShareDialog.tsx
 #: src/components/datatypes/Markdown.tsx
 msgid "Read more"
 msgstr "En savoir plus"
@@ -1996,10 +1991,6 @@ msgstr "Représente une ligne dans la table {0}"
 msgid "New Table"
 msgstr "Nouveau tableau"
 
-#: ../data-browser/src/components/forms/NewForm/CustomCreateActions/CustomForms/NewTableDialog.tsx
-msgid "<0/> Use existing class"
-msgstr "<0/> Utiliser une classe existante"
-
 #: ../data-browser/src/components/forms/NewForm/CustomCreateActions/CustomForms/NewCollectionDialog.tsx
 #: ../data-browser/src/components/forms/NewForm/CustomCreateActions/CustomForms/NewCollectionDialog.tsx
 msgid "New Collection"
@@ -2549,10 +2540,6 @@ msgstr "L'aperçu du fichier n'est pas disponible pour le moment"
 #: src/components/forms/FilePicker/SelectedFile.tsx
 msgid "Will be uploaded when resource is saved"
 msgstr "Sera téléversé lorsque la ressource sera enregistrée"
-
-#: src/components/forms/NewForm/SubjectField.tsx
-msgid "The identifier of the resource. DID subjects are determined by the genesis commit signature."
-msgstr "L'identifiant de la ressource. Les sujets DID sont déterminés par la signature de validation de la genèse."
 
 #: src/components/forms/NewForm/SubjectField.tsx
 msgid "URL of the new resource..."
@@ -3395,14 +3382,6 @@ msgstr "Nouvel élément…"
 msgid "Row"
 msgstr "Ligne"
 
-#: ../data-browser/src/components/forms/NewForm/CustomCreateActions/CustomForms/NewTableDialog.tsx
-msgid "Each row is a"
-msgstr "Chaque ligne est un élément de type"
-
-#: ../data-browser/src/components/forms/NewForm/CustomCreateActions/CustomForms/NewTableDialog.tsx
-msgid "Names the class of the rows — e.g. every row of an Employees table is an Employee."
-msgstr "Nomme la classe des lignes : par exemple, chaque ligne d’une table Employés est un Employé."
-
 #: ../data-browser/src/components/CommentsPanel/CommentsPanelContainer.tsx
 msgid "Open a resource to see its comments."
 msgstr "Ouvrez une ressource pour voir ses commentaires."
@@ -3836,23 +3815,6 @@ msgstr "Consulter et organiser tous vos lecteurs."
 msgid "My drives"
 msgstr "Mes lecteurs"
 
-#. 0: status.lastDriveSync.count.toLocaleString()
-#: ../data-browser/src/components/Settings/SyncSettings.tsx
-msgid "{0} resources · stored locally"
-msgstr "{0} ressources · stockées localement"
-
-#: ../data-browser/src/components/Settings/SyncSettings.tsx
-msgid "Embedded server · stored locally"
-msgstr "Serveur intégré · stockage local"
-
-#: ../data-browser/src/components/Settings/SyncSettings.tsx
-msgid "Cached locally · works offline"
-msgstr "En cache local · fonctionne hors ligne"
-
-#: ../data-browser/src/components/Settings/SyncSettings.tsx
-msgid "Server-only · no local cache"
-msgstr "Serveur uniquement · aucun cache local"
-
 #. 0: percent
 #: ../data-browser/src/components/Cloud/UsageMeter.tsx
 msgid "{0}% used"
@@ -3893,11 +3855,6 @@ msgstr "Développeur"
 #: ../data-browser/src/views/PeerInvitePage.tsx
 msgid "Connecting…"
 msgstr "Connexion…"
-
-#: ../data-browser/src/components/Settings/SyncSettings.tsx
-#: ../data-browser/src/components/SideBar/SideBarDrive.tsx
-msgid "Only on this device"
-msgstr "Uniquement sur cet appareil"
 
 #: ../data-browser/src/views/getting-started/ConnectDeviceStep.tsx
 msgid "Your data is on another device"
@@ -4100,7 +4057,6 @@ msgid "Virtual drive"
 msgstr "Lecteur virtuel"
 
 #: ../data-browser/src/components/Settings/VirtualDriveSettings.tsx
-#: ../data-browser/src/components/Vault/VaultPanel.tsx
 msgid "Turn off"
 msgstr "Désactiver"
 
@@ -4137,10 +4093,6 @@ msgstr "Identifiant du nœud copié"
 #: ../data-browser/src/components/Settings/SyncSettings.tsx
 msgid "Copy {0}"
 msgstr "Copier {0}"
-
-#: ../data-browser/src/helpers/syncPresentation.ts
-msgid "Your data lives on the device you’re connected to."
-msgstr "Vos données se trouvent sur l’appareil auquel vous êtes connecté."
 
 #: ../data-browser/src/components/SaveWork/SaveWorkDialog.tsx
 #: ../data-browser/src/components/Settings/SyncSettings.tsx
@@ -5351,10 +5303,6 @@ msgid "Paired"
 msgstr "Associé"
 
 #: ../data-browser/src/components/Settings/SyncSettings.tsx
-msgid "Paired device"
-msgstr "Appareil associé"
-
-#: ../data-browser/src/components/Settings/SyncSettings.tsx
 #: ../data-browser/src/components/Settings/SyncSettings.tsx
 msgid "Not synced yet"
 msgstr "Pas encore synchronisé"
@@ -5702,14 +5650,6 @@ msgid "Server"
 msgstr "Serveur"
 
 #: ../data-browser/src/helpers/managed/driveHostingState.ts
-msgid "Local"
-msgstr "Local"
-
-#: ../data-browser/src/helpers/managed/driveHostingState.ts
-msgid "Remote"
-msgstr "Distant"
-
-#: ../data-browser/src/helpers/managed/driveHostingState.ts
 msgid "Vault"
 msgstr "Coffre"
 
@@ -5919,10 +5859,6 @@ msgid "Picture ready to save."
 msgstr "Photo prête à être enregistrée."
 
 #: ../data-browser/src/components/ProfileForm.tsx
-msgid "How your colleagues see you"
-msgstr "Comment vos collègues vous voient"
-
-#: ../data-browser/src/components/ProfileForm.tsx
 msgid "Profile picture (optional)"
 msgstr "Photo de profil (facultative)"
 
@@ -6011,6 +5947,7 @@ msgstr "Création de votre compte…"
 msgid "Invite accepted. Finishing setup…"
 msgstr "Invitation acceptée. Finalisation de la configuration…"
 
+#: ../data-browser/src/helpers/syncPresentation.ts
 #: ../data-browser/src/views/getting-started/chrome.tsx
 msgid "Checking local storage…"
 msgstr "Vérification du stockage local…"
@@ -6102,10 +6039,6 @@ msgid "Join drive"
 msgstr "Rejoindre le lecteur"
 
 #: ../data-browser/src/views/PeerInvitePage.tsx
-msgid "Looking for the inviter’s browser…"
-msgstr "Recherche du navigateur de la personne qui vous invite…"
-
-#: ../data-browser/src/views/PeerInvitePage.tsx
 msgid "Sign in to join"
 msgstr "Se connecter pour rejoindre"
 
@@ -6116,10 +6049,6 @@ msgstr "Ouvrir le lecteur"
 #: ../data-browser/src/views/PeerInvitePage.tsx
 msgid "This invitation is invalid or has expired. Ask for a new invitation."
 msgstr "Cette invitation est invalide ou a expiré. Demandez une nouvelle invitation."
-
-#: ../data-browser/src/views/PeerInvitePage.tsx
-msgid "This drive syncs between browsers. The person who invited you needs to keep their browser open while you join."
-msgstr "Ce lecteur se synchronise entre navigateurs. La personne qui vous a invité doit garder son navigateur ouvert pendant que vous rejoignez le lecteur."
 
 #. 0: status
 #: ../data-browser/src/components/BrowserPeerPanel.tsx
@@ -6141,18 +6070,6 @@ msgstr "Ce navigateur ne permet pas l’utilisation de clés d’accès. Ouvrez 
 #: ../data-browser/src/components/AccountRecoveryCard.tsx
 msgid "Enter your recovery code to unlock your backup. Your existing recovery code will keep working."
 msgstr "Saisissez votre code de récupération pour déverrouiller votre sauvegarde. Votre code de récupération existant continuera de fonctionner."
-
-#: ../data-browser/src/helpers/syncPresentation.ts
-msgid "Your data lives on this device. Cloud Vault is on; browser sync connects your open devices."
-msgstr "Vos données se trouvent sur cet appareil. Le coffre cloud est activé ; la synchronisation entre navigateurs relie vos appareils ouverts."
-
-#: ../data-browser/src/helpers/syncPresentation.ts
-msgid "Your data lives on this device and syncs with a server."
-msgstr "Vos données se trouvent sur cet appareil et se synchronisent avec un serveur."
-
-#: ../data-browser/src/helpers/syncPresentation.ts
-msgid "Your data lives on this device. Browser sync connects when another browser is available."
-msgstr "Vos données se trouvent sur cet appareil. La synchronisation entre navigateurs se connecte lorsqu’un autre navigateur est disponible."
 
 #: ../data-browser/src/components/Settings/SyncSettings.tsx
 msgid "Checking local copy…"
@@ -6307,8 +6224,7 @@ msgstr "Révoquer {0}"
 msgid "Store"
 msgstr "Stocker"
 
-#: ../data-browser/src/chunks/PluginRuns/PluginSchedule.tsx
-#: ../data-browser/src/chunks/PluginRuns/PluginSecrets.tsx
+#: ../data-browser/src/chunks/PluginRuns/pluginRequest.ts
 #: ../data-browser/src/components/Cloud/SyncProviderAccount.tsx
 msgid "Not signed in"
 msgstr "Non connecté"
@@ -7627,10 +7543,6 @@ msgstr "Non"
 msgid "This view has no dashboard yet."
 msgstr "Cette vue n’a pas encore de tableau de bord."
 
-#: ../data-browser/src/views/PeerInvitePage.tsx
-msgid "This is taking longer than it should. The person who invited you needs to have this drive open in their browser. Try again, or ask them for a new invitation."
-msgstr "Cela prend plus de temps que prévu. La personne qui vous a invité doit garder ce lecteur ouvert dans son navigateur. Réessayez ou demandez-lui une nouvelle invitation."
-
 #: ../data-browser/src/chunks/AI/AISidebar.tsx
 #: ../data-browser/src/components/LauncherResourcePreview.tsx
 #: ../data-browser/src/routes/NewResource/creationCatalog.ts
@@ -7968,10 +7880,6 @@ msgstr "Impossible de lire cet espace de travail sur cet appareil. Essayez de l�
 #: ../data-browser/src/helpers/privateHomeNudge.tsx
 msgid "Your home is ready. Have data elsewhere?{0} <0>Connect another device or restore a backup</0>."
 msgstr "Votre accueil est prêt. Vous avez des données ailleurs ?{0} <0>Connectez un autre appareil ou restaurez une sauvegarde</0>."
-
-#: ../data-browser/src/components/Settings/SyncSettings.tsx
-msgid "Local copy unavailable"
-msgstr "Copie locale indisponible"
 
 #: ../data-browser/src/components/SideBar/FeedbackButton.tsx
 #: ../data-browser/src/components/SideBar/FeedbackButton.tsx
@@ -10351,10 +10259,6 @@ msgstr "Démarrer une conversation"
 msgid "Your profile picture could not be uploaded. You can add it later in your profile."
 msgstr "tificationList.tsx"
 
-#: ../data-browser/src/components/ProfileForm.tsx
-msgid "Use your full name and a picture so people recognize you. You can change both later in your profile."
-msgstr "Utilisez votre nom complet et une photo pour que les autres vous reconnaissent. Vous pourrez les modifier plus tard dans votre profil."
-
 #: ../data-browser/src/views/InvitePage.tsx
 msgid "Account created"
 msgstr "Compte créé"
@@ -10714,10 +10618,6 @@ msgstr "Utilisation"
 #: ../data-browser/src/routes/IntegrationStore.tsx
 msgid "Loading integrations…"
 msgstr "Chargement des intégrations…"
-
-#: ../data-browser/src/components/Settings/SyncSettings.tsx
-msgid "No other devices yet — your data is safe on this one."
-msgstr "Aucun autre appareil pour le moment : vos données sont en sécurité sur celui-ci."
 
 #: ../data-browser/src/components/Settings/SyncSettings.tsx
 msgid "Devices"
@@ -11572,10 +11472,6 @@ msgid "Storage details are not available on your account yet."
 msgstr "Les détails du stockage ne sont pas encore disponibles sur votre compte."
 
 #: ../data-browser/src/views/Conversation/NewMessageDialog.tsx
-msgid "Name or did:ad:agent:…"
-msgstr "Nom ou did:ad:agent:…"
-
-#: ../data-browser/src/views/Conversation/NewMessageDialog.tsx
 msgid "People in this drive"
 msgstr "Personnes dans ce lecteur"
 
@@ -12118,21 +12014,9 @@ msgstr "Ce lecteur n’a pas pu être lu sur cet appareil"
 msgid "Sync this drive"
 msgstr "Synchroniser ce lecteur"
 
-#: ../data-browser/src/components/Settings/SyncSettings.tsx
-msgid "These sync your other drives — not this drive."
-msgstr "Ces éléments synchronisent vos autres lecteurs, pas celui-ci."
-
 #: ../data-browser/src/views/PeerInvitePage.tsx
 msgid "Local storage did not open. Reload the page to try again."
 msgstr "Le stockage local ne s’est pas ouvert. Rechargez la page pour réessayer."
-
-#: ../data-browser/src/components/Share/ShareDialog.tsx
-msgid "This drive is not on a server. People you invite can open it only while one of your devices has it open in a browser."
-msgstr "Ce lecteur n’est pas sur un serveur. Les personnes invitées peuvent l’ouvrir uniquement lorsqu’un de vos appareils le garde ouvert dans un navigateur."
-
-#: ../data-browser/src/components/Share/ShareDialog.tsx
-msgid "A Cloud Server keeps this drive online for everyone, so nobody has to keep a browser open."
-msgstr "Un serveur cloud garde ce lecteur en ligne pour tout le monde, sans que personne ait à garder un navigateur ouvert."
 
 #: ../data-browser/src/components/PanelPage/PanelPage.tsx
 msgid "Search messages"
@@ -12345,6 +12229,7 @@ msgid "Talk to the AI"
 msgstr "Parler à l’IA"
 
 #: ../data-browser/src/components/SideBar/GettingStartedPanel.tsx
+#: ../data-browser/src/views/Conversation/NewMessageDialog.tsx
 msgid "Invite someone"
 msgstr "Inviter quelqu’un"
 
@@ -12672,22 +12557,6 @@ msgstr "Enregistrement de votre travail dans votre compte…"
 msgid "Switch back to your previous drive here"
 msgstr "Revenez ici à votre drive précédent"
 
-#: ../data-browser/src/helpers/tasks/onboardingGuide.ts
-msgid "Click to name your drive"
-msgstr "Cliquez ici pour nommer votre drive"
-
-#: ../data-browser/src/helpers/tasks/onboardingGuide.ts
-msgid "Talk to the AI here"
-msgstr "Parlez ici à l'IA"
-
-#: ../data-browser/src/components/SideBar/GettingStartedPanel.tsx
-msgid "Make something"
-msgstr "Créer quelque chose"
-
-#: ../data-browser/src/helpers/tasks/onboardingGuide.ts
-msgid "Share this drive here"
-msgstr "Partagez ce lecteur ici"
-
 #: ../data-browser/src/components/Settings/SyncSettings.tsx
 #: ../data-browser/src/components/Settings/SyncSettings.tsx
 #: ../data-browser/src/components/Settings/SyncSettings.tsx
@@ -12708,6 +12577,7 @@ msgid "Register with email"
 msgstr "S'inscrire avec un e-mail"
 
 #: ../data-browser/src/components/Share/PeopleWithAccess.tsx
+#: ../data-browser/src/components/Share/ShareDialog.tsx
 msgid "Invite link"
 msgstr "Lien d'invitation"
 
@@ -13210,35 +13080,14 @@ msgstr "Flèche : faites glisser d'un bloc à un autre et elle les suit quand il
 msgid "Make a table"
 msgstr "Créer un tableau"
 
-#: ../data-browser/src/helpers/tasks/onboardingGuide.ts
-msgid "Make a table here"
-msgstr "Créez un tableau ici"
-
 #: ../data-browser/src/components/SideBar/GettingStartedPanel.tsx
 msgid "Make a form"
 msgstr "Créer un formulaire"
-
-#: ../data-browser/src/helpers/tasks/onboardingGuide.ts
-msgid "Click New, then choose Form"
-msgstr "Cliquez sur Nouveau, puis choisissez Formulaire"
-
-#: ../data-browser/src/helpers/tasks/onboardingGuide.ts
-msgid "Build an app with AI here"
-msgstr "Créez ici une app avec l'IA"
-
-#: ../data-browser/src/helpers/tasks/onboardingGuide.ts
-msgid "Send a message here"
-msgstr "Envoyez un message ici"
 
 #. 0: property.shortname
 #: src/components/forms/ValueForm/ValueForm.tsx
 msgid "Click to set {0}"
 msgstr "Cliquez pour définir {0}"
-
-#. 0: accountServiceHost
-#: ../data-browser/src/chunks/AI/RealAIChat.tsx
-msgid "Sign in to {0} to use included AI, or add an OpenRouter API key or a local Ollama model — you can keep typing in the meantime."
-msgstr "Connectez-vous à {0} pour utiliser l’IA incluse, ou ajoutez une clé API OpenRouter ou un modèle Ollama local. Vous pouvez continuer à écrire en attendant."
 
 #: ../data-browser/src/components/SaveWork/SaveWorkContent.tsx
 msgid "Only this device can open your work. Sign in or register with your email, or connect another device, so you can open it elsewhere and don't lose access."
@@ -13604,14 +13453,6 @@ msgstr "La clé OpenRouter n'est pas configurée. Ajoutez-la ci-dessous dans la 
 msgid "Ollama URL is not configured. Add it in the Ollama section below."
 msgstr "L'URL Ollama n'est pas configurée. Ajoutez-la ci-dessous dans la section Ollama."
 
-#: ../data-browser/src/helpers/syncPresentation.ts
-msgid "This drive syncs between your devices. It is not stored on a server."
-msgstr "Ce lecteur se synchronise entre vos appareils. Il n’est pas stocké sur un serveur."
-
-#: ../data-browser/src/components/Settings/SyncSettings.tsx
-msgid "This drive syncs between your devices. It is not stored on this server."
-msgstr "Ce lecteur se synchronise entre vos appareils. Il n’est pas stocké sur ce serveur."
-
 #: ../data-browser/src/components/Settings/SyncSettings.tsx
 msgid "This server doesn’t host this drive, so it refuses its changes. Set up Cloud Server to sync it here, or turn off sync to keep it on this device only."
 msgstr "Ce serveur n’héberge pas ce lecteur et refuse donc ses modifications. Configurez le serveur cloud pour le synchroniser ici, ou désactivez la synchronisation pour le conserver uniquement sur cet appareil."
@@ -13720,14 +13561,6 @@ msgstr "<0/> demande à se connecter à Atomic sur cet ordinateur. Approuvez-le 
 msgid "Open in Atomic"
 msgstr "Ouvrir dans Atomic"
 
-#: ../data-browser/src/components/SideBar/SideBarDrive.tsx
-msgid "This drive is only stored on this device. Open the sync settings."
-msgstr "Ce drive est uniquement stocké sur cet appareil. Ouvrez les réglages de synchronisation."
-
-#: ../data-browser/src/components/Settings/SyncSettings.tsx
-msgid "Not backed up, and no other device has it yet."
-msgstr "Pas de sauvegarde, et aucun autre appareil ne l’a encore."
-
 #. 0: amount
 #: ../data-browser/src/helpers/cloudServerPrice.tsx
 msgid "{0} per month"
@@ -13806,10 +13639,6 @@ msgstr "Connecté à {0} navigateurs"
 #: ../data-browser/src/components/Settings/SyncSettings.tsx
 msgid "{0} relayed"
 msgstr "{0} relayées"
-
-#: ../data-browser/src/components/Settings/SyncSettings.tsx
-msgid "Peer-to-peer"
-msgstr "Pair-à-pair"
 
 #: ../data-browser/src/components/ConnectDevice.tsx
 msgid "That is a device code. Open the Atomic app on that device to pair it; here you can only add a server address."
@@ -14137,10 +13966,6 @@ msgstr "Retirer de ma liste"
 msgid "The drive itself stays as it is."
 msgstr "Le lecteur lui-même reste tel quel."
 
-#: ../data-browser/src/components/Drives/DriveMenu.tsx
-msgid "This drive exists only on this device. Deleting it removes its data for good: there is no other copy."
-msgstr "Ce lecteur n’existe que sur cet appareil. Le supprimer efface ses données définitivement : il n’en existe aucune autre copie."
-
 #. 0: deleting.label
 #: ../data-browser/src/components/Drives/DriveMenu.tsx
 msgid "Delete {0}?"
@@ -14167,12 +13992,9 @@ msgid "Cloud server error"
 msgstr "Erreur du serveur cloud"
 
 #: ../data-browser/src/helpers/managed/driveHostingState.ts
+#: ../data-browser/src/hooks/useDriveHostingStates.ts
 msgid "Cloud server unknown"
 msgstr "État du serveur cloud inconnu"
-
-#: ../data-browser/src/components/Drives/DriveMenu.tsx
-msgid "Deleting this drive cannot be undone. Paired devices and its Cloud Vault backup lose it too."
-msgstr "La suppression de ce lecteur est irréversible. Les appareils associés et sa sauvegarde Cloud Vault le perdent aussi."
 
 #: ../data-browser/src/hooks/useDriveHostingStates.ts
 msgid "Could not reach atomic.place to check for a cloud server or backup."
@@ -14201,14 +14023,6 @@ msgid "The cloud server for this drive on atomic.place reports an error."
 msgstr "Le serveur cloud de ce disque sur atomic.place signale une erreur."
 
 #: ../data-browser/src/helpers/managed/driveHostingState.ts
-msgid "No server hosts this drive. It stays on your devices, and syncs between the ones you pair."
-msgstr "Aucun serveur n'héberge ce disque. Il reste sur vos appareils et se synchronise entre ceux que vous associez."
-
-#: ../data-browser/src/helpers/managed/driveHostingState.ts
-msgid "Another server hosts this drive, and this app connects to it."
-msgstr "Un autre serveur héberge ce disque, et cette application s'y connecte."
-
-#: ../data-browser/src/helpers/managed/driveHostingState.ts
 msgid "Cloud Vault keeps an encrypted backup of this drive on atomic.place."
 msgstr "Cloud Vault conserve une sauvegarde chiffrée de ce disque sur atomic.place."
 
@@ -14216,13 +14030,10 @@ msgstr "Cloud Vault conserve une sauvegarde chiffrée de ce disque sur atomic.pl
 msgid "Cloud Vault is on for this drive, but has not made its first backup yet."
 msgstr "Cloud Vault est activé pour ce disque, mais n'a pas encore fait sa première sauvegarde."
 
+#: ../data-browser/src/components/Vault/VaultPanel.tsx
 #: ../data-browser/src/helpers/managed/driveHostingState.ts
 msgid "Cloud Vault backups of this drive are paused."
 msgstr "Les sauvegardes Cloud Vault de ce disque sont en pause."
-
-#: ../data-browser/src/helpers/managed/driveHostingState.ts
-msgid "A readable copy of this drive is hosted on atomic.place, so it stays online when your devices are not. It includes an encrypted backup."
-msgstr "Une copie lisible de ce disque est hébergée sur atomic.place, il reste donc en ligne quand vos appareils ne le sont pas. Elle inclut une sauvegarde chiffrée."
 
 #: ../data-browser/src/helpers/managed/driveHostingState.ts
 msgid "The cloud server for this drive on atomic.place reports a state this app does not know."
@@ -14417,11 +14228,7 @@ msgid "Assigned to"
 msgstr "Attribué à"
 
 #. 0: formatDueDate(value)
-#. 0: formatDueDate(value)
-#. 0: dueLabel
 #: ../data-browser/src/components/DueDateChip.tsx
-#: ../data-browser/src/components/DueDateChip.tsx
-#: ../data-browser/src/components/MyTasks/TaskSchedule.tsx
 msgid "<0/> Due {0}"
 msgstr "<0/> Échéance {0}"
 
@@ -14929,10 +14736,6 @@ msgstr "Mes tâches"
 msgid "All tasks"
 msgstr "Toutes les tâches"
 
-#: ../data-browser/src/chunks/Templates/welcome.ts
-msgid "Open **My tasks** in the sidebar for a few things to try. Check off a task when you finish it."
-msgstr "Ouvrez **Mes tâches** dans la barre latérale pour essayer quelques fonctionnalités. Cochez chaque tâche une fois terminée."
-
 #: ../data-browser/src/components/Assign/AssignDialogHost.tsx
 msgid "This task is no longer assigned to you."
 msgstr "Cette tâche ne vous est plus attribuée."
@@ -15159,48 +14962,12 @@ msgid "Track time on this task"
 msgstr "Chronométrer cette tâche"
 
 #: ../data-browser/src/components/SideBar/GettingStartedPanel.tsx
-msgid "Open My tasks and press Play beside this task. Pause the timer to finish the task. You can review your private time log in My tasks."
-msgstr "Ouvrez « Mes tâches » et appuyez sur le bouton de lecture à côté de cette tâche. Mettez le minuteur en pause pour terminer la tâche. Retrouvez votre relevé de temps privé dans « Mes tâches »."
-
-#: ../data-browser/src/components/SideBar/GettingStartedPanel.tsx
 msgid "Check off this task"
 msgstr "Cocher cette tâche"
 
 #: ../data-browser/src/components/SideBar/GettingStartedPanel.tsx
-msgid "Click the circle to the left of the title in My tasks. Find the task again under Done to reopen it."
-msgstr "Dans « Mes tâches », cliquez sur le cercle à gauche du titre. Retrouvez la tâche dans « Terminé » pour la rouvrir."
-
-#: ../data-browser/src/components/SideBar/GettingStartedPanel.tsx
-msgid "Open your welcome drive from the top of the sidebar. Click the title, type a new name and press Enter."
-msgstr "Ouvrez votre lecteur de bienvenue en haut de la barre latérale. Cliquez sur le titre, saisissez un nouveau nom et appuyez sur Entrée."
-
-#: ../data-browser/src/components/SideBar/GettingStartedPanel.tsx
-msgid "If you want to collaborate, open your welcome drive and choose Share. Check who can read the drive before sending an invitation. You can also check off this task to skip it."
-msgstr "Pour collaborer, ouvrez votre lecteur de bienvenue et choisissez « Partager ». Vérifiez qui peut consulter le lecteur avant d’envoyer une invitation. Vous pouvez aussi cocher cette tâche pour la passer."
-
-#: ../data-browser/src/components/SideBar/GettingStartedPanel.tsx
-msgid "Choose New, then Table. Try a template or add your own columns. Switch to a board view to arrange rows by status."
-msgstr "Choisissez « Nouveau », puis « Tableau ». Essayez un modèle ou ajoutez vos propres colonnes. Passez en vue Kanban pour classer les lignes par statut."
-
-#: ../data-browser/src/components/SideBar/GettingStartedPanel.tsx
-msgid "Choose New, then Form. Add a question and preview the form before you share it."
-msgstr "Choisissez « Nouveau », puis « Formulaire ». Ajoutez une question et affichez un aperçu du formulaire avant de le partager."
-
-#: ../data-browser/src/components/SideBar/GettingStartedPanel.tsx
 msgid "Send a message"
 msgstr "Envoyer un message"
-
-#: ../data-browser/src/components/SideBar/GettingStartedPanel.tsx
-msgid "Open Messages in the sidebar. Choose the plus button, pick a person and send a message."
-msgstr "Ouvrez « Messages » dans la barre latérale. Cliquez sur le bouton plus, choisissez une personne et envoyez-lui un message."
-
-#: ../data-browser/src/components/SideBar/GettingStartedPanel.tsx
-msgid "Open AI and ask it to suggest a checklist for your next project."
-msgstr "Ouvrez l’IA et demandez-lui une liste de contrôle pour votre prochain projet."
-
-#: ../data-browser/src/components/SideBar/GettingStartedPanel.tsx
-msgid "Start a new AI chat and describe the app you want. Try asking for a dashboard for one of your tables."
-msgstr "Lancez une nouvelle discussion avec l’IA et décrivez l’application souhaitée. Demandez par exemple un tableau de bord pour l’un de vos tableaux."
 
 #: ../data-browser/src/components/SideBar/GettingStartedPanel.tsx
 msgid "<0/> Add practice tasks"
@@ -15220,10 +14987,6 @@ msgstr "Aucune notification pour le moment."
 #: ../table-page/src/TablePage/Issues/IssueRow.tsx
 msgid "Done {0}"
 msgstr "Terminer {0}"
-
-#: ../data-browser/src/helpers/tasks/onboardingGuide.ts
-msgid "Open Sync & devices here"
-msgstr "Ouvrez Synchronisation et appareils ici"
 
 #: ../data-browser/src/helpers/tasks/taskTimer.ts
 msgid "Task time"
@@ -15266,10 +15029,6 @@ msgstr "Déplacer les tâches ici"
 msgid "Choose New to see what you can make"
 msgstr "Choisissez « Nouveau » pour voir ce que vous pouvez créer"
 
-#: ../data-browser/src/components/SideBar/GettingStartedPanel.tsx
-msgid "Choose New in the sidebar and add something of your choice to your welcome drive."
-msgstr "Choisissez « Nouveau » dans la barre latérale et ajoutez ce que vous voulez à votre lecteur de bienvenue."
-
 #: ../data-browser/src/routes/NewResource/creationCatalog.ts
 #: ../data-browser/src/views/Drive/DriveHome.tsx
 msgid "Chat room"
@@ -15280,16 +15039,8 @@ msgid "Ontology"
 msgstr "Ontologie"
 
 #: ../data-browser/src/components/SideBar/GettingStartedPanel.tsx
-msgid "Open Sync & devices in Settings to link your email address."
-msgstr "Dans les paramètres, ouvrez « Synchronisation et appareils » pour associer votre adresse e-mail."
-
-#: ../data-browser/src/components/SideBar/GettingStartedPanel.tsx
 msgid "Add Atomic to your home screen"
 msgstr "Ajouter Atomic à votre écran d’accueil"
-
-#: ../data-browser/src/components/SideBar/GettingStartedPanel.tsx
-msgid "Open Atomic in your mobile browser. Choose Add to Home Screen from the Share menu or Install app from the browser menu. Open Atomic from the new icon."
-msgstr "Ouvrez Atomic dans le navigateur de votre téléphone. Choisissez « Sur l’écran d’accueil » dans le menu « Partager » ou « Installer l’application » dans le menu du navigateur. Ouvrez Atomic avec la nouvelle icône."
 
 #: ../data-browser/src/components/SideBar/GettingStartedPanel.tsx
 msgid "Install the desktop app"
@@ -15334,10 +15085,6 @@ msgstr "Réinitialiser la recherche"
 #: ../data-browser/src/components/SideBar/GettingStartedPanel.tsx
 msgid "Set your name"
 msgstr "Choisissez votre nom"
-
-#: ../data-browser/src/components/SideBar/GettingStartedPanel.tsx
-msgid "Open your profile, enter the name others will see and press Enter."
-msgstr "Ouvrez votre profil, saisissez le nom que les autres verront et appuyez sur Entrée."
 
 #: ../data-browser/src/helpers/tasks/onboardingGuide.ts
 msgid "Enter your name here"
@@ -15423,11 +15170,6 @@ msgstr "Par défaut du tableau"
 #: ../data-browser/src/components/MyTasks/QuickTask.tsx
 msgid "Default due date"
 msgstr "Échéance par défaut"
-
-#. 0: input.desktopVaultHost
-#: ../data-browser/src/helpers/syncPresentation.ts
-msgid "Cloud Vault is enabled at {0}. This device uses a local copy of the drive."
-msgstr "Cloud Vault est activé sur {0}. Cet appareil utilise une copie locale du disque."
 
 #: ../data-browser/src/components/Vault/VaultPanel.tsx
 msgid "Merge latest backup"
@@ -15929,6 +15671,18 @@ msgstr "Les commentaires n’ont pas pu être envoyés d’ici (un bloqueur de p
 msgid "{0} is paused in this drive. Resume it, then connect again."
 msgstr "{0} est en pause dans ce drive. Reprenez-le, puis connectez-vous à nouveau."
 
+#: ../data-browser/src/views/PeerInvitePage.tsx
+msgid "This is taking longer than it should. The person who invited you needs to have Atomic open. Try again, or ask them for a new invitation."
+msgstr "Cela prend plus de temps que prévu. La personne qui vous a invité doit avoir Atomic ouvert. Réessayez ou demandez-lui une nouvelle invitation."
+
+#: ../data-browser/src/views/PeerInvitePage.tsx
+msgid "Looking for the inviter’s device…"
+msgstr "Recherche de l’appareil de la personne qui vous invite…"
+
+#: ../data-browser/src/views/PeerInvitePage.tsx
+msgid "This drive lives on the devices of its members. The person who invited you needs to keep Atomic open while you join."
+msgstr "Ce lecteur se trouve sur les appareils de ses membres. La personne qui vous a invité doit garder Atomic ouvert pendant que vous le rejoignez."
+
 #: ../data-browser/src/chunks/Conference/ConferenceRoom.tsx
 msgid "Via the LiveKit server"
 msgstr "Via le serveur LiveKit"
@@ -15975,7 +15729,7 @@ msgstr "Aucune tâche récurrente dans cette vue."
 msgid "Add a routine or choose Repeat in a task’s calendar menu."
 msgstr "Ajoutez une routine ou choisissez Répéter dans le menu du calendrier d’une tâche."
 
-#. 0: title; 1: frequencyLabel(repeat)
+#. 0: title; 1: frequencyLabel(repeat, last && 'last')
 #: ../data-browser/src/components/MyTasks/TaskSchedule.tsx
 msgid "Change repeat schedule for {0} · {1}"
 msgstr "Modifier la répétition de {0} · {1}"
@@ -17624,6 +17378,135 @@ msgstr "{0} continue de travailler sur {1} en votre absence. <0/> <1/>"
 msgid "After a pause, for a new version for instance, it stays off until you turn it on again."
 msgstr "Après une pause, pour une nouvelle version par exemple, cela reste désactivé jusqu'à ce que vous le réactiviez."
 
+#: ../data-browser/src/hooks/useDriveHostingStates.ts
+msgid "Could not check cloud hosting for this drive."
+msgstr "Impossible de vérifier l’hébergement de ce lecteur dans le cloud."
+
+#: ../data-browser/src/hooks/useDriveHostingStates.ts
+msgid "Vault unknown"
+msgstr "État de Vault inconnu"
+
+#: ../data-browser/src/hooks/useDriveHostingStates.ts
+msgid "Could not check the encrypted backup for this drive."
+msgstr "Impossible de vérifier la sauvegarde chiffrée de ce lecteur."
+
+#: ../data-browser/src/helpers/syncPresentation.ts
+msgid "This drive is available in local storage."
+msgstr "Ce lecteur est disponible dans le stockage local."
+
+#: ../data-browser/src/helpers/syncPresentation.ts
+msgid "Cloud Server hosting is not confirmed for this drive."
+msgstr "L’hébergement de ce lecteur sur Cloud Server n’est pas confirmé."
+
+#: ../data-browser/src/helpers/syncPresentation.ts
+msgid "Server sync is configured for this drive."
+msgstr "La synchronisation avec le serveur est configurée pour ce lecteur."
+
+#: ../data-browser/src/helpers/syncPresentation.ts
+msgid "You can sync this drive with another browser."
+msgstr "Vous pouvez synchroniser ce lecteur avec un autre navigateur."
+
+#. 0: input.desktopVaultHost
+#: ../data-browser/src/helpers/syncPresentation.ts
+msgid "Cloud Vault is enabled at {0}."
+msgstr "Cloud Vault est activé sur {0}."
+
+#: ../data-browser/src/helpers/syncPresentation.ts
+msgid "Cloud Vault is on."
+msgstr "Cloud Vault est activé."
+
+#: ../data-browser/src/helpers/syncPresentation.ts
+msgid "No local copy has been confirmed for this drive."
+msgstr "Aucune copie locale de ce lecteur n’est confirmée."
+
+#: ../data-browser/src/helpers/syncPresentation.ts
+msgid "Local storage is off"
+msgstr "Stockage local désactivé"
+
+#: ../data-browser/src/helpers/syncPresentation.ts
+msgid "Local database unavailable"
+msgstr "Base de données locale indisponible"
+
+#: ../data-browser/src/helpers/syncPresentation.ts
+msgid "Local database not ready"
+msgstr "Base de données locale en cours de préparation"
+
+#: ../data-browser/src/helpers/syncPresentation.ts
+msgid "Local copy not confirmed"
+msgstr "Copie locale non confirmée"
+
+#: ../data-browser/src/helpers/syncPresentation.ts
+msgid "Drive found on the embedded server"
+msgstr "Lecteur trouvé sur le serveur intégré"
+
+#: ../data-browser/src/helpers/syncPresentation.ts
+msgid "Drive cached locally · some files may need a connection"
+msgstr "Lecteur en cache local · certains fichiers peuvent nécessiter une connexion"
+
+#: ../data-browser/src/components/Drives/DriveMenu.tsx
+msgid "No backup or paired device was found. This may be your only copy. Deleting this drive cannot be undone."
+msgstr "Aucune sauvegarde ni aucun appareil associé trouvé. Il s’agit peut-être de votre seule copie. La suppression de ce lecteur est irréversible."
+
+#: ../data-browser/src/components/Drives/DriveMenu.tsx
+msgid "Deleting this drive cannot be undone. It can also remove data from paired devices and Cloud Vault."
+msgstr "La suppression de ce lecteur est irréversible. Elle peut aussi supprimer des données sur les appareils associés et dans Cloud Vault."
+
+#: ../data-browser/src/components/Settings/SyncSettings.tsx
+msgid "This server does not report active hosting for this drive."
+msgstr "Ce serveur ne signale aucun hébergement actif pour ce lecteur."
+
+#: ../data-browser/src/components/Settings/SyncSettings.tsx
+msgid "Server sync is off"
+msgstr "Synchronisation avec le serveur désactivée"
+
+#: ../data-browser/src/components/Settings/SyncSettings.tsx
+msgid "Connect a server to sync this drive. You can also pair another device."
+msgstr "Connectez un serveur pour synchroniser ce lecteur. Vous pouvez aussi associer un autre appareil."
+
+#: ../data-browser/src/components/Settings/SyncSettings.tsx
+msgid "No other devices connected."
+msgstr "Aucun autre appareil connecté."
+
+#: ../data-browser/src/components/Settings/SyncSettings.tsx
+msgid "Peer-to-peer for this drive"
+msgstr "Pair à pair pour ce lecteur"
+
+#: ../data-browser/src/components/Settings/SyncSettings.tsx
+msgid "Paired device · activity across all drives"
+msgstr "Appareil associé · activité sur tous les lecteurs"
+
+#: ../data-browser/src/components/Vault/VaultPanel.tsx
+msgid "Another account enabled Vault. Waiting for the first backup."
+msgstr "Un autre compte a activé Vault. En attente de la première sauvegarde."
+
+#: ../data-browser/src/components/Vault/VaultPanel.tsx
+msgid "Turn off Cloud Vault and permanently delete all cloud backups of this drive? You will lose access to these backups immediately. This cannot be undone."
+msgstr "Désactiver Cloud Vault et supprimer définitivement toutes les sauvegardes de ce lecteur dans le cloud ? Vous perdrez immédiatement l’accès à ces sauvegardes. Cette action est irréversible."
+
+#: ../data-browser/src/components/Vault/VaultPanel.tsx
+msgid "Turn off and delete backups"
+msgstr "Désactiver et supprimer les sauvegardes"
+
+#: ../data-browser/src/components/SideBar/SideBarDrive.tsx
+msgid "No confirmed backup"
+msgstr "Aucune sauvegarde confirmée"
+
+#: ../data-browser/src/components/SideBar/SideBarDrive.tsx
+msgid "No confirmed Cloud Vault backup for this drive. Open the sync settings."
+msgstr "Aucune sauvegarde Cloud Vault confirmée pour ce lecteur. Ouvrez les paramètres de synchronisation."
+
+#: ../data-browser/src/helpers/managed/driveHostingState.ts
+msgid "A readable copy of this drive is hosted on atomic.place, so it stays online when your devices are not."
+msgstr "Une copie lisible de ce lecteur est hébergée sur atomic.place et reste en ligne même quand vos appareils sont hors connexion."
+
+#: ../data-browser/src/helpers/managed/driveHostingState.ts
+msgid "This drive stays on your devices. You can pair devices to sync it."
+msgstr "Ce lecteur reste sur vos appareils. Vous pouvez les associer pour le synchroniser."
+
+#: ../data-browser/src/components/Share/ShareDialog.tsx
+msgid "Anyone with this link can join. It expires after 30 days."
+msgstr "Toute personne disposant de ce lien peut rejoindre. Il expire après 30 jours."
+
 #. 0: ' '
 #: ../data-browser/src/components/PasskeyWaiting.tsx
 msgid "No passkey prompt showing?{0} <0>Cancel</0>"
@@ -17632,6 +17515,76 @@ msgstr "Aucune demande de clé d’accès ne s’affiche ?{0} <0>Annuler</0>"
 #: ../data-browser/src/helpers/passkeyPrompt.ts
 msgid "Your browser never showed the passkey prompt. Try another way."
 msgstr "Votre navigateur n’a jamais affiché la demande de clé d’accès. Essayez une autre méthode."
+
+#. 0: serverLabel(problem.server!)
+#: ../data-browser/src/components/SyncProblemBanner.tsx
+msgid "Connect to {0}"
+msgstr "Se connecter à {0}"
+
+#: ../data-browser/src/helpers/syncPresentation.ts
+msgid "This drive is only on this device."
+msgstr "Ce lecteur se trouve uniquement sur cet appareil."
+
+#: ../data-browser/src/helpers/syncPresentation.ts
+msgid "There is no backup."
+msgstr "Il n’y a pas de sauvegarde."
+
+#: ../data-browser/src/helpers/syncProblem.ts
+msgid "A file is too large for this server"
+msgstr "Un fichier est trop volumineux pour ce serveur"
+
+#. 0: serverName
+#: ../data-browser/src/helpers/syncProblem.ts
+msgid "{0} does not accept a file of this size. The file stays on this device. Remove it or add a smaller version."
+msgstr "{0} n’accepte pas un fichier de cette taille. Le fichier reste sur cet appareil. Supprimez-le ou ajoutez une version plus petite."
+
+#. 0: host
+#: ../data-browser/src/helpers/syncProblem.ts
+msgid "Some changes are waiting for {0}"
+msgstr "Des modifications attendent {0}"
+
+#. 0: host; 1: input.serverName; 2: host
+#: ../data-browser/src/helpers/syncProblem.ts
+msgid "This drive syncs with {0}, but the app is connected to {1}. The changes stay on this device until you connect to {2}."
+msgstr "Ce lecteur se synchronise avec {0}, mais l’application est connectée à {1}. Les modifications restent sur cet appareil jusqu’à ce que vous vous connectiez à {2}."
+
+#: ../data-browser/src/helpers/syncProblem.ts
+msgid "Some older changes have not been sent"
+msgstr "D’anciennes modifications n’ont pas été envoyées"
+
+#. 0: input.serverName
+#: ../data-browser/src/helpers/syncProblem.ts
+msgid "This device does not know which server they belong to. If this drive is on {0}, press Try again to send them there."
+msgstr "Cet appareil ne sait pas à quel serveur elles appartiennent. Si ce lecteur se trouve sur {0}, appuyez sur Réessayer pour les y envoyer."
+
+#: ../data-browser/src/helpers/syncProblem.ts
+msgid "Some older changes cannot be sent"
+msgstr "D’anciennes modifications ne peuvent pas être envoyées"
+
+#: ../data-browser/src/helpers/syncProblem.ts
+msgid "This device no longer knows which drive they belong to. If something you deleted comes back, delete it again. Then discard these changes."
+msgstr "Cet appareil ne sait plus à quel lecteur elles appartiennent. Si un élément supprimé réapparaît, supprimez-le de nouveau. Abandonnez ensuite ces modifications."
+
+#. 0: name
+#: ../data-browser/src/helpers/syncProblem.ts
+msgid "Some changes in {0} are waiting"
+msgstr "Des modifications dans {0} sont en attente"
+
+#: ../data-browser/src/helpers/syncProblem.ts
+msgid "They cannot go to the server you are connected to, so they stay on this device. Open that drive and return to this page to see which server they need."
+msgstr "Elles ne peuvent pas être envoyées au serveur auquel vous êtes connecté et restent donc sur cet appareil. Ouvrez ce lecteur et revenez sur cette page pour voir de quel serveur elles ont besoin."
+
+#: ../data-browser/src/components/Settings/SyncSettings.tsx
+msgid "A connected device may not have everything in this drive."
+msgstr "Un appareil connecté n’a peut-être pas tout le contenu de ce lecteur."
+
+#: ../data-browser/src/helpers/managed/driveHostingState.ts
+msgid "Server not found yet"
+msgstr "Serveur pas encore trouvé"
+
+#: ../data-browser/src/helpers/managed/driveHostingState.ts
+msgid "This app has not found the server of this drive yet. Open the drive to look for it."
+msgstr "L’application n’a pas encore trouvé le serveur de ce lecteur. Ouvrez le lecteur pour le rechercher."
 
 #: ../data-browser/src/components/MyTasks/MyTasksList.tsx
 #: ../data-browser/src/components/MyTasks/RoutineCheckIns.tsx
@@ -17835,7 +17788,158 @@ msgstr "Vérifiez que le secret que vous avez enregistré ouvre ce compte. Récu
 msgid "Check recovery"
 msgstr "Vérifier la récupération"
 
+#: ../data-browser/src/chunks/Templates/welcome.ts
+msgid "Open **My tasks** in the sidebar for a few things to try. On a phone, tap the menu button first. Most tasks check themselves off when you are done."
+msgstr "Ouvrez **Mes tâches** dans la barre latérale pour essayer quelques fonctionnalités. Sur un téléphone, touchez d’abord le bouton de menu. La plupart des tâches se cochent d’elles-mêmes une fois terminées."
+
+#: ../data-browser/src/components/SideBar/GettingStartedPanel.tsx
+msgid "Enter the name others will see and press Enter."
+msgstr "Saisissez le nom que les autres verront et appuyez sur Entrée."
+
+#: ../data-browser/src/components/SideBar/GettingStartedPanel.tsx
+msgid "Type a new name for this drive and press Enter."
+msgstr "Saisissez un nouveau nom pour ce lecteur et appuyez sur Entrée."
+
+#: ../data-browser/src/components/SideBar/GettingStartedPanel.tsx
+msgid "Register to keep a backup of your work and open it on your other devices."
+msgstr "Inscrivez-vous pour garder une sauvegarde de votre travail et l’ouvrir sur vos autres appareils."
+
+#: ../data-browser/src/components/SideBar/GettingStartedPanel.tsx
+msgid "Send an invitation or copy an invite link to work on this drive together. Working alone? Check off this task to skip it."
+msgstr "Envoyez une invitation ou copiez un lien d’invitation pour travailler ensemble sur ce lecteur. Vous travaillez seul ? Cochez cette tâche pour la passer."
+
+#: ../data-browser/src/components/SideBar/GettingStartedPanel.tsx
+msgid "Pick a template or start with an empty table and add your own columns."
+msgstr "Choisissez un modèle ou commencez avec un tableau vide et ajoutez vos propres colonnes."
+
+#: ../data-browser/src/components/SideBar/GettingStartedPanel.tsx
+msgid "Add a question and preview the form before you share it."
+msgstr "Ajoutez une question et affichez un aperçu du formulaire avant de le partager."
+
+#: ../data-browser/src/components/SideBar/GettingStartedPanel.tsx
+msgid "Pick someone who joined your drive and send them a message. Nobody here yet? Invite someone first."
+msgstr "Choisissez une personne qui a rejoint votre lecteur et envoyez-lui un message. Encore personne ? Invitez d’abord quelqu’un."
+
+#: ../data-browser/src/components/SideBar/GettingStartedPanel.tsx
+msgid "Ask it to suggest a checklist for your next project."
+msgstr "Demandez-lui une liste de contrôle pour votre prochain projet."
+
+#: ../data-browser/src/components/SideBar/GettingStartedPanel.tsx
+msgid "Describe the app you want in a new AI chat. Try asking for a dashboard for one of your tables."
+msgstr "Décrivez l’application souhaitée dans une nouvelle discussion avec l’IA. Demandez par exemple un tableau de bord pour l’un de vos tableaux."
+
+#: ../data-browser/src/components/SideBar/GettingStartedPanel.tsx
+msgid "Choose Add to Home Screen from the Share menu of your browser, or Install app from its menu. Then open Atomic from the new icon."
+msgstr "Choisissez « Sur l’écran d’accueil » dans le menu « Partager » de votre navigateur, ou « Installer l’application » dans son menu. Ouvrez ensuite Atomic avec la nouvelle icône."
+
+#: ../data-browser/src/components/SideBar/GettingStartedPanel.tsx
+msgid "Press Play on this task, then Pause to finish it. Only you can see the time you logged, under This week in My tasks."
+msgstr "Appuyez sur le bouton de lecture de cette tâche, puis sur pause pour la terminer. Vous seul voyez le temps enregistré, sous « Cette semaine » dans « Mes tâches »."
+
+#: ../data-browser/src/components/SideBar/GettingStartedPanel.tsx
+msgid "Click the circle to the left of the title. You find the task again under Done in My tasks."
+msgstr "Cliquez sur le cercle à gauche du titre. Vous retrouverez la tâche dans « Terminé », sous « Mes tâches »."
+
+#: ../data-browser/src/helpers/tasks/onboardingGuide.ts
+msgid "Name your drive here"
+msgstr "Nommez votre lecteur ici"
+
+#: ../data-browser/src/views/Conversation/NewMessageDialog.tsx
+msgid "Name or Atomic ID"
+msgstr "Nom ou Atomic ID"
+
+#: ../data-browser/src/components/ProfileForm.tsx
+msgid "Your name and picture"
+msgstr "Votre nom et votre photo"
+
+#: ../data-browser/src/components/ProfileForm.tsx
+msgid "This is how people recognize you when you share or work together. You can change both later in your profile."
+msgstr "C’est ainsi que les autres vous reconnaissent quand vous partagez ou travaillez ensemble. Vous pourrez les modifier plus tard dans votre profil."
+
+#. 0: accountServiceHost
+#: ../data-browser/src/chunks/AI/RealAIChat.tsx
+msgid "Sign in to {0} to use the included AI, or set up a model of your own. You can keep typing in the meantime."
+msgstr "Connectez-vous à {0} pour utiliser l’IA incluse, ou configurez votre propre modèle. Vous pouvez continuer à écrire en attendant."
+
+#: ../data-browser/src/chunks/AI/RealAIChat.tsx
+msgid "The AI needs a model before it can answer. Set one up first; you can keep typing in the meantime."
+msgstr "L’IA a besoin d’un modèle pour pouvoir répondre. Configurez-en un d’abord ; vous pouvez continuer à écrire en attendant."
+
+#: ../data-browser/src/helpers/managed/driveHostingState.ts
+msgid "On this device"
+msgstr "Sur cet appareil"
+
+#: ../data-browser/src/views/Conversation/NewMessageDialog.tsx
+msgid "Nobody else is in this drive yet."
+msgstr "Il n’y a encore personne d’autre dans ce lecteur."
+
+#: ../data-browser/src/components/forms/NewForm/CustomCreateActions/CustomForms/NewTableDialog.tsx
+msgid "Name for one row"
+msgstr "Nom d’une ligne"
+
+#: ../data-browser/src/components/forms/NewForm/CustomCreateActions/CustomForms/NewTableDialog.tsx
+msgid "For example, every row of an Employees table is an Employee."
+msgstr "Par exemple, chaque ligne d’une table Employés est un Employé."
+
+#: ../data-browser/src/components/forms/NewForm/CustomCreateActions/CustomForms/NewTableDialog.tsx
+msgid "<0/> Use an existing row type"
+msgstr "<0/> Utiliser un type de ligne existant"
+
 #: ../data-browser/src/views/getting-started/GettingStartedFlow.tsx
 msgid "Could not prepare your personal drive."
 msgstr "Impossible de préparer votre lecteur personnel."
 
+#: ../data-browser/src/components/HostingHint.tsx
+msgid "People you invite can open this drive only while one of your devices has Atomic open."
+msgstr "Les personnes que vous invitez ne peuvent ouvrir ce lecteur que lorsque Atomic est ouvert sur l’un de vos appareils."
+
+#: ../data-browser/src/components/HostingHint.tsx
+msgid "Keep it online with a Cloud Server"
+msgstr "Gardez-le en ligne avec un Cloud Server"
+
+#: ../data-browser/src/views/getting-started/GettingStartedFlow.tsx
+msgid "Could not load encrypted recovery backup."
+msgstr "Impossible de charger la sauvegarde de récupération chiffrée."
+
+#: ../data-browser/src/routes/Search/SearchRoute.tsx
+msgid "Some matches may be missing, because many items contain these words. Add a word to narrow it down."
+msgstr "Certains résultats peuvent manquer, car beaucoup d’éléments contiennent ces mots. Ajoutez un mot pour affiner la recherche."
+
+#. 0: date
+#: ../data-browser/src/components/DueDateChip.tsx
+msgid "Again on {0}"
+msgstr "À nouveau le {0}"
+
+#. 0: date
+#: ../data-browser/src/components/DueDateChip.tsx
+msgid "Due {0}"
+msgstr "Échéance {0}"
+
+#: ../data-browser/src/components/MyTasks/RoutineCheckIns.tsx
+msgid ", after 1 day"
+msgstr ", après 1 jour"
+
+#. 0: days
+#: ../data-browser/src/components/MyTasks/RoutineCheckIns.tsx
+msgid ", after {0} days"
+msgstr ", après {0} jours"
+
+#: ../data-browser/src/helpers/tasks/routines.ts
+msgid "A week after the last time"
+msgstr "Une semaine après la dernière fois"
+
+#: ../data-browser/src/helpers/tasks/routines.ts
+msgid "A month after the last time"
+msgstr "Un mois après la dernière fois"
+
+#: ../data-browser/src/helpers/tasks/routines.ts
+msgid "Three months after the last time"
+msgstr "Trois mois après la dernière fois"
+
+#: ../data-browser/src/helpers/tasks/routines.ts
+msgid "A year after the last time"
+msgstr "Un an après la dernière fois"
+
+#: ../data-browser/src/views/Canvas/history-helpers.ts
+msgid "QuotaExceededError"
+msgstr "QuotaExceededError"

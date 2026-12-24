@@ -4,13 +4,14 @@
     <string name="more">Alle taken</string>
     <string name="tile_description">Blader door je taken op atomic.place en vink ze af.</string>
     <string name="done">Alles klaar</string>
-    <string name="connect">Open %1$s op je telefoon en log in.</string>
-    <string name="retry">Vernieuwen</string>
-    <string name="fetching">Taken laden…</string>
-    <string name="stale">Lijst gewijzigd. Vernieuw eerst.</string>
+    <string name="connect">Nog geen taken ontvangen. Open %1$s op je telefoon en kijk of je daar bent ingelogd.</string>
+    <string name="failed">Dat lukte niet. Probeer het opnieuw.</string>
+    <plurals name="pending">
+        <item quantity="one">%1$d wacht op je telefoon</item>
+        <item quantity="other">%1$d wachten op je telefoon</item>
+    </plurals>
     <string name="noTitle">Naamloze taak</string>
     <string name="mark">%1$s afvinken</string>
-    <string name="unknown">Controleer eerst je telefoon</string>
     <string name="previous">Vorige pagina</string>
     <string name="next">Volgende pagina</string>
     <string name="today">Vandaag</string>

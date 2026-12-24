@@ -13,11 +13,19 @@
  *                     `hint`: the titles the app already knows (the row's
  *                     title, the drive it was tapped in), so the header is
  *                     right from its first frame; the page posts `header`
- *                     once that frame is painted
+ *                     once that frame is painted. `hint.task` is the task it
+ *                     was opened for: its bar shows above the resource
  *   changed(subjects) these resources changed in the host's store
  *   flush(leaving?)   hand every pending edit to the host; resolves when done
  *   startWelcome(id, personalDrive)  the app's first run: build the Welcome
  *                     drive (answered as a `welcomeResult` message)
+ *   startOnboarding() add the practice tasks to the personal drive (answered
+ *                     as an `onboardingInstalled` message)
+ *
+ * Page mode: `embed.html?path=<route>` starts on one of the web app's own
+ * pages (`actionPages.ts`). A `drive` in the route (`/app/my-tasks?drive=…`) is
+ * the drive the app has open: a page that lists "this drive" has no other way
+ * to know it.
  *
  * Call mode: `embed.html?call=<meeting>` renders only the meeting's call
  * (`CallPage.tsx`); the page asks the app for one with `joinCall(meeting)` and
@@ -44,6 +52,7 @@ import {
   RouterProvider,
 } from '@tanstack/react-router';
 import {
+  Client,
   enableLoro,
   StoreContext,
   type NativeChannel,
@@ -63,9 +72,12 @@ import {
   type CrumbHint,
 } from '../components/BreadCrumbs';
 import { CalculatedPageHeight } from '@tomic/ui/globalCssVars';
-import { goToFirstEntry } from './resetHistory';
-import { actionPages } from './actionPages';
+import { openShareDialog } from '../components/Share/shareDialogState';
+import { TaskBar } from '../components/MyTasks/TaskBar';
+import { constructURL } from '../helpers/navigation';
 import { paths } from '../routes/paths';
+import { goToFirstEntry } from './resetHistory';
+import { actionPages, driveOfPath } from './actionPages';
 import { readTaskDrives, TaskDrivesContext } from './taskDrives';
 import { styled } from 'styled-components';
 import {
@@ -100,6 +112,7 @@ import { useNativeChatRoom } from './useNativeChatRoom';
 import { embedTouchCss } from './touchStyle';
 import { EmbedMenu } from './EmbedMenu';
 import { CallPage } from './CallPage';
+import { EditLesson } from './EditLesson';
 
 enableEmbedMode();
 registerEmbedActions();
@@ -107,7 +120,8 @@ registerEmbedActions();
 // The app passes its light or dark mode in the URL (`?scheme=dark`), so the
 // first frame is already in it: a page loaded ahead and shown later must not
 // flash the other one before the app's `setColorScheme` arrives.
-const startScheme = new URLSearchParams(location.search).get('scheme');
+const startParams = new URLSearchParams(location.search);
+const startScheme = startParams.get('scheme');
 
 if (startScheme === 'dark' || startScheme === 'light') {
   setHostColorScheme(startScheme);
@@ -129,6 +143,13 @@ const startSidebarIcons = new URLSearchParams(location.search).get(
 if (startSidebarIcons === '0' || startSidebarIcons === '1') {
   applyHostSidebarIcons(startSidebarIcons === '1');
 }
+
+// The drive the app has open, named in the route it starts on: the pages of the
+// sidebar panels list it. A resource sets its own drive when it is shown
+// (`adoptDriveOf`).
+const startDrive = driveOfPath(startParams.get('path'));
+
+if (startDrive) setLocalStorageValue('drive', startDrive);
 
 // The app already lays the page out inside the system bars, but the web view
 // still reports their size as `env(safe-area-inset-*)`, so the page would leave
@@ -211,6 +232,9 @@ declare global {
        * identity it just made; answers with a `welcomeResult` message
        * (`welcomeCall.ts`). */
       startWelcome(id: number, personalDrive: string): void;
+      /** Adds the practice tasks for an account that has none; answers with
+       * an `onboardingInstalled` message (`onboardingCall.ts`). */
+      startOnboarding(): void;
     };
   }
 }
@@ -233,11 +257,13 @@ const channel: NativeChannel =
 // Only the app can open its own screens; the mock host answers nothing to that.
 setActionsHost(window.atomicHost || window.AtomicFlutter ? channel : undefined);
 
-const initialPath = new URLSearchParams(location.search).get('path');
+const initialPath = startParams.get('path');
 const [{ store, db }, taskDrives] = await Promise.all([
   createEmbedStore(channel),
   readTaskDrives(channel, initialPath),
 ]);
+
+if (startDrive) store.setDrive(startDrive);
 
 const flush = createFlush(store, db);
 
@@ -312,6 +338,14 @@ const EmbedHeader = styled.header`
   }
 `;
 
+/** The search of the show page: the resource, the task it was opened for, and
+ * whether that is to share it. */
+const shown = (subject: string, task?: string, share?: boolean) => ({
+  subject,
+  ...(task && Client.isValidSubject(task) ? { task } : {}),
+  ...(share ? { share: 'true' } : {}),
+});
+
 /** The whole page area for the resource: a locked page has no header. */
 const FullHeight = styled.div`
   display: contents;
@@ -341,8 +375,19 @@ const showRoute = createRoute({
   path: '/app/show',
   validateSearch: (
     search,
-  ): { subject: string; menu?: string; x?: number; y?: number } => ({
-    subject: (search.subject as string) ?? '',
+  ): {
+    subject: string;
+    task?: string;
+    share?: string;
+    menu?: string;
+    x?: number;
+    y?: number;
+  } => ({
+    ...shown(
+      (search.subject as string) ?? '',
+      search.task as string,
+      !!search.share,
+    ),
     // Only the menu of the subject over a native screen (`showMenu`).
     ...(search.menu === undefined
       ? {}
@@ -354,8 +399,10 @@ const showRoute = createRoute({
   }),
   component: function Show() {
     // The app's route tree types this path without the menu's keys.
-    const { subject, menu, x, y } = showRoute.useSearch() as {
+    const { subject, task, share, menu, x, y } = showRoute.useSearch() as {
       subject: string;
+      task?: string;
+      share?: string;
       menu?: string;
       x?: number;
       y?: number;
@@ -412,6 +459,18 @@ const showRoute = createRoute({
         live = false;
       };
     }, [subject]);
+
+    useEffect(() => {
+      if (!share || driveOf !== subject) return;
+
+      openShareDialog(subject);
+      // Once: coming back to this entry is not asking to share again.
+      void router.navigate({
+        to: '/app/show',
+        search: shown(subject, task),
+        replace: true,
+      });
+    }, [share, subject, task, driveOf]);
 
     // The header is the page's from its first frame (the app covers only
     // what is under it until the resource shows): the app is told once it is
@@ -482,9 +541,29 @@ const showRoute = createRoute({
             }
           />
         </EmbedHeader>
+        {task && <EditLesson key={task} task={task} />}
         <BelowHeader>
           {driveOf === subject && (
-            <ResourcePage key={subject} subject={subject} />
+            <ResourcePage
+              key={subject}
+              subject={subject}
+              header={
+                task && (
+                  <TaskBar
+                    key={task}
+                    subject={task}
+                    target={subject}
+                    onClose={() =>
+                      void router.navigate({
+                        to: '/app/show',
+                        search: { subject },
+                        replace: true,
+                      })
+                    }
+                  />
+                )
+              }
+            />
           )}
         </BelowHeader>
         {menuId > 0 && (
@@ -521,12 +600,20 @@ const actionRoutes = actionPages.map(([path, source]) =>
 
 // The titles the app knows of the first resource (`hint`, as `open` gets
 // them), so its header is right from the first frame.
+let startTask: string | undefined;
+let startShare = false;
+
 try {
   const params = new URLSearchParams(location.search);
   const first = params.get('subject');
   const hint = params.get('hint');
 
-  if (first && hint) setCrumbHint(first, JSON.parse(hint) as CrumbHint);
+  if (first && hint) {
+    const known = JSON.parse(hint) as CrumbHint;
+    setCrumbHint(first, known);
+    startTask = known.task;
+    startShare = !!known.share;
+  }
 } catch {
   // A hint that does not parse only costs the first frame's titles.
 }
@@ -535,9 +622,10 @@ const history = createMemoryHistory({
   initialEntries: [
     // The app opens a page of its own (notifications, settings) with `path`.
     initialPath ??
-      `/app/show?subject=${encodeURIComponent(
-        new URLSearchParams(location.search).get('subject') ?? '',
-      )}`,
+      constructURL(
+        paths.show,
+        shown(startParams.get('subject') ?? '', startTask, startShare),
+      ),
   ],
 });
 
@@ -553,7 +641,10 @@ window.atomicEmbed = {
   show(subject, hint) {
     closeAllOverlays();
     setCrumbHint(subject, hint);
-    void router.navigate({ to: '/app/show', search: { subject } });
+    void router.navigate({
+      to: '/app/show',
+      search: shown(subject, hint?.task, !!hint?.share),
+    });
   },
   open(subject, hint) {
     closeAllOverlays();
@@ -563,7 +654,7 @@ window.atomicEmbed = {
     goToFirstEntry(history);
     void router.navigate({
       to: '/app/show',
-      search: { subject },
+      search: shown(subject, hint?.task, !!hint?.share),
       replace: true,
     });
   },
@@ -620,6 +711,15 @@ window.atomicEmbed = {
       ),
     );
   },
+  startOnboarding() {
+    void import('./onboardingCall').then(({ onboardingCall }) =>
+      onboardingCall({
+        store,
+        flush: () => flush(),
+        post: m => flutterChannel()?.postMessage(m),
+      }),
+    );
+  },
   openMenu(anchor) {
     window.dispatchEvent(
       new CustomEvent('atomic-embed-menu', { detail: anchor }),
@@ -647,19 +747,25 @@ window.atomicEmbed = {
 
 installTouchGestures();
 
-// Documents, tables and canvases are Loro CRDTs; the module loads lazily.
-enableLoro().catch(e => console.warn('Loro failed to load', e));
+function start() {
+  createRoot(document.getElementById('root')!).render(
+    <StrictMode>
+      <StoreContext.Provider value={store}>
+        <TaskDrivesContext.Provider value={taskDrives}>
+          <RouterProvider router={router} />
+        </TaskDrivesContext.Provider>
+      </StoreContext.Provider>
+    </StrictMode>,
+  );
 
-createRoot(document.getElementById('root')!).render(
-  <StrictMode>
-    <StoreContext.Provider value={store}>
-      <TaskDrivesContext.Provider value={taskDrives}>
-        <RouterProvider router={router} />
-      </TaskDrivesContext.Provider>
-    </StoreContext.Provider>
-  </StrictMode>,
-);
+  // Tells the host the page is up, so it can keep one loaded and hidden and
+  // show a resource in it with `open(subject)` instead of loading a page.
+  flutterChannel()?.postMessage(JSON.stringify({ method: 'ready' }));
+}
 
-// Tells the host the page is up, so it can keep one loaded and hidden and show
-// a resource in it with `open(subject)` instead of loading a page.
-flutterChannel()?.postMessage(JSON.stringify({ method: 'ready' }));
+// Documents, tables and canvases are Loro CRDTs. The module goes first: a
+// document read before it was there opened as an empty editor, on a page that
+// was not loaded ahead. No top-level `await`: its chunk waits for this module.
+void enableLoro()
+  .catch(e => console.warn('Loro failed to load', e))
+  .then(start);

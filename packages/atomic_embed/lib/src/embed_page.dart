@@ -7,6 +7,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:url_launcher/url_launcher.dart';
 import 'package:webview_flutter/webview_flutter.dart';
 import 'package:webview_flutter_android/webview_flutter_android.dart';
 import 'package:webview_flutter_wkwebview/webview_flutter_wkwebview.dart';
@@ -73,6 +74,17 @@ bool isSameOrigin(String url, String origin) {
   return target.scheme == own.scheme &&
       target.host.toLowerCase() == own.host.toLowerCase() &&
       target.port == own.port;
+}
+
+/// The website a link in the page goes to, for the browser to open; null for
+/// anything that is not a plain web address (`intent:`, `javascript:`, a URL
+/// that carries a login).
+Uri? externalLink(String url) {
+  final target = Uri.tryParse(url);
+  if (target == null || target.host.isEmpty || target.userInfo.isNotEmpty) {
+    return null;
+  }
+  return target.isScheme('https') || target.isScheme('http') ? target : null;
 }
 
 /// True when [raw] comes from the page that was given [expected]: its
@@ -200,9 +212,19 @@ class WebViewEmbedPage implements WarmPage {
                 ? NavigationDecision.navigate
                 : NavigationDecision.prevent;
           }
-          return isSameOrigin(request.url, origin)
-              ? NavigationDecision.navigate
-              : NavigationDecision.prevent;
+          if (isSameOrigin(request.url, origin)) {
+            return NavigationDecision.navigate;
+          }
+          // A link to a website leaves the app; the page stays where it is.
+          final outside = externalLink(request.url);
+          if (outside != null) {
+            unawaited(launchUrl(outside, mode: LaunchMode.externalApplication)
+                .catchError((Object e) {
+              debugPrint('[embed] could not open a link: $e');
+              return false;
+            }));
+          }
+          return NavigationDecision.prevent;
         },
         onPageFinished: (_) {
           debugPrint('[embed] page loaded after ${page.age} ms');

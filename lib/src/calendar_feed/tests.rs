@@ -255,6 +255,77 @@ async fn only_the_token_of_a_private_feed_opens_it() {
     assert_eq!(render(&w.store, &shared, TOKEN, NOW).await, None);
 }
 
+/// A feed that Bert made in a drive of his own, in a drive that now only `to`
+/// reads and writes.
+async fn handed_over(w: &World, to: &Agent) -> String {
+    let drive = create(
+        &w.store,
+        &w.bert,
+        urls::DRIVE,
+        None,
+        "Bert's",
+        vec![
+            (urls::WRITE, agents(&[&w.bert])),
+            (urls::READ, agents(&[&w.bert])),
+        ],
+    )
+    .await;
+    let feed = w.feed_in(&drive, &w.bert, serde_json::json!({})).await;
+    for subject in [&feed, &drive] {
+        edit(&w.store, &w.bert, subject, urls::READ, agents(&[to])).await;
+        edit(&w.store, &w.bert, subject, urls::WRITE, agents(&[to])).await;
+    }
+    feed
+}
+
+#[tokio::test]
+async fn a_feed_opens_only_when_its_owner_made_and_signed_it() {
+    let w = World::new().await;
+    w.meeting(&w.team, "Plan", vec![]).await;
+    let feed = handed_over(&w, &w.anna).await;
+    assert_eq!(render(&w.store, &feed, TOKEN, NOW).await, None);
+    // A later change by the new owner does not make it theirs.
+    let name = || Value::String("Mine".into());
+    edit(&w.store, &w.anna, &feed, urls::NAME, name()).await;
+    assert_eq!(render(&w.store, &feed, TOKEN, NOW).await, None);
+
+    // Their own, last changed by someone else, until they change it again.
+    let own = w.feed(serde_json::json!({})).await;
+    assert!(w.read(&own).await.contains("SUMMARY:Plan"));
+    edit(&w.store, &w.bert, &own, urls::NAME, name()).await;
+    assert_eq!(render(&w.store, &own, TOKEN, NOW).await, None);
+    edit(&w.store, &w.anna, &own, urls::NAME, name()).await;
+    assert!(w.read(&own).await.contains("SUMMARY:Plan"));
+
+    // The last commit is not kept, so who signed it is not known.
+    envelopes::clear_envelopes(&w.store, &own);
+    assert_eq!(render(&w.store, &own, TOKEN, NOW).await, None);
+}
+
+#[tokio::test]
+async fn the_agent_of_the_server_has_no_feed() {
+    let w = World::new().await;
+    w.meeting(&w.team, "Plan", vec![]).await;
+    let server = w.store.get_default_agent().unwrap();
+    let feed = handed_over(&w, &server).await;
+    assert_eq!(render(&w.store, &feed, TOKEN, NOW).await, None);
+
+    let home = create(
+        &w.store,
+        &server,
+        urls::DRIVE,
+        None,
+        "Server's",
+        vec![
+            (urls::WRITE, agents(&[&server])),
+            (urls::READ, agents(&[&server])),
+        ],
+    )
+    .await;
+    let own = w.feed_in(&home, &server, serde_json::json!({})).await;
+    assert_eq!(render(&w.store, &own, TOKEN, NOW).await, None);
+}
+
 #[tokio::test]
 async fn a_feed_shows_what_its_owner_may_read_now() {
     let w = World::new().await;
@@ -386,4 +457,48 @@ fn long_lines_fold_and_text_cannot_add_lines() {
     assert!(folded.split("\r\n").all(|l| l.len() <= 75));
     assert_eq!(folded.replace("\r\n ", ""), long);
     assert_eq!(escape("a\r\nBEGIN:VEVENT\rb\u{7}"), "a\\nBEGIN:VEVENT\\nb");
+}
+
+/// An app that was offline sends its feed later, with the other changes.
+#[tokio::test]
+async fn a_feed_that_was_synced_opens_with_its_commits() {
+    use crate::sync::{engine, protocol};
+    let w = World::new().await;
+    let feed = w.feed(serde_json::json!({})).await;
+    for changed in [false, true] {
+        if changed {
+            let name = Value::String("Mine".into());
+            edit(&w.store, &w.anna, &feed, urls::NAME, name).await;
+        }
+        let entries: Vec<(String, Vec<u8>)> = [&w.home, &feed]
+            .iter()
+            .map(|s| {
+                let pure = Subject::from(s.as_str()).pure_id();
+                let bytes = w.store.get_loro_snapshot_bytes(&pure).unwrap();
+                (pure, bytes)
+            })
+            .collect();
+        let refs: Vec<(&str, &[u8])> = entries.iter().map(|(s, b)| (s.as_str(), &b[..])).collect();
+        for signed in [true, false] {
+            let sink = Db::init_redb(None).await.unwrap();
+            sink.setup("Other server").await.unwrap();
+            sink.add_resource(&w.anna.to_resource().unwrap())
+                .await
+                .unwrap();
+            let commits = if signed {
+                envelopes::for_subjects(&w.store, refs.iter().map(|(s, _)| *s))
+            } else {
+                HashMap::new()
+            };
+            for frame in protocol::encode_sync_push_chunks_with_envelopes(&w.home, &refs, &commits)
+            {
+                let push = protocol::decode_sync_push(&frame[1..]).unwrap();
+                let taken =
+                    engine::import_sync_push(&push, &sink, &ForAgent::from(&w.anna), true).await;
+                assert!(taken.is_ok());
+            }
+            let opened = render(&sink, &feed, TOKEN, NOW).await;
+            assert_eq!(opened.is_some(), signed, "changed: {changed}");
+        }
+    }
 }

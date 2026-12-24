@@ -81,7 +81,11 @@ describe('agent profile and a hosted drive', () => {
     store.setClientDb(clientDb as unknown as ClientDbWorker);
     openStores.push(store);
     await store.waitForServerConnected(10_000);
-    for (let i = 0; i < 50 && store.getDefaultWebSocket()?.readyState !== 1; i++)
+    for (
+      let i = 0;
+      i < 50 && store.getDefaultWebSocket()?.readyState !== 1;
+      i++
+    )
       await delay(100);
 
     // Onboarding on an origin without a node: everything stays local.
@@ -98,7 +102,7 @@ describe('agent profile and a hosted drive', () => {
     return { store, did, agent, drive };
   }
 
-  it('never replaces a local profile with the node\'s bare agent document', async () => {
+  it("never replaces a local profile with the node's bare agent document", async () => {
     const keys = await Agent.generateKeyPair();
     const did = agentSubject(
       await new JSCryptoProvider(keys.privateKey).getPublicKey(),
@@ -201,7 +205,10 @@ describe('agent profile and a hosted drive', () => {
     const stub = new LoroDoc();
     const props = stub.getMap('properties');
     props.set(core.properties.publicKey, agentPublicKey(did) ?? '');
-    props.set(core.properties.read, 'https://atomicdata.dev/agents/publicAgent');
+    props.set(
+      core.properties.read,
+      'https://atomicdata.dev/agents/publicAgent',
+    );
     stub.commit();
     store.applyIncoming({
       subject: did,
@@ -219,6 +226,24 @@ describe('agent profile and a hosted drive', () => {
     after.import((await clientDb.getLoroSnapshot(did))!);
     expect(before.version().compare(after.version())).toBeLessThanOrEqual(0);
   }, 60_000);
+
+  it('confirms the attachment on the receiving node before enabling live sync', async () => {
+    const { store, drive } = await deviceOne('Local file');
+    const data = new Uint8Array([5, 12, 22, 51]);
+    const file = new File([data], 'local.bin', {
+      type: 'application/octet-stream',
+    });
+    await store.uploadFiles([file], drive.subject);
+    const hash = await store.getClientDb()!.blake3Hash(data);
+    const url =
+      node.serverUrl + '/download/files/' + Buffer.from(hash).toString('hex');
+    expect((await fetch(url)).status).not.toBe(200);
+    await store.promoteLocalDrive(drive.subject);
+    expect(store.isUnhostedDrive(drive.subject)).toBe(false);
+    const response = await fetch(url);
+    expect(response.status).toBe(200);
+    expect(new Uint8Array(await response.arrayBuffer())).toEqual(data);
+  }, 120_000);
 
   it('publishes the profile when the drive is hosted on the node', async () => {
     const { store, did, drive } = await deviceOne('Ivy Hosted');
@@ -271,7 +296,11 @@ describe('agent profile and a hosted drive', () => {
       await rejoin.publishAgentProfile();
 
       const otherViewer = await Agent.fromSecret(other.agentSecret);
-      const otherStore = new Store({ serverUrl: other.serverUrl, agent: otherViewer, connect: false });
+      const otherStore = new Store({
+        serverUrl: other.serverUrl,
+        agent: otherViewer,
+        connect: false,
+      });
       openStores.push(otherStore);
       expect(
         await nameOnServer(other.serverUrl, otherViewer, did, 'Jo Healed'),

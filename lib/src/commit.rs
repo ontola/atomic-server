@@ -314,13 +314,13 @@ pub(crate) fn verify_property_genesis(
 
 /// True for the content-addressed kinds: Property and Lens IDs name no
 /// signature and carry no genesis certificate.
-fn is_content_addressed_id(subject: &str) -> bool {
+pub(crate) fn is_content_addressed_id(subject: &str) -> bool {
     crate::identifiers::is_prop_id(subject) || crate::identifiers::is_lens_id(subject)
 }
 
 /// Check a content-addressed ID (`atomic:prop:` or `atomic:lens:`) against the
 /// fields in the propvals it names.
-fn verify_content_addressed_genesis(
+pub(crate) fn verify_content_addressed_genesis(
     subject: &str,
     propvals: &crate::resources::PropVals,
 ) -> AtomicResult<()> {

@@ -50,6 +50,7 @@ Flutter apps can use `CalendarFeed` of `atomic_sync`, which makes the feed, its 
 ## Who sees what
 
 - Whoever has the link reads the calendar, without signing in. Treat it as a password. A new `feedToken` ends the old link, and so does deleting the feed.
+- A feed belongs to the one agent that reads and writes the drive it is in. That agent also has to have made the feed and signed its last change; otherwise the link answers 404. The agent of the server itself has no feeds.
 - A feed shows what its owner may read at that moment. Events in a drive they lose access to disappear.
 - An event that is private, by its drive or by a rule, leaves only its time, under `privateTitle`. A `private` rule that cannot be checked, because something in its path is missing or not readable, counts as a match.
 - Events that ended more than a year ago are left out.

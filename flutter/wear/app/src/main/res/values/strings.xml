@@ -4,13 +4,14 @@
     <string name="more">All tasks</string>
     <string name="tile_description">Browse and complete your atomic.place tasks.</string>
     <string name="done">All caught up</string>
-    <string name="connect">Open %1$s on your phone and sign in.</string>
-    <string name="retry">Refresh</string>
-    <string name="fetching">Loading tasks…</string>
-    <string name="stale">List changed. Refresh first.</string>
+    <string name="connect">No tasks received yet. Open %1$s on your phone and check that you are signed in.</string>
+    <string name="failed">That did not work. Try again.</string>
+    <plurals name="pending">
+        <item quantity="one">%1$d waiting for your phone</item>
+        <item quantity="other">%1$d waiting for your phone</item>
+    </plurals>
     <string name="noTitle">Untitled task</string>
     <string name="mark">Complete %1$s</string>
-    <string name="unknown">Check your phone before trying again</string>
     <string name="previous">Previous page</string>
     <string name="next">Next page</string>
     <string name="today">Today</string>

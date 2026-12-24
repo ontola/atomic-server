@@ -76,6 +76,7 @@ async fn ws_get_carries_commit_id() -> AtomicResult<()> {
     let update = tokio::time::timeout(Duration::from_secs(10), async {
         while let Ok(msg) = rx.recv().await {
             if let WsMessage::Update {
+                request_id: rid,
                 subject: s,
                 loro_bytes,
                 commit_id,
@@ -84,6 +85,7 @@ async fn ws_get_carries_commit_id() -> AtomicResult<()> {
             } = msg
             {
                 if s == subject {
+                    assert_eq!(rid, request_id);
                     return Some((loro_bytes, commit_id, is_snapshot, is_push));
                 }
             }

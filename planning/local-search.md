@@ -75,7 +75,10 @@ as spelled, without typos or prefixes. The index stores no word positions:
 words in a row are checked in the stored text, best hits first, until there are
 enough. Only documents with all those words in one field are read, and at most
 `MAX_PHRASE_READS` per query; past that, a document that needs a read is not
-returned. An unclosed quote is ignored, so typing one is harmless.
+returned, and the search is reported as incomplete (`QueryTimings::incomplete`,
+`onIncomplete` in `Store.search`, a line on the search page). `/search` reports
+it only to an agent that may read every one of the given `parents`: the reads
+are counted before any rights check. An unclosed quote is ignored, so typing one is harmless.
 
 Not in this engine: distance 2, stemming, phrase positions, brackets, Lucene
 query language. Table `contains` still planned via this index.

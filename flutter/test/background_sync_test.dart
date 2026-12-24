@@ -1,4 +1,7 @@
+import 'dart:async';
+
 import 'package:atomic_app/atomic/background_sync.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 class _FakeScheduler implements BackgroundScheduler {
@@ -38,6 +41,8 @@ void main() {
     int Function()? jobs,
     Future<void> Function(Duration)? delay,
     Future<void> Function()? openDb,
+    Future<void> Function()? watch,
+    Duration? maxWait,
   }) =>
       BackgroundSync(
         initRust: () async => calls.add('initRust'),
@@ -57,14 +62,38 @@ void main() {
           await resume?.call(s);
         },
         activeJobs: jobs ?? () => 0,
+        watch: () async {
+          calls.add('watch');
+          await watch?.call();
+        },
         flush: () async => calls.add('flush'),
         closeSession: () async => calls.add('close'),
         delay: delay ?? (_) async => calls.add('wait'),
+        maxWait: maxWait,
         log: logs.add,
         scheduler: scheduler,
         readEnabled: () async => enabledPref,
         writeEnabled: (v) async => enabledPref = v,
       );
+
+  group('compacting the store', () {
+    tearDown(() => debugDefaultTargetPlatformOverride = null);
+
+    test('is left to the task on a phone, unless it is switched off', () async {
+      for (final phone in [TargetPlatform.android, TargetPlatform.iOS]) {
+        debugDefaultTargetPlatformOverride = phone;
+        enabledPref = true;
+        expect(await make().compactsTheStore(), isTrue);
+        enabledPref = false;
+        expect(await make().compactsTheStore(), isFalse);
+      }
+    });
+
+    test('is not left to it on a desktop, where it does not run', () async {
+      debugDefaultTargetPlatformOverride = TargetPlatform.linux;
+      expect(await make().compactsTheStore(), isFalse);
+    });
+  });
 
   group('runOnce', () {
     test('no session: nothing is resumed, and it is done', () async {
@@ -93,11 +122,28 @@ void main() {
         'openDb /docs',
         'loadSession',
         'resume',
+        'watch',
         'flush',
         'close',
       ]);
+      expect(calls.indexOf('watch'), greaterThan(calls.lastIndexOf('wait')));
       // 2 s quiet in 500 ms polls.
       expect(calls.where((c) => c == 'wait'), hasLength(4));
+    });
+
+    test('a failing or hanging watch does not fail the run', () async {
+      final failing =
+          make(watch: () async => throw StateError('no Play services'));
+      expect(await failing.runOnce(), isTrue);
+      expect(calls, containsAllInOrder(['watch', 'flush', 'close']));
+      expect(logs.single, contains('no Play services'));
+      calls.clear();
+      final hanging = make(
+        watch: () => Completer<void>().future,
+        maxWait: const Duration(milliseconds: 1),
+      );
+      expect(await hanging.runOnce(), isTrue);
+      expect(calls, containsAllInOrder(['watch', 'flush', 'close']));
     });
 
     test('keeps a session the running app already holds open', () async {

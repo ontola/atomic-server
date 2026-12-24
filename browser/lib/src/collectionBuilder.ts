@@ -137,7 +137,7 @@ export class CollectionBuilder {
     const explicitDrive = this.params.drive !== undefined;
     const params = {
       ...this.params,
-      drive: this.params.drive ?? this.defaultDrive,
+      drive: this.params.drive ?? this.defaultDrive ?? this.store.getDrive(),
     };
 
     const httpOrigin = (subject: string | undefined): string | undefined => {

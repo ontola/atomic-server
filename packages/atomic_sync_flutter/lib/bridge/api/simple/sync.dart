@@ -11,8 +11,16 @@ import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 
 /// Open a WebSocket sync session to an Atomic Server. Authenticates, SUBs the active drive,
 /// and applies incoming UPDATE / QUERY_UPDATE / COMMIT frames to the local DB.
-Future<void> openWsSync({required String serverUrl}) =>
-    RustLib.instance.api.crateApiSimpleSyncOpenWsSync(serverUrl: serverUrl);
+/// `chosen`: the person, or their account, named this server for the active
+/// drive, so it may replace the server that drive has. An error can also mean
+/// that the session is open but the server does not serve the active drive.
+Future<void> openWsSync({required String serverUrl, required bool chosen}) =>
+    RustLib.instance.api
+        .crateApiSimpleSyncOpenWsSync(serverUrl: serverUrl, chosen: chosen);
+
+/// The person removed this server: edits stop waiting for it.
+Future<void> forgetServer({required String serverUrl}) =>
+    RustLib.instance.api.crateApiSimpleSyncForgetServer(serverUrl: serverUrl);
 
 /// Close the WebSocket sync session.
 Future<void> closeWsSync() =>
@@ -64,9 +72,12 @@ bool genesisAnswerVerifies({required String body, required String drive}) =>
 
 /// Connect to the server that hosts the active drive: fetches the drive and
 /// follows its commits over WS, then, in the background, follows the drives the
-/// personal drive lists. Call it only for an origin whose genesis verified.
-Future<void> connectHomeServer({required String origin}) =>
-    RustLib.instance.api.crateApiSimpleSyncConnectHomeServer(origin: origin);
+/// personal drive lists. Call it only for an origin whose genesis verified, or
+/// that the person's account named (`chosen`).
+Future<void> connectHomeServer(
+        {required String origin, required bool chosen}) =>
+    RustLib.instance.api
+        .crateApiSimpleSyncConnectHomeServer(origin: origin, chosen: chosen);
 
 /// Block until a local DB event arrives. Returns JSON, or None on timeout.
 Future<String?> pollDbEvent({required int timeoutMs}) =>

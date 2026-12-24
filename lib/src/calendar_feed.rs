@@ -9,9 +9,9 @@
 //! here changes there.
 //!
 //! - A feed shows what its owner may read **now**. The owner is the one agent
-//!   that reads and writes the drive the feed is in (the rule Inboxes follow,
-//!   see [`crate::notify`]), so nobody can make a feed of what someone else
-//!   reads.
+//!   that reads and writes the drive the feed is in, and has to have made the
+//!   feed and signed its last change ([`feed_owner`]), so nobody can make a
+//!   feed of what someone else reads. The agent of the server has no feeds.
 //! - What another calendar should not know leaves only its time: everything
 //!   from `feedPrivateSources`, and what matches a `private` rule.
 //! - A new `feedToken` ends the old link.
@@ -24,9 +24,16 @@ use std::collections::{HashMap, HashSet};
 use serde::Deserialize;
 
 use crate::{
-    agents::ForAgent, export::rfc3339_from_millis, hierarchy, identifiers::canonicalize_scheme,
-    notify::Notifier, storelike::Query, urls, values::SubResource, Db, Resource, Storelike,
-    Subject, Value,
+    agents::{migrate_legacy_agent_subject, ForAgent},
+    envelopes,
+    export::rfc3339_from_millis,
+    hierarchy,
+    identifiers::canonicalize_scheme,
+    notify::Notifier,
+    storelike::Query,
+    urls,
+    values::SubResource,
+    Commit, Db, Resource, Storelike, Subject, Value,
 };
 
 pub const CALENDAR_FEED: &str = "https://atomicdata.dev/classes/CalendarFeed";
@@ -111,7 +118,7 @@ enum When {
 }
 
 /// The calendar of `feed` for whoever has its `token`; `None` when there is
-/// no such feed, the token is not its token, or it has no single owner.
+/// no such feed, the token is not its token, or it has no [`feed_owner`].
 pub async fn render(store: &Db, feed: &str, token: &str, now: i64) -> Option<String> {
     // Only what is stored here: a made-up id must not start a fetch.
     let feed = store.get_resource_shallow(&Subject::from(feed)).ok()?;
@@ -126,7 +133,7 @@ pub async fn render(store: &Db, feed: &str, token: &str, now: i64) -> Option<Str
     if secret.len() < MIN_TOKEN_LENGTH || !same(secret.as_bytes(), token.as_bytes()) {
         return None;
     }
-    let owner = Notifier::new(store.clone()).owner_of(&feed).await?;
+    let owner = feed_owner(store, &feed).await?;
     let mapping: Mapping = match feed.get(CALENDAR_MAPPING).ok()? {
         Value::Json(j) => serde_json::from_value(j.clone()).ok()?,
         other => serde_json::from_str(&other.to_string()).ok()?,
@@ -184,6 +191,44 @@ pub async fn render(store: &Db, feed: &str, token: &str, now: i64) -> Option<Str
     lines.extend(events.into_iter().flat_map(|(_, _, e)| e));
     lines.push("END:VCALENDAR".into());
     Some(lines.iter().map(|l| fold(l) + "\r\n").collect())
+}
+
+/// The agent whose calendar `feed` is. Rights alone do not say so, because
+/// others can give them: the agent also has to have made the feed and signed
+/// every change of it that is kept, the last one included. When that is not
+/// known, the feed stays closed.
+async fn feed_owner(store: &Db, feed: &Resource) -> Option<String> {
+    let owner = Notifier::new(store.clone()).owner_of(feed).await?;
+    let is_owner = |agent: &str| identity(store, agent) == owner;
+    // It may read everything here, which is not what anyone wants in a link.
+    if is_owner(store.get_default_agent().ok()?.subject.as_str()) {
+        return None;
+    }
+    if !is_owner(&feed.genesis_signer()?) {
+        return None;
+    }
+    // Not from the stored row: one that was synced has no `lastCommit`.
+    let served = store.get_resource(feed.get_subject()).await.ok()?;
+    let last = served.get(urls::LAST_COMMIT).ok()?.to_string();
+    let kept = envelopes::envelopes_checked(store, feed.get_subject().as_str());
+    if kept.unreadable > 0 || key(&kept.rows.last()?.commit_id()) != key(&last) {
+        return None;
+    }
+    for envelope in &kept.rows {
+        let commit = Commit::from_json_ad(&envelope.json).ok()?;
+        commit.validate_signature(store).await.ok()?;
+        if !is_owner(commit.signer.as_str()) {
+            return None;
+        }
+    }
+    Some(owner)
+}
+
+/// An agent in the spelling [`Notifier::owner_of`] gives.
+fn identity(store: &Db, agent: &str) -> String {
+    store
+        .normalize_subject(&Subject::from(migrate_legacy_agent_subject(agent)))
+        .to_string()
 }
 
 /// Reads as the owner of the feed, each linked resource once.

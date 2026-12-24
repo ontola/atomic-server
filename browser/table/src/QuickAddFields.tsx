@@ -16,7 +16,10 @@ import type {
 } from './rowActionTypes.js';
 import { tableTheme } from './theme.js';
 import { parseFloatText } from './chunks/TablePage/EditorCells/numberInput.js';
-import { Checkbox as SharedCheckbox } from '@tomic/ui/components/forms/Checkbox';
+import {
+  Checkbox as SharedCheckbox,
+  CheckboxLabel,
+} from '@tomic/ui/components/forms/Checkbox';
 import {
   InputStyled,
   InputWrapper,
@@ -191,14 +194,14 @@ export function TableQuickAddFields({
       </Field>
 
       <Field>
-        <Toggle>
+        <CheckboxLabel>
           <Checkbox
             checked={draft.withField}
             onChange={checked => set({ withField: checked })}
             data-testid='quick-add-config-with-field'
           />
           <span>{text.withField}</span>
-        </Toggle>
+        </CheckboxLabel>
         <Hint>{text.fieldHint}</Hint>
       </Field>
 
@@ -318,13 +321,6 @@ const Field = styled.div`
     font-size: 0.85rem;
     color: ${p => tableTheme(p.theme).colors.textLight};
   }
-`;
-
-const Toggle = styled.label`
-  display: flex;
-  align-items: center;
-  gap: 0.5rem;
-  cursor: pointer;
 `;
 
 const Hint = styled.span`

@@ -129,8 +129,8 @@ export function useDriveMenu() {
         >
           <p data-testid='delete-drive-warning'>
             {onlyHere
-              ? 'This drive exists only on this device. Deleting it removes its data for good: there is no other copy.'
-              : 'Deleting this drive cannot be undone. Paired devices and its Cloud Vault backup lose it too.'}
+              ? 'No backup or paired device was found. This may be your only copy. Deleting this drive cannot be undone.'
+              : 'Deleting this drive cannot be undone. It can also remove data from paired devices and Cloud Vault.'}
           </p>
         </ConfirmationDialog>
       )}

@@ -24,13 +24,24 @@ pub trait AtomicTransport: Send {
 pub struct ChannelTransport {
     tx: tokio::sync::mpsc::Sender<Vec<u8>>,
     rx: tokio::sync::mpsc::Receiver<Vec<u8>>,
+    last_request_id: u16,
 }
 
 impl ChannelTransport {
     pub fn pair() -> (Self, Self) {
         let (a_tx, a_rx) = tokio::sync::mpsc::channel(32);
         let (b_tx, b_rx) = tokio::sync::mpsc::channel(32);
-        (Self { tx: a_tx, rx: b_rx }, Self { tx: b_tx, rx: a_rx })
+        let end = |tx, rx| Self {
+            tx,
+            rx,
+            last_request_id: 0,
+        };
+        (end(a_tx, b_rx), end(b_tx, a_rx))
+    }
+
+    pub(crate) fn next_request_id(&mut self) -> u16 {
+        self.last_request_id = self.last_request_id.wrapping_add(1).max(1);
+        self.last_request_id
     }
 }
 

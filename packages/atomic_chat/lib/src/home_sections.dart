@@ -1,6 +1,10 @@
+import 'package:atomic_sync_ui/atomic_sync_ui.dart' show Translate;
 import 'package:shared_preferences/shared_preferences.dart';
 
-/// A section of the Home screen.
+/// A section of the Home screen, in the default order: the web sidebar's
+/// (`usePanelList.ts`), with Drives and Activity, which only the app has. A
+/// saved layout gets a new section at its place in this order
+/// ([HomeLayout.fromNames]).
 enum HomeSection {
   drives('Drives'),
   notifications('Notifications'),
@@ -8,10 +12,27 @@ enum HomeSection {
   activity('Activity'),
   messages('Messages'),
   favorites('Favorites'),
-  chats('AI chats');
+  sharedWithMe('Shared with me'),
+  chats('AI chats'),
+  ontologies('Ontologies'),
+  apps('Apps');
 
   final String title;
   const HomeSection(this.title);
+
+  /// [title] in the reader's language.
+  String label(Translate t) => switch (this) {
+        drives => t('Drives'),
+        notifications => t('Notifications'),
+        tasks => t('My tasks'),
+        activity => t('Activity'),
+        messages => t('Messages'),
+        favorites => t('Favorites'),
+        sharedWithMe => t('Shared with me'),
+        chats => t('AI chats'),
+        ontologies => t('Ontologies'),
+        apps => t('Apps'),
+      };
 
   static HomeSection? byName(String name) {
     for (final s in values) {
@@ -20,18 +41,6 @@ enum HomeSection {
     return null;
   }
 }
-
-/// The sections that are panels at the bottom of the home, in the web
-/// sidebar's order.
-const homePanelSections = [
-  HomeSection.drives,
-  HomeSection.notifications,
-  HomeSection.tasks,
-  HomeSection.activity,
-  HomeSection.messages,
-  HomeSection.favorites,
-  HomeSection.chats,
-];
 
 /// A section as the Home button's menu lists it: whether the person hid it
 /// from the home, and how many rows it has (null until known).
@@ -109,8 +118,12 @@ class HomeLayout {
       );
 
   /// Off until the person turns them on: the header already switches
-  /// drives, and the activity is busy.
-  static const offByDefault = {HomeSection.drives, HomeSection.activity};
+  /// drives, the activity is busy, and Ontologies is opt-in as on the web.
+  static const offByDefault = {
+    HomeSection.drives,
+    HomeSection.activity,
+    HomeSection.ontologies,
+  };
 
   /// The layout of a fresh install: every panel closed, [offByDefault] off.
   static const closed = HomeLayout(hidden: offByDefault, collapsed: {
@@ -120,7 +133,10 @@ class HomeLayout {
     HomeSection.activity,
     HomeSection.messages,
     HomeSection.favorites,
+    HomeSection.sharedWithMe,
     HomeSection.chats,
+    HomeSection.ontologies,
+    HomeSection.apps,
   });
 
   /// What a device with nothing saved starts with (tests start from another).
@@ -184,15 +200,27 @@ class HomeLayout {
   static Future<HomeLayout> load() async {
     try {
       final p = await SharedPreferences.getInstance();
+      final order = p.getStringList(homeOrderKey);
+      // The saved order names every section the app had then: one it does not
+      // name is new here and starts as on a fresh install, whatever the
+      // person chose for the others.
+      Iterable<String> added(Set<HomeSection> sections) => [
+            for (final s in sections)
+              if (order != null && !order.contains(s.name)) s.name,
+          ];
+      final hidden = p.getStringList(homeHiddenKey);
+      final collapsed = p.getStringList(homeCollapsedKey);
       return HomeLayout.fromNames(
-        order: p.getStringList(homeOrderKey),
-        hidden: p.getStringList(homeHiddenKey) ??
-            [
-              ...?p.getStringList(homeLegacyHiddenKey),
-              for (final s in fresh.hidden) s.name,
-            ],
-        collapsed: p.getStringList(homeCollapsedKey) ??
-            [for (final s in fresh.collapsed) s.name],
+        order: order,
+        hidden: hidden != null
+            ? [...hidden, ...added(fresh.hidden)]
+            : [
+                ...?p.getStringList(homeLegacyHiddenKey),
+                for (final s in fresh.hidden) s.name,
+              ],
+        collapsed: collapsed != null
+            ? [...collapsed, ...added(fresh.collapsed)]
+            : [for (final s in fresh.collapsed) s.name],
       );
     } catch (_) {
       return fresh;

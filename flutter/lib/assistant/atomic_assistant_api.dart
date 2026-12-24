@@ -6,16 +6,16 @@ import 'package:atomic_sync_ui/atomic_sync_ui.dart' show AtomicAiUsageTotal;
 import 'package:flutter/foundation.dart' show Listenable, debugPrint;
 import 'package:flutter/material.dart'
     show BuildContext, MaterialPageRoute, Navigator;
+import 'package:flutter/services.dart' show Clipboard, ClipboardData;
 
 import '../atomic/account_store.dart';
 import '../atomic/atomic_client.dart';
+import '../atomic/invite_link.dart';
 import '../atomic/own_ai.dart';
 import '../atomic/own_profile.dart';
 import '../screens/ai_settings_screen.dart';
-import 'package:atomic_sync_flutter/bridge/api/assistant.dart'
-    as ffi_assistant;
-import 'package:atomic_sync_flutter/bridge/api/simple/drive.dart'
-    as ffi_simple;
+import 'package:atomic_sync_flutter/bridge/api/assistant.dart' as ffi_assistant;
+import 'package:atomic_sync_flutter/bridge/api/simple/drive.dart' as ffi_simple;
 import 'fake_ai.dart';
 import 'sentry_feedback.dart';
 
@@ -80,6 +80,24 @@ class AtomicAssistantApi extends AssistantApi {
   @override
   Future<void> setTaskDone(String subject, bool done) =>
       AtomicClient.setTaskDone(subject, done);
+  @override
+  Future<TaskTimer?> taskTimer() => AtomicClient.taskTimer();
+  @override
+  Future<TaskTimer?> startTaskTimer(String subject) =>
+      AtomicClient.startTaskTimer(subject);
+  @override
+  Future<void> pauseTaskTimer() => AtomicClient.pauseTaskTimer();
+  @override
+  Future<bool> hasOnboardingBoard() => AtomicClient.hasOnboardingBoard();
+  @override
+  Future<bool> syncOnboarding() => AtomicClient.syncOnboarding();
+  @override
+  Future<List<RecentResource>> sharedWithMe() => AtomicClient.sharedWithMe();
+  @override
+  Future<List<RecentResource>> ontologies(String drive) =>
+      AtomicClient.ontologies(drive);
+  @override
+  Future<List<RecentResource>> apps(String drive) => AtomicClient.apps(drive);
   @override
   Future<List<ConversationRow>> conversations() => AtomicClient.conversations();
   @override
@@ -327,8 +345,31 @@ class AtomicAssistantApi extends AssistantApi {
   @override
   String webUrl(String subject) => AtomicClient.resourceWebUrl(subject);
   @override
-  Future<String> embedCall(String method, String argsJson) =>
-      AtomicClient.embedCall(method, argsJson);
+  Future<String> embedCall(String method, String argsJson) async {
+    switch (method) {
+      // What the page cannot do itself: it knows no server to point a link
+      // at, and its web view may refuse the clipboard.
+      case 'createInviteLink':
+        final args = jsonDecode(argsJson) as List;
+        return jsonEncode(await createInviteLink(
+            target: args[0] as String,
+            drive: args[1] as String,
+            write: args[2] as bool,
+            maxUsages: args[3] as int?));
+      // Whether people reach this drive through a server, or only through
+      // a device that has it open. The Share dialog says which.
+      case 'driveOnServer':
+        final drive = (jsonDecode(argsJson) as List).first as String;
+        return jsonEncode(await serverOfDrive(drive) != null);
+      case 'copyText':
+        await Clipboard.setData(ClipboardData(
+            text: (jsonDecode(argsJson) as List).first as String));
+        return 'true';
+      default:
+        return AtomicClient.embedCall(method, argsJson);
+    }
+  }
+
   @override
   Future<void> renameResource(String subject, String name) =>
       AtomicClient.setProperty(

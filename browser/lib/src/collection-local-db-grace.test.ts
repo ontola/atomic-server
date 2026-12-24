@@ -22,6 +22,7 @@ const ROW = 'did:ad:row';
 
 function setup(clientDb: Partial<ClientDbWorker>) {
   const store = new Store({ serverUrl: HOME, connect: false });
+  clientDb.putLoroSnapshot = vi.fn().mockResolvedValue(undefined);
   store.setClientDb(clientDb as unknown as ClientDbWorker);
   const requests: URL[] = [];
   store.injectFetch(async input => {
@@ -74,31 +75,137 @@ describe('a collection query and a local database that is not ready yet', () => 
     }
   });
 
-  it('keeps waiting for the local database when there is no server to ask', async () => {
-    const clientDb: Partial<ClientDbWorker> = {
-      isReady: false,
-      waitForReady: async () => {
-        await new Promise<void>(resolve => setTimeout(resolve, 8000));
-        clientDb.isReady = true;
+  it.each(['offline', 'unhosted'] as const)(
+    'waits for the local index when the drive is %s',
+    async mode => {
+      const clientDb: Partial<ClientDbWorker> = {
+        isReady: false,
+        waitForReady: async () => {
+          await new Promise<void>(resolve => setTimeout(resolve, 8000));
+          clientDb.isReady = true;
 
-        return true;
-      },
-      query: vi.fn(async () => ({ subjects: [ROW], count: 1 })),
-    };
-    const { store, requests } = setup(clientDb);
-    store.setServerConnected(false);
-    vi.useFakeTimers();
+          return true;
+        },
+        query: vi.fn(async () => ({ subjects: [ROW], count: 1 })),
+      };
+      const { store, requests } = setup(clientDb);
+      if (mode === 'offline') store.setServerConnected(false);
+      else store.registerUnhostedDrive(DRIVE);
+      vi.useFakeTimers();
 
-    try {
-      const pending = membersOf(store);
-      await vi.advanceTimersByTimeAsync(20_000);
-      await pending;
+      try {
+        const pending = membersOf(store);
+        await vi.advanceTimersByTimeAsync(20_000);
+        expect((await pending).totalMembers).toBe(1);
 
-      expect(clientDb.query).toHaveBeenCalledOnce();
+        expect(clientDb.query).toHaveBeenCalledOnce();
+        expect(requests).toEqual([]);
+      } finally {
+        vi.useRealTimers();
+      }
+    },
+  );
+
+  it.each([true, false])(
+    'keeps a local drive query on this device with preferServer=%s',
+    async prefer => {
+      const query = vi.fn(async () => ({ subjects: [ROW], count: 1 }));
+      const { store, requests } = setup({ isReady: true, query });
+      const local = 'did:ad:other';
+      store.registerUnhostedDrive(local);
+      const members = await new CollectionBuilder(store)
+        .setDrive(local)
+        .setProperty(core.properties.parent)
+        .setValue(TABLE)
+        .setPreferServer(prefer)
+        .buildAndFetch();
+
       expect(requests).toEqual([]);
-    } finally {
-      vi.useRealTimers();
-    }
+      expect(query).toHaveBeenCalledOnce();
+      expect(members.totalMembers).toBe(1);
+    },
+  );
+
+  it('uses the drive selected after the builder was created on cold start', async () => {
+    const query = vi.fn(async () => ({ subjects: [], count: 0 }));
+    const { store, requests } = setup({ isReady: true, query });
+    store.setDrive('');
+    const builder = new CollectionBuilder(store)
+      .setProperty(core.properties.parent)
+      .setValue(TABLE);
+    const local = 'did:ad:cold';
+    store.registerUnhostedDrive(local);
+    store.setDrive(local);
+    await builder.buildAndFetch();
+
+    expect(requests).toEqual([]);
+    expect(query).toHaveBeenCalledOnce();
+  });
+
+  it('sends the drive selected before build to the server on cold start', async () => {
+    const { store, requests } = setup({ isReady: true });
+    store.setDrive('');
+    const builder = new CollectionBuilder(store)
+      .setProperty(core.properties.isA)
+      .setValue('atomic:task')
+      .setPreferServer(true);
+    store.setDrive(DRIVE);
+    await builder.buildAndFetch();
+
+    expect(requests.map(url => url.searchParams.get('drive'))).toEqual([DRIVE]);
+  });
+
+  it('keeps queries for another server off the current connection until it switches', async () => {
+    const query = vi.fn(async () => ({ subjects: [ROW], count: 1 }));
+    const { store, requests } = setup({ isReady: true, query });
+    const remote = 'https://other.example.org';
+    const drive = 'atomic:other-server';
+    store.setDriveServer(drive, remote);
+    const builder = new CollectionBuilder(store)
+      .setDrive(drive)
+      .setProperty(core.properties.parent)
+      .setValue(TABLE)
+      .setPreferServer(true);
+
+    expect((await builder.buildAndFetch()).totalMembers).toBe(1);
+    expect(requests).toEqual([]);
+    expect(query).toHaveBeenCalledOnce();
+
+    store.setServerUrl(remote, { connect: false });
+    store.setServerConnected(true);
+    await builder.buildAndFetch();
+    expect(requests.map(url => url.origin)).toEqual([remote]);
+  });
+
+  it('still asks the remote parent’s server when a local drive is selected', async () => {
+    const query = vi.fn(async () => ({ subjects: [], count: 0 }));
+    const { store, requests } = setup({ isReady: true, query });
+    store.registerUnhostedDrive(DRIVE);
+    await new CollectionBuilder(store)
+      .setProperty(core.properties.parent)
+      .setValue('https://remote.example.org/folder')
+      .buildAndFetch();
+
+    expect(requests.map(url => url.origin)).toEqual([
+      'https://remote.example.org',
+    ]);
+    expect(requests[0].searchParams.has('drive')).toBe(false);
+    expect(query).not.toHaveBeenCalled();
+  });
+
+  it('allows a hosted list to filter on an agent with a local profile', async () => {
+    const query = vi.fn(async () => ({ subjects: [], count: 0 }));
+    const { store, requests } = setup({ isReady: true, query });
+    const profile = 'atomic:agent:local';
+    store.registerUnhostedDrive(profile);
+    await new CollectionBuilder(store)
+      .setProperty(core.properties.write)
+      .setValue(profile)
+      .setPreferServer(true)
+      .buildAndFetch();
+
+    expect(requests).toHaveLength(1);
+    expect(query).not.toHaveBeenCalled();
   });
 
   it('asks the server once it connects, even if it was offline when the grace ran out', async () => {

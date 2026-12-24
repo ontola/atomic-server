@@ -234,6 +234,23 @@ test.describe('Task list', () => {
     await openHistory.click();
     await history.getByRole('button', { name: 'Undo' }).first().click();
     await expect(list.getByRole('region', { name: 'Skipped' })).toHaveCount(0);
+
+    // Last week's check still counts when the interval starts from there.
+    const schedule = plants.getByRole('button', {
+      name: /Change repeat schedule for Water plants/,
+    });
+    await schedule.click();
+    await page.getByTestId('menu-item-repeat-monthly').click();
+    await page.getByTestId('menu-item-repeat-last').click();
+    await expect(
+      plants.getByRole('checkbox', { name: 'Reopen Water plants' }),
+    ).toBeChecked();
+    await expect(schedule).toContainText('Again on');
+    await schedule.click();
+    await page.getByTestId('menu-item-repeat-weekly').click();
+    await page.getByTestId('menu-item-repeat-any').click();
+    await expect(open).not.toBeChecked();
+    await expect(schedule).toContainText('Due');
     await plants.getByRole('button', { name: 'Start task timer' }).click();
     await waitForSynced(page);
     await expect(

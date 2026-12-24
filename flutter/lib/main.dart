@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:path_provider/path_provider.dart';
@@ -29,13 +30,14 @@ import 'screens/store_recovery_screen.dart';
 import 'screens/sync_screen.dart';
 import 'package:share_plus/share_plus.dart';
 import 'package:atomic_sync_ui/atomic_sync_ui.dart'
-    show AppScrollBehavior, Perf, withCalmInteraction;
+    show AppScrollBehavior, AtomicSystemBars, Perf, withCalmInteraction;
 import 'theme.dart';
 import 'atomic/atomic_client.dart';
 import 'atomic/background_sync.dart';
 import 'atomic/get_started.dart';
 import 'atomic/peer_sync_host.dart';
 import 'atomic/session.dart';
+import 'atomic/startup_timings.dart';
 import 'atomic/store_changes.dart';
 import 'atomic/store_location.dart';
 import 'atomic/sync_notice_policy.dart';
@@ -44,13 +46,22 @@ import 'atomic/watch_tasks.dart';
 void main() async {
   Perf.start();
   WidgetsFlutterBinding.ensureInitialized();
+  if (!kIsWeb) _timeTheStart();
   Perf.watchFrames();
   Perf.watchTaps();
   // Android and iOS only; registers the entry point the OS starts to sync
   // while the app is closed.
   unawaited(BackgroundSync.initialize());
-  // Independent of the database, so read while it opens.
+  // Before the first frame, so the middle of the window stays where it is.
+  SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge);
+  // Independent of the database, so read while it opens. The start-up screen
+  // follows the theme as soon as it is there.
   final theme = Future.wait([AppThemeMode.load(), AppSidebarIcons.load()]);
+  WidgetsBinding.instance.waitUntilFirstFrameRasterized
+      .then((_) {
+    Perf.mark('first frame');
+    StartupTimings.current?.firstFrame();
+  });
   await bootstrap(
     initRust: () => RustLib.init(externalLibrary: nativeLibrary()),
     ready: () => theme,
@@ -61,21 +72,37 @@ void main() async {
     ),
     openDb: _openDb,
     startApp: () {
-      SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge);
       defaultAttachmentPicker = const FileSelectorAttachmentPicker();
       PeerSyncHost.instance.backend = const BridgePeerLinkBackend();
       _runAtomicApp();
     },
-    mark: Perf.mark,
+    mark: (step) {
+      Perf.mark(step);
+      if (step == 'start failed') StartupTimings.current?.waitsForPerson();
+    },
   );
+}
+
+/// Reports how long this start takes, to a server that asks for it.
+void _timeTheStart() {
+  final timings = StartupTimings.current = StartupTimings();
+  Perf.onOnce = (name) {
+    if (name == 'home painted') timings.ready();
+  };
+  // From before there is an app to observe; the binding keeps it.
+  AppLifecycleListener(onHide: timings.left);
 }
 
 /// Open the store; the error as text, or null once it is open.
 Future<String?> _openDb(String path) async {
   try {
-    await AtomicClient.openDb(path);
+    final allowCompaction = !await BackgroundSync().compactsTheStore();
+    final opening = Stopwatch()..start();
+    await AtomicClient.openDb(path, allowCompaction: allowCompaction);
+    StartupTimings.current?.dbOpened(opening.elapsed);
     return null;
   } catch (e) {
+    StartupTimings.current?.waitsForPerson();
     debugPrint('Opening the local store failed: $e');
     return '$e';
   }
@@ -86,10 +113,8 @@ void _runAtomicApp() {
   runApp(AtomicApp(storeRecovery: AtomicClient.storeRecovery()));
   // The saved session (secure storage: a few hundred ms the first time),
   // read once for the sign-in screen, which builds next. Not earlier: the
-  // read competes with the first frame for the main thread.
+  // read competes with the start-up screen's first frame for the main thread.
   AtomicSession.preload();
-  WidgetsBinding.instance.waitUntilFirstFrameRasterized
-      .then((_) => Perf.mark('first frame'));
 }
 
 Future<void> _shareDamagedStore(String path) async {
@@ -154,6 +179,8 @@ class _AtomicAppState extends State<AtomicApp> with WidgetsBindingObserver {
     // background sync finishes).
     _storeTick = Timer.periodic(const Duration(seconds: 20), (_) {
       if (_loggedIn) AtomicClient.notifyStoreChanged();
+      // The session may come up long after Home (offline at the start).
+      StartupTimings.current?.report();
     });
     // The theme chosen on the settings page (the embedded web page).
     AppThemeMode.mode.addListener(_themeChanged);
@@ -331,6 +358,11 @@ class _AtomicAppState extends State<AtomicApp> with WidgetsBindingObserver {
 
   void _onLoggedIn() {
     Perf.once('session restored');
+    // Signed in by hand, or past the notice about a damaged store.
+    if (widget.storeRecovery != null ||
+        !(_loginKey.currentState?.restoring ?? false)) {
+      StartupTimings.current?.waitsForPerson();
+    }
     setState(() => _loggedIn = true);
     _watch.connect();
     unawaited(perfSeedIfAsked());
@@ -436,7 +468,7 @@ class _AtomicAppState extends State<AtomicApp> with WidgetsBindingObserver {
   /// Signed in as another account from the settings: show its drives.
   int _accountSwitches = 0;
   void _signedInAsOther() {
-    _watch.reset();
+    unawaited(_watch.sync());
     _syncFailures = 0;
     _startBackgroundSync();
     unawaited(_restartPeerSync());
@@ -444,7 +476,7 @@ class _AtomicAppState extends State<AtomicApp> with WidgetsBindingObserver {
   }
 
   void _signedOut() {
-    _watch.disconnect();
+    unawaited(_watch.signOut());
     if (BackgroundSync.supported) unawaited(BackgroundSync().cancel());
     unawaited(PeerSyncHost.instance.stop());
     _syncRetry?.cancel();
@@ -470,30 +502,15 @@ class _AtomicAppState extends State<AtomicApp> with WidgetsBindingObserver {
         View.of(context).platformDispatcher.platformBrightness ==
             Brightness.dark,
     };
-    // Applied as a region around the whole app, not with one
-    // SystemChrome call: Flutter re-sends a region's style after every frame
-    // and on resume, so a bar style changed behind Flutter's back (by the
-    // OS or the activity) cannot stick. A top bar's own region still sets
-    // the status bar; this one supplies the navigation bar.
-    final overlayStyle = SystemUiOverlayStyle(
-      // The bottom bar's own surface behind the OS buttons, so they form one
-      // block; Android must not tint it back to a scrim.
-      systemNavigationBarColor:
-          (isDark ? AppColors.dark : AppColors.light).barSurface,
-      systemNavigationBarDividerColor: Colors.transparent,
-      systemNavigationBarContrastEnforced: false,
-      // Dark buttons on the light bar, light ones on the dark bar.
-      systemNavigationBarIconBrightness:
-          isDark ? Brightness.light : Brightness.dark,
-      statusBarColor: Colors.transparent,
-      statusBarIconBrightness: isDark ? Brightness.light : Brightness.dark,
-      statusBarBrightness: isDark ? Brightness.dark : Brightness.light,
-    );
     return MaterialApp(
       scrollBehavior: const AppScrollBehavior(),
       navigatorKey: _navKey,
-      builder: (context, child) => AnnotatedRegion<SystemUiOverlayStyle>(
-        value: overlayStyle,
+      builder: (context, child) => AtomicSystemBars(
+        // The bottom bar's own surface behind the OS buttons, so they form one
+        // block.
+        brightness: isDark ? Brightness.dark : Brightness.light,
+        navigationBarColor:
+            (isDark ? AppColors.dark : AppColors.light).barSurface,
         child:
             ToastHost(controller: _toasts, child: child ?? const SizedBox()),
       ),
@@ -551,6 +568,7 @@ class _AtomicAppState extends State<AtomicApp> with WidgetsBindingObserver {
                         ),
                   profile: (_) =>
                       SyncScreen(onSignedInAsOther: _signedInAsOther),
+                  editProfile: editOwnProfile,
                   home: ChatsScreen(
                     api: const AtomicAssistantApi(),
                     drive: AtomicClient.getActiveDrive() ?? '',

@@ -5,8 +5,16 @@ import {
   core,
   dataBrowser,
   ai,
+  forms,
 } from '@tomic/react';
-import { useCallback, useRef, useState, type FormEvent, type JSX } from 'react';
+import {
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+  type FormEvent,
+  type JSX,
+} from 'react';
 import { styled } from 'styled-components';
 import { FaArrowUp, FaMagnifyingGlass, FaXmark } from 'react-icons/fa6';
 import { createRoute } from '@tanstack/react-router';
@@ -49,6 +57,8 @@ export interface NewRouteSearchParams {
   parent: string | undefined;
   parentSubject: string | undefined;
   newSubject: string | undefined;
+  /** Starts making this at once, as a click on its card does. */
+  create?: 'table' | 'form';
   /** `website` offers the content that `npm create @tomic/template` builds on. */
   template?: string;
 }
@@ -62,6 +72,10 @@ export const NewRoute = createRoute({
     parent: (search.parent as string) ?? undefined,
     parentSubject: (search.parentSubject as string) ?? undefined,
     newSubject: (search.newSubject as string) ?? undefined,
+    create:
+      search.create === 'table' || search.create === 'form'
+        ? search.create
+        : undefined,
     template: (search.template as string) ?? undefined,
   }),
 });
@@ -84,7 +98,7 @@ function NewRoutePage(): JSX.Element {
 }
 
 function NewResourceSelector() {
-  const { parentSubject, parent, template } = NewRoute.useSearch();
+  const { parentSubject, parent, create, template } = NewRoute.useSearch();
   const { drive, hideTemplates } = useSettings();
   const destination = parentSubject || parent || drive;
   const parentResource = useResource(destination);
@@ -101,6 +115,23 @@ function NewResourceSelector() {
   const [query, setQuery] = useState('');
   const [prompt, setPrompt] = useState('');
   const [creating, setCreating] = useState(false);
+  const clearCreate = NewRoute.useNavigate();
+  const started = useRef(false);
+
+  useEffect(() => {
+    if (!create || started.current || !destination) return;
+    started.current = true;
+    // Out of the address first: Back must not make another one.
+    void clearCreate({
+      search: prev => ({ ...prev, create: undefined }),
+      replace: true,
+    }).then(() =>
+      showNewResourceUI(
+        create === 'table' ? dataBrowser.classes.table : forms.classes.form,
+        destination,
+      ),
+    );
+  }, [create, destination, clearCreate, showNewResourceUI]);
   const {
     results: customClasses,
     loading,
