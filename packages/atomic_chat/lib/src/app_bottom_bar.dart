@@ -48,9 +48,8 @@ const _listDrives = 3;
 /// for a tap) ([HoldFan.opensOnDown]).
 ///
 /// On a tablet ([ShellLayout.split]) the bar is the foot of the sidebar (the
-/// list pane). Menu and Search show what the sidebar holds (Menu on the home
-/// closes the detail page, and opens it again), the others open in the detail pane; Close sidebar
-/// comes last: five equal slots.
+/// list pane). Menu closes the sidebar (or first brings its home back),
+/// Search shows what the sidebar holds, the others open in the detail pane.
 class AppBottomBar extends StatelessWidget {
   final AssistantApi api;
   final ShellController shell;
@@ -63,6 +62,16 @@ class AppBottomBar extends StatelessWidget {
 
   /// The height of the row of buttons, above the system inset.
   static const rowHeight = 56.0;
+
+  /// Where the centre of the first button is in a bar of [width]: the button
+  /// that opens a folded sidebar sits on the same spot.
+  static double menuCenter(double width) {
+    final row = math.min(width - 2 * _padding, maxButtonsWidth);
+    return (width - row) / 2 + row / _slots / 2;
+  }
+
+  static const _padding = 8.0;
+  static const _slots = 4;
 
   const AppBottomBar(
       {super.key, required this.api, required this.shell, this.activity});
@@ -86,7 +95,7 @@ class AppBottomBar extends StatelessWidget {
       child: SafeArea(
         top: false,
         child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 8),
+          padding: const EdgeInsets.symmetric(horizontal: _padding),
           child: SizedBox(
             height: rowHeight,
             child: Center(
@@ -117,40 +126,39 @@ class AppBottomBar extends StatelessWidget {
                           ? shell.searching.value ||
                               (ShellPage.isSearch(list) && !folded)
                           : ShellPage.isSearch(top);
-                      // The drive list replaces the home in the sidebar: Menu
-                      // is then not where you are, and brings the home back.
+                      // The drive list replaces the home: Menu then brings
+                      // the home back. Next to the pages the button closes the
+                      // sidebar, so it never marks where you are.
                       final switching = shell.driveSwitcher.value;
-                      final homeCurrent = !switching &&
-                          (split
-                              ? list == ShellPage.home &&
-                                  !folded &&
-                                  !searchCurrent
-                              : top == ShellPage.home);
-                      // Next to the pages Menu shows the home in the list pane (and
-                      // brings it back when folded); on the home it closes what the
-                      // detail pane shows. In the menu a tap goes back to the
-                      // page it was tapped on.
-                      final VoidCallback? onHome =
-                          split && (folded || list != ShellPage.home)
+                      final homeCurrent =
+                          !split && !switching && top == ShellPage.home;
+                      final closes =
+                          split && !switching && list == ShellPage.home;
+                      // On a phone a tap in the menu goes back to the page it
+                      // was tapped on.
+                      final VoidCallback? onMenu = closes
+                          ? () => shell.setListCollapsed(true)
+                          : split
                               ? () => shell.showList(ShellPage.home)
-                              : switching || !shell.atHome || shell.canReopen
-                                  ? shell.toggleMenu
-                                  : null;
+                              : homeCurrent && !shell.canReopen
+                                  ? null
+                                  : shell.toggleMenu;
+                      final t = tOf(context);
                       final buttons = <Widget>[
                         _Current(
                           current: homeCurrent,
                           label: 'Menu',
                           child: HoldFan<HomeSection>(
-                            tooltip: tOf(context)('Menu'),
+                            tooltip: closes ? t('Close sidebar') : t('Menu'),
                             selected: homeCurrent,
-                            menuLabel: tOf(context)('Menu sections'),
-                            // A tap shows the menu, or goes back to the page
-                            // it was tapped on (without one it opens the
-                            // sections); swipe or hold for a section.
+                            menuLabel: t('Menu sections'),
+                            // On a phone a tap shows the menu, or goes back to
+                            // the page it was tapped on (without one it opens
+                            // the sections); swipe or hold for a section.
                             opensOnDown: true,
-                            tapOpensMenu: onHome == null,
+                            tapOpensMenu: onMenu == null,
                             defaultIndex: null,
-                            onTap: onHome,
+                            onTap: onMenu,
                             items: [
                               for (final e in shell.homeSections.value)
                                 HoldFanItem(
@@ -206,18 +214,8 @@ class AppBottomBar extends StatelessWidget {
                                 api: api, source: 'profile-menu'),
                           ),
                         ),
-                        if (split)
-                          // Under the thumb, where the button that opens
-                          // it again is when it is folded.
-                          IconButton(
-                            tooltip: 'Close sidebar',
-                            onPressed: () => shell.setListCollapsed(true),
-                            icon: const Icon(Icons.menu_open),
-                          )
                       ];
-                      // Equal slots across the row: next to the pages five (the
-                      // four pages and Close sidebar, which fit the sidebar's
-                      // narrowest width too), on a phone four.
+                      // Equal slots across the row.
                       return Row(children: [
                         for (final b in buttons)
                           Expanded(child: Center(child: b)),
@@ -370,8 +368,6 @@ const newItems = [
   HoldFanItem('New drive', NewChoice.drive, icon: driveIcon),
   HoldFanItem('Other…', NewChoice.other, icon: Icons.add_box_outlined),
 ];
-
-/// The icon of a Home section in the Home button's menu.
 
 /// A bar icon drawn by a [HoldFan] (an [IconButton] draws its own): in the
 /// main colour when its page is the current one.

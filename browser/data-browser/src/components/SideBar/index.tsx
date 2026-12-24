@@ -27,7 +27,7 @@ import { SideBarPanel } from './SideBarPanel';
 import { TasksPanel, useIncludePrivateTasks } from './TasksPanel';
 import { panelURL } from './panelNavigation';
 import { Panel, availablePanels, usePanelList } from './usePanelList';
-import { SIDEBAR_WIDTH_PROP } from './SidebarCSSVars';
+import { SIDEBAR_ROW_HEIGHT, SIDEBAR_WIDTH_PROP } from './SidebarCSSVars';
 import { useRef, type JSX } from 'react';
 import { CalculatedPageHeight } from '@tomic/ui/globalCssVars';
 import { AIChatsPanel } from './AIPanel';
@@ -199,7 +199,7 @@ function PanelStack({
 }) {
   const { enabledPanels } = usePanelList();
   // The drive header, account row and seven folded panels alone take about
-  // 24rem. In a short window put the shortcuts in More without changing
+  // 20rem. In a short window put the shortcuts in More without changing
   // which panels the user pinned, expanded or resized.
   const compact = useMediaQuery('(max-height: 34rem)');
   const showNotifications = enabledPanels.has(Panel.Notifications);
@@ -209,7 +209,7 @@ function PanelStack({
 
   return (
     <>
-      <PanelList gap='0.125rem' align='stretch' $compact={compact}>
+      <PanelList gap='0' align='stretch' $compact={compact}>
         {inbox && showNotifications && (
           <NotificationsPanel inbox={inbox} onItemClick={onItemClick} />
         )}
@@ -254,6 +254,10 @@ interface StyledNavProps {
 }
 
 const StyledNav = styled.nav<StyledNavProps>`
+  ${SIDEBAR_ROW_HEIGHT.define('1.875rem')}
+  @media (pointer: coarse) {
+    ${SIDEBAR_ROW_HEIGHT.define('2.5rem')}
+  }
   z-index: ${p => p.theme.zIndex.sidebar + 2};
   box-sizing: border-box;
   background: ${p => p.theme.colors.bg};
@@ -271,18 +275,19 @@ const StyledNav = styled.nav<StyledNavProps>`
   flex-direction: column;
   overflow-y: auto;
   overflow-x: hidden;
-  padding-bottom: ${p => p.theme.size()};
 `;
 
+/** A line, not another row style, sets the panels apart from the drive. */
 const MenuWrapper = styled.div<{ $hidden?: boolean }>`
   display: ${p => (p.$hidden ? 'none' : 'flex')};
   margin-top: auto;
   flex-direction: column;
   min-height: 0;
-  gap: 0.125rem;
+  border-top: 1px solid ${p => p.theme.colors.bg2};
   box-sizing: border-box;
   width: 100%;
   min-width: 0;
+  padding-block: 0.375rem ${p => p.theme.size()};
   /* Same horizontal inset as drive {@link SideBarDrive} ListWrapper */
   padding-inline: ${p => p.theme.margin}rem;
 `;

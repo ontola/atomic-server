@@ -5,6 +5,7 @@
 /// without an entry stays English.
 const Map<String, Map<String, String>> kTranslations = {
   'nl': {
+    'Close sidebar': 'Zijbalk sluiten',
     'Menu': 'Menu',
     'Menu sections': 'Menuonderdelen',
     'That did not work': 'Dat is niet gelukt',
@@ -439,6 +440,7 @@ const Map<String, Map<String, String>> kTranslations = {
     'User': 'Gebruiker',
   },
   'de': {
+    'Close sidebar': 'Seitenleiste schließen',
     'Menu': 'Menü',
     'Menu sections': 'Menübereiche',
     'That did not work': 'Das hat nicht geklappt',
@@ -649,6 +651,7 @@ const Map<String, Map<String, String>> kTranslations = {
     'User': 'Benutzer',
   },
   'fr': {
+    'Close sidebar': 'Fermer la barre latérale',
     'Menu': 'Menu',
     'Menu sections': 'Sections du menu',
     'That did not work': 'Cela n\'a pas fonctionné',
@@ -859,6 +862,7 @@ const Map<String, Map<String, String>> kTranslations = {
     'User': 'Utilisateur',
   },
   'es': {
+    'Close sidebar': 'Cerrar barra lateral',
     'Menu': 'Menú',
     'Menu sections': 'Secciones del menú',
     'That did not work': 'Eso no funcionó',
@@ -1069,6 +1073,7 @@ const Map<String, Map<String, String>> kTranslations = {
     'User': 'Usuario',
   },
   'id': {
+    'Close sidebar': 'Tutup bilah sisi',
     'Menu': 'Menu',
     'Menu sections': 'Bagian menu',
     'That did not work': 'Itu tidak berhasil',

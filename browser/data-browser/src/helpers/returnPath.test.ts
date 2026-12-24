@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { parseReturnPath, signInPath } from './returnPath';
+import { parseReturnPath, returnNeedsKeyOnly, signInPath } from './returnPath';
 import { paths } from '../routes/paths';
 
 describe('parseReturnPath', () => {
@@ -7,10 +7,11 @@ describe('parseReturnPath', () => {
     expect(parseReturnPath('agent')).toBe(paths.accountSettings);
   });
 
-  it('accepts connect links', () => {
+  it('accepts connect links and app links', () => {
     for (const link of [
       '/app/authorize-mcp?server=https%3A%2F%2Fx&client_id=a',
       '/app/connect-agent?key=abc&name=Bot',
+      '/app/apps?app=learning',
     ]) {
       expect(parseReturnPath(link)).toBe(link);
     }
@@ -23,6 +24,8 @@ describe('parseReturnPath', () => {
       'https://evil.example/app/connect-agent?key=1',
       '//evil.example/app/connect-agent?key=1',
       '/app/connect-agent',
+      'https://evil.example/app/apps?app=learning',
+      '/app/apps',
       '/app/connect-agentx?a=1',
       '/app/settings?x=1',
       ' /app/connect-agent?key=1',
@@ -43,4 +46,10 @@ describe('parseReturnPath', () => {
 
     expect(parseReturnPath(param)).toBe('/app/connect-agent?key=a&name=B%20C');
   });
+});
+
+it('asks for more than the key only when returning to an app link', () => {
+  expect(returnNeedsKeyOnly('/app/apps?app=learning')).toBe(false);
+  expect(returnNeedsKeyOnly('/app/connect-agent?key=abc')).toBe(true);
+  expect(returnNeedsKeyOnly(undefined)).toBe(false);
 });

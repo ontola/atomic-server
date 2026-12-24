@@ -1,18 +1,16 @@
 import { useCallback, useEffect, useState } from 'react';
 import toast from 'react-hot-toast';
-import { FaPlug } from 'react-icons/fa6';
 import {
   installCatalogPackage,
   useStore,
   type CatalogPackage,
 } from '@tomic/react';
 import { Button } from '@tomic/ui/components/Button';
-import { Card } from '@tomic/ui/components/Card';
-import { Column, Row } from '@tomic/ui/components/Row';
+import { Column } from '@tomic/ui/components/Row';
 import { useNavigateWithTransition } from '@hooks/useNavigateWithTransition';
 import { constructOpenURL } from '../../helpers/navigation';
 import { usePackageReview } from './usePackageReview';
-import { AppAvatar, AppGrid, Muted } from './CatalogApps';
+import { AppCard, AppGrid, Muted, ServiceIcon } from './AppCard';
 import {
   createServiceResource,
   findInstallation,
@@ -169,39 +167,34 @@ export function ServiceCards({
           const subject = connected.get(entry.id);
 
           return (
-            <Card key={entry.id} data-proxy-platform={entry.id}>
-              <Column gap='1rem'>
-                <Row center justify='space-between'>
-                  <AppAvatar aria-hidden>
-                    <FaPlug />
-                  </AppAvatar>
-                  <Muted>{subject ? 'Connected' : 'Experimental'}</Muted>
-                </Row>
-                <div>
-                  <h3>{entry.name}</h3>
-                  <Muted>{entry.description || entry.id}</Muted>
-                </div>
-                <Row>
-                  {subject ? (
-                    <Button
-                      subtle
-                      onClick={() => navigate(constructOpenURL(subject))}
-                      aria-label={`Open ${entry.name}`}
-                    >
-                      Open
-                    </Button>
-                  ) : (
-                    <Button
-                      disabled={busy !== undefined}
-                      onClick={() => connect(entry)}
-                      aria-label={`Connect ${entry.name}`}
-                    >
-                      {busy === entry.id ? 'Connecting…' : 'Connect'}
-                    </Button>
-                  )}
-                </Row>
-              </Column>
-            </Card>
+            <AppCard
+              key={entry.id}
+              data-proxy-platform={entry.id}
+              icon={<ServiceIcon src={entry.icon} />}
+              status={<Muted>{subject ? 'Connected' : 'Experimental'}</Muted>}
+              name={entry.name}
+              description={entry.description || entry.id}
+              actions={
+                subject ? (
+                  <Button
+                    subtle
+                    onClick={() => navigate(constructOpenURL(subject))}
+                    aria-label={`Open ${entry.name}`}
+                  >
+                    Open
+                  </Button>
+                ) : (
+                  <Button
+                    disabled={!!busy && busy !== entry.id}
+                    loading={busy === entry.id ? 'Connecting…' : undefined}
+                    onClick={() => !busy && connect(entry)}
+                    aria-label={`Connect ${entry.name}`}
+                  >
+                    Connect
+                  </Button>
+                )
+              }
+            />
           );
         })}
       </AppGrid>

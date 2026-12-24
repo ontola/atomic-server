@@ -8,6 +8,10 @@ msgstr ""
 "Content-Transfer-Encoding: 8bit\n"
 
 #: ../../atomic_chat/lib/src/app_bottom_bar.dart
+msgid "Close sidebar"
+msgstr "Fermer la barre latérale"
+
+#: ../../atomic_chat/lib/src/app_bottom_bar.dart
 msgid "Menu"
 msgstr "Menu"
 
