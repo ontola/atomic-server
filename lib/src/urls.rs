@@ -387,3 +387,5 @@ pub const TASK_COMPLETED_AT: &str = "https://atomicdata.dev/task/v1/completed-at
 pub const TASK_REPEAT: &str = "https://atomicdata.dev/task/v1/repeat";
 /// Who checked in or skipped a period of a repeating task.
 pub const ROUTINE_LOG: &str = "https://atomicdata.dev/task/v1/routine-log";
+/// Who is assigned to a task once they accept their emailed invitation.
+pub const TASK_INVITED: &str = "https://atomicdata.dev/task/v1/invited";

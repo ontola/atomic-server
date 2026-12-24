@@ -29,6 +29,11 @@ export const taskSchema = {
     repeat: `${base}repeat`,
     repeatOn: `${base}repeat-on`,
     routineLog: `${base}routine-log`,
+    /**
+     * People invited by email who are assigned once they accept, as a JSON
+     * array. It never holds an address or the invite itself.
+     */
+    invited: `${base}invited`,
     activityKey: `${base}activity-key`,
   },
   intervals: {
