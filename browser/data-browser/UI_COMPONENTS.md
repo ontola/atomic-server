@@ -83,7 +83,7 @@ These components help with rendering resources in different contexts.
 ## Form controls
 
 - `src/components/forms/Field.tsx` - High level form field skeleton. Pass the actual input as a child component.
-- `src/components/forms/Checkbox.tsx` - Themed checkbox input.
+- `src/components/forms/Checkbox.tsx` - The one checkbox, drawn the same as in the Flutter app and on the watch: square and blue for a setting or a table cell, round and green with `task` for completing a task. Wrap it in `Checkbox.Label` for a caption. Don't restyle it or use a raw `<input type='checkbox'>`; `checkboxStyles(task?)` draws one you can't render yourself.
 - `../ui/src/components/forms/RadioInput.tsx` - Themed radio input.
 - `src/components/forms/SliderInput.tsx` - Themed range input.
 - `@tomic/ui/components/forms/DatePicker` - Local date text with a calendar and optional 24-hour time. Use `onTextChange` for drafts and `onPick` for completed choices or clearing. The caller controls persistence.

@@ -131,6 +131,12 @@ void _tablet(WidgetTester tester) {
   addTearDown(tester.view.reset);
 }
 
+/// Until a checked-off row has shown its check and left.
+Future<void> _leave(WidgetTester tester) async {
+  await tester.pump(const Duration(milliseconds: 420));
+  await tester.pumpAndSettle();
+}
+
 Future<void> _done(WidgetTester tester) async {
   await tester.pumpWidget(const SizedBox());
   await tester.pump(const Duration(seconds: 1));
@@ -365,7 +371,7 @@ void main() {
       await tester.pump(const Duration(milliseconds: 50));
       await tester.pump(const Duration(milliseconds: 50));
       await tester.tap(find.byKey(const ValueKey('task-done-a')));
-      await tester.pumpAndSettle();
+      await _leave(tester);
       expect(api.done, [('a', true)]);
       expect(api.timed, ['pause']);
       expect(find.text('Task a'), findsNothing);
@@ -415,19 +421,65 @@ void main() {
       await tester.pumpWidget(_shell(api));
       await tester.pumpAndSettle();
       await tester.tap(find.byKey(const ValueKey('task-done-a')));
-      await tester.pumpAndSettle();
+      await _leave(tester);
       expect(api.done, [('a', true)]);
       expect(find.text('Task a'), findsNothing);
       expect(find.text('Task b'), findsOneWidget);
       // The last one done: the panel says so.
       await tester.tap(find.byKey(const ValueKey('task-done-b')));
-      await tester.pumpAndSettle();
+      await _leave(tester);
       expect(find.text('No open tasks assigned to you'), findsOneWidget);
       await _done(tester);
     });
 
+    testWidgets('a tapped box shows its check before the row leaves',
+        (tester) async {
+      _tablet(tester);
+      final api = TasksApi([task('a'), task('b')], timer: running('b'));
+      await tester.pumpWidget(_shell(api));
+      await tester.pump(const Duration(milliseconds: 50));
+      await tester.pump(const Duration(milliseconds: 50));
+      final box = find.byKey(const ValueKey('task-done-b'));
+      bool? checked() => tester.widget<Checkbox>(box).value;
+      expect(checked(), isFalse);
+      final top = tester.getTopLeft(box);
+      await tester.tap(box);
+      await tester.pump(const Duration(milliseconds: 200));
+      // Saved at once, once, and the pinned row stays where it was.
+      await tester.tap(box);
+      await tester.tap(find.byKey(const ValueKey('task-timer-b')));
+      await tester.pump(const Duration(milliseconds: 200));
+      expect(api.done, [('b', true)]);
+      expect(api.timed, ['pause']);
+      expect(checked(), isTrue);
+      expect(tester.getTopLeft(box), top);
+      await _leave(tester);
+      expect(box, findsNothing);
+      expect(find.text('Task a'), findsOneWidget);
+      await _done(tester);
+    });
+
+    testWidgets('a save that fails at once opens the box again',
+        (tester) async {
+      _tablet(tester);
+      final api = TasksApi([task('a')])..saving = Completer<void>();
+      await tester.pumpWidget(_shell(api));
+      await tester.pumpAndSettle();
+      final box = find.byKey(const ValueKey('task-done-a'));
+      await tester.tap(box);
+      await tester.pump(const Duration(milliseconds: 100));
+      expect(tester.widget<Checkbox>(box).value, isTrue);
+      api.saving!.completeError(StateError('Could not write'));
+      await tester.pump();
+      await tester.pump();
+      expect(tester.widget<Checkbox>(box).value, isFalse);
+      await _leave(tester);
+      expect(tester.widget<Checkbox>(box).value, isFalse);
+      await _done(tester);
+    });
+
     testWidgets(
-        'a slow save leaves the panel immediately, a failure restores it',
+        'a slow save does not keep the row, a failure restores it',
         (tester) async {
       _tablet(tester);
       final api = TasksApi([task('a'), task('b')])..saving = Completer<void>();
@@ -435,7 +487,7 @@ void main() {
       await tester.pumpAndSettle();
       final check = find.byKey(const ValueKey('task-done-a'));
       await tester.tap(check);
-      await tester.pumpAndSettle();
+      await _leave(tester);
       expect(check, findsNothing);
       expect(find.text('Task b'), findsOneWidget);
       api.saving!.completeError(StateError('Could not write'));
@@ -443,7 +495,7 @@ void main() {
       expect(check, findsOneWidget);
       api.saving = null;
       await tester.tap(find.text('Try again').first);
-      await tester.pumpAndSettle();
+      await _leave(tester);
       expect(api.done, [('a', true), ('a', true)]);
       expect(check, findsNothing);
       await _done(tester);

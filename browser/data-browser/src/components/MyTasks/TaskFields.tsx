@@ -91,7 +91,7 @@ export default function TaskFields({
               title={title}
               closed={done}
               onChange={toggle}
-              readOnly={!canWrite || saving}
+              readOnly={!canWrite}
             />
             <strong>
               {done ? 'Done' : progress?.skipped ? 'Skipped' : 'Still to do'}

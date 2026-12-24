@@ -1,5 +1,5 @@
 import { uiTheme } from '../../theme.js';
-import { styled } from 'styled-components';
+import { css, styled } from 'styled-components';
 
 import type { FC, JSX, LabelHTMLAttributes } from 'react';
 import { transition } from '../../helpers/transition.js';
@@ -9,13 +9,17 @@ interface CheckboxProps extends Omit<
   'type' | 'onChange'
 > {
   checked?: boolean;
+  /** Highlighted, for keyboard navigation through a list. */
   selected?: boolean;
+  /** Completes a task: round and green instead of square and blue. */
+  task?: boolean;
   onChange: (value: boolean) => void;
 }
 
 export function Checkbox({
   checked,
   selected,
+  task = false,
   onChange,
   ...props
 }: CheckboxProps): JSX.Element {
@@ -25,6 +29,7 @@ export function Checkbox({
 
   return (
     <InputCheckBox
+      $task={task}
       data-selected={selected}
       type='checkbox'
       checked={checked}
@@ -34,66 +39,83 @@ export function Checkbox({
   );
 }
 
-const InputCheckBox = styled.input`
-  --inset: 1px;
-  --size: calc(100% - (var(--inset) * 2));
+const tint = 'color-mix(in srgb, var(--checkbox-color) 20%, transparent)';
 
-  background-color: ${p => uiTheme(p.theme).colors.bg};
-  border: 1px solid ${p => uiTheme(p.theme).colors.bg2};
-  width: 1rem;
-  height: 1rem;
-  border-radius: 3px;
-  cursor: pointer;
-  position: relative;
+/**
+ * The one checkbox drawing: 18px, with the check on an 18-unit grid that the
+ * Flutter app and the watch share. Use `Checkbox`; this is for a checkbox it
+ * can't render, such as an editor's own input or a `role='checkbox'` button.
+ */
+export const checkboxStyles = (task = false) => css`
+  --checkbox-color: ${p => {
+    const { main, success } = uiTheme(p.theme).colors;
+
+    return task ? (success ?? main) : main;
+  }};
+
   appearance: none;
+  position: relative;
+  box-sizing: border-box;
   flex-shrink: 0;
+  width: 18px;
+  height: 18px;
+  margin: 0;
+  padding: 0;
+  border: none;
+  border-radius: ${task ? '50%' : '4px'};
+  background-color: transparent;
+  /* Browsers round a 1.5px border down to 1px, but not a shadow. */
+  box-shadow: inset 0 0 0 1.5px ${p => uiTheme(p.theme).colors.textLight};
+  forced-color-adjust: none;
+  cursor: pointer;
+  ${transition('background-color')}
 
-  &::before {
-    position: absolute;
-    inset: 0;
-    width: 100%;
-    height: 100%;
-    border-radius: 2px;
-    background-color: ${p => uiTheme(p.theme).colors.bg};
-    ${transition('opacity', 'background-color')}
-  }
-
-  &::after {
-    --inset: 3px;
-    --size: calc(100% - (var(--inset) * 2));
-    position: absolute;
-    inset: var(--inset);
-    width: var(--size);
-    height: var(--size);
-    background-color: ${p => uiTheme(p.theme).colors.bg};
-    clip-path: polygon(14% 44%, 0 65%, 50% 100%, 100% 16%, 80% 0%, 43% 62%);
-  }
-
-  &:checked {
-    border: none;
+  &:is(:checked, [aria-checked='true']) {
+    box-shadow: none;
+    background-color: var(--checkbox-color);
 
     &::before {
-      background-color: ${p => uiTheme(p.theme).colors.main};
       content: '';
+      position: absolute;
+      inset: 0;
+      background-color: ${p => uiTheme(p.theme).colors.bg};
+      clip-path: polygon(
+        18.93% 41.07%,
+        11.07% 48.93%,
+        40% 77.86%,
+        88.93% 28.93%,
+        81.07% 21.07%,
+        40% 62.14%
+      );
+    }
+  }
+
+  &:not(:checked, [aria-checked='true'], :disabled) {
+    &:active,
+    &[data-selected='true'] {
+      background-color: ${tint};
     }
 
-    &::after {
-      content: '';
+    @media (hover: hover) {
+      &:hover {
+        background-color: ${tint};
+      }
     }
   }
 
-  &:focus-visible,
-  &:hover,
-  &[data-selected='true'] {
-    &:not(:checked)::before {
-      background-color: ${p => uiTheme(p.theme).colors.main};
-      content: '';
-      opacity: ${p => (uiTheme(p.theme).darkMode ? 0.5 : 0.2)};
-    }
-    &:not(:checked)::after {
-      content: '';
-    }
+  &:focus-visible {
+    outline: 2px solid ${p => uiTheme(p.theme).colors.main};
+    outline-offset: 2px;
   }
+
+  &:disabled {
+    opacity: 0.5;
+    cursor: default;
+  }
+`;
+
+const InputCheckBox = styled.input<{ $task: boolean }>`
+  ${p => checkboxStyles(p.$task)}
 `;
 
 export const CheckboxLabel: FC<LabelHTMLAttributes<HTMLLabelElement>> =
