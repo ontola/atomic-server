@@ -110,6 +110,13 @@ class TasksActivityTest {
         assertTrue(labels().contains("Volgende pagina"))
     }
 
+    @Test fun aRoutineShowsItsProgress() {
+        val result = Phone.parse(JSONObject("""{"state":"ok","count":1,"rows":[{"title":"Sporten","due":"${LocalDate.now()}","action":"c","progress":"1/2"}]}"""))
+        render(result)
+        assertTrue(labels().contains("Sporten\n1/2 · Vandaag"))
+        assertTrue(checkboxes().single().contentDescription.contains("1/2"))
+    }
+
     @Test fun dueLabelsFollowTheLocalCalendar() {
         val today = LocalDate.of(2026, 12, 31)
         fun due(iso: String) = Item("a", "", iso).dueLabel(screen, today)

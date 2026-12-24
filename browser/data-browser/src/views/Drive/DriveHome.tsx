@@ -58,35 +58,39 @@ export { lastEditedAt };
 const MAX_PEOPLE = 6;
 const ACTIVITY_VISIBLE = 10;
 
-const QUICK_CREATE: { label: string; classSubject: string; Icon: IconType }[] =
-  [
-    {
-      label: 'Document',
-      classSubject: dataBrowser.classes.documentV2,
-      Icon: FaFileLines,
-    },
-    { label: 'Table', classSubject: dataBrowser.classes.table, Icon: FaTable },
-    {
-      label: 'Canvas',
-      classSubject: canvas.classes.canvas,
-      Icon: FaPaintbrush,
-    },
-    {
-      label: 'Folder',
-      classSubject: dataBrowser.classes.folder,
-      Icon: FaFolder,
-    },
-    {
-      label: 'Meeting',
-      classSubject: dataBrowser.classes.meeting,
-      Icon: FaVideo,
-    },
-    {
-      label: 'Chat room',
-      classSubject: dataBrowser.classes.chatroom,
-      Icon: FaComment,
-    },
-  ];
+// In a function, so the labels follow the app language.
+const quickCreate = (): {
+  label: string;
+  classSubject: string;
+  Icon: IconType;
+}[] => [
+  {
+    label: 'Document',
+    classSubject: dataBrowser.classes.documentV2,
+    Icon: FaFileLines,
+  },
+  { label: 'Table', classSubject: dataBrowser.classes.table, Icon: FaTable },
+  {
+    label: 'Canvas',
+    classSubject: canvas.classes.canvas,
+    Icon: FaPaintbrush,
+  },
+  {
+    label: 'Folder',
+    classSubject: dataBrowser.classes.folder,
+    Icon: FaFolder,
+  },
+  {
+    label: 'Meeting',
+    classSubject: dataBrowser.classes.meeting,
+    Icon: FaVideo,
+  },
+  {
+    label: 'Chat room',
+    classSubject: dataBrowser.classes.chatroom,
+    Icon: FaComment,
+  },
+];
 
 /** Shortcuts for the classes people create most. */
 export function QuickCreateCards({ parent }: { parent: string }): JSX.Element {
@@ -98,7 +102,7 @@ export function QuickCreateCards({ parent }: { parent: string }): JSX.Element {
       <Button data-testid='drive-new-button' onClick={navigateToNewRoute}>
         <FaPlus /> <span>New</span>
       </Button>
-      {QUICK_CREATE.map(({ label, classSubject, Icon }) => (
+      {quickCreate().map(({ label, classSubject, Icon }) => (
         <Button
           key={classSubject}
           subtle

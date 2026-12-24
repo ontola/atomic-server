@@ -1,4 +1,4 @@
-import { TABLE_TEMPLATES } from './tableTemplates.js';
+import { tableTemplates } from './tableTemplates.js';
 import {
   appViewOf,
   normalizeViewKind,
@@ -60,12 +60,37 @@ export function canDeleteView(
   return canChangeViewType(subject, typesBySubject);
 }
 
-/** View names the templates ship, e.g. "All issues", "Board", "Schedule". */
-const TEMPLATE_VIEW_NAMES: ReadonlySet<string> = new Set(
-  TABLE_TEMPLATES.flatMap(t => t.spec?.views ?? []).map(v =>
-    v.name.trim().toLowerCase(),
-  ),
-);
+/**
+ * View names the templates ship in the current language, e.g. "All issues",
+ * "Board", "Schedule".
+ */
+const isTemplateViewName = (name: string): boolean =>
+  ENGLISH_VIEW_NAMES.has(name) ||
+  tableTemplates()
+    .flatMap(template => template.spec?.views ?? [])
+    .some(view => view.name.trim().toLowerCase() === name);
+
+/**
+ * The names every table got before templates were translated, in any language
+ * the app was in ("All <rows>" is recognized by its shape).
+ */
+const ENGLISH_VIEW_NAMES: ReadonlySet<string> = new Set([
+  'assigned to me',
+  'board',
+  'by answer',
+  'by category',
+  'calendar',
+  'guests',
+  'list',
+  'log',
+  'low stock',
+  'pipeline',
+  'routines',
+  'schedule',
+  'shelves',
+  'stock',
+  'timer',
+]);
 
 const GENERIC_VIEW_NAMES: ReadonlySet<string> = new Set(
   ['Default View', 'Untitled view', 'View'].map(n => n.toLowerCase()),
@@ -88,7 +113,7 @@ export function isDefaultViewName(
   const n = (name ?? '').trim().toLowerCase();
 
   if (!n) return true;
-  if (GENERIC_VIEW_NAMES.has(n) || TEMPLATE_VIEW_NAMES.has(n)) return true;
+  if (GENERIC_VIEW_NAMES.has(n) || isTemplateViewName(n)) return true;
   // Resolve translated labels after the host has loaded its language.
   if (VIEW_KINDS.some(kind => VIEW_KIND_LABELS[kind].toLowerCase() === n))
     return true;

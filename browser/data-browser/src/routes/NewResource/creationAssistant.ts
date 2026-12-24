@@ -9,3 +9,7 @@ export function creationAssistantAsk(request: string, parent: string): AIAsk {
     ],
   };
 }
+
+/** What "Ask AI" on an empty drive asks: the assistant finds out what for. */
+export const SET_UP_DRIVE_PROMPT =
+  'I want to set up this empty drive. Ask me what I will use it for, then propose the tables, documents and apps to make.';

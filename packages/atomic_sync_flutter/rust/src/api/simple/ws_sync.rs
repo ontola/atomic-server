@@ -16,6 +16,10 @@ use atomic_lib::{
 
 use super::state::{default_store, err};
 
+/// How long the server gets to answer a search, and then again for handing over
+/// the hits.
+const SEARCH_TIMEOUT: Duration = Duration::from_secs(15);
+
 static COMMIT_REQUEST_ID: std::sync::atomic::AtomicU16 = std::sync::atomic::AtomicU16::new(1);
 
 /// Only an authenticated socket can take requests. Each drain numbers
@@ -384,6 +388,79 @@ impl SyncSession {
         })
         .await
         .map_err(|_| "GET timed out")?
+    }
+
+    /// Search on this session's server and make every hit readable here: one in
+    /// a drive this session follows is already kept up, any other is fetched,
+    /// with the ancestors this store lacks.
+    /// Returns the subjects in the server's order; one that could not be
+    /// fetched in time, or that was deleted here, may be missing from `store`.
+    pub(crate) async fn search(
+        &self,
+        store: &atomic_lib::Db,
+        query: &str,
+        mut opts: atomic_lib::client::search::SearchOpts,
+    ) -> Result<Vec<String>, String> {
+        use futures::StreamExt;
+        let client = self.client()?;
+        opts.agent = Some(store.get_default_agent().map_err(err)?);
+        let search = atomic_lib::client::search::search_server(client.origin(), query, opts);
+        let subjects = tokio::time::timeout(SEARCH_TIMEOUT, search)
+            .await
+            .map_err(|_| "Search timed out")?
+            .map_err(err)?;
+
+        let followed = self.connection().link.lock().unwrap().drives.clone();
+        let kept: BTreeSet<String> = atomic_lib::host::lists::rows_of_subjects(store, &subjects)
+            .iter()
+            .filter(|row| row["drive"].as_str().is_some_and(|d| followed.contains(d)))
+            .filter_map(|row| row["subject"].as_str().map(str::to_string))
+            .collect();
+        // The hits, then what they sit in, up to the drive.
+        let mut asked: BTreeSet<String> = kept.clone();
+        let deadline = tokio::time::Instant::now() + SEARCH_TIMEOUT;
+        let mut wanted: Vec<String> = subjects.clone();
+        while !wanted.is_empty() {
+            // The server may not know yet that something was deleted here.
+            wanted.retain(|s| {
+                asked.insert(s.clone()) && !atomic_lib::sync::tombstones::is_tombstoned(store, s)
+            });
+            let mut fetching = futures::stream::iter(wanted.drain(..))
+                .map(|subject| Self::fetch_hit(&client, subject))
+                .buffer_unordered(8);
+            // Past the deadline, go on with what arrived.
+            let mut states: Vec<(String, Vec<u8>)> = Vec::new();
+            while let Ok(Some(hit)) = tokio::time::timeout_at(deadline, fetching.next()).await {
+                states.extend(hit);
+            }
+            drop(fetching);
+            ws_apply::apply_state_updates(store, &states, false)
+                .await
+                .map_err(err)?;
+            for (subject, _) in &states {
+                let Ok(resource) = store.get_resource_shallow(&subject.as_str().into()) else {
+                    continue;
+                };
+                let Ok(parent) = resource.get(atomic_lib::urls::PARENT) else {
+                    continue;
+                };
+                if !store.has_stored_resource(&parent.to_string().as_str().into()) {
+                    wanted.push(parent.to_string());
+                }
+            }
+        }
+        Ok(subjects)
+    }
+
+    async fn fetch_hit(client: &WsClient, subject: String) -> Option<(String, Vec<u8>)> {
+        match Self::fetch_resource_state(client, &subject).await {
+            Ok(bytes) if !bytes.is_empty() => Some((subject, bytes)),
+            Ok(_) => None,
+            Err(e) => {
+                tracing::debug!("[ws_sync] search hit {subject} not fetched: {e}");
+                None
+            }
+        }
     }
 
     /// Drain the outbox of `store` over this session. `true` when nothing is

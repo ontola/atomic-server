@@ -7,7 +7,7 @@ Use the `/search` endpoint from AtomicServer to perform full-text search.
 use std::collections::HashMap;
 use url::Url;
 
-use crate::agents::Agent;
+use crate::{agents::Agent, errors::AtomicResult};
 
 // Define the SearchOpts struct with optional fields
 #[derive(Debug, Default)]
@@ -84,9 +84,57 @@ pub fn build_search_subject(server_url: &str, query: &str, opts: SearchOpts) -> 
 
     url.to_string()
 }
+
+/// Search on the server at `server_url`: the subjects of what `opts.agent` may
+/// read, best first. The server applies the rights; nothing is stored here.
+pub async fn search_server(
+    server_url: &str,
+    query: &str,
+    mut opts: SearchOpts,
+) -> AtomicResult<Vec<String>> {
+    let agent = opts.agent.take();
+    let url = build_search_subject(server_url, query, opts);
+    let body = super::fetch_body(&url, crate::parse::JSON_AD_MIME, agent.as_ref()).await?;
+    parse_search_response(&body)
+}
+
+/// The hits of a `/search` response: one resource, or a list of which one is
+/// the search itself (the others are the `include`d hits).
+fn parse_search_response(body: &str) -> AtomicResult<Vec<String>> {
+    let json: serde_json::Value = serde_json::from_str(body)?;
+    let resources = match json {
+        serde_json::Value::Array(resources) => resources,
+        one => vec![one],
+    };
+    let results = resources
+        .iter()
+        .find_map(|r| r.get(crate::urls::ENDPOINT_RESULTS)?.as_array())
+        .ok_or("The server's search response has no results")?;
+    Ok(results
+        .iter()
+        .filter_map(|s| s.as_str().map(str::to_string))
+        .collect())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn reads_the_hits_of_a_search_response_in_order() {
+        let results = crate::urls::ENDPOINT_RESULTS;
+        let one =
+            format!(r#"{{"@id":"https://a/search?q=x","{results}":["did:ad:b","did:ad:a"]}}"#);
+        let included = format!(r#"[{{"@id":"did:ad:b"}},{one}]"#);
+        for body in [&one, &format!("[{one}]"), &included] {
+            assert_eq!(
+                parse_search_response(body).unwrap(),
+                ["did:ad:b", "did:ad:a"]
+            );
+        }
+        assert!(parse_search_response(r#"{"@id":"https://a/"}"#).is_err());
+        assert!(parse_search_response("<html>").is_err());
+    }
 
     #[test]
     fn test_base_url() {

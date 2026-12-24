@@ -227,7 +227,7 @@ export async function configureView(
         view.get(dataBrowser.properties.viewDerivedColumns) as
           | JSONValue
           | undefined,
-      ).map(spec => spec.label),
+      ),
     },
   );
 

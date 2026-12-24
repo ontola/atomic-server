@@ -11,7 +11,6 @@ const remaining = [
   'browser/lib/src/plugin-destination.ts',
   'browser/lib/src/plugin-log.ts',
   'browser/lib/src/plugin-schema.ts',
-  'browser/table-page/src/TablePage/createTableFromSpec.ts',
 ];
 
 it('does not gain new ensureSchema callers', () => {

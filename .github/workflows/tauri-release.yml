@@ -128,6 +128,9 @@ jobs:
   desktop:
     name: ${{ matrix.name }}
     needs: preflight
+    # The slowest good build took about 70 minutes. A hung one must not hold back
+    # `attach`, which writes the latest.json that installed apps update from.
+    timeout-minutes: 120
     strategy:
       # One platform failing should not deny you the other two. A release with
       # macOS and Linux installers beats a release with none because a Windows
@@ -272,9 +275,10 @@ jobs:
           security create-keychain -p "$KEYCHAIN_PASSWORD" "$KEYCHAIN"
           security default-keychain -s "$KEYCHAIN"
           security unlock-keychain -p "$KEYCHAIN_PASSWORD" "$KEYCHAIN"
-          # Otherwise the keychain re-locks mid-build and codesign fails with a
-          # misleading "User interaction is not allowed".
-          security set-keychain-settings -t 3600 -u "$KEYCHAIN"
+          # No -t: the keychain never re-locks. With a one-hour timeout, a build
+          # that reached signing after 60 minutes made codesign wait for a
+          # password until the job was cancelled (v0.42.2).
+          security set-keychain-settings "$KEYCHAIN"
 
           echo "$APPLE_CERTIFICATE" | base64 --decode > certificate.p12
           security import certificate.p12 -k "$KEYCHAIN" \

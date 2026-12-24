@@ -787,14 +787,55 @@ pub fn search_classes(
         hits
     };
 
-    // Local propvals only, and each parent / class is looked up once per
-    // query: a search never waits on the network and never decodes a Loro doc.
+    let wanted = fetch + OFTEN_OPENED.len() * 5;
+    let hits = hits
+        .into_iter()
+        .take(wanted)
+        .map(|hit| (hit.subject, hit.score));
+    let mut out = hit_rows(store, query, hits);
+    if !scoped {
+        // Stable: within each group the search's own order stays.
+        out.sort_by_key(|row| row["drive"].as_str().is_none_or(str::is_empty));
+    }
+    // The strong boost: a name hit on a drive, chat or contact comes first,
+    // the exact name before a prefix before a substring. Stable, and the key
+    // is internal: it is not part of the row.
+    out.sort_by_key(|row| row["boost"].as_u64().unwrap_or(u64::MAX));
+    drop_boost(&mut out);
+    out.truncate(limit);
+    Ok(out)
+}
+
+/// The rows of `subjects`, found by a search elsewhere, in the order given.
+/// Shaped like those of [`search`], without a score. A subject this store does
+/// not hold is left out.
+pub fn rows_of_subjects(store: &Db, subjects: &[String]) -> Vec<Json> {
+    let hits = subjects.iter().map(|s| {
+        let subject = Subject::from_raw(s, store.get_base_domain().as_deref());
+        (subject, 0.0)
+    });
+    let mut out = hit_rows(store, "", hits);
+    drop_boost(&mut out);
+    out
+}
+
+fn drop_boost(rows: &mut [Json]) {
+    for row in rows {
+        if let Some(row) = row.as_object_mut() {
+            row.remove("boost");
+        }
+    }
+}
+
+/// Local propvals only, and each parent / class is looked up once per query:
+/// this never waits on the network and never decodes a Loro doc. `boost` is
+/// for ordering only.
+fn hit_rows(store: &Db, query: &str, hits: impl Iterator<Item = (Subject, f32)>) -> Vec<Json> {
     let mut drives = DriveCache::default();
     let mut classes: HashMap<String, String> = Default::default();
     let mut out = Vec::new();
-    let wanted = fetch + OFTEN_OPENED.len() * 5;
-    for hit in hits.into_iter().take(wanted) {
-        let Ok(resource) = store.get_resource_shallow(&hit.subject) else {
+    for (subject, score) in hits {
+        let Ok(resource) = store.get_resource_shallow(&subject) else {
             continue;
         };
         let class = first_class(&resource);
@@ -818,32 +859,18 @@ pub fn search_classes(
         out.push(with_icon(
             store,
             json!({
-                "subject": hit.subject.to_string(),
+                "subject": subject.to_string(),
                 "title": title,
                 "boost": boost,
                 "class_name": class_name,
                 "class_url": class_url,
-                "score": hit.score,
+                "score": score,
                 "drive": drives.of(store, &resource),
             }),
             &resource,
         ));
     }
-    if !scoped {
-        // Stable: within each group the search's own order stays.
-        out.sort_by_key(|row| row["drive"].as_str().is_none_or(str::is_empty));
-    }
-    // The strong boost: a name hit on a drive, chat or contact comes first,
-    // the exact name before a prefix before a substring. Stable, and the key
-    // is internal: it is not part of the row.
-    out.sort_by_key(|row| row["boost"].as_u64().unwrap_or(u64::MAX));
-    for row in &mut out {
-        if let Some(row) = row.as_object_mut() {
-            row.remove("boost");
-        }
-    }
-    out.truncate(limit);
-    Ok(out)
+    out
 }
 
 /// Read the search trees once so the first keystroke does not find them

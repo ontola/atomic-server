@@ -135,6 +135,19 @@ pub struct SearchHit {
     pub score: f64,
 }
 
+impl SearchHit {
+    fn from_row(row: &serde_json::Value) -> Self {
+        let text = |key: &str| row[key].as_str().unwrap_or_default().to_string();
+        SearchHit {
+            subject: text("subject"),
+            title: text("title"),
+            class_name: text("class_name"),
+            drive: text("drive"),
+            score: row["score"].as_f64().unwrap_or_default(),
+        }
+    }
+}
+
 /// What `wait_for_resource_event` saw.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ResourceEvent {
@@ -517,17 +530,37 @@ impl AtomicStore {
     ) -> Result<Vec<SearchHit>, AtomicError> {
         let classes: Vec<String> = is_a.into_iter().filter(|c| !c.is_empty()).collect();
         let rows = lists::search_classes(&self.db, drive.as_deref(), &query, limit as usize, &classes)?;
-        let text =
-            |row: &serde_json::Value, key: &str| row[key].as_str().unwrap_or_default().to_string();
-        Ok(rows
+        Ok(rows.iter().map(SearchHit::from_row).collect())
+    }
+
+    /// [`AtomicStore::search_resources`] on the server this handle's session is
+    /// open on, for what this device does not hold (yet). The server ranks and
+    /// returns only what this agent may read; `score` is 0. Hits outside the
+    /// drives this session follows are fetched into the local store, so each
+    /// hit can be read with [`AtomicStore::get_resource_data`]. Fails with
+    /// `Network` without an open session.
+    pub async fn search_server(
+        &self,
+        query: String,
+        drive: Option<String>,
+        limit: u32,
+        is_a: Option<String>,
+    ) -> Result<Vec<SearchHit>, AtomicError> {
+        let class = is_a.filter(|c| !c.is_empty());
+        let opts = atomic_lib::client::search::SearchOpts {
+            limit: Some(limit),
+            parents: drive.filter(|d| !d.is_empty()).map(|d| vec![d]),
+            filters: class.map(|c| [(atomic_lib::urls::IS_A.to_string(), c)].into()),
+            ..Default::default()
+        };
+        let subjects = self
+            .sync
+            .search(&self.db, query.trim(), opts)
+            .await
+            .map_err(AtomicError::network)?;
+        Ok(lists::rows_of_subjects(&self.db, &subjects)
             .iter()
-            .map(|row| SearchHit {
-                subject: text(row, "subject"),
-                title: text(row, "title"),
-                class_name: text(row, "class_name"),
-                drive: text(row, "drive"),
-                score: row["score"].as_f64().unwrap_or_default(),
-            })
+            .map(SearchHit::from_row)
             .collect())
     }
 

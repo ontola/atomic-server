@@ -25,6 +25,7 @@ import {
   Datatype,
   commits,
   core,
+  type JSONObject,
   type JSONValue,
   LoroLoader,
   Store,
@@ -49,8 +50,12 @@ vi.mock('react-virtualized-auto-sizer', () => ({
 }));
 vi.mock('./helpers/useColumnLabel', () => ({ useColumnLabel: () => 'Day' }));
 
+const toastError = vi.hoisted(() => vi.fn());
+vi.mock('react-hot-toast', () => ({ default: { error: toastError } }));
+
 const DAY = 'https://example.com/properties/day';
 const STORED = '2026-09-25';
+const ROW_CLASS = 'https://example.com/classes/row';
 const fetchResource = vi.fn<typeof fetch>(async input => {
   throw new Error(
     `Unexpected HTTP request in a TableCell test: ${String(input)}`,
@@ -89,6 +94,7 @@ beforeAll(async () => {
 
 beforeEach(() => {
   fetchResource.mockClear();
+  toastError.mockClear();
 });
 afterEach(() => {
   cleanup();
@@ -102,7 +108,12 @@ async function renderDateCell(): Promise<Resource> {
 async function renderCell(
   property: Property,
   stored: JSONValue,
-  options: { languageTag?: string; contentLanguage?: string } = {},
+  options: {
+    languageTag?: string;
+    contentLanguage?: string;
+    /** What the row's class says about the column. */
+    constraint?: JSONObject;
+  } = {},
 ): Promise<Resource> {
   const store = new Store({ serverUrl: 'https://example.com', connect: false });
   store.injectFetch(fetchResource);
@@ -134,6 +145,17 @@ async function renderCell(
     noParent: true,
   });
   await row.set(property.subject, stored, false);
+
+  if (options.constraint) {
+    const rowClass = new Resource(ROW_CLASS);
+    rowClass.applyHydratedValues([
+      [core.properties.isA, [core.classes.class]],
+      [core.properties.shortname, 'row'],
+      [core.properties.constraints, { [property.subject]: options.constraint }],
+    ]);
+    store.addResource(rowClass);
+    await row.set(core.properties.isA, [ROW_CLASS], false);
+  }
 
   // StrictMode as the app runs it: an editor that stores on unmount must not
   // store when React only re-runs its effects.
@@ -645,6 +667,36 @@ describe('typing on a selected number cell (#1825)', () => {
 
     expect(row.get(RATIO)).toBe(1.5);
     expect((screen.getByRole('textbox') as HTMLInputElement).value).toBe('1.5');
+  });
+});
+
+describe('a number column with a range (#1976, #1984)', () => {
+  it.each([
+    ['below a minimum of zero', '-2', { minimum: 0 }],
+    ['above the maximum', '6', { minimum: 1, maximum: 5 }],
+  ])('refuses a value %s and says why', async (_, typed, constraint) => {
+    const row = await renderCell(countProperty, 2, { constraint });
+
+    await typeOnSelectedCell(typed[0]);
+    const input = screen.getByRole('textbox') as HTMLInputElement;
+    fireEvent.change(input, { target: { value: typed } });
+    await pressOnEditor('Tab', input);
+
+    expect(row.get(COUNT)).toBe(2);
+    expect(toastError).toHaveBeenCalledTimes(1);
+    expect(toastError.mock.calls[0][0]).toMatch(/^Day: Must be at/);
+  });
+
+  it('stores the bounds themselves', async () => {
+    const row = await renderCell(countProperty, 2, {
+      constraint: { minimum: 0, maximum: 5 },
+    });
+
+    await typeOnSelectedCell('0');
+    await pressOnEditor('Tab', screen.getByRole('textbox'));
+
+    await waitFor(() => expect(row.get(COUNT)).toBe(0));
+    expect(toastError).not.toHaveBeenCalled();
   });
 });
 

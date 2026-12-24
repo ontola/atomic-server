@@ -14,7 +14,7 @@ import {
   useServerURL,
   Agent,
   useStore,
-  StoreEvents,
+  useDrive,
   Client,
   loadLenses,
 } from '@tomic/react';
@@ -26,7 +26,7 @@ import { errorHandler } from '../handlers/errorHandler';
 import { isDev } from '../config';
 import { getLocalServerOrigin, isRunningInTauri } from './tauri';
 import { fetchManagedInfo, isAtomicServer } from './managedServer';
-import { selectDesktopDrive } from './managed/desktopDrive';
+import { driveStorage } from './driveStorage';
 import { rememberManagedPortalUrl } from './managed/api';
 import { isTouchPrimary } from './pointer';
 import {
@@ -45,7 +45,7 @@ export const AppSettingsContextProvider = (
   // == SYSTEM ==
   const [agent, setAgent] = useCurrentAgent();
   const [baseURL, setBaseURL] = useServerURL();
-  const [drive, innerSetDrive] = useLocalStorage('drive', '');
+  const [drive = '', selectDrive] = useDrive();
 
   // == APPEARANCE ==
   const [darkMode, setDarkMode, darkModeSetting] = useDarkMode();
@@ -102,17 +102,7 @@ export const AppSettingsContextProvider = (
 
   const store = useStore();
 
-  useEffect(() => {
-    return store.on(StoreEvents.DriveChanged, newDrive => {
-      if (newDrive !== drive) {
-        innerSetDrive(newDrive);
-      }
-    });
-  }, [drive, store, innerSetDrive]);
-
-  useEffect(() => {
-    store.setDrive(drive);
-  }, [drive, store]);
+  useEffect(() => driveStorage.subscribe(selectDrive), [selectDrive]);
 
   // Lenses carry values from a renamed or retyped property to its successor.
   // The store only applies the ones it has loaded, so bring in the drive's.
@@ -188,45 +178,15 @@ export const AppSettingsContextProvider = (
 
   const setDrive = useCallback(
     (newDrive: string) => {
-      innerSetDrive(newDrive);
+      // Store.setDrive handles routing and persistence. A server root
+      // opened on desktop must not override its embedded node on restart.
+      selectDrive(newDrive);
 
-      // A bare origin is a server switch (`https://host`). An HTTP drive
-      // with a path is a workspace — including one on another origin.
-      // Following that origin would move the whole session (websocket,
-      // DID auth, every later fetch) onto a replica that may not speak
-      // this client's protocol. Fetch it cross-origin; keep the home
-      // server. `Store.setDrive` is the other half of this split.
-      if (Client.isBareHttpOrigin(newDrive)) {
-        const url = new URL(newDrive);
-        // Opening a drive that lives elsewhere does mean reading from its
-        // server for now.
-        setBaseURL(url.origin);
-
-        // But it is not a decision about where this app belongs. On a device
-        // with its own node, persisting it is how a single visit to one
-        // `https://…/drive/…` entry in the switcher left the app booting
-        // against that server forever, ignoring the node running beside it.
-        // Session-only here; `setServer` is the deliberate route.
-        if (!isRunningInTauri()) {
-          serverURLStorage.set(url.origin);
-        }
-
-        return;
+      if (Client.isBareHttpOrigin(newDrive) && !isRunningInTauri()) {
+        serverURLStorage.set(new URL(newDrive).origin);
       }
-
-      // An HTTP drive with a path is a workspace, not a server: it is fetched
-      // cross-origin and the home server stays where it is. That means it must
-      // not reach the come-home branch below either. Before the origin/drive
-      // split above, every `http(s)://` subject left through the early return;
-      // now only a bare origin does, so without this a `https://host/drive/abc`
-      // would fall through and repoint the session that was meant to stay.
-      if (newDrive.startsWith('http://') || newDrive.startsWith('https://')) {
-        return;
-      }
-
-      if (isRunningInTauri()) selectDesktopDrive(store, newDrive);
     },
-    [innerSetDrive, setBaseURL, store],
+    [selectDrive],
   );
 
   const setAgentSafely = useCallback(

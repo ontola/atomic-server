@@ -304,7 +304,7 @@ export function useOnboardingProgress(
   // The query the Share dialog's pending list uses. A query on the property
   // alone (any target) returns nothing in the browser, so this asks for the
   // panel's own drive, which is the drive the step is about.
-  const { collection, invalidateCollection } = useCollection(
+  const { collection, ready, invalidateCollection } = useCollection(
     pendingInviteQuery(privateDrive, drive),
     { pageSize: 100 },
   );
@@ -323,7 +323,7 @@ export function useOnboardingProgress(
       }),
     [store, drive, invalidateCollection],
   );
-  const inviteMembers = useCollectionPage(collection, 0);
+  const inviteMembers = useCollectionPage(ready ? collection : undefined, 0);
   const inviteContacts = useResources(privateDrive ? inviteMembers : []);
   const inviteSent = hasInviteForDrives(
     [...inviteContacts.values()].map(r => {

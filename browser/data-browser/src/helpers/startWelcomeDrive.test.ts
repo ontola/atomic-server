@@ -4,7 +4,7 @@ import type { Store } from '@tomic/react';
 
 vi.mock('../chunks/Templates/instantiate', () => ({
   instantiateTemplate: vi.fn(async () => ({
-    subjects: { welcome: 'w', 'project-tasks/table': 'tasks' },
+    subjects: { welcome: 'w', tasks: 'tasks' },
   })),
 }));
 
@@ -53,7 +53,6 @@ it('makes the drive, document, table and canvas from the template as it is now',
   const plan = vi.mocked(instantiateTemplate).mock.calls.at(-1)![1];
 
   expect(plan.parts.map(p => p.kind)).toEqual(['document', 'table', 'canvas']);
-  expect(plan.examples).toBe(false);
   expect(newWelcomeDrive.get(store)).toEqual({
     drive: 'did:ad:drive',
     table: 'tasks',

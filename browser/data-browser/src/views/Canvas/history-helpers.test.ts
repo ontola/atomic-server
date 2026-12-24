@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, it } from 'vitest';
 import type { CanvasStroke } from '@tomic/lib';
 import {
   archiveBranch,
+  cloneStrokes,
   BRANCH_LIMIT,
   bootstrapUndoSteps,
   loadCanvasHistory,
@@ -192,6 +193,79 @@ describe('canvas history persistence', () => {
 
     expect(stored.bootstrapped).toBe(true);
     expect(stored.undo).toEqual([]);
+  });
+
+  it('stores the 200-step pen timeline compactly and reconstructs every step and branch', () => {
+    const current: StrokeSnapshot = [];
+    const undo: StrokeSnapshot[] = [];
+
+    for (let i = 0; i < 200; i++) {
+      undo.push(cloneStrokes(current));
+      current.push({
+        color: 42,
+        width: 2,
+        path: Array.from({ length: 50 }, (_, j) => [j, i]),
+      });
+    }
+
+    const state = {
+      undo,
+      redo: [snap(1), snap(2)],
+      branches: archiveBranch([], snap(3)),
+      bootstrapped: true,
+    };
+    saveCanvasHistory(subject, state, current);
+    const raw = storage.get(`canvas-undo:${subject}`)!;
+    expect(raw.length).toBeLessThan(600_000);
+    const restored = loadCanvasHistory(subject, current);
+    expect(JSON.stringify(restored)).toBe(JSON.stringify(state));
+    expect(restored.undo[2][0]).toBe(restored.undo[1][0]);
+    expect(restored.undo[2][0].path).toBe(restored.undo[1][0].path);
+    const changed = loadCanvasHistory(subject, [...current, ...snap(4)]);
+    expect(changed.undo).toEqual([]);
+    expect(changed.redo).toEqual([]);
+    expect(changed.branches).toEqual(state.branches);
+  });
+
+  it('keeps the most recent steps on quota failure and does not trim the live stacks', () => {
+    const undo = [snap(1), snap(2), snap(3), snap(4)];
+    const original = localStorage.setItem;
+    let attempts = 0;
+
+    localStorage.setItem = (key, value) => {
+      if (++attempts === 1)
+        throw new DOMException('Full', 'QuotaExceededError');
+      original(key, value);
+    };
+
+    try {
+      saveCanvasHistory(
+        subject,
+        { undo, redo: [], branches: [], bootstrapped: true },
+        snap(5),
+      );
+      expect(loadCanvasHistory(subject, snap(5)).undo).toEqual([
+        snap(3),
+        snap(4),
+      ]);
+      expect(undo).toHaveLength(4);
+    } finally {
+      localStorage.setItem = original;
+    }
+  });
+
+  it('does not trust a malformed prefix', () => {
+    localStorage.setItem(
+      `canvas-undo:${subject}`,
+      JSON.stringify({
+        version: 2,
+        undo: [[1, []]],
+        redo: [],
+        branches: [],
+        bootstrapped: true,
+      }),
+    );
+    expect(loadCanvasHistory(subject).undo).toEqual([]);
   });
 
   it('treats a canvas never seen on this device as un-bootstrapped', () => {

@@ -1,7 +1,8 @@
 // @wc-ignore-file
 import { describe, expect, it } from 'vitest';
 import { existsSync, readFileSync } from 'node:fs';
-import { appFrameDocument } from './appFrameDocument';
+import { createHash } from 'node:crypto';
+import { appFrameDocument, appFrameFile } from './appFrameDocument';
 
 describe('appFrameDocument', () => {
   it('carries the CSP and no connect-src', () => {
@@ -29,6 +30,51 @@ describe('appFrameDocument', () => {
   });
 });
 
+describe('appFrameFile', () => {
+  const sha256 = (text: string) =>
+    createHash('sha256').update(text).digest('base64');
+  const html = appFrameFile(sha256);
+  const scripts = [...html.matchAll(/<script[^>]*>([\s\S]*?)<\/script>/g)].map(
+    m => m[1],
+  );
+
+  it('allows its own two scripts by hash and nothing else but blob:', () => {
+    const scriptSrc = html.match(/script-src ([^;]*);/)![1];
+
+    expect(scripts).toHaveLength(2);
+    expect(scriptSrc).toBe(
+      `${scripts.map(s => `'sha256-${sha256(s)}'`).join(' ')} blob:`,
+    );
+    expect(html).toContain("connect-src 'none'");
+  });
+
+  // Outside the sandbox the sources would run as the app itself.
+  it('takes no sources unless its origin is opaque', () => {
+    const run = (origin: string) => {
+      const listeners: string[] = [];
+      const window = {
+        origin,
+        addEventListener: (type: string) => listeners.push(type),
+      } as Record<string, unknown>;
+      let failed = false;
+
+      try {
+        new Function('window', scripts[1])(window);
+      } catch {
+        failed = true;
+      }
+
+      return { failed, listens: listeners.length > 0 };
+    };
+
+    expect(run('https://atomic.place')).toEqual({
+      failed: true,
+      listens: false,
+    });
+    expect(run('null')).toEqual({ failed: false, listens: true });
+  });
+});
+
 const tauriConf = new URL(
   '../../../../../desktop/tauri.conf.json',
   import.meta.url,
@@ -45,7 +91,6 @@ describe('desktop CSP', () => {
   it.skipIf(!existsSync(tauriConf))(
     "allows the frame's inline scripts and blob: imports in script-src",
     async () => {
-      const { createHash } = await import('node:crypto');
       const conf = JSON.parse(readFileSync(tauriConf, 'utf8'));
       const scriptSrc: string = conf.app.security.csp['script-src'];
       const html = appFrameDocument({ source: 'x', client: 'y', nonce: 'N' });

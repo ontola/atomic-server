@@ -23,7 +23,36 @@ export interface SaveSchedulerOptions {
 export class SaveStatusCoordinator {
   constructor(private dependencies: SaveStatusDependencies) {}
 
-  private scheduledByResource = new WeakMap<Resource, number>();
+  // Only live saves are retained. The value counts debounce slots, and
+  // is zero for a resource with just a direct save in flight.
+  private scheduledByResource = new Map<Resource, number>();
+
+  trackSave(resource: Resource, delta = 0): void {
+    const target = resource.__internalObject;
+    const count = (this.scheduledByResource.get(target) ?? 0) + delta;
+    if (count > 0 || target.isSaving)
+      this.scheduledByResource.set(target, count);
+    else this.scheduledByResource.delete(target);
+  }
+
+  get hasActiveSaves(): boolean {
+    return this.scheduledByResource.size > 0;
+  }
+
+  /** Count each active subject once, even across genesis renames and an
+   * overlapping outbox entry. Blocked entries do not count as active. */
+  countOutsideOutbox(): number {
+    if (!this.hasActiveSaves) return 0;
+    const subjects = new Set<string>();
+
+    for (const { subject } of this.scheduledByResource.keys()) {
+      const entry = this.dependencies.getOutboxEntry(subject);
+      if (!entry || entry.blocked) subjects.add(subject);
+    }
+
+    return subjects.size;
+  }
+
   /** Schedulers with a save waiting in their debounce slot or running, and
    *  how many (a new slot can open while the last save still runs). */
   private pending = new Map<ScheduledSave, number>();
@@ -52,10 +81,7 @@ export class SaveStatusCoordinator {
         }
       },
       delta => {
-        this.scheduledByResource.set(
-          target,
-          (this.scheduledByResource.get(target) ?? 0) + delta,
-        );
+        this.trackSave(target, delta);
         const count = (this.pending.get(scheduler) ?? 0) + delta;
         if (count > 0) this.pending.set(scheduler, count);
         else this.pending.delete(scheduler);

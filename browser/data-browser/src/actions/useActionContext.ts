@@ -6,7 +6,6 @@ import {
   useResource,
   useStore,
   useString,
-  isAtomicIdentifier,
   type Store,
 } from '@tomic/react';
 import { useCurrentSubject } from '../helpers/useCurrentSubject';
@@ -62,19 +61,10 @@ export async function buildActionContext(
 ): Promise<ActionContext> {
   const resource = await input.store.getResource(input.subject);
   const agent = input.store.getAgent();
-  let canWrite = false;
-
-  if (agent?.subject) {
-    if (resource.new) {
-      canWrite = true;
-    } else {
-      const [allowed] = await resource.canWrite(agent.subject);
-      canWrite =
-        !!allowed ||
-        (isAtomicIdentifier(input.subject) &&
-          isAtomicIdentifier(agent.subject));
-    }
-  }
+  const canWrite =
+    !!agent?.subject &&
+    (resource.new || (await resource.canWrite(agent.subject))[0]) &&
+    input.store.getAgent() === agent;
 
   return {
     store: input.store,

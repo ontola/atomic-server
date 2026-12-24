@@ -215,7 +215,7 @@ export function ResourceContextMenu({
   const CustomDeleteDialog = getDeleteDialog(ctx.resource.getClasses()[0]);
   const afterDelete = useAfterResourceDelete(subject, onAfterDelete);
   const appMenu = useAppMenuItems();
-  const externalApps = useExternalApps(currentDrive);
+  const externalApps = useExternalApps(menuOpen ? currentDrive : undefined);
   // Try to not have a useResource hook in here, as that will lead to many costly fetches when the user enters a new subject
 
   const handleBindActive = useCallback(

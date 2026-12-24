@@ -1,6 +1,5 @@
 import { type Store } from '@tomic/react';
 import { preferencesSchema } from '@tomic/lib';
-import { TEMPLATE_CATALOG } from '../chunks/Templates/catalog';
 import { planTemplate } from '../chunks/Templates/model';
 import { welcomeTemplate } from '../chunks/Templates/welcome';
 import { onboardingKeys } from '../hooks/useOnboardingProgress';
@@ -26,7 +25,7 @@ export async function startWelcomeDrive(
     await import('../chunks/Templates/instantiate');
   // Built now, so the title, names and text are in the current language.
   // The actual practice assignments will fill Tasks. No unrelated examples.
-  const plan = planTemplate(welcomeTemplate(), TEMPLATE_CATALOG);
+  const plan = planTemplate(welcomeTemplate());
   const drive = await store.createDrive(plan.title, {
     personal: false,
     unhosted: store.isUnhostedDrive(personalDrive),
@@ -65,7 +64,7 @@ export async function startWelcomeDrive(
 
   newWelcomeDrive.set(store, {
     drive: drive.subject,
-    table: subjects['project-tasks/table'],
+    table: subjects.tasks,
     document: subjects.welcome,
   });
 

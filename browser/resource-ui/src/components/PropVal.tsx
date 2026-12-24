@@ -78,7 +78,9 @@ function PropVal({
   }
 
   const shortname = property.shortname || truncated;
-  const label = labelByName ? columnLabel(name, shortname) : shortname;
+  const label = labelByName
+    ? columnLabel(name, shortname, propertyURL)
+    : shortname;
 
   return (
     <PropValRow columns={columns} className={className}>

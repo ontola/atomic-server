@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { core, Store } from '@tomic/lib';
+import { core, Resource, Store } from '@tomic/lib';
 import { bootstrap } from './bootstrap';
 
 const PUBLIC_AGENT = 'https://atomicdata.dev/agents/publicAgent';
@@ -13,6 +13,26 @@ const PROPERTIES_CONTAINER = 'https://atomicdata.dev/properties';
  * and every control gated on `isReady()` stays disabled.
  */
 describe('bootstrap', () => {
+  it('returns the same bundle whatever the page brought along', () => {
+    const plain = new Store({
+      serverUrl: 'https://example.com',
+      connect: false,
+    });
+    const withPage = new Store({
+      serverUrl: 'https://example.com',
+      connect: false,
+    });
+    withPage.applyIncoming({
+      subject: 'https://example.com/linked',
+      resource: new Resource('https://example.com/linked'),
+      source: 'offline-replay',
+    });
+
+    const bundled = bootstrap(plain);
+    expect(bundled).toContain(PROPERTIES_CONTAINER);
+    expect(bootstrap(withPage)).toEqual(bundled);
+  });
+
   it('marks a bare container as incomplete so it does not shadow the real one', () => {
     const store = new Store({
       serverUrl: 'https://example.com',

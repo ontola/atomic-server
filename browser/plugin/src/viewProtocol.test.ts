@@ -535,6 +535,33 @@ it('reads many resources in one round trip, with errors in place', async () => {
   expect(f.parent.postMessage).toHaveBeenCalledTimes(1);
 });
 
+it('keeps a value set while an earlier save is on its way for the next save', async () => {
+  const f = frame();
+  const store = generatedStore(f);
+  const asked = () => f.parent.postMessage.mock.lastCall![0];
+  const reply = (result: unknown) =>
+    f.reply({
+      type: 'atomic.view.response',
+      version: 1,
+      id: asked().id,
+      result,
+    });
+
+  const loading = store.getResource('did:ad:card');
+  reply({ subject: 'did:ad:card', title: 'Card', props: {} });
+  const card = await loading;
+
+  const first = card.set('interval', 1).set('answered', true).save();
+  card.set('interval', 2);
+  reply({ subject: 'did:ad:card' });
+  await first;
+
+  const second = card.save();
+  expect(asked().args.propVals).toEqual({ interval: 2 });
+  reply({ subject: 'did:ad:card' });
+  await second;
+});
+
 it('knows whether the host is light or dark, before and after a theme message', () => {
   const f = frame();
   const source = readFileSync(

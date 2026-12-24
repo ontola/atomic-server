@@ -24,7 +24,7 @@
 use std::collections::HashMap;
 
 use actix_web::{web, HttpResponse};
-use atomic_lib::{hierarchy::check_write, Storelike};
+use atomic_lib::Storelike;
 use serde_json::Value as Json;
 
 use crate::{
@@ -91,10 +91,8 @@ pub async fn handle_app_write(
     // rights, checked further down, ask where the app may write — so a person
     // who may write the whole drive still cannot make a buggy app escape its
     // own subtree.
-    let app_resource = store.get_resource(&body.app.as_str().into()).await?;
-
-    let agent = crate::helpers::authenticate(&req, &appstate, &context, &raw).await?;
-    check_write(store, &app_resource, &agent).await?;
+    let agent =
+        crate::helpers::authorize_plugin_write(&appstate, &req, &context, &raw, &body.app).await?;
 
     let mut host = StoreApplyHost::for_installation(store, &body.drive, &body.app, agent)
         .await
@@ -206,7 +204,7 @@ pub(crate) async fn document_markdown(
     agent: &atomic_lib::agents::ForAgent,
 ) -> AtomicServerResult<(String, String)> {
     use atomic_lib::document_markdown::{body_version, read_document_markdown};
-    let mut resource = store.get_resource(&subject.into()).await?;
+    let mut resource = crate::helpers::get_own_resource(store, subject).await?;
     atomic_lib::hierarchy::check_read(store, &resource, agent).await?;
 
     let doc = resource.live_doc()?.doc();

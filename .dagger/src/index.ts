@@ -154,6 +154,8 @@ const PNPM_BIN_DIR = '/root/.local/share/pnpm/bin';
 // there rather than in `~/.cache`.
 const PLAYWRIGHT_PACKAGE_VERSION = '1.63.0';
 const PLAYWRIGHT_VERSION = `v${PLAYWRIGHT_PACKAGE_VERSION}-noble`;
+const PLAYWRIGHT_IMAGE = `mcr.microsoft.com/playwright:${PLAYWRIGHT_VERSION}`;
+const ALPINE_IMAGE = 'alpine:latest';
 // Keep in sync with `flutter/.mise.toml` (`[tools].flutter`). The PR workflow
 // (`atomic-flutter.yml`) uses 3.44.7; cirruslabs publishes no 3.44.x image
 // after 3.44.0, so this stays on the last one there is.
@@ -286,18 +288,17 @@ const E2E_TIMING_SUMMARY = [
 /**
  * Shard sizes, in tests, for `PWTEST_SHARD_WEIGHTS`, keyed by shard count.
  *
- * Playwright cuts the test list into contiguous slices of equal test count, but
- * the tests differ in cost: with equal counts, run 4783 (one worker per shard)
- * took 30.3, ~22.9, 27.1 and 26.5 min, and a shard's minutes are its
- * `E2E-TIMING test-seconds`. These sizes come from the per-file timings of all
- * four shards on run 4790: costed per test in suite order, they put every
- * shard within 2252 to 2279 s of that run. Weights are proportions, so a
- * growing suite keeps the same split. Re-measure from the `E2E-TIMING` lines
- * when it drifts. Playwright wants the weights separated by ":" and one per
- * shard, so only a shard count with an entry here is weighted.
+ * Full runs 6699, 6710, 6712, 6723, 6746 and 6763 had 529–530 tests.
+ * The old split left the fourth shard with most of the slow table specs.
+ * Replaying per-file E2E-TIMING costs with these proportions shortened the
+ * estimated longest shard by about three minutes on those runs.
+ *
+ * To retune, divide each file's seconds over its tests in Playwright order.
+ * Group by worker fixture first (session-fixtures runs last), then by file.
+ * Shift the three boundaries to balance total seconds across the four shards.
  */
 const E2E_SHARD_WEIGHTS: Record<number, string> = {
-  4: '62:90:84:79',
+  4: '118:143:155:114',
 };
 
 /**
@@ -738,6 +739,41 @@ export class AtomicServer {
     return [mdbookOut, netlifyOut, pubOut].join('\n');
   }
 
+  /** Resolve mutable CI image tags on this engine. */
+  @func()
+  async ciEnvironment(): Promise<string> {
+    const images = [
+      NODE_IMAGE,
+      RUST_IMAGE,
+      FLUTTER_IMAGE,
+      PLAYWRIGHT_IMAGE,
+      ALPINE_IMAGE,
+    ];
+    const refs = await Promise.all(
+      images.map(image => dag.container().from(image).imageRef()),
+    );
+    if (!refs.every(ref => /@sha256:[a-f0-9]{64}$/.test(ref))) {
+      throw new Error('Unresolved CI image digest');
+    }
+
+    return JSON.stringify({
+      engine: await dag.version(),
+      platform: await dag.defaultPlatform(),
+      refs,
+    });
+  }
+
+  /** A validated batch only published previews. Both live sites still gate develop. */
+  @func()
+  async publishCiDocs(@argument() netlifyAuthToken: Secret): Promise<string> {
+    await Promise.all([
+      this.docsPublish(netlifyAuthToken, true),
+      this.typedocPublish(netlifyAuthToken, true),
+    ]);
+
+    return 'Published docs and TypeDoc';
+  }
+
   @func()
   async ci(
     @argument() netlifyAuthToken: Secret,
@@ -781,6 +817,8 @@ export class AtomicServer {
     @argument() resultsKey: string = '',
     /** Run heavy lanes one at a time, starting with Rust tests, on small hosts. */
     @argument() sequential: boolean = false,
+    /** Return the tested image digests from this same Dagger session. */
+    @argument() recordEnvironment = false,
   ): Promise<string> {
     this.hostProfile = resolveHostProfile(hostProfile);
     this.hostKnobs = HOST_PROFILES[this.hostProfile];
@@ -863,6 +901,15 @@ export class AtomicServer {
           await this.rustTest();
         })(),
       ]);
+    }
+
+    if (recordEnvironment && playwrightMode === 'full') {
+      try {
+        return await this.ciEnvironment();
+      } catch {
+        // A missing receipt forces fresh tests on develop.
+        console.warn('Could not record the full CI environment');
+      }
     }
 
     return 'CI pipeline completed successfully';
@@ -2152,7 +2199,9 @@ export class AtomicServer {
         .withExec([
           'sh',
           '-c',
-          'echo "<html><body>checks stub</body></html>" > /code/server/assets_tmp/index.html',
+          // The markers of data-browser/index.html, so the tests of what the
+          // server writes into the page have a page to look at.
+          'echo "<html><head><!-- { inject_html_head } --><!-- { inject_script } --></head><body>checks stub</body></html>" > /code/server/assets_tmp/index.html',
         ])
         .withExec(['cargo', 'fetch', '--locked'])
     );
@@ -2394,7 +2443,7 @@ export class AtomicServer {
   async probeDevDrive(): Promise<string> {
     return dag
       .container()
-      .from(`mcr.microsoft.com/playwright:${PLAYWRIGHT_VERSION}`)
+      .from(PLAYWRIGHT_IMAGE)
       .withExec([
         'npm',
         'install',
@@ -2447,7 +2496,7 @@ export class AtomicServer {
   async probeAtomicService(): Promise<string> {
     return dag
       .container()
-      .from('alpine:latest')
+      .from(ALPINE_IMAGE)
       .withExec(['apk', 'add', '--no-cache', 'curl'])
       .withServiceBinding('atomic', this.atomicService())
       .withExec([
@@ -2507,7 +2556,7 @@ export class AtomicServer {
   ): Service {
     let runtime = dag
       .container()
-      .from('alpine:latest')
+      .from(ALPINE_IMAGE)
       .withFile('/atomic-server-bin', atomicServerBinary, {
         permissions: 0o755,
       })
@@ -2597,7 +2646,7 @@ export class AtomicServer {
     // docs deploy already warmed it.
     const playwrightContainer = dag
       .container()
-      .from(`mcr.microsoft.com/playwright:${PLAYWRIGHT_VERSION}`)
+      .from(PLAYWRIGHT_IMAGE)
       .withMountedCache('/opt/npm-global', dag.cacheVolume('npm-global'))
       .withMountedCache('/root/.npm', dag.cacheVolume('npm-cache'))
       .withEnvVariable('NPM_CONFIG_PREFIX', '/opt/npm-global')
@@ -3329,7 +3378,7 @@ export class AtomicServer {
     try {
       let container = dag
         .container()
-        .from('alpine:latest')
+        .from(ALPINE_IMAGE)
         .withMountedCache('/results', dag.cacheVolume('e2e-test-results-v1'));
 
       for (const r of failed) {
@@ -3368,7 +3417,7 @@ export class AtomicServer {
 
     return dag
       .container()
-      .from('alpine:latest')
+      .from(ALPINE_IMAGE)
       .withMountedCache('/results', dag.cacheVolume('e2e-test-results-v1'))
       .withExec([
         'sh',
@@ -3441,7 +3490,7 @@ export class AtomicServer {
     // Create deployment container with SSH client
     const deployContainer = dag
       .container()
-      .from('alpine:latest')
+      .from(ALPINE_IMAGE)
       .withExec(['apk', 'add', '--no-cache', 'openssh-client', 'rsync'])
       .withFile('/atomic-server-binary', binaryFile, { permissions: 0o755 });
 

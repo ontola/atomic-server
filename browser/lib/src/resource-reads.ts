@@ -73,6 +73,7 @@ interface ReadTarget {
  * one database attachment, a GET_MANY batch to one socket in a list. */
 export class ResourceReads {
   private readonly requests = new Map<string, Promise<Resource>>();
+  private readonly stalled = new WeakSet<Promise<Resource>>();
   local = this.newReader();
 
   constructor(private readonly target: ReadTarget) {}
@@ -165,6 +166,19 @@ export class ResourceReads {
 
   pending(key: string): boolean {
     return this.requests.has(key);
+  }
+
+  /** Nobody waits for this read any more. It still counts when it finishes. */
+  markStalled(key: string): void {
+    const running = this.requests.get(key);
+    if (running) this.stalled.add(running);
+  }
+
+  /** Whether a read is running that has been waited for too long. */
+  isStalled(key: string): boolean {
+    const running = this.requests.get(key);
+
+    return !!running && this.stalled.has(running);
   }
 
   fetch(
