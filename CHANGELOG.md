@@ -7,6 +7,9 @@ See [STATUS.md](server/STATUS.md) to learn more about which features will remain
 
 ## UNRELEASED
 
+- Search understands `"words in a row"`, `-word` to leave something out and `OR` between alternatives, on the server, in the browser and in Flutter apps. Quoted and left-out words match as they are spelled.
+- Rebuilding the search index (`--rebuild-indexes search`, or the rebuild after some upgrades) no longer forgets the text of documents. If documents are only found by their title, run that rebuild once.
+
 - Reading recently written or frequently queried resources reuses verified Loro snapshots. Each database caches up to 8 MiB of snapshot data.
 
 - Flutter apps can search on the connected server through `atomic_sync` (`store.serverSearch`), for resources the device does not hold. The hits can be opened on the device afterwards.
