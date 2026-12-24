@@ -105,6 +105,18 @@ Widget agentAvatar(shared.AtomicIdentity? agent, {double radius = 16}) =>
         emoji: agent?.emoji,
         radius: radius);
 
+/// The editor of the signed-in person's profile, shown through [push].
+Future<void> editOwnProfile(Future<void> Function(Widget page) push) async {
+  final backend = AppSettingsBackend();
+  final agent = await backend.getActiveAgent();
+  if (agent == null) return;
+  await push(EditProfileScreen(
+      agent: agent,
+      save: backend.saveProfile,
+      pickPicture: backend.pickProfilePicture,
+      editName: true));
+}
+
 /// Hides the portal's own top bar: the app already has its own.
 const portalChromeCss = 'nav.topbar{display:none!important}';
 

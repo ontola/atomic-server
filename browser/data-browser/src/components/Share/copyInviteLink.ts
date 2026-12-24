@@ -1,4 +1,5 @@
 import toast from 'react-hot-toast';
+import { copyText } from '../../embed/hostActions';
 import type { ShareRole } from './RoleSelect';
 import type { useCreateInviteLink } from './useCreateInviteLink';
 
@@ -18,7 +19,7 @@ export async function copyInviteLink(
   const link = await createInviteLink({ write: role === 'write', maxUsages });
 
   try {
-    await navigator.clipboard.writeText(link);
+    await copyText(link);
     toast.success('Invite link copied');
   } catch {
     toast.error('Could not copy the link. Select it and copy it by hand.');

@@ -31,6 +31,7 @@ use super::{profiles::AgentProfiles, recents::RecentsIndex, LocalWritePusher};
 use crate::{
     agents::ForAgent,
     db::app_agent::{AppAgent, AppAgentKey},
+    invite_token::InviteToken,
     runtime::AtomicNode,
     storelike::Query,
     Db, Resource, Storelike, Subject,
@@ -237,7 +238,27 @@ fn search(store: &Db, args: &[Json]) -> Result<Json, String> {
         ),
         _ => None,
     };
+    // `{property: value}`, a list of values meaning all of them.
+    let mut filter_pairs = Vec::new();
+    for (property, value) in opts
+        .get("filters")
+        .and_then(Json::as_object)
+        .into_iter()
+        .flatten()
+    {
+        let one = |v: &Json| match v {
+            Json::String(s) => Some(s.clone()),
+            Json::Number(n) => Some(n.to_string()),
+            _ => None,
+        };
+        let values: Vec<String> = match value {
+            Json::Array(all) => all.iter().filter_map(one).collect(),
+            v => one(v).into_iter().collect(),
+        };
+        filter_pairs.extend(values.into_iter().map(|v| (property.clone(), v)));
+    }
     let search_opts = crate::client::search::SearchOpts {
+        filter_pairs: (!filter_pairs.is_empty()).then_some(filter_pairs),
         limit: opts.get("limit").and_then(Json::as_u64).map(|n| n as u32),
         parents,
         include_trashed: opts
@@ -385,6 +406,54 @@ fn warn_unkept_local_edit(method: &str, outbox: Option<&Json>) {
              the page saves through applyCommit, so it is running without a commit transport"
         );
     }
+}
+
+/// How long an invite made in the page works: 30 days, as on the web.
+const INVITE_MS: i64 = 30 * 24 * 60 * 60 * 1000;
+
+async fn create_invite_token(store: &Db, args: &[Json]) -> Result<String, String> {
+    let max_usages = args.get(3).filter(|v| !v.is_null());
+    let max_usages = max_usages
+        .map(|v| {
+            v.as_i64()
+                .filter(|n| *n >= 1)
+                .ok_or("the usage limit of an invite is a whole number of at least 1")
+        })
+        .transpose()?;
+    let agent = store.get_default_agent().map_err(err)?;
+    let target = str_arg(args, 0)?;
+    let write = args.get(1).and_then(Json::as_bool).unwrap_or(false);
+    let expires_at = crate::utils::now() + INVITE_MS;
+    // No server: the link meets this device itself.
+    if args.get(2) == Some(&Json::Null) {
+        if max_usages.is_some() {
+            return Err("an invite without a server cannot have a usage limit".into());
+        }
+        // Only a whole drive is synced between devices, and an invite from
+        // someone who may not edit it is refused when it is used.
+        let drive = store.get_resource(&target.into()).await.map_err(err)?;
+        if !drive.has_class(crate::urls::DRIVE) {
+            return Err("only a whole drive can be shared without a server".into());
+        }
+        // Without this node's own agent, who may edit anything on its device:
+        // what the drive itself grants is what counts.
+        crate::hierarchy::check_write(&store.with_own_agent(None), &drive, &(&agent).into())
+            .await
+            .map_err(err)?;
+        return InviteToken::new_for_peers(target, write, expires_at, &agent)
+            .and_then(|token| token.encode())
+            .map_err(err);
+    }
+    InviteToken::new_for_server(
+        target.to_string(),
+        write,
+        expires_at,
+        &agent,
+        max_usages,
+        Some(str_arg(args, 2)?),
+    )
+    .and_then(|token| token.encode())
+    .map_err(err)
 }
 
 /// The page hands over a commit as its `Client.postCommit` body: signed, but
@@ -573,6 +642,10 @@ impl EmbedHost {
             },
             "sign" => json!(sign_commit(store, str_arg(&args, 0)?)?),
             "signBytes" => json!(sign_genesis_cert(store, str_arg(&args, 0)?)?),
+            // `[target, write, server origin, max usages?]`: an invite this
+            // agent signs for a server that hosts the target. That server
+            // checks that the agent may share it.
+            "createInviteToken" => json!(create_invite_token(store, &args).await?),
             "applyCommit" => {
                 let commit = with_commit_id(str_arg(&args, 0)?)?;
                 let response = self.node.apply_local_json(&commit).await.map_err(err)?;
@@ -688,6 +761,59 @@ mod tests {
             ask(&host(&d), "opened", json!(["x", d.drive])).await,
             json!(false)
         );
+    }
+
+    #[tokio::test]
+    async fn an_invite_made_in_the_page_is_one_the_server_verifies() {
+        let d = Device::new().await;
+        let h = host(&d);
+        let args = json!([d.drive, true, "https://team.example/", 2]);
+        let token = ask(&h, "createInviteToken", args).await;
+        let token = InviteToken::decode(token.as_str().unwrap()).unwrap();
+        token.verify(&d.store).await.unwrap();
+        assert_eq!(token.target.to_string(), d.drive);
+        assert!(token.write);
+        assert_eq!(token.max_usages, Some(2));
+        assert_eq!(
+            token.redemption_origin().unwrap().as_deref(),
+            Some("https://team.example")
+        );
+        // No server: an invite that opens at this device, which cannot count.
+        let peer = ask(&h, "createInviteToken", json!([d.drive, true, null, null])).await;
+        let peer = InviteToken::decode(peer.as_str().unwrap()).unwrap();
+        peer.verify(&d.store).await.unwrap();
+        assert_eq!(peer.transport.as_deref(), Some("webrtc"));
+        peer.check_peer_redemption().unwrap();
+        let folder = d
+            .store
+            .create_resource(crate::urls::FOLDER, &d.drive, "Notes", None)
+            .await
+            .unwrap();
+        for bad in [
+            json!([d.drive, true]),
+            json!([d.drive, true, null, 2]),
+            json!([d.drive, true, "https://a.example", 0]),
+            json!([folder, true, null, null]),
+        ] {
+            assert!(h.call("createInviteToken", &bad.to_string()).await.is_err());
+        }
+
+        // Someone else's drive on this device: this agent may not share it.
+        let mut drive = d
+            .store
+            .get_resource(&d.drive.as_str().into())
+            .await
+            .unwrap();
+        let other = crate::agents::Agent::new(None).unwrap().subject.to_string();
+        drive
+            .set_unsafe(crate::urls::WRITE.into(), vec![other].into())
+            .unwrap();
+        drive.save_locally(&d.store).await.unwrap();
+        let args = json!([d.drive, true, null, null]);
+        assert!(h
+            .call("createInviteToken", &args.to_string())
+            .await
+            .is_err());
     }
 
     #[tokio::test]
@@ -938,6 +1064,26 @@ mod tests {
         assert!(rows[1]["jsonAd"].is_null());
         assert!(rows[2]["jsonAd"].is_null());
         assert_eq!(calls(&fetcher), 0);
+    }
+
+    #[tokio::test]
+    async fn a_search_keeps_to_its_filters() {
+        let d = Device::new().await;
+        let h = host(&d);
+        for (class, name) in [
+            (urls::ONTOLOGY, "Wombat terms"),
+            (urls::FOLDER, "Wombat folder"),
+        ] {
+            d.store
+                .create_resource(class, &d.drive, name, None)
+                .await
+                .unwrap();
+        }
+        let only = json!({ "parents": d.drive, "filters": { (urls::IS_A): urls::ONTOLOGY } });
+        for query in ["", "wombat"] {
+            let hits = ask(&h, "search", json!([query, only])).await;
+            assert_eq!(hits.as_array().unwrap().len(), 1, "{query:?}: {hits}");
+        }
     }
 
     #[tokio::test]

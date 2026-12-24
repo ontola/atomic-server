@@ -30,7 +30,7 @@ import 'screens/store_recovery_screen.dart';
 import 'screens/sync_screen.dart';
 import 'package:share_plus/share_plus.dart';
 import 'package:atomic_sync_ui/atomic_sync_ui.dart'
-    show AppScrollBehavior, Perf, withCalmInteraction;
+    show AppScrollBehavior, AtomicSystemBars, Perf, withCalmInteraction;
 import 'theme.dart';
 import 'atomic/atomic_client.dart';
 import 'atomic/background_sync.dart';
@@ -502,30 +502,15 @@ class _AtomicAppState extends State<AtomicApp> with WidgetsBindingObserver {
         View.of(context).platformDispatcher.platformBrightness ==
             Brightness.dark,
     };
-    // Applied as a region around the whole app, not with one
-    // SystemChrome call: Flutter re-sends a region's style after every frame
-    // and on resume, so a bar style changed behind Flutter's back (by the
-    // OS or the activity) cannot stick. A top bar's own region still sets
-    // the status bar; this one supplies the navigation bar.
-    final overlayStyle = SystemUiOverlayStyle(
-      // The bottom bar's own surface behind the OS buttons, so they form one
-      // block; Android must not tint it back to a scrim.
-      systemNavigationBarColor:
-          (isDark ? AppColors.dark : AppColors.light).barSurface,
-      systemNavigationBarDividerColor: Colors.transparent,
-      systemNavigationBarContrastEnforced: false,
-      // Dark buttons on the light bar, light ones on the dark bar.
-      systemNavigationBarIconBrightness:
-          isDark ? Brightness.light : Brightness.dark,
-      statusBarColor: Colors.transparent,
-      statusBarIconBrightness: isDark ? Brightness.light : Brightness.dark,
-      statusBarBrightness: isDark ? Brightness.dark : Brightness.light,
-    );
     return MaterialApp(
       scrollBehavior: const AppScrollBehavior(),
       navigatorKey: _navKey,
-      builder: (context, child) => AnnotatedRegion<SystemUiOverlayStyle>(
-        value: overlayStyle,
+      builder: (context, child) => AtomicSystemBars(
+        // The bottom bar's own surface behind the OS buttons, so they form one
+        // block.
+        brightness: isDark ? Brightness.dark : Brightness.light,
+        navigationBarColor:
+            (isDark ? AppColors.dark : AppColors.light).barSurface,
         child:
             ToastHost(controller: _toasts, child: child ?? const SizedBox()),
       ),
@@ -583,6 +568,7 @@ class _AtomicAppState extends State<AtomicApp> with WidgetsBindingObserver {
                         ),
                   profile: (_) =>
                       SyncScreen(onSignedInAsOther: _signedInAsOther),
+                  editProfile: editOwnProfile,
                   home: ChatsScreen(
                     api: const AtomicAssistantApi(),
                     drive: AtomicClient.getActiveDrive() ?? '',

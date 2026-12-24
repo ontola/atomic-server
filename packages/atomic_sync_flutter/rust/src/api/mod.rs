@@ -5,3 +5,4 @@ pub mod error;
 pub mod node;
 pub mod resources;
 pub mod simple;
+pub mod vault;

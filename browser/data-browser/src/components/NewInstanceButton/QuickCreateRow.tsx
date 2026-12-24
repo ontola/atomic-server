@@ -12,7 +12,6 @@ import { transparentize } from 'polished';
 import { Row } from '@tomic/ui/components/Row';
 import { IconButton } from '@tomic/ui/components/IconButton/IconButton';
 import { UiHint } from '../UiHint';
-import { dismissUiHint, useUiHint } from '../../hooks/uiHint';
 import { useNewResourceUI } from '../forms/NewForm/useNewResourceUI';
 import { dataBrowser } from '@tomic/react';
 import { useNewRoute } from '../../helpers/useNewRoute';
@@ -84,9 +83,7 @@ export function QuickCreateRow({
 }: QuickCreateRowProps): JSX.Element {
   const createNewResource = useNewResourceUI();
   const [newActionDiscovered] = useNewActionDiscovered();
-  const tableHint = useUiHint('new-table');
-  const guideTable = sidebar && tableHint.text !== undefined;
-  const highlight = sidebar && !newActionDiscovered && !guideTable;
+  const highlight = sidebar && !newActionDiscovered;
   // The "New" button needs to land on /app/new with `parent` preserved as
   // `parentSubject` — otherwise NewRoute falls back to drive and any upload
   // there gets reparented to the drive instead of this row's container.
@@ -101,7 +98,6 @@ export function QuickCreateRow({
       data-highlighted={highlight || undefined}
       $highlight={highlight}
       onClick={() => {
-        if (guideTable) dismissUiHint();
         onItemClick?.();
         navigateToNewRoute();
       }}
@@ -114,23 +110,15 @@ export function QuickCreateRow({
   );
 
   return (
-    <QuickRow
-      data-guide-table={guideTable || undefined}
-      gap='0.15rem'
-      center
-      align='center'
-      className={className}
-    >
+    <QuickRow gap='0.15rem' center align='center' className={className}>
       {sidebar ? <UiHint target='new-row'>{trigger}</UiHint> : trigger}
-      {shortcuts.map(({ id, type, title, Icon }, index) => {
-        const table = sidebar && id === 'table';
+      {shortcuts.map(({ type, title, Icon }, index) => {
         const button = (
           <IconButton
             key={type}
-            color={table && guideTable ? 'main' : 'textLight'}
+            color='textLight'
             title={title}
             onClick={() => {
-              if (sidebar) dismissUiHint();
               onItemClick?.();
               createNewResource(type, parent);
             }}
@@ -145,15 +133,8 @@ export function QuickCreateRow({
           <IconButtonWrapper
             key={type}
             style={{ '--i': index } as CSSProperties}
-            data-table={table || undefined}
           >
-            {table ? (
-              <UiHint target='new-table' dismissOnClick>
-                {button}
-              </UiHint>
-            ) : (
-              button
-            )}
+            {button}
           </IconButtonWrapper>
         );
       })}
@@ -240,8 +221,8 @@ const NewLabelText = styled.span`
 /**
  * In the sidebar only "New" shows at rest. The class shortcuts slide in left to right when
  * the row is hovered or focused — a hint of what's there without a
- * permanent strip of grey icons under every tree. Touch has no hover, so
- * only the shortcut targeted by an active guide is shown there.
+ * permanent strip of grey icons under every tree. Touch has no hover, so it
+ * only has New.
  */
 const QuickRow = styled(Row)``;
 
@@ -266,18 +247,6 @@ const IconButtonWrapper = styled.span`
 
   ${QuickRow}:hover &:hover,
   &:focus-within {
-    opacity: 1;
-  }
-
-  /* Keep the target stationary and visible even without hover. */
-  ${QuickRow}[data-guide-table] & {
-    transition: none;
-    transform: none;
-    opacity: 0.5;
-  }
-
-  ${QuickRow}[data-guide-table] &[data-table] {
-    display: inline-flex;
     opacity: 1;
   }
 
