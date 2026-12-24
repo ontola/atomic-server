@@ -30,6 +30,7 @@ This changelog covers all five packages, as they are (for now) updated as a whol
 - A drive whose items are still on their way no longer looks empty. The drive and the sidebar say that they are syncing, or waiting for the server when it does not answer, and the items appear as soon as it does. While a drive that already shows some items is being restored or synced for the first time, the sidebar says so under them.
 - `@tomic/react`: `useChildren` asks again when the server connects, if its list came back empty while there was no connection.
 
+- The sign-in link the web app mails you now ends in the web app, instead of on the Drives page of atomic.place. A guest who registers this way continues with the work already in this browser: opening `/app/welcome?step=signin` in a browser that holds the account's own identity goes straight into the app, without the sign-in form.
 - In the desktop and Android apps and on a self-hosted server, signing in to your account is an email field, or one button, **Sign in with atomic.place**, instead of a button for each option that all opened the browser. You choose a passkey, Google or another way there. Both also work for a new account. **Sign in with secret** stays inside the app.
 
 - Cloud Vault says when the last backup attempt failed and still shows when the last backup was made. A slow first backup no longer holds up signup. (#2558)

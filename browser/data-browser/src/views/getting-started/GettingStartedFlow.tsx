@@ -375,6 +375,14 @@ export function GettingStartedFlow({
   // IndexedDB before the first render, so it is here on a cold load of the
   // portal's link too.
   const [heldAgent] = useState(() => store.getAgent()?.subject);
+  // A plain `?step=signin` in a browser that holds an identity: the mailed link
+  // of a guest who just registered, or the reconcile gate asking for the
+  // account's identity instead of this one. The lookup below tells which, and
+  // the form waits for it.
+  const heldAtSignIn =
+    signInRequested && !fromManaged && !inviteToken && !nextDrive && !returnPath
+      ? heldAgent
+      : undefined;
   // The drive a visitor was reading when they chose to sign in, such as the
   // public root of atomicdata.dev. Signing in from a page (`return_to`) goes
   // back to that page and keeps this drive open; it is not a reason to switch
@@ -1160,7 +1168,7 @@ export function GettingStartedFlow({
         // passkey alone gets the user back in — no email, no network. Only
         // when there's nothing to unlock does the portal session matter.
         let unknown: unknown;
-        const [account, secret] = await Promise.all([
+        const lookup = Promise.all([
           getManagedAccountOrNull(),
           getUnlockableRecoverySecret().catch(err => {
             unknown = err;
@@ -1168,8 +1176,25 @@ export function GettingStartedFlow({
             return null;
           }),
         ]);
+        // The form waits for this where an identity is held, so not forever.
+        const [account, secret] = heldAtSignIn
+          ? await withDeadline(lookup, SIGN_IN_LOOKUP_TIMEOUT_MS, [null, null])
+          : await lookup;
 
         if (cancelled) return;
+
+        // This browser already holds the account's own identity: nothing to
+        // unlock. Another one than the account's still gets the form.
+        if (
+          account &&
+          secret &&
+          heldAtSignIn &&
+          sameAgentKey(secret.agent_subject, heldAtSignIn)
+        ) {
+          continueWithHeldAgent();
+
+          return;
+        }
 
         if (secret) {
           setRestore({
@@ -1456,7 +1481,8 @@ export function GettingStartedFlow({
     // In a browser that cannot store a drive, signing in to one a server
     // hosts still works, so the storage card offers that way in.
     <Shell onSignIn={() => void handleSignInClick()}>
-      {step === 'welcome' && !createTarget ? (
+      {(step === 'welcome' && !createTarget) ||
+      (step === 'signin' && heldAtSignIn && restore.phase === 'checking') ? (
         <MarkLoading caption='Loading your account…' holdSplash />
       ) : step === 'opening-workspace' &&
         workspaceStage === 'backup' &&
