@@ -186,8 +186,9 @@ class MainActivity: FlutterActivity() {
         if (intent.action == Intent.ACTION_VIEW) {
             val uri = intent.data?.toString()
             if (uri != null && (
-                    uri.startsWith("did:ad:node:") ||
-                    uri.startsWith("atomic:node:") ||
+                    // A device to pair with, or a task that the watch opens here.
+                    uri.startsWith("did:ad:") ||
+                    uri.startsWith("atomic:") && !uri.startsWith("atomic://") ||
                     // The mailed sign-in App Link; Dart checks the host again.
                     uri.startsWith("https://atomic.place/signin")
                 )) {

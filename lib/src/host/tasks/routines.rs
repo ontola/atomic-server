@@ -214,6 +214,8 @@ pub(super) enum Edit {
 pub(super) struct CheckIn<'a> {
     pub(super) id: &'a str,
     pub(super) at: i64,
+    /// Leaves the period out instead of counting for its goal.
+    pub(super) skip: bool,
 }
 
 /// Whether a late check-in can be logged: only once, and not before the day
@@ -249,7 +251,7 @@ pub(super) fn check(
         ..clock
     };
     let before = progress(resource, agent, then).ok_or("Missing routine goal")?;
-    if done == before.done() {
+    if done == before.done() || (check.skip && before.skipped) {
         return Ok(Edit::Unchanged);
     }
     let (events, stored) = events(resource, then).ok_or("Missing repeat interval")?;
@@ -257,13 +259,16 @@ pub(super) fn check(
         resource.push_list_item(LOG, event.clone())?;
     }
     if done {
-        let amount = if before.measured() {
+        let amount = if check.skip {
+            0.0
+        } else if before.measured() {
             before.target - before.amount
         } else {
             1.0
         };
         let event = json!({
-            "kind": "check", "agent": agent, "id": check.id,
+            "kind": if check.skip { "skip" } else { "check" },
+            "agent": agent, "id": check.id,
             "plan": before.plan, "at": check.at, "recordedAt": clock.now,
             "amount": amount,
         });
@@ -293,4 +298,29 @@ pub(super) fn check(
                 .map(|(_, at)| *at),
         )
     })
+}
+
+/// Takes back the skip `id` of `agent`. False when there is none, or not any
+/// more.
+pub(super) fn undo_skip(
+    resource: &mut Resource,
+    agent: &str,
+    id: &str,
+    clock: Clock,
+) -> AtomicResult<bool> {
+    let events = events(resource, clock).map_or_else(Vec::new, |(events, _)| events);
+    let skipped = events.iter().any(|e| {
+        e["kind"] == "skip"
+            && e["id"] == id
+            && e["agent"].as_str().is_some_and(|a| super::same(a, agent))
+    });
+    if !skipped || events.iter().any(|e| e["entry"] == id) {
+        return Ok(false);
+    }
+    let event = json!({
+        "kind": "undo", "agent": agent, "id": random_string(32),
+        "at": clock.now, "entry": id,
+    });
+    resource.push_list_item(LOG, event)?;
+    Ok(true)
 }

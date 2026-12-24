@@ -53,9 +53,13 @@ void main() {
   late String? owner;
   late List<TaskItem> tasks;
   late Set<String> failing;
+  late Set<String> created;
   late WatchTasks watch;
 
-  void tap(String path, String id, {int ago = 0, String by = 'me'}) =>
+  void tap(String path, String id,
+          {int ago = 0,
+          String by = 'me',
+          Map<String, String> more = const {}}) =>
       wear.items[path] = jsonEncode({
         'check': 'uuid-$path',
         'owner': by,
@@ -63,6 +67,7 @@ void main() {
         'due': '',
         'progress': '',
         'at': now.millisecondsSinceEpoch - ago,
+        ...more,
       });
 
   WatchTasks make() => WatchTasks(
@@ -76,8 +81,35 @@ void main() {
           tasks = [...tasks.where((t) => t.subject != subject)];
           return true;
         },
+        snooze: (subject, from, to) async {
+          calls.add('snooze $subject $from > $to');
+          return true;
+        },
+        skip: (subject, id, at) async {
+          calls.add('skip $subject $id ${now.millisecondsSinceEpoch - at}');
+          return true;
+        },
+        // As the store does: once per id.
+        add: (text, id, at) async {
+          if (failing.contains(id)) throw StateError('no drive yet');
+          if (!created.add(id)) return false;
+          calls.add('add $text ${now.millisecondsSinceEpoch - at}');
+          tasks = [...tasks, _task(text)];
+          return true;
+        },
+        flush: () async => calls.add('flush'),
         now: () => now,
       );
+
+  /// A task said on the watch, as TaskStore writes it.
+  void say(String id, String text, {int ago = 0, String by = 'me'}) =>
+      wear.items['wear://node/atomic/tasks/add/$id'] = jsonEncode({
+        'action': 'add',
+        'owner': by,
+        'id': id,
+        'text': text,
+        'at': now.millisecondsSinceEpoch - ago,
+      });
 
   setUp(() {
     calls = [];
@@ -85,6 +117,7 @@ void main() {
     owner = 'me';
     tasks = [_task('a'), _task('b')];
     failing = {};
+    created = {};
     watch = make();
   });
 
@@ -99,10 +132,51 @@ void main() {
       'check a uuid-early 20',
       'check b uuid-late 10',
       'publish',
+      'flush',
       'remove early',
       'remove late',
     ]);
     expect(wear.list, {'owner': 'me', 'count': 0, 'rows': isEmpty});
+  });
+
+  test('snoozes and skips are applied among the checks, in tap order',
+      () async {
+    Map<String, String> to(String date) =>
+        {'action': 'snooze', 'due': '2026-12-23', 'date': date};
+    tap('second', 'a',
+        ago: 20, more: {...to('2026-12-31'), 'due': '2026-12-24'});
+    tap('first', 'a', ago: 30, more: to('2026-12-24'));
+    tap('third', 'b', ago: 10, more: {'action': 'skip', 'date': ''});
+    tap('fourth', 'b', more: {'action': 'done', 'date': ''});
+    // Of a newer watch app: never taken for a check.
+    tap('newer', 'a', more: {'action': 'delegate'});
+    await watch.sync();
+    expect(calls, [
+      'snooze a 2026-12-23 > 2026-12-24',
+      'snooze a 2026-12-24 > 2026-12-31',
+      'skip b uuid-third 10',
+      'check b uuid-fourth 0',
+      'publish',
+      'flush',
+      'remove newer',
+      'remove first',
+      'remove second',
+      'remove third',
+      'remove fourth',
+    ]);
+  });
+
+  test('the watch learns which tasks repeat, and not to put off practice', () {
+    final list = WatchTasks.listJson(
+        'me',
+        AssistantJson.parseTasks(jsonEncode([
+          {'subject': 'gym', 'repeat': true},
+          {'subject': 'call', 'repeat': false},
+          {'subject': 'table', 'repeat': false, 'onboarding': 'table'},
+        ])));
+    final rows = (jsonDecode(list) as Map)['rows'] as List;
+    expect(
+        [for (final row in rows) (row as Map)['repeat']], [true, false, null]);
   });
 
   test('a check that fails stays, and does not hold up the others', () async {
@@ -110,7 +184,7 @@ void main() {
     tap('one', 'a', ago: 20);
     tap('two', 'b');
     await watch.sync();
-    expect(calls, ['check b uuid-two 0', 'publish', 'remove two']);
+    expect(calls, ['check b uuid-two 0', 'publish', 'flush', 'remove two']);
     failing = {};
     await watch.sync();
     expect(wear.items, isEmpty);
@@ -136,6 +210,86 @@ void main() {
     await watch.sync();
     expect(calls.where((c) => c.startsWith('check')), isEmpty);
     expect(wear.items.keys, ['theirs']);
+  });
+
+  const added = 'wear://node/atomic/tasks/add';
+
+  test('a new task is made, published, on disk, and only then removed',
+      () async {
+    tap('late', 'a', ago: 10);
+    say('one', 'Call the dentist', ago: 20);
+    await watch.sync();
+    expect(calls, [
+      'add Call the dentist 20',
+      'check a uuid-late 10',
+      'publish',
+      'flush',
+      'remove $added/one',
+      'remove late',
+    ]);
+    // The watch leaves its own row out until the item is gone.
+    expect(wear.list, containsPair('added', ['one']));
+    expect((wear.list!['rows'] as List).map((r) => (r as Map)['title']),
+        contains('Call the dentist'));
+    await watch.sync();
+    expect(wear.list, isNot(contains('added')));
+  });
+
+  test('a new task is made once when the app stops before the item is removed',
+      () async {
+    say('one', 'Call');
+    wear.failPublish = true;
+    await watch.sync();
+    expect(wear.items, contains('$added/one'));
+    wear.failPublish = false;
+    await Future.wait([make().sync(), make().sync()]);
+    expect(calls.where((c) => c.startsWith('add')), hasLength(1));
+    expect(wear.list, containsPair('count', 3));
+    expect(wear.items, isEmpty);
+  });
+
+  test('a new task that can not be made yet stays, however old', () async {
+    const day = Duration.millisecondsPerDay;
+    failing = {'one'};
+    say('one', 'Call', ago: 90 * day);
+    say('two', 'Mow');
+    say('theirs', 'Not mine', by: 'other', ago: 90 * day);
+    wear.items['$added/newer'] = '{"action": "add"}';
+    await watch.sync();
+    expect(calls, ['add Mow 0', 'publish', 'flush', 'remove $added/two']);
+    failing = {};
+    await watch.sync();
+    expect(wear.items.keys, ['$added/theirs', '$added/newer']);
+    expect(created, {'one', 'two'});
+  });
+
+  test('a new task is not made for an account that signed in meanwhile',
+      () async {
+    say('one', 'Call');
+    final asked = <String?>['me', 'other', 'other'];
+    await WatchTasks(
+      enabled: true,
+      wear: wear,
+      agent: () async => asked.removeAt(0),
+      tasks: () async => tasks,
+      add: (_, __, ___) async => fail('not theirs'),
+    ).sync();
+    expect(calls, isEmpty);
+    expect(wear.items, contains('$added/one'));
+  });
+
+  test('a store that is not on disk yet keeps the new task on the watch',
+      () async {
+    say('one', 'Call');
+    await WatchTasks(
+      enabled: true,
+      wear: wear,
+      agent: () async => owner,
+      tasks: () async => tasks,
+      add: (_, __, ___) async => true,
+      flush: () async => throw StateError('disk full'),
+    ).sync();
+    expect(wear.items, contains('$added/one'));
   });
 
   test('without an agent nothing is read, published or removed', () async {

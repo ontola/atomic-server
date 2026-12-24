@@ -8,13 +8,17 @@ import 'package:wear_sync/wear_sync.dart';
 import 'atomic_client.dart';
 
 /// Keeps the watch's copy of My tasks up to date and applies what was checked
-/// off there. Enable with --dart-define=ATOMIC_WEAR=true.
+/// off, snoozed, skipped or added there. Enable with --dart-define=ATOMIC_WEAR=true.
 class WatchTasks {
   WatchTasks({
     this.wear = const WearSync(),
     Future<String?> Function()? agent,
     this.tasks = AtomicClient.myTasks,
     this.checkOff = AtomicClient.checkOffTask,
+    this.snooze = AtomicClient.snoozeTask,
+    this.skip = AtomicClient.skipTask,
+    this.add = AtomicClient.addTask,
+    this.flush = AtomicClient.flushDb,
     this.now = DateTime.now,
     bool? enabled,
   })  : agent = agent ??
@@ -28,6 +32,10 @@ class WatchTasks {
   final Future<String?> Function() agent;
   final Future<List<TaskItem>> Function() tasks;
   final Future<bool> Function(String subject, String id, int at) checkOff;
+  final Future<bool> Function(String subject, String from, String to) snooze;
+  final Future<bool> Function(String subject, String id, int at) skip;
+  final Future<bool> Function(String text, String id, int at) add;
+  final Future<void> Function() flush;
   final DateTime Function() now;
   final bool enabled;
 
@@ -123,34 +131,58 @@ class WatchTasks {
     final expired =
         now().subtract(const Duration(days: 30)).millisecondsSinceEpoch;
     final handled = <String>[];
-    final mine = <({String path, String check, String id, int at})>[];
+    final added = <String>[];
+    final mine = <_Item>[];
     for (final MapEntry(key: path, :value) in (await wear.checks()).entries) {
       try {
         final item = jsonDecode(value) as Map;
         final at = item['at'] as int;
         if (item['owner'] == owner) {
-          mine.add((
-            path: path,
-            check: item['check'] as String,
-            id: item['id'] as String,
-            at: at
-          ));
-        } else if (at < expired) {
+          final id = item['id'] as String;
+          if (item['action'] == 'add') {
+            final text = item['text'] as String;
+            mine.add((
+              path: path,
+              at: at,
+              added: id,
+              // Unlike a check, it does not name whose task it is.
+              apply: () async => await agent() == owner
+                  ? await add(text, id, at)
+                  : throw StateError('another account')
+            ));
+            continue;
+          }
+          final check = item['check'] as String;
+          final from = item['due'] as String;
+          final to = item['date'] as String? ?? '';
+          // A watch app from before snoozing says nothing: done.
+          final apply = switch (item['action'] ?? 'done') {
+            'done' => () => checkOff(id, check, at),
+            'skip' => () => skip(id, check, at),
+            // Only when the date is still the one the watch showed.
+            'snooze' => () => snooze(id, from, to),
+            final other => throw FormatException('Unknown action $other'),
+          };
+          mine.add((path: path, at: at, added: null, apply: apply));
+        } else if (at < expired && item['action'] != 'add') {
           handled.add(path);
         }
       } catch (_) {
-        handled.add(path); // Not a check: it would stay forever.
+        // Not a check: it would stay forever. What someone said may.
+        if (!path.contains('/tasks/add/')) handled.add(path);
       }
     }
     mine.sort((a, b) => a.at.compareTo(b.at));
     var changed = false;
     for (final item in mine) {
       try {
-        if (await checkOff(item.id, item.check, item.at)) changed = true;
+        if (await item.apply()) changed = true;
         handled.add(item.path);
+        if (item.added case final id?) added.add(id);
       } catch (e) {
         debugPrint('[watch] check failed: $e');
-        if (item.at < expired) handled.add(item.path);
+        // A new task waits for as long as it takes: only the watch has it.
+        if (item.at < expired && item.added == null) handled.add(item.path);
       }
     }
     if (changed) AtomicClient.notifyStoreChanged();
@@ -158,18 +190,23 @@ class WatchTasks {
     final open = await tasks();
     // Another account signed in meanwhile: these are not its tasks.
     if (await agent() != owner) return;
-    await wear.publish(listJson(owner, open));
+    await wear.publish(listJson(owner, open, added: added));
     debugPrint('[watch] shared ${open.length} tasks, handled '
         '${handled.length} checks in ${clock.elapsedMilliseconds} ms');
+    // The store writes to disk later, and by then only it has the new tasks.
+    if (handled.isNotEmpty) await flush();
     // Last, or the watch would briefly show a checked task as open again.
     for (final path in handled) {
       await wear.remove(path);
     }
   }
 
+  /// [added]: the ids of new tasks that this list has for the first time, so
+  /// that the watch does not show them twice until their items are removed.
   @visibleForTesting
-  static String listJson(String owner, List<TaskItem> tasks) {
-    final rows = <Map<String, String>>[];
+  static String listJson(String owner, List<TaskItem> tasks,
+      {List<String> added = const []}) {
+    final rows = <Map<String, Object>>[];
     var bytes = 0;
     for (final task in tasks.take(_maxRows)) {
       final row = {
@@ -177,11 +214,26 @@ class WatchTasks {
         'title': String.fromCharCodes(task.title.runes.take(80)),
         'due': task.due,
         'progress': task.progress,
+        // Without it the watch offers no way to put the task off.
+        if (task.onboarding == null) 'repeat': task.repeat,
       };
       bytes += utf8.encode(jsonEncode(row)).length + 1;
       if (bytes > _maxBytes) break;
       rows.add(row);
     }
-    return jsonEncode({'owner': owner, 'count': tasks.length, 'rows': rows});
+    return jsonEncode({
+      'owner': owner,
+      'count': tasks.length,
+      'rows': rows,
+      if (added.isNotEmpty) 'added': added,
+    });
   }
 }
+
+/// Something done on the watch. [added]: the id of a new task.
+typedef _Item = ({
+  String path,
+  int at,
+  String? added,
+  Future<bool> Function() apply
+});

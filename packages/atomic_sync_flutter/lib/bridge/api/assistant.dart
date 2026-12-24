@@ -43,6 +43,32 @@ Future<bool> checkOffTask(
     RustLib.instance.api
         .crateApiAssistantCheckOffTask(subject: subject, id: id, at: at);
 
+/// [`AtomicStore::add_task`] on the default store.
+Future<bool> addTask(
+        {required String text,
+        required String id,
+        required PlatformInt64 at}) =>
+    RustLib.instance.api.crateApiAssistantAddTask(text: text, id: id, at: at);
+
+/// [`AtomicStore::skip_task`] on the default store.
+Future<bool> skipTask(
+        {required String subject,
+        required String id,
+        required PlatformInt64 at}) =>
+    RustLib.instance.api
+        .crateApiAssistantSkipTask(subject: subject, id: id, at: at);
+
+/// [`AtomicStore::undo_skip_task`] on the default store.
+Future<bool> undoSkipTask({required String subject, required String id}) =>
+    RustLib.instance.api
+        .crateApiAssistantUndoSkipTask(subject: subject, id: id);
+
+/// [`AtomicStore::snooze_task`] on the default store.
+Future<bool> snoozeTask(
+        {required String subject, required String from, required String to}) =>
+    RustLib.instance.api
+        .crateApiAssistantSnoozeTask(subject: subject, from: from, to: to);
+
 /// [`AtomicStore::task_timer`] on the default store.
 Future<String> taskTimer() => RustLib.instance.api.crateApiAssistantTaskTimer();
 
