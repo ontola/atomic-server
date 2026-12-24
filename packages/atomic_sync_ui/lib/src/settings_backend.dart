@@ -74,8 +74,8 @@ abstract class AtomicSettingsBackend {
 
   /// Optional capabilities; unavailable actions are not displayed.
   AtomicServerBackend? get servers => null;
-  ///
-  /// With [signOutAndKeep] this one also removes the account's secret key from
+
+  /// Signs out. With [signOutAndKeep] this one also removes the account's secret key from
   /// the device, and the panel lets the person choose between the two.
   Future<void> Function()? get signOut => null;
 
