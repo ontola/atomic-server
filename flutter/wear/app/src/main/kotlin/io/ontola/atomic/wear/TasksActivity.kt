@@ -6,7 +6,6 @@ import android.graphics.Color
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
 import android.graphics.drawable.InsetDrawable
-import android.net.Uri
 import android.os.Bundle
 import android.os.SystemClock
 import android.text.SpannableString
@@ -49,7 +48,7 @@ class TasksActivity : Activity() {
 
     override fun onResume() {
         super.onResume()
-        data.addListener(changed, Uri.parse("wear://*/atomic/tasks"), DataClient.FILTER_PREFIX)
+        data.addListener(changed)
         refresh()
     }
 

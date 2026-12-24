@@ -13,6 +13,7 @@ import androidx.wear.protolayout.ResourceBuilders.ImageResource
 import androidx.wear.protolayout.ResourceBuilders.Resources
 import androidx.wear.protolayout.StateBuilders.State
 import androidx.wear.protolayout.TimelineBuilders.Timeline
+import androidx.wear.tiles.EventBuilders
 import androidx.wear.tiles.RequestBuilders.ResourcesRequest
 import androidx.wear.tiles.RequestBuilders.TileRequest
 import androidx.wear.tiles.TileBuilders.Tile
@@ -46,19 +47,28 @@ class TaskTile : TileService() {
             val tapped = requestParams.currentState.lastClickableId
             val width = requestParams.deviceConfiguration.screenWidthDp.coerceAtLeast(160)
             worker.execute {
+                var missing = true
                 val screen = load(width, tapped) { key ->
-                    if (key == null) TaskStore.load(this) else TaskStore.check(this, key)
+                    (if (key == null) TaskStore.load(this) else TaskStore.check(this, key))
+                        .also { missing = it == null }
                 }
                 result.set(Tile.Builder()
                     .setResourcesVersion("2")
-                    // Changes ask for an update themselves. Today and tomorrow move at midnight.
-                    .setFreshnessIntervalMillis(untilMidnight())
+                    // Changes ask for an update themselves, but the system may drop
+                    // that. Today and tomorrow move at midnight.
+                    .setFreshnessIntervalMillis(minOf(untilMidnight(), if (missing) 60_000L else 900_000L))
                     .setState(State.Builder().build())
                     .setTileTimeline(Timeline.fromLayoutElement(screen))
                     .build())
             }
             "Open tasks"
         }
+
+    /** Swiping to the tile shows what arrived meanwhile. */
+    @Deprecated("The replacement reports in batches, so too late to refresh")
+    override fun onTileEnterEvent(requestParams: EventBuilders.TileEnterEvent) {
+        getUpdater(this).requestUpdate(TaskTile::class.java)
+    }
 
     override fun onDestroy() {
         worker.shutdownNow()
@@ -83,9 +93,8 @@ class TaskTile : TileService() {
                 else getString(R.string.connect, getString(R.string.phone_app_name))
             val column = Column.Builder().addContent(Box.Builder().setWidth(dp(width * .76f))
                 .addContent(text(message, 13f, Color.WHITE, 6)).build())
-            if (result.isFailure) column.addContent(gap())
-                .addContent(button(getString(R.string.more), "open", width * .62f, 48f, openList()))
-            return column.build()
+            return column.addContent(gap())
+                .addContent(button(getString(R.string.more), "open", width * .62f, 48f, openList())).build()
         }
 
         // The last page can disappear while checking its final task.

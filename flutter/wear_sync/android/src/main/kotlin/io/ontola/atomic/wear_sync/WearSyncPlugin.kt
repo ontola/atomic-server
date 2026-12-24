@@ -1,7 +1,9 @@
 package io.ontola.atomic.wear_sync
 
 import android.net.Uri
+import android.util.Log
 import com.google.android.gms.tasks.Task
+import com.google.android.gms.tasks.Tasks
 import com.google.android.gms.wearable.DataClient
 import com.google.android.gms.wearable.DataEvent
 import com.google.android.gms.wearable.PutDataRequest
@@ -18,7 +20,7 @@ class WearSyncPlugin : FlutterPlugin, MethodChannel.MethodCallHandler {
     private lateinit var channel: MethodChannel
     private lateinit var client: DataClient
     private val listener = DataClient.OnDataChangedListener { events ->
-        if (events.any { it.type == DataEvent.TYPE_CHANGED }) channel.invokeMethod("changed", null)
+        if (events.any { it.type == DataEvent.TYPE_CHANGED && it.dataItem.uri.isUnder(CHECKS) }) channel.invokeMethod("changed", null)
     }
 
     override fun onAttachedToEngine(binding: FlutterPlugin.FlutterPluginBinding) {
@@ -42,20 +44,18 @@ class WearSyncPlugin : FlutterPlugin, MethodChannel.MethodCallHandler {
             }
             "clear" -> {
                 published = null
-                answer(client.deleteDataItems(uri(LIST)), result) { null }
+                answer(all().onSuccessTask { items ->
+                    Tasks.whenAll(items.keys.filter { it.isUnder(LIST) }.map(client::deleteDataItems))
+                }, result) { null }
             }
-            "checks" -> answer(client.getDataItems(uri(CHECKS), DataClient.FILTER_PREFIX), result) { items ->
-                try {
-                    items.associate { it.uri.path to it.data?.decodeToString().orEmpty() }
-                } finally {
-                    items.release()
-                }
+            "checks" -> answer(all(), result) { items ->
+                items.filterKeys { it.isUnder(CHECKS) }.mapKeys { it.key.toString() }
             }
-            "remove" -> answer(client.deleteDataItems(uri(call.arguments as String)), result) { null }
+            "remove" -> answer(client.deleteDataItems(Uri.parse(call.arguments as String)), result) { null }
             "listen" -> {
                 client.removeListener(listener)
                 if (call.arguments == true) {
-                    client.addListener(listener, uri(CHECKS), DataClient.FILTER_PREFIX)
+                    client.addListener(listener)
                 }
                 result.success(null)
             }
@@ -63,7 +63,19 @@ class WearSyncPlugin : FlutterPlugin, MethodChannel.MethodCallHandler {
         }
     }
 
-    private fun uri(path: String) = Uri.parse("wear://*$path")
+    /** Everything this app has in the Data Layer. Not a query for a path on any
+     * node: that found nothing on a real watch. */
+    private fun all(): Task<Map<Uri, String>> = client.dataItems.onSuccessTask { items ->
+        try {
+            // Where they are, never what is in them.
+            Log.i("flutter", "[watch] ${items.count} items: " + items.joinToString { "${it.uri} (${it.data?.size})" })
+            Tasks.forResult(items.associate { it.uri to it.data?.decodeToString().orEmpty() })
+        } finally {
+            items.release()
+        }
+    }
+
+    private fun Uri.isUnder(prefix: String) = path.orEmpty().startsWith(prefix)
 
     private fun <T> answer(task: Task<T>, result: MethodChannel.Result, value: (T) -> Any?) {
         task.addOnSuccessListener { result.success(value(it)) }

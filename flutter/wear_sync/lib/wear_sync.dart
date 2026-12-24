@@ -11,11 +11,12 @@ class WearSync {
 
   Future<void> clear() => _channel.invokeMethod('clear');
 
-  /// What was checked off on the watch: JSON by path.
+  /// What was checked off on the watch: JSON by address.
   Future<Map<String, String>> checks() async =>
       await _channel.invokeMapMethod<String, String>('checks') ?? const {};
 
-  Future<void> remove(String path) => _channel.invokeMethod('remove', path);
+  Future<void> remove(String address) =>
+      _channel.invokeMethod('remove', address);
 
   /// Calls [changed] when a check arrives from the watch, until null is given.
   Future<void> listen(void Function()? changed) {

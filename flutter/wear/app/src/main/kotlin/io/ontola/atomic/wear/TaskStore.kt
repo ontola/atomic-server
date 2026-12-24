@@ -1,10 +1,9 @@
 package io.ontola.atomic.wear
 
 import android.content.Context
-import android.net.Uri
+import android.util.Log
 import com.google.android.gms.tasks.Task
 import com.google.android.gms.tasks.Tasks
-import com.google.android.gms.wearable.DataClient
 import com.google.android.gms.wearable.PutDataRequest
 import com.google.android.gms.wearable.Wearable
 import org.json.JSONObject
@@ -120,17 +119,24 @@ object TaskStore {
     }
 
     private fun read(context: Context): Pair<TaskList, List<Check>>? {
-        val list = items(context, LIST).firstOrNull() ?: return null
-        return parseList(list) to items(context, CHECKS).map {
+        val items = items(context)
+        val list = items.find { it.first == LIST } ?: return null
+        return parseList(list.second) to items.filter { it.first.startsWith(CHECKS) }.map { (_, it) ->
             Check(it.getString("owner"), it.getString("id"), it.getString("due"),
                 it.getString("progress"), it.getLong("at"))
         }
     }
 
-    private fun items(context: Context, path: String): List<JSONObject> {
-        val items = await(client(context).getDataItems(Uri.parse("wear://*$path"), DataClient.FILTER_PREFIX))
+    /** Everything this app has, by path. A query for a path with any node found
+     * nothing on a Galaxy Watch7 that had received the list. */
+    private fun items(context: Context): List<Pair<String, JSONObject>> {
+        val items = await(client(context).dataItems)
         try {
-            return items.map { JSONObject(it.data!!.decodeToString()) }
+            // Where they are, never what is in them.
+            Log.i("AtomicTasks", "${items.count} items: " + items.joinToString { "${it.uri} (${it.data?.size})" })
+            return items.map { it.uri.path.orEmpty() to it }
+                .filter { (path, _) -> path == LIST || path.startsWith(CHECKS) }
+                .map { (path, item) -> path to JSONObject(item.data!!.decodeToString()) }
         } finally {
             items.release()
         }

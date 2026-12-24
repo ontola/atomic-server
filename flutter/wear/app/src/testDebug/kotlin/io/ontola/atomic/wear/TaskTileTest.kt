@@ -176,7 +176,7 @@ class TaskTileTest {
         val empty = render("Klaar", Result.success(Snapshot(0, emptyList())))
         assertTrue(labels(empty).contains("Alles klaar"))
         val none = render("Geen-lijst", Result.success(null), 170)
-        assertEquals(listOf(service.getString(R.string.connect, service.getString(R.string.phone_app_name))), labels(none))
+        assertEquals(listOf(service.getString(R.string.connect, service.getString(R.string.phone_app_name)), "Alle taken"), labels(none))
         val failed = render("Mislukt", Result.failure(Exception()), tap = "done/${plants.key("me")}/0")
         assertTrue(labels(failed).contains(service.getString(R.string.failed)))
         assertTrue(labels(failed).contains("Alle taken"))
