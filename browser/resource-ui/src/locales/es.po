@@ -11510,6 +11510,8 @@ msgstr "Saca este recurso de la papelera y devuélvelo a donde estaba."
 
 #: ../data-browser/src/actions/resourceActions.tsx
 #: ../data-browser/src/actions/resourceActions.tsx
+#: ../table-page/src/TablePage/DestroyRowsDialog.tsx
+#: ../table-page/src/TablePage/DestroyRowsDialog.tsx
 msgid "Delete permanently"
 msgstr "Eliminar permanentemente"
 
@@ -18550,3 +18552,11 @@ msgstr "Añadir subtarea"
 #: ../data-browser/src/components/MyTasks/TaskFields.tsx
 msgid "Part of"
 msgstr "Parte de"
+
+#: ../table-page/src/TablePage/DestroyRowsDialog.tsx
+msgid "You have no access to the Trash of this drive. These rows and everything below them, such as subtasks, will be deleted permanently:"
+msgstr "No tienes acceso a la papelera de este drive. Estas filas y todo lo que contienen, como las subtareas, se eliminarán definitivamente:"
+
+#: ../table-page/src/TablePage/helpers/deleteRow.ts
+msgid "This row has items below it, such as subtasks, and you have no access to the Trash of this drive."
+msgstr "Esta fila contiene elementos, como subtareas, y no tienes acceso a la papelera de este drive."

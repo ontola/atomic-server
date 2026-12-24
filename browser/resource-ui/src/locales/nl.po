@@ -11516,6 +11516,8 @@ msgstr "Verplaats deze resource uit de prullenbak terug naar de oorspronkelijke 
 
 #: ../data-browser/src/actions/resourceActions.tsx
 #: ../data-browser/src/actions/resourceActions.tsx
+#: ../table-page/src/TablePage/DestroyRowsDialog.tsx
+#: ../table-page/src/TablePage/DestroyRowsDialog.tsx
 msgid "Delete permanently"
 msgstr "Definitief verwijderen"
 
@@ -18556,3 +18558,11 @@ msgstr "Subtaak toevoegen"
 #: ../data-browser/src/components/MyTasks/TaskFields.tsx
 msgid "Part of"
 msgstr "Onderdeel van"
+
+#: ../table-page/src/TablePage/DestroyRowsDialog.tsx
+msgid "You have no access to the Trash of this drive. These rows and everything below them, such as subtasks, will be deleted permanently:"
+msgstr "Je hebt geen toegang tot de prullenbak van deze drive. Deze rijen en alles eronder, zoals subtaken, worden definitief verwijderd:"
+
+#: ../table-page/src/TablePage/helpers/deleteRow.ts
+msgid "This row has items below it, such as subtasks, and you have no access to the Trash of this drive."
+msgstr "Onder deze rij staan items, zoals subtaken, en je hebt geen toegang tot de prullenbak van deze drive."

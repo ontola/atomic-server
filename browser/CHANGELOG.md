@@ -4,6 +4,8 @@ This changelog covers all five packages, as they are (for now) updated as a whol
 
 ## UNRELEASED
 
+- Deleting rows in a table moves them to the Trash, with everything below them, such as subtasks, and undo puts them back in place at once. Before, undo brought back only the row itself. If you may not use the Trash of the drive, a row with something below it is deleted only after you confirm that it is permanent.
+
 - Tasks can have subtasks. Add them on the task's own page or in its open row, tick, assign and reorder them there; My tasks, the Task list view, the board and the table show how many are done, and in the two lists that count unfolds them. Subtasks of a repeating task start over each round, and closing a task takes its open subtasks out of My tasks.
 - Making a new drive asks where to keep it: on this device, or on one of your servers. It starts with your last choice, not with the server of the drive you have open. With one possible place it is made at once, as before. Cloud Server is in the list where your account service sells it: the drive is made on this device and its Sync page opens, where you decide whether to turn it on. Nothing starts and nothing is paid before that. The Flutter app offers your servers too, and says so when a server does not take the drive.
 - `@tomic/lib`: `store.createDrive(name, { server })` makes a drive on that server while the store stays connected to another one. If the server does not accept it, `createDrive` throws and nothing is kept.

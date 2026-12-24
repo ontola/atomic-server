@@ -11513,6 +11513,8 @@ msgstr "Keluarkan sumber daya ini dari Sampah, kembali ke lokasi sebelumnya."
 
 #: ../data-browser/src/actions/resourceActions.tsx
 #: ../data-browser/src/actions/resourceActions.tsx
+#: ../table-page/src/TablePage/DestroyRowsDialog.tsx
+#: ../table-page/src/TablePage/DestroyRowsDialog.tsx
 msgid "Delete permanently"
 msgstr "Hapus permanen"
 
@@ -18541,3 +18543,11 @@ msgstr "Tambah subtugas"
 #: ../data-browser/src/components/MyTasks/TaskFields.tsx
 msgid "Part of"
 msgstr "Bagian dari"
+
+#: ../table-page/src/TablePage/DestroyRowsDialog.tsx
+msgid "You have no access to the Trash of this drive. These rows and everything below them, such as subtasks, will be deleted permanently:"
+msgstr "Anda tidak memiliki akses ke Sampah drive ini. Baris-baris ini dan semua isinya, seperti subtugas, akan dihapus secara permanen:"
+
+#: ../table-page/src/TablePage/helpers/deleteRow.ts
+msgid "This row has items below it, such as subtasks, and you have no access to the Trash of this drive."
+msgstr "Baris ini memiliki item di bawahnya, seperti subtugas, dan Anda tidak memiliki akses ke Sampah drive ini."

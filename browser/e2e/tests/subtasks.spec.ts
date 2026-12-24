@@ -1,6 +1,12 @@
 import { taskSchema } from '@tomic/lib';
 import { test, expect, type Page } from './fixtures';
-import { before, openSubject, openTaskInput } from './test-utils';
+import {
+  before,
+  getCurrentSubject,
+  openSubject,
+  openTaskInput,
+  useUnhostedDrive,
+} from './test-utils';
 
 const parentTitle = 'Prepare the holiday';
 
@@ -313,5 +319,60 @@ test.describe('Subtasks', () => {
     await expect(reopen('Pack')).toBeChecked();
     await expect(done('Check passports')).not.toBeChecked();
     await expect(done(parentTitle)).not.toBeChecked();
+  });
+
+  test('come back with their task when its deletion in the table is undone', async ({
+    page,
+  }) => {
+    await openSubject(page, await useUnhostedDrive(page));
+    const main = page.getByRole('main');
+    await openMyTasks(page);
+    const input = await openTaskInput(main);
+
+    for (const title of ['First', parentTitle, 'Last']) {
+      await input.fill(title);
+      await input.press('Enter');
+      await expect(input).toHaveValue('');
+    }
+
+    await main.getByRole('link', { name: parentTitle, exact: true }).click();
+    const add = main.getByRole('textbox', { name: 'Add subtask' });
+    const names = ['Check passports', 'Pack'];
+
+    for (const name of names) {
+      await add.fill(name);
+      await add.press('Enter');
+      await expect(add).toHaveValue('');
+    }
+
+    const task = await getCurrentSubject(page);
+    const table = await page.evaluate(
+      async subject =>
+        (await window.store.getResource(subject)).get(
+          'https://atomicdata.dev/properties/parent',
+        ) as string,
+      task,
+    );
+    await openSubject(page, table);
+    await page.getByTitle('Add view').click();
+    await page.getByRole('menuitem', { name: 'Table', exact: true }).click();
+
+    const titles = main.locator('[role="gridcell"][aria-colindex="2"]');
+    // The count behind the title says that the subtasks are back too.
+    const all = ['First', `${parentTitle}0/2`, 'Last', ''];
+    await expect(titles).toHaveText(all);
+    await titles.nth(1).click();
+    await page.keyboard.press('ArrowLeft');
+    await page.keyboard.press('Backspace');
+    await expect(titles).toHaveText(['First', 'Last', '']);
+
+    // Back at its place, without a reload.
+    await page.keyboard.press('ControlOrMeta+z');
+    await expect(titles).toHaveText(all);
+    await page.reload();
+    await expect(titles).toHaveText(all);
+
+    await openSubject(page, task);
+    await expect(main.getByTestId('subtask')).toHaveText(names);
   });
 });

@@ -11510,6 +11510,8 @@ msgstr "Sortir cette ressource de la corbeille et la remettre à son emplacement
 
 #: ../data-browser/src/actions/resourceActions.tsx
 #: ../data-browser/src/actions/resourceActions.tsx
+#: ../table-page/src/TablePage/DestroyRowsDialog.tsx
+#: ../table-page/src/TablePage/DestroyRowsDialog.tsx
 msgid "Delete permanently"
 msgstr "Supprimer définitivement"
 
@@ -18550,3 +18552,11 @@ msgstr "Ajouter une sous-tâche"
 #: ../data-browser/src/components/MyTasks/TaskFields.tsx
 msgid "Part of"
 msgstr "Fait partie de"
+
+#: ../table-page/src/TablePage/DestroyRowsDialog.tsx
+msgid "You have no access to the Trash of this drive. These rows and everything below them, such as subtasks, will be deleted permanently:"
+msgstr "Vous n'avez pas accès à la corbeille de ce drive. Ces lignes et tout ce qu'elles contiennent, comme les sous-tâches, seront supprimées définitivement :"
+
+#: ../table-page/src/TablePage/helpers/deleteRow.ts
+msgid "This row has items below it, such as subtasks, and you have no access to the Trash of this drive."
+msgstr "Cette ligne contient des éléments, comme des sous-tâches, et vous n'avez pas accès à la corbeille de ce drive."

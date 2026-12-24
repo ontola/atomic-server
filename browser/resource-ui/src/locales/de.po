@@ -11513,6 +11513,8 @@ msgstr "Diese Ressource aus dem Papierkorb an ihren ursprünglichen Ort zurückv
 
 #: ../data-browser/src/actions/resourceActions.tsx
 #: ../data-browser/src/actions/resourceActions.tsx
+#: ../table-page/src/TablePage/DestroyRowsDialog.tsx
+#: ../table-page/src/TablePage/DestroyRowsDialog.tsx
 msgid "Delete permanently"
 msgstr "Dauerhaft löschen"
 
@@ -18553,3 +18555,11 @@ msgstr "Unteraufgabe hinzufügen"
 #: ../data-browser/src/components/MyTasks/TaskFields.tsx
 msgid "Part of"
 msgstr "Teil von"
+
+#: ../table-page/src/TablePage/DestroyRowsDialog.tsx
+msgid "You have no access to the Trash of this drive. These rows and everything below them, such as subtasks, will be deleted permanently:"
+msgstr "Du hast keinen Zugriff auf den Papierkorb dieses Drives. Diese Zeilen und alles darunter, etwa Unteraufgaben, werden endgültig gelöscht:"
+
+#: ../table-page/src/TablePage/helpers/deleteRow.ts
+msgid "This row has items below it, such as subtasks, and you have no access to the Trash of this drive."
+msgstr "Unter dieser Zeile befinden sich Elemente, etwa Unteraufgaben, und du hast keinen Zugriff auf den Papierkorb dieses Drives."
