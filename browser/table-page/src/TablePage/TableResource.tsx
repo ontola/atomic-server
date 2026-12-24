@@ -1820,28 +1820,28 @@ export const TableResource: React.FC<TableResourceProps> = ({
                 onRowCreated={notifyEntryCreated}
               />
             )}
-          {showsRows && columnsState === 'failed' && (
-            <FlexRow wrapItems center role='status'>
-              <NoMatches>
-                {allColumns.length === 0
-                  ? 'The columns of this table could not be loaded. They appear here as soon as they are available.'
-                  : 'Some columns of this table could not be loaded.'}
-              </NoMatches>
-              <Button subtle onClick={retryColumns}>
-                Retry
-              </Button>
-            </FlexRow>
-          )}
-          {showsRows && !columnsMissing && unresolvedAggregates && (
+            {showsRows && columnsState === 'failed' && (
+              <FlexRow wrapItems center role='status'>
+                <NoMatches>
+                  {allColumns.length === 0
+                    ? 'The columns of this table could not be loaded. They appear here as soon as they are available.'
+                    : 'Some columns of this table could not be loaded.'}
+                </NoMatches>
+                <Button subtle onClick={retryColumns}>
+                  Retry
+                </Button>
+              </FlexRow>
+            )}
+            {showsRows && !columnsMissing && unresolvedAggregates && (
               <NoMatches role='status'>
                 A total is unavailable. Check its column.
               </NoMatches>
             )}
-          {columnsMissing ? (
-            columnsState === 'loading' && (
-              <NoMatches role='status'>Loading columns…</NoMatches>
-            )
-          ) : showsRows && unresolvedFilters ? (
+            {columnsMissing ? (
+              columnsState === 'loading' && (
+                <NoMatches role='status'>Loading columns…</NoMatches>
+              )
+            ) : showsRows && unresolvedFilters ? (
               <NoMatches role='status'>
                 A filter is unavailable. Edit or remove it to see rows.
               </NoMatches>
