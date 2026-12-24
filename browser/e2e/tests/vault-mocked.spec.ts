@@ -141,7 +141,8 @@ test('restores a snapshot, also what was permanently deleted since', async ({
   );
   await backUpNow(page);
 
-  await page.getByTestId('vault-restore').click();
+  await page.getByTestId('vault-more-options').click();
+  await page.getByTestId('menu-item-vault-restore').click();
   // The app reloads itself once everything is back, and only then.
   const reloaded = page.waitForEvent('load', { timeout: 30_000 });
   await page

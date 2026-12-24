@@ -2334,6 +2334,7 @@ msgstr "Eliminar todos los elementos de esta lista"
 
 #: ../data-browser/src/chunks/FormBuilder/PageTabBar.tsx
 #: ../data-browser/src/chunks/FormBuilder/ReorderableList.tsx
+#: ../data-browser/src/components/MyTasks/Subtasks.tsx
 #: src/components/forms/InputResourceArray.tsx
 msgid "Move item"
 msgstr "Mover elemento"
@@ -3251,6 +3252,7 @@ msgstr "Omitir, lo guardaré por mi cuenta"
 msgid "Could not restore your account."
 msgstr "No se ha podido restaurar tu cuenta."
 
+#: ../data-browser/src/components/Vault/VaultPanel.tsx
 #: ../data-browser/src/views/getting-started/ConnectDeviceStep.tsx
 msgid "Restoring…"
 msgstr "Restaurando…"
@@ -5113,7 +5115,7 @@ msgstr "Ese código ha caducado. Empieza de nuevo cuando quieras."
 msgid "Connect your {0} account"
 msgstr "Conecta tu cuenta de {0}"
 
-#. 0: ' '; 0.0: hostOf(portalUrl); 1: ' '
+#. 0: ' '; 0.0: serverLabel(portalUrl); 1: ' '
 #: ../data-browser/src/components/Vault/LinkProviderPanel.tsx
 msgid "Open{0} <0>{0}/link</0>{1} on a device where you are signed in, and enter this code."
 msgstr "Abre{0} <0>{0}/link</0>{1} en un dispositivo en el que hayas iniciado sesión e introduce este código."
@@ -5736,7 +5738,6 @@ msgid "Could not prepare file. Select it again to retry."
 msgstr "No se ha podido preparar el archivo. Selecciónalo de nuevo para volver a intentarlo."
 
 #: ../data-browser/src/actions/resourceActions.tsx
-#: ../data-browser/src/components/Vault/VaultPanel.tsx
 #: ../data-browser/src/components/Vault/VaultRestoreDialog.tsx
 #: ../data-browser/src/components/WindowControls.tsx
 #: ../table/src/QuickAddBar.tsx
@@ -10361,10 +10362,6 @@ msgstr "No hay nada que liberar."
 msgid "Could not free storage."
 msgstr "No se ha podido liberar almacenamiento."
 
-#: ../data-browser/src/components/Vault/VaultPanel.tsx
-msgid "Manage storage"
-msgstr "Gestionar almacenamiento"
-
 #: ../data-browser/src/components/Vault/VaultStorage.tsx
 msgid "Storage in Cloud Vault"
 msgstr "Almacenamiento en la bóveda en la nube"
@@ -10514,9 +10511,7 @@ msgstr "Gratis con una cuenta"
 msgid "Turning on…"
 msgstr "Activando…"
 
-#. 0: Math.round(restoreProgress * 100)
 #. 0: Math.round(vault.restoreProgress * 100)
-#: ../data-browser/src/components/Vault/VaultPanel.tsx
 #: ../data-browser/src/views/getting-started/ConnectDeviceStep.tsx
 msgid "Restoring… {0}%"
 msgstr "Restaurando… {0}%"
@@ -11505,6 +11500,8 @@ msgstr "Saca este recurso de la papelera y devuélvelo a donde estaba."
 
 #: ../data-browser/src/actions/resourceActions.tsx
 #: ../data-browser/src/actions/resourceActions.tsx
+#: ../table-page/src/TablePage/DestroyRowsDialog.tsx
+#: ../table-page/src/TablePage/DestroyRowsDialog.tsx
 msgid "Delete permanently"
 msgstr "Eliminar permanentemente"
 
@@ -11600,20 +11597,8 @@ msgid "The backup will keep only its newest snapshot, and about {0} will be free
 msgstr "La copia de seguridad conservará solo su instantánea más reciente y se liberarán aproximadamente {0}."
 
 #: ../data-browser/src/components/Vault/VaultPanel.tsx
-msgid "Backup saved to this device."
-msgstr "Copia de seguridad guardada en este dispositivo."
-
-#: ../data-browser/src/components/Vault/VaultPanel.tsx
 msgid "Nothing is backed up yet."
 msgstr "Aún no hay ninguna copia de seguridad."
-
-#: ../data-browser/src/components/Vault/VaultPanel.tsx
-msgid "Download backup"
-msgstr "Descargar copia de seguridad"
-
-#: ../data-browser/src/components/Vault/VaultPanel.tsx
-msgid "Restore from file"
-msgstr "Restaurar desde archivo"
 
 #: ../data-browser/src/components/Vault/VaultPanel.tsx
 msgid "Backup file"
@@ -15051,6 +15036,7 @@ msgstr "No hay tareas pendientes"
 #: ../data-browser/src/components/CommentsPanel/CommentsPanelContainer.tsx
 #: ../data-browser/src/components/CommentsPanel/CommentsPanelContainer.tsx
 #: ../data-browser/src/components/MyTasks/MyTasksList.tsx
+#: ../data-browser/src/components/MyTasks/Subtasks.tsx
 #: ../data-browser/src/components/MyTasks/TaskFields.tsx
 #: ../data-browser/src/components/MyTasks/TaskFields.tsx
 #: ../data-browser/src/components/MyTasks/TaskFields.tsx
@@ -15067,10 +15053,6 @@ msgstr "Añadir tarea con fecha límite el {0}"
 #: ../data-browser/src/components/MyTasks/TaskGroupCreate.tsx
 msgid "Add task without a due date"
 msgstr "Añadir tarea sin fecha límite"
-
-#: ../data-browser/src/components/Vault/VaultPanel.tsx
-msgid "Merge latest backup"
-msgstr "Combinar la última copia de seguridad"
 
 #: ../data-browser/src/views/DriveUnavailable.tsx
 msgid "Retrying automatically every 10 seconds."
@@ -17371,10 +17353,6 @@ msgstr "Otra cuenta ha activado Vault. A la espera de la primera copia de seguri
 #: ../data-browser/src/components/Vault/VaultPanel.tsx
 msgid "Turn off Cloud Vault and permanently delete all cloud backups of this drive? You will lose access to these backups immediately. This cannot be undone."
 msgstr "¿Desactivar Cloud Vault y eliminar de forma permanente todas las copias de seguridad de esta unidad en la nube? Perderás el acceso a estas copias de inmediato. Esta acción es irreversible."
-
-#: ../data-browser/src/components/Vault/VaultPanel.tsx
-msgid "Turn off and delete backups"
-msgstr "Desactivar y eliminar copias de seguridad"
 
 #: ../data-browser/src/components/SideBar/SideBarDrive.tsx
 msgid "No confirmed backup"

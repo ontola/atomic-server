@@ -2333,6 +2333,7 @@ msgstr "Hapus semua item dari daftar ini"
 
 #: ../data-browser/src/chunks/FormBuilder/PageTabBar.tsx
 #: ../data-browser/src/chunks/FormBuilder/ReorderableList.tsx
+#: ../data-browser/src/components/MyTasks/Subtasks.tsx
 #: src/components/forms/InputResourceArray.tsx
 msgid "Move item"
 msgstr "Pindahkan item"
@@ -3249,6 +3250,7 @@ msgstr "Lewati, saya akan menyimpannya sendiri"
 msgid "Could not restore your account."
 msgstr "Tidak dapat memulihkan akun Anda."
 
+#: ../data-browser/src/components/Vault/VaultPanel.tsx
 #: ../data-browser/src/views/getting-started/ConnectDeviceStep.tsx
 msgid "Restoring…"
 msgstr "Memulihkan…"
@@ -5117,7 +5119,7 @@ msgstr "Kode itu kedaluwarsa. Mulai lagi saat Anda siap."
 msgid "Connect your {0} account"
 msgstr "Hubungkan akun {0} Anda"
 
-#. 0: ' '; 0.0: hostOf(portalUrl); 1: ' '
+#. 0: ' '; 0.0: serverLabel(portalUrl); 1: ' '
 #: ../data-browser/src/components/Vault/LinkProviderPanel.tsx
 msgid "Open{0} <0>{0}/link</0>{1} on a device where you are signed in, and enter this code."
 msgstr "Buka{0} <0>{0}/link</0>{1} di perangkat tempat Anda sudah masuk, lalu masukkan kode ini."
@@ -5740,7 +5742,6 @@ msgid "Could not prepare file. Select it again to retry."
 msgstr "Tidak dapat menyiapkan file. Pilih lagi untuk mencoba kembali."
 
 #: ../data-browser/src/actions/resourceActions.tsx
-#: ../data-browser/src/components/Vault/VaultPanel.tsx
 #: ../data-browser/src/components/Vault/VaultRestoreDialog.tsx
 #: ../data-browser/src/components/WindowControls.tsx
 #: ../table/src/QuickAddBar.tsx
@@ -10364,10 +10365,6 @@ msgstr "Tidak ada yang dapat dikosongkan."
 msgid "Could not free storage."
 msgstr "Tidak dapat mengosongkan penyimpanan."
 
-#: ../data-browser/src/components/Vault/VaultPanel.tsx
-msgid "Manage storage"
-msgstr "Kelola penyimpanan"
-
 #: ../data-browser/src/components/Vault/VaultStorage.tsx
 msgid "Storage in Cloud Vault"
 msgstr "Penyimpanan di Cloud Vault"
@@ -10517,9 +10514,7 @@ msgstr "Gratis dengan akun"
 msgid "Turning on…"
 msgstr "Mengaktifkan…"
 
-#. 0: Math.round(restoreProgress * 100)
 #. 0: Math.round(vault.restoreProgress * 100)
-#: ../data-browser/src/components/Vault/VaultPanel.tsx
 #: ../data-browser/src/views/getting-started/ConnectDeviceStep.tsx
 msgid "Restoring… {0}%"
 msgstr "Memulihkan… {0}%"
@@ -11508,6 +11503,8 @@ msgstr "Keluarkan sumber daya ini dari Sampah, kembali ke lokasi sebelumnya."
 
 #: ../data-browser/src/actions/resourceActions.tsx
 #: ../data-browser/src/actions/resourceActions.tsx
+#: ../table-page/src/TablePage/DestroyRowsDialog.tsx
+#: ../table-page/src/TablePage/DestroyRowsDialog.tsx
 msgid "Delete permanently"
 msgstr "Hapus permanen"
 
@@ -11603,20 +11600,8 @@ msgid "The backup will keep only its newest snapshot, and about {0} will be free
 msgstr "Cadangan hanya akan menyimpan snapshot terbarunya, dan sekitar {0} akan dikosongkan."
 
 #: ../data-browser/src/components/Vault/VaultPanel.tsx
-msgid "Backup saved to this device."
-msgstr "Cadangan disimpan ke perangkat ini."
-
-#: ../data-browser/src/components/Vault/VaultPanel.tsx
 msgid "Nothing is backed up yet."
 msgstr "Belum ada yang dicadangkan."
-
-#: ../data-browser/src/components/Vault/VaultPanel.tsx
-msgid "Download backup"
-msgstr "Unduh cadangan"
-
-#: ../data-browser/src/components/Vault/VaultPanel.tsx
-msgid "Restore from file"
-msgstr "Pulihkan dari file"
 
 #: ../data-browser/src/components/Vault/VaultPanel.tsx
 msgid "Backup file"
@@ -15046,6 +15031,7 @@ msgstr "Tidak ada tugas terbuka"
 #: ../data-browser/src/components/CommentsPanel/CommentsPanelContainer.tsx
 #: ../data-browser/src/components/CommentsPanel/CommentsPanelContainer.tsx
 #: ../data-browser/src/components/MyTasks/MyTasksList.tsx
+#: ../data-browser/src/components/MyTasks/Subtasks.tsx
 #: ../data-browser/src/components/MyTasks/TaskFields.tsx
 #: ../data-browser/src/components/MyTasks/TaskFields.tsx
 #: ../data-browser/src/components/MyTasks/TaskFields.tsx
@@ -15062,10 +15048,6 @@ msgstr "Tambahkan tugas dengan tenggat {0}"
 #: ../data-browser/src/components/MyTasks/TaskGroupCreate.tsx
 msgid "Add task without a due date"
 msgstr "Tambahkan tugas tanpa tenggat"
-
-#: ../data-browser/src/components/Vault/VaultPanel.tsx
-msgid "Merge latest backup"
-msgstr "Gabungkan cadangan terbaru"
 
 #: ../data-browser/src/views/DriveUnavailable.tsx
 msgid "Retrying automatically every 10 seconds."
@@ -17364,10 +17346,6 @@ msgstr "Akun lain mengaktifkan Vault. Menunggu pencadangan pertama."
 #: ../data-browser/src/components/Vault/VaultPanel.tsx
 msgid "Turn off Cloud Vault and permanently delete all cloud backups of this drive? You will lose access to these backups immediately. This cannot be undone."
 msgstr "Nonaktifkan Cloud Vault dan hapus semua cadangan cloud drive ini secara permanen? Anda akan langsung kehilangan akses ke cadangan ini. Tindakan ini tidak dapat dibatalkan."
-
-#: ../data-browser/src/components/Vault/VaultPanel.tsx
-msgid "Turn off and delete backups"
-msgstr "Nonaktifkan dan hapus cadangan"
 
 #: ../data-browser/src/components/SideBar/SideBarDrive.tsx
 msgid "No confirmed backup"

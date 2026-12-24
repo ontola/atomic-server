@@ -2334,6 +2334,7 @@ msgstr "Alle Elemente aus dieser Liste entfernen"
 
 #: ../data-browser/src/chunks/FormBuilder/PageTabBar.tsx
 #: ../data-browser/src/chunks/FormBuilder/ReorderableList.tsx
+#: ../data-browser/src/components/MyTasks/Subtasks.tsx
 #: src/components/forms/InputResourceArray.tsx
 msgid "Move item"
 msgstr "Element verschieben"
@@ -3251,6 +3252,7 @@ msgstr "Überspringen, ich bewahre es selbst auf"
 msgid "Could not restore your account."
 msgstr "Dein Konto konnte nicht wiederhergestellt werden."
 
+#: ../data-browser/src/components/Vault/VaultPanel.tsx
 #: ../data-browser/src/views/getting-started/ConnectDeviceStep.tsx
 msgid "Restoring…"
 msgstr "Wird wiederhergestellt …"
@@ -5116,7 +5118,7 @@ msgstr "Dieser Code ist abgelaufen. Beginne erneut, wenn du bereit bist."
 msgid "Connect your {0} account"
 msgstr "Dein {0}-Konto verbinden"
 
-#. 0: ' '; 0.0: hostOf(portalUrl); 1: ' '
+#. 0: ' '; 0.0: serverLabel(portalUrl); 1: ' '
 #: ../data-browser/src/components/Vault/LinkProviderPanel.tsx
 msgid "Open{0} <0>{0}/link</0>{1} on a device where you are signed in, and enter this code."
 msgstr "Öffne{0} <0>{0}/link</0>{1} auf einem Gerät, auf dem du angemeldet bist, und gib diesen Code ein."
@@ -5739,7 +5741,6 @@ msgid "Could not prepare file. Select it again to retry."
 msgstr "Datei konnte nicht vorbereitet werden. Wähle sie erneut aus."
 
 #: ../data-browser/src/actions/resourceActions.tsx
-#: ../data-browser/src/components/Vault/VaultPanel.tsx
 #: ../data-browser/src/components/Vault/VaultRestoreDialog.tsx
 #: ../data-browser/src/components/WindowControls.tsx
 #: ../table/src/QuickAddBar.tsx
@@ -10364,10 +10365,6 @@ msgstr "Nichts freizugeben."
 msgid "Could not free storage."
 msgstr "Speicher konnte nicht freigegeben werden."
 
-#: ../data-browser/src/components/Vault/VaultPanel.tsx
-msgid "Manage storage"
-msgstr "Speicher verwalten"
-
 #: ../data-browser/src/components/Vault/VaultStorage.tsx
 msgid "Storage in Cloud Vault"
 msgstr "Speicher in Cloud Vault"
@@ -10517,9 +10514,7 @@ msgstr "Mit einem Konto kostenlos"
 msgid "Turning on…"
 msgstr "Wird aktiviert …"
 
-#. 0: Math.round(restoreProgress * 100)
 #. 0: Math.round(vault.restoreProgress * 100)
-#: ../data-browser/src/components/Vault/VaultPanel.tsx
 #: ../data-browser/src/views/getting-started/ConnectDeviceStep.tsx
 msgid "Restoring… {0}%"
 msgstr "Wird wiederhergestellt … {0}%"
@@ -11508,6 +11503,8 @@ msgstr "Diese Ressource aus dem Papierkorb an ihren ursprünglichen Ort zurückv
 
 #: ../data-browser/src/actions/resourceActions.tsx
 #: ../data-browser/src/actions/resourceActions.tsx
+#: ../table-page/src/TablePage/DestroyRowsDialog.tsx
+#: ../table-page/src/TablePage/DestroyRowsDialog.tsx
 msgid "Delete permanently"
 msgstr "Dauerhaft löschen"
 
@@ -11603,20 +11600,8 @@ msgid "The backup will keep only its newest snapshot, and about {0} will be free
 msgstr "Die Sicherung behält nur ihren neuesten Snapshot. Etwa {0} werden freigegeben."
 
 #: ../data-browser/src/components/Vault/VaultPanel.tsx
-msgid "Backup saved to this device."
-msgstr "Sicherung auf diesem Gerät gespeichert."
-
-#: ../data-browser/src/components/Vault/VaultPanel.tsx
 msgid "Nothing is backed up yet."
 msgstr "Noch nichts gesichert."
-
-#: ../data-browser/src/components/Vault/VaultPanel.tsx
-msgid "Download backup"
-msgstr "Sicherung herunterladen"
-
-#: ../data-browser/src/components/Vault/VaultPanel.tsx
-msgid "Restore from file"
-msgstr "Aus Datei wiederherstellen"
 
 #: ../data-browser/src/components/Vault/VaultPanel.tsx
 msgid "Backup file"
@@ -15054,6 +15039,7 @@ msgstr "Keine offenen Aufgaben"
 #: ../data-browser/src/components/CommentsPanel/CommentsPanelContainer.tsx
 #: ../data-browser/src/components/CommentsPanel/CommentsPanelContainer.tsx
 #: ../data-browser/src/components/MyTasks/MyTasksList.tsx
+#: ../data-browser/src/components/MyTasks/Subtasks.tsx
 #: ../data-browser/src/components/MyTasks/TaskFields.tsx
 #: ../data-browser/src/components/MyTasks/TaskFields.tsx
 #: ../data-browser/src/components/MyTasks/TaskFields.tsx
@@ -15070,10 +15056,6 @@ msgstr "Aufgabe mit Fälligkeit am {0} hinzufügen"
 #: ../data-browser/src/components/MyTasks/TaskGroupCreate.tsx
 msgid "Add task without a due date"
 msgstr "Aufgabe ohne Fälligkeitsdatum hinzufügen"
-
-#: ../data-browser/src/components/Vault/VaultPanel.tsx
-msgid "Merge latest backup"
-msgstr "Neuestes Backup zusammenführen"
 
 #: ../data-browser/src/views/DriveUnavailable.tsx
 msgid "Retrying automatically every 10 seconds."
@@ -17374,10 +17356,6 @@ msgstr "Ein anderes Konto hat Vault aktiviert. Warten auf die erste Sicherung."
 #: ../data-browser/src/components/Vault/VaultPanel.tsx
 msgid "Turn off Cloud Vault and permanently delete all cloud backups of this drive? You will lose access to these backups immediately. This cannot be undone."
 msgstr "Cloud Vault deaktivieren und alle Cloud-Sicherungen dieses Laufwerks dauerhaft löschen? Du verlierst sofort den Zugriff auf diese Sicherungen. Dies lässt sich nicht rückgängig machen."
-
-#: ../data-browser/src/components/Vault/VaultPanel.tsx
-msgid "Turn off and delete backups"
-msgstr "Deaktivieren und Sicherungen löschen"
 
 #: ../data-browser/src/components/SideBar/SideBarDrive.tsx
 msgid "No confirmed backup"
