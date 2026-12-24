@@ -91,6 +91,11 @@ abstract class AtomicStore implements RustOpaqueInterface {
   Future<String> appendChatEntry(
       {required String chat, required String role, required String partsJson});
 
+  /// Marks a task done for a tap at `at` (ms) on a watch. `id` names the tap,
+  /// so it counts once. False when there was nothing to write.
+  Future<bool> checkOffTask(
+      {required String subject, required String id, required PlatformInt64 at});
+
   /// Close this handle's session. Writes wait in the outbox for the next
   /// [`AtomicStore::open_ws_sync`].
   Future<void> closeWsSync();

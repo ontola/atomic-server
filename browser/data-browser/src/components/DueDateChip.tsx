@@ -4,6 +4,8 @@ import { styled } from 'styled-components';
 import { formatDueDate } from '../helpers/tasks/myTasks';
 
 interface DueDateChipProps {
+  /** The date a repeating task opens again, not a deadline. */
+  again?: boolean;
   /** `YYYY-MM-DD`, or undefined for no date. */
   value: string | undefined;
   /** Undefined clears the date. Leave out to only show it. */
@@ -22,6 +24,7 @@ interface DueDateChipProps {
 export function DueDateChip({
   value,
   onChange,
+  again,
   subtleWhenEmpty = false,
 }: DueDateChipProps): React.JSX.Element | null {
   const [editing, setEditing] = useState(false);
@@ -45,7 +48,7 @@ export function DueDateChip({
     return value ? (
       <Chip as='span' data-testid='due-date-chip'>
         <FaCalendarDays aria-hidden />
-        Due {formatDueDate(value)}
+        <DueLabel date={formatDueDate(value)} again={again} />
       </Chip>
     ) : null;
   }
@@ -113,6 +116,10 @@ export function DueDateChip({
       </Remove>
     </Group>
   );
+}
+
+export function DueLabel({ date, again }: { date: string; again?: boolean }) {
+  return again ? <>Again on {date}</> : <>Due {date}</>;
 }
 
 const Group = styled.span`

@@ -4,6 +4,10 @@ This changelog covers all five packages, as they are (for now) updated as a whol
 
 ## UNRELEASED
 
+- `@tomic/lib`: `queryLocalDb` asks the database that is attached now when the local database was replaced or detached while it was opening. It failed with a warning before, for instance right after creating a drive.
+- Repeating tasks can count from the last time they were done: choose **A week after the last time** (or a month, three months, a year) under Repeat. Water the plants on Sunday and the task is back next Sunday, not on Monday. A completed one shows when it returns, and its history the days between check-ins. Doing it early or late moves the next date, and you can log a time from before the task repeated. Existing tasks keep following the calendar. An older version of the app treats such a task as a calendar one.
+- `@tomic/lib`: `isResourceDone` takes `from: 'last'` for a task that repeats an interval after the last time, `routineProgress` and `currentRoutine` return `due`, and `dueAfter` and `routineEntries` are new.
+
 - In browsers without Web Locks or OPFS, saves to a server wait briefly for the connection and stop if the account or destination changes.
 - When the tab managing local storage closes, the next tab keeps its database lock during a slow startup.
 - Local drives wait for their own index on startup and keep list queries on this device even when another drive has a server connection.
@@ -17,6 +21,8 @@ This changelog covers all five packages, as they are (for now) updated as a whol
 - `@tomic/lib`: `OutboxEntry` has two new fields, `drive` and `queuedFor` (older stored rows are still read). New: `Store.routeOf`, `Store.heldRoute`, `Store.isDrainOwned`, `Client.hasBlob` and `Client.putBlob`. `WSClient.fetchBlobs` no longer takes `verifyOnly`, and keeps a file that arrives after the timeout.
 - Cloud Vault keeps the choice to back up that was made in v0.41.5 and v0.41.6 on self-hosted sites. One document that was moved from another drive no longer stops a rollback to a snapshot; it stays as it is.
 - The drive menu and Sync settings distinguish local storage, server hosting, paired devices and confirmed Cloud Vault uploads. Backup scheduling follows the drive that changed, even when another drive is open.
+
+- Checkboxes look the same everywhere, also in the Flutter app and on the watch: round and green for completing a task, square and blue for everything else.
 
 - The search page says so when matches may be missing, because very many items contain the words you put in quotes or left out, and suggests adding a word. `@tomic/react`: `useServerSearch` returns `incomplete`; `@tomic/lib`: `Store.search` has an `onIncomplete` callback.
 

@@ -51,7 +51,7 @@ export function TaskBar({ subject, target, onClose }: Props) {
   const today = useToday();
   const [repeat] = useValue(task, taskSchema.properties.repeat);
   const done = useTaskDone(task);
-  const { toggle, saving, notice } = useTaskCompletion(task, done, canWrite);
+  const { toggle, notice } = useTaskCompletion(task, done, canWrite);
   const taskRow = useIsTaskRow(task);
   const openComment = useOpenComment();
   const page = canonicalizeScheme(target);
@@ -93,7 +93,7 @@ export function TaskBar({ subject, target, onClose }: Props) {
             title={title}
             closed={done}
             onChange={toggle}
-            readOnly={!canWrite || saving}
+            readOnly={!canWrite}
           />
           <Details>
             <Breadcrumb>

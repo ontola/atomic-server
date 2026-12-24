@@ -3658,17 +3658,22 @@ export class Store {
   public async queryLocalDb(
     opts: ClientDbQueryOpts,
   ): Promise<ClientDbQueryResult | null> {
-    if (!this.clientDb) return null;
+    const clientDb = this.clientDb;
+
+    if (!clientDb) return null;
 
     // Wait for the DB to be ready
-    if (!this.clientDb.isReady) {
-      const ready = await this.clientDb.waitForReady();
+    if (!clientDb.isReady) {
+      const ready = await clientDb.waitForReady();
+
+      // Another identity's database, or none, was attached in the meantime.
+      if (this.clientDb !== clientDb) return this.queryLocalDb(opts);
 
       if (!ready) return null;
     }
 
     try {
-      return await this.clientDb.query(opts);
+      return await clientDb.query(opts);
     } catch (e) {
       console.warn('[ClientDb] query failed:', e);
 

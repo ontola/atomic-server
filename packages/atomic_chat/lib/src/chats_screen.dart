@@ -11,6 +11,7 @@ import 'package:atomic_sync_ui/atomic_sync_ui.dart'
         AppScrollPhysics,
         Perf,
         SectionHeaderStyle,
+        atomicCheckboxTheme,
         tOf;
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
@@ -130,12 +131,20 @@ class _ChatsScreenState extends State<ChatsScreen> {
 
   List<TaskItem> _assigned = const [];
   final _completing = <String>{};
+
+  /// Those of [_completing] whose row still shows its check, for
+  /// [_checkShown].
+  final _checked = <String>{};
+  static const _checkShown = Duration(milliseconds: 420);
+
+  bool _left(String task) =>
+      _completing.contains(task) && !_checked.contains(task);
   int _taskRead = 0;
 
   /// The timed task while it is worth pinning: not once it is done.
   TaskTimer? get _pinned {
     final timer = _timer;
-    return timer == null || timer.done || _completing.contains(timer.task)
+    return timer == null || timer.done || _left(timer.task)
         ? null
         : timer;
   }
@@ -152,7 +161,7 @@ class _ChatsScreenState extends State<ChatsScreen> {
       for (final task in _assigned)
         if (driveKey(task.drive) == driveKey(_drive) &&
             task.subject != timer?.task &&
-            !_completing.contains(task.subject))
+            !_left(task.subject))
           task,
     ];
   }
@@ -1088,15 +1097,18 @@ class _ChatsScreenState extends State<ChatsScreen> {
           subject: task.subject,
           leadingAction: Tooltip(
             message: t('Mark done'),
-            child: Checkbox(
-              key: ValueKey('task-done-${task.subject}'),
-              semanticLabel: '${t('Mark done')} $title',
-              shape: const CircleBorder(),
-              value: false,
-              onChanged: (_) => _markTaskDone(task),
+            child: CheckboxTheme(
+              data: atomicCheckboxTheme(Theme.of(context), task: true),
+              child: Checkbox(
+                key: ValueKey('task-done-${task.subject}'),
+                semanticLabel: '${t('Mark done')} $title',
+                value: _completing.contains(task.subject),
+                onChanged: (_) => _markTaskDone(task),
+              ),
             ),
           ),
           title: title,
+          detail: taskDetails(context, task),
           trailing: TaskTimerButton(
             key: ValueKey('task-timer-${task.subject}'),
             timer: timer,
@@ -1145,7 +1157,7 @@ class _ChatsScreenState extends State<ChatsScreen> {
   /// Play, pause or resume. The buttons wait for the answer: starting one
   /// task ends the other's interval.
   Future<void> _toggleTimer(TaskItem task) async {
-    if (_timing) return;
+    if (_timing || _completing.contains(task.subject)) return;
     final timer = _timer;
     final pause = timer != null && timer.task == task.subject && !timer.paused;
     HapticFeedback.lightImpact();
@@ -1208,8 +1220,13 @@ class _ChatsScreenState extends State<ChatsScreen> {
   Future<void> _markTaskDone(TaskItem task) async {
     if (!_completing.add(task.subject)) return;
     HapticFeedback.lightImpact();
-    setState(() {
-      _tasks = Future.value(_visibleTasks());
+    setState(() => _checked.add(task.subject));
+    // Saving starts at once; the row leaves when its check has been seen.
+    final shown = Future.delayed(_checkShown, () {
+      if (!mounted || !_checked.remove(task.subject)) return;
+      setState(() {
+        _tasks = Future.value(_visibleTasks());
+      });
     });
     try {
       await widget.api.setTaskDone(task.subject, true);
@@ -1218,6 +1235,7 @@ class _ChatsScreenState extends State<ChatsScreen> {
         await widget.api.pauseTaskTimer().catchError(
             (Object e) => debugPrint('Timer of a done task not ended: $e'));
       }
+      await shown;
       if (!mounted) return;
       if (_timer?.task == task.subject) _timer = null;
       _completing.remove(task.subject);
@@ -1227,6 +1245,7 @@ class _ChatsScreenState extends State<ChatsScreen> {
       });
     } catch (_) {
       if (!mounted) return;
+      _checked.remove(task.subject);
       _completing.remove(task.subject);
       setState(() {
         _tasks = Future.value(_visibleTasks());

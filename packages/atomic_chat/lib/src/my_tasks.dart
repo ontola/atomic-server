@@ -17,6 +17,23 @@ String formatElapsed(int milliseconds) {
   return '${d.inSeconds}s';
 }
 
+/// The line under a task's title: `1/2 · Today`. The watch shows the same
+/// (`Item.details` in flutter/wear). Null when there is neither.
+String? taskDetails(BuildContext context, TaskItem task, {DateTime? now}) {
+  final t = tOf(context);
+  now ??= DateTime.now();
+  final date = DateTime.tryParse(task.due);
+  final due = date == null
+      ? ''
+      : DateUtils.isSameDay(date, now)
+          ? t('Today')
+          : DateUtils.isSameDay(date, DateUtils.addDaysToDate(now, 1))
+              ? t('Tomorrow')
+              : MaterialLocalizations.of(context).formatShortMonthDay(date);
+  final line = [task.progress, due].where((s) => s.isNotEmpty).join(' · ');
+  return line.isEmpty ? null : line;
+}
+
 /// The time on [timer]. Only this widget ticks, on the interval's own full
 /// seconds, and only while it can be seen: not under another page, not with
 /// the app in the background.

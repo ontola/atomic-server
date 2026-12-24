@@ -13,6 +13,9 @@ See [STATUS.md](server/STATUS.md) to learn more about which features will remain
 - Rust library, for native apps on Atomic: two devices of one drive can exchange their own messages and datagrams over the peer connection (`sync::app_stream`), for example live audio. The other device must prove who it is and be allowed to read the drive.
 - Rust library, for native apps on Atomic: peer sync can be stopped and started again in one process (`peer::stop`), and an app in the background can pause dialing other devices while existing connections keep syncing (`peer::set_auto_connect_enabled`).
 - Rust library, for native apps on Atomic (experiment): the writers of one drive can keep it in one encrypted Cloud Vault, so devices that are never online together still get each other's changes (`host::shared_vault`).
+- atomicdata.dev no longer imports the syncables terms (`https://atomicdata.dev/syncables/v1/...`) from a copy built into the server at startup. A GitHub Action in ontola/atomic-plugins publishes them instead, add-only, so the server binary no longer carries them.
+
+- Repeating tasks can count from the last time they were done, also in the phone app's My tasks. See the [browser changelog](browser/CHANGELOG.md).
 
 - Profile changes reach paired devices on the personal drive even while another drive is open.
 - Flutter app and SDK: every edit and deletion you make offline stays with its drive and your account, and is only sent to the server that keeps that drive. New drives are private to their creator by default. Existing access rules stay unchanged.
@@ -22,6 +25,8 @@ See [STATUS.md](server/STATUS.md) to learn more about which features will remain
 - Two of your own devices keep all your drives up to date with each other, not only the drive they were connected for. Someone else's device still only gets what it may read. Devices paired with an older version keep syncing by themselves.
 - A server that works with its own agent keeps its active drive after an upgrade.
 
+- Checkboxes look the same everywhere, also in the Flutter app and on the watch: round and green for completing a task, square and blue for everything else.
+
 - Search reports when matches may be missing, because very many documents contain the words in quotes or left out: `/search` sets `search-incomplete` on its answer, only when `parents` is given and you may read all of them.
 
 - The tasks in Get started open what they are about in one click: Register with email opens the register dialog, Invite someone the Share dialog, and Make a table, Make a form and Send a message their own dialog or page. They used to point at a button to click next. Registering now comes before inviting.
@@ -30,6 +35,7 @@ See [STATUS.md](server/STATUS.md) to learn more about which features will remain
 - Sharing a drive that is not on a server shows one calm line about when invited people can open it, instead of a red warning.
 - "Get the desktop app" opens atomic.place/app, with a download button for your system, instead of the list of files on GitHub.
 
+- My tasks in the Flutter app shows how far a routine is and when a task is due, under the title ("1/2 · Today").
 - The Flutter app no longer opens on a long white screen. It shows its mark right away, on the app's own light or dark background, and says so when preparing your data takes longer than 3 seconds. Indexing for search now happens after the app is open, and on Android and iOS compacting the local database is left to the background sync task.
 - A server that exports OpenTelemetry also receives how long the Flutter app takes to start (`app.first_frame`, `app.db_open`, `app.ready`): durations, app version and platform only.
 

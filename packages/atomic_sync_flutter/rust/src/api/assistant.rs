@@ -171,6 +171,26 @@ impl AtomicStore {
         .map_err(AtomicError::from)
     }
 
+    /// Marks a task done for a tap at `at` (ms) on a watch. `id` names the tap,
+    /// so it counts once. False when there was nothing to write.
+    pub async fn check_off_task(
+        &self,
+        subject: String,
+        id: String,
+        at: i64,
+    ) -> Result<bool, AtomicError> {
+        tasks::check_off(
+            &self.node(),
+            self.pusher().as_ref(),
+            &subject,
+            &id,
+            at,
+            local_clock(),
+        )
+        .await
+        .map_err(AtomicError::from)
+    }
+
     /// The task timer: the newest interval of the person's private Task time
     /// table, as the web app's My tasks shows it. JSON `{task, title,
     /// started_at, ended_at, paused, done}` (ms, `ended_at` null while it
@@ -953,6 +973,11 @@ pub async fn list_my_tasks() -> Result<String, String> {
 /// [`AtomicStore::set_task_done`] on the default store.
 pub async fn set_task_done(subject: String, done: bool) -> Result<(), String> {
     store()?.set_task_done(subject, done).await.map_err(msg)
+}
+
+/// [`AtomicStore::check_off_task`] on the default store.
+pub async fn check_off_task(subject: String, id: String, at: i64) -> Result<bool, String> {
+    store()?.check_off_task(subject, id, at).await.map_err(msg)
 }
 
 /// [`AtomicStore::task_timer`] on the default store.

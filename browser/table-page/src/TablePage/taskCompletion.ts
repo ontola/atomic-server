@@ -1,4 +1,4 @@
-import { recordRoutineStatus } from '@tomic/lib';
+import { readRoutine, recordRoutineStatus } from '@tomic/lib';
 import { isResourceDone, taskSchema, type Resource } from '@tomic/react';
 
 /**
@@ -28,7 +28,13 @@ export async function applyTaskCompletion(
   // The check of an earlier period stays on a repeating task until the next.
   if (
     done &&
-    !isResourceDone(resource.get(completedAt), undefined, resource.get(repeat))
+    !isResourceDone(
+      resource.get(completedAt),
+      undefined,
+      resource.get(repeat),
+      undefined,
+      readRoutine(resource).plan?.from,
+    )
   ) {
     await resource.set(completedAt, Date.now(), false);
   } else if (!done && resource.get(completedAt) !== undefined) {
