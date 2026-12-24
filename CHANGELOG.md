@@ -7,6 +7,8 @@ See [STATUS.md](server/STATUS.md) to learn more about which features will remain
 
 ## UNRELEASED
 
+- The Flutter app no longer opens on a long white screen. It shows its mark right away, on the app's own light or dark background, and says so when preparing your data takes longer than 3 seconds. Indexing for search now happens after the app is open, and on Android and iOS compacting the local database is left to the background sync task.
+- A server that exports OpenTelemetry also receives how long the Flutter app takes to start (`app.first_frame`, `app.db_open`, `app.ready`): durations, app version and platform only.
 - The browser also asks before you leave while a pasted text or new row is still being saved, and while an edit is being signed. Those edits could be lost without a question. (#2013)
 - Starting a timer with "One at a time" is faster in a table with many rows. (#2090)
 - The "Verify your secret" step after signup now says so when you paste another account's secret or something that is not a secret, and lets you try again. It used to do nothing. (#2562)
