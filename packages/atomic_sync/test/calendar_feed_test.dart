@@ -66,6 +66,12 @@ void main() {
     final r = feed.resource;
     r.set(CalendarNs.feedSources, const ArrayValue([LinkValue(home)]));
     await r.save();
+    // Not signed along with a new link either.
+    await expectLater(
+        feed.renew(),
+        throwsA(isA<StoreException>()
+            .having((e) => e.kind, 'kind', StoreErrorKind.invalid)));
+    expect(feed.url('https://example.com'), link);
     expect(await CalendarFeed.find(store, home, key: 'Team'), isNull);
     final again = await save();
     expect(again.url('https://example.com'), isNot(link));

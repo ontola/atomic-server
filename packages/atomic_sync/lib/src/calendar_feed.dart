@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'dart:math';
 
 import 'backend.dart';
+import 'exceptions.dart';
 import 'resource.dart';
 import 'store.dart';
 import 'urls.dart';
@@ -168,15 +169,16 @@ class CalendarFeed {
   }
 
   static Future<String> _signature(Store store, Resource r) =>
-      store.backend.signCalendarFeed(
-          r.subject,
-          CalendarFeedSettings(
-            token: r.getString(CalendarNs.feedToken) ?? '',
-            sources: r.getLinks(CalendarNs.feedSources),
-            privateSources: r.getLinks(CalendarNs.feedPrivateSources),
-            classes: r.getLinks(CalendarNs.feedClasses),
-            mapping: _canonical(r.getJson(CalendarNs.calendarMapping)),
-          ));
+      store.backend.signCalendarFeed(r.subject, _settings(r));
+
+  static CalendarFeedSettings _settings(Resource r, {String? token}) =>
+      CalendarFeedSettings(
+        token: token ?? r.getString(CalendarNs.feedToken) ?? '',
+        sources: r.getLinks(CalendarNs.feedSources),
+        privateSources: r.getLinks(CalendarNs.feedPrivateSources),
+        classes: r.getLinks(CalendarNs.feedClasses),
+        mapping: _canonical(r.getJson(CalendarNs.calendarMapping)),
+      );
 
   /// The link to subscribe to, on the server at [origin]. Whoever has it can
   /// read the calendar.
@@ -187,10 +189,25 @@ class CalendarFeed {
         '${Uri.encodeComponent(id)}/${Uri.encodeComponent(token)}.ics';
   }
 
-  /// A new link; the old one stops working once the server has this.
+  /// A new link; the old one stops working once the server has this. Throws
+  /// [StoreErrorKind.invalid] when the settings are not the ones the agent
+  /// signed: [save] then makes a new feed.
   Future<void> renew() async {
-    resource.set(CalendarNs.feedToken, StringValue(_newToken()));
-    await _sign();
+    final token = _newToken();
+    // Read once, so what is signed is what was checked.
+    final renewed = _settings(resource, token: token);
+    final signed = resource.getString(CalendarNs.feedSignature);
+    if (signed != await _signature(_store, resource)) {
+      throw StoreException(StoreErrorKind.invalid,
+          'Someone else changed the settings of this calendar',
+          subject: resource.subject);
+    }
+    final signature =
+        await _store.backend.signCalendarFeed(resource.subject, renewed);
+    resource
+      ..set(CalendarNs.feedToken, StringValue(token))
+      ..set(CalendarNs.feedSignature, StringValue(signature));
+    await resource.save();
   }
 
   Future<void> remove() => resource.destroy();

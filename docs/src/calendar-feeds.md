@@ -73,7 +73,7 @@ In Rust, `atomic_lib::calendar_feed::sign` does this.
 
 - Whoever has the link reads the calendar, without signing in. Treat it as a password. A new `feedToken` ends the old link, and so does deleting the feed.
 - A feed works only while the one agent that reads and writes its drive has signed its settings. When someone else changes a setting, the link answers 404 until the owner signs again. The agent of the server itself has no feeds.
-- Whoever could read the feed knows its link, and whoever could write it can put back settings that you signed before. If you shared a feed, give it a new `feedToken` after you stop sharing it.
+- Whoever could read the feed knows its link, and whoever could write it can put back settings that you signed before. If you shared a feed, give it a new `feedToken` after you stop sharing it. A new token counts on each server once that server has it.
 - A feed shows what its owner may read at that moment. Events in a drive they lose access to disappear.
 - An event that is private, by its drive or by a rule, leaves only its time, under `privateTitle`. A `private` rule that cannot be checked, because something in its path is missing or not readable, counts as a match.
 - Events that ended more than a year ago are left out.
