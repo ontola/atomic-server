@@ -4,7 +4,8 @@ import {
   ai,
   core,
   dataBrowser,
-  isResourceDone,
+  localDateKey,
+  taskIsDone,
   taskSchema,
   useChildren,
   useResources,
@@ -83,7 +84,9 @@ export function LauncherResourcePreview({
       ?.get(core.properties.shortname) === 'task';
   const meta = [
     task &&
-      (isResourceDone(resource.get(completedAt), state) ? 'Done' : 'Open'),
+      (taskIsDone(resource, localDateKey(new Date()), store.getAgent()?.subject)
+        ? 'Done'
+        : 'Open'),
     due && formatDueDate(due),
   ]
     .filter(Boolean)

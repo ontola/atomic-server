@@ -397,6 +397,11 @@ mod tests {
         r.save_locally(db).await.unwrap();
     }
 
+    async fn stored_drive(db: &Db, subject: &str) -> String {
+        let resource = db.get_resource(&subject.into()).await.unwrap();
+        resource.get(urls::DRIVE_PROP).unwrap().to_string()
+    }
+
     /// Probe with the cache warm, assert the hash equals a cold computation.
     async fn warm(db: &Db, drive: &str) -> String {
         let hash = probe(db, drive, &ForAgent::Sudo).await.unwrap();
@@ -633,6 +638,33 @@ mod tests {
         }
     }
 
+    /// An older build moved a resource without updating its `drive`. It is no
+    /// longer below the old drive but still stamped with it, so the client is
+    /// asked for its copy.
+    #[tokio::test]
+    async fn a_moved_resource_with_its_old_drive_stamp_is_still_asked_for() {
+        let db = Db::init_temp("walk_cache_old_stamp").await.unwrap();
+        let (alice, drive) = db.setup("Alice").await.unwrap();
+        let owner = ForAgent::AgentSubject(alice.subject.clone());
+        let folder = child(&db, &drive, "folder").await;
+        let other = db.create_drive("Other").await.unwrap();
+        let client = server_vvs(&db, &drive).await;
+
+        // Stored without a commit, so nothing derives the new drive.
+        let mut moved = db.get_resource(&folder.as_str().into()).await.unwrap();
+        moved
+            .set_unsafe(urls::PARENT.into(), Value::AtomicUrl(other.into()))
+            .unwrap();
+        db.add_resource_opts(&moved, false, true, true)
+            .await
+            .unwrap();
+        assert_eq!(stored_drive(&db, &folder).await, drive);
+
+        let frames = reconcile(&db, &drive, &owner, &client).await;
+        let pure = crate::Subject::from_raw(&folder, db.get_base_domain().as_deref()).pure_id();
+        assert_eq!(diff(&frames).pull, vec![pure]);
+    }
+
     /// The classic stale-cache bug: a write between the probe and the full
     /// `SYNC` must show in the answer, whatever kind of write it is.
     #[tokio::test]
@@ -679,15 +711,17 @@ mod tests {
         assert_eq!(diff(&frames).remove, vec![pure(&doc)]);
         assert_eq!(frames, cold(&db, &drive, &owner, &held).await);
 
-        // A move out of the drive.
+        // A move out of the drive. The folder is now stamped with the other
+        // drive, so the client is neither sent it nor asked for it.
         probe(&db, &drive, &owner).await.unwrap();
         reparent(&db, &folder, &other).await;
+        assert_eq!(stored_drive(&db, &folder).await, other);
+        let hits = db.probe_cache().hits();
         let frames = reconcile(&db, &drive, &owner, &held).await;
+        assert_eq!(db.probe_cache().hits(), hits, "the entry was dropped");
         assert_eq!(frames, cold(&db, &drive, &owner, &held).await);
-        assert!(
-            diff(&frames).pull.contains(&pure(&folder)),
-            "no longer in the drive"
-        );
+        let d = diff(&frames);
+        assert!(!d.pull.contains(&pure(&folder)) && !d.push.contains(&pure(&folder)));
 
         // A write in another drive leaves the walk usable.
         probe(&db, &drive, &owner).await.unwrap();

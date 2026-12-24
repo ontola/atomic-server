@@ -345,6 +345,8 @@ export class Collection {
   private params: CollectionParams;
 
   private _totalMembers = 0;
+  /** The server stopped counting (`totalMembersIsLowerBound`). */
+  private _totalMembersIsLowerBound = false;
   /** Full local query membership, including rows outside cached pages. */
   private _queriedMembers = new Set<string>();
 
@@ -444,6 +446,16 @@ export class Collection {
 
   public get totalMembers(): number {
     return this._totalMembers;
+  }
+
+  /**
+   * The server stopped counting this large collection: there are at least
+   * `totalMembers` members. Show the count with {@link formatMemberCount}.
+   * While it is set, `totalMembers` grows past the count as pages beyond it
+   * load, so a list scrolls or pages on.
+   */
+  public get totalMembersIsLowerBound(): boolean {
+    return this._totalMembersIsLowerBound;
   }
 
   public get totalPages(): number {
@@ -1928,9 +1940,68 @@ export class Collection {
       throw new Error('Invalid collection: total-members is not a number');
     }
 
-    this._totalMembers = totalMembers;
+    const lowerBound = resource.props.totalMembersIsLowerBound === true;
+    this._totalMembers = lowerBound
+      ? lowerBoundTotal({
+          count: totalMembers,
+          page,
+          pageSize: this.pageSize,
+          membersOnPage: filteredMembers.length,
+          previous: this._totalMembersIsLowerBound ? this._totalMembers : 0,
+        })
+      : totalMembers;
+    this._totalMembersIsLowerBound = lowerBound;
     this._aggregates = readAggregates(resource);
   }
+}
+
+/**
+ * `totalMembers` for a collection whose server count is a lower bound (it
+ * stopped counting, see `totalMembersIsLowerBound`), after loading `page`.
+ * Lists render `totalMembers` rows and load the page a row is on, so the
+ * total has to reach past the counted members for them to go on:
+ *
+ * - a full page may have a next one: its last member plus one placeholder,
+ *   whose page is loaded when the list gets there;
+ * - a shorter page is the end of the list;
+ * - an empty page ends the list at its start, but never beyond what was
+ *   already known (a page asked for directly, far past the end).
+ *
+ * Never below the server's count.
+ */
+export function lowerBoundTotal({
+  count,
+  page,
+  pageSize,
+  membersOnPage,
+  previous,
+}: {
+  count: number;
+  page: number;
+  pageSize: number;
+  membersOnPage: number;
+  /** The total before this page, if it was a lower bound too; else 0. */
+  previous: number;
+}): number {
+  const start = page * pageSize;
+
+  if (membersOnPage >= pageSize) {
+    return Math.max(count, previous, start + membersOnPage + 1);
+  }
+
+  if (membersOnPage > 0) {
+    return Math.max(count, start + membersOnPage);
+  }
+
+  return Math.max(count, Math.min(start, previous));
+}
+
+/** A member count for display: `1000+` when it is a lower bound. */
+export function formatMemberCount(
+  count: number,
+  isLowerBound: boolean,
+): string {
+  return isLowerBound ? `${count}+` : `${count}`;
 }
 
 /** Reads the aggregates the server computed off a collection page. */

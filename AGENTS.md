@@ -443,13 +443,13 @@ cargo test -p atomic_lib --features "iroh,db-redb" --lib -- sync::iroh_e2e -- --
 cargo test -p atomic_lib --features db-redb,iroh --test identity_durability  # identity/peers survive an unclean kill
 cargo test -p atomic_lib --features db-redb,iroh --test cross_process_sync   # two OS processes reconcile over Iroh
 cargo test -p atomic-server --test it iroh_pairing  # two servers pair via POST /iroh-sync
-cd wasm && wasm-pack test --node --test vault --test shell   # Cloud Vault and the agent shell through the WASM bindings (Dagger: `wasmTest`)
+cd wasm && wasm-pack test --node --test vault --test shell --test panic   # Cloud Vault, the agent shell and the panic hook through the WASM bindings (Dagger: `wasmTest`)
 cargo test --manifest-path packages/atomic_sync_flutter/rust/Cargo.toml  # Flutter bridge (workspace-excluded, needs --manifest-path)
 node tools/flutter-i18n.mjs --check            # Flutter package translations (locales/*.po + translations.g.dart); without --check it updates them
 cd browser/lib && pnpm test                      # JS unit tests
 cd browser && pnpm run -r build                  # Full workspace build
 cd browser && pnpm run test-e2e:light            # Playwright @smoke + @signin (light gate)
-cd browser && pnpm run test-e2e                  # Full Playwright suite (batch / develop / tags)
+cd browser && pnpm run test-e2e                  # Full Playwright suite (batch / develop)
 ```
 
 When you restart an `atomic-server` for tests, gate on `curl` returning HTTP

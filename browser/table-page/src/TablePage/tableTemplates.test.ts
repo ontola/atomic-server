@@ -1,3 +1,4 @@
+import { taskSchema } from '@tomic/lib';
 import { describe, expect, it } from 'vitest';
 import { ME_VALUE } from './tableFiltering.js';
 import { TABLE_TEMPLATES } from './tableTemplates.js';
@@ -400,4 +401,16 @@ it('task templates have an "Assigned to me" view next to the board', () => {
     // The viewer marker, not anyone's subject.
     expect(mine.filters).toEqual([{ column: 'Assignees', value: ME_VALUE }]);
   }
+});
+
+it('starts household chores with the shared Repeat and Assignees columns and no workflow', () => {
+  const chores = TABLE_TEMPLATES.find(t => t.id === 'household-chores')!.spec!;
+  const { repeat, assignees } = taskSchema.properties;
+  expect(chores.columns.map(column => column.propertySubject)).toEqual([
+    repeat,
+    assignees,
+  ]);
+  expect(chores.columns[0].default).toBe('Weekly');
+  expect(chores.views?.find(v => v.default)?.kind).toBe('table');
+  expect(chores.views?.some(v => v.kind === 'routines')).toBe(true);
 });

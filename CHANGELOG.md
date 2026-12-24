@@ -13,9 +13,79 @@ See [STATUS.md](server/STATUS.md) to learn more about which features will remain
 - Restoring or catching up from Cloud Vault no longer sends connected devices the same document again for every piece that is read. A document that changes many times in a row is sent at the first change and after the last, and reading a piece again that brings nothing new sends nothing.
 - The assistant in the mobile app can still search the web and read web pages when the web app's tools do not load. It only opens addresses you wrote or that it found in a search or on a page it read. New Dart package `atomic_agent_tools` has these tools for other Flutter apps, and read-only access to folders you link on a computer.
 - Flutter apps on `atomic_sync_flutter` can back up their person's own drives to Cloud Vault by themselves, files included, and bring them back on a new device (`VaultBackup`). The backups are the ones the web app makes and reads, end to end encrypted. No app does this until it starts the service.
+- The browser also asks before you leave while a pasted text or new row is still being saved, and while an edit is being signed. Those edits could be lost without a question. (#2013)
+- Starting a timer with "One at a time" is faster in a table with many rows. (#2090)
+- The "Verify your secret" step after signup now says so when you paste another account's secret or something that is not a secret, and lets you try again. It used to do nothing. (#2562)
+- Settings > Security has "Check recovery": paste the secret you saved to test that it opens this account. It is only compared in your browser, and the date of the last successful check is shown. (#2562)
+- Restoring a drive from a Cloud Vault backup made by the desktop app also restores the plugins it uses, so their views load again. (#3017)
+- Saving and opening a resource that has been edited many times is much faster: after 2,000 edits a server-side save takes about 45 ms instead of 310 ms. (#1874)
+
+- Commits on redb reuse open index tables within each transaction. Single-filter queries scoped to a drive reuse the rows read for the drive check.
+
+- Flutter apps that sign in with `signInWithAccountProvider` (`atomic_sync_ui`) now also offer "Sign in with a secret key" in that dialog, so signing in works without the browser or when the account service is unreachable. An app with its own field passes `offerSecret: false`. `parsePastedSecret` checks a pasted key first.
+
+- On the phone, open My tasks from Home to search, create, schedule and check off tasks across drives. The compact checklist remains on Home.
+
+- Reloading or closing the page right after typing no longer silently drops your last edit. It is saved straight away, and the browser asks first when the edit is not stored yet. (#2013)
+- Closing and reopening the Comments panel keeps your unsent comment. (#2009)
+- Pasting, cutting, deleting or typing in a selected cell of a table inside a document no longer changes the document or replaces the table. (#2097)
+- Pasting rows into a table fills Select columns when a cell holds the name of an existing option. (#2107)
+- A computed duration whose end is before its start shows as negative (for example `-1:00:00`) instead of `0:00:00`, so the rows match the total. (#2024)
+- Charts and breakdowns by a column with several values count a row under each of its values, not only the first. The groups can therefore add up to more than the number of rows. (#2026)
+- Small results in computed columns no longer show as `0.00`: `0.003518` now shows as `0.00352`, in the row and in its totals. (#2030)
+- "One at a time" in the Timer view also stops a running entry that a filter hides. (#2090)
+- Totals of a live duration include running timers and count along with the clock, instead of dropping when a timer starts. (#2091)
+
+- Table edits no longer wait for the server. Closing a cell editor (Enter, Escape or moving to another cell) saves the edit right away instead of after the 200 ms typing pause, and new rows, pasted and cleared cells are done once they are stored on this device; the server receives them in the background, parents before children. If the server refuses one, the save status shows it. Without durable local storage the app still waits for the server. (replaces the local-first save part of #2857)
+
+- Signing in no longer hangs in a browser that never shows the passkey prompt, such as one built into another app. After a few seconds you can cancel, after a minute it stops by itself, and you get the other ways to sign in, like your recovery code or secret. When you are signing in on another device, the code that device shows then works too, if your account can open the backup.
+
+- In My Tasks, type a title in the search bar and press Enter or click New task to add it. With an empty search, New task still opens the form.
+- My Tasks looks up the parent of a task on its own drive. If that fails, the task keeps its status and shows a single message with a Retry button.
+- My Tasks and the sidebar show tasks from available drives first, with any loading errors and the Retry button below the list.
+- Recurring tasks can store a goal and a shared history of who checked in or skipped a period. Direct task links in the browser show the same history and scheduling controls. My Tasks respects a chosen weekday or calendar date for repeating tasks. A check made in an older version of the app does not count once a task has this history. If two devices each make the first check-in on an existing repeating task before they sync, one of the two entries is lost.
+
+- Apps: `importFile` no longer takes over a file that is already in the drive. Files are named by their content, so importing bytes someone already uploaded used to move that File under the app's row and rename it. Now the same file under the same parent is returned as it is, and under another parent the import gets a File of its own.
+- Plugins can work in the background, on the server, with nobody's tab open. A view-only package declares `background` in its `plugin.json` and exports `run(ctx)` from the same `ui.js` as its view; nothing runs until a person turns it on for one resource, in a confirmation the app itself shows. The run then gets the store a view's frame has (`ctx.store`), writes directly as the Installation's agent within the rights of the person who turned it on, and reaches the integration proxy the server is configured for (new `--integration-proxy` / `ATOMIC_INTEGRATION_PROXY`, default `https://integrations.atomic.place`) without ever seeing a key. Changing things at the connected service is a separate consent, and what counts as a change is decided by the proxy's catalog, not by the plugin: without that consent the server marks every request `x-atomic-read-only`, sends nothing but a `GET` to a proxy that does not say it enforces the mark (`read-only-requests` in `GET /catalog/apps`), and never sends a `PUT`, `PATCH` or `DELETE`. Runs are bounded slices with a deadline (`ctx.deadline`, `{ continue: true }`), one at a time per node by default (`--background-slices`, with `--background-memory-mb` for the runtime's memory, 256 MiB by default), on the node that holds the Installation's lease, with status and backoff that survive restarts; a new release pauses them until someone turns it on again, as does any other pause. A run's writes and imports count against the write rate limit of the person who turned it on, and a slice imports at most 100 files or 250 MB; a spent budget ends the slice and the run goes on later (`rate-limited`, not a failure). Only that person can give a run a `request`, `net.fetch` is not available in a background run, and proxy requests go through the same egress code as `net.fetch`, pinned to the configured proxy. The QuickJS runtime now runs async `run` functions, and gives background runs a real clock, `sleep`/`setTimeout` and common web APIs (`URL`, `TextEncoder`, `structuredClone`, `crypto.subtle.digest`, ...; `URL` and SHA-256 are the `url` and `sha2` crates). `crypto.getRandomValues` and `randomUUID` throw in a run on the frozen clock. New route: `POST /app-background`. See [Host ABI: Background runs](docs/src/plugins/host-abi.md#background-runs).
+- Apps can write and read a document's body as Markdown, and import a file from a URL. `/app-write` has two new operations: `setMarkdown` replaces the whole rich-text body of a resource the app may write, as one edit on its existing state (with `ifVersion`, only when the body is still the version that was read; otherwise `409` and the host code `conflict`), and `importFile` downloads a public `https:` URL into a File under a parent the app may write (public addresses only, also after redirects; at most 50 MB and 45 seconds; counted by the write rate limit; the File is signed by the app's agent). `POST /app-document-markdown` answers a readable resource's body as Markdown, with its `version`. `atomic_lib::document_markdown` now also writes images, GFM pipe tables, `<br>` and note blocks (GitHub's `> [!NOTE]`), keeps any other tag as text instead of dropping it, keeps paragraphs and code under a list item, and has `read_document_markdown` for the way back and `body_version`. `Db::apply_commit_if` and `Resource::save_as_if` apply a commit only when a check on the stored resource holds, under the resource's lock. New in `atomic_lib::client::helpers`: `fetch_public_file`.
+- Fixed: a document body written from Markdown (MCP `_documentText`, `atomic-cli`) made the text after a **bold**, *italic* or ~~struck~~ run bold, italic or struck too, up to the end of the paragraph. Very deeply nested Markdown (thousands of `>`) no longer overflows the stack.
+
+- Export to CSV works on a drive no server hosts, such as a Cloud Vault drive on atomic.place: the file is made on the device, by the same exporter the server's `/export` uses (now `atomic_lib::export`). It used to open an error page. Exporting a Table with an `atomic:` subject from a server failed too, with "Wrong requested subject in auth token": `/export` now checks the session cookie or signature against the request URL, as `/history-attribution` does. (#1978)
+- The assistant's search works on a drive no server hosts: it falls back to a word search of the device's own database, and its tool description says so, instead of asking a server for a vector search it cannot answer. The context an agent with RAG adds to the first message comes from there too. (#3136)
+
+- Large lists, such as all commits on atomicdata.dev (~20 s before), now load in a fraction of a second (a first page of 200 000 commits: 30 ms instead of 3.9 s in a benchmark): the server stops counting at 1000 items once the page is full, so above 1000 items the count shows 1000+. A collection then carries the new `totalMembersIsLowerBound` property (absent when the count is exact), and pages past the first 1000 items still open. Each commit's resource is now checked once instead of once per commit.
+
+- When this device has a drive or item that the server does not have, a change to it no longer shows the same error toast after every edit and page load. It is said once, in plain words: the change is kept on this device, and the Sync page offers to connect the device that has it or to discard the change.
+
+- A server with an owner can let its members create Drives too: set `ATOMIC_MEMBER_DRIVE` to the Drive you share with them, and everyone named in its rights may create Drives on the server. Strangers are still refused, also when that Drive is public. Off by default.
+
+- A resource moved to another drive no longer turns up in searches and lists of its old drive (resources moved before this update keep the old entry until the index is rebuilt). When a resource moves below a folder whose drive this server does not know yet, its `drive` is now removed instead of set to that folder, so its edits are accepted from other devices once the missing folder arrives. The first edit after that sets the right `drive` again. Live updates from a peer look for the drive through the whole parent chain, as the other checks already did.
+
+- Updated redb to 4.6.0, which fixes the read and write race of v0.42.1 in the database library itself.
+- When the database can no longer save changes (after a disk error or a crash inside the database), the server now logs the reason and stops with an error, so that systemd or Docker restarts it, which repairs the database file. It used to keep running while every save failed. When the disk is full it keeps running, because a restart would not help: every 10 minutes it logs that you need to free up space and restart. The database now reports a part it cannot read as an error, instead of leaving those items out of a list. In the desktop app, features that need the local node show the reason.
+
+## [v0.42.2] - 2026-12-23
+
+- Hardened authentication on Iroh peer-to-peer links ([#3152](https://github.com/ontola/atomic-server/pull/3152)). The wire format does not change. Devices on v0.40 or older must update before they can sync directly with other devices again. We recommend updating everywhere.
+- Tighten which host a fetched resource may come from, and check who is asking before a plugin is loaded ([#3158](https://github.com/ontola/atomic-server/pull/3158)). We recommend updating.
+- The precompiled Flutter library is built again on release, and precompiled releases no longer become the latest release on GitHub ([#3145](https://github.com/ontola/atomic-server/pull/3145)).
+
+## [v0.42.1] - 2026-12-23
+
+This release also contains everything under v0.42.0 below, which was never published. That includes the fix for invites to a folder of a drive you cannot read ([#2992](https://github.com/ontola/atomic-server/issues/2992)).
+
+- Fixed a rare race in the local database (redb): a read that started at the moment a write was saved could have its pages freed and reused while it was still reading. That could return wrong data or fail the read, and in the worst case stop writes until a restart. Opening a read now waits for a write that is being published. Files on disk keep the same format.
+- An invite names its issuer by key: a legacy agent URL is verified against the key in the URL, never against the resource found there.
+- Tasks can store a shared repeat interval, from daily to yearly. A check counts for the current period, also in the phone app's My tasks, where the task comes back when the next period starts. See the [browser changelog](browser/CHANGELOG.md) for the table and My tasks controls.
+
+- When the local database crashes (a WASM panic, shown as "unreachable executed"), the error it reports now says where the panic happened and why (`ClientDb worker crashed: RuntimeError: unreachable executed (panicked at …)`), in the crash error, in the requests it fails (also those of other tabs) and in the console. The panic message used to stay in the database worker, where error reporting does not see it.
+- Replication targets must be public servers: a drive can no longer be replicated to a private or LAN address, and a saved target like that is skipped on restart with a warning. Set `ATOMIC_ALLOW_PRIVATE_FETCH=1` to keep replicating to your own network (it also lets `/import` reach private hosts). An invite link also counts its usages once however its signature is spelled.
+- Flutter apps get comments on any resource (with a place in a PDF), file uploads, list edits with undo, and new documents from Markdown or another document through `atomic_sync`. The new `atomic_embed` package shows the web editor for one resource in a Flutter app, and lets a meeting call go through LiveKit with a token from the app's atomic.place account.
+- A mention in a comment or chat now shows up as a notification.
 - Search finds a file by the text in it when the app that uploaded it stored that text on the File, in the new `textContent` property (for example the text of a PDF). Like any search result, it only shows to who may read the file. The web app does not write this property yet. (#477)
 - A newly published plugin's zip is now stored under its Release instead of loose in the drive root, so it no longer shows in the sidebar or on the drive page, however long the list is. Zips from plugins published earlier stay where they are.
 - Installations: Pause, Resume and Install show "Saving…" until the server has confirmed the change, and the status badge keeps the old status until then. The new status used to show at once, so a reload in the second before the server had it showed the old status again for several seconds (the change was not lost: it is sent after the reload).
+- Signing in with email no longer ends in an error when the account service wants a bot check first, which the app cannot show. The service's sign-in page opens in your browser with your address filled in, and the app continues by itself once you are signed in. In the web app and on the sign-in screen of the mobile app.
 - Changes that reach the server without a commit (a device's bulk sync, a peer sync, a replicated drive) keep reaching the other open clients. The task that announces them ended for good the first time it fell behind the store's 64-event channel, which a single 100-resource sync chunk can cause; from then on such changes were stored but shown nowhere until the server restarted. It now carries on, and sends the current state of what was written since it last kept up. The Iroh live link does the same instead of dropping those changes until the next full sync. A removal dropped this way is still only seen at the next reconcile.
 - Saving while a drive syncs in no longer takes 10 seconds. The commit went over the same connection as the incoming sync, its acknowledgement arrived behind all of it, and after the 10 s timeout the commit was posted a second time. While a sync is coming in, commits now go over HTTP at once. In the local database, reads and saves no longer wait until a whole pull (up to 2000 resources per write) is stored: pulled resources are written 200 at a time, when nothing else is waiting. A resource opened while its pulled state was still queued is refreshed when the pull ends.
 - The server copies and decodes fewer whole documents. Applying a commit made three copies of the resource's Loro document and now makes one; the copy handed to the commit monitor is no longer exported and imported; storing a synced resource compares versions without decoding both documents. No change to the wire format.
@@ -35,6 +105,45 @@ See [STATUS.md](server/STATUS.md) to learn more about which features will remain
 - A slow page of data, such as the list of every commit on atomicdata.dev, no longer holds up the other reads on the same connection. Before, opening `/collections` there showed "Could not reach the server" for most rows and an empty sidebar, because every request waited behind that list and gave up after 10 seconds.
 - Starting the app shows one loader: the orbiting mark with one line under it, on the onboarding's background, in light or dark as your system or the app's setting says. Checking local storage and loading your account no longer show their own cards or spinners. The welcome screen is the mark, the wordmark, a one-line tagline and two buttons, and a storage problem shows the same layout without a card.
 - Apps: each integration-proxy service card has a **Connect** button. It installs the catalog plugin that connects services (or reuses the drive's Installation) and adds a resource for the service to the drive root, which the plugin's view takes over. Services are listed only when the catalog has such a plugin (an entry with `service-class`), and the cards no longer link to the OpenAPI document.
+
+Merged pull requests:
+
+- Batch: #3127 (recurring tasks and Routines view) #3130
+- Batch: #3121 (stricter replication and invite checks), #2853 (Flutter comments, files, embed) #3124
+- Batch: #3116 (sign-in bot check fallback), #3118 (WASM panic message) #3119
+- Batch: #3106 (file text search), #3111 (plugin zip per release), #3112 (installation status saving) #3114
+- Batch: #3100 (smaller drive pulls) #3109
+- Batch: #3107 (lenses and rights properties) #3108
+- Batch: #3103 (sync: fan-out after Lagged, commits beside a pull) #3104
+- Batch: #3099 (iOS link, Hetzner runners), #3101 (reads beside a drive pull) #3102
+- Batch: #3091, #3092 (plugin listing, Connect), #3096 (My tasks from memory) #3098
+- Batch: #3088 (feedback only when Sentry can send) #3095
+- Batch: #3093 (fewer telemetry traces), #3090 (iOS signing state) #3094
+- Batch: #3086 (measure slow responses: WebSocket spans, latency histograms) #3087
+- Serve the Syncables core terms on atomicdata.dev #3085
+- Batch: #3083 (WebSocket reads skip the sync lock) #3084
+- Batch: #3075 (app grants stay data-only), #3074 (Connect on service cards) #3082
+- Batch: #3078 (WS reads off the async pool), #3079 (onboarding screens redesign) #3081
+- Release v0.42.0 #3076
+- TrekMeester batch 20 Dec a: #3069 #3073
+- TrekMeester batch 19 Dec e: #3067, #3071 #3072
+- TrekMeester batch 19 Dec c: #3063, #2897, #2896, #2976, #3064 #3066
+- Rename "private drive" to "personal drive" and drop its padlock #3062
+- Batch: #3059 (outbox parks definite refusals), #3060 (deploy keeps one sled backup) #3061
+- Batch: #3056 (faster search typing), #3057 (findByLocalId local reads) #3058
+- Batch: Joep's tasks stack #3038 to #3054, plus #3048 #3055
+- Batch: #3041 (outbox PENDING_DEPS loop), #3047 (CI workspace manifests), #3050 (findByLocalId on unhosted drives) #3049
+- Batch: tasks stack #3020 to #3037, plus #3006 #3040
+- Batch: #3034 (security dependency bumps) #3036
+- Rename deploy_staging.yml to deploy_develop.yml, drop staging from docs #3035
+- TrekMeester batch 17 Dec (i): #3014 #3026
+- TrekMeester batch 17 Dec (j): #3024, #3029 #3030
+- Deploy develop straight to atomicdata.dev, drop staging.atomicdata.dev #3024
+- TrekMeester batch 17 Dec (h): #3019, #2954, #2956 #3023
+- Name the hosting server instead of 'Remote' in the drive list #3018
+- TrekMeester batch 17 Dec (d): #3005 #3011
+- Tag releases from a /release comment (works from the phone) #3013
+- Follow the engineering guidelines: .debug app ID, record CI and batch-review deviations #3010
 
 ## [v0.42.0] - 2026-12-20
 

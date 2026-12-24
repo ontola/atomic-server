@@ -1235,6 +1235,7 @@ pub async fn collect_drive_subjects(
                 aggregation: None,
                 expression_filters: Vec::new(),
                 drive: None,
+                count_limit: None,
             };
 
             if let Ok(qr) = store.query(&q).await {
@@ -2011,7 +2012,7 @@ pub async fn handle_sync_vv_reconcile(
                 }
             }
             remove.push(key);
-        } else if held_in_another_drive(store, &subject, drive) {
+        } else if held_in_another_drive(store, &subject, drive).await {
             // The import would refuse a resource stamped with another drive.
             tracing::debug!(
                 "SYNC: drive {} — not asking for {}: kept in another drive here",
@@ -2258,7 +2259,7 @@ fn may_admit_unknown_drive(
         return false;
     }
     let policy = store.sync_policy();
-    policy.admit_drive_write(drive_subject) || policy.may_enroll_drive(drive_subject, agent)
+    policy.admit_drive_write(drive_subject) || store.may_enroll_drive(drive_subject, agent)
 }
 
 /// Whether a write to a drive this node has **never stored** may proceed.
@@ -2267,8 +2268,9 @@ fn may_admit_unknown_drive(
 /// Closes unified-sync OQ5: `ForAgent::Public` never creates a drive.
 /// An authenticated agent on [`super::policy::OpenPolicy`] still may
 /// (localhost first-sync). [`super::policy::OwnerPolicy`] admits only the
-/// owner and enrolls. An allowlist's bootstrap grace already shows up as
-/// `admit_drive_write == true` and is left alone.
+/// owner, and the members of its member drive if it has one, and enrolls. An
+/// allowlist's bootstrap grace already shows up as `admit_drive_write == true`
+/// and is left alone.
 pub(crate) fn admit_unknown_drive(
     store: &Db,
     drive_subject: &str,
@@ -2281,7 +2283,7 @@ pub(crate) fn admit_unknown_drive(
     if policy.admit_drive_write(drive_subject) {
         return true;
     }
-    if policy.may_enroll_drive(drive_subject, agent) {
+    if store.may_enroll_drive(drive_subject, agent) {
         tracing::info!("enrolling new drive {} for {:?}", drive_subject, agent);
         policy.enroll_drive(drive_subject);
         true
@@ -2290,13 +2292,11 @@ pub(crate) fn admit_unknown_drive(
     }
 }
 
-/// Every staged resource has already been scoped to this drive. Walking
-/// stops as soon as it reaches one, including on an unstamped parent chain.
 /// Whether `subject` is stored here with a drive other than `drive`, so
 /// `import_sync_push` would skip it. Uses the same rule as the import: the
 /// explicit drive stamp, else the drive of the parent chain. A resource without
 /// either (or one only re-parented) is left to be pulled.
-fn held_in_another_drive(store: &Db, subject: &str, drive: &str) -> bool {
+async fn held_in_another_drive(store: &Db, subject: &str, drive: &str) -> bool {
     let base = store.get_base_domain();
     let normalize = |s: &str| crate::Subject::from_raw(s, base.as_deref()).pure_id();
     let Ok(resource) =
@@ -2307,49 +2307,34 @@ fn held_in_another_drive(store: &Db, subject: &str, drive: &str) -> bool {
     let stored = if let Ok(d) = resource.get(crate::urls::DRIVE_PROP) {
         d.to_string()
     } else if let Ok(parent) = resource.get(crate::urls::PARENT) {
-        let none = std::collections::HashMap::new();
-        staged_parent_drive(
-            store,
-            &crate::Subject::from(parent.to_string()),
-            &normalize(drive),
-            &none,
-        )
-        .unwrap_or_else(|| resource.get_subject().to_string())
+        let parent = crate::Subject::from(parent.to_string());
+        crate::hierarchy::drive_of_parent(store, &parent, None)
+            .await
+            .or_last()
+            .unwrap_or_else(|| resource.get_subject().to_string())
     } else {
         resource.get_subject().to_string()
     };
     normalize(&stored) != normalize(drive)
 }
 
-fn staged_parent_drive(
+/// The drive of `parent`, or its furthest known ancestor when the drive is
+/// unknown; `None` when `parent` itself is not here. Every staged resource has
+/// already been scoped to the admitted drive, so the walk ends at one.
+async fn staged_parent_drive(
     store: &Db,
     parent: &crate::Subject,
     admitted_drive: &str,
     by_subject: &std::collections::HashMap<&str, usize>,
 ) -> Option<String> {
-    let mut current = parent.clone();
-    let mut last = None;
-    let mut seen = std::collections::HashSet::new();
-    loop {
-        let key = store.normalize_subject(&current).pure_id();
-        if by_subject.contains_key(key.as_str()) {
-            return Some(admitted_drive.to_owned());
-        }
-        if !seen.insert(key) {
-            return Some(current.to_string());
-        }
-        let Ok(resource) = store.get_resource_shallow(&current) else {
-            return last;
-        };
-        if let Ok(drive) = resource.get(crate::urls::DRIVE_PROP) {
-            return Some(drive.to_string());
-        }
-        last = Some(resource.get_subject().to_string());
-        let Ok(parent) = resource.get(crate::urls::PARENT) else {
-            return last;
-        };
-        current = crate::Subject::from(parent.to_string());
-    }
+    let staged = |key: &str| {
+        by_subject
+            .contains_key(key)
+            .then(|| admitted_drive.to_owned())
+    };
+    crate::hierarchy::drive_of_parent(store, parent, Some(&staged))
+        .await
+        .or_last()
 }
 
 /// Merge and materialize once. A delayed entry keeps this result until its
@@ -2557,6 +2542,7 @@ pub async fn import_sync_push(
                 } else if let Ok(parent) = existing.get(crate::urls::PARENT) {
                     let parent_subject = crate::Subject::from(parent.to_string());
                     staged_parent_drive(store, &parent_subject, &admitted_drive, &staged_by_subject)
+                        .await
                         .unwrap_or_else(|| existing.get_subject().to_string())
                 } else {
                     existing.get_subject().to_string()
@@ -2620,7 +2606,9 @@ pub async fn import_sync_push(
                         &parent_subject,
                         &admitted_drive,
                         &staged_by_subject,
-                    ) {
+                    )
+                    .await
+                    {
                         claimed = drive;
                     } else if !strict {
                         // The parent is not here yet, but this frame still has an
@@ -3425,8 +3413,9 @@ mod bootstrap_and_sub_tests {
         );
     }
 
-    /// Drive and unstamped child (`parent` set, no `drive`) built the way
-    /// `save_as_genesis` leaves them. Asserts the child snapshot has no
+    /// Drive and unstamped child (`parent` set, no `drive`), as an older
+    /// client sends it. The child's bytes are those of its signed genesis
+    /// commit: this store stamps the copy it keeps. Asserts they have no
     /// `drive` property before anything is imported.
     async fn genesis_drive_and_child(
         id: &str,
@@ -3454,11 +3443,11 @@ mod bootstrap_and_sub_tests {
             )
             .unwrap();
         child.set_name("Child without a drive stamp").unwrap();
-        child.save_as_genesis(&source).await.unwrap();
+        let genesis = child.save_as_genesis(&source).await.unwrap().commit;
         let note = child.get_subject().to_string();
 
         let root_bytes = source.get_loro_snapshot(root.get_subject()).unwrap();
-        let child_bytes = source.get_loro_snapshot(child.get_subject()).unwrap();
+        let child_bytes = genesis.loro_update.unwrap();
         let mut decoded = crate::Resource::new(note.clone());
         decoded
             .apply_state_doc(AtomicLoroDoc::from_snapshot(&child_bytes).unwrap())
@@ -3484,7 +3473,7 @@ mod bootstrap_and_sub_tests {
                 crate::Value::AtomicUrl(a.clone().into()),
             )
             .unwrap();
-        child.save_as_genesis(&source).await.unwrap();
+        let genesis = child.save_as_genesis(&source).await.unwrap().commit;
         let b = child.get_subject().to_string();
         // On the source, `a` is filed below its own child, bypassing commits.
         let mut looped = source.get_resource(&a.as_str().into()).await.unwrap();
@@ -3507,7 +3496,7 @@ mod bootstrap_and_sub_tests {
             .await
             .unwrap();
         let a_bytes = source.get_loro_snapshot(looped.get_subject()).unwrap();
-        let b_bytes = source.get_loro_snapshot(child.get_subject()).unwrap();
+        let b_bytes = genesis.loro_update.unwrap();
 
         let sink = Db::init_temp("push_parent_loop_sink").await.unwrap();
         let entries: [(&str, &[u8]); 3] = [(&drive, &root_bytes), (&a, &a_bytes), (&b, &b_bytes)];
@@ -3599,9 +3588,9 @@ mod bootstrap_and_sub_tests {
             )
             .unwrap();
         grandchild.set_name("Grandchild").unwrap();
-        grandchild.save_as_genesis(&source).await.unwrap();
+        let genesis = grandchild.save_as_genesis(&source).await.unwrap().commit;
         let grand = grandchild.get_subject().to_string();
-        let grand_bytes = source.get_loro_snapshot(grandchild.get_subject()).unwrap();
+        let grand_bytes = genesis.loro_update.unwrap();
         let mut decoded = crate::Resource::new(grand.clone());
         decoded
             .apply_state_doc(AtomicLoroDoc::from_snapshot(&grand_bytes).unwrap())
@@ -4034,6 +4023,49 @@ mod bootstrap_and_sub_tests {
             db.sync_policy().admit_drive_write(drive),
             "the owner's new drive must be enrolled so later writes land"
         );
+    }
+
+    #[tokio::test]
+    async fn owner_mode_enrolls_a_members_new_drive_from_sync_push() {
+        let db = Db::init_temp("oq5_owner_member").await.unwrap();
+        let (owner, members) = db.setup("Owner").await.unwrap();
+        let member = db.create_agent(Some("Member")).await.unwrap();
+        let mut home = db.get_resource(&members.as_str().into()).await.unwrap();
+        home.set_unsafe(
+            crate::urls::READ.into(),
+            crate::Value::ResourceArray(vec![member.subject.to_string().into()]),
+        )
+        .unwrap();
+        db.add_resource_opts(&home, false, true, true)
+            .await
+            .unwrap();
+        db.set_sync_policy(Arc::new(
+            OwnerPolicy::new(owner.subject.to_string()).with_member_drive(members.to_string()),
+        ));
+
+        let drive = "did:ad:membersown";
+        import_sync_push(
+            &empty_push(drive),
+            &db,
+            &ForAgent::AgentSubject(member.subject.clone()),
+            false,
+        )
+        .await
+        .expect("a member may bootstrap a drive");
+        assert!(db.sync_policy().admit_drive_write(drive));
+
+        // Only members: the same rule as for a commit.
+        let stranger = db.create_agent(Some("Stranger")).await.unwrap();
+        let drive = "did:ad:strangersown";
+        import_sync_push(
+            &empty_push(drive),
+            &db,
+            &ForAgent::AgentSubject(stranger.subject.clone()),
+            false,
+        )
+        .await
+        .expect_err("a stranger may not bootstrap a drive");
+        assert!(!db.sync_policy().admit_drive_write(drive));
     }
 
     #[tokio::test]

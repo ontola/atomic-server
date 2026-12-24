@@ -5,11 +5,19 @@ import { TextSelection } from '@tiptap/pm/state';
 import { getDocumentCollaborationExtensions } from '@tomic/resource-ui/chunks/RTE/documentCollaborationExtensions';
 import { DocTasks, ensureAssignableItem } from './docTasksExtension';
 import {
+  checkDocTask,
   DocTaskHandlersRef,
   FROM_TASK_META,
   type DocTaskHandlers,
 } from './handlers';
-import { dataBrowser, taskSchema } from '@tomic/react';
+import {
+  dataBrowser,
+  Resource,
+  Store,
+  taskSchema,
+  type Agent,
+} from '@tomic/react';
+import { changeRoutineGoal } from '@tomic/lib';
 import { assignAgent } from '@tomic/resource-ui/components/forms/ValueForm/AssignMeButton';
 import {
   assignDocItem,
@@ -224,10 +232,56 @@ describe('/assign in a document', () => {
     await flush();
 
     expect(handlers.checkedChanged).toHaveBeenCalledExactlyOnceWith(
+      e,
       'did:ad:t1',
       true,
     );
   });
+
+  it.each([
+    [{ target: 1, unit: '', personal: false }, [true]],
+    [{ target: 2, unit: '', personal: false }, [false, true]],
+    [{ target: 1, unit: '', personal: true }, [false, false]],
+  ])(
+    'after a click the box shows the shared state of %o',
+    async (goal, boxes) => {
+      const { editor: e, handlers } = setup(assignedList());
+      const { repeat, routineLog } = taskSchema.properties;
+      const store = new Store({ connect: false });
+      vi.spyOn(store, 'getAgent').mockReturnValue({
+        subject: 'atomic:agent:jo',
+      } as Agent);
+      const task = new Resource('did:ad:t1');
+      task.setStore(store);
+      vi.spyOn(task, 'save').mockResolvedValue(undefined as never);
+      vi.spyOn(store, 'getResource').mockResolvedValue(task);
+      await task.set(repeat, [taskSchema.intervals.weekly], false);
+      changeRoutineGoal(task, goal);
+      assign(e, 'did:ad:t1');
+      const events = (task.get(routineLog) as unknown[]).length;
+
+      for (const [index, box] of boxes.entries()) {
+        const item = findDocTaskItem(e.state.doc, 'did:ad:t1')!;
+        expect(item.node.attrs.checked).toBe(false);
+        e.view.dispatch(
+          e.state.tr.setNodeMarkup(item.pos, undefined, {
+            ...item.node.attrs,
+            checked: true,
+          }),
+        );
+        await checkDocTask(store, e, 'did:ad:t1', true);
+        expect([...assignedItems(e.state.doc).values()]).toEqual([box]);
+        // A person's own goal is met by the first click.
+        expect(task.get(routineLog)).toHaveLength(
+          events + (goal.personal ? 1 : index + 1),
+        );
+      }
+
+      await flush();
+      // Only the clicks, not the box following the task.
+      expect(handlers.checkedChanged).toHaveBeenCalledTimes(boxes.length);
+    },
+  );
 
   it('a checkbox change that came from the task is not sent back', async () => {
     const { editor: e, handlers } = setup(assignedList());

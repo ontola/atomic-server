@@ -248,6 +248,8 @@ class AtomicNodeSettings extends ui.AtomicSettingsBackend {
                   provider: accountProvider!,
                   store: accountSession!,
                   deviceName: node.peers.deviceName,
+                  // The panel has its own row for it.
+                  offerSecret: false,
                   openUrl: openUrl ??
                       (url) async {
                         if (!await launchUrl(url,

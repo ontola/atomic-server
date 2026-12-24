@@ -83,3 +83,76 @@ it('allows changing or clearing the same deadline', () => {
   fireEvent.click(screen.getByText('Remove due date'));
   expect(onChange).toHaveBeenLastCalledWith(undefined);
 });
+
+it('keeps repeat options behind one entry and goes back without changing the date', () => {
+  const onChange = vi.fn();
+  const onRepeat = vi.fn();
+  render(
+    <ThemeProvider theme={theme}>
+      <DropdownContainer>
+        <TaskSchedule
+          title='Call'
+          today='2026-12-22'
+          onChange={onChange}
+          onRepeat={onRepeat}
+        />
+      </DropdownContainer>
+    </ThemeProvider>,
+  );
+  fireEvent.click(
+    screen.getByRole('button', { name: 'Set due date for Call' }),
+  );
+  expect(screen.queryByText('Daily')).toBeNull();
+  fireEvent.click(screen.getByText('Repeat…'));
+  expect(screen.getByText('Quarterly')).toBeTruthy();
+  fireEvent.click(screen.getByText('Back to dates'));
+  expect(screen.queryByText('Weekly')).toBeNull();
+  fireEvent.click(screen.getByText('Repeat…'));
+  fireEvent.click(screen.getByText('Weekly'));
+  expect(onRepeat).not.toHaveBeenCalled();
+  expect(screen.getByText('Day of week')).toBeTruthy();
+  expect(screen.getByText('Tuesday').parentElement?.textContent).toContain(
+    formatDueDate('2026-12-22'),
+  );
+  fireEvent.click(screen.getByText('Weekly'));
+  expect(screen.getByText('Monthly')).toBeTruthy();
+  fireEvent.click(screen.getByText('Weekly'));
+  fireEvent.click(screen.getByText('Monday'));
+  expect(onRepeat).toHaveBeenCalledExactlyOnceWith('weekly', '2026-12-28');
+  expect(onChange).not.toHaveBeenCalled();
+});
+
+it('shows the chosen weekday and allows returning to a flexible week', async () => {
+  const onRepeat = vi.fn();
+  render(
+    <ThemeProvider theme={theme}>
+      <DropdownContainer>
+        <TaskSchedule
+          title='Plants'
+          today='2026-12-23'
+          repeat='weekly'
+          repeatOn='2026-12-18'
+          onChange={vi.fn()}
+          onRepeat={onRepeat}
+        />
+      </DropdownContainer>
+    </ThemeProvider>,
+  );
+  const button = screen.getByRole('button', { name: /Change repeat schedule/ });
+  expect(button.textContent).toContain('Fri');
+  fireEvent.click(button);
+  fireEvent.click(screen.getByText('Weekly'));
+  expect(
+    (await screen.findByRole('menuitem', { name: /Friday/ })).textContent,
+  ).toContain('✓');
+  fireEvent.click(screen.getByText('Any day'));
+  expect(onRepeat).toHaveBeenCalledExactlyOnceWith('weekly');
+  fireEvent.click(button);
+  fireEvent.click(screen.getByText('Monthly'));
+  fireEvent.click(screen.getByText('Choose date'));
+  const input = screen.getByLabelText('First due date');
+  fireEvent.change(input, { target: { value: '2026-12-01' } });
+  expect(onRepeat).toHaveBeenCalledTimes(1);
+  fireEvent.change(input, { target: { value: '2026-12-31' } });
+  expect(onRepeat).toHaveBeenLastCalledWith('monthly', '2026-12-31');
+});

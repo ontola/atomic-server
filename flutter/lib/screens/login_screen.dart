@@ -397,9 +397,12 @@ class LoginScreenState extends State<LoginScreen> {
     });
     final client = widget.accountClient?.call() ??
         shared.AtomicAccountClient(AccountStore.defaultPortal);
+    var inBrowser = false;
     try {
       await client.requestEmailSignIn(address);
       if (mounted) setState(() => _sentTo = address);
+    } on shared.AtomicBotCheckRequired {
+      inBrowser = true;
     } catch (e) {
       if (mounted) {
         setState(() => _error = e is StateError
@@ -410,6 +413,8 @@ class LoginScreenState extends State<LoginScreen> {
       client.close();
       if (mounted) setState(() => _busy = false);
     }
+    // Only the portal's own page may mail this address: sign in there.
+    if (inBrowser && mounted) await _signInWithAccount(email: address);
   }
 
   /// A confirmed email link gives us a portal session. A fresh install
@@ -424,6 +429,13 @@ class LoginScreenState extends State<LoginScreen> {
     try {
       final saved = await AccountStore.read();
       if (!mounted || saved == null) return;
+      // The link of a sign-in that went on in the browser can open in the app:
+      // the dialog that waited for the browser is done then.
+      final here = ModalRoute.of(context);
+      Navigator.of(context, rootNavigator: true)
+          .popUntil((route) => route == here || route.isFirst);
+      await _linking;
+      if (!mounted) return;
       client.restoreSession(saved);
       await _signInWithAccount(recover: client.recoverIdentity);
     } finally {
@@ -433,9 +445,11 @@ class LoginScreenState extends State<LoginScreen> {
 
   /// "Sign in with atomic.place": the account sign-in (a code approved on a
   /// device or in the browser), then the identity its backup holds, which
-  /// signs the app in exactly like a pasted secret.
+  /// signs the app in exactly like a pasted secret. With [email] the browser
+  /// opens at the page that mails that address a sign-in link.
   Future<void> _signInWithAccount(
-      {Future<shared.AtomicRecoveredIdentity> Function()? recover}) async {
+      {Future<shared.AtomicRecoveredIdentity> Function()? recover,
+      String? email}) async {
     setState(() {
       _busy = true;
       _error = null;
@@ -444,7 +458,8 @@ class LoginScreenState extends State<LoginScreen> {
     try {
       identity = recover != null
           ? await recover()
-          : await (widget.accountSignIn ?? _defaultAccountSignIn)(context);
+          : await (widget.accountSignIn?.call(context) ??
+              _defaultAccountSignIn(context, email));
     } catch (e) {
       if (mounted) {
         setState(() {
@@ -470,19 +485,28 @@ class LoginScreenState extends State<LoginScreen> {
         drive: identity.drive, hostedServer: hosted);
   }
 
+  /// The account sign-in that waits for the browser, done when it ended.
+  Future<void>? _linking;
+
   Future<shared.AtomicRecoveredIdentity?> _defaultAccountSignIn(
-          BuildContext context) =>
-      shared.signInWithAccountProvider(
-        context,
-        provider: Uri.parse(AccountStore.defaultPortal),
-        store: AccountStore.sessionStore,
-        deviceName: 'atomic.place',
-        client: widget.accountClient?.call(),
-        openUrl: widget.openBrowser ??
-            (url) async {
-              await launchUrl(url, mode: LaunchMode.externalApplication);
-            },
-      );
+      BuildContext context, String? email) {
+    final found = shared.signInWithAccountProvider(
+      context,
+      provider: Uri.parse(AccountStore.defaultPortal),
+      store: AccountStore.sessionStore,
+      deviceName: 'atomic.place',
+      email: email,
+      // This screen has its own step for it.
+      offerSecret: false,
+      client: widget.accountClient?.call(),
+      openUrl: widget.openBrowser ??
+          (url) async {
+            await launchUrl(url, mode: LaunchMode.externalApplication);
+          },
+    );
+    _linking = found.then<void>((_) {}, onError: (_) {});
+    return found;
+  }
 
   /// Starts the session of [secret]; whether its drive is on this device.
   Future<bool> _activate(String serverUrl, String secret, String? drive) async {

@@ -123,8 +123,10 @@ msgstr "Agents IA"
 #: ../data-browser/src/components/ConnectAppForm.tsx
 #: ../data-browser/src/components/HostUI/hostUIDialogs.tsx
 #: ../data-browser/src/components/MoveResourceDialog.tsx
+#: ../data-browser/src/components/MyTasks/RoutineCheckIns.tsx
 #: ../data-browser/src/components/MyTasks/TaskGroupCreate.tsx
 #: ../data-browser/src/components/ParentPicker/ParentPickerDialog.tsx
+#: ../data-browser/src/components/RecoveryCheck.tsx
 #: ../data-browser/src/components/Settings/DriveSettings.tsx
 #: ../data-browser/src/components/Settings/DriveSettings.tsx
 #: ../data-browser/src/components/Settings/GuestSignOutConfirm.tsx
@@ -190,6 +192,7 @@ msgstr "Description de l'agent"
 
 #: ../data-browser/src/chunks/AI/AgentConfig.tsx
 #: ../data-browser/src/chunks/AI/SkillsConfigTab.tsx
+#: ../data-browser/src/components/MyTasks/TaskFields.tsx
 #: ../data-browser/src/views/OntologyPage/OntologyDescription.tsx
 msgid "Description"
 msgstr "Description"
@@ -903,6 +906,7 @@ msgstr "Créer un compte et accepter"
 msgid "I already have an account"
 msgstr "J'ai déjà un compte"
 
+#: ../data-browser/src/components/MyTasks/useTaskCompletion.tsx
 #: ../data-browser/src/views/ErrorPage.tsx
 #: ../data-browser/src/views/ErrorPage.tsx
 #: ../data-browser/src/views/File/ConvertToDocumentButton.tsx
@@ -1509,6 +1513,9 @@ msgstr "Définir"
 
 #: ../data-browser/src/actions/resourceActions.tsx
 #: ../data-browser/src/components/MetaSetter.tsx
+#: ../data-browser/src/components/MyTasks/RoutineCheckIns.tsx
+#: ../data-browser/src/components/MyTasks/RoutineCheckIns.tsx
+#: ../data-browser/src/components/MyTasks/TaskFields.tsx
 #: ../data-browser/src/routes/History/VersionDetails.tsx
 msgid "History"
 msgstr "Historique"
@@ -2438,10 +2445,6 @@ msgid "Verify your secret"
 msgstr "Vérifiez votre secret"
 
 #: ../data-browser/src/components/NewIdentitySection.tsx
-msgid "Paste your secret here"
-msgstr "Collez votre secret ici"
-
-#: ../data-browser/src/components/NewIdentitySection.tsx
 msgid "Enter your Agent Secret"
 msgstr "Entrez votre secret d'Agent"
 
@@ -3326,6 +3329,8 @@ msgid "Choose date and time"
 msgstr "Choisir une date et une heure"
 
 #: ../data-browser/src/components/MyTasks/QuickTask.tsx
+#: ../data-browser/src/components/MyTasks/QuickTask.tsx
+#: ../data-browser/src/components/MyTasks/TaskSchedule.tsx
 #: ../data-browser/src/components/MyTasks/TaskSchedule.tsx
 #: ../ui/src/components/forms/DatePicker.tsx
 msgid "Choose date"
@@ -4098,6 +4103,8 @@ msgstr "Lecteur virtuel"
 msgid "Turn off"
 msgstr "Désactiver"
 
+#: ../data-browser/src/chunks/AppPage/BackgroundDialog.tsx
+#: ../data-browser/src/chunks/AppPage/BackgroundDialog.tsx
 #: ../data-browser/src/components/Notifications/MessageNotifier.tsx
 #: ../data-browser/src/components/Settings/VirtualDriveSettings.tsx
 msgid "Turn on"
@@ -4304,6 +4311,18 @@ msgstr "Couper le microphone"
 #: ../data-browser/src/chunks/Conference/ConferenceRoom.tsx
 msgid "Unmute microphone"
 msgstr "Activer le microphone"
+
+#: ../data-browser/src/chunks/Conference/ConferenceRoom.tsx
+msgid "<0/> Recording"
+msgstr "<0/> Enregistrement en cours"
+
+#: ../data-browser/src/chunks/Conference/ConferenceRoom.tsx
+msgid "Stop recording"
+msgstr "Arrêter l’enregistrement"
+
+#: ../data-browser/src/chunks/Conference/ConferenceRoom.tsx
+msgid "Record this call"
+msgstr "Enregistrer cet appel"
 
 #: ../data-browser/src/chunks/Conference/ConferenceRoom.tsx
 msgid "Turn camera off"
@@ -5357,10 +5376,12 @@ msgid "Set up email recovery"
 msgstr "Configurer la récupération par e-mail"
 
 #: ../data-browser/src/components/AccountRecoveryCard.tsx
+#: ../data-browser/src/components/RecoveryCheck.tsx
 msgid "That does not look like an agent secret."
 msgstr "Ceci ne semble pas être un secret d’agent."
 
 #: ../data-browser/src/components/AccountRecoveryCard.tsx
+#: ../data-browser/src/components/RecoveryCheck.tsx
 msgid "That secret belongs to a different account than the one signed in here."
 msgstr "Ce secret appartient à un autre compte que celui connecté ici."
 
@@ -5746,6 +5767,7 @@ msgstr "documentation Atomic Data"
 msgid "Are you sure you want to delete"
 msgstr "Voulez-vous vraiment supprimer"
 
+#: ../table-page/src/TablePage/TableExportDialog.tsx
 #: ../table-page/src/TablePage/TableExportDialog.tsx
 #: ../data-browser/src/views/File/DownloadButton.tsx
 #: ../data-browser/src/components/HostUI/hostUIDialogs.tsx
@@ -6753,6 +6775,7 @@ msgstr "Révoquer l’autorisation"
 
 #: ../data-browser/src/chunks/PluginRuns/ActionActivity.tsx
 #: ../data-browser/src/chunks/PluginRuns/ActionConsumers.tsx
+#: ../data-browser/src/components/MyTasks/RoutineCheckIns.tsx
 msgid "Completed"
 msgstr "Terminé"
 
@@ -7930,6 +7953,7 @@ msgstr "<0/> Copier le lien"
 #: ../data-browser/src/chunks/FormBuilder/ConditionsEditor.tsx
 #: ../data-browser/src/components/LauncherResourcePreview.tsx
 #: ../data-browser/src/components/MyTasks/TaskBar.tsx
+#: ../data-browser/src/components/MyTasks/TaskFields.tsx
 #: ../data-browser/src/components/Share/ShareDialog.tsx
 #: ../data-browser/src/views/ChatRoom/CommentTask.tsx
 #: ../data-browser/src/views/Installation/InstallationPage.tsx
@@ -9667,6 +9691,7 @@ msgstr "Vous avez manqué un message pendant votre absence"
 msgid "You missed {0} messages while you were away"
 msgstr "Vous avez manqué {0} messages pendant votre absence"
 
+#: ../data-browser/src/chunks/AppPage/BackgroundDialog.tsx
 #: ../data-browser/src/components/CloudVaultWatcher.tsx
 #: ../data-browser/src/components/LocalNetworkNotice.tsx
 #: ../data-browser/src/components/Notifications/MessageNotifier.tsx
@@ -9987,7 +10012,9 @@ msgstr "Connecté sur un autre appareil ? Utilisez un code"
 msgid "Could not save the repeat: {0}"
 msgstr "Impossible d’enregistrer la récurrence : {0}"
 
+#: ../data-browser/src/components/MyTasks/QuickTask.tsx
 #: ../table-page/src/TablePage/Calendar/RepeatField.tsx
+#: ../table-page/src/TablePage/NewColumnButton.tsx
 msgid "Repeat"
 msgstr "Répéter"
 
@@ -10001,18 +10028,22 @@ msgstr "Personnalisé"
 msgid "Does not repeat"
 msgstr "Ne se répète pas"
 
+#: ../data-browser/src/helpers/tasks/routines.ts
 #: ../table-page/src/TablePage/Calendar/RepeatField.tsx
 msgid "Daily"
 msgstr "Chaque jour"
 
+#: ../data-browser/src/helpers/tasks/routines.ts
 #: ../table-page/src/TablePage/Calendar/RepeatField.tsx
 msgid "Weekly"
 msgstr "Chaque semaine"
 
+#: ../data-browser/src/helpers/tasks/routines.ts
 #: ../table-page/src/TablePage/Calendar/RepeatField.tsx
 msgid "Monthly"
 msgstr "Chaque mois"
 
+#: ../data-browser/src/helpers/tasks/routines.ts
 #: ../table-page/src/TablePage/Calendar/RepeatField.tsx
 msgid "Yearly"
 msgstr "Chaque année"
@@ -13210,6 +13241,7 @@ msgid "The model finished without writing an answer."
 msgstr "Le modèle s'est arrêté sans écrire de réponse."
 
 #: ../data-browser/src/chunks/AI/RealAIChat.tsx
+#: ../data-browser/src/components/MyTasks/TaskFields.tsx
 msgid "Details"
 msgstr "Détails"
 
@@ -13975,8 +14007,8 @@ msgstr "Le Coffre cloud n'a pas répondu à temps."
 #: ../data-browser/src/actions/appMenuItems.tsx
 #: ../data-browser/src/components/MyTasks/MyTasksList.tsx
 #: ../data-browser/src/components/MyTasks/MyTasksList.tsx
+#: ../data-browser/src/components/MyTasks/MyTasksList.tsx
 #: ../data-browser/src/components/MyTasks/QuickTask.tsx
-#: ../data-browser/src/components/MyTasks/TableTaskList.tsx
 #: ../data-browser/src/components/MyTasks/TableTaskList.tsx
 #: ../data-browser/src/components/MyTasks/TaskGroupCreate.tsx
 #: ../data-browser/src/components/MyTasks/TaskGroupCreate.tsx
@@ -14210,6 +14242,8 @@ msgid "Running a script"
 msgstr "Exécution d'un script"
 
 #: ../data-browser/src/components/AI/AIChanges/AIChangesRuntime.tsx
+#: ../data-browser/src/components/MyTasks/RoutineCheckIns.tsx
+#: ../data-browser/src/components/MyTasks/RoutineCheckIns.tsx
 #: ../data-browser/src/components/NavBar.tsx
 msgid "Undo"
 msgstr "Annuler"
@@ -14375,7 +14409,7 @@ msgstr "Attribué à"
 
 #. 0: formatDueDate(value)
 #. 0: formatDueDate(value)
-#. 0: formatDueDate(value)
+#. 0: dueLabel
 #: ../data-browser/src/components/DueDateChip.tsx
 #: ../data-browser/src/components/DueDateChip.tsx
 #: ../data-browser/src/components/MyTasks/TaskSchedule.tsx
@@ -14383,6 +14417,7 @@ msgid "<0/> Due {0}"
 msgstr "<0/> Échéance {0}"
 
 #: ../data-browser/src/components/DueDateChip.tsx
+#: ../data-browser/src/components/MyTasks/TaskFields.tsx
 #: ../data-browser/src/components/MyTasks/TaskSchedule.tsx
 msgid "Due date"
 msgstr "Date d'échéance"
@@ -14860,6 +14895,7 @@ msgstr "Aucune ontologie dans ce lecteur."
 
 #: ../data-browser/src/chunks/Templates/welcome.ts
 #: ../data-browser/src/components/MyTasks/TaskBar.tsx
+#: ../data-browser/src/components/MyTasks/TaskFields.tsx
 #: ../data-browser/src/helpers/tasks/taskTimer.ts
 msgid "Task"
 msgstr "Tâche"
@@ -14984,6 +15020,7 @@ msgid "Reassign {0}"
 msgstr "Réattribuer {0}"
 
 #: ../data-browser/src/components/MyTasks/TaskBar.tsx
+#: ../data-browser/src/components/MyTasks/TaskFields.tsx
 msgid "<0/> My tasks"
 msgstr "<0/> Mes tâches"
 
@@ -15338,6 +15375,9 @@ msgstr "Aucune tâche en cours"
 #: ../data-browser/src/components/CommentsPanel/CommentsPanelContainer.tsx
 #: ../data-browser/src/components/CommentsPanel/CommentsPanelContainer.tsx
 #: ../data-browser/src/components/MyTasks/MyTasksList.tsx
+#: ../data-browser/src/components/MyTasks/TaskFields.tsx
+#: ../data-browser/src/components/MyTasks/TaskFields.tsx
+#: ../data-browser/src/components/MyTasks/TaskFields.tsx
 msgid "Assignees"
 msgstr "Personnes assignées"
 
@@ -15863,3 +15903,317 @@ msgstr "Les commentaires n’ont pas pu être envoyés d’ici (un bloqueur de p
 #: ../data-browser/src/chunks/PluginRuns/ProxyCatalogApps.tsx
 msgid "{0} is paused in this drive. Resume it, then connect again."
 msgstr "{0} est en pause dans ce drive. Reprenez-le, puis connectez-vous à nouveau."
+
+#. 0: actor
+#: ../data-browser/src/chunks/AppPage/BackgroundDialog.tsx
+msgid "Let {0} work in the background?"
+msgstr "Laisser {0} travailler en arrière-plan ?"
+
+#: ../data-browser/src/chunks/AppPage/AppFrame.tsx
+msgid "Unknown execution action"
+msgstr "Action d'exécution inconnue"
+
+#. 0: platform
+#: ../data-browser/src/chunks/AppPage/BackgroundDialog.tsx
+msgid "Also change things in {0}. <0/>"
+msgstr "Modifier aussi des éléments dans {0}. <0/>"
+
+#. 0: platform; 1: proxySite
+#: ../data-browser/src/chunks/AppPage/BackgroundDialog.tsx
+msgid "It reaches {0} through {1} and never sees your password."
+msgstr "Il accède à {0} via {1} et ne voit jamais votre mot de passe."
+
+#: ../data-browser/src/chunks/AppPage/BackgroundDialog.tsx
+msgid "It acts with your rights in this drive, and nothing more."
+msgstr "Il agit avec vos droits dans ce drive, et rien de plus."
+
+#: ../data-browser/src/chunks/AppPage/BackgroundDialog.tsx
+msgid "It stops when you turn it off, when the plugin is removed, or when you can no longer edit this."
+msgstr "Il s'arrête quand vous le désactivez, quand le plugin est supprimé ou quand vous ne pouvez plus modifier ceci."
+
+#. 0: every
+#: ../data-browser/src/chunks/AppPage/BackgroundDialog.tsx
+msgid "It runs on this drive's server, every {0}."
+msgstr "Il s'exécute sur le serveur de ce drive, toutes les {0}."
+
+#. 0: who; 1: what
+#: ../data-browser/src/chunks/AppPage/BackgroundDialog.tsx
+msgid "{0} keeps working on {1} when you are away. <0/> <1/>"
+msgstr "{0} continue de travailler sur {1} en votre absence. <0/> <1/>"
+
+#: ../data-browser/src/chunks/AppPage/BackgroundDialog.tsx
+msgid "After a pause, for a new version for instance, it stays off until you turn it on again."
+msgstr "Après une pause, pour une nouvelle version par exemple, cela reste désactivé jusqu'à ce que vous le réactiviez."
+
+#: ../data-browser/src/chunks/Conference/ConferenceRoom.tsx
+msgid "Via the LiveKit server"
+msgstr "Via le serveur LiveKit"
+
+#: ../data-browser/src/chunks/Conference/ConferenceRoom.tsx
+msgid "Peer-to-peer, without a server"
+msgstr "De pair à pair, sans serveur"
+
+#: ../data-browser/src/chunks/Conference/ConferenceRoom.tsx
+msgid "The recording could not be started or stopped."
+msgstr "L’enregistrement n’a pas pu être démarré ou arrêté."
+
+#: ../data-browser/src/helpers/managed/accountProviders.ts
+msgid "Could not send the sign-in link. Try again."
+msgstr "Impossible d’envoyer le lien de connexion. Réessayez."
+
+#: ../data-browser/src/views/getting-started/AccountSignInPanel.tsx
+msgid "Finish signing in on the page that just opened. It checks that you are not a bot and then emails you a link. This page continues by itself."
+msgstr "Terminez la connexion sur la page qui vient de s’ouvrir. Elle vérifie que vous n’êtes pas un robot, puis vous envoie un lien par e-mail. Cette page continuera automatiquement."
+
+#: ../data-browser/src/views/getting-started/AccountSignInPanel.tsx
+msgid "No new page? Open it here"
+msgstr "Pas de nouvelle page ? Ouvrez-la ici"
+
+#: ../data-browser/src/components/MyTasks/TaskSchedule.tsx
+msgid "Stop repeating"
+msgstr "Arrêter la répétition"
+
+#: ../table-page/src/TablePage/tableViewKinds.ts
+msgid "Routines"
+msgstr "Routines"
+
+#: ../data-browser/src/components/MyTasks/QuickTask.tsx
+#: ../data-browser/src/components/MyTasks/TableTaskList.tsx
+msgid "New routine"
+msgstr "Nouvelle routine"
+
+#: ../data-browser/src/components/MyTasks/MyTasksList.tsx
+msgid "No repeating tasks in this view."
+msgstr "Aucune tâche récurrente dans cette vue."
+
+#: ../data-browser/src/components/MyTasks/MyTasksList.tsx
+msgid "Add a routine or choose Repeat in a task’s calendar menu."
+msgstr "Ajoutez une routine ou choisissez Répéter dans le menu du calendrier d’une tâche."
+
+#. 0: title; 1: frequencyLabel(repeat)
+#: ../data-browser/src/components/MyTasks/TaskSchedule.tsx
+msgid "Change repeat schedule for {0} · {1}"
+msgstr "Modifier la répétition de {0} · {1}"
+
+#: ../data-browser/src/components/MyTasks/TaskSchedule.tsx
+msgid "Repeat…"
+msgstr "Répéter…"
+
+#: ../data-browser/src/components/MyTasks/TaskSchedule.tsx
+msgid "Back to dates"
+msgstr "Retour aux dates"
+
+#: ../data-browser/src/helpers/tasks/routines.ts
+msgid "Quarterly"
+msgstr "Tous les trimestres"
+
+#. 0: ' '
+#: ../data-browser/src/components/PasskeyWaiting.tsx
+msgid "No passkey prompt showing?{0} <0>Cancel</0>"
+msgstr "Aucune demande de clé d’accès ne s’affiche ?{0} <0>Annuler</0>"
+
+#: ../data-browser/src/helpers/passkeyPrompt.ts
+msgid "Your browser never showed the passkey prompt. Try another way."
+msgstr "Votre navigateur n’a jamais affiché la demande de clé d’accès. Essayez une autre méthode."
+
+#: ../data-browser/src/components/MyTasks/MyTasksList.tsx
+#: ../data-browser/src/components/MyTasks/RoutineCheckIns.tsx
+#: ../data-browser/src/components/MyTasks/TaskFields.tsx
+msgid "Skipped"
+msgstr "Ignorée"
+
+#: ../data-browser/src/components/MyTasks/MyTasksList.tsx
+msgid "View skipped tasks"
+msgstr "Afficher les tâches ignorées"
+
+#: ../data-browser/src/components/MyTasks/RoutineCheckIns.tsx
+msgid "Check-ins and goal"
+msgstr "Suivi et objectif"
+
+#. 0: title
+#: ../data-browser/src/components/MyTasks/RoutineCheckIns.tsx
+msgid "Check-ins for {0}"
+msgstr "Suivi de {0}"
+
+#: ../data-browser/src/components/MyTasks/RoutineCheckIns.tsx
+msgid "Could not save your changes. Please try again."
+msgstr "Impossible d’enregistrer vos modifications. Veuillez réessayer."
+
+#: ../data-browser/src/components/MyTasks/RoutineCheckIns.tsx
+#: ../data-browser/src/components/MyTasks/RoutineCheckIns.tsx
+msgid "Check-ins"
+msgstr "Suivi"
+
+#: ../data-browser/src/components/MyTasks/RoutineCheckIns.tsx
+#: ../data-browser/src/components/MyTasks/RoutineCheckIns.tsx
+msgid "Each person"
+msgstr "Par personne"
+
+#: ../data-browser/src/components/MyTasks/RoutineCheckIns.tsx
+#: ../data-browser/src/components/MyTasks/RoutineCheckIns.tsx
+msgid "Shared"
+msgstr "En commun"
+
+#: ../data-browser/src/components/MyTasks/RoutineCheckIns.tsx
+msgid "Edit goal"
+msgstr "Modifier l’objectif"
+
+#: ../data-browser/src/components/MyTasks/RoutineCheckIns.tsx
+msgid "No longer repeating"
+msgstr "Répétition arrêtée"
+
+#: ../data-browser/src/components/MyTasks/RoutineCheckIns.tsx
+msgid "Individual progress"
+msgstr "Progression individuelle"
+
+#: ../data-browser/src/components/MyTasks/RoutineCheckIns.tsx
+#: ../data-browser/src/components/MyTasks/TaskFields.tsx
+msgid "No check-ins yet"
+msgstr "Aucune entrée pour le moment"
+
+#: ../data-browser/src/components/MyTasks/RoutineCheckIns.tsx
+msgid "Show more"
+msgstr "Afficher plus"
+
+#: ../data-browser/src/components/MyTasks/RoutineCheckIns.tsx
+#: ../data-browser/src/components/MyTasks/RoutineCheckIns.tsx
+msgid "Anyone who can read this task can see its check-ins."
+msgstr "Toute personne qui peut lire cette tâche peut consulter son suivi."
+
+#: ../data-browser/src/components/MyTasks/RoutineCheckIns.tsx
+msgid "L, km"
+msgstr "L, km"
+
+#: ../data-browser/src/components/MyTasks/RoutineCheckIns.tsx
+msgid "Target <0/>"
+msgstr "Objectif <0/>"
+
+#: ../data-browser/src/components/MyTasks/RoutineCheckIns.tsx
+msgid "Unit (optional) <0/>"
+msgstr "Unité (facultative) <0/>"
+
+#: ../data-browser/src/components/MyTasks/RoutineCheckIns.tsx
+msgid "Save goal"
+msgstr "Enregistrer l’objectif"
+
+#: ../data-browser/src/components/MyTasks/RoutineCheckIns.tsx
+msgid "Count progress <0><0>Together</0> <1>Separately for each person</1></0>"
+msgstr "Suivre la progression <0><0>Ensemble</0> <1>Séparément pour chaque personne</1></0>"
+
+#: ../data-browser/src/components/MyTasks/RoutineCheckIns.tsx
+msgid "Leave the unit empty to count one per check-in. Changing the goal starts a new period and keeps past entries."
+msgstr "Laissez l’unité vide pour compter une unité par entrée. Modifier l’objectif lance une nouvelle période et conserve les entrées précédentes."
+
+#: ../data-browser/src/components/MyTasks/RoutineCheckIns.tsx
+msgid "Log an earlier time"
+msgstr "Saisir une heure antérieure"
+
+#: ../data-browser/src/components/MyTasks/RoutineCheckIns.tsx
+msgid "Use current time"
+msgstr "Utiliser l’heure actuelle"
+
+#: ../data-browser/src/components/MyTasks/RoutineCheckIns.tsx
+msgid "When"
+msgstr "Quand"
+
+#. 0: plan.unit
+#: ../data-browser/src/components/MyTasks/RoutineCheckIns.tsx
+msgid "Amount ({0})"
+msgstr "Quantité ({0})"
+
+#: ../data-browser/src/components/MyTasks/RoutineCheckIns.tsx
+msgid "Skip"
+msgstr "Ignorer"
+
+#: ../data-browser/src/components/MyTasks/RoutineCheckIns.tsx
+msgid "<0/> Check in"
+msgstr "<0/> Enregistrer"
+
+#: ../data-browser/src/components/MyTasks/RoutineCheckIns.tsx
+msgid "Partial"
+msgstr "En partie"
+
+#: ../data-browser/src/components/MyTasks/RoutineCheckIns.tsx
+msgid "No check-in"
+msgstr "Aucune entrée"
+
+#: ../data-browser/src/components/MyTasks/RoutineCheckIns.tsx
+msgid "Unknown person"
+msgstr "Personne inconnue"
+
+#. 0: stamp(item.recordedAt)
+#: ../data-browser/src/components/MyTasks/RoutineCheckIns.tsx
+msgid "Recorded {0}"
+msgstr "Enregistré le {0}"
+
+#: ../data-browser/src/components/MyTasks/TaskSchedule.tsx
+msgid "Repeat interval"
+msgstr "Fréquence de répétition"
+
+#: ../data-browser/src/components/MyTasks/RoutineCheckIns.tsx
+msgid "Skip for all"
+msgstr "Ignorer pour tout le monde"
+
+#: ../data-browser/src/components/MyTasks/RoutineCheckIns.tsx
+#: ../data-browser/src/components/MyTasks/TaskFields.tsx
+msgid "Still to do"
+msgstr "À faire"
+
+#: ../data-browser/src/components/MyTasks/RoutineCheckIns.tsx
+msgid "· Skipped"
+msgstr "· Ignorée"
+
+#: ../data-browser/src/components/MyTasks/QuickTask.tsx
+#: ../data-browser/src/components/MyTasks/QuickTask.tsx
+#: ../data-browser/src/components/MyTasks/TaskSchedule.tsx
+msgid "Any day"
+msgstr "Jour au choix"
+
+#: ../data-browser/src/components/MyTasks/QuickTask.tsx
+#: ../data-browser/src/components/MyTasks/TaskSchedule.tsx
+msgid "Day of week"
+msgstr "Jour de la semaine"
+
+#: ../data-browser/src/components/MyTasks/QuickTask.tsx
+#: ../data-browser/src/components/MyTasks/TaskSchedule.tsx
+#: ../data-browser/src/components/MyTasks/TaskSchedule.tsx
+msgid "First due date"
+msgstr "Première échéance"
+
+#: ../data-browser/src/components/MyTasks/TaskFields.tsx
+msgid "<0/> Add description"
+msgstr "<0/> Ajouter une description"
+
+#: ../data-browser/src/helpers/tasks/workflow.ts
+msgid "Couldn’t open the list or page for this task."
+msgstr "Impossible d’ouvrir la liste ou la page de cette tâche."
+
+#: ../data-browser/src/helpers/tasks/done.ts
+msgid "Sign in before recording a check-in."
+msgstr "Connectez-vous avant d’ajouter une entrée."
+
+#: ../data-browser/src/helpers/tasks/done.ts
+msgid "The active schedule or account changed. Please try again."
+msgstr "Le calendrier ou le compte a changé. Veuillez réessayer."
+
+#. 0: phase.link.deviceName
+#: ../data-browser/src/routes/SendIdentityRoute.tsx
+msgid "Type the code that {0} shows or your recovery code, or paste your secret."
+msgstr "Saisissez le code affiché par {0} ou votre code de récupération, ou collez votre secret."
+
+#: ../data-browser/src/routes/SendIdentityRoute.tsx
+msgid "Code or secret"
+msgstr "Code ou secret"
+
+#. 0: new Date(checkedAt).toLocaleDateString()
+#: ../data-browser/src/components/RecoveryCheck.tsx
+msgid "Your saved secret opens this account. Last checked in this browser on {0}."
+msgstr "Le secret que vous avez enregistré ouvre ce compte. Dernière vérification dans ce navigateur : {0}."
+
+#: ../data-browser/src/components/RecoveryCheck.tsx
+msgid "Check that the secret you saved opens this account. Get it from where you keep it. It is only compared in this browser, not stored or sent."
+msgstr "Vérifiez que le secret que vous avez enregistré ouvre ce compte. Récupérez-le là où vous le conservez. Il est seulement comparé dans ce navigateur, ni stocké ni envoyé."
+
+#: ../data-browser/src/components/RecoveryCheck.tsx
+msgid "Check recovery"
+msgstr "Vérifier la récupération"

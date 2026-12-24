@@ -1,6 +1,5 @@
 import { useMemo } from 'react';
 import {
-  isResourceDone,
   taskSchema,
   unknownSubject,
   useArray,
@@ -8,11 +7,11 @@ import {
   useCurrentAgent,
   useResource,
   useStore,
-  useNumber,
   useString,
 } from '@tomic/react';
 import { FaEllipsis, FaUserCheck, FaUserPlus } from 'react-icons/fa6';
 import { styled } from 'styled-components';
+import { useTaskDone } from '@tomic/resource-ui/hooks/useTaskDone';
 import { buildDefaultTrigger } from '@tomic/ui/components/Dropdown/DefaultTrigger';
 import { parseEntryId } from '@tomic/resource-ui/helpers/chatLog';
 import { includesAgent } from '@tomic/resource-ui/helpers/agentChoices';
@@ -23,7 +22,7 @@ import { openAssignDialog } from '../../components/Assign/assignDialogState';
 import { assignEntry, setDueDate } from '../../helpers/tasks/commentTask';
 import { dueDateKey } from '../../helpers/tasks/myTasks';
 import { DueDateChip } from '../../components/DueDateChip';
-import { setDone } from '../../helpers/tasks/done';
+import { useTaskCompletion } from '../../components/MyTasks/useTaskCompletion';
 import { ResourceInline } from '../ResourceInline';
 
 const MoreTrigger = buildDefaultTrigger(<FaEllipsis />, 'More actions');
@@ -108,24 +107,16 @@ export function CommentTaskLine({
   const resource = useResource(task);
   const canWrite = useCanWrite(resource);
   const [assignees] = useArray(resource, taskSchema.properties.assignees);
-  const [status] = useArray(resource, taskSchema.properties.status);
-  const [completedAt] = useNumber(resource, taskSchema.properties.completedAt);
   const [dueValue] = useString(resource, taskSchema.properties.dueDate);
   const due = dueDateKey(dueValue);
-  const done = isResourceDone(
-    completedAt,
-    status.length > 0 ? status : undefined,
+  const done = useTaskDone(resource);
+  const { toggle, saving, notice } = useTaskCompletion(
+    resource,
+    done,
+    canWrite,
   );
 
   if (assignees.length === 0) return null;
-
-  const toggle = async (checked: boolean) => {
-    try {
-      await setDone(resource, checked, store);
-    } catch (error) {
-      store.notifyError(error as Error);
-    }
-  };
 
   const changeDue = async (next: string | undefined) => {
     try {
@@ -139,7 +130,7 @@ export function CommentTaskLine({
     <TaskLine data-testid='comment-task' data-done={done || undefined}>
       <Checkbox
         checked={done}
-        disabled={!canWrite}
+        disabled={!canWrite || saving}
         aria-label='Done'
         title={done ? 'Done. Press to reopen.' : 'Mark done'}
         onChange={checked => void toggle(checked)}
@@ -159,6 +150,7 @@ export function CommentTaskLine({
           subtleWhenEmpty
         />
       </Due>
+      {notice}
     </TaskLine>
   );
 }

@@ -166,6 +166,64 @@ it('answers a request whose WASM trapped, and reports the trap', async () => {
   expect(reportError).toHaveBeenCalledWith(trap);
 });
 
+it('passes the panic behind a trap to the page and names it in the answer', async () => {
+  const worker = {
+    onmessage: null as unknown as (event: unknown) => void,
+    postMessage: vi.fn(),
+  };
+  vi.stubGlobal('self', worker);
+  vi.stubGlobal('reportError', vi.fn());
+  await import('./client-db.worker.js');
+  let id = 0;
+
+  await new Promise(resolve => {
+    worker.postMessage.mockImplementation(value => {
+      if (value.id === 1) resolve(value);
+    });
+    worker.onmessage({
+      data: {
+        type: 'init',
+        id: ++id,
+        wasmUrl: 'data:text/javascript,export default async function() {}',
+      },
+    });
+  });
+  const panic = 'panicked at lib/src/db.rs:1:2:\nalready borrowed';
+  const trap = new WebAssembly.RuntimeError('unreachable executed');
+  db.vaultImport.mockImplementation(async () => {
+    // What `report_panic` in wasm/src/lib.rs does inside the panic hook.
+    (globalThis as Record<string, (m: string) => void>).__atomicWasmPanic(
+      panic,
+    );
+    throw trap;
+  });
+  const posted: unknown[] = [];
+  const requestId = ++id;
+  const response = await new Promise<Record<string, unknown>>(resolve => {
+    worker.postMessage.mockImplementation(value => {
+      posted.push(value);
+      if (value.id === requestId) resolve(value);
+    });
+    worker.onmessage({
+      data: {
+        type: 'vaultImport',
+        id: requestId,
+        key: new Uint8Array([1]),
+        keyEpoch: 1,
+        drivePseudonym: 'pseudo',
+        devicePubkey: 'device',
+        objects: [],
+      },
+    });
+  });
+
+  expect(posted[0]).toEqual({ type: 'wasm-panic', message: panic });
+  expect(response).toMatchObject({
+    type: 'error',
+    message: `unreachable executed (${panic})`,
+  });
+});
+
 /** A worker with `db` mocked, and `send` returning each request's answer. */
 async function startWorker() {
   const worker = {

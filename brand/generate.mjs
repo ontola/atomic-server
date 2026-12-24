@@ -315,6 +315,14 @@ const TARGETS = [
     };
   }),
 
+  {
+    mark: 'place',
+    root: SERVER_ROOT,
+    label: 'atomic.place app: Wear OS launcher and tasks tile',
+    dir: 'flutter/wear/app/src/main/res/drawable-nodpi',
+    files: [png('place_mark.png', 192)],
+  },
+
   /* Sibling repos — skipped when the checkout is not present. */
   {
     mark: 'place',

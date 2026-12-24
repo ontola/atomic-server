@@ -178,10 +178,16 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   List<Uint8List> dco_decode_list_list_prim_u_8_strict(dynamic raw);
 
   @protected
+  List<ListReplace> dco_decode_list_list_replace(dynamic raw);
+
+  @protected
   List<LivePeerInfo> dco_decode_list_live_peer_info(dynamic raw);
 
   @protected
   List<OwnVaultDrive> dco_decode_list_own_vault_drive(dynamic raw);
+
+  @protected
+  List<int> dco_decode_list_prim_u_32_loose(dynamic raw);
 
   @protected
   Uint32List dco_decode_list_prim_u_32_strict(dynamic raw);
@@ -197,6 +203,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   List<(String, int)> dco_decode_list_record_string_u_32(dynamic raw);
+
+  @protected
+  ListReplace dco_decode_list_replace(dynamic raw);
 
   @protected
   List<SealedObject> dco_decode_list_sealed_object(dynamic raw);
@@ -462,12 +471,18 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
       SseDeserializer deserializer);
 
   @protected
+  List<ListReplace> sse_decode_list_list_replace(SseDeserializer deserializer);
+
+  @protected
   List<LivePeerInfo> sse_decode_list_live_peer_info(
       SseDeserializer deserializer);
 
   @protected
   List<OwnVaultDrive> sse_decode_list_own_vault_drive(
       SseDeserializer deserializer);
+
+  @protected
+  List<int> sse_decode_list_prim_u_32_loose(SseDeserializer deserializer);
 
   @protected
   Uint32List sse_decode_list_prim_u_32_strict(SseDeserializer deserializer);
@@ -484,6 +499,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   List<(String, int)> sse_decode_list_record_string_u_32(
       SseDeserializer deserializer);
+
+  @protected
+  ListReplace sse_decode_list_replace(SseDeserializer deserializer);
 
   @protected
   List<SealedObject> sse_decode_list_sealed_object(
@@ -759,12 +777,20 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
       List<Uint8List> self, SseSerializer serializer);
 
   @protected
+  void sse_encode_list_list_replace(
+      List<ListReplace> self, SseSerializer serializer);
+
+  @protected
   void sse_encode_list_live_peer_info(
       List<LivePeerInfo> self, SseSerializer serializer);
 
   @protected
   void sse_encode_list_own_vault_drive(
       List<OwnVaultDrive> self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_list_prim_u_32_loose(
+      List<int> self, SseSerializer serializer);
 
   @protected
   void sse_encode_list_prim_u_32_strict(
@@ -784,6 +810,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   void sse_encode_list_record_string_u_32(
       List<(String, int)> self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_list_replace(ListReplace self, SseSerializer serializer);
 
   @protected
   void sse_encode_list_sealed_object(

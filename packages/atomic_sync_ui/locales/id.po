@@ -16,18 +16,6 @@ msgid "Untitled"
 msgstr "Tanpa judul"
 
 #: ../../atomic_chat/lib/src/chats_screen.dart
-msgid "Todo"
-msgstr ""
-
-#: ../../atomic_chat/lib/src/chats_screen.dart
-msgid "Doing"
-msgstr ""
-
-#: ../../atomic_chat/lib/src/chats_screen.dart
-msgid "Blocked"
-msgstr ""
-
-#: ../../atomic_chat/lib/src/chats_screen.dart
 msgid "Mark done"
 msgstr "Tandai selesai"
 
@@ -151,12 +139,36 @@ msgid "That code expired. Start again."
 msgstr ""
 
 #: ../lib/src/account/link_dialog.dart
+msgid "This is not a whole secret key. Copy it again and paste it here."
+msgstr ""
+
+#: ../lib/src/account/link_dialog.dart
+#: ../lib/src/account/secret_sign_in.dart
+#: ../lib/src/user_panel.dart
+msgid "Secret key"
+msgstr ""
+
+#: ../lib/src/account/link_dialog.dart
+#: ../lib/src/account/secret_sign_in.dart
+msgid "Sign in"
+msgstr "Masuk"
+
+#: ../lib/src/account/link_dialog.dart
 msgid "Too many attempts. Wait a minute, then try again."
+msgstr ""
+
+#: ../lib/src/account/link_dialog.dart
+#: ../lib/src/user_panel.dart
+msgid "Sign in with a secret key"
 msgstr ""
 
 #: ../lib/src/account/link_dialog.dart
 msgid "Connect to {host}"
 msgstr ""
+
+#: ../lib/src/account/link_dialog.dart
+msgid "Finish signing in with your browser. It checks that you are not a bot, then emails {email} a link. Approve this code there:"
+msgstr "Selesaikan proses masuk di browser Anda. Di sana diperiksa bahwa Anda bukan bot, lalu {email} menerima tautan. Setujui kode ini di sana:"
 
 #: ../lib/src/account/link_dialog.dart
 msgid "On any device, go to"
@@ -183,15 +195,6 @@ msgstr ""
 #: ../lib/src/user_panel.dart
 msgid "Cancel"
 msgstr "Batal"
-
-#: ../lib/src/account/secret_sign_in.dart
-#: ../lib/src/user_panel.dart
-msgid "Secret key"
-msgstr ""
-
-#: ../lib/src/account/secret_sign_in.dart
-msgid "Sign in"
-msgstr "Masuk"
 
 #: ../lib/src/atomic_spinner.dart
 #: ../lib/src/user_panel.dart
@@ -691,10 +694,6 @@ msgid "Linked to {provider}"
 msgstr ""
 
 #: ../lib/src/user_panel.dart
-msgid "Sign in with a secret key"
-msgstr ""
-
-#: ../lib/src/user_panel.dart
 msgid "What you made on this device is added to it."
 msgstr ""
 
@@ -721,3 +720,12 @@ msgstr ""
 #: ../lib/src/user_panel.dart
 msgid "User"
 msgstr "Pengguna"
+
+#~ msgid "Todo"
+#~ msgstr ""
+
+#~ msgid "Doing"
+#~ msgstr ""
+
+#~ msgid "Blocked"
+#~ msgstr ""

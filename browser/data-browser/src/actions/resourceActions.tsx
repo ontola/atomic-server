@@ -5,9 +5,10 @@ import {
   core,
   dataBrowser,
   forks,
+  localDateKey,
+  taskIsDone,
   server,
   taskSchema,
-  isResourceDone,
   type Resource,
 } from '@tomic/react';
 import {
@@ -127,9 +128,10 @@ const assigneesOf = (ctx: ActionContext): string[] => {
 };
 
 const isDoneCtx = (ctx: ActionContext): boolean =>
-  isResourceDone(
-    ctx.resource.get(taskSchema.properties.completedAt),
-    ctx.resource.get(taskSchema.properties.status),
+  taskIsDone(
+    ctx.resource,
+    localDateKey(new Date()),
+    ctx.store.getAgent()?.subject,
   );
 
 /**

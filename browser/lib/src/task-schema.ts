@@ -26,7 +26,17 @@ export const taskSchema = {
     todoStatus: `${base}todo-status`,
     doingStatus: `${base}doing-status`,
     doneStatus: `${base}done-status`,
+    repeat: `${base}repeat`,
+    repeatOn: `${base}repeat-on`,
+    routineLog: `${base}routine-log`,
     activityKey: `${base}activity-key`,
+  },
+  intervals: {
+    daily: `${base}daily`,
+    weekly: `${base}weekly`,
+    monthly: `${base}monthly`,
+    quarterly: `${base}quarterly`,
+    yearly: `${base}yearly`,
   },
   tags: {
     Todo: `${base}todo`,
@@ -36,18 +46,81 @@ export const taskSchema = {
   },
 } as const;
 
+export const frequencies = [
+  'daily',
+  'weekly',
+  'monthly',
+  'quarterly',
+  'yearly',
+] as const;
+export type Frequency = (typeof frequencies)[number];
+
+/** How often a task repeats, from its `repeat` tag. */
+export function frequency(repeat: unknown): Frequency | undefined {
+  const [tag] = [repeat].flat();
+
+  return frequencies.find(item => taskSchema.intervals[item] === tag);
+}
+
+/** The local day of a date, as `YYYY-MM-DD`. */
+export function localDateKey(date: Date): string {
+  const pad = (n: number) => String(n).padStart(2, '0');
+
+  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`;
+}
+
+/** Inclusive end of the shared calendar period that `day` is in. Work in civil
+ * dates so switching clocks never changes the number of days in a week. */
+export function periodEnd(repeat: Frequency, day: string): string {
+  const date = new Date(day + 'T12:00:00');
+  const month = date.getMonth();
+
+  switch (repeat) {
+    case 'weekly':
+      date.setDate(date.getDate() + ((7 - date.getDay()) % 7));
+      break;
+    case 'monthly':
+      date.setMonth(month + 1, 0);
+      break;
+    case 'quarterly':
+      date.setMonth(3 * (Math.floor(month / 3) + 1), 0);
+      break;
+    case 'yearly':
+      date.setMonth(11, 31);
+      break;
+  }
+
+  return localDateKey(date);
+}
+
 /**
  * Whether a resource is done. A task status decides when there is one, so a
  * reopened task is open even if a stale `completed-at` survived (an old
  * client, a concurrent edit, a removed status). Without a status, the
  * resource is done when it has `completed-at`.
+ *
+ * A repeating task is only done in the period it was checked in: pass its
+ * `repeat` value too, or it counts as done forever after the first check.
  */
-export function isResourceDone(completedAt: unknown, status: unknown): boolean {
+export function isResourceDone(
+  completedAt: unknown,
+  status: unknown,
+  repeat?: unknown,
+  today = localDateKey(new Date()),
+): boolean {
   const statuses = [status].flat().filter(s => s !== undefined && s !== null);
+  const done =
+    statuses.length > 0
+      ? statuses.includes(taskSchema.tags.Done)
+      : completedAt !== undefined && completedAt !== null;
+  const rule = frequency(repeat);
+  if (!done || !rule) return done;
 
-  if (statuses.length > 0) return statuses.includes(taskSchema.tags.Done);
-
-  return completedAt !== undefined && completedAt !== null;
+  return (
+    typeof completedAt === 'number' &&
+    periodEnd(rule, localDateKey(new Date(completedAt))) ===
+      periodEnd(rule, today)
+  );
 }
 
 export type TaskWorkflow = {

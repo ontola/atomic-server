@@ -174,6 +174,10 @@ describe('formatting', () => {
   it('keeps two decimals unless the amount is whole', () => {
     expect(formatDerivedValue({}, 75)).toBe('75');
     expect(formatDerivedValue({}, 127.5)).toBe('127.50');
+    // Too small for two decimals, but not zero.
+    expect(formatDerivedValue({}, 12.345 * 0.000285)).toBe('0.00352');
+    expect(formatDerivedValue({}, -0.0000001)).toBe('-0.0000001');
+    expect(formatDerivedValue({}, 0)).toBe('0');
   });
 });
 

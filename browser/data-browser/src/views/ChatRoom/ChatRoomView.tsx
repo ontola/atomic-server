@@ -130,7 +130,20 @@ export interface ChatViewProps {
   /** Subject keying "who is typing" presence: the resource for a comment
    *  thread, or the chatroom for a meeting/chat. Omit to disable the hint. */
   threadSubject?: string;
+  /** Keeps an unsent message under this key for the session, so closing and
+   *  reopening the view does not lose it. Also pass it as the React `key`. */
+  draftKey?: string;
 }
+
+interface Draft {
+  text: string;
+  replyTo?: string;
+  mentions: RecordedMention[];
+  dueOverride?: string;
+}
+
+/** Unsent messages by {@link ChatViewProps.draftKey}. */
+const drafts = new Map<string, Draft>();
 
 /**
  * Presentational chat: message list, reply state and composer. Data comes in
@@ -150,11 +163,15 @@ export function ChatView({
   inlineComments = false,
   threadSubject,
   assignable = false,
+  draftKey,
 }: ChatViewProps) {
   const [agent] = useCurrentAgent();
   const canCompose = !inlineComments || !!agent;
-  const [newMessageVal, setNewMessage] = useState('');
-  const [isReplyTo, setReplyTo] = useState<string | undefined>(undefined);
+  const [draft] = useState(() =>
+    draftKey === undefined ? undefined : drafts.get(draftKey),
+  );
+  const [newMessageVal, setNewMessage] = useState(draft?.text ?? '');
+  const [isReplyTo, setReplyTo] = useState(draft?.replyTo);
   const internalInputRef = useRef<HTMLTextAreaElement>(null);
   const inputRef = inputRefProp ?? internalInputRef;
   const [scrollToBottomTrigger, setScrollToBottomTrigger] = useState(0);
@@ -162,11 +179,35 @@ export function ChatView({
   // Start index of an `@` token closed with Escape; reopens on a new `@`.
   const [dismissedAt, setDismissedAt] = useState<number>();
   const pickerRef = useRef<ChatMentionPickerHandle>(null);
-  const [mentions, setMentions] = useState<RecordedMention[]>([]);
+  const [mentions, setMentions] = useState<RecordedMention[]>(
+    draft?.mentions ?? [],
+  );
   // A due date picked on the `/assign` date chip, over a typed one.
-  const [dueOverride, setDueOverride] = useState<string>();
+  const [dueOverride, setDueOverride] = useState(draft?.dueOverride);
   // Start index of a `/as…` hint closed with Escape.
   const [hintDismissedAt, setHintDismissedAt] = useState<number>();
+
+  // Go on typing behind a restored draft; focusing puts the caret before it.
+  useLayoutEffect(() => {
+    if (draft) {
+      inputRef.current?.setSelectionRange(draft.text.length, draft.text.length);
+    }
+  }, [draft, inputRef]);
+
+  useEffect(() => {
+    if (draftKey === undefined) return;
+
+    if (newMessageVal || isReplyTo) {
+      drafts.set(draftKey, {
+        text: newMessageVal,
+        replyTo: isReplyTo,
+        mentions,
+        dueOverride,
+      });
+    } else {
+      drafts.delete(draftKey);
+    }
+  }, [draftKey, newMessageVal, isReplyTo, mentions, dueOverride]);
 
   const { typers, notifyTyping, stopTyping } = useTypingPresence(threadSubject);
 

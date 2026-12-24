@@ -1,0 +1,241 @@
+//! The phone's checkbox appends to the same task log as the browser
+//! (browser/lib/src/task-routines.ts). A period boundary never writes data.
+
+use super::{
+    canonicalize_scheme, frequency, period_end, AtomicResult, Clock, Resource, Value, COMPLETED_AT,
+    REPEAT,
+};
+use crate::utils::random_string;
+use serde_json::{json, Value as Json};
+use std::collections::HashSet;
+
+pub(super) const LOG: &str = crate::urls::ROUTINE_LOG;
+
+pub(super) struct Progress {
+    plan: String,
+    personal: bool,
+    target: f64,
+    measured: bool,
+    amount: f64,
+    last_check: Option<String>,
+    skipped: bool,
+}
+
+impl Progress {
+    fn done(&self) -> bool {
+        self.amount >= self.target || (self.amount - self.target).abs() <= self.target * 1e-12
+    }
+
+    pub(super) fn hidden(&self) -> bool {
+        self.done() || self.skipped
+    }
+}
+
+fn rule(resource: &Resource) -> Option<String> {
+    let repeat = resource.get_subjects(REPEAT);
+    Some(repeat.first()?.rsplit('/').next()?.to_owned())
+}
+
+fn valid_time(value: &Json) -> bool {
+    value
+        .as_f64()
+        .is_some_and(|at| at > 0.0 && at <= 8_640_000_000_000_000.0)
+}
+
+/// Mirrors `isEvent` and `validGoal`.
+fn is_event(e: &Json) -> bool {
+    let text = |key: &str| e[key].as_str();
+    if text("id").is_none_or(str::is_empty) || !valid_time(&e["at"]) {
+        return false;
+    }
+    match text("kind") {
+        Some("plan") => {
+            let (Some(unit), Some(target)) = (text("unit"), e["target"].as_f64()) else {
+                return false;
+            };
+            matches!(
+                text("rule"),
+                Some("daily" | "weekly" | "monthly" | "quarterly" | "yearly")
+            ) && e["personal"].is_boolean()
+                && unit.encode_utf16().count() <= 24
+                && target > 0.0
+                && (!unit.trim().is_empty()
+                    || (target.fract() == 0.0 && target <= 9_007_199_254_740_991.0))
+        }
+        Some("start") => text("first").is_some_and(|date| {
+            super::days_from_iso_date(date).is_some_and(|day| super::calendar_date(day) == date)
+        }),
+        Some("stop") => true,
+        Some("undo") => text("entry").is_some() && text("agent").is_some(),
+        Some(kind @ ("skip" | "check")) => {
+            text("plan").is_some()
+                && text("agent").is_some()
+                && valid_time(&e["recordedAt"])
+                && e["amount"].as_f64().is_some_and(
+                    |n| {
+                        if kind == "skip" {
+                            n == 0.0
+                        } else {
+                            n > 0.0
+                        }
+                    },
+                )
+        }
+        _ => false,
+    }
+}
+
+/// The valid events, each id once (`routineState`), and how many of them are
+/// in the log. The rest is the plan that a task without one for its interval
+/// starts with, to be written on its first check. Same IDs as the browser.
+fn events(resource: &Resource, clock: Clock) -> Option<(Vec<Json>, usize)> {
+    frequency(resource)?;
+    let rule = rule(resource)?;
+    let mut seen = HashSet::new();
+    let mut events: Vec<Json> = match resource.get(LOG) {
+        Ok(Value::Json(Json::Array(log))) => log
+            .iter()
+            .filter(|e| is_event(e) && seen.insert(e["id"].as_str()))
+            .cloned()
+            .collect(),
+        _ => Vec::new(),
+    };
+    let stored = events.len();
+    let last = events
+        .iter()
+        .rfind(|e| e["kind"] == "plan" || e["kind"] == "stop");
+    if last.is_some_and(|e| e["kind"] == "plan" && e["rule"] == rule) {
+        return Some((events, stored));
+    }
+    // Older tasks have at most one known timestamp. Attribution cannot be
+    // inferred from their assignees. Once there is a log, it decides.
+    let stamp = resource
+        .get(COMPLETED_AT)
+        .ok()
+        .and_then(|v| v.to_int().ok())
+        .filter(|at| {
+            last.is_none() && *at > 0 && super::is_done(resource, Clock { now: *at, ..clock })
+        });
+    let id = match last.and_then(|e| e["id"].as_str()) {
+        Some(last) => format!("initial-{rule}-{last}"),
+        None => format!("initial-{rule}"),
+    };
+    events.push(json!({
+        "kind": "plan", "id": id, "rule": rule,
+        "at": stamp.unwrap_or(clock.now), "target": 1, "unit": "",
+        "personal": false,
+    }));
+    if let Some(at) = stamp {
+        events.push(json!({
+            "kind": "check", "id": "legacy", "agent": "",
+            "amount": 1, "at": at, "recordedAt": at,
+            "plan": id,
+        }));
+    }
+    Some((events, stored))
+}
+
+pub(super) fn progress(resource: &Resource, agent: &str, clock: Clock) -> Option<Progress> {
+    let repeat = frequency(resource)?;
+    let (events, _) = events(resource, clock)?;
+    let plan = events.iter().rfind(|e| e["kind"] == "plan")?;
+    let mut result = Progress {
+        plan: plan["id"].as_str()?.to_owned(),
+        personal: plan["personal"].as_bool()?,
+        target: plan["target"].as_f64()?,
+        measured: !plan["unit"].as_str()?.is_empty(),
+        amount: 0.0,
+        last_check: None,
+        skipped: false,
+    };
+    let removed: HashSet<&str> = events
+        .iter()
+        .filter(|e| e["kind"] == "undo")
+        .filter_map(|e| e["entry"].as_str())
+        .collect();
+    let end = period_end(repeat, (clock.local_day)(clock.now));
+    let person = canonicalize_scheme(agent);
+    let mut latest = 0;
+    let mut last_check = 0;
+    for event in &events {
+        let skip = event["kind"] == "skip";
+        if event["plan"] != result.plan || !(skip || event["kind"] == "check") {
+            continue;
+        }
+        let (id, who) = (event["id"].as_str()?, event["agent"].as_str()?);
+        let at = event["at"].as_f64()? as i64;
+        if removed.contains(id)
+            || (result.personal && canonicalize_scheme(who) != person)
+            || period_end(repeat, (clock.local_day)(at)) != end
+        {
+            continue;
+        }
+        if !skip {
+            result.amount += event["amount"].as_f64()?;
+            if at >= last_check {
+                result.last_check = Some(id.to_owned());
+                last_check = at;
+            }
+        }
+        if at >= latest {
+            result.skipped = skip;
+            latest = at;
+        }
+    }
+    Some(result)
+}
+
+pub(super) enum Edit {
+    Unchanged,
+    Individual,
+    Shared(bool),
+}
+
+/// One tap counts one visit. For a quantity, checking the box confirms the
+/// remaining balance. Only shared goals update the table's global status.
+pub(super) fn check(
+    resource: &mut Resource,
+    agent: &str,
+    clock: Clock,
+    done: bool,
+) -> AtomicResult<Edit> {
+    let before = progress(resource, agent, clock).ok_or("Missing routine goal")?;
+    if done == before.done() {
+        return Ok(Edit::Unchanged);
+    }
+    let (events, stored) = events(resource, clock).ok_or("Missing repeat interval")?;
+    for event in &events[stored..] {
+        resource.push_list_item(LOG, event.clone())?;
+    }
+    if done {
+        let amount = if before.measured {
+            before.target - before.amount
+        } else {
+            1.0
+        };
+        let event = json!({
+            "kind": "check", "agent": agent, "id": random_string(32),
+            "plan": before.plan, "at": clock.now, "recordedAt": clock.now,
+            "amount": amount,
+        });
+        resource.push_list_item(LOG, event)?;
+    }
+    let personal = before.personal;
+    let mut after = progress(resource, agent, clock).ok_or("Missing routine goal")?;
+    // Two people can have checked the same task before their devices synced:
+    // undo the latest checks until it is open again (`reopenRoutine`).
+    while !done && after.done() {
+        let entry = after.last_check.ok_or("Missing check-in")?;
+        let event = json!({
+            "kind": "undo", "agent": agent, "id": random_string(32),
+            "at": clock.now, "entry": entry,
+        });
+        resource.push_list_item(LOG, event)?;
+        after = progress(resource, agent, clock).ok_or("Missing routine goal")?;
+    }
+    Ok(if personal {
+        Edit::Individual
+    } else {
+        Edit::Shared(after.done())
+    })
+}

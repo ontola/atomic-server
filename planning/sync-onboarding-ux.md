@@ -283,6 +283,14 @@ that this device did not choose itself never starts a sync.
 
 The browser/Tauri Account recovery card offers recovery-code unlock independently of passkeys, including after a WebAuthn failure. A portal session plus the existing recovery code can add a passkey without replacing the code or older passkeys. Each passkey uses its own PRF salt. Flutter has no corresponding envelope-management card yet.
 
+**Check recovery** (`RecoveryCheck.tsx`, under Account recovery) lets a person
+test the secret they saved. It is compared in the browser with the signed-in
+agent and dropped; only the date of the last check that passed is kept, per
+agent, in this browser. There is no reminder: we do not prompt for it. The
+signup check (`NewIdentitySection`) uses the same form and comparison, but does
+not count as a check, because the secret can still be on the clipboard then.
+Flutter has neither: its Get started makes an identity without a verify step.
+
 ### One set of account sign-in options
 
 Every screen that signs in to the account (the portal's sign-in page and its
@@ -483,6 +491,32 @@ gets it first, the portal offers Open Android app before using the link.
 After account confirmation Flutter recovers the identity and opens its drive.
 An account without assisted recovery still needs its secret. Browser pairing
 remains available as a separate sign-in method.
+
+### When only the portal may mail the link (2026-12-22)
+
+The account service checks for bots before it mails a sign-in link. Its own
+page shows the check; the apps cannot. Without one, new addresses share a small
+budget, and once that is used up `POST /api/signup` answers 429 with
+`code: "bot_check_required"`. On that code, and no other, sign-in goes on in the
+browser with the address filled in, and the app continues by itself. Every other
+refusal shows the service's text.
+
+- **Web** (`AccountSignInPanel`, shared-cookie origins): opens the portal's
+  `/link?via=email&email=…` without a code, which only signs in, and keeps
+  polling for the session. A link to that page stays on screen, because the
+  window opens after a request and may be blocked. The identity here is not
+  sent along or replaced: once the session is here, `IdentityReconcileGate`
+  links it to the account and backs it up. If the mailed link opens in the same
+  browser, `from_portal` keeps the held identity too. `AccountSignInViaBrowser`
+  never asked for the mail itself and is unchanged.
+- **Flutter login screen**: `requestEmailSignIn` throws `AtomicBotCheckRequired`
+  and the device-link dialog opens
+  `/link?code=…&via=email&email=…`. It asks for approval of the code, not
+  for an identity (`handback`). A mailed link that opens in the app closes the
+  dialog. An account without a backup still needs its secret, as with the mail.
+- **Flutter AI sign-up**: only shows the text. The mail it asks for carries a
+  proof that links this device's identity; a device link has none, so the
+  account would get another identity.
 
 ### Flutter: the account says where the drives are (2026-12-13)
 

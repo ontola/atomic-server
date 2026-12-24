@@ -1,5 +1,7 @@
-import 'package:atomic_sync_ui/atomic_sync_ui.dart' show ErrorText, AtomicSpinner;
+import 'package:atomic_sync_ui/atomic_sync_ui.dart'
+    show ErrorText, AtomicSpinner;
 import 'dart:async';
+import 'dart:convert';
 import 'dart:math' as math;
 
 import 'package:atomic_sync_ui/atomic_sync_ui.dart'
@@ -19,7 +21,6 @@ import 'app_sidebar_icons.dart';
 import 'app_top_bar.dart';
 import 'home_sections.dart';
 import 'home_sections_dialog.dart';
-import 'my_tasks.dart';
 import 'live_meeting_banner.dart';
 
 import 'models.dart';
@@ -114,16 +115,12 @@ class _ChatsScreenState extends State<ChatsScreen> {
       _timed('notifications', _loadNotifications());
   late Future<List<TaskItem>> _tasks = _timed('tasks', _loadTasks());
 
-  /// My tasks as last read, for the "Show all" page, which stays open while
-  /// a task is marked done and must drop it too.
-  final _taskList = ValueNotifier<List<TaskItem>>(const []);
   List<TaskItem> _assigned = const [];
   final _completing = <String>{};
   int _taskRead = 0;
 
-  // Both lists use the same optimistic result, even if a refresh arrives
-  // while one or more checkboxes are still being saved.
-  List<TaskItem> _visibleTasks() => _taskList.value = [
+  // Keep the preview optimistic even if a refresh arrives during a save.
+  List<TaskItem> _visibleTasks() => [
         for (final task in _assigned)
           if (!_completing.contains(task.subject)) task,
       ];
@@ -131,7 +128,7 @@ class _ChatsScreenState extends State<ChatsScreen> {
   Future<List<TaskItem>> _loadTasks() async {
     final read = ++_taskRead;
     final list = await widget.api.myTasks();
-    if (!mounted || read != _taskRead) return _taskList.value;
+    if (!mounted || read != _taskRead) return _visibleTasks();
     _assigned = list;
     return _visibleTasks();
   }
@@ -385,7 +382,6 @@ class _ChatsScreenState extends State<ChatsScreen> {
           _openAll(id, list.length, (i) => _notificationRow(list[i]),
               empty: 'No notifications');
         case HomeSection.tasks:
-          await _tasks;
           _openAllTasks(id);
         case HomeSection.favorites:
           final list = await _favorites;
@@ -530,7 +526,6 @@ class _ChatsScreenState extends State<ChatsScreen> {
     _shell?.activity.value = null;
     if (_shell?.onUser == _settings) _shell?.onUser = null;
     _feedChanged.dispose();
-    _taskList.dispose();
     _ownSwitcher.dispose();
     super.dispose();
   }
@@ -669,8 +664,7 @@ class _ChatsScreenState extends State<ChatsScreen> {
     shell.follow.follow(live.leader.agent,
         session: live.leader.sessionId, meeting: live.meeting);
     _visit(
-        openResourceView(
-            api: widget.api, drive: _drive, subject: live.meeting),
+        openResourceView(api: widget.api, drive: _drive, subject: live.meeting),
         drive: _drive,
         subject: live.meeting);
   }
@@ -687,17 +681,28 @@ class _ChatsScreenState extends State<ChatsScreen> {
           (_) => _ListPage(
               title: id.title, count: count, item: item, empty: empty));
 
-  /// My tasks' full list, which follows [_taskList]: a task marked done on
-  /// the page leaves it, as it leaves the home.
-  void _openAllTasks(HomeSection id) => _openPage(
-      id,
-      (_) => ValueListenableBuilder<List<TaskItem>>(
-          valueListenable: _taskList,
-          builder: (_, list, __) => _ListPage(
-              title: id.title,
-              count: list.length,
-              item: (i) => _taskRow(list[i]),
-              empty: _noTasks)));
+  /// The full editor runs against this device's store. Its first drive is
+  /// where "New task" writes, even when viewing tasks from all drives.
+  void _openAllTasks(HomeSection id) {
+    final drive = _drive;
+    final api = widget.api;
+    _openPage(
+        id,
+        (_) => ResourceView(
+              api: api,
+              drive: drive,
+              path: '/app/my-tasks?scope=all',
+              call: (method, args) async {
+                if (method != 'taskDrives') return api.embedCall(method, args);
+                final drives = await _drives.catchError((_) => _driveList);
+                return jsonEncode([
+                  if (drive.isNotEmpty) drive,
+                  for (final d in drives)
+                    if (d.subject.isNotEmpty && d.subject != drive) d.subject,
+                ]);
+              },
+            ));
+  }
 
   Widget? _driveStatus(AsyncSnapshot<List<DriveInfo>> snapshot) {
     if (_syncingDrives) return const DriveProgress('Syncing drives…');
@@ -742,8 +747,8 @@ class _ChatsScreenState extends State<ChatsScreen> {
                 onNew: () => _openChat(null),
                 // Also the store's own ticks: a chat saved after the
                 // home's reload still comes in.
-                changed: Listenable.merge(
-                    [_feedChanged, widget.api.storeChanges]),
+                changed:
+                    Listenable.merge([_feedChanged, widget.api.storeChanges]),
               ));
 
   void _openPage(HomeSection id, WidgetBuilder page) {
@@ -752,7 +757,9 @@ class _ChatsScreenState extends State<ChatsScreen> {
       shell.openPage<void>(ShellPage.listOf(id.name), page);
       return;
     }
-    Navigator.of(context).push(SlideBackRoute<void>(builder: page));
+    Navigator.of(context).push(SlideBackRoute<void>(builder: page)).then((_) {
+      if (mounted && id == HomeSection.tasks) _reload();
+    });
   }
 
   Future<void> _settings() async {
@@ -889,28 +896,9 @@ class _ChatsScreenState extends State<ChatsScreen> {
 
   /// Checking the box completes a task. Tapping the title opens its resource
   /// (a message opens what it belongs to).
-  Widget _taskRow(TaskItem task, {bool panel = false}) =>
-      Builder(builder: (context) {
+  Widget _taskRow(TaskItem task) => Builder(builder: (context) {
         final t = tOf(context);
-        final c = context.appColors;
         final title = task.title.isEmpty ? t('Untitled') : task.title;
-        final status = switch (task.status) {
-          taskTodo => t('Todo'),
-          taskDoing => t('Doing'),
-          taskBlocked => t('Blocked'),
-          _ => '',
-        };
-        final where = panel
-            ? ''
-            : [
-                status,
-                task.parentName,
-                task.driveName,
-              ].where((s) => s.isNotEmpty).join(' · ');
-        final due = panel
-            ? ''
-            : dueLabel(task.due, DateTime.now(),
-                t: t, localizations: MaterialLocalizations.of(context));
         return ResourceRow(
           key: ValueKey('task-${task.subject}'),
           subject: task.open.isEmpty ? null : task.open,
@@ -925,16 +913,7 @@ class _ChatsScreenState extends State<ChatsScreen> {
             ),
           ),
           title: title,
-          detail: where,
-          // One line, so long table or drive names don't make rows uneven.
-          detailWidget: where.isEmpty
-              ? null
-              : Text(where, maxLines: 1, overflow: TextOverflow.ellipsis),
-          trailing: due.isEmpty
-              ? null
-              : Text(due,
-                  key: const Key('task-due'),
-                  style: TextStyle(color: c.textSecondary, fontSize: 12)),
+          detail: '',
           onTap: task.open.isEmpty
               ? null
               : () {
@@ -1150,8 +1129,7 @@ class _ChatsScreenState extends State<ChatsScreen> {
           // Like Messages and Favorites: no panel for someone who has
           // nothing assigned; the Home menu still opens its empty page.
           hideEmpty: true,
-          rows: (list) =>
-              [for (final task in list) _taskRow(task, panel: true)],
+          rows: (list) => [for (final task in list) _taskRow(task)],
           onShowAll: (_) => _openAllTasks(id),
         );
       case HomeSection.drives:
@@ -1225,11 +1203,8 @@ class _ChatsScreenState extends State<ChatsScreen> {
 
   /// Whether the panel is on screen: these are left out while empty.
   bool _takesRoom(HomeSection id) =>
-      !const {
-        HomeSection.tasks,
-        HomeSection.favorites,
-        HomeSection.messages
-      }.contains(id) ||
+      !const {HomeSection.tasks, HomeSection.favorites, HomeSection.messages}
+          .contains(id) ||
       (_counts[id] ?? 0) > 0;
 
   /// The sections the home lists, a hairline above each but the first.
@@ -2451,10 +2426,7 @@ class _ChatsPageState extends State<_ChatsPage> {
                       padding: EdgeInsets.all(16),
                       child: Center(
                           child: SizedBox(
-                              width: 20,
-                              height: 20,
-                              child:
-                                  AtomicSpinner())),
+                              width: 20, height: 20, child: AtomicSpinner())),
                     );
                   }
                   return switch (_entries[i]) {
@@ -2505,10 +2477,7 @@ class _Loading extends StatelessWidget {
       padding: EdgeInsets.fromLTRB(m.hPad, 8, m.hPad, 8),
       child: const Align(
         alignment: Alignment.centerLeft,
-        child: SizedBox(
-            width: 18,
-            height: 18,
-            child: AtomicSpinner()),
+        child: SizedBox(width: 18, height: 18, child: AtomicSpinner()),
       ),
     );
   }

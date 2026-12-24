@@ -65,6 +65,8 @@ import {
 import { CalculatedPageHeight } from '@tomic/ui/globalCssVars';
 import { goToFirstEntry } from './resetHistory';
 import { actionPages } from './actionPages';
+import { paths } from '../routes/paths';
+import { readTaskDrives, TaskDrivesContext } from './taskDrives';
 import { styled } from 'styled-components';
 import {
   createFlutterHost,
@@ -219,11 +221,23 @@ lockFlutterChannel();
 
 const channel: NativeChannel =
   window.atomicHost ??
-  (flutterChannel() ? createFlutterHost(flutterChannel()!) : createMockHost());
+  (flutterChannel()
+    ? createFlutterHost(flutterChannel()!)
+    : // `?host=memory`: a web demo's editor in an iframe keeps its documents
+      // in the tab's sessionStorage (`mockHost.ts`).
+      createMockHost(
+        new URLSearchParams(location.search).get('host') === 'memory'
+          ? sessionStorage
+          : undefined,
+      ));
 // Only the app can open its own screens; the mock host answers nothing to that.
 setActionsHost(window.atomicHost || window.AtomicFlutter ? channel : undefined);
 
-const { store, db } = await createEmbedStore(channel);
+const initialPath = new URLSearchParams(location.search).get('path');
+const [{ store, db }, taskDrives] = await Promise.all([
+  createEmbedStore(channel),
+  readTaskDrives(channel, initialPath),
+]);
 
 const flush = createFlush(store, db);
 
@@ -297,6 +311,24 @@ const EmbedHeader = styled.header`
     flex: 1;
   }
 `;
+
+/** The whole page area for the resource: a locked page has no header. */
+const FullHeight = styled.div`
+  display: contents;
+  ${CalculatedPageHeight.define(OuterHeight)}
+`;
+
+/**
+ * `?lock=1`: the host shows this one resource as a screen of its own (an
+ * editor inside another app). No
+ * breadcrumbs or menu, and nothing inside the page leads away from it: a
+ * link to another resource goes back to this one.
+ */
+const lockedTo = (() => {
+  const params = new URLSearchParams(location.search);
+
+  return params.get('lock') === '1' ? (params.get('subject') ?? '') : '';
+})();
 
 /** Gives the page (whose `main` scrolls) the height left under the header. */
 const BelowHeader = styled.div`
@@ -398,8 +430,33 @@ const showRoute = createRoute({
       return () => cancelAnimationFrame(frame);
     }, [subject, menu]);
 
-    if (!subject || (menu && driveOf !== subject)) {
+    // A locked page stays on its resource.
+    const strayed = !!lockedTo && subject !== lockedTo;
+
+    useEffect(() => {
+      if (strayed) {
+        void router.navigate({
+          to: '/app/show',
+          search: { subject: lockedTo },
+          replace: true,
+        });
+      }
+    }, [strayed]);
+
+    if (!subject || strayed || (menu && driveOf !== subject)) {
       return null;
+    }
+
+    if (lockedTo) {
+      return (
+        <ShowFrame>
+          <FullHeight>
+            {driveOf === subject && (
+              <ResourcePage key={subject} subject={subject} />
+            )}
+          </FullHeight>
+        </ShowFrame>
+      );
     }
 
     if (menu) {
@@ -452,6 +509,13 @@ const actionRoutes = actionPages.map(([path, source]) =>
     path: path as string,
     validateSearch: source.options.validateSearch,
     component: source.options.component,
+    // Opening a task adopts its own drive. Back must restore the phone's
+    // selection before a new task can be created from the list.
+    onEnter: () => {
+      if (path === paths.myTasks && taskDrives) {
+        setLocalStorageValue('drive', taskDrives[0] ?? '');
+      }
+    },
   }),
 );
 
@@ -470,7 +534,7 @@ try {
 const history = createMemoryHistory({
   initialEntries: [
     // The app opens a page of its own (notifications, settings) with `path`.
-    new URLSearchParams(location.search).get('path') ??
+    initialPath ??
       `/app/show?subject=${encodeURIComponent(
         new URLSearchParams(location.search).get('subject') ?? '',
       )}`,
@@ -589,7 +653,9 @@ enableLoro().catch(e => console.warn('Loro failed to load', e));
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
     <StoreContext.Provider value={store}>
-      <RouterProvider router={router} />
+      <TaskDrivesContext.Provider value={taskDrives}>
+        <RouterProvider router={router} />
+      </TaskDrivesContext.Provider>
     </StoreContext.Provider>
   </StrictMode>,
 );

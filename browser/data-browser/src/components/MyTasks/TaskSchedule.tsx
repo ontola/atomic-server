@@ -1,12 +1,30 @@
+import {
+  frequencies,
+  localDateKey,
+  periodEnd,
+  routineDue,
+  type Frequency,
+} from '@tomic/lib';
+import { useLocale } from '../LocaleContext';
+import { frequencyLabel } from '../../helpers/tasks/routines';
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { LuCalendarDays, LuCalendarPlus } from 'react-icons/lu';
+import {
+  LuCalendarDays,
+  LuCalendarPlus,
+  LuRepeat2,
+  LuChevronRight,
+  LuChevronLeft,
+} from 'react-icons/lu';
 import { styled } from 'styled-components';
 import type { DropdownTriggerProps } from '@tomic/ui/components/Dropdown/DropdownTrigger';
 import { calendarDateToLocalDate } from '@tomic/ui/helpers/dates/calendarDate';
 import { DropdownMenu, type DropdownItem } from '../Dropdown';
-import { formatDueDate, localDateKey } from '../../helpers/tasks/myTasks';
+import { formatDueDate } from '../../helpers/tasks/myTasks';
 
 type Props = {
+  repeat?: Frequency;
+  repeatOn?: string;
+  onRepeat?: (next?: Frequency, date?: string) => void;
   title: string;
   today: string;
   value?: string;
@@ -18,6 +36,24 @@ function dayAfter(base: Date, days: number) {
   date.setDate(date.getDate() + days);
 
   return localDateKey(date);
+}
+
+/** ISO weekday order, with the next occurrence including today. */
+export function weekdayChoices(today: string, locale: string) {
+  const now = calendarDateToLocalDate(today)!;
+  const weekday = new Intl.DateTimeFormat(locale, { weekday: 'long' });
+
+  return Array.from({ length: 7 }, (_, index) => {
+    const day = index + 1;
+    const date = dayAfter(now, (day - now.getDay() + 7) % 7);
+    const label = weekday.format(calendarDateToLocalDate(date)!);
+
+    return {
+      day,
+      date,
+      label: label[0].toLocaleUpperCase(locale) + label.slice(1),
+    };
+  });
 }
 
 export function dateChoices(today: string, due?: string) {
@@ -72,31 +108,64 @@ function dateTrigger(label: string, icon: React.ReactNode, overdue: boolean) {
   return Trigger;
 }
 
-/** Every option changes the same shared task deadline. */
-export function TaskSchedule({ title, today, value, onChange }: Props) {
-  const [picking, setPicking] = useState(false);
-  const triggerLabel = `Set due date for ${title}`;
+/** Edit a shared deadline or the calendar period for a repeating task. */
+export function TaskSchedule({
+  title,
+  today,
+  value,
+  onChange,
+  repeat,
+  repeatOn,
+  onRepeat,
+}: Props) {
+  const { locale } = useLocale();
+  const deadline = repeat ? routineDue(repeat, today, repeatOn) : value;
+  const weekday =
+    repeat === 'weekly' && repeatOn && deadline
+      ? calendarDateToLocalDate(deadline)?.toLocaleDateString(locale, {
+          weekday: 'short',
+        })
+      : undefined;
+  const dueLabel =
+    deadline &&
+    (weekday
+      ? calendarDateToLocalDate(deadline)?.toLocaleDateString(locale, {
+          weekday: 'short',
+          day: 'numeric',
+          month: 'short',
+        })
+      : formatDueDate(deadline));
+  const [choosingDay, setChoosingDay] = useState<Frequency>();
+  const [choosingRepeat, setChoosingRepeat] = useState(false);
+  const [picking, setPicking] = useState<boolean | Frequency>(false);
+  const triggerLabel = repeat
+    ? `Change repeat schedule for ${title} · ${frequencyLabel(repeat)}`
+    : `Set due date for ${title}`;
+  const DeadlineIcon = repeat ? LuRepeat2 : LuCalendarDays;
   const Trigger = useMemo(
     () =>
       dateTrigger(
         triggerLabel,
-        value ? (
+        deadline ? (
           <>
-            <LuCalendarDays aria-hidden /> Due {formatDueDate(value)}
+            <DeadlineIcon aria-hidden /> Due {dueLabel}
           </>
         ) : (
           <LuCalendarPlus aria-hidden />
         ),
-        !!value && value < today,
+        !!deadline && deadline < today,
       ),
-    [triggerLabel, value, today],
+    [triggerLabel, deadline, DeadlineIcon, today, dueLabel],
   );
 
   if (picking) {
+    const rule = typeof picking === 'string' ? picking : undefined;
+
     return (
       <TaskDateInput
-        value={value}
-        onChange={onChange}
+        min={rule ? today : undefined}
+        value={rule ? undefined : value}
+        onChange={date => (rule ? onRepeat?.(rule, date) : onChange(date))}
         onClose={() => setPicking(false)}
       />
     );
@@ -132,14 +201,137 @@ export function TaskSchedule({ title, today, value, onChange }: Props) {
     });
   }
 
-  return <DropdownMenu Trigger={Trigger} items={items} searchable={false} />;
+  if (onRepeat && !repeat && !choosingRepeat) {
+    items.push({
+      id: 'repeat',
+      label: 'Repeat…',
+      icon: <LuRepeat2 />,
+      suffix: <LuChevronRight aria-hidden />,
+      keepOpen: true,
+      onClick: () => setChoosingRepeat(true),
+    });
+  }
+
+  const choices: DropdownItem[] = [];
+
+  if (onRepeat && choosingDay) {
+    const rule = choosingDay;
+    const current = repeat === rule;
+    choices.push(
+      {
+        id: 'repeat-' + rule,
+        label: frequencyLabel(rule),
+        icon: <LuChevronLeft />,
+        keepOpen: true,
+        onClick: () => setChoosingDay(undefined),
+      },
+      {
+        id: 'day-heading',
+        header: true,
+        disabled: true,
+        label: rule === 'weekly' ? 'Day of week' : 'First due date',
+        onClick: () => undefined,
+      },
+      {
+        id: 'repeat-any',
+        label: 'Any day',
+        suffix: (
+          <DayOption>
+            {current && !repeatOn ? '✓' : formatDueDate(periodEnd(rule, today))}
+          </DayOption>
+        ),
+        onClick: () => onRepeat(rule),
+      },
+    );
+
+    if (rule === 'weekly') {
+      const selected = current && repeatOn && calendarDateToLocalDate(repeatOn);
+
+      for (const { day, date, label } of weekdayChoices(today, locale)) {
+        const active = selected && (selected.getDay() || 7) === day;
+        choices.push({
+          id: 'repeat-on-' + day,
+          label,
+          suffix: <DayOption>{active ? '✓' : formatDueDate(date)}</DayOption>,
+          onClick: () => onRepeat(rule, active ? repeatOn : date),
+        });
+      }
+    } else {
+      choices.push({
+        id: 'repeat-date',
+        label: 'Choose date',
+        icon: <LuCalendarDays />,
+        suffix: current && repeatOn ? dueLabel : undefined,
+        onClick: () => setPicking(rule),
+      });
+    }
+  } else if (onRepeat && (repeat || choosingRepeat)) {
+    if (!repeat) {
+      choices.push({
+        // Keep the focused menu item mounted when switching between menus.
+        id: 'repeat',
+        label: 'Back to dates',
+        icon: <LuChevronLeft />,
+        keepOpen: true,
+        onClick: () => setChoosingRepeat(false),
+      });
+    }
+
+    choices.push({
+      id: 'repeat-heading',
+      header: true,
+      disabled: true,
+      label: 'Repeat interval',
+      onClick: () => undefined,
+    });
+
+    for (const rule of frequencies) {
+      const current = repeat === rule;
+      const hasOptions = rule !== 'daily';
+      choices.push({
+        id: 'repeat-' + rule,
+        label: frequencyLabel(rule),
+        suffix: (
+          <>
+            {current && (weekday ?? (repeatOn ? dueLabel : '✓'))}
+            {hasOptions && <LuChevronRight aria-hidden />}
+          </>
+        ),
+        keepOpen: hasOptions,
+        onClick: () => (hasOptions ? setChoosingDay(rule) : onRepeat(rule)),
+      });
+    }
+
+    if (repeat)
+      choices.push({
+        id: 'repeat-stop',
+        label: 'Stop repeating',
+        onClick: () => onRepeat(undefined),
+      });
+  }
+
+  return (
+    <DropdownMenu
+      Trigger={Trigger}
+      items={choices.length ? choices : items}
+      searchable={false}
+      bindActive={active => {
+        if (!active) {
+          setChoosingRepeat(false);
+          setChoosingDay(undefined);
+        }
+      }}
+    />
+  );
 }
 
 export function TaskDateInput({
+  min,
   value,
   onChange,
   onClose,
 }: {
+  min?: string;
   value?: string;
   onChange: (date: string) => void;
   onClose: () => void;
@@ -159,7 +351,8 @@ export function TaskDateInput({
     <DateInput
       ref={input}
       type='date'
-      aria-label='Due date'
+      min={min}
+      aria-label={min ? 'First due date' : 'Due date'}
       defaultValue={value}
       onBlur={onClose}
       onKeyDown={event => {
@@ -176,6 +369,14 @@ export function TaskDateInput({
     />
   );
 }
+
+const DayOption = styled.span`
+  @media (pointer: coarse) {
+    display: inline-flex;
+    align-items: center;
+    min-height: 2rem;
+  }
+`;
 
 export const TaskAction = styled.button`
   display: inline-flex;

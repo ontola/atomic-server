@@ -6,13 +6,21 @@ import {
   dueGroup,
   groupTasks,
   isAssignedTo,
-  localDateKey,
   textSnippet,
 } from './myTasks';
 
 // Thursday 10 December 2026, local time.
 const today = new Date(2026, 11, 10, 15, 30);
 const { Todo, Doing, Done } = taskSchema.tags;
+
+it('keeps explicitly skipped tasks out of open and completed counts', () => {
+  const { open, done } = groupTasks(
+    [{ subject: 'x', skipped: true, due: undefined, status: undefined }],
+    today,
+  );
+  expect(open).toEqual([]);
+  expect(done).toEqual([]);
+});
 
 describe('dueGroup', () => {
   it.each([
@@ -38,12 +46,6 @@ describe('dueGroup', () => {
     const sunday = new Date(2026, 11, 13, 9);
     expect(dueGroup('2026-12-13', sunday)).toBe('today');
     expect(dueGroup('2026-12-14', sunday)).toBe('later');
-  });
-});
-
-describe('localDateKey', () => {
-  it('pads month and day', () => {
-    expect(localDateKey(new Date(2026, 0, 5))).toBe('2026-01-05');
   });
 });
 

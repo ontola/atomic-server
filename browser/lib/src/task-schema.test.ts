@@ -1,6 +1,13 @@
 import { describe, expect, it } from 'vitest';
 import { readFileSync } from 'node:fs';
-import { isResourceDone, taskSchema, taskWorkflowOf } from './task-schema.js';
+import {
+  frequency,
+  isResourceDone,
+  localDateKey,
+  periodEnd,
+  taskSchema,
+  taskWorkflowOf,
+} from './task-schema.js';
 import { Resource } from './resource.js';
 import { Store } from './store.js';
 import { Datatype } from './datatypes.js';
@@ -16,6 +23,7 @@ it('ships each shared property and option with consistent embedded definitions',
   for (const id of [
     ...Object.values(taskSchema.properties),
     ...Object.values(taskSchema.tags),
+    ...Object.values(taskSchema.intervals),
   ])
     expect(byId.has(id)).toBe(true);
   expect(
@@ -28,6 +36,16 @@ it('ships each shared property and option with consistent embedded definitions',
       'https://atomicdata.dev/properties/datatype'
     ],
   ).toBe('https://atomicdata.dev/datatypes/markdown');
+  expect(
+    byId.get(taskSchema.properties.routineLog)?.[
+      'https://atomicdata.dev/properties/datatype'
+    ],
+  ).toBe('https://atomicdata.dev/datatypes/json');
+  const repeat = byId.get(taskSchema.properties.repeat);
+  expect(repeat?.['https://atomicdata.dev/properties/max']).toBe(1);
+  expect(repeat?.['https://atomicdata.dev/properties/allowsOnly']).toEqual(
+    Object.values(taskSchema.intervals),
+  );
   const assignees = byId.get(taskSchema.properties.assignees);
   expect(assignees?.['https://atomicdata.dev/properties/datatype']).toBe(
     'https://atomicdata.dev/datatypes/resourceArray',
@@ -43,7 +61,7 @@ it('ships each shared property and option with consistent embedded definitions',
 });
 
 describe('done', () => {
-  const { status, completedAt } = taskSchema.properties;
+  const { status, completedAt, repeat } = taskSchema.properties;
   const { Todo, Done } = taskSchema.tags;
 
   function row() {
@@ -128,6 +146,77 @@ describe('done', () => {
     expect(resource.get(completedAt)).toBeUndefined();
   });
 
+  it('setting Done again in a new period of a repeating task stamps it anew', async () => {
+    const resource = row();
+    await resource.set(repeat, [taskSchema.intervals.daily], false);
+    await resource.set(status, [Done], false);
+    const today = resource.get(completedAt) as number;
+    await resource.set(status, [Done], false);
+    expect(resource.get(completedAt)).toBe(today);
+
+    await resource.set(completedAt, 1, false);
+    await resource.set(status, [Done], false);
+    expect(resource.get(completedAt)).toBeGreaterThan(1);
+  });
+
+  it.each([
+    ['removing it', (r: Resource) => r.remove(repeat)],
+    ['an empty cell', (r: Resource) => r.set(repeat, [], false)],
+  ])('ending a repetition by %s keeps an open task open', async (_, clear) => {
+    const resource = row();
+    await resource.set(repeat, [taskSchema.intervals.daily], false);
+    await resource.set(status, [Done], false);
+    await resource.set(completedAt, 1, false);
+    await clear(resource);
+    expect(resource.get(status)).toEqual([Todo]);
+    expect(resource.get(completedAt)).toBeUndefined();
+
+    // Without a status, the old check alone would mark it done.
+    const chore = row();
+    await chore.set(repeat, [taskSchema.intervals.daily], false);
+    await chore.set(completedAt, 1, false);
+    await clear(chore);
+    expect(chore.get(status)).toBeUndefined();
+    expect(chore.get(completedAt)).toBeUndefined();
+  });
+
+  it('ending a repetition keeps a check of this period, and an import clears nothing', async () => {
+    const resource = row();
+    await resource.set(repeat, [taskSchema.intervals.daily], false);
+    const other = row();
+    other.importLoroUpdate(
+      resource.getLoroDoc()!.export({ mode: 'snapshot' }),
+      true,
+    );
+    await resource.set(status, [Done], false);
+    const stamp = resource.get(completedAt);
+    other.remove(repeat);
+    resource.importLoroUpdate(other.getLoroDoc()!.export({ mode: 'snapshot' }));
+    expect(resource.get(repeat)).toBeUndefined();
+    expect(resource.get(completedAt)).toBe(stamp);
+
+    await resource.set(repeat, [taskSchema.intervals.daily], false);
+    resource.remove(repeat);
+    expect(resource.get(status)).toEqual([Done]);
+    expect(resource.get(completedAt)).toBe(stamp);
+
+    // The same edit from elsewhere, on a check of an earlier period.
+    await resource.set(repeat, [taskSchema.intervals.daily], false);
+    await resource.set(completedAt, 1, false);
+    const remote = row();
+    remote.importLoroUpdate(
+      resource.getLoroDoc()!.export({ mode: 'snapshot' }),
+      true,
+    );
+    remote.getLoroDoc()!.getMap('properties').delete(repeat);
+    remote.getLoroDoc()!.commit();
+    resource.importLoroUpdate(
+      remote.getLoroDoc()!.export({ mode: 'snapshot' }),
+    );
+    expect(resource.get(repeat)).toBeUndefined();
+    expect(resource.get(completedAt)).toBe(1);
+  });
+
   it('other properties leave it alone', async () => {
     const resource = row();
     await resource.set(completedAt, 5, false);
@@ -184,5 +273,47 @@ describe('taskWorkflowOf', () => {
       ...roles,
     });
     expect(() => taskWorkflowOf(mapped)).toThrow(/keeps its own/);
+  });
+});
+
+describe('shared calendar routines', () => {
+  it('reads a shared interval tag and ignores anything else', () => {
+    expect(frequency([taskSchema.intervals.monthly])).toBe('monthly');
+    expect(frequency(taskSchema.intervals.weekly)).toBe('weekly');
+    expect(frequency('weekly')).toBeUndefined();
+    expect(frequency([])).toBeUndefined();
+    expect(frequency(['https://example.com/daily'])).toBeUndefined();
+  });
+
+  it('writes a local day with a padded month and day', () => {
+    expect(localDateKey(new Date(2026, 0, 5))).toBe('2026-01-05');
+  });
+
+  it('ends weeks on Sunday even across a clock change', () => {
+    expect(periodEnd('weekly', '2026-03-23')).toBe('2026-03-29');
+    expect(periodEnd('weekly', '2026-03-29')).toBe('2026-03-29');
+  });
+  it('handles leap days, quarter boundaries and years', () => {
+    expect(periodEnd('monthly', '2024-02-01')).toBe('2024-02-29');
+    expect(periodEnd('quarterly', '2026-03-31')).toBe('2026-03-31');
+    expect(periodEnd('quarterly', '2026-04-01')).toBe('2026-06-30');
+    expect(periodEnd('yearly', '2026-01-01')).toBe('2026-12-31');
+  });
+  it('shares a check until Monday without accumulating missed periods', () => {
+    const [daily, weekly] = (['daily', 'weekly'] as const).map(rule => [
+      taskSchema.intervals[rule],
+    ]);
+    const checked = new Date(2026, 11, 22, 12).getTime();
+    const status = [taskSchema.tags.Done];
+    expect(isResourceDone(checked, status, weekly, '2026-12-27')).toBe(true);
+    expect(isResourceDone(checked, undefined, daily, '2026-12-22')).toBe(true);
+    expect(isResourceDone(checked, undefined, daily, '2026-12-23')).toBe(false);
+    expect(isResourceDone(checked, status, daily, '2026-12-23')).toBe(false);
+    expect(isResourceDone(checked, status, weekly, '2026-12-28')).toBe(false);
+    expect(isResourceDone(checked, status, weekly, '2027-02-01')).toBe(false);
+    expect(isResourceDone(checked, status, undefined, '2027-02-01')).toBe(true);
+    expect(
+      isResourceDone(checked, [taskSchema.tags.Todo], weekly, '2026-12-22'),
+    ).toBe(false);
   });
 });

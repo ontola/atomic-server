@@ -8,6 +8,7 @@ import {
 import {
   useCallback,
   useEffect,
+  useLayoutEffect,
   useMemo,
   useState,
   useSyncExternalStore,
@@ -59,10 +60,12 @@ function subscribeToTick(fn: (now: number) => void): () => void {
 }
 
 /** `Date.now()`, refreshed every second while `active`. */
-function useNow(active: boolean): number {
+export function useNow(active: boolean): number {
   const [now, setNow] = useState(() => Date.now());
 
-  useEffect(() => {
+  // Before paint: `now` is from the last time this was active, and a timer
+  // started since then would show a negative duration for a moment.
+  useLayoutEffect(() => {
     if (!active) {
       return;
     }

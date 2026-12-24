@@ -91,7 +91,7 @@ it('recomputes a compiled derived cell when the formula engine loads after a sta
       (_statement, names: string, source: string) =>
         `const {${names.replace(/\bas\b/g, ':')}} = imports[${JSON.stringify(source)}];`,
     )
-    .replace('export function useDerivedColumns', 'function useDerivedColumns');
+    .replaceAll('export function ', 'function ');
   const useColumns = new Function(
     'imports',
     `${executable}; return useDerivedColumns;`,

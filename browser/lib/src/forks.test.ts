@@ -3,6 +3,7 @@ import { core, Resource } from './index.js';
 import { forks } from './ontologies/forks.js';
 import { diffFork, forkResource, isFork, mergeFork } from './forks.js';
 import { testStore } from './test-store.js';
+import { taskSchema } from './task-schema.js';
 
 const BLOGPOST = 'https://atomicdata.dev/classes/BlogPost';
 const DRIVE = 'https://atomicdata.dev/classes/Drive';
@@ -44,6 +45,38 @@ describe('forks', () => {
 
     // ...but the original's identity does not.
     expect(fork.get(core.properties.parent)).toBe(drive.subject);
+  });
+
+  it('keeps the check-ins made on a routine since it was forked', async ({
+    expect,
+  }) => {
+    const { repeat, routineLog } = taskSchema.properties;
+    const { store } = await testStore();
+    const drive = await store.newResource({ isA: DRIVE, noParent: true });
+    await drive.save();
+    const original = await store.newResource({
+      parent: drive.subject,
+      isA: BLOGPOST,
+      propVals: {
+        [core.properties.name]: 'Water plants',
+        [repeat]: [taskSchema.intervals.weekly],
+      },
+    });
+    await original.save();
+
+    const fork = await forkResource(store, original, drive.subject);
+    await fork.set(core.properties.name, 'Water the plants');
+    // A log changed on the fork must not replace the original's.
+    fork.pushListItem(routineLog, { kind: 'stop', id: 'fork', at: 1 });
+    original.pushListItem(routineLog, { kind: 'stop', id: 'original', at: 1 });
+    const log = original.get(routineLog);
+    await fork.save();
+    await original.save();
+
+    const merged = await mergeFork(store, fork);
+
+    expect(merged.get(core.properties.name)).toBe('Water the plants');
+    expect(merged.get(routineLog)).toEqual(log);
   });
 
   it('merges a fork onto the original without disturbing its identity', async ({

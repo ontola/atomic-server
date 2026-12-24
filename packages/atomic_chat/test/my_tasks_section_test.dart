@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 
 import 'package:atomic_chat/atomic_chat.dart';
 import 'package:flutter/material.dart';
@@ -33,7 +34,11 @@ class TasksApi extends FakeApi {
   List<TaskItem> tasks;
   final List<(String, bool)> done = [];
   Completer<void>? saving;
-  TasksApi(this.tasks);
+  TasksApi(this.tasks)
+      : super(driveList: const [
+          (subject: 'did:ad:shared', name: 'Team', emoji: null, picture: null),
+          (subject: 'did:ad:drive', name: 'Home', emoji: null, picture: null),
+        ]);
 
   @override
   Future<List<TaskItem>> myTasks() async => tasks;
@@ -98,7 +103,7 @@ void main() {
     });
 
     testWidgets(
-        'My tasks keeps one line in the panel and details on the full page',
+        'My tasks keeps a one-line preview and opens the full web editor',
         (tester) async {
       _tablet(tester);
       final api = TasksApi([
@@ -120,23 +125,26 @@ void main() {
           greaterThan(tester.getTopLeft(find.text('Notifications')).dy));
       await tester.tap(find.text('My tasks'));
       await tester.pumpAndSettle();
-      expect(find.text('Doing · Sprint · Team'), findsOneWidget);
-      expect(find.text('Todo · Team'), findsOneWidget);
-      expect(find.byKey(const Key('task-due')), findsOneWidget);
+      final page = tester.widget<ResourceView>(find.byType(ResourceView));
+      expect(page.path, '/app/my-tasks?scope=all');
+      expect(page.api, same(api));
+      expect(page.drive, 'did:ad:drive');
+      expect(jsonDecode(await page.call!('taskDrives', '[]')),
+          ['did:ad:drive', 'did:ad:shared']);
       await _done(tester);
     });
 
     testWidgets(
-        'nothing assigned: no panel, and the Home menu opens a page with '
-        'the empty text', (tester) async {
+        'nothing assigned: Home menu still opens the web editor to add a task',
+        (tester) async {
       await tester.pumpWidget(_shell(TasksApi([])));
       await tester.pumpAndSettle();
       expect(find.text('My tasks'), findsNothing);
       _controller(tester).openHomeSection(HomeSection.tasks);
       await tester.pumpAndSettle();
       expect(_controller(tester).topKind, ShellPage.listOf('tasks'));
-      expect(find.byKey(const Key('list-empty')), findsOneWidget);
-      expect(find.textContaining('Nothing assigned to you'), findsWidgets);
+      expect(tester.widget<ResourceView>(find.byType(ResourceView)).path,
+          '/app/my-tasks?scope=all');
       await _done(tester);
     });
 
@@ -240,30 +248,26 @@ void main() {
       await tester.tap(showAll);
       await tester.pumpAndSettle();
       expect(_controller(tester).topKind, ShellPage.listOf('tasks'));
+      expect(tester.widget<ResourceView>(find.byType(ResourceView)).path,
+          '/app/my-tasks?scope=all');
       await _done(tester);
     });
 
-    testWidgets('a task marked done on the "Show all" page leaves that page',
+    testWidgets('returning from the web editor refreshes the native preview',
         (tester) async {
+      HomeLayout.fresh = HomeLayout.closed.openOnly(HomeSection.tasks);
       final api = TasksApi([task('a'), task('b')]);
       await tester.pumpWidget(_shell(api));
       await tester.pumpAndSettle();
+      expect(find.text('Task a'), findsOneWidget);
       _controller(tester).openHomeSection(HomeSection.tasks);
       await tester.pumpAndSettle();
       expect(_controller(tester).topKind, ShellPage.listOf('tasks'));
-      final page = find.byType(ListView).last;
-      expect(find.descendant(of: page, matching: find.text('Task a')),
-          findsOneWidget);
-      await tester.tap(find
-          .descendant(
-              of: page, matching: find.byKey(const ValueKey('task-done-a')))
-          .first);
+      api.tasks = [task('b'), task('c')];
+      _controller(tester).goHome();
       await tester.pumpAndSettle();
-      expect(api.done, [('a', true)]);
-      expect(find.descendant(of: page, matching: find.text('Task a')),
-          findsNothing);
-      expect(find.descendant(of: page, matching: find.text('Task b')),
-          findsOneWidget);
+      expect(find.text('Task a'), findsNothing);
+      expect(find.text('Task c'), findsOneWidget);
       await _done(tester);
     });
 

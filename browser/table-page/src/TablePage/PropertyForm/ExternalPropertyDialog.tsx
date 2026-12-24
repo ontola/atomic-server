@@ -13,6 +13,23 @@ import { FormValidationContextProvider } from '@tomic/resource-ui/components/for
 import { ErrorChip } from '@tomic/resource-ui/components/forms/ErrorChip';
 import { saveTableChange } from '../tableSave.js';
 
+export async function addExternalProperty(
+  tableClassResource: Resource,
+  subject: string,
+) {
+  const recommends = tableClassResource.getSubjects(core.properties.recommends);
+  const requires = tableClassResource.getSubjects(core.properties.requires);
+
+  if (!recommends.includes(subject) && !requires.includes(subject)) {
+    await tableClassResource.set(core.properties.recommends, [
+      ...recommends,
+      subject,
+    ]);
+  }
+
+  await saveTableChange(tableClassResource);
+}
+
 interface ExternalPropertyDialogProps {
   open: boolean;
   bindShow: React.Dispatch<boolean>;
@@ -52,19 +69,7 @@ export function ExternalPropertyDialog({
     setError(undefined);
 
     try {
-      const recommends = tableClassResource.getSubjects(
-        core.properties.recommends,
-      );
-      const requires = tableClassResource.getSubjects(core.properties.requires);
-
-      if (!recommends.includes(subject) && !requires.includes(subject)) {
-        await tableClassResource.set(core.properties.recommends, [
-          ...recommends,
-          subject,
-        ]);
-      }
-
-      await saveTableChange(tableClassResource);
+      await addExternalProperty(tableClassResource, subject);
 
       if (currentClass.current === tableClassResource) {
         onCreated?.(subject);

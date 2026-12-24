@@ -1,7 +1,11 @@
+import { useToday } from '@tomic/ui/hooks/useToday';
 import { useState } from 'react';
 import {
   commits,
   core,
+  frequency,
+  currentRoutine,
+  routineDue,
   taskSchema,
   useResources,
   useStore,
@@ -104,7 +108,11 @@ export function useAssignedTasks(
         !r.loading &&
         isAssignedTo(r.get(taskSchema.properties.assignees), me),
     );
-  const tasks = useTaskSearch(assigned, query).map(taskFromResource);
+  const today = useToday();
+  const tasks = useTaskSearch(assigned, query).map(row => ({
+    ...taskFromResource(row, today, me),
+    drive: driveBySubject.get(row.subject),
+  }));
 
   return {
     tasks,
@@ -118,20 +126,34 @@ export function useAssignedTasks(
 // An errored resource may not have its drive stamp yet. Route the read by
 // the drive that returned the subject, and keep unhosted data local.
 async function retryTask(store: Store, drive: string, subject: string) {
-  if (store.isUnhostedDrive(drive) || store.isUnhostedSubject(subject)) {
+  if (
+    store.noServer ||
+    store.isUnhostedDrive(drive) ||
+    store.isUnhostedSubject(subject)
+  ) {
     return store.getLocalResource(subject);
   }
 
   return store.fetchResourceFromServer(subject, { drive });
 }
 
-export function taskFromResource(r: Resource) {
+export function taskFromResource(r: Resource, today: string, me?: string) {
+  const props = taskSchema.properties;
+  const repeat = frequency(r.get(props.repeat));
+  const status = r.get(props.status);
+  const completedAt = r.get(props.completedAt);
+  const progress = currentRoutine(r, today, me);
+
   return {
     subject: r.subject,
+    repeat,
     onboardingStep: onboardingTaskId(r.get(core.properties.localId)),
-    due: r.get(taskSchema.properties.dueDate),
-    status: r.get(taskSchema.properties.status),
-    completedAt: r.get(taskSchema.properties.completedAt),
+    due: repeat
+      ? routineDue(repeat, today, r.get(props.repeatOn))
+      : r.get(props.dueDate),
+    status: progress ? undefined : status,
+    skipped: progress?.skipped,
+    completedAt: progress ? progress.completedAt : completedAt,
     createdAt: r.get(commits.properties.createdAt) as number | undefined,
   };
 }

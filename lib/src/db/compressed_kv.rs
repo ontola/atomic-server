@@ -27,7 +27,7 @@
 use crate::errors::AtomicResult;
 
 use super::{
-    kv_store::{KeyReader, KvIter, KvPair, KvStore, ValueReader},
+    kv_store::{KeyReader, KvIter, KvPair, KvStore, ValueReader, WriteFailure},
     trees::{Method, Operation, Tree},
     write_log::{logged_subject, WriteLog},
 };
@@ -46,6 +46,12 @@ const CODEC_SNAPSHOT_DELTA_OF: u8 = 3;
 const LEVEL: u8 = 6;
 /// Below this a value is not worth the extra step.
 const MIN_LEN: usize = 128;
+/// A snapshot this much longer than twice its genesis commit has a history
+/// (dozens to a few hundred edits) and is stored whole. A read rebuilds a delta by
+/// replaying every edit in it, and a write does so twice, so with each edit
+/// the next one took longer (#1874). Twice, because a snapshot holds a value
+/// both in its history and in its state.
+const MAX_DELTA_HISTORY: usize = 4096;
 
 pub(super) fn is_compressed_tree(tree: Tree) -> bool {
     matches!(
@@ -145,9 +151,12 @@ fn rebuild_snapshot(base: &[u8], delta: &[u8]) -> AtomicResult<Vec<u8>> {
     Ok(doc.export_snapshot())
 }
 
-/// `snapshot` as a delta on `base`, when that is clearly smaller and
-/// rebuilds the same document.
+/// `snapshot` as a delta on `base`, when that is clearly smaller, quick to
+/// put back together, and rebuilds the same document.
 fn encode_snapshot_delta(base: &[u8], snapshot: &[u8]) -> Option<Vec<u8>> {
+    if snapshot.len() > base.len() * 2 + MAX_DELTA_HISTORY {
+        return None;
+    }
     let full = crate::loro::AtomicLoroDoc::from_snapshot(snapshot).ok()?;
     let base_doc = crate::loro::AtomicLoroDoc::new();
     base_doc.import_update(base).ok()?;
@@ -450,6 +459,14 @@ impl KvStore for CompressedKv {
         self.decoded(tree, self.inner.range(tree, start, end, reverse))
     }
 
+    fn scan_prefix_lazy(&self, tree: Tree, prefix: &[u8]) -> KvIter {
+        self.decoded(tree, self.inner.scan_prefix_lazy(tree, prefix))
+    }
+
+    fn range_lazy(&self, tree: Tree, start: Vec<u8>, end: Vec<u8>, reverse: bool) -> KvIter {
+        self.decoded(tree, self.inner.range_lazy(tree, start, end, reverse))
+    }
+
     fn range_page(
         &self,
         tree: Tree,
@@ -549,6 +566,10 @@ impl KvStore for CompressedKv {
         self.inner.flush()
     }
 
+    fn write_failure(&self) -> Option<WriteFailure> {
+        self.inner.write_failure()
+    }
+
     fn begin_batch(&self) {
         if let Ok(mut batch) = self.batched.lock() {
             batch.get_or_insert_with(Vec::new);
@@ -635,5 +656,52 @@ mod tests {
         assert_eq!(encode(b"{}"), b"{}".to_vec());
         let odd = vec![0u8, 1, 2];
         assert_eq!(decode(encode(&odd)).unwrap(), odd);
+    }
+
+    /// A delta is rebuilt by replaying every edit in it, on each read and
+    /// write. So a snapshot stops being one once it has a history (#1874).
+    #[test]
+    fn a_snapshot_with_a_long_history_is_stored_whole() {
+        use crate::{identifiers, loro::AtomicLoroDoc, urls, Value};
+        let inner = Arc::new(crate::db::redb_store::RedbStore::new_memory().unwrap());
+        let store = CompressedKv::new(inner.clone());
+        let edit = |doc: &AtomicLoroDoc, n: i64| {
+            doc.use_fresh_peer().unwrap();
+            doc.set_property(urls::NAME, &Value::String(format!("name {n}")))
+                .unwrap();
+            doc.commit_with_message(&format!("c-{n}"));
+        };
+        let doc = AtomicLoroDoc::new();
+        doc.set_property(urls::DESCRIPTION, &Value::String("words ".repeat(200)))
+            .unwrap();
+        edit(&doc, 0);
+        let commit = crate::resources::PropVals::from([(
+            urls::LORO_UPDATE.to_string(),
+            Value::LoroDoc(doc.export_all_updates()),
+        )]);
+        store
+            .insert(
+                Tree::Resources,
+                identifiers::commit_subject("signature").as_bytes(),
+                &crate::db::encoding::encode_propvals(&commit).unwrap(),
+            )
+            .unwrap();
+        let key = identifiers::resource_subject("signature");
+        let codec_after = |edits: std::ops::Range<i64>| {
+            edits.for_each(|n| edit(&doc, n));
+            store
+                .insert(Tree::LoroSnapshots, key.as_bytes(), &doc.export_snapshot())
+                .unwrap();
+            let read = store.get(Tree::LoroSnapshots, key.as_bytes()).unwrap();
+            let read = AtomicLoroDoc::from_snapshot(&read.unwrap()).unwrap();
+            assert_eq!(read.oplog_vv(), doc.oplog_vv());
+            inner
+                .get(Tree::LoroSnapshots, key.as_bytes())
+                .unwrap()
+                .unwrap()[1]
+        };
+
+        assert_eq!(codec_after(1..3), CODEC_SNAPSHOT_DELTA);
+        assert_eq!(codec_after(3..200), CODEC_DEFLATE);
     }
 }

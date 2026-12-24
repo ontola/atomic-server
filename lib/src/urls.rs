@@ -172,6 +172,10 @@ pub const COLLECTION_VALUE: &str = "https://atomicdata.dev/properties/collection
 pub const COLLECTION_MEMBER_COUNT: &str =
     "https://atomicdata.dev/properties/collection/totalMembers";
 pub const COLLECTION_TOTAL_PAGES: &str = "https://atomicdata.dev/properties/collection/totalPages";
+/// Set (to `true`) when `totalMembers` stopped counting at a limit: there are
+/// at least that many members. Absent means the count is exact.
+pub const COLLECTION_TOTAL_MEMBERS_IS_LOWER_BOUND: &str =
+    "https://atomicdata.dev/properties/collection/totalMembersIsLowerBound";
 pub const COLLECTION_CURRENT_PAGE: &str =
     "https://atomicdata.dev/properties/collection/currentPage";
 pub const COLLECTION_MEMBERS: &str = "https://atomicdata.dev/properties/collection/members";
@@ -375,3 +379,10 @@ pub const IMPORT_BASELINE: &str = "https://atomicdata.dev/properties/importBasel
 pub const IMPORT_RESOLUTION: &str = "https://atomicdata.dev/properties/importResolution";
 
 pub const IMPORT_REFERENCE_REVIEW: &str = "https://atomicdata.dev/properties/importReferenceReview";
+
+/// Whether a task is done, when it was, and how often it repeats.
+pub const TASK_STATUS: &str = "https://atomicdata.dev/task/v1/status";
+pub const TASK_COMPLETED_AT: &str = "https://atomicdata.dev/task/v1/completed-at";
+pub const TASK_REPEAT: &str = "https://atomicdata.dev/task/v1/repeat";
+/// Who checked in or skipped a period of a repeating task.
+pub const ROUTINE_LOG: &str = "https://atomicdata.dev/task/v1/routine-log";

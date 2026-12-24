@@ -13,6 +13,7 @@ import { calendarDateToLocalDate } from '@tomic/ui/helpers/dates/calendarDate';
 import { stringToSlug } from '@tomic/resource-ui/helpers/stringToSlug';
 import { evaluateFormula, localOffsetMinutes } from './formulaEngine.js';
 import { formatClock } from './helpers/formatDuration.js';
+import { formatTiny } from './helpers/formatNumber.js';
 
 /**
  * A column whose value is computed from the row rather than stored on it: a
@@ -53,8 +54,12 @@ function formatDays(days: number): string {
 const FORMATTERS: Record<DerivedValueKind, (value: number) => string> = {
   duration: formatClock,
   days: formatDays,
-  // Amounts keep two decimals unless they're whole (`12` / `127.50`).
-  number: value => (Number.isInteger(value) ? String(value) : value.toFixed(2)),
+  // Amounts keep two decimals unless they're whole (`12` / `127.50`) or too
+  // small for them (`0.00352`).
+  number: value =>
+    Number.isInteger(value)
+      ? String(value)
+      : (formatTiny(value, 'en-US') ?? value.toFixed(2)),
   // A formula reads a DATE as midnight at the zone's *current* offset
   // (`localOffsetMinutes`), so it is shown through the same offset: through the
   // browser's own zone a January date read in summer would show a day early.

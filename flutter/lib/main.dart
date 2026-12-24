@@ -39,6 +39,7 @@ import 'atomic/session.dart';
 import 'atomic/store_changes.dart';
 import 'atomic/store_location.dart';
 import 'atomic/sync_notice_policy.dart';
+import 'atomic/watch_tasks.dart';
 
 void main() async {
   Perf.start();
@@ -113,6 +114,7 @@ class AtomicApp extends StatefulWidget {
 class _AtomicAppState extends State<AtomicApp> with WidgetsBindingObserver {
   final _loginKey = GlobalKey<LoginScreenState>();
   bool _loggedIn = false;
+  final _watch = WatchTasks();
 
   /// What "Get started" just made: the app opens on its Welcome document.
   NewIdentity? _firstRun;
@@ -198,6 +200,7 @@ class _AtomicAppState extends State<AtomicApp> with WidgetsBindingObserver {
 
   @override
   void dispose() {
+    _watch.disconnect();
     BackgroundActivity.instance.hostPoller = null;
     _storeTick?.cancel();
     _storeChanges.stop();
@@ -329,6 +332,7 @@ class _AtomicAppState extends State<AtomicApp> with WidgetsBindingObserver {
   void _onLoggedIn() {
     Perf.once('session restored');
     setState(() => _loggedIn = true);
+    _watch.connect();
     unawaited(perfSeedIfAsked());
     _storeChanges.start();
     _startBackgroundSync();
@@ -432,6 +436,7 @@ class _AtomicAppState extends State<AtomicApp> with WidgetsBindingObserver {
   /// Signed in as another account from the settings: show its drives.
   int _accountSwitches = 0;
   void _signedInAsOther() {
+    _watch.reset();
     _syncFailures = 0;
     _startBackgroundSync();
     unawaited(_restartPeerSync());
@@ -439,6 +444,7 @@ class _AtomicAppState extends State<AtomicApp> with WidgetsBindingObserver {
   }
 
   void _signedOut() {
+    _watch.disconnect();
     if (BackgroundSync.supported) unawaited(BackgroundSync().cancel());
     unawaited(PeerSyncHost.instance.stop());
     _syncRetry?.cancel();

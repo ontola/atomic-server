@@ -1,28 +1,31 @@
-import { useEffect, useEffectEvent, useState } from 'react';
+import { useEffect, useEffectEvent } from 'react';
 import { LuChevronRight, LuListChecks, LuX } from 'react-icons/lu';
 import { styled } from 'styled-components';
-import { canonicalizeScheme, isResourceDone } from '@tomic/lib';
+import { canonicalizeScheme, frequency } from '@tomic/lib';
 import {
   taskSchema,
   useArray,
   useCanWrite,
   useCurrentAgent,
   useResource,
-  useStore,
   useString,
   useValue,
 } from '@tomic/react';
 import { TaskCheckbox } from '@tomic/table-page/TablePage/Issues/IssueRow';
+import {
+  useTaskDone,
+  useIsTaskRow,
+} from '@tomic/resource-ui/hooks/useTaskDone';
 import { AtomicLink } from '@tomic/resource-ui/components/AtomicLink';
 import { Button } from '@tomic/ui/components/Button';
 import { DESKTOP_DOWNLOAD_URL } from '../Logo';
 import { openExternal } from '../../helpers/openExternal';
 import { IconButton } from '@tomic/ui/components/IconButton/IconButton';
 import { focusItem } from '../../helpers/focusedItem';
-import { setDone } from '../../helpers/tasks/done';
+import { useTaskCompletion } from './useTaskCompletion';
 import { dueDateKey, isAssignedTo } from '../../helpers/tasks/myTasks';
 import { useOpenComment } from '../../hooks/useOpenComment';
-import { useToday } from '../../hooks/useToday';
+import { useToday } from '@tomic/ui/hooks/useToday';
 import { paths } from '../../routes/paths';
 import { TaskActions } from './TaskActions';
 import { useTaskLink } from './useTaskLink';
@@ -36,21 +39,20 @@ interface Props {
 /** All actions operate on the assignment. The resource below can be a
  * different object, for example a document containing an assigned comment. */
 export function TaskBar({ subject, target, onClose }: Props) {
-  const store = useStore();
   const [agent] = useCurrentAgent();
   const task = useResource(subject);
   const { title, comment, docItem, linkTo, practice, desktopInstall } =
     useTaskLink(task);
   const canWrite = useCanWrite(task);
   const [assignees] = useArray(task, taskSchema.properties.assignees);
-  const [completedAt] = useValue(task, taskSchema.properties.completedAt);
-  const [status] = useValue(task, taskSchema.properties.status);
   const [due] = useString(task, taskSchema.properties.dueDate);
   const [body] = useString(task, taskSchema.properties.body);
   const [drive] = useString(task, 'https://atomicdata.dev/properties/drive');
-  const [saving, setSaving] = useState(false);
   const today = useToday();
-  const done = isResourceDone(completedAt, status);
+  const [repeat] = useValue(task, taskSchema.properties.repeat);
+  const done = useTaskDone(task);
+  const { toggle, saving, notice } = useTaskCompletion(task, done, canWrite);
+  const taskRow = useIsTaskRow(task);
   const openComment = useOpenComment();
   const page = canonicalizeScheme(target);
   const show =
@@ -71,15 +73,10 @@ export function TaskBar({ subject, target, onClose }: Props) {
 
   if (!show) return null;
 
-  // The task's own page already displays its editable title and description.
   const onTaskPage = canonicalizeScheme(subject) === page;
-
-  function toggle(value: boolean) {
-    setSaving(true);
-    void setDone(task, value, store)
-      .catch(error => store.notifyError(error as Error))
-      .finally(() => setSaving(false));
-  }
+  // A task row already has these controls on its page. Assignments on a
+  // different resource (including comments) still need their own bar.
+  if (onTaskPage && taskRow) return null;
 
   return (
     <Bar
@@ -128,6 +125,7 @@ export function TaskBar({ subject, target, onClose }: Props) {
             canReassign={isAssignedTo(assignees, agent.subject)}
             driveSubject={drive}
             due={dueDateKey(due)}
+            repeat={frequency(repeat)}
           />
         </Controls>
         <Close
@@ -139,6 +137,7 @@ export function TaskBar({ subject, target, onClose }: Props) {
           <LuX />
         </Close>
       </MainRow>
+      {notice}
       {!onTaskPage && practice && body && !done && (
         <Instructions>
           {body}

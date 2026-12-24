@@ -126,6 +126,7 @@ vi.mock('../../helpers/managed/recovery', () => ({
   readUnlockableCachedBackups: () => [],
   envelopeWrapperKinds: () => ({ hasPasskey: true, hasCode: false }),
   unlockMethods: () => state.methods,
+  unlockBackup: () => promptForPasskey('get', {}),
   secretAccountConflict: (
     stored: { owner_email: string; agent_subject: string } | null,
     secretAgent: string,
@@ -230,6 +231,7 @@ vi.mock('./chrome', () => ({
   ),
 }));
 import { GettingStartedFlow } from './GettingStartedFlow';
+import { promptForPasskey } from '../../helpers/passkeyPrompt';
 import { logoutManagedSession } from '../../helpers/managed';
 
 const show = async (query = '') => {
@@ -378,6 +380,43 @@ it('signs in with the same passkey button and code-or-secret field as every unlo
     screen.queryByRole('button', { name: 'Use a recovery code instead' }),
   ).toBeNull();
   state.methods = [];
+});
+
+it('offers a way out of a passkey prompt that never shows', async () => {
+  vi.stubGlobal('navigator', {
+    credentials: { get: () => new Promise(() => {}) },
+  });
+  state.methods = ['passkey', 'code'];
+  state.recovery.mockResolvedValue({
+    owner_email: 'joep@ontola.io',
+    agent_subject: 'did:ad:agent:test',
+    format_version: 2,
+  });
+  await show('?step=signin');
+  const passkey = await screen.findByRole('button', {
+    name: 'Use your passkey',
+  });
+
+  vi.useFakeTimers();
+
+  try {
+    await act(async () => fireEvent.click(passkey));
+    await act(() => vi.advanceTimersByTimeAsync(5_000));
+    await act(async () =>
+      fireEvent.click(screen.getByRole('button', { name: 'Cancel' })),
+    );
+  } finally {
+    vi.useRealTimers();
+    state.methods = [];
+  }
+
+  expect(document.body.textContent).toContain(
+    'Your browser never showed the passkey prompt.',
+  );
+  expect(
+    (screen.getByLabelText('Recovery code or secret') as HTMLInputElement)
+      .disabled,
+  ).toBe(false);
 });
 
 it('preserves new-account creation from the portal', async () => {

@@ -2,8 +2,11 @@ import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { styled, useTheme } from 'styled-components';
 import { AccountSignIn } from '@tomic/service-ui';
 import '@tomic/service-ui/styles.css';
+import { PasskeyWaiting } from '../../components/PasskeyWaiting';
 import { ServiceTheme } from '../../components/ServiceTheme';
 import {
+  BotCheckRequiredError,
+  emailSignInUrl,
   getAccountProviders,
   providerSignInUrl,
   sendAccountEmailLink,
@@ -125,6 +128,9 @@ export function AccountSignInPanel({
   const [busy, setBusy] = useState(false);
   const [sending, setSending] = useState(false);
   const [sentTo, setSentTo] = useState<string | null>(null);
+  /** The portal page that mails the link after its bot check, when the
+   * service wants one: it cannot be shown here. */
+  const [botCheckUrl, setBotCheckUrl] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const passkeys = usePasskeysOnThisDevice();
   const signedIn = useRef(onSignedIn);
@@ -144,13 +150,15 @@ export function AccountSignInPanel({
     };
   }, [portalUrl]);
 
+  const waiting = !!sentTo || !!botCheckUrl;
+
   // The email link opens on the portal, in another tab or on the phone that
   // got the mail. The shared cookie is how this page hears about it. A
   // session that was already here before the mail went out does not count:
   // when the service says it is not a fresh sign-in, the link has not been
   // opened yet, and continuing would retry with the session that was refused.
   useEffect(() => {
-    if (!sentTo) return;
+    if (!waiting) return;
 
     const timer = window.setInterval(() => {
       void getManagedAccount({ fresh: true })
@@ -165,7 +173,7 @@ export function AccountSignInPanel({
     }, EMAIL_POLL_MS);
 
     return () => window.clearInterval(timer);
-  }, [sentTo]);
+  }, [waiting]);
 
   async function handlePasskey() {
     setBusy(true);
@@ -200,6 +208,18 @@ export function AccountSignInPanel({
     );
     setSending(false);
 
+    // Signing in there gives this browser the same session as the mailed
+    // link does, and the identity held here stays: it is linked to the
+    // account once the session is here (`IdentityReconcileGate`).
+    if (outcome instanceof BotCheckRequiredError) {
+      const url = emailSignInUrl(portalUrl, email);
+      setBotCheckUrl(url);
+      // May be blocked, this long after the press; the page keeps a link.
+      void openExternal(url);
+
+      return;
+    }
+
     if (outcome instanceof Error) {
       setError(outcome.message);
 
@@ -225,21 +245,42 @@ export function AccountSignInPanel({
       ? providerSignInUrl(provider, portalUrl, window.location.href)
       : null;
 
-  if (sentTo) {
+  if (waiting) {
     return (
       <ServiceTheme>
         <div
           className='atomic-signin'
           data-signin-theme={theme.darkMode ? 'dark' : 'light'}
         >
-          <Sent role='status'>
-            We sent a link to <strong>{sentTo}</strong>. Open it, then come back
-            here: this page continues by itself.
-          </Sent>
+          {botCheckUrl ? (
+            <>
+              <Sent role='status'>
+                Finish signing in on the page that just opened. It checks that
+                you are not a bot and then emails you a link. This page
+                continues by itself.
+              </Sent>
+              <a
+                className='atomic-signin-option'
+                href={botCheckUrl}
+                target='_blank'
+                rel='noreferrer'
+              >
+                No new page? Open it here
+              </a>
+            </>
+          ) : (
+            <Sent role='status'>
+              We sent a link to <strong>{sentTo}</strong>. Open it, then come
+              back here: this page continues by itself.
+            </Sent>
+          )}
           <button
             type='button'
             className='atomic-signin-link'
-            onClick={() => setSentTo(null)}
+            onClick={() => {
+              setSentTo(null);
+              setBotCheckUrl(null);
+            }}
           >
             Back
           </button>
@@ -265,7 +306,13 @@ export function AccountSignInPanel({
         theme={theme.darkMode ? 'dark' : 'light'}
         assistedRecovery={providers.assisted_recovery}
         showInfo={!hideInfo}
-        notice={error ? <ErrorText role='alert'>{error}</ErrorText> : null}
+        notice={
+          error ? (
+            <ErrorText role='alert'>{error}</ErrorText>
+          ) : busy ? (
+            <PasskeyWaiting />
+          ) : null
+        }
       />
     </ServiceTheme>
   );

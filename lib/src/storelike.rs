@@ -205,6 +205,14 @@ pub trait Storelike: Sized + Send + Sync {
         std::sync::Arc::new(crate::sync::policy::OpenPolicy)
     }
 
+    /// Whether `agent` may bring a drive this store has never hosted into
+    /// existence here: what the policy says about the agent, plus the members
+    /// of the policy's [`member_drive`](crate::sync::policy::SyncPolicy::member_drive)
+    /// for a store that can look them up.
+    fn may_enroll_drive(&self, drive_subject: &str, agent: &crate::agents::ForAgent) -> bool {
+        self.sync_policy().may_enroll_drive(drive_subject, agent)
+    }
+
     /// Get the active drive subject, if one is set.
     fn get_active_drive(&self) -> Option<String> {
         None
@@ -838,6 +846,14 @@ pub struct Query {
     /// Costs one shallow read per member of the returned page; trashed members
     /// do not count towards `count`, like members the agent cannot read.
     pub exclude_trashed: bool,
+    /// Stop counting once this many members are counted and the page is
+    /// full. `count` is the number of members the agent may read, which costs
+    /// a rights check per member, so without a limit a page of a collection
+    /// with 200 000 members checks all of them. When the limit cuts the count
+    /// short, [QueryResult::count_is_lower_bound] is set and `count` is the
+    /// limit. `None` (the default) counts every member. Collections use
+    /// [crate::collections::COLLECTION_COUNT_LIMIT].
+    pub count_limit: Option<usize>,
 }
 
 impl Query {
@@ -859,6 +875,7 @@ impl Query {
             drive: None,
             aggregation: None,
             exclude_trashed: false,
+            count_limit: None,
         }
     }
 
@@ -908,6 +925,9 @@ pub struct QueryResult {
     pub resources: Vec<Resource>,
     /// The amount of hits that were found, including the ones that were out of bounds or not authorized.
     pub count: usize,
+    /// `count` stopped at [Query::count_limit]: there are at least `count`
+    /// members, possibly more.
+    pub count_is_lower_bound: bool,
     /// One outcome per requested aggregate, in the order they were asked for.
     /// Empty unless the query carried an [crate::aggregate::Aggregation].
     pub aggregates: Vec<crate::aggregate::AggregateOutcome>,

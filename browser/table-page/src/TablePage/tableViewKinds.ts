@@ -7,6 +7,7 @@ import {
   FaChartPie,
   FaRegCircleDot,
   FaListCheck,
+  FaRepeat,
 } from 'react-icons/fa6';
 
 /**
@@ -24,6 +25,7 @@ import {
 export const VIEW_KINDS = [
   'table',
   'tasks',
+  'routines',
   'kanban',
   'calendar',
   'timer',
@@ -65,6 +67,9 @@ export const VIEW_KIND_LABELS: Record<ViewKind, string> = {
   get tasks() {
     return /* @wc-include */ 'Task list';
   },
+  get routines() {
+    return /* @wc-include */ 'Routines';
+  },
   kanban: 'Kanban',
   calendar: 'Calendar',
   timer: 'Timer',
@@ -75,6 +80,7 @@ export const VIEW_KIND_LABELS: Record<ViewKind, string> = {
 export const VIEW_KIND_ICONS: Record<ViewKind, IconType> = {
   table: FaTable,
   tasks: FaListCheck,
+  routines: FaRepeat,
   kanban: FaTableColumns,
   calendar: FaCalendarDays,
   timer: FaStopwatch,

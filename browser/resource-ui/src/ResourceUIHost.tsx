@@ -43,6 +43,9 @@ export type WorkspaceSection = 'connections' | 'automations';
 
 /** A host's task controls over the current table view's filtered rows. */
 export interface TaskListViewProps {
+  /** A saved Routines tab keeps the same collection, limited to repeating rows. */
+  routinesOnly?: boolean;
+  repeatFilter?: string;
   table: Resource;
   collection: Collection;
   ready: boolean;
@@ -96,6 +99,12 @@ export interface ResourceUIHost {
   feedback?: ReactNode;
   TaskTimerControl?: ComponentType<{ resource: Resource }>;
   TaskListView?: ComponentType<TaskListViewProps>;
+  /** Task-specific controls shared by the standalone page and the row dialog. */
+  TaskFields?: ComponentType<{
+    resource: Resource;
+    except?: readonly string[];
+    assigneesInComments?: boolean;
+  }>;
   /** The same discussion as the host's comments panel, inside an open row. */
   RowComments?: ComponentType<{ subject: string }>;
   /** Return true when the host handled a guided task in place. */

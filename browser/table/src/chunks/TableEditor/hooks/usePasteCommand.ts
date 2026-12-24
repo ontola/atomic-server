@@ -33,20 +33,13 @@ export function usePasteCommand<T>(
 ) {
   const { selectedRow, selectedColumn } = useTableEditorContext();
 
-  const triggerPaste = useCallback(
-    (event: React.ClipboardEvent<HTMLDivElement>) => {
+  const pasteData = useCallback(
+    (clipboardData: DataTransfer | null) => {
       if (selectedColumn === undefined || selectedRow === undefined) {
         return;
       }
 
-      if (
-        event.defaultPrevented ||
-        !isGridTarget(event.currentTarget, event.target)
-      ) {
-        return;
-      }
-
-      const htmlData = event.clipboardData?.getData('text/html');
+      const htmlData = clipboardData?.getData('text/html');
 
       if (htmlData) {
         const parsedData = parseHTMLTable(htmlData);
@@ -63,5 +56,19 @@ export function usePasteCommand<T>(
     [selectedRow, selectedColumn, columns, onPaste],
   );
 
-  return triggerPaste;
+  const triggerPaste = useCallback(
+    (event: React.ClipboardEvent<HTMLDivElement>) => {
+      if (
+        event.defaultPrevented ||
+        !isGridTarget(event.currentTarget, event.target)
+      ) {
+        return;
+      }
+
+      pasteData(event.clipboardData);
+    },
+    [pasteData],
+  );
+
+  return { triggerPaste, pasteData };
 }

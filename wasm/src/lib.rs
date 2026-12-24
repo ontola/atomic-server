@@ -29,9 +29,38 @@ use wasm_bindgen::prelude::*;
 mod shell;
 
 /// Initialize panic hook for better error messages in the browser console.
+///
+/// A panic aborts the module (`unreachable executed`), and the page only sees
+/// that trap, not why. `console_error_panic_hook` writes the message to the
+/// console of the thread that panicked, which for `ClientDb` is its worker:
+/// error reporting on the page never sees it. So the message is also handed
+/// to [`PANIC_CALLBACK`] when the host has set one; the `ClientDb` worker
+/// forwards it to the page, which names it in the crash it reports.
 #[wasm_bindgen(start)]
 pub fn init() {
-    console_error_panic_hook::set_once();
+    static SET: std::sync::Once = std::sync::Once::new();
+    SET.call_once(|| {
+        std::panic::set_hook(Box::new(|info| {
+            console_error_panic_hook::hook(info);
+            report_panic(&info.to_string());
+        }));
+    });
+}
+
+/// The global function (`globalThis[PANIC_CALLBACK](message)`) a panic's
+/// message is passed to. See `browser/lib/src/client-db.worker.ts`.
+pub const PANIC_CALLBACK: &str = "__atomicWasmPanic";
+
+/// Hand a panic's message to the host's [`PANIC_CALLBACK`], if it set one.
+/// Never panics itself: this runs inside the panic hook.
+pub fn report_panic(message: &str) {
+    let Ok(callback) = js_sys::Reflect::get(&js_sys::global(), &JsValue::from_str(PANIC_CALLBACK))
+    else {
+        return;
+    };
+    if let Some(callback) = callback.dyn_ref::<js_sys::Function>() {
+        let _ = callback.call1(&JsValue::NULL, &JsValue::from_str(message));
+    }
 }
 
 /// Marker spliced into the `ClientDb.open` error message when the existing OPFS
@@ -744,6 +773,7 @@ impl ClientDb {
             // `Subject::from` drops the base domain, leaving a localized drive
             // as an `External` subject that matches no stored drive prefix.
             drive: drive.map(|d| Subject::from_raw(&d, base_domain.as_deref())),
+            count_limit: None,
         };
 
         let result = self.node.query(&q).await.map_err(to_js_err)?;
@@ -789,6 +819,37 @@ impl ClientDb {
         self.db()
             .get_base_domain()
             .unwrap_or_else(|| "http://localhost".to_string())
+    }
+
+    /// A Table and its rows as CSV, from this database: the same exporter as
+    /// the server's `/export`, for a drive no server hosts. Returns
+    /// `{ name, csv }`, `name` being the Table's name.
+    #[wasm_bindgen(js_name = "exportCsv")]
+    pub async fn export_csv(
+        &self,
+        subject: &str,
+        display_refs_as_name: bool,
+    ) -> Result<JsValue, JsError> {
+        let subject = Subject::from_raw(subject, self.db().get_base_domain().as_deref());
+        let exporter = atomic_lib::export::CsvExporter {
+            store: self.db(),
+            agent: &atomic_lib::agents::ForAgent::Sudo,
+            display_refs_as_name,
+        };
+        let export = exporter
+            .resource_to_csv(&subject)
+            .await
+            .map_err(to_js_err)?;
+        #[derive(serde::Serialize)]
+        struct CsvExport {
+            name: String,
+            csv: String,
+        }
+        let result = CsvExport {
+            name: export.name,
+            csv: export.csv,
+        };
+        serde_wasm_bindgen::to_value(&result).map_err(|e| JsError::new(&e.to_string()))
     }
 
     /// Who signed this resource's history, from the envelopes this client

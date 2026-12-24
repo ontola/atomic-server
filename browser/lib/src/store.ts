@@ -11,7 +11,10 @@ import {
 import { randomUUID } from './uuid.js';
 import type { ScheduledSave, ResourceSaveState } from './scheduled-save.js';
 import { ResourceReads } from './resource-reads.js';
-import { SaveStatusCoordinator } from './save-status-coordinator.js';
+import {
+  SaveStatusCoordinator,
+  type SaveSchedulerOptions,
+} from './save-status-coordinator.js';
 import { completeLocalDriveCopy } from './local-drive-copy.js';
 import {
   encodeCommit as encodePeerCommit,
@@ -58,6 +61,7 @@ import {
   asError,
   RequestCancelledError,
   ErrorType,
+  isNotFound,
   isTransportError,
   isUnreachableLoopbackSubject,
   UNHOSTED_NOT_FOUND_MESSAGE,
@@ -91,6 +95,7 @@ import {
   type SemanticSearchOpts,
   buildSearchSubject,
   buildSemanticSearchSubject,
+  matchingText,
 } from './search.js';
 import { stringToSlug } from './stringToSlug.js';
 import { bytesToHex, hexToBytes, type JSONValue } from './value.js';
@@ -290,6 +295,8 @@ type CreateResourceOptions = {
   propVals?: Record<string, JSONValue>;
   /** Known datatypes for propVals that should not fetch Property metadata. */
   propDatatypes?: Record<string, Datatype>;
+  /** `propVals` are copied from another resource, see `isEdit` in {@link Resource.set}. */
+  isCopy?: boolean;
   /** Set to true if the resource should have a DID as subject. Defaults to `true` for `did:ad` agents, otherwise `false`. */
   did?: boolean;
   /** When set, the resource is minted from this cert (deterministic DID)
@@ -661,6 +668,31 @@ function isProxyWorthyError(error?: Error): boolean {
   );
 }
 
+/** Record whether the server has what this entry needs. A change is news, so
+ *  the entry may be announced again. */
+function setServerLacks(entry: OutboxEntry, lacks: boolean): void {
+  if (!!entry.serverLacks === lacks) return;
+
+  entry.serverLacks = lacks || undefined;
+  entry.blockedNotified = undefined;
+}
+
+/**
+ * Whether a drain error is one a server gives when it does not have the
+ * resource or its parent. `PENDING_DEPS` alone does not prove that: only an
+ * entry already marked `serverLacks` may be judged by this.
+ */
+function isServerLacksFailure(e: unknown): boolean {
+  const error = asError(e);
+  const code = error instanceof AtomicError ? error.code : undefined;
+
+  return (
+    isNotFound(error) ||
+    isMissingParentRefusal(error.message, code) ||
+    isPendingDepsRefusal(error.message, code)
+  );
+}
+
 /**
  * Subjects of the vocabulary every host carries in its own store.
  *
@@ -682,6 +714,7 @@ export function isEmbeddedVocabulary(subject: string): boolean {
 const embeddedVocabulary = new Set<string>([
   ...Object.values(taskSchema.properties),
   ...Object.values(taskSchema.tags),
+  ...Object.values(taskSchema.intervals),
   ...sharedVocabularyProperties,
   ...sharedVocabularyClasses,
   // These classes ship in lib/defaults/plugins.json on every host. Their
@@ -2123,6 +2156,15 @@ export class Store {
             entry.lastAttemptCode,
           ),
         onRepeatedFailure: (entry, e) => {
+          // Reported and announced before; an edit only repeats the refusal.
+          if (
+            entry.serverLacks &&
+            entry.blockedNotified &&
+            isServerLacksFailure(e)
+          ) {
+            return;
+          }
+
           const error = asError(e);
           const report = () =>
             this.eventManager.emit(StoreEvents.CommitRepeatedlyFailing, {
@@ -2152,13 +2194,26 @@ export class Store {
 
           report();
         },
-        onBlocked: entry => {
+        onBlocked: (entry, e) => {
+          if (
+            isMissingParentRefusal(
+              entry.lastAttemptError ?? '',
+              entry.lastAttemptCode,
+            )
+          ) {
+            setServerLacks(entry, true);
+          } else if (!isServerLacksFailure(e)) {
+            // Refused for another reason now, which is news.
+            setServerLacks(entry, false);
+          }
+
           const announced = this.notifyBlockedSync(
             entry.subject,
             entry.lastAttemptError ?? '',
             entry.blockedNotified === true,
             entry.lastAttemptCode,
             entry.enqueuedAt,
+            entry.serverLacks,
           );
 
           // Remembered across reloads (persisted with the entry), so a write
@@ -2180,7 +2235,7 @@ export class Store {
             entry.lastAttemptError ?? '',
             entry.lastAttemptCode,
           )
-            ? this.recoverPendingDeps(entry.subject)
+            ? this.recoverPendingDeps(entry)
             : this.rebaseConflictedEdit(
                 entry.subject,
                 entry.lastAttemptError ?? '',
@@ -2288,16 +2343,37 @@ export class Store {
    * before the shallow cut, or touch a container outside the `properties`
    * map, such as a rich-text body) the edit is parked and the person told,
    * rather than sent partly and the rest of the local doc thrown away.
+   *
+   * A 404 means the server does not have the resource at all. The entry is
+   * parked with that answer as its error, so the Sync page can offer to
+   * connect the device that has it or discard the changes.
    */
   private async recoverPendingDeps(
-    subject: string,
+    entry: OutboxEntry,
   ): Promise<'rebased' | 'settled' | 'skip' | 'park'> {
     if (isLoroPoisoned()) return 'skip';
+
+    const { subject } = entry;
 
     const resource = this.resources.get(subject);
     if (!resource?.getLoroDoc() || resource.error) return 'park';
 
-    const serverSnapshot = await this.fetchServerLoroSnapshot(subject);
+    let serverSnapshot: Uint8Array | undefined;
+
+    try {
+      serverSnapshot = await this.fetchServerLoroSnapshot(subject);
+    } catch (e) {
+      const error = asError(e);
+      if (!isNotFound(error)) throw e;
+
+      setServerLacks(entry, true);
+      entry.lastAttemptError = error.message;
+      entry.lastAttemptCode = undefined;
+
+      return 'park';
+    }
+
+    setServerLacks(entry, false);
 
     if (isLoroPoisoned()) return 'skip';
 
@@ -2666,6 +2742,7 @@ export class Store {
 
       const created = await this.postCommit(genesis, endpoint);
       assertCurrent();
+      setServerLacks(entry, false);
       // Publish the acknowledgement before ResourceSaved listeners decide
       // whether this new resource can be subscribed on the server.
       this.outbox.clearGenesis(subject);
@@ -2844,6 +2921,7 @@ export class Store {
     try {
       created = await this.postCommit(commit, endpoint);
       assertCurrent();
+      setServerLacks(entry, false);
       this.saveAcceptances.set(resource.__internalObject, { boundary });
     } catch (e) {
       // Pending-deps rejection: the delta we just sent starts past ops the
@@ -4229,6 +4307,7 @@ export class Store {
     isA,
     propVals,
     propDatatypes,
+    isCopy = false,
     noParent,
     did,
     genesisCert,
@@ -4369,7 +4448,13 @@ export class Store {
     if (propVals) {
       for (const [key, value] of Object.entries(propVals)) {
         const datatype = propDatatypes?.[key];
-        await resource.set(key, value, datatype === undefined, datatype);
+        await resource.set(
+          key,
+          value,
+          datatype === undefined,
+          datatype,
+          !isCopy,
+        );
       }
     }
 
@@ -5018,10 +5103,98 @@ export class Store {
     return subjects.filter(subject => !this.isDestroyed(subject));
   }
 
+  /**
+   * Whether `exportCsv` makes the file on this device. A drive no server
+   * hosts has its rows only here; any other Table goes through the server's
+   * `/export`, which holds every row even when this device has not synced
+   * them all.
+   */
+  public exportsCsvLocally(subject: string): boolean {
+    return this.noServer || this.isUnhostedSubject(subject);
+  }
+
+  /**
+   * A Table and its rows as CSV, made by the local database with the same
+   * exporter as the server's `/export` (`atomic_lib::export`).
+   */
+  public async exportCsv(
+    subject: string,
+    { displayRefsAsName = true }: { displayRefsAsName?: boolean } = {},
+  ): Promise<{ filename: string; csv: string }> {
+    const db = (await this.waitForClientDb()) ? this.clientDb : undefined;
+
+    if (!db || (!db.isReady && !(await db.waitForReady()))) {
+      throw new Error('The local database is not available to export from');
+    }
+
+    const { name, csv } = await db.exportCsv(subject, displayRefsAsName);
+
+    return { filename: csvFilename(name), csv };
+  }
+
+  /**
+   * Whether `semanticSearch` over `parents` runs on this device. The vector
+   * index lives on the server, which does not hold an unhosted drive, so
+   * there it falls back to the local text index: it matches words, not
+   * meaning.
+   */
+  public semanticSearchIsLocal(parents?: string | string[]): boolean {
+    if (this.noServer) return true;
+
+    const scoped = [parents ?? []].flat();
+
+    return scoped.length > 0 && scoped.every(p => this.isUnhostedSubject(p));
+  }
+
   public async semanticSearch(
     query: string,
     opts: SemanticSearchOpts = {},
   ): Promise<{ subject: string; chunk: string }[]> {
+    if (this.semanticSearchIsLocal(opts.parents)) {
+      const text = opts.text_query ?? query;
+      const limit = opts.limit ?? 30;
+      const search = (words: string) =>
+        this.search(words, {
+          parents: opts.parents,
+          limit,
+          localOnly: true,
+          filters: opts.isA ? { [core.properties.isA]: opts.isA } : undefined,
+        });
+      let subjects = await search(text);
+
+      // The local index wants every word in one resource, which a question
+      // ("what did I note about boiling?") rarely has. Then rank resources by
+      // how many of its words they hold.
+      const words = [
+        ...new Set(
+          text
+            .toLowerCase()
+            .split(/[^\p{L}\p{N}]+/u)
+            .filter(word => word.length > 2),
+        ),
+      ].slice(0, 8);
+
+      if (subjects.length === 0 && words.length > 1) {
+        const counts = new Map<string, number>();
+
+        for (const hits of await Promise.all(words.map(search))) {
+          for (const hit of hits) counts.set(hit, (counts.get(hit) ?? 0) + 1);
+        }
+
+        subjects = [...counts]
+          .sort((a, b) => b[1] - a[1])
+          .map(([subject]) => subject)
+          .slice(0, limit);
+      }
+
+      return Promise.all(
+        subjects.map(async subject => ({
+          subject,
+          chunk: matchingText(await this.getResource(subject), text),
+        })),
+      );
+    }
+
     const vectorSearchSubject = buildSemanticSearchSubject(
       this.serverUrl,
       query,
@@ -5313,8 +5486,10 @@ export class Store {
     // Two authorities should never queue behind a busy worker. The installed
     // host already has its vocabulary. Foreign HTTP profiles can show a cached
     // copy while their origin answers, even during legacy sign-in.
+    const localOnly = !!opts.drive && this.isUnhostedDrive(opts.drive);
     const vocabulary = isEmbeddedVocabulary(subject);
     const foreign =
+      !localOnly &&
       !vocabulary &&
       !this.noServer &&
       /^https?:\/\//.test(subject) &&
@@ -5322,7 +5497,7 @@ export class Store {
         new URL(subject).origin !== new URL(this.serverUrl).origin) &&
       !this.isUnhostedSubject(subject);
 
-    if (foreign || (vocabulary && this._serverConnected)) {
+    if (foreign || (!localOnly && vocabulary && this._serverConnected)) {
       if (foreign) void this.reads.local(subject).catch(() => undefined);
 
       try {
@@ -5347,7 +5522,11 @@ export class Store {
         : local;
 
     // An unhosted subject must never leave the device.
-    if (!this.canFetch(subject) || this.isUnhostedSubject(subject)) {
+    if (
+      localOnly ||
+      !this.canFetch(subject) ||
+      this.isUnhostedSubject(subject)
+    ) {
       if (!(await checkLocalBeforeFailure())) {
         this.failResource(subject, this.missingLocalResource(subject));
       }
@@ -5614,6 +5793,7 @@ export class Store {
     // the server" is a read from it.
     if (
       !this.canFetch(normalizedSubject) ||
+      (!!opts.drive && this.isUnhostedDrive(opts.drive)) ||
       this.isUnhostedSubject(normalizedSubject)
     ) {
       const local = this.resources.get(normalizedSubject);
@@ -6191,6 +6371,7 @@ export class Store {
       // carries a stale `incomplete` propval would get re-fetched from a
       // server it can never reach, on every render that omits
       // `allowIncomplete` — a guaranteed, silent failure.
+      !(opts.drive && this.isUnhostedDrive(opts.drive)) &&
       !this.isUnhostedSubject(resolved)
     ) {
       // In many cases, a user will always need a complete resource.
@@ -6483,7 +6664,8 @@ export class Store {
   /** Drives whose "not enrolled" refusal was already reported this session. */
   private _notifiedRefusedDrives = new Set<string>();
 
-  /** Drives whose "server lacks the parent" refusal was already reported. */
+  /** Drives reported as missing on the server, or (as `item:<drive>`) as
+   *  having an item the server does not have. */
   private _notifiedMissingParentDrives = new Set<string>();
   /** Resources already reported as refused for lack of rights, once each. */
   private _notifiedNoRightSubjects = new Set<string>();
@@ -6654,6 +6836,7 @@ export class Store {
     alreadyAnnounced = false,
     code?: number,
     enqueuedAt?: number,
+    serverLacks = false,
   ): boolean {
     // A write queued more than an hour ago is not what the person is doing
     // now; say when it was made so they do not blame their current edit.
@@ -6701,15 +6884,42 @@ export class Store {
       return false;
     }
 
-    if (isMissingParentRefusal(message, code)) {
+    const missingParent = isMissingParentRefusal(message, code);
+
+    if (serverLacks || missingParent) {
       // Every write under a workspace the server does not hold is refused the
       // same way, and each one used to toast on every page load. Say it once
-      // per workspace, in terms of the workspace, and say what to do.
-      const drive = this.driveOf(this.normalizeSubject(subject)) ?? subject;
+      // per workspace, in terms of the workspace, and say what to do. Returns
+      // true also when a sibling said it, so this entry stays quiet after a
+      // reload.
+      const item = this.normalizeSubject(subject);
+      const drive = this.driveOf(item);
+      const driveMissing = missingParent || drive === item;
+      const key = driveMissing ? drive : `item:${drive}`;
+      const announced = this._notifiedMissingParentDrives;
+      const known = announced.has(drive) || announced.has(key);
+      announced.add(key);
 
-      if (this._notifiedMissingParentDrives.has(drive)) return false;
+      if (alreadyAnnounced || known) return true;
 
-      this._notifiedMissingParentDrives.add(drive);
+      if (!driveMissing) {
+        const local = this.resources.get(item);
+        const name =
+          local && local.title !== local.subject
+            ? `"${local.title}"`
+            : `${subject.slice(0, 40)}…`;
+
+        this.notifyError(
+          new Error(
+            `Changes to ${name} could not be sent: the server does not have ` +
+              `this item. They are kept on this device. You can discard them ` +
+              `on the Sync page.`,
+          ),
+        );
+
+        return true;
+      }
+
       this.notifyError(
         new Error(
           `Some changes could not be sent: the server does not have the ` +
@@ -6720,7 +6930,7 @@ export class Store {
         ),
       );
 
-      return false;
+      return true;
     }
 
     if (refusalCode(message, code) === ErrorCode.UNAUTHORIZED_WRITE) {
@@ -6977,10 +7187,7 @@ export class Store {
   /** One owner per debounce slot. Resource identity survives genesis renaming. */
   public createSaveScheduler(
     resource: Resource,
-    options: {
-      shouldSave?: () => boolean;
-      onError?: (error: Error) => void;
-    } = {},
+    options: SaveSchedulerOptions = {},
   ): ScheduledSave {
     return this.saveStatus.createScheduler(resource, options);
   }
@@ -6992,6 +7199,18 @@ export class Store {
    */
   public flushScheduledSaves(): Promise<void> {
     return this.saveStatus.flushAll();
+  }
+
+  /**
+   * Whether an edit waiting for its scheduled save, or being saved, exists
+   * only in this page's memory: leaving the page now loses it.
+   */
+  public hasUnstoredEdits(): boolean {
+    return [...this.resources.values()].some(
+      resource =>
+        resource.hasUnstoredChanges() &&
+        (resource.isSaving || this.getSaveState(resource).scheduledCount > 0),
+    );
   }
 
   /** Read status is separate: a queued offline edit can still be fully readable. */
@@ -9652,6 +9871,8 @@ export interface Property {
 }
 
 export interface FetchOpts {
+  /** Drive that owns this read, even before the resource is cached. */
+  drive?: string;
   /**
    * If this is true, incomplete resources will not be automatically fetched.
    * Incomplete resources are faster to process server-side, but they need to be
@@ -9778,4 +9999,16 @@ function captureResourceSnapshot(resource: Resource): ResourceSnapshot {
     loading: resource.loading,
     error: resource.error,
   });
+}
+
+/** A Table's name as a CSV filename: `Lab results` → `Lab-results.csv`,
+ *  without the characters file systems refuse (what the server's `/export`
+ *  does with `sanitize_filename`). */
+export function csvFilename(name: string): string {
+  const safe = name
+    .replace(/[/\\?<>:*|"\p{Cc}]/gu, '')
+    .replace(/[. ]+$/, '')
+    .replace(/ /g, '-');
+
+  return `${safe || 'table'}.csv`;
 }

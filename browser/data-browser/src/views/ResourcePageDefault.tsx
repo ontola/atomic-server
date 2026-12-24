@@ -5,7 +5,8 @@ import {
   core,
   type Resource,
 } from '@tomic/react';
-import { useState } from 'react';
+import { lazy, useState } from 'react';
+import { useIsTaskRow } from '@tomic/resource-ui/hooks/useTaskDone';
 import { styled } from 'styled-components';
 import AllProps from '@tomic/resource-ui/components/AllProps';
 import { ClassDetail } from '../components/ClassDetail';
@@ -30,6 +31,8 @@ import { editURL } from '../helpers/navigation';
 
 import type { JSX } from 'react';
 
+const TaskFields = lazy(() => import('../components/MyTasks/TaskFields'));
+
 /**
  * The properties that are shown in an alternative, custom way in default views
  * (cards, class and agent pages): the page's own list, plus the description
@@ -47,10 +50,27 @@ export const defaultHiddenProps = [
 export function ResourcePageDefault({
   resource,
 }: ResourcePageProps): JSX.Element {
+  const isTask = useIsTaskRow(resource);
   const createdBy = useCreatedBy(resource);
   const createdAt = useCreatedAt(resource);
   const inlineAffordances = useInlineTitleAffordances();
   const [iconPickerOpen, setIconPickerOpen] = useState<boolean>();
+
+  if (isTask) {
+    return (
+      <>
+        <ResourceCoverImage resource={resource} />
+        <ContainerNarrow>
+          <Column gap='1.25rem'>
+            <EditableTitle resource={resource} />
+            <TaskFields resource={resource}>
+              <EditResourceButton resource={resource} />
+            </TaskFields>
+          </Column>
+        </ContainerNarrow>
+      </>
+    );
+  }
 
   return (
     <>

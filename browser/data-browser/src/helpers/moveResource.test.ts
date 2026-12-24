@@ -1,5 +1,5 @@
-import { describe, expect, it } from 'vitest';
-import { core, server } from '@tomic/react';
+import { describe, expect, it, vi } from 'vitest';
+import { core, Resource, server, Store, taskSchema } from '@tomic/react';
 import {
   copyResourceTree,
   moveBlockedReason,
@@ -131,6 +131,24 @@ describe('copyResourceTree', () => {
       [core.properties.write]: ['agent'],
       [core.properties.name]: 'F',
     });
+  });
+
+  it('leaves no check-in history on the Redirect', async () => {
+    const { repeat, routineLog } = taskSchema.properties;
+    const task = new Resource('https://example.com/chore');
+    task.setStore(new Store({ connect: false }));
+    vi.spyOn(task, 'save').mockResolvedValue(undefined as never);
+    await task.set(repeat, [taskSchema.intervals.weekly], false);
+    const values = task.getPropVals();
+    vi.spyOn(task, 'getPropVals').mockReturnValueOnce({
+      [routineLog]: values[routineLog],
+      [repeat]: values[repeat],
+    });
+
+    await replaceWithRedirect(task, 'https://example.com/copy');
+    expect(Object.keys(task.getPropVals()).sort()).toEqual(
+      [core.properties.isA, server.properties.destination].sort(),
+    );
   });
 
   it('trashes the direct children of the Redirect, and only those', async () => {
