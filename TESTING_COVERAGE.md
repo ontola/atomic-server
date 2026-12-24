@@ -46,8 +46,8 @@ and two people claiming one invite while apart.
 The Contacts table. `contactsTable.test.ts` covers making it once, filing new
 invites, moving older ones (all pages, twice, a second table, one that fails,
 Trash and own folders left alone), a trashed table and the pending invite query
-after a move. `useVisibleChildSubjects.test.tsx` and `lists.rs` cover hiding a
-Contact under the drive but not in a folder. `assign-by-email.spec.ts` covers
+after a move. `useVisibleChildSubjects.test.tsx` and `lists.rs` cover hiding an
+invite under the drive, but not one in a folder or a Contact made by hand. `assign-by-email.spec.ts` covers
 the sidebar, More > Contacts, editing, adding and trashing a row and the Share
 dialog, on a hosted personal drive and on one no server hosts. Not covered: two
 real devices making a table at once, and an older server.

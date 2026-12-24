@@ -13,6 +13,7 @@ import {
 import {
   isDuplicateStandardLocation,
   isHiddenFromChildLists,
+  isInviteContact,
   isItemTask,
   releasePackageFiles,
 } from './hiddenFromChildLists';
@@ -58,6 +59,19 @@ const res = (cls: string, props: Record<string, unknown> = {}) =>
     hasClasses: (c: string) => c === cls,
     get: (p: string) => props[p],
   }) as unknown as Resource;
+
+describe('isInviteContact', () => {
+  const invited = { [contacts.properties.invitedTo]: 'did:ad:abc' };
+
+  it('is a Contact with invitedTo, not one made by hand', () => {
+    const { contact } = contacts.classes;
+    expect(isInviteContact(res(contact, invited))).toBe(true);
+    expect(isInviteContact(res(contact))).toBe(false);
+    expect(isInviteContact(res(dataBrowser.classes.folder, invited))).toBe(
+      false,
+    );
+  });
+});
 
 describe('isItemTask', () => {
   const task = (classes: string[], ...props: string[]) =>

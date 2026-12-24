@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 // @wc-ignore-file
-import { renderHook, waitFor } from '@testing-library/react';
+import { act, renderHook, waitFor } from '@testing-library/react';
 import { createElement, type ReactNode } from 'react';
 import {
   contacts,
@@ -60,7 +60,7 @@ it('hides an installed plugin: its Installation, Release and package zip', async
   );
 });
 
-it('hides a Contact right under a drive, not one in a folder', async () => {
+it('hides an invite right under a drive, not one in a folder or a Contact made by hand', async () => {
   const store = new Store({
     serverUrl: 'https://node.example',
     connect: false,
@@ -69,16 +69,34 @@ it('hides a Contact right under a drive, not one in a folder', async () => {
   add(store, contact, [
     [core.properties.isA, [contacts.classes.contact]],
     [contacts.properties.email, 'marit@example.com'],
+    [contacts.properties.invitedTo, 'https://node.example/recipes'],
+  ]);
+  const byHand = 'https://node.example/sam';
+  add(store, byHand, [
+    [core.properties.isA, [contacts.classes.contact]],
+    [contacts.properties.email, 'sam@example.com'],
   ]);
   const wrapper = ({ children }: { children: ReactNode }) =>
     createElement(StoreContext.Provider, { value: store }, children);
   const visible = (drive?: string) =>
     renderHook(() => useVisibleChildSubjects(subjects, { drive }), { wrapper })
       .result;
-  const subjects = [contact];
+  const subjects = [contact, byHand];
   const inFolder = visible();
   const atRoot = visible('https://node.example/drive');
 
+  await waitFor(() => expect(atRoot.current).toEqual([byHand]));
+  expect(inFolder.current).toEqual([contact, byHand]);
+
+  // The list follows the property when the Contact changes.
+  await act(async () => {
+    const resource = await store.getResource(byHand);
+    await resource.set(
+      contacts.properties.invitedTo,
+      'https://node.example/recipes',
+      false,
+    );
+    store.notifyResourceUpdated(resource);
+  });
   await waitFor(() => expect(atRoot.current).toEqual([]));
-  expect(inFolder.current).toEqual([contact]);
 });

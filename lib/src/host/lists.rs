@@ -508,10 +508,13 @@ pub(super) fn hidden_from_children(parent: &Resource) -> std::collections::HashS
     .collect()
 }
 
-/// Is it a Contact right under a drive? Those are invites not filed in the
-/// Contacts table; one in a folder of the user's own is listed.
-pub(super) fn is_loose_contact(parent: &Resource, child: &Resource) -> bool {
-    child.has_class(urls::CONTACT) && parent.has_class(urls::DRIVE)
+/// Is it an invite (a Contact with `invitedTo`) right under a drive, so not
+/// filed in the Contacts table? One in a folder, or a Contact made by hand, is
+/// listed. `isInviteContact` in the web app's `hiddenFromChildLists.ts`.
+pub(super) fn is_loose_invite(parent: &Resource, child: &Resource) -> bool {
+    child.has_class(urls::CONTACT)
+        && child.get(urls::INVITED_TO).is_ok()
+        && parent.has_class(urls::DRIVE)
 }
 
 /// `ai.properties.aiChatsFolder` (`browser/lib/src/ontologies/ai.ts`).
@@ -576,7 +579,7 @@ pub async fn list_children(store: &Db, parent: &str, limit: usize) -> AtomicResu
         if resource.has_class(AI_CHAT)
             || parent_resource
                 .as_ref()
-                .is_some_and(|p| is_loose_contact(p, &resource))
+                .is_some_and(|p| is_loose_invite(p, &resource))
         {
             continue;
         }
@@ -1072,6 +1075,7 @@ mod tests {
 
     #[tokio::test]
     async fn children_follow_the_sidebar_order_and_skip_what_it_hides() {
+        const EMAIL: &str = "https://atomicdata.dev/properties/email";
         let d = Device::new().await;
         let make = |name: &'static str, class: &'static str| {
             let d = &d;
@@ -1088,18 +1092,24 @@ mod tests {
         let chat = d.new_chat("A chat").await;
         let meeting = make("Standup", MEETING).await;
         let contacts = make("Contacts", urls::TABLE).await;
-        let add_contact = |parent: String| {
+        let add_contact = |parent: String, invited: bool| {
             let d = &d;
             async move {
                 let name = "marit@example.com";
+                let mut props = vec![(EMAIL, crate::Value::String(name.into()))];
+                if invited {
+                    let target = crate::Value::AtomicUrl(d.drive.as_str().into());
+                    props.push((urls::INVITED_TO, target));
+                }
                 d.store
-                    .create_resource(urls::CONTACT, &parent, name, None)
+                    .create_resource(urls::CONTACT, &parent, name, Some(props))
                     .await
                     .unwrap()
             }
         };
-        let loose = add_contact(d.drive.clone()).await;
-        let filed = add_contact(first.clone()).await;
+        let loose = add_contact(d.drive.clone(), true).await;
+        let by_hand = add_contact(d.drive.clone(), false).await;
+        let filed = add_contact(first.clone(), true).await;
         let mut drive = d
             .store
             .get_resource(&d.drive.as_str().into())
@@ -1128,6 +1138,7 @@ mod tests {
         assert!(order.contains(&meeting.as_str()), "meetings are listed");
         assert!(!order.contains(&contacts.as_str()), "opens from the menu");
         assert!(!order.contains(&loose.as_str()), "an invite not filed yet");
+        assert!(order.contains(&by_hand.as_str()), "a Contact made by hand");
         let folder = list_children(&d.store, &first, 50).await.unwrap();
         assert_eq!(folder["children"][0]["subject"], filed.as_str());
         assert_eq!(find(rows, &third)["expandable"], false);

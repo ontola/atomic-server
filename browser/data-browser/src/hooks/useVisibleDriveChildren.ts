@@ -16,9 +16,9 @@ import { canonicalizeScheme } from '@tomic/lib';
 import { useEffect, useMemo, useState } from 'react';
 import { useAppIdentitiesFolder } from './useAppIdentitiesFolder';
 import {
-  HIDDEN_AT_ROOT_LABELS,
   isDuplicateStandardLocation,
   isHiddenFromChildLists,
+  isInviteContact,
   isItemTask,
   isStandardNamedLocation,
   releasePackageFiles,
@@ -34,7 +34,7 @@ import {
  * through the Comments panel), the AI Chats folder (chats re-open through the AI
  * sidebar) the Inbox (opens from Notifications in the app menu) and the Trash folder
  * (reached from the account menu at the bottom of the sidebar), the Contacts table
- * and Contacts not filed in it yet (same menu) and the App identities folder (listed in Drive settings).
+ * and invites not filed in it (Contacts with `invitedTo`) and the App identities folder (listed in Drive settings).
  * Ontologies the user creates themselves still show. AI chats are hidden by
  * class, and agent notes (a PlainText `about` an agent) are hidden too,
  * wherever they sit (the AI sidebar and the agent's page reach them), which
@@ -103,7 +103,7 @@ export function useVisibleChildSubjects(
           child.get(dataBrowser.properties.about) as string | undefined,
         ) ||
         (drive &&
-          (classes.some(c => c in HIDDEN_AT_ROOT_LABELS) ||
+          (isInviteContact(child) ||
             isDuplicateStandardLocation(
               child,
               emptyFolders.has(subject) ? 0 : undefined,
