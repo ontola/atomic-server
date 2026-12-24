@@ -14506,10 +14506,6 @@ msgstr "Acceso concedido."
 msgid "People added by Atomic ID won't receive an email."
 msgstr "Las personas añadidas por ID de Atomic no recibirán un correo electrónico."
 
-#: ../data-browser/src/components/SideBar/SideBarMoreRow.tsx
-msgid "<0/> Show more"
-msgstr "<0/> Mostrar más"
-
 #: ../table-page/src/TablePage/RowCommentButton.tsx
 msgid "Comment on this row"
 msgstr "Comentar esta fila"
@@ -17509,6 +17505,7 @@ msgid "No check-ins yet"
 msgstr "Aún no hay registros"
 
 #: ../data-browser/src/components/MyTasks/RoutineCheckIns.tsx
+#: ../data-browser/src/components/SideBar/SideBarMoreRow.tsx
 msgid "Show more"
 msgstr "Mostrar más"
 
