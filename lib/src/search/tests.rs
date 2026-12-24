@@ -715,6 +715,11 @@ async fn prefix_scans_match_exhaustive_postings() {
         ("one", "Avocado avocado avow café", "Avocado abcdefghijklm"),
         ("two", "Avocado abcdefghijklmno", "Avow avo abcxefghijklm"),
         ("three", "Avacado avo caféine", "Avocado avocado"),
+        (
+            "four",
+            "Winteravocadotaart xabcdefghijklmno",
+            "winteravocado",
+        ),
     ] {
         let r = plain(
             &store,
@@ -757,7 +762,8 @@ async fn prefix_scans_match_exhaustive_postings() {
             if fields.contains(&field)
                 && (term.starts_with(q)
                     || edits.iter().any(|e| term.starts_with(e.as_str()))
-                    || (len > 12 && min_prefix_levenshtein(q, term) <= 1))
+                    || (len > 12 && min_prefix_levenshtein(q, term) <= 1)
+                    || (len >= 5 && term.chars().count() >= 12 && term.contains(q)))
             {
                 expected
                     .entry((field, term.to_owned()))
@@ -860,6 +866,32 @@ async fn trigrams_cover_long_terms_only() {
 
     let hits = query(&store, "internationalizaton", &opts_parents(&drive)).unwrap();
     assert_eq!(subjects(&hits), vec!["atomic:fts-tri-long".to_string()]);
+}
+
+/// A part of a compound finds the whole word, after the word itself, and a
+/// quoted or left-out word still means only that word.
+#[tokio::test]
+#[timeout(120000)]
+async fn a_part_of_a_compound_finds_it() {
+    let (store, drive) = setup_store("compound").await;
+    for (id, name, description) in [
+        ("long", "Meerjarenbegroting", ""),
+        ("exact", "Begroting", ""),
+        ("body", "Notitie", "Over de programmabegrotingen"),
+        ("other", "Jaarverslag", ""),
+    ] {
+        let r = plain(&store, &drive, &format!("atomic:{id}"), name, description);
+        apply_index(&store, &r).await;
+    }
+    let find = |q: &str| subjects(&query(&store, q, &opts_parents(&drive)).unwrap());
+    assert_eq!(
+        find("begroting"),
+        ["atomic:exact", "atomic:long", "atomic:body"]
+    );
+    assert_eq!(find("\"begroting\""), ["atomic:exact"]);
+    assert_eq!(find("begroting -begroting"), ["atomic:long", "atomic:body"]);
+    // Too short to look for inside other words.
+    assert!(find("groo").is_empty());
 }
 
 /// Removing a resource's text drops every posting and the document row.
@@ -971,6 +1003,7 @@ async fn bench_short_query_scoped_to_one_drive() {
         ("1-char", "b"),
         ("3-char", "bud"),
         ("full", "budget"),
+        ("in long words", "ation"),
         ("two words", "budget item"),
         ("quoted", "\"budget item\""),
         ("quoted, rare", "\"item budget\""),

@@ -7,6 +7,7 @@ import 'comments.dart';
 import 'exceptions.dart';
 import 'files.dart';
 import 'lists.dart';
+import 'search_query.dart';
 import 'server_search.dart';
 import 'urls.dart';
 import 'value.dart';
@@ -23,8 +24,8 @@ import 'value.dart';
 /// everything below it by walking the `parent` chain, [SearchResult.drive] is
 /// the nearest ancestor that is a Drive and [SearchResult.className] the name
 /// of the first class. It differs from the real backend in matching (title
-/// and description, case-insensitive substring of the whole query; the real
-/// index ranks, tolerates typos, splits words and indexes document bodies),
+/// (title, description and `textContent` with [SearchQuery]; the real index
+/// ranks, tolerates typos and indexes document bodies),
 /// in ignoring the Trash, in having no agent, signatures, sync or
 /// permissions, and in leaving the order of [childSubjects] to insertion
 /// order.
@@ -228,16 +229,18 @@ class InMemoryBackend
 
   List<SearchResult> _search(
       String query, String? drive, String? isA, int limit) {
-    final needle = query.toLowerCase();
+    final words = SearchQuery.parse(query);
+    // Only words to leave out: nothing to look for, unless in a class.
+    if (words.anyOf.isEmpty && words.none.isNotEmpty && isA == null) {
+      return const [];
+    }
     final hits = <SearchResult>[];
     for (final e in resources.entries) {
       final props = e.value;
       final title = _title(props);
       final text = _text(props[Props.description]);
-      if (!title.toLowerCase().contains(needle) &&
-          !text.toLowerCase().contains(needle)) {
-        continue;
-      }
+      final body = _text(props[Props.textContent]);
+      if (!words.matches('$title\n$text\n$body')) continue;
       final classes = _classes(props);
       if (isA != null && !classes.contains(isA)) continue;
       if (drive != null && !_isUnder(e.key, drive)) continue;

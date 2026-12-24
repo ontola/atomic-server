@@ -67,9 +67,16 @@ const EDIT_GEN_MAX_LEN: usize = 12;
 /// for matches that type-ahead finds anyway one letter later.
 const MIN_FUZZY_LEN: usize = 3;
 
-/// Terms shorter than this are never looked up through trigrams: a query only
-/// uses them for tokens longer than [`EDIT_GEN_MAX_LEN`], and a one-edit match
-/// of such a token cannot be shorter than this.
+/// From this length a token is also looked for inside longer words, for
+/// languages that write compounds as one word: Dutch `begroting` finds
+/// `meerjarenbegroting`. Shorter tokens are inside too many unrelated words.
+const MIN_INSIDE_LEN: usize = 5;
+/// The most such longer words of one token. Each is a lookup of its own.
+const MAX_INSIDE_TERMS: usize = 1000;
+
+/// Terms shorter than this are never looked up through trigrams. A one-edit
+/// match of a token longer than [`EDIT_GEN_MAX_LEN`] cannot be shorter than
+/// this; a compound can, and is then not found by its last part.
 const TRIGRAM_MIN_TERM_LEN: usize = EDIT_GEN_MAX_LEN;
 
 /// Index (or re-index) a resource into the FTS trees.
@@ -1225,6 +1232,7 @@ enum MatchKind {
     Exact,
     Prefix,
     Fuzzy,
+    Inside,
 }
 
 impl Field {
@@ -1233,9 +1241,11 @@ impl Field {
             (Field::Title, MatchKind::Exact) => 10.0,
             (Field::Title, MatchKind::Prefix) => 6.0,
             (Field::Title, MatchKind::Fuzzy) => 4.0,
+            (Field::Title, MatchKind::Inside) => 3.0,
             (Field::Description | Field::Body, MatchKind::Exact) => 2.0,
             (Field::Description | Field::Body, MatchKind::Prefix) => 1.5,
             (Field::Description | Field::Body, MatchKind::Fuzzy) => 1.0,
+            (Field::Description | Field::Body, MatchKind::Inside) => 0.75,
         }
     }
 }
@@ -1245,6 +1255,8 @@ fn classify_match(query: &str, term: &str) -> MatchKind {
         MatchKind::Exact
     } else if term.starts_with(query) {
         MatchKind::Prefix
+    } else if term.contains(query) {
+        MatchKind::Inside
     } else {
         MatchKind::Fuzzy
     }
@@ -1323,8 +1335,10 @@ fn for_each_posting_list(
     };
 
     let len = q.chars().count();
+    let mut inside = terms_with_inside(store, q)?;
     if (MIN_FUZZY_LEN..=EDIT_GEN_MAX_LEN).contains(&len) {
         let prefixes = edit_prefixes(q);
+        inside.retain(|term| !prefixes.iter().any(|p| term.starts_with(p.as_str())));
         for &field in fields {
             scan_edit_prefixes(store, field, &prefixes, &mut scan)?;
         }
@@ -1336,6 +1350,7 @@ fn for_each_posting_list(
     if len > EDIT_GEN_MAX_LEN {
         let mut terms = HashSet::new();
         collect_trigram_candidates(store, q, &mut terms)?;
+        inside.retain(|term| !terms.contains(&(Field::Title as u8, term.clone())));
         for (field_id, term) in terms {
             let field = Field::from_u8(field_id).unwrap_or(Field::Title);
             if !term.starts_with(q) || !fields.contains(&field) {
@@ -1343,7 +1358,35 @@ fn for_each_posting_list(
             }
         }
     }
+    for term in &inside {
+        for &field in fields {
+            scan(field, &posting_prefix(field, term))?;
+        }
+    }
     Ok(())
+}
+
+/// The long terms with `q` after their start.
+fn terms_with_inside(store: &Db, q: &str) -> AtomicResult<Vec<String>> {
+    let mut terms = Vec::new();
+    if q.chars().count() < MIN_INSIDE_LEN {
+        return Ok(terms);
+    }
+    let gram: String = q.chars().take(3).collect();
+    for pair in store
+        .kv
+        .scan_prefix(Tree::SearchTrigrams, &trigram_prefix(&gram))
+    {
+        let (key, _) = pair?;
+        terms.extend(
+            term_from_trigram_key(&key, &gram)
+                .filter(|term| !term.starts_with(q) && term.contains(q)),
+        );
+        if terms.len() == MAX_INSIDE_TERMS {
+            break;
+        }
+    }
+    Ok(terms)
 }
 
 fn collect_trigram_candidates(

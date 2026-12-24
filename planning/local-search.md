@@ -77,6 +77,11 @@ enough. Only documents with all those words in one field are read, and at most
 `MAX_PHRASE_READS` per query; past that, a document that needs a read is not
 returned. An unclosed quote is ignored, so typing one is harmless.
 
+Inside longer words: a token of 5+ letters also matches terms of 12+ that
+contain it (Dutch `begroting` finds `meerjarenbegroting`), through the trigram
+rows that exist for long terms anyway, at most 1000 terms per token and ranked
+last. Shorter compounds are not found by their last part.
+
 Not in this engine: distance 2, stemming, phrase positions, brackets, Lucene
 query language. Table `contains` still planned via this index.
 
