@@ -44,8 +44,8 @@ it('suggests four assistant-built starters, each left unfinished', () => {
 
   // A seed ending mid-sentence is the whole point: the user finishes it.
   for (const item of AI_BUILD_SUGGESTIONS) {
-    expect(item.seed.endsWith(' ')).toBe(true);
-    expect(item.seed.trim().split(' ').length).toBeGreaterThan(2);
+    expect(item.seed().endsWith(' ')).toBe(true);
+    expect(item.seed().trim().split(' ').length).toBeGreaterThan(2);
     // Each one wears its class's icon, so it has to name a class.
     expect(item.subject ?? item.shortname).toBeTruthy();
     expect(getIconForClass(item.subject, undefined, item.shortname)).not.toBe(
@@ -55,9 +55,9 @@ it('suggests four assistant-built starters, each left unfinished', () => {
 });
 it("offers suggestions until there is something of the user's own to lose", () => {
   expect(isUntouchedSuggestion('')).toBe(true);
-  expect(isUntouchedSuggestion(AI_BUILD_SUGGESTIONS[0].seed)).toBe(true);
+  expect(isUntouchedSuggestion(AI_BUILD_SUGGESTIONS[0].seed())).toBe(true);
   expect(
-    isUntouchedSuggestion(AI_BUILD_SUGGESTIONS[0].seed + 'tracks my plants'),
+    isUntouchedSuggestion(AI_BUILD_SUGGESTIONS[0].seed() + 'tracks my plants'),
   ).toBe(false);
   expect(isUntouchedSuggestion('A CRM for my sales team')).toBe(false);
 });

@@ -41,7 +41,7 @@ import { privateHomeNudge } from '../../helpers/privateHomeNudge';
 import { withDeadline } from '../../helpers/withDeadline';
 import { constructOpenURL } from '../../helpers/navigation';
 import { sameDrive } from '../../helpers/driveSubjects';
-import { stampedDrive } from '../../helpers/inviteHostDrive';
+import { stampedDrive } from '@tomic/resource-ui/helpers/owningDrive';
 import { getHomeDrive } from '../../helpers/homeDrive';
 import { paths } from '../../routes/paths';
 import { Button } from '@tomic/ui/components/Button';

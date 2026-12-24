@@ -263,7 +263,7 @@ export function PluginPage({
             </Column>
           </Panel>
           <Panel value='activity'>
-            <PluginRunHistory resource={resource} />
+            <PluginRunHistory resource={resource} drive={drive} />
           </Panel>
           <Panel value='code'>
             {/* A long title was squeezing these until their labels wrapped one

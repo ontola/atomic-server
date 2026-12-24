@@ -7,6 +7,32 @@ msgstr ""
 "Content-Type: text/plain; charset=utf-8\n"
 "Content-Transfer-Encoding: 8bit\n"
 
+#: ../../atomic_chat/lib/src/blocked_people_screen.dart
+#: ../../atomic_chat/lib/src/people_actions.dart
+msgid "That did not work"
+msgstr "Dat is niet gelukt"
+
+#: ../../atomic_chat/lib/src/blocked_people_screen.dart
+msgid "Blocked people"
+msgstr "Geblokkeerde personen"
+
+#: ../../atomic_chat/lib/src/blocked_people_screen.dart
+msgid "You have not blocked anyone. Press and hold a message to block who wrote it."
+msgstr "Je hebt niemand geblokkeerd. Houd een bericht ingedrukt om de schrijver te blokkeren."
+
+#: ../../atomic_chat/lib/src/blocked_people_screen.dart
+msgid "What they write is hidden and they send you no notifications. Only you can see this list."
+msgstr "Wat zij schrijven is verborgen en je krijgt geen meldingen van hen. Alleen jij kunt deze lijst zien."
+
+#: ../../atomic_chat/lib/src/blocked_people_screen.dart
+#: ../../atomic_chat/lib/src/people_actions.dart
+msgid "Unknown member"
+msgstr "Onbekend lid"
+
+#: ../../atomic_chat/lib/src/blocked_people_screen.dart
+msgid "Unblock"
+msgstr "Deblokkeren"
+
 #: ../../atomic_chat/lib/src/chat_screen.dart
 msgid "Leave the meeting call first, then start a voice call."
 msgstr "Verlaat eerst het vergadergesprek en bel daarna."
@@ -70,6 +96,44 @@ msgstr "Nog geen ontologieën"
 #: ../../atomic_chat/lib/src/chats_screen.dart
 msgid "Discover apps"
 msgstr "Apps ontdekken"
+
+#: ../../atomic_chat/lib/src/conversation_screen.dart
+msgid "Report or block"
+msgstr "Melden of blokkeren"
+
+#: ../../atomic_chat/lib/src/feedback_dialog.dart
+msgid "Send feedback"
+msgstr "Feedback verzenden"
+
+#: ../../atomic_chat/lib/src/feedback_dialog.dart
+msgid "Report a bug or suggest an improvement. Your message and optional email go to the Atomic team through Sentry. Please leave out private content."
+msgstr "Meld een fout of stel een verbetering voor. Je bericht en je e-mailadres (optioneel) gaan via Sentry naar het Atomic-team. Laat privégegevens weg."
+
+#: ../../atomic_chat/lib/src/feedback_dialog.dart
+msgid "Thank you. Your feedback has been received."
+msgstr "Bedankt. Je feedback is ontvangen."
+
+#: ../../atomic_chat/lib/src/feedback_dialog.dart
+msgid "Feedback reporting is unavailable on this installation. Email info@ontola.io."
+msgstr "Feedback verzenden kan niet op deze installatie. Mail naar info@ontola.io."
+
+#: ../../atomic_chat/lib/src/feedback_dialog.dart
+msgid "Your feedback could not be sent. Your text is still here; try again."
+msgstr "Je feedback kon niet worden verzonden. Je tekst staat er nog; probeer het opnieuw."
+
+#: ../../atomic_chat/lib/src/feedback_dialog.dart
+#: ../../atomic_chat/lib/src/people_actions.dart
+msgid "Send"
+msgstr "Verzenden"
+
+#: ../../atomic_chat/lib/src/feedback_dialog.dart
+#: ../../atomic_chat/lib/src/people_actions.dart
+msgid "Sending"
+msgstr "Verzenden"
+
+#: ../../atomic_chat/lib/src/feedback_dialog.dart
+msgid "Feedback"
+msgstr "Feedback"
 
 #: ../../atomic_chat/lib/src/home_sections.dart
 #: ../lib/src/peer_details_sheet.dart
@@ -248,6 +312,174 @@ msgstr "Morgen"
 msgid "Resume task timer"
 msgstr "Taaktimer hervatten"
 
+#: ../../atomic_chat/lib/src/people_actions.dart
+msgid "Copy message"
+msgstr "Bericht kopiëren"
+
+#: ../../atomic_chat/lib/src/people_actions.dart
+#: ../lib/src/copyable_error.dart
+#: ../lib/src/remove_device_data.dart
+msgid "Copied"
+msgstr "Gekopieerd"
+
+#: ../../atomic_chat/lib/src/people_actions.dart
+msgid "Report {name}"
+msgstr "{name} melden"
+
+#: ../../atomic_chat/lib/src/people_actions.dart
+msgid "Report message"
+msgstr "Bericht melden"
+
+#: ../../atomic_chat/lib/src/people_actions.dart
+msgid "Unblock {name}"
+msgstr "{name} deblokkeren"
+
+#: ../../atomic_chat/lib/src/people_actions.dart
+msgid "Block {name}"
+msgstr "{name} blokkeren"
+
+#: ../../atomic_chat/lib/src/people_actions.dart
+msgid "{name} is blocked"
+msgstr "{name} is geblokkeerd"
+
+#: ../../atomic_chat/lib/src/people_actions.dart
+msgid "Block {name}?"
+msgstr "{name} blokkeren?"
+
+#: ../../atomic_chat/lib/src/people_actions.dart
+msgid "Your direct messages with them leave your lists, what they write in chats is hidden, and you get no notifications about them. They are not told. They can still write where you both have access. You can unblock them on the User page, under Blocked people."
+msgstr "Jullie directe berichten verdwijnen uit je lijsten, wat deze persoon in chats schrijft is verborgen en je krijgt er geen meldingen over. De persoon krijgt hier geen bericht van en kan nog steeds schrijven waar jullie allebei toegang hebben. Deblokkeren kan op de gebruikerspagina, onder Geblokkeerde personen."
+
+#: ../../atomic_chat/lib/src/people_actions.dart
+#: ../../atomic_chat/lib/src/send_to_team_dialog.dart
+#: ../lib/src/account/delete_account_dialog.dart
+#: ../lib/src/account/link_dialog.dart
+#: ../lib/src/remove_device_data.dart
+#: ../lib/src/server_settings_section.dart
+#: ../lib/src/user_panel.dart
+msgid "Cancel"
+msgstr "Annuleren"
+
+#: ../../atomic_chat/lib/src/people_actions.dart
+msgid "Block"
+msgstr "Blokkeren"
+
+#: ../../atomic_chat/lib/src/people_actions.dart
+msgid "The text below goes to the Atomic team through Sentry, also when the chat is encrypted. Nothing is sent before you press Send."
+msgstr "De tekst hieronder gaat via Sentry naar het Atomic-team, ook als de chat versleuteld is. Er wordt niets verzonden voordat je op Verzenden drukt."
+
+#: ../../atomic_chat/lib/src/people_actions.dart
+msgid "Thank you. Your report has been sent."
+msgstr "Bedankt. Je melding is verzonden."
+
+#: ../../atomic_chat/lib/src/people_actions.dart
+msgid "Reporting is unavailable on this installation. Email info@ontola.io."
+msgstr "Melden kan niet op deze installatie. Mail naar info@ontola.io."
+
+#: ../../atomic_chat/lib/src/people_actions.dart
+#: ../../atomic_chat/lib/src/report_chat_dialog.dart
+msgid "The report could not be sent. Your text is still here; try again."
+msgstr "De melding kon niet worden verzonden. Je tekst staat er nog; probeer het opnieuw."
+
+#: ../../atomic_chat/lib/src/people_actions.dart
+msgid "Reason"
+msgstr "Reden"
+
+#: ../../atomic_chat/lib/src/people_actions.dart
+msgid "What is sent"
+msgstr "Wat er wordt verzonden"
+
+#: ../../atomic_chat/lib/src/people_actions.dart
+msgid "Details (optional)"
+msgstr "Toelichting (optioneel)"
+
+#: ../../atomic_chat/lib/src/people_actions.dart
+msgid "Harassment or hate"
+msgstr "Intimidatie of haat"
+
+#: ../../atomic_chat/lib/src/people_actions.dart
+msgid "Threat or violence"
+msgstr "Bedreiging of geweld"
+
+#: ../../atomic_chat/lib/src/people_actions.dart
+msgid "Sexual content"
+msgstr "Seksuele inhoud"
+
+#: ../../atomic_chat/lib/src/people_actions.dart
+msgid "Spam or scam"
+msgstr "Spam of oplichting"
+
+#: ../../atomic_chat/lib/src/people_actions.dart
+msgid "Something else"
+msgstr "Iets anders"
+
+#: ../../atomic_chat/lib/src/people_actions.dart
+msgid "Message from a blocked person"
+msgstr "Bericht van een geblokkeerd persoon"
+
+#: ../../atomic_chat/lib/src/people_actions.dart
+msgid "Show"
+msgstr "Tonen"
+
+#: ../../atomic_chat/lib/src/report_chat_dialog.dart
+msgid "Report AI chat"
+msgstr "AI-chat melden"
+
+#: ../../atomic_chat/lib/src/report_chat_dialog.dart
+msgid "Pressing Send report shares the reviewed chat text, error messages, and your optional description and email with the Atomic team through Sentry. Attachments, tool payloads, and reasoning are excluded. Remove private information before sending."
+msgstr "Met Melding verzenden deel je de nagekeken chattekst, foutmeldingen en je optionele beschrijving en e-mailadres via Sentry met het Atomic-team. Bijlagen, gegevens van tools en redeneringen gaan niet mee. Haal privégegevens weg voordat je verzendt."
+
+#: ../../atomic_chat/lib/src/report_chat_dialog.dart
+msgid "Thank you. Your AI chat report has been sent."
+msgstr "Bedankt. Je AI-chatmelding is verzonden."
+
+#: ../../atomic_chat/lib/src/report_chat_dialog.dart
+msgid "Feedback reporting is unavailable on this installation. You can copy the report instead."
+msgstr "Feedback verzenden kan niet op deze installatie. Je kunt de melding wel kopiëren."
+
+#: ../../atomic_chat/lib/src/report_chat_dialog.dart
+msgid "Send report"
+msgstr "Melding verzenden"
+
+#: ../../atomic_chat/lib/src/report_chat_dialog.dart
+msgid "Sending report"
+msgstr "Melding verzenden"
+
+#: ../../atomic_chat/lib/src/report_chat_dialog.dart
+msgid "What went wrong?"
+msgstr "Wat ging er mis?"
+
+#: ../../atomic_chat/lib/src/report_chat_dialog.dart
+msgid "Chat transcript (editable)"
+msgstr "Chattekst (aan te passen)"
+
+#: ../../atomic_chat/lib/src/report_chat_dialog.dart
+msgid "{count} earlier messages were omitted to fit the report. The most recent messages are included."
+msgstr "{count} eerdere berichten zijn weggelaten omdat ze niet in de melding passen. De nieuwste berichten staan erin."
+
+#: ../../atomic_chat/lib/src/send_to_team_dialog.dart
+msgid "Email for a reply (optional)"
+msgstr "E-mailadres voor een antwoord (optioneel)"
+
+#: ../../atomic_chat/lib/src/send_to_team_dialog.dart
+msgid "Enter a valid email address"
+msgstr "Vul een geldig e-mailadres in"
+
+#: ../../atomic_chat/lib/src/send_to_team_dialog.dart
+msgid "Report copied to clipboard."
+msgstr "Melding naar klembord gekopieerd."
+
+#: ../../atomic_chat/lib/src/send_to_team_dialog.dart
+#: ../../atomic_sync_flutter/lib/src/settings_backend.dart
+#: ../lib/src/account/delete_account_dialog.dart
+#: ../lib/src/user_panel.dart
+msgid "Close"
+msgstr "Sluiten"
+
+#: ../../atomic_chat/lib/src/send_to_team_dialog.dart
+msgid "Copy report"
+msgstr "Melding kopiëren"
+
 #: ../../atomic_embed/lib/src/meeting_call_overlay.dart
 msgid "Expand call"
 msgstr "Gesprek vergroten"
@@ -358,13 +590,104 @@ msgid "Code from another device"
 msgstr "Code van een ander apparaat"
 
 #: ../../atomic_sync_flutter/lib/src/settings_backend.dart
-#: ../lib/src/user_panel.dart
-msgid "Close"
-msgstr "Sluiten"
-
-#: ../../atomic_sync_flutter/lib/src/settings_backend.dart
 msgid "Add device"
 msgstr "Apparaat toevoegen"
+
+#: ../lib/src/account/delete_account_dialog.dart
+msgid "This account is already being deleted. You do not have to do anything."
+msgstr "Dit account wordt al verwijderd. Je hoeft niets te doen."
+
+#: ../lib/src/account/delete_account_dialog.dart
+msgid "Your sign-in has expired. Link your account again on the User page, then try again."
+msgstr "Je bent niet meer ingelogd. Koppel je account opnieuw op de gebruikerspagina en probeer het dan opnieuw."
+
+#: ../lib/src/account/delete_account_dialog.dart
+msgid "This app cannot delete this account. Sign in at {provider} in your browser and choose Delete account there."
+msgstr "Deze app kan dit account niet verwijderen. Log in op {provider} in je browser en kies daar Delete account."
+
+#: ../lib/src/account/delete_account_dialog.dart
+msgid "This is not the address of your account."
+msgstr "Dit is niet het adres van je account."
+
+#: ../lib/src/account/delete_account_dialog.dart
+msgid "Could not reach {provider}. Check your connection and try again."
+msgstr "Kon {provider} niet bereiken. Controleer je verbinding en probeer het opnieuw."
+
+#: ../lib/src/account/delete_account_dialog.dart
+msgid "The email could not be sent. Try again later."
+msgstr "De e-mail kon niet worden verzonden. Probeer het later opnieuw."
+
+#: ../lib/src/account/delete_account_dialog.dart
+msgid "Check your email"
+msgstr "Bekijk je e-mail"
+
+#: ../lib/src/account/delete_account_dialog.dart
+msgid "Delete account"
+msgstr "Account verwijderen"
+
+#: ../lib/src/account/delete_account_dialog.dart
+msgid "We sent a link to {address}. It works for one hour. Open it and confirm there. Until then nothing is deleted."
+msgstr "We hebben een link gestuurd naar {address}. Die werkt een uur. Open de link en bevestig daar. Tot dan wordt er niets verwijderd."
+
+#: ../lib/src/account/delete_account_dialog.dart
+msgid "This is deleted"
+msgstr "Dit wordt verwijderd"
+
+#: ../lib/src/account/delete_account_dialog.dart
+msgid "Your account, linked devices, passkeys, recovery backup and unused AI credits"
+msgstr "Je account, gekoppelde apparaten, passkeys, herstelback-up en ongebruikte AI-credits"
+
+#: ../lib/src/account/delete_account_dialog.dart
+msgid "Your drives on Cloud Server, also the ones you share: the others lose them too"
+msgstr "Je drives op Cloud Server, ook de gedeelde: de anderen raken ze ook kwijt"
+
+#: ../lib/src/account/delete_account_dialog.dart
+msgid "Your Cloud Vault backups"
+msgstr "Je Cloud Vault-back-ups"
+
+#: ../lib/src/account/delete_account_dialog.dart
+msgid "Your web addresses; someone else can take them"
+msgstr "Je webadressen; iemand anders kan ze dan nemen"
+
+#: ../lib/src/account/delete_account_dialog.dart
+msgid "Paid subscriptions stop."
+msgstr "Betaalde abonnementen stoppen."
+
+#: ../lib/src/account/delete_account_dialog.dart
+msgid "This stays"
+msgstr "Dit blijft"
+
+#: ../lib/src/account/delete_account_dialog.dart
+msgid "Messages and comments you wrote in other people's drives"
+msgstr "Berichten en reacties die je in drives van anderen schreef"
+
+#: ../lib/src/account/delete_account_dialog.dart
+msgid "Data on your own devices"
+msgstr "Gegevens op je eigen apparaten"
+
+#: ../lib/src/account/delete_account_dialog.dart
+msgid "Type {address} to get an email with a link to confirm."
+msgstr "Typ {address} om een e-mail te krijgen met een link om te bevestigen."
+
+#: ../lib/src/account/delete_account_dialog.dart
+msgid "Your email"
+msgstr "Je e-mailadres"
+
+#: ../lib/src/account/delete_account_dialog.dart
+msgid "Open {provider}"
+msgstr "{provider} openen"
+
+#: ../lib/src/account/delete_account_dialog.dart
+msgid "Remove this device's data"
+msgstr "Gegevens van dit apparaat verwijderen"
+
+#: ../lib/src/account/delete_account_dialog.dart
+msgid "Sending…"
+msgstr "Verzenden…"
+
+#: ../lib/src/account/delete_account_dialog.dart
+msgid "Send confirmation email"
+msgstr "Bevestigingsmail verzenden"
 
 #: ../lib/src/account/link_dialog.dart
 msgid "That code expired. Start again."
@@ -422,12 +745,6 @@ msgstr "Wachten op goedkeuring…"
 msgid "Open in your browser"
 msgstr "Open in je browser"
 
-#: ../lib/src/account/link_dialog.dart
-#: ../lib/src/server_settings_section.dart
-#: ../lib/src/user_panel.dart
-msgid "Cancel"
-msgstr "Annuleren"
-
 #: ../lib/src/atomic_spinner.dart
 #: ../lib/src/user_panel.dart
 msgid "Loading"
@@ -440,10 +757,6 @@ msgstr "Minder tonen"
 #: ../lib/src/copyable_error.dart
 msgid "Show more"
 msgstr "Meer tonen"
-
-#: ../lib/src/copyable_error.dart
-msgid "Copied"
-msgstr "Gekopieerd"
 
 #: ../lib/src/copyable_error.dart
 #: ../lib/src/error_snack.dart
@@ -559,6 +872,72 @@ msgstr "Dit apparaat vergeten"
 #: ../lib/src/peer_details_sheet.dart
 msgid "Just now"
 msgstr "Zojuist"
+
+#: ../lib/src/remove_device_data.dart
+msgid "Unknown account"
+msgstr "Onbekend account"
+
+#: ../lib/src/remove_device_data.dart
+#: ../lib/src/user_panel.dart
+msgid "Could not copy the secret key"
+msgstr "Kon de geheime sleutel niet kopiëren"
+
+#: ../lib/src/remove_device_data.dart
+msgid "Not everything could be removed. Try again."
+msgstr "Niet alles kon worden verwijderd. Probeer het opnieuw."
+
+#: ../lib/src/remove_device_data.dart
+msgid "Remove everything now?"
+msgstr "Nu alles verwijderen?"
+
+#: ../lib/src/remove_device_data.dart
+msgid "Remove this device's data?"
+msgstr "Gegevens van dit apparaat verwijderen?"
+
+#: ../lib/src/remove_device_data.dart
+msgid "This cannot be undone."
+msgstr "Dit kan niet ongedaan worden gemaakt."
+
+#: ../lib/src/remove_device_data.dart
+msgid "This removes your identity, its secret key and all drives, messages and settings from this device. What is on a server, in Cloud Vault or on your other devices stays there."
+msgstr "Dit verwijdert je identiteit, de geheime sleutel ervan en alle drives, berichten en instellingen van dit apparaat. Wat op een server, in Cloud Vault of op je andere apparaten staat, blijft daar."
+
+#: ../lib/src/remove_device_data.dart
+msgid "The list of other accounts used on this device could not be read. If there are any, their secret keys are removed too, and they are not in the copy."
+msgstr "De lijst met andere accounts op dit apparaat kon niet worden gelezen. Als die er zijn, worden hun geheime sleutels ook verwijderd, en ze zitten niet in de kopie."
+
+#: ../lib/src/remove_device_data.dart
+msgid "It also removes 1 other account that was used on this device, with its secret key."
+msgstr "Ook 1 ander account dat op dit apparaat is gebruikt wordt verwijderd, met de geheime sleutel ervan."
+
+#: ../lib/src/remove_device_data.dart
+msgid "It also removes {count} other accounts that were used on this device, with their secret keys."
+msgstr "Ook {count} andere accounts die op dit apparaat zijn gebruikt worden verwijderd, met hun geheime sleutels."
+
+#: ../lib/src/remove_device_data.dart
+msgid "Without a backup, another device or a saved secret key, your data is gone for good. Nobody can bring it back. If you also delete your account, its backups go too."
+msgstr "Zonder back-up, ander apparaat of bewaarde geheime sleutel ben je je gegevens voorgoed kwijt. Niemand kan ze terughalen. Verwijder je ook je account, dan verdwijnen de back-ups daarvan ook."
+
+#: ../lib/src/remove_device_data.dart
+msgid "Copy all secret keys"
+msgstr "Alle geheime sleutels kopiëren"
+
+#: ../lib/src/remove_device_data.dart
+#: ../lib/src/user_panel.dart
+msgid "Copy secret key"
+msgstr "Geheime sleutel kopiëren"
+
+#: ../lib/src/remove_device_data.dart
+msgid "Removing…"
+msgstr "Verwijderen…"
+
+#: ../lib/src/remove_device_data.dart
+msgid "Remove everything"
+msgstr "Alles verwijderen"
+
+#: ../lib/src/remove_device_data.dart
+msgid "Continue"
+msgstr "Doorgaan"
 
 #: ../lib/src/server_settings_section.dart
 msgid "Connecting did not finish: {why}"
@@ -819,10 +1198,6 @@ msgid "Could not switch drive"
 msgstr "Kon niet wisselen van drive"
 
 #: ../lib/src/user_panel.dart
-msgid "Could not copy the secret key"
-msgstr "Kon de geheime sleutel niet kopiëren"
-
-#: ../lib/src/user_panel.dart
 msgid "Could not show the secret key"
 msgstr "Kon de geheime sleutel niet tonen"
 
@@ -841,10 +1216,6 @@ msgstr "Bewaar dit account op dit apparaat om er later naar terug te wisselen. I
 #: ../lib/src/user_panel.dart
 msgid "Sign out"
 msgstr "Uitloggen"
-
-#: ../lib/src/user_panel.dart
-msgid "Copy secret key"
-msgstr "Geheime sleutel kopiëren"
 
 #: ../lib/src/user_panel.dart
 msgid "Sign out and remove"

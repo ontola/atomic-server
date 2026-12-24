@@ -9,6 +9,8 @@ import {
   type ResourceUIHost,
   type DriveApps as DriveAppsData,
 } from '@tomic/resource-ui/ResourceUIHost';
+import { findOwningDrive } from '@tomic/resource-ui/helpers/owningDrive';
+import { useOwningOrOpenDrive } from '@tomic/resource-ui/hooks/useOwningDrive';
 import type { AppFrameHostProps } from '@tomic/resource-ui/collectionView';
 import { useSettings } from './helpers/AppSettings';
 import { useAllDrives } from './hooks/useAllDrives';
@@ -62,22 +64,29 @@ function AppFrame(props: AppFrameHostProps) {
 }
 
 function DriveApps({
+  table,
   children,
 }: {
+  table: string;
   children: (apps: DriveAppsData) => React.ReactNode;
 }) {
   const store = useStore();
-  const drive = store.getDrive();
+  const drive = useOwningOrOpenDrive(table);
   const apps = useDriveApps(drive);
   const withGrants = useMemo(
     (): DriveAppsData =>
       drive
         ? {
             ...apps,
-            grantTable: (app, table) =>
-              grantAppTable(store, { drive, app, table }),
-            revokeTable: (app, table) =>
-              revokeAppTable(store, { drive, app, table }),
+            grantTable: (app, target) =>
+              grantAppTable(store, { drive, app, table: target }),
+            // An app of another drive may have been added as a tab before.
+            revokeTable: async (app, target) =>
+              revokeAppTable(store, {
+                drive: (await findOwningDrive(store, app)) ?? drive,
+                app,
+                table: target,
+              }),
           }
         : apps,
     [apps, store, drive],

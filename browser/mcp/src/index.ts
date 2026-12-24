@@ -38,7 +38,7 @@ if (command === 'connect') {
     });
 
     process.stderr.write(
-      `\nConnected to ${server} (${connection.scope}). You can see and revoke it in the app under your account settings, Connected apps.\n`,
+      `\nConnected to ${server} (${connection.scope}). You can see and revoke it in the app under your account settings, Apps and keys.\n`,
     );
   } catch (error) {
     log((error as Error).message);

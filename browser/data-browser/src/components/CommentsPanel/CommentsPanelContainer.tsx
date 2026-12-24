@@ -26,6 +26,8 @@ import { useLastSeenComments } from '@tomic/resource-ui/hooks/useLastSeenComment
 import { getResourcesDrive } from '../../helpers/getResourcesDrive';
 import { getOrCreateCommentsFolder } from '../../helpers/standardLocations';
 import { ChatView, useChatMessages } from '../../views/ChatRoom/ChatRoomView';
+import { CommentsAboutContext } from '../../views/ChatRoom/commentPeople';
+import { refreshBlockedPeople } from '../../embed/hostPeople';
 import type { EntryAssignment } from '../../helpers/tasks/commentTask';
 import { Column } from '@tomic/ui/components/Row';
 
@@ -119,6 +121,11 @@ function Comments({
   );
   const [, markSeen] = useLastSeenComments(subject);
 
+  // The app's own screens can have changed the block list meanwhile.
+  useEffect(() => {
+    void refreshBlockedPeople();
+  }, [subject]);
+
   // Per agent: someone who signs in next must not see this draft.
   const draftKey = `${agent?.subject} ${subject}`;
 
@@ -144,19 +151,21 @@ function Comments({
   return (
     <>
       {assignees.length > 0 && <CommentAssignees subject={subject} />}
-      <ChatView
-        key={draftKey}
-        draftKey={draftKey}
-        assignable
-        inlineComments={inline}
-        messages={messages}
-        loading={loading}
-        olderCount={olderCount}
-        onLoadOlder={loadOlder}
-        onSend={handleSend}
-        noContainerPadding
-        threadSubject={subject}
-      />
+      <CommentsAboutContext value={subject}>
+        <ChatView
+          key={draftKey}
+          draftKey={draftKey}
+          assignable
+          inlineComments={inline}
+          messages={messages}
+          loading={loading}
+          olderCount={olderCount}
+          onLoadOlder={loadOlder}
+          onSend={handleSend}
+          noContainerPadding
+          threadSubject={subject}
+        />
+      </CommentsAboutContext>
     </>
   );
 }

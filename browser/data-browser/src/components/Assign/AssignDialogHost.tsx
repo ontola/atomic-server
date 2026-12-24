@@ -5,6 +5,7 @@ import { sameAgent, taskSchema, useStore } from '@tomic/react';
 import { Button } from '@tomic/ui/components/Button';
 import { Dialog, useDialog } from '@tomic/resource-ui/components/Dialog/index';
 import { assignAgent } from '@tomic/resource-ui/components/forms/ValueForm/AssignMeButton';
+import { useOwningDrive } from '@tomic/resource-ui/hooks/useOwningDrive';
 import { parseEntryId } from '@tomic/resource-ui/helpers/chatLog';
 import { assignEntry } from '../../helpers/tasks/commentTask';
 import { reassignTask } from '../../helpers/tasks/reassignTask';
@@ -57,7 +58,12 @@ function AssignDialog({
     if (!open) onClosedRef.current();
   }, []);
   const [dialogProps, show, close] = useDialog({ bindShow });
-  const drive = useDriveOf(subject, taskDrive);
+  // A task may belong to another drive than the open one. A comment
+  // (`<page>#<key>`) is in its page's drive.
+  const ownDrive = useOwningDrive(
+    taskDrive ? undefined : (parseEntryId(subject)?.page ?? subject),
+  );
+  const drive = taskDrive ?? ownDrive;
 
   useEffect(() => {
     show();
@@ -129,37 +135,6 @@ function AssignDialog({
       </Dialog.Actions>
     </Dialog>
   );
-}
-
-/**
- * The drive `subject` lives in. Wait for its root before offering people
- * because a task may belong to a different drive than the open one.
- */
-function useDriveOf(subject: string, knownDrive?: string) {
-  const store = useStore();
-  const [drive, setDrive] = useState<string | null>();
-
-  useEffect(() => {
-    if (knownDrive) return;
-    let live = true;
-
-    // A comment (`<page>#<key>`) is in its page's drive.
-    store
-      .getResource(parseEntryId(subject)?.page ?? subject)
-      .then(resource => store.getResourceAncestry(resource))
-      .then(ancestry => {
-        if (live) setDrive(ancestry.at(-1) ?? null);
-      })
-      .catch(() => {
-        if (live) setDrive(null);
-      });
-
-    return () => {
-      live = false;
-    };
-  }, [store, subject, knownDrive]);
-
-  return knownDrive ?? drive;
 }
 
 const Padded = styled.div`

@@ -87,7 +87,7 @@ Now we will generate the ontology files. We do this by running the `ad-generate 
 ad-generate connect
 ```
 
-It makes a key on your machine (stored in `~/.config/atomic-cli/`) and opens a link in your Atomic app, where you pick which drives it may read and click Allow. You can revoke it under Connected apps in your account settings. Your own secret is never needed.
+It makes a key on your machine (stored in `~/.config/atomic-cli/`) and opens a link in your Atomic app, where you pick which drives it may read and click Allow. You can revoke it under Apps and keys in your account settings. Your own secret is never needed.
 
 You can still pass an agent secret instead (`ad-generate ontologies --agent <AGENT_SECRET>`, or `agentSecret` in the config), **but be careful** when using version control, as you can easily leak your secret this way.
 

@@ -52,6 +52,26 @@ void main() {
     expect(File('$support/atomic.redb').existsSync(), isFalse);
   });
 
+  test('removing the old store takes nothing else', () async {
+    Directory('$docs/uploads').createSync();
+    File('$docs/uploads/photo').writeAsStringSync('mine');
+    // Without a store next to it, `uploads` is somebody else's.
+    await removeLegacyStore(docs);
+    expect(File('$docs/uploads/photo').existsSync(), isTrue);
+
+    File('$docs/atomic.redb').writeAsStringSync('x');
+    File('$docs/atomic.redb.corrupt-1').writeAsStringSync('x');
+    File('$docs/atomic.txt').writeAsStringSync('mine');
+    Directory('$docs/atomic.redb-notes').createSync();
+    await removeLegacyStore(docs);
+    expect(
+        [for (final e in Directory(docs).listSync()) e.path.split('/').last]
+          ..sort(),
+        ['atomic.redb-notes', 'atomic.txt']);
+
+    await removeLegacyStore('$docs/missing');
+  });
+
   test('advice differs for a denied write and a full disk', () {
     expect(
         storeErrorAdvice('I/O error: Operation not permitted (os error 1)'),
