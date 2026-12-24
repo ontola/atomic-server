@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:atomic_sync_ui/atomic_sync_ui.dart' show AppColorsExt, tOf;
 import 'package:flutter/material.dart';
+import 'package:flutter_svg/flutter_svg.dart';
 
 import 'models.dart';
 import 'sidebar_metrics.dart';
@@ -17,9 +18,11 @@ String formatElapsed(int milliseconds) {
   return '${d.inSeconds}s';
 }
 
-/// The line under a task's title: `1/2 · Today`. The watch shows the same
-/// (`Item.details` in flutter/wear). Null when there is neither.
-String? taskDetails(BuildContext context, TaskItem task, {DateTime? now}) {
+/// What is under a task's title, in order: its project (the table or document
+/// it is in; none straight in the drive, as on the web), how far a routine is
+/// and when it is due. The watch leaves the project out (`Item.details` in
+/// flutter/wear).
+List<String> taskDetails(BuildContext context, TaskItem task, {DateTime? now}) {
   final t = tOf(context);
   now ??= DateTime.now();
   final date = DateTime.tryParse(task.due);
@@ -30,8 +33,49 @@ String? taskDetails(BuildContext context, TaskItem task, {DateTime? now}) {
           : DateUtils.isSameDay(date, DateUtils.addDaysToDate(now, 1))
               ? t('Tomorrow')
               : MaterialLocalizations.of(context).formatShortMonthDay(date);
-  final line = [task.progress, due].where((s) => s.isNotEmpty).join(' · ');
-  return line.isEmpty ? null : line;
+  return [task.parentName, task.progress, due]
+      .where((s) => s.isNotEmpty)
+      .toList();
+}
+
+/// [taskDetails] on one line: `Project tasks · 1/2 · Today`. When it does not
+/// fit, the [project] is cut off and the rest stays.
+Widget taskDetailLine(List<String> details, {required String project}) {
+  final named = project.isNotEmpty;
+  final rest = details.skip(named ? 1 : 0).map((s) => ' · $s').join();
+  Text text(String s) =>
+      Text(s, maxLines: 1, overflow: TextOverflow.ellipsis);
+  return LayoutBuilder(
+    builder: (_, box) => Row(children: [
+      if (named) Flexible(child: text(project)),
+      ConstrainedBox(
+        constraints: BoxConstraints(maxWidth: box.maxWidth),
+        child: text(named ? rest : details.join(' · ')),
+      ),
+    ]),
+  );
+}
+
+/// The web's `LuUserRoundPen` (lucide.dev, ISC), which Material Icons lacks.
+class ReassignIcon extends StatelessWidget {
+  final Color color;
+  final String label;
+
+  const ReassignIcon({super.key, required this.color, required this.label});
+
+  @override
+  Widget build(BuildContext context) => SvgPicture.string(
+        '<svg viewBox="0 0 24 24" fill="none" stroke="#000" stroke-width="2" '
+        'stroke-linecap="round" stroke-linejoin="round">'
+        '<path d="M2 21a8 8 0 0 1 10.821-7.487"/>'
+        '<path d="M21.378 16.626a1 1 0 0 0-3.004-3.004l-4.01 4.012a2 2 0 0 0'
+        '-.506.854l-.837 2.87a.5.5 0 0 0 .62.62l2.87-.837a2 2 0 0 0 .854-.506z'
+        '"/><circle cx="10" cy="8" r="5"/></svg>',
+        width: 18,
+        height: 18,
+        colorFilter: ColorFilter.mode(color, BlendMode.srcIn),
+        semanticsLabel: label,
+      );
 }
 
 /// The time on [timer]. Only this widget ticks, on the interval's own full

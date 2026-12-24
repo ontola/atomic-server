@@ -28,6 +28,10 @@ msgid "Mark done"
 msgstr "Markeer als afgerond"
 
 #: ../../atomic_chat/lib/src/chats_screen.dart
+msgid "Reassign"
+msgstr "Opnieuw toewijzen"
+
+#: ../../atomic_chat/lib/src/chats_screen.dart
 #: ../../atomic_chat/lib/src/my_tasks.dart
 msgid "Pause task timer"
 msgstr "Taaktimer pauzeren"

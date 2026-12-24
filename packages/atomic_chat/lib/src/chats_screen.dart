@@ -1090,6 +1090,13 @@ class _ChatsScreenState extends State<ChatsScreen> {
         final t = tOf(context);
         final title = task.title.isEmpty ? t('Untitled') : task.title;
         final timer = _timer?.task == task.subject ? _timer : null;
+        final details = taskDetails(context, task);
+        final timerButton = TaskTimerButton(
+          key: ValueKey('task-timer-${task.subject}'),
+          timer: timer,
+          title: title,
+          onPressed: _timing ? null : () => _toggleTimer(task),
+        );
         return ResourceRow(
           key: ValueKey('task-${task.subject}'),
           // The task, not what it opens: two comments on one document are
@@ -1108,16 +1115,49 @@ class _ChatsScreenState extends State<ChatsScreen> {
             ),
           ),
           title: title,
-          detail: taskDetails(context, task),
-          trailing: TaskTimerButton(
-            key: ValueKey('task-timer-${task.subject}'),
-            timer: timer,
-            title: title,
-            onPressed: _timing ? null : () => _toggleTimer(task),
-          ),
+          detail: details.isEmpty ? null : details.join(' · '),
+          detailWidget: details.isEmpty
+              ? null
+              : taskDetailLine(details, project: task.parentName),
+          // The one-line rows of a desktop sidebar have the timer alone, as
+          // the web's sidebar.
+          trailing: SidebarMetrics.of(context).compact
+              ? timerButton
+              : Row(mainAxisSize: MainAxisSize.min, children: [
+                  IconButton(
+                    key: ValueKey('task-reassign-${task.subject}'),
+                    tooltip: t('Reassign'),
+                    padding: const EdgeInsetsDirectional.only(end: 6),
+                    alignment: AlignmentDirectional.centerEnd,
+                    constraints: const BoxConstraints.tightFor(
+                        width: 40, height: kMinInteractiveDimension),
+                    style: IconButton.styleFrom(
+                        tapTargetSize: MaterialTapTargetSize.shrinkWrap),
+                    icon: ReassignIcon(
+                        color: context.appColors.textSecondary,
+                        label: '${t('Reassign')} $title'),
+                    onPressed: _completing.contains(task.subject)
+                        ? null
+                        : () => _reassign(task),
+                  ),
+                  timerButton,
+                ]),
           onTap: () => _openTaskRow(task),
         );
       });
+
+  /// The web app's Reassign dialog over the home. A task given to someone else
+  /// leaves the list.
+  Future<void> _reassign(TaskItem task) async {
+    await showResourceMenu(
+      _shell?.navigatorKey.currentContext ?? context,
+      api: widget.api,
+      drive: task.drive.isEmpty ? _drive : task.drive,
+      subject: task.subject,
+      reassign: true,
+    );
+    if (mounted) _reload();
+  }
 
   /// A practice task leads to the part of the app it teaches, any other task
   /// to what it is about.
