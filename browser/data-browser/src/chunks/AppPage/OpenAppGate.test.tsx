@@ -1058,3 +1058,26 @@ it('gives a package of a hosted drive the code its token is for', async () => {
   expect(asksAgain()).toBe(true);
   expect(frame()).toBeNull();
 });
+
+it('keeps the code of a running app up to date when its drive is not the open one', async () => {
+  const drive = await makeDrive(me);
+  const app = await makeApp(me, drive.subject);
+  const props = { app: app.subject, drive: drive.subject };
+  const letGo = vi.fn();
+  const follow = vi.spyOn(store, 'subscribeLive').mockReturnValue(letGo);
+  const read = vi.spyOn(store, 'fetchResourceFromServer');
+
+  store.setDrive(drive.subject);
+  await show(props);
+  expect(follow).not.toHaveBeenCalled();
+  cleanup();
+
+  store.setDrive((await makeDrive(me)).subject);
+  read.mockImplementation((async () => changeCode(app, 'second')) as never);
+  await show(props);
+  expect(follow).toHaveBeenCalledWith(scriptOf(app).subject);
+  expect(runs()).toBe('first');
+  expect(refresh()).toBeDefined();
+  cleanup();
+  expect(letGo).toHaveBeenCalled();
+});

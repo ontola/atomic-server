@@ -308,9 +308,20 @@ function AppFrameSession({
     compare();
     const unfollow = store.subscribe(script, compare);
 
+    // Only the open drive is kept in sync, so ask for this one itself.
+    const elsewhere =
+      !store.noServer &&
+      !store.isUnhostedDrive(drive) &&
+      store.normalizeSubject(drive) !==
+        store.normalizeSubject(store.getDrive() ?? '');
+    const letGo = elsewhere ? store.subscribeLive(script) : undefined;
+    if (elsewhere)
+      void store.fetchResourceFromServer(script).catch(() => undefined);
+
     return () => {
       cancelled = true;
       unfollow();
+      letGo?.();
     };
   }, [store, drive, script, hash]);
 

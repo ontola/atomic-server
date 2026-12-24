@@ -201,7 +201,9 @@ test('an app opened from a link works while another drive is open, read-only', a
       timeout: 60000,
     });
 
-    // The owner changes the code, so the guest is asked again.
+    // The owner changes the code while the guest is away. The guest's device
+    // still has the code they opened; the new one is asked about again.
+    await guest.goto('about:blank');
     const subject = new URL(link).searchParams.get('subject')!;
     await page.evaluate(async changed => {
       const { updateApp } = window.atomicE2E.tomicLib;
@@ -212,7 +214,8 @@ test('an app opened from a link works while another drive is open, read-only', a
       });
     }, subject);
     await waitForSynced(page);
-    await guest.reload();
+    await guest.goto(link);
+    await guest.getByRole('button', { name: 'Refresh', exact: true }).click();
     await expect(guest.getByText(/^Open “.*” again\?$/)).toBeVisible({
       timeout: 60000,
     });

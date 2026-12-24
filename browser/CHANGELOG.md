@@ -65,7 +65,7 @@ This changelog covers all five packages, as they are (for now) updated as a whol
 
 - Opening a link to an app, or to a table with an app tab, works while another drive is open. The app looked for its data in the open drive, so it could not find it.
 - An app from someone else's drive asks once before it opens.
-- An app asks again when its code changed since you last opened it, unless you changed it yourself in this browser, starting from code you had opened. An app of your own also asks the first time when someone else can edit it or made its last known edit.
+- An app asks again when its code changed since you last opened it, unless you changed it yourself in this browser, starting from code you had opened. An app of your own also asks the first time when someone else can edit it or made its last known edit. The same holds for **Refresh** on an app that was updated while it was open, and that bar now also shows for an app outside the open drive.
 - `@tomic/lib`: `StoreEvents.AppCodeSaved` and `Store.notifyAppCodeSaved` tell which code this page saved for an app and, for an edit, which code it replaced. `publishZipRelease` also returns the package's `ui.js` as `code`.
 
 - Assigning is simpler, mostly on a phone. With up to six people to choose from the window lists them, without a search field, and **Invite someone else** takes an email address or Atomic ID.
