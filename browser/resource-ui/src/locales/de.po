@@ -8146,6 +8146,7 @@ msgid "{0} more through {1} <0/>"
 msgstr "{0} weitere über {1} <0/>"
 
 #: ../data-browser/src/components/Share/PeopleWithAccess.tsx
+#: ../data-browser/src/views/ChatRoom/ChatRoomView.tsx
 msgid "Show"
 msgstr "Anzeigen"
 
@@ -18302,3 +18303,30 @@ msgstr "Zugriff widerrufen: <0/>"
 #: ../data-browser/src/components/ConnectedAppsCard.tsx
 msgid "Other servers were not checked, so it may still work there. If you no longer need it here, you can remove it from this list. That does not take away any access."
 msgstr "Andere Server wurden nicht geprüft, dort kann dies also noch funktionieren. Wenn du es hier nicht mehr brauchst, kannst du es aus dieser Liste entfernen. Dadurch wird kein Zugriff entzogen."
+
+#: ../data-browser/src/components/SideBar/FeedbackButton.tsx
+#: ../data-browser/src/views/ChatRoom/commentPeople.tsx
+msgid "Report comment"
+msgstr "Kommentar melden"
+
+#: ../data-browser/src/components/SideBar/FeedbackButton.tsx
+msgid "Tell us what is wrong with this comment. The text below and your optional email go to the Atomic team through Sentry, with technical details about your setup (app version, server address and status)."
+msgstr "Sag uns, was an diesem Kommentar nicht stimmt. Der Text unten und deine optionale E-Mail-Adresse gehen über Sentry an das Atomic-Team, mit technischen Angaben zu deiner Installation (App-Version, Serveradresse und Status)."
+
+#: ../data-browser/src/views/ChatRoom/ChatRoomView.tsx
+msgid "Comment from a blocked person"
+msgstr "Kommentar einer blockierten Person"
+
+#: ../data-browser/src/views/ChatRoom/ChatRoomView.tsx
+msgid "to a comment from a blocked person"
+msgstr "auf einen Kommentar einer blockierten Person"
+
+#. 0: name
+#: ../data-browser/src/views/ChatRoom/commentPeople.tsx
+msgid "Unblock {0}"
+msgstr "Blockierung von {0} aufheben"
+
+#. 0: name
+#: ../data-browser/src/views/ChatRoom/commentPeople.tsx
+msgid "Block {0}"
+msgstr "{0} blockieren"

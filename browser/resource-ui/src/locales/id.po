@@ -8147,6 +8147,7 @@ msgid "{0} more through {1} <0/>"
 msgstr "{0} lainnya melalui {1} <0/>"
 
 #: ../data-browser/src/components/Share/PeopleWithAccess.tsx
+#: ../data-browser/src/views/ChatRoom/ChatRoomView.tsx
 msgid "Show"
 msgstr "Tampilkan"
 
@@ -18290,3 +18291,30 @@ msgstr "Akses dicabut: <0/>"
 #: ../data-browser/src/components/ConnectedAppsCard.tsx
 msgid "Other servers were not checked, so it may still work there. If you no longer need it here, you can remove it from this list. That does not take away any access."
 msgstr "Server lain tidak diperiksa, jadi ini mungkin masih berfungsi di sana. Jika tidak lagi diperlukan di sini, Anda dapat menghapusnya dari daftar ini. Itu tidak mencabut akses apa pun."
+
+#: ../data-browser/src/components/SideBar/FeedbackButton.tsx
+#: ../data-browser/src/views/ChatRoom/commentPeople.tsx
+msgid "Report comment"
+msgstr "Laporkan komentar"
+
+#: ../data-browser/src/components/SideBar/FeedbackButton.tsx
+msgid "Tell us what is wrong with this comment. The text below and your optional email go to the Atomic team through Sentry, with technical details about your setup (app version, server address and status)."
+msgstr "Beri tahu kami apa yang salah dengan komentar ini. Teks di bawah dan email opsional Anda dikirim ke tim Atomic melalui Sentry, dengan detail teknis tentang pengaturan Anda (versi aplikasi, alamat server, dan status)."
+
+#: ../data-browser/src/views/ChatRoom/ChatRoomView.tsx
+msgid "Comment from a blocked person"
+msgstr "Komentar dari orang yang diblokir"
+
+#: ../data-browser/src/views/ChatRoom/ChatRoomView.tsx
+msgid "to a comment from a blocked person"
+msgstr "ke komentar dari orang yang diblokir"
+
+#. 0: name
+#: ../data-browser/src/views/ChatRoom/commentPeople.tsx
+msgid "Unblock {0}"
+msgstr "Buka blokir {0}"
+
+#. 0: name
+#: ../data-browser/src/views/ChatRoom/commentPeople.tsx
+msgid "Block {0}"
+msgstr "Blokir {0}"

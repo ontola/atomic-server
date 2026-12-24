@@ -1,5 +1,6 @@
 import 'package:atomic_sync_ui/atomic_sync_ui.dart' as shared;
 import 'package:atomic_sync_ui/atomic_sync_ui.dart' show AppColorsExt;
+import 'package:flutter/foundation.dart' show TargetPlatform, defaultTargetPlatform;
 import 'package:flutter/material.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -74,8 +75,8 @@ class _VoiceSettingsState extends State<VoiceSettings> {
           ? const HostedAvailability.unavailable(notLinkedMessage)
           : await widget.availability!();
     } catch (_) {
-      avail = const HostedAvailability.unavailable(
-          'Could not reach your account.');
+      avail =
+          const HostedAvailability.unavailable('Could not reach your account.');
     }
     if (mounted) setState(() => _avail = avail);
   }
@@ -221,7 +222,9 @@ class _VoiceSettingsState extends State<VoiceSettings> {
         key: const Key('engine-device'),
         engine: voiceEngineDevice,
         title: 'This device',
-        subtitle: 'Google speech recognition, free, live words',
+        subtitle: defaultTargetPlatform == TargetPlatform.iOS
+            ? 'Apple speech recognition, free, live words'
+            : 'Google speech recognition, free, live words',
       ),
       shared.SyncRow(
         key: const Key('voice-language-row'),
