@@ -37,6 +37,7 @@ import {
   useCreateThemeVars,
   useFrameColorScheme,
 } from '@views/PluginView/useCreateThemeVars';
+import { driveHasServer } from '@helpers/driveData';
 import { getIntegrationProxy } from '@helpers/integrationProxy';
 import {
   isPlatformId,
@@ -60,6 +61,7 @@ import {
   type BackgroundDeclaration,
 } from './BackgroundDialog';
 import { answerWithoutData } from './checkBridge';
+import { appErrorReporter } from './appErrorReporter';
 import { useHostUI } from '@components/HostUI/hostUI';
 import type { ViewChanges } from '@helpers/extensions/viewApply';
 import {
@@ -190,6 +192,8 @@ function AppFrameSession({
   const [srcDoc, setSrcDoc] = useState<string>();
   // The app's code, when `src` is this build's own frame, which waits for it.
   const [ownSource, setOwnSource] = useState<string>();
+  /** What the server calls the source it gave this frame. */
+  const sourceNameRef = useRef<string | undefined>(undefined);
   const [entrypoint, setEntrypoint] = useState<string | null>();
   const [problem, setProblem] = useState<string>();
   const [appError, setAppError] = useState<AppError>();
@@ -328,6 +332,7 @@ function AppFrameSession({
           return;
         }
 
+        sourceNameRef.current = result.source;
         const query = new URLSearchParams({
           drive,
           plugin: entrypoint,
@@ -355,6 +360,19 @@ function AppFrameSession({
     if (!frame) return;
     // Per frame: `undo` reverts what this frame applied, nothing older.
     const changes = appChanges(store, drive, app);
+    // What goes wrong from here on, for the app's author. A check is not
+    // somebody using the app, and without a server there is nobody to tell.
+    const errors =
+      withoutData || store.noServer || !driveHasServer(store, drive)
+        ? undefined
+        : appErrorReporter(batch =>
+            postSigned(store, '/app-errors', {
+              drive,
+              app,
+              source: sourceNameRef.current,
+              errors: batch,
+            }),
+          );
 
     const handle = (wire: unknown, originalSession: FrameSession) => {
       const canonical = isViewRequest(wire);
@@ -372,8 +390,15 @@ function AppFrameSession({
           stack: typeof message.stack === 'string' ? message.stack : undefined,
           phase: message.phase === 'load' ? 'load' : 'runtime',
         };
+        errors?.report(failure);
         setAppError(failure);
         onOutcomeRef.current?.({ ok: false, ...failure });
+
+        return;
+      }
+
+      if (message.type === '__atomic_plugin_console') {
+        errors?.report({ phase: 'console', message: String(message.message) });
 
         return;
       }
@@ -579,6 +604,7 @@ function AppFrameSession({
 
     return () => {
       bridge.close();
+      errors?.flush();
       bridgeRef.current = undefined;
     };
   }, [
@@ -946,7 +972,9 @@ interface ConnectAsk {
   existing?: ProxyConnection[];
 }
 
-type MintResult = { ok: true; token: string } | { ok: false; error: string };
+type MintResult =
+  | { ok: true; token: string; source?: string }
+  | { ok: false; error: string };
 
 /**
  * Asking for the capability, shaped as a result rather than an exception: the
@@ -985,9 +1013,9 @@ async function mintViewToken(
       };
     }
 
-    const body = (await response.json()) as { token: string };
+    const body = (await response.json()) as { token: string; source?: string };
 
-    return { ok: true, token: body.token };
+    return { ok: true, ...body };
   } catch (e) {
     return { ok: false, error: (e as Error).message };
   }
