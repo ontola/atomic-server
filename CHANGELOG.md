@@ -17,6 +17,8 @@ See [STATUS.md](server/STATUS.md) to learn more about which features will remain
 
 - Choosing an AI provider takes one click, and an Ollama you set up is used right away. See the [browser changelog](browser/CHANGELOG.md). In the Flutter app, "Included AI" is now called "atomic.place (included)".
 
+- Installing with Nix (`nix run github:ontola/atomic-server`) builds again.
+
 ## [v0.42.4] - 2026-12-25
 
 - The sign-in link the web app mails you now ends in the web app, instead of on the Drives page of atomic.place. See the [browser changelog](browser/CHANGELOG.md).
