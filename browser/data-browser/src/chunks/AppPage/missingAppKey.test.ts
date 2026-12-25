@@ -84,6 +84,9 @@ function fakeStore({ mayWrite = true, isA = 'did:ad:app-class' } = {}) {
     getServerUrl: () => 'https://node.test',
     isUnhostedDrive: () => false,
     isUnhostedSubject: () => false,
+    resources: new Map(),
+    normalizeSubject: (subject: string) => subject,
+    getSyncStatus: () => ({ serverConnected: false }),
     outbox: {
       whenHydrated: async () => undefined,
       getEntry: (subject: string) =>
@@ -281,6 +284,7 @@ describe('an app that is opened before the server has it', () => {
     const store = fakeStore();
     const notifyError = told(store);
     const { app, refuse } = made();
+    unsent = new Set([APP]);
     await finishNewApp(store, DRIVE, app);
     const saving = save(store);
     refuse(Object.assign(new AtomicError('Over quota'), { refusal: true }));

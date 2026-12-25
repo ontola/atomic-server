@@ -64,6 +64,9 @@ function fakeStore(parents: Record<string, string | undefined> = {}) {
     getServerUrl: () => 'https://node.test',
     isUnhostedDrive: () => false,
     isUnhostedSubject: () => false,
+    resources: new Map(),
+    normalizeSubject: (subject: string) => subject,
+    getSyncStatus: () => ({ serverConnected: false }),
     outbox: { whenHydrated: async () => undefined, getEntry: () => undefined },
     getResource: async (subject: string) => ({
       subject,
@@ -492,6 +495,53 @@ describe('writing as the app', () => {
 
     expect(order).toEqual(['write', 'reread did:ad:mine']);
   });
+
+  it.each([
+    ['before', 0],
+    ['just after', 10],
+  ])(
+    'does not re-read what the socket brought %s the answer',
+    async (_, delay) => {
+      const store = fakeStore({ 'did:ad:mine': APP });
+      const fetchResourceFromServer = vi.fn(async () => undefined);
+      const listeners = new Set<() => void>();
+      const held: Record<string, unknown> = { p: 'old', gone: 1 };
+
+      const push = () => {
+        held.p = ['new'];
+        delete held.gone;
+        listeners.forEach(listener => listener());
+      };
+
+      Object.assign(store, {
+        fetchResourceFromServer,
+        resources: new Map([
+          ['did:ad:mine', { get: (property: string) => held[property] }],
+        ]),
+        getSyncStatus: () => ({ serverConnected: true }),
+        on: (_event: string, listener: () => void) => {
+          listeners.add(listener);
+
+          return () => listeners.delete(listener);
+        },
+      });
+      if (delay) setTimeout(push, delay);
+      else push();
+      await handleRequest(
+        store,
+        APP,
+        DRIVE,
+        req('save', {
+          subject: 'did:ad:mine',
+          propVals: { p: ['new'] },
+          remove: ['gone'],
+        }),
+      );
+      expect(held).toEqual({ p: ['new'] });
+      expect(fetchResourceFromServer).not.toHaveBeenCalled();
+      expect(listeners.size).toBe(0);
+    },
+  );
 
   it('reports a landed save as saved even when the re-read fails', async () => {
     const store = fakeStore({ 'did:ad:mine': APP });

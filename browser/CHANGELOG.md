@@ -5,7 +5,7 @@ This changelog covers all five packages, as they are (for now) updated as a whol
 ## UNRELEASED
 
 - A link to an app (`/app/apps?app=…`) shows only that app, also when it is experimental, with **All apps** to see the rest. Without an account it offers **Get started**, which comes back to the app.
-- Installing an app in a drive on a server, or making a new one, opens it at once: it is saved on your device first and sent to the server while you use it. What you do in the app is saved as soon as the server has it. When the server refuses the app, a message says why.
+- Installing an app in a drive on a server, or making a new one, opens it at once: it is saved on your device first and sent to the server while you use it. What you do in the app is saved as soon as the server has it. An app in such a drive also saves changes with one request to the server instead of two. When the server refuses the app, a message says why.
 - Going back to an app opens it at once: the app runs from the copy in your drive instead of being downloaded from the server on every visit. When the app is updated on another device while it is open, a bar offers **Refresh**. This does not change packaged plugins.
 - An app in a drive on a server now runs under the same rules as one in a drive without a server: it cannot import scripts from a web address, or load images and styles from the server. Bundle scripts into the app and use `data:` or `blob:` images. This also closes a way for an app to send data out.
 - Services on the Apps page show their own logo when the integration proxy has one. Cards in a row are equally high, with their buttons on one line.

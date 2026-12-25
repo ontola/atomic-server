@@ -19,6 +19,7 @@ import {
   destinationTablesFor,
   errorMessageFromResponse,
   signRequest,
+  StoreEvents,
 } from '@tomic/react';
 import { readSchema, schemaValue } from '@tomic/lib';
 import { findOwningDrive } from '@tomic/resource-ui/helpers/owningDrive';
@@ -431,6 +432,7 @@ export async function handleRequest(
         propVals: request.propVals ?? {},
       });
 
+      if (!store.noServer) await refresh(store, subject, {});
       const created = await store.getResource(subject);
 
       return { subject, title: created.title, propVals: created.getPropVals() };
@@ -463,7 +465,10 @@ export async function handleRequest(
         subject,
         propVals: request.propVals ?? {},
       });
-      await refresh(store, subject);
+      await refresh(store, subject, {
+        ...Object.fromEntries(removed.map(p => [p, undefined])),
+        ...request.propVals,
+      });
 
       return { subject };
     }
@@ -599,13 +604,13 @@ export function appChanges(
           propVals,
         });
         // Into this store, so a query right after already lists it.
-        await refresh(store, subject);
+        await refresh(store, subject, propVals);
 
         return subject;
       },
       set: async (subject, propVals) => {
         await writeAsApp(store, drive, app, { op: 'save', subject, propVals });
-        await refresh(store, subject);
+        await refresh(store, subject, propVals);
       },
       remove: async (subject, properties) => {
         await writeAsApp(store, drive, app, {
@@ -613,7 +618,11 @@ export function appChanges(
           subject,
           properties,
         });
-        await refresh(store, subject);
+        await refresh(
+          store,
+          subject,
+          Object.fromEntries(properties.map(p => [p, undefined])),
+        );
       },
       destroy: subject => destroyAsApp(store, drive, app, subject),
     },
@@ -955,25 +964,76 @@ async function destroyAsApp(
   store.removeResource(subject);
 }
 
+/** How long the socket gets to bring a write the server has just confirmed. */
+const PUSH_GRACE = 50;
+
 /**
- * Pulls the server's copy of a resource the app just wrote into this page's
- * store.
+ * Brings this page's copy of a resource the app just wrote up to date.
  *
  * The write went through `/app-write`, not through this store, so the copy
  * cached here is the one from before it. The next `get` from the view read
  * that stale copy: an app that compares what it imports with what is stored
  * saw its own last write as missing and wrote it again. Best effort: the
  * write already succeeded, so a failed refresh is not the view's error.
+ *
+ * The socket brings the same write, usually before the server's answer. With
+ * `wrote` (the values, `undefined` for a removed one) a copy that has them is
+ * left as it is, which saves a round trip per write. Values the server wrote
+ * down differently are asked for, as is everything without `wrote`.
  */
-async function refresh(store: Store, subject: string): Promise<void> {
+async function refresh(
+  store: Store,
+  subject: string,
+  wrote?: Record<string, unknown>,
+): Promise<void> {
   // A write on this device went through this store already.
   if (store.isUnhostedSubject(subject)) return;
+
+  if (wrote && (await arrives(store, subject, wrote))) return;
 
   // Replace rather than merge: a merge keeps properties the write removed.
   // `applyIncoming` still refuses to clobber unsaved local edits.
   await store
     .fetchResourceFromServer?.(subject, { forceOverride: true })
     .catch(() => undefined);
+}
+
+/** Whether this page's copy of `subject` has the values of `wrote`, or gets
+ *  them within {@link PUSH_GRACE}. */
+async function arrives(
+  store: Store,
+  subject: string,
+  wrote: Record<string, unknown>,
+): Promise<boolean> {
+  const has = () => {
+    const copy = store.resources.get(store.normalizeSubject(subject));
+
+    return (
+      !!copy &&
+      !copy.loading &&
+      !copy.error &&
+      Object.entries(wrote).every(
+        ([property, value]) =>
+          JSON.stringify(copy.get(property)) === JSON.stringify(value),
+      )
+    );
+  };
+
+  if (has()) return true;
+  if (!store.getSyncStatus().serverConnected) return false;
+
+  return await new Promise(resolve => {
+    const done = (found: boolean) => {
+      clearTimeout(timer);
+      stop();
+      resolve(found);
+    };
+
+    const timer = setTimeout(() => done(false), PUSH_GRACE);
+    const stop = store.on(StoreEvents.ResourceUpdated, () => {
+      if (has()) done(true);
+    });
+  });
 }
 
 /**
