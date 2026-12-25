@@ -12,6 +12,7 @@ This changelog covers all five packages, as they are (for now) updated as a whol
 - Tables the assistant makes for an app go under that app, so the app can use them. Asking for the same table twice no longer makes two.
 - The assistant tries an app before it says it works: it opens it, presses its buttons, and hears which button threw what and which text the app shows. This happens without your data, and nothing the app saves meanwhile is kept. An app with more than one table no longer counts as broken when it is not, and what the check cannot see is reported as unknown instead of as an error.
 - The assistant fixes an app with small edits instead of writing all its code again, which is much faster with a local model.
+- Columns, options and tags can have a name without letters or numbers, such as "½-½", "👍" or "状态". Before, making one failed with "Not a valid slug".
 - When the assistant asks for a table with a mistake in it, such as an unknown column, nothing is made. Before, the row type stayed behind. It can also change the view of a table you never opened.
 - Ollama gets a context window that fits the assistant's instructions (up to 65,536 tokens, or what the model's own `num_ctx` says). Before, Ollama used its default and could silently drop the start of the conversation.
 - `@tomic/lib`: `createApp` works without `source`, `addAppTable` adds a table to the ones an app's view finds in `getData()`, and `appBuildingSince` and `setAppBuilding` read and set whether an app is still being built.

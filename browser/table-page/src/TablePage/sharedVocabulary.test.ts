@@ -5,8 +5,10 @@ import {
   type Resource,
   type Store,
   core,
+  Datatype,
   isEmbeddedVocabulary,
   sharedVocabularyProperties,
+  validateDatatype,
 } from '@tomic/react';
 
 vi.mock('@tomic/resource-ui/components/Tag/tagColours', () => ({
@@ -224,6 +226,40 @@ describe('shared template vocabularies', () => {
       maximum: 5,
     });
   });
+});
+
+it('makes columns and options whose names have no letters or numbers', async () => {
+  const { store } = freshDrive();
+  const rowClass = await createRowClass(store, {
+    parent: 'drive:plain',
+    tableName: 'Partijen',
+  });
+  await store.newResource({ subject: 'drive:plain' });
+  const { subject, tags } = await createColumnOnClass(store, rowClass, {
+    name: '结果',
+    type: 'select',
+    options: ['1-0', '½-½', '½'],
+  });
+  const other = await createColumnOnClass(store, rowClass, {
+    name: '👍',
+    type: 'number',
+  });
+
+  const read = async (made: string) => {
+    const resource = await store.getResource(made);
+    const shortname = resource.get(core.properties.shortname);
+    expect(() => validateDatatype(shortname, Datatype.SLUG)).not.toThrow();
+
+    return [resource.get(core.properties.name), shortname];
+  };
+
+  expect(await Promise.all(Object.values(tags!).map(read))).toEqual([
+    ['1-0', '1-0'],
+    ['½-½', 'ubd-u2d-ubd'],
+    ['½', 'ubd'],
+  ]);
+  expect((await read(subject))[0]).toBe('结果');
+  expect((await read(other.subject))[0]).toBe('👍');
 });
 
 const constraintsOf = (rowClass: Resource) =>

@@ -31,7 +31,10 @@ import {
   type DerivedValueKind,
   type DerivedVarBinding,
 } from './derivedColumns.js';
-import { stringToSlug } from '@tomic/resource-ui/helpers/stringToSlug';
+import {
+  shortnameOf,
+  stringToSlug,
+} from '@tomic/resource-ui/helpers/stringToSlug';
 import { rowActionKey } from './rowActions.js';
 import type { RowActionKind, RowActionSpec } from './rowActions.js';
 import {
@@ -319,7 +322,7 @@ export function rowClassNaming(tableName: string, rowName?: string) {
   const name = rowName?.trim() || 'Row';
 
   return {
-    [core.properties.shortname]: stringToSlug(name),
+    [core.properties.shortname]: shortnameOf(name),
     [core.properties.name]: name,
     [core.properties.description]: `Represents a row in the ${tableName} table`,
   };
@@ -758,7 +761,7 @@ function resolveRowActions(
 }
 
 const derivedId = (spec: TableDerivedColumnSpec): string =>
-  stringToSlug(spec.key ?? spec.name);
+  shortnameOf(spec.key ?? spec.name);
 
 function resolveDerivedColumns(
   specs: TableDerivedColumnSpec[],
