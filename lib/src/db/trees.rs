@@ -57,6 +57,9 @@ pub enum Tree {
     /// whole snapshots. Same key as [`Tree::LoroSnapshots`], written and
     /// removed with it. See `db::version_vectors`.
     VersionVectors,
+    /// The last errors people got in an app, by the app's `pure_id`. See
+    /// `db::app_errors`.
+    AppErrors,
 }
 
 const RESOURCES: &str = "resources_v3";
@@ -89,10 +92,11 @@ const SEARCH_TRIGRAMS: &str = "search_trigrams_v2";
 const ENVELOPES: &str = "envelopes_v1";
 const OUTBOX: &str = "outbox_v1";
 const VERSION_VECTORS: &str = "version_vectors_v1";
+const APP_ERRORS: &str = "app_errors_v1";
 
 impl Tree {
     /// Every tree, in the order backends create them.
-    pub const ALL: [Tree; 20] = [
+    pub const ALL: [Tree; 21] = [
         Tree::Resources,
         Tree::WatchedQueries,
         Tree::PropValSub,
@@ -113,6 +117,7 @@ impl Tree {
         Tree::Envelopes,
         Tree::Outbox,
         Tree::VersionVectors,
+        Tree::AppErrors,
     ];
 
     /// The on-disk name of this tree. Every backend (sled tree, redb table)
@@ -140,6 +145,7 @@ impl Tree {
             Tree::Envelopes => ENVELOPES,
             Tree::Outbox => OUTBOX,
             Tree::VersionVectors => VERSION_VECTORS,
+            Tree::AppErrors => APP_ERRORS,
         }
     }
 }
@@ -213,6 +219,15 @@ impl Operation {
             tree: Tree::Resources,
             method: Method::Delete,
             key: subject.as_bytes().to_vec(),
+            val: None,
+        }
+    }
+
+    pub fn remove_app_errors(app: &str) -> Self {
+        Operation {
+            tree: Tree::AppErrors,
+            method: Method::Delete,
+            key: app.as_bytes().to_vec(),
             val: None,
         }
     }

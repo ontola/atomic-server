@@ -5,6 +5,7 @@ This changelog covers all five packages, as they are (for now) updated as a whol
 ## UNRELEASED
 
 - The assistant can read the fields of a class also when another class in the ontology has the same name. `@tomic/lib`: `ontologyToJsonSchema` numbers the second name instead of failing, and importing the result again changes nothing.
+- Errors in an app you open are sent to the server that hosts its drive, and nowhere else, so whoever may edit the app can fix them. Nothing is sent for a drive without a server.
 
 - In the desktop and Android apps and on a self-hosted server, signing in to your account is an email field, or one button, **Sign in with atomic.place**, instead of a button for each option that all opened the browser. You choose a passkey, Google or another way there. Both also work for a new account. **Sign in with secret** stays inside the app.
 

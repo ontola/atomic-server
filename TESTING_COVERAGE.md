@@ -3543,6 +3543,12 @@ Not covered: `ad-generate ontologies` end-to-end against a live server (no CLI t
 
 `lib/src/host/shell.rs` tests (`cargo test -p atomic_lib --features db-redb,shell --lib -- host::shell`) run scripts on a device's node: a create and an edit are signed by the node's agent, raise the store's change event, are pending in the outbox and go to the write pusher; a write where the data gives the agent no right is refused before it is applied; `destroy`, sharing and every write of a read-only call are refused; the script size, the output cap and one script at a time. The bridge's `a_script_of_the_assistant_writes_as_the_agent_and_is_queued_for_sync` (`cargo test --manifest-path packages/atomic_sync_flutter/rust/Cargo.toml`) does the same through `run_shell`. `packages/atomic_chat/test/tool_use_test.dart` runs the chat's tool loop with `sh` against a fake API. Not covered: a script on a real device with the embedded page open (does the page's store show the write), the 10 s deadline through the bridge, and a real model.
 
+## Apps over MCP (`app` in the `sh` tool)
+
+`server/src/mcp/app_tests.rs` runs the commands as scripts of a connection: `app create` against `lib/tests/fixtures/app-create.json` (written by `browser/lib/src/plugin-app.test.ts` from `createApp`, so the two cannot drift apart), `--fields`, a source out, changed and in again, 180 KB at once and 400 KB in parts, the verdicts of `app check` (syntax, no `view`, own mistakes with their line, a missing browser API, an endless loop, no way to the store or the network), the rights (read-only connection, a drive shared for reading or adding only, every way to name another agent, the shape `grants_only` lets through, the key never in the output) and errors from `POST /app-errors` to `app errors`. `browser/data-browser/src/chunks/AppPage/appErrorReporter.test.ts` covers collecting and sending; `lib/src/db/app_errors.rs` the bounds.
+
+Not covered in CI: the whole way in a browser (connect, create, open in the frame, click something that throws, read it back). It was run by hand with Playwright when this was built. The Dagger change for the shared files is untested outside CI.
+
 ## Agent shell and the `sh` MCP tool (Rust)
 
 The aggregate held-memory regression serializes its JSON seed once, then retains

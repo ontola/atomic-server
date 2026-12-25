@@ -10,6 +10,8 @@
 //! it receives or returns with [`Value::new`] for that Property's datatype and
 //! its `allowsOnly`: the checks every other value in the store goes through.
 
+use std::collections::HashMap;
+
 use atomic_lib::{
     agents::ForAgent,
     errors::AtomicResult,
@@ -24,6 +26,67 @@ use atomic_lib::{datatype::DataType, Value};
 
 #[cfg(feature = "wasm-plugins")]
 use super::actions::InputSchema;
+
+/// A drive's plugin vocabulary, by shortname.
+///
+/// A plugin's properties and classes are created per drive, so their subjects
+/// are not constants the server can hold. The scheduler has no browser to ask,
+/// so it walks drive → default ontology → properties and classes, and matches
+/// on shortname.
+pub struct DriveTerms {
+    pub properties: HashMap<String, String>,
+    pub classes: HashMap<String, String>,
+}
+
+impl DriveTerms {
+    pub fn property(&self, shortname: &str) -> Option<&str> {
+        self.properties.get(shortname).map(String::as_str)
+    }
+
+    pub fn class(&self, shortname: &str) -> Option<&str> {
+        self.classes.get(shortname).map(String::as_str)
+    }
+}
+
+pub async fn drive_terms(store: &Db, drive: &str) -> Option<DriveTerms> {
+    let drive_resource = store.get_resource(&drive.into()).await.ok()?;
+    let ontology = drive_resource.get(urls::DEFAULT_ONTOLOGY).ok()?.to_string();
+    let ontology_resource = store.get_resource(&ontology.as_str().into()).await.ok()?;
+
+    let mut terms = DriveTerms {
+        properties: HashMap::new(),
+        classes: HashMap::new(),
+    };
+
+    for (list, into) in [
+        (urls::PROPERTIES, &mut terms.properties),
+        (urls::CLASSES, &mut terms.classes),
+    ] {
+        let subjects = match ontology_resource.get(list) {
+            Ok(value) => value.to_subjects(None).ok()?,
+            // An ontology with no classes yet is not an error; it just has
+            // nothing to offer.
+            Err(_) => continue,
+        };
+
+        for subject in subjects {
+            let Ok(resource) = store.get_resource(&subject.as_str().into()).await else {
+                continue;
+            };
+
+            if let Ok(shortname) = resource.get(urls::SHORTNAME) {
+                into.insert(shortname.to_string(), subject);
+            }
+        }
+    }
+
+    Some(terms)
+}
+
+/// Names a source, so an error can be matched to the code it came from.
+pub fn source_name(source: &str) -> String {
+    blake3::hash(source.as_bytes()).to_hex()[..16].to_string()
+}
 
 #[derive(Debug, Clone, Default, PartialEq, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]

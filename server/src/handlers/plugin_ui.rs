@@ -86,6 +86,9 @@ pub struct MintTokenBody {
 pub struct MintedToken {
     pub token: String,
     pub expires_at: i64,
+    /// Which source this is, for the errors the page reports (`app_errors`).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub source: Option<String>,
 }
 
 /// Mints the capability an iframe needs to read one plugin's source.
@@ -116,10 +119,17 @@ pub async fn handle_mint_view_token(
 
     let now = atomic_lib::utils::now();
     let token = appstate.view_tokens.mint(&body.drive, &body.plugin, now);
+    let source = match resource.get(urls::RELEASE_ID) {
+        Ok(release) => Some(release.to_string()),
+        Err(_) => crate::plugins::scheduler::plugin_source(store, &body.drive, &body.plugin)
+            .await
+            .map(|source| crate::plugins::app_schema::source_name(&source)),
+    };
 
     Ok(HttpResponse::Ok().json(MintedToken {
         token,
         expires_at: now + crate::plugins::view_token::TTL_MS,
+        source,
     }))
 }
 
@@ -324,8 +334,11 @@ try {{
 // reporter exists by the time a load-time throw looks for it.
 {transport}
 
-window.__atomicReportError = function (error, phase) {{
+window.__atomicReportError = function (error, phase, where) {{
   var message = error && error.message ? error.message : String(error);
+  var stack = error && error.stack ? String(error.stack) : '';
+  // A syntax error's own stack does not name the line; the event does.
+  if (where && stack.indexOf(where) < 0) stack += (stack && '\n') + '    at ' + where;
 
   window.__atomicPost({{
     type: '__atomic_plugin_error',
@@ -334,13 +347,30 @@ window.__atomicReportError = function (error, phase) {{
     // The stack names the line, which is the difference between "it broke"
     // and a fix. It describes only the app's own source, which its author is
     // already allowed to read.
-    stack: error && error.stack ? String(error.stack) : undefined,
+    stack: stack || undefined,
   }});
 }};
 
 window.addEventListener('error', function (e) {{
-  window.__atomicReportError(e.error || e.message, 'runtime');
+  var where = e.filename && e.lineno ? e.filename + ':' + e.lineno + ':' + e.colno : undefined;
+  window.__atomicReportError(e.error || e.message, 'runtime', where);
 }});
+
+// What an app logs as an error it caught itself. The host keeps it for the
+// app's author and shows nobody anything.
+var consoleError = console.error;
+console.error = function () {{
+  consoleError.apply(console, arguments);
+  try {{
+    window.__atomicPost({{
+      type: '__atomic_plugin_console',
+      message: Array.prototype.map.call(arguments, function (value) {{
+        if (value && value.message) return String(value.name || 'Error') + ': ' + value.message;
+        return typeof value === 'object' ? JSON.stringify(value) : String(value);
+      }}).join(' ').slice(0, 1000),
+    }});
+  }} catch (e) {{}}
+}};
 
 // A rejected promise nobody caught is the common shape here: the host refuses
 // a write the app is not allowed to make, and an app that never awaited the

@@ -5,6 +5,7 @@ mod ai_chat_migration;
 #[cfg(test)]
 mod ai_chat_migration_test;
 pub mod app_agent;
+pub mod app_errors;
 pub mod blob_backend;
 pub mod blob_gc;
 pub mod bring_along;
@@ -5490,6 +5491,7 @@ impl Db {
             let resource = Resource::from_propvals(found, subject.clone());
             transaction.push(Operation::remove_resource(&found_key));
             transaction.push(Operation::remove_loro_snapshot(&found_key));
+            transaction.push(Operation::remove_app_errors(&found_key));
             // Read the drive now, while the resource still exists: a listener
             // reacting to the removal cannot look it up any more.
             let drive = resource.get_drive().or(inherited_drive);

@@ -1998,6 +1998,10 @@ pub struct EnsureTarget {
     /// `store` cannot query the server for the ontology's `localId`, so this
     /// is how a re-run finds it again. `None` looks it up under `parent`.
     pub ontology: Option<String>,
+    /// Properties the ontology already has under another datatype than the
+    /// plan's, by shortname: they are used as they are, instead of getting a
+    /// second property with the same shortname next to them.
+    pub keep: BTreeMap<String, String>,
 }
 
 /// [`ensure_ontology`] with a choice of where the commits go, see [`EnsureTarget`].
@@ -2051,6 +2055,10 @@ pub async fn ensure_ontology_with(
     // The properties: their subject follows from ontology, shortname and datatype.
     let mut properties = BTreeMap::new();
     for property in &checked.properties {
+        if let Some(kept) = target.keep.get(&property.shortname) {
+            properties.insert(property.shortname.clone(), kept.clone());
+            continue;
+        }
         let id = property_id(&ontology, &property.shortname, &property.datatype)?;
         if store.get_resource(&id.as_str().into()).await.is_err() {
             // A property's subject follows from its datatype, so a changed

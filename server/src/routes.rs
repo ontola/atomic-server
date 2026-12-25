@@ -264,6 +264,11 @@ fn configure_wasm_plugin_routes(app: &mut actix_web::web::ServiceConfig) {
         plain_routes!(app;
             post "/plugin-view-token" => handlers::plugin_ui::handle_mint_view_token,
         );
+        app.service(
+            web::resource("/app-errors")
+                .app_data(web::PayloadConfig::new(handlers::app_errors::BODY_LIMIT))
+                .route(web::post().to(handlers::app_errors::report)),
+        );
         app.service(web::resource("/plugin-list").to(handlers::plugin_ui::handle_plugin_list));
         json_routes!(app;
             "/integration-action-history-compact" => handlers::integration_action::compact_history,

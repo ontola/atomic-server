@@ -1,0 +1,1161 @@
+//! `app`: building, testing and debugging an app through the `sh` tool.
+//!
+//! An app is a view in JavaScript with a table of its own, made by the
+//! browser until now (`createApp` and `updateApp` in
+//! `browser/lib/src/plugin-app.ts`). Here a connection makes the same
+//! resources, finds out whether the code runs ([`super::app_check`]) and
+//! reads what went wrong when people opened it (`handlers::app_errors`).
+//!
+//! Every commit is the connection's own and goes through the checks of any
+//! other write, with one exception: an app writes as an agent of its own,
+//! which has to be on the app's `read` and `write`, and a connection may not
+//! say who has access. See [`NewApp`] for how narrow that is, and
+//! `planning/mcp-endpoint.md` ("Apps") for why it is safe.
+
+use std::{collections::BTreeMap, sync::Arc};
+
+use atomic_lib::{
+    agents::{Agent, ForAgent},
+    db::app_agent::{AppAgent, AppAgentKey},
+    hierarchy::check_write,
+    schema::json_schema::{
+        ensure_ontology_with, ontology_from_json_schema_str, CommitSink, EnsureTarget,
+        ImportOptions, OntologyPlan,
+    },
+    shell::{Clock, Host, Output, Stdin},
+    urls,
+    verbs::{iso_time, Backend, DbBackend, ShellHost},
+    Resource, Storelike, Subject, Value,
+};
+use serde_json::{json, Map, Value as Json};
+
+use super::{
+    app_check,
+    tokens::Grant,
+    write::{apply_commit, check_is_hosted, submit_commit, Writer},
+};
+use crate::{
+    appstate::AppState,
+    plugins::app_schema::{drive_terms, source_name, DriveTerms},
+};
+
+/// In the list of commands of the tool and of `help`.
+pub const OVERVIEW: &str =
+    "  app create|update|check|errors|source|open    build, test and debug an app (a screen in JavaScript); read app --help first";
+
+/// The terms of plugins and apps, shared with `pluginSchema()` in
+/// `browser/lib/src/plugin-log.ts`.
+const TERMS: &str = include_str!(concat!(
+    env!("ATOMIC_ASSETS_DIR"),
+    "/plugin-schema-terms.json"
+));
+
+/// How an app is written, shared with the assistant in the app
+/// (`createAppDescription.ts`).
+const GUIDE: &str = include_str!(concat!(env!("ATOMIC_ASSETS_DIR"), "/app-guide.md"));
+
+const USAGE: &str = "app create --name NAME --emoji EMOJI --row SINGULAR/PLURAL [--description TEXT] [--fields JSON] [--drive DRIVE] < view.js
+  Makes an app with a table for its rows, and checks it. --row is what one row and the table are called: --row Measurement/Measurements
+  --fields gives the rows their fields, as the properties of a JSON Schema:
+  '{\"weight\": {\"type\": \"number\"}, \"taken-on\": {\"type\": \"string\", \"format\": \"date\"}, \"mood\": {\"enum\": [\"good\", \"bad\"]}}'
+app check [APP] [< view.js]
+  Runs a source without saving it, or the app as it is. Exits with 1 when it is broken.
+app update APP [--name NAME] [--emoji EMOJI] [< view.js]
+  Replaces the source, the name or the emoji, and checks it. Rows, fields and rights stay.
+app source APP
+  Prints the source. To change it: app source APP > view.js, edit view.js with sed or write it again, app update APP < view.js
+app errors APP [--limit N]
+  What went wrong when people opened the app. \"source\": \"current\" came from the source it has now, \"older\" from an earlier one.
+app open APP
+  Prints the address a person can open it at.";
+
+const PREFACE: &str = "AN APP IS THE LAST RESORT. A table with saved views (table, kanban by status, calendar, timer, issues) has drag and drop, live sync, undo, filters, sorting and totals already: when rows in columns are what someone needs, make a table with create --class table, not an app.";
+
+const HOW: &str = "WORK LIKE THIS. Write the source to a file with <<'EOF' (quoted, so the shell leaves $ and ` alone), then app create. The answer has the subjects of the app, its table and its columns, and a check. The check opens the app on the server, in a small stand-in for a web page, with no data: it finds code that does not run, not a wrong layout or a wrong answer. `broken` is an error you have to fix before you tell anyone the app is ready. `could not tell` means just that: open it, or ask the person to, and read app errors. Atomic asks a person once whether they trust an app before it opens.
+A long source can be sent in parts: cat > view.js <<'EOF' in one call, cat >> view.js <<'EOF' in the next, then app create < view.js.";
+
+fn help() -> String {
+    format!("{USAGE}\n\n{HOW}\n\n{PREFACE}\n\n{}", GUIDE.trim())
+}
+
+/// The commands of the shell, with `app` added.
+pub struct AppHost<'a> {
+    pub verbs: ShellHost<DbBackend<'a>>,
+    pub appstate: &'a AppState,
+    pub origin: &'a str,
+    pub grant: &'a Grant,
+    pub drive: Option<String>,
+}
+
+#[async_trait::async_trait(?Send)]
+impl Host for AppHost<'_> {
+    fn has(&self, name: &str) -> bool {
+        name == "app" || self.verbs.has(name)
+    }
+
+    async fn run(
+        &self,
+        name: &str,
+        args: &[String],
+        stdin: &mut Stdin,
+        out: &mut Output,
+        clock: &Clock,
+    ) -> i32 {
+        if name != "app" {
+            return self.verbs.run(name, args, stdin, out, clock).await;
+        }
+        if args.is_empty() || args.iter().any(|arg| arg == "--help" || arg == "-h") {
+            out.line(&help());
+            return 0;
+        }
+        // Listings print short refs, so a command takes them.
+        let mut full = Vec::with_capacity(args.len());
+        for arg in args {
+            match self.verbs.backend.expand(arg).await {
+                Ok(arg) => full.push(arg),
+                Err(error) => {
+                    out.err_line(&format!("app: {error}"));
+                    return 1;
+                }
+            }
+        }
+        match self.app(&full, stdin, out, clock).await {
+            Ok(code) => code,
+            Err(error) => {
+                out.err_line(&format!("app: {error}"));
+                1
+            }
+        }
+    }
+
+    fn overview(&self) -> String {
+        format!("{}\n{OVERVIEW}", self.verbs.overview())
+    }
+}
+
+/// `--name value` and `--name=value`, and what is left.
+struct Args {
+    options: BTreeMap<String, String>,
+    rest: Vec<String>,
+}
+
+impl Args {
+    fn new(verb: &str, args: &[String], known: &[&str]) -> Result<Self, String> {
+        let mut options = BTreeMap::new();
+        let mut rest = Vec::new();
+        let mut args = args.iter();
+        while let Some(arg) = args.next() {
+            let Some(option) = arg.strip_prefix("--") else {
+                rest.push(arg.clone());
+                continue;
+            };
+            let (name, value) = match option.split_once('=') {
+                Some((name, value)) => (name, Some(value.to_string())),
+                None => (option, None),
+            };
+            if !known.contains(&name) {
+                return Err(format!(
+                    "app {verb} has no option --{name}. See: app --help"
+                ));
+            }
+            let value = match value {
+                Some(value) => value,
+                None => args
+                    .next()
+                    .cloned()
+                    .ok_or_else(|| format!("--{name} needs a value."))?,
+            };
+            options.insert(name.to_string(), value);
+        }
+        Ok(Self { options, rest })
+    }
+
+    fn need(&self, name: &str, why: &str) -> Result<String, String> {
+        self.option(name)
+            .ok_or_else(|| format!("app create needs --{name}: {why}"))
+    }
+
+    fn option(&self, name: &str) -> Option<String> {
+        self.options
+            .get(name)
+            .map(|value| value.trim().to_string())
+            .filter(|value| !value.is_empty())
+    }
+
+    fn app(&self, verb: &str) -> Result<String, String> {
+        match self.rest.as_slice() {
+            [app] if app.contains(':') => Ok(app.clone()),
+            [app] => Err(format!(
+                "'{app}' is not a subject. List the apps with: query --class app"
+            )),
+            [] => Err(format!("app {verb} needs the subject of an app.")),
+            _ => Err(format!("app {verb} takes one app.")),
+        }
+    }
+}
+
+/// An app as the connection may read it.
+struct App {
+    resource: Resource,
+    terms: DriveTerms,
+}
+
+impl App {
+    fn subject(&self) -> String {
+        self.resource.get_subject().to_string()
+    }
+
+    /// From a package of the store: its code is a release, not a resource.
+    fn is_installed(&self) -> bool {
+        self.resource.has_class(urls::INSTALLATION)
+    }
+
+    fn part(&self, shortname: &str) -> Option<String> {
+        let property = self.terms.property(shortname)?;
+        self.resource.get(property).ok().map(|v| v.to_string())
+    }
+}
+
+impl AppHost<'_> {
+    async fn app(
+        &self,
+        args: &[String],
+        stdin: &mut Stdin,
+        out: &mut Output,
+        clock: &Clock,
+    ) -> Result<i32, String> {
+        let (verb, args) = args.split_first().ok_or("app needs a command")?;
+        match verb.as_str() {
+            "create" => {
+                let args = Args::new(
+                    verb,
+                    args,
+                    &["name", "emoji", "row", "description", "fields", "drive"],
+                )?;
+                if !args.rest.is_empty() {
+                    return Err(format!(
+                        "app create does not take '{}': the source comes from stdin.",
+                        args.rest.join(" ")
+                    ));
+                }
+                let source = stdin.read_all();
+                let made = self.create(&args, &source).await?;
+                let app = made["app"].as_str().unwrap_or_default().to_string();
+                self.report(made, self.checked(source, Some(&app), clock).await, out);
+                Ok(0)
+            }
+            "update" => {
+                let args = Args::new(verb, args, &["name", "emoji"])?;
+                let app = args.app(verb)?;
+                let source = Some(stdin.read_all()).filter(|source| !source.trim().is_empty());
+                let updated = self.update(&app, &args, source.as_deref()).await?;
+                let check = match source {
+                    Some(source) => self.checked(source, Some(&app), clock).await,
+                    None => Json::Null,
+                };
+                self.report(updated, check, out);
+                Ok(0)
+            }
+            "check" => {
+                let args = Args::new(verb, args, &[])?;
+                let given = stdin.read_all();
+                let app = match args.rest.is_empty() {
+                    true if given.trim().is_empty() => {
+                        return Err(
+                            "app check needs an app, or a source on stdin: app check < view.js"
+                                .into(),
+                        )
+                    }
+                    true => None,
+                    false => Some(args.app(verb)?),
+                };
+                let source = match (&app, given.trim().is_empty()) {
+                    (Some(app), true) => self.source(&self.open(app).await?).await?,
+                    _ => given,
+                };
+                let check = self.checked(source, app.as_deref(), clock).await;
+                let broken = app_check::is_broken(&check);
+                out.line(&check.to_string());
+                Ok(i32::from(broken))
+            }
+            "source" => {
+                let args = Args::new(verb, args, &[])?;
+                let app = self.open(&args.app(verb)?).await?;
+                let source = self.source(&app).await?;
+                out.out(&source);
+                if !source.ends_with('\n') {
+                    out.out("\n");
+                }
+                Ok(0)
+            }
+            "errors" => {
+                let args = Args::new(verb, args, &["limit"])?;
+                let limit = match args.option("limit") {
+                    None => 20,
+                    Some(limit) => limit
+                        .parse()
+                        .map_err(|_| format!("--limit takes a number, not '{limit}'"))?,
+                };
+                self.errors(&args.app(verb)?, limit, out).await?;
+                Ok(0)
+            }
+            "open" => {
+                let args = Args::new(verb, args, &[])?;
+                let app = self.open(&args.app(verb)?).await?;
+                out.line(&self.address(&app.subject()));
+                Ok(0)
+            }
+            other => Err(format!(
+                "there is no 'app {other}'. There is: create, check, update, source, errors, open. See: app --help"
+            )),
+        }
+    }
+
+    /// One line: what was done, with the check in it.
+    fn report(&self, mut done: Json, check: Json, out: &mut Output) {
+        if app_check::is_broken(&check) {
+            done["next"] = json!("The app is saved but does not work. Fix the source and run app update; do not say it is ready before the check says so.");
+        }
+        if !check.is_null() {
+            done["check"] = check;
+        }
+        out.line(&done.to_string());
+    }
+
+    fn writer(&self) -> Result<Writer<'_>, String> {
+        Writer::new(self.appstate, self.origin, self.grant)
+    }
+
+    fn for_agent(&self) -> ForAgent {
+        ForAgent::AgentSubject(Subject::from_raw(&self.grant.agent, None))
+    }
+
+    /// Only what this server holds: the store would fetch any other subject
+    /// from its host, and a script chooses the subject.
+    async fn read(&self, subject: &str) -> Result<Resource, String> {
+        let subject = Subject::from(subject);
+        if !self.appstate.store.has_stored_resource(&subject) {
+            return Err(format!("{subject} was not found on this server."));
+        }
+        self.appstate
+            .store
+            .get_resource_extended(&subject, true, &self.for_agent())
+            .await
+            .map(|response| response.to_single())
+            .map_err(|e| e.to_string())
+    }
+
+    /// The app `subject` names, or why it is not one.
+    async fn open(&self, subject: &str) -> Result<App, String> {
+        let resource = self.read(subject).await?;
+        let drive = resource
+            .get_drive()
+            .map(|drive| drive.to_string())
+            .ok_or_else(|| format!("{subject} is not an app: it is not in a drive."))?;
+        let terms = drive_terms(&self.appstate.store, &drive)
+            .await
+            .unwrap_or_else(|| DriveTerms {
+                properties: Default::default(),
+                classes: Default::default(),
+            });
+        let app = App { resource, terms };
+        let is_app = app
+            .terms
+            .class("app")
+            .is_some_and(|class| app.resource.has_class(class));
+        if !is_app && !app.is_installed() {
+            return Err(format!(
+                "{subject} is not an app. List the apps with: query --class app"
+            ));
+        }
+        Ok(app)
+    }
+
+    /// The resource with an app's code, for an app that was made here.
+    async fn script(&self, app: &App) -> Result<(Resource, String), String> {
+        if app.is_installed() {
+            return Err(
+                "this app is installed from a package, so its source is not in the drive.".into(),
+            );
+        }
+        let script = app
+            .part("entrypoint")
+            .ok_or("this app has no entry point, so it has no source.")?;
+        let property = app
+            .terms
+            .property("plugin-source")
+            .ok_or("this drive has no plugin schema, so its apps cannot be read.")?;
+        Ok((self.read(&script).await?, property.to_string()))
+    }
+
+    async fn source(&self, app: &App) -> Result<String, String> {
+        let (script, property) = self.script(app).await?;
+        Ok(script
+            .get(&property)
+            .map_err(|_| "this app has an entry point without a source.")?
+            .to_string())
+    }
+
+    fn address(&self, app: &str) -> String {
+        let query = url::form_urlencoded::Serializer::new(String::new())
+            .append_pair("subject", app)
+            .finish();
+        format!(
+            "{}/app/show?{query}",
+            super::oauth::app_url(self.appstate, self.origin)
+        )
+    }
+
+    // ---- check ----
+
+    /// Checks a source, as the source of `app` when there is one: the check
+    /// then knows the app's columns.
+    async fn checked(&self, source: String, app: Option<&str>, clock: &Clock) -> Json {
+        let mut page = json!({ "app": app.unwrap_or("did:ad:the-app-being-checked") });
+        if let Some(app) = app {
+            if let Ok(app) = self.open(app).await {
+                if let Some(table) = app.part("app-data") {
+                    page["schema"] = self.columns_of(&table).await.unwrap_or_default();
+                    page["table"] = json!(table);
+                }
+            }
+        }
+        app_check::check(source, page, clock.left()).await
+    }
+
+    /// The row class of a table and its properties: what an app looks up
+    /// before it draws anything. Definitions, not data.
+    async fn columns_of(&self, table: &str) -> Option<Json> {
+        let text = |resource: &Resource, property: &str| {
+            resource.get(property).ok().map(|value| value.to_string())
+        };
+        let row_class = text(&self.read(table).await.ok()?, urls::CLASSTYPE_PROP)?;
+        let class = self.read(&row_class).await.ok()?;
+        let mut terms = vec![row_class.clone()];
+        for list in [urls::REQUIRES, urls::RECOMMENDS] {
+            if let Ok(value) = class.get(list) {
+                terms.extend(value.to_subjects(None).unwrap_or_default());
+            }
+        }
+        let mut resources = Map::new();
+        for subject in terms {
+            let Ok(resource) = self.read(&subject).await else {
+                continue;
+            };
+            let mut props: Json =
+                serde_json::from_str(&resource.to_json_ad(Some(self.origin)).ok()?).ok()?;
+            props.as_object_mut()?.remove("@id");
+            let title = text(&resource, urls::NAME).or_else(|| text(&resource, urls::SHORTNAME));
+            resources.insert(
+                subject.clone(),
+                json!({"subject": subject, "props": props, "title": title}),
+            );
+        }
+        Some(json!({"rowClass": row_class, "resources": resources}))
+    }
+
+    // ---- errors ----
+
+    async fn errors(&self, app: &str, limit: usize, out: &mut Output) -> Result<(), String> {
+        const ONLY_WRITERS: &str =
+            "only a connection that may edit the app may read its errors: they can hold what people did in it.";
+        if !self.grant.write {
+            return Err(ONLY_WRITERS.into());
+        }
+        let app = self.open(app).await?;
+        check_write(&self.appstate.store, &app.resource, &self.for_agent())
+            .await
+            .map_err(|_| ONLY_WRITERS)?;
+
+        let current = match app.resource.get(urls::RELEASE_ID) {
+            Ok(release) => Some(release.to_string()),
+            Err(_) => self.source(&app).await.ok().map(|s| source_name(&s)),
+        };
+        let errors = self
+            .appstate
+            .store
+            .app_errors(&app.subject())
+            .map_err(|e| e.to_string())?;
+        if errors.is_empty() {
+            out.err_line("Nothing was reported. That does not mean the app works: an error gets here only when someone who is signed in opens the app and runs into it. Run app check, or open it (app open) and look again.");
+            return Ok(());
+        }
+        let now = errors
+            .iter()
+            .filter(|error| error.source.is_some() && error.source == current)
+            .count();
+        for error in errors.iter().take(limit) {
+            let source = match &error.source {
+                None => "unknown",
+                source if *source == current => "current",
+                _ => "older",
+            };
+            out.line(
+                &json!({
+                    "phase": error.phase,
+                    "message": error.message,
+                    "source": source,
+                    "count": error.count,
+                    "last": iso_time(error.last),
+                    "first": iso_time(error.first),
+                    "stack": error.stack,
+                })
+                .to_string(),
+            );
+        }
+        if errors.len() > limit {
+            out.err_line(&format!(
+                "{} more: use --limit {}",
+                errors.len() - limit,
+                errors.len()
+            ));
+        }
+        if now == 0 {
+            out.err_line("None of these came from the source the app has now. Nobody ran into an error in it yet, which is not the same as nobody will.");
+        }
+        Ok(())
+    }
+
+    // ---- update ----
+
+    /// As `updateApp` in `plugin-app.ts`: the code and the name change, and
+    /// nothing else of the app does.
+    async fn update(&self, app: &str, args: &Args, source: Option<&str>) -> Result<Json, String> {
+        let edits = self.edits()?;
+        let name = args.option("name");
+        let emoji = args.option("emoji");
+        if source.is_none() && name.is_none() && emoji.is_none() {
+            return Err(
+                "nothing to update: give a source on stdin (app update APP < view.js), --name or --emoji."
+                    .into(),
+            );
+        }
+        let mut app = self.open(app).await?;
+        let mut updated = Vec::new();
+        if let Some(source) = source {
+            let (mut script, property) = self.script(&app).await?;
+            if edits
+                .set(&mut script, vec![(&property, source.into())])
+                .await?
+            {
+                updated.push("source");
+            }
+        }
+        let mut set = Vec::new();
+        if let Some(name) = &name {
+            set.push((urls::NAME, name.as_str().into()));
+            updated.push("name");
+        }
+        if let Some(emoji) = &emoji {
+            set.push((urls::EMOJI, emoji.as_str().into()));
+            updated.push("emoji");
+        }
+        if !set.is_empty() {
+            edits.set(&mut app.resource, set).await?;
+        }
+        let subject = app.subject();
+        Ok(json!({
+            "app": subject,
+            "url": self.address(&subject),
+            "updated": updated,
+        }))
+    }
+
+    // ---- create ----
+
+    /// As `createApp` in `plugin-app.ts`, resource by resource. A test holds
+    /// the two to one list (`app-create.json`).
+    async fn create(&self, args: &Args, source: &str) -> Result<Json, String> {
+        let edits = self.edits()?;
+        let store = &self.appstate.store;
+        let name = args.need("name", "what the app is called.")?;
+        let emoji = args.need("emoji", "one emoji, shown wherever the app is listed.")?;
+        let row = args.need(
+            "row",
+            "what one row and the table are called, like --row Measurement/Measurements",
+        )?;
+        let (row, rows) = row
+            .split_once('/')
+            .map(|(one, many)| (one.trim(), many.trim()))
+            .filter(|(one, many)| !one.is_empty() && !many.is_empty())
+            .ok_or(
+                "--row takes the singular and the plural, like --row Measurement/Measurements",
+            )?;
+        if source.trim().is_empty() {
+            return Err("app create reads the source of the app from stdin: app create ... < view.js. See: app --help".into());
+        }
+        let fields = args
+            .option("fields")
+            .map(|fields| fields_plan(&fields, &name, row))
+            .transpose()?;
+        let drive = args
+            .option("drive")
+            .or_else(|| self.drive.clone())
+            .ok_or("no drive is shared with this connection.")?;
+        let drive_resource = self.read(&drive).await?;
+        if !drive_resource.has_class(urls::DRIVE) {
+            return Err(format!("{drive} is not a drive. Apps are made in a drive."));
+        }
+        check_write(store, &drive_resource, &self.for_agent())
+            .await
+            .map_err(|_| {
+                "this connection may not edit that drive, so it cannot make an app in it."
+            })?;
+
+        let terms = edits.plugin_terms(&drive).await?;
+        let class = |shortname: &str| terms.class(shortname).unwrap_or_default().to_string();
+        let property = |shortname: &str| terms.property(shortname).unwrap_or_default().to_string();
+        let identities = edits
+            .identities_folder(&drive, &property("app-identities"))
+            .await?;
+
+        // The app and the agent it writes as: one commit, see `NewApp`.
+        let mut about = vec![
+            (urls::NAME, Value::String(name.clone())),
+            (urls::EMOJI, Value::String(emoji)),
+        ];
+        if let Some(description) = args.option("description") {
+            about.push((urls::DESCRIPTION, Value::Markdown(description)));
+        }
+        let made = edits.new_app(&name, &drive, &class("app"), about).await?;
+        let app = made.app.clone();
+
+        let ontology = edits
+            .create(
+                urls::ONTOLOGY,
+                &app,
+                vec![
+                    (urls::NAME, Value::String(format!("{name} schema"))),
+                    (urls::SHORTNAME, Value::Slug(slug(&name))),
+                    (
+                        urls::DESCRIPTION,
+                        Value::Markdown(format!("Classes and properties belonging to {name}.")),
+                    ),
+                    (urls::CLASSES, subjects(&[])),
+                    (urls::PROPERTIES, subjects(&[])),
+                ],
+            )
+            .await?;
+        let source_property = property("plugin-source");
+        let entrypoint = edits
+            .create(
+                &class("plugin-script"),
+                &app,
+                vec![
+                    (urls::NAME, Value::String(format!("{name} view"))),
+                    (
+                        &source_property,
+                        edits.typed(&source_property, source.into()).await?,
+                    ),
+                ],
+            )
+            .await?;
+        let row_class = edits
+            .create(
+                urls::CLASS,
+                &ontology,
+                vec![
+                    (urls::SHORTNAME, Value::Slug(slug(row))),
+                    (urls::NAME, Value::String(row.to_string())),
+                    (
+                        urls::DESCRIPTION,
+                        Value::Markdown(format!("A row in {name}.")),
+                    ),
+                    (urls::RECOMMENDS, subjects(&[urls::NAME])),
+                ],
+            )
+            .await?;
+        edits
+            .change(&ontology, vec![(urls::CLASSES, json!([row_class]))])
+            .await?;
+        let columns = match fields {
+            Some(plan) => edits.add_fields(&app, &ontology, &row_class, plan).await?,
+            None => BTreeMap::new(),
+        };
+        let table = edits
+            .create(
+                urls::TABLE,
+                &app,
+                vec![
+                    (urls::NAME, Value::String(rows.to_string())),
+                    (
+                        urls::CLASSTYPE_PROP,
+                        Value::AtomicUrl(row_class.as_str().into()),
+                    ),
+                ],
+            )
+            .await?;
+        // Last, so nobody opens an app whose view is not there yet.
+        edits
+            .change(
+                &app,
+                vec![
+                    (urls::DEFAULT_ONTOLOGY, json!(ontology)),
+                    (&property("entrypoint"), json!(entrypoint)),
+                    (&property("app-data"), json!(table)),
+                    (&property("renders"), json!([row_class])),
+                ],
+            )
+            .await?;
+        let agent = made.keep_identity(&edits, &drive, &identities).await?;
+
+        Ok(json!({
+            "app": app,
+            "name": name,
+            "url": self.address(&app),
+            "table": table,
+            "rowClass": row_class,
+            "columns": columns,
+            "entrypoint": entrypoint,
+            "agent": agent,
+        }))
+    }
+
+    fn edits(&self) -> Result<Edits<'_>, String> {
+        Ok(Edits {
+            writer: self.writer()?,
+        })
+    }
+}
+
+/// Commits of the connection.
+struct Edits<'a> {
+    writer: Writer<'a>,
+}
+
+impl Edits<'_> {
+    fn store(&self) -> &atomic_lib::Db {
+        &self.writer.appstate.store
+    }
+
+    /// Counted against the connection's writes, like a commit of any other
+    /// command.
+    fn count(&self) -> Result<(), String> {
+        self.writer
+            .appstate
+            .write_rate_limiter
+            .check(&self.writer.agent.subject.to_string(), false)
+            .map_err(|limited| limited.to_string())
+    }
+
+    async fn submit(&self, commit: atomic_lib::Commit) -> Result<(), String> {
+        self.count()?;
+        submit_commit(self.writer.appstate, self.writer.origin, commit).await
+    }
+
+    /// A JSON value as the property's datatype has it.
+    async fn typed(&self, property: &str, value: Json) -> Result<Value, String> {
+        atomic_lib::parse::parse_propval(
+            property,
+            &value,
+            None,
+            self.store(),
+            &atomic_lib::parse::ParseOpts::default(),
+        )
+        .await
+        .map(|(_, value)| value)
+        .map_err(|e| e.to_string())
+    }
+
+    async fn create(
+        &self,
+        class: &str,
+        parent: &str,
+        values: Vec<(&str, Value)>,
+    ) -> Result<String, String> {
+        let commit = genesis(self.store(), &self.writer.agent, class, parent, values).await?;
+        let subject = commit.subject.to_string();
+        self.submit(commit).await?;
+        Ok(subject)
+    }
+
+    /// Sets properties. `false` when they had these values.
+    async fn set(
+        &self,
+        resource: &mut Resource,
+        values: Vec<(&str, Json)>,
+    ) -> Result<bool, String> {
+        for (property, value) in values {
+            let value = self.typed(property, value).await?;
+            resource
+                .set(property.into(), value, self.store())
+                .await
+                .map_err(|e| e.to_string())?;
+        }
+        let Some(commit) = resource
+            .sign_pending(&self.writer.agent, self.store())
+            .await
+            .map_err(|e| e.to_string())?
+        else {
+            return Ok(false);
+        };
+        self.submit(commit).await?;
+        Ok(true)
+    }
+
+    async fn change(&self, subject: &str, values: Vec<(&str, Json)>) -> Result<(), String> {
+        let mut resource = self.writer.read(subject).await?;
+        self.set(&mut resource, values).await?;
+        Ok(())
+    }
+
+    /// Where `ensure_ontology_with` sends its commits: to [`Self::submit`].
+    fn sink(&self) -> CommitSink {
+        let appstate = self.writer.appstate.clone();
+        let origin = self.writer.origin.to_string();
+        let agent = self.writer.agent.subject.to_string();
+        CommitSink(Arc::new(move |commit| {
+            let (appstate, origin, agent) = (appstate.clone(), origin.clone(), agent.clone());
+            Box::pin(async move {
+                appstate
+                    .write_rate_limiter
+                    .check(&agent, false)
+                    .map_err(|limited| limited.to_string())?;
+                submit_commit(&appstate, &origin, commit).await?;
+                Ok(())
+            })
+        }))
+    }
+
+    async fn ensure(
+        &self,
+        parent: &str,
+        ontology: &str,
+        plan: &OntologyPlan,
+        keep: BTreeMap<String, String>,
+    ) -> Result<atomic_lib::schema::json_schema::EnsuredOntology, String> {
+        ensure_ontology_with(
+            self.store(),
+            &Subject::from(parent),
+            plan,
+            &self.writer.agent,
+            &EnsureTarget {
+                sink: Some(self.sink()),
+                ontology: Some(ontology.to_string()),
+                keep,
+                ..Default::default()
+            },
+        )
+        .await
+        .map_err(|e| e.to_string())
+    }
+
+    /// The terms of apps in this drive, made when it has none yet. What
+    /// `ensureSchema(pluginSchema())` does, except that a property an older
+    /// version made with another datatype is used as it is.
+    async fn plugin_terms(&self, drive: &str) -> Result<DriveTerms, String> {
+        let mut plan: OntologyPlan = {
+            let mut terms: Json = serde_json::from_str(TERMS).map_err(|e| e.to_string())?;
+            terms["shortname"] = json!("plugins");
+            serde_json::from_value(terms).map_err(|e| e.to_string())?
+        };
+        let no_ontology = || {
+            format!("drive {drive} has no default ontology, so there is nowhere to put the terms of apps. Open the drive in Atomic once, which makes one, or make the first app there.")
+        };
+        let terms = drive_terms(self.store(), drive)
+            .await
+            .ok_or_else(no_ontology)?;
+        let complete = plan
+            .properties
+            .iter()
+            .all(|p| terms.property(&p.shortname).is_some())
+            && plan
+                .classes
+                .iter()
+                .all(|c| terms.class(&c.shortname).is_some());
+        if complete {
+            return Ok(terms);
+        }
+        // What a class has is left as it is.
+        plan.classes.retain(|c| terms.class(&c.shortname).is_none());
+        let ontology = self
+            .writer
+            .read(drive)
+            .await?
+            .get(urls::DEFAULT_ONTOLOGY)
+            .map(|v| v.to_string())
+            .map_err(|_| no_ontology())?;
+        self.ensure(
+            drive,
+            &ontology,
+            &plan,
+            terms.properties.into_iter().collect(),
+        )
+        .await?;
+        drive_terms(self.store(), drive)
+            .await
+            .ok_or_else(no_ontology)
+    }
+
+    /// The drive's folder of app identities, made on first use: outside every
+    /// app, since an app may write what is under it.
+    async fn identities_folder(&self, drive: &str, pointer: &str) -> Result<String, String> {
+        let mut resource = self.writer.read(drive).await?;
+        if let Ok(folder) = resource.get(pointer).map(|v| v.to_string()) {
+            if self
+                .store()
+                .get_resource(&folder.as_str().into())
+                .await
+                .is_ok()
+            {
+                return Ok(folder);
+            }
+        }
+        let folder = self
+            .create(
+                urls::FOLDER,
+                drive,
+                vec![(urls::NAME, Value::String("App identities".into()))],
+            )
+            .await?;
+        self.set(&mut resource, vec![(pointer, json!(folder))])
+            .await?;
+        Ok(folder)
+    }
+
+    /// Gives the row class its fields, after `name`, which every row has.
+    async fn add_fields(
+        &self,
+        app: &str,
+        ontology: &str,
+        row_class: &str,
+        plan: OntologyPlan,
+    ) -> Result<BTreeMap<String, String>, String> {
+        let columns = self
+            .ensure(app, ontology, &plan, BTreeMap::new())
+            .await?
+            .properties;
+        let class = self.writer.read(row_class).await?;
+        let mut recommends = vec![urls::NAME.to_string()];
+        if let Ok(value) = class.get(urls::RECOMMENDS) {
+            recommends.extend(value.to_subjects(None).unwrap_or_default());
+        }
+        self.change(row_class, vec![(urls::RECOMMENDS, json!(recommends))])
+            .await?;
+        Ok(columns)
+    }
+
+    /// Makes the app resource, with the agent it will write as on its rights.
+    ///
+    /// The one commit of a connection that says who has access. It is not a
+    /// setting of `check_keeps_sharing` but a commit built here from start to
+    /// end: the agent is minted in this function, no caller can name one, and
+    /// what was built is looked at once more before it is applied.
+    async fn new_app(
+        &self,
+        name: &str,
+        drive: &str,
+        class: &str,
+        mut values: Vec<(&str, Value)>,
+    ) -> Result<NewApp, String> {
+        let agent = Agent::new(Some(&format!("{name} (app)"))).map_err(|e| e.to_string())?;
+        let minted = agent.subject.to_string();
+        values.push((urls::READ, subjects(&[&minted])));
+        values.push((urls::WRITE, subjects(&[&minted])));
+        let commit = genesis(self.store(), &self.writer.agent, class, drive, values).await?;
+        grants_only(self.store(), &commit, class, drive, &minted).await?;
+        // Making something in a drive takes `append`, which is less than
+        // handing out `write` below it should take.
+        let parent = self.writer.read(drive).await?;
+        check_write(self.store(), &parent, &self.writer.for_agent)
+            .await
+            .map_err(|e| e.to_string())?;
+        check_is_hosted(self.store(), &commit).await?;
+        let app = commit.subject.to_string();
+        self.count()?;
+        apply_commit(self.writer.appstate, self.writer.origin, commit).await?;
+
+        Ok(NewApp {
+            app,
+            name: name.to_string(),
+            agent,
+        })
+    }
+}
+
+/// An app that was just made, with the agent minted for it. The key is in
+/// here and nowhere else until [`NewApp::keep_identity`] wraps it into the
+/// node's store: it is not returned, printed or logged (no `Debug`).
+struct NewApp {
+    app: String,
+    name: String,
+    agent: Agent,
+}
+
+impl NewApp {
+    /// Publishes the agent's profile and gives its key to the node, as
+    /// `issueAccessAgent` and `POST /app-agent` do for an app made in the
+    /// browser. Returns who the agent is.
+    async fn keep_identity(
+        self,
+        edits: &Edits<'_>,
+        drive: &str,
+        folder: &str,
+    ) -> Result<String, String> {
+        let store = edits.store();
+        let mut profile = self.agent.to_resource().map_err(|e| e.to_string())?;
+        for (property, value) in [
+            (urls::PARENT, Value::AtomicUrl(folder.into())),
+            (urls::DRIVE_PROP, Value::AtomicUrl(drive.into())),
+            (
+                urls::DESCRIPTION,
+                Value::Markdown(format!("The identity {} writes as.", self.name)),
+            ),
+            (GRANT_TARGETS, subjects(&[&self.app])),
+        ] {
+            profile
+                .set_unsafe(property.into(), value)
+                .map_err(|e| e.to_string())?;
+        }
+        // An agent's profile is signed by that agent and nobody else, so this
+        // cannot be the connection's commit. It changes nobody's rights but
+        // makes the profile public, as every agent's is.
+        let commit = profile
+            .sign_pending(&self.agent, store)
+            .await
+            .map_err(|e| e.to_string())?
+            .ok_or("the app's agent has no profile")?;
+        edits.count()?;
+        apply_commit(edits.writer.appstate, edits.writer.origin, commit).await?;
+
+        let agent = self.agent.subject.to_string();
+        store
+            .set_app_agent(
+                &AppAgentKey::new(drive, &self.app),
+                &AppAgent::new(
+                    agent.clone(),
+                    self.agent.build_secret().map_err(|e| e.to_string())?,
+                    atomic_lib::utils::now(),
+                ),
+            )
+            .and_then(|()| store.flush())
+            .map_err(|e| e.to_string())?;
+        Ok(agent)
+    }
+}
+
+/// `resources` of an agent: what it was given rights on.
+const GRANT_TARGETS: &str = "https://atomicdata.dev/ontology/data-browser/property/resources";
+
+/// Whether a commit makes a new app in `drive` and gives rights on it to
+/// `agent` alone. Looked at in the resource the commit results in, so it does
+/// not matter how the commit says it.
+async fn grants_only(
+    store: &atomic_lib::Db,
+    commit: &atomic_lib::Commit,
+    class: &str,
+    drive: &str,
+    agent: &str,
+) -> Result<(), String> {
+    let refused = |what: &str| Err(format!("Refused: {what}."));
+    if commit.is_genesis != Some(true)
+        || commit.destroy == Some(true)
+        || store.get_resource(&commit.subject).await.is_ok()
+    {
+        return refused("an app's agent is named only when the app is made");
+    }
+    let new = commit
+        .apply_changes(Resource::new(commit.subject.to_string()))
+        .await
+        .map_err(|e| e.to_string())?
+        .resource_new;
+    let list = |property: &str| {
+        new.get(property)
+            .ok()
+            .and_then(|value| value.to_subjects(None).ok())
+            .unwrap_or_default()
+    };
+    if class.is_empty() || list(urls::IS_A) != [class] {
+        return refused("only an app has an agent of its own");
+    }
+    if new.get(urls::PARENT).map(|v| v.to_string()).ok().as_deref() != Some(drive) {
+        return refused("an app is made in its drive");
+    }
+    if list(urls::READ) != [agent] || list(urls::WRITE) != [agent] || new.get(urls::APPEND).is_ok()
+    {
+        return refused(super::write::SHARING_REFUSED);
+    }
+    Ok(())
+}
+
+async fn genesis(
+    store: &atomic_lib::Db,
+    signer: &Agent,
+    class: &str,
+    parent: &str,
+    values: Vec<(&str, Value)>,
+) -> Result<atomic_lib::Commit, String> {
+    let mut resource = Resource::new("did:ad:placeholder".into());
+    for (property, value) in [
+        (urls::IS_A, subjects(&[class])),
+        (urls::PARENT, Value::AtomicUrl(parent.into())),
+    ]
+    .into_iter()
+    .chain(values)
+    {
+        resource
+            .set_unsafe(property.into(), value)
+            .map_err(|e| e.to_string())?;
+    }
+    resource
+        .sign_genesis_pending(signer, store)
+        .await
+        .map_err(|e| e.to_string())
+}
+
+fn subjects(list: &[&str]) -> Value {
+    Value::ResourceArray(list.iter().map(|subject| (*subject).into()).collect())
+}
+
+/// `--fields` as the plan of the app's ontology. The JSON is read as text, so
+/// the fields keep the order they were written in.
+fn fields_plan(fields: &str, app: &str, row: &str) -> Result<OntologyPlan, String> {
+    let parsed: Json =
+        serde_json::from_str(fields).map_err(|e| format!("--fields is not valid JSON: {e}"))?;
+    if parsed.as_object().is_none_or(Map::is_empty) {
+        return Err(
+            "--fields takes an object with a JSON Schema per field, like '{\"weight\": {\"type\": \"number\"}}'"
+                .into(),
+        );
+    }
+    let class = slug(row);
+    let schema = format!(
+        "{{\"x-atomic-ontology\":{},\"$defs\":{{{}:{{\"type\":\"object\",\"title\":{},\"properties\":{fields}}}}}}}",
+        json!(slug(app)),
+        json!(class),
+        json!(row),
+    );
+    let mut plan = ontology_from_json_schema_str(&schema, &ImportOptions::default())
+        .map_err(|e| format!("--fields: {e}"))?;
+    for class in &mut plan.classes {
+        // Every row has the shared `name` already.
+        class.properties.retain(|p| p.shortname != "name");
+        class.requires.retain(|p| p != "name");
+        class.recommends.retain(|p| p != "name");
+        if let Some(constraints) = &mut class.constraints {
+            constraints.remove("name");
+        }
+    }
+    Ok(plan)
+}
+
+/// As `slug` in `plugin-app.ts`.
+fn slug(name: &str) -> String {
+    let cleaned = name
+        .to_lowercase()
+        .split(|c: char| !(c.is_ascii_lowercase() || c.is_ascii_digit()))
+        .filter(|part| !part.is_empty())
+        .collect::<Vec<_>>()
+        .join("-");
+    if cleaned.starts_with(|c: char| c.is_ascii_lowercase()) {
+        cleaned
+    } else if cleaned.is_empty() {
+        "app-unnamed".into()
+    } else {
+        format!("app-{cleaned}")
+    }
+}
+
+#[cfg(all(test, feature = "wasm-plugins"))]
+#[path = "app_tests.rs"]
+mod tests;

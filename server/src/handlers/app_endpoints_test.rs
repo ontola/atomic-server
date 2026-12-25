@@ -144,7 +144,7 @@ fn signed(path: &str, appstate: &AppState) -> TestRequest {
 }
 
 /// Signs as someone other than this node's own agent — a collaborator.
-fn signed_as(path: &str, appstate: &AppState, agent: &Agent) -> TestRequest {
+pub(crate) fn signed_as(path: &str, appstate: &AppState, agent: &Agent) -> TestRequest {
     let origin = appstate.config.get_origin();
     let url = format!("{origin}{path}");
     let headers =
@@ -209,7 +209,7 @@ fn create_payload(fixture: &Fixture, app: &str, name: &str) -> String {
     )
 }
 
-pub(super) fn body_of(response: ServiceResponse) -> String {
+pub(crate) fn body_of(response: ServiceResponse) -> String {
     let bytes = response
         .into_body()
         .try_into_bytes()

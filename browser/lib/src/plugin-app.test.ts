@@ -10,6 +10,7 @@ import {
 import { destinationTablesFor } from './plugin-destination.js';
 import { core, dataBrowser, server } from './index.js';
 import { ensureSchema } from './plugin-schema.js';
+import { pluginSchema } from './plugin-log.js';
 import { fakeSchemaStore as fakeStore } from './test-schema-store.js';
 
 const SOURCE = 'export function view({ root }) { root.textContent = "hi"; }';
@@ -64,6 +65,60 @@ describe('createApp', () => {
     expect(resources.get(first.data)?.[core.properties.classtype]).toBe(shared);
     expect(resources.get(shared)).toEqual(definition);
   });
+  it('makes the resources the server makes too (`app create` over MCP)', async () => {
+    const { store, resources } = fakeStore();
+    const created = await createApp(store, {
+      drive: 'drive',
+      name: 'Baby 2 log',
+      emoji: '🍼',
+      description: 'Weights and lengths',
+      rowName: { singular: 'Measurement', plural: 'Measurements' },
+      source: SOURCE,
+    });
+    const terms = await ensureSchema(store, 'drive', pluginSchema());
+    const folder = resources.get(created.agent)![core.properties.parent];
+    const roles: Record<string, string> = {
+      drive: 'drive',
+      app: created.app,
+      ontology: created.ontology,
+      entrypoint: created.entrypoint,
+      rowClass: created.rowClass,
+      table: created.data,
+      identities: folder as string,
+      agent: created.agent,
+    };
+    // Subjects differ per run: what they are is written instead.
+    const names = new Map(
+      Object.entries(roles).map(([role, subject]) => [subject, `{${role}}`]),
+    );
+    for (const [shortname, subject] of [
+      ...Object.entries(terms.properties),
+      ...Object.entries(terms.classes),
+    ])
+      names.set(subject, `{term ${shortname}}`);
+    const named = (value: unknown): unknown =>
+      Array.isArray(value)
+        ? value.map(named)
+        : (names.get(value as string) ?? value);
+    const made = Object.fromEntries(
+      Object.entries(roles)
+        .filter(([role]) => role !== 'drive')
+        .map(([role, subject]) => {
+          const props = Object.entries(resources.get(subject)!)
+            .filter(([property]) => property !== core.properties.publicKey)
+            .map(([property, value]) => [named(property), named(value)])
+            .sort(([a], [b]) => (String(a) < String(b) ? -1 : 1));
+
+          return [role, Object.fromEntries(props)];
+        }),
+    );
+
+    // `server/src/mcp/app_tests.rs` holds the server's to the same file.
+    await expect(`${JSON.stringify(made, null, 2)}\n`).toMatchFileSnapshot(
+      '../../../lib/tests/fixtures/app-create.json',
+    );
+  });
+
   it('puts every part of the app under the app', async () => {
     const { store, resources } = fakeStore();
 

@@ -17,6 +17,8 @@ See [STATUS.md](server/STATUS.md) to learn more about which features will remain
   - `ls` on a table lists the rows first and its views last, and `ls -l` adds when each was changed and how many items it holds.
 - `atomic-cli`: `ls -l`, and `create --parent <table>` without `--class`.
 - `atomic_lib`: an ontology with classes of the same name exports to JSON Schema, with a number behind the second name, and importing it again changes nothing.
+- An agent connected over MCP can build, test and debug an app: `app create`, `check`, `update`, `source`, `errors` and `open` in the `sh` tool, with the author's guide in `app --help`. `app check` runs the code on the server without data and names the line that is wrong. `app errors` shows what went wrong when people opened the app. A script may now be 256 KiB. See [Connect AI agents](docs/src/app/connect-ai-agents.md#build-an-app).
+- `POST /app-errors`: the web app reports errors of an app to the server that hosts its drive. The server keeps the last 50 per app for 30 days, without who ran into them, for those who may edit the app.
 
 - The desktop and Android apps, and a self-hosted server's web app, let you sign in to your account with your email or with one button for every other way, **Sign in with atomic.place**. Both open your browser. See the [browser changelog](browser/CHANGELOG.md).
 

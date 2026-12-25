@@ -328,6 +328,16 @@ way.
 - Only resources the agent can read count. A ref to something it cannot read
   gives the same error as one that does not exist.
 
+### Apps
+
+The `sh` tool has one command of its own, `app`: building, checking and
+debugging an app. `AppHost` puts it in front of the `ShellHost`, so it is not in
+`atomic_lib::verbs` and not in the CLI, the browser or Flutter (it needs the
+plugin runtime and the store of app agents). A script may be 256 KiB: hand
+written apps are 13 to 29 KB and most bundled ones under 180 KB. A larger one
+goes in parts through a scratch file (`cat >> view.js`), up to the 512 KiB of
+the scratch files. See "Apps" in [`mcp-endpoint.md`](./mcp-endpoint.md).
+
 ## The shell in the browser
 
 `ClientDb.sh(script, agent, sign, drive, drives)` (`wasm/src/shell.rs`) runs a

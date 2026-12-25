@@ -259,7 +259,7 @@ pub struct StoreHost {
     pub manifest: Option<super::manifest::Manifest>,
 }
 
-pub(super) struct NoCapabilities;
+pub(crate) struct NoCapabilities;
 #[async_trait::async_trait]
 impl PluginHost for NoCapabilities {}
 

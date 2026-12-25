@@ -128,4 +128,31 @@ A server can hold a copy of a drive it does not host, for example because hostin
 `list_drives` shows such a drive with `canEdit: false` and a note: the copy may be out of date, and changes to it are refused.
 Turn on hosting for the drive on its Sync page to let the agent edit it.
 
+### Build an app
+
+An agent that may edit a drive can also build a small app in it: a screen of its own, written in JavaScript, with a table for its rows.
+It does so with the command `app` of the `sh` tool, so asking for one is enough: "make an app in my drive for timing feeds".
+
+| Command | What it does |
+| --- | --- |
+| `app --help` | How an app is written |
+| `app create --name … --emoji … --row Feeding/Feedings < view.js` | Makes the app and its table, and checks it |
+| `app check APP`, `app check < view.js` | Runs the code on the server and says whether it works |
+| `app source APP`, `app update APP < view.js` | Reads and replaces the code; rows and rights stay |
+| `app errors APP` | What went wrong when people opened the app |
+| `app open APP` | The address to open it at |
+
+`app check` opens the app in a small stand-in for a web page, without your data.
+It answers `ok`, `broken` with the line of the mistake, `blank` when nothing is drawn, or `could not tell` when the app needs something only a real browser has.
+It is not a real browser: it finds code that does not run, not a screen that looks wrong.
+
+An app you open can still go wrong later.
+The browser then sends the error, with the place in the code, to the server that hosts the drive, and to nobody else.
+The server keeps the last 50 of each app for 30 days, without who ran into them.
+Only people and agents who may edit the app can read them.
+For a drive that no server hosts nothing is sent.
+
+An app you make this way has an identity of its own that may only change what is inside the app.
+The agent cannot give anyone else access, and never sees the key of the app.
+
 See [`planning/mcp-endpoint.md`](https://github.com/ontola/atomic-server/blob/develop/planning/mcp-endpoint.md) for how the endpoint works.
