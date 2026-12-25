@@ -116,9 +116,9 @@ async function handOverOrReport(
  * identity the account has adopted. Outside the component: fire-and-forget,
  * never throws.
  */
-async function linkAndBackUp(store: Store): Promise<void> {
+async function linkAndBackUp(store: Store, replace: boolean): Promise<void> {
   const agent = store.getAgent() ?? undefined;
-  const outcome = await linkAgentToAccount(agent);
+  const outcome = await linkAgentToAccount(agent, replace);
 
   if (outcome !== 'linked' && outcome !== 'already_linked') return;
 
@@ -181,6 +181,10 @@ const vaultStarted = new Set<string>();
  *   stay as fallbacks. A hosted or synced identity is only ever kept: its
  *   drives' enrollments are tied to it, and the account cannot re-enroll
  *   them from here.
+ * - **Account has another identity without a backup, and this device holds a
+ *   guest** → ask too: adopting the guest would replace the account's own.
+ * - **The account service could not say** → change nothing, and look again
+ *   at the next check.
  * - **Otherwise** → adopt this device's agent (bind it to the account) so it
  *   becomes the account's agent. No prompt, no logout.
  *
@@ -310,6 +314,34 @@ export function IdentityReconcileGate({
         return;
       }
 
+      const mismatch = result.ok ? undefined : result.issue;
+
+      // The account has another identity, but holds no backup to unlock it
+      // with. Adopting a guest here would replace the account's own identity,
+      // and with it the way to its drives, so ask instead.
+      if (
+        (mismatch?.reason === 'linked_agent' ||
+          mismatch?.reason === 'enrollment_agent') &&
+        mismatch.localAgentSubject &&
+        mismatch.expectedAgentSubject &&
+        store.isUnhostedDrive(mismatch.localAgentSubject)
+      ) {
+        setConflict({
+          managedAccountEmail: mismatch.managedAccountEmail,
+          from: mismatch.localAgentSubject,
+          to: mismatch.expectedAgentSubject,
+          canBringAlong: false,
+        });
+
+        return;
+      }
+
+      // Could not look is not the same as nothing there: open the app, and
+      // leave the account as it is until a later check gets an answer.
+      const unknown = mismatch?.reason === 'unknown';
+      const mayReplaceLink =
+        result.ok || !store.isUnhostedDrive(mismatch?.localAgentSubject ?? '');
+
       // The switch the handover above prepared has landed: import the
       // unhosted drives it carried over and list the drives it handed over
       // in the account's home. Fire-and-forget, like the device
@@ -319,11 +351,11 @@ export function IdentityReconcileGate({
           importDriveCarryOver(store, subject),
         );
 
-      if (!result.ok && result.issue.localAgentSubject) {
+      if (mismatch?.localAgentSubject && !unknown) {
         // Adopt this device's agent as the account's agent — no UI.
         writeManagedAccountBinding(
-          result.issue.managedAccountEmail,
-          result.issue.localAgentSubject,
+          mismatch.managedAccountEmail,
+          mismatch.localAgentSubject,
         );
       }
 
@@ -381,7 +413,9 @@ export function IdentityReconcileGate({
       // Tell the account which identity it now uses, so services that only
       // see a signature (the integration proxy) can tell whose account it is.
       // Fire-and-forget too: it never throws, and tries once per session.
-      void linkAndBackUp(store);
+      // Only an identity someone signed in with on purpose, or that this
+      // account used here before, may take over the account's link.
+      if (!unknown) void linkAndBackUp(store, mayReplaceLink);
 
       setConflict(null);
       setChecking(false);

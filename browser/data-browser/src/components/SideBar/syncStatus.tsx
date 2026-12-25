@@ -3,6 +3,7 @@ import { StoreEvents, type StoreSyncStatus, useStore } from '@tomic/react';
 import { FaWifi, FaArrowsRotate, FaCircleExclamation } from 'react-icons/fa6';
 import { MdSignalWifiOff } from 'react-icons/md';
 import { styled, keyframes } from 'styled-components';
+import { isOriginWithoutNode } from '../../helpers/originNode';
 
 /** The store's sync status, kept up to date as connection and sync change. */
 export function useSyncStatus(): StoreSyncStatus {
@@ -31,7 +32,15 @@ export function useSyncStatus(): StoreSyncStatus {
   return status;
 }
 
+/** Whether no server is expected, as opposed to one that does not answer. */
+function hasNoServer(status: StoreSyncStatus): boolean {
+  return !status.serverConnected && isOriginWithoutNode(status.serverUrl);
+}
+
 export function getSyncIcon(status: StoreSyncStatus): JSX.Element {
+  // The app's own address runs no server: there is nothing to be offline from.
+  if (hasNoServer(status)) return <FaArrowsRotate title='Sync' />;
+
   if (!status.serverConnected) {
     return (
       <OfflineIcon>
@@ -80,6 +89,7 @@ export function hasSyncWarning(status: StoreSyncStatus): boolean {
 }
 
 export function getSyncLabel(status: StoreSyncStatus): string {
+  if (hasNoServer(status)) return 'No server connected';
   if (!status.serverConnected) return 'Offline';
   if (status.syncInProgress) return 'Syncing...';
 

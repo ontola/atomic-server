@@ -13,11 +13,16 @@ import {
   getManagedEnrollments,
   type ManagedEnrollmentSummary,
 } from './enrollmentApi';
+import { readAgentLink } from './agentLink';
 import { getRecoverySecret, sameAgent } from './recovery';
 import { getManagedAccount, type ManagedAccount } from './session';
 
 export type IdentityMismatchReason =
   | 'recovery_agent'
+  /** The account is linked to another agent, and holds no backup of it. */
+  | 'linked_agent'
+  /** The account service could not say which identity the account has. */
+  | 'unknown'
   | 'enrollment_agent'
   | 'binding_agent'
   | 'stale_local_agent';
@@ -52,6 +57,30 @@ function activeEnrollmentAgents(
 }
 
 /**
+ * Whether the account already has an identity: one it holds a backup of, or
+ * one it is only linked to. `unknown` when the service could not say, which
+ * must never be read as `none`: that puts a new identity next to the
+ * account's own.
+ */
+export async function accountIdentity(): Promise<
+  | { status: 'none' | 'unknown' }
+  | { status: 'backup' | 'linked'; agent: string }
+> {
+  try {
+    const recovery = await getRecoverySecret();
+    if (recovery) return { status: 'backup', agent: recovery.agent_subject };
+
+    const link = await readAgentLink();
+
+    return link
+      ? { status: 'linked', agent: link.agent_subject }
+      : { status: 'none' };
+  } catch {
+    return { status: 'unknown' };
+  }
+}
+
+/**
  * Returns whether the local Atomic agent aligns with the signed-in Managed Sync
  * account. When there is no Managed session, always ok (self-hosted / unhosted).
  */
@@ -64,8 +93,8 @@ export async function evaluateIdentityReconciliation(
     return { ok: true, managedAccount: null };
   }
 
-  const [recovery, enrollments] = await Promise.all([
-    getRecoverySecret().catch(() => null),
+  const [identity, enrollments] = await Promise.all([
+    accountIdentity(),
     getManagedEnrollments().catch(() => [] as ManagedEnrollmentSummary[]),
   ]);
 
@@ -80,20 +109,41 @@ export async function evaluateIdentityReconciliation(
   }
 
   const enrollmentAgents = activeEnrollmentAgents(enrollments);
-  const recoveryAgent = recovery?.agent_subject ?? null;
 
   if (!localAgentSubject) {
     return { ok: true, managedAccount };
   }
 
-  if (recoveryAgent && !sameAgent(recoveryAgent, localAgentSubject)) {
+  const confirmed =
+    (!!bindingAgent && sameAgent(bindingAgent, localAgentSubject)) ||
+    enrollmentAgents.some(agent => sameAgent(agent, localAgentSubject));
+
+  if (
+    'agent' in identity &&
+    !sameAgent(identity.agent, localAgentSubject) &&
+    // An identity this account used here before may take its link back.
+    (identity.status === 'backup' || !confirmed)
+  ) {
     return {
       ok: false,
       issue: {
         managedAccountEmail: managedAccount.email,
         localAgentSubject,
-        expectedAgentSubject: recoveryAgent,
-        reason: 'recovery_agent',
+        expectedAgentSubject: identity.agent,
+        reason:
+          identity.status === 'backup' ? 'recovery_agent' : 'linked_agent',
+      },
+    };
+  }
+
+  if (identity.status === 'unknown' && !confirmed) {
+    return {
+      ok: false,
+      issue: {
+        managedAccountEmail: managedAccount.email,
+        localAgentSubject,
+        expectedAgentSubject: null,
+        reason: 'unknown',
       },
     };
   }
@@ -126,7 +176,7 @@ export async function evaluateIdentityReconciliation(
   }
 
   if (
-    !recoveryAgent &&
+    identity.status === 'none' &&
     enrollmentAgents.length === 0 &&
     !bindingAgent &&
     localAgentSubject

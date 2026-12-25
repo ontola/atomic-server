@@ -23,10 +23,6 @@ const test = journeyTest.extend<{ workspacePage: Page }>({
     async ({ page }, use) => {
       await page.goto(`${FRONTEND_URL}/app/welcome`);
       await clickGetStartedWhenReady(page);
-      // On a phone it starts in the menu, which has the document.
-      const start = sidebarResourceLink(page, 'Start here');
-      await expect(start).toBeVisible({ timeout: 60_000 });
-      if (page.viewportSize()!.width < 600) await start.click();
       await expect(editableTitle(page)).toHaveText('Start here', {
         timeout: 60_000,
       });
@@ -575,7 +571,7 @@ async function driveIsOnTheServer(page: Page) {
 test(
   'The sidebar warns when a local drive has no confirmed backup',
   signInJourney,
-  async ({ workspacePage: page }) => {
+  async ({ workspacePage: page, browserDiagnostics }) => {
     const starter = sidebarResourceLink(page, 'Start here');
     await expect(starter).toBeVisible({ timeout: 60_000 });
     await page.keyboard.press('Escape');
@@ -598,6 +594,19 @@ test(
 
       return subject;
     });
+    // A drive made a moment ago has not had time for a backup: no warning yet.
+    await page.reload();
+    await expect(starter).toBeVisible({ timeout: 30_000 });
+    await expect(note).toHaveCount(0);
+    browserDiagnostics.expect(
+      'error',
+      /Authentication timestamp rejected/,
+      'The page clock runs ahead here, so the server refuses what it signs.',
+      10,
+      undefined,
+      { optional: true },
+    );
+    await page.clock.setSystemTime(Date.now() + 11 * 60_000);
     await page.reload();
     await expect(note).toBeVisible({ timeout: 30_000 });
     await expect(note).toContainText('No confirmed backup');
@@ -606,10 +615,12 @@ test(
     expect(new URL(page.url()).searchParams.get('drive')).toBe(drive);
 
     // Promoted back to a synced drive: the note goes away again, also after a
-    // reload.
+    // reload. At the real time, or the server refuses what the page signs.
+    await page.clock.setSystemTime(Date.now());
+    await page.reload();
     await expect
       .poll(() =>
-        page.evaluate(() => window.store.getSyncStatus().serverConnected),
+        page.evaluate(() => window.store?.getSyncStatus().serverConnected),
       )
       .toBe(true);
     await page.evaluate(d => window.store.promoteLocalDrive(d), drive);

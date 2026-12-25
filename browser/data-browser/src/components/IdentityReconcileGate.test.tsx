@@ -276,6 +276,35 @@ it('still routes a current disposable mismatch to unlock', async () => {
   expect(state.link).not.toHaveBeenCalled();
 });
 
+it('changes nothing about the account when its identity could not be read', async () => {
+  state.evaluate.mockResolvedValue({
+    ok: false,
+    issue: {
+      ...mismatch.issue,
+      expectedAgentSubject: null,
+      reason: 'unknown',
+    },
+  });
+  const { getByText } = render(view());
+  await act(async () => {});
+  expect(getByText('Workspace')).toBeTruthy();
+  expect(state.binding).not.toHaveBeenCalled();
+  expect(state.link).not.toHaveBeenCalled();
+  expect(state.backup).not.toHaveBeenCalled();
+});
+
+it('asks before a guest replaces an identity the account has no backup of', async () => {
+  state.evaluate.mockResolvedValue({
+    ok: false,
+    issue: { ...mismatch.issue, reason: 'linked_agent' },
+  });
+  const { getByTestId } = render(view());
+  await act(async () => {});
+  expect(getByTestId('identity-conflict-keep')).toBeTruthy();
+  expect(state.binding).not.toHaveBeenCalled();
+  expect(state.link).not.toHaveBeenCalled();
+});
+
 it('links the identity the account adopted', async () => {
   state.evaluate.mockResolvedValue({
     ok: false,
@@ -289,6 +318,7 @@ it('links the identity the account adopted', async () => {
   );
   expect(state.link).toHaveBeenCalledWith(
     expect.objectContaining({ subject: 'did:ad:agent:old' }),
+    false,
   );
 });
 

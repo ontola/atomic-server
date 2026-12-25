@@ -7,6 +7,7 @@ import {
 } from './reconcile';
 import { AtomicError, ErrorType } from '@tomic/react';
 import { setManagedDeviceToken } from './api';
+import { writeManagedAccountBinding } from './binding';
 import { noteManagedSessionChanged } from './session';
 import type { ManagedEnrollmentSummary } from './enrollmentApi';
 
@@ -26,7 +27,9 @@ vi.mock('../tauri', async importOriginal => ({
 function mockFetch(opts: {
   account?: { email: string } | null;
   enrollments?: ManagedEnrollmentSummary[];
-  recovery?: { agent_subject: string } | null;
+  recovery?: { agent_subject: string } | 'broken' | null;
+  /** The agent the account is linked to. */
+  link?: string;
   /** What `GET /drives/host` answers, per drive. */
   driveHosts?: Record<string, string>;
 }) {
@@ -60,7 +63,17 @@ function mockFetch(opts: {
       return Promise.resolve(Response.json(opts.enrollments ?? []));
     }
 
+    if (url.endsWith('/agent-link')) {
+      return Promise.resolve(
+        Response.json(opts.link ? { agent_subject: opts.link } : null),
+      );
+    }
+
     if (url.endsWith('/recovery-secret')) {
+      if (opts.recovery === 'broken') {
+        return Promise.resolve(new Response(null, { status: 500 }));
+      }
+
       if (!opts.recovery) {
         return Promise.resolve(new Response(null, { status: 404 }));
       }
@@ -94,7 +107,10 @@ describe('evaluateServerReconciliation', () => {
   beforeEach(() =>
     vi.stubEnv('VITE_MANAGED_API_BASE', 'https://portal.example/api'),
   );
-  afterEach(() => vi.unstubAllEnvs());
+  afterEach(() => {
+    vi.unstubAllEnvs();
+    vi.unstubAllGlobals();
+  });
   const realFetch = globalThis.fetch;
 
   afterEach(() => {
@@ -477,6 +493,63 @@ describe('evaluateIdentityReconciliation', () => {
     await expect(
       evaluateIdentityReconciliation('did:ad:agent:abc'),
     ).resolves.toMatchObject({ ok: true });
+  });
+
+  it('never reads a failed lookup as an account without an identity', async () => {
+    mockFetch({
+      account: { email: 'failed-lookup@example.com' },
+      recovery: 'broken',
+    });
+
+    await expect(
+      evaluateIdentityReconciliation('atomic:agent:guest'),
+    ).resolves.toMatchObject({ ok: false, issue: { reason: 'unknown' } });
+  });
+
+  it('reports the linked identity of an account without a backup', async () => {
+    mockFetch({
+      account: { email: 'linked@example.com' },
+      link: 'atomic:agent:abc',
+    });
+
+    await expect(
+      evaluateIdentityReconciliation('atomic:agent:guest'),
+    ).resolves.toMatchObject({
+      ok: false,
+      issue: {
+        reason: 'linked_agent',
+        expectedAgentSubject: 'atomic:agent:abc',
+      },
+    });
+  });
+
+  it('lets the identity this account used here before take its link back', async () => {
+    mockFetch({
+      account: { email: 'reclaim@example.com' },
+      link: 'atomic:agent:guest',
+    });
+    const kept = new Map<string, string>();
+    vi.stubGlobal('localStorage', {
+      getItem: (key: string) => kept.get(key) ?? null,
+      setItem: (key: string, value: string) => kept.set(key, value),
+      removeItem: (key: string) => kept.delete(key),
+    });
+    writeManagedAccountBinding('reclaim@example.com', 'atomic:agent:abc');
+
+    await expect(
+      evaluateIdentityReconciliation('atomic:agent:abc'),
+    ).resolves.toMatchObject({ ok: true });
+  });
+
+  it('adopts for an account that has no identity', async () => {
+    mockFetch({ account: { email: 'new@example.com' } });
+
+    await expect(
+      evaluateIdentityReconciliation('atomic:agent:guest'),
+    ).resolves.toMatchObject({
+      ok: false,
+      issue: { reason: 'stale_local_agent' },
+    });
   });
 
   it('still reports a genuinely different agent', async () => {

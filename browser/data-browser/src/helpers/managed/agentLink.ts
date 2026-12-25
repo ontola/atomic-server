@@ -119,18 +119,25 @@ export async function buildAgentLinkProof(
 
 /** The agent the account is linked to, or null: none, no session, no support, or an error. */
 export async function getAgentLink(): Promise<ManagedAgentLink | null> {
-  try {
-    const response = await managedFetch('/agent-link', {});
-
-    if (!response.ok) return null;
-
-    return ((await response.json()) as ManagedAgentLink | null) ?? null;
-  } catch {
-    return null;
-  }
+  return readAgentLink().catch(() => null);
 }
 
-async function link(agent: Agent, subject: string): Promise<AgentLinkOutcome> {
+/** Like `getAgentLink`, but throws when the account service could not say. */
+export async function readAgentLink(): Promise<ManagedAgentLink | null> {
+  const response = await managedFetch('/agent-link', {});
+
+  // No session, or a service without agent links.
+  if (response.status === 401 || response.status === 404) return null;
+  if (!response.ok) throw new Error('Could not load the account identity.');
+
+  return ((await response.json()) as ManagedAgentLink | null) ?? null;
+}
+
+async function link(
+  agent: Agent,
+  subject: string,
+  replace: boolean,
+): Promise<AgentLinkOutcome> {
   const current = await managedFetch('/agent-link', {});
 
   if (current.status === 404) return 'unsupported';
@@ -172,7 +179,7 @@ async function link(agent: Agent, subject: string): Promise<AgentLinkOutcome> {
   const response = await managedFetch('/agent-link', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(proof),
+    body: JSON.stringify({ ...proof, replace }),
   });
 
   if (response.ok) return 'linked';
@@ -197,12 +204,13 @@ const attempts = new Map<string, Promise<AgentLinkOutcome>>();
  * rather than repeating on every navigation. Never throws, so callers can
  * fire and forget.
  *
- * A link replaces the account's previous one, so callers pass the agent the
- * account has adopted: the identity reconcile gate does, once it has
- * converged.
+ * Callers pass the agent the account has adopted: the identity reconcile gate
+ * does, once it has converged. `replace` takes the link from another agent the
+ * account has; without it the account keeps that one.
  */
 export async function linkAgentToAccount(
   agent: Agent | undefined,
+  replace = false,
 ): Promise<AgentLinkOutcome> {
   const subject = agent?.subject;
 
@@ -217,7 +225,7 @@ export async function linkAgentToAccount(
 
   if (pending) return pending;
 
-  const attempt = link(agent, subject)
+  const attempt = link(agent, subject, replace)
     // Offline, or an answer that is not JSON (an older control plane serves
     // its own app for paths it does not know): try on the next load.
     .catch((): AgentLinkOutcome => 'failed')

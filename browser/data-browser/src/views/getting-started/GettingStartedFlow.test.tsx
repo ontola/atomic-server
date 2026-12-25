@@ -15,8 +15,7 @@ import { Agent } from '@tomic/lib';
 import { buildTheme } from '../../styling';
 
 const state = vi.hoisted(() => ({
-  dockable: true,
-  setSideBarLocked: vi.fn(),
+  identity: { status: 'none' } as { status: string; agent?: string },
   portal: 'https://portal.example',
   hosted: false,
   unavailable: false,
@@ -81,8 +80,6 @@ vi.mock('@tomic/react', async original => ({
 }));
 vi.mock('../../helpers/AppSettings', () => ({
   useSettings: () => ({
-    sideBarDockable: state.dockable,
-    setSideBarLocked: state.setSideBarLocked,
     baseURL: 'https://node.example',
     setAgent: state.setAgent,
     setDrive: state.setDrive,
@@ -102,7 +99,7 @@ vi.mock('../../helpers/managed', () => ({
   logoutManagedSession: vi.fn(),
 }));
 vi.mock('../../helpers/managed/signOut', () => ({
-  endAccountSession: () => logoutManagedSession(),
+  endAccountSession: async () => logoutManagedSession(),
 }));
 vi.mock('../../helpers/managed/cloudSync', () => ({
   getAccountServiceUrl: () => state.portal,
@@ -159,6 +156,7 @@ vi.mock('../../helpers/managed/vaultAutoBackup', () => ({
   restoreListedDrives: state.restoreListed,
 }));
 vi.mock('../../helpers/managed/reconcile', () => ({
+  accountIdentity: async () => state.identity,
   connectHostedDrive: state.connectHosted,
   shortDid: (subject: string) => subject,
 }));
@@ -272,7 +270,7 @@ beforeEach(() => {
   vi.clearAllMocks();
   state.portal = 'https://portal.example';
   state.hosted = false;
-  state.dockable = true;
+  state.identity = { status: 'none' };
   state.unavailable = false;
   state.startLocalIdentity.mockResolvedValue({
     agent: { subject: 'did:ad:agent:new' },
@@ -342,16 +340,46 @@ it('starts with a real local identity and lands on the Start here document of th
   expect(state.nudge).not.toHaveBeenCalled();
 });
 
-it('starts in the menu where the sidebar is a drawer', async () => {
-  state.dockable = false;
+// Joep's phone, 25 Dec 2026: signed in on the website, then Get started in the
+// app made a new identity that carried his address and had none of his drives.
+it.each(['backup', 'linked', 'unknown'])(
+  'opens the account instead of making a new identity when signed in (identity: %s)',
+  async status => {
+    state.agent = { subject: undefined };
+    state.account = { email: 'robin@example.com' };
+    state.identity = { status, agent: 'did:ad:agent:robin' };
+    await show();
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'Get started' }));
+    });
+    expect(state.startLocalIdentity).not.toHaveBeenCalled();
+    expect(state.setAgent).not.toHaveBeenCalled();
+    expect(screen.queryByRole('button', { name: 'Get started' })).toBeNull();
+  },
+);
+
+it('starts with a new identity when the account has none yet', async () => {
+  state.account = { email: 'robin@example.com' };
   await show();
   await act(async () => {
     fireEvent.click(screen.getByRole('button', { name: 'Get started' }));
   });
-  expect(state.navigate).toHaveBeenCalledWith(
-    '/app/show?subject=did:ad:welcome',
-  );
-  expect(state.setSideBarLocked).toHaveBeenCalledWith(true);
+  expect(state.startLocalIdentity).toHaveBeenCalledOnce();
+});
+
+it('lets someone sign out of an account whose identity is elsewhere, to start anew', async () => {
+  state.agent = { subject: undefined };
+  state.account = { email: 'robin@example.com' };
+  state.identity = { status: 'linked', agent: 'did:ad:agent:robin' };
+  await show();
+  await act(async () => {
+    fireEvent.click(screen.getByRole('button', { name: 'Get started' }));
+  });
+  await screen.findByText('Continue where you started');
+  await act(async () => {
+    fireEvent.click(screen.getByRole('button', { name: 'Sign out' }));
+  });
+  expect(screen.getByRole('button', { name: 'Get started' })).toBeTruthy();
 });
 
 it('opens the personal drive when the welcome drive cannot be made', async () => {
