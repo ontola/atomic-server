@@ -8,7 +8,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
-import 'assistant_screens_test.dart' show FakeSpeechInput, FakeSpeechOutput;
+import 'assistant_screens_test.dart' show FakeSpeechInput;
 import 'fake_live.dart';
 import 'unimplemented_api.dart';
 
@@ -67,8 +67,9 @@ class _Api extends UnimplementedApi {
 /// A chat screen in voice mode on fakes.
 class _Rig {
   _Rig({
-    LiveVoiceStatus? status =
-        const LiveVoiceStatus(enabled: true, creditsPerMinute: 50),
+    this.status = const LiveVoiceStatus(enabled: true, creditsPerMinute: 50),
+    this.ask,
+    bool live = true,
     bool ownKey = false,
     bool consent = true,
     Uri? portal,
@@ -89,20 +90,30 @@ class _Rig {
         ]);
         return steps[requests.length - 1]();
       },
-      live: LiveVoice(
-        connect: () async {
-          connects++;
-          if (unreachable) throw Exception('no network');
-          if (refused != null) throw LiveRefused(refused!);
-          return socket;
-        },
-        status: () async => status,
-        ownKey: ownKey,
-      ),
+      live: !live
+          ? null
+          : LiveVoice(
+              connect: () async {
+                connects++;
+                if (unreachable) throw Exception('no network');
+                if (refused != null) throw LiveRefused(refused!);
+                return socket;
+              },
+              status: () async {
+                asked++;
+                return ask == null ? status : await ask!();
+              },
+              ownKey: ownKey,
+            ),
     );
     api = _Api(ai);
   }
 
+  final LiveVoiceStatus? status;
+
+  /// Asks for the status instead of [status].
+  Future<LiveVoiceStatus?> Function()? ask;
+  int asked = 0;
   final List<Stream<Map<String, dynamic>> Function()> steps;
   final requests = <List<Map<String, dynamic>>>[];
   final int? refused;
@@ -119,7 +130,6 @@ class _Rig {
         voiceMode: true,
         liveAudio: audio,
         speechInput: input,
-        speechOutput: FakeSpeechOutput(),
       );
 }
 
@@ -138,6 +148,8 @@ Future<void> _pass(WidgetTester tester, [int ms = 300]) async {
 }
 
 final _start = find.byKey(const Key('live-start'));
+final _noLive = find.byKey(const Key('no-live'));
+final _retry = find.byKey(const Key('no-live-retry'));
 final _stop = find.byKey(const Key('live-stop'));
 String _state(WidgetTester tester) =>
     tester.widget<Text>(find.byKey(const Key('live-state'))).data!;
@@ -214,7 +226,7 @@ void main() {
       await tester.pumpWidget(_app(r.screen));
       await _pass(tester, 1000);
       expect(_start, findsNothing);
-      expect(find.byKey(const Key('voice-talk')), findsNothing);
+      expect(_noLive, findsNothing);
       expect(r.connects, 0);
       expect(r.audio.starts, 0);
       expect(r.input.starts, 0);
@@ -459,26 +471,122 @@ void main() {
     }
   });
 
-  testWidgets('a key without access falls back to turn by turn',
-      (tester) async {
-    final r = _Rig(refused: 403, ownKey: true);
-    await tester.pumpWidget(_app(r.screen));
+  /// The chat says [words], nothing listens or calls, and typing works.
+  Future<void> noCall(WidgetTester tester, _Rig r, String words) async {
+    expect(tester.widget<Text>(_noLive).data,
+        allOf(contains(words), contains('type or dictate')));
+    expect(_start, findsNothing);
+    expect(r.input.starts, 0);
+    expect(r.audio.on, isFalse);
+    await tester.enterText(find.byType(TextField), 'Hoi');
+    await tester.pump();
+    await tester.tap(find.byTooltip('Send'));
     await _pass(tester);
-    await tester.tap(_start);
-    await _pass(tester);
-    expect(
-        find.textContaining('key has no access to live voice'), findsOneWidget);
-    expect(find.byKey(const Key('voice-talk')), findsOneWidget);
-    await tester.tap(find.byKey(const Key('voice-talk')));
-    await _pass(tester);
-    expect(r.input.starts, 1);
-    await tester.pumpWidget(const SizedBox());
-    await _pass(tester);
-  });
+    expect(find.text('Hallo!'), findsOneWidget);
+    expect(r.input.starts, 0, reason: 'an answer does not start listening');
+  }
 
-  testWidgets(
-      'a call that never began for want of the service offers turn by '
-      'turn too', (tester) async {
+  final hallo = [
+    () => Stream.fromIterable([_text('Hallo!')]),
+    () => Stream.fromIterable([_text('Groet')]),
+  ];
+
+  for (final (name, rig, words) in [
+    (
+      'an account without live voice',
+      () => _Rig(status: const LiveVoiceStatus(enabled: false), steps: hallo),
+      'not available for your account yet'
+    ),
+    (
+      'an account service that does not know live voice',
+      () => _Rig(status: null, steps: hallo),
+      'not available for your account yet'
+    ),
+    (
+      'a device without the audio for it',
+      () => _Rig(audio: FakeLiveAudio(has: false), steps: hallo),
+      'not available on this device'
+    ),
+    (
+      'an AI without live voice',
+      () => _Rig(live: false, steps: hallo),
+      'not available on this device'
+    ),
+  ]) {
+    testWidgets('$name: says so, and the chat is typed', (tester) async {
+      final r = rig();
+      await tester.pumpWidget(_app(r.screen));
+      await _pass(tester);
+      expect(_retry, findsNothing);
+      await noCall(tester, r, words);
+      expect(r.connects, 0);
+      expect(r.audio.starts, 0);
+      await tester.pumpWidget(const SizedBox());
+      await _pass(tester);
+    });
+  }
+
+  for (final (name, ask) in [
+    ('fails', () async => throw Exception('offline')),
+    ('takes too long', () => Completer<LiveVoiceStatus?>().future),
+  ]) {
+    testWidgets('a service whose status $name can be tried again',
+        (tester) async {
+      final r = _Rig(ask: ask, steps: hallo);
+      await tester.pumpWidget(_app(r.screen));
+      await _pass(tester, 8500);
+      await noCall(tester, r, 'Could not reach the voice service');
+      expect(r.connects, 0);
+      expect(r.audio.starts, 0);
+
+      final answer = Completer<LiveVoiceStatus?>();
+      r.ask = () => answer.future;
+      await tester.tap(_retry);
+      await tester.pump();
+      expect(tester.widget<ButtonStyleButton>(_retry).enabled, isFalse,
+          reason: 'being asked');
+      expect(r.asked, 2);
+      answer.complete(r.status);
+      await _pass(tester);
+      expect(_noLive, findsNothing);
+      expect(r.audio.starts, 0);
+      await tester.tap(_start);
+      await _pass(tester);
+      expect(r.connects, 1);
+      await tester.pumpWidget(const SizedBox());
+      await _pass(tester, 21000);
+    });
+  }
+
+  for (final (ownKey, words) in [
+    (true, 'key has no access to live voice'),
+    (false, 'not available for your account yet'),
+  ]) {
+    testWidgets(
+        'a call refused for want of access is not offered again, '
+        '${ownKey ? 'own key' : 'account'}', (tester) async {
+      final r = _Rig(refused: 403, ownKey: ownKey, steps: hallo);
+      await tester.pumpWidget(_app(r.screen));
+      await _pass(tester);
+      await tester.tap(_start);
+      await _pass(tester);
+      expect(_retry, findsNothing);
+      await noCall(tester, r, words);
+      await tester.pumpWidget(const SizedBox());
+      await _pass(tester);
+
+      // The next voice chat does not call by itself.
+      final next = _Rig(refused: 403, ownKey: ownKey);
+      await tester.pumpWidget(_app(next.screen));
+      await _pass(tester);
+      expect(next.audio.starts, 0);
+      expect(_start, findsOneWidget);
+      await tester.pumpWidget(const SizedBox());
+      await _pass(tester);
+    });
+  }
+
+  testWidgets('a call that never began can be tried again', (tester) async {
     for (final (refused, words) in [
       (503, 'not available right now'),
       (null, 'connection was lost'),
@@ -487,63 +595,37 @@ void main() {
       final r = _Rig(refused: refused, unreachable: refused == null);
       await tester.pumpWidget(_app(r.screen));
       await _pass(tester);
-      expect(find.byKey(const Key('voice-talk')), findsNothing);
       await tester.tap(_start);
       await _pass(tester);
       expect(find.textContaining(words), findsOneWidget);
-      expect(_start, findsOneWidget);
-      await tester.tap(find.byKey(const Key('voice-talk')));
-      await _pass(tester);
-      expect(r.input.starts, 1);
-      // Calling again ends the turn by turn talk.
+      expect(r.input.starts, 0);
+      expect(find.byType(TextField), findsOneWidget);
       await tester.tap(_start);
       await _pass(tester);
       expect(r.connects, 2);
-      expect(find.byKey(const Key('voice-talk')), findsOneWidget);
       await tester.pumpWidget(const SizedBox());
       await _pass(tester);
     }
   });
 
-  testWidgets('no credits, another call or a lost call offer only a call',
+  testWidgets('the mic dictates one message where no call can be had',
       (tester) async {
-    for (final status in [402, 409]) {
-      SharedPreferences.setMockInitialValues({});
-      final r = _Rig(refused: status);
-      await tester.pumpWidget(_app(r.screen));
-      await _pass(tester);
-      await tester.tap(_start);
-      await _pass(tester);
-      expect(_start, findsOneWidget);
-      expect(find.byKey(const Key('voice-talk')), findsNothing);
-      await tester.pumpWidget(const SizedBox());
-      await _pass(tester);
-    }
-    SharedPreferences.setMockInitialValues({});
-    final r = _Rig();
-    await _call(tester, r);
-    await r.socket.drop();
+    final r = _Rig(status: const LiveVoiceStatus(enabled: false), steps: hallo);
+    await tester.pumpWidget(_app(r.screen));
     await _pass(tester);
-    expect(find.textContaining('connection was lost'), findsOneWidget);
-    expect(find.byKey(const Key('voice-talk')), findsNothing);
+    await tester.tap(find.byIcon(Icons.mic));
+    await _pass(tester);
+    expect(r.input.starts, 1);
+    r.input.onText!('Hoi daar', true);
+    await _pass(tester);
+    expect(r.requests, isEmpty, reason: 'it waits for Send');
+    await tester.tap(find.byTooltip('Send'));
+    await _pass(tester);
+    expect(find.text('Hoi daar'), findsOneWidget);
+    expect(find.text('Hallo!'), findsOneWidget);
+    expect(r.input.starts, 1);
     await tester.pumpWidget(const SizedBox());
-    await _pass(tester, 11000);
-  });
-
-  testWidgets('without live voice it talks turn by turn', (tester) async {
-    for (final r in [
-      _Rig(status: null),
-      _Rig(status: const LiveVoiceStatus(enabled: false)),
-      _Rig(audio: FakeLiveAudio(has: false)),
-    ]) {
-      await tester.pumpWidget(_app(r.screen));
-      await _pass(tester);
-      expect(r.input.starts, 1);
-      expect(_start, findsNothing);
-      expect(r.connects, 0);
-      await tester.pumpWidget(const SizedBox());
-      await _pass(tester);
-    }
+    await _pass(tester);
   });
 
   testWidgets('the bar fits a narrow phone with large text', (tester) async {

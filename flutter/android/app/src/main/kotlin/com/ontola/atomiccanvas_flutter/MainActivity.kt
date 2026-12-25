@@ -14,7 +14,6 @@ import android.os.Process
 import android.os.SystemClock
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
-import com.eyedeadevelopment.fluttertts.FlutterTtsPlugin
 import io.flutter.plugin.common.MethodChannel
 
 class MainActivity: FlutterActivity() {
@@ -77,7 +76,6 @@ class MainActivity: FlutterActivity() {
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
         liveAudio = LiveAudio(this, flutterEngine.dartExecutor.binaryMessenger)
-        holdBackTts(flutterEngine)
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "app.atomicdata.app/startup")
             .setMethodCallHandler { call, result ->
                 if (call.method == "coldStart") result.success(coldStart) else result.notImplemented()
@@ -103,24 +101,6 @@ class MainActivity: FlutterActivity() {
         }
         // Check if launched from a deep link
         handleIntent(intent)
-    }
-
-    /**
-     * flutter_tts creates a TextToSpeech when the engine attaches and reads
-     * every voice on the main thread (about a second of each start), for a
-     * feature only voice mode uses. It is taken out again here and added when
-     * Dart asks for it just before the first utterance (PluginSpeechOutput).
-     */
-    private fun holdBackTts(flutterEngine: FlutterEngine) {
-        flutterEngine.plugins.remove(FlutterTtsPlugin::class.java)
-        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "atomic_chat/tts")
-            .setMethodCallHandler { call, result ->
-                if (call.method != "ensure") return@setMethodCallHandler result.notImplemented()
-                if (!flutterEngine.plugins.has(FlutterTtsPlugin::class.java)) {
-                    flutterEngine.plugins.add(FlutterTtsPlugin())
-                }
-                result.success(null)
-            }
     }
 
     /**

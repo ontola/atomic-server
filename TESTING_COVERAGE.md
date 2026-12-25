@@ -335,7 +335,8 @@ delegation, a correction during work, failure, interruption, mute, every refusal
 and error code, end with and without confirmation, audio let go on every exit) and
 the real `WebSocket` client against a local server. `live_chat_test.dart` covers the
 chat screen: the cost line, the chat's own answer with its tools, leaving, a page
-over it, the background, and the fallback to turn by turn. Not covered: the native
+over it, the background, and what it says, with the microphone off, where
+no call can be had. Not covered: the native
 audio (`LiveAudio.kt`, `LiveAudio.swift`, the foreground service), echo
 cancellation, and anything against the real provider; all need a device.
 

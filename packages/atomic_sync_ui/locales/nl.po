@@ -120,6 +120,7 @@ msgid "Start task timer"
 msgstr "Taaktimer starten"
 
 #: ../../atomic_chat/lib/src/chats_screen.dart
+#: ../../atomic_chat/lib/src/live/live_call_bar.dart
 #: ../lib/src/account/link_dialog.dart
 #: ../lib/src/user_panel.dart
 msgid "Try again"
@@ -294,14 +295,6 @@ msgid "Your AI credits are used up, so the call ended."
 msgstr "Je AI-credits zijn op, dus het gesprek is gestopt."
 
 #: ../../atomic_chat/lib/src/live/live_call_bar.dart
-msgid "Your OpenRouter key has no access to live voice. You can still talk turn by turn."
-msgstr "Je OpenRouter-sleutel heeft geen toegang tot live spraak. Je kunt nog wel om de beurt praten."
-
-#: ../../atomic_chat/lib/src/live/live_call_bar.dart
-msgid "Your account has no access to live voice. You can still talk turn by turn."
-msgstr "Je account heeft geen toegang tot live spraak. Je kunt nog wel om de beurt praten."
-
-#: ../../atomic_chat/lib/src/live/live_call_bar.dart
 msgid "Another voice call is on with your account. End that one first."
 msgstr "Er loopt al een gesprek met je account. Beëindig dat eerst."
 
@@ -328,6 +321,26 @@ msgstr "De spraakdienst heeft het gesprek beëindigd."
 #: ../../atomic_chat/lib/src/live/live_call_bar.dart
 msgid "The call stopped working. Try again."
 msgstr "Het gesprek werkte niet meer. Probeer het opnieuw."
+
+#: ../../atomic_chat/lib/src/live/live_call_bar.dart
+msgid "Your OpenRouter key has no access to live voice."
+msgstr "Je OpenRouter-sleutel heeft geen toegang tot live spraak."
+
+#: ../../atomic_chat/lib/src/live/live_call_bar.dart
+msgid "Live voice is not available for your account yet."
+msgstr "Live spraak is nog niet beschikbaar voor je account."
+
+#: ../../atomic_chat/lib/src/live/live_call_bar.dart
+msgid "Live voice is not available on this device."
+msgstr "Live spraak is niet beschikbaar op dit apparaat."
+
+#: ../../atomic_chat/lib/src/live/live_call_bar.dart
+msgid "Could not reach the voice service."
+msgstr "De spraakdienst is niet bereikbaar."
+
+#: ../../atomic_chat/lib/src/live/live_call_bar.dart
+msgid "You can type or dictate your message."
+msgstr "Je kunt je bericht typen of dicteren."
 
 #: ../../atomic_chat/lib/src/live/live_call_bar.dart
 msgid "Call"

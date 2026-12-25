@@ -91,10 +91,6 @@ const Map<String, Map<String, String>> kTranslations = {
         'Je tegoed bij OpenRouter is te laag voor een gesprek.',
     'Your AI credits are used up, so the call ended.':
         'Je AI-credits zijn op, dus het gesprek is gestopt.',
-    'Your OpenRouter key has no access to live voice. You can still talk turn by turn.':
-        'Je OpenRouter-sleutel heeft geen toegang tot live spraak. Je kunt nog wel om de beurt praten.',
-    'Your account has no access to live voice. You can still talk turn by turn.':
-        'Je account heeft geen toegang tot live spraak. Je kunt nog wel om de beurt praten.',
     'Another voice call is on with your account. End that one first.':
         'Er loopt al een gesprek met je account. Beëindig dat eerst.',
     'Live voice is not available right now. Try again later.':
@@ -109,6 +105,15 @@ const Map<String, Map<String, String>> kTranslations = {
         'De spraakdienst heeft het gesprek beëindigd.',
     'The call stopped working. Try again.':
         'Het gesprek werkte niet meer. Probeer het opnieuw.',
+    'Your OpenRouter key has no access to live voice.':
+        'Je OpenRouter-sleutel heeft geen toegang tot live spraak.',
+    'Live voice is not available for your account yet.':
+        'Live spraak is nog niet beschikbaar voor je account.',
+    'Live voice is not available on this device.':
+        'Live spraak is niet beschikbaar op dit apparaat.',
+    'Could not reach the voice service.': 'De spraakdienst is niet bereikbaar.',
+    'You can type or dictate your message.':
+        'Je kunt je bericht typen of dicteren.',
     'Call': 'Bellen',
     'Connecting…': 'Verbinden…',
     'Speaking…': 'Aan het praten…',
@@ -572,10 +577,6 @@ const Map<String, Map<String, String>> kTranslations = {
         'Dein OpenRouter-Guthaben reicht für einen Anruf nicht aus.',
     'Your AI credits are used up, so the call ended.':
         'Deine KI-Credits sind aufgebraucht, daher wurde der Anruf beendet.',
-    'Your OpenRouter key has no access to live voice. You can still talk turn by turn.':
-        'Dein OpenRouter-Schlüssel hat keinen Zugriff auf Live-Sprache. Du kannst weiterhin abwechselnd sprechen.',
-    'Your account has no access to live voice. You can still talk turn by turn.':
-        'Dein Konto hat keinen Zugriff auf Live-Sprache. Du kannst weiterhin abwechselnd sprechen.',
     'Another voice call is on with your account. End that one first.':
         'Mit deinem Konto läuft bereits ein Sprachanruf. Beende ihn zuerst.',
     'Live voice is not available right now. Try again later.':
@@ -590,6 +591,16 @@ const Map<String, Map<String, String>> kTranslations = {
         'Der Sprachdienst hat den Anruf beendet.',
     'The call stopped working. Try again.':
         'Der Anruf funktioniert nicht mehr. Versuche es erneut.',
+    'Your OpenRouter key has no access to live voice.':
+        'Dein OpenRouter-Schlüssel hat keinen Zugriff auf Live-Sprache.',
+    'Live voice is not available for your account yet.':
+        'Live-Sprache ist für dein Konto noch nicht verfügbar.',
+    'Live voice is not available on this device.':
+        'Live-Sprache ist auf diesem Gerät nicht verfügbar.',
+    'Could not reach the voice service.':
+        'Der Sprachdienst ist nicht erreichbar.',
+    'You can type or dictate your message.':
+        'Du kannst deine Nachricht tippen oder diktieren.',
     'Call': 'Anrufen',
     'Connecting…': 'Verbindung wird hergestellt …',
     'Speaking…': 'Spricht…',
@@ -835,10 +846,6 @@ const Map<String, Map<String, String>> kTranslations = {
         'Votre solde OpenRouter est trop faible pour un appel.',
     'Your AI credits are used up, so the call ended.':
         'Vos crédits IA sont épuisés, l’appel est donc terminé.',
-    'Your OpenRouter key has no access to live voice. You can still talk turn by turn.':
-        'Votre clé OpenRouter n’a pas accès à la voix en direct. Vous pouvez toujours parler à tour de rôle.',
-    'Your account has no access to live voice. You can still talk turn by turn.':
-        'Votre compte n’a pas accès à la voix en direct. Vous pouvez toujours parler à tour de rôle.',
     'Another voice call is on with your account. End that one first.':
         'Un autre appel vocal est en cours avec votre compte. Terminez-le d’abord.',
     'Live voice is not available right now. Try again later.':
@@ -853,6 +860,16 @@ const Map<String, Map<String, String>> kTranslations = {
         'Le service vocal a mis fin à l’appel.',
     'The call stopped working. Try again.':
         'L’appel a cessé de fonctionner. Réessayez.',
+    'Your OpenRouter key has no access to live voice.':
+        'Votre clé OpenRouter n’a pas accès à la voix en direct.',
+    'Live voice is not available for your account yet.':
+        'La voix en direct n’est pas encore disponible pour votre compte.',
+    'Live voice is not available on this device.':
+        'La voix en direct n’est pas disponible sur cet appareil.',
+    'Could not reach the voice service.':
+        'Impossible de joindre le service vocal.',
+    'You can type or dictate your message.':
+        'Vous pouvez taper ou dicter votre message.',
     'Call': 'Appeler',
     'Connecting…': 'Connexion…',
     'Speaking…': 'Parle…',
@@ -1097,10 +1114,6 @@ const Map<String, Map<String, String>> kTranslations = {
         'Tu saldo de OpenRouter es demasiado bajo para una llamada.',
     'Your AI credits are used up, so the call ended.':
         'Se agotaron tus créditos de IA, así que la llamada terminó.',
-    'Your OpenRouter key has no access to live voice. You can still talk turn by turn.':
-        'Tu clave de OpenRouter no tiene acceso a la voz en vivo. Aún puedes hablar por turnos.',
-    'Your account has no access to live voice. You can still talk turn by turn.':
-        'Tu cuenta no tiene acceso a la voz en vivo. Aún puedes hablar por turnos.',
     'Another voice call is on with your account. End that one first.':
         'Hay otra llamada de voz en curso con tu cuenta. Termínala primero.',
     'Live voice is not available right now. Try again later.':
@@ -1115,6 +1128,16 @@ const Map<String, Map<String, String>> kTranslations = {
         'El servicio de voz terminó la llamada.',
     'The call stopped working. Try again.':
         'La llamada dejó de funcionar. Inténtalo de nuevo.',
+    'Your OpenRouter key has no access to live voice.':
+        'Tu clave de OpenRouter no tiene acceso a la voz en vivo.',
+    'Live voice is not available for your account yet.':
+        'La voz en vivo aún no está disponible para tu cuenta.',
+    'Live voice is not available on this device.':
+        'La voz en vivo no está disponible en este dispositivo.',
+    'Could not reach the voice service.':
+        'No se pudo contactar con el servicio de voz.',
+    'You can type or dictate your message.':
+        'Puedes escribir o dictar tu mensaje.',
     'Call': 'Llamar',
     'Connecting…': 'Conectando…',
     'Speaking…': 'Hablando…',
@@ -1361,10 +1384,6 @@ const Map<String, Map<String, String>> kTranslations = {
         'Saldo OpenRouter Anda terlalu rendah untuk panggilan.',
     'Your AI credits are used up, so the call ended.':
         'Kredit AI Anda habis, jadi panggilan berakhir.',
-    'Your OpenRouter key has no access to live voice. You can still talk turn by turn.':
-        'Kunci OpenRouter Anda tidak punya akses ke suara langsung. Anda masih bisa berbicara bergantian.',
-    'Your account has no access to live voice. You can still talk turn by turn.':
-        'Akun Anda tidak punya akses ke suara langsung. Anda masih bisa berbicara bergantian.',
     'Another voice call is on with your account. End that one first.':
         'Ada panggilan suara lain dengan akun Anda. Akhiri dulu yang itu.',
     'Live voice is not available right now. Try again later.':
@@ -1378,6 +1397,16 @@ const Map<String, Map<String, String>> kTranslations = {
     'The voice service ended the call.': 'Layanan suara mengakhiri panggilan.',
     'The call stopped working. Try again.':
         'Panggilan berhenti berfungsi. Coba lagi.',
+    'Your OpenRouter key has no access to live voice.':
+        'Kunci OpenRouter Anda tidak punya akses ke suara langsung.',
+    'Live voice is not available for your account yet.':
+        'Suara langsung belum tersedia untuk akun Anda.',
+    'Live voice is not available on this device.':
+        'Suara langsung tidak tersedia di perangkat ini.',
+    'Could not reach the voice service.':
+        'Tidak dapat menghubungi layanan suara.',
+    'You can type or dictate your message.':
+        'Anda bisa mengetik atau mendiktekan pesan Anda.',
     'Call': 'Telepon',
     'Connecting…': 'Menghubungkan…',
     'Speaking…': 'Berbicara…',

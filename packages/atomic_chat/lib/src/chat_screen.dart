@@ -82,16 +82,10 @@ const _maxPills = 5;
 /// available, a field to write to it. A chat without a [subject] is new: it is
 /// created with the first message.
 ///
-/// In [voiceMode] the chat is a live voice call ([LiveCall]) where the AI
-/// offers one ([HostedAi.live]) and the host has the audio for it. It goes on
-/// with the screen off; leaving the screen, or covering it with another page,
-/// ends it.
-///
-/// Without live voice the chat is spoken turn by turn: it listens as soon as
-/// the AI is there (with the chosen speech engine), sends what was heard when
-/// the speaker pauses, reads the answer aloud (whatever the read-aloud
-/// setting) and listens again when it is done. Stop ends the loop; leaving
-/// the screen or the app does too, and so does an error (which is shown).
+/// In [voiceMode] the chat is a live voice call ([LiveCall]). It goes on with
+/// the screen off; leaving the screen, or covering it with another page, ends
+/// it. Where no call can be had (the AI offers none, see [HostedAi.live], or
+/// the host has no audio for it) the chat says why, and is typed.
 class ChatScreen extends StatefulWidget {
   final AssistantApi api;
   final String? subject;
@@ -100,10 +94,8 @@ class ChatScreen extends StatefulWidget {
   final String drive;
   final String title;
 
-  /// Speech to text and text to speech; the plugin ones when null, created
-  /// only when first used.
+  /// Speech to text; the plugin one when null, created only when first used.
   final SpeechInput? speechInput;
-  final SpeechOutput? speechOutput;
 
   /// The account (Whisper) speech to text; made from the linked account's AI
   /// when null.
@@ -112,8 +104,7 @@ class ChatScreen extends StatefulWidget {
   /// Whether the language sheet lists languages for the account engine.
   final bool accountLanguageHints;
 
-  /// A spoken chat: a live call, or listen, send, speak the answer, listen
-  /// again.
+  /// A spoken chat: a live call.
   final bool voiceMode;
 
   /// The microphone and speaker of a live call; the phone's own when null.
@@ -181,7 +172,6 @@ class ChatScreen extends StatefulWidget {
     this.drive = '',
     this.title = '',
     this.speechInput,
-    this.speechOutput,
     this.hostedSpeechInput,
     this.accountLanguageHints = hostedLanguageHintSupported,
     this.voiceMode = false,
@@ -365,7 +355,6 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
   bool _pickerRead = false;
 
   SpeechInput? _inputInst;
-  SpeechOutput? _outputInst;
   HostedSpeechInput? _hostedInst;
   bool _listening = false;
 
@@ -419,20 +408,13 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
   DateTime? _accountOkAt;
   static const _accountOkFor = Duration(minutes: 5);
 
-  /// Voice mode's turn-by-turn loop is running.
-  bool _voiceLoop = false;
-
-  /// The answer is being read aloud by the voice loop.
-  bool _speaking = false;
-
-  /// The listen session whose end the voice loop handled already.
-  int _voiceHandled = -1;
-
-  /// What a live call costs, once it is known that one can be had here; null
-  /// before that and where voice mode is the turn-by-turn loop.
+  /// What a live call costs, once it is known that one can be had here.
   LiveVoiceStatus? _liveOffer;
 
-  /// Being found out: neither way of talking is offered yet.
+  /// Why no live call can be had, once that is known.
+  NoLive? _noLive;
+
+  /// Being found out.
   bool _liveAsked = false;
 
   /// The live call that is on, or the last one.
@@ -459,7 +441,6 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
     _inputInst = widget.speechInput;
     _hostedInst = widget.hostedSpeechInput;
     _input.addListener(_inputChanged);
-    _outputInst = widget.speechOutput;
     _chat = widget.subject;
     widget.pointer?.addListener(_pointed);
 
@@ -583,7 +564,6 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
     } else {
       _hostedInst?.cancel();
     }
-    _outputInst?.stop();
     _focus.dispose();
     _input.dispose();
     super.dispose();
@@ -684,8 +664,6 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
       return;
     }
     if (_starting) return;
-    // The voice loop ends with the app in the background: nothing is sent.
-    if (_voiceLoop || _speaking) return _stopVoice();
     _stopListening();
   }
 
@@ -804,7 +782,7 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
   /// account's after its transcription, the device's after the recogniser's
   /// final result. The words are appended to the composer text first.
   Future<void> _stopAndSend() async {
-    if (_voiceLoop || _finalising) return;
+    if (_finalising) return;
     if (_transcribing) {
       // Already stopped: the text is sent when the transcription arrives.
       _sendWhenTranscribed = true;
@@ -831,13 +809,6 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
     // A send queued behind the transcription stays queued.
     if (!_transcribing) _sendWhenTranscribed = false;
     if (_listening) {
-      // In the voice loop, stopping means "done talking": the device's words
-      // are sent once final (the account's once transcribed).
-      if (_voiceLoop && !_hostedActive && !_starting) {
-        final session = _listenSession;
-        if (await _finaliseDevice()) _voiceTurnEnded(session);
-        return;
-      }
       _stopListening();
       return;
     }
@@ -859,8 +830,6 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
       _levels.clear();
       _error = null;
     });
-    // Speech from the speaker would be heard as input.
-    _outputInst?.stop();
     final prefs = await _prefs();
     final choice = await _resolveEngine(prefs);
     final hosted = choice.engine == voiceEngineAccount;
@@ -919,7 +888,6 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
             _sendWhenTranscribed = false;
             if (_input.text.trim().isNotEmpty) _send();
           }
-          if (_voiceLoop) _voiceTurnEnded(session);
         } else if (_noSpeechHint) {
           setState(() => _noSpeechHint = false);
         }
@@ -942,13 +910,6 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
             _noSpeechHint = true;
           }
         });
-        if (!_voiceLoop) return;
-        if (message != null) {
-          // An error ends the loop; the message stays.
-          setState(() => _voiceLoop = false);
-        } else {
-          _voiceTurnEnded(session);
-        }
       },
       onLevel: (level) {
         if (!mounted || session != _listenSession || !_listening) return;
@@ -971,54 +932,39 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
       setState(() {
         _listening = false;
         _level = 0;
-        _voiceLoop = false;
         _error = 'Voice input is not available. Allow the microphone in '
             'system settings.';
       });
     }
   }
 
-  /// Voice mode: a live call where that is possible, else the loop.
+  /// Voice mode: finds out whether a live call can be had here; the chat says
+  /// why where it cannot. The microphone stays off until a call starts.
   Future<void> _openVoice() async {
-    final live = _ai?.live;
+    if (_liveAsked || _liveOffer != null) return;
+    setState(() => _liveAsked = true);
     LiveVoiceStatus? offer;
-    if (live != null && _liveOffer == null) {
-      if (_liveAsked) return;
-      setState(() => _liveAsked = true);
-      try {
-        if (await _liveAudio.available()) {
-          offer = await live.status().timeout(const Duration(seconds: 8));
-        }
-      } catch (_) {
-        // Not reachable: the loop says so when it tries.
+    NoLive? why;
+    try {
+      final live = _ai?.live;
+      if (live == null || !await _liveAudio.available()) {
+        why = NoLive.device;
+      } else {
+        offer = await live.status().timeout(const Duration(seconds: 8));
+        if (offer?.enabled != true) why = NoLive.account;
       }
-      if (!mounted) return;
-      setState(() => _liveAsked = false);
+    } catch (_) {
+      why = NoLive.unreachable;
     }
-    if (!mounted || _calling) return;
-    if (live == null || offer == null || !offer.enabled) {
-      if (_liveOffer == null) _startVoice();
-      return;
-    }
-    setState(() => _liveOffer = offer);
+    if (!mounted) return;
+    setState(() {
+      _liveAsked = false;
+      _noLive = why;
+      _liveOffer = why == null ? offer : null;
+    });
+    if (why != null) return;
     final seen = (await _prefs())?.getString(_liveSeenKey);
     if (mounted && seen == _livePrice) _startCall();
-  }
-
-  /// The last call never began, for a reason that turn by turn does not share:
-  /// both ways of talking are offered then.
-  bool get _liveFailed {
-    final call = _call;
-    return call != null &&
-        !call.started &&
-        switch (call.end) {
-          LiveEnd.unavailable ||
-          LiveEnd.offline ||
-          LiveEnd.content ||
-          LiveEnd.failed =>
-            true,
-          _ => false,
-        };
   }
 
   String get _livePrice => _ai?.live?.ownKey ?? false
@@ -1041,8 +987,6 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
     }
     final last = _call;
     last?.removeListener(_callChanged);
-    if (_voiceLoop || _speaking) _stopVoice();
-    _outputInst?.stop();
     _cancelHosted();
     _stopListening();
     // The first question should not wait for the web app's tools.
@@ -1076,11 +1020,12 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
     final call = _call;
     if (!mounted || call == null) return;
     setState(() {
-      if (call.end == LiveEnd.notAllowed && _liveOffer != null) {
-        // This key or account has no live voice: turn by turn from now on.
-        _voiceNote = liveEndLine(tOf(context), LiveEnd.notAllowed,
-            ownKey: _ai?.live?.ownKey ?? false);
+      if (call.end == LiveEnd.notAllowed) {
+        _noLive = NoLive.account;
         _liveOffer = null;
+        // The next voice chat does not call (and turn on the microphone) by
+        // itself.
+        unawaited(_prefs().then((p) => p?.remove(_liveSeenKey)));
       }
     });
     if (call.end != null) {
@@ -1137,58 +1082,6 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
           List<ChatEntry> history, VoidCallback beforeSave) =>
       _answer(history.lastWhere((m) => m.role == 'user'), history,
           saveQuestion: false, beforeSave: beforeSave);
-
-  /// Voice mode: starts (or resumes) the loop with a listen.
-  void _startVoice() {
-    if (!mounted || _listening || _transcribing || _sending) return;
-    setState(() {
-      _voiceLoop = true;
-      _error = null;
-    });
-    _toggleListening();
-  }
-
-  /// Voice mode: a listen ended. What was heard is sent; nothing heard pauses
-  /// the loop (the hint says so, Talk resumes it).
-  void _voiceTurnEnded(int session) {
-    if (_voiceHandled == session || !_voiceLoop || !mounted) return;
-    _voiceHandled = session;
-    if (_input.text.trim().isNotEmpty) {
-      _send();
-    } else {
-      setState(() => _voiceLoop = false);
-    }
-  }
-
-  /// Voice mode: reads [answer] aloud, then listens again.
-  Future<void> _speakThenListen(String answer) async {
-    if (answer.trim().isNotEmpty) {
-      setState(() => _speaking = true);
-      try {
-        await (_outputInst ??= PluginSpeechOutput()).speak(answer);
-      } catch (_) {}
-      if (!mounted) return;
-      setState(() => _speaking = false);
-    }
-    if (_voiceLoop) _toggleListening();
-  }
-
-  /// Ends the voice loop: listening is dropped (nothing is sent) and reading
-  /// aloud stops.
-  void _stopVoice() {
-    _listenSession++;
-    if (_sending) _stopAnswer();
-    if (_hostedActive && (_listening || _transcribing)) _hosted.cancel();
-    if (_listening && !_hostedActive) _inputInst?.stop();
-    _outputInst?.stop();
-    _voiceLoop = false;
-    _speaking = false;
-    _listening = false;
-    _starting = false;
-    _transcribing = false;
-    _level = 0;
-    if (mounted) setState(() {});
-  }
 
   /// Long-press on the mic: the AI settings, where the voice engine and its
   /// language are.
@@ -1703,7 +1596,6 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
     // A recording for the account is dropped, not sent along.
     _cancelHosted();
     _stopListening();
-    _outputInst?.stop();
     _input.clear();
     final userParts = <ChatPart>[
       if (text.isNotEmpty) TextPart(text),
@@ -1827,7 +1719,6 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
         await widget.api.addEntry(chat, 'user', userParts);
       });
     }
-    String? spoken;
     // The answer's parts as they arrive: text, and tool calls in between.
     final parts = <ChatPart>[];
     var stopped = false;
@@ -1911,10 +1802,7 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
     } catch (e) {
       failure = HostedAi.errorMessage(e);
       if (mounted) {
-        setState(() {
-          _runError = failure;
-          _voiceLoop = false;
-        });
+        setState(() => _runError = failure);
       }
     } finally {
       _sub?.cancel();
@@ -2000,13 +1888,6 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
         return outcome;
       }
     }
-    if (stopped || answer.isEmpty) return outcome;
-    if (_voiceLoop) {
-      spoken = answer;
-    } else if (widget.voiceMode && mounted) {
-      (_outputInst ??= PluginSpeechOutput()).speak(answer);
-    }
-    if (spoken != null && mounted && _voiceLoop) await _speakThenListen(spoken);
     return outcome;
   }
 
@@ -2924,10 +2805,12 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
                   : _startCall,
               credits: _buyCredits(ai),
             ),
-          if (_liveOffer == null
-              ? widget.voiceMode && !_liveAsked
-              : _liveFailed)
-            _voiceBar(c),
+          if (_noLive != null)
+            NoLiveLine(
+              why: _noLive!,
+              ownKey: ai?.live?.ownKey ?? false,
+              onRetry: _liveAsked ? null : _openVoice,
+            ),
           if (_listening) _Waveform(levels: _levels),
           // A call takes the place of the field.
           if (!_calling) Row(
@@ -2988,11 +2871,9 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
                   onPressed: _finalising || ai == null
                       ? null
                       : _listening
-                          ? (_voiceLoop ? null : _stopAndSend)
+                          ? _stopAndSend
                           : _transcribing
-                              ? (_voiceLoop || _sendWhenTranscribed
-                                  ? null
-                                  : _stopAndSend)
+                              ? (_sendWhenTranscribed ? null : _stopAndSend)
                               : !(_hadText || _files.isNotEmpty)
                                   ? null
                                   : _send,
@@ -3020,48 +2901,6 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
                     color: c.textSecondary, fontSize: ChatTextStyles.metaSize),
               ),
             ),
-        ],
-      ),
-    );
-  }
-
-  /// Voice mode: what the loop is doing, and Stop (or Talk to resume).
-  Widget _voiceBar(AppColors c) {
-    final status = _speaking
-        ? 'Speaking…'
-        : _sending
-            ? 'Thinking…'
-            : _transcribing
-                ? 'Transcribing…'
-                : _listening
-                    ? (_starting ? 'Getting ready…' : 'Listening…')
-                    : 'Voice paused';
-    final running = _voiceLoop || _speaking;
-    return Padding(
-      padding: const EdgeInsets.only(bottom: 6),
-      child: Row(
-        children: [
-          Expanded(
-            child: Text(
-              status,
-              key: const Key('voice-status'),
-              style: TextStyle(
-                  color: c.textSecondary, fontSize: ChatTextStyles.statusSize),
-            ),
-          ),
-          running
-              ? FilledButton.tonalIcon(
-                  key: const Key('voice-stop'),
-                  onPressed: _stopVoice,
-                  icon: const Icon(Icons.stop),
-                  label: const Text('Stop'),
-                )
-              : FilledButton.icon(
-                  key: const Key('voice-talk'),
-                  onPressed: _ai == null || _sending ? null : _startVoice,
-                  icon: const Icon(Icons.mic),
-                  label: const Text('Talk'),
-                ),
         ],
       ),
     );

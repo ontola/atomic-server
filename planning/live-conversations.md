@@ -8,8 +8,9 @@ at the same time, and hands the work to the chat ("client delegation").
 - **Connection.** One WebSocket protocol, two ways in: the account
   (`wss://<portal>/api/ai/live`, paid from credits, offered when
   `GET /api/ai/live/status` says so) or the person's own OpenRouter key,
-  straight from the device. Not offered, or a host without the native audio:
-  the turn-by-turn loop of before.
+  straight from the device. Not offered, not
+  reachable, or a host without the native audio: the chat says so in one line
+  and is typed or dictated; the microphone stays off.
 - **Work.** A `session.delegation.created` runs the answer a typed message
   gets (`ChatScreen._answer`): same tools, rights and review bar. The result
   goes back as a short `session.commentary.append`. One at a time; what is
@@ -28,7 +29,7 @@ at the same time, and hands the work to the chat ("client delegation").
   another app in front does not (Android: a foreground service with a Hang up
   button). Work under way finishes and is saved.
 
-- [x] Protocol, chat, call bar and fallback, with tests on a fake socket and
+- [x] Protocol, chat and call bar, with tests on a fake socket and
   fake audio.
 - [ ] A real call on Android and iOS: echo, interruption, Bluetooth, screen
   off, a phone call coming in. Nothing of this ran against the provider yet.

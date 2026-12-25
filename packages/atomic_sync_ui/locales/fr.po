@@ -120,6 +120,7 @@ msgid "Start task timer"
 msgstr "Démarrer le minuteur de la tâche"
 
 #: ../../atomic_chat/lib/src/chats_screen.dart
+#: ../../atomic_chat/lib/src/live/live_call_bar.dart
 #: ../lib/src/account/link_dialog.dart
 #: ../lib/src/user_panel.dart
 msgid "Try again"
@@ -294,14 +295,6 @@ msgid "Your AI credits are used up, so the call ended."
 msgstr "Vos crédits IA sont épuisés, l’appel est donc terminé."
 
 #: ../../atomic_chat/lib/src/live/live_call_bar.dart
-msgid "Your OpenRouter key has no access to live voice. You can still talk turn by turn."
-msgstr "Votre clé OpenRouter n’a pas accès à la voix en direct. Vous pouvez toujours parler à tour de rôle."
-
-#: ../../atomic_chat/lib/src/live/live_call_bar.dart
-msgid "Your account has no access to live voice. You can still talk turn by turn."
-msgstr "Votre compte n’a pas accès à la voix en direct. Vous pouvez toujours parler à tour de rôle."
-
-#: ../../atomic_chat/lib/src/live/live_call_bar.dart
 msgid "Another voice call is on with your account. End that one first."
 msgstr "Un autre appel vocal est en cours avec votre compte. Terminez-le d’abord."
 
@@ -328,6 +321,26 @@ msgstr "Le service vocal a mis fin à l’appel."
 #: ../../atomic_chat/lib/src/live/live_call_bar.dart
 msgid "The call stopped working. Try again."
 msgstr "L’appel a cessé de fonctionner. Réessayez."
+
+#: ../../atomic_chat/lib/src/live/live_call_bar.dart
+msgid "Your OpenRouter key has no access to live voice."
+msgstr "Votre clé OpenRouter n’a pas accès à la voix en direct."
+
+#: ../../atomic_chat/lib/src/live/live_call_bar.dart
+msgid "Live voice is not available for your account yet."
+msgstr "La voix en direct n’est pas encore disponible pour votre compte."
+
+#: ../../atomic_chat/lib/src/live/live_call_bar.dart
+msgid "Live voice is not available on this device."
+msgstr "La voix en direct n’est pas disponible sur cet appareil."
+
+#: ../../atomic_chat/lib/src/live/live_call_bar.dart
+msgid "Could not reach the voice service."
+msgstr "Impossible de joindre le service vocal."
+
+#: ../../atomic_chat/lib/src/live/live_call_bar.dart
+msgid "You can type or dictate your message."
+msgstr "Vous pouvez taper ou dicter votre message."
 
 #: ../../atomic_chat/lib/src/live/live_call_bar.dart
 msgid "Call"

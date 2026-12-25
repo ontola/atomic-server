@@ -5,7 +5,7 @@ Flutter app can use: the home (drives, recents, activity, AI chats, favorites,
 messages), AI chat with the linked account's hosted AI and voice,
 conversations (DMs and group chats), search, and resources drawn by the web
 app's embedded renderer. It depends on `atomic_sync_ui` (account client,
-`AppColors` theme tokens) and on Flutter plugins (web view, speech, TTS,
+`AppColors` theme tokens) and on Flutter plugins (web view, speech,
 recording), never on a native bridge or on the app.
 
 ```dart
@@ -76,10 +76,7 @@ New lists its kinds on a tap; Search has more choices on touch and hold:
 
 - **New**: tap = a list (hold = the same list, drag to a row): *AI chat* (always
   a fresh one; on an empty new chat its field gets the cursor), *AI voice* (`ChatScreen`
-  with `voiceMode`: a live voice call, see below; without live voice it listens
-  at once with the chosen speech engine, sends after a pause, reads the answer
-  aloud and listens again until Stop, leaving, the app going to the background
-  or an error), *Document* (the native
+  with `voiceMode`: a live voice call, see below), *Document* (the native
   `NewDocumentSheet`: name, drive, Create through `AssistantApi.createResource`;
   the drive is remembered as `new_resource_drive`), *Other…* (the web app's
   `/app/new` page in that drive).
@@ -163,9 +160,9 @@ removes it).
 account, or with the person's own OpenRouter key), and `LiveAudio` is the
 microphone and speaker. The phone's own, `NativeLiveAudio`, needs the host's
 native side on the channel `atomic_chat/live_audio` (`LiveAudio.kt`,
-`LiveCallService.kt` and `LiveAudio.swift` in `flutter/`). A host without it
-talks turn by turn, and a call that could not begin because the service failed
-offers that too. Another device can be the microphone and speaker with a
+`LiveCallService.kt` and `LiveAudio.swift` in `flutter/`). Where no call
+can be had (a host without it, an account without live voice, a service that
+does not answer) the chat says so and is typed or dictated. Another device can be the microphone and speaker with a
 `LiveAudio` of its own (`ChatScreen(liveAudio: …)`). The design is in
 `planning/live-conversations.md`.
 

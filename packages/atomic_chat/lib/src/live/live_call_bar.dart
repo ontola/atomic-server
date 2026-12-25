@@ -48,11 +48,7 @@ String? liveEndLine(Translate t, LiveEnd end, {required bool ownKey}) =>
       LiveEnd.credits => ownKey
           ? t('Your OpenRouter balance is too low for a call.')
           : t('Your AI credits are used up, so the call ended.'),
-      LiveEnd.notAllowed => ownKey
-          ? t('Your OpenRouter key has no access to live voice. You can still '
-              'talk turn by turn.')
-          : t('Your account has no access to live voice. You can still talk '
-              'turn by turn.'),
+      LiveEnd.notAllowed => noLiveText(t, NoLive.account, ownKey: ownKey),
       LiveEnd.otherCall =>
         t('Another voice call is on with your account. End that one first.'),
       LiveEnd.unavailable =>
@@ -64,6 +60,56 @@ String? liveEndLine(Translate t, LiveEnd end, {required bool ownKey}) =>
       LiveEnd.content => t('The voice service ended the call.'),
       LiveEnd.failed => t('The call stopped working. Try again.'),
     };
+
+/// Why no live call can be had at all.
+enum NoLive { account, device, unreachable }
+
+String noLiveText(Translate t, NoLive why, {required bool ownKey}) =>
+    switch (why) {
+      NoLive.account => ownKey
+          ? t('Your OpenRouter key has no access to live voice.')
+          : t('Live voice is not available for your account yet.'),
+      NoLive.device => t('Live voice is not available on this device.'),
+      NoLive.unreachable => t('Could not reach the voice service.'),
+    };
+
+/// The line under a chat where no live call can be had, in place of the
+/// [LiveCallBar].
+class NoLiveLine extends StatelessWidget {
+  const NoLiveLine(
+      {super.key, required this.why, required this.ownKey, this.onRetry});
+
+  final NoLive why;
+  final bool ownKey;
+
+  /// Asks again, offered where that can help; null while it is being asked.
+  final VoidCallback? onRetry;
+
+  @override
+  Widget build(BuildContext context) {
+    final t = tOf(context);
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(8, 4, 8, 4),
+      child: Row(children: [
+        Expanded(
+          child: Text(
+              '${noLiveText(t, why, ownKey: ownKey)} '
+              '${t('You can type or dictate your message.')}',
+              key: const Key('no-live'),
+              style: TextStyle(
+                  color: context.appColors.textSecondary,
+                  fontSize: ChatTextStyles.statusSize)),
+        ),
+        if (why == NoLive.unreachable)
+          TextButton(
+            key: const Key('no-live-retry'),
+            onPressed: onRetry,
+            child: Text(t('Try again')),
+          ),
+      ]),
+    );
+  }
+}
 
 String _clock(Duration d) =>
     '${d.inMinutes}:${(d.inSeconds % 60).toString().padLeft(2, '0')}';

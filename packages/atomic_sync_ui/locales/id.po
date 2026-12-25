@@ -120,6 +120,7 @@ msgid "Start task timer"
 msgstr "Mulai pengatur waktu tugas"
 
 #: ../../atomic_chat/lib/src/chats_screen.dart
+#: ../../atomic_chat/lib/src/live/live_call_bar.dart
 #: ../lib/src/account/link_dialog.dart
 #: ../lib/src/user_panel.dart
 msgid "Try again"
@@ -294,14 +295,6 @@ msgid "Your AI credits are used up, so the call ended."
 msgstr "Kredit AI Anda habis, jadi panggilan berakhir."
 
 #: ../../atomic_chat/lib/src/live/live_call_bar.dart
-msgid "Your OpenRouter key has no access to live voice. You can still talk turn by turn."
-msgstr "Kunci OpenRouter Anda tidak punya akses ke suara langsung. Anda masih bisa berbicara bergantian."
-
-#: ../../atomic_chat/lib/src/live/live_call_bar.dart
-msgid "Your account has no access to live voice. You can still talk turn by turn."
-msgstr "Akun Anda tidak punya akses ke suara langsung. Anda masih bisa berbicara bergantian."
-
-#: ../../atomic_chat/lib/src/live/live_call_bar.dart
 msgid "Another voice call is on with your account. End that one first."
 msgstr "Ada panggilan suara lain dengan akun Anda. Akhiri dulu yang itu."
 
@@ -328,6 +321,26 @@ msgstr "Layanan suara mengakhiri panggilan."
 #: ../../atomic_chat/lib/src/live/live_call_bar.dart
 msgid "The call stopped working. Try again."
 msgstr "Panggilan berhenti berfungsi. Coba lagi."
+
+#: ../../atomic_chat/lib/src/live/live_call_bar.dart
+msgid "Your OpenRouter key has no access to live voice."
+msgstr "Kunci OpenRouter Anda tidak punya akses ke suara langsung."
+
+#: ../../atomic_chat/lib/src/live/live_call_bar.dart
+msgid "Live voice is not available for your account yet."
+msgstr "Suara langsung belum tersedia untuk akun Anda."
+
+#: ../../atomic_chat/lib/src/live/live_call_bar.dart
+msgid "Live voice is not available on this device."
+msgstr "Suara langsung tidak tersedia di perangkat ini."
+
+#: ../../atomic_chat/lib/src/live/live_call_bar.dart
+msgid "Could not reach the voice service."
+msgstr "Tidak dapat menghubungi layanan suara."
+
+#: ../../atomic_chat/lib/src/live/live_call_bar.dart
+msgid "You can type or dictate your message."
+msgstr "Anda bisa mengetik atau mendiktekan pesan Anda."
 
 #: ../../atomic_chat/lib/src/live/live_call_bar.dart
 msgid "Call"
