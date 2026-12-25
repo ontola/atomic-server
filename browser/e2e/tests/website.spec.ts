@@ -274,9 +274,9 @@ test('Assistant creates and redesigns a website using existing table content', a
   tableSubject = fixture.table;
   rowSubject = fixture.row;
   otherSubject = fixture.other;
-  // The right panel is transient state and is never restored from storage
-  // (#1475), so the panel has to be opened before the chat input exists.
-  // `sendChatMessage` does that, and waits out vector indexing and toasts.
+  // No chat was open in this tab yet, so the panel has to be opened before the
+  // chat input exists. `sendChatMessage` does that, and waits out vector
+  // indexing and toasts.
   await sendChatMessage(
     page,
     'Make a website from my garden notes and refine the design.',
@@ -305,9 +305,12 @@ test('Assistant creates and redesigns a website using existing table content', a
   await expect(
     page.getByRole('button', { name: 'Publish site', exact: true }),
   ).toBeEnabled({ timeout: 30000 });
-  await expect(
-    page.getByRole('button', { name: 'Close AI Sidebar', exact: true }),
-  ).toBeHidden();
+  // The page load brought the open chat back. Close it to work on the site.
+  const panel = page.getByTestId('ai-sidebar');
+  await panel.getByRole('button', { name: 'Close AI Sidebar' }).click();
+  await expect(panel).not.toHaveAttribute('data-open');
+  // The page still moves while the panel slides away, which closes a menu.
+  await expect(panel).toHaveCSS('width', '0px');
   await page.getByRole('button', { name: 'More', exact: true }).click();
   await expandAdvancedMenu(page);
   await expect(page.getByTestId('menu-item-website-prepare')).toBeEnabled({

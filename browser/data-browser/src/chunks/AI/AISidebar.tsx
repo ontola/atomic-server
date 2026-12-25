@@ -31,6 +31,7 @@ import {
   removeMessageFromChatResource,
 } from './chatConversionUtils';
 import { findLatestAiChatAbout } from './findLatestAiChatAbout';
+import { readReopenedChat } from './reopenedChat';
 import {
   persistSidebarMessage,
   type TitlePromise,
@@ -61,6 +62,7 @@ const AISidebar: React.FC = () => {
     openChat,
     pendingChat,
     clearPendingChat,
+    rememberOpenChat,
     pendingAsk,
     clearPendingAsk,
   } = useAISidebar();
@@ -68,7 +70,7 @@ const AISidebar: React.FC = () => {
     ((next?: string) => Promise<void>) | undefined
   >(undefined);
   const [autoSubmitMessage, setAutoSubmitMessage] = useState<string>();
-  const { privateDrive } = usePrivateDrive();
+  const { privateDrive, loading: findingPrivateDrive } = usePrivateDrive();
 
   const [messages, setMessages] = useState<AtomicUIMessage[]>([]);
   const [compactedMessages, setCompactedMessages] = useState<AtomicUIMessage[]>(
@@ -366,6 +368,8 @@ const AISidebar: React.FC = () => {
 
   useEffect(() => {
     if (!pendingChat) return;
+    // A personal drive that changes drops the chat that is loading (below).
+    if (pendingChat.reopened && findingPrivateDrive) return;
     // Consume the request before doing the work. `startNewChat` clears the
     // context items, which hands this effect new callback identities while
     // the chat is still loading; with the request still pending, that re-ran
@@ -377,13 +381,34 @@ const AISidebar: React.FC = () => {
       timing.step('leave');
       startNewChat(pendingChat.withoutContext);
       timing.step('reset');
+      if (pendingChat.reopened && pendingChat.subject)
+        await readReopenedChat(store, pendingChat.subject, privateDrive);
       if (pendingChat.subject) await loadExistingChat(pendingChat.subject);
       timing.step('load');
       requestAnimationFrame(() =>
         requestAnimationFrame(() => timing.step('render')),
       );
-    })().catch(error => store.notifyError(error));
-  }, [pendingChat, clearPendingChat, startNewChat, loadExistingChat, store]);
+    })().catch(error => {
+      // The new chat that is there now will do.
+      if (pendingChat.reopened) rememberOpenChat();
+      else store.notifyError(error);
+    });
+  }, [
+    pendingChat,
+    clearPendingChat,
+    startNewChat,
+    loadExistingChat,
+    store,
+    findingPrivateDrive,
+    privateDrive,
+    rememberOpenChat,
+  ]);
+
+  const savedSubject = isChatSaved ? chatResource?.subject : undefined;
+
+  useEffect(() => {
+    if (isOpen && savedSubject) rememberOpenChat(savedSubject);
+  }, [isOpen, savedSubject, rememberOpenChat]);
 
   const onRegenerateMessage = async (message: AtomicUIMessage) => {
     const isHistorical = compactedMessages.some(m => m.id === message.id);
@@ -465,7 +490,7 @@ const AISidebar: React.FC = () => {
   // Waits for `privateDrive`: its resolution bumps chatGenerationRef (see the
   // effect above), which would discard a lookup started before it.
   useEffect(() => {
-    if (!isOpen || !currentSubject || !privateDrive) {
+    if (!isOpen || !currentSubject || !privateDrive || pendingChat) {
       return;
     }
 
@@ -497,7 +522,14 @@ const AISidebar: React.FC = () => {
       .catch(error => {
         console.error('Failed to re-open AI chat for resource:', error);
       });
-  }, [isOpen, currentSubject, privateDrive, store, loadExistingChat]);
+  }, [
+    isOpen,
+    currentSubject,
+    privateDrive,
+    pendingChat,
+    store,
+    loadExistingChat,
+  ]);
 
   // Closing the panel ends the sidebar-started chat's opt-out, so opening it
   // from the topbar attaches the current resource again.
@@ -555,7 +587,7 @@ const AISidebar: React.FC = () => {
         onSummaryDeleted={handleSummaryDeleted}
         externalContextItems={contextItems}
         setExternalContextItems={setContextItems}
-        chatSubject={isChatSaved ? chatResource?.subject : undefined}
+        chatSubject={savedSubject}
         onDeleteMessage={handleMessageDelete}
         onRegenerateMessage={onRegenerateMessage}
         onSyncedMessages={addSyncedMessages}

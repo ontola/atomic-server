@@ -1,5 +1,12 @@
 import 'package:atomic_sync_ui/atomic_sync_ui.dart'
-    show SyncGap, SyncText, syncColors, SyncTone, SyncToneColors;
+    show
+        SyncGap,
+        SyncText,
+        SyncTone,
+        SyncToneColors,
+        shownError,
+        syncColors,
+        tOf;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
@@ -43,6 +50,7 @@ class NeedsSyncView extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final c = syncColors(context);
+    final t = tOf(context);
     final failed = !searching && failure != null;
     return Scaffold(
       backgroundColor: c.pageBg,
@@ -53,7 +61,7 @@ class NeedsSyncView extends StatelessWidget {
         leading: IconButton(
           key: const ValueKey('needsSync-back'),
           icon: const Icon(Icons.arrow_back),
-          tooltip: 'Back',
+          tooltip: t('Back'),
           onPressed: onBack,
         ),
       ),
@@ -78,10 +86,10 @@ class NeedsSyncView extends StatelessWidget {
                         const SizedBox(height: SyncGap.xl),
                         Text(
                           failed
-                              ? failure!.title
+                              ? shownError(t, failure!.title)
                               : (syncing
-                                  ? 'Syncing your drive…'
-                                  : 'Looking for your devices'),
+                                  ? t('Syncing your drive…')
+                                  : t('Looking for your devices')),
                           key: const ValueKey('needsSync-title'),
                           textAlign: TextAlign.center,
                           style: TextStyle(
@@ -91,7 +99,7 @@ class NeedsSyncView extends StatelessWidget {
                         ),
                         const SizedBox(height: SyncGap.s),
                         if (failed)
-                          Text(failure!.summary,
+                          Text(shownError(t, failure!.summary),
                               key: const ValueKey('needsSync-summary'),
                               textAlign: TextAlign.center,
                               style: SyncText.body(c)
@@ -100,7 +108,7 @@ class NeedsSyncView extends StatelessWidget {
                           Text(
                             [
                               status ??
-                                  'Searching the network and your account',
+                                  t('Searching the network and your account'),
                               if (count != null) count!,
                             ].join(' · '),
                             key: const ValueKey('needsSync-status'),
@@ -109,8 +117,8 @@ class NeedsSyncView extends StatelessWidget {
                           ),
                           const SizedBox(height: SyncGap.s),
                           Text(
-                            'Open Atomic on a device that has your drive and '
-                            'keep it on the same network.',
+                            t('Open Atomic on a device that has your drive and '
+                            'keep it on the same network.'),
                             maxLines: 2,
                             textAlign: TextAlign.center,
                             style: SyncText.body(c)
@@ -133,7 +141,7 @@ class NeedsSyncView extends StatelessWidget {
                                   key: const ValueKey('needsSync-retry'),
                                   primary: true,
                                   icon: Icons.refresh,
-                                  label: 'Try again',
+                                  label: t('Try again'),
                                   onPressed: onRetry,
                                 ),
                               _small(
@@ -141,7 +149,7 @@ class NeedsSyncView extends StatelessWidget {
                                 key: const ValueKey('needsSync-pair'),
                                 primary: !failed,
                                 icon: Icons.qr_code_scanner,
-                                label: 'Pair with QR',
+                                label: t('Pair with QR'),
                                 onPressed: onPair,
                               ),
                               _small(
@@ -149,7 +157,7 @@ class NeedsSyncView extends StatelessWidget {
                                 key: const ValueKey('needsSync-paste'),
                                 text: true,
                                 icon: Icons.content_paste,
-                                label: 'Paste node ID',
+                                label: t('Paste node ID'),
                                 onPressed: onPaste,
                               ),
                             ],
@@ -273,7 +281,7 @@ class _SearchHeroState extends State<_SearchHero>
             value: reduced ? (widget.progress ?? 1.0) : widget.progress,
             backgroundColor: c.bg2,
             color: c.main,
-            semanticsLabel: 'Looking for your devices',
+            semanticsLabel: tOf(context)('Looking for your devices'),
           ),
         ),
         Icon(Icons.sync, size: 48, color: c.main),
@@ -378,7 +386,7 @@ class _DetailsState extends State<_Details> {
           key: const ValueKey('needsSync-details'),
           onPressed: () => setState(() => _open = !_open),
           icon: Icon(_open ? Icons.expand_less : Icons.expand_more, size: 18),
-          label: const Text('Details'),
+          label: Text(tOf(context)('Details')),
           style: TextButton.styleFrom(
               minimumSize: const Size(0, 40),
               tapTargetSize: MaterialTapTargetSize.shrinkWrap,
@@ -414,7 +422,7 @@ class _DetailsState extends State<_Details> {
                           onPressed: () => Clipboard.setData(
                               ClipboardData(text: widget.lines.join('\n'))),
                           icon: const Icon(Icons.copy, size: 16),
-                          label: const Text('Copy'),
+                          label: Text(tOf(context)('Copy')),
                           style: TextButton.styleFrom(
                               minimumSize: const Size(0, 40),
                               tapTargetSize: MaterialTapTargetSize.shrinkWrap,

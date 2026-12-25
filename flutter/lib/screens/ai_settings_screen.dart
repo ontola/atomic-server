@@ -74,6 +74,8 @@ class AiSettingsScreen extends StatefulWidget {
 }
 
 class _AiSettingsScreenState extends State<AiSettingsScreen> {
+  shared.Translate get t => shared.tOf(context);
+
   bool _own = false, _hasKey = false;
   shared.AtomicAiCredits? _credits;
   OwnKeyUsage? _keyUsage;
@@ -143,7 +145,7 @@ class _AiSettingsScreenState extends State<AiSettingsScreen> {
     final key = await showDialog<String>(
       context: context,
       builder: (dialog) => AlertDialog(
-        title: const Text('OpenRouter API key'),
+        title: Text(t('OpenRouter API key')),
         content: TextField(
           key: const Key('ai-key-field'),
           controller: field,
@@ -156,15 +158,15 @@ class _AiSettingsScreenState extends State<AiSettingsScreen> {
             TextButton(
               key: const Key('ai-key-remove'),
               onPressed: () => Navigator.pop(dialog, ''),
-              child: const Text('Remove key'),
+              child: Text(t('Remove key')),
             ),
           TextButton(
               onPressed: () => Navigator.pop(dialog),
-              child: const Text('Cancel')),
+              child: Text(t('Cancel'))),
           TextButton(
               key: const Key('ai-key-save'),
               onPressed: () => Navigator.pop(dialog, field.text.trim()),
-              child: const Text('Save')),
+              child: Text(t('Save'))),
         ],
       ),
     );
@@ -226,19 +228,22 @@ class _AiSettingsScreenState extends State<AiSettingsScreen> {
 
   String _creditsLine() {
     final c = _credits;
-    if (c == null) return _failed ? 'Could not load' : '—';
+    if (c == null) return _failed ? t('Could not load') : '—';
     final resets = c.resetsAt?.toLocal();
     return [
       if (c.allowance > 0)
-        '${c.remaining} of ${c.allowance} this month'
+        t('{left} of {total} this month',
+            {'left': c.remaining, 'total': c.allowance})
       else
-        '${c.remaining} left',
-      if (c.used > 0) '${c.used} used',
-      if (c.purchased > 0) '${c.purchased} purchased',
+        t('{n} left', {'n': c.remaining}),
+      if (c.used > 0) t('{n} used', {'n': c.used}),
+      if (c.purchased > 0) t('{n} purchased', {'n': c.purchased}),
       if (resets != null)
-        'resets ${resets.year}-${resets.month.toString().padLeft(2, '0')}-'
-            '${resets.day.toString().padLeft(2, '0')}',
-      if (_failed) 'offline, last known',
+        t('resets {date}', {
+          'date': '${resets.year}-${resets.month.toString().padLeft(2, '0')}-'
+              '${resets.day.toString().padLeft(2, '0')}',
+        }),
+      if (_failed) t('offline, last known'),
     ].join(' · ');
   }
 
@@ -257,48 +262,48 @@ class _AiSettingsScreenState extends State<AiSettingsScreen> {
         (credits != null && (credits.allModels || credits.models.length > 1));
     return Scaffold(
       backgroundColor: c.bgBody,
-      appBar: const AppTopBar(title: 'AI settings'),
+      appBar: AppTopBar(title: t('AI settings')),
       body: LayoutBuilder(
         builder: (context, box) => ListView(
           padding: readableHorizontalPadding(box.maxWidth),
           children: [
             if (widget.chat != null)
-              shared.SyncSection(title: 'This chat', children: [
+              shared.SyncSection(title: t('This chat'), children: [
                 shared.SyncRow(
                   key: const Key('chat-usage'),
                   icon: Icons.data_usage,
-                  title: 'Used in this chat',
+                  title: t('Used in this chat'),
                   subtitle: widget.chat!.usage,
                 ),
                 if (widget.chat!.onReport != null)
                   shared.SyncRow(
                     key: const Key('chat-report'),
                     icon: Icons.flag_outlined,
-                    title: 'Report this chat',
-                    subtitle: 'Tell us what went wrong',
+                    title: t('Report this chat'),
+                    subtitle: t('Tell us what went wrong'),
                     onTap: widget.chat!.onReport,
                   ),
               ]),
-            shared.SyncSection(title: 'AI provider', children: [
+            shared.SyncSection(title: t('AI provider'), children: [
               shared.SyncRow(
                 key: const Key('ai-mode-included'),
                 icon: Icons.auto_awesome_outlined,
-                title: 'atomic.place (included)',
+                title: t('atomic.place (included)'),
                 subtitle: credits == null && !_loading
-                    ? 'Your atomic.place account (not linked)'
-                    : 'Your atomic.place account, paid with its credits',
+                    ? t('Your atomic.place account (not linked)')
+                    : t('Your atomic.place account, paid with its credits'),
                 trailing: _radio(!_own),
                 onTap: _useIncluded,
               ),
               shared.SyncRow(
                 key: const Key('ai-mode-own'),
                 icon: Icons.key_outlined,
-                title: 'Your own OpenRouter key',
+                title: t('Your own OpenRouter key'),
                 subtitle: !_hasKey
-                    ? 'Add an API key'
+                    ? t('Add an API key')
                     : _keyUsage == null
-                        ? 'Key saved'
-                        : 'Key saved · ${_keyUsage!.line}',
+                        ? t('Key saved')
+                        : '${t('Key saved')} · ${_keyUsage!.line}',
                 trailing: _radio(_own),
                 onTap: _useOwn,
               ),
@@ -306,21 +311,21 @@ class _AiSettingsScreenState extends State<AiSettingsScreen> {
                 shared.SyncRow(
                   key: const Key('ai-key-row'),
                   icon: Icons.edit_outlined,
-                  title: 'Change or remove the key',
+                  title: t('Change or remove the key'),
                   onTap: _editKey,
                 ),
             ]),
             if (!_own)
-              shared.SyncSection(title: 'Credits', children: [
+              shared.SyncSection(title: t('Credits'), children: [
                 shared.SyncRow(
                   key: const Key('ai-credits-row'),
                   icon: Icons.account_balance_wallet_outlined,
-                  title: 'AI credits',
+                  title: t('AI credits'),
                   subtitle: _creditsLine(),
                   trailing: _loading
                       ? const shared.SyncSpinner()
                       : IconButton(
-                          tooltip: 'Refresh AI credits',
+                          tooltip: t('Refresh AI credits'),
                           icon: const Icon(Icons.refresh, size: 24),
                           constraints:
                               const BoxConstraints(minWidth: 48, minHeight: 48),
@@ -330,7 +335,7 @@ class _AiSettingsScreenState extends State<AiSettingsScreen> {
                   shared.SyncRow(
                     key: const Key('ai-buy-credits'),
                     icon: Icons.add_card_outlined,
-                    title: 'Buy credits',
+                    title: t('Buy credits'),
                     onTap: () => launchUrl(
                         _portal!.replace(
                             path: '/dashboard', query: null, fragment: null),
@@ -340,8 +345,8 @@ class _AiSettingsScreenState extends State<AiSettingsScreen> {
                   shared.SyncRow(
                     key: const Key('ai-usage-row'),
                     icon: Icons.bar_chart,
-                    title: 'AI usage',
-                    subtitle: 'Credits, models and chats this month',
+                    title: t('AI usage'),
+                    subtitle: t('Credits, models and chats this month'),
                     onTap: () =>
                         Navigator.of(context).push(MaterialPageRoute<void>(
                       builder: (_) => AiUsageScreen(
@@ -351,11 +356,11 @@ class _AiSettingsScreenState extends State<AiSettingsScreen> {
                   ),
               ]),
             if (canChoose)
-              shared.SyncSection(title: 'Chat', children: [
+              shared.SyncSection(title: t('Chat'), children: [
                 shared.SyncRow(
                   key: const Key('ai-model-row'),
                   icon: Icons.tune,
-                  title: 'AI model',
+                  title: t('AI model'),
                   subtitle: _chosenModel?.name,
                   onTap: _pickModel,
                 ),

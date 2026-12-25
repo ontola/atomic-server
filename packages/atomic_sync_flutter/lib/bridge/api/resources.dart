@@ -12,8 +12,8 @@ import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 import 'shared_vault.dart';
 import 'vault.dart';
 
-// These functions are ignored because they are not marked as `pub`: `atomic_to_sub_resource`, `atomic_to_value`, `build`, `drive_needs_sync`, `edit`, `forget_agent`, `from_row`, `global`, `list_to_propvals`, `list_waiting_drives`, `new_default`, `node`, `parse`, `pin_drive`, `propvals_to_list`, `pusher`, `scalar`, `sub_resource_to_value`, `switch_agent`, `value_to_atomic`, `work_in_private_drive`
-// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`
+// These functions are ignored because they are not marked as `pub`: `atomic_to_sub_resource`, `atomic_to_value`, `build`, `drive_needs_sync`, `dropped`, `edit`, `forget_agent`, `from_row`, `global`, `list_to_propvals`, `list_waiting_drives`, `new_default`, `node`, `parse`, `pin_drive`, `propvals_to_list`, `pusher`, `scalar`, `sub_resource_to_value`, `switch_agent`, `value_to_atomic`, `work_in_private_drive`
+// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`
 
 /// [`AtomicStore::get_resource_data`] on the default store.
 Future<ResourceData> getResourceData({required String subject}) =>
@@ -218,6 +218,10 @@ abstract class AtomicStore implements RustOpaqueInterface {
   /// active drive.
   String? drive();
 
+  /// Remove `drives` from this device only, as [`Self::keep_only_drives`]
+  /// does. For what [`Self::unlisted_drives`] found, once the person agreed.
+  Future<DroppedDrives> dropLocalDrives({required List<String> drives});
+
   /// Replace the text of this agent's own comment `id`.
   Future<void> editComment({required String id, required String text});
 
@@ -283,6 +287,13 @@ abstract class AtomicStore implements RustOpaqueInterface {
 
   /// Whether the session is open now.
   bool isSyncing();
+
+  /// Keep only `drives` on this device, besides the drive in use and the
+  /// private drive (the list of the others), and remember that for the next
+  /// starts. Other drives are not fetched any more, and copies that are here
+  /// are removed from this device only: nothing is destroyed anywhere else.
+  /// `None` keeps every drive again.
+  Future<DroppedDrives> keepOnlyDrives({List<String>? drives});
 
   /// The paired devices.
   List<KnownPeerInfo> knownPeers();
@@ -783,6 +794,10 @@ abstract class AtomicStore implements RustOpaqueInterface {
   /// Takes back the skip `id`. False when there is none.
   Future<bool> undoSkipTask({required String subject, required String id});
 
+  /// Drives on this device that [`Self::keep_only_drives`] left because none
+  /// of the agent's lists name them: maybe the last copy there is.
+  Future<List<DriveSummary>> unlistedDrives();
+
   /// Keep `bytes` as a blob (named by its BLAKE3 hash) and create a `File`
   /// for them under `parent`, as the web app does: the data browser shows
   /// and opens it, and the server takes the blob on the next sync
@@ -936,6 +951,50 @@ enum Datatype {
   /// document, an unknown datatype); `unsupported_datatype` names it.
   unsupported,
   ;
+}
+
+/// What [`AtomicStore::keep_only_drives`] removed from this device.
+class DroppedDrives {
+  final int drives;
+  final int resources;
+  final int files;
+
+  /// Size of those files together, in KiB.
+  final int fileKib;
+
+  /// Drives that stayed: they have edits that no server took yet, or a kept
+  /// drive sits inside them.
+  final List<String> skipped;
+
+  const DroppedDrives({
+    required this.drives,
+    required this.resources,
+    required this.files,
+    required this.fileKib,
+    required this.skipped,
+  });
+
+  static Future<DroppedDrives> default_() =>
+      RustLib.instance.api.crateApiResourcesDroppedDrivesDefault();
+
+  @override
+  int get hashCode =>
+      drives.hashCode ^
+      resources.hashCode ^
+      files.hashCode ^
+      fileKib.hashCode ^
+      skipped.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is DroppedDrives &&
+          runtimeType == other.runtimeType &&
+          drives == other.drives &&
+          resources == other.resources &&
+          files == other.files &&
+          fileKib == other.fileKib &&
+          skipped == other.skipped;
 }
 
 /// One item of a JSON array property put in place of the item at `index`

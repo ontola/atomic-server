@@ -12,9 +12,24 @@ This changelog covers all five packages, as they are (for now) updated as a whol
 - When the assistant asks for a table with a mistake in it, such as an unknown column, nothing is made. Before, the row type stayed behind. It can also change the view of a table you never opened.
 - Ollama gets a context window that fits the assistant's instructions (up to 65,536 tokens, or what the model's own `num_ctx` says). Before, Ollama used its default and could silently drop the start of the conversation.
 - `@tomic/lib`: `createApp` works without `source`, `addAppTable` adds a table to the ones an app's view finds in `getData()`, and `appBuildingSince` and `setAppBuilding` read and set whether an app is still being built.
+
+- Dutch: the secret of your account is called "secret" everywhere, no longer "geheime sleutel" in some places.
+
+- The page the native app shows resources in has a back arrow in its header when the app asks for it (`embed.html?back=1`). The edit, data, permissions and history pages leave out their own arrow then.
+
+- The "Create something new" page offers Task (assigned to you, in the tasks of the drive), and AI chat stands near the front. Plugin is gone from the list; searching for it still finds it. Click the drive name under the heading to create in another drive, without leaving the page or losing what you typed.
+
 - Choosing who answers in AI chats is one click: the AI settings start with atomic.place (included), Ollama and OpenRouter, and clicking one is the choice. "Included AI" is now called atomic.place. Clicking Ollama connects to the one on your computer and picks an installed model. The chat no longer says "Included AI isn't reachable" after you set up Ollama: it names the provider you use, and offers to switch to atomic.place when Ollama can't be reached. It notices by itself when you start Ollama or install a model. Chat titles follow the chosen provider, so their separate model setting is gone.
 
 - You can record a voice message in an AI chat while a reply is still being written. The message is sent as soon as that reply is finished. When you chose Ollama, Ollama now also answers voice messages; before, atomic.place answered them unless you had an OpenRouter key.
+
+- Desktop: the app remembers which server a drive is on. After a restart or refresh it goes straight there, also when atomic.place answers slowly or not at all. If the server can't be reached, you work with the copy on this computer until it answers again. What is only in that copy, such as items you made while the server was away or while an older version of the app showed you the copy, is then sent to the server, and the copy gets what was new there. Nothing is deleted on either side.
+- The chat you had open in the AI side panel is open again after you refresh the page. It stays closed if you closed the panel or started a new chat.
+- The page no longer stays empty while the account service does not answer: after four seconds the app opens without waiting for it.
+- Several requests that fail together because a server is away now count as one failure. The app used to stop asking that server for up to ten minutes, and lists such as AI Chats stayed empty or showed an error.
+- Desktop: a start without an internet connection waits longer for the server inside the app, instead of showing errors.
+- Lists of a drive that is on another server than the open drive, such as AI Chats in the desktop app, no longer show "Resource not found" for items that are there. `@tomic/lib`: a `Collection` that asks another server than the connected one gets its rows along with the page, and reads a row that was left out from the server of the drive.
+- An item in a list that could not be loaded is now one quiet line that says so, or that you don't have access, instead of a red technical message. AI Chats, Favorites, Shared with me and Ontologies leave such items out, and say below the list how many there are, with **Retry**.
 
 ## [v0.42.4] - 2026-12-25
 

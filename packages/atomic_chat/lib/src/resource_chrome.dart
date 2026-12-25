@@ -1,6 +1,6 @@
 import 'dart:convert';
 
-import 'package:atomic_sync_ui/atomic_sync_ui.dart' show AppColorsExt;
+import 'package:atomic_sync_ui/atomic_sync_ui.dart' show AppColorsExt, tOf;
 import 'package:flutter/material.dart';
 
 import 'app_shell.dart';
@@ -253,7 +253,7 @@ class ResourceMoreButton extends StatelessWidget {
               fixedSize: const Size.square(kEmbedNavBarHeight),
               minimumSize: const Size.square(kEmbedNavBarHeight),
             ),
-            tooltip: 'More',
+            tooltip: tOf(context)('More'),
             onPressed: () {
               final box = button.findRenderObject() as RenderBox;
               onMore(box.localToGlobal(Offset.zero) & box.size);

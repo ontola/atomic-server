@@ -67,6 +67,16 @@ impl Cloud {
         }
     }
 
+    /// The older checkpoints the newest does not contain.
+    fn unsuperseded(&self) -> Vec<u64> {
+        let (newest, (_, contains)) = self.anchor();
+        let numbers = self.keys();
+        let numbers = numbers.iter().filter_map(|k| parse_checkpoint_key(k));
+        numbers
+            .filter(|n| *n < newest && !contains.contains(n))
+            .collect()
+    }
+
     fn bytes_of(&self, keys: &[String]) -> usize {
         let size = |k: &String| self.objects.get(k).unwrap().len();
         keys.iter().map(size).sum()
@@ -83,6 +93,8 @@ impl Cloud {
 struct Install {
     db: Db,
     shared: Option<String>,
+    /// Whether a pull also takes the checkpoints nothing contains yet.
+    reads_older: bool,
 }
 
 impl Install {
@@ -94,6 +106,7 @@ impl Install {
         Self {
             db,
             shared: shared.map(str::to_string),
+            reads_older: false,
         }
     }
 
@@ -112,6 +125,7 @@ impl Install {
         Self {
             db,
             shared: self.shared.clone(),
+            reads_older: self.reads_older,
         }
     }
 
@@ -142,11 +156,15 @@ impl Install {
     async fn catch_up(&self, cloud: &Cloud) -> (Vec<String>, Vec<String>) {
         let (lane, _) = self.lane(cloud);
         let (heads, keys, newest) = (cloud.heads(), cloud.keys(), cloud.anchor().0);
+        let older = match self.reads_older {
+            true => cloud.unsuperseded(),
+            false => Vec::new(),
+        };
         let mut read = Vec::new();
         let mut previous = Vec::new();
         loop {
             let state = read_lane_state(&self.db, PSEUDONYM, &lane);
-            let plan = plan_pull(&state, &lane, &heads, &keys, newest, &[]);
+            let plan = plan_pull(&state, &lane, &heads, &keys, newest, &older);
             if plan.objects.is_empty() || plan.objects == previous {
                 assert_eq!(plan.behind, !plan.objects.is_empty());
                 return (read, plan.objects);
@@ -222,6 +240,21 @@ impl Install {
         self.back_up(drive, cloud).await
     }
 
+    /// Take `drive` off this device, with nothing left to deliver.
+    async fn leave(&self, drive: &str) {
+        let other = self.db.create_drive("Other").await.unwrap();
+        self.db.set_active_drive(&other).unwrap();
+        for outbox in crate::sync::outbox::Outbox::all_signers(&self.db) {
+            for entry in outbox.entries().unwrap() {
+                outbox.clear(&entry.subject).unwrap();
+            }
+        }
+        self.db.keep_only_drives(&[other]).await.unwrap();
+        let report = self.db.drop_local_drives(&[drive.into()]).await.unwrap();
+        assert!(report.skipped.is_empty(), "{report:?}");
+        assert!(!self.db.has_resource_locally(drive), "{report:?}");
+    }
+
     async fn delete(&self, note: &str) {
         let subject = Subject::from_raw(note, None);
         self.db.remove_resource(&subject).await.unwrap();
@@ -263,10 +296,31 @@ async fn restored(drive: &Subject, cloud: &Cloud) -> BTreeSet<String> {
     fresh.names(drive).await
 }
 
+/// [`restored`], also from the checkpoints nothing contains yet.
+async fn all_restored(drive: &Subject, cloud: &Cloud) -> BTreeSet<String> {
+    let mut fresh = Install::new(None).await;
+    fresh.reads_older = true;
+    fresh.pull(cloud).await;
+    fresh.names(drive).await
+}
+
 /// An install with two notes, backed up as a checkpoint and one segment.
 async fn first_install(shared: Option<&str>, cloud: &Cloud) -> (Install, Subject) {
     let first = Install::new(shared).await;
     let (_agent, drive) = first.db.setup("alice").await.unwrap();
+    let drive = Subject::from_raw(&drive, None);
+    first.note(&drive, "in the checkpoint").await;
+    first.sync(&drive, cloud).await;
+    first.note(&drive, "in a segment").await;
+    first.sync(&drive, cloud).await;
+    (first, drive)
+}
+
+/// [`first_install`], with a drive that is not the private one: that stays.
+async fn install_with_family(shared: Option<&str>, cloud: &Cloud) -> (Install, Subject) {
+    let first = Install::new(shared).await;
+    first.db.setup("alice").await.unwrap();
+    let drive = first.db.create_drive("Family").await.unwrap();
     let drive = Subject::from_raw(&drive, None);
     first.note(&drive, "in the checkpoint").await;
     first.sync(&drive, cloud).await;
@@ -718,4 +772,91 @@ async fn an_unreadable_resource_does_not_make_the_others_start_over() {
     let wanted = ["unreadable later", "round 0", "round 2"];
     assert_has(&restored(&drive, &cloud).await, &wanted);
     assert_has(&b.names(&drive).await, &wanted);
+}
+
+/// A drive leaves this device without being deleted and comes back in part.
+/// The next checkpoint reports nothing as deleted and covers nothing that is
+/// not here, so the vault still has all of it.
+#[tokio::test]
+async fn a_drive_that_left_this_device_stays_whole_in_the_vault() {
+    let cloud = Cloud::default();
+    let (mut a, drive) = install_with_family(None, &cloud).await;
+    let marked = a.note(&drive, "deleted once, here again").await;
+    a.sync(&drive, &cloud).await;
+    a.note(&drive, "in the last segment").await;
+    a.sync(&drive, &cloud).await;
+    a.reads_older = true;
+    let everything = a.names(&drive).await;
+    let before = a.copy().await;
+    // A mark that outlived the return of what it was for.
+    crate::sync::tombstones::record_tombstone(&a.db, &marked);
+
+    let id = drive.to_string();
+    a.leave(&id).await;
+    assert!(!a.db.has_resource_locally(&id));
+    assert!(!crate::sync::tombstones::is_tombstoned(&a.db, &marked));
+
+    // A peer brings back the drive and one note, not the rest.
+    a.db.keep_all_drives().unwrap();
+    for subject in [&id, &marked] {
+        let resource = before.db.get_resource(&subject.as_str().into()).await;
+        let resource = resource.unwrap();
+        a.db.add_resource_opts(&resource, false, true, true)
+            .await
+            .unwrap();
+    }
+    // Without a pull in between, the worst order a host can take.
+    let sent = a.checkpoint(&drive, &cloud).await;
+    assert_eq!(sent.tombstones, 0);
+    assert_eq!(sent.coverage, BTreeMap::new());
+    assert_eq!(sent.contains, Vec::<u64>::new());
+    cloud.prune();
+    assert_eq!(all_restored(&drive, &cloud).await, everything);
+
+    // Once read again, it is all here and covered as usual.
+    a.pull(&cloud).await;
+    assert_eq!(a.names(&drive).await, everything);
+    a.checkpoint(&drive, &cloud).await;
+    cloud.prune();
+    assert_eq!(restored(&drive, &cloud).await, everything);
+}
+
+/// The same for a host that keeps one lane for good, as a shared vault does:
+/// its own segments are read back too, and only then covered.
+#[tokio::test]
+async fn a_fixed_lane_is_read_back_after_its_drive_left() {
+    let cloud = Cloud::default();
+    let (a, drive) = install_with_family(Some(SHARED), &cloud).await;
+    let everything = a.names(&drive).await;
+    a.leave(drive.as_str()).await;
+    a.db.keep_all_drives().unwrap();
+    assert!(!a.pull(&cloud).await.is_empty());
+    assert_eq!(a.names(&drive).await, everything);
+
+    let state = || read_lane_state(&a.db, PSEUDONYM, SHARED);
+    let head = cloud.heads()[SHARED];
+    assert_eq!(state().imported_lanes[SHARED], head);
+    a.note(&drive, "after").await;
+    a.back_up_with(&drive, &cloud, deltas_only()).await.unwrap();
+    assert_eq!(state().imported_lanes[SHARED], head + 1);
+    assert_eq!(a.pull(&cloud).await, Vec::<String>::new());
+    let sent = a.checkpoint(&drive, &cloud).await;
+    assert_eq!(sent.coverage[SHARED], head + 1);
+    cloud.prune();
+    assert_has(&restored(&drive, &cloud).await, &["in a segment", "after"]);
+}
+
+/// A pass that was sealed while the drive was still here is not recorded.
+#[tokio::test]
+async fn a_pass_under_way_when_its_drive_leaves_is_not_recorded() {
+    let cloud = Cloud::default();
+    let (a, drive) = install_with_family(Some(SHARED), &cloud).await;
+    a.note(&drive, "under way").await;
+    let sealed = a.upload(&drive, &cloud, deltas_only()).await;
+    let (_, lane, segment) = sealed.unwrap();
+    a.leave(drive.as_str()).await;
+    commit_lane_state(&a.db, PSEUDONYM, &lane, segment).unwrap();
+    let state = read_lane_state(&a.db, PSEUDONYM, SHARED);
+    assert!(state.reread_own && state.imported_lanes.is_empty());
+    assert!(state.cursors.values().all(|cursor| cursor.is_empty()));
 }

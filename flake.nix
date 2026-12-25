@@ -79,8 +79,11 @@
                 ./plugin-examples
                 ./tools
                 ./testdata
-                # build.rs embeds this one browser file (handlers/plugin_ui.rs).
+                # The browser files build.rs embeds (its SHARED_FILES).
                 ./browser/data-browser/src/chunks/AppPage/viewClient.js
+                ./browser/data-browser/src/chunks/AppPage/checkAnswers.js
+                ./browser/data-browser/src/chunks/AppPage/appGuide.md
+                ./browser/lib/src/plugin-schema-terms.json
               ];
             };
 

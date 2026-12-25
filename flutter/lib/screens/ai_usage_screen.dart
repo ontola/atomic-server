@@ -36,6 +36,8 @@ class AiUsageScreen extends StatefulWidget {
 }
 
 class _AiUsageScreenState extends State<AiUsageScreen> {
+  shared.Translate get t => shared.tOf(context);
+
   shared.AtomicAiCredits? _credits;
   shared.AtomicAiUsage? _usage;
   Map<String, String> _names = const {};
@@ -97,26 +99,27 @@ class _AiUsageScreenState extends State<AiUsageScreen> {
     return [
       shared.SyncRow(
         icon: Icons.auto_awesome_outlined,
-        title: 'Used this period',
+        title: t('Used this period'),
         subtitle: c.allowance > 0
-            ? '${c.used} of ${c.allowance} credits'
-            : '${c.used} credits',
+            ? t('{used} of {total} credits',
+                {'used': c.used, 'total': c.allowance})
+            : t('{n} credits', {'n': c.used}),
       ),
       shared.SyncRow(
         icon: Icons.hourglass_bottom,
-        title: 'Left',
-        subtitle: '${c.remaining} credits',
+        title: t('Left'),
+        subtitle: t('{n} credits', {'n': c.remaining}),
       ),
       if (c.purchased > 0)
         shared.SyncRow(
           icon: Icons.add_card_outlined,
-          title: 'Purchased',
-          subtitle: '${c.purchased} credits left',
+          title: t('Purchased'),
+          subtitle: t('{n} credits left', {'n': c.purchased}),
         ),
       if (resets != null)
         shared.SyncRow(
           icon: Icons.event_repeat,
-          title: 'Resets',
+          title: t('Resets'),
           subtitle: '${resets.year}-${resets.month.toString().padLeft(2, '0')}-'
               '${resets.day.toString().padLeft(2, '0')}',
         ),
@@ -130,9 +133,9 @@ class _AiUsageScreenState extends State<AiUsageScreen> {
     final usage = _usage;
     return Scaffold(
       backgroundColor: c.bgBody,
-      appBar: AppTopBar(title: 'AI usage', actions: [
+      appBar: AppTopBar(title: t('AI usage'), actions: [
         IconButton(
-            tooltip: 'Refresh',
+            tooltip: t('Refresh'),
             icon: const Icon(Icons.refresh),
             onPressed: _loading ? null : _load),
       ]),
@@ -152,36 +155,36 @@ class _AiUsageScreenState extends State<AiUsageScreen> {
               ),
             if (credits != null)
               shared.SyncSection(
-                  title: 'Credits', children: _creditRows(credits)),
+                  title: t('Credits'), children: _creditRows(credits)),
             if (!_loading && _error == null && credits != null && usage == null)
               Padding(
                 padding: const EdgeInsets.all(16),
                 child: Text(
-                    'Usage per model and per chat is not available from your '
-                    'account provider.',
+                    t('Usage per model and per chat is not available from your '
+                    'account provider.'),
                     key: const Key('ai-usage-unavailable'),
                     style: TextStyle(color: c.textSecondary)),
               ),
             if (usage != null && usage.models.isNotEmpty)
-              shared.SyncSection(title: 'Models', children: [
+              shared.SyncSection(title: t('Models'), children: [
                 for (final m in usage.models)
                   shared.SyncRow(
                     key: Key('ai-usage-model-${m.id}'),
                     icon: Icons.memory,
                     title: _modelName(m.id),
-                    subtitle: formatUsageTotal(m),
+                    subtitle: formatUsageTotal(m, t),
                   ),
               ]),
             if (usage != null && usage.chats.isNotEmpty)
-              shared.SyncSection(title: 'Chats', padded: false, children: [
-                for (final t in usage.chats)
+              shared.SyncSection(title: t('Chats'), padded: false, children: [
+                for (final used in usage.chats)
                   ResourceRow(
-                    key: Key('ai-usage-chat-${t.id}'),
+                    key: Key('ai-usage-chat-${used.id}'),
                     icon: iconForClass('ai-chat'),
                     shape: RowShape.circle,
-                    title: _names[t.id] ?? 'AI chat',
-                    detail: formatUsageTotal(t),
-                    onTap: () => _openChat(t.id, _names[t.id] ?? ''),
+                    title: _names[used.id] ?? t('AI chat'),
+                    detail: formatUsageTotal(used, t),
+                    onTap: () => _openChat(used.id, _names[used.id] ?? ''),
                   ),
               ]),
           ],

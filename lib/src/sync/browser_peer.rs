@@ -261,10 +261,10 @@ impl BrowserPeerSession {
                     }
                 }
                 for subject in &diff.remove {
-                    if !super::tombstones::is_tombstoned(db, subject) {
-                        return Err("Unsigned peer deletion".into());
+                    // Without a signature it deletes nothing here.
+                    if super::tombstones::is_tombstoned(db, subject) {
+                        out.changed.push(subject.clone());
                     }
-                    out.changed.push(subject.clone());
                 }
                 let mut entries = Vec::new();
                 for subject in &diff.pull {
@@ -632,6 +632,28 @@ mod tests {
             .get(Tree::LoroSnapshots, subject.as_bytes())
             .unwrap()
             .is_none());
+        assert!(session.can_send(&db, &drive).await);
+    }
+
+    #[tokio::test]
+    async fn an_unsigned_removal_deletes_nothing_and_keeps_the_session() {
+        let (db, agent, drive, mut session) = fixture().await;
+        authenticate(&db, &agent, &mut session).await;
+        let page = db
+            .create_resource(crate::urls::FOLDER, &drive, "Keep me", None)
+            .await
+            .unwrap();
+        let frame = protocol::encode_sync_diff(
+            &drive,
+            &[],
+            &[],
+            std::slice::from_ref(&page),
+            &Default::default(),
+            &Default::default(),
+        );
+        let output = session.handle(&db, &frame).await.unwrap();
+        assert!(output.changed.is_empty());
+        assert!(db.has_resource_locally(&page));
         assert!(session.can_send(&db, &drive).await);
     }
 

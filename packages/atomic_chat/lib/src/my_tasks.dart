@@ -41,7 +41,7 @@ List<String> resourceDetails(
     {String drive = '', DateTime? now}) {
   final task = about?.task;
   final parent = about?.parentName ?? '';
-  final kind = classLabel(className);
+  final kind = classLabel(className, tOf(context));
   return [
     if (task != null) ...[
       ..._details(context, parent, task.progress, task.due, now),
