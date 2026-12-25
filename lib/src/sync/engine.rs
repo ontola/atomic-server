@@ -2696,6 +2696,9 @@ pub async fn import_sync_push(
     }
 
     let mut count = 0;
+    // Skipped without a line of their own; counted in the one at the end.
+    let (mut skipped_deleted, mut skipped_signed) = (0, 0);
+    let (mut skipped_unusable, mut skipped_other_drive) = (0, 0);
     let mut blob_requests = Vec::new();
     let mut existing_resources = HashMap::new();
     let mut staged: Vec<(crate::Resource, Option<Vec<u8>>)> = Vec::new();
@@ -2719,6 +2722,10 @@ pub async fn import_sync_push(
         let snapshot_key = entry_keys[idx].as_str();
         'entry: {
             if super::tombstones::is_tombstoned(store, &entry.subject) {
+                skipped_deleted += 1;
+                skipped_signed += usize::from(
+                    super::tombstones::destroy_envelope(store, &entry.subject).is_some(),
+                );
                 break 'entry;
             }
             // Admission above was for `push.drive` as a whole. Each entry names
@@ -2762,6 +2769,7 @@ pub async fn import_sync_push(
                 .remove(&idx)
                 .or_else(|| prepare_sync_entry(store, snapshot_key, entry, staged_snapshot))
             else {
+                skipped_unusable += 1;
                 break 'entry;
             };
             // A staged row is subsequently authoritative for its children. Its
@@ -2777,6 +2785,7 @@ pub async fn import_sync_push(
             if stamp.as_ref().is_some_and(|s| *s != admitted_drive)
                 && stamp != existing_resource.and_then(drive_stamp)
             {
+                skipped_other_drive += 1;
                 break 'entry;
             }
 
@@ -2947,8 +2956,10 @@ pub async fn import_sync_push(
     }
 
     tracing::info!(
-        "import_sync_push: imported {} resources for drive {}",
-        count,
+        "import_sync_push: imported {count} of {} resources for drive {} (skipped: \
+         {skipped_deleted} deleted here ({skipped_signed} with a signed deletion), {skipped_unusable} unreadable or waiting for an \
+         earlier change, {skipped_other_drive} stamped with another drive)",
+        push.entries.len(),
         push.drive
     );
     Ok((count, blob_requests))
