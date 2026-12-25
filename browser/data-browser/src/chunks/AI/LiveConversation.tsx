@@ -1,7 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { autoUpdate, computePosition, offset, shift } from '@floating-ui/dom';
-import toast from 'react-hot-toast';
 import { FaMicrophone } from 'react-icons/fa6';
 import { IconButton } from '@tomic/ui/components/IconButton/IconButton';
 import { hasManagedApi, managedFetch } from '@helpers/managed/api';
@@ -16,6 +15,7 @@ type State =
   | 'microphone'
   | 'recording'
   | 'transcribing'
+  | 'waiting'
   | 'thinking'
   | 'speaking';
 interface Props {
@@ -25,6 +25,7 @@ interface Props {
   microphoneId?: string;
   onConfigure: () => void;
   messages: AtomicUIMessage[];
+  /** A reply is still being written. Recording is fine, answering waits. */
   busy: boolean;
   delegate: (
     messages: AtomicUIMessage[],
@@ -71,9 +72,19 @@ export function LiveConversation(props: Props) {
   const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const audio = useRef<HTMLAudioElement | undefined>(undefined);
   const url = useRef<string | undefined>(undefined);
+  const replyFinished = useRef<(() => void) | undefined>(undefined);
   useEffect(() => {
     callbacks.current = props;
+    if (!props.busy) replyFinished.current?.();
   }, [props]);
+
+  /** Resolves once the current reply is done, or when `signal` aborts. */
+  const waitForReply = (signal: AbortSignal) =>
+    new Promise<void>(resolve => {
+      if (!callbacks.current.busy || signal.aborted) return resolve();
+      replyFinished.current = resolve;
+      signal.addEventListener('abort', () => resolve(), { once: true });
+    });
 
   const transition = (next: State) => {
     setState(next);
@@ -183,6 +194,15 @@ export function LiveConversation(props: Props) {
       if (task.signal.aborted) return;
       if (typeof text !== 'string' || !text.trim())
         throw new Error('No speech detected. Please try again.');
+
+      if (callbacks.current.busy) {
+        // Show what was said: the message itself follows after the reply.
+        setWords(text);
+        transition('waiting');
+        await waitForReply(task.signal);
+        if (task.signal.aborted) return;
+      }
+
       const userContext = callbacks.current.takeContext();
       const message: AtomicUIMessage = {
         id: crypto.randomUUID(),
@@ -218,12 +238,6 @@ export function LiveConversation(props: Props) {
 
   const start = async () => {
     if (active.current) return;
-
-    if (props.busy) {
-      toast('Wait for the current reply to finish.');
-
-      return;
-    }
 
     setError('');
     setWords('');
@@ -315,11 +329,13 @@ export function LiveConversation(props: Props) {
         ? 'Send recording · Esc to cancel'
         : state === 'speaking'
           ? 'Stop speaking'
-          : 'Processing · click to cancel';
+          : state === 'waiting'
+            ? 'Click to cancel this message'
+            : 'Processing · click to cancel';
 
   return (
     <VoiceControl>
-      {state === 'recording' &&
+      {(state === 'recording' || state === 'waiting') &&
         words &&
         micRef.current &&
         createPortal(
@@ -329,6 +345,9 @@ export function LiveConversation(props: Props) {
             aria-label='Speech preview'
           >
             {words}
+            {state === 'waiting' && (
+              <WaitingNote>Sends after the current reply</WaitingNote>
+            )}
           </WordPreview>,
           micRef.current.ownerDocument.body,
         )}
@@ -409,4 +428,8 @@ const WordPreview = styled.span`
   box-shadow: 0 2px 12px rgb(0 0 0 / 15%);
   font-size: 0.9rem;
   pointer-events: none;
+`;
+const WaitingNote = styled.small`
+  display: block;
+  color: ${p => p.theme.colors.textLight};
 `;

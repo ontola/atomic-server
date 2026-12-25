@@ -446,8 +446,8 @@ The streaming request test inspects the SDK's outgoing messages after a partial
 reply and checks that tool calls, signatures and results stay together.
 Assistant rendering tests retain historical errors and partial replies while
 suppressing the duplicate current error when the composer displays it.
-Setup component tests cover consent failure/retry and
-successful dismissal. atomic-saas owns account isolation, budget concurrency,
+Setup component tests cover consent failure/retry,
+successful dismissal, and staying closed when a provider is already set up. atomic-saas owns account isolation, budget concurrency,
 month rollover, paid-drive aggregation, origin/auth checks and disconnected-client
 accounting tests. These tests do not call the live funded OpenRouter service.
 
@@ -3003,11 +3003,14 @@ and verifies that signup controls stay hidden while recovery advice and Feedback
 remain available. `onboardingStorage.test.ts` covers initialization readiness,
 failure, missing attachment, and timeout. Actual private-window storage policies
 across browsers remain outside the injected-failure test.
-`ollama-feedback.spec.ts` checks sidebar feedback hover, local Ollama discovery
-only after expanding AI settings, one-click URL acceptance and persistence after
-reload. Its default run stubs the model-list endpoint; `TEST_REAL_OLLAMA=1` ran
-successfully against local Ollama on 2026-09-08. The shared setup-panel component
-is not separately covered by this probe. The existing Vite-only Wuchale/React
+`ollama-feedback.spec.ts` checks sidebar feedback hover, and that one click on
+Ollama in the AI settings is enough to chat with it, with an included atomic.place
+AI present: no localhost request before the click, an installed chat model picked,
+no notice in the chat, the choice kept after a reload, and the offer to switch to
+atomic.place when Ollama does not answer. Ollama itself is mocked.
+`resolveChatModel.test.ts` covers which model is used for every combination of
+stored choice and configured providers; `ProviderPicker.test.tsx` runs the picker
+on the real settings context. The existing Vite-only Wuchale/React
 key warning when expanding AI settings is explicitly expected; other console
 errors remain failures.
 

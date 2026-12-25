@@ -10,6 +10,10 @@ This changelog covers all five packages, as they are (for now) updated as a whol
 
 - The "Create something new" page offers Task (assigned to you, in the tasks of the drive), and AI chat stands near the front. Plugin is gone from the list; searching for it still finds it. Click the drive name under the heading to create in another drive, without leaving the page or losing what you typed.
 
+- Choosing who answers in AI chats is one click: the AI settings start with atomic.place (included), Ollama and OpenRouter, and clicking one is the choice. "Included AI" is now called atomic.place. Clicking Ollama connects to the one on your computer and picks an installed model. The chat no longer says "Included AI isn't reachable" after you set up Ollama: it names the provider you use, and offers to switch to atomic.place when Ollama can't be reached. It notices by itself when you start Ollama or install a model. Chat titles follow the chosen provider, so their separate model setting is gone.
+
+- You can record a voice message in an AI chat while a reply is still being written. The message is sent as soon as that reply is finished. When you chose Ollama, Ollama now also answers voice messages; before, atomic.place answered them unless you had an OpenRouter key.
+
 ## [v0.42.4] - 2026-12-25
 
 - The sign-in link the web app mails you now ends in the web app, instead of on the Drives page of atomic.place. A guest who registers this way continues with the work already in this browser: opening `/app/welcome?step=signin` in a browser that holds the account's own identity goes straight into the app, without the sign-in form.

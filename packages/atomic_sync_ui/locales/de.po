@@ -244,8 +244,8 @@ msgid "AI provider"
 msgstr "KI-Anbieter"
 
 #: ../../../flutter/lib/screens/ai_settings_screen.dart
-msgid "Included AI"
-msgstr "Enthaltene KI"
+msgid "atomic.place (included)"
+msgstr "atomic.place (inklusive)"
 
 #: ../../../flutter/lib/screens/ai_settings_screen.dart
 msgid "Your atomic.place account (not linked)"
@@ -3605,6 +3605,9 @@ msgstr "Laufwerke konnten nicht geladen werden"
 #: ../lib/src/user_panel.dart
 msgid "Invite someone"
 msgstr "Jemanden einladen"
+
+#~ msgid "Included AI"
+#~ msgstr "Enthaltene KI"
 
 #~ msgid "Devices"
 #~ msgstr "Geräte"

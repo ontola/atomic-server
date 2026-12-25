@@ -74,7 +74,7 @@ const Map<String, Map<String, String>> kTranslations = {
     'Report this chat': 'Deze chat melden',
     'Tell us what went wrong': 'Vertel ons wat er misging',
     'AI provider': 'AI-aanbieder',
-    'Included AI': 'Inbegrepen AI',
+    'atomic.place (included)': 'atomic.place (inbegrepen)',
     'Your atomic.place account (not linked)':
         'Je atomic.place-account (niet gekoppeld)',
     'Your atomic.place account, paid with its credits':
@@ -1142,7 +1142,7 @@ const Map<String, Map<String, String>> kTranslations = {
     'Report this chat': 'Diesen Chat melden',
     'Tell us what went wrong': 'Sag uns, was schiefgelaufen ist',
     'AI provider': 'KI-Anbieter',
-    'Included AI': 'Enthaltene KI',
+    'atomic.place (included)': 'atomic.place (inklusive)',
     'Your atomic.place account (not linked)':
         'Dein atomic.place-Konto (nicht verknüpft)',
     'Your atomic.place account, paid with its credits':
@@ -2227,7 +2227,7 @@ const Map<String, Map<String, String>> kTranslations = {
     'Report this chat': 'Signaler ce chat',
     'Tell us what went wrong': 'Dites-nous ce qui n’a pas fonctionné',
     'AI provider': 'Fournisseur d’IA',
-    'Included AI': 'IA incluse',
+    'atomic.place (included)': 'atomic.place (inclus)',
     'Your atomic.place account (not linked)':
         'Votre compte atomic.place (non lié)',
     'Your atomic.place account, paid with its credits':
@@ -3306,7 +3306,7 @@ const Map<String, Map<String, String>> kTranslations = {
     'Report this chat': 'Informar sobre este chat',
     'Tell us what went wrong': 'Cuéntanos qué salió mal',
     'AI provider': 'Proveedor de IA',
-    'Included AI': 'IA incluida',
+    'atomic.place (included)': 'atomic.place (incluido)',
     'Your atomic.place account (not linked)':
         'Tu cuenta de atomic.place (sin vincular)',
     'Your atomic.place account, paid with its credits':
@@ -4384,7 +4384,7 @@ const Map<String, Map<String, String>> kTranslations = {
     'Report this chat': 'Laporkan obrolan ini',
     'Tell us what went wrong': 'Beri tahu kami apa yang salah',
     'AI provider': 'Penyedia AI',
-    'Included AI': 'AI bawaan',
+    'atomic.place (included)': 'atomic.place (termasuk)',
     'Your atomic.place account (not linked)':
         'Akun atomic.place-mu (belum ditautkan)',
     'Your atomic.place account, paid with its credits':
