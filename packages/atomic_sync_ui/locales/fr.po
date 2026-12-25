@@ -147,6 +147,10 @@ msgid "Menu"
 msgstr "Menu"
 
 #: ../../atomic_chat/lib/src/app_bottom_bar.dart
+msgid "Close sidebar"
+msgstr "Fermer la barre latérale"
+
+#: ../../atomic_chat/lib/src/app_bottom_bar.dart
 #: ../../atomic_chat/lib/src/chats_screen.dart
 #: ../../atomic_chat/lib/src/home_sections_dialog.dart
 msgid "Menu sections"
@@ -168,10 +172,6 @@ msgstr "Nouveau"
 #: ../../atomic_chat/lib/src/app_bottom_bar.dart
 msgid "Profile"
 msgstr "Profil"
-
-#: ../../atomic_chat/lib/src/app_bottom_bar.dart
-msgid "Close sidebar"
-msgstr "Fermer la barre latérale"
 
 #: ../../atomic_chat/lib/src/app_bottom_bar.dart
 msgid "AI chat"
@@ -757,6 +757,94 @@ msgstr ""
 #: ../../atomic_sync_flutter/lib/src/settings_backend.dart
 msgid "Add device"
 msgstr ""
+
+#: ../../atomic_sync_flutter/lib/src/vault_backup_rows.dart
+msgid "Off on this device"
+msgstr "Désactivé sur cet appareil"
+
+#: ../../atomic_sync_flutter/lib/src/vault_backup_rows.dart
+msgid "Back up this drive from this device"
+msgstr "Sauvegarder ce drive depuis cet appareil"
+
+#: ../../atomic_sync_flutter/lib/src/vault_backup_rows.dart
+msgid "Back up now"
+msgstr "Sauvegarder maintenant"
+
+#: ../../atomic_sync_flutter/lib/src/vault_backup_rows.dart
+msgid "Send files only on wifi"
+msgstr "Envoyer les fichiers uniquement en Wi-Fi"
+
+#: ../../atomic_sync_flutter/lib/src/vault_backup_rows.dart
+msgid "Other changes also use mobile data."
+msgstr "Les autres modifications utilisent aussi les données mobiles."
+
+#: ../../atomic_sync_flutter/lib/src/vault_backup_rows.dart
+msgid "Last backup: {ago}"
+msgstr "Dernière sauvegarde : {ago}"
+
+#: ../../atomic_sync_flutter/lib/src/vault_backup_rows.dart
+msgid "Switched off on another device"
+msgstr "Désactivé sur un autre appareil"
+
+#: ../../atomic_sync_flutter/lib/src/vault_backup_rows.dart
+msgid "Off"
+msgstr "Désactivé"
+
+#: ../../atomic_sync_flutter/lib/src/vault_backup_rows.dart
+msgid "Paused: sign in to your account again"
+msgstr "En pause : reconnectez-vous à votre compte"
+
+#: ../../atomic_sync_flutter/lib/src/vault_backup_rows.dart
+msgid "Off: the linked account belongs to someone else"
+msgstr "Désactivé : le compte lié appartient à quelqu'un d'autre"
+
+#: ../../atomic_sync_flutter/lib/src/vault_backup_rows.dart
+msgid "Checking the backup…"
+msgstr "Vérification de la sauvegarde…"
+
+#: ../../atomic_sync_flutter/lib/src/vault_backup_rows.dart
+msgid "Backing up…"
+msgstr "Sauvegarde en cours…"
+
+#: ../../atomic_sync_flutter/lib/src/vault_backup_rows.dart
+msgid "Backed up"
+msgstr "Sauvegardé"
+
+#: ../../atomic_sync_flutter/lib/src/vault_backup_rows.dart
+msgid "Backed up: {ago}"
+msgstr "Sauvegardé : {ago}"
+
+#: ../../atomic_sync_flutter/lib/src/vault_backup_rows.dart
+msgid "Changes from another device are missing: {reason}"
+msgstr "Il manque des modifications d'un autre appareil : {reason}"
+
+#: ../../atomic_sync_flutter/lib/src/vault_backup_rows.dart
+msgid "Files waiting for wifi: {n}"
+msgstr "Fichiers en attente du Wi-Fi : {n}"
+
+#: ../../atomic_sync_flutter/lib/src/vault_backup_rows.dart
+msgid "Files too large to back up: {n}"
+msgstr "Fichiers trop volumineux pour la sauvegarde : {n}"
+
+#: ../../atomic_sync_flutter/lib/src/vault_backup_rows.dart
+msgid "Your backup is full"
+msgstr "Votre sauvegarde est pleine"
+
+#: ../../atomic_sync_flutter/lib/src/vault_backup_rows.dart
+msgid "This drive is too large for Cloud Vault"
+msgstr "Ce drive est trop volumineux pour Cloud Vault"
+
+#: ../../atomic_sync_flutter/lib/src/vault_backup_rows.dart
+msgid "Cloud Vault is paused for this account"
+msgstr "Cloud Vault est en pause pour ce compte"
+
+#: ../../atomic_sync_flutter/lib/src/vault_backup_rows.dart
+msgid "The backup failed"
+msgstr "La sauvegarde a échoué"
+
+#: ../../atomic_sync_flutter/lib/src/vault_backup_rows.dart
+msgid "Not backed up: {reason}"
+msgstr "Non sauvegardé : {reason}"
 
 #: ../lib/src/account/delete_account_dialog.dart
 msgid "This account is already being deleted. You do not have to do anything."

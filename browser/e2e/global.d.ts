@@ -101,6 +101,7 @@ export interface E2EModules {
   tomicLib: {
     CollectionBuilder: typeof import('@tomic/lib').CollectionBuilder;
     forks: typeof import('@tomic/lib').forks;
+    updateApp: typeof import('@tomic/lib').updateApp;
     core: {
       classes: Record<string, string>;
       properties: Record<string, string>;

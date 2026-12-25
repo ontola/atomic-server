@@ -1387,6 +1387,42 @@ describe('proxyPlatforms', () => {
     );
   });
 
+  it('keeps an icon only when it is an image to show in an <img>', async () => {
+    const svg = 'data:image/svg+xml,%3Csvg%3E';
+    const icons: Record<string, [unknown, boolean]> = {
+      svg: [svg, true],
+      'svg-base64': ['data:image/svg+xml;base64,PHN2Zz4=', true],
+      png: ['data:image/png;base64,iVBORw0KGgo=', true],
+      https: ['https://proxy.example/logo.svg', true],
+      http: ['http://proxy.example/logo.svg', false],
+      html: ['data:text/html,<b>x</b>', false],
+      script: ['javascript:alert(1)', false],
+      markup: ['<svg onload="alert(1)">', false],
+      relative: ['/logo.svg', false],
+      long: [svg + 'x'.repeat(20_000), false],
+      object: [{ url: svg }, false],
+    };
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () =>
+        Response.json({
+          platforms: Object.entries(icons).map(([id, [icon]]) => ({
+            id,
+            icon,
+          })),
+        }),
+      ),
+    );
+
+    const { platforms } = (await call()) as {
+      platforms: { id: string; icon?: string }[];
+    };
+    expect(platforms).toHaveLength(Object.keys(icons).length);
+
+    for (const { id, icon } of platforms)
+      expect(icon, id).toBe(icons[id][1] ? icons[id][0] : undefined);
+  });
+
   it('reports a proxy without an app index', async () => {
     vi.stubGlobal(
       'fetch',

@@ -262,7 +262,7 @@ void main() {
     (304.0, 1.3),
     (568.0, 1.3), // the rubber band's overshoot
   ]) {
-    testWidgets('the bar: five evenly spread buttons at $width dp, text $scale',
+    testWidgets('the bar: four evenly spread buttons at $width dp, text $scale',
         (tester) async {
       SharedPreferences.setMockInitialValues({listWidthKey: width});
       _size(tester, _landscape);
@@ -273,11 +273,10 @@ void main() {
       final bar = find.byType(AppBottomBar);
       List<Rect> buttons() => [
             for (final tip in [
-              'Menu',
+              'Close sidebar',
               'Search',
               'New',
               'Profile',
-              'Close sidebar',
             ])
               tester.getRect(find.descendant(
                   of: bar, matching: find.byTooltip(tip).first)),
@@ -1052,9 +1051,9 @@ void main() {
         expect(list.height, greaterThan(size.height / 2));
         // A row of 56 dp above the inset; the first button at the left.
         expect(bar.height, 56 + 48);
-        final home = tester.getRect(find.byTooltip('Menu'));
-        expect(home.left, lessThan(48));
-        expect(home.center.dy, closeTo(bar.top + 28, 1));
+        final menu = tester.getRect(find.byTooltip('Close sidebar'));
+        expect(menu.left, lessThan(48));
+        expect(menu.center.dy, closeTo(bar.top + 28, 1));
         await _done(tester);
       });
     }
@@ -1104,12 +1103,11 @@ void main() {
       await _done(tester);
     });
 
-    testWidgets('Home, Search and the profile next to the sidebar',
+    testWidgets('Menu, Search and the profile next to the sidebar',
         (tester) async {
       samsung(tester);
       await tester.pumpWidget(_shell(named()));
       await _settle(tester);
-      expect(find.byKey(const ValueKey('current:Menu')), findsOneWidget);
       // The profile opens next to the home's rows, marked while shown.
       await tester.tap(find.byTooltip('Joep'));
       await _settle(tester);
@@ -1125,17 +1123,16 @@ void main() {
       await _settle(tester);
       expect(find.byKey(const Key('search-palette')), findsOneWidget);
       expect(find.byKey(const ValueKey('current:Search')), findsOneWidget);
-      expect(find.byKey(const ValueKey('current:Menu')), findsNothing);
       await tester.binding.handlePopRoute();
       await _settle(tester);
       expect(find.byType(SearchScreen), findsNothing);
       expect(find.text('Plans').hitTestable(), findsOneWidget);
       expect(find.byType(ResourceView), findsOneWidget);
-      expect(find.byKey(const ValueKey('current:Menu')), findsOneWidget);
-      // Home on the home closes the page.
-      await tester.tap(find.byTooltip('Menu'));
+      // The menu button folds the sidebar; the page stays.
+      await tester.tap(find.byTooltip('Close sidebar'));
       await _settle(tester);
-      expect(find.byKey(const Key('nothing-open')), findsOneWidget);
+      expect(_controller(tester).listCollapsed.value, isTrue);
+      expect(find.byType(ResourceView), findsOneWidget);
       await _done(tester);
     });
 
@@ -1145,10 +1142,12 @@ void main() {
       await tester.pumpWidget(_shell(named()));
       await _settle(tester);
       final size = tester.view.physicalSize / tester.view.devicePixelRatio;
+      final menu = tester.getCenter(find.byTooltip('Close sidebar'));
       await tester.tap(find.byTooltip('Close sidebar'));
       await _settle(tester);
       final open = tester.getRect(find.byTooltip('Show list'));
-      expect(open.left, lessThan(24));
+      // The same spot: one finger opens and closes it.
+      expect((open.center - menu).distance, lessThan(1));
       // Above the system inset (48 dp), near the bottom.
       expect(open.bottom, lessThanOrEqualTo(size.height - 48));
       expect(open.bottom, greaterThan(size.height - 48 - 32));

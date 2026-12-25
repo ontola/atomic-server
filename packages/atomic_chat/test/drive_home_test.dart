@@ -872,16 +872,17 @@ void main() {
           .dx;
       final x0 = iconX(row('Zebra notes'));
       expect(iconX(row('Apple folder')), x0);
-      expect(iconX(row('Fav 0')), x0);
       expect(iconX(row('New'), add: true), x0);
       expect(iconX(row('Inside the folder')), x0 + m.indent);
+      // A section's rows sit like the children of an open folder.
+      expect(iconX(row('Fav 0')), x0 + m.indent);
       expect(x0, m.hPad + m.iconSlot / 2);
       // Titles share x at a level.
       final t0 = left(tester, find.text('Zebra notes'));
       expect(left(tester, find.text('Apple folder')), t0);
       expect(left(tester, find.text('New')), t0);
-      expect(left(tester, find.text('Fav 0')), t0);
-      expect(left(tester, find.text('Show all (30)')), t0);
+      expect(left(tester, find.text('Fav 0')), t0 + m.indent);
+      expect(left(tester, find.text('Show all (30)')), t0 + m.indent);
       expect(left(tester, find.text('Inside the folder')), t0 + m.indent);
       expect(t0, m.titleX(0));
       // The panel header follows the rows' grid too.
@@ -889,7 +890,7 @@ void main() {
           tester
               .getCenter(find.descendant(
                   of: _panel('favorites'),
-                  matching: find.byIcon(Icons.star_border)))
+                  matching: find.byIcon(ClassIcons.favorites)))
               .dx,
           x0);
       expect(left(tester, find.text('Favorites')), t0);
@@ -922,7 +923,7 @@ void main() {
               reason: t);
         }
         final h = tester.widget<Text>(find.text('Favorites'));
-        expect(_contrast(h.style!.color!, c.sectionBand),
+        expect(_contrast(h.style!.color!, c.bgBody),
             greaterThanOrEqualTo(4.5));
         final more = tester.widget<Text>(find.text('Show all (30)'));
         expect(
@@ -938,7 +939,7 @@ void main() {
           tester
               .getSize(find.byKey(const ValueKey('drive-tree-row-did:ad:z')))
               .height,
-          greaterThanOrEqualTo(44));
+          48);
       expect(tester.getSize(_panel('favorites')).height, 48);
     });
   });
@@ -973,8 +974,6 @@ void main() {
             matching: find.text('New')));
         expect(_contrast(newText.style!.color!, c.bgBody),
             greaterThanOrEqualTo(4.5));
-        // The panel headers keep the bar band.
-        expect(c.sectionBand, c.barSurface);
         expect(find.byKey(const Key('drive-tree')), findsOneWidget);
       });
     }
@@ -1008,8 +1007,8 @@ void main() {
         find.ancestor(of: find.text(title), matching: find.byType(ResourceRow));
 
     testWidgets(
-        'every icon column starts at the headings\' x: Messages, AI chats, '
-        'Favorites and the tree', (tester) async {
+        'every icon column starts at one x, a section\'s rows one level in: '
+        'Messages, AI chats, Favorites and the tree', (tester) async {
       _size(tester, const Size(393, 851));
       await _home(tester, api());
 
@@ -1022,10 +1021,10 @@ void main() {
         final label =
             find.descendant(of: _panel(panel), matching: find.text(title));
         expect(tester.getTopLeft(label).dx, SidebarMetrics.touch.titleX(0));
-        return tester
-            .getTopLeft(
-                find.descendant(of: _panel(panel), matching: find.byIcon(icon)))
-            .dx;
+        final glyph =
+            find.descendant(of: _panel(panel), matching: find.byIcon(icon));
+        return tester.getTopLeft(glyph).dx +
+            glyphInset(icon) / 24 * tester.widget<Icon>(glyph).size!;
       }
 
       // What shows of a row's leading: a bare glyph's own box, else the slot
@@ -1065,20 +1064,23 @@ void main() {
               glyphInset(driveIcon) / 24 * 20;
         }(),
         'Messages heading':
-            headerIconLeft('messages', 'Messages', Icons.forum_outlined),
+            headerIconLeft('messages', 'Messages', ClassIcons.messages),
       };
       await open('messages');
       lefts['Messages row'] = leadingLeft('Alice, Bob');
       await open('chats');
       lefts['AI chats row'] = leadingLeft('A chat');
       lefts['AI chats heading'] =
-          headerIconLeft('chats', 'AI chats', Icons.auto_awesome_outlined);
+          headerIconLeft('chats', 'AI chats', ClassIcons.aiChat);
       await open('favorites');
       lefts['Favorites row'] = leadingLeft('Starred doc');
       lefts['Favorites heading'] =
-          headerIconLeft('favorites', 'Favorites', Icons.star_border);
+          headerIconLeft('favorites', 'Favorites', ClassIcons.favorites);
       for (final e in lefts.entries) {
-        expect(e.value, closeTo(SidebarMetrics.touch.hPad, 0.5), reason: '${e.key}: $lefts');
+        final depth = e.key.endsWith(' row') ? 1 : 0;
+        expect(e.value,
+            closeTo(SidebarMetrics.touch.titleX(depth, icon: false), 0.5),
+            reason: '${e.key}: $lefts');
       }
       // The document icon has a wider glyph inset than the folder's: its ink
       // still starts at the same x.

@@ -47,12 +47,12 @@ const Map<String, Map<String, String>> kTranslations = {
         'Dat is geen secret. Je secret is de lange code die je hebt opgeslagen toen je je account maakte. Op een apparaat waar je bent ingelogd vind je hem onder Synchronisatie → Secret kopiëren.',
     'Preparing your data…': 'Je gegevens worden klaargezet…',
     'Menu': 'Menu',
+    'Close sidebar': 'Zijbalk sluiten',
     'Menu sections': 'Menuonderdelen',
     'hidden': 'verborgen',
     'Search': 'Zoeken',
     'New': 'Nieuw',
     'Profile': 'Profiel',
-    'Close sidebar': 'Zijbalk sluiten',
     'AI chat': 'AI-chat',
     'AI voice': 'AI-gesprek',
     'Document': 'Document',
@@ -218,6 +218,36 @@ const Map<String, Map<String, String>> kTranslations = {
     'Copy code': 'Code kopiëren',
     'Code from another device': 'Code van een ander apparaat',
     'Add device': 'Apparaat toevoegen',
+    'Off on this device': 'Uit op dit apparaat',
+    'Back up this drive from this device':
+        'Back-up van deze drive maken vanaf dit apparaat',
+    'Back up now': 'Nu een back-up maken',
+    'Send files only on wifi': 'Bestanden alleen via wifi versturen',
+    'Other changes also use mobile data.':
+        'Andere wijzigingen gaan ook via mobiele data.',
+    'Last backup: {ago}': 'Laatste back-up: {ago}',
+    'Switched off on another device': 'Uitgezet op een ander apparaat',
+    'Off': 'Uit',
+    'Paused: sign in to your account again':
+        'Gepauzeerd: log opnieuw in op je account',
+    'Off: the linked account belongs to someone else':
+        'Uit: het gekoppelde account is van iemand anders',
+    'Checking the backup…': 'Back-up controleren…',
+    'Backing up…': 'Back-up maken…',
+    'Backed up': 'Back-up gemaakt',
+    'Backed up: {ago}': 'Back-up gemaakt: {ago}',
+    'Changes from another device are missing: {reason}':
+        'Wijzigingen van een ander apparaat ontbreken: {reason}',
+    'Files waiting for wifi: {n}': 'Bestanden die op wifi wachten: {n}',
+    'Files too large to back up: {n}':
+        'Bestanden te groot voor de back-up: {n}',
+    'Your backup is full': 'Je back-up is vol',
+    'This drive is too large for Cloud Vault':
+        'Deze drive is te groot voor Cloud Vault',
+    'Cloud Vault is paused for this account':
+        'Cloud Vault is gepauzeerd voor dit account',
+    'The backup failed': 'De back-up is mislukt',
+    'Not backed up: {reason}': 'Geen back-up gemaakt: {reason}',
     'This account is already being deleted. You do not have to do anything.':
         'Dit account wordt al verwijderd. Je hoeft niets te doen.',
     'Your sign-in has expired. Link your account again on the User page, then try again.':
@@ -511,12 +541,12 @@ const Map<String, Map<String, String>> kTranslations = {
         'Das ist kein Geheimnis. Ein Geheimnis ist der lange Code, den du beim Erstellen deiner Identität gespeichert hast. Auf einem angemeldeten Gerät findest du ihn unter Synchronisierung → Geheimen Schlüssel kopieren.',
     'Preparing your data…': 'Deine Daten werden vorbereitet …',
     'Menu': 'Menü',
+    'Close sidebar': 'Seitenleiste schließen',
     'Menu sections': 'Menübereiche',
     'hidden': 'ausgeblendet',
     'Search': 'Suchen',
     'New': 'Neu',
     'Profile': 'Profil',
-    'Close sidebar': 'Seitenleiste schließen',
     'AI chat': 'KI-Chat',
     'AI voice': 'KI-Gespräch',
     'Document': 'Dokument',
@@ -653,6 +683,35 @@ const Map<String, Map<String, String>> kTranslations = {
     'Invitation accepted.': 'Einladung angenommen.',
     'Add a device': 'Gerät hinzufügen',
     'Copy code': 'Code kopieren',
+    'Off on this device': 'Auf diesem Gerät aus',
+    'Back up this drive from this device':
+        'Dieses Drive von diesem Gerät aus sichern',
+    'Back up now': 'Jetzt sichern',
+    'Send files only on wifi': 'Dateien nur über WLAN senden',
+    'Other changes also use mobile data.':
+        'Andere Änderungen nutzen auch mobile Daten.',
+    'Last backup: {ago}': 'Letztes Backup: {ago}',
+    'Switched off on another device': 'Auf einem anderen Gerät ausgeschaltet',
+    'Off': 'Aus',
+    'Paused: sign in to your account again':
+        'Pausiert: melde dich erneut bei deinem Konto an',
+    'Off: the linked account belongs to someone else':
+        'Aus: Das verknüpfte Konto gehört jemand anderem',
+    'Checking the backup…': 'Backup wird geprüft…',
+    'Backing up…': 'Backup wird erstellt…',
+    'Backed up': 'Gesichert',
+    'Backed up: {ago}': 'Gesichert: {ago}',
+    'Changes from another device are missing: {reason}':
+        'Änderungen eines anderen Geräts fehlen: {reason}',
+    'Files waiting for wifi: {n}': 'Dateien, die auf WLAN warten: {n}',
+    'Files too large to back up: {n}': 'Dateien zu groß für das Backup: {n}',
+    'Your backup is full': 'Dein Backup ist voll',
+    'This drive is too large for Cloud Vault':
+        'Dieses Drive ist zu groß für Cloud Vault',
+    'Cloud Vault is paused for this account':
+        'Cloud Vault ist für dieses Konto pausiert',
+    'The backup failed': 'Das Backup ist fehlgeschlagen',
+    'Not backed up: {reason}': 'Nicht gesichert: {reason}',
     'Sending…': 'Wird gesendet …',
     'Finish signing in with your browser. It checks that you are not a bot, then emails {email} a link. Approve this code there:':
         'Schließe die Anmeldung in deinem Browser ab. Dort wird geprüft, dass du kein Bot bist, danach erhält {email} einen Link. Genehmige dort diesen Code:',
@@ -759,12 +818,12 @@ const Map<String, Map<String, String>> kTranslations = {
         'Ce n’est pas un secret. Un secret est le long code que vous avez enregistré en créant votre identité. Sur un appareil connecté, vous le trouverez sous Synchronisation → Copier la clé secrète.',
     'Preparing your data…': 'Préparation de vos données…',
     'Menu': 'Menu',
+    'Close sidebar': 'Fermer la barre latérale',
     'Menu sections': 'Sections du menu',
     'hidden': 'masqué',
     'Search': 'Rechercher',
     'New': 'Nouveau',
     'Profile': 'Profil',
-    'Close sidebar': 'Fermer la barre latérale',
     'AI chat': 'Discussion avec l’IA',
     'AI voice': 'Conversation IA',
     'Document': 'Document',
@@ -901,6 +960,36 @@ const Map<String, Map<String, String>> kTranslations = {
     'Invitation accepted.': 'Invitation acceptée.',
     'Add a device': 'Ajouter un appareil',
     'Copy code': 'Copier le code',
+    'Off on this device': 'Désactivé sur cet appareil',
+    'Back up this drive from this device':
+        'Sauvegarder ce drive depuis cet appareil',
+    'Back up now': 'Sauvegarder maintenant',
+    'Send files only on wifi': 'Envoyer les fichiers uniquement en Wi-Fi',
+    'Other changes also use mobile data.':
+        'Les autres modifications utilisent aussi les données mobiles.',
+    'Last backup: {ago}': 'Dernière sauvegarde : {ago}',
+    'Switched off on another device': 'Désactivé sur un autre appareil',
+    'Off': 'Désactivé',
+    'Paused: sign in to your account again':
+        'En pause : reconnectez-vous à votre compte',
+    'Off: the linked account belongs to someone else':
+        'Désactivé : le compte lié appartient à quelqu\'un d\'autre',
+    'Checking the backup…': 'Vérification de la sauvegarde…',
+    'Backing up…': 'Sauvegarde en cours…',
+    'Backed up': 'Sauvegardé',
+    'Backed up: {ago}': 'Sauvegardé : {ago}',
+    'Changes from another device are missing: {reason}':
+        'Il manque des modifications d\'un autre appareil : {reason}',
+    'Files waiting for wifi: {n}': 'Fichiers en attente du Wi-Fi : {n}',
+    'Files too large to back up: {n}':
+        'Fichiers trop volumineux pour la sauvegarde : {n}',
+    'Your backup is full': 'Votre sauvegarde est pleine',
+    'This drive is too large for Cloud Vault':
+        'Ce drive est trop volumineux pour Cloud Vault',
+    'Cloud Vault is paused for this account':
+        'Cloud Vault est en pause pour ce compte',
+    'The backup failed': 'La sauvegarde a échoué',
+    'Not backed up: {reason}': 'Non sauvegardé : {reason}',
     'Sending…': 'Envoi…',
     'Finish signing in with your browser. It checks that you are not a bot, then emails {email} a link. Approve this code there:':
         'Terminez la connexion dans votre navigateur. Il vérifie que vous n’êtes pas un robot, puis {email} reçoit un lien. Approuvez-y ce code :',
@@ -1006,12 +1095,12 @@ const Map<String, Map<String, String>> kTranslations = {
         'Eso no es un secreto. Un secreto es el código largo que guardaste al crear tu identidad. En un dispositivo con la sesión iniciada lo encuentras en Sincronización → Copiar clave secreta.',
     'Preparing your data…': 'Preparando tus datos…',
     'Menu': 'Menú',
+    'Close sidebar': 'Cerrar la barra lateral',
     'Menu sections': 'Secciones del menú',
     'hidden': 'oculto',
     'Search': 'Buscar',
     'New': 'Nuevo',
     'Profile': 'Perfil',
-    'Close sidebar': 'Cerrar la barra lateral',
     'AI chat': 'Chat de IA',
     'AI voice': 'Voz con IA',
     'Document': 'Documento',
@@ -1147,6 +1236,36 @@ const Map<String, Map<String, String>> kTranslations = {
     'Invitation accepted.': 'Invitación aceptada.',
     'Add a device': 'Añadir un dispositivo',
     'Copy code': 'Copiar código',
+    'Off on this device': 'Desactivado en este dispositivo',
+    'Back up this drive from this device':
+        'Hacer copia de seguridad de este drive desde este dispositivo',
+    'Back up now': 'Hacer copia de seguridad ahora',
+    'Send files only on wifi': 'Enviar archivos solo por wifi',
+    'Other changes also use mobile data.':
+        'Los demás cambios también usan datos móviles.',
+    'Last backup: {ago}': 'Última copia de seguridad: {ago}',
+    'Switched off on another device': 'Desactivado en otro dispositivo',
+    'Off': 'Apagado',
+    'Paused: sign in to your account again':
+        'En pausa: vuelve a iniciar sesión en tu cuenta',
+    'Off: the linked account belongs to someone else':
+        'Desactivado: la cuenta vinculada es de otra persona',
+    'Checking the backup…': 'Comprobando la copia de seguridad…',
+    'Backing up…': 'Haciendo copia de seguridad…',
+    'Backed up': 'Copia de seguridad hecha',
+    'Backed up: {ago}': 'Copia de seguridad hecha: {ago}',
+    'Changes from another device are missing: {reason}':
+        'Faltan cambios de otro dispositivo: {reason}',
+    'Files waiting for wifi: {n}': 'Archivos en espera de wifi: {n}',
+    'Files too large to back up: {n}':
+        'Archivos demasiado grandes para la copia de seguridad: {n}',
+    'Your backup is full': 'Tu copia de seguridad está llena',
+    'This drive is too large for Cloud Vault':
+        'Este drive es demasiado grande para Cloud Vault',
+    'Cloud Vault is paused for this account':
+        'Cloud Vault está en pausa para esta cuenta',
+    'The backup failed': 'La copia de seguridad ha fallado',
+    'Not backed up: {reason}': 'Sin copia de seguridad: {reason}',
     'Sending…': 'Enviando…',
     'Finish signing in with your browser. It checks that you are not a bot, then emails {email} a link. Approve this code there:':
         'Termina de iniciar sesión en tu navegador. Allí se comprueba que no eres un bot y después {email} recibe un enlace. Aprueba allí este código:',
@@ -1252,12 +1371,12 @@ const Map<String, Map<String, String>> kTranslations = {
         'Itu bukan kunci rahasia. Kunci rahasia adalah kode panjang yang kamu simpan saat membuat identitasmu. Di perangkat yang sudah masuk, kamu menemukannya di Sinkronisasi → Salin kunci rahasia.',
     'Preparing your data…': 'Menyiapkan datamu…',
     'Menu': 'Menu',
+    'Close sidebar': 'Tutup bilah sisi',
     'Menu sections': 'Bagian menu',
     'hidden': 'tersembunyi',
     'Search': 'Cari',
     'New': 'Baru',
     'Profile': 'Profil',
-    'Close sidebar': 'Tutup bilah sisi',
     'AI chat': 'Obrolan AI',
     'AI voice': 'Suara AI',
     'Document': 'Dokumen',
@@ -1392,6 +1511,35 @@ const Map<String, Map<String, String>> kTranslations = {
     'Invitation accepted.': 'Undangan diterima.',
     'Add a device': 'Tambahkan perangkat',
     'Copy code': 'Salin kode',
+    'Off on this device': 'Nonaktif di perangkat ini',
+    'Back up this drive from this device':
+        'Cadangkan drive ini dari perangkat ini',
+    'Back up now': 'Cadangkan sekarang',
+    'Send files only on wifi': 'Kirim file hanya lewat Wi-Fi',
+    'Other changes also use mobile data.':
+        'Perubahan lain juga memakai data seluler.',
+    'Last backup: {ago}': 'Cadangan terakhir: {ago}',
+    'Switched off on another device': 'Dinonaktifkan di perangkat lain',
+    'Off': 'Nonaktif',
+    'Paused: sign in to your account again': 'Dijeda: masuk lagi ke akun Anda',
+    'Off: the linked account belongs to someone else':
+        'Nonaktif: akun yang ditautkan milik orang lain',
+    'Checking the backup…': 'Memeriksa cadangan…',
+    'Backing up…': 'Mencadangkan…',
+    'Backed up': 'Sudah dicadangkan',
+    'Backed up: {ago}': 'Dicadangkan: {ago}',
+    'Changes from another device are missing: {reason}':
+        'Perubahan dari perangkat lain belum ada: {reason}',
+    'Files waiting for wifi: {n}': 'File menunggu Wi-Fi: {n}',
+    'Files too large to back up: {n}':
+        'File terlalu besar untuk dicadangkan: {n}',
+    'Your backup is full': 'Cadangan Anda penuh',
+    'This drive is too large for Cloud Vault':
+        'Drive ini terlalu besar untuk Cloud Vault',
+    'Cloud Vault is paused for this account':
+        'Cloud Vault dijeda untuk akun ini',
+    'The backup failed': 'Pencadangan gagal',
+    'Not backed up: {reason}': 'Belum dicadangkan: {reason}',
     'Sending…': 'Mengirim…',
     'Finish signing in with your browser. It checks that you are not a bot, then emails {email} a link. Approve this code there:':
         'Selesaikan proses masuk di browser Anda. Di sana diperiksa bahwa Anda bukan bot, lalu {email} menerima tautan. Setujui kode ini di sana:',

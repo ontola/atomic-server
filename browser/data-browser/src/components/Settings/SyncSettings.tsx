@@ -2261,7 +2261,7 @@ export function SyncSettings({ requestedDrive }: { requestedDrive?: string }) {
       <ServiceRows>
         <VaultPanel
           vault={vault}
-          mergeOnly={isNode}
+          canRollBack={!isNode}
           included={serverRow.standing === 'current'}
           onRestored={() => window.location.reload()}
         />

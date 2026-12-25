@@ -92,6 +92,11 @@ class WebStoreBackend
           'An ontology cannot be installed in the browser.');
 
   @override
+  Future<String> signCalendarFeed(String feed, CalendarFeedSettings settings) =>
+      throw const StoreException(StoreErrorKind.invalid,
+          'A calendar feed cannot be made in the browser.');
+
+  @override
   Future<String> uploadFile(
           String parent, String filename, String mimetype, Uint8List bytes) =>
       _bridge.uploadFile(parent, filename, mimetype, bytes);
