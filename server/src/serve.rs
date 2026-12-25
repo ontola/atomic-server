@@ -533,7 +533,13 @@ where
         crate::plugins::js_runtime::configure(crate::plugins::js_runtime::RunSettings {
             disabled: opts.disable_plugin_runs,
             memory_mib: opts.plugin_memory_mb,
+            runs_at_once: opts.plugin_runs_at_once.get(),
         });
+        // Also when nothing runs it: this says what would start if it did.
+        tracing::info!(
+            "stored plugin work: {}",
+            crate::plugins::scheduler::stored_work(&appstate.store)
+        );
         if opts.disable_plugin_runs {
             tracing::info!("running plugins is switched off (--disable-plugin-runs)");
         } else {

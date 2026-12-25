@@ -335,6 +335,11 @@ fn all(db: &Db) -> Vec<(Key, Record)> {
         .collect()
 }
 
+/// How many jobs are turned on.
+pub(crate) fn granted(db: &Db) -> usize {
+    all(db).iter().filter(|(_, r)| r.grant.is_some()).count()
+}
+
 /// What a view may know.
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -1027,7 +1032,10 @@ pub fn tick(appstate: &AppState) -> usize {
                 let Ok(permit) = appstate.background.slots.clone().acquire_owned().await else {
                     break;
                 };
+                // Before the slice is claimed and marked as running.
+                let place = super::run_places::take(&key.drive).await;
                 let again = run_slice(&appstate, &key).await;
+                drop(place);
                 drop(permit);
                 match again {
                     Ok(true) => {

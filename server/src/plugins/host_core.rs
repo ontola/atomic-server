@@ -196,10 +196,10 @@ pub fn limits(runtime: Runtime, grants: ResourceGrants) -> Limits {
 
 impl Limits {
     /// These limits with at most `ceiling_mib` of memory, whatever was
-    /// granted. For JS runs only: a background run's memory is already the
-    /// operator's to set.
+    /// granted. Not for a background run: its memory is already the operator's
+    /// to set.
     pub fn with_memory_ceiling(mut self, runtime: Runtime, ceiling_mib: u32) -> Self {
-        if runtime == Runtime::Js {
+        if !matches!(runtime, Runtime::Background { .. }) {
             self.memory_bytes = self.memory_bytes.min(ceiling_mib as usize * MIB);
         }
         self
@@ -1009,7 +1009,7 @@ mod tests {
     }
 
     #[test]
-    fn the_memory_ceiling_lowers_js_runs_and_nothing_else() {
+    fn the_memory_ceiling_lowers_all_but_background_runs() {
         let wide = ResourceGrants {
             extended_memory: true,
             ..Default::default()
@@ -1027,8 +1027,9 @@ mod tests {
         assert_eq!(memory(Runtime::Js, none, 64), 64 * MIB);
         let background = Runtime::Background { memory_mib: 256 };
         assert_eq!(memory(background, none, 64), 256 * MIB);
-        assert_eq!(memory(Runtime::ClassExtender, wide, 64), 2000 * MIB);
-        assert_eq!(memory(Runtime::App, wide, 64), 2000 * MIB);
+        assert_eq!(memory(Runtime::ClassExtender, wide, 64), 64 * MIB);
+        assert_eq!(memory(Runtime::ClassExtender, none, 2000), 50 * MIB);
+        assert_eq!(memory(Runtime::App, wide, 64), 64 * MIB);
     }
 
     #[actix_rt::test]

@@ -19,6 +19,7 @@ use crate::errors::{AtomicServerError, AtomicServerResult};
 
 pub use super::host_core::PluginHost;
 use super::host_core::{self, FetchRequest, HostCore, ResourceGrants};
+use super::run_places;
 
 mod bindings {
     wasmtime::component::bindgen!({
@@ -106,6 +107,8 @@ pub struct RunSettings {
     pub disabled: bool,
     /// `--plugin-memory-mb`
     pub memory_mib: u32,
+    /// `--plugin-runs-at-once`
+    pub runs_at_once: usize,
 }
 
 impl Default for RunSettings {
@@ -113,6 +116,7 @@ impl Default for RunSettings {
         Self {
             disabled: false,
             memory_mib: 2000,
+            runs_at_once: 8,
         }
     }
 }
@@ -127,7 +131,7 @@ pub fn configure(settings: RunSettings) {
     }
 }
 
-fn settings() -> RunSettings {
+pub(super) fn settings() -> RunSettings {
     SETTINGS.get().copied().unwrap_or_default()
 }
 
@@ -172,6 +176,18 @@ impl JsRuntime {
     ) -> AtomicServerResult<Result<String, String>> {
         self.run_bounded(source, input, host, false, deadline).await
     }
+    /// Runs `source` with nothing it can reach, in the place kept for that.
+    /// Waiting for the place does not count towards `deadline`.
+    pub(crate) async fn run_without_host(
+        &self,
+        source: &str,
+        input: &str,
+        deadline: std::time::Duration,
+    ) -> AtomicServerResult<Result<String, String>> {
+        let _place = run_places::take_without_host().await?;
+        self.run_within(source, input, NoCapabilities, deadline)
+            .await
+    }
     pub(crate) async fn run_triggered<H: PluginHost>(
         &self,
         source: &str,
@@ -184,6 +200,9 @@ impl JsRuntime {
     /// A wall-clock limit on top of the fuel budget: fuel bounds computation,
     /// not time spent waiting. A run that is still going at `deadline` is
     /// dropped and reported as stopped.
+    ///
+    /// It takes no place among the runs that work at once: who starts a run
+    /// does ([`run_places`]), before any lock and before this deadline.
     async fn run_bounded<H: PluginHost>(
         &self,
         source: &str,
@@ -324,17 +343,20 @@ pub struct StoreHost {
     pub manifest: Option<super::manifest::Manifest>,
 }
 
-pub(crate) struct NoCapabilities;
+/// The deadline of a run that has no host to wait for.
+pub(crate) const WITHOUT_HOST_DEADLINE: std::time::Duration = std::time::Duration::from_secs(10);
+
+struct NoCapabilities;
 #[async_trait::async_trait]
 impl PluginHost for NoCapabilities {}
 
 pub async fn describe_manifest(source: &str) -> Result<Option<super::manifest::Manifest>, String> {
     let raw = embedded_runtime()
         .map_err(|e| e.to_string())?
-        .run(
+        .run_without_host(
             source,
             r#"{"trigger":{"kind":"manual","at":0},"describe":true}"#,
-            NoCapabilities,
+            WITHOUT_HOST_DEADLINE,
         )
         .await
         .map_err(|e| e.to_string())??;

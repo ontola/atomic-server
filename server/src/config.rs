@@ -211,12 +211,22 @@ pub struct Opts {
     #[clap(long, default_value = "256", env = "ATOMIC_BACKGROUND_MEMORY_MB")]
     pub background_memory_mb: u32,
 
-    /// The most memory one run of a plugin's JavaScript may use, in MiB,
-    /// whatever its installation was granted. A run that needs more fails and
-    /// says so. Lower it on a server many people share. Background runs have
-    /// their own option, `--background-memory-mb`.
+    /// The most memory one run of a plugin may use, in MiB, JavaScript and
+    /// WebAssembly alike, whatever its installation was granted. A run that
+    /// needs more fails and says so. Lower it on a server many people share.
+    /// Background runs have their own option, `--background-memory-mb`.
     #[clap(long, default_value = "2000", env = "ATOMIC_PLUGIN_MEMORY_MB")]
     pub plugin_memory_mb: u32,
+
+    /// How many runs of plugins' JavaScript work at the same time on this
+    /// server, over all drives and everything that starts one; the others wait
+    /// their turn. One drive gets at most all but one of them, and so do the
+    /// runs people start by hand together. One more, a short one, can read
+    /// what a plugin asks for or check an app. So together they use at most
+    /// `--plugin-memory-mb` times this number plus one. `--background-slices`
+    /// limits background runs further.
+    #[clap(long, default_value = "8", env = "ATOMIC_PLUGIN_RUNS_AT_ONCE")]
+    pub plugin_runs_at_once: std::num::NonZeroUsize,
 
     /// Do not run the JavaScript of plugins on this server: no schedules,
     /// triggers, syncs or background work, and a request to run a plugin is

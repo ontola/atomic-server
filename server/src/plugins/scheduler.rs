@@ -151,6 +151,23 @@ pub async fn run_due(appstate: &AppState) -> usize {
                 }
             }
         }
+        // Before the run is claimed: a server that stops while this waits must
+        // not find an interrupted run when it starts again.
+        let place = super::run_places::take(&key.drive).await;
+        // That can take a while. Changed or turned off meanwhile, or taken
+        // over by another node: the next tick looks again.
+        let unchanged = appstate
+            .store
+            .get_plugin_schedule(&key)
+            .is_ok_and(|stored| stored.as_ref() == Some(&schedule));
+        if !unchanged
+            || !appstate
+                .leases
+                .holds(&appstate.store, &key.drive, &key.plugin)
+                .await
+        {
+            continue;
+        }
         if !resuming {
             schedule.advance(now);
         }
@@ -162,7 +179,9 @@ pub async fn run_due(appstate: &AppState) -> usize {
             continue;
         }
 
-        match run_one(appstate, &key).await {
+        let outcome = run_one(appstate, &key).await;
+        drop(place);
+        match outcome {
             Ok(verdict) if super::actions::waits(&verdict).is_some() => {
                 schedule.record_verdict(verdict);
                 schedule.next_run_at = now;
@@ -506,6 +525,27 @@ pub async fn latest_cursor(store: &Db, drive: &str, plugin: &str) -> Option<Stri
         .map(|(_, cursor)| cursor)
 }
 
+/// How much unattended plugin work is stored, for the log. Counts only.
+pub fn stored_work(store: &Db) -> String {
+    use atomic_lib::db::trees::Tree;
+    let count = |rows: atomic_lib::db::kv_store::KvIter| {
+        rows.map(|row| row.map(|_| 1))
+            .sum::<Result<usize, _>>()
+            .map_or("an unknown number of".to_string(), |n| n.to_string())
+    };
+    format!(
+        "{} schedules, {} triggers, {} syncs, {} background jobs",
+        count(store.kv.iter_tree(Tree::PluginSchedule)),
+        count(store.kv.iter_tree(Tree::PluginTrigger)),
+        count(
+            store
+                .kv
+                .scan_prefix(Tree::PluginMeta, super::sync_worker::PREFIX)
+        ),
+        super::background::granted(store),
+    )
+}
+
 /// Starts the loop. Does nothing but sleep on a server with no schedules.
 pub fn spawn(appstate: AppState) {
     actix_web::rt::spawn(async move {
@@ -618,6 +658,21 @@ mod tests {
             .is_none());
         assert!(journal.finished().unwrap().is_none());
         assert_eq!(children_named(&f, &f.drive, "Must stay absent").await, 0);
+    }
+
+    #[actix_rt::test]
+    async fn the_log_counts_stored_work_without_naming_it() {
+        let mut f = fixture("stored_plugin_work").await;
+        write_plugin(&mut f, "Counted").await;
+        assert_eq!(
+            stored_work(&f.appstate.store),
+            "0 schedules, 0 triggers, 0 syncs, 0 background jobs"
+        );
+        arm(&f, true).await;
+        assert_eq!(
+            stored_work(&f.appstate.store),
+            "1 schedules, 0 triggers, 0 syncs, 0 background jobs"
+        );
     }
 
     #[actix_rt::test]

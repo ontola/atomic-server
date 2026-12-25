@@ -273,6 +273,19 @@ async fn deliver(
             }
         }
     }
+    // Also for a saved verdict: its plugin's manifest is read again. Before the
+    // marker: a server that stops while this waits has not started the run.
+    let place = super::run_places::take(&key.drive).await;
+    // That can take a while. Changed or turned off meanwhile, or taken over by
+    // another node: the next round looks again.
+    if !unchanged(appstate, key, trigger)
+        || !appstate
+            .leases
+            .holds(&appstate.store, &key.drive, &key.plugin)
+            .await
+    {
+        return 0;
+    }
     if executes {
         if let Err(e) = appstate.store.set_trigger_started(key, &event.id) {
             let error = format!("could not record that the run starts: {e}");
@@ -280,7 +293,7 @@ async fn deliver(
             return 0;
         }
     }
-    let outcome = run(appstate, guard, key, trigger, event).await;
+    let outcome = run(appstate, guard, key, trigger, event, place).await;
     if executes {
         clear_started(appstate, key);
     }
@@ -298,10 +311,15 @@ async fn deliver(
     1
 }
 
-#[allow(clippy::too_many_arguments)]
-async fn run(
+/// Whether the stored trigger is still `trigger`.
+fn unchanged(appstate: &AppState, key: &PluginTriggerKey, trigger: &PluginTrigger) -> bool {
+    let stored = appstate.store.get_plugin_trigger(key).ok().flatten();
+    stored.is_some_and(|s| serde_json::to_value(s).ok() == serde_json::to_value(trigger).ok())
+}
+
+/// The event's verdict: the saved one, or what the plugin says now.
+async fn propose(
     appstate: &AppState,
-    guard: &Arc<Mutex<Guard>>,
     key: &PluginTriggerKey,
     trigger: &PluginTrigger,
     event: &mut atomic_lib::db::plugin_trigger::QueuedEvent,
@@ -338,8 +356,8 @@ async fn run(
         return Err("the event's approved source or account changed; resolve its saved proposal before continuing".into());
     }
     event.authorization = Some(authorization);
-    let verdict = match &event.verdict {
-        Some(verdict) => verdict.clone(),
+    match &event.verdict {
+        Some(verdict) => Ok(verdict.clone()),
         None => runtime
             .run_triggered(
                 &source,
@@ -347,8 +365,22 @@ async fn run(
                 super::host_abi::JsAbi::new(host, appstate.host_abi.clone()),
             )
             .await
-            .map_err(|e| e.to_string())??,
-    };
+            .map_err(|e| e.to_string())?,
+    }
+}
+
+async fn run(
+    appstate: &AppState,
+    guard: &Arc<Mutex<Guard>>,
+    key: &PluginTriggerKey,
+    trigger: &PluginTrigger,
+    event: &mut atomic_lib::db::plugin_trigger::QueuedEvent,
+    place: super::run_places::Place,
+) -> Result<String, String> {
+    let now = event.at;
+    let verdict = propose(appstate, key, trigger, event).await?;
+    // Applying it runs no JavaScript.
+    drop(place);
     event.verdict = Some(verdict.clone());
     let action_wait = super::actions::waits(&verdict).is_some();
     event.waiting_for_review = action_wait || trigger.auto_apply.is_none();
@@ -747,6 +779,30 @@ mod tests {
         assert_eq!(children_named(&f, &f.drive, "After interruption").await, 1);
         assert_eq!(pending(&f, &key), 0);
         assert_eq!(f.appstate.store.trigger_started(&key).unwrap(), None);
+    }
+
+    #[actix_rt::test]
+    async fn a_run_that_waits_for_a_place_has_not_started_and_runs_later() {
+        let mut f = fixture("trigger_waits_for_place").await;
+        write_plugin(&mut f, "After waiting").await;
+        let key = arm(&f, true).await;
+        add_watched(&f, "Arrival").await;
+        let taken = crate::plugins::run_places::take_all(&f.drive).await;
+        {
+            // Long enough to reach the wait; then the server stops.
+            let waiting = drained(&f.appstate);
+            let waited = tokio::time::timeout(std::time::Duration::from_secs(1), waiting).await;
+            assert!(waited.is_err(), "it ran without a place");
+        }
+        assert_eq!(f.appstate.store.trigger_started(&key).unwrap(), None);
+        assert_eq!(last_error(&f, &key), None);
+        assert_eq!(pending(&f, &key), 1);
+
+        drop(taken);
+        drained(&f.appstate).await;
+        assert_eq!(last_error(&f, &key), None);
+        assert_eq!(children_named(&f, &f.drive, "After waiting").await, 1);
+        assert_eq!(pending(&f, &key), 0);
     }
 
     #[actix_rt::test]

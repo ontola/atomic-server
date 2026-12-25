@@ -1,7 +1,7 @@
 //! Named integration actions. All callers share validation, release pinning and journals.
 use super::{
     external::{self, ExternalIntent, Receipt},
-    js_runtime::{embedded_runtime, NoCapabilities, StoreHost},
+    js_runtime::{embedded_runtime, StoreHost, WITHOUT_HOST_DEADLINE},
     manifest::Manifest,
     scheduler::drive_terms,
 };
@@ -281,10 +281,10 @@ async fn invoke_consumed(
     let input = json!({"phase":"action","action":call.action,"arguments":call.arguments,"config":bound.config,"trigger":{"kind":"manual","at":atomic_lib::utils::now()}});
     let output = embedded_runtime()
         .map_err(|e| e.to_string())?
-        .run(
+        .run_without_host(
             package.source.as_deref().unwrap_or_default(),
             &input.to_string(),
-            NoCapabilities,
+            WITHOUT_HOST_DEADLINE,
         )
         .await
         .map_err(|e| e.to_string())??;

@@ -782,10 +782,16 @@ Options:
           [default: 256]
 
       --plugin-memory-mb <PLUGIN_MEMORY_MB>
-          The most memory one run of a plugin's JavaScript may use, in MiB, whatever its installation was granted. A run that needs more fails and says so. Lower it on a server many people share. Background runs have their own option, `--background-memory-mb`
+          The most memory one run of a plugin may use, in MiB, JavaScript and WebAssembly alike, whatever its installation was granted. A run that needs more fails and says so. Lower it on a server many people share. Background runs have their own option, `--background-memory-mb`
 
           [env: ATOMIC_PLUGIN_MEMORY_MB=]
           [default: 2000]
+
+      --plugin-runs-at-once <PLUGIN_RUNS_AT_ONCE>
+          How many runs of plugins' JavaScript work at the same time on this server, over all drives and everything that starts one; the others wait their turn. One drive gets at most all but one of them, and so do the runs people start by hand together. One more, a short one, can read what a plugin asks for or check an app. So together they use at most `--plugin-memory-mb` times this number plus one. `--background-slices` limits background runs further
+
+          [env: ATOMIC_PLUGIN_RUNS_AT_ONCE=]
+          [default: 8]
 
       --disable-plugin-runs
           Do not run the JavaScript of plugins on this server: no schedules, triggers, syncs or background work, and a request to run a plugin is refused. What people set up is kept, and continues when the server is started without this option. Apps and plugins in the browser still work, and so do WebAssembly plugins
