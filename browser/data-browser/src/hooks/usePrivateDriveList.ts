@@ -22,7 +22,7 @@ export function usePrivateDriveList(
 ): [
   list: string[],
   add: (subject: string) => void,
-  remove: (subject: string) => void,
+  remove: (subjects: string | string[]) => void,
   status: { privateDrive?: string; loading: boolean },
 ] {
   const store = useStore();
@@ -69,9 +69,11 @@ export function usePrivateDriveList(
   );
 
   const remove = useCallback(
-    (subject: string) => {
-      const key = canonicalizeScheme(subject);
-      const next = list.filter(item => canonicalizeScheme(item) !== key);
+    // Several go in one write: each call starts from the list of this render,
+    // so of a loop of calls only the last would stick.
+    (subjects: string | string[]) => {
+      const keys = new Set([subjects].flat().map(canonicalizeScheme));
+      const next = list.filter(item => !keys.has(canonicalizeScheme(item)));
 
       if (next.length !== list.length) persist(next);
     },

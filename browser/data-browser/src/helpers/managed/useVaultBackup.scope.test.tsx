@@ -2,8 +2,129 @@
 import { act, renderHook, waitFor } from '@testing-library/react';
 import { expect, it, vi } from 'vitest';
 import { useVaultBackup } from './useVaultBackup';
+import {
+  followRestoredFiles,
+  isBackedUpInVault,
+  onVaultChanged,
+} from './vaultAutoBackup';
 import * as vault from './vault';
 import * as session from './session';
+
+/** #2558: the sidebar's "No confirmed backup" listens to this. */
+it('says so when a backup made by hand succeeded', async () => {
+  vi.spyOn(session, 'getManagedAccount').mockResolvedValue({
+    email: 'audit@example.test',
+  } as never);
+  vi.spyOn(vault, 'listVaultDrives').mockResolvedValue([
+    {
+      id: '1',
+      drive_subject: 'atomic:manual',
+      drive_pseudonym: 'manual',
+      status: 'active',
+      used_bytes: 0,
+      quota_bytes: 2,
+      last_backup_at: null,
+    },
+  ]);
+  vi.spyOn(vault, 'getVaultState').mockResolvedValue({} as never);
+  vi.spyOn(vault, 'agentVaultProof').mockResolvedValue(new Uint8Array([9]));
+  vi.spyOn(vault, 'recoverDriveKey').mockResolvedValue({
+    driveKey: new Uint8Array([1]),
+    keyEpoch: 1,
+  });
+  vi.spyOn(vault, 'runVaultBackup').mockResolvedValue({
+    status: 'backed-up',
+  } as never);
+  const heard = vi.fn();
+  const off = onVaultChanged(heard);
+  const props = {
+    db: {} as vault.VaultCapableDb,
+    keys: {} as vault.VaultKeyOps,
+    driveSubject: 'atomic:manual',
+    agentSubject: 'atomic:agent:test',
+    signer: {} as vault.VaultProofSigner,
+    proofMessage: new Uint8Array([2]),
+    devicePubkey: 'device',
+  };
+  const hook = renderHook(() => useVaultBackup(props));
+  await waitFor(() => expect(hook.result.current.status.state).toBe('on'));
+
+  await act(async () => {
+    await hook.result.current.backupNow();
+  });
+
+  expect(heard).toHaveBeenCalledWith('atomic:manual');
+  expect(isBackedUpInVault('atomic:manual')).toBe(true);
+  off();
+  hook.unmount();
+  vi.restoreAllMocks();
+});
+
+/** #2579: on a drive a server hosts, a file not being here is normal. */
+it.each([
+  [true, 1],
+  [false, 0],
+])(
+  'counts missing files of a drive only when no server has them (%s)',
+  async (unhosted, expected) => {
+    vi.spyOn(session, 'getManagedAccount').mockResolvedValue({
+      email: 'audit@example.test',
+    } as never);
+    vi.spyOn(vault, 'listVaultDrives').mockResolvedValue([
+      {
+        drive_subject: 'atomic:files',
+        drive_pseudonym: 'files',
+        status: 'active',
+      },
+    ] as never);
+    vi.spyOn(vault, 'getVaultState').mockImplementation(
+      async () => ({ confirmed_objects: 2 }) as never,
+    );
+    const vaultFileHashes = vi.fn(async () => ['aa', 'bb']);
+    const props = {
+      db: {
+        vaultFileHashes,
+        vaultBlobPresent: async (hash: string) => hash === 'aa',
+      } as unknown as vault.VaultCapableDb,
+      store: {
+        getClientDb: () => ({}),
+        isUnhostedDrive: () => unhosted,
+      } as never,
+      keys: {} as vault.VaultKeyOps,
+      driveSubject: 'atomic:files',
+      agentSubject: 'atomic:agent:test',
+      signer: {} as vault.VaultProofSigner,
+      proofMessage: new Uint8Array([2]),
+      devicePubkey: 'device',
+    };
+    const hook = renderHook(() => useVaultBackup(props));
+    await waitFor(() => expect(hook.result.current.status.state).toBe('on'));
+    await act(async () => {});
+
+    expect(hook.result.current.missingFiles).toBe(expected);
+
+    // A pull brought in another one; the number of stored objects is the same.
+    vaultFileHashes.mockResolvedValue(['aa', 'bb', 'cc']);
+    await act(async () => {
+      await hook.result.current.refresh();
+    });
+    expect(hook.result.current.missingFiles).toBe(expected * 2);
+
+    // After a restore they come in by themselves: not missing meanwhile.
+    const files = Promise.withResolvers<undefined>();
+    followRestoredFiles('atomic:files', 'atomic:agent:test', files.promise);
+    await act(async () => {
+      await hook.result.current.refresh();
+    });
+    expect(hook.result.current.missingFiles).toBe(0);
+    files.resolve(undefined);
+    await waitFor(() =>
+      expect(hook.result.current.missingFiles).toBe(expected * 2),
+    );
+    hook.unmount();
+    vi.restoreAllMocks();
+  },
+);
 
 it('refreshes rotated keys and keeps Vault actions scoped to the selected drive', async () => {
   const key = new Uint8Array([1]);

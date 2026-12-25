@@ -23,6 +23,8 @@ abstract interface class BridgeResourceApi {
   Future<void> destroyResource(String subject);
   Future<bridge.StoreEvent> waitForStoreEvent(int timeoutMs);
   Future<bridge.OntologyInstall> installOntologyBundle(String bundle);
+  Future<String> signCalendarFeed(
+      String feed, bridge.CalendarFeedSettings settings);
 }
 
 /// The default store: the one `openDb` opened, signing as the agent
@@ -73,6 +75,11 @@ class _DefaultStoreApi implements BridgeResourceApi {
   @override
   Future<bridge.OntologyInstall> installOntologyBundle(String bundle) =>
       bridge.installOntologyBundle(bundle: bundle);
+
+  @override
+  Future<String> signCalendarFeed(
+          String feed, bridge.CalendarFeedSettings settings) =>
+      bridge.signCalendarFeed(feed: feed, settings: settings);
 }
 
 /// One [bridge.AtomicStore] handle: its store, agent and drive.
@@ -124,6 +131,11 @@ class _HandleApi implements BridgeResourceApi {
   @override
   Future<bridge.OntologyInstall> installOntologyBundle(String bundle) =>
       _store.installOntologyBundle(bundle: bundle);
+
+  @override
+  Future<String> signCalendarFeed(
+          String feed, bridge.CalendarFeedSettings settings) =>
+      _store.signCalendarFeed(feed: feed, settings: settings);
 }
 
 /// The [StoreBackend] of `package:atomic_sync` over the Rust bridge: the
@@ -300,6 +312,19 @@ class BridgeStoreBackend
             updated: done.updated,
             unchanged: done.unchanged);
       });
+
+  @override
+  Future<String> signCalendarFeed(String feed, CalendarFeedSettings settings) =>
+      _guard(
+          () => _api.signCalendarFeed(
+              feed,
+              bridge.CalendarFeedSettings(
+                  token: settings.token,
+                  sources: settings.sources,
+                  privateSources: settings.privateSources,
+                  classes: settings.classes,
+                  mapping: settings.mapping)),
+          feed);
 
   @override
   Future<StoreEvent> waitForStoreEvent(Duration timeout) => _guard(() async {

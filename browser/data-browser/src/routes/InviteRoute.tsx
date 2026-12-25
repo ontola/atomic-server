@@ -7,6 +7,7 @@ import {
   alreadyHasInviteAccess,
   readInviteGrant,
 } from '../helpers/inviteAccess';
+import { claimInvitedTask } from '../helpers/tasks/inviteTask';
 import { useSettings } from '../helpers/AppSettings';
 import { bookmarkDrive, knownInviteDrive } from '../helpers/inviteHostDrive';
 import { constructOpenURL } from '../helpers/navigation';
@@ -120,6 +121,16 @@ function OpenIfAlreadyShared({
         return;
       }
 
+      // Someone who had access already is only assigned the task.
+      const task = await claimInvitedTask(store, token, {
+        peer: browserInvite,
+      }).catch(error => {
+        store.notifyError(error as Error);
+
+        return undefined;
+      });
+      if (!active) return;
+
       // The invite's drive becomes the active one and is saved, as accepting
       // would make it: also for an invite to a folder (#3162).
       const hostDrive = await knownInviteDrive(store, grant.target);
@@ -132,13 +143,16 @@ function OpenIfAlreadyShared({
         );
       }
 
-      navigate({ to: constructOpenURL(grant.target), replace: true });
+      navigate({
+        to: constructOpenURL(task ?? grant.target),
+        replace: true,
+      });
     })();
 
     return () => {
       active = false;
     };
-  }, [grant, agentSubject, store, navigate, setDrive, browserInvite]);
+  }, [grant, token, agentSubject, store, navigate, setDrive, browserInvite]);
 
   if (!checked) return <Spinner centered />;
 

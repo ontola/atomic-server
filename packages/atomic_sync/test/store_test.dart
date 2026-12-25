@@ -381,6 +381,26 @@ void main() {
         (await store.search('eron')).map((h) => h.subject), ['did:ad:test:b']);
   });
 
+  test('InMemoryBackend search knows the syntax of the index', () async {
+    final b = InMemoryBackend({
+      'a': {Props.name: const StringValue('Heating network, draft')},
+      'b': {Props.name: const StringValue('A network for heating')},
+      'c': {
+        Props.name: const StringValue('scan.pdf'),
+        Props.textContent: const StringValue('The heating\nnetwork'),
+      },
+    });
+    final store = Store(backend: b);
+    Future<List<String>> find(String q, {String? isA}) async =>
+        [for (final h in await store.search(q, drive: '', isA: isA)) h.subject];
+    expect(await find('network heating'), ['a', 'b', 'c']);
+    expect(await find('"heating network"'), ['a', 'c']);
+    expect(await find('"heating network" -draft'), ['c']);
+    expect(await find('draft OR for'), ['a', 'b']);
+    expect(await find('"heating net'), ['a', 'b', 'c'], reason: 'still typing');
+    expect(await find('-draft'), isEmpty);
+  });
+
   group('moveTo', () {
     test('sets the parent as a link, local until save', () async {
       final b = backend();

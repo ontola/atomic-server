@@ -223,7 +223,7 @@ export async function publishCatalogPackage(
     };
   }
 
-  const { id, subject, release } = await publishZipRelease(
+  const { id, subject, release, code } = await publishZipRelease(
     store,
     drive,
     new Blob([bytes as Uint8Array<ArrayBuffer>], { type: 'application/zip' }),
@@ -237,7 +237,7 @@ export async function publishCatalogPackage(
 
   return {
     pkg,
-    release: { url: subject, id },
+    release: { url: subject, id, code },
     review: readInstallationReview({
       ...(release as PublishedRelease),
       id,
@@ -308,7 +308,7 @@ async function releaseInDrive(
     pkg: device,
   });
 
-  return { url, id: release.id };
+  return { url, id: release.id, code: device.source };
 }
 
 /**
@@ -336,9 +336,11 @@ export async function updateCatalogPackage(
 
   const previous = resource.get(server.properties.release);
 
+  const release = await releaseInDrive(store, drive, published);
+
   // One commit: the new Release, its grants and where it came from.
   await setInstallationRelease(resource, {
-    release: await releaseInDrive(store, drive, published),
+    release,
     grants,
     version: pkg.version,
   });
@@ -349,6 +351,7 @@ export async function updateCatalogPackage(
     integrity: pkg.integrity,
   });
   await resource.save();
+  if (release.code) await store.notifyAppCodeSaved(subject, release.code);
 
   if (published.device) await removeDeviceRelease(store, previous);
 }

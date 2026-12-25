@@ -5,6 +5,7 @@ import { canonicalizeScheme } from '@tomic/lib';
 import {
   dataBrowser,
   taskSchema,
+  type JSONValue,
   type Resource,
   type Store,
 } from '@tomic/react';
@@ -167,11 +168,20 @@ function inlineText(node: unknown): string {
 export async function newDocTask(
   store: Store,
   document: string,
-  { assignees, done = false }: { assignees: string[]; done?: boolean },
+  {
+    assignees,
+    done = false,
+    propVals,
+  }: {
+    assignees: string[];
+    done?: boolean;
+    propVals?: Record<string, JSONValue>;
+  },
 ): Promise<Resource> {
   const task = await store.newResource({
     parent: document,
     propVals: {
+      ...propVals,
       [dataBrowser.properties.about]: document,
       [taskSchema.properties.assignees]: assignees,
       ...(done && { [taskSchema.properties.completedAt]: Date.now() }),

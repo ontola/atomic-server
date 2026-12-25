@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { FaCalendarDays, FaXmark } from 'react-icons/fa6';
-import { styled } from 'styled-components';
+import { css, styled } from 'styled-components';
 import { formatDueDate } from '../helpers/tasks/myTasks';
 
 interface DueDateChipProps {
@@ -119,8 +119,26 @@ export function DueDateChip({
 }
 
 export function DueLabel({ date, again }: { date: string; again?: boolean }) {
-  return again ? <>Again on {date}</> : <>Due {date}</>;
+  return again ? <>Again on {date}</> : <Due data-date={date}>Due {date}</Due>;
 }
+
+const Due = styled.span``;
+
+/** Shows a due date without the word, where the line has no room for it. The
+ * text itself stays, for screen readers and because its order is translated. */
+export const shortDueLabel = css`
+  ${Due} {
+    display: inline-flex;
+    align-items: center;
+    font-size: 0;
+
+    &::after {
+      content: attr(data-date);
+      content: attr(data-date) / '';
+      font-size: 0.8rem;
+    }
+  }
+`;
 
 const Group = styled.span`
   display: inline-flex;

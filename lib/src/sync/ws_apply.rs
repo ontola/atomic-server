@@ -210,7 +210,7 @@ pub async fn apply_state_update(store: &Db, subject: &str, state_bytes: &[u8]) -
         match resolve(store, subject, state_bytes).await {
             Resolution::Update(resolved) => persist_update(store, subject, *resolved).await?,
             Resolution::Parked(key) => park_update(store, &key, state_bytes)?,
-            Resolution::Nothing => {}
+            Resolution::Known | Resolution::Nothing => {}
         }
         Ok(())
     })
@@ -279,6 +279,7 @@ pub async fn apply_state_updates_skipped(
                     park_update(store, &key, state_bytes)?;
                     skipped.push(i);
                 }
+                Resolution::Known => {}
                 Resolution::Nothing => skipped.push(i),
             }
         }
@@ -329,6 +330,8 @@ enum Resolution {
     /// Every op of the delta waits for a missing base; nothing to apply yet.
     /// Holds the snapshot key to park it under.
     Parked(String),
+    /// This store already holds every op of the delta.
+    Known,
     Nothing,
 }
 
@@ -349,7 +352,7 @@ pub async fn resolve_update(
 ) -> Option<ResolvedUpdate> {
     match resolve(store, subject, state_bytes).await {
         Resolution::Update(resolved) => Some(*resolved),
-        Resolution::Parked(_) | Resolution::Nothing => None,
+        Resolution::Parked(_) | Resolution::Known | Resolution::Nothing => None,
     }
 }
 
@@ -389,7 +392,7 @@ pub async fn resolve_live_update(store: &Db, subject: &str, state_bytes: &[u8]) 
                 Err(_) => LiveUpdate::Nothing,
             }
         }
-        Resolution::Nothing => LiveUpdate::Nothing,
+        Resolution::Known | Resolution::Nothing => LiveUpdate::Nothing,
     }
 }
 
@@ -462,6 +465,10 @@ async fn resolve_on(
     let snapshot_key =
         crate::Subject::from_raw(subject, store.get_base_domain().as_deref()).pure_id();
     let mut pending = None;
+    // The delta added no ops. Writing it anyway fires a change event, which the
+    // live push relays to every peer but the sender, so three live nodes pass
+    // one snapshot round forever, each round a durable write.
+    let mut known = false;
     let stored = if staged.is_none() {
         store.get_loro_snapshot_bytes(&snapshot_key)
     } else {
@@ -481,7 +488,7 @@ async fn resolve_on(
         Ok(imported) if imported.pending => {
             pending = Some((snapshot_key.clone(), state_bytes.to_vec()));
         }
-        Ok(_) => {}
+        Ok(imported) => known = !imported.changed,
         Err(e) => {
             tracing::warn!(%subject, error = %e, "Could not import resource update");
             return Resolution::Nothing;
@@ -492,6 +499,11 @@ async fn resolve_on(
 
     let subj = crate::Subject::from_raw(subject, store.get_base_domain().as_deref());
     let existing = store.get_resource(&subj).await.ok();
+    // Only when the resource itself is stored too: a snapshot without its
+    // resource still needs this write to restore it.
+    if known && existing.is_some() {
+        return Resolution::Known;
+    }
 
     // The authoritative drive_subject MUST NOT be read from the resource
     // after merging the incoming delta — `DRIVE_PROP` is an ordinary,
@@ -981,6 +993,35 @@ mod pending_deps_tests {
             .get(prop)
             .ok()
             .map(|v| v.to_string())
+    }
+
+    /// An update this store already holds every op of is not an update: it
+    /// must not be written again or announced, or the live push loop relays
+    /// it on and three nodes pass the same snapshot round forever.
+    #[tokio::test]
+    async fn an_update_we_already_hold_does_not_resolve() {
+        let (db, subject, base, _orphan) = fixture("ws_apply_known_update").await;
+        apply_state_update(&db, &subject, &base).await.unwrap();
+        let key = crate::Subject::from_raw(&subject, db.get_base_domain().as_deref()).pure_id();
+        let stored_snapshot = db.get_loro_snapshot_bytes(&key).unwrap();
+        let mut events = db.subscribe_events();
+        for bytes in [&base, &stored_snapshot] {
+            assert!(
+                resolve_update(&db, &subject, bytes).await.is_none(),
+                "a delta that adds no ops must not resolve as an update"
+            );
+            apply_state_update(&db, &subject, bytes).await.unwrap();
+        }
+        assert!(
+            events.try_recv().is_err(),
+            "re-applying what we hold must not fire a change event"
+        );
+        assert_eq!(
+            stored(&db, &subject, crate::urls::DESCRIPTION)
+                .await
+                .as_deref(),
+            Some("the edit that never arrived")
+        );
     }
 
     /// A delta whose ops all park as pending does not resolve as an update.

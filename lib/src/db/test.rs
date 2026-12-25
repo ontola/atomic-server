@@ -24,6 +24,17 @@ struct CountingKv {
     key_pages: AtomicUsize,
     /// Reading a page of keys waits while this is set.
     hold_key_pages: AtomicBool,
+    /// Holds the next query index build, see [HeldBuild].
+    held_build: Mutex<Option<HeldBuild>>,
+}
+
+/// Stops an index build right before or right after it reads the members it
+/// replaces: it says so on `reached`, then waits until the other end of
+/// `release` is used or dropped.
+struct HeldBuild {
+    before_read: bool,
+    reached: std::sync::mpsc::Sender<()>,
+    release: std::sync::mpsc::Receiver<()>,
 }
 
 impl CountingKv {
@@ -38,6 +49,7 @@ impl CountingKv {
             fail_scan: AtomicBool::new(false),
             key_pages: AtomicUsize::new(0),
             hold_key_pages: AtomicBool::new(false),
+            held_build: Mutex::new(None),
         }
     }
     fn reset(&self) {
@@ -80,7 +92,16 @@ impl super::kv_store::KvStore for CountingKv {
         if self.fail_scan.load(Ordering::SeqCst) {
             return Box::new(std::iter::once(Err("scan failed".into())));
         }
-        self.inner.scan_prefix(tree, prefix)
+        let held = (tree == Tree::QueryMembers)
+            .then(|| self.held_build.lock().unwrap().take())
+            .flatten();
+        let Some(held) = held else {
+            return self.inner.scan_prefix(tree, prefix);
+        };
+        let rows = (!held.before_read).then(|| self.inner.scan_prefix(tree, prefix));
+        held.reached.send(()).unwrap();
+        let _ = held.release.recv();
+        rows.unwrap_or_else(|| self.inner.scan_prefix(tree, prefix))
     }
     fn range(
         &self,
@@ -3971,6 +3992,154 @@ async fn partial_index_for_an_unwatched_filter_is_rebuilt() {
     );
 }
 
+const BUILD_DRIVE: &str = "did:ad:driveBUILD";
+const BUILD_TABLE: &str = "did:ad:tableBUILD";
+
+/// A table with `rows` rows, and a sorted, drive-scoped query for them whose
+/// index is not built yet.
+async fn unindexed_table(store: &Db, rows: usize) -> crate::storelike::Query {
+    let mut resource = crate::Resource::new(BUILD_TABLE.into());
+    resource
+        .set_unsafe(urls::PARENT.into(), Value::AtomicUrl(BUILD_DRIVE.into()))
+        .unwrap();
+    store
+        .add_resource_opts(&resource, false, true, true)
+        .await
+        .unwrap();
+    for i in 0..rows {
+        add_table_row(store, i).await;
+    }
+    table_query(urls::NAME)
+}
+
+fn table_query(sort_by: &str) -> crate::storelike::Query {
+    let mut query = crate::storelike::Query::new_prop_val(urls::PARENT, BUILD_TABLE);
+    query.sort_by = Some(sort_by.to_string());
+    query.drive = Some(BUILD_DRIVE.into());
+    query.for_agent = ForAgent::Sudo;
+    query
+}
+
+async fn add_table_row(store: &Db, i: usize) {
+    let mut row = crate::Resource::new(format!("did:ad:rowBUILD{i:0>3}"));
+    row.set_unsafe(urls::PARENT.into(), Value::AtomicUrl(BUILD_TABLE.into()))
+        .unwrap();
+    row.set_unsafe(urls::NAME.into(), Value::String(format!("row {i:0>3}")))
+        .unwrap();
+    store
+        .add_resource_opts(&row, false, true, true)
+        .await
+        .unwrap();
+}
+
+/// The second of two identical queries used to find the filter watched while
+/// the first was still building its index, and returned that empty index as
+/// the answer: a table with columns and no rows.
+///
+/// The first query is stopped halfway its build, so the second always runs in
+/// the middle of it. A row written at that moment must be in both answers too,
+/// whether the build has read the old members yet or not: a sync writes rows
+/// while the table is opened for the first time.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[timeout(120000)]
+async fn a_query_during_the_index_build_of_an_identical_one_sees_every_row() {
+    for before_read in [false, true] {
+        query_during_an_index_build(before_read).await;
+    }
+}
+
+async fn query_during_an_index_build(before_read: bool) {
+    let (store, kv) = counting_db().await;
+    let query = Arc::new(unindexed_table(&store, 40).await);
+
+    let (reached, build_reached) = std::sync::mpsc::channel();
+    let (release_build, release) = std::sync::mpsc::channel();
+    *kv.held_build.lock().unwrap() = Some(HeldBuild {
+        before_read,
+        reached,
+        release,
+    });
+
+    let first = tokio::spawn({
+        let (store, query) = (store.clone(), query.clone());
+        async move { store.query(&query).await.unwrap().count }
+    });
+    build_reached.recv().unwrap();
+
+    // Run the second query as far as it gets while the first one is held:
+    // it either answers now or waits for the build.
+    let mut second = Box::pin(store.query(&query));
+    let early = futures::poll!(second.as_mut());
+
+    add_table_row(&store, 40).await;
+    release_build.send(()).unwrap();
+
+    let second = match early {
+        std::task::Poll::Ready(answer) => {
+            let count = answer.unwrap().count;
+            assert_eq!(count, 40, "a query during the build answered early");
+            store.query(&query).await.unwrap().count
+        }
+        std::task::Poll::Pending => second.await.unwrap().count,
+    };
+    assert_eq!(second, 41, "the second query misses rows");
+    assert_eq!(first.await.unwrap(), 41, "the first query misses rows");
+    let report = store.check_query_index(&query).unwrap();
+    assert!(report.watched && report.is_consistent(), "{report:?}");
+}
+
+/// The same without holding anything: many identical queries started together,
+/// on a fresh filter every round, in whatever order the threads run them.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+#[timeout(120000)]
+async fn identical_queries_started_together_all_see_every_row() {
+    const QUERIES: usize = 8;
+    let (store, _kv) = counting_db().await;
+    unindexed_table(&store, 40).await;
+
+    for round in 0..50 {
+        // Another sort property is another filter, so another index build.
+        let query = Arc::new(table_query(&format!("https://example.com/sort-{round}")));
+        let start = Arc::new(tokio::sync::Barrier::new(QUERIES));
+        let tasks: Vec<_> = (0..QUERIES)
+            .map(|_| {
+                let (store, query, start) = (store.clone(), query.clone(), start.clone());
+                tokio::spawn(async move {
+                    start.wait().await;
+                    store.query(&query).await.unwrap().count
+                })
+            })
+            .collect();
+        let mut counts = Vec::new();
+        for task in tasks {
+            counts.push(task.await.unwrap());
+        }
+        assert_eq!(counts, vec![40; QUERIES], "round {round}");
+    }
+}
+
+/// An index build that is never written (an error, or the process stops) must
+/// not leave the filter marked as indexed: every later query, also after a
+/// restart, would trust the empty index and never build it again.
+#[tokio::test]
+#[timeout(120000)]
+async fn a_failed_index_build_is_done_again_by_the_next_query() {
+    let (store, kv) = counting_db().await;
+    let query = unindexed_table(&store, 40).await;
+
+    kv.fail_batch.store(true, Ordering::SeqCst);
+    assert!(store.query(&query).await.is_err());
+    assert_eq!(
+        kv.inner.len(Tree::WatchedQueries).unwrap(),
+        0,
+        "the store remembers an index that was never written"
+    );
+
+    assert_eq!(store.query(&query).await.unwrap().count, 40);
+    let report = store.check_query_index(&query).unwrap();
+    assert!(report.watched && report.is_consistent(), "{report:?}");
+}
+
 #[tokio::test]
 #[timeout(120000)]
 async fn content_commits_are_not_stored() {
@@ -6900,10 +7069,10 @@ async fn a_synced_edit_that_leaves_the_properties_alone_still_adds_an_event() {
     let push = |bytes: Vec<u8>| {
         let store = store.clone();
         async move {
-            let resolved = resolve_update(&store, subject, &bytes)
-                .await
-                .expect("the state resolves");
-            persist_update(&store, subject, resolved).await.unwrap();
+            // A state this store already holds does not resolve.
+            if let Some(resolved) = resolve_update(&store, subject, &bytes).await {
+                persist_update(&store, subject, resolved).await.unwrap();
+            }
         }
     };
     let events = |store: &Db| {
@@ -7227,6 +7396,7 @@ async fn bring_along_moves_writable_drives_to_the_new_agent_once() {
     db.push_drive_to_list(&a_home, &read_only).await.unwrap();
 
     let b = db.create_agent(Some("Bob")).await.unwrap();
+    db.ensure_private_drive_for(&b).await.unwrap();
     let b_subject = b.subject.to_string();
     let b_home =
         crate::genesis::GenesisCert::private_drive_subject(b.private_key.as_ref().unwrap())
@@ -7250,6 +7420,15 @@ async fn bring_along_moves_writable_drives_to_the_new_agent_once() {
         assert!(write.contains(&a_subject), "A keeps its own right");
         assert!(write.contains(&b_subject));
     }
+    // B's home was only just made here, so what it lists waits for a sync.
+    assert_eq!(db.waiting_drives(&b_home).len(), 2);
+    db.mark_private_drive_synced(&b_home).unwrap();
+    db.with_own_agent(Some(b.clone()))
+        .list_waiting_drives()
+        .await
+        .unwrap();
+    assert!(db.waiting_drives(&b_home).is_empty());
+
     let ro = db.get_resource(&read_only.as_str().into()).await.unwrap();
     assert!(!ro
         .get(urls::WRITE)
@@ -7267,6 +7446,137 @@ async fn bring_along_moves_writable_drives_to_the_new_agent_once() {
     assert!(again.drives.is_empty(), "{again:?}");
     // Same agent: no-op.
     assert!(db.bring_along(&a, &a).await.unwrap().drives.is_empty());
+}
+
+/// The drives on the stored list of `home`.
+fn stored_list(db: &Db, home: &str) -> Vec<String> {
+    db.get_resource_shallow(&home.into())
+        .unwrap()
+        .get(urls::DRIVES)
+        .map(|v| v.to_subjects(None).unwrap())
+        .unwrap_or_default()
+}
+
+/// What a sync does with one resource: merge the other side's whole state.
+async fn receive(to: &Db, from: &Db, subject: &str) {
+    let snapshot = from.get_loro_snapshot(&subject.into()).unwrap();
+    crate::sync::ws_apply::apply_state_update(to, subject, &snapshot)
+        .await
+        .unwrap();
+}
+
+/// Bob has a drive on his laptop and signs in on Alice's phone, which holds
+/// nothing of his yet, or only a private drive the phone made itself because
+/// he started a chat. Whichever way the two devices sync, neither list is
+/// lost: both end up with Bob's drive and the drive that came along.
+#[tokio::test]
+#[timeout(120000)]
+async fn a_drive_list_survives_a_sign_in_before_the_first_sync() {
+    for chat_first in [false, true] {
+        let laptop = Db::init_temp(&format!("list_laptop_{chat_first}"))
+            .await
+            .unwrap();
+        let (bob, home) = laptop.setup("Bob").await.unwrap();
+        let ontola = laptop.create_drive("Ontola").await.unwrap();
+
+        let phone = Db::init_temp(&format!("list_phone_{chat_first}"))
+            .await
+            .unwrap();
+        let (alice, _) = phone.setup("Alice").await.unwrap();
+        let notes = phone.create_drive("Notes").await.unwrap();
+        phone.set_default_agent(bob.clone());
+        if chat_first {
+            phone.ensure_private_drive().await.unwrap();
+        }
+        phone.bring_along(&alice, &bob).await.unwrap();
+
+        assert!(!phone.holds_private_drive(&home));
+        if chat_first {
+            assert!(stored_list(&phone, &home).is_empty());
+        }
+        let shown = phone.list_drives().await.unwrap();
+        assert!(shown.iter().any(|d| d.subject == notes), "{shown:?}");
+
+        if chat_first {
+            receive(&laptop, &phone, &home).await;
+        }
+        receive(&phone, &laptop, &home).await;
+        assert!(phone.holds_private_drive(&home));
+        phone.list_waiting_drives().await.unwrap();
+        receive(&laptop, &phone, &home).await;
+
+        for (name, db) in [("laptop", &laptop), ("phone", &phone)] {
+            let list = stored_list(db, &home);
+            assert!(list.contains(&ontola), "{name}: {list:?}");
+            assert!(list.contains(&notes), "{name}: {list:?}");
+        }
+    }
+}
+
+/// A drive made while the private drive is not here yet waits for it too, and
+/// one that is removed again meanwhile does not come back.
+#[tokio::test]
+#[timeout(120000)]
+async fn a_drive_made_before_the_private_drive_arrives_waits_for_it() {
+    let laptop = Db::init_temp("waiting_laptop").await.unwrap();
+    let (bob, home) = laptop.setup("Bob").await.unwrap();
+    let phone = Db::init_temp("waiting_phone").await.unwrap();
+    phone.set_default_agent(bob);
+    let kept = phone.create_drive("Kept").await.unwrap();
+    let removed = phone.create_drive("Removed").await.unwrap();
+    assert_eq!(
+        phone.waiting_drives(&home),
+        vec![kept.clone(), removed.clone()]
+    );
+    phone
+        .change_waiting_drives(&home, |w| w.retain(|d| *d != removed))
+        .unwrap();
+
+    // The laptop's private drive has no list at all: it still counts as here.
+    receive(&phone, &laptop, &home).await;
+    phone.list_waiting_drives().await.unwrap();
+    assert_eq!(stored_list(&phone, &home), vec![kept]);
+}
+
+/// Every writer replaces the whole list, so they take turns.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+#[timeout(120000)]
+async fn drives_made_at_the_same_time_are_all_listed() {
+    let db = Db::init_temp("list_writers").await.unwrap();
+    let (_, home) = db.setup("Alice").await.unwrap();
+    let made = (0..12).map(|i| {
+        let db = db.clone();
+        let home = home.clone();
+        tokio::spawn(async move {
+            if i % 3 > 0 {
+                return db.create_drive(&format!("Drive {i}")).await.unwrap();
+            }
+            // Listed the other way: it waited for the private drive.
+            let waited = format!("atomic:waited{i}");
+            db.change_waiting_drives(&home, |w| w.push(waited.clone()))
+                .unwrap();
+            db.list_waiting_drives().await.unwrap();
+            waited
+        })
+    });
+    let made = futures::future::join_all(made).await;
+    let listed = stored_list(&db, &home);
+    for drive in made {
+        let drive = drive.unwrap();
+        assert!(listed.contains(&drive), "{drive} is not in {listed:?}");
+    }
+    assert_eq!(listed.len(), 12);
+}
+
+/// A new account made offline lists its drives on its private drive at once.
+#[tokio::test]
+#[timeout(120000)]
+async fn a_new_account_needs_no_sync_to_list_its_drives() {
+    let db = Db::init_temp("new_account_offline").await.unwrap();
+    let (_, home) = db.setup("Alice").await.unwrap();
+    assert!(db.holds_private_drive(&home));
+    let drive = db.create_drive("Mine").await.unwrap();
+    assert_eq!(stored_list(&db, &home), vec![drive]);
 }
 
 /// An agent that only has its empty private drive has nothing to bring.

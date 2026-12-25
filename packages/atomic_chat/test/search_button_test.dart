@@ -131,7 +131,7 @@ void main() {
     await tester.tap(_button());
     await tester.pumpAndSettle();
     await _typeAbc(tester);
-    await tester.tap(find.byTooltip('Home').first);
+    await tester.tap(find.byTooltip('Menu').first);
     await tester.pumpAndSettle();
     await tester.tap(_button());
     await tester.pumpAndSettle();

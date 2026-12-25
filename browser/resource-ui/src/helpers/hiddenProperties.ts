@@ -43,6 +43,8 @@ export const SHOWN_ELSEWHERE_PROPS: readonly string[] = [
   taskSchema.properties.activityKey,
   // Task history is rendered as check-ins. Raw edits could corrupt the log.
   taskSchema.properties.routineLog,
+  // Open invitations are shown next to the assignees.
+  taskSchema.properties.invited,
   // Page decorations (icon and cover banner)
   dataBrowser.properties.emoji,
   dataBrowser.properties.coverImage,

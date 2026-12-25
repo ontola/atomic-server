@@ -1,12 +1,7 @@
-import {
-  JSONValue,
-  Resource,
-  Store,
-  useStore,
-  type AtomicValue,
-} from '@tomic/react';
+import { JSONValue, Resource, Store, useStore } from '@tomic/react';
 import { useCallback, useRef } from 'react';
 import { saveTableChange } from '../tableSave.js';
+import { deleteRow, findTrashDrive, type DeletedRow } from './deleteRow.js';
 
 enum HistoryItemType {
   ValueChange,
@@ -26,10 +21,8 @@ interface ResourceCreatedItem {
   subject: string;
 }
 
-interface ResourceDeletedItem {
+interface ResourceDeletedItem extends DeletedRow {
   type: HistoryItemType.ResourceDeleted;
-  subject: string;
-  propVals: [string, AtomicValue][];
 }
 
 type HistoryItem = ValueChangeItem | ResourceCreatedItem | ResourceDeletedItem;
@@ -74,13 +67,9 @@ export function createResourceCreatedHistoryItem(
 }
 
 export function createResourceDeletedHistoryItem(
-  resource: Resource,
+  deleted: DeletedRow,
 ): ResourceDeletedItem {
-  return {
-    type: HistoryItemType.ResourceDeleted,
-    subject: resource.subject,
-    propVals: resource.getEntries(),
-  };
+  return { type: HistoryItemType.ResourceDeleted, ...deleted };
 }
 
 async function undoValueChange(item: ValueChangeItem, store: Store) {
@@ -93,12 +82,26 @@ async function undoValueChange(item: ValueChangeItem, store: Store) {
 async function undoResourceCreated(item: ResourceCreatedItem, store: Store) {
   const resource = store.getResourceLoading(item.subject);
 
-  await resource.destroy();
+  if (resource.new) {
+    await resource.destroy();
+  } else {
+    // It may have got subtasks since, so not destroyed.
+    await deleteRow(store, resource, await findTrashDrive(store, item.subject));
+  }
 
   return true;
 }
 
 async function undoResourceDeleted(item: ResourceDeletedItem, store: Store) {
+  if (item.trashedIn) {
+    // Someone may have put it back, or elsewhere, in the meantime.
+    if (store.isTrashed(item.subject, item.trashedIn)) {
+      await store.restore(item.subject, item.trashedIn);
+    }
+
+    return true;
+  }
+
   const resource = store.getResourceLoading(item.subject, {
     newResource: true,
   });

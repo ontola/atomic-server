@@ -208,7 +208,12 @@ declare global {
       /** The app's native screen asks for its "more" menu over itself: this
        * page shows only the menu (and its dialogs) for `subject`, at the
        * anchor, and posts `menuState` when it is done (`menuOverlay.ts`). */
-      showMenu(subject: string, anchor: { x: number; y: number }): void;
+      showMenu(
+        subject: string,
+        anchor: { x: number; y: number },
+        /** The Reassign dialog of a task instead of its menu. */
+        reassign?: boolean,
+      ): void;
       back(): boolean;
       /** A message to the app through the token-carrying channel. The app
        * drops messages without the token, so a script it injects into the
@@ -380,6 +385,7 @@ const showRoute = createRoute({
     task?: string;
     share?: string;
     menu?: string;
+    reassign?: boolean;
     x?: number;
     y?: number;
   } => ({
@@ -393,20 +399,23 @@ const showRoute = createRoute({
       ? {}
       : {
           menu: String(search.menu),
+          reassign: !!search.reassign,
           x: Number(search.x),
           y: Number(search.y),
         }),
   }),
   component: function Show() {
     // The app's route tree types this path without the menu's keys.
-    const { subject, task, share, menu, x, y } = showRoute.useSearch() as {
+    const search = showRoute.useSearch() as {
       subject: string;
       task?: string;
       share?: string;
       menu?: string;
+      reassign?: boolean;
       x?: number;
       y?: number;
     };
+    const { subject, task, share, menu, reassign, x, y } = search;
 
     // The app's native "more" button opens the same menu as the web navbar's.
     const [menuId, setMenuId] = useState(0);
@@ -521,8 +530,10 @@ const showRoute = createRoute({
     if (menu) {
       return (
         <EmbedMenu
+          key={menu}
           subject={subject}
           id={menu}
+          reassign={reassign}
           anchor={{ x: x ?? 16, y: y ?? window.innerHeight }}
         />
       );
@@ -541,7 +552,7 @@ const showRoute = createRoute({
             }
           />
         </EmbedHeader>
-        {task && <EditLesson key={task} task={task} />}
+        <EditLesson key={`${subject} ${task}`} document={subject} task={task} />
         <BelowHeader>
           {driveOf === subject && (
             <ResourcePage
@@ -725,13 +736,14 @@ window.atomicEmbed = {
       new CustomEvent('atomic-embed-menu', { detail: anchor }),
     );
   },
-  showMenu(subject, anchor) {
+  showMenu(subject, anchor, reassign) {
     goToFirstEntry(history);
     void router.navigate({
       to: '/app/show',
       search: {
         subject,
         menu: String(Date.now()),
+        reassign,
         x: anchor.x,
         y: anchor.y,
       } as { subject: string },

@@ -1,6 +1,7 @@
 // @wc-ignore-file
 import toast from 'react-hot-toast';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { repairDriveFiles } from './vaultFileRepair';
 import {
   restoreDrive,
   restoreDriveFiles,
@@ -472,5 +473,21 @@ describe('files after the documents', () => {
       present: 4,
     });
     expect(cloud.fetched).toEqual([blobKey(4), blobKey(5)]);
+  });
+
+  it('fetches a file once when somebody asks for the missing files meanwhile', async () => {
+    const cloud = vault({ files: 3 });
+    const release = cloud.hold('files');
+    const db = database(3);
+    const { files } = await restoreDrive({
+      ...args(db),
+      filesInBackground: true,
+    });
+    const repair = repairDriveFiles({ ...args(db), keyEpoch: 1 });
+
+    release();
+    expect(await files).toMatchObject({ restored: 3 });
+    expect(await repair).toEqual({ recovered: 3, missing: 0 });
+    expect(cloud.fetched.filter(key => key !== HISTORY)).toHaveLength(3);
   });
 });

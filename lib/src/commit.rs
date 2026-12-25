@@ -6428,6 +6428,112 @@ mod derive_drive_tests {
         }
     }
 
+    /// A move to another drive writes only the moved resource. What is below it
+    /// keeps the old drive's stamp, and must still follow the new drive: for
+    /// who may read it, for new children, for later edits (sent to the
+    /// subscribers of the drive in the stamp) and for pushes from a peer.
+    #[tokio::test]
+    async fn what_is_below_a_moved_resource_leaves_the_old_drive() {
+        use crate::agents::ForAgent;
+        use crate::hierarchy::{check_read, check_rights_cached, Right};
+
+        for validate_rights in [false, true] {
+            let id = format!("derive_drive_below_move_{validate_rights}");
+            let (db, agent, open) = device(&id).await;
+            let private = db.create_drive("Private").await.unwrap();
+            let mut drive = db.get_resource(&open.as_str().into()).await.unwrap();
+            drive
+                .push(urls::READ, urls::PUBLIC_AGENT.into(), true)
+                .unwrap();
+            drive.save_locally(&db).await.unwrap();
+            // `create_drive` makes a publicly readable one.
+            let mut drive = db.get_resource(&private.as_str().into()).await.unwrap();
+            drive.remove_propval(urls::READ).unwrap();
+            drive.save_locally(&db).await.unwrap();
+
+            let folder = create(&db, &agent, child_builder(&open, None)).await;
+            let item = create(&db, &agent, child_builder(&folder, None)).await;
+            let file = create(&db, &agent, child_builder(&item, None)).await;
+            let public_reads = |subject: String| {
+                let db = &db;
+                async move {
+                    let resource = db.get_resource(&subject.as_str().into()).await.unwrap();
+                    let cache = std::sync::Mutex::new(Default::default());
+                    let who = ForAgent::Public;
+                    let cached =
+                        check_rights_cached(db, &resource, &who, Right::Read, Some(&cache)).await;
+                    let direct = check_read(db, &resource, &who).await;
+                    assert_eq!(cached.is_ok(), direct.is_ok());
+                    direct.is_ok()
+                }
+            };
+            for subject in [&folder, &item, &file] {
+                assert!(public_reads(subject.clone()).await, "readable at first");
+            }
+
+            set_and_apply(
+                &db,
+                &agent,
+                &folder,
+                urls::PARENT,
+                &private,
+                validate_rights,
+            )
+            .await;
+            // The stamps below are out of date, as in a store from before this
+            // was handled. They no longer count.
+            for subject in [&item, &file] {
+                assert_eq!(drive_of(&db, subject).await.as_ref(), Some(&open));
+            }
+            for subject in [&folder, &item, &file] {
+                assert!(
+                    !public_reads(subject.clone()).await,
+                    "{subject} is still readable"
+                );
+            }
+
+            // A peer admitted for the old drive cannot write it; one admitted
+            // for the new drive can.
+            let mut newer = db.get_resource(&file.as_str().into()).await.unwrap();
+            newer.set_name("Edited elsewhere").unwrap();
+            let bytes = newer.build_state_doc().unwrap().export_snapshot();
+            for (to, accepted) in [(&open, 0), (&private, 1)] {
+                let entries = [(file.as_str(), bytes.as_slice())];
+                let frame = crate::sync::protocol::encode_sync_push(to, &entries, true);
+                let push = crate::sync::protocol::decode_sync_push(&frame[1..]).unwrap();
+                let from = ForAgent::from(&agent);
+                let (count, _) = crate::sync::engine::import_sync_push(&push, &db, &from, false)
+                    .await
+                    .unwrap();
+                assert_eq!(count, accepted);
+            }
+
+            let added = create(&db, &agent, child_builder(&item, Some(&open))).await;
+            assert_eq!(drive_of(&db, &added).await.as_ref(), Some(&private));
+            assert!(!public_reads(added).await);
+
+            let value = "https://localhost/one";
+            set_and_apply(
+                &db,
+                &agent,
+                &file,
+                urls::DESTINATION,
+                value,
+                validate_rights,
+            )
+            .await;
+            assert_eq!(drive_of(&db, &file).await.as_ref(), Some(&private));
+            assert!(indexed_under(&db, &file, &private).await);
+            assert!(!indexed_under(&db, &file, &open).await);
+
+            // And back: published again with everything below it.
+            set_and_apply(&db, &agent, &folder, urls::PARENT, &open, validate_rights).await;
+            for subject in [&folder, &item, &file] {
+                assert!(public_reads(subject.clone()).await, "{subject} is hidden");
+            }
+        }
+    }
+
     /// A Drive is its own drive: an edit does not file it under its parent's.
     #[tokio::test]
     async fn an_edit_leaves_a_nested_drive_its_own() {

@@ -17,15 +17,30 @@ class SlideBackRoute<T> extends PageRouteBuilder<T> {
   SlideBackRoute(
       {required WidgetBuilder builder, super.settings, bool instant = false})
       : _instant = instant,
+        _builder = builder,
         super(
-          pageBuilder: (context, _, __) => ColoredBox(
-              color: surfaceOf(context),
-              child: CoveredInsetsFreeze(child: builder(context))),
+          // [buildPage] builds it, and keeps what it built.
+          pageBuilder: (_, __, ___) => const SizedBox.shrink(),
           transitionDuration: instant ? Duration.zero : duration,
           reverseTransitionDuration: instant ? Duration.zero : duration,
         );
 
   final bool _instant;
+  final WidgetBuilder _builder;
+
+  /// The page as last built, to show it again in a new route after this one
+  /// is gone ([ShellController.toggleMenu]). Not the builder: that may read a
+  /// page below that is gone by then too.
+  Widget? get page => _page;
+  Widget? _page;
+
+  @override
+  Widget buildPage(BuildContext context, Animation<double> animation,
+      Animation<double> secondaryAnimation) {
+    final page = _page = _builder(context);
+    return ColoredBox(
+        color: surfaceOf(context), child: CoveredInsetsFreeze(child: page));
+  }
 
   /// In the split layout: another detail page lies under this one in the
   /// pane, so a swipe has something to go back to. The shell sets it when it

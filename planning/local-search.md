@@ -80,6 +80,11 @@ returned, and the search is reported as incomplete (`QueryTimings::incomplete`,
 it only to an agent that may read every one of the given `parents`: the reads
 are counted before any rights check. An unclosed quote is ignored, so typing one is harmless.
 
+Inside longer words: a token of 5+ letters also matches terms of 12+ that
+contain it (Dutch `begroting` finds `meerjarenbegroting`), through the trigram
+rows that exist for long terms anyway, at most 1000 terms per token and ranked
+last. Shorter compounds are not found by their last part.
+
 Not in this engine: distance 2, stemming, phrase positions, brackets, Lucene
 query language. Table `contains` still planned via this index.
 

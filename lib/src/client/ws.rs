@@ -94,6 +94,8 @@ pub enum WsMessage {
         push: Vec<String>,
         remove: Vec<String>,
         remove_commits: std::collections::HashMap<String, String>,
+        /// Per `pull` subject, what the server already has of it.
+        pull_from: std::collections::HashMap<String, std::collections::HashMap<String, i32>>,
     },
     /// A `SYNC_PUSH` (0x33) frame: the server is sending us resource state.
     SyncPush {
@@ -759,6 +761,7 @@ fn parse_binary_message(bin: &[u8]) -> Option<WsMessage> {
                 push: diff.push,
                 remove: diff.remove,
                 remove_commits: diff.remove_commits,
+                pull_from: diff.pull_from,
             })
         }
         tag::SYNC_PUSH => {

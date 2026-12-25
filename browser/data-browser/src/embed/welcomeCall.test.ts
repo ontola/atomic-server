@@ -1,6 +1,11 @@
 // @wc-ignore-file
 import { describe, expect, it, vi } from 'vitest';
+import type { OnboardingTask } from '../helpers/tasks/onboardingBoard';
 import { welcomeCall, type WelcomeDeps } from './welcomeCall';
+
+const TASKS: OnboardingTask[] = [
+  { id: 'edit', title: 'Edit', description: '' },
+];
 
 function deps(build: WelcomeDeps['build']) {
   const posted: Record<string, unknown>[] = [];
@@ -25,7 +30,7 @@ function deps(build: WelcomeDeps['build']) {
       flush: async () => void calls.push('flush'),
       post: (m: string) => posted.push(JSON.parse(m)),
       build,
-      addTasks: async () => void calls.push('tasks'),
+      tasks: async () => TASKS,
     } satisfies WelcomeDeps,
   };
 }
@@ -40,10 +45,10 @@ describe('welcomeCall', () => {
 
     await welcomeCall(t.deps, 7, 'did:ad:personal');
 
-    expect(build).toHaveBeenCalledWith(t.store, 'did:ad:personal');
-    // Read the personal drive first, flush after building and the tasks.
+    expect(build).toHaveBeenCalledWith(t.store, 'did:ad:personal', TASKS);
+    // Read the personal drive first, flush after building.
     expect(t.calls[0]).toBe('get did:ad:personal');
-    expect(t.calls.slice(-2)).toEqual(['tasks', 'flush']);
+    expect(t.calls.at(-1)).toBe('flush');
     expect(t.posted).toEqual([
       {
         method: 'welcomeResult',
@@ -72,17 +77,5 @@ describe('welcomeCall', () => {
         payload: 'no space left',
       },
     ]);
-  });
-
-  it('still answers with the drive when the practice tasks fail', async () => {
-    const t = deps(async () => ({ drive: 'did:ad:w', landing: 'did:ad:d' }));
-
-    const addTasks = async () => {
-      throw new Error('no table');
-    };
-
-    await welcomeCall({ ...t.deps, addTasks }, 1, 'did:ad:personal');
-
-    expect(t.posted[0]).toMatchObject({ method: 'welcomeResult', ok: true });
   });
 });

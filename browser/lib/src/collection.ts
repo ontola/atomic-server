@@ -377,6 +377,7 @@ export class Collection {
   private legacyQuery = false;
   private readonly preferServer: boolean;
   private readonly throwOnError: boolean;
+  private readonly trustedServer: boolean;
   private legacyMembers?: Promise<string[]>;
 
   public constructor(
@@ -384,13 +385,18 @@ export class Collection {
     server: string,
     params: CollectionParams,
     noFetch = false,
-    options: { preferServer?: boolean; throwOnError?: boolean } = {},
+    options: {
+      preferServer?: boolean;
+      throwOnError?: boolean;
+      trustedServer?: boolean;
+    } = {},
   ) {
     this.store = store;
     this.server = server;
     this.params = params;
     this.preferServer = !!options.preferServer;
     this.throwOnError = !!options.throwOnError;
+    this.trustedServer = !!options.trustedServer;
 
     if (!noFetch) {
       store.registerBulkRefreshable(this);
@@ -1086,7 +1092,7 @@ export class Collection {
     if (parent && store.isUnhostedSubject(parent)) return true;
     if (!drive) return false;
 
-    return store.isForeignOriginSubject(this.server)
+    return this.trustedServer || store.isForeignOriginSubject(this.server)
       ? store.routeOf(drive).at === 'local'
       : !store.isLiveSyncedDrive(drive);
   }
@@ -1114,6 +1120,12 @@ export class Collection {
     // this client's OPFS. Neither an empty nor a partially cached local set
     // answers its query, and its HTTP availability is independent of our
     // home server's WebSocket handshake.
+    if (this.trustedServer) {
+      await this.fetchPageFromServer(page, { noWebSocket: true });
+
+      return;
+    }
+
     if (this.store.isForeignOriginSubject(this.server)) {
       await this.fetchPageFromServer(page);
 
@@ -1945,9 +1957,15 @@ export class Collection {
     const resource =
       await this.store.fetchResourceFromServer<Collections.Collection>(
         subject,
-        this.server !== this.store.getServerUrl()
-          ? { ...options, drive: this.params.drive }
-          : options,
+        this.trustedServer
+          ? {
+              ...options,
+              drive: this.params.drive,
+              trustedServer: this.server,
+            }
+          : this.server !== this.store.getServerUrl()
+            ? { ...options, drive: this.params.drive }
+            : options,
       );
 
     if (!resource) {

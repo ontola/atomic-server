@@ -23,6 +23,7 @@ import {
   desktopDriveRoute,
   installDesktopDriveRouting,
   prepareDesktopDrive,
+  rememberDesktopDriveServer,
   rememberDesktopHosting,
   watchMissingDesktopPage,
 } from './desktopDrive';
@@ -130,6 +131,41 @@ afterEach(() => {
 });
 
 describe('desktop drive routing', () => {
+  it.each([undefined, LOCAL])(
+    'opens a drive on the server it was made on, also after a restart (chosen server %s)',
+    async chosen => {
+      if (chosen) serverURLStorage.set(chosen, true);
+      const home = await store.privateDriveSubject();
+      rememberDesktopDriveServer(store, DRIVE, OTHER);
+      stop();
+      stop = installDesktopDriveRouting(store);
+
+      await prepareDesktopDrive(store, DRIVE);
+      store.setDrive(DRIVE);
+      expect(store.getServerUrl()).toBe(OTHER);
+      expect(store.getKnownDriveServer(DRIVE)).toBe(OTHER);
+      // The list of drives stays on this device's node.
+      expect(store.getServerUrl(home)).toBe(LOCAL);
+
+      store.setDrive(HOME);
+      expect(store.getServerUrl()).toBe(LOCAL);
+    },
+  );
+
+  it('follows the account once that hosts a drive made elsewhere', () => {
+    rememberDesktopDriveServer(store, DRIVE, OTHER);
+    remember();
+    store.setDrive(DRIVE);
+    expect(store.getServerUrl()).toBe(HOST);
+  });
+
+  it('needs no record for a drive on its own node', () => {
+    rememberDesktopDriveServer(store, DRIVE, OTHER);
+    rememberDesktopDriveServer(store, DRIVE, LOCAL);
+    store.setDrive(DRIVE);
+    expect(store.getServerUrl()).toBe(LOCAL);
+  });
+
   it.each([true, false])(
     'opens a missing sign-in drive without persisting its server (account %s)',
     async signedIn => {

@@ -19,10 +19,12 @@ import {
 import { PasskeyWaiting } from '../../components/PasskeyWaiting';
 import { UnlockBackupForm } from '../../components/UnlockBackupForm';
 import { isAgentSecret, sameAgentKey } from '../../helpers/verifyAgentSecret';
-import { parseReturnPath } from '../../helpers/returnPath';
+import { parseReturnPath, returnNeedsKeyOnly } from '../../helpers/returnPath';
 import { useNavigateWithTransition } from '../../hooks/useNavigateWithTransition';
 import { useWelcomeLayoutEffect } from '../../hooks/useWelcomeLayoutEffect';
 import { useSettings } from '../../helpers/AppSettings';
+import { useAISettings } from '../../components/AI/AISettingsContext';
+import { practiceTasks } from '../../components/SideBar/GettingStartedPanel';
 import { saveAgentToIDB } from '../../helpers/agentStorage';
 import {
   applyBroughtAlong,
@@ -199,6 +201,9 @@ function unlessStalled<T>(
   });
 }
 
+/** How long signup waits for the first backup, which goes on after that. */
+const FIRST_BACKUP_WAIT_MS = 10_000;
+
 type VaultHomeResult = {
   hasData: boolean;
   restored: VaultRestoreOutcome;
@@ -274,7 +279,15 @@ export function GettingStartedFlow({
   useWelcomeLayoutEffect();
   const store = useStore();
   const navigate = useNavigateWithTransition();
-  const { setAgent, setDrive, setBaseURL, baseURL } = useSettings();
+  const {
+    setAgent,
+    setDrive,
+    setBaseURL,
+    baseURL,
+    sideBarDockable,
+    setSideBarLocked,
+  } = useSettings();
+  const { enableAI, needsAccountForAI } = useAISettings();
   // When the connected node is "managed" (reports a dashboard/portal URL via
   // /node-info), account creation goes through the portal (email
   // verification). Self-hosted / FOSS nodes report nothing here, so we keep the
@@ -340,15 +353,18 @@ export function GettingStartedFlow({
     new URLSearchParams(window.location.search).get('drive') ||
     new URLSearchParams(window.location.search).get('subject') ||
     undefined;
-  // Only `agent` and connect-an-app links are accepted (see parseReturnPath);
-  // never navigate to an arbitrary return URL supplied by a link. Both need the
-  // key, not a restored drive (adding a passkey needs the local identity unlocked).
+  // Only a few links of our own are accepted (see parseReturnPath);
+  // never navigate to an arbitrary return URL supplied by a link.
   const returnPath =
     !fromManaged && !inviteToken && !nextDrive
       ? parseReturnPath(
           new URLSearchParams(window.location.search).get('return_to'),
         )
       : undefined;
+  // Most need the key, not a restored drive (adding a passkey needs the local
+  // identity unlocked). A link to an app needs a drive to install it in, and
+  // may be the first thing a newcomer sees, so it gets the usual welcome.
+  const keyOnly = returnNeedsKeyOnly(returnPath);
   const signInRequested =
     new URLSearchParams(window.location.search).get('step') === 'signin';
   // The identity this browser already holds. `App.tsx` reads it from
@@ -388,7 +404,7 @@ export function GettingStartedFlow({
         : portalHandoff === 'ask'
           ? 'secret-conflict'
           : 'create'
-      : inviteToken || nextDrive || returnPath || signInRequested
+      : inviteToken || nextDrive || keyOnly || signInRequested
         ? 'signin'
         : initialStep,
   );
@@ -509,14 +525,20 @@ export function GettingStartedFlow({
    * Best-effort, exactly as the sync enrollment was: the identity and drive
    * both exist by the time this runs, so a failure here leaves a working
    * workspace with backup switched off rather than blocking onboarding. The
-   * Sync page will offer it again.
+   * sidebar then says there is no confirmed backup, and it is retried.
+   *
+   * A slow upload or a service that does not answer does not hold signup
+   * either: the pass goes on in the background.
    */
   async function enableEncryptedBackup(driveSubject: string) {
     newDriveSubject.current = driveSubject;
     // Enrols and backs up straight away. A brand-new drive is a few KB, and an
     // enrollment with nothing in it would report a protection the account
     // does not yet have. Failures are swallowed inside — see above.
-    await ensureVaultBackup(store, driveSubject);
+    await Promise.race([
+      ensureVaultBackup(store, driveSubject),
+      new Promise(resolve => setTimeout(resolve, FIRST_BACKUP_WAIT_MS)),
+    ]);
   }
 
   function requireAgentSubject(): string {
@@ -651,8 +673,8 @@ export function GettingStartedFlow({
   /**
    * The account's own ways in, above the passkey, code and secret: while the
    * account is unlocking the identity by itself, say so; where there is no
-   * session, or it is too old to unlock with, offer the same sign-in options
-   * as the portal (the shared `AccountSignIn`), which end back here signed in.
+   * session, or it is too old to unlock with, offer the account's sign-in,
+   * which ends back here signed in.
    */
   // Signed in to an account that has no backup, on a device without the
   // identity: the identity only exists where the account was created.
@@ -678,8 +700,6 @@ export function GettingStartedFlow({
       disabled: loading,
       onSignedIn: () => setRestoreAttempt(n => n + 1),
       initialEmail: restore.phase === 'ready' ? restore.email : undefined,
-      hidePasskey: restoreUnlock.hasPasskey,
-      hideInfo: true,
     };
 
     return (
@@ -689,10 +709,12 @@ export function GettingStartedFlow({
             Sign in again to open your account on this device.
           </Subtitle>
         ) : null}
-        {/* The same options either way; an app that cannot hold the
-            account cookie finishes each one in the system browser. */}
         {canHoldProviderCookie(knownPortalUrl) ? (
-          <AccountSignInPanel {...panelProps} />
+          <AccountSignInPanel
+            {...panelProps}
+            hidePasskey={restoreUnlock.hasPasskey}
+            hideInfo
+          />
         ) : (
           <AccountSignInViaBrowser {...panelProps} />
         )}
@@ -948,7 +970,7 @@ export function GettingStartedFlow({
       let vaultReason: string | undefined;
       let restored: VaultRestoreOutcome | undefined;
 
-      if (!hasData && target && !returnPath) {
+      if (!hasData && target && !keyOnly) {
         setRestoreFraction(null);
         setWorkspaceStage('backup');
         const account = await accountReady;
@@ -1038,12 +1060,12 @@ export function GettingStartedFlow({
         store.registerUnhostedDrive(drive);
       }
 
-      if (!(returnPath && viewedDrive)) setDrive(drive ?? '');
+      if (!(keyOnly && viewedDrive)) setDrive(drive ?? '');
 
       // Recover first, but connecting a device is optional for the identity's
       // own home. A foreign requested workspace must never be synthesized.
       const home =
-        !hasData && target && !returnPath
+        !hasData && target && !keyOnly
           ? await openPrivateHome(store, target, restored)
           : undefined;
 
@@ -1056,7 +1078,7 @@ export function GettingStartedFlow({
       if (home) {
         if (home === 'created') privateHomeNudge();
         await listBroughtAlong();
-        navigate(constructOpenURL(target!));
+        navigate(returnPath ?? constructOpenURL(target!));
       } else if (hasData) {
         // The home drive is derived from the key rather than looked up, so
         // nothing else will ever write it — `fetchPrivateDriveSubject` above
@@ -1105,7 +1127,7 @@ export function GettingStartedFlow({
         }
 
         navigate(returnPath ?? constructOpenURL(target!));
-      } else if (returnPath) {
+      } else if (keyOnly && returnPath) {
         // Passkey management needs the key, not a downloaded copy of the drive.
         navigate(returnPath);
       } else {
@@ -1261,7 +1283,12 @@ export function GettingStartedFlow({
       let open: { drive: string; landing?: string } = { drive };
 
       try {
-        open = await startWelcomeDrive(store, drive);
+        open = await startWelcomeDrive(
+          store,
+          drive,
+          // A guest gets the AI tasks too: they start with registering.
+          practiceTasks(true, enableAI || needsAccountForAI),
+        );
       } catch (e) {
         // Never block starting: the personal drive is there and works.
         console.error('Could not create the welcome drive', e);
@@ -1269,10 +1296,15 @@ export function GettingStartedFlow({
 
       setAgent(agent);
       setDrive(open.drive);
-      // Its Start here document, which says what to try first; the drive
-      // and the Getting started panel stay in the sidebar. Without a Welcome
-      // drive, the personal drive's page.
-      navigate(constructOpenURL(open.landing ?? open.drive));
+      // Its Start here document, which says what to try first, next to the
+      // sidebar that lists it. Where the sidebar is a drawer, start there: it
+      // is the place to come back to. Without a Welcome drive, the personal
+      // drive's page.
+      const inMenu = !returnPath && !!open.landing && !sideBarDockable;
+      navigate(
+        returnPath ?? constructOpenURL((!inMenu && open.landing) || open.drive),
+      );
+      if (inMenu) setSideBarLocked(true);
     } catch (err) {
       setError(asError(err));
       setStep('welcome');
@@ -1717,7 +1749,7 @@ export function GettingStartedFlow({
               }
 
               setDrive(target);
-              navigate(constructOpenURL(target));
+              navigate(returnPath ?? constructOpenURL(target));
             }}
             onSkip={() => {
               retryWorkspace.current = null;

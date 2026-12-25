@@ -48,9 +48,14 @@ export function useVaultBackedUp(
           signedIn ? getVaultDriveSummary(drive).then(isBackedUp) : false,
         )
         // Enrolled says the vault is on, not that anything is in it.
-        .then(
-          backedUp => backedUp && !getVaultBackupProblem(drive)?.nothingStored,
-        )
+        .then(backedUp => {
+          const problem = getVaultBackupProblem(drive);
+
+          return (
+            backedUp &&
+            !(problem?.kind === 'too-large' && problem.nothingStored)
+          );
+        })
         .then(set)
         .catch(() => set(null));
     };

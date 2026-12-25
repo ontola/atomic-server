@@ -1,75 +1,22 @@
-import type { WebSocketRoute } from '@playwright/test';
 import { standaloneTest as test, expect } from './deployment-fixtures';
-import { devDrive, FRONTEND_URL, topBarShareButton } from './test-utils';
+import {
+  devDrive,
+  FRONTEND_URL,
+  signalInProcess,
+  topBarShareButton,
+} from './test-utils';
 
-// Relay only discovery and SDP in-process. Authentication, invite redemption,
-// resource sync and persistence still travel over real WebRTC data channels.
 // This runs against the production bundle without Vite source imports or SaaS.
 test('joins an unhosted drive through its signed browser invitation', async ({
   browser,
 }) => {
   test.setTimeout(90000);
-  const rooms = new Map<string, Map<string, WebSocketRoute>>();
   const ownerContext = await browser.newContext({
     permissions: ['clipboard-write'],
   });
   const guestContext = await browser.newContext();
 
-  for (const context of [ownerContext, guestContext]) {
-    // The app has no built-in signalling service; this suite chooses one, and
-    // the route below answers it in-process.
-    // Only on real origins: about:blank refuses localStorage and would report
-    // a page error, which this suite fails on.
-    await context.addInitScript(() => {
-      if (
-        window !== window.top ||
-        !['http:', 'https:'].includes(window.location.protocol)
-      )
-        return;
-
-      localStorage.setItem(
-        'peer-signaling-url',
-        'wss://signalling.invalid/webrtc-signal',
-      );
-    });
-    await context.routeWebSocket('**/webrtc-signal', socket => {
-      let room: Map<string, WebSocketRoute> | undefined;
-      let peer: string | undefined;
-      socket.onMessage(raw => {
-        const message = JSON.parse(String(raw));
-
-        if (message.type === 'join') {
-          room = rooms.get(message.room) ?? new Map();
-          rooms.set(message.room, room);
-          peer = message.peer;
-          socket.send(
-            JSON.stringify({
-              type: 'joined',
-              peers: [...room.keys()],
-              iceServers: [],
-            }),
-          );
-          for (const other of room.values())
-            other.send(JSON.stringify({ type: 'peer', peer }));
-          room.set(peer!, socket);
-        } else if (room && peer && ['offer', 'answer'].includes(message.type)) {
-          room.get(message.to)?.send(
-            JSON.stringify({
-              type: message.type,
-              from: peer,
-              sdp: message.sdp,
-            }),
-          );
-        }
-      });
-      socket.onClose(() => {
-        if (!room || !peer) return;
-        room.delete(peer);
-        for (const other of room.values())
-          other.send(JSON.stringify({ type: 'left', peer }));
-      });
-    });
-  }
+  await signalInProcess([ownerContext, guestContext]);
 
   const owner = await ownerContext.newPage();
   const guest = await guestContext.newPage();

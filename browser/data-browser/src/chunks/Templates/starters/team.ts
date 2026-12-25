@@ -23,7 +23,7 @@ export const teamStarter = (): TemplateDefinition => ({
         '- [ ] Write down how you work in {{handbook}}',
         '- [ ] Say hello in {{chat}}',
         '- [ ] Use {{weekly}} for your next meeting',
-        'What is assigned to you is also in **My tasks** in the sidebar.',
+        'What is assigned to you is also in **My tasks**, in the menu (☰).',
       ].join('\n'),
     },
     {

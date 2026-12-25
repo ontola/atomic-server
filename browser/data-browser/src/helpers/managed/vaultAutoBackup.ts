@@ -23,6 +23,7 @@ import {
   mergeImportedIntoStore,
   runVaultBackup,
   setUpVaultForDrive,
+  setVaultBackupProblem,
   VaultObjectTooLargeError,
   withVaultLock,
   type BackupOutcome,
@@ -35,6 +36,7 @@ import {
   type VaultLockHold,
 } from './vault';
 import { loadVaultKeyOps } from './vaultKeyOps';
+import { fetchPinnedReleases } from './vaultReleases';
 import {
   getManagedAccount,
   onManagedLogout,
@@ -194,7 +196,12 @@ export function setVaultOptOut(
 
   // Re-enabling a deleted vault creates a new key.
   enrolled.delete(key);
-  if (optedOut) backedUp.delete(canonicalizeScheme(driveSubject));
+
+  if (optedOut) {
+    backedUp.delete(canonicalizeScheme(driveSubject));
+    setVaultBackupProblem(driveSubject, undefined);
+  }
+
   notifyVaultChanged(driveSubject);
 }
 
@@ -338,6 +345,7 @@ const fileSearches = new Map<string, { running: boolean; at: number }>();
  */
 function fetchMissingFiles(
   key: string,
+  driveSubject: string,
   broughtChanges: boolean,
   restoreFiles: () => ReturnType<typeof restoreDriveFiles>,
 ): void {
@@ -366,7 +374,22 @@ function fetchMissingFiles(
 
       if (!complete && search.at === Infinity)
         search.at = Date.now() + FILE_SEARCH_RETRY_MS;
+      notifyVaultChanged(driveSubject);
     });
+}
+
+/**
+ * Whether files of this drive are coming in by themselves in this tab. A screen
+ * does not call them missing meanwhile; {@link onVaultChanged} tells it when
+ * that is over.
+ */
+export function isFetchingVaultFiles(
+  driveSubject: string,
+  agentSubject?: string,
+): boolean {
+  const key = vaultKey(driveSubject, agentSubject);
+
+  return fetchingFiles.has(key) || !!fileSearches.get(key)?.running;
 }
 
 export type EnsureVaultOutcome =
@@ -461,6 +484,17 @@ export function onVaultChanged(listener: VaultChangeListener): () => void {
 
 function notifyVaultChanged(driveSubject: string): void {
   for (const listener of vaultChangeListeners) listener(driveSubject);
+}
+
+/** Tell those screens that a pass went through, automatic or by hand. */
+export function noteVaultBackup(
+  driveSubject: string,
+  outcome: BackupOutcome,
+): void {
+  if (outcome.status === 'backed-up')
+    backedUp.add(canonicalizeScheme(driveSubject));
+
+  notifyVaultChanged(driveSubject);
 }
 
 /**
@@ -669,6 +703,7 @@ async function ensureVaultBackupOnce(
         driveKey: held.driveKey,
         driveKeyEpoch: held.keyEpoch,
         beforeNetworkWrite: assertSameAccount,
+        beforeExport: pass => fetchPinnedReleases(store, driveSubject, pass),
         refreshDriveKey,
         ...(lock ? { lock, state } : {}),
       });
@@ -745,7 +780,7 @@ async function ensureVaultBackupOnce(
         ) {
           const { restoreFiles } = deps;
           const { drivePseudonym, driveKey, keyEpoch } = held;
-          fetchMissingFiles(cacheKey, broughtChanges, () => {
+          fetchMissingFiles(cacheKey, driveSubject, broughtChanges, () => {
             const files = restoreFiles({
               db,
               driveSubject,
@@ -769,10 +804,7 @@ async function ensureVaultBackupOnce(
         ? deps.withVaultLock(held.drivePseudonym, signal, pullThenBackUp)
         : pullThenBackUp());
     signal.throwIfAborted();
-
-    if (outcome.status === 'backed-up')
-      backedUp.add(canonicalizeScheme(driveSubject));
-    notifyVaultChanged(driveSubject);
+    noteVaultBackup(driveSubject, outcome);
     clearVaultFull(store, driveSubject);
 
     return outcome;
@@ -804,6 +836,11 @@ async function ensureVaultBackupOnce(
 
       return { status: 'too-large', error };
     }
+
+    // The screens that show this drive's backup re-read on this too: what they
+    // show may date from before it was enrolled, or the service answered.
+    setVaultBackupProblem(driveSubject, { kind: 'failed' });
+    notifyVaultChanged(driveSubject);
 
     if (/quota exceeded/i.test(String((error as Error)?.message))) {
       announceVaultFull(store, driveSubject);
@@ -951,7 +988,10 @@ export function followRestoredFiles(
           console.warn('[cloud-vault] restoring files was cut short', error);
       },
     )
-    .finally(() => fetchingFiles.delete(key));
+    .finally(() => {
+      fetchingFiles.delete(key);
+      notifyVaultChanged(driveSubject);
+    });
 }
 
 /**

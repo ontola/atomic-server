@@ -135,6 +135,16 @@ describe('VaultRestoreAction', () => {
     ).toBeNull();
   });
 
+  it('says what goes on after the download', () => {
+    setVault({ busy: true, restoreProgress: 1 });
+    show();
+
+    expect(screen.getByRole('status').textContent).toBe(
+      'Putting your documents in place…',
+    );
+    expect(screen.queryByText(/100%/)).toBeNull();
+  });
+
   it('names the drive when the account knows its name', () => {
     setVault({
       busy: true,

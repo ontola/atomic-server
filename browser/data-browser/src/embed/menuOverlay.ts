@@ -9,10 +9,12 @@
 import { flutterChannel } from './flutterHost';
 
 /** What the app hears (`{method: 'menuState', state}`):
+ * - `open`: the menu or its dialog shows. Without it the app closes the
+ *   overlay after a while: it is transparent and lies over the app's screen.
  * - `closed`: the menu and every dialog it opened are gone; close the overlay.
  * - `page`: an action navigated to a page of its own (history, share, a
  *   resource): the overlay is that page now, not a transparent menu. */
-export type MenuState = 'closed' | 'page';
+export type MenuState = 'open' | 'closed' | 'page';
 
 export function reportMenuState(state: MenuState): void {
   flutterChannel()?.postMessage(JSON.stringify({ method: 'menuState', state }));
@@ -50,6 +52,7 @@ export function isMenuItemTarget(target: EventTarget | null): boolean {
 export function watchIdle(options: {
   busy: () => boolean;
   grace: () => number;
+  onBusy?: () => void;
   onIdle: () => void;
   pollMs?: number;
 }): () => void {
@@ -58,6 +61,7 @@ export function watchIdle(options: {
 
   const timer = setInterval(() => {
     if (options.busy()) {
+      if (!seenBusy) options.onBusy?.();
       seenBusy = true;
       idleSince = undefined;
 

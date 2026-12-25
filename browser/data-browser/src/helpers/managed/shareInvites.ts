@@ -10,6 +10,9 @@ export interface ShareInviteRequest {
   /** Name the sender goes by in the app */
   inviterName?: string;
   message?: string;
+  /** The recipient is assigned the item once they accept. An account service
+   *  from before this ignores it, and mails an ordinary invitation. */
+  task?: boolean;
 }
 
 /**
@@ -29,6 +32,7 @@ export async function sendShareInvites(
       write: request.write,
       inviter_name: request.inviterName,
       message: request.message || undefined,
+      task: request.task || undefined,
     }),
   });
 

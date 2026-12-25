@@ -1,4 +1,4 @@
-import { ai, dataBrowser } from '@tomic/lib';
+import { ai, contacts, dataBrowser } from '@tomic/lib';
 import { describe, expect, it } from 'vitest';
 import {
   buildStorageTree,
@@ -45,6 +45,29 @@ describe('buildStorageTree bundling', () => {
     expect(tree.totalBytes).toBe(137);
     expect(tree.children.map(c => c.subject)).toContain('m1');
     expect(tree.children.some(c => c.subject === 'c1')).toBe(false);
+  });
+
+  it('bundles invites under the drive, not the rows of the Contacts table', () => {
+    const contact = (id: string, parent: string) =>
+      of(row(id, parent, 1), contacts.classes.contact);
+    const tree = buildStorageTree(
+      [
+        row('drive', null, 1),
+        contact('link1', 'drive'),
+        contact('link2', 'drive'),
+        row('table', 'drive', 1),
+        contact('marit', 'table'),
+        contact('sam', 'table'),
+      ],
+      'drive',
+    );
+    const names = (node: StorageNode) => node.children.map(c => c.name).sort();
+
+    expect(names(tree)).toEqual(['Invites (2)', 'table']);
+    expect(names(tree.children.find(c => c.name === 'table')!)).toEqual([
+      'marit',
+      'sam',
+    ]);
   });
 });
 
