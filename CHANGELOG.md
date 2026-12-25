@@ -7,6 +7,8 @@ See [STATUS.md](server/STATUS.md) to learn more about which features will remain
 
 ## UNRELEASED
 
+## [v0.42.4] - 2026-12-25
+
 - The sign-in link the web app mails you now ends in the web app, instead of on the Drives page of atomic.place. See the [browser changelog](browser/CHANGELOG.md).
 
 - Desktop app: the tray menu has "New Resource…" and "Settings…", which open in the main window on the drive you have open there.
