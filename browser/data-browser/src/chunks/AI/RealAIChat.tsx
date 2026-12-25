@@ -1424,8 +1424,11 @@ const RealAIChatInner: React.FC<React.PropsWithChildren<RealAIChatProps>> = ({
                           apiKey={openRouterApiKey}
                           onConfigure={() => openAISettings()}
                           messages={messages}
-                          busy={
-                            status === 'streaming' || status === 'submitted'
+                          isBusy={() =>
+                            status === 'streaming' ||
+                            status === 'submitted' ||
+                            isCompacting ||
+                            isCompactingRef.current
                           }
                           delegate={(history, signal) =>
                             transport.runLiveTask(history, signal)

@@ -25,8 +25,12 @@ interface Props {
   microphoneId?: string;
   onConfigure: () => void;
   messages: AtomicUIMessage[];
-  /** A reply is still being written. Recording is fine, answering waits. */
-  busy: boolean;
+  /**
+   * A reply is being written or the chat is being compacted. Recording is
+   * fine, answering waits. A function, because compacting can start before the
+   * render that shows it.
+   */
+  isBusy: () => boolean;
   delegate: (
     messages: AtomicUIMessage[],
     signal: AbortSignal,
@@ -75,13 +79,13 @@ export function LiveConversation(props: Props) {
   const replyFinished = useRef<(() => void) | undefined>(undefined);
   useEffect(() => {
     callbacks.current = props;
-    if (!props.busy) replyFinished.current?.();
+    if (!props.isBusy()) replyFinished.current?.();
   }, [props]);
 
-  /** Resolves once the current reply is done, or when `signal` aborts. */
+  /** Resolves once the chat is no longer busy, or when `signal` aborts. */
   const waitForReply = (signal: AbortSignal) =>
     new Promise<void>(resolve => {
-      if (!callbacks.current.busy || signal.aborted) return resolve();
+      if (!callbacks.current.isBusy() || signal.aborted) return resolve();
       replyFinished.current = resolve;
       signal.addEventListener('abort', () => resolve(), { once: true });
     });
@@ -195,7 +199,7 @@ export function LiveConversation(props: Props) {
       if (typeof text !== 'string' || !text.trim())
         throw new Error('No speech detected. Please try again.');
 
-      if (callbacks.current.busy) {
+      if (callbacks.current.isBusy()) {
         // Show what was said: the message itself follows after the reply.
         setWords(text);
         transition('waiting');
