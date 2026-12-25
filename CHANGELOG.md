@@ -31,6 +31,14 @@ See [STATUS.md](server/STATUS.md) to learn more about which features will remain
 - Installed plugins keep working after a server changes its public name (`ATOMIC_SERVER_URL`). Private plugins installed under the old name stopped loading.
 - The User page of the native app now separates the server of the open drive (**Server for** and its name) from **Your devices**, which are for all your drives. **In use** marks the server of that drive, and a drive without one says so. Opening a drive connects to its own server; before, its changes could keep waiting on the device. atomic.place has its own card on top. When your account hosts the drive there, one button, **Switch to atomic.place**, moves that drive, and copies it there first if it is missing. If that fails, the server you used stays in use. When the drive is not hosted there yet, the card says so. Other servers are marked **Self-hosted**. The old address `node1.atomicserver.eu` is now shown and used as `node1.atomic.place`, also on a phone that had saved the old one.
 
+- Reading in a drive from Cloud Vault, after the download, is about three times faster. One damaged or unusable entry no longer stops the whole restore.
+- A full backup that lacks something, because a document could not be read or another device's backup was not fetched yet, no longer makes Cloud Vault delete the older history that has it.
+- A drive is restored from Cloud Vault only once at a time, and opens before all its files are in. If something could not be restored, a message says so. See the [browser changelog](browser/CHANGELOG.md).
+
+- Notifications: when you have both the private drive that belongs to your key and an older one, the Inbox in the first is used. In Flutter apps `Inbox.open` opens that one too, and `Inbox.addressElsewhere` tells the app to ask for your address again when it was set in the other drive.
+
+## [v0.42.3] - 2026-12-25
+
 - My tasks in the desktop app no longer says that you have no tasks when a drive is on another server or not on this device yet. It asks the server that has the drive, and you can remove old drives whose server is gone from your list right there. See the [browser changelog](browser/CHANGELOG.md) ([#3218](https://github.com/ontola/atomic-server/pull/3218)).
 
 - The native app (Android, iOS and desktop) keeps the drives you back up to Cloud Vault up to date once your account is linked: it gets what your other devices changed every minute while it is open and when you come back to it, and backs up what you change. A drive that has no backup yet stays off until you switch it on. The Cloud Vault row on the User page shows how it stands, with **Back up now** and a switch per drive. On a phone the contents of files are sent only over wifi; turn off **Send files only on wifi** to use mobile data too. Files are listed, but one whose contents are only in Cloud Vault is not downloaded yet.
@@ -53,9 +61,6 @@ See [STATUS.md](server/STATUS.md) to learn more about which features will remain
 
 - The sidebar has one kind of row: your documents, Notifications, My tasks and the other sections share the same height, text and line icons, and a thin line separates them. Documents, folders and tables have line icons everywhere in the app. The native app has the same rows, icons and line. On a tablet or desktop its menu button (three lines) also closes the sidebar, instead of a separate button.
 - Pages and drives that cannot be opened yet try again by themselves, and a drive that is restored from Cloud Vault shows its progress. After signing in on a new device, your workspace is restored without asking. A drive that is still being fetched says so instead of looking empty. See the [browser changelog](browser/CHANGELOG.md).
-- Reading in a drive from Cloud Vault, after the download, is about three times faster. One damaged or unusable entry no longer stops the whole restore.
-- A full backup that lacks something, because a document could not be read or another device's backup was not fetched yet, no longer makes Cloud Vault delete the older history that has it.
-- A drive is restored from Cloud Vault only once at a time, and opens before all its files are in. If something could not be restored, a message says so. See the [browser changelog](browser/CHANGELOG.md).
 
 - The desktop and Android apps, and a self-hosted server's web app, let you sign in to your account with your email or with one button for every other way, **Sign in with atomic.place**. Both open your browser. See the [browser changelog](browser/CHANGELOG.md).
 
@@ -67,7 +72,7 @@ See [STATUS.md](server/STATUS.md) to learn more about which features will remain
 - Cloud Vault backups made in the browser include the plugins installed in the drive, and restoring a snapshot brings them back. (#3017)
 - Restoring a Cloud Vault snapshot no longer fails when something in it was permanently deleted since.
 
-- The Cloud Vault row on the Sync page shows only **Back up now**. The other actions are under **More options**, with names that say what they do: **Restore an earlier version**, **Save backup as a file** (was "Download backup"), **Restore from a backup file**, **Manage storage** and **Turn off and delete backups**. In the desktop and Android apps, "Merge latest backup" is now **Get changes from the backup**. While a backup file is being saved, the row no longer says "Restoring".
+- The Cloud Vault row on the Sync page shows only **Back up now**. The other actions are under **More options**, with names that say what they do: **Restore an earlier version**, **Save backup as a file** (was "Download backup"), **Restore from a backup file**, **Manage storage** and **Turn off and delete backups**. While a backup file is being saved, the row no longer says "Restoring".
 
 - A card or row added in a filtered view gets the value of that filter, such as the assignee, so it stays in view. See the [browser changelog](browser/CHANGELOG.md).
 
@@ -89,7 +94,6 @@ See [STATUS.md](server/STATUS.md) to learn more about which features will remain
 - `atomic_lib` no longer depends on a package under the AGPL: the formulas of computed columns run on evalexpr 11.3.1 (MIT) instead of 13 (AGPL-3.0-only), which 0.41.0 up to and including 0.42.2 used. Formulas give the same results, except that whole numbers written in binary (`0b101`) or octal (`0o17`) are no longer read. `cargo deny check licenses` reports a dependency with such a licence.
 
 - Notifications: mail and push use the addresses in the Inbox of your private drive. If you set an address in an Inbox in another drive, set it once more in your private drive; notifications in the app keep arriving.
-- Notifications: when you have both the private drive that belongs to your key and an older one, the Inbox in the first is used. In Flutter apps `Inbox.open` opens that one too, and `Inbox.addressElsewhere` tells the app to ask for your address again when it was set in the other drive.
 
 - Flutter app: the User page says for each drive what it syncs with and how far it is ("Syncing with MacBook · 120 of 300 items received", "Up to date · MacBook, 2m ago", "Can't reach MacBook · trying again"), and which drives of your account are not on this device yet. The row "Background activity" only shows when there is something else to say, and it and "Sync in the background" are no longer cut off on a phone.
 - When the app reconnects to a device or finds one by itself, that device is not marked as paired for the drive. Only connecting to a device yourself does that.
@@ -277,6 +281,16 @@ See [STATUS.md](server/STATUS.md) to learn more about which features will remain
 
 - Updated redb to 4.6.0, which fixes the read and write race of v0.42.1 in the database library itself.
 - When the database can no longer save changes (after a disk error or a crash inside the database), the server now logs the reason and stops with an error, so that systemd or Docker restarts it, which repairs the database file. It used to keep running while every save failed. When the disk is full it keeps running, because a restart would not help: every 10 minutes it logs that you need to free up space and restart. The database now reports a part it cannot read as an error, instead of leaving those items out of a list. In the desktop app, features that need the local node show the reason.
+
+Merged pull requests:
+
+- Batch: sidebar, error pages, Cloud Vault everywhere, Apps page, desktop app #3235
+- Batch: tasks, subtasks, iroh 1.7 for Babywatch, sync and Cloud Vault fixes, one sign-in button #3234
+- Batch: board columns, watch app on Play, limited keys, App Store requirements #3205
+- Batch: tasks (#3187, #3191, #3193, #3194), #3077, #3134, #3180, #3182, #3184, #3185, #3189, #3195 #3190
+- Batch: #3115, #3171, #3172, #3173, #3181 #3183
+- Batch: #3139, #3149, #3151, #3154, #3155, #3161, #3164 to #3168, rest of #3150 #3169
+- Batch: #3123 (redb 4.6), #3128, #3110, #3140, #3097, #3141, #3142, #3113, #3133, #3145, #3068, #3147, #3143, #3146, #3150 #3148
 
 ## [v0.42.2] - 2026-12-23
 

@@ -10,8 +10,16 @@ This changelog covers all five packages, as they are (for now) updated as a whol
 - Errors in an app you may edit are sent to the server that hosts its drive, and nowhere else, so whoever may edit the app can fix them. Nothing is sent for an app you may only view, or for a drive without a server.
 
 - Opening a document with tasks no longer shows "Nobody" at each task for a moment while the tasks are still being read.
-- Installing an app in a drive on a server takes less time, and the button says what it is doing.
-- `@tomic/lib`: `createApp` saves an app's parts together instead of one by one, and takes `values` for the app itself. `installCatalogApp` takes `onCreate`, called when the download is done. `issueAccessAgent` takes `beforeGrant`. `store.proxy.platforms()` in an app can give an `icon` per service.
+
+- Installing an app in a drive on a server, or making a new one, opens it at once: it is saved on your device first and sent to the server while you use it. What you do in the app is saved as soon as the server has it. An app in such a drive also saves changes with one request to the server instead of two. When the server refuses the app, a message says why.
+- `@tomic/lib`: `createApp` saves an app's parts together instead of one by one, and takes `values` for the app itself. `installCatalogApp` takes `onCreate`, called when the download is done. It returns once the app is stored on the device; call `deliver()` on the result to wait for the server and get the app's key. `createLocalFirstApp` does the same for an app of your own. `issueAccessAgent` takes `beforeGrant`. `store.proxy.platforms()` in an app can give an `icon` per service.
+
+- A drive is restored from Cloud Vault only once at a time. Starting a second restore, also from another screen, joins the one that runs. Before, both downloaded everything and slowed each other down.
+- A restored drive opens as soon as its documents are in. The files follow in the background, and continue the next time if you close the app halfway.
+- The progress of a restore follows the size of what is downloaded, so it no longer stays at 0% while one large backup comes in.
+- If part of a backup cannot be restored, the drive still opens and a message says what is missing. Nothing is removed from the backup.
+
+## [v0.42.3] - 2026-12-25
 
 - My tasks no longer says “No open tasks assigned to you” for a drive it could not read. The desktop app looks for the server that has the drive (the one your account hosts it on, this device, or the connected server), also right after a restart, and changes to such a task go to that server. A drive that is not on this device yet is named, with what to do. Its tasks appear by themselves once it is restored or synced ([#3218](https://github.com/ontola/atomic-server/pull/3218)).
 - Drives whose server can't be reached take one line per server in My tasks instead of one line each. **Remove from my list** takes them off your list together, after a confirmation with their names and addresses. Nothing in the drives is deleted ([#3218](https://github.com/ontola/atomic-server/pull/3218)).
@@ -25,11 +33,11 @@ This changelog covers all five packages, as they are (for now) updated as a whol
 - People you invite by email no longer show up loose in the sidebar. They are in one table: **Contacts** in the More menu at the bottom of the sidebar. Invites you sent earlier move there by themselves. In any table, a new row that misses a required value now shows a warning that it is not saved yet.
 
 - A link to an app (`/app/apps?app=…`) shows only that app, also when it is experimental, with **All apps** to see the rest. Without an account it offers **Get started**, which comes back to the app.
-- Installing an app in a drive on a server, or making a new one, opens it at once: it is saved on your device first and sent to the server while you use it. What you do in the app is saved as soon as the server has it. An app in such a drive also saves changes with one request to the server instead of two. When the server refuses the app, a message says why.
+- Installing an app in a drive on a server takes less time, and the button says what it is doing.
 - Going back to an app opens it at once: the app runs from the copy in your drive instead of being downloaded from the server on every visit. When the app is updated on another device while it is open, a bar offers **Refresh**. This does not change packaged plugins.
 - An app in a drive on a server now runs under the same rules as one in a drive without a server: it cannot import scripts from a web address, or load images and styles from the server. Bundle scripts into the app and use `data:` or `blob:` images. This also closes a way for an app to send data out.
 - Services on the Apps page show their own logo when the integration proxy has one. Cards in a row are equally high, with their buttons on one line.
-- `@tomic/lib`: `createApp` saves an app's parts together instead of one by one, and takes `values` for the app itself. `installCatalogApp` takes `onCreate`, called when the download is done. It returns once the app is stored on the device; call `deliver()` on the result to wait for the server and get the app's key. `createLocalFirstApp` does the same for an app of your own. `issueAccessAgent` takes `beforeGrant`. `store.proxy.platforms()` in an app can give an `icon` per service.
+- `@tomic/lib`: `createApp` saves an app's parts together instead of one by one, and takes `values` for the app itself. `installCatalogApp` takes `onCreate`, called when the download is done. `issueAccessAgent` takes `beforeGrant`. `store.proxy.platforms()` in an app can give an `icon` per service.
 - `@tomic/lib`: writes to the local database that arrive while another write is busy go out together, so many saves at once finish sooner. A write the database refuses fails alone, and a page that is hidden or closing does not hold writes back.
 
 - The sidebar has one kind of row: your documents, Notifications, My tasks and the other sections share the same height, text and line icons, and a thin line separates them. Documents, folders and tables have line icons everywhere in the app.
@@ -38,10 +46,6 @@ This changelog covers all five packages, as they are (for now) updated as a whol
 - After signing in on a device without your data, your workspace comes back from Cloud Vault by itself, with a progress bar and without the "Restore my workspace" button. You only choose when there are several backups and none of them is of the drive that should open. A slow download is no longer cut off after 45 seconds.
 - A drive whose items are still on their way no longer looks empty. The drive and the sidebar say that they are syncing, or waiting for the server when it does not answer, and the items appear as soon as it does. While a drive that already shows some items is being restored or synced for the first time, the sidebar says so under them.
 - `@tomic/react`: `useChildren` asks again when the server connects, if its list came back empty while there was no connection.
-- A drive is restored from Cloud Vault only once at a time. Starting a second restore, also from another screen, joins the one that runs. Before, both downloaded everything and slowed each other down.
-- A restored drive opens as soon as its documents are in. The files follow in the background, and continue the next time if you close the app halfway.
-- The progress of a restore follows the size of what is downloaded, so it no longer stays at 0% while one large backup comes in.
-- If part of a backup cannot be restored, the drive still opens and a message says what is missing. Nothing is removed from the backup.
 
 - In the desktop and Android apps and on a self-hosted server, signing in to your account is an email field, or one button, **Sign in with atomic.place**, instead of a button for each option that all opened the browser. You choose a passkey, Google or another way there. Both also work for a new account. **Sign in with secret** stays inside the app.
 
@@ -53,7 +57,7 @@ This changelog covers all five packages, as they are (for now) updated as a whol
 - Deleting a resource now reaches everyone who has its drive open, live.
 - `@tomic/lib`: subscribes to and syncs a drive of which only a part is readable. (#2995)
 
-- The Cloud Vault row on the Sync page shows only **Back up now**. The other actions are under **More options**, with names that say what they do: **Restore an earlier version**, **Save backup as a file** (was "Download backup"), **Restore from a backup file**, **Manage storage** and **Turn off and delete backups**. In the desktop and Android apps, "Merge latest backup" is now **Get changes from the backup**. While a backup file is being saved, the row no longer says "Restoring".
+- The Cloud Vault row on the Sync page shows only **Back up now**. The other actions are under **More options**, with names that say what they do: **Restore an earlier version**, **Save backup as a file** (was "Download backup"), **Restore from a backup file**, **Manage storage** and **Turn off and delete backups**. While a backup file is being saved, the row no longer says "Restoring".
 
 - A card, row, calendar item, issue, timer entry or quick-added row made in a filtered view gets the value of that filter, so it stays in view. On a board filtered on an assignee a new card is assigned to that person, and a task list filtered on someone makes tasks for them. A filter that only compares or searches, such as “more than 3”, changes nothing.
 
