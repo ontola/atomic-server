@@ -4,6 +4,9 @@ This changelog covers all five packages, as they are (for now) updated as a whol
 
 ## UNRELEASED
 
+- Desktop app: the assistant can now read and change single resources, and read back the code of an app it is making, in drives that are on your computer. Before, it said that scripts need the local database, which is off there. You see each edit and can undo it, as in the browser. In a drive on another server it says why it can't: the copy on your computer may be old.
+- `@tomic/lib`: `setShellRunner` lets an app without a local database run `runShell` scripts on its server.
+
 - Texts load again after a page showed a text with a `$` in it. From then on, every text opened later failed with "Cannot use 'in' operator to search for 'children' in undefined".
 
 - Desktop: the frames of apps and plugin views now only load from the app itself, also when the drive is on a server. The same goes for a web app that is connected to a server on another address. In such a frame a view shows images and fonts it has in its code or gets from the app, not ones it links to on the server.

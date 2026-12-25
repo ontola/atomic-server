@@ -3724,6 +3724,10 @@ Not covered: `ad-generate ontologies` end-to-end against a live server (no CLI t
 
 Not covered in CI: the whole way in a browser (connect, create, open in the frame, click something that throws, read it back). It was run by hand with Playwright when this was built. The Dagger change for the shared files is untested outside CI.
 
+## Agent shell in the desktop app
+
+`a_script_for_the_page_*` in `lib/src/host/shell.rs`: only as the node's own agent, the commits come back and are announced once and queued nowhere, the refusals, and nothing outside the drives the page names. `nodeShell.test.ts` (data-browser) checks the page side with a fake `invoke`, `desktopDrive.test.ts` which drives count as shown from this computer. `browser/lib/tests/shell.integration.test.ts` runs a page without a local database against a real server that already has the script's commits: shown, not sent again, undone. Not covered: the Tauri command `run_script` itself (CI only compiles the desktop app for a release) and the whole route in the app's WebView.
+
 ## Agent shell and the `sh` MCP tool (Rust)
 
 The aggregate held-memory regression serializes its JSON seed once, then retains

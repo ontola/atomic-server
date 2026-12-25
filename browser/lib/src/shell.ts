@@ -7,6 +7,9 @@
  * WebCrypto key that can only sign) and the database checks as a server
  * would. What a script wrote is saved there when the call returns; the
  * store then shows it and its outbox sends it on.
+ *
+ * Without a local database a host app can run the script elsewhere
+ * ({@link setShellRunner}): the desktop app does so on its embedded node.
  * See `planning/agent-shell.md`.
  */
 import type { LoroDoc, PeerID } from 'loro-crdt';
@@ -92,15 +95,38 @@ export function shellResultText(ran: ShellResult): string {
 
 type ShellDb = { sh(run: ClientDbShellRun): Promise<string> };
 
+/** One script for a {@link ShellRunner}: it signs with a key of its own. */
+export type ShellRunnerRun = Omit<ClientDbShellRun, 'signKey'> & {
+  /** Whether the script may write. */
+  write: boolean;
+};
+
+/**
+ * Runs a script on the server this store works with, as the signed-in agent,
+ * and answers what `ClientDb.sh` does (JSON, with the commits it made). That
+ * server has stored those commits already. Rejects, with a text for the
+ * model, where it cannot run.
+ */
+export type ShellRunner = (run: ShellRunnerRun) => Promise<string>;
+
+const shellRunners = new WeakMap<Store, ShellRunner>();
+
+/** Where {@link runShell} runs a script when there is no local database. */
+export function setShellRunner(store: Store, runner?: ShellRunner): void {
+  if (runner) shellRunners.set(store, runner);
+  else shellRunners.delete(store);
+}
+
 function shellDb(store: Store): ShellDb | undefined {
   const db = store.getClientDb() as unknown as Partial<ShellDb> | undefined;
 
   return typeof db?.sh === 'function' ? (db as ShellDb) : undefined;
 }
 
-/** Whether {@link runShell} works here: it needs the WASM local database. */
+/** Whether {@link runShell} works here: it needs the WASM local database, or a
+ *  {@link ShellRunner}. */
 export function canRunShell(store: Store): boolean {
-  return shellDb(store) !== undefined;
+  return shellDb(store) !== undefined || shellRunners.has(store);
 }
 
 export async function runShell(
@@ -109,9 +135,10 @@ export async function runShell(
   opts: RunShellOptions = {},
 ): Promise<ShellResult> {
   const db = shellDb(store);
+  const runner = db ? undefined : shellRunners.get(store);
   const agent = store.getAgent();
 
-  if (!db) {
+  if (!db && !runner) {
     throw new Error(
       'Scripts need the local database, which is turned off or not open in this app (Settings, Sync, Developer, Local database).',
     );
@@ -119,19 +146,29 @@ export async function runShell(
 
   if (!agent?.subject) throw new Error('Sign in to run a script.');
 
+  const run = {
+    script,
+    agent: agent.subject,
+    drive: opts.drive,
+    drives: opts.drives?.join(' '),
+  };
   const { commits, ...ran } = JSON.parse(
-    await db.sh({
-      script,
-      agent: agent.subject,
-      signKey: opts.write ? await agent.signingKey() : undefined,
-      drive: opts.drive,
-      drives: opts.drives?.join(' '),
-    }),
+    runner
+      ? await runner({ ...run, write: !!opts.write })
+      : await db!.sh({
+          ...run,
+          signKey: opts.write ? await agent.signingKey() : undefined,
+        }),
   ) as Omit<ShellResult, 'changed' | 'created'> & { commits: string[] };
 
   return {
     ...ran,
-    ...(await adopt(store, commits.map(parseCommitJSON), opts.onEdit)),
+    ...(await adopt(
+      store,
+      commits.map(parseCommitJSON),
+      opts.onEdit,
+      !!runner,
+    )),
   };
 }
 
@@ -142,11 +179,15 @@ export async function runShell(
  * genesis. An edit is queued like a save made offline: the outbox signs what
  * the server does not have yet, from the open copy's last saved version, or
  * the whole document when the app had not opened it.
+ *
+ * `sent`: the server ran the script, so it has everything and nothing is
+ * queued. The open copies are then brought up to date from that server.
  */
 async function adopt(
   store: Store,
   commits: Commit[],
   onEdit: RunShellOptions['onEdit'],
+  sent: boolean,
 ): Promise<Pick<ShellResult, 'changed' | 'created'>> {
   const created = new Set<string>();
   /** Per edited resource: the script's edits, and where the open copy was saved to. */
@@ -159,7 +200,7 @@ async function adopt(
     // A drive no server hosts has no outbox: its peers get the commit.
     const unhosted = store.isUnhostedSubject(subject);
 
-    if (unhosted) store.publishPeerCommit(commit);
+    if (unhosted && !sent) store.publishPeerCommit(commit);
 
     if (commit.isGenesis) {
       store.applyIncoming({
@@ -169,7 +210,7 @@ async function adopt(
         source: 'local-post',
       });
       created.add(subject);
-      if (!unhosted) store.outbox.setGenesisCommit(subject, commit);
+      if (!unhosted && !sent) store.outbox.setGenesisCommit(subject, commit);
     } else if (edited.has(subject)) {
       edited.get(subject)!.updates.push(commit.loroUpdate);
     } else {
@@ -183,7 +224,7 @@ async function adopt(
   await store.mergeFromLocalDatabase([...edited.keys()]);
 
   for (const [subject, { updates, saved }] of edited) {
-    if (!store.isUnhostedSubject(subject)) {
+    if (!sent && !store.isUnhostedSubject(subject)) {
       store.outbox.markDirty(subject);
       store.outbox.setBaseVersion(
         subject,
@@ -214,7 +255,8 @@ async function adopt(
   }
 
   // What cannot be sent now stays in the outbox, which tries again.
-  if (commits.length > 0) await store.syncDirtyResources().catch(() => {});
+  if (!sent && commits.length > 0)
+    await store.syncDirtyResources().catch(() => {});
 
   return {
     changed: [...new Set([...created, ...edited.keys()])],
@@ -246,10 +288,14 @@ function newestPeer(
 ): { peer: PeerID; start: number; end: number } | undefined {
   const meta = LoroLoader.Loro.decodeImportBlobMeta(update, false);
   const start = meta.partialStartVersionVector.toJSON();
+  const known = doc.oplogVersion().toJSON();
   let found: { peer: PeerID; start: number; end: number } | undefined;
   let newest = -1;
 
   for (const [peer, end] of meta.partialEndVersionVector.toJSON()) {
+    // The open copy could not be brought up to date: no Undo, but no failure
+    // of a script that did run.
+    if ((known.get(peer) ?? 0) < end) return undefined;
     const lamport = doc.getChangeAt({ peer, counter: end - 1 }).lamport;
 
     if (lamport > newest) {

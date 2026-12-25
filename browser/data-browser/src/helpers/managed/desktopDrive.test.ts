@@ -22,6 +22,7 @@ import { logoutManagedSession, noteManagedSessionChanged } from './session';
 import {
   desktopDriveRoute,
   installDesktopDriveRouting,
+  isDriveOnThisComputer,
   prepareDesktopDrive,
   rememberDesktopDriveServer,
   rememberDesktopHosting,
@@ -614,6 +615,83 @@ describe('desktop drive routing', () => {
       expect(resolveDriveOrigins).not.toHaveBeenCalled();
     },
   );
+});
+
+describe('which drives are shown from this computer', () => {
+  const LAPTOP = 'atomic:laptop';
+
+  /** The embedded node has a copy of every drive. */
+  function nodeHasAll() {
+    const reads: string[] = [];
+    store.injectFetch(async input => {
+      const url = new URL(String(input));
+      reads.push(url.origin);
+
+      return Response.json(root(url.searchParams.get('subject')!));
+    });
+
+    return reads;
+  }
+
+  it('the open drive, by the server the page uses for it', async () => {
+    nodeHasAll();
+    store.setDrive(LAPTOP);
+    expect(await isDriveOnThisComputer(store, LAPTOP)).toBe(true);
+
+    remember();
+    store.setDrive(DRIVE);
+    expect(store.getServerUrl()).toBe(HOST);
+    expect(await isDriveOnThisComputer(store, DRIVE)).toBe(false);
+    expect(await isDriveOnThisComputer(store, 'did:ad:team')).toBe(false);
+  });
+
+  it('another drive only when it is certain, whatever copy the node holds', async () => {
+    const reads = nodeHasAll();
+    store.setDrive(HOME);
+    remember();
+    // The account hosts it. The node is not even asked.
+    store.setDriveServer(DRIVE, LOCAL);
+    expect(await isDriveOnThisComputer(store, DRIVE)).toBe(false);
+    // The app knows another server for it.
+    store.setDriveServer(DRIVE, OTHER);
+    reads.length = 0;
+    expect(await isDriveOnThisComputer(store, DRIVE)).toBe(false);
+    expect(reads).toEqual([]);
+
+    expect(await isDriveOnThisComputer(store, LAPTOP)).toBe(true);
+    expect(await isDriveOnThisComputer(store, `${OTHER}/drive/1`)).toBe(false);
+  });
+
+  it('not when the account could not be read', async () => {
+    nodeHasAll();
+    requests.mockRejectedValue(new TypeError('Failed to fetch'));
+    store.setDrive(HOME);
+    expect(await isDriveOnThisComputer(store, LAPTOP)).toBe(false);
+  });
+
+  it('not when it was on another server before a restart', async () => {
+    remember();
+    reload();
+    requests.mockImplementation(
+      async () => new Response(null, { status: 401 }),
+    );
+    nodeHasAll();
+    store.setDrive(HOME);
+    expect(await isDriveOnThisComputer(store, LAPTOP)).toBe(true);
+    expect(await isDriveOnThisComputer(store, DRIVE)).toBe(false);
+  });
+
+  it('none on a server that the person chose', async () => {
+    nodeHasAll();
+    serverURLStorage.set(OTHER, true);
+    stop();
+    startApp(store.getAgent()!);
+    store.setServerUrl(OTHER);
+    nodeHasAll();
+    store.setDrive(LAPTOP);
+    expect(await isDriveOnThisComputer(store, LAPTOP)).toBe(false);
+    expect(await isDriveOnThisComputer(store, DRIVE)).toBe(false);
+  });
 });
 
 describe('desktop drive routing after a reload', () => {

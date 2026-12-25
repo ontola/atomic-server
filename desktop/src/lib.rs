@@ -152,6 +152,27 @@ async fn adopt_agent(
   Ok(())
 }
 
+/// Run one script of the assistant on the embedded node, as the signed-in
+/// agent. The page has no local database to run it in, see
+/// `browser/data-browser/src/helpers/nodeShell.ts`. Who may run it, what it
+/// reaches and its limits are decided in `atomic_lib::host::shell`.
+///
+/// A Tauri command and not an HTTP endpoint, for the reason `adopt_agent`
+/// gives. Only for the main window: the launcher has no assistant.
+#[tauri::command]
+async fn run_script(
+  window: tauri::WebviewWindow,
+  call: atomic_lib::host::shell::PageScript,
+  node: tauri::State<'_, std::sync::Arc<EmbeddedNode>>,
+) -> Result<atomic_lib::host::shell::Ran, String> {
+  if window.label() != "main" {
+    return Err("Only the main window can run scripts.".into());
+  }
+  let store = node.require_store()?;
+
+  atomic_lib::host::shell::run_for_page(&store, call).await
+}
+
 /// Look up and inspect a workspace without importing it or starting live sync.
 #[tauri::command]
 async fn discover_workspace(
@@ -729,6 +750,7 @@ pub fn run() {
     .manage(std::sync::Arc::new(vfs::VfsController::default()))
     .invoke_handler(tauri::generate_handler![
       adopt_agent,
+      run_script,
       discover_workspace,
       fetch_workspace,
       vault_export,
@@ -766,6 +788,7 @@ pub fn run() {
   #[cfg(not(unix))]
   let builder = builder.invoke_handler(tauri::generate_handler![
     adopt_agent,
+    run_script,
     discover_workspace,
     fetch_workspace,
     vault_export,
