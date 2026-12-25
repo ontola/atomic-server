@@ -204,32 +204,22 @@ function useIntervalState(latest?: string) {
   };
 }
 
-type TaskTimerButtonProps = { me: string } & (
-  | { collapsed: true }
-  | { collapsed?: false; resource: Resource; title: string }
-);
-
-export function TaskTimerButton(options: TaskTimerButtonProps) {
-  const { me, collapsed } = options;
+/** Starts, pauses or resumes the clock of one task. */
+export function useTaskTimerToggle(
+  me: string | undefined,
+  resource: Resource | undefined,
+  title = '',
+) {
   const store = useStore();
   const { timer: latest, show, linking } = use(TaskTimerContext);
   const [pending, setPending] = useState(false);
-  // The folded panel can only pause the current task. Resume in the list.
-  const resource = collapsed ? latest?.resource : options.resource;
-  if (!resource || (collapsed && (latest?.paused || latest?.done))) return null;
-
   const timer =
-    collapsed || latest?.task === resource.subject ? latest : undefined;
-  const running = timer && !timer.paused;
-  const paused = timer?.paused;
-  const linked = running && linking === resource.subject;
-  const label = running
-    ? 'Pause task timer'
-    : paused
-      ? 'Resume task timer'
-      : 'Start task timer';
+    resource && latest?.task === resource.subject ? latest : undefined;
+  const running = !!timer && !timer.paused;
+  const paused = !!timer?.paused;
 
-  const change = async () => {
+  const toggle = async () => {
+    if (!me || !resource) return;
     setPending(true);
 
     try {
@@ -249,8 +239,8 @@ export function TaskTimerButton(options: TaskTimerButtonProps) {
             [{ id: 'timer', done: true }],
           );
         }
-      } else if (!collapsed) {
-        const row = await startTaskTimer(store, me, resource, options.title);
+      } else {
+        const row = await startTaskTimer(store, me, resource, title);
         if (!paused)
           await startMappedTask(store, resource).catch(error =>
             store.notifyError(error as Error),
@@ -264,6 +254,36 @@ export function TaskTimerButton(options: TaskTimerButtonProps) {
     setPending(false);
   };
 
+  return {
+    timer,
+    running,
+    paused,
+    linked: running && linking === resource?.subject,
+    label: running
+      ? 'Pause task timer'
+      : paused
+        ? 'Resume task timer'
+        : 'Start task timer',
+    disabled: pending || (!running && (resource?.loading || !!resource?.error)),
+    toggle: () => void toggle(),
+  };
+}
+
+type TaskTimerButtonProps = { me: string } & (
+  | { collapsed: true }
+  | { collapsed?: false; resource: Resource; title: string }
+);
+
+export function TaskTimerButton(options: TaskTimerButtonProps) {
+  const { me, collapsed } = options;
+  const store = useStore();
+  const latest = useTaskTimer();
+  // The folded panel can only pause the current task. Resume in the list.
+  const resource = collapsed ? latest?.resource : options.resource;
+  const { timer, running, paused, linked, label, disabled, toggle } =
+    useTaskTimerToggle(me, resource, collapsed ? undefined : options.title);
+  if (!resource || (collapsed && (latest?.paused || latest?.done))) return null;
+
   const hint = running
     ? linked
       ? 'Pause timer and stop linking edits in this drive'
@@ -275,8 +295,8 @@ export function TaskTimerButton(options: TaskTimerButtonProps) {
     title: hint,
     'aria-label': label,
     'aria-description': hint,
-    disabled: pending || (!running && (resource.loading || !!resource.error)),
-    onClick: () => void change(),
+    disabled,
+    onClick: toggle,
   };
 
   if (collapsed && timer) {

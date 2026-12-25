@@ -437,6 +437,29 @@ describe('writing as the app', () => {
     });
   });
 
+  it('removes nothing when the new value is refused', async () => {
+    vi.stubGlobal('fetch', async (_url: string, init: RequestInit) => {
+      sent.push(JSON.parse(init.body as string));
+
+      return new Response('0 is below 1', { status: 400 });
+    });
+
+    await expect(
+      handleRequest(
+        fakeStore({ 'did:ad:mine': APP }),
+        APP,
+        DRIVE,
+        req('save', {
+          subject: 'did:ad:mine',
+          propVals: { p: 0 },
+          remove: ['q'],
+        }),
+      ),
+    ).rejects.toThrow('0 is below 1');
+
+    expect(sent.map(write => write.op)).toEqual(['save']);
+  });
+
   it('sends removed properties as their own write, since save only sets', async () => {
     const store = fakeStore({ 'did:ad:mine': APP });
 
@@ -455,16 +478,16 @@ describe('writing as the app', () => {
       {
         drive: DRIVE,
         app: APP,
-        op: 'remove',
+        op: 'save',
         subject: 'did:ad:mine',
-        properties: ['q'],
+        propVals: { p: 'v' },
       },
       {
         drive: DRIVE,
         app: APP,
-        op: 'save',
+        op: 'remove',
         subject: 'did:ad:mine',
-        propVals: { p: 'v' },
+        properties: ['q'],
       },
     ]);
   });

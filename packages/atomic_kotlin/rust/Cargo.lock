@@ -282,7 +282,7 @@ dependencies = [
 
 [[package]]
 name = "atomic_lib"
-version = "0.42.3"
+version = "0.42.4"
 dependencies = [
  "anyhow",
  "argon2",
@@ -316,6 +316,7 @@ dependencies = [
  "url",
  "urlencoding",
  "web-time",
+ "windows-registry",
  "x-wing",
  "x25519-dalek",
 ]
