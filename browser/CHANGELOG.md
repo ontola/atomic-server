@@ -4,6 +4,8 @@ This changelog covers all five packages, as they are (for now) updated as a whol
 
 ## UNRELEASED
 
+- Desktop: "Settings…" and "New Resource…" from the tray, or a pick in the Option/Alt+A launcher, close a search left open in the main window.
+
 - The assistant can read the fields of a class also when another class in the ontology has the same name. `@tomic/lib`: `ontologyToJsonSchema` numbers the second name instead of failing, and importing the result again changes nothing.
 - Errors in an app you may edit are sent to the server that hosts its drive, and nowhere else, so whoever may edit the app can fix them. Nothing is sent for an app you may only view, or for a drive without a server.
 

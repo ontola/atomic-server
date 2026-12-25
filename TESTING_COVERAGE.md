@@ -1523,6 +1523,11 @@ Both matter because `iroh_transport` holds the router and node identity in
 
 ## Local full-text search
 
+The tray's Settings and New Resource items reach the main window as
+`atomic-launcher-run` events; `command-palette-actions.spec.ts` checks that they
+close an open search and use the active drive. Native tray clicks and the
+"Open Virtual Drive" item (shown only while mounted) still need a desktop check.
+
 | Flow | Layer | Where |
 |---|---|---|
 | Exact title, prefix typeahead, 1-edit typo (`avacado`→`avocado`) | protocol | `lib/src/search/tests.rs` |
