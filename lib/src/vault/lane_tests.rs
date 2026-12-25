@@ -132,6 +132,14 @@ impl Install {
 
     /// Catch up. Returns the objects downloaded.
     async fn pull(&self, cloud: &Cloud) -> Vec<String> {
+        let (read, stuck) = self.catch_up(cloud).await;
+        assert_eq!(stuck, Vec::<String>::new());
+        read
+    }
+
+    /// [`Self::pull`], also returning what does not apply because something in
+    /// the vault is missing.
+    async fn catch_up(&self, cloud: &Cloud) -> (Vec<String>, Vec<String>) {
         let (lane, _) = self.lane(cloud);
         let (heads, keys, newest) = (cloud.heads(), cloud.keys(), cloud.anchor().0);
         let mut read = Vec::new();
@@ -140,8 +148,8 @@ impl Install {
             let state = read_lane_state(&self.db, PSEUDONYM, &lane);
             let plan = plan_pull(&state, &lane, &heads, &keys, newest, &[]);
             if plan.objects.is_empty() || plan.objects == previous {
-                assert!(!plan.behind, "stuck on {previous:?}");
-                return read;
+                assert_eq!(plan.behind, !plan.objects.is_empty());
+                return (read, plan.objects);
             }
             let own = Some((PSEUDONYM, lane.as_str()));
             import_vault_objects(&self.db, &key(), &cloud.objects, &plan.objects, own)
@@ -217,6 +225,15 @@ impl Install {
     async fn delete(&self, note: &str) {
         let subject = Subject::from_raw(note, None);
         self.db.remove_resource(&subject).await.unwrap();
+    }
+
+    async fn rename(&self, note: &str, name: &str) {
+        let subject = Subject::from_raw(note, None);
+        let mut resource = self.db.get_resource(&subject).await.unwrap();
+        resource
+            .set_unsafe(urls::NAME.into(), Value::String(name.into()))
+            .unwrap();
+        resource.save_locally(&self.db).await.unwrap();
     }
 
     async fn note(&self, drive: &Subject, name: &str) -> String {
@@ -562,4 +579,143 @@ async fn a_shared_lane_stays_unsure() {
     c.checkpoint(&drive, &cloud).await;
     cloud.prune();
     assert_has(&restored(&drive, &cloud).await, &["written on B"]);
+}
+
+fn deltas_only() -> CheckpointPolicy {
+    CheckpointPolicy {
+        max_segments: u32::MAX,
+        bytes_ratio: f64::MAX,
+        ..Default::default()
+    }
+}
+
+/// An install that wrote a checkpoint and four segments, each an edit of the
+/// same note. Returns the lane and the note.
+async fn a_written_lane(shared: Option<&str>, cloud: &Cloud) -> (Install, Subject, String, String) {
+    let first = Install::new(shared).await;
+    let (_agent, drive) = first.db.setup("alice").await.unwrap();
+    let drive = Subject::from_raw(&drive, None);
+    let note = first.note(&drive, "note 0").await;
+    first.sync(&drive, cloud).await;
+    for i in 1..=4 {
+        first.rename(&note, &format!("note {i}")).await;
+        let pack = first.back_up_with(&drive, cloud, deltas_only()).await;
+        assert_eq!(pack.unwrap().kind, SegmentKind::Pack);
+    }
+    let lane = first.lane(cloud).0;
+    (first, drive, lane, note)
+}
+
+/// The database was wiped, and restored without segment 2 of the lane it used
+/// to write, so 3 and 4 wait on history. A checkpoint that claims that lane up
+/// to 4 makes the control plane delete segments nobody holds. `released` is
+/// the app from before [`OwnLane`]: it kept its lane id over the wipe, and its
+/// record of that restore is still there after the update.
+#[tokio::test]
+async fn a_wiped_install_does_not_cover_what_it_could_not_restore() {
+    for released in [false, true] {
+        let shared = released.then_some(SHARED);
+        let cloud = Cloud::default();
+        let (first, drive, lane, _) = a_written_lane(shared, &cloud).await;
+        let missing = segment_key(PSEUDONYM, &lane, 2);
+        let second = cloud.objects.get(&missing).unwrap();
+        cloud.objects.remove(&missing).unwrap();
+
+        let mut wiped = Install::new(shared).await;
+        let agent = first.db.get_default_agent().unwrap();
+        wiped.db.set_default_agent(agent);
+        if released {
+            // As it restored then: everything listed, under its own lane id.
+            let own = Some((PSEUDONYM, SHARED));
+            let summary =
+                import_vault_objects(&wiped.db, &key(), &cloud.objects, &cloud.keys(), own).await;
+            assert_eq!(summary.unwrap().objects_unreadable, 2);
+            wiped.note(&drive, "written before the update").await;
+            wiped.back_up_with(&drive, &cloud, deltas_only()).await;
+            wiped.update_app();
+        }
+        assert!(!wiped.catch_up(&cloud).await.1.is_empty());
+        let checkpoint = wiped.checkpoint(&drive, &cloud).await;
+        assert_eq!(checkpoint.coverage.get(&lane), Some(&1));
+
+        // Writing on does not close the gap, also not after a checkpoint.
+        wiped.note(&drive, "written after").await;
+        wiped.back_up_with(&drive, &cloud, deltas_only()).await;
+        let checkpoint = wiped.checkpoint(&drive, &cloud).await;
+        assert_eq!(checkpoint.coverage.get(&lane), Some(&1));
+        cloud.prune();
+
+        // Getting the segment after all does, and nothing was lost.
+        cloud.objects.put(&missing, &second).unwrap();
+        wiped.pull(&cloud).await;
+        let checkpoint = wiped.checkpoint(&drive, &cloud).await;
+        assert_eq!(
+            checkpoint.coverage.get(&lane),
+            Some(if released { &5 } else { &4 })
+        );
+        cloud.prune();
+        assert_has(
+            &restored(&drive, &cloud).await,
+            &["note 4", "written after"],
+        );
+        assert_has(&wiped.names(&drive).await, &["note 4"]);
+    }
+}
+
+/// Two databases that came from one, both in use. The second one's checkpoint
+/// must not claim the segment the first wrote after the second restored: what
+/// the first writes next builds on it.
+#[tokio::test]
+async fn a_checkpoint_leaves_what_another_install_builds_on() {
+    let cloud = Cloud::default();
+    let (first, drive, lane, note) = a_written_lane(None, &cloud).await;
+    let second = Install::new(None).await;
+    second.pull(&cloud).await;
+
+    first.rename(&note, "only the first has this").await;
+    first.back_up_with(&drive, &cloud, deltas_only()).await;
+    let checkpoint = second.checkpoint(&drive, &cloud).await;
+    assert_eq!(checkpoint.coverage.get(&lane), Some(&4));
+    cloud.prune();
+
+    first.rename(&note, "built on it").await;
+    first.back_up_with(&drive, &cloud, deltas_only()).await;
+    assert_has(&restored(&drive, &cloud).await, &["built on it"]);
+    second.pull(&cloud).await;
+    let checkpoint = second.checkpoint(&drive, &cloud).await;
+    assert_eq!(checkpoint.coverage.get(&lane), Some(&6));
+}
+
+/// A resource this install cannot read is not in what it writes, so it may not
+/// claim the segments that have it. It must not take back what an earlier
+/// checkpoint covered either: the heads would drop below what every install has
+/// read, and each would start over and read the whole vault, again and again.
+#[tokio::test]
+async fn an_unreadable_resource_does_not_make_the_others_start_over() {
+    let cloud = Cloud::default();
+    let (a, drive) = first_install(None, &cloud).await;
+    let b = Install::new(None).await;
+    b.pull(&cloud).await;
+    let note = a.note(&drive, "unreadable later").await;
+    a.sync(&drive, &cloud).await;
+    a.checkpoint(&drive, &cloud).await;
+    cloud.prune();
+    b.sync(&drive, &cloud).await;
+    let lanes = (a.lane(&cloud).0, b.lane(&cloud).0);
+
+    let key = Subject::from_raw(&note, None).pure_id();
+    for tree in [Tree::Resources, Tree::LoroSnapshots] {
+        a.db.kv.insert(tree, key.as_bytes(), b"damaged").unwrap();
+    }
+    for round in 0..3 {
+        a.note(&drive, &format!("round {round}")).await;
+        a.pull(&cloud).await;
+        a.checkpoint(&drive, &cloud).await;
+        cloud.prune();
+        b.sync(&drive, &cloud).await;
+        assert_eq!(lanes, (a.lane(&cloud).0, b.lane(&cloud).0), "{round}");
+    }
+    let wanted = ["unreadable later", "round 0", "round 2"];
+    assert_has(&restored(&drive, &cloud).await, &wanted);
+    assert_has(&b.names(&drive).await, &wanted);
 }

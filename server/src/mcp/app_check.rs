@@ -6,6 +6,7 @@
 
 use serde_json::{json, Value};
 
+#[cfg(feature = "wasm-plugins")]
 const NOT_A_BROWSER: &str = "The check ran on the server, in a small stand-in for a web page and without data. It is not a real browser: it says whether the code runs, not how the app looks or whether it does what it should.";
 
 /// The app threw, or drew nothing: something for its author to fix.

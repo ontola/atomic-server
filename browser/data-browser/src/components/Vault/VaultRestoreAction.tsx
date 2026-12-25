@@ -21,6 +21,9 @@ import { RestoreProgress } from './RestoreProgress';
  */
 const autoRestored = new Set<string>();
 
+/** The drive opens once its documents are in; its files follow. */
+const OPENS_RIGHT_AFTER = { filesInBackground: true };
+
 /** Forget which drives were restored automatically (tests). */
 export const resetAutoRestored = (): void => autoRestored.clear();
 
@@ -62,7 +65,7 @@ export function VaultRestoreAction({
     if (!start || autoRestored.has(subject)) return;
 
     autoRestored.add(subject);
-    void restore();
+    void restore(undefined, OPENS_RIGHT_AFTER);
   }, [start, restore, subject]);
 
   const name =
@@ -102,7 +105,7 @@ export function VaultRestoreAction({
         <>
           <PillButton
             data-testid='vault-restore-now'
-            onClick={() => void restore()}
+            onClick={() => void restore(undefined, OPENS_RIGHT_AFTER)}
           >
             {error ? 'Try again' : 'Restore from Cloud Vault'}
           </PillButton>

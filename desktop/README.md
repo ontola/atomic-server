@@ -43,7 +43,9 @@ the app again to get the window back.
 
 "Open search" in the tray menu opens the launcher (`src/launcher.rs`), the same
 panel as Option+A (Alt+A on Windows and Linux). The menu shows the shortcut only
-when the app could register it; another app may already use it.
+when the app could register it; another app may already use it. "New Resource…"
+and "Settings…" run the main window's app actions on its current drive. On macOS
+and Linux, "Open Virtual Drive" is in the menu while the virtual drive is mounted.
 
 The window opens at 1280 by 800, or smaller when the screen is. After that it
 keeps the size and place it was given (`tauri-plugin-window-state`).

@@ -36,9 +36,20 @@ use super::{
 };
 use crate::{
     appstate::AppState,
-    handlers::plugin_ui::code_hash,
     plugins::app_schema::{drive_terms, DriveTerms},
 };
+
+#[cfg(feature = "wasm-plugins")]
+use crate::handlers::plugin_ui::code_hash;
+
+/// A build without plugins hands out no code, so no code is running.
+#[cfg(not(feature = "wasm-plugins"))]
+async fn code_hash(
+    _appstate: &AppState,
+    _resource: &Resource,
+) -> crate::errors::AtomicServerResult<blake3::Hash> {
+    Err("This server was built without plugins".into())
+}
 
 /// In the list of commands of the tool and of `help`.
 pub const OVERVIEW: &str =
