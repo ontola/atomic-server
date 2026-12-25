@@ -1,5 +1,12 @@
 // @wc-ignore-file
-import { isUnauthorized, server, signRequest, type Store } from '@tomic/lib';
+import {
+  core,
+  isNotFound,
+  isUnauthorized,
+  server,
+  signRequest,
+  type Store,
+} from '@tomic/lib';
 import { sha256 } from '@noble/hashes/sha2.js';
 import { bytesToHex, utf8ToBytes } from '@noble/hashes/utils.js';
 import { getManagedApiBase, managedFetch } from '../../helpers/managed/api';
@@ -96,32 +103,45 @@ export async function nameMeeting(
 }
 
 /**
- * The drive of a meeting, only when that is certain. `store.driveOfSubject`
- * answers with the last ancestor it has in memory, or the meeting itself: asked
- * about that one, the directory says that nobody hosts it.
+ * The drive of a meeting, only when that is certain: the one its parents lead
+ * to, as the server and the apps decide it. The `drive` that a resource names
+ * can be behind, because moving a folder leaves it as it was in what is inside.
+ * It counts only when we may not read the way up, and then the highest one.
  */
 async function driveOfMeeting(store: Store, subject: string): Promise<string> {
-  const meeting = await store.getResource(subject);
+  let current = await store.getResource(subject);
 
-  if (meeting.error) {
+  if (current.error) {
     throw new CallRefused(
-      isUnauthorized(meeting.error) ? 'refused' : 'later',
-      meeting.error,
+      isUnauthorized(current.error) ? 'refused' : 'later',
+      current.error,
     );
   }
 
-  // Named by the meeting itself. The drive need not be readable for us.
-  if (meeting.get(DRIVE_PROPERTY)) return store.driveOfSubject(subject);
+  let named: unknown;
+  const seen = new Set<string>();
 
-  for (let top: string | undefined; ; ) {
-    const next = store.driveOfSubject(subject);
-    const loaded = await store.getResource(next);
-    if (loaded.error) throw new CallRefused('later', loaded.error);
-    if (loaded.hasClasses(server.classes.drive)) return next;
-    // Loading it brought no parent to go on with: this is not in a drive.
-    if (next === top) throw new CallRefused('later');
-    top = next;
+  while (!seen.has(current.subject)) {
+    if (current.hasClasses(server.classes.drive)) return current.subject;
+    seen.add(current.subject);
+    named = current.get(DRIVE_PROPERTY) ?? named;
+
+    const parent = current.get(core.properties.parent);
+    if (!parent) break;
+
+    const next = await store.getResource(parent);
+
+    if (next.error) {
+      if (isUnauthorized(next.error) || isNotFound(next.error)) break;
+      throw new CallRefused('later', next.error);
+    }
+
+    current = next;
   }
+
+  if (typeof named !== 'string' || !named) throw new CallRefused('later');
+
+  return store.normalizeSubject(named);
 }
 
 async function statement(

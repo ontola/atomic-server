@@ -158,4 +158,43 @@ describe('nameMeeting', () => {
       'home',
     );
   });
+
+  it('goes by the parents, not by the drive a moved meeting still names', async () => {
+    host = () => json(null, 204);
+    const askedDrive = () => fetched.mock.calls[0][0].searchParams.get('drive');
+    const moved = 'did:ad:moved';
+    load(moved, {
+      [core.properties.parent]: 'did:ad:folder',
+      [DRIVE_PROPERTY]: 'did:ad:old',
+    });
+    load('did:ad:folder', { [core.properties.parent]: 'did:ad:new' });
+    load('did:ad:new', { [core.properties.isA]: [server.classes.drive] });
+
+    await nameMeeting(store, moved, 'read');
+    expect(askedDrive()).toContain('new');
+
+    // Without a readable way up, the drive it names is what we have.
+    const getResource = store.getResource.bind(store);
+    let error: Error = new AtomicError('no', ErrorType.Unauthorized);
+    vi.spyOn(store, 'getResource').mockImplementation((async (s: string) => {
+      if (!s.includes('folder')) return getResource(s);
+      const lost = store.getResourceLoading('did:ad:lost', {
+        newResource: true,
+      });
+      lost.setError(error);
+
+      return lost;
+    }) as typeof store.getResource);
+    fetched.mockClear();
+    await nameMeeting(store, moved, 'read');
+    expect(askedDrive()).toContain('old');
+
+    // Not when we could not find out.
+    error = new Error('offline');
+    fetched.mockClear();
+    await expect(nameMeeting(store, moved, 'read')).rejects.toMatchObject({
+      reason: 'later',
+    });
+    expect(fetched).not.toHaveBeenCalled();
+  });
 });
