@@ -18800,3 +18800,15 @@ msgstr "No se pudieron restaurar algunos archivos. No se ha eliminado nada de tu
 #: ../data-browser/src/helpers/managed/incompleteRestore.ts
 msgid "Part of the history of your documents could not be restored. Nothing was removed from your backup, and restoring again is safe."
 msgstr "No se pudo restaurar una parte del historial de tus documentos. No se ha eliminado nada de tu copia de seguridad y puedes volver a restaurarla sin riesgo."
+
+#: ../data-browser/src/chunks/Conference/ConferenceRoom.tsx
+msgid "Sign in to your account to join this call."
+msgstr "Inicia sesión en tu cuenta para unirte a esta llamada."
+
+#: ../data-browser/src/chunks/Conference/ConferenceRoom.tsx
+msgid "You have no access to this call. Ask someone who can edit this meeting to add you."
+msgstr "No tienes acceso a esta llamada. Pide a alguien que pueda editar esta reunión que te añada."
+
+#: ../data-browser/src/chunks/Conference/ConferenceRoom.tsx
+msgid "The call could not be joined. Try again later."
+msgstr "No se pudo entrar en la llamada. Inténtalo de nuevo más tarde."

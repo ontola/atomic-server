@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { styled } from 'styled-components';
 import { dataBrowser } from '@tomic/lib';
-import { useCurrentAgent, useResource, useTitle } from '@tomic/react';
+import { useCurrentAgent, useResource, useStore, useTitle } from '@tomic/react';
 import {
   FaCircle,
   FaMicrophone,
@@ -23,6 +23,7 @@ import {
   type LivekitTokenSource,
   type PeerState,
 } from './callTransport';
+import { CallRefused, nameMeeting, type CallRefusal } from './meetingAccess';
 import { hasManagedApi } from '../../helpers/managed/api';
 import {
   startRecording,
@@ -31,7 +32,7 @@ import {
   type RunningRecording,
 } from './callRecording';
 
-type MediaError = 'denied' | 'unavailable';
+type CallError = 'denied' | 'unavailable' | CallRefusal;
 
 export interface ConferenceRoomProps {
   /** Subject of the meeting resource — every participant derives the same
@@ -61,10 +62,11 @@ export default function ConferenceRoom({
 }: ConferenceRoomProps): React.JSX.Element {
   const [agent] = useCurrentAgent();
   const agentSubject = agent?.subject;
+  const store = useStore();
 
   const [localStream, setLocalStream] = useState<MediaStream>();
   const [peers, setPeers] = useState<Record<string, PeerState>>({});
-  const [error, setError] = useState<MediaError>();
+  const [error, setError] = useState<CallError>();
   const [micOn, setMicOn] = useState(true);
   const [camOn, setCamOn] = useState(true);
   const [hasCamera, setHasCamera] = useState(true);
@@ -114,23 +116,38 @@ export default function ConferenceRoom({
       setLocalStream(stream);
       setHasCamera(stream.getVideoTracks().length > 0);
 
-      const leave = await joinCall({
-        subject,
-        agentSubject,
-        stream,
-        setPeer: (id, patch) =>
-          setPeers(prev => ({ ...prev, [id]: { ...prev[id], ...patch } })),
-        removePeer: id =>
-          setPeers(prev => {
-            const next = { ...prev };
-            delete next[id];
+      let leave: () => void;
 
-            return next;
-          }),
-        onTransport: setTransport,
-        livekitToken,
-        onRecording: setRecorded,
-      });
+      try {
+        leave = await joinCall({
+          subject,
+          agentSubject,
+          stream,
+          setPeer: (id, patch) =>
+            setPeers(prev => ({ ...prev, [id]: { ...prev[id], ...patch } })),
+          removePeer: id =>
+            setPeers(prev => {
+              const next = { ...prev };
+              delete next[id];
+
+              return next;
+            }),
+          onTransport: setTransport,
+          livekitToken,
+          nameMeeting: () => nameMeeting(store, subject, 'read'),
+          onRecording: setRecorded,
+        });
+      } catch (err) {
+        console.warn('Could not join the call:', err);
+        stream.getTracks().forEach(track => track.stop());
+
+        if (!cancelled) {
+          setLocalStream(undefined);
+          setError(err instanceof CallRefused ? err.reason : 'later');
+        }
+
+        return;
+      }
 
       if (cancelled) {
         leave();
@@ -151,7 +168,7 @@ export default function ConferenceRoom({
       setTransport(undefined);
       setRecorded(false);
     };
-  }, [subject, agentSubject, livekitToken]);
+  }, [store, subject, agentSubject, livekitToken]);
 
   useEffect(() => {
     if (transport) onTransport?.(transport);
@@ -193,7 +210,9 @@ export default function ConferenceRoom({
         await keep({ ...running.recording, endedAt: Date.now() });
         setRunning(undefined);
       } else {
-        const started = await startRecording(subject);
+        const started = await startRecording(
+          await nameMeeting(store, subject, 'write'),
+        );
         setRunning(started);
         // Kept right away: the file exists even if this tab closes.
         await keep(started.recording);
@@ -223,10 +242,8 @@ export default function ConferenceRoom({
         </TransportNote>
       )}
       {error ? (
-        <ErrorMessage>
-          {error === 'denied'
-            ? 'Microphone access was denied — allow it in your browser to join the call.'
-            : 'No microphone or camera found.'}
+        <ErrorMessage role='alert'>
+          <CallErrorText error={error} />
         </ErrorMessage>
       ) : (
         <TileGrid $compact={compact}>
@@ -312,6 +329,31 @@ export default function ConferenceRoom({
       )}
     </CallSection>
   );
+}
+
+function CallErrorText({ error }: { error: CallError }): React.JSX.Element {
+  switch (error) {
+    case 'denied':
+      return (
+        <>
+          Microphone access was denied — allow it in your browser to join the
+          call.
+        </>
+      );
+    case 'unavailable':
+      return <>No microphone or camera found.</>;
+    case 'account':
+      return <>Sign in to your account to join this call.</>;
+    case 'refused':
+      return (
+        <>
+          You have no access to this call. Ask someone who can edit this meeting
+          to add you.
+        </>
+      );
+    case 'later':
+      return <>The call could not be joined. Try again later.</>;
+  }
 }
 
 /** One remote participant: their live video (which also carries their

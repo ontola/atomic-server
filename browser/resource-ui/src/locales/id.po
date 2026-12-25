@@ -18787,3 +18787,15 @@ msgstr "Beberapa file tidak dapat dipulihkan. Tidak ada yang dihapus dari cadang
 #: ../data-browser/src/helpers/managed/incompleteRestore.ts
 msgid "Part of the history of your documents could not be restored. Nothing was removed from your backup, and restoring again is safe."
 msgstr "Sebagian riwayat dokumen Anda tidak dapat dipulihkan. Tidak ada yang dihapus dari cadangan Anda, dan Anda dapat memulihkan lagi dengan aman."
+
+#: ../data-browser/src/chunks/Conference/ConferenceRoom.tsx
+msgid "Sign in to your account to join this call."
+msgstr "Masuk ke akun Anda untuk bergabung dengan panggilan ini."
+
+#: ../data-browser/src/chunks/Conference/ConferenceRoom.tsx
+msgid "You have no access to this call. Ask someone who can edit this meeting to add you."
+msgstr "Anda tidak memiliki akses ke panggilan ini. Minta seseorang yang dapat mengedit rapat ini untuk menambahkan Anda."
+
+#: ../data-browser/src/chunks/Conference/ConferenceRoom.tsx
+msgid "The call could not be joined. Try again later."
+msgstr "Tidak dapat bergabung dengan panggilan. Coba lagi nanti."

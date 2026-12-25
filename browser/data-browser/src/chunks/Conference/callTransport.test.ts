@@ -39,6 +39,7 @@ import {
   joinMesh,
   type CallContext,
 } from './callTransport';
+import { CallRefused } from './meetingAccess';
 
 const track = (kind: string) => ({ kind }) as MediaStreamTrack;
 const ctx = (): CallContext => ({
@@ -176,5 +177,52 @@ describe('joinCall transport selection', () => {
     expect(mocks.connect).not.toHaveBeenCalled();
     expect(c.onTransport).toHaveBeenCalledWith('mesh');
     leave();
+  });
+
+  describe('of a meeting that a Cloud Server hosts', () => {
+    const access = { statement: '{}', signature: 's' };
+    const hosted = () => ({
+      ...ctx(),
+      onTransport: vi.fn(),
+      nameMeeting: vi.fn(async () => ({ access })),
+    });
+
+    it('sends the statement, asked for once', async () => {
+      mocks.managedFetch.mockResolvedValue(
+        new Response(JSON.stringify({ url: 'wss://lk', token: 't' })),
+      );
+      const c = hosted();
+      const leave = await run(c);
+
+      const body = JSON.parse(mocks.managedFetch.mock.calls[0][1].body);
+      expect(body).toEqual({ access, name: 'did:ad:agent:abc' });
+      expect(c.nameMeeting).toHaveBeenCalledTimes(1);
+      expect(c.onTransport).toHaveBeenCalledWith('livekit');
+      leave();
+    });
+
+    it.each([
+      ['refused', () => new Response('', { status: 403 })],
+      ['later', () => new Response('', { status: 503 })],
+    ])('never goes peer-to-peer: %s', async (reason, answer) => {
+      mocks.managedFetch.mockResolvedValue(answer());
+      const c = hosted();
+
+      await expect(run(c)).rejects.toMatchObject({ reason });
+      expect(c.onTransport).not.toHaveBeenCalled();
+    });
+
+    it('nor when connecting fails, or without a statement', async () => {
+      mocks.managedFetch.mockResolvedValue(
+        new Response(JSON.stringify({ url: 'wss://lk', token: 't' })),
+      );
+      mocks.connect.mockRejectedValueOnce(new Error('boom'));
+      const c = hosted();
+      await expect(run(c)).rejects.toMatchObject({ reason: 'later' });
+
+      c.nameMeeting.mockRejectedValueOnce(new CallRefused('refused'));
+      await expect(run(c)).rejects.toMatchObject({ reason: 'refused' });
+      expect(c.onTransport).not.toHaveBeenCalled();
+    });
   });
 });

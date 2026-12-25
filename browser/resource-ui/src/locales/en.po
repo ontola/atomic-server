@@ -18806,3 +18806,15 @@ msgstr "Some files could not be restored. Nothing was removed from your backup, 
 #: ../data-browser/src/helpers/managed/incompleteRestore.ts
 msgid "Part of the history of your documents could not be restored. Nothing was removed from your backup, and restoring again is safe."
 msgstr "Part of the history of your documents could not be restored. Nothing was removed from your backup, and restoring again is safe."
+
+#: ../data-browser/src/chunks/Conference/ConferenceRoom.tsx
+msgid "Sign in to your account to join this call."
+msgstr "Sign in to your account to join this call."
+
+#: ../data-browser/src/chunks/Conference/ConferenceRoom.tsx
+msgid "You have no access to this call. Ask someone who can edit this meeting to add you."
+msgstr "You have no access to this call. Ask someone who can edit this meeting to add you."
+
+#: ../data-browser/src/chunks/Conference/ConferenceRoom.tsx
+msgid "The call could not be joined. Try again later."
+msgstr "The call could not be joined. Try again later."

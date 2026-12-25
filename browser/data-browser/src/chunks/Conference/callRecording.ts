@@ -1,6 +1,6 @@
 // @wc-ignore-file
 import { managedFetch } from '../../helpers/managed/api';
-import { roomId } from './callTransport';
+import type { MeetingName } from './meetingAccess';
 
 /** One recording of a Meeting's call, as kept in `meetingRecordings`. */
 export type MeetingRecording = {
@@ -32,14 +32,16 @@ async function post(path: string, body: unknown): Promise<unknown> {
   return res.json();
 }
 
-/** Starts recording the LiveKit room of the Meeting [subject]. */
+/** Starts recording the LiveKit room of [meeting]. */
 export async function startRecording(
-  subject: string,
+  meeting: MeetingName,
   now = Date.now(),
 ): Promise<RunningRecording> {
-  const json = (await post('/meetings/recording/start', {
-    room: roomId(subject),
-  })) as { egressId: string; mediaUrl: string; transcriptUrl?: string };
+  const json = (await post('/meetings/recording/start', meeting)) as {
+    egressId: string;
+    mediaUrl: string;
+    transcriptUrl?: string;
+  };
 
   return {
     egressId: json.egressId,

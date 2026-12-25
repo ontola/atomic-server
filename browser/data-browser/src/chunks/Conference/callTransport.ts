@@ -1,12 +1,18 @@
 // @wc-ignore-file
 import { joinRoom } from 'trystero/nostr';
-import { sha256 } from '@noble/hashes/sha2.js';
-import { bytesToHex, utf8ToBytes } from '@noble/hashes/utils.js';
 import { hasManagedApi, managedFetch } from '../../helpers/managed/api';
+import {
+  CallRefused,
+  refusalOf,
+  roomId,
+  type MeetingName,
+} from './meetingAccess';
 
 /** Namespaces our rooms on the public signaling relays. */
 const APP_ID = 'dev.atomicdata.conference';
 const TOKEN_TIMEOUT_MS = 4000;
+/** With a statement there is no peer-to-peer call to go to instead. */
+const ACCESS_TIMEOUT_MS = 10_000;
 
 export interface PeerState {
   /** The peer's atomic agent subject, once known. */
@@ -35,6 +41,11 @@ export interface CallContext {
    * calls the saas with its own session).
    */
   livekitToken?: LivekitTokenSource;
+  /**
+   * How to name the meeting to the managed saas; see `nameMeeting`. Not used
+   * with a `livekitToken`.
+   */
+  nameMeeting?: () => Promise<MeetingName>;
 }
 
 /** What a LiveKit room needs: the server's `wss://` URL and an access token. */
@@ -53,28 +64,31 @@ export type LivekitTokenSource = (
 ) => Promise<LivekitGrant | null>;
 
 /** The managed saas mints the token for the signed-in account. */
-const managedToken: LivekitTokenSource = async (room, name) => {
+async function managedToken(
+  meeting: MeetingName,
+  name: string,
+): Promise<LivekitGrant> {
+  const hosted = 'access' in meeting;
   const res = await managedFetch('/meetings/livekit-token', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ room, name }),
-    signal: AbortSignal.timeout(TOKEN_TIMEOUT_MS),
+    body: JSON.stringify({ ...meeting, name }),
+    signal: AbortSignal.timeout(hosted ? ACCESS_TIMEOUT_MS : TOKEN_TIMEOUT_MS),
   });
 
   if (!res.ok) {
+    if (hosted) throw new CallRefused(refusalOf(res.status));
+
     throw new Error(`livekit-token: HTTP ${res.status}`);
   }
 
   const { url, token } = (await res.json()) as LivekitGrant;
 
   return { url, token };
-};
+}
 
 /** A transport joins the call and resolves to its leave function. */
 type Transport = (ctx: CallContext) => Promise<() => void>;
-
-export const roomId = (subject: string) =>
-  bytesToHex(sha256(utf8ToBytes(subject)));
 
 /**
  * Peer-to-peer WebRTC mesh (Trystero): peers find each other over public Nostr
@@ -113,10 +127,13 @@ export const joinMesh: Transport = async ctx => {
  * source, else the managed saas. Throws if unavailable.
  */
 export const joinLivekit: Transport = async ctx => {
-  const grant = await (ctx.livekitToken ?? managedToken)(
-    roomId(ctx.subject),
-    (ctx.agentSubject ?? ctx.subject).slice(0, 128),
-  );
+  const name = (ctx.agentSubject ?? ctx.subject).slice(0, 128);
+  const grant = ctx.livekitToken
+    ? await ctx.livekitToken(roomId(ctx.subject), name)
+    : await managedToken(
+        (await ctx.nameMeeting?.()) ?? { room: roomId(ctx.subject) },
+        name,
+      );
 
   if (!grant) {
     throw new Error('livekit-token: none offered');
@@ -185,7 +202,8 @@ export const joinLivekit: Transport = async ctx => {
 /**
  * Use the LiveKit SFU when the app or the managed saas offers one; in every
  * other case (self-hosted, not configured, 503, timeout, connect failure)
- * fall back to the peer-to-peer mesh.
+ * fall back to the peer-to-peer mesh. A meeting that a Cloud Server hosts only
+ * uses LiveKit; when that fails this throws {@link CallRefused}.
  */
 export async function joinCall(
   ctx: CallContext,
@@ -196,9 +214,19 @@ export async function joinCall(
   managed: () => boolean = hasManagedApi,
 ): Promise<() => void> {
   if (ctx.livekitToken || managed()) {
+    // Outside the `try`: when this fails there is no call.
+    const meeting = ctx.livekitToken ? undefined : await ctx.nameMeeting?.();
+
     try {
-      return await transports.livekit(ctx);
+      return await transports.livekit({
+        ...ctx,
+        nameMeeting: meeting && (async () => meeting),
+      });
     } catch (err) {
+      if (meeting && 'access' in meeting) {
+        throw err instanceof CallRefused ? err : new CallRefused('later', err);
+      }
+
       console.warn('LiveKit unavailable, using peer-to-peer call:', err);
     }
   }

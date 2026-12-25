@@ -18803,3 +18803,15 @@ msgstr "Einige Dateien konnten nicht wiederhergestellt werden. Aus deiner Sicher
 #: ../data-browser/src/helpers/managed/incompleteRestore.ts
 msgid "Part of the history of your documents could not be restored. Nothing was removed from your backup, and restoring again is safe."
 msgstr "Ein Teil des Verlaufs deiner Dokumente konnte nicht wiederhergestellt werden. Aus deiner Sicherung wurde nichts entfernt, und du kannst die Wiederherstellung gefahrlos wiederholen."
+
+#: ../data-browser/src/chunks/Conference/ConferenceRoom.tsx
+msgid "Sign in to your account to join this call."
+msgstr "Melde dich mit deinem Konto an, um an diesem Anruf teilzunehmen."
+
+#: ../data-browser/src/chunks/Conference/ConferenceRoom.tsx
+msgid "You have no access to this call. Ask someone who can edit this meeting to add you."
+msgstr "Du hast keinen Zugriff auf diesen Anruf. Bitte jemanden, der dieses Meeting bearbeiten kann, dich hinzuzufügen."
+
+#: ../data-browser/src/chunks/Conference/ConferenceRoom.tsx
+msgid "The call could not be joined. Try again later."
+msgstr "Die Teilnahme am Anruf ist fehlgeschlagen. Versuche es später erneut."

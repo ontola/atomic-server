@@ -82,6 +82,25 @@ function nodeOrigin(value: unknown, api: string): string | undefined {
 // returns an origin; the node authenticates reads with the current agent.
 // The web sign-in uses it too (`reconcile.ts`).
 export async function sharedHost(api: string, drive: string) {
+  try {
+    return (await lookUpHost(api, drive))?.origin;
+  } catch (e) {
+    if (e instanceof HostLookupError) return;
+
+    throw e;
+  }
+}
+
+/** The directory answered, but not whether a Cloud Server hosts the drive. */
+class HostLookupError extends Error {}
+
+/** The Cloud Server that hosts `drive`, without `origin` when the directory
+ *  names one we cannot use; `null` when none does. Throws when that cannot be
+ *  found out. */
+export async function lookUpHost(
+  api: string,
+  drive: string,
+): Promise<{ origin?: string } | null> {
   const signal = AbortSignal.timeout(1800);
 
   for (const id of [drive, schemeAlias(drive)]) {
@@ -94,10 +113,15 @@ export async function sharedHost(api: string, drive: string) {
       signal,
     });
     if (response.status === 204) continue;
-    if (!response.ok) return;
 
-    return nodeOrigin((await response.json()).http_origin, api);
+    if (!response.ok) {
+      throw new HostLookupError(`drives/host: HTTP ${response.status}`);
+    }
+
+    return { origin: nodeOrigin((await response.json()).http_origin, api) };
   }
+
+  return null;
 }
 
 const DRIVE_SERVERS_KEY = 'desktopDriveServers';
