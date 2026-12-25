@@ -88,7 +88,8 @@ export function useKeepRetrying(
       if (id !== latest) return;
       setLookup(result);
       setAsked(true);
-      schedule();
+      // Deleted here stays deleted here: only Retry asks again.
+      if (result !== 'deleted') schedule();
     };
 
     const schedule = () => {

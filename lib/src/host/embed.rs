@@ -135,8 +135,8 @@ async fn read_many(store: &Db, profiles: &AgentProfiles, raws: &[String]) -> Vec
 /// Looks for `raw` on the server of `drive`, the drive it is in as far as the
 /// page knows. Without a drive, or for one whose server this device does not
 /// know, on the server it is connected to. `None` for what is not looked up
-/// this way: a web address, an agent (see [`read_many`]), and a drive, which
-/// comes with its content through sync.
+/// this way: a web address, an agent (see [`read_many`]), and a drive the
+/// page knows to be one, which comes with its content through sync.
 async fn fetch_missing(
     store: &Db,
     profiles: &AgentProfiles,

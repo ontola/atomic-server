@@ -662,6 +662,8 @@ async fn a_drive_of_which_only_a_page_came_is_still_looked_for() {
     assert_eq!(answer, Lookup::Found);
     assert!(device.db.has_resource_locally(&far));
     assert!(first_transfer::is_unfinished(&device.db, &far));
+    // Not every minute: nobody has begun to send the rest.
+    assert!(!first_transfer::is_cut_off(&device.db, &far));
 }
 
 /// The old server accepted this edit, so it is in no queue any more. The new

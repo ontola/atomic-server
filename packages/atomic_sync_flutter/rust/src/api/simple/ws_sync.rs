@@ -686,13 +686,11 @@ impl SyncSession {
                 .await
                 .map_err(err)?;
             for subject in new {
-                // Of a drive only the root came along. Without this mark it
-                // would count as here, and the rest would not be looked for.
                 if store
                     .get_resource_shallow(&subject.as_str().into())
                     .is_ok_and(|r| r.has_class(atomic_lib::urls::DRIVE))
                 {
-                    first_transfer::started(store, subject).map_err(err)?;
+                    first_transfer::root_only(store, subject).map_err(err)?;
                 }
             }
             for (subject, _) in &states {
