@@ -1137,76 +1137,88 @@ export async function buildTableFromSpec(
   await table.save();
   closeTable();
 
-  const viewSubjects: string[] = [];
-  const views: Record<string, string> = {};
-  let defaultViewSubject: string | undefined;
+  try {
+    return await fillTable();
+  } catch (error) {
+    // The caller hears that the table was not made and tries again, so it has
+    // to be gone: otherwise that leaves two tables of the same name. One with
+    // an `installationKey` is resumed instead.
+    if (!opts.installationKey) await table.destroy().catch(() => undefined);
+    throw error;
+  }
 
-  const pathNames = await pathFormulaNames(
-    store,
-    rowClass.subject,
-    Object.values(columns),
-    spec.views ?? [],
-  );
+  async function fillTable(): Promise<BuildTableResult> {
+    const viewSubjects: string[] = [];
+    const views: Record<string, string> = {};
+    let defaultViewSubject: string | undefined;
 
-  for (const view of spec.views ?? []) {
-    const closeView = perfSpan('table.view');
-    const created = await createViewResource(
+    const pathNames = await pathFormulaNames(
       store,
-      table,
-      view,
-      columnRefs,
-      tagRefs,
-      pathNames,
+      rowClass.subject,
+      Object.values(columns),
+      spec.views ?? [],
     );
-    closeView();
-    viewSubjects.push(created.subject);
-    views[view.key ?? view.name] = created.subject;
 
-    if (view.default) {
-      defaultViewSubject = created.subject;
-    }
-  }
-
-  if (viewSubjects.length > 0) {
-    const closeLink = perfSpan('table.linkViews', { n: viewSubjects.length });
-    await table.push(dataBrowser.properties.tableViews, viewSubjects, true);
-
-    if (defaultViewSubject) {
-      await table.set(
-        dataBrowser.properties.tableDefaultView,
-        defaultViewSubject,
+    for (const view of spec.views ?? []) {
+      const closeView = perfSpan('table.view');
+      const created = await createViewResource(
+        store,
+        table,
+        view,
+        columnRefs,
+        tagRefs,
+        pathNames,
       );
+      closeView();
+      viewSubjects.push(created.subject);
+      views[view.key ?? view.name] = created.subject;
+
+      if (view.default) {
+        defaultViewSubject = created.subject;
+      }
     }
 
-    await table.save();
-    closeLink();
+    if (viewSubjects.length > 0) {
+      const closeLink = perfSpan('table.linkViews', { n: viewSubjects.length });
+      await table.push(dataBrowser.properties.tableViews, viewSubjects, true);
+
+      if (defaultViewSubject) {
+        await table.set(
+          dataBrowser.properties.tableDefaultView,
+          defaultViewSubject,
+        );
+      }
+
+      await table.save();
+      closeLink();
+    }
+
+    const rowSubjects: string[] = [];
+
+    for (const row of spec.rows ?? []) {
+      const closeRow = perfSpan('table.row');
+      const rowResource = await store.newResource({
+        parent: table.subject,
+        isA: rowClass.subject,
+        propVals: rowToPropVals(row, columnRefs, tagRefs, {
+          lists,
+          me: store.getAgent()?.subject,
+        }),
+      });
+      await rowResource.save();
+      closeRow();
+      rowSubjects.push(rowResource.subject);
+    }
+
+    closeBuild();
+
+    return {
+      tableSubject: table.subject,
+      classSubject: rowClass.subject,
+      columns,
+      tags,
+      rowSubjects,
+      views,
+    };
   }
-
-  const rowSubjects: string[] = [];
-
-  for (const row of spec.rows ?? []) {
-    const closeRow = perfSpan('table.row');
-    const rowResource = await store.newResource({
-      parent: table.subject,
-      isA: rowClass.subject,
-      propVals: rowToPropVals(row, columnRefs, tagRefs, {
-        lists,
-        me: store.getAgent()?.subject,
-      }),
-    });
-    await rowResource.save();
-    closeRow();
-    rowSubjects.push(rowResource.subject);
-  }
-
-  closeBuild();
-
-  return {
-    tableSubject: table.subject,
-    classSubject: rowClass.subject,
-    columns,
-    tags,
-    rowSubjects,
-    views,
-  };
 }

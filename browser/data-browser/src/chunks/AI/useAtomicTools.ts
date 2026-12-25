@@ -6,6 +6,7 @@ import { listAppSetups } from '../../components/AppSetup/registry';
 import { previewEventSchema, previewTrigger } from './previewTrigger';
 import {
   core,
+  dataBrowser,
   expandSubject,
   getClassesOnDrive,
   semanticSearch,
@@ -24,7 +25,7 @@ import {
   shellToolDescription,
 } from '@tomic/lib';
 import { discoverIntegrations } from './discoverIntegrations';
-import { createApp, updateApp } from '@tomic/lib';
+import { createApp, setAppBuilding, updateApp } from '@tomic/lib';
 import { listIntegrationActions, callIntegrationAction } from '@tomic/lib';
 import { useAppVerifier } from '@chunks/AppPage/AppVerifierContext';
 import { appCheckReport } from '@chunks/AppPage/appCheckReport';
@@ -91,6 +92,8 @@ import { useFavorites } from '../../hooks/useFavorites';
 import { useCurrentSubject } from '../../helpers/useCurrentSubject';
 import { useSavedDrives } from '../../hooks/useSavedDrives';
 import { guardStoreForTools } from './toolSubjectPolicy';
+import type { ChatWork } from './chatWork';
+import { columnsForModel, placeTable } from './placeTable';
 
 export const TOOL_NAMES = {
   SH: 'sh',
@@ -157,6 +160,16 @@ export const TOOL_NAMES = {
  * model invokes the tool, not when the component renders.
  */
 const startedAt = () => Date.now();
+
+/** What a script can make that the person is taken to. */
+const OPENED_WHEN_MADE = [
+  dataBrowser.classes.documentV2,
+  dataBrowser.classes.table,
+  dataBrowser.classes.dashboard,
+];
+
+const PARENT_OF_TABLE =
+  'Subject of the app, folder or drive to create the table in. A table that an app needs goes under that app: only then can the app write to it. Defaults to the app you are making in this chat, and otherwise to the current drive.';
 
 /** One column of a table, in the compact vocabulary `create_table` uses. */
 const columnSchema = z.object({
@@ -489,16 +502,26 @@ interface UseAtomicMCPToolsProps {
   ) => void;
   editModel: AIModelIdentifier;
   hosted?: boolean;
+  /**
+   * What this chat works on: the parent of new tables, and whether the person
+   * is taken along. Left out where the chat is not the web app's own, such as
+   * the Flutter app's, whose host does its own navigation.
+   */
+  work?: ChatWork;
 }
 
 export function useAtomicMCPTools({
   onResourceEdited,
   editModel,
   hosted = false,
+  work,
 }: UseAtomicMCPToolsProps) {
   const ownStore = useStore();
   const openAppSetup = useAppSetup();
-  const navigate = useNavigateWithTransition();
+  const goTo = useNavigateWithTransition();
+  // Told to the chat, which stops following when the person navigates.
+  const navigate: typeof goTo = to =>
+    work ? work.navigate(() => goTo(to)) : goTo(to);
   const addToOntology = useAddToOntology();
   const { drive } = useSettings();
   const [savedDrives] = useSavedDrives();
@@ -581,6 +604,34 @@ export function useAtomicMCPTools({
     return { table, tableClass: await store.getResource(classtype) };
   };
 
+  /** Makes a table where it belongs. See {@link placeTable}. */
+  const newTable = async (
+    name: string,
+    parent: string | undefined,
+    build: Parameters<typeof placeTable>[2],
+  ) => {
+    const placed = await placeTable(
+      store,
+      { drive, name, parent: parent && expandSubject(parent), work },
+      build,
+    );
+
+    // A table of an app is not what the person came to see: the app is.
+    if (!placed.inApp) work?.open(placed.table);
+
+    return placed;
+  };
+
+  /** Runs an app and, unless it is broken, opens it to people. */
+  const checkApp = async (app: string) => {
+    const report = appCheckReport(await verifyApp(app, drive));
+
+    if (report.ran === 'ok' || report.ran === 'unknown')
+      await setAppBuilding(store, drive, app, undefined);
+
+    return report;
+  };
+
   const { describe_website, ...websiteWriteTools } = websiteTools(store, drive);
 
   // The agent shell of `atomic_lib`: the one tool that reads and changes
@@ -603,14 +654,20 @@ export function useAtomicMCPTools({
           // The database opens after sign-in; a first question can be early.
           if (!canRunShell(ownStore)) await ownStore.waitForClientDb();
 
-          return shellResultText(
-            await runShell(ownStore, script, {
-              drive,
-              drives: [...new Set([drive, ...savedDrives])],
-              write,
-              onEdit: write ? onResourceEdited : undefined,
-            }),
+          const ran = await runShell(ownStore, script, {
+            drive,
+            drives: [...new Set([drive, ...savedDrives])],
+            write,
+            onEdit: write ? onResourceEdited : undefined,
+          });
+          const page = ran.created.find(subject =>
+            OPENED_WHEN_MADE.some(c =>
+              ownStore.resources.get(subject)?.hasClasses(c),
+            ),
           );
+          if (page) work?.open(page);
+
+          return shellResultText(ran);
         } catch (error) {
           return `Error running the script: ${error}`;
         }
@@ -921,12 +978,7 @@ NEVER omit spans of pre-existing text without using the \`<unchanged-text>\` ele
               "The template id, e.g. 'issue-tracker' or 'time-tracker'.",
             ),
           name: z.string().describe('The display name of the new table.'),
-          parent: z
-            .string()
-            .optional()
-            .describe(
-              'Subject of the folder or drive to create the table in. Defaults to the current drive.',
-            ),
+          parent: z.string().optional().describe(PARENT_OF_TABLE),
           rows: z
             .array(z.record(z.string(), z.any()))
             .optional()
@@ -945,23 +997,22 @@ NEVER omit spans of pre-existing text without using the \`<unchanged-text>\` ele
                 .join(', ')}`;
             }
 
-            const result = await buildTableFromSpec(
-              store,
-              {
-                ...template.spec,
-                name,
-                rowName: template.rowName,
-                rows,
-              },
-              {
-                parent: parent ? expandSubject(parent) : drive,
-                driveSubject: drive,
-                addToOntology,
-              },
+            const { spec, rowName } = template;
+            const { built: result, ...placed } = await newTable(
+              name,
+              parent,
+              place =>
+                buildTableFromSpec(
+                  store,
+                  { ...spec, name, rowName, rows },
+                  { parent: place, driveSubject: drive, addToOntology },
+                ),
             );
 
+            if (!result) return shortenRefsDeep(placed);
+
             return shortenRefsDeep({
-              table: result.tableSubject,
+              ...placed,
               class: result.classSubject,
               columns: result.columns,
               ...(Object.keys(result.tags).length > 0
@@ -1005,6 +1056,7 @@ NEVER omit spans of pre-existing text without using the \`<unchanged-text>\` ele
               },
               { parent: parent ? expandSubject(parent) : drive },
             );
+            work?.open(result.dashboardSubject);
 
             return shortenRefsDeep({
               dashboard: result.dashboardSubject,
@@ -1098,10 +1150,17 @@ NEVER omit spans of pre-existing text without using the \`<unchanged-text>\` ele
             .describe(
               "The plural of rowNameSingular: 'Feeding sessions', 'Contacts', 'Workouts'. This becomes the table's title, so it is what the user reads in the sidebar.",
             ),
+          columns: z
+            .array(columnSchema)
+            .optional()
+            .describe(
+              "The fields of the app's rows, as in create_table. `name` is always there, so leave it out.",
+            ),
           source: z
             .string()
+            .optional()
             .describe(
-              'The full JavaScript module, exporting `view({root, store})`.',
+              'The full JavaScript module, exporting `view({root, store})`. Leave it out: write it with update_app, once you have the subjects this returns.',
             ),
           description: z.string().optional(),
         }),
@@ -1110,18 +1169,36 @@ NEVER omit spans of pre-existing text without using the \`<unchanged-text>\` ele
           emoji,
           rowNameSingular,
           rowNamePlural,
+          columns,
           source,
           description,
         }) => {
           try {
-            const created = await createApp(store, {
-              drive,
-              name,
-              source,
-              description,
-              emoji,
-              rowName: { singular: rowNameSingular, plural: rowNamePlural },
-            });
+            const make = async () => {
+              const unfinished = await work?.unfinishedApp();
+
+              // Asked again, a model tends to start over: two apps, one of
+              // them left half done.
+              if (
+                unfinished &&
+                (await store.getResource(unfinished)).title === name
+              )
+                throw new Error(
+                  `You already made this app in this chat (${shortenSubject(unfinished)}) and it is not finished. Nothing was made now. Go on with update_app on that subject.`,
+                );
+
+              return createApp(store, {
+                drive,
+                name,
+                source,
+                building: true,
+                description,
+                emoji,
+                rowName: { singular: rowNameSingular, plural: rowNamePlural },
+              });
+            };
+
+            const created = await (work ? work.making(make(), drive) : make());
 
             // The node needs the key to write as this app when nobody is
             // present. Reported rather than thrown: the app exists and works
@@ -1144,11 +1221,16 @@ NEVER omit spans of pre-existing text without using the \`<unchanged-text>\` ele
               keyProblem = (e as Error).message;
             }
 
-            // Run it once before saying it works. A typo, a property that does
-            // not exist, a view that draws nothing — none of those are visible
-            // in source the model just wrote, and all of them are obvious the
-            // moment something executes it.
-            const check = await verifyApp(created.app, drive);
+            const fields = await addTableColumns(store, {
+              table: await store.getResource(created.data),
+              tableClass: await store.getResource(created.rowClass),
+              columns: (columns ?? []).filter(
+                column => column.name.toLowerCase() !== 'name',
+              ),
+            }).then(columnsForModel, e => ({
+              // The app is there, so what failed is a thing to repair.
+              error: `The columns were not all added: ${(e as Error).message}. Add the missing ones with add_table_columns on \`data\`.`,
+            }));
 
             return {
               app: shortenSubject(created.app),
@@ -1156,11 +1238,19 @@ NEVER omit spans of pre-existing text without using the \`<unchanged-text>\` ele
               entrypoint: shortenSubject(created.entrypoint),
               data: shortenSubject(created.data),
               rowClass: shortenSubject(created.rowClass),
+              columns: shortenRefsDeep(fields),
               created: true,
               unattended,
               ...(keyProblem ? { keyProblem } : {}),
-              ...appCheckReport(check),
-              next: 'Give the rows their fields with add_table_columns on `data`, then tell the user to open the app. To change it later, use update_app.',
+              // Run it once before saying it works. A typo, a property that
+              // does not exist, a view that draws nothing: none of those are
+              // visible in source the model just wrote, and all of them are
+              // obvious the moment something executes it.
+              ...(source
+                ? await checkApp(created.app)
+                : {
+                    next: 'The user sees that the app is being built. Make the other tables it needs with create_table, then write its code with update_app.',
+                  }),
             };
           } catch (e) {
             return { error: (e as Error).message };
@@ -1169,10 +1259,10 @@ NEVER omit spans of pre-existing text without using the \`<unchanged-text>\` ele
       }),
       [TOOL_NAMES.UPDATE_APP]: tool({
         description:
-          'Change an existing app: its source, its name, its emoji, or any combination. Use this to fix a bug, add a feature, or rename — never create_app a second time, which would leave the user with two apps and strand the rows in the first.\n\n' +
+          'Write or change the code of an app you made, or its name or emoji. Use this after create_app, to fix a bug, add a feature, or rename — never create_app a second time, which would leave the user with two apps and strand the rows in the first.\n\n' +
           '`source` REPLACES the whole module, so pass the complete file, not a fragment or a diff. Read the current source first if you do not already have it in front of you: in `sh`, `cat "$(cat APP | jq -r .entrypoint)" | jq -r \'.["plugin-source"]\'`.\n\n' +
           "The app's table, row class, schema, identity and rights all survive this — only the code changes. So the user's existing rows are still there after a fix, and your new source has to keep reading them the same way.\n\n" +
-          'If the fix needs a field the rows do not have yet, add it with add_table_columns first, then write source that uses it.\n\n' +
+          'If the source needs a field the rows do not have yet, add it with add_table_columns first. If it needs another table, create_table it with this app as `parent`.\n\n' +
           "The app is run before this tool returns, and the result comes back as `ran`. A fix that does not make `ran` say 'ok' is not a fix — keep going.",
         inputSchema: z.object({
           app: z.string().describe('Subject (or #ref) of the app to change.'),
@@ -1187,22 +1277,22 @@ NEVER omit spans of pre-existing text without using the \`<unchanged-text>\` ele
         }),
         execute: async ({ app: reference, source, name, emoji }) => {
           try {
+            const app = expandSubject(reference);
+            work?.worksOn(app, drive);
             const updated = await updateApp(store, drive, {
-              app: expandSubject(reference),
+              app,
               source,
               name,
               emoji,
             });
-
-            const check = await verifyApp(updated.app, drive);
 
             return {
               app: shortenSubject(updated.app),
               updated: true,
               data: shortenSubject(updated.data ?? ''),
               rowClass: shortenSubject(updated.rowClass ?? ''),
-              ...appCheckReport(check),
-              next: 'Tell the user to reload the app to see the change.',
+              ...(await checkApp(updated.app)),
+              next: 'Once it runs it opens for the user by itself; if they had it open already, a bar in the app offers to refresh it.',
             };
           } catch (e) {
             return { error: (e as Error).message };
@@ -1645,12 +1735,7 @@ NEVER omit spans of pre-existing text without using the \`<unchanged-text>\` ele
             .string()
             .optional()
             .describe('Table name. Defaults to the filename.'),
-          parent: z
-            .string()
-            .optional()
-            .describe(
-              'Folder or drive to create it in. Defaults to the drive.',
-            ),
+          parent: z.string().optional().describe(PARENT_OF_TABLE),
         }),
         execute: async ({ file, name, parent }) => {
           try {
@@ -1679,22 +1764,21 @@ NEVER omit spans of pre-existing text without using the \`<unchanged-text>\` ele
               name?.trim() ||
               tableNameFromFilename(filename || 'Imported table');
 
-            const result = await buildTableFromSpec(
-              store,
-              {
-                name: tableName,
-                columns: csv.columns,
-                rows: csv.rows,
-              },
-              {
-                parent: parent ? expandSubject(parent) : drive,
-                driveSubject: drive,
-                addToOntology,
-              },
+            const { built: result, ...placed } = await newTable(
+              tableName,
+              parent,
+              place =>
+                buildTableFromSpec(
+                  store,
+                  { name: tableName, columns: csv.columns, rows: csv.rows },
+                  { parent: place, driveSubject: drive, addToOntology },
+                ),
             );
 
+            if (!result) return shortenRefsDeep(placed);
+
             return shortenRefsDeep({
-              table: result.tableSubject,
+              ...placed,
               titleColumn: csv.titleColumn,
               columns: csv.columns.map(
                 column => `${column.name}: ${column.type}`,
@@ -1717,12 +1801,7 @@ NEVER omit spans of pre-existing text without using the \`<unchanged-text>\` ele
           'Check list_table_templates FIRST — a template that fits brings tested columns and views with it, and adapting one is both less work and a better result than deriving the same thing from scratch. Use this when none fits. Create a fully-configured table in ONE call: its row Class, all columns, any saved views (table, kanban, calendar or timer) including their computed columns, and optionally its initial rows. Prefer this over creating the class, properties, table and rows separately. The response contains everything needed for follow-up work — the table subject, and per column its property subject plus (for select columns) each tag option subject — so you never need to look the schema up afterwards.',
         inputSchema: z.object({
           name: z.string().describe('The display name of the table.'),
-          parent: z
-            .string()
-            .optional()
-            .describe(
-              'Subject of the folder or drive to create the table in. Defaults to the current drive.',
-            ),
+          parent: z.string().optional().describe(PARENT_OF_TABLE),
           columns: z
             .array(columnSchema)
             .describe(
@@ -1752,47 +1831,32 @@ NEVER omit spans of pre-existing text without using the \`<unchanged-text>\` ele
         }),
         execute: async ({ name, parent, columns, views, rows }) => {
           try {
-            const result = await buildTableFromSpec(
-              store,
-              {
-                name,
-                columns,
-                // A view that doesn't say how it lays out its rows is a grid.
-                views: views?.map(view => ({
-                  ...view,
-                  kind: view.kind ?? 'table',
-                })),
-                rows,
-              },
-              {
-                parent: parent ? expandSubject(parent) : drive,
-                driveSubject: drive,
-                addToOntology,
-              },
+            const { built: result, ...placed } = await newTable(
+              name,
+              parent,
+              place =>
+                buildTableFromSpec(
+                  store,
+                  {
+                    name,
+                    columns,
+                    // A view that doesn't say how it lays out its rows is a grid.
+                    views: views?.map(view => ({
+                      ...view,
+                      kind: view.kind ?? 'table',
+                    })),
+                    rows,
+                  },
+                  { parent: place, driveSubject: drive, addToOntology },
+                ),
             );
 
-            const columnsOut: Record<
-              string,
-              { property: string; tags?: Record<string, string> }
-            > = {
-              name: { property: core.properties.name },
-            };
-
-            for (const [columnName, subject] of Object.entries(
-              result.columns,
-            )) {
-              columnsOut[columnName] = {
-                property: subject,
-                ...(result.tags[columnName]
-                  ? { tags: result.tags[columnName] }
-                  : {}),
-              };
-            }
+            if (!result) return shortenRefsDeep(placed);
 
             return shortenRefsDeep({
-              table: result.tableSubject,
+              ...placed,
               class: result.classSubject,
-              columns: columnsOut,
+              columns: columnsForModel(result),
               ...(result.rowSubjects.length > 0
                 ? { rows: result.rowSubjects }
                 : {}),

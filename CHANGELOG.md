@@ -13,6 +13,7 @@ See [STATUS.md](server/STATUS.md) to learn more about which features will remain
 - Desktop app (macOS, Linux): while the virtual drive is on, the tray menu has "Open Virtual Drive", which opens `~/AtomicDrive` in the file manager. The item goes away when the drive is turned off.
 
 - Connected AI agents (MCP):
+  - `app create` works without a source. The app is in the sidebar at once, and whoever opens it sees that it is still being built, until `app update` gives it code that passes the check.
   - `list_drives` says `canEdit: false` for a drive this server holds a copy of but does not host, with a note that the copy may be out of date and when it last changed. A refused change to such a drive says the same.
   - `sh` has `tasks`, `finish` and `reopen`: the tasks in every shared drive, by person, status or due date, and ticking them off, also repeating ones. `$PERSON` is the person who approved the agent.
   - A row needs no class: `create --parent TABLE` and `create_resource` with a table as parent take the table's row class and default values. Assignees can be given by name.

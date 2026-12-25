@@ -4,6 +4,12 @@ This changelog covers all five packages, as they are (for now) updated as a whol
 
 ## UNRELEASED
 
+- An app the assistant is making is in the sidebar from the start. Until its code works it shows that it is still being built, instead of an error, and then it opens by itself. If building stops halfway, the app says so and offers to ask the assistant to finish it.
+- The assistant takes you to what it makes: an app, table, document or dashboard opens while it works on it. It stops when you go somewhere yourself, until your next message. Turn it off with **Follow along** in the chat. A chat on its own page moves to the sidebar, where the reply carries on.
+- Tables the assistant makes for an app go under that app, so the app can use them. Asking for the same table twice no longer makes two.
+- Ollama gets a context window that fits the assistant's instructions (up to 65,536 tokens, or what the model's own `num_ctx` says). Before, Ollama used its default and could silently drop the start of the conversation.
+- `@tomic/lib`: `createApp` works without `source`, `addAppTable` adds a table to the ones an app's view finds in `getData()`, and `appBuildingSince` and `setAppBuilding` read and set whether an app is still being built.
+
 - The sign-in link the web app mails you now ends in the web app, instead of on the Drives page of atomic.place. A guest who registers this way continues with the work already in this browser: opening `/app/welcome?step=signin` in a browser that holds the account's own identity goes straight into the app, without the sign-in form.
 
 - Desktop: "Settings…" and "New Resource…" from the tray, or a pick in the Option/Alt+A launcher, close a search left open in the main window.

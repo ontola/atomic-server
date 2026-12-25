@@ -49,7 +49,9 @@ export function fakeSchemaStore(
       return 'persisted';
     },
     destroy: async () => undefined,
-    remove: () => undefined,
+    remove: (property: string) => {
+      delete resources.get(subject)?.[property];
+    },
   });
 
   const store: SchemaStore = {

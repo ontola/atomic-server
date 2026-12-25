@@ -11,6 +11,12 @@ import { HostedAICredits } from './HostedAICredits';
 import { compactionTokens } from './usageMetadata';
 import { isTextLikeFile } from './toolHistory';
 import { useNavigateWithTransition } from '@hooks/useNavigateWithTransition';
+import { useRouter } from '@tanstack/react-router';
+import { constructOpenURL } from '@helpers/navigation';
+import { useSettings } from '@helpers/AppSettings';
+import { useMediaQuery } from '@tomic/resource-ui/hooks/useMediaQuery';
+import { useAISidebar } from '@components/AI/AISidebarContext';
+import { Checkbox } from '@tomic/ui/components/forms/Checkbox';
 import { paths } from '../../routes/paths';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Column, Row } from '@tomic/ui/components/Row';
@@ -26,6 +32,7 @@ import {
   getRun,
   type ChatRunHandlers,
 } from './chatRunRegistry';
+import { ChatWork, FOLLOW_KEY, type FollowHost } from './chatWork';
 import { styled, keyframes } from 'styled-components';
 import { GeneratingIndicator } from './GeneratingIndicator';
 import { IconButton } from '@tomic/ui/components/IconButton/IconButton';
@@ -106,7 +113,10 @@ interface RealAIChatProps {
    */
   autoSubmitMessage?: string;
   onNewMessage: (message: AtomicUIMessage) => void | Promise<void>;
-  prepareToLeave?: { current: (() => Promise<void>) | undefined };
+  /** Called before another chat, or this one again (`next`), takes its place. */
+  prepareToLeave?: {
+    current: ((next?: string) => Promise<void>) | undefined;
+  };
   /**
    * Called after compaction. All prior messages move to historical UI state;
    * only the summary is kept for LLM context.
@@ -437,7 +447,52 @@ const RealAIChatInner: React.FC<React.PropsWithChildren<RealAIChatProps>> = ({
   // Bumped to move focus into the chat input (e.g. right after picking a model).
   const [inputFocusSignal, setInputFocusSignal] = useState(0);
 
+  const router = useRouter();
+  const { drive } = useSettings();
+  const { openChat, setIsOpen: setSidebarOpen } = useAISidebar();
+  const narrow = useMediaQuery('(max-width: 600px)', false);
+  const [follow, setFollow] = useLocalStorage(FOLLOW_KEY, true);
+  const followHost: FollowHost = {
+    enabled: () => follow,
+    isOpen: subject => router.state.location.search.subject === subject,
+    go: async subject => {
+      await navigate(constructOpenURL(subject));
+
+      // On a phone the chat and the page don't fit next to each other.
+      if (narrow) setSidebarOpen(false);
+      else if (fullView) openChat(chatSubject);
+    },
+    // A replace is the app adjusting the address, not the person leaving.
+    onMove: callback =>
+      router.history.subscribe(({ action }) => {
+        if (action.type !== 'REPLACE') callback();
+      }),
+  };
+
+  // The full-page chat keeps its run in a registry, so the reply carries on
+  // (and is saved) while the reader is on another page. The sidebar takes over
+  // a run that is still there.
+  const [ongoing] = useState(() =>
+    chatSubject ? getRun(chatSubject) : undefined,
+  );
+  const [work] = useState(
+    () => ongoing?.work ?? new ChatWork(store, followHost),
+  );
+
+  useEffect(() => {
+    work.host = followHost;
+  });
+
+  const beginWork = (context: AIMessageContext[] = []) =>
+    work.begin(
+      drive,
+      context.flatMap(item =>
+        item.type === 'atomic-resource' ? [item.subject] : [],
+      ),
+    );
+
   const { tools: atomicTools } = useAtomicMCPTools({
+    work,
     editModel: activeModel,
     hosted: liveActive && !openRouterApiKey,
     onResourceEdited: reportAIEdit,
@@ -477,6 +532,8 @@ const RealAIChatInner: React.FC<React.PropsWithChildren<RealAIChatProps>> = ({
     isError,
     messages: _messages,
   }) => {
+    work.end();
+
     if (isError) {
       message.metadata = {
         ...(message.metadata || {}),
@@ -552,23 +609,25 @@ const RealAIChatInner: React.FC<React.PropsWithChildren<RealAIChatProps>> = ({
     save: onNewMessage,
   };
 
-  // The full-page chat keeps its run in a registry, so the reply carries on
-  // (and is saved) while the reader is on another page.
   const [run] = useState(() =>
     fullView && chatSubject
-      ? (getRun(chatSubject) ??
+      ? (ongoing ??
         createRun(
           chatSubject,
           transport,
           initialMessages ?? [],
           () => store.newLocalId(),
           runHandlers,
+          work,
         ))
-      : undefined,
+      : ongoing,
   );
 
   useEffect(() => {
-    if (run) run.handlers = runHandlers;
+    if (!run) return;
+
+    run.handlers = runHandlers;
+    run.transport = transport;
   });
 
   useEffect(() => {
@@ -610,7 +669,9 @@ const RealAIChatInner: React.FC<React.PropsWithChildren<RealAIChatProps>> = ({
   useEffect(() => {
     if (!prepareToLeave) return;
 
-    prepareToLeave.current = async () => {
+    prepareToLeave.current = async next => {
+      // The same run is picked up again.
+      if (run && next === chatSubject) return;
       // An idle chat already persisted its last message in onFinish; only a
       // run still in flight has unsaved progress. Saving again anyway made
       // every switch to another chat wait on a needless write.
@@ -620,7 +681,7 @@ const RealAIChatInner: React.FC<React.PropsWithChildren<RealAIChatProps>> = ({
       if (latest)
         await checkpointRef.current.onNewMessage(structuredClone(latest));
     };
-  }, [prepareToLeave, stop]);
+  }, [prepareToLeave, stop, run, chatSubject]);
 
   useEffect(() => {
     if (status !== 'streaming') return;
@@ -842,6 +903,7 @@ const RealAIChatInner: React.FC<React.PropsWithChildren<RealAIChatProps>> = ({
 
     onNewMessage(message);
     lastRequestErrorRef.current = undefined;
+    beginWork(context);
     sendMessage(message);
     setAttachedFiles([]);
 
@@ -868,6 +930,8 @@ const RealAIChatInner: React.FC<React.PropsWithChildren<RealAIChatProps>> = ({
           !(part.type === 'text' && !part.text.trim()),
       );
 
+    beginWork();
+
     if (hasProgress) {
       void sendMessage();
     } else {
@@ -889,6 +953,7 @@ const RealAIChatInner: React.FC<React.PropsWithChildren<RealAIChatProps>> = ({
       }
     }
 
+    beginWork(message.metadata?.userContext);
     regenerate({
       messageId: message.id,
     });
@@ -1011,6 +1076,13 @@ const RealAIChatInner: React.FC<React.PropsWithChildren<RealAIChatProps>> = ({
   }, [store, fullView, chatSubject, historicalMessages, messages]);
   const find = useChatFind(fullView ? chatSubject : undefined, findRows);
 
+  const followToggle = (
+    <FollowToggle title='Opens what the assistant makes or changes, so you can watch. It stops when you go somewhere yourself.'>
+      <Checkbox checked={follow} onChange={setFollow} />
+      Follow along
+    </FollowToggle>
+  );
+
   return (
     <ChatWindow fullView={fullView} empty={messages.length === 0}>
       {renderHeader ? renderHeader(find) : children}
@@ -1054,6 +1126,7 @@ const RealAIChatInner: React.FC<React.PropsWithChildren<RealAIChatProps>> = ({
             <IconButton title='Stop generating' onClick={stop}>
               <FaXmark />
             </IconButton>
+            {selectedAgent.canWriteAtomicData && followToggle}
           </Row>
         )}
         {status !== 'streaming' && isRagging && (
@@ -1405,6 +1478,7 @@ const RealAIChatInner: React.FC<React.PropsWithChildren<RealAIChatProps>> = ({
                               />
                             </ModelSelectWrapper>
                           )}
+                          {selectedAgent.canWriteAtomicData && followToggle}
                           {hostedAI?.enabled && (
                             <HostedAICredits
                               status={hostedAI}
@@ -1452,9 +1526,13 @@ const RealAIChatInner: React.FC<React.PropsWithChildren<RealAIChatProps>> = ({
                           busy={
                             status === 'streaming' || status === 'submitted'
                           }
-                          delegate={(history, signal) =>
-                            transport.runLiveTask(history, signal)
-                          }
+                          delegate={(history, signal) => {
+                            beginWork();
+
+                            return transport
+                              .runLiveTask(history, signal)
+                              .finally(() => work.end());
+                          }}
                           onActive={setLiveActive}
                           takeContext={() => {
                             const context = [
@@ -1649,6 +1727,15 @@ const ChatControls = styled(Column)`
     padding: 0.6rem;
     border: 1px solid ${p => p.theme.colors.bg2};
     border-radius: ${p => p.theme.radius};
+  }
+`;
+
+const FollowToggle = styled(Checkbox.Label)`
+  font-size: 0.8rem;
+  color: ${p => p.theme.colors.textLight};
+
+  &:not(${ChatControls} &) {
+    margin-inline-start: auto;
   }
 `;
 

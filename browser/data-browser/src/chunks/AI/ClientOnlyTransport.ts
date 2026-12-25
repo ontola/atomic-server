@@ -18,13 +18,13 @@ import {
 import { createOpenRouter } from '@openrouter/ai-sdk-provider';
 import { useRef } from 'react';
 import { useStore } from '@tomic/react';
-import { createOllama } from 'ollama-ai-provider-v2';
 import { addFieldsIf } from '@tomic/resource-ui/helpers/addIf';
 import { stringifyTree, useGetDriveStructure } from './useGetDriveStructure';
 import { useSettings } from '@helpers/AppSettings';
 import { shortenSubject } from '@tomic/react';
 import { getClassesOnDrive } from '@tomic/react';
 import { createHostedModel } from './hostedModel';
+import { ollamaModel } from './useOllamaModelContext';
 import { hostedVoiceModel } from './hostedVoiceModel';
 
 export type Modalities = 'text' | 'image';
@@ -166,11 +166,7 @@ export class ClientOnlyTransport implements ChatTransport<AtomicUIMessage> {
     }
 
     if (model.provider === AIProvider.Ollama && this.options.ollamaURL) {
-      const ollama = createOllama({
-        baseURL: `${this.options.ollamaURL}/api`,
-      });
-
-      return ollama(model.id);
+      return ollamaModel(this.options.ollamaURL, model.id);
     }
 
     throw new Error('Invalid model provider');

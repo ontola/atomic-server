@@ -64,9 +64,9 @@ const AISidebar: React.FC = () => {
     pendingAsk,
     clearPendingAsk,
   } = useAISidebar();
-  const prepareToLeaveRef = useRef<(() => Promise<void>) | undefined>(
-    undefined,
-  );
+  const prepareToLeaveRef = useRef<
+    ((next?: string) => Promise<void>) | undefined
+  >(undefined);
   const [autoSubmitMessage, setAutoSubmitMessage] = useState<string>();
   const { privateDrive } = usePrivateDrive();
 
@@ -347,17 +347,22 @@ const AISidebar: React.FC = () => {
   useEffect(() => {
     if (!pendingAsk) return;
 
-    startNewChat();
-
-    if (pendingAsk.context?.length) {
-      // After startNewChat, which clears them.
-      setContextItems(pendingAsk.context);
-    }
-
-    setAutoSubmitMessage(pendingAsk.prompt);
     // Consume the handoff once, including when the panel was initially closed.
     clearPendingAsk();
-  }, [pendingAsk, startNewChat, setContextItems, clearPendingAsk]);
+    void (async () => {
+      // A reply still running would carry on out of sight, and could take the
+      // person along to what it makes.
+      await prepareToLeaveRef.current?.();
+      startNewChat();
+
+      if (pendingAsk.context?.length) {
+        // After startNewChat, which clears them.
+        setContextItems(pendingAsk.context);
+      }
+
+      setAutoSubmitMessage(pendingAsk.prompt);
+    })().catch(error => store.notifyError(error));
+  }, [pendingAsk, startNewChat, setContextItems, clearPendingAsk, store]);
 
   useEffect(() => {
     if (!pendingChat) return;
@@ -368,7 +373,7 @@ const AISidebar: React.FC = () => {
     clearPendingChat();
     void (async () => {
       const timing = userTiming('chat:sidebar');
-      await prepareToLeaveRef.current?.();
+      await prepareToLeaveRef.current?.(pendingChat.subject);
       timing.step('leave');
       startNewChat(pendingChat.withoutContext);
       timing.step('reset');

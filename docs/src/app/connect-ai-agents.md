@@ -136,9 +136,9 @@ It does so with the command `app` of the `sh` tool, so asking for one is enough:
 | Command | What it does |
 | --- | --- |
 | `app --help` | How an app is written |
-| `app create --name … --emoji … --row Feeding/Feedings < view.js` | Makes the app and its table, and checks it |
+| `app create --name … --emoji … --row Feeding/Feedings` | Makes the app and its table. Whoever opens it sees that it is still being built. With `< view.js` it gets its code at once |
 | `app check APP`, `app check < view.js` | Runs the code on the server and says whether it works |
-| `app source APP`, `app update APP < view.js` | Reads and replaces the code; rows and rights stay |
+| `app source APP`, `app update APP < view.js` | Reads and replaces the code, and checks it; rows and rights stay. A new app opens for people once a check passes |
 | `app errors APP` | What went wrong when people opened the app |
 | `app open APP` | The address to open it at |
 

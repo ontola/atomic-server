@@ -43,6 +43,8 @@ import { appAgentOf, refuseInactive } from './appAgent';
 import { subscribeAppKeyHandover } from './appKeyHandover';
 import { ConnectDialog } from './ConnectDialog';
 import { OpenAppGate } from './OpenAppGate';
+import { AppBuilding } from './AppBuilding';
+import { useAppBuilding } from './useAppBuilding';
 import {
   BackgroundDialog,
   type BackgroundDeclaration,
@@ -101,7 +103,33 @@ interface AppFrameProps {
 export function AppFrame(props: AppFrameProps | CollectionAppFrameProps) {
   if ('bundle' in props) return <CollectionAppFrame {...props} />;
 
-  return <InstalledAppFrame {...props} />;
+  // The check runs an app to find out whether it is finished.
+  return props.withoutData ? (
+    <InstalledAppFrame {...props} />
+  ) : (
+    <FinishedAppFrame {...props} />
+  );
+}
+
+/** The app, or a screen that says it is still being built. */
+function FinishedAppFrame(props: AppFrameProps) {
+  const { app, drive } = props;
+  const state = useAppBuilding(app, drive);
+  const [openedAnyway, setOpenedAnyway] = useState<string>();
+
+  if (state === 'unknown') return <LoaderBlock />;
+
+  if (state === 'ready' || openedAnyway === app)
+    return <InstalledAppFrame {...props} />;
+
+  return (
+    <AppBuilding
+      app={app}
+      drive={drive}
+      stopped={state === 'stopped'}
+      onOpenAnyway={() => setOpenedAnyway(app)}
+    />
+  );
 }
 
 function InstalledAppFrame(props: AppFrameProps) {

@@ -283,6 +283,8 @@ const rows = await store.getRows({ table, rowClass });
 rows.forEach(row => render(row.get(column.amount)));
 ```
 
+An app with more tables of its own finds each of them in `tables`, by a key made from the table's name: `const { table, rowClass } = (await store.getData()).tables['played-games']`.
+
 #### `store.getTheme(): { colorScheme: 'light' | 'dark' }` and `store.onThemeChange(handler)`
 
 Whether the host is drawn light or dark, from the host's actual setting. `onThemeChange` calls back with `{ colorScheme }` when the person switches, and returns a function that stops it. For colours, use the `--t-color-*` CSS variables. They change with the theme, so CSS that uses them needs no JavaScript.

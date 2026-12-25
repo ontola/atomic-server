@@ -66,8 +66,8 @@ const TERMS: &str = include_str!(concat!(
 /// (`createAppDescription.ts`).
 const GUIDE: &str = include_str!(concat!(env!("ATOMIC_ASSETS_DIR"), "/app-guide.md"));
 
-const USAGE: &str = "app create --name NAME --emoji EMOJI --row SINGULAR/PLURAL [--description TEXT] [--fields JSON] [--drive DRIVE] < view.js
-  Makes an app with a table for its rows, and checks it. --row is what one row and the table are called: --row Measurement/Measurements
+const USAGE: &str = "app create --name NAME --emoji EMOJI --row SINGULAR/PLURAL [--description TEXT] [--fields JSON] [--drive DRIVE] [< view.js]
+  Makes an app with a table for its rows, and checks it. Without a source it is made too, and shows people that it is being built until app update gives it one that works. --row is what one row and the table are called: --row Measurement/Measurements
   --fields gives the rows their fields, as the properties of a JSON Schema:
   '{\"weight\": {\"type\": \"number\"}, \"taken-on\": {\"type\": \"string\", \"format\": \"date\"}, \"mood\": {\"enum\": [\"good\", \"bad\"]}}'
 app check [APP] [< view.js]
@@ -83,8 +83,8 @@ app open APP
 
 const PREFACE: &str = "AN APP IS THE LAST RESORT. A table with saved views (table, kanban by status, calendar, timer, issues) has drag and drop, live sync, undo, filters, sorting and totals already: when rows in columns are what someone needs, make a table with create --class table, not an app.";
 
-const HOW: &str = "WORK LIKE THIS. Write the source to a file with <<'EOF' (quoted, so the shell leaves $ and ` alone), then app create. The answer has the subjects of the app, its table and its columns, and a check. The check opens the app on the server, in a small stand-in for a web page, with no data: it finds code that does not run, not a wrong layout or a wrong answer. `broken` is an error you have to fix before you tell anyone the app is ready. `could not tell` means just that: open it, or ask the person to, and read app errors. Atomic asks a person once whether they trust an app before it opens.
-A long source can be sent in parts: cat > view.js <<'EOF' in one call, cat >> view.js <<'EOF' in the next, then app create < view.js.";
+const HOW: &str = "WORK LIKE THIS. Run app create first, without a source: the person sees the app at once, and the answer has the subjects of the app, its table and its columns. Then write the source to a file with <<'EOF' (quoted, so the shell leaves $ and ` alone) and run app update APP < view.js, which checks it. Until a check passes, whoever opens the app sees that it is being built, not an error. Make other tables the app needs under it, with create --class table --parent APP, and use their subjects in the source. The check opens the app on the server, in a small stand-in for a web page, with no data: it finds code that does not run, not a wrong layout or a wrong answer. `broken` is an error you have to fix before you tell anyone the app is ready. `could not tell` means just that: open it, or ask the person to, and read app errors. Atomic asks a person once whether they trust an app before it opens.
+A long source can be sent in parts: cat > view.js <<'EOF' in one call, cat >> view.js <<'EOF' in the next, then app update APP < view.js.";
 
 fn help() -> String {
     format!("{USAGE}\n\n{HOW}\n\n{PREFACE}\n\n{}", GUIDE.trim())
@@ -222,6 +222,13 @@ impl App {
         self.resource.has_class(urls::INSTALLATION)
     }
 
+    /// The property that says since when the app is being built, if it is.
+    fn building(&self) -> Option<String> {
+        let property = self.terms.property("building-since")?;
+        self.resource.get(property).ok()?;
+        Some(property.to_string())
+    }
+
     fn part(&self, shortname: &str) -> Option<String> {
         let property = self.terms.property(shortname)?;
         self.resource.get(property).ok().map(|v| v.to_string())
@@ -251,9 +258,15 @@ impl AppHost<'_> {
                     ));
                 }
                 let source = stdin.read_all();
-                let made = self.create(&args, &source).await?;
+                let mut made = self.create(&args, &source).await?;
                 let app = made["app"].as_str().unwrap_or_default().to_string();
-                self.report(made, self.checked(source, Some(&app), clock).await, out);
+                let check = if source.trim().is_empty() {
+                    made["next"] = json!("The app has no code yet: people see that it is being built. Write the source and run app update APP < view.js.");
+                    Json::Null
+                } else {
+                    self.checked_build(source, &app, clock).await?
+                };
+                self.report(made, check, out);
                 Ok(0)
             }
             "update" => {
@@ -262,7 +275,7 @@ impl AppHost<'_> {
                 let source = Some(stdin.read_all()).filter(|source| !source.trim().is_empty());
                 let updated = self.update(&app, &args, source.as_deref()).await?;
                 let check = match source {
-                    Some(source) => self.checked(source, Some(&app), clock).await,
+                    Some(source) => self.checked_build(source, &app, clock).await?,
                     None => Json::Null,
                 };
                 self.report(updated, check, out);
@@ -435,6 +448,27 @@ impl AppHost<'_> {
         app_check::check(source, page, clock.left()).await
     }
 
+    /// Checks a source that was just saved. When it is not broken, an app that
+    /// was being built is ready, as with `setAppBuilding` in `plugin-app.ts`.
+    async fn checked_build(
+        &self,
+        source: String,
+        app: &str,
+        clock: &Clock,
+    ) -> Result<Json, String> {
+        let check = self.checked(source, Some(app), clock).await;
+        if !app_check::is_broken(&check) {
+            let mut app = self.open(app).await?;
+            if let Some(property) = app.building() {
+                app.resource
+                    .remove_propval(&property)
+                    .map_err(|e| e.to_string())?;
+                self.edits()?.set(&mut app.resource, vec![]).await?;
+            }
+        }
+        Ok(check)
+    }
+
     /// The row class of a table and its properties: what an app looks up
     /// before it draws anything. Definitions, not data.
     async fn columns_of(&self, table: &str) -> Option<Json> {
@@ -554,6 +588,15 @@ impl AppHost<'_> {
         let mut app = self.open(app).await?;
         let mut updated = Vec::new();
         if let Some(source) = source {
+            // First, so nobody opens the new source before it is checked.
+            if let Some(property) = app.building() {
+                edits
+                    .set(
+                        &mut app.resource,
+                        vec![(&property, json!(atomic_lib::utils::now()))],
+                    )
+                    .await?;
+            }
             let (mut script, property) = self.script(&app).await?;
             if edits
                 .set(&mut script, vec![(&property, source.into())])
@@ -602,9 +645,6 @@ impl AppHost<'_> {
             .ok_or(
                 "--row takes the singular and the plural, like --row Measurement/Measurements",
             )?;
-        if source.trim().is_empty() {
-            return Err("app create reads the source of the app from stdin: app create ... < view.js. See: app --help".into());
-        }
         let fields = args
             .option("fields")
             .map(|fields| fields_plan(&fields, &name, row))
@@ -631,9 +671,12 @@ impl AppHost<'_> {
             .await?;
 
         // The app and the agent it writes as: one commit, see `NewApp`.
+        // Being built until the source it gets is checked.
+        let building = property("building-since");
         let mut about = vec![
             (urls::NAME, Value::String(name.clone())),
             (urls::EMOJI, Value::String(emoji)),
+            (&building, Value::Timestamp(atomic_lib::utils::now())),
         ];
         if let Some(description) = args.option("description") {
             about.push((urls::DESCRIPTION, Value::Markdown(description)));

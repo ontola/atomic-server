@@ -1,6 +1,7 @@
 import { Chat } from '@ai-sdk/react';
 import type { ChatTransport } from 'ai';
 import type { AtomicUIMessage } from './types';
+import type { ChatWork } from './chatWork';
 
 export type ChatRunHandlers = {
   onFinish: (arg: {
@@ -14,9 +15,13 @@ export type ChatRunHandlers = {
 };
 
 export interface ChatRun {
+  subject: string;
   chat: Chat<AtomicUIMessage>;
   /** Always the callbacks of the component that was mounted last. */
   handlers: ChatRunHandlers;
+  /** Its transport too: that holds the model and the settings of now. */
+  transport: ChatTransport<AtomicUIMessage>;
+  work: ChatWork;
   mounts: number;
   detachedTimer?: ReturnType<typeof setInterval>;
 }
@@ -50,12 +55,19 @@ export function createRun(
   messages: AtomicUIMessage[],
   generateId: () => string,
   handlers: ChatRunHandlers,
+  work: ChatWork,
 ): ChatRun {
   const run: ChatRun = {
+    subject,
     handlers,
+    transport,
+    work,
     mounts: 0,
     chat: new Chat<AtomicUIMessage>({
-      transport,
+      transport: {
+        sendMessages: options => run.transport.sendMessages(options),
+        reconnectToStream: options => run.transport.reconnectToStream(options),
+      },
       messages,
       generateId,
       onError: error => run.handlers.onError(error),
@@ -69,13 +81,16 @@ export function createRun(
       },
     }),
   };
-  runs.set(subject, run);
 
   return run;
 }
 
-/** The page shows this run again: it takes over saving. */
+/**
+ * The page shows this run (again): it takes over saving. Only from here can
+ * others find it, as React may make one in a render that it throws away.
+ */
 export function attachRun(run: ChatRun) {
+  runs.set(run.subject, run);
   run.mounts += 1;
   stopDetachedSaving(run);
 }

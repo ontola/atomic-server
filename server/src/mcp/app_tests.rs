@@ -158,8 +158,63 @@ async fn an_app_is_made_of_the_same_resources_as_in_the_browser() {
     let grant = grant(&appstate, true);
     let drive = drive(&appstate, &grant.agent, true).await;
     let script = format!("printf '%s' '{VIEW}' | {CREATE} --description 'Weights and lengths'");
-    let made: Json = serde_json::from_str(&ok(&appstate, &grant, &script).await).unwrap();
-    assert_eq!(made["check"]["verdict"], "ok", "{made}");
+    is_made_as_in_the_browser(&appstate, &grant, &drive, &script, false).await;
+}
+
+/// The same without a source: an app that says it is being built.
+#[actix_rt::test]
+async fn an_app_without_a_source_is_being_built_until_a_check_passes() {
+    let appstate = appstate().await;
+    let grant = grant(&appstate, true);
+    let drive = drive(&appstate, &grant.agent, true).await;
+    let script = format!("{CREATE} --description 'Weights and lengths'");
+    is_made_as_in_the_browser(&appstate, &grant, &drive, &script, true).await;
+
+    let made: Json = serde_json::from_str(&ok(&appstate, &grant, CREATE).await).unwrap();
+    assert!(made["check"].is_null(), "{made}");
+    assert!(
+        made["next"].as_str().unwrap().contains("app update"),
+        "{made}"
+    );
+    let app = made["app"].as_str().unwrap();
+    let terms = drive_terms(&appstate.store, &drive).await.unwrap();
+    let property = terms.property("building-since").unwrap();
+    let since = async || {
+        resource(&appstate, app)
+            .await
+            .get(property)
+            .ok()
+            .map(|value| value.to_string().parse::<i64>().unwrap())
+    };
+    let update = async |source: &str| {
+        let script = format!("app update {app} <<'EOF'\n{source}\nEOF");
+        serde_json::from_str::<Json>(&ok(&appstate, &grant, &script).await).unwrap()
+    };
+
+    let first = since().await.unwrap();
+    let broken = update("export function view() { nope(); }").await;
+    assert_eq!(broken["check"]["verdict"], "broken");
+    assert!(since().await.unwrap() > first);
+    assert_eq!(update(VIEW).await["check"]["verdict"], "ok");
+    assert_eq!(since().await, None);
+    // Finished: a later mistake does not close it for who uses it.
+    let broken = update("export function view() { nope(); }").await;
+    assert_eq!(broken["check"]["verdict"], "broken");
+    assert_eq!(since().await, None);
+}
+
+async fn is_made_as_in_the_browser(
+    appstate: &AppState,
+    grant: &Grant,
+    drive: &str,
+    script: &str,
+    building: bool,
+) {
+    let (appstate, grant, drive) = (appstate.clone(), grant, drive.to_string());
+    let made: Json = serde_json::from_str(&ok(&appstate, grant, script).await).unwrap();
+    if !building {
+        assert_eq!(made["check"]["verdict"], "ok", "{made}");
+    }
 
     let text = |key: &str| made[key].as_str().unwrap().to_string();
     let terms = drive_terms(&appstate.store, &drive).await.unwrap();
@@ -213,8 +268,16 @@ async fn an_app_is_made_of_the_same_resources_as_in_the_browser() {
         other => other,
     };
 
-    let expected: Json =
+    let mut expected: Json =
         serde_json::from_str(include_str!("../../../lib/tests/fixtures/app-create.json")).unwrap();
+    if building {
+        let differs = expected["withoutSource"].take();
+        for (role, props) in differs.as_object().unwrap() {
+            for (property, value) in props.as_object().unwrap() {
+                expected[role][property] = value.clone();
+            }
+        }
+    }
     // What the server adds to anything it stores, and the key itself.
     const EVERY: [&str; 7] = [
         urls::CREATED_AT,
@@ -245,6 +308,10 @@ async fn an_app_is_made_of_the_same_resources_as_in_the_browser() {
                     continue;
                 }
             }
+            if named(property) == "{term building-since}" {
+                assert!(value.is_i64(), "{value}");
+                value = json!("{now}");
+            }
             found.insert(named(property), single(value));
         }
         let mut wanted = expected[role].as_object().unwrap().clone();
@@ -264,7 +331,7 @@ async fn an_app_is_made_of_the_same_resources_as_in_the_browser() {
     assert_eq!(signs_as, text("agent"));
 
     // A second app shares the terms and the folder of the first.
-    let second = create(&appstate, &grant, "", VIEW).await;
+    let second = create(&appstate, grant, "", VIEW).await;
     let again = drive_terms(&appstate.store, &drive).await.unwrap();
     assert_eq!(again.properties, terms.properties);
     assert_eq!(again.classes, terms.classes);
