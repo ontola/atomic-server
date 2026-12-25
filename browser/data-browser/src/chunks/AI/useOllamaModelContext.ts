@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { createOllama } from 'ollama-ai-provider-v2';
-import { wrapLanguageModel } from 'ai';
+import { wrapLanguageModel, type LanguageModelMiddleware } from 'ai';
 import { useAISettings } from '@components/AI/AISettingsContext';
 
 type OllamaShowResponse = {
@@ -63,12 +63,109 @@ function ollamaContextLength(url: string, modelId: string): Promise<number> {
   return asked;
 }
 
-/** A model of the Ollama at `url`, always run with the context it needs. */
+type StreamPart =
+  Awaited<
+    ReturnType<NonNullable<LanguageModelMiddleware['wrapStream']>>
+  >['stream'] extends ReadableStream<infer Part>
+    ? Part
+    : never;
+
+/** Calls `onError` with the error Ollama ends a stream with, which the
+ *  provider package drops: the reply then looked as if it was finished. */
+function fetchHearing(onError: (error: string) => void): typeof fetch {
+  return async (input, init) => {
+    const response = await fetch(input, init);
+    if (!response.ok || !response.body) return response;
+
+    const decoder = new TextDecoder();
+    let line = '';
+
+    const hear = (text: string) => {
+      const lines = (line + text).split('\n');
+      line = lines.pop() ?? '';
+
+      for (const each of lines)
+        if (each.startsWith('{"error":'))
+          onError(String(JSON.parse(each).error));
+    };
+
+    return new Response(
+      response.body.pipeThrough(
+        new TransformStream<Uint8Array, Uint8Array>({
+          transform(chunk, controller) {
+            hear(decoder.decode(chunk, { stream: true }));
+            controller.enqueue(chunk);
+          },
+          flush: () => hear('\n'),
+        }),
+      ),
+      response,
+    );
+  };
+}
+
+/**
+ * A model of the Ollama at `url`, always run with the context it needs.
+ *
+ * Ollama breaks a step off when it can't read the tool call the model wrote.
+ * That step is asked for once more, unless it called a tool already: then the
+ * reply goes on from there by itself. A second time is an error.
+ */
 export function ollamaModel(url: string, modelId: string) {
+  let error: string | undefined;
+  const provider = createOllama({
+    baseURL: `${url}/api`,
+    fetch: fetchHearing(message => {
+      error = message;
+    }),
+  });
+
   return wrapLanguageModel({
-    model: createOllama({ baseURL: `${url}/api` })(modelId),
+    model: provider(modelId),
     middleware: {
       specificationVersion: 'v3',
+      wrapStream: async ({ doStream }) => {
+        error = undefined;
+        const { stream, ...rest } = await doStream();
+        let called = false;
+
+        return {
+          ...rest,
+          stream: stream.pipeThrough<StreamPart>(
+            new TransformStream({
+              async transform(part, controller) {
+                called ||= part.type === 'tool-call';
+
+                if (part.type !== 'finish' || !error || called) {
+                  controller.enqueue(part);
+
+                  return;
+                }
+
+                error = undefined;
+                const reader = (await doStream()).stream.getReader();
+
+                for (;;) {
+                  const { done, value } = await reader.read();
+                  if (done) return;
+                  called ||= value.type === 'tool-call';
+
+                  if (value.type === 'finish' && error && !called)
+                    controller.enqueue({
+                      type: 'error',
+                      error: new Error(
+                        `Ollama could not read what the model wrote, or stopped halfway (${error}).`,
+                      ),
+                    });
+
+                  // The step has begun already.
+                  if (value.type !== 'stream-start') controller.enqueue(value);
+                }
+              },
+            }),
+          ),
+        };
+      },
       transformParams: async ({ params }) => {
         const own = params.providerOptions?.ollama;
 

@@ -18706,3 +18706,8 @@ msgstr "Crear en otra unidad"
 #: ../data-browser/src/chunks/AppPage/appCode.ts
 msgid "This app was just changed. Reload to open it."
 msgstr "Esta aplicación se acaba de cambiar. Recarga la página para abrirla."
+
+#. 0: error
+#: ../data-browser/src/chunks/AI/useOllamaModelContext.ts
+msgid "Ollama could not read what the model wrote, or stopped halfway ({0})."
+msgstr "Ollama no pudo leer lo que escribió el modelo o se detuvo a medias ({0})."

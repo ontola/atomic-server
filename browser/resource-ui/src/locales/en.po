@@ -18712,3 +18712,8 @@ msgstr "Create in another drive"
 #: ../data-browser/src/chunks/AppPage/appCode.ts
 msgid "This app was just changed. Reload to open it."
 msgstr "This app was just changed. Reload to open it."
+
+#. 0: error
+#: ../data-browser/src/chunks/AI/useOllamaModelContext.ts
+msgid "Ollama could not read what the model wrote, or stopped halfway ({0})."
+msgstr "Ollama could not read what the model wrote, or stopped halfway ({0})."

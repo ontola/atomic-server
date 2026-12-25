@@ -18706,3 +18706,8 @@ msgstr "Créer dans un autre lecteur"
 #: ../data-browser/src/chunks/AppPage/appCode.ts
 msgid "This app was just changed. Reload to open it."
 msgstr "Cette application vient d’être modifiée. Rechargez la page pour l’ouvrir."
+
+#. 0: error
+#: ../data-browser/src/chunks/AI/useOllamaModelContext.ts
+msgid "Ollama could not read what the model wrote, or stopped halfway ({0})."
+msgstr "Ollama n’a pas pu lire ce que le modèle a écrit, ou s’est arrêté en cours de route ({0})."

@@ -1,5 +1,6 @@
 import { test, expect } from './fixtures';
 import { openAISidebar, sendChatMessage } from './ai-mock';
+import { fakeOllama, useModel } from './ollama-mock';
 import {
   before,
   enableFakeSentry,
@@ -176,4 +177,51 @@ test('one click on Ollama in the settings is enough to chat with it', async ({
   await expect(
     picker.getByRole('radio', { name: 'atomic.place (included)' }),
   ).toBeChecked();
+});
+
+test('a reply that Ollama breaks off says so, and can go on', async ({
+  page,
+}) => {
+  const broken = () => ({
+    text: 'Now the table: ',
+    error: 'XML syntax error on line 15: unexpected EOF',
+  });
+  const model = await fakeOllama([
+    () => ({
+      calls: [
+        {
+          name: 'run_code',
+          arguments: {
+            code: "return (await tools.sh({ script: 'echo made', description: 'Makes it' })).trim()",
+          },
+        },
+      ],
+    }),
+    broken,
+    // The same step once more, by itself.
+    broken,
+    () => ({ text: 'The table is there.' }),
+  ]);
+
+  try {
+    await useModel(page, model.url);
+    await page.reload();
+    await sendChatMessage(page, 'Make me a table');
+    await model.next();
+    await model.next();
+    await model.next();
+    const alert = page.getByRole('alert').filter({ hasText: 'No answer from' });
+    await expect(alert).toContainText('XML syntax error on line 15');
+
+    await alert.getByRole('button', { name: 'Try again' }).click();
+    await model.next();
+    await expect(page.getByText('The table is there.')).toBeVisible();
+    await expect(alert).toHaveCount(0);
+    // It went on from the step that worked, instead of starting over.
+    expect(JSON.stringify(model.requests.at(-1)!.messages)).toContain(
+      '\\"result\\":\\"made\\"',
+    );
+  } finally {
+    model.close();
+  }
 });
