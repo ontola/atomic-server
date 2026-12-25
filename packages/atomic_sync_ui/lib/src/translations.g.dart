@@ -494,6 +494,8 @@ const Map<String, Map<String, String>> kTranslations = {
     'Remove {name} from this device?': '{name} van dit apparaat verwijderen?',
     'This removes the secret key of this account from this device. Without a copy of the key nobody can open its data here any more, so save the key first.':
         'Dit verwijdert de secret van dit account van dit apparaat. Zonder kopie van je secret kan niemand de gegevens hier nog openen. Bewaar dus eerst je secret.',
+    'The data itself stays on this device.':
+        'De gegevens zelf blijven op dit apparaat staan.',
     'Could not remove the account': 'Het account kon niet worden verwijderd',
     'Remove from this device': 'Van dit apparaat verwijderen',
     'Starts with an empty drive': 'Begint met een lege Drive',
@@ -829,6 +831,8 @@ const Map<String, Map<String, String>> kTranslations = {
     'Your name': 'Dein Name',
     'Name': 'Name',
     'Sign out': 'Abmelden',
+    'The data itself stays on this device.':
+        'Die Daten selbst bleiben auf diesem Gerät.',
     'Can read': 'Darf lesen',
     'Copy invite link': 'Einladungslink kopieren',
     'You': 'Du',
@@ -1139,6 +1143,8 @@ const Map<String, Map<String, String>> kTranslations = {
     'Your name': 'Votre nom',
     'Name': 'Nom',
     'Sign out': 'Se déconnecter',
+    'The data itself stays on this device.':
+        'Les données elles-mêmes restent sur cet appareil.',
     'Can read': 'Peut lire',
     'Copy invite link': 'Copier le lien d’invitation',
     'You': 'Vous',
@@ -1449,6 +1455,8 @@ const Map<String, Map<String, String>> kTranslations = {
     'Your name': 'Tu nombre',
     'Name': 'Nombre',
     'Sign out': 'Cerrar sesión',
+    'The data itself stays on this device.':
+        'Los datos en sí se quedan en este dispositivo.',
     'Can read': 'Puede leer',
     'Copy invite link': 'Copiar enlace de invitación',
     'You': 'Tú',
@@ -1755,6 +1763,8 @@ const Map<String, Map<String, String>> kTranslations = {
     'Your name': 'Nama Anda',
     'Name': 'Nama',
     'Sign out': 'Keluar',
+    'The data itself stays on this device.':
+        'Datanya sendiri tetap ada di perangkat ini.',
     'Can read': 'Dapat membaca',
     'Copy invite link': 'Salin tautan undangan',
     'You': 'Anda',

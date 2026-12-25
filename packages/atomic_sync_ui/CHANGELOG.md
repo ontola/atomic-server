@@ -1,5 +1,6 @@
 ## Unreleased
 
+* Removing an account from the device says that its data stays there.
 * `AtomicUserPanel.addAccount`: "Add account", below the accounts of the
   device, which now show their picture (`AccountRow`, `SyncRow.leading`) or,
   without a name, their ID. `onAccountSwitched` is for a host that starts over as

@@ -1,5 +1,14 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import {
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+  type Mock,
+} from 'vitest';
 import { Agent, type Store } from '@tomic/react';
+import type { AgentSetting } from './agentSettings';
 
 /** In-memory IndexedDB. `failSwap` is a transaction that does not commit. */
 const db = new Map<string, unknown>();
@@ -104,6 +113,7 @@ async function load() {
     ...(await import('./managed/binding')),
     ...(await import('./driveStorage')),
     ...(await import('./deviceLock')),
+    ...(await import('./agentSettings')),
   };
 }
 
@@ -351,6 +361,180 @@ describe('leaving an account behind', () => {
     await app.lockAllAccounts(asStore(storeOf(b.subject)));
 
     expect(await kept()).toHaveLength(1);
+  });
+
+  describe('an entry from before accounts could be switched', () => {
+    const lockAll = async (
+      details?: object,
+      localOnlyDrives: string[] = [],
+    ) => {
+      await app.saveAgentToIDB(a.secret);
+      const record = db.get('atomic.agent');
+      const subject = (await active())!;
+      await app.saveAgentToIDB(b.secret);
+      db.set('atomic.previousIdentities', [
+        { subject, savedAt: 1, record, localOnlyDrives, details },
+      ]);
+      const store = asStore(storeOf(b.subject));
+      const [entry] = await app.listKeptAccounts();
+      const warns = app.mayBeOnlyCopy(store, entry);
+      await app.lockAllAccounts(store);
+
+      return { warns, left: (await kept()).length };
+    };
+
+    it('stays at a lock when it does not say what it was', async () => {
+      expect(await lockAll()).toEqual({ warns: true, left: 1 });
+      expect(await lockAll({})).toEqual({ warns: true, left: 1 });
+    });
+
+    it('stays at a lock when it had unhosted drives', async () => {
+      expect(await lockAll({ name: 'Robin' }, ['did:ad:notes'])).toEqual({
+        warns: true,
+        left: 1,
+      });
+    });
+
+    it('is dropped when it is an account with details', async () => {
+      expect(await lockAll({ name: 'Robin' })).toEqual({
+        warns: false,
+        left: 0,
+      });
+    });
+  });
+});
+
+describe('the desktop node after a switch that was cut off', () => {
+  const adopt = node.adoptKeptAgentOnDevice as unknown as Mock<
+    (subject: string, kept: string[]) => Promise<boolean>
+  >;
+
+  beforeEach(async () => {
+    await twoAccounts();
+    adopt.mockClear();
+    vi.mocked(console.warn).mockClear();
+    Object.assign(window, { __TAURI_INTERNALS__: {} });
+  });
+  afterEach(() => vi.useRealTimers());
+
+  it('acts as the active account again', async () => {
+    // The node took over a, and the app stopped before the window did.
+    idb.failSwap = true;
+    adopt.mockImplementationOnce(async () => {
+      adopt.mockRejectedValueOnce(new Error('stopped'));
+
+      return true;
+    });
+    await expect(
+      app.switchAccount(asStore(storeOf(b.subject)), a.subject),
+    ).rejects.toThrow();
+    adopt.mockClear();
+    app = await load();
+
+    await app.realignNode();
+    const both = (await app.readPreviousIdentities()).map(k => k.subject);
+    expect(both).toHaveLength(2);
+    expect(adopt).toHaveBeenCalledExactlyOnceWith(await active(), both);
+  });
+
+  it('waits for a node that is still starting', async () => {
+    vi.useFakeTimers();
+    adopt.mockRejectedValueOnce(new Error('not finished starting up'));
+    const done = app.realignNode();
+    await vi.advanceTimersByTimeAsync(5_000);
+    await done;
+    expect(adopt).toHaveBeenCalledTimes(2);
+    expect(console.warn).not.toHaveBeenCalled();
+  });
+
+  it('takes a node without that secret for an answer', async () => {
+    adopt.mockResolvedValue(false);
+    await app.realignNode();
+    expect(adopt).toHaveBeenCalledOnce();
+    expect(console.warn).not.toHaveBeenCalled();
+  });
+
+  it('does nothing in the browser, signed out, or with one account', async () => {
+    delete (window as { __TAURI_INTERNALS__?: unknown }).__TAURI_INTERNALS__;
+    await app.realignNode();
+    Object.assign(window, { __TAURI_INTERNALS__: {} });
+    await app.removeAccount((await app.listKeptAccounts())[0]);
+    await app.realignNode();
+    await app.saveAgentToIDB(undefined);
+    await app.realignNode();
+    expect(adopt).not.toHaveBeenCalled();
+  });
+});
+
+describe('the AI key and tools', () => {
+  const KEY = 'atomic.ai.openrouter-api-key';
+  const SKILLS = 'atomic.ai.user-skills';
+  const put = (key: string, value: unknown) =>
+    localStorage.setItem(key, JSON.stringify(value));
+  const of = (key: AgentSetting, agent?: string) =>
+    JSON.parse(localStorage.getItem(app.agentSettingKey(key, agent)) ?? 'null');
+  const skill = (id: string) => ({ meta: { id }, content: id });
+
+  it('of before the update go to the first account to sign in, once', async () => {
+    put(KEY, 'key-of-a');
+    put(SKILLS, [skill('one')]);
+    await twoAccounts();
+
+    expect(of(KEY, a.subject)).toBe('key-of-a');
+    expect(of(SKILLS, a.subject)).toEqual([skill('one')]);
+    expect(of(KEY, b.subject)).toBeNull();
+    expect(of(SKILLS, b.subject)).toBeNull();
+    expect(localStorage.getItem(KEY)).toBeNull();
+  });
+
+  it('set while signed out add to what the account has', async () => {
+    put(app.agentSettingKey(KEY, a.subject), 'own');
+    put(app.agentSettingKey(SKILLS, a.subject), [skill('one')]);
+    put(KEY, 'signed-out');
+    put(SKILLS, [skill('one'), skill('two')]);
+    await app.saveAgentToIDB(a.secret);
+
+    expect(of(KEY, a.subject)).toBe('own');
+    expect(of(SKILLS, a.subject)).toEqual([skill('one'), skill('two')]);
+    expect(localStorage.getItem(SKILLS)).toBeNull();
+  });
+
+  it('of a guest are copied, and the guest keeps them', () => {
+    put(app.agentSettingKey(KEY, a.subject), 'guest');
+    app.carryGuestSettings(a.subject, b.subject);
+
+    expect(of(KEY, b.subject)).toBe('guest');
+    expect(of(KEY, a.subject)).toBe('guest');
+  });
+
+  it('stay when storage is full', async () => {
+    put(KEY, 'key-of-a');
+    vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    const setItem = localStorage.setItem;
+
+    localStorage.setItem = () => {
+      throw new Error('full');
+    };
+
+    app.claimSignedOutSettings(a.subject);
+    localStorage.setItem = setItem;
+
+    expect(of(KEY)).toBe('key-of-a');
+  });
+
+  it('are one set for every spelling of an agent', () => {
+    expect(
+      app.agentSettingKey(KEY, a.subject.replace('did:ad:', 'atomic:')),
+    ).toBe(app.agentSettingKey(KEY, a.subject));
+  });
+
+  it('a switch drops an OpenRouter sign-in under way', async () => {
+    await twoAccounts();
+    localStorage.setItem('atomic.ai.openrouter-code-verifier', 'v');
+    await app.switchAccount(asStore(storeOf(b.subject)), a.subject);
+    expect(
+      localStorage.getItem('atomic.ai.openrouter-code-verifier'),
+    ).toBeNull();
   });
 });
 

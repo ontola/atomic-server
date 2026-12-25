@@ -1,9 +1,9 @@
 import 'dart:convert';
 
 import 'package:atomic_sync_ui/atomic_sync_ui.dart'
-    show normalizeServerUrl, sameOrigin;
+    show normalizeServerUrl, parsePastedSecret, sameOrigin;
 import 'package:atomic_sync_flutter/atomic_sync_flutter.dart'
-    show AgentSecretStore, ArchivedAgents;
+    show AgentSecretStore, ArchivedAgents, sameAgent;
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart' show PlatformException;
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
@@ -143,6 +143,8 @@ class AtomicSession {
       // Clear any legacy plaintext copy left in SharedPreferences.
       await prefs.remove(_keySecret);
       await prefs.remove(_keySecretUnsaved);
+      // The settings are those of this account from here.
+      await prefs.remove(switchingKey);
     } else {
       lastSaveWarning = keychainErrorMessage(error);
       await prefs.setBool(_keySecretUnsaved, true);
@@ -155,12 +157,37 @@ class AtomicSession {
     return stored;
   }
 
+  /// Set while `Accounts` replaces what belongs to the account.
+  static const switchingKey = 'atomic_account_switching';
+
+  /// Keeps the secret that a [save] of [secret] would write over, when it is
+  /// another account's: it may be the only copy.
+  static Future<void> _archiveStored(String secret) async {
+    final String? stored;
+    try {
+      stored = await _readSecret();
+    } catch (_) {
+      return; // Unreadable for good: see [_writeSecret].
+    }
+    if (stored == null || stored.isEmpty || stored == secret) return;
+    if (sameAgent(parsePastedSecret(stored)?.subject,
+        parsePastedSecret(secret)?.subject)) {
+      return;
+    }
+    await archivePreviousSecret(stored);
+  }
+
   /// Writes the secret, repairing secure storage that refuses it. On Android
   /// a restored backup or an invalidated keystore key leaves the encrypted
   /// preferences unreadable, and every write then fails too, so a person who
   /// pasted their secret was asked again at every start. What is stored there
   /// is unreadable anyway: drop it and write again. The error, or null.
   static Future<Object?> _writeSecret(String secret) async {
+    try {
+      await _archiveStored(secret);
+    } catch (e) {
+      return e;
+    }
     Object? error;
     for (final repair in <Future<void> Function()?>[
       null,
@@ -321,36 +348,36 @@ class AtomicSession {
 
   /// One retry: a Keychain read right at launch (before the first unlock on
   /// iOS, an Android keystore that is still starting) can fail once.
-  static Future<String?> _readSecret() async {
+  static Future<String?> _readSecret() => _read(_keySecret);
+
+  static Future<String?> _read(String key) async {
     try {
-      return await _secure.read(key: _keySecret);
+      return await _secure.read(key: key);
     } catch (e) {
-      debugPrint('[session] reading the secret failed, trying again: $e');
+      debugPrint('[session] reading $key failed, trying again: $e');
       await Future<void>.delayed(readRetryDelay);
-      return _secure.read(key: _keySecret);
+      return _secure.read(key: key);
     }
   }
 
+  /// Signs out. The secret goes first; throws, and changes nothing, when secure
+  /// storage refuses: the next start would be signed in.
   static Future<void> clear() async {
+    await _secure.delete(key: _keySecret);
     final prefs = await SharedPreferences.getInstance();
     await prefs.remove(_keyServerUrl);
     await prefs.remove(_keyServerChosen);
     await prefs.remove(_keyPickedServers);
     _memorySecret = null;
-    try {
-      await _secure.delete(key: _keySecret);
-    } catch (e) {
-      debugPrint('Deleting the secret failed: $e');
-    }
     await prefs.remove(_keySecret); // legacy, if any
     await prefs.remove(_keyDrive);
     await prefs.remove(_keySecretUnsaved);
     lastLoadProblem = null;
   }
 
-  /// Removes the secrets of this account and of the ones before it. Unlike
-  /// [clear] it throws when secure storage refuses, so nobody is told that a
-  /// secret is gone while it is still there.
+  /// Removes the secrets of this account and of the ones before it. Throws when
+  /// secure storage refuses, so nobody is told that a secret is gone while it
+  /// is still there.
   static Future<void> removeSecrets() async {
     await _secure.delete(key: _keySecret);
     await _secure.delete(key: _keyPreviousSecrets);
@@ -366,7 +393,7 @@ class AtomicSession {
   /// Secrets of the accounts this device was signed in as before, oldest first.
   /// Throws when secure storage cannot be read.
   static Future<List<String>> previousSecrets() async {
-    final raw = await _secure.read(key: _keyPreviousSecrets);
+    final raw = await _read(_keyPreviousSecrets);
     if (raw == null || raw.isEmpty) return const [];
     return (jsonDecode(raw) as List).cast<String>();
   }

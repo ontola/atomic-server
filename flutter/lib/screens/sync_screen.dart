@@ -151,7 +151,7 @@ Future<void> _openPortal(
   }
   if (!context.mounted) return;
   final page = ResourceWebView(
-    api: const AtomicAssistantApi(),
+    api: AtomicAssistantApi(),
     subject: url.toString(),
     url: url.toString(),
     title: url.host,
@@ -210,14 +210,9 @@ class SyncScreen extends StatefulWidget {
   @visibleForTesting
   final Widget Function(ResourceWebView page)? portalPage;
 
-  /// Tells the app that another account was signed in, so it shows that
-  /// account's drives.
-  final VoidCallback? onSignedInAsOther;
-
-  /// Test seam for the sign-in screen "Add account" opens (it gets the callback
-  /// for the signed-in app).
+  /// Test seam for the sign-in screen "Add account" opens.
   @visibleForTesting
-  final Widget Function(VoidCallback onLoggedIn)? signInPage;
+  final WidgetBuilder? signInPage;
 
   /// Called once this device's identity and data are gone; the app then has
   /// nothing left to show.
@@ -237,7 +232,6 @@ class SyncScreen extends StatefulWidget {
     this.onDeviceDataRemoved,
     this.removeDeviceData,
     this.requestDeletion,
-    this.onSignedInAsOther,
     this.signInPage,
     this.backend,
     this.loadAccount,
@@ -335,7 +329,7 @@ class _SyncScreenState extends State<SyncScreen> {
         builder: (_) =>
             widget.profilePage?.call(agent.subject) ??
             openResourceView(
-              api: const AtomicAssistantApi(),
+              api: AtomicAssistantApi(),
               drive: drive,
               subject: agent.subject,
               title: (agent.name?.isNotEmpty ?? false) ? agent.name! : 'You',
@@ -372,7 +366,7 @@ class _SyncScreenState extends State<SyncScreen> {
   void _openSettings() {
     final drive = _backend.getActiveDrive() ?? '';
     Widget build(BuildContext _) => ResourceView(
-        api: const AtomicAssistantApi(),
+        api: AtomicAssistantApi(),
         drive: drive,
         title: 'Settings',
         path: '/app/settings');
@@ -386,16 +380,17 @@ class _SyncScreenState extends State<SyncScreen> {
     Widget build(BuildContext _) =>
         widget.storagePage?.call(drive, title) ??
         ResourceView(
-            api: const AtomicAssistantApi(),
+            api: AtomicAssistantApi(),
             drive: drive,
             title: title,
             path: '/app/storage?drive=${Uri.encodeComponent(drive)}');
     openFromList<void>(context, build, subject: '$drive#storage');
   }
 
-  Future<bool> _addAccount(BuildContext context) =>
-      addAccount(context, widget.onSignedInAsOther ?? () {},
-          signInPage: widget.signInPage);
+  Future<bool> _addAccount(BuildContext context) async {
+    await addAccount(context, signInPage: widget.signInPage);
+    return true;
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -412,7 +407,7 @@ class _SyncScreenState extends State<SyncScreen> {
             key: const ValueKey('sync-feedback'),
             tooltip: 'Send feedback',
             onPressed: () => showFeedbackDialog(context,
-                api: const AtomicAssistantApi(), source: 'user-page'),
+                api: AtomicAssistantApi(), source: 'user-page'),
             icon: const Icon(Icons.feedback_outlined),
           ),
           TextButton.icon(
@@ -439,8 +434,8 @@ class _SyncScreenState extends State<SyncScreen> {
                     agentAvatar(agent, radius: radius),
                 openProfile: _openProfile,
                 addAccount: _addAccount,
-                onAccountSwitched: widget.onSignedInAsOther,
-                onSignedOut: () => Navigator.of(context).pop(true),
+                // The app starts over by itself (`Accounts.changes`).
+                onSignedOut: () {},
                 onCopied: _copied,
                 openHostingProvider: mayLinkToPurchases
                     ? (provider) => _openPortal(context, provider,
@@ -469,7 +464,7 @@ class _SyncScreenState extends State<SyncScreen> {
                       title: shared.tOf(context)('Blocked people'),
                       onTap: () => Navigator.of(context).push(
                           MaterialPageRoute<void>(
-                              builder: (_) => const BlockedPeopleScreen(
+                              builder: (_) => BlockedPeopleScreen(
                                   api: AtomicAssistantApi()))),
                     ),
                     // Also for the identity the app made by itself, without
@@ -855,27 +850,9 @@ String broughtAlongMessage(List<String> names) {
 }
 
 /// "Add account": the login screen's sign-in options, on top of this screen.
-/// It comes back with the names of the drives of a guest that came along.
-/// Resolves true when somebody else signed in.
-Future<bool> addAccount(BuildContext context, VoidCallback onLoggedIn,
-    {Widget Function(VoidCallback onLoggedIn)? signInPage}) async {
-  // Taken before leaving: showing the app as the other account may rebuild
-  // this screen, and the line still has to be said.
-  final toasts = ToastScope.maybeOf(context);
-  final messenger = ScaffoldMessenger.maybeOf(context);
-  final brought =
-      await Navigator.of(context).push<List<String>>(MaterialPageRoute(
-    builder: (_) =>
-        signInPage?.call(onLoggedIn) ??
-        LoginScreen(addAccount: true, onLoggedIn: onLoggedIn),
-  ));
-  if (brought != null && brought.isNotEmpty) {
-    final message = broughtAlongMessage(brought);
-    if (toasts != null) {
-      toasts.show('signed-in-as-other', message, icon: Icons.check);
-    } else {
-      messenger?.showSnackBar(SnackBar(content: Text(message)));
-    }
-  }
-  return brought != null;
-}
+/// With another account the app starts over ([Accounts.changes]).
+Future<void> addAccount(BuildContext context, {WidgetBuilder? signInPage}) =>
+    Navigator.of(context).push(MaterialPageRoute<void>(
+      builder: signInPage ??
+          (_) => LoginScreen(addAccount: true, onLoggedIn: () {}),
+    ));

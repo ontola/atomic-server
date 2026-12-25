@@ -10,7 +10,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import '../accounts_fakes.dart';
 
 void main() {
-  testWidgets('the sheet switches with one tap and closes', (tester) async {
+  testWidgets('the sheet switches with one tap', (tester) async {
     SharedPreferences.setMockInitialValues({});
     AtomicSession.resetForTest();
     FakeKeychain().install();
@@ -19,12 +19,12 @@ void main() {
     final Accounts accounts = node.accounts();
     await AtomicSession.archivePreviousSecret(b);
     var switched = 0;
+    accounts.changes.listen((_) => switched++);
     await tester.pumpWidget(MaterialApp(
       theme: ThemeData(extensions: const [AppColors.light]),
       home: Builder(
         builder: (context) => TextButton(
-          onPressed: () => showAccountsSheet(context, () => switched++,
-              accounts: accounts),
+          onPressed: () => showAccountsSheet(context, accounts: accounts),
           child: const Text('open'),
         ),
       ),
@@ -35,6 +35,5 @@ void main() {
     await tester.tap(find.byType(shared.AccountRow));
     await tester.pumpAndSettle();
     expect((node.active, switched), (b, 1));
-    expect(find.text('Add account'), findsNothing);
   });
 }

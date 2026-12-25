@@ -97,6 +97,7 @@ class MeetingLead extends ChangeNotifier {
   /// Writes the lead as it is by the time the write runs; writes go one
   /// after another, so a slow one never overwrites a newer state.
   void _save() {
+    if (_disposed) return; // The next account's shell has one of its own.
     _saving = _saving.then((_) async {
       final value = _meeting == null
           ? null

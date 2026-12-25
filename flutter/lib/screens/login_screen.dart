@@ -54,9 +54,8 @@ class LoginScreen extends StatefulWidget {
   final Future<void> Function(Uri url)? openBrowser;
 
   /// "Add account", while already signed in: the same ways to sign in, next to
-  /// the account signed in now ([Accounts.add]). Pops with the names of the
-  /// drives of a guest that came along, or with nothing when the person left or
-  /// signed in as the same account.
+  /// the account signed in now ([Accounts.add]). The app starts over once
+  /// another account is in, not with [onLoggedIn].
   final bool addAccount;
 
   /// Test seams: the accounts of this device, and how a sign-in is started
@@ -156,14 +155,11 @@ class LoginScreenState extends State<LoginScreen> {
 
   Accounts get _accounts => widget.accounts ?? Accounts.instance;
 
-  /// Signed in: tell the app. When this screen was opened to add an account it
-  /// goes first, with what came along: the app starts over as that account.
-  void _done() {
-    if (widget.addAccount && mounted) {
-      Navigator.of(context).pop(_added?.broughtAlong ?? const <String>[]);
-    }
-    widget.onLoggedIn();
-  }
+  /// Signed in, with the drive on this device: tell the app.
+  void _done() => switch (_added) {
+        final added? => _accounts.arrived(added),
+        null => widget.onLoggedIn(),
+      };
 
   /// Where "back" leaves to: the welcome, or while adding an account (which
   /// makes no new identity) the ways to sign in.
@@ -191,7 +187,6 @@ class LoginScreenState extends State<LoginScreen> {
       }
       _added = null;
       _busy = false;
-      widget.onLoggedIn();
       if (!mounted) return;
     }
     setState(() {
@@ -397,7 +392,7 @@ class LoginScreenState extends State<LoginScreen> {
   Future<NewIdentity> _startIdentity() => startNewIdentity(
         buildWelcome: widget.buildWelcome ??
             (personal) => WelcomeDriveBuilder(
-                  api: const AtomicAssistantApi(),
+                  api: AtomicAssistantApi(),
                   timeout: const Duration(seconds: 45),
                 ).build(personal),
       );
@@ -598,8 +593,10 @@ class LoginScreenState extends State<LoginScreen> {
           if (mounted) Navigator.of(context).pop();
           return;
         }
+        // Ready: the app has started over already.
+        if (added.ready) return;
         _added = added;
-        return _signedIn(added.ready);
+        return _signedIn(false);
       }
       // The saved session's server (none on a fresh install) stays, unless
       // the account hosts the drives elsewhere and the person did not pick
@@ -770,7 +767,6 @@ class LoginScreenState extends State<LoginScreen> {
         if (!_busy)
           AccountList(
               accounts: _accounts,
-              onSwitched: _done,
               padding: const EdgeInsets.only(top: 24)),
       ],
     );

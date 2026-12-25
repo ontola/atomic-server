@@ -65,7 +65,6 @@ class _Backend extends shared.AtomicSettingsBackend {
 }
 
 const _entry = 'Add account';
-const _brought = 'Added to your account: "My drive" and "Shared".';
 
 void main() {
   late FakeKeychain keychain;
@@ -73,6 +72,8 @@ void main() {
   late Accounts accounts;
   late ToastController toasts;
   late int loggedIn;
+  late List<String>? brought;
+  final navigator = GlobalKey<NavigatorState>();
 
   setUp(() async {
     SharedPreferences.setMockInitialValues({});
@@ -83,6 +84,14 @@ void main() {
     await AtomicSession.save(serverUrl: '', secret: _a, drive: 'did:ad:a');
     toasts = ToastController();
     loggedIn = 0;
+    brought = null;
+    // As the app does, which starts over.
+    accounts.changes.listen((account) {
+      if (account == null) return;
+      navigator.currentState!.popUntil((route) => route.isFirst);
+      loggedIn++;
+      brought = account.broughtAlong;
+    });
   });
 
   tearDown(() => toasts.dispose());
@@ -94,6 +103,7 @@ void main() {
     await tester.pumpWidget(ToastScope(
       controller: toasts,
       child: MaterialApp(
+          navigatorKey: navigator,
           theme: ThemeData(extensions: const [AppColors.light]), home: home),
     ));
     await tester.pumpAndSettle();
@@ -104,9 +114,8 @@ void main() {
       SyncScreen(
         backend: _Backend(accounts),
         loadAccount: (_) async => null,
-        onSignedInAsOther: () => loggedIn++,
-        signInPage: (onLoggedIn) => LoginScreen(
-            addAccount: true, onLoggedIn: onLoggedIn, accounts: accounts),
+        signInPage: (_) => LoginScreen(
+            addAccount: true, onLoggedIn: () {}, accounts: accounts),
       ));
 
   Future<void> signInWith(WidgetTester tester, String secret) async {
@@ -143,7 +152,7 @@ void main() {
     expect(find.text(shared.shortId(_subject(_a))), findsOneWidget);
   });
 
-  testWidgets('a guest brings its work along, and that is said',
+  testWidgets('a guest brings its work along',
       (tester) async {
     await AtomicSession.markGuest(_subject(_a));
     node.guestDrives = ['My drive', 'Shared'];
@@ -151,7 +160,7 @@ void main() {
     await signInWith(tester, _b);
 
     expect(node.sharedWith, [_b]);
-    expect(toasts.toasts.map((t) => t.message), [_brought]);
+    expect(brought, ['My drive', 'Shared']);
     expect(loggedIn, 1);
   });
 
@@ -245,7 +254,7 @@ void main() {
     await accounts.signOut(keep: true);
     await show(
         tester,
-        LoginScreen(onLoggedIn: () => loggedIn++, accounts: accounts));
+        LoginScreen(onLoggedIn: () {}, accounts: accounts));
     await tester.tap(find.text(shared.shortId(_subject(_a))));
     await tester.pumpAndSettle();
     expect(node.active, _a);

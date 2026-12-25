@@ -407,3 +407,18 @@ async fn an_added_account_cannot_reach_the_data_of_the_other() {
     let (hits, chats, ..) = seen(&device).await;
     assert!(hits.contains("Quokka plans") && chats.contains("Quokka chat"));
 }
+
+/// A script or a page's call that began before a switch.
+#[tokio::test]
+async fn a_long_call_signs_as_who_began_it() {
+    let device = open("switched-meanwhile").await;
+    let alice = device.setup("Alice".into()).await.unwrap();
+    let node = super::state::node_as_now(&device.db);
+
+    let bob = atomic_lib::agents::Agent::new(Some("Bob")).unwrap();
+    device.db.set_default_agent(bob.clone());
+
+    let signer = |db: &atomic_lib::Db| db.get_default_agent().unwrap().subject.to_string();
+    assert_eq!(signer(node.db()), alice.agent_subject);
+    assert_eq!(signer(&device.db), bob.subject.to_string());
+}

@@ -1,5 +1,7 @@
 ## Unreleased
 
+* A shell script or a page's call signs as the agent that began it, also when the
+  app switches to another account before it is done.
 * Search, AI chats and the activity feed (`AtomicStore.search`, `listAiChats`,
   `listActivity`, `listActivityPage`, the embedded page's search) leave out what
   the signed-in agent may not read: one store file can hold the data of several

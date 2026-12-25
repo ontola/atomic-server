@@ -28,6 +28,14 @@ async function expectAccount(page: Page, subject: string) {
 const openProfile = (page: Page) =>
   page.goto(`${FRONTEND_URL}/app/settings?section=profile`);
 
+/** Where this browser keeps own AI skills: per agent, by its key. */
+const skillKeys = (page: Page) =>
+  page.evaluate(() =>
+    Object.keys(localStorage).filter(k =>
+      k.startsWith('atomic.ai.user-skills'),
+    ),
+  );
+
 /** Make a drive with one folder in it, and make it the current one. */
 async function makeDrive(page: Page, name: string, unhosted = false) {
   const made = await page.evaluate(
@@ -156,9 +164,28 @@ test(
     const setServerUp = await serverSwitch(page);
     await devDrive(page);
     const agentA = (await activeAgent(page))!;
+    // A skill from before these were per account: the next load gives it to A.
+    await page.evaluate(() =>
+      localStorage.setItem(
+        'atomic.ai.user-skills',
+        JSON.stringify([
+          {
+            meta: { id: 'a', name: 'skill-of-a', description: 'Made by A' },
+            content: '',
+            references: [],
+          },
+        ]),
+      ),
+    );
     const hostedA = await makeDrive(page, 'Hosted of A');
     const unhostedA = await makeDrive(page, 'Unhosted of A', true);
     await waitForSynced(page);
+
+    const [skillsOfA, ...others] = await skillKeys(page);
+    expect(skillsOfA).toBe(
+      `atomic.ai.user-skills:${agentA.split(':').at(-1)!.replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '')}`,
+    );
+    expect(others).toEqual([]);
 
     // Add B: the sign-in screen, not a hand-over of A's work.
     await openProfile(page);
@@ -173,6 +200,7 @@ test(
     await expect(page.getByTestId('bring-along')).toHaveCount(0);
 
     // B sees nothing of A.
+    expect(await skillKeys(page)).toEqual([skillsOfA]);
     for (const { folder } of [hostedA, unhostedA])
       expect(await accessTo(page, folder)).toEqual({
         name: undefined,

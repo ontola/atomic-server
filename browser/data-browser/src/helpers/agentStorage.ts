@@ -8,6 +8,7 @@ import {
 } from '@tomic/react';
 import { del, get, set, setMany, update } from 'idb-keyval';
 import { adoptAgentOnDevice, forgetAgentOnDevice } from './adoptAgent';
+import { claimSignedOutSettings } from './agentSettings';
 import type { ManagedAccountBinding } from './managed/binding';
 import type { DeviceSession } from './managed/api';
 import { sameAgentKey } from './verifyAgentSecret';
@@ -273,6 +274,13 @@ export async function readSecretForBackup(
   return undefined;
 }
 
+/** Whether `subject` is a "Get started" identity whose account has no backup. */
+export async function isWaitingForBackup(subject: string): Promise<boolean> {
+  const pending = (await get(PENDING_BACKUP_KEY)) as PendingBackup | undefined;
+
+  return !!pending && sameAgentKey(pending.subject, subject);
+}
+
 /**
  * Drop the sealed copy: the account has a backup now, or the identity left.
  * With `subject`, only when it is that identity's.
@@ -350,7 +358,10 @@ export async function saveAgentToIDB(
     await forgetSecretForBackupUnlessFor(signingIn);
 
     // In use now, so no longer one of the others.
-    if (signingIn) await dropKeptEntry(signingIn);
+    if (signingIn) {
+      claimSignedOutSettings(signingIn);
+      await dropKeptEntry(signingIn);
+    }
 
     // The device now holds this agent; its node should sign as this agent too.
     // Best-effort and last, so a node that isn't up yet can't block sign-in.

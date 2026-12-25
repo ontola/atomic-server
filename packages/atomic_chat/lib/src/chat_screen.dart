@@ -182,6 +182,15 @@ class ChatScreen extends StatefulWidget {
     this.incomingFiles,
   });
 
+  /// Ends every answer being written, also one whose screen was left, and
+  /// waits until what came so far is saved, [wait] at most: for a host that is
+  /// about to sign in as somebody else.
+  static Future<void> stopAnswers(
+          {Duration wait = const Duration(seconds: 5)}) =>
+      Future.wait([
+        for (final chat in _ChatScreenState._alive.toList()) chat._end(),
+      ]).timeout(wait, onTimeout: () => const []);
+
   @override
   State<ChatScreen> createState() => _ChatScreenState();
 }
@@ -201,6 +210,28 @@ class _LiveRun {
 final _liveRuns = <String, _LiveRun>{};
 
 class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
+  /// The screens that are open, and those left while their answer still runs.
+  static final _alive = <_ChatScreenState>{};
+
+  /// [ChatScreen.stopAnswers] is ending the answer: no other one starts.
+  bool _ending = false;
+
+  Future<void> _end() async {
+    _ending = true;
+    _voiceLoop = false;
+    _cancelHosted();
+    _stopListening();
+    _outputInst?.stop();
+    _stopAnswer();
+    // The run saves them after its answer.
+    if (_live == null) _saveQueued();
+    try {
+      await (_live?.done ?? _persistTail);
+    } finally {
+      _ending = false;
+    }
+  }
+
   final _input = TextEditingController();
   final _focus = FocusNode();
   String? _chat;
@@ -416,6 +447,7 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
   @override
   void initState() {
     super.initState();
+    _alive.add(this);
     WidgetsBinding.instance.addObserver(this);
     _inputInst = widget.speechInput;
     _hostedInst = widget.hostedSpeechInput;
@@ -521,6 +553,7 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
     if (_sending) {
       _ownBridgeOpenUntilDone = true;
     } else {
+      _alive.remove(this);
       _flush?.cancel();
       _sub?.cancel();
       final own = _ownBridge;
@@ -1526,10 +1559,18 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
   Future<void> _sendQueued({bool steered = false}) async {
     // Another answer began meanwhile: it goes after that one.
     if (_queued.isEmpty || (mounted && _sending)) return;
+    // The person left.
+    if (!mounted) return _saveQueued();
     final parts = List.of(_queued);
     _queued.clear();
-    if (mounted) return _ask(parts, steered: steered);
-    // The person left: kept in the chat, without an answer.
+    await _ask(parts, steered: steered);
+  }
+
+  /// Keeps what is [_queued] in the chat, without an answer.
+  void _saveQueued() {
+    if (_queued.isEmpty) return;
+    final parts = List.of(_queued);
+    _queued.clear();
     _persist('user message', () async {
       final chat = _chat;
       if (chat != null) await widget.api.addEntry(chat, 'user', parts);
@@ -1570,7 +1611,7 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
   Future<void> _answer(ChatEntry userMessage, List<ChatEntry> asked,
       {required bool saveQuestion, bool steered = false}) async {
     final ai = _ai;
-    if (ai == null) return;
+    if (ai == null || _ending) return;
     final userParts = userMessage.parts;
     final text = ChatEntry.textOf(userParts);
     final sw = Stopwatch()..start();
@@ -1636,13 +1677,14 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
           : null;
       allowLinksOf(asked, _web);
       final bridge = ai.supportsTools ? _toolBridge() : null;
-      _sub = ai
-          .run(asked,
+      final answer = _ending
+          ? const Stream<AiEvent>.empty()
+          : ai.run(asked,
               context: context.isEmpty ? null : context,
               tools: tools ?? const [],
               bridge: bridge,
-              chat: () => _chat)
-          .listen(
+              chat: () => _chat);
+      _sub = answer.listen(
         (event) {
           if (first) {
             first = false;
@@ -1727,6 +1769,7 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
         // The saved answer takes the streamed one's place (and its key).
         _answerId = reply.id;
       }
+      if (_ending) _saveQueued();
       if (mounted) {
         setState(() {
           _sending = false;
@@ -1741,6 +1784,7 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
         if (_live == live) _live = null;
         _liveRuns.removeWhere((_, r) => identical(r, live));
         if (!live._done.isCompleted) live._done.complete();
+        if (!mounted) _alive.remove(this);
         if (_ownBridgeOpenUntilDone && !mounted) {
           final own = _ownBridge;
           if (own is WebViewToolBridge) own.close();

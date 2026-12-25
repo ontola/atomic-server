@@ -89,7 +89,10 @@ test('push-to-talk transcribes, answers and speaks using credits without a perso
       value: undefined,
       configurable: true,
     });
-    localStorage.removeItem('atomic.ai.openrouter-api-key');
+    // Each account has its own: see `agentSettings.ts`.
+    for (const key of Object.keys(localStorage))
+      if (key.startsWith('atomic.ai.openrouter-api-key'))
+        localStorage.removeItem(key);
     Object.assign(window, {
       __ATOMIC_MANAGED__: { portalUrl: 'https://voice.atomic.test' },
     });

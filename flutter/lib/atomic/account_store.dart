@@ -90,8 +90,8 @@ class AccountStore {
 
   static Future<void> save(String session) async {
     _sessionRevision++;
-    await AtomicSession.forgetGuest();
     await _store.save(session);
+    await AtomicSession.forgetGuest();
     sessionChanges.value++;
   }
 
@@ -116,15 +116,24 @@ class AccountStore {
   /// Asks the portal to mail [email] a link that creates the account with the
   /// active agent as its identity (no new identity, nothing is switched).
   /// Throws a [StateError] with the portal's words when refused.
+  ///
+  /// The agent is no guest from here, also when the mail is never answered: an
+  /// account may exist by now, and its work must not go along to another one by
+  /// itself. It stays on this device, to switch back to.
   static Future<void> signUpWithAgent(String email,
-      {String portal = defaultPortal}) async {
-    final info = await AtomicClient.getActiveAgent();
+      {String portal = defaultPortal,
+      http.Client? httpClient,
+      @visibleForTesting
+      Future<({String subject, String secret})?> Function() identity =
+          AtomicClient.activeIdentity}) async {
+    final info = await identity();
     if (info == null) throw StateError('This device has no identity yet');
     final agent = AtomicAgent.fromSecret(info.secret);
-    final client = shared.AtomicAccountClient(portal);
+    final client = shared.AtomicAccountClient(portal, client: httpClient);
     try {
       await client.signUpWithAgent(email, agent.subject,
           (message) async => signMessage(message, agent.privateKeyB64));
+      await AtomicSession.forgetGuest();
       // Sign-in may have been refused before the account existed; let the
       // next look-up try it again.
       _attemptedAgent = null;
@@ -185,11 +194,18 @@ class AccountStore {
   /// the web app does, so an agent that is an account identity needs no link
   /// code. True when a session is now saved. Silent otherwise: no account, no
   /// agent or no network all leave things as they were, and a network failure
-  /// is tried again on the next start.
-  static Future<bool> signInWithAgent({String portal = defaultPortal}) async {
+  /// is tried again on the next start. An answer that comes after the account
+  /// was changed is dropped.
+  static Future<bool> signInWithAgent(
+      {String portal = defaultPortal,
+      http.Client? httpClient,
+      @visibleForTesting
+      Future<({String subject, String secret})?> Function() identity =
+          AtomicClient.activeIdentity}) async {
     try {
       if (await read() != null) return true;
-      final info = await AtomicClient.getActiveAgent();
+      final revision = _sessionRevision;
+      final info = await identity();
       if (info == null) return false;
       final at = _attemptedAt;
       if (_attemptedAgent == info.subject &&
@@ -198,14 +214,18 @@ class AccountStore {
         return false;
       }
       final agent = AtomicAgent.fromSecret(info.secret);
-      final client = shared.AtomicAccountClient(portal);
+      final client = shared.AtomicAccountClient(portal, client: httpClient);
       try {
         final signedIn = await client.signInWithAgent(agent.subject,
             (message) async => signMessage(message, agent.privateKeyB64));
         // A refusal holds for a while; an unreachable portal throws below.
         _attemptedAgent = info.subject;
         _attemptedAt = DateTime.now();
-        if (!signedIn) return false;
+        if (!signedIn ||
+            await AtomicSession.superseded(info.secret) ||
+            revision != _sessionRevision) {
+          return false;
+        }
         await save(client.exportSession());
         return true;
       } finally {
@@ -221,7 +241,8 @@ class AccountStore {
   /// as on a fresh start. True when a new session is saved. A session that
   /// still works, or a portal that cannot be reached, leaves things as
   /// they are.
-  static Future<bool> renewExpired() async {
+  static Future<bool> renewExpired({http.Client? httpClient}) async {
+    final revision = _sessionRevision;
     final saved = await read();
     if (saved == null) return false;
     final Uri origin;
@@ -230,8 +251,9 @@ class AccountStore {
     } catch (_) {
       return false;
     }
-    final client = shared.AtomicAccountClient(origin.toString())
-      ..restoreSession(saved);
+    final client =
+        shared.AtomicAccountClient(origin.toString(), client: httpClient)
+          ..restoreSession(saved);
     try {
       await client.account();
       return false;
@@ -242,9 +264,11 @@ class AccountStore {
     } finally {
       client.close();
     }
+    // Another account, or another session of this one, was saved meanwhile.
+    if (revision != _sessionRevision) return false;
     await clear();
     _attemptedAgent = null;
-    return signInWithAgent(portal: origin.toString());
+    return signInWithAgent(portal: origin.toString(), httpClient: httpClient);
   }
 
   /// What the account client says for a 401.

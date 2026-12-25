@@ -149,6 +149,17 @@ class AtomicClient {
 
   static Future<AgentInfo?> getActiveAgent() => ffi.getActiveAgent();
 
+  static Future<({String subject, String secret})?> activeIdentity() async {
+    final agent = await getActiveAgent();
+    return agent == null
+        ? null
+        : (subject: agent.subject, secret: agent.secret);
+  }
+
+  /// Stands for the account the app works as. Another object once `Accounts`
+  /// left it, so that what still runs for it can tell.
+  static Object account = Object();
+
   /// The active agent's profile as JSON `{subject, name, description, emoji?,
   /// imageUrl?, iconFile?}`.
   static Future<String> getOwnProfile() => ffi.getOwnProfile();

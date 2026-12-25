@@ -563,8 +563,10 @@ class _AtomicUserPanelState extends State<AtomicUserPanel> {
       builder: (ctx) => AlertDialog(
         title: Text(t('Remove {name} from this device?',
             {'name': accountName(t, account)})),
-        content: Text(t(
-            'This removes the secret key of this account from this device. Without a copy of the key nobody can open its data here any more, so save the key first.')),
+        content: Text([
+          t('This removes the secret key of this account from this device. Without a copy of the key nobody can open its data here any more, so save the key first.'),
+          t('The data itself stays on this device.'),
+        ].join(' ')),
         actions: [
           TextButton(
               onPressed: () => Navigator.pop(ctx), child: Text(t('Cancel'))),

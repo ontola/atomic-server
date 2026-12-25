@@ -6,9 +6,9 @@ import 'account_list.dart';
 import 'sync_screen.dart';
 
 /// The other accounts of this device and "Add account", from the menu of the
-/// Profile button. [onSwitched] shows the app as the account signed in now.
-Future<void> showAccountsSheet(BuildContext context, VoidCallback onSwitched,
-        {Accounts? accounts}) =>
+/// Profile button. It goes with everything else when the app starts over as
+/// another account.
+Future<void> showAccountsSheet(BuildContext context, {Accounts? accounts}) =>
     showModalBottomSheet<void>(
       context: context,
       showDragHandle: true,
@@ -20,10 +20,6 @@ Future<void> showAccountsSheet(BuildContext context, VoidCallback onSwitched,
           child: Column(mainAxisSize: MainAxisSize.min, children: [
             AccountList(
               accounts: accounts ?? Accounts.instance,
-              onSwitched: () {
-                Navigator.pop(sheet);
-                onSwitched();
-              },
               padding: const EdgeInsets.only(bottom: 12),
             ),
             shared.SyncCard(children: [
@@ -35,7 +31,7 @@ Future<void> showAccountsSheet(BuildContext context, VoidCallback onSwitched,
                 title: shared.tOf(sheet)('Add account'),
                 onTap: () {
                   Navigator.pop(sheet);
-                  addAccount(context, onSwitched);
+                  addAccount(context);
                 },
               ),
             ]),

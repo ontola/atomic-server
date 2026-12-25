@@ -1662,6 +1662,10 @@ msgid "This removes the secret key of this account from this device. Without a c
 msgstr ""
 
 #: ../lib/src/user_panel.dart
+msgid "The data itself stays on this device."
+msgstr "Datanya sendiri tetap ada di perangkat ini."
+
+#: ../lib/src/user_panel.dart
 msgid "Could not remove the account"
 msgstr ""
 

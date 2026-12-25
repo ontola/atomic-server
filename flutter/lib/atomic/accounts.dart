@@ -3,7 +3,7 @@ import 'dart:convert';
 import 'dart:ui' as ui;
 
 import 'package:atomic_chat/atomic_chat.dart'
-    show HostedAi, MeetingLead, newResourceDriveKey;
+    show ChatScreen, HostedAi, MeetingLead, ResourceView, newResourceDriveKey;
 import 'package:atomic_sync_flutter/atomic_sync_flutter.dart' show sameAgent;
 import 'package:atomic_sync_flutter/bridge/api/error.dart' as bridge;
 import 'package:atomic_sync_flutter/bridge/api/resources.dart' as bridge;
@@ -64,7 +64,7 @@ class Accounts {
     void Function()? start,
     Future<void> Function()? signOutAgent,
     Future<void> Function(Future<void> Function())? serialized,
-  })  : _active = active ?? _activeAgent,
+  })  : _active = active ?? AtomicClient.activeIdentity,
         _resume = resume ?? _resumeSession,
         _bringAlong = bringAlong ?? _bringDrivesAlong,
         _hosted = hosted ?? _hasServer,
@@ -108,12 +108,25 @@ class Accounts {
   static const _secretsKey = 'atomic_account_secrets';
 
   /// Set while the settings are being replaced: [finishSwitch].
-  static const _switching = 'atomic_account_switching';
+  static const _switching = AtomicSession.switchingKey;
+
+  final _changes = StreamController<AccountSwitch?>.broadcast(sync: true);
+
+  /// Somebody else is signed in now, or nobody (null): the app starts over.
+  /// Said here and not by the screen that asked, which can be gone by then.
+  Stream<AccountSwitch?> get changes => _changes.stream;
+
+  /// The app takes no input while an account is being changed.
+  final busy = ValueNotifier<bool>(false);
 
   late Future<void> _last = Future.value();
   Future<T> _queued<T>(Future<T> Function() run) {
+    busy.value = true;
     final next = _last.then((_) => run());
-    _last = next.then<void>((_) {}, onError: (_) {});
+    late final Future<void> done;
+    done = _last = next.then<void>((_) {}, onError: (_) {}).then((_) {
+      if (identical(_last, done)) busy.value = false;
+    });
     return next;
   }
 
@@ -155,8 +168,11 @@ class Accounts {
 
   /// Signs in as one of [others], and keeps the one signed in now.
   Future<void> switchTo(String subject) => _queued(() async {
-        if (sameAgent((await _active())?.subject, subject)) return;
-        await _enter(subject, await secretOf(subject));
+        final previous = (await _active())?.subject;
+        if (sameAgent(previous, subject)) return;
+        final ready = await _enter(subject, await secretOf(subject));
+        _changes.add(AccountSwitch(
+            previous: previous, wasKept: true, ready: ready));
       });
 
   /// Signs in with [secret] next to the account that is signed in, which is
@@ -164,7 +180,8 @@ class Accounts {
   /// Only the work of a guest comes along, as on the web.
   ///
   /// [session] is the account session of the new one; [drive] and [serverUrl]
-  /// are where its work is, when known.
+  /// are where its work is, when known. Without its drive on this device the
+  /// app does not start over yet: see [arrived].
   Future<AccountSwitch> add(String secret,
           {String? drive, String serverUrl = '', String? session}) =>
       _queued(() async {
@@ -204,12 +221,17 @@ class Accounts {
           if (!kept) await _forgetState(subject);
           rethrow;
         }
-        return AccountSwitch(
+        final added = AccountSwitch(
             broughtAlong: brought,
             previous: current?.subject,
             wasKept: kept,
             ready: ready);
+        if (ready) _changes.add(added);
+        return added;
       });
+
+  /// The drive of an [added] account that was not ready is here.
+  void arrived(AccountSwitch added) => _changes.add(added);
 
   /// Back to the account before an [add] the person gave up on. The added one
   /// does not stay behind, unless it was here already.
@@ -220,16 +242,27 @@ class Accounts {
   }
 
   /// Signs out. With [keep] the account stays in [others]; without it its
-  /// secret, also an older copy of it, is gone from this device.
+  /// secret, also an older copy of it, is gone from this device. That copy goes
+  /// last: a stop halfway leaves the account signed in, or in the list.
   Future<void> signOut({required bool keep}) => _queued(() async {
         final current = await _active();
-        if (current != null) {
-          keep ? await _leave(current) : await _remove(current.subject);
-        }
+        if (current != null) await _leave(current);
+        final account = AtomicClient.account;
         await _stop();
-        await _signOutAgent();
-        await _useSettings(const {}, const {});
-        await AtomicSession.clear();
+        AtomicClient.account = Object();
+        try {
+          await _dropSecret();
+        } catch (_) {
+          AtomicClient.account = account;
+          _start();
+          rethrow;
+        }
+        try {
+          await _clearAccount();
+          if (current != null && !keep) await _remove(current.subject);
+        } finally {
+          _changes.add(null);
+        }
       });
 
   /// Removes one of [others]: its secret and what is kept with it.
@@ -241,16 +274,22 @@ class Accounts {
       });
 
   /// The app closed while an account was being switched to: gives the one
-  /// signed in its own settings. At start, before the session is read.
+  /// signed in its own settings, or nobody none. At start, before the session
+  /// is read.
   Future<void> finishSwitch() async {
     try {
       final prefs = await SharedPreferences.getInstance();
       if (prefs.getBool(_switching) != true) return;
       final secret = (await AtomicSession.load())?.secret;
+      if (secret == null &&
+          AtomicSession.lastLoadProblem == SecretProblem.unreadable) {
+        return;
+      }
       final subject =
           secret == null ? null : shared.parsePastedSecret(secret)?.subject;
-      if (subject == null) return;
-      await _useSettings(_saved(prefs, subject), await _savedSecrets(subject));
+      await (subject == null
+          ? _useSettings(const {}, const {})
+          : _useSettings(_saved(prefs, subject), await _savedSecrets(subject)));
       await prefs.remove(_switching);
     } catch (e) {
       debugPrint('Finishing the account switch failed: $e');
@@ -263,17 +302,23 @@ class Accounts {
   Future<bool> _enter(String subject, String secret) async {
     final current = await _active();
     if (current != null) await _leave(current);
+    final account = AtomicClient.account;
     try {
       await _stop();
+      AtomicClient.account = Object();
       return await _signIn(subject, secret);
     } catch (_) {
       if (current == null) {
-        await _signOutAgent();
-        await _useSettings(const {}, const {});
-        await AtomicSession.clear();
+        try {
+          await _dropSecret();
+          await _clearAccount();
+        } catch (e) {
+          debugPrint('Going back to signed out failed: $e');
+        }
       } else {
         try {
           await _signIn(current.subject, current.secret);
+          AtomicClient.account = account;
         } finally {
           _start();
         }
@@ -295,6 +340,26 @@ class Accounts {
     });
     return _resume(await AtomicSession.activeServer() ?? '', secret,
         state[AtomicSession.driveKey] as String?);
+  }
+
+  /// Nobody is signed in from here, also when the app stops right after: the
+  /// next start then does what is left ([finishSwitch]). Throws, and changes
+  /// nothing, when secure storage refuses.
+  Future<void> _dropSecret() async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setBool(_switching, true);
+    try {
+      await AtomicSession.clear();
+    } catch (_) {
+      await prefs.remove(_switching);
+      rethrow;
+    }
+  }
+
+  Future<void> _clearAccount() async {
+    await _signOutAgent();
+    await _useSettings(const {}, const {});
+    await (await SharedPreferences.getInstance()).remove(_switching);
   }
 
   /// Keeps the secret of [account], its settings and how it looks.
@@ -418,13 +483,6 @@ class Accounts {
 
   // ── The app's own ────────────────────────────────────────────────────
 
-  static Future<({String subject, String secret})?> _activeAgent() async {
-    final agent = await AtomicClient.getActiveAgent();
-    return agent == null
-        ? null
-        : (subject: agent.subject, secret: agent.secret);
-  }
-
   /// Never the bridge's `sign_in`, which shares the drives of the agent that
   /// is signed in.
   static Future<bool> _resumeSession(
@@ -471,6 +529,8 @@ class Accounts {
           .any((drive) => AtomicClient.driveServer(drive) != null);
 
   static Future<void> _stopServices() async {
+    // What the person's own screens still have to save goes first, as them.
+    await Future.wait([ChatScreen.stopAnswers(), ResourceView.flushAll()]);
     await VaultBackupHost.instance.stop();
     await PeerSyncHost.instance.stop();
     await oneSessionAtATime(AtomicClient.closeWsSync);

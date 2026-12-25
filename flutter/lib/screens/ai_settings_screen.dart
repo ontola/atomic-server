@@ -243,7 +243,7 @@ class _AiSettingsScreenState extends State<AiSettingsScreen> {
   }
 
   Future<HostedAvailability> _voiceAvailability() async =>
-      accountVoiceAvailability(await const AtomicAssistantApi().hostedAi());
+      accountVoiceAvailability(await AtomicAssistantApi().hostedAi());
 
   Widget _radio(bool on) =>
       Icon(on ? Icons.radio_button_checked : Icons.radio_button_unchecked,

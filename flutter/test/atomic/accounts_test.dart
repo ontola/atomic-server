@@ -2,10 +2,13 @@ import 'dart:convert';
 
 import 'package:atomic_app/atomic/account_store.dart';
 import 'package:atomic_app/atomic/accounts.dart';
+import 'package:atomic_app/atomic/atomic_client.dart';
+import 'package:atomic_app/atomic/background_sync.dart';
 import 'package:atomic_app/atomic/own_ai.dart';
 import 'package:atomic_app/atomic/own_profile.dart';
 import 'package:atomic_app/atomic/session.dart';
 import 'package:atomic_sync_ui/atomic_sync_ui.dart' show parsePastedSecret;
+import 'package:flutter/foundation.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -305,6 +308,126 @@ void main() {
     expect(keychain.values.values.join(), isNot(contains('session-a')));
     expect((await prefs()).getKeys().where((k) => k.contains('account.')),
         isEmpty);
+  });
+
+  test('the app hears of another account, and of nobody', () async {
+    await signedInAs(a, 'a');
+    final heard = <String?>[];
+    accounts.changes.listen((c) => heard.add(c == null ? 'none' : c.previous));
+    await accounts.switchTo(subject(a));
+    expect(heard, isEmpty);
+    expect(accounts.busy.value, isFalse);
+    final adding = accounts.add(b);
+    expect(accounts.busy.value, isTrue);
+    await adding;
+    await accounts.switchTo(subject(a));
+    node.ready = false;
+    final added = await accounts.add(c);
+    expect(heard, [subject(a), subject(b)], reason: 'c waits for its drive');
+    accounts.arrived(added);
+    await accounts.signOut(keep: true);
+    expect(heard, [subject(a), subject(b), subject(a), 'none']);
+    await pumpEventQueue();
+    expect(accounts.busy.value, isFalse);
+  });
+
+  test('what ran for an account can tell that it was left', () async {
+    await signedInAs(a, 'a');
+    final mine = AtomicClient.account;
+    node.failFor = b;
+    await expectLater(accounts.add(b), throwsStateError);
+    expect(AtomicClient.account, same(mine), reason: 'back to a');
+    await accounts.add(c);
+    expect(AtomicClient.account, isNot(same(mine)));
+  });
+
+  group('signing out that stops halfway', () {
+    for (final keep in [true, false]) {
+      test('starts signed out and loses nothing, keep: $keep', () async {
+        await signedInAs(a, 'a');
+        node.stopsAtSignOut = true;
+        await expectLater(accounts.signOut(keep: keep), throwsStateError);
+
+        AtomicSession.resetForTest();
+        node = FakeNode();
+        accounts = node.accounts();
+        await accounts.finishSwitch();
+        expect(await AtomicSession.load(), isNull);
+        expect(AtomicSession.lastLoadProblem, isNull);
+        expect(await AccountStore.read(), isNull);
+        expect(await OwnAi.apiKey(), isNull);
+        await accounts.switchTo(subject(a));
+        expect(await own(), all(a, 'a'));
+      });
+
+      test('a secret that cannot be deleted is an error, keep: $keep',
+          () async {
+        await signedInAs(a, 'a');
+        keychain.stuck = 'atomic_agent_secret';
+        await expectLater(accounts.signOut(keep: keep), throwsA(anything));
+        expect(node.active, a);
+        expect(node.running, isTrue);
+        expect(await own(), all(a, 'a'));
+        // And no old settings come back at a later start.
+        await (await prefs()).setString('ai_model', 'newer');
+        await accounts.finishSwitch();
+        expect((await prefs()).getString('ai_model'), 'newer');
+      });
+    }
+  });
+
+  test('a switch from signed out that fails puts nothing back later', () async {
+    await signedInAs(a, 'a');
+    await accounts.signOut(keep: true);
+    node.failFor = a;
+    await expectLater(accounts.switchTo(subject(a)), throwsStateError);
+    expect((await prefs()).getBool(AtomicSession.switchingKey), isNull);
+    expect(await AtomicSession.load(), isNull);
+
+    // Settings refused halfway: the same.
+    node.failFor = null;
+    keychain.refuse = 'atomic_agent_secret';
+    await expectLater(accounts.switchTo(subject(a)), throwsA(anything));
+    expect((await prefs()).getBool(AtomicSession.switchingKey), isNull);
+  });
+
+  test('the background syncs nobody in the middle of a switch', () async {
+    await signedInAs(a, 'a');
+    Future<String?> session() async =>
+        (await BackgroundSync.savedSession(active: () async => null))?.secret;
+    expect(await session(), a);
+    await (await prefs()).setBool(AtomicSession.switchingKey, true);
+    expect(await session(), isNull);
+    await (await prefs()).remove(AtomicSession.switchingKey);
+    expect(
+        await BackgroundSync.savedSession(
+            active: () async => (subject: subject(b), secret: b)),
+        isNull,
+        reason: 'the app works as another account');
+  });
+
+  test('a new identity keeps the one before it', () async {
+    await signedInAs(a, 'a');
+    // "Get started" on the way back from waiting for the drive.
+    expect(await AtomicSession.save(serverUrl: '', secret: b), isTrue);
+    node.active = b;
+    expect(await accounts.secretOf(subject(a)), a);
+
+    // Not kept: not written over either.
+    keychain.refuse = 'atomic_previous_secrets';
+    expect(await AtomicSession.save(serverUrl: '', secret: c), isFalse);
+    expect(keychain.values['atomic_agent_secret'], b);
+  });
+
+  test('one failed read never wipes the kept accounts', () async {
+    debugDefaultTargetPlatformOverride = TargetPlatform.android;
+    addTearDown(() => debugDefaultTargetPlatformOverride = null);
+    await AtomicSession.archivePreviousSecret(b);
+    keychain
+      ..refuse = 'atomic_agent_secret'
+      ..failingReads['atomic_previous_secrets'] = 1;
+    expect(await AtomicSession.save(serverUrl: '', secret: a), isFalse);
+    expect(keychain.values['atomic_previous_secrets'], jsonEncode([b]));
   });
 
   test('the list has the name and emoji the account had', () async {

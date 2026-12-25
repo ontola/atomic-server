@@ -4,17 +4,14 @@ import 'package:flutter/material.dart';
 
 import '../atomic/accounts.dart';
 
-/// The accounts kept on this device that are not signed in, one tap to switch.
+/// The accounts kept on this device that are not signed in, one tap to switch
+/// (the app then starts over: [Accounts.changes]).
 /// Takes no room without any.
 class AccountList extends StatefulWidget {
   const AccountList(
-      {super.key,
-      required this.accounts,
-      required this.onSwitched,
-      this.padding = EdgeInsets.zero});
+      {super.key, required this.accounts, this.padding = EdgeInsets.zero});
 
   final Accounts accounts;
-  final VoidCallback onSwitched;
   final EdgeInsets padding;
 
   @override
@@ -56,7 +53,6 @@ class _AccountListState extends State<AccountList> {
           context, '${shared.tOf(context)('Could not switch account')}: $e');
     }
     if (mounted) setState(() => _switching = null);
-    widget.onSwitched();
   }
 
   @override

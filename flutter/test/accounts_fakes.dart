@@ -27,6 +27,12 @@ class FakeKeychain {
   /// Writes of this key fail.
   String? refuse;
 
+  /// Deletes of this key fail.
+  String? stuck;
+
+  /// Reads of a key that fail before one works.
+  final failingReads = <String, int>{};
+
   void install() => TestDefaultBinaryMessengerBinding
           .instance.defaultBinaryMessenger
           .setMockMethodCallHandler(
@@ -35,7 +41,12 @@ class FakeKeychain {
               (call) async {
         final args = (call.arguments as Map).cast<String, Object?>();
         final key = '${args['key']}';
-        if (locked || call.method == 'write' && key == refuse) {
+        final failing = call.method == 'read' ? failingReads[key] ?? 0 : 0;
+        if (failing > 0) failingReads[key] = failing - 1;
+        if (locked ||
+            failing > 0 ||
+            call.method == 'write' && key == refuse ||
+            call.method == 'delete' && key == stuck) {
           throw PlatformException(code: 'locked');
         }
         switch (call.method) {
@@ -57,6 +68,9 @@ class FakeNode {
   /// The secret of the agent that is signed in.
   String? active;
   String? failFor;
+
+  /// The app stops while it signs out.
+  bool stopsAtSignOut = false;
   bool hosted = false;
   bool ready = true;
   bool running = true;
@@ -99,6 +113,9 @@ class FakeNode {
         start: () => running = true,
         // The app's own queue outlives the zone of a widget test.
         serialized: (run) => run(),
-        signOutAgent: () async => active = null,
+        signOutAgent: () async {
+          if (stopsAtSignOut) throw StateError('stopped');
+          active = null;
+        },
       );
 }

@@ -50,6 +50,7 @@ import {
   suspendManagedSession,
 } from './managed/session';
 import { serverURLStorage } from './serverURLStorage';
+import { isRunningInTauri } from './tauri';
 import { sameAgentKey } from './verifyAgentSecret';
 import { withDeadline } from './withDeadline';
 import { readViewFile } from '../chunks/AppPage/viewFiles';
@@ -75,15 +76,19 @@ export async function listKeptAccounts(): Promise<PreviousIdentity[]> {
 
 /**
  * Whether this device may hold the only copy of an account's key: a guest that
- * never got a backup. Such a key is never dropped without asking.
+ * never got a backup. Such a key is never dropped without asking. An entry
+ * from before accounts could be switched has no details and does not say
+ * whether it was a guest, and one with unhosted drives was, so both count too.
  */
 export function mayBeOnlyCopy(
   store: Pick<Store, 'isUnhostedDrive'>,
-  { subject, pendingBackup }: PreviousIdentity,
+  { subject, pendingBackup, unhostedDrives, details }: PreviousIdentity,
 ): boolean {
   return (
     !!pendingBackup ||
-    (store.isUnhostedDrive(subject) &&
+    ((store.isUnhostedDrive(subject) ||
+      unhostedDrives.length > 0 ||
+      Object.keys(details ?? {}).length === 0) &&
       !readCachedBackups().some(b => sameAgentKey(b.agent_subject, subject)))
   );
 }
@@ -153,6 +158,42 @@ export async function lockAllAccounts(
   await lockKeptAccounts(store, 'all');
 }
 
+/** How often and how long to wait for a node that is still starting. */
+const NODE_ATTEMPTS = 20;
+const NODE_RETRY_MS = 1_000;
+
+/**
+ * At start: a switch that was cut off can leave the desktop node on another
+ * account than the window. Without kept accounts there was no switch, and a
+ * node that already acts as this account, or holds no secret for it, changes
+ * nothing.
+ */
+export async function realignNode(): Promise<void> {
+  if (!isRunningInTauri()) return;
+
+  for (let attempt = 1; ; attempt++) {
+    // Read again each time: the person may have switched meanwhile.
+    const active = await readStoredAgentSubject();
+    const kept = (await readPreviousIdentities()).map(entry => entry.subject);
+    // Only at first: a lock can drop the account the node is on meanwhile.
+    if (!active || (attempt === 1 && kept.length === 0)) return;
+
+    try {
+      await adoptKeptAgentOnDevice(active, kept);
+
+      return;
+    } catch (e) {
+      if (attempt === NODE_ATTEMPTS)
+        return console.warn(
+          '[account] the node may act as another account:',
+          e,
+        );
+    }
+
+    await new Promise(resolve => setTimeout(resolve, NODE_RETRY_MS));
+  }
+}
+
 /** Everything before `activateKeptAgent` can fail and leaves the current
  * account in use; everything after it cannot, or only delays the page load. */
 async function leaveCurrentAccount(
@@ -216,6 +257,8 @@ function applyDetails(target?: PreviousIdentity): void {
 
   // First, so other tabs stop before they see the rest change.
   localStorage.setItem(SWITCH_KEY, `${Date.now()}`);
+  // An OpenRouter sign-in under way must not hand its key to the next account.
+  localStorage.removeItem('atomic.ai.openrouter-code-verifier');
   removeCookieAuthentication();
   setManagedDeviceToken(deviceSession?.token ?? null, deviceSession?.portal);
 

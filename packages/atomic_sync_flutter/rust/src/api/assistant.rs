@@ -1548,7 +1548,7 @@ pub async fn run_shell(
     write: bool,
 ) -> Result<String, String> {
     let store = store()?;
-    let node = atomic_lib::runtime::AtomicNode::from_db((*store.db).clone());
+    let node = super::simple::state::node_as_now(&store.db);
     let call = shell::Script {
         script,
         drive: drive.filter(|d| !d.is_empty()),

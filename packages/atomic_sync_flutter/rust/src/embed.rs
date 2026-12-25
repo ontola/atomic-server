@@ -3,11 +3,14 @@
 //! commits are applied, is decided there; here a commit the page applied is
 //! pushed on like any other local write of this app.
 
-use crate::{api::simple::state::node, readable::Readable};
+use crate::{
+    api::simple::state::{db, node_as_now},
+    readable::Readable,
+};
 
 /// One call from the page.
 pub(crate) async fn call(method: &str, args_json: &str) -> Result<String, String> {
-    let node = node()?;
+    let node = node_as_now(db()?);
     let db = node.db().clone();
     let host = atomic_lib::host::embed::EmbedHost::new(
         node,
@@ -34,7 +37,7 @@ pub(crate) async fn answer(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::api::simple::{state::db, tests::shared_drive};
+    use crate::api::simple::{state::node, tests::shared_drive};
     use atomic_lib::{urls, Storelike, Subject};
     use serde_json::{json, Value as Json};
 
