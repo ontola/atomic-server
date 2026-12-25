@@ -37,4 +37,6 @@
     <string name="notSaved">Not saved. Tap to try again.</string>
     <string name="remove">Remove %1$s</string>
     <string name="removed">Removed</string>
+    <string name="speakIn">Speak in</string>
+    <string name="watchLanguage">Language of the watch</string>
 </resources>
