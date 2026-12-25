@@ -15,6 +15,7 @@ use super::resources::AtomicStore;
 use super::simple::state::default_store;
 use super::simple::ws_sync::SyncSession;
 use crate::host::ShortWaitPusher;
+use crate::readable::Readable;
 use atomic_lib::host::{blocked, chats, lists, notifications, onboarding, shell, tasks};
 use flutter_rust_bridge::frb;
 use std::sync::Arc;
@@ -102,6 +103,9 @@ fn activity_entry(a: lists::ActivityRow) -> ActivityEntry {
     }
 }
 
+/// How many chats are looked at a time to fill a page.
+const SCAN: usize = 50;
+
 impl AtomicStore {
     /// The emojis of `subjects` as JSON `{subject: emoji}`, only for those that
     /// have one. For rows that do not carry their icon themselves (the activity
@@ -115,11 +119,69 @@ impl AtomicStore {
     /// (`last_activity` in ms, 0 when empty). A page shorter than `limit` is the
     /// last. Read from the recents index, not rebuilt from the chats' pages.
     pub async fn list_ai_chats(&self, limit: u32, offset: u32) -> Result<String, AtomicError> {
-        let list =
-            lists::list_ai_chats_page(&self.db, &self.recents, offset as usize, limit as usize)
+        let (limit, mut skip) = (limit as usize, offset as usize);
+        let readable = Readable::new(&self.db);
+        let mut list = Vec::new();
+        let mut from = 0;
+        while list.len() < limit {
+            let page = lists::list_ai_chats_page(&self.db, &self.recents, from, SCAN)
                 .await
                 .map_err(AtomicError::from)?;
+            from += page.len();
+            let last = page.len() < SCAN;
+            for chat in page {
+                if list.len() == limit {
+                    break;
+                }
+                if !readable
+                    .has(chat["subject"].as_str().unwrap_or_default())
+                    .await
+                {
+                    continue;
+                }
+                if skip > 0 {
+                    skip -= 1;
+                } else {
+                    list.push(chat);
+                }
+            }
+            if last {
+                break;
+            }
+        }
         json(&list)
+    }
+
+    /// The newest `limit` entries after `before` that the person may see.
+    async fn activity_rows(
+        &self,
+        mut before: Option<(i64, String)>,
+        limit: usize,
+        include_own: bool,
+    ) -> Vec<ActivityEntry> {
+        let readable = Readable::new(&self.db);
+        let mut out = Vec::new();
+        loop {
+            let page = lists::list_activity_page(
+                &self.db,
+                &self.recents,
+                &self.profiles,
+                before.as_ref().map(|(at, s)| (*at, s.as_str())),
+                limit,
+                include_own,
+            )
+            .await;
+            let last = page.len() < limit;
+            before = page.last().map(|row| (row.at, row.subject.clone()));
+            for row in page {
+                if out.len() < limit && readable.has_event(&row.subject, &row.drive).await {
+                    out.push(activity_entry(row));
+                }
+            }
+            if last || out.len() >= limit {
+                return out;
+            }
+        }
     }
 
     /// The notifications in the Inbox of the person's private drive (what the web
@@ -363,13 +425,9 @@ impl AtomicStore {
     /// Pauses the running timer. Answers as [`Self::task_timer`].
     pub async fn pause_task_timer(&self) -> Result<String, AtomicError> {
         json(
-            &tasks::pause_task_timer(
-                &self.node(),
-                self.pusher().as_ref(),
-                local_clock(),
-            )
-            .await
-            .map_err(AtomicError::from)?,
+            &tasks::pause_task_timer(&self.node(), self.pusher().as_ref(), local_clock())
+                .await
+                .map_err(AtomicError::from)?,
         )
     }
 
@@ -387,12 +445,10 @@ impl AtomicStore {
         if self.db.get_default_agent().is_err() {
             return Ok(false);
         }
-        Ok(onboarding::sync_onboarding(
-            &self.node(),
-            self.pusher().as_ref(),
-            local_clock(),
+        Ok(
+            onboarding::sync_onboarding(&self.node(), self.pusher().as_ref(), local_clock())
+                .await?,
         )
-        .await?)
     }
 
     /// What changed lately in every drive, newest first, by whom. Read from the
@@ -406,16 +462,7 @@ impl AtomicStore {
     ) -> Result<Vec<ActivityEntry>, AtomicError> {
         // Other agents' changes (the person's own are Recents, unless asked for),
         // each named: by the store, the server's profile, or the start of its key.
-        let rows = lists::list_activity_with(
-            &self.db,
-            &self.recents,
-            &self.profiles,
-            None,
-            limit as usize,
-            include_own,
-        )
-        .await;
-        Ok(rows.into_iter().map(activity_entry).collect())
+        Ok(self.activity_rows(None, limit as usize, include_own).await)
     }
 
     /// One page of the full Activity feed, newest first: the entries after the
@@ -430,16 +477,9 @@ impl AtomicStore {
         include_own: bool,
     ) -> Result<Vec<ActivityEntry>, AtomicError> {
         let before = before_at.map(|at| (at, before_subject.unwrap_or_default()));
-        let rows = lists::list_activity_page(
-            &self.db,
-            &self.recents,
-            &self.profiles,
-            before.as_ref().map(|(at, s)| (*at, s.as_str())),
-            limit as usize,
-            include_own,
-        )
-        .await;
-        Ok(rows.into_iter().map(activity_entry).collect())
+        Ok(self
+            .activity_rows(before, limit as usize, include_own)
+            .await)
     }
 
     /// Record that this device opened `subject` in `drive`. Local to the device:
@@ -844,10 +884,30 @@ impl AtomicStore {
         limit: u32,
         classes: Vec<String>,
     ) -> Result<String, AtomicError> {
-        let rows =
-            lists::search_classes(&self.db, drive.as_deref(), &query, limit as usize, &classes)
+        let limit = limit as usize;
+        let readable = Readable::new(&self.db);
+        // More hits than asked for, while those of another account of this
+        // device are in the way.
+        let mut fetch = limit;
+        loop {
+            let hits = lists::search_classes(&self.db, drive.as_deref(), &query, fetch, &classes)
                 .map_err(AtomicError::from)?;
-        rows_json(self, rows).await
+            let last = hits.len() < fetch || fetch >= limit * 16;
+            let mut rows = Vec::new();
+            for hit in hits {
+                if rows.len() < limit
+                    && readable
+                        .has(hit["subject"].as_str().unwrap_or_default())
+                        .await
+                {
+                    rows.push(hit);
+                }
+            }
+            if last || rows.len() >= limit {
+                return rows_json(self, rows).await;
+            }
+            fetch *= 4;
+        }
     }
 
     /// Read the search index once so the first keystroke is not cold. Call it

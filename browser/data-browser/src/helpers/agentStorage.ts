@@ -6,9 +6,10 @@ import {
   JSCryptoProvider,
   legacySubjectFromSecret,
 } from '@tomic/react';
-import { canonicalIdentifier } from '@tomic/lib';
-import { del, get, set } from 'idb-keyval';
-import { adoptAgentOnDevice } from './adoptAgent';
+import { del, get, set, setMany, update } from 'idb-keyval';
+import { adoptAgentOnDevice, forgetAgentOnDevice } from './adoptAgent';
+import type { ManagedAccountBinding } from './managed/binding';
+import type { DeviceSession } from './managed/api';
 import { sameAgentKey } from './verifyAgentSecret';
 import {
   clearSessionDbKeys,
@@ -272,9 +273,15 @@ export async function readSecretForBackup(
   return undefined;
 }
 
-/** Drop the sealed copy: the account has a backup now, or the identity left. */
-export async function forgetSecretForBackup(): Promise<void> {
-  await del(PENDING_BACKUP_KEY);
+/**
+ * Drop the sealed copy: the account has a backup now, or the identity left.
+ * With `subject`, only when it is that identity's.
+ */
+export async function forgetSecretForBackup(subject?: string): Promise<void> {
+  const pending = (await get(PENDING_BACKUP_KEY)) as PendingBackup | undefined;
+
+  if (!subject || (pending && sameAgentKey(pending.subject, subject)))
+    await del(PENDING_BACKUP_KEY);
 }
 
 /** Drop the sealed copy of any identity other than `subject`. */
@@ -304,14 +311,25 @@ export async function saveAgentToIDB(
     typeof subjectOrOptions === 'object' ? subjectOrOptions : undefined;
 
   if (keyPairOrSecret === undefined) {
+    const leaving = (await readStoredRecord())?.subject;
     await del(AGENT_IDB_KEY);
     await del(AGENT_FALLBACK_KEY);
     await forgetSecretForBackup();
-    // Sign-out: drop the session copies of the local-database encryption
-    // keys. The wrapped copies survive, so the encrypted OPFS caches become
+
+    // A copy may have been kept when another account was used in between.
+    if (leaving) {
+      await dropKeptEntry(leaving);
+      await forgetAgentOnDevice(leaving);
+    }
+
+    // Sign-out: drop the session copy of the local-database encryption
+    // key. The wrapped copy survives, so the encrypted OPFS cache becomes
     // readable again on the owning agent's next sign-in — while this
-    // signed-out session can no longer open them.
-    await clearSessionDbKeys();
+    // signed-out session can no longer open it. Accounts kept on this device
+    // are not signed out, and may have no other copy of theirs.
+    await clearSessionDbKeys(
+      (await readPreviousIdentities()).map(entry => entry.subject),
+    );
 
     return;
   }
@@ -331,10 +349,16 @@ export async function saveAgentToIDB(
     await stored;
     await forgetSecretForBackupUnlessFor(signingIn);
 
+    // In use now, so no longer one of the others.
+    if (signingIn) await dropKeptEntry(signingIn);
+
     // The device now holds this agent; its node should sign as this agent too.
     // Best-effort and last, so a node that isn't up yet can't block sign-in.
     if (options?.adoptOnDevice !== false) {
-      await adoptAgentOnDevice(keyPairOrSecret);
+      await adoptAgentOnDevice(
+        keyPairOrSecret,
+        (await readPreviousIdentities()).map(entry => entry.subject),
+      );
     }
 
     return;
@@ -467,11 +491,44 @@ async function ensureLocalDbKey(
 
 const PREVIOUS_IDENTITIES_KEY = 'atomic.previousIdentities';
 
+const keptListeners = new Set<() => void>();
+const keptChanged = () => keptListeners.forEach(listener => listener());
+
+/** Runs when an account was kept or dropped in this tab. */
+export function onKeptAccountsChanged(listener: () => void): () => void {
+  keptListeners.add(listener);
+
+  return () => void keptListeners.delete(listener);
+}
+
 /**
- * An identity this device used to be, kept when the account's identity
- * replaced it. In IndexedDB rather than localStorage: a non-extractable
- * keypair survives structured clone but has no string form, and in a secure
- * context that keypair is all there is — the secret itself is gone.
+ * What a kept account needs besides its key to be shown in a list and opened
+ * where it was left. Entries the reconcile gate archives, and older ones, have
+ * none.
+ */
+export interface KeptAccountDetails {
+  name?: string;
+  /** Its atomic.place address. */
+  address?: string;
+  emoji?: string;
+  /** Profile picture, as a data URL: the resource is not readable from
+   * another account. */
+  picture?: string;
+  /** The drive that was open. */
+  drive?: string;
+  server?: { url: string; explicit: boolean };
+  /** The hosting account this agent belongs to. */
+  binding?: ManagedAccountBinding;
+  /** The account session of a linked device (a cookie session is ended). */
+  deviceSession?: DeviceSession;
+}
+
+/**
+ * An identity kept on this device beside the active one: replaced by the
+ * account's identity, or set aside to use another account. In IndexedDB rather
+ * than localStorage: a non-extractable keypair survives structured clone but
+ * has no string form, and in a secure context that keypair is all there is —
+ * the secret itself is gone.
  */
 export interface PreviousIdentity {
   subject: string;
@@ -482,9 +539,13 @@ export interface PreviousIdentity {
   secret?: string;
   /**
    * Unhosted drives. They live in this identity's own encrypted database,
-   * so they are reachable only by signing in as it again.
+   * so they are reachable only by using it again.
    */
   unhostedDrives: string[];
+  details?: KeptAccountDetails;
+  /** Its sealed secret (see {@link keepSecretForBackup}), while its account
+   * has no backup yet. */
+  pendingBackup?: PendingBackup;
 }
 
 /**
@@ -521,10 +582,24 @@ export async function readPreviousIdentities(): Promise<PreviousIdentity[]> {
   return Array.isArray(list) ? list.map(fromStored) : [];
 }
 
+/** The agent this device is signed in as, without loading its key. */
+async function readStoredRecord(): Promise<
+  StoredAgent | StoredAgentFallback | undefined
+> {
+  return (
+    ((await get(AGENT_IDB_KEY)) as StoredAgent | undefined) ??
+    ((await get(AGENT_FALLBACK_KEY)) as StoredAgentFallback | undefined)
+  );
+}
+
+export async function readStoredAgentSubject(): Promise<string | undefined> {
+  return (await readStoredRecord())?.subject;
+}
+
 /**
  * Copy the stored agent `subject` aside before another identity overwrites
- * it, so switching never locks anything away. Idempotent: archiving the same
- * identity again only adds drives it did not list yet.
+ * it, so switching never locks anything away. Archiving the same identity
+ * again refreshes its entry and adds the drives it did not list yet.
  *
  * Throws when the device holds no key for `subject`: switching would then
  * lose the identity for good, which the caller must not do silently.
@@ -532,54 +607,101 @@ export async function readPreviousIdentities(): Promise<PreviousIdentity[]> {
 export async function archiveStoredAgent(
   subject: string,
   unhostedDrives: string[] = [],
+  details?: KeptAccountDetails,
 ): Promise<void> {
-  const list = await readPreviousIdentities();
   // The same agent is spelled `atomic:agent:` in backups and secrets from
   // before the rename and `did:ad:agent:` once stored, so compare identities,
   // not strings: a strict match made the reconcile gate's handover fail with
   // "no stored key" for a key this device does hold.
-  const isSubject = (candidate: string | undefined) =>
-    candidate !== undefined &&
-    canonicalIdentifier(candidate) === canonicalIdentifier(subject);
-  const existing = list.find(entry => isSubject(entry.subject));
+  const stored = await readStoredRecord();
+  const record =
+    stored && sameAgentKey(stored.subject, subject) ? stored : undefined;
+  const pending = (await get(PENDING_BACKUP_KEY)) as PendingBackup | undefined;
+  const list = await readPreviousIdentities();
+  const index = list.findIndex(entry => sameAgentKey(entry.subject, subject));
+  const existing = list[index];
 
-  if (existing) {
-    existing.unhostedDrives = [
-      ...new Set([...existing.unhostedDrives, ...unhostedDrives]),
-    ];
-    await set(PREVIOUS_IDENTITIES_KEY, list.map(toStored));
-
-    return;
-  }
-
-  const stored = (await get(AGENT_IDB_KEY)) as StoredAgent | undefined;
-  const fallback = (await get(AGENT_FALLBACK_KEY)) as
-    | StoredAgentFallback
-    | undefined;
-  const record = isSubject(stored?.subject)
-    ? stored
-    : isSubject(fallback?.subject)
-      ? fallback
-      : undefined;
-
-  if (!record) {
+  if (!record && !existing) {
     throw new Error(`no stored key for ${subject}`);
   }
 
-  // Keep what the device holds, in its own spelling, whichever one was asked for.
-  list.push({
-    subject: record.subject,
-    savedAt: Date.now(),
-    record,
-    secret:
-      'privateKey' in record
-        ? Agent.buildSecret(
-            record.privateKey,
-            record.subject,
-            record.initialDrive,
-          )
-        : undefined,
-    unhostedDrives: [...new Set(unhostedDrives)],
-  });
+  const entry: PreviousIdentity = {
+    ...existing,
+    // Keep what the device holds, in its own spelling, whichever one was asked for.
+    ...(record && {
+      subject: record.subject,
+      record,
+      secret:
+        'privateKey' in record
+          ? Agent.buildSecret(
+              record.privateKey,
+              record.subject,
+              record.initialDrive,
+            )
+          : undefined,
+      pendingBackup:
+        pending && sameAgentKey(pending.subject, subject) ? pending : undefined,
+    }),
+    savedAt: existing?.savedAt ?? Date.now(),
+    unhostedDrives: [
+      ...new Set([...(existing?.unhostedDrives ?? []), ...unhostedDrives]),
+    ],
+    details: { ...existing?.details, ...details },
+  };
+
+  list.splice(index < 0 ? list.length : index, 1, entry);
   await set(PREVIOUS_IDENTITIES_KEY, list.map(toStored));
+  keptChanged();
+}
+
+/**
+ * Make the kept account `subject` the stored agent, or with `undefined` leave
+ * the device signed out while everything stays kept. One IndexedDB
+ * transaction, so a failure leaves the current agent in place, and it refuses
+ * to replace an agent that was not archived first.
+ */
+export async function activateKeptAgent(subject?: string): Promise<void> {
+  const list = await readPreviousIdentities();
+  const find = (wanted: string) =>
+    list.find(entry => sameAgentKey(entry.subject, wanted));
+  const entry = subject ? find(subject) : undefined;
+  const current = await readStoredRecord();
+
+  if (subject && !entry) throw new Error(`no kept key for ${subject}`);
+
+  if (current && !find(current.subject)) {
+    throw new Error(`${current.subject} is not kept yet`);
+  }
+
+  const readable = !!entry && 'privateKey' in entry.record;
+
+  await setMany([
+    [
+      PREVIOUS_IDENTITIES_KEY,
+      list.filter(other => other !== entry).map(toStored),
+    ],
+    [AGENT_IDB_KEY, readable ? undefined : entry?.record],
+    [AGENT_FALLBACK_KEY, readable ? entry.record : undefined],
+    [PENDING_BACKUP_KEY, entry?.pendingBackup],
+  ]);
+}
+
+/** Remove the kept copy of `subject`'s key, here and in the desktop node. */
+export async function forgetKeptAgent(subject: string): Promise<void> {
+  await dropKeptEntry(subject);
+  await forgetAgentOnDevice(subject);
+  const kept = await readPreviousIdentities();
+  const active = await readStoredAgentSubject();
+  await clearSessionDbKeys([
+    ...kept.map(entry => entry.subject),
+    ...(active ? [active] : []),
+  ]);
+}
+
+async function dropKeptEntry(subject: string): Promise<void> {
+  if ((await readPreviousIdentities()).length === 0) return;
+  await update<StoredPreviousIdentity[]>(PREVIOUS_IDENTITIES_KEY, list =>
+    (list ?? []).filter(entry => !sameAgentKey(entry.subject, subject)),
+  );
+  keptChanged();
 }

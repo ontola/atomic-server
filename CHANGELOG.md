@@ -7,6 +7,11 @@ See [STATUS.md](server/STATUS.md) to learn more about which features will remain
 
 ## UNRELEASED
 
+- Keep several accounts on one device and switch between them with one tap.
+  - Flutter app: the other accounts are on the User screen and behind "Switch account" when you hold the Profile button. "Add account" replaces "Sign in to another account", which gave the new account access to the drives of the old one. Accounts now stay apart; only the work of a guest without an account still comes along.
+  - Flutter app: search, AI chats and activity show only what the account in use may read.
+  - Desktop app: the local node switches along with the account.
+
 - The sign-in link the web app mails you now ends in the web app, instead of on the Drives page of atomic.place. See the [browser changelog](browser/CHANGELOG.md).
 
 - Desktop app: the tray menu has "New Resource…" and "Settings…", which open in the main window on the drive you have open there.

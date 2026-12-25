@@ -9,7 +9,7 @@ import 'package:http/http.dart' as http;
 import 'atomic_auth.dart';
 import 'atomic_client.dart';
 import 'node_origin.dart';
-import 'session.dart' show createSecureStorage;
+import 'session.dart' show AtomicSession, createSecureStorage;
 import 'sign_in_link.dart';
 
 /// What the person's managed account says about one workspace: the address it
@@ -90,6 +90,7 @@ class AccountStore {
 
   static Future<void> save(String session) async {
     _sessionRevision++;
+    await AtomicSession.forgetGuest();
     await _store.save(session);
     sessionChanges.value++;
   }
@@ -138,15 +139,18 @@ class AccountStore {
   /// Returns false when [link] is not a sign-in link for [portal] (nothing is
   /// sent); throws a [StateError] with a sentence fit to show when the portal
   /// refuses it (expired, already used) or cannot be reached.
+  /// With [store] the session goes there and the linked account stays: an
+  /// account that is being added next to it.
   static Future<bool> redeemSignInLink(String link,
       {required Future<bool> Function(String address) confirmAccount,
+      shared.AtomicAccountSessionStore? store,
       String portal = defaultPortal,
       http.Client? client}) async {
     final revision = _sessionRevision;
     final parsed = SignInLink.parse(link,
         portal: shared.AtomicAccountClient.providerOrigin(portal));
     if (parsed == null) return false;
-    final previous = await read();
+    final previous = await (store ?? _store).read();
     final account = shared.AtomicAccountClient(portal, client: client);
     try {
       await account.loginWithLinkToken(parsed.token);
@@ -159,8 +163,13 @@ class AccountStore {
       if (revision != _sessionRevision || !await confirmAccount(address)) {
         return false;
       }
-      if (await read() != previous || revision != _sessionRevision) {
+      if (await (store ?? _store).read() != previous ||
+          revision != _sessionRevision) {
         return false;
+      }
+      if (store != null) {
+        await store.save(account.exportSession());
+        return true;
       }
       await save(account.exportSession());
       // Whoever was refused before the account existed may sign in now.
@@ -345,9 +354,10 @@ class AccountStore {
   /// app's `resolveHostedDriveOrigin`). Null when no account is linked or the
   /// portal gives no answer within [timeout]; never throws.
   static Future<String?> hostedServer(String? drive,
-      {Duration timeout = const Duration(seconds: 5)}) async {
+      {Duration timeout = const Duration(seconds: 5),
+      shared.AtomicAccountSessionStore? store}) async {
     try {
-      final saved = await read();
+      final saved = await (store ?? _store).read();
       if (saved == null) return null;
       final origin = shared.AtomicAccountClient.sessionOrigin(saved);
       final client = shared.AtomicAccountClient(origin.toString())

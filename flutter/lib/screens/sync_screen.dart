@@ -214,8 +214,8 @@ class SyncScreen extends StatefulWidget {
   /// account's drives.
   final VoidCallback? onSignedInAsOther;
 
-  /// Test seam for the sign-in screen the "Sign in to another account" entry
-  /// opens (it gets the callback for the signed-in app).
+  /// Test seam for the sign-in screen "Add account" opens (it gets the callback
+  /// for the signed-in app).
   @visibleForTesting
   final Widget Function(VoidCallback onLoggedIn)? signInPage;
 
@@ -393,31 +393,9 @@ class _SyncScreenState extends State<SyncScreen> {
     openFromList<void>(context, build, subject: '$drive#storage');
   }
 
-  /// The login screen's sign-in options, on top of this one. It comes back
-  /// with the names of the drives of the account signed in before that came
-  /// along. Resolves true when the panel has to reload.
-  Future<bool> _signInAsOther(BuildContext context) async {
-    final onLoggedIn = widget.onSignedInAsOther ?? () {};
-    // Taken before leaving: showing the app as the other account may rebuild
-    // this screen, and the line still has to be said.
-    final toasts = ToastScope.maybeOf(context);
-    final messenger = ScaffoldMessenger.maybeOf(context);
-    final brought =
-        await Navigator.of(context).push<List<String>>(MaterialPageRoute(
-      builder: (_) =>
-          widget.signInPage?.call(onLoggedIn) ??
-          LoginScreen(switchAccount: true, onLoggedIn: onLoggedIn),
-    ));
-    if (brought != null && brought.isNotEmpty) {
-      final message = broughtAlongMessage(brought);
-      if (toasts != null) {
-        toasts.show('signed-in-as-other', message, icon: Icons.check);
-      } else {
-        messenger?.showSnackBar(SnackBar(content: Text(message)));
-      }
-    }
-    return brought != null;
-  }
+  Future<bool> _addAccount(BuildContext context) =>
+      addAccount(context, widget.onSignedInAsOther ?? () {},
+          signInPage: widget.signInPage);
 
   @override
   Widget build(BuildContext context) {
@@ -460,7 +438,8 @@ class _SyncScreenState extends State<SyncScreen> {
                 avatarBuilder: (agent, radius) =>
                     agentAvatar(agent, radius: radius),
                 openProfile: _openProfile,
-                signInAsOther: _signInAsOther,
+                addAccount: _addAccount,
+                onAccountSwitched: widget.onSignedInAsOther,
                 onSignedOut: () => Navigator.of(context).pop(true),
                 onCopied: _copied,
                 openHostingProvider: mayLinkToPurchases
@@ -865,12 +844,38 @@ class _AccountSectionState extends State<_AccountSection> {
       ]);
 }
 
-/// The line after signing in as another account: which drives of the one
-/// before are in this account now.
+/// The line after a guest signed in to their account: which of the guest's
+/// drives are in this account now.
 String broughtAlongMessage(List<String> names) {
   final quoted = [for (final n in names) '"$n"'];
   final list = quoted.length == 1
       ? quoted.single
       : '${quoted.sublist(0, quoted.length - 1).join(', ')} and ${quoted.last}';
   return 'Added to your account: $list.';
+}
+
+/// "Add account": the login screen's sign-in options, on top of this screen.
+/// It comes back with the names of the drives of a guest that came along.
+/// Resolves true when somebody else signed in.
+Future<bool> addAccount(BuildContext context, VoidCallback onLoggedIn,
+    {Widget Function(VoidCallback onLoggedIn)? signInPage}) async {
+  // Taken before leaving: showing the app as the other account may rebuild
+  // this screen, and the line still has to be said.
+  final toasts = ToastScope.maybeOf(context);
+  final messenger = ScaffoldMessenger.maybeOf(context);
+  final brought =
+      await Navigator.of(context).push<List<String>>(MaterialPageRoute(
+    builder: (_) =>
+        signInPage?.call(onLoggedIn) ??
+        LoginScreen(addAccount: true, onLoggedIn: onLoggedIn),
+  ));
+  if (brought != null && brought.isNotEmpty) {
+    final message = broughtAlongMessage(brought);
+    if (toasts != null) {
+      toasts.show('signed-in-as-other', message, icon: Icons.check);
+    } else {
+      messenger?.showSnackBar(SnackBar(content: Text(message)));
+    }
+  }
+  return brought != null;
 }

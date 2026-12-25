@@ -2,6 +2,8 @@ import 'dart:convert';
 
 import 'package:atomic_sync_ui/atomic_sync_ui.dart'
     show normalizeServerUrl, sameOrigin;
+import 'package:atomic_sync_flutter/atomic_sync_flutter.dart'
+    show AgentSecretStore, ArchivedAgents;
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart' show PlatformException;
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
@@ -163,7 +165,7 @@ class AtomicSession {
     for (final repair in <Future<void> Function()?>[
       null,
       () => _secure.delete(key: _keySecret),
-      () => _secure.deleteAll(),
+      _wipeUnreadable,
     ]) {
       try {
         if (repair != null) await repair();
@@ -177,6 +179,54 @@ class AtomicSession {
     }
     return error;
   }
+
+  /// Empties secure storage, but never with a kept account in it: only when
+  /// that list is empty, or unreadable for good (Android; an Apple keychain
+  /// that cannot be read is locked, and opens again).
+  static Future<void> _wipeUnreadable() async {
+    List<String> kept = const [];
+    try {
+      kept = await previousSecrets();
+    } catch (_) {
+      if (defaultTargetPlatform != TargetPlatform.android) rethrow;
+    }
+    if (kept.isNotEmpty) {
+      throw StateError('Secure storage holds other accounts');
+    }
+    await _secure.deleteAll();
+  }
+
+  /// Makes [secret] the account of the next start. Unlike [save] it throws
+  /// when secure storage refuses, and repairs nothing: an account that is
+  /// switched to must be there after a restart, and the others stay.
+  static Future<void> replaceSecret(String secret) async {
+    await _secure.write(key: _keySecret, value: secret);
+    _memorySecret = secret;
+    lastSaveWarning = null;
+    lastLoadProblem = null;
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.remove(_keySecret);
+    await prefs.remove(_keySecretUnsaved);
+  }
+
+  /// Whether [secret] is no longer the account of this device: another one
+  /// signed in, or it signed out. A secret that cannot be read says nothing.
+  static Future<bool> superseded(String secret) async {
+    final saved = _memorySecret ?? (await load())?.secret;
+    return saved == null ? lastLoadProblem == null : saved != secret;
+  }
+
+  /// Settings of the account signed in, not of the device: `Accounts` keeps
+  /// them apart for each account.
+  static const serverUrlKey = _keyServerUrl;
+  static const driveKey = _keyDrive;
+  static const accountKeys = [
+    _keyServerUrl,
+    _keyServerChosen,
+    _keyPickedServers,
+    _keyKnownServers,
+    _keyDrive,
+  ];
 
   /// Only a drive that can be found again from its own subject is worth
   /// remembering: an old `https://…/drive/…` one cannot (nothing resolves it
@@ -194,9 +244,10 @@ class AtomicSession {
 
   static Future<({String serverUrl, String secret, String? drive})?>? _early;
 
-  /// Starts [load] from `main`, once: the sign-in screen takes the result
-  /// with [loadEarly] instead of reading again.
-  static void preload() => _early ??= load();
+  /// Starts [load] from `main`, once and after [first]: the sign-in screen
+  /// takes the result with [loadEarly] instead of reading again.
+  static void preload(Future<void> Function() first) =>
+      _early ??= first().then((_) => load());
 
   /// The [preload]ed session the first time (once), else a fresh [load].
   static Future<({String serverUrl, String secret, String? drive})?>
@@ -307,8 +358,8 @@ class AtomicSession {
 
   // ── Secrets of accounts signed in before ───────────────────────────
   //
-  // Signing in as someone else while signed in keeps the old secret, so that
-  // account can still be signed in as. Only ever appended to.
+  // Leaving an account for another one keeps its secret, so that account can
+  // be switched back to. Removed only when the person asks for it.
 
   static const _keyPreviousSecrets = 'atomic_previous_secrets';
 
@@ -326,9 +377,29 @@ class AtomicSession {
   static Future<void> archivePreviousSecret(String secret) async {
     final all = await previousSecrets();
     if (all.contains(secret)) return;
-    await _secure.write(
-        key: _keyPreviousSecrets, value: jsonEncode([...all, secret]));
+    await _writePrevious([...all, secret]);
   }
+
+  static Future<void> _writePrevious(List<String> secrets) =>
+      _secure.write(key: _keyPreviousSecrets, value: jsonEncode(secrets));
+
+  /// [previousSecrets] by the agent in them.
+  static const archive = ArchivedAgents(_PreviousSecrets(), _keyPreviousSecrets);
+
+  // ── A guest ────────────────────────────────────────────────────────
+
+  /// The agent "Get started" made, until it got an account or a server.
+  static const _keyGuest = 'atomic_guest_agent';
+
+  static Future<void> markGuest(String subject) async =>
+      (await SharedPreferences.getInstance()).setString(_keyGuest, subject);
+
+  static Future<bool> isGuest(String subject) async =>
+      (await SharedPreferences.getInstance()).getString(_keyGuest) == subject;
+
+  /// From here it is somebody's account, and never shares its work by itself.
+  static Future<void> forgetGuest() async =>
+      (await SharedPreferences.getInstance()).remove(_keyGuest);
 
   // ── Servers ───────────────────────────────────────────────────────
   //
@@ -393,6 +464,7 @@ class AtomicSession {
     final prefs = await SharedPreferences.getInstance();
     await prefs.setString(_keyServerUrl, normalized);
     await prefs.setBool(_keyServerChosen, chosen);
+    if (normalized.isNotEmpty) await forgetGuest();
     await addKnownServer(normalized);
   }
 
@@ -460,4 +532,24 @@ class AtomicSession {
     peers.remove(nodeId);
     await prefs.setStringList(_keyPeers, peers);
   }
+}
+
+/// `atomic_previous_secrets` (a JSON list) as the store of [ArchivedAgents].
+class _PreviousSecrets implements AgentSecretStore {
+  const _PreviousSecrets();
+
+  @override
+  Future<String?> read(String key) async =>
+      (await AtomicSession.previousSecrets()).join('\n');
+
+  @override
+  Future<void> write(String key, String secret) =>
+      AtomicSession._writePrevious(secret.split('\n'));
+
+  @override
+  Future<void> delete(String key) => AtomicSession._writePrevious(const []);
+
+  @override
+  Future<void> archive(String key, String secret) =>
+      AtomicSession.archivePreviousSecret(secret);
 }

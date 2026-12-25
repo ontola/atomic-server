@@ -3,14 +3,32 @@
 //! commits are applied, is decided there; here a commit the page applied is
 //! pushed on like any other local write of this app.
 
-use crate::api::simple::state::node;
+use crate::{api::simple::state::node, readable::Readable};
 
 /// One call from the page.
 pub(crate) async fn call(method: &str, args_json: &str) -> Result<String, String> {
-    atomic_lib::host::embed::EmbedHost::new(node()?, crate::host::pusher(), crate::host::profiles())
-        .with_recents(crate::host::recents().clone())
-        .call(method, args_json)
-        .await
+    let node = node()?;
+    let db = node.db().clone();
+    let host = atomic_lib::host::embed::EmbedHost::new(
+        node,
+        crate::host::pusher(),
+        crate::host::profiles(),
+    )
+    .with_recents(crate::host::recents().clone());
+    answer(&db, host, method, args_json).await
+}
+
+pub(crate) async fn answer(
+    db: &atomic_lib::Db,
+    host: atomic_lib::host::embed::EmbedHost,
+    method: &str,
+    args_json: &str,
+) -> Result<String, String> {
+    let answer = host.call(method, args_json).await?;
+    match method {
+        "search" => Readable::new(db).search_answer(answer).await,
+        _ => Ok(answer),
+    }
 }
 
 #[cfg(test)]

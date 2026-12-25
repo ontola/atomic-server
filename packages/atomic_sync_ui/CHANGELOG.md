@@ -1,5 +1,10 @@
 ## Unreleased
 
+* `AtomicUserPanel.addAccount`: "Add account", below the accounts of the
+  device, which now show their picture (`AccountRow`, `SyncRow.leading`) or,
+  without a name, their ID. `onAccountSwitched` is for a host that starts over as
+  the other account. A second tap while switching does nothing, and accounts that
+  cannot be read no longer hide the rest of the panel.
 * `AtomicUserPanel.driveSync`: how the sync of each drive stands
   (`DriveSyncStatus`), on the row of the drive in use and under "Other drives".
   `DriveSyncState.notTaken` is for a device that has changes this one did not

@@ -37,8 +37,8 @@ msgstr "L’e-mail n’a pas pu être envoyé. Réessayez."
 
 #: ../../../flutter/lib/screens/login_screen.dart
 #: ../lib/src/user_panel.dart
-msgid "Sign in to another account"
-msgstr "Se connecter à un autre compte"
+msgid "Add account"
+msgstr "Ajouter un compte"
 
 #: ../../../flutter/lib/screens/login_screen.dart
 msgid "Your data stays on this device.\nSync with others when you choose to."
@@ -210,6 +210,10 @@ msgstr "Paramètres"
 #: ../../atomic_chat/lib/src/app_bottom_bar.dart
 msgid "View profile"
 msgstr "Voir le profil"
+
+#: ../../atomic_chat/lib/src/app_bottom_bar.dart
+msgid "Switch account"
+msgstr "Changer de compte"
 
 #: ../../atomic_chat/lib/src/app_bottom_bar.dart
 #: ../../atomic_chat/lib/src/feedback_dialog.dart
@@ -667,7 +671,7 @@ msgid "Leave call"
 msgstr "Quitter l’appel"
 
 #: ../../atomic_sync_flutter/lib/src/settings_backend.dart
-#: ../lib/src/user_panel.dart
+#: ../lib/src/account_row.dart
 msgid "Account"
 msgstr "Compte"
 
@@ -996,6 +1000,10 @@ msgstr ""
 
 #: ../lib/src/account/link_dialog.dart
 msgid "Open in your browser"
+msgstr ""
+
+#: ../lib/src/account_row.dart
+msgid "Switch to this account"
 msgstr ""
 
 #: ../lib/src/atomic_spinner.dart
@@ -1558,6 +1566,10 @@ msgid "Storage of {name}"
 msgstr ""
 
 #: ../lib/src/user_panel.dart
+msgid "Could not read the accounts on this device"
+msgstr "Impossible de lire les comptes de cet appareil"
+
+#: ../lib/src/user_panel.dart
 msgid "Save"
 msgstr "Enregistrer"
 
@@ -1654,10 +1666,6 @@ msgid "Could not remove the account"
 msgstr ""
 
 #: ../lib/src/user_panel.dart
-msgid "Switch to this account"
-msgstr ""
-
-#: ../lib/src/user_panel.dart
 msgid "Remove from this device"
 msgstr ""
 
@@ -1728,6 +1736,10 @@ msgstr "Modifier le profil"
 #: ../lib/src/user_panel.dart
 msgid "Edit your name"
 msgstr ""
+
+#: ../lib/src/user_panel.dart
+msgid "Sign in to another account"
+msgstr "Se connecter à un autre compte"
 
 #: ../lib/src/user_panel.dart
 msgid "Show secret key"

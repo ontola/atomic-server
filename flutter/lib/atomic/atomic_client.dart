@@ -831,19 +831,26 @@ class AtomicClient {
   /// Boot / auto-login: load agent, WS sync, fetch drive, optional Iroh discover.
   /// Returns `ok` or `needs_sync`. A drive with a server of its own is resumed
   /// there; [serverUrl] is for one that has none.
+  ///
+  /// [switching]: to another account, so [drive] is the one to open whatever
+  /// is open now. Any other resume does nothing once that account was left.
   static Future<String> resumeSession({
     required String serverUrl,
     required String secret,
     String? drive,
+    bool switching = false,
   }) async {
     final before = getActiveDrive();
     final status = await oneSessionAtATime(() async {
+      if (!switching) {
+        if (await AtomicSession.superseded(secret)) return 'needs_sync';
+      }
       // Another drive can be opened while this waits for its turn.
       final now = getActiveDrive();
       final status = await ffi.resumeAppSession(
         serverUrl: serverUrl,
         secret: secret,
-        driveHint: now == before ? drive : now,
+        driveHint: switching || now == before ? drive : now,
       );
       final active = getActiveDrive();
       final server = active == null ? null : driveServer(active);

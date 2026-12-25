@@ -4,6 +4,10 @@ import { StoreContext, Store, enableLoro, Client } from '@tomic/react';
 import { isDev, isE2E } from './config';
 import { saveBeforeLeaving } from './helpers/saveBeforeLeaving';
 import { registerHandlers } from './handlers';
+import {
+  followAccountSwitches,
+  lockKeptAccounts,
+} from './helpers/accountSwitch';
 import { getAgentFromIDB, saveAgentToIDB } from './helpers/agentStorage';
 import { shouldLock } from './helpers/deviceLock';
 import { registerCustomCreateActions } from './components/forms/NewForm/CustomCreateActions';
@@ -158,6 +162,10 @@ const store = new Store({
   connect: !isOriginWithoutNode(serverUrl),
   requireOnlineWrites: isRunningInTauri(),
 });
+
+// Before anything renders: the lock's clocks start again with the first screen.
+void lockKeptAccounts(store, locked ? 'all' : undefined);
+followAccountSwitches(store);
 
 // The server puts the opened resource in the page when anyone may read it.
 // First, so the drive can be adopted from it below without a request.

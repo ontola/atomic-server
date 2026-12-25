@@ -1,5 +1,10 @@
 ## Unreleased
 
+* Search, AI chats and the activity feed (`AtomicStore.search`, `listAiChats`,
+  `listActivity`, `listActivityPage`, the embedded page's search) leave out what
+  the signed-in agent may not read: one store file can hold the data of several
+  accounts.
+* `ArchivedAgents` and `sameAgent` are exported.
 * `signCalendarFeed` signs the settings of a calendar feed; `CalendarFeed` of
   `atomic_sync` uses it.
 * **Changed:** needs `flutter_secure_storage` 10 or 11. Coming from 9, ship your

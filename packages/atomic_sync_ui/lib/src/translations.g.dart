@@ -16,7 +16,7 @@ const Map<String, Map<String, String>> kTranslations = {
     'Enter your email address.': 'Vul je e-mailadres in.',
     'Could not send the email. Try again.':
         'De e-mail kon niet worden verstuurd. Probeer het opnieuw.',
-    'Sign in to another account': 'Inloggen met een ander account',
+    'Add account': 'Account toevoegen',
     'Your data stays on this device.\nSync with others when you choose to.':
         'Je gegevens blijven op dit apparaat.\nJe synchroniseert pas met anderen als jij dat wilt.',
     'Get started': 'Aan de slag',
@@ -62,6 +62,7 @@ const Map<String, Map<String, String>> kTranslations = {
     'Profile menu': 'Profielmenu',
     'Settings': 'Instellingen',
     'View profile': 'Profiel bekijken',
+    'Switch account': 'Wissel van account',
     'Send feedback': 'Feedback verzenden',
     'All drives': 'Alle drives',
     'Untitled drive': 'Drive zonder naam',
@@ -302,6 +303,7 @@ const Map<String, Map<String, String>> kTranslations = {
         'Of scan hem met een telefoon waarop je bent ingelogd.',
     'Waiting for approval…': 'Wachten op goedkeuring…',
     'Open in your browser': 'Open in je browser',
+    'Switch to this account': 'Wissel naar dit account',
     'Loading': 'Laden',
     'Show less': 'Minder tonen',
     'Show more': 'Meer tonen',
@@ -464,6 +466,8 @@ const Map<String, Map<String, String>> kTranslations = {
     'Count again': 'Opnieuw tellen',
     'On disk': 'Op schijf',
     'Storage of {name}': 'Opslag van {name}',
+    'Could not read the accounts on this device':
+        'De accounts op dit apparaat zijn niet te lezen',
     'Save': 'Opslaan',
     'Device name': 'Apparaatnaam',
     'Only on this device': 'Alleen op dit apparaat',
@@ -491,7 +495,6 @@ const Map<String, Map<String, String>> kTranslations = {
     'This removes the secret key of this account from this device. Without a copy of the key nobody can open its data here any more, so save the key first.':
         'Dit verwijdert de secret van dit account van dit apparaat. Zonder kopie van je secret kan niemand de gegevens hier nog openen. Bewaar dus eerst je secret.',
     'Could not remove the account': 'Het account kon niet worden verwijderd',
-    'Switch to this account': 'Wissel naar dit account',
     'Remove from this device': 'Van dit apparaat verwijderen',
     'Starts with an empty drive': 'Begint met een lege Drive',
     'View the demo': 'Demo bekijken',
@@ -513,6 +516,7 @@ const Map<String, Map<String, String>> kTranslations = {
     'Agent ID': 'Account-ID',
     'Edit profile': 'Profiel bewerken',
     'Edit your name': 'Je naam bewerken',
+    'Sign in to another account': 'Inloggen met een ander account',
     'Show secret key': 'Secret tonen',
     'Hide secret key': 'Secret verbergen',
     'Sign in with {provider}': 'Inloggen met {provider}',
@@ -537,7 +541,7 @@ const Map<String, Map<String, String>> kTranslations = {
     'Enter your email address.': 'Gib deine E-Mail-Adresse ein.',
     'Could not send the email. Try again.':
         'Die E-Mail konnte nicht gesendet werden. Versuche es noch einmal.',
-    'Sign in to another account': 'Bei einem anderen Konto anmelden',
+    'Add account': 'Konto hinzufügen',
     'Your data stays on this device.\nSync with others when you choose to.':
         'Deine Daten bleiben auf diesem Gerät.\nDu synchronisierst mit anderen, wann du willst.',
     'Get started': 'Erste Schritte',
@@ -583,6 +587,7 @@ const Map<String, Map<String, String>> kTranslations = {
     'Profile menu': 'Profilmenü',
     'Settings': 'Einstellungen',
     'View profile': 'Profil ansehen',
+    'Switch account': 'Konto wechseln',
     'Send feedback': 'Feedback senden',
     'All drives': 'Alle Laufwerke',
     'Untitled drive': 'Unbenanntes Laufwerk',
@@ -817,6 +822,8 @@ const Map<String, Map<String, String>> kTranslations = {
     'Status': 'Status',
     'Version': 'Version',
     'None': 'Keine',
+    'Could not read the accounts on this device':
+        'Die Konten auf diesem Gerät konnten nicht gelesen werden',
     'Save': 'Speichern',
     'Only on this device': 'Nur auf diesem Gerät',
     'Your name': 'Dein Name',
@@ -826,6 +833,7 @@ const Map<String, Map<String, String>> kTranslations = {
     'Copy invite link': 'Einladungslink kopieren',
     'You': 'Du',
     'Edit profile': 'Profil bearbeiten',
+    'Sign in to another account': 'Bei einem anderen Konto anmelden',
     'Could not load drives': 'Laufwerke konnten nicht geladen werden',
     'Looking for your devices': 'Sucht nach deinen Geräten',
     'Invite someone': 'Jemanden einladen',
@@ -843,7 +851,7 @@ const Map<String, Map<String, String>> kTranslations = {
     'Enter your email address.': 'Saisissez votre adresse e-mail.',
     'Could not send the email. Try again.':
         'L’e-mail n’a pas pu être envoyé. Réessayez.',
-    'Sign in to another account': 'Se connecter à un autre compte',
+    'Add account': 'Ajouter un compte',
     'Your data stays on this device.\nSync with others when you choose to.':
         'Vos données restent sur cet appareil.\nSynchronisez avec d’autres quand vous le souhaitez.',
     'Get started': 'Commencer',
@@ -889,6 +897,7 @@ const Map<String, Map<String, String>> kTranslations = {
     'Profile menu': 'Menu du profil',
     'Settings': 'Paramètres',
     'View profile': 'Voir le profil',
+    'Switch account': 'Changer de compte',
     'Send feedback': 'Envoyer un commentaire',
     'All drives': 'Tous les lecteurs',
     'Untitled drive': 'Lecteur sans titre',
@@ -1123,6 +1132,8 @@ const Map<String, Map<String, String>> kTranslations = {
     'Status': 'Statut',
     'Version': 'Version',
     'None': 'Aucun',
+    'Could not read the accounts on this device':
+        'Impossible de lire les comptes de cet appareil',
     'Save': 'Enregistrer',
     'Only on this device': 'Uniquement sur cet appareil',
     'Your name': 'Votre nom',
@@ -1132,6 +1143,7 @@ const Map<String, Map<String, String>> kTranslations = {
     'Copy invite link': 'Copier le lien d’invitation',
     'You': 'Vous',
     'Edit profile': 'Modifier le profil',
+    'Sign in to another account': 'Se connecter à un autre compte',
     'Could not load drives': 'Impossible de charger les lecteurs',
     'Looking for your devices': 'Recherche de vos appareils',
     'Invite someone': 'Inviter quelqu’un',
@@ -1149,7 +1161,7 @@ const Map<String, Map<String, String>> kTranslations = {
     'Enter your email address.': 'Introduce tu correo electrónico.',
     'Could not send the email. Try again.':
         'No se pudo enviar el correo. Inténtalo de nuevo.',
-    'Sign in to another account': 'Iniciar sesión en otra cuenta',
+    'Add account': 'Añadir cuenta',
     'Your data stays on this device.\nSync with others when you choose to.':
         'Tus datos se quedan en este dispositivo.\nSincroniza con otros cuando tú quieras.',
     'Get started': 'Primeros pasos',
@@ -1195,6 +1207,7 @@ const Map<String, Map<String, String>> kTranslations = {
     'Profile menu': 'Menú de perfil',
     'Settings': 'Configuración',
     'View profile': 'Ver perfil',
+    'Switch account': 'Cambiar de cuenta',
     'Send feedback': 'Enviar comentarios',
     'All drives': 'Todas las unidades',
     'Untitled drive': 'Unidad sin título',
@@ -1429,6 +1442,8 @@ const Map<String, Map<String, String>> kTranslations = {
     'Status': 'Estado',
     'Version': 'Versión',
     'None': 'Ninguno',
+    'Could not read the accounts on this device':
+        'No se pudieron leer las cuentas de este dispositivo',
     'Save': 'Guardar',
     'Only on this device': 'Solo en este dispositivo',
     'Your name': 'Tu nombre',
@@ -1438,6 +1453,7 @@ const Map<String, Map<String, String>> kTranslations = {
     'Copy invite link': 'Copiar enlace de invitación',
     'You': 'Tú',
     'Edit profile': 'Editar perfil',
+    'Sign in to another account': 'Iniciar sesión en otra cuenta',
     'Could not load drives': 'No se pudieron cargar las unidades',
     'Looking for your devices': 'Buscando tus dispositivos',
     'Invite someone': 'Invitar a alguien',
@@ -1455,7 +1471,7 @@ const Map<String, Map<String, String>> kTranslations = {
     'Enter your email address.': 'Masukkan alamat emailmu.',
     'Could not send the email. Try again.':
         'Email tidak dapat dikirim. Coba lagi.',
-    'Sign in to another account': 'Masuk ke akun lain',
+    'Add account': 'Tambah akun',
     'Your data stays on this device.\nSync with others when you choose to.':
         'Datamu tetap di perangkat ini.\nSinkronkan dengan orang lain kapan pun kamu mau.',
     'Get started': 'Mulai',
@@ -1500,6 +1516,7 @@ const Map<String, Map<String, String>> kTranslations = {
     'Profile menu': 'Menu profil',
     'Settings': 'Pengaturan',
     'View profile': 'Lihat profil',
+    'Switch account': 'Ganti akun',
     'Send feedback': 'Kirim masukan',
     'All drives': 'Semua drive',
     'Untitled drive': 'Drive tanpa judul',
@@ -1731,6 +1748,8 @@ const Map<String, Map<String, String>> kTranslations = {
     'Status': 'Status',
     'Version': 'Versi',
     'None': 'Tidak ada',
+    'Could not read the accounts on this device':
+        'Tidak dapat membaca akun di perangkat ini',
     'Save': 'Simpan',
     'Only on this device': 'Hanya di perangkat ini',
     'Your name': 'Nama Anda',
@@ -1740,6 +1759,7 @@ const Map<String, Map<String, String>> kTranslations = {
     'Copy invite link': 'Salin tautan undangan',
     'You': 'Anda',
     'Edit profile': 'Edit profil',
+    'Sign in to another account': 'Masuk ke akun lain',
     'Could not load drives': 'Gagal memuat drive',
     'Looking for your devices': 'Mencari perangkat Anda',
     'Invite someone': 'Undang seseorang',

@@ -21,6 +21,7 @@ import 'languages.dart';
 import 'assistant/atomic_assistant_api.dart';
 import 'assistant/file_attachment_picker.dart';
 import 'atomic/account_store.dart';
+import 'atomic/accounts.dart';
 import 'atomic/bridge_peer_link_backend.dart';
 import 'atomic/sign_in_link.dart';
 import 'bootstrap.dart';
@@ -29,6 +30,7 @@ import 'screens/device_data_removed_screen.dart';
 import 'screens/login_screen.dart';
 import 'screens/pair_screen.dart';
 import 'screens/store_recovery_screen.dart';
+import 'screens/accounts_sheet.dart';
 import 'screens/sync_screen.dart';
 import 'package:share_plus/share_plus.dart';
 import 'package:atomic_sync_ui/atomic_sync_ui.dart'
@@ -131,7 +133,7 @@ void _runAtomicApp() {
   // The saved session (secure storage: a few hundred ms the first time),
   // read once for the sign-in screen, which builds next. Not earlier: the
   // read competes with the start-up screen's first frame for the main thread.
-  AtomicSession.preload();
+  AtomicSession.preload(Accounts.instance.finishSwitch);
 }
 
 Future<void> _shareDamagedStore(String path) async {
@@ -370,8 +372,11 @@ class _AtomicAppState extends State<AtomicApp> with WidgetsBindingObserver {
 
   Future<void> _redeemSignInLink(String link) async {
     try {
+      // An account that is being added has a session of its own.
+      final adding = LoginScreenState.adding;
       if (await AccountStore.redeemSignInLink(link,
-          confirmAccount: _confirmLinkedAccount)) {
+          confirmAccount: _confirmLinkedAccount, store: adding?.session)) {
+        if (adding != null) return await adding.finishEmailSignIn();
         final login = _loginKey.currentState;
         if (!_loggedIn && login != null) {
           await login.finishEmailSignIn();
@@ -497,15 +502,26 @@ class _AtomicAppState extends State<AtomicApp> with WidgetsBindingObserver {
     });
   }
 
-  /// Signed in as another account from the settings: show its drives.
+  /// Signed in as another account of this device: a new shell with its drives,
+  /// and nothing left of the account before.
   int _accountSwitches = 0;
   void _signedInAsOther() {
-    unawaited(_watch.sync());
+    _navKey.currentState?.popUntil((route) => route.isFirst);
+    for (final toast in _toasts.toasts) {
+      _toasts.dismiss(toast.key);
+    }
+    _linkedTask.value = null;
+    _firstRun = null;
+    unawaited(_watch.signOut());
+    _watch.connect();
+    _syncRetry?.cancel();
     _syncFailures = 0;
+    _syncNotice.reset();
     _startBackgroundSync();
     unawaited(_restartPeerSync());
     VaultBackupHost.instance.start();
     setState(() => _accountSwitches++);
+    AtomicClient.notifyStoreChanged();
   }
 
   void _signedOut() {
@@ -618,6 +634,8 @@ supportedLocales: appLocales,
                           onSignedInAsOther: _signedInAsOther,
                           onDeviceDataRemoved: _deviceDataRemoved),
                   editProfile: editOwnProfile,
+                  switchAccount: () => showAccountsSheet(
+                      _navKey.currentContext!, _signedInAsOther),
                   home: ChatsScreen(
                     api: const AtomicAssistantApi(),
                     drive: AtomicClient.getActiveDrive() ?? '',
