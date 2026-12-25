@@ -69,7 +69,7 @@ export interface SchemaResource {
   /** Why it could not be read, if so. */
   error?: Error;
   get(property: string): unknown;
-  set(property: string, value: JSONValue): Promise<void>;
+  set(property: string, value: JSONValue, validate?: boolean): Promise<void>;
   save(options?: { localFirst?: boolean }): Promise<unknown>;
   pushListItem?(property: string, value: JSONValue): void;
   getPropVals?(): Record<string, unknown>;
@@ -106,6 +106,12 @@ export interface SchemaStore {
    * it cannot carry values across a retyped property, so it never migrates one.
    */
   activateLens?(lens: never): Promise<void>;
+  /** See `Store.notifyAppCodeSaved`. */
+  notifyAppCodeSaved?(
+    app: string,
+    code: string,
+    previous?: string,
+  ): Promise<void>;
 }
 
 /**

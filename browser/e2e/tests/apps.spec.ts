@@ -608,6 +608,11 @@ async function setAppSource(
             set(p: string, v: unknown): Promise<void>;
             save(): Promise<unknown>;
           }>;
+          notifyAppCodeSaved(
+            app: string,
+            code: string,
+            previous?: string,
+          ): Promise<void>;
         };
       }
     ).store;
@@ -624,15 +629,21 @@ async function setAppSource(
 
       if (!child) continue;
 
-      const sourceProp = Object.entries(child.getPropVals()).find(
-        ([, v]) =>
-          typeof v === 'string' && v.includes('export async function view'),
-      )?.[0];
+      const found = Object.entries(child.getPropVals()).find(
+        (entry): entry is [string, string] =>
+          typeof entry[1] === 'string' &&
+          entry[1].includes('export async function view'),
+      );
 
-      if (!sourceProp) continue;
+      if (!found) continue;
+
+      const [sourceProp, previous] = found;
 
       await child.set(sourceProp, next);
       await child.save();
+      // As the code editor does: this person changed code they had agreed to,
+      // so the app opens without asking again.
+      await store.notifyAppCodeSaved(subject, next, previous);
 
       return;
     }

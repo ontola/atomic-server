@@ -302,9 +302,11 @@ Flutter has neither: its Get started makes an identity without a verify step.
 Every screen that signs in to the account (the portal's sign-in page and its
 homepage panel, the app's sign-in and restore steps) renders the same
 `AccountSignIn` from `@tomic/service-ui`: Google, passkey, email link. The app
-adds only what the portal cannot do, pasting an agent secret. Native builds that
-cannot hold the account cookie link the device with a code instead. Flutter has
-no account sign-in yet.
+adds only what the portal cannot do, pasting an agent secret. Builds that cannot
+hold the account cookie (native apps, a self-hosted origin) show the email link,
+so someone new can just leave an address, and one button, "Sign in with
+atomic.place", for every other way in. Both open the system browser with a
+device-link code. Flutter has no account sign-in yet.
 
 Signing in to the app with a secret also signs in to the account that identity
 is linked to (`signInAccountWithAgent`, `POST /api/auth/agent`; only a proven
@@ -350,8 +352,10 @@ Developer.
   Cloud Server plan: the vault's allowance there is a Cloud Server entitlement
   (50 GiB, against 100 MB for free Cloud Vault), and quoting it on the vault
   row reads as the vault's own limit. The bar returns at 90% of the quota even
-  when included. Cloud Vault adds a **Manage storage**
-  action in its row actions (subtle, like Restore and Turn off) that opens a
+  when included. Cloud Vault shows only **Back up now** as a
+  button; restore, the backup file, turning off and **Manage storage** sit in
+  its **More options** menu (the apps on their own node have no restore there:
+  they get other devices' changes by themselves). Manage storage opens a
   **dialog** (`VaultStorage`), not a nested card: one stacked bar (Snapshots,
   Change history, Files and images, Other) sized by bytes, a legend with count
   and size per item ("Snapshots · 3 · 21 MB"), and, when the control plane sends
@@ -372,7 +376,9 @@ Developer.
   synced elsewhere are lost, and that the workspace is not touched. Compress and
   Discard cannot free another device's history, because a snapshot only covers
   the devices its author imported; the device rows are the way to remove it.
-  The Flutter app has no storage view yet (no vault code exists there), so it
+  The Flutter app keeps the backups the account has going, and starts one only
+  when its switch is turned on; files wait for wifi (`vault_backup_host.dart`,
+  `VaultBackupRows`). It has no storage view yet, so it
   has no twin for this dialog. Cloud Server, once on, shows
   `CloudServerDetails`: the usage meter with "(see where space goes)", a line
   "N resources · Synced <ago>", and the drive's web address

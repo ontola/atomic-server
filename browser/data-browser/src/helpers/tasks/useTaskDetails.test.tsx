@@ -121,6 +121,31 @@ it('counts a routine and is done for its period only', async () => {
   expect(found.get('atomic:before')?.done).toBe(false);
 });
 
+it('opens a subtask again in the next round of its repeating parent', async () => {
+  const now = Date.now();
+  const row = { [isA]: ['atomic:row-class'], [parent]: 'atomic:table' };
+  const tick = (at: number) => ({
+    ...row,
+    [parent]: 'atomic:chore',
+    [properties.completedAt]: at,
+  });
+  const found = await details({
+    'atomic:chore': {
+      ...row,
+      [name]: 'Clean the kitchen',
+      [properties.repeat]: [intervals.daily],
+    },
+    'atomic:today': tick(now),
+    'atomic:before': tick(now - 3 * 86_400_000),
+  });
+
+  expect(found.get('atomic:today')).toEqual({
+    done: true,
+    text: 'Clean the kitchen',
+  });
+  expect(found.get('atomic:before')?.done).toBe(false);
+});
+
 it('leaves out what is no task, also when it is assigned', async () => {
   const found = await details({
     'atomic:doc': {

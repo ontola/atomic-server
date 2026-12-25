@@ -45,8 +45,9 @@ const accountServiceUrl = vi.hoisted(() => vi.fn<() => string | null>());
 vi.mock('../helpers/managed/cloudSync', () => ({
   getAccountServiceUrl: accountServiceUrl,
 }));
+const holdsCookie = vi.hoisted(() => ({ value: true }));
 vi.mock('../helpers/managed/deviceLink', () => ({
-  canHoldProviderCookie: () => true,
+  canHoldProviderCookie: () => holdsCookie.value,
 }));
 const FreshSignInRequiredError = vi.hoisted(() => class extends Error {});
 vi.mock('../helpers/managed/recovery', () => ({
@@ -64,7 +65,9 @@ vi.mock('../helpers/managed/sendIdentity', async importOriginal => ({
 }));
 vi.mock('../views/getting-started/AccountSignInPanel', () => ({
   AccountSignInPanel: () => null,
-  AccountSignInViaBrowser: () => null,
+  AccountSignInViaBrowser: ({ portalUrl }: { portalUrl: string }) => (
+    <button>browser sign-in at {portalUrl}</button>
+  ),
 }));
 vi.mock('../views/getting-started/chrome', () => ({
   ErrorText: ({ children }: PropsWithChildren) => (
@@ -132,6 +135,7 @@ beforeEach(() => {
 
   getBackup.mockResolvedValue({ id: 'backup' });
 
+  holdsCookie.value = true;
   accountServiceUrl.mockReset();
   accountServiceUrl.mockReturnValue(null);
   sendIdentity.mockResolvedValue(undefined);
@@ -229,6 +233,22 @@ it('asks for a new sign-in when the account session is too old to unlock with', 
   await screen.findByText(/Sign\s+in again to continue on your other device/);
   expect(unlockBackup).toHaveBeenCalledTimes(1);
   expect(sendIdentity).not.toHaveBeenCalled();
+});
+
+it('signs in through the system browser where the app cannot hold the cookie', async () => {
+  holdsCookie.value = false;
+  accountServiceUrl.mockReturnValue('https://account.example');
+  describeLink.mockResolvedValue(link(null));
+  tryAutoUnlock.mockResolvedValue({ methods: ['secret'] });
+  unlockMethods.mockReturnValue(['assisted']);
+  unlockBackup.mockRejectedValue(new FreshSignInRequiredError());
+  fireEvent.click(await open());
+
+  fireEvent.click(await screen.findByText('type code'));
+
+  expect(
+    await screen.findByText('browser sign-in at https://account.example'),
+  ).toBeTruthy();
 });
 
 it('does not take the device code when a passkey or recovery code exists', async () => {

@@ -10,18 +10,6 @@ const state = vi.hoisted(() => ({
   openExternal: vi.fn(async () => undefined),
 }));
 
-vi.mock('../../helpers/managed/accountProviders', async original => ({
-  ...(await original<
-    typeof import('../../helpers/managed/accountProviders')
-  >()),
-  getAccountProviders: async () => ({
-    google: true,
-    apple: true,
-    github: true,
-    microsoft: true,
-    assisted_recovery: false,
-  }),
-}));
 vi.mock('../../helpers/managed/deviceLink', () => ({
   approvalUrl: (portal: string, code: string) => `${portal}/link?code=${code}`,
   awaitDeviceLink: () => new Promise(() => undefined),
@@ -36,6 +24,7 @@ import { LinkProviderPanel } from './LinkProviderPanel';
 afterEach(cleanup);
 
 const PORTAL = 'https://portal.example';
+const SIGN_IN = 'Sign in with portal.example';
 
 async function show() {
   await act(async () => {
@@ -47,39 +36,29 @@ async function show() {
   });
 }
 
-it('leads with the same sign-in options as every screen, the code last', async () => {
+it('leads with the email link and the one button, the code last', async () => {
   await show();
 
-  for (const name of [
-    'Google',
-    'Apple',
-    'GitHub',
-    'Microsoft',
-    'Sign in with passkey',
-  ]) {
-    expect(screen.getByRole('button', { name })).toBeTruthy();
-  }
-
   expect(screen.queryByTestId('link-user-code')).toBeNull();
-
-  const options = screen.getAllByRole('button');
-  expect(options.at(-1)?.textContent).toBe(
+  expect(screen.getAllByRole('button').map(b => b.textContent)).toEqual([
+    'Email me a link',
+    SIGN_IN,
     'Signed in on another device? Use a code',
-  );
+  ]);
 });
 
-it('shows a code only when asked for, and goes back to the options', async () => {
+it('shows a code only when asked for, and goes back to the sign-in', async () => {
   await show();
 
   await act(async () => {
     screen.getByTestId('link-provider-start').click();
   });
   expect(screen.getByTestId('link-user-code').textContent).toBe('ABCD-EFGH');
-  expect(screen.queryByRole('button', { name: 'Google' })).toBeNull();
+  expect(screen.queryByRole('button', { name: SIGN_IN })).toBeNull();
 
   await act(async () => {
     screen.getByTestId('link-provider-cancel').click();
   });
   expect(screen.queryByTestId('link-user-code')).toBeNull();
-  expect(screen.getByRole('button', { name: 'Google' })).toBeTruthy();
+  expect(screen.getByRole('button', { name: SIGN_IN })).toBeTruthy();
 });

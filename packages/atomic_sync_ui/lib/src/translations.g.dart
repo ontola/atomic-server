@@ -5,6 +5,7 @@
 /// without an entry stays English.
 const Map<String, Map<String, String>> kTranslations = {
   'nl': {
+    'Close sidebar': 'Zijbalk sluiten',
     'Menu': 'Menu',
     'Menu sections': 'Menuonderdelen',
     'That did not work': 'Dat is niet gelukt',
@@ -21,6 +22,8 @@ const Map<String, Map<String, String>> kTranslations = {
     'Untitled': 'Naamloos',
     'Mark done': 'Markeer als afgerond',
     'Reassign': 'Opnieuw toewijzen',
+    'Subtasks': 'Subtaken',
+    'Reopen': 'Heropenen',
     'Skip this time': 'Deze keer overslaan',
     'Tomorrow': 'Morgen',
     '1 day later': '1 dag later',
@@ -30,6 +33,7 @@ const Map<String, Map<String, String>> kTranslations = {
     'Pause task timer': 'Taaktimer pauzeren',
     'Start task timer': 'Taaktimer starten',
     'Try again': 'Opnieuw proberen',
+    'Add subtask': 'Subtaak toevoegen',
     'No open tasks assigned to you':
         'Er zijn geen open taken aan jou toegewezen',
     'No favorites yet': 'Nog geen favorieten',
@@ -62,6 +66,7 @@ const Map<String, Map<String, String>> kTranslations = {
     'Ontologies': 'Ontologieën',
     'Apps': 'Apps',
     'Today': 'Vandaag',
+    '{done} of {total} subtasks done': '{done} van {total} subtaken klaar',
     'Resume task timer': 'Taaktimer hervatten',
     'Copy message': 'Bericht kopiëren',
     'Copied': 'Gekopieerd',
@@ -151,6 +156,36 @@ const Map<String, Map<String, String>> kTranslations = {
     'Copy code': 'Code kopiëren',
     'Code from another device': 'Code van een ander apparaat',
     'Add device': 'Apparaat toevoegen',
+    'Off on this device': 'Uit op dit apparaat',
+    'Back up this drive from this device':
+        'Back-up van deze drive maken vanaf dit apparaat',
+    'Back up now': 'Nu een back-up maken',
+    'Send files only on wifi': 'Bestanden alleen via wifi versturen',
+    'Other changes also use mobile data.':
+        'Andere wijzigingen gaan ook via mobiele data.',
+    'Last backup: {ago}': 'Laatste back-up: {ago}',
+    'Switched off on another device': 'Uitgezet op een ander apparaat',
+    'Off': 'Uit',
+    'Paused: sign in to your account again':
+        'Gepauzeerd: log opnieuw in op je account',
+    'Off: the linked account belongs to someone else':
+        'Uit: het gekoppelde account is van iemand anders',
+    'Checking the backup…': 'Back-up controleren…',
+    'Backing up…': 'Back-up maken…',
+    'Backed up': 'Back-up gemaakt',
+    'Backed up: {ago}': 'Back-up gemaakt: {ago}',
+    'Changes from another device are missing: {reason}':
+        'Wijzigingen van een ander apparaat ontbreken: {reason}',
+    'Files waiting for wifi: {n}': 'Bestanden die op wifi wachten: {n}',
+    'Files too large to back up: {n}':
+        'Bestanden te groot voor de back-up: {n}',
+    'Your backup is full': 'Je back-up is vol',
+    'This drive is too large for Cloud Vault':
+        'Deze drive is te groot voor Cloud Vault',
+    'Cloud Vault is paused for this account':
+        'Cloud Vault is gepauzeerd voor dit account',
+    'The backup failed': 'De back-up is mislukt',
+    'Not backed up: {reason}': 'Geen back-up gemaakt: {reason}',
     'This account is already being deleted. You do not have to do anything.':
         'Dit account wordt al verwijderd. Je hoeft niets te doen.',
     'Your sign-in has expired. Link your account again on the User page, then try again.':
@@ -405,6 +440,7 @@ const Map<String, Map<String, String>> kTranslations = {
     'User': 'Gebruiker',
   },
   'de': {
+    'Close sidebar': 'Seitenleiste schließen',
     'Menu': 'Menü',
     'Menu sections': 'Menübereiche',
     'That did not work': 'Das hat nicht geklappt',
@@ -419,12 +455,15 @@ const Map<String, Map<String, String>> kTranslations = {
     'Untitled': 'Unbenannt',
     'Mark done': 'Als erledigt markieren',
     'Reassign': 'Neu zuweisen',
+    'Subtasks': 'Unteraufgaben',
+    'Reopen': 'Wieder öffnen',
     'Tomorrow': 'Morgen',
     'Skipped': 'Übersprungen',
     'Undo': 'Rückgängig',
     'Pause task timer': 'Aufgaben-Timer pausieren',
     'Start task timer': 'Aufgaben-Timer starten',
     'Try again': 'Erneut versuchen',
+    'Add subtask': 'Unteraufgabe hinzufügen',
     'No open tasks assigned to you':
         'Dir sind keine offenen Aufgaben zugewiesen',
     'No messages yet': 'Noch keine Nachrichten',
@@ -455,6 +494,8 @@ const Map<String, Map<String, String>> kTranslations = {
     'Ontologies': 'Ontologien',
     'Apps': 'Apps',
     'Today': 'Heute',
+    '{done} of {total} subtasks done':
+        '{done} von {total} Unteraufgaben erledigt',
     'Resume task timer': 'Aufgaben-Timer fortsetzen',
     'Copy message': 'Nachricht kopieren',
     'Copied': 'Kopiert',
@@ -515,6 +556,35 @@ const Map<String, Map<String, String>> kTranslations = {
     'Invitation accepted.': 'Einladung angenommen.',
     'Add a device': 'Gerät hinzufügen',
     'Copy code': 'Code kopieren',
+    'Off on this device': 'Auf diesem Gerät aus',
+    'Back up this drive from this device':
+        'Dieses Drive von diesem Gerät aus sichern',
+    'Back up now': 'Jetzt sichern',
+    'Send files only on wifi': 'Dateien nur über WLAN senden',
+    'Other changes also use mobile data.':
+        'Andere Änderungen nutzen auch mobile Daten.',
+    'Last backup: {ago}': 'Letztes Backup: {ago}',
+    'Switched off on another device': 'Auf einem anderen Gerät ausgeschaltet',
+    'Off': 'Aus',
+    'Paused: sign in to your account again':
+        'Pausiert: melde dich erneut bei deinem Konto an',
+    'Off: the linked account belongs to someone else':
+        'Aus: Das verknüpfte Konto gehört jemand anderem',
+    'Checking the backup…': 'Backup wird geprüft…',
+    'Backing up…': 'Backup wird erstellt…',
+    'Backed up': 'Gesichert',
+    'Backed up: {ago}': 'Gesichert: {ago}',
+    'Changes from another device are missing: {reason}':
+        'Änderungen eines anderen Geräts fehlen: {reason}',
+    'Files waiting for wifi: {n}': 'Dateien, die auf WLAN warten: {n}',
+    'Files too large to back up: {n}': 'Dateien zu groß für das Backup: {n}',
+    'Your backup is full': 'Dein Backup ist voll',
+    'This drive is too large for Cloud Vault':
+        'Dieses Drive ist zu groß für Cloud Vault',
+    'Cloud Vault is paused for this account':
+        'Cloud Vault ist für dieses Konto pausiert',
+    'The backup failed': 'Das Backup ist fehlgeschlagen',
+    'Not backed up: {reason}': 'Nicht gesichert: {reason}',
     'Sending…': 'Wird gesendet …',
     'Sign in': 'Anmelden',
     'Finish signing in with your browser. It checks that you are not a bot, then emails {email} a link. Approve this code there:':
@@ -581,6 +651,7 @@ const Map<String, Map<String, String>> kTranslations = {
     'User': 'Benutzer',
   },
   'fr': {
+    'Close sidebar': 'Fermer la barre latérale',
     'Menu': 'Menu',
     'Menu sections': 'Sections du menu',
     'That did not work': 'Cela n\'a pas fonctionné',
@@ -595,12 +666,15 @@ const Map<String, Map<String, String>> kTranslations = {
     'Untitled': 'Sans titre',
     'Mark done': 'Marquer comme terminé',
     'Reassign': 'Réattribuer',
+    'Subtasks': 'Sous-tâches',
+    'Reopen': 'Rouvrir',
     'Tomorrow': 'Demain',
     'Skipped': 'Ignorée',
     'Undo': 'Annuler',
     'Pause task timer': 'Mettre en pause le minuteur de la tâche',
     'Start task timer': 'Démarrer le minuteur de la tâche',
     'Try again': 'Réessayer',
+    'Add subtask': 'Ajouter une sous-tâche',
     'No open tasks assigned to you':
         'Aucune tâche ouverte ne vous est attribuée',
     'No messages yet': 'Aucun message pour le moment',
@@ -631,6 +705,8 @@ const Map<String, Map<String, String>> kTranslations = {
     'Ontologies': 'Ontologies',
     'Apps': 'Applications',
     'Today': 'Aujourd’hui',
+    '{done} of {total} subtasks done':
+        '{done} sous-tâches terminées sur {total}',
     'Resume task timer': 'Reprendre le minuteur de la tâche',
     'Copy message': 'Copier le message',
     'Copied': 'Copié',
@@ -691,6 +767,36 @@ const Map<String, Map<String, String>> kTranslations = {
     'Invitation accepted.': 'Invitation acceptée.',
     'Add a device': 'Ajouter un appareil',
     'Copy code': 'Copier le code',
+    'Off on this device': 'Désactivé sur cet appareil',
+    'Back up this drive from this device':
+        'Sauvegarder ce drive depuis cet appareil',
+    'Back up now': 'Sauvegarder maintenant',
+    'Send files only on wifi': 'Envoyer les fichiers uniquement en Wi-Fi',
+    'Other changes also use mobile data.':
+        'Les autres modifications utilisent aussi les données mobiles.',
+    'Last backup: {ago}': 'Dernière sauvegarde : {ago}',
+    'Switched off on another device': 'Désactivé sur un autre appareil',
+    'Off': 'Désactivé',
+    'Paused: sign in to your account again':
+        'En pause : reconnectez-vous à votre compte',
+    'Off: the linked account belongs to someone else':
+        'Désactivé : le compte lié appartient à quelqu\'un d\'autre',
+    'Checking the backup…': 'Vérification de la sauvegarde…',
+    'Backing up…': 'Sauvegarde en cours…',
+    'Backed up': 'Sauvegardé',
+    'Backed up: {ago}': 'Sauvegardé : {ago}',
+    'Changes from another device are missing: {reason}':
+        'Il manque des modifications d\'un autre appareil : {reason}',
+    'Files waiting for wifi: {n}': 'Fichiers en attente du Wi-Fi : {n}',
+    'Files too large to back up: {n}':
+        'Fichiers trop volumineux pour la sauvegarde : {n}',
+    'Your backup is full': 'Votre sauvegarde est pleine',
+    'This drive is too large for Cloud Vault':
+        'Ce drive est trop volumineux pour Cloud Vault',
+    'Cloud Vault is paused for this account':
+        'Cloud Vault est en pause pour ce compte',
+    'The backup failed': 'La sauvegarde a échoué',
+    'Not backed up: {reason}': 'Non sauvegardé : {reason}',
     'Sending…': 'Envoi…',
     'Sign in': 'Se connecter',
     'Finish signing in with your browser. It checks that you are not a bot, then emails {email} a link. Approve this code there:':
@@ -756,6 +862,7 @@ const Map<String, Map<String, String>> kTranslations = {
     'User': 'Utilisateur',
   },
   'es': {
+    'Close sidebar': 'Cerrar barra lateral',
     'Menu': 'Menú',
     'Menu sections': 'Secciones del menú',
     'That did not work': 'Eso no funcionó',
@@ -770,12 +877,15 @@ const Map<String, Map<String, String>> kTranslations = {
     'Untitled': 'Sin título',
     'Mark done': 'Marcar como hecho',
     'Reassign': 'Reasignar',
+    'Subtasks': 'Subtareas',
+    'Reopen': 'Reabrir',
     'Tomorrow': 'Mañana',
     'Skipped': 'Omitida',
     'Undo': 'Deshacer',
     'Pause task timer': 'Pausar el temporizador de la tarea',
     'Start task timer': 'Iniciar el temporizador de la tarea',
     'Try again': 'Volver a intentarlo',
+    'Add subtask': 'Añadir subtarea',
     'No open tasks assigned to you': 'No tienes tareas pendientes asignadas',
     'No messages yet': 'Aún no hay mensajes',
     'Nothing has been shared with you yet.':
@@ -805,6 +915,8 @@ const Map<String, Map<String, String>> kTranslations = {
     'Ontologies': 'Ontologías',
     'Apps': 'Aplicaciones',
     'Today': 'Hoy',
+    '{done} of {total} subtasks done':
+        '{done} de {total} subtareas completadas',
     'Resume task timer': 'Reanudar el temporizador de la tarea',
     'Copy message': 'Copiar mensaje',
     'Copied': 'Copiado',
@@ -865,6 +977,36 @@ const Map<String, Map<String, String>> kTranslations = {
     'Invitation accepted.': 'Invitación aceptada.',
     'Add a device': 'Añadir un dispositivo',
     'Copy code': 'Copiar código',
+    'Off on this device': 'Desactivado en este dispositivo',
+    'Back up this drive from this device':
+        'Hacer copia de seguridad de este drive desde este dispositivo',
+    'Back up now': 'Hacer copia de seguridad ahora',
+    'Send files only on wifi': 'Enviar archivos solo por wifi',
+    'Other changes also use mobile data.':
+        'Los demás cambios también usan datos móviles.',
+    'Last backup: {ago}': 'Última copia de seguridad: {ago}',
+    'Switched off on another device': 'Desactivado en otro dispositivo',
+    'Off': 'Apagado',
+    'Paused: sign in to your account again':
+        'En pausa: vuelve a iniciar sesión en tu cuenta',
+    'Off: the linked account belongs to someone else':
+        'Desactivado: la cuenta vinculada es de otra persona',
+    'Checking the backup…': 'Comprobando la copia de seguridad…',
+    'Backing up…': 'Haciendo copia de seguridad…',
+    'Backed up': 'Copia de seguridad hecha',
+    'Backed up: {ago}': 'Copia de seguridad hecha: {ago}',
+    'Changes from another device are missing: {reason}':
+        'Faltan cambios de otro dispositivo: {reason}',
+    'Files waiting for wifi: {n}': 'Archivos en espera de wifi: {n}',
+    'Files too large to back up: {n}':
+        'Archivos demasiado grandes para la copia de seguridad: {n}',
+    'Your backup is full': 'Tu copia de seguridad está llena',
+    'This drive is too large for Cloud Vault':
+        'Este drive es demasiado grande para Cloud Vault',
+    'Cloud Vault is paused for this account':
+        'Cloud Vault está en pausa para esta cuenta',
+    'The backup failed': 'La copia de seguridad ha fallado',
+    'Not backed up: {reason}': 'Sin copia de seguridad: {reason}',
     'Sending…': 'Enviando…',
     'Sign in': 'Iniciar sesión',
     'Finish signing in with your browser. It checks that you are not a bot, then emails {email} a link. Approve this code there:':
@@ -931,6 +1073,7 @@ const Map<String, Map<String, String>> kTranslations = {
     'User': 'Usuario',
   },
   'id': {
+    'Close sidebar': 'Tutup bilah sisi',
     'Menu': 'Menu',
     'Menu sections': 'Bagian menu',
     'That did not work': 'Itu tidak berhasil',
@@ -945,12 +1088,15 @@ const Map<String, Map<String, String>> kTranslations = {
     'Untitled': 'Tanpa judul',
     'Mark done': 'Tandai selesai',
     'Reassign': 'Alihkan',
+    'Subtasks': 'Subtugas',
+    'Reopen': 'Buka kembali',
     'Tomorrow': 'Besok',
     'Skipped': 'Dilewati',
     'Undo': 'Urungkan',
     'Pause task timer': 'Jeda pengatur waktu tugas',
     'Start task timer': 'Mulai pengatur waktu tugas',
     'Try again': 'Coba lagi',
+    'Add subtask': 'Tambah subtugas',
     'No open tasks assigned to you':
         'Tidak ada tugas terbuka yang diberikan kepada Anda',
     'No messages yet': 'Belum ada pesan',
@@ -981,6 +1127,7 @@ const Map<String, Map<String, String>> kTranslations = {
     'Ontologies': 'Ontologi',
     'Apps': 'Aplikasi',
     'Today': 'Hari ini',
+    '{done} of {total} subtasks done': '{done} dari {total} subtugas selesai',
     'Resume task timer': 'Lanjutkan pengatur waktu tugas',
     'Copy message': 'Salin pesan',
     'Copied': 'Disalin',
@@ -1041,6 +1188,35 @@ const Map<String, Map<String, String>> kTranslations = {
     'Invitation accepted.': 'Undangan diterima.',
     'Add a device': 'Tambahkan perangkat',
     'Copy code': 'Salin kode',
+    'Off on this device': 'Nonaktif di perangkat ini',
+    'Back up this drive from this device':
+        'Cadangkan drive ini dari perangkat ini',
+    'Back up now': 'Cadangkan sekarang',
+    'Send files only on wifi': 'Kirim file hanya lewat Wi-Fi',
+    'Other changes also use mobile data.':
+        'Perubahan lain juga memakai data seluler.',
+    'Last backup: {ago}': 'Cadangan terakhir: {ago}',
+    'Switched off on another device': 'Dinonaktifkan di perangkat lain',
+    'Off': 'Nonaktif',
+    'Paused: sign in to your account again': 'Dijeda: masuk lagi ke akun Anda',
+    'Off: the linked account belongs to someone else':
+        'Nonaktif: akun yang ditautkan milik orang lain',
+    'Checking the backup…': 'Memeriksa cadangan…',
+    'Backing up…': 'Mencadangkan…',
+    'Backed up': 'Sudah dicadangkan',
+    'Backed up: {ago}': 'Dicadangkan: {ago}',
+    'Changes from another device are missing: {reason}':
+        'Perubahan dari perangkat lain belum ada: {reason}',
+    'Files waiting for wifi: {n}': 'File menunggu Wi-Fi: {n}',
+    'Files too large to back up: {n}':
+        'File terlalu besar untuk dicadangkan: {n}',
+    'Your backup is full': 'Cadangan Anda penuh',
+    'This drive is too large for Cloud Vault':
+        'Drive ini terlalu besar untuk Cloud Vault',
+    'Cloud Vault is paused for this account':
+        'Cloud Vault dijeda untuk akun ini',
+    'The backup failed': 'Pencadangan gagal',
+    'Not backed up: {reason}': 'Belum dicadangkan: {reason}',
     'Sending…': 'Mengirim…',
     'Sign in': 'Masuk',
     'Finish signing in with your browser. It checks that you are not a bot, then emails {email} a link. Approve this code there:':

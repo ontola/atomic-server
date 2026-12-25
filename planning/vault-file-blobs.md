@@ -48,10 +48,11 @@ end-to-end encryption as the rest of the vault.
   `restoreDriveToSnapshot` (the snapshot picker) run `restoreDriveBlobs`; the
   snapshot path wants the snapshot's own files (read from `internalId` in its
   resources), not the drive's current ones. Outcomes are reported as restored /
-  present / missing / unreadable.
+  present / missing / unreadable. The desktop app also runs `restoreDriveBlobs`
+  by itself for the files it lacks (`fetchMissingFiles`).
 - A small localStorage cache (plain hash to keyed id, per drive) saves reading
-  every file on each pass just to learn an id the vault already holds. Pure
-  speed: a missing or wrong entry only means the file is read.
+  every file on each pass just to learn an id the vault already holds, and
+  downloading a stored file only to learn it is one this device has.
 - VaultPanel and the docs say files are included, encrypted on the device like
   everything else, and counted toward this backup's storage.
 

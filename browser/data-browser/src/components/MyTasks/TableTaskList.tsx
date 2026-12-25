@@ -4,7 +4,6 @@ import { styled } from 'styled-components';
 import {
   frequency,
   scheduleValues,
-  taskSchema,
   useAllMembers,
   useCurrentAgent,
   useResources,
@@ -58,10 +57,7 @@ export default function TableTaskList({
     if (!me || readOnly) return false;
 
     try {
-      await createRow(name, {
-        [taskSchema.properties.assignees]: [me],
-        ...scheduleValues(schedule),
-      });
+      await createRow(name, scheduleValues(schedule));
       if (quickFilterQuery) clearQuickFilter();
       if (status === 'done') setStatus(undefined);
 

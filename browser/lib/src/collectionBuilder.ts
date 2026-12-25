@@ -132,8 +132,13 @@ export class CollectionBuilder {
     return this;
   }
 
-  /** Opt into surfacing failed server reads when no local page could answer. */
-  public build(options: { throwOnError?: boolean } = {}): Collection {
+  /** `throwOnError` surfaces failed server reads when no local page could
+   * answer. `trustedServer`: only the server given to this builder answers,
+   * over signed HTTP, whatever server the drive's edits go to. For an origin the
+   * app itself trusts, see {@link Store.fetchResourceFromServer}. */
+  public build(
+    options: { throwOnError?: boolean; trustedServer?: boolean } = {},
+  ): Collection {
     const explicitDrive = this.params.drive !== undefined;
     const params = {
       ...this.params,
@@ -201,6 +206,7 @@ export class CollectionBuilder {
     return new Collection(this.store, server, params, false, {
       preferServer: this.preferServer,
       throwOnError: options.throwOnError,
+      trustedServer: options.trustedServer,
     });
   }
 

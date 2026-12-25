@@ -8,6 +8,7 @@ import 'package:flutter/material.dart';
 import 'background_activity.dart';
 import 'models.dart';
 import 'profile_avatar.dart';
+import 'resource_row.dart' show ClassIcons;
 
 /// What a row's leading slot can show instead of its generic icon. The first
 /// that applies wins: [bytes], the [file] (a File resource whose bytes the
@@ -158,16 +159,32 @@ class RowPictures {
 
 enum RowShape { circle, square }
 
-/// How far (of 24) the ink of a Material glyph starts inside its box. Most
-/// outlined icons have 2; the tall ones more.
-double glyphInset(IconData icon) {
-  // Font Awesome's glyphs (the class icons, as in the web app) fill their
-  // box from the left edge.
-  if (icon.fontFamily != Icons.add.fontFamily) return 0;
-  if (icon == Icons.description_outlined) return 4;
-  if (icon == Icons.add) return 5;
-  return 2;
-}
+/// How far (of 24) the ink of a glyph starts inside its box: 1 for the wide
+/// [ClassIcons], 2 for most Material icons, more for the narrow ones.
+double glyphInset(IconData icon) => switch (icon) {
+      ClassIcons.pluginScript || Icons.add => 5,
+      Icons.description_outlined => 4,
+      ClassIcons.document ||
+      ClassIcons.file ||
+      ClassIcons.importer ||
+      ClassIcons.book ||
+      ClassIcons.form ||
+      ClassIcons.property ||
+      ClassIcons.activity =>
+        3,
+      ClassIcons.cls ||
+      ClassIcons.app ||
+      ClassIcons.table ||
+      ClassIcons.dashboard ||
+      ClassIcons.ontology ||
+      ClassIcons.atom ||
+      ClassIcons.invite ||
+      ClassIcons.list ||
+      ClassIcons.tasks ||
+      ClassIcons.notifications =>
+        2,
+      _ => icon.fontFamily == ClassIcons.folder.fontFamily ? 1 : 2,
+    };
 
 /// A bare [icon] whose ink starts at the left edge of the box it is put in
 /// (so at the x of a picture, an avatar or a panel heading's title), not

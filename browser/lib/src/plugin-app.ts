@@ -163,6 +163,8 @@ export async function createLocalFirstApp(
     await app.set(property, value);
   await app.save();
   await saveParts(parts);
+  // Before the app opens, which would else ask about code that was just chosen.
+  await store.notifyAppCodeSaved?.(app.subject, options.source);
 
   const { ontology, entrypoint, rowClass, data } = parts;
   const made = {
@@ -617,6 +619,7 @@ async function finishApp(
 
   const point = async () => {
     await parts;
+    await store.notifyAppCodeSaved?.(app.subject, options.source);
     const saved = await store.getResource(app.subject);
 
     for (const [property, value] of Object.entries(values))
@@ -827,8 +830,11 @@ export async function updateApp(
     }
 
     const script = await store.getResource(current.entrypoint);
-    await script.set(sourceProp, options.source);
+    const previous = asString(script.get(sourceProp));
+    // Unvalidated, so that it is set at once: nothing comes after `previous`.
+    await script.set(sourceProp, options.source, false);
     await script.save();
+    await store.notifyAppCodeSaved?.(options.app, options.source, previous);
   }
 
   if (options.name !== undefined || options.emoji !== undefined) {

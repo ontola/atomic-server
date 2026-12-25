@@ -13,7 +13,7 @@ import 'shared_vault.dart';
 import 'vault.dart';
 
 // These functions are ignored because they are not marked as `pub`: `atomic_to_sub_resource`, `atomic_to_value`, `build`, `drive_needs_sync`, `edit`, `forget_agent`, `from_row`, `global`, `list_to_propvals`, `list_waiting_drives`, `new_default`, `node`, `parse`, `pin_drive`, `propvals_to_list`, `pusher`, `scalar`, `sub_resource_to_value`, `switch_agent`, `value_to_atomic`, `work_in_private_drive`
-// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`
+// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`
 
 /// [`AtomicStore::get_resource_data`] on the default store.
 Future<ResourceData> getResourceData({required String subject}) =>
@@ -55,6 +55,12 @@ Future<String> newDrive({required String name}) =>
 Future<OntologyInstall> installOntologyBundle({required String bundle}) =>
     RustLib.instance.api.crateApiResourcesInstallOntologyBundle(bundle: bundle);
 
+/// [`AtomicStore::sign_calendar_feed`] on the default store.
+Future<String> signCalendarFeed(
+        {required String feed, required CalendarFeedSettings settings}) =>
+    RustLib.instance.api
+        .crateApiResourcesSignCalendarFeed(feed: feed, settings: settings);
+
 /// [`AtomicStore::wait_for_resource_event`] on the default store.
 Future<ResourceEvent> waitForResourceEvent(
         {required String subject, required int timeoutMs}) =>
@@ -89,6 +95,10 @@ abstract class AtomicStore implements RustOpaqueInterface {
 
   /// Remember a paired device. A non-empty `name` renames a known one.
   void addKnownPeer({required String nodeId, required String name});
+
+  /// Adds a subtask named `title` at the end of the task `parent` and returns
+  /// its subject. Synced like any other edit.
+  Future<String> addSubtask({required String parent, required String title});
 
   /// Adds a task that was said on a watch at `at` (ms) to the person's own
   /// drive. `id` names it, so it is added once. False when it was there
@@ -337,8 +347,8 @@ abstract class AtomicStore implements RustOpaqueInterface {
   /// device's agent, in every drive on this device, by due date (none last)
   /// then oldest first, as the web app's My tasks lists them. JSON
   /// `[{subject, title, class_name, class_url, status, due, repeat,
-  /// created_at, open, drive, drive_name, parent_name, emoji?, icon_file?,
-  /// image_url?}]`.
+  /// created_at, open, drive, drive_name, parent_name, subtasks, emoji?,
+  /// icon_file?, image_url?}]`, with `subtasks` as `[{subject, title, done}]`.
   /// Empty without an agent.
   Future<String> listMyTasks();
 
@@ -435,7 +445,9 @@ abstract class AtomicStore implements RustOpaqueInterface {
   /// this server does not serve the drive.
   Future<void> openWsSync({required String serverOrigin, required bool chosen});
 
-  /// The drives of the signed-in agent that are its own to back up.
+  /// The drives of the signed-in agent that are its own to back up, the
+  /// private drive first. Any other drive that has a server is left out until
+  /// something was decided about its backup here.
   Future<List<OwnVaultDrive>> ownVaultDrives();
 
   /// Pauses the running timer. Answers as [`Self::task_timer`].
@@ -555,6 +567,10 @@ abstract class AtomicStore implements RustOpaqueInterface {
 
   /// Remove entry `id`.
   Future<void> removeLogEntry({required String id});
+
+  /// Opens a task again for a tap at `at` (ms) on a watch. False, and nothing
+  /// written, when it is open or was done after that.
+  Future<bool> reopenTask({required String subject, required PlatformInt64 at});
 
   /// The emojis of `subjects` as JSON `{subject: emoji}`, only for those that
   /// have one. For rows that do not carry their icon themselves (the activity
@@ -676,6 +692,13 @@ abstract class AtomicStore implements RustOpaqueInterface {
 
   /// Whether both handles are on the same open store.
   bool sharesStoreWith({required AtomicStore other});
+
+  /// This agent's signature over the settings of the calendar feed `feed`,
+  /// for its `feedSignature`: without it a server does not serve the feed.
+  /// `mapping` is JSON. The same settings give the same signature. See
+  /// [`atomic_lib::calendar_feed::sign`].
+  Future<String> signCalendarFeed(
+      {required String feed, required CalendarFeedSettings settings});
 
   /// Sign in as the agent of `secret`. This handle then works in the drive
   /// the secret names, or in the agent's private drive when it names none:
@@ -823,6 +846,42 @@ class AtomicValue {
           items == other.items &&
           props == other.props &&
           unsupportedDatatype == other.unsupportedDatatype;
+}
+
+/// What the owner of a calendar feed signs ([`AtomicStore::sign_calendar_feed`]).
+class CalendarFeedSettings {
+  final String token;
+  final List<String> sources;
+  final List<String> privateSources;
+  final List<String> classes;
+  final String mapping;
+
+  const CalendarFeedSettings({
+    required this.token,
+    required this.sources,
+    required this.privateSources,
+    required this.classes,
+    required this.mapping,
+  });
+
+  @override
+  int get hashCode =>
+      token.hashCode ^
+      sources.hashCode ^
+      privateSources.hashCode ^
+      classes.hashCode ^
+      mapping.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is CalendarFeedSettings &&
+          runtimeType == other.runtimeType &&
+          token == other.token &&
+          sources == other.sources &&
+          privateSources == other.privateSources &&
+          classes == other.classes &&
+          mapping == other.mapping;
 }
 
 /// The datatype of an [`AtomicValue`]; says which of its fields is filled.

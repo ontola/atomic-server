@@ -218,6 +218,133 @@ fn is_closed(resource: &Resource, progress: Option<&routines::Progress>, clock: 
     progress.map_or_else(|| is_done(resource, clock), |p| p.hidden())
 }
 
+/// Whether a row with these class columns is a task (`isTaskRow`).
+async fn is_task_row(store: &Db, resource: &Resource) -> bool {
+    let tagged = resource
+        .get_subjects(STATUS)
+        .iter()
+        .any(|s| [TODO, DOING, BLOCKED, DONE].contains(&s.as_str()));
+    if tagged {
+        return true;
+    }
+    let class = super::rows::first_class(resource);
+    let Some(class) = row_resource(store, &Subject::from(class.as_str())).await else {
+        return false;
+    };
+    [urls::REQUIRES, urls::RECOMMENDS]
+        .iter()
+        .flat_map(|p| class.get_subjects(p))
+        .any(|column| column == STATUS || column == REPEAT)
+}
+
+/// Whether `child`, a child of the task row `parent`, has its class: its
+/// comments' tasks, chat logs and files do not (`isSubtask`).
+fn shares_class(child: &Resource, parent: &Resource) -> bool {
+    let row = super::rows::first_class(parent);
+    !row.is_empty() && child.get_subjects(urls::IS_A).iter().any(|c| same(c, &row))
+}
+
+/// The task `resource` is a subtask of (`parentTask`). `None` for any other
+/// task, and when the parent is not on this device: it then stands on its own.
+async fn parent_task(store: &Db, resource: &Resource) -> Option<Resource> {
+    let parent = text(resource, urls::PARENT);
+    if parent.is_empty() {
+        return None;
+    }
+    let parent = row_resource(store, &Subject::from(parent.as_str())).await?;
+    (shares_class(resource, &parent) && is_task_row(store, &parent).await).then_some(parent)
+}
+
+/// Whether the tick on a subtask counts now: under a repeating parent only when
+/// it was made in the parent's current round (`subtaskIsDone`). A subtask that
+/// repeats itself follows its own schedule.
+fn tick_counts(resource: &Resource, parent: Option<&Resource>, agent: &str, clock: Clock) -> bool {
+    let Some(parent) = parent.filter(|_| frequency(resource).is_none()) else {
+        return true;
+    };
+    frequency(parent).is_none()
+        || time(resource, COMPLETED_AT)
+            .is_some_and(|at| routines::ticked_this_round(parent, at, agent, clock))
+}
+
+/// The most subtasks a row of [`my_tasks`] carries.
+const SUBTASKS_LIMIT: usize = 50;
+
+/// The subtasks of `task` in the web's order (`useSubtasks`), as
+/// `{subject, title, done}`.
+async fn subtasks(
+    store: &Db,
+    task: &Resource,
+    agent: &str,
+    clock: Clock,
+) -> AtomicResult<Vec<Json>> {
+    if !is_task_row(store, task).await {
+        return Ok(Vec::new());
+    }
+    let mut query = Query::new_prop_val(urls::PARENT, task.get_subject().as_str());
+    query.include_nested = false;
+    query.exclude_trashed = true;
+    let mut found: Vec<(f64, Json)> = Vec::new();
+    for subject in store.query(&query).await?.subjects {
+        let Some(child) = row_resource(store, &subject).await else {
+            continue;
+        };
+        if !shares_class(&child, task) {
+            continue;
+        }
+        let progress = routines::progress(&child, agent, clock);
+        let done = progress
+            .as_ref()
+            .map_or_else(|| is_done(&child, clock), |p| p.done())
+            && tick_counts(&child, Some(task), agent, clock);
+        // One without either stays where a new one goes.
+        let key = child
+            .get(urls::SORT_ORDER)
+            .ok()
+            .and_then(|v| v.to_string().parse().ok())
+            .or_else(|| time(&child, urls::CREATED_AT).map(|at| at as f64))
+            .unwrap_or(f64::MAX);
+        found.push((
+            key,
+            json!({"subject": subject.to_string(), "title": name_of(&child), "done": done}),
+        ));
+    }
+    found.sort_by(|a, b| a.0.total_cmp(&b.0));
+    found.truncate(SUBTASKS_LIMIT);
+    Ok(found.into_iter().map(|(_, row)| row).collect())
+}
+
+/// Adds a subtask named `title` at the end of the task `parent` and returns its
+/// subject (`addSubtask`): the class of the row and a name, none of the table's
+/// defaults. Refused for a subtask, for a goal each person meets on their own,
+/// and for anything that is not a task row.
+pub async fn add_subtask(
+    node: &AtomicNode,
+    pusher: &dyn LocalWritePusher,
+    parent: &str,
+    title: &str,
+    clock: Clock,
+) -> AtomicResult<String> {
+    let title = title.trim();
+    if title.is_empty() {
+        return Err("A subtask needs a name".into());
+    }
+    let store = node.db();
+    let task = held(store, parent)
+        .await?
+        .ok_or("This task is not on this device.")?;
+    if !is_task_row(store, &task).await
+        || routines::personal(&task, clock)
+        || parent_task(store, &task).await.is_some()
+    {
+        return Err("This task can't have subtasks.".into());
+    }
+    let mut builder = child_builder(parent, &super::rows::first_class(&task));
+    builder.set(urls::NAME.into(), Value::String(title.into()));
+    builder.set(urls::CREATED_AT.into(), Value::Timestamp(clock.now));
+    create_and_push(node, pusher, &store.get_default_agent()?, builder).await
+}
+
 /// Whether `completed-at` counts today: it is there, and in the current period
 /// of a repeating task.
 fn checked(resource: &Resource, clock: Clock) -> bool {
@@ -381,14 +508,16 @@ async fn assigned_subjects(store: &Db, agent: &str) -> AtomicResult<Vec<String>>
 /// due on its chosen day, at period end or an interval after the last time, and
 /// has no status until checked. Each is
 /// `{subject, title, class_name, class_url, status, due, progress, repeat,
-/// created_at, open, drive, drive_name, parent_name, onboarding, emoji?,
-/// icon_file?, image_url?}`:
+/// created_at, open, drive, drive_name, parent_name, subtasks, onboarding,
+/// emoji?, icon_file?, image_url?}`:
 /// `status` the tag's subject ("" without one), `due` `YYYY-MM-DD` ("" without
 /// one), `progress` how far a routine of several check-ins is (`1/2`, else ""),
 /// `repeat` whether it repeats, so that its due date cannot be moved,
 /// `open` what a tap shows (the commented resource or the chat of a comment,
 /// the document of a checklist item; see [`task_link`]), `parent_name` the name
-/// of its parent when that is not the drive (the table of a row), `onboarding`
+/// of its parent when that is not the drive (the table of a row, the task of a
+/// subtask), `subtasks` its own as `{subject, title, done}`, at most 50 (empty
+/// without any), `onboarding`
 /// the step a practice task is about (null for any other task; see
 /// [`super::onboarding`]). Done ones are left out, as on the web.
 pub async fn my_tasks(store: &Db, agent: &str, clock: Clock) -> AtomicResult<Vec<Json>> {
@@ -401,7 +530,19 @@ pub async fn my_tasks(store: &Db, agent: &str, clock: Clock) -> AtomicResult<Vec
         };
         // The index can lag a change that unassigned it.
         let progress = routines::progress(&resource, agent, clock);
-        if !is_assigned_to(&resource, agent) || is_closed(&resource, progress.as_ref(), clock) {
+        if !is_assigned_to(&resource, agent) {
+            continue;
+        }
+        let parent = parent_task(store, &resource).await;
+        if is_closed(&resource, progress.as_ref(), clock)
+            && tick_counts(&resource, parent.as_ref(), agent, clock)
+        {
+            continue;
+        }
+        // The open subtask of a finished task is no work.
+        if parent
+            .is_some_and(|p| is_closed(&p, routines::progress(&p, agent, clock).as_ref(), clock))
+        {
             continue;
         }
         let link = task_link(store, &resource, &subject).await;
@@ -429,6 +570,7 @@ pub async fn my_tasks(store: &Db, agent: &str, clock: Clock) -> AtomicResult<Vec
         };
         let repeat = frequency(&resource);
         let due = due_of(&resource, progress.as_ref(), clock);
+        let subtasks = subtasks(store, &resource, agent, clock).await?;
         let created_at = resource
             .get(urls::CREATED_AT)
             .ok()
@@ -456,6 +598,7 @@ pub async fn my_tasks(store: &Db, agent: &str, clock: Clock) -> AtomicResult<Vec
                 "drive": drive,
                 "drive_name": drive_name,
                 "parent_name": parent_name,
+                "subtasks": subtasks,
                 "onboarding": super::onboarding::step_of(&resource),
             }),
             &resource,
@@ -478,11 +621,11 @@ pub async fn my_tasks(store: &Db, agent: &str, clock: Clock) -> AtomicResult<Vec
 }
 
 /// Whether `resource`, of `class`, is a task to a list (`ResourceGlyph` and
-/// `isTaskRow` on the web): its class is `task` or has the shared status or
+/// `isTaskRow` on the web), a wider question than [`is_task_row`]: its class is `task` or has the shared status or
 /// repeat column, or it has a task status itself. Being assigned alone does not
 /// turn a document or a message into one. A drive's own class can be missing on
 /// this device; then what the row holds decides.
-fn is_task_row(resource: &Resource, class: Option<&Resource>) -> bool {
+fn shows_as_task(resource: &Resource, class: Option<&Resource>) -> bool {
     let has_column = |class: &Resource| {
         text(class, urls::SHORTNAME) == "task"
             || [urls::REQUIRES, urls::RECOMMENDS]
@@ -509,7 +652,7 @@ fn is_task_row(resource: &Resource, class: Option<&Resource>) -> bool {
 }
 
 /// Adds what a list shows of its tasks to `rows` ([`super::lists`]): `task`
-/// `{done, due, progress, assignees}` on each row that is one ([`is_task_row`]),
+/// `{done, due, progress, assignees}` on each row that is one ([`shows_as_task`]),
 /// with `due` "" once there is nothing left to do now and `assignees` the names
 /// this device knows. Those rows, and rows whose class has no name here, also
 /// get the `parent_name` of the table or folder they are in ("" straight in the
@@ -538,7 +681,7 @@ pub async fn add_task_details(
             .entry(class.clone())
             .or_insert_with(|| read(&class))
             .as_ref();
-        let is_task = is_task_row(&resource, class);
+        let is_task = shows_as_task(&resource, class);
         if !is_task && class.is_some_and(|c| !name_of(c).is_empty()) {
             continue;
         }
@@ -563,7 +706,11 @@ pub async fn add_task_details(
             }
             assignees.extend(people[&agent].clone());
         }
-        let closed = is_closed(&resource, progress.as_ref(), clock);
+        let mut closed = is_closed(&resource, progress.as_ref(), clock);
+        if closed {
+            let parent = parent_task(store, &resource).await;
+            closed = tick_counts(&resource, parent.as_ref(), &me, clock);
+        }
         row["task"] = json!({
             "done": progress.as_ref().map_or(closed, |p| p.done()),
             "due": if closed { String::new() } else { due_of(&resource, progress.as_ref(), clock) },
@@ -614,7 +761,8 @@ pub async fn set_done(
 /// device without a store of its own. It counts for the period of the tap,
 /// like a backdated check-in on the web (`recordRoutineAction`). `id` names
 /// the tap: a repeated call writes nothing. Returns false when there is
-/// nothing to write, also when the task is gone or no longer this agent's.
+/// nothing to write, also when the task is gone or no longer this agent's. A
+/// subtask of this agent's task is theirs to tick too.
 pub async fn check_off(
     node: &AtomicNode,
     pusher: &dyn LocalWritePusher,
@@ -630,6 +778,38 @@ pub async fn check_off(
         skip: false,
     };
     late_check(node, pusher, subject, check, clock).await
+}
+
+/// Opens `subject` again for a tap at `at` (ms) that arrives later, the
+/// counterpart of [`check_off`]. Returns false and writes nothing when the task
+/// is open, when it was done after the tap (that is the newer word), or when it
+/// is not this agent's to tick. So a repeated call does nothing.
+pub async fn reopen(
+    node: &AtomicNode,
+    pusher: &dyn LocalWritePusher,
+    subject: &str,
+    at: i64,
+    clock: Clock,
+) -> AtomicResult<bool> {
+    let store = node.db();
+    let Some(resource) = held(store, subject).await? else {
+        return Ok(false);
+    };
+    let agent = store.get_default_agent()?.subject.to_string();
+    let parent = parent_task(store, &resource).await;
+    let (done, last) = match routines::progress(&resource, &agent, clock) {
+        Some(progress) => (progress.done(), progress.last_check_at()),
+        None => (is_done(&resource, clock), time(&resource, COMPLETED_AT)),
+    };
+    let mine = |task: &Resource| is_assigned_to(task, &agent);
+    if !done
+        || !tick_counts(&resource, parent.as_ref(), &agent, clock)
+        || last.is_some_and(|last| last > at.clamp(1, clock.now))
+        || !(mine(&resource) || parent.as_ref().is_some_and(mine))
+    {
+        return Ok(false);
+    }
+    set_done(node, pusher, subject, false, clock).await
 }
 
 /// Leaves out the period of a repeating task that `at` is in, as Skip does on
@@ -670,7 +850,8 @@ pub async fn undo_skip(
 /// Moves the shared due date of an open task from `from` to `to` ("" is no
 /// date), as `setDueDate` on the web. Returns false and writes nothing when
 /// the date is no longer `from`: someone moved it since, or this was applied
-/// before. A repeating task has no date to move.
+/// before. A repeating task has no date to move. A subtask has a date of its
+/// own: its parent's stays.
 pub async fn snooze(
     node: &AtomicNode,
     pusher: &dyn LocalWritePusher,
@@ -687,8 +868,14 @@ pub async fn snooze(
     if from == to
         || due_key(&resource) != from
         || frequency(&resource).is_some()
-        || is_done(&resource, clock)
         || !is_assigned_to(&resource, &agent)
+        || (is_done(&resource, clock)
+            && tick_counts(
+                &resource,
+                parent_task(store, &resource).await.as_ref(),
+                &agent,
+                clock,
+            ))
     {
         return Ok(false);
     }
@@ -713,12 +900,26 @@ async fn late_check(
         return Ok(false);
     };
     let agent = store.get_default_agent()?.subject.to_string();
+    let parent = parent_task(store, &resource).await;
     let refused = if frequency(&resource).is_some() {
         !routines::accepts(&resource, &check, clock)
     } else {
-        check.skip || is_done(&resource, clock)
+        check.skip
+            || match &parent {
+                // A stamp from an earlier round is open again, unless it is of
+                // this very tap or a later one.
+                Some(_) => {
+                    time(&resource, COMPLETED_AT).is_some_and(|last| last >= check.at)
+                        || (is_done(&resource, clock)
+                            && tick_counts(&resource, parent.as_ref(), &agent, clock))
+                }
+                None => is_done(&resource, clock),
+            }
     };
-    if refused || !is_assigned_to(&resource, &agent) {
+    let mine = |task: &Resource| is_assigned_to(task, &agent);
+    // A subtask of my task is mine to tick, but not to leave out.
+    let through_parent = !check.skip && parent.as_ref().is_some_and(mine);
+    if refused || !(mine(&resource) || through_parent) {
         return Ok(false);
     }
     write_done(node, pusher, resource, true, check, clock).await
@@ -747,6 +948,16 @@ async fn write_done(
                 Some((completed.is_some(), completed.unwrap_or(check.at))),
             ),
         };
+    }
+    // A tick from an earlier round of the parent is still on a subtask that is
+    // open now: this one needs its own time.
+    if done && resource.get(COMPLETED_AT).is_ok() {
+        let parent = parent_task(store, &resource).await;
+        let actor = store.get_default_agent()?.subject.to_string();
+        if !tick_counts(&resource, parent.as_ref(), &actor, clock) {
+            resource.set_unsafe(COMPLETED_AT.into(), Value::Timestamp(check.at))?;
+            changed = true;
+        }
     }
     if let Some((done, at)) = state {
         changed |= project_done(store, &mut resource, done, at, clock).await?;
@@ -947,7 +1158,9 @@ async fn timer_json(store: &Db, row: &Resource, clock: Clock) -> Option<Json> {
     let (title, done) = match row_resource(store, &Subject::from(task.as_str())).await {
         Some(r) => {
             let me = store.get_default_agent().ok()?.subject.to_string();
-            let done = is_closed(&r, routines::progress(&r, &me, clock).as_ref(), clock);
+            let parent = parent_task(store, &r).await;
+            let done = is_closed(&r, routines::progress(&r, &me, clock).as_ref(), clock)
+                && tick_counts(&r, parent.as_ref(), &me, clock);
             (task_link(store, &r, &task).await.title, done)
         }
         None => (String::new(), false),
@@ -1797,6 +2010,515 @@ mod tests {
             "kind": "check", "id": id, "plan": plan, "agent": agent,
             "amount": 1, "at": at, "recordedAt": at,
         })
+    }
+
+    /// The same cases as `tickedThisRound` in task-routines.test.ts.
+    #[tokio::test]
+    async fn a_subtask_tick_counts_for_one_round_of_its_parent() {
+        let d = Device::new().await;
+        // Hours into the week of Monday 21 December 2026.
+        let hour = |h: i64| day(2026, 12, 21) * DAY + h * 3_600_000;
+        let (tue, wed, thu, fri) = (36, 60, 84, 108);
+        let next_monday = 180;
+        const WEEK: i64 = 168;
+        type Case<'a> = (&'a str, i64, bool, &'a [i64], &'a [i64], i64, i64, bool);
+        let cases: &[Case] = &[
+            // name, target, personal, checks, undone, tick, now, counts
+            ("this week", 1, false, &[], &[], tue, wed, true),
+            ("last week", 1, false, &[], &[], -12, wed, false),
+            ("while done", 1, false, &[wed], &[], tue, thu, true),
+            ("after done", 1, false, &[wed], &[], thu, fri, true),
+            ("next week", 1, false, &[wed], &[], tue, next_monday, false),
+            ("first of two", 2, false, &[wed], &[], tue, thu, false),
+            ("second of two", 2, false, &[wed], &[], thu, fri, true),
+            ("both done", 2, false, &[wed, fri], &[], thu, fri + 1, true),
+            (
+                "round before",
+                2,
+                false,
+                &[wed, fri],
+                &[],
+                tue,
+                fri + 1,
+                false,
+            ),
+            ("undone", 2, false, &[wed], &[wed], tue, thu, true),
+            (
+                "checked twice",
+                1,
+                false,
+                &[wed, wed + 1],
+                &[],
+                tue,
+                thu,
+                true,
+            ),
+            ("personal", 2, true, &[wed], &[], tue, thu, true),
+        ];
+        type LastCase<'a> = (&'a str, &'a [i64], &'a [i64], &'a [i64], i64, i64, bool);
+        let after_last_cases: &[LastCase] = &[
+            // name, checks, skips, undone, tick, now, counts
+            ("never done", &[], &[], &[], -300, wed, true),
+            ("while done", &[wed], &[], &[], tue, next_monday, true),
+            ("after done", &[wed], &[], &[], thu, next_monday, true),
+            ("open again", &[wed], &[], &[], tue, 216, false),
+            ("after done, open again", &[wed], &[], &[], thu, 216, false),
+            ("new round", &[wed], &[], &[], 216, fri + WEEK, true),
+            (
+                "overdue",
+                &[wed],
+                &[],
+                &[],
+                thu + WEEK,
+                thu + 5 * WEEK,
+                true,
+            ),
+            (
+                "overdue, not ticked",
+                &[wed],
+                &[],
+                &[],
+                tue,
+                thu + 5 * WEEK,
+                false,
+            ),
+            ("done late", &[wed, 500], &[], &[], thu + WEEK, 501, true),
+            (
+                "done late, round before",
+                &[wed, 500],
+                &[],
+                &[],
+                thu,
+                501,
+                false,
+            ),
+            ("done early", &[wed, fri], &[], &[], thu, fri + 1, true),
+            (
+                "done early, round before",
+                &[wed, fri],
+                &[],
+                &[],
+                tue,
+                fri + 1,
+                false,
+            ),
+            ("checked twice", &[wed, wed + 1], &[], &[], tue, thu, true),
+            ("undone", &[wed], &[], &[wed], tue, thu, true),
+            (
+                "second undone",
+                &[wed, 280],
+                &[],
+                &[280],
+                thu + WEEK,
+                282,
+                true,
+            ),
+            (
+                "second undone, round before",
+                &[wed, 280],
+                &[],
+                &[280],
+                tue,
+                282,
+                false,
+            ),
+            ("skipped", &[], &[wed], &[], tue, thu, true),
+            ("skipped, open again", &[], &[wed], &[], tue, 216, false),
+            ("done after a skip", &[280], &[wed], &[], thu, 281, false),
+        ];
+        let calendar = cases.iter().map(|c| {
+            let (name, target, personal, checks, undone, tick, now, counts) = *c;
+            let plan = plan("p", "weekly", target, personal, hour(-200));
+            (plan, (name, checks, &[][..], undone, tick, now, counts))
+        });
+        let last = after_last_cases
+            .iter()
+            .map(|c| (after_last(false, hour(-200)), *c));
+        for (plan, (name, checks, skips, undone, tick, now, counts)) in calendar.chain(last) {
+            let id = plan["id"].as_str().unwrap().to_owned();
+            let mut events = vec![plan];
+            for h in checks {
+                events.push(check(&format!("c{h}"), &id, &me(&d), hour(*h)));
+            }
+            for h in skips {
+                let mut skip = check(&format!("c{h}"), &id, &me(&d), hour(*h));
+                skip["kind"] = json!("skip");
+                skip["amount"] = json!(0);
+                events.push(skip);
+            }
+            for h in undone {
+                events.push(json!({
+                    "kind": "undo", "id": format!("u{h}"), "agent": me(&d),
+                    "at": hour(*h + 1), "entry": format!("c{h}"),
+                }));
+            }
+            let (_, parent) = weekly(&d, &events).await;
+            assert_eq!(
+                routines::ticked_this_round(&parent, hour(tick), &me(&d), at(hour(now))),
+                counts,
+                "{name}"
+            );
+        }
+        // A personal interval has a round of its own for each person.
+        let events = [
+            after_last(true, hour(-200)),
+            check("mine", "last", &me(&d), hour(wed)),
+        ];
+        let (_, parent) = weekly(&d, &events).await;
+        for (agent, counts) in [(me(&d).as_str(), false), ("atomic:agent:other", true)] {
+            let now = at(hour(216));
+            assert_eq!(
+                routines::ticked_this_round(&parent, hour(tue), agent, now),
+                counts
+            );
+        }
+    }
+
+    /// A table of tasks and a row of it, assigned to this device's agent.
+    async fn board(d: &Device) -> (String, String) {
+        let class = d
+            .store
+            .create_resource(
+                urls::CLASS,
+                &d.drive,
+                "Task",
+                Some(vec![
+                    (urls::SHORTNAME, Value::Slug("task".into())),
+                    (urls::DESCRIPTION, Value::Markdown("A task".into())),
+                    (urls::RECOMMENDS, Value::ResourceArray(vec![STATUS.into()])),
+                ]),
+            )
+            .await
+            .unwrap();
+        let table = d
+            .store
+            .create_resource(urls::TABLE, &d.drive, "Project tasks", None)
+            .await
+            .unwrap();
+        let row = d
+            .store
+            .create_resource(
+                &class,
+                &table,
+                "Prepare the holiday",
+                Some(vec![(
+                    ASSIGNEES,
+                    Value::ResourceArray(vec![me(d).as_str().into()]),
+                )]),
+            )
+            .await
+            .unwrap();
+        (class, row)
+    }
+
+    async fn edit(d: &Device, subject: &str, property: &str, value: Value) {
+        let mut r = read(d, subject).await;
+        r.set_unsafe(property.into(), value).unwrap();
+        d.node.save_locally(&mut r).await.unwrap();
+    }
+
+    async fn add(d: &Device, parent: &str, title: &str, now: i64) -> AtomicResult<String> {
+        add_subtask(&d.node, &NoPush, parent, title, at(now)).await
+    }
+
+    fn names(task: &Json) -> Vec<(&str, bool)> {
+        task["subtasks"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|s| (s["title"].as_str().unwrap(), s["done"] == true))
+            .collect()
+    }
+
+    #[tokio::test]
+    async fn a_task_lists_its_subtasks_in_order() {
+        let d = Device::new().await;
+        let (_, row) = board(&d).await;
+        let list = |now| {
+            let (store, me) = (d.store.clone(), me(&d));
+            async move { my_tasks(&store, &me, at(now)).await.unwrap() }
+        };
+        assert_eq!(list(1).await[0]["subtasks"], json!([]));
+
+        let passports = add(&d, &row, " Check passports ", 1_000).await.unwrap();
+        add(&d, &row, "Service the car", 2_000).await.unwrap();
+        let bags = add(&d, &row, "Pack", 3_000).await.unwrap();
+        // The task of a comment on the row is a child too, of no class.
+        task_about(&d, &row, &format!("{row}#entry")).await;
+        let made = read(&d, &passports).await;
+        assert_eq!(made.get(urls::PARENT).unwrap().to_string(), row);
+        assert!(made.get(STATUS).is_err() && made.get(ASSIGNEES).is_err());
+
+        edit(&d, &bags, urls::SORT_ORDER, Value::Float(1_500.5)).await;
+        assert!(set_done(&d.node, &NoPush, &passports, true, at(4_000))
+            .await
+            .unwrap());
+        let tasks = list(5_000).await;
+        let row_of = |tasks: &[Json]| {
+            tasks
+                .iter()
+                .find(|t| t["title"] == "Prepare the holiday")
+                .cloned()
+                .unwrap()
+        };
+        assert_eq!(
+            names(&row_of(&tasks)),
+            [
+                ("Check passports", true),
+                ("Pack", false),
+                ("Service the car", false)
+            ]
+        );
+
+        // One level, and only under a task.
+        assert!(add(&d, &passports, "Deeper", 6_000).await.is_err());
+        let drive = d.drive.clone();
+        assert!(add(&d, &drive, "Loose", 6_000).await.is_err());
+        assert!(add(&d, &row, "  ", 6_000).await.is_err());
+
+        for i in 0..60 {
+            add(&d, &row, &format!("More {i}"), 7_000 + i)
+                .await
+                .unwrap();
+        }
+        assert_eq!(names(&row_of(&list(9_000).await)).len(), 50);
+    }
+
+    #[tokio::test]
+    async fn an_open_subtask_leaves_my_tasks_while_its_parent_is_done() {
+        let d = Device::new().await;
+        let me = me(&d);
+        let (_, row) = board(&d).await;
+        let sitter = add(&d, &row, "Find a cat sitter", 1_000).await.unwrap();
+        let mine = || Value::ResourceArray(vec![me.as_str().into()]);
+        edit(&d, &sitter, ASSIGNEES, mine()).await;
+
+        let list = my_tasks(&d.store, &me, at(2_000)).await.unwrap();
+        let found = list.iter().find(|t| t["subject"] == sitter).unwrap();
+        assert_eq!(found["parent_name"], "Prepare the holiday");
+        assert_eq!(list.len(), 2);
+
+        for (done, open) in [(true, 0), (false, 2)] {
+            set_done(&d.node, &NoPush, &row, done, at(3_000))
+                .await
+                .unwrap();
+            let list = my_tasks(&d.store, &me, at(4_000)).await.unwrap();
+            assert_eq!(list.len(), open);
+            assert!(read(&d, &sitter).await.get(COMPLETED_AT).is_err());
+        }
+
+        // In the Trash with its parent, and gone with it.
+        crate::trash::trash(&d.store, &row, &d.drive).await.unwrap();
+        assert!(my_tasks(&d.store, &me, at(5_000)).await.unwrap().is_empty());
+        read(&d, &row).await.destroy(&d.store).await.unwrap();
+        assert!(!d.store.has_stored_resource(&Subject::from(sitter.as_str())));
+    }
+
+    #[tokio::test]
+    async fn a_subtask_is_ticked_again_every_round_of_a_repeating_task() {
+        let d = Device::new().await;
+        let me = me(&d);
+        let (_, row) = board(&d).await;
+        let weekly = "https://atomicdata.dev/task/v1/weekly";
+        edit(&d, &row, REPEAT, Value::ResourceArray(vec![weekly.into()])).await;
+        let sub = add(&d, &row, "Water the ferns", 1_000).await.unwrap();
+        let (wed, monday) = (day(2026, 12, 23) * DAY, day(2026, 12, 28) * DAY);
+        let done = |now: i64| {
+            let (store, me) = (d.store.clone(), me.clone());
+            async move {
+                let list = my_tasks(&store, &me, at(now)).await.unwrap();
+                names(&list[0])[0].1
+            }
+        };
+        let tick = |value: bool, now: i64| set_done(&d.node, &NoPush, &sub, value, at(now));
+
+        assert!(tick(true, wed).await.unwrap());
+        assert!(done(wed + 1).await);
+        assert!(!tick(true, wed + 2).await.unwrap(), "ticked already");
+        // The parent counts, but the new week begins with nothing written.
+        set_done(&d.node, &NoPush, &row, true, at(wed + 3))
+            .await
+            .unwrap();
+        assert!(!done(monday).await);
+        assert!(tick(true, monday).await.unwrap());
+        assert_eq!(time(&read(&d, &sub).await, COMPLETED_AT), Some(monday));
+        assert!(done(monday + 1).await);
+        assert!(tick(false, monday + 2).await.unwrap());
+        assert!(!done(monday + 3).await);
+
+        // A Done status from an earlier week is stamped again too.
+        edit(&d, &sub, STATUS, Value::ResourceArray(vec![DONE.into()])).await;
+        edit(&d, &sub, COMPLETED_AT, Value::Timestamp(wed)).await;
+        assert!(!done(monday + 4).await);
+        assert!(tick(true, monday + 5).await.unwrap());
+        assert_eq!(time(&read(&d, &sub).await, COMPLETED_AT), Some(monday + 5));
+    }
+
+    #[tokio::test]
+    async fn a_late_tap_ticks_a_subtask_of_a_task_of_mine_once() {
+        let d = Device::new().await;
+        let (_, row) = board(&d).await;
+        let sub = add(&d, &row, "Pack", 1_000).await.unwrap();
+        let tap = |at_: i64, now: i64| check_off(&d.node, &NoPush, &sub, "tap", at_, at(now));
+        assert!(tap(2_000, 9_000).await.unwrap());
+        assert_eq!(time(&read(&d, &sub).await, COMPLETED_AT), Some(2_000));
+        assert!(!tap(2_000, 9_000).await.unwrap());
+
+        edit(&d, &row, ASSIGNEES, Value::ResourceArray(vec![])).await;
+        let other = add(&d, &row, "Not mine", 3_000).await.unwrap();
+        assert!(
+            !check_off(&d.node, &NoPush, &other, "tap", 4_000, at(9_000))
+                .await
+                .unwrap()
+        );
+    }
+
+    #[tokio::test]
+    async fn late_ticks_and_unticks_of_a_subtask_end_in_the_last_one() {
+        let d = Device::new().await;
+        let (_, row) = board(&d).await;
+        let sub = add(&d, &row, "Pack", 1_000).await.unwrap();
+        let now = at(9_000);
+        let tick = |id: &'static str, tap: i64| check_off(&d.node, &NoPush, &sub, id, tap, now);
+        let untick = |tap: i64| reopen(&d.node, &NoPush, &sub, tap, now);
+        let stamp = || async { time(&read(&d, &sub).await, COMPLETED_AT) };
+
+        assert!(!untick(1_500).await.unwrap(), "open already");
+        assert!(tick("a", 2_000).await.unwrap());
+        // From before it was ticked, here or elsewhere: that is newer.
+        assert!(!untick(1_999).await.unwrap());
+        assert_eq!(stamp().await, Some(2_000));
+        assert!(untick(3_000).await.unwrap());
+        assert!(!untick(3_000).await.unwrap(), "the same item again");
+        assert_eq!(stamp().await, None);
+
+        // The phone stopped before it removed the items: all of them again.
+        for _ in 0..2 {
+            tick("a", 2_000).await.unwrap();
+            untick(3_000).await.unwrap();
+            tick("b", 4_000).await.unwrap();
+            assert_eq!(stamp().await, Some(4_000));
+        }
+        assert!(!untick(3_000).await.unwrap());
+        // A watch whose clock runs ahead: both count as now.
+        assert!(untick(20_000).await.unwrap());
+        assert!(tick("c", 20_001).await.unwrap());
+        assert!(untick(20_002).await.unwrap());
+
+        // Ticking them all left the task open, and so does this.
+        assert!(!is_done(&read(&d, &row).await, now));
+        assert!(tick("d", 5_000).await.unwrap());
+        edit(&d, &row, ASSIGNEES, Value::ResourceArray(vec![])).await;
+        assert!(!untick(6_000).await.unwrap(), "not mine");
+        assert!(!reopen(&d.node, &NoPush, "did:ad:gone", 6_000, now)
+            .await
+            .unwrap());
+    }
+
+    #[tokio::test]
+    async fn a_late_untick_stays_within_its_round() {
+        let d = Device::new().await;
+        let (_, row) = board(&d).await;
+        let weekly = || Value::ResourceArray(vec!["https://atomicdata.dev/task/v1/weekly".into()]);
+        edit(&d, &row, REPEAT, weekly()).await;
+        let sub = add(&d, &row, "Water the ferns", 1_000).await.unwrap();
+        let (wed, monday) = (day(2026, 12, 23) * DAY, day(2026, 12, 28) * DAY);
+        let untick = |tap: i64, now: i64| reopen(&d.node, &NoPush, &sub, tap, at(now));
+        set_done(&d.node, &NoPush, &sub, true, at(wed))
+            .await
+            .unwrap();
+        // The new week opened it already.
+        assert!(!untick(wed + 1, monday).await.unwrap());
+        assert!(untick(wed + 1, wed + 2).await.unwrap());
+
+        // One that repeats by itself: the check-in is undone in its log.
+        edit(&d, &sub, REPEAT, weekly()).await;
+        let tick =
+            |id: &'static str, tap: i64| check_off(&d.node, &NoPush, &sub, id, tap, at(wed + 9));
+        assert!(tick("a", wed + 5).await.unwrap());
+        assert!(!untick(wed + 4, wed + 9).await.unwrap());
+        assert!(untick(wed + 6, wed + 9).await.unwrap());
+        assert!(!untick(wed + 6, wed + 9).await.unwrap());
+        let key = Subject::from(sub.as_str());
+        assert_eq!(log(&d, &key).await.last().unwrap()["kind"], "undo");
+        assert_eq!(completed_at(&d, &key).await, None);
+        // The same tap again is still known, a new one counts.
+        assert!(!tick("a", wed + 5).await.unwrap());
+        assert!(tick("b", wed + 7).await.unwrap());
+    }
+
+    #[tokio::test]
+    async fn a_subtask_of_mine_is_put_off_without_its_parent() {
+        let d = Device::new().await;
+        let me = me(&d);
+        let (_, row) = board(&d).await;
+        let mine = || Value::ResourceArray(vec![me.as_str().into()]);
+        let weekly = || Value::ResourceArray(vec!["https://atomicdata.dev/task/v1/weekly".into()]);
+        let (wed, monday) = (day(2026, 12, 23) * DAY, day(2026, 12, 28) * DAY);
+        // Named as its parent: still a task of its own.
+        let sub = add(&d, &row, "Prepare the holiday", 1_000).await.unwrap();
+        edit(&d, &sub, ASSIGNEES, mine()).await;
+        edit(&d, &row, DUE_DATE, Value::Date("2026-12-30".into())).await;
+        let snooze = |from: &'static str, to: &'static str, now: i64| {
+            snooze(&d.node, &NoPush, &sub, from, to, at(now))
+        };
+        let due = |subject: &str| {
+            let (d, subject) = (&d, subject.to_string());
+            async move { due_key(&read(d, &subject).await) }
+        };
+
+        assert!(snooze("", "2026-12-24", wed).await.unwrap());
+        assert_eq!(due(&sub).await, "2026-12-24");
+        assert_eq!(due(&row).await, "2026-12-30");
+        let list = my_tasks(&d.store, &me, at(wed)).await.unwrap();
+        assert_eq!(list.len(), 2);
+        assert_eq!(list[0]["subject"], sub);
+        // There is no period to leave out, and its parent's is not touched.
+        assert!(!skip(&d.node, &NoPush, &sub, "tap", wed, at(wed))
+            .await
+            .unwrap());
+
+        // Ticked in this round of a repeating parent it is done, in the next
+        // one it is open and can be put off again.
+        edit(&d, &row, REPEAT, weekly()).await;
+        set_done(&d.node, &NoPush, &sub, true, at(wed))
+            .await
+            .unwrap();
+        let shown = |now: i64| {
+            let (store, sub) = (d.store.clone(), sub.clone());
+            async move {
+                let mut rows = vec![json!({ "subject": sub })];
+                add_task_details(&store, &AgentProfiles::none(), &mut rows, at(now)).await;
+                rows.remove(0)["task"].clone()
+            }
+        };
+        assert_eq!(shown(wed).await["done"], true);
+        assert!(!snooze("2026-12-24", "2026-12-25", wed + 1).await.unwrap());
+        assert_eq!(shown(monday).await["done"], false);
+        assert_eq!(shown(monday).await["due"], "2026-12-24");
+        assert!(snooze("2026-12-24", "2026-12-29", monday).await.unwrap());
+
+        // One that repeats itself has a period of its own.
+        edit(&d, &sub, REPEAT, weekly()).await;
+        let open = |now: i64| {
+            let (store, me) = (d.store.clone(), me.clone());
+            async move { my_tasks(&store, &me, at(now)).await.unwrap().len() }
+        };
+        assert_eq!(open(monday).await, 2);
+        assert!(skip(&d.node, &NoPush, &sub, "tap", monday, at(monday))
+            .await
+            .unwrap());
+        assert_eq!(open(monday).await, 1);
+        assert!(read(&d, &row).await.get(routines::LOG).is_err());
+        assert!(undo_skip(&d.node, &NoPush, &sub, "tap", at(monday))
+            .await
+            .unwrap());
+        assert_eq!(open(monday).await, 2);
+        // Somebody else's is not mine to skip, although its parent is mine.
+        edit(&d, &sub, ASSIGNEES, Value::ResourceArray(vec![])).await;
+        assert!(!skip(&d.node, &NoPush, &sub, "other", monday, at(monday))
+            .await
+            .unwrap());
     }
 
     async fn log(d: &Device, key: &Subject) -> Vec<Json> {

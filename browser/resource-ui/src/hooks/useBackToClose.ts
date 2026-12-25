@@ -12,6 +12,17 @@ import {
  */
 let pendingBack: Promise<void> | undefined;
 
+/**
+ * For a menu item that navigates only after some async work: by then the menu
+ * has closed and its Back may still be on its way, which would undo the
+ * navigation. Call it in the click, and await it before navigating.
+ */
+export async function layerClosed(): Promise<void> {
+  // The closing layer issues its Back in an effect, after this event.
+  await new Promise(resolve => setTimeout(resolve));
+  await pendingBack;
+}
+
 /** Never wait longer than this for a Back the browser ignored. */
 const BACK_TIMEOUT_MS = 1000;
 

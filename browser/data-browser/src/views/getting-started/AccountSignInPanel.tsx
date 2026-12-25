@@ -14,6 +14,7 @@ import {
   type SignInProvider,
 } from '../../helpers/managed/accountProviders';
 import { engageAccountService } from '../../helpers/managed/api';
+import { providerName } from '../../helpers/managed/product';
 import { signInAccountWithAgent } from '../../helpers/managed/agentSession';
 import { Agent } from '@tomic/lib';
 import { signInWithAccountPasskey } from '../../helpers/managed/accountPasskey';
@@ -109,9 +110,6 @@ type SignInPanelProps = {
   /** The identity this browser holds. Sent with the email, so the account the
    * link creates is linked to it and a later sign-in finds the same identity. */
   agent?: Agent;
-  /** Also offer "Sign in with secret" where the sign-in opens the system
-   * browser; the browser panel always offers it. */
-  offerSecret?: boolean;
 };
 
 export function AccountSignInPanel({
@@ -327,24 +325,25 @@ const Sent = styled.p`
 `;
 
 /**
- * The same options for an app that cannot hold the account cookie (the
- * desktop and Android apps, a self-hosted origin): each one opens the
- * portal in the system browser, straight at that option, with a device-link
- * code, and this screen continues once the code is approved there. Google
- * refuses to sign in inside an app window anyway, and Apple's answer is a
- * POST no app window could receive.
+ * For an app that cannot hold the account cookie (the desktop and Android
+ * apps, a self-hosted origin): the email link, and one button for every other
+ * way in. Both open the portal in the system browser with a device-link code,
+ * and this screen continues once the code is approved there.
  */
 export function AccountSignInViaBrowser({
   portalUrl,
   disabled,
   onSignedIn,
   initialEmail,
-  hidePasskey,
-  hideInfo,
   offerSecret,
-}: SignInPanelProps) {
+}: Pick<
+  SignInPanelProps,
+  'portalUrl' | 'disabled' | 'onSignedIn' | 'initialEmail'
+> & {
+  /** Also offer "Sign in with secret", which stays inside the app. */
+  offerSecret?: boolean;
+}) {
   const theme = useTheme();
-  const [providers, setProviders] = useState<AccountProviders>(NO_PROVIDERS);
   const [email, setEmail] = useState(initialEmail ?? '');
   const [request, setRequest] = useState<LinkRequest | null>(null);
   const [busy, setBusy] = useState(false);
@@ -365,7 +364,6 @@ export function AccountSignInViaBrowser({
     let live = true;
     // Opening a sign-in is what first contacts the account service.
     engageAccountService(portalUrl);
-    void getAccountProviders().then(p => live && setProviders(p));
 
     // Signed in in the browser, which sent the handoff back through
     // atomic://. Only this request's own handoff, redeemed with its verifier,
@@ -422,7 +420,7 @@ export function AccountSignInViaBrowser({
       });
   }
 
-  async function open(via: SignInProvider | 'passkey' | 'email') {
+  async function open(via?: 'email') {
     setBusy(true);
     setError(null);
 
@@ -455,7 +453,8 @@ export function AccountSignInViaBrowser({
 
     setRequest(issued);
     const url = new URL(approvalUrl(portalUrl, issued.user_code));
-    url.searchParams.set('via', via);
+
+    if (via) url.searchParams.set('via', via);
 
     if (pending.current?.verifier) url.searchParams.set('return', 'app');
 
@@ -470,17 +469,10 @@ export function AccountSignInViaBrowser({
   return (
     <ServiceTheme>
       <AccountSignIn
-        googleHref={null}
-        onGoogle={providers.google ? () => void open('google') : undefined}
-        appleHref={null}
-        onApple={providers.apple ? () => void open('apple') : undefined}
-        githubHref={null}
-        onGitHub={providers.github ? () => void open('github') : undefined}
-        microsoftHref={null}
-        onMicrosoft={
-          providers.microsoft ? () => void open('microsoft') : undefined
-        }
-        onPasskey={() => void open('passkey')}
+        signInWith={{
+          label: `Sign in with ${providerName(portalUrl)}`,
+          onPress: () => void open(),
+        }}
         onSecret={
           offerSecret
             ? secret => {
@@ -495,7 +487,6 @@ export function AccountSignInViaBrowser({
               }
             : undefined
         }
-        passkeySupported={!hidePasskey}
         email={email}
         onEmailChange={setEmail}
         onSubmitEmail={e => {
@@ -504,8 +495,7 @@ export function AccountSignInViaBrowser({
         }}
         busy={busy || disabled}
         theme={theme.darkMode ? 'dark' : 'light'}
-        assistedRecovery={providers.assisted_recovery}
-        showInfo={!hideInfo}
+        showInfo={false}
         notice={
           error ? (
             <ErrorText role='alert'>{error}</ErrorText>

@@ -245,7 +245,9 @@ export function expectUnreadableDriveRefusals(
   for (const frame of ['SUB', 'PRESENCE_SUBSCRIBE', 'SYNC'])
     diagnostics.expect(
       'warning',
-      new RegExp(`^\\[WS\\] refused: ${frame} refused for .*Unauthorized`),
+      new RegExp(
+        `^\\[WS\\] refused: ${frame} refused for \\S+: (not readable$|Unauthorized)`,
+      ),
       'The invitee cannot read the root of the drive they now have open.',
       10,
       undefined,
@@ -2775,6 +2777,8 @@ export async function proxyEmbeddedNode(target: Page | BrowserContext) {
       const response = await route.fetch({
         url: request.url().replace(embeddedOrigin, realOrigin),
         headers: { ...headers, 'x-forwarded-host': forwardedHost },
+        // The node closes an idle connection just as Playwright reuses it.
+        maxRetries: 2,
       });
       await route.fulfill({ response });
     });

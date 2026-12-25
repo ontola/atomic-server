@@ -16,6 +16,8 @@ import java.time.temporal.TemporalAdjusters
 import java.util.UUID
 import java.util.concurrent.TimeUnit
 
+data class Subtask(val id: String, val title: String, val done: Boolean)
+
 data class Item(
     val id: String,
     val title: String,
@@ -24,19 +26,31 @@ data class Item(
     val progress: String = "",
     /** Null when it can't be put off: a practice task, or a phone app that
      * would take that for a check. */
-    val repeat: Boolean? = null
+    val repeat: Boolean? = null,
+    val subtasks: List<Subtask> = emptyList(),
+    /** How many more it has than fit, and how many of those are done. */
+    val cut: Int = 0,
+    val cutDone: Int = 0
 ) {
+    /** How many subtasks are done and how many there are, null without any. */
+    fun count(): Pair<Int, Int>? =
+        (subtasks.count { it.done } + cutDone to subtasks.size + cut).takeIf { it.second > 0 }
+
+    fun tick(subtask: String, done: Boolean) =
+        copy(subtasks = subtasks.map { if (it.id == subtask) it.copy(done = done) else it })
+
     /** Names the row as shown: the next check-in of a routine has another key. */
     fun key(owner: String): String = MessageDigest.getInstance("SHA-256")
         .digest(listOf(owner, id, due, progress).joinToString("\n").toByteArray())
         .take(16).joinToString("") { "%02x".format(it) }
 
     /** After one check, null when that completes it. Checking a quantity
-     * (0.25/1 L) confirms the rest. */
+     * (0.25/1 L) confirms the rest. The subtasks start over each time. */
     fun checked(): Item? {
         val (count, goal) = Regex("(\\d+)/(\\d+)").matchEntire(progress)?.destructured ?: return null
         val next = count.toLong() + 1
-        return if (next < goal.toLong()) copy(progress = "$next/$goal") else null
+        return if (next < goal.toLong()) copy(progress = "$next/$goal",
+            subtasks = subtasks.map { it.copy(done = false) }, cutDone = 0) else null
     }
 
     fun details(context: Context) =
@@ -81,17 +95,19 @@ data class Choice(val label: String, val date: LocalDate? = null) {
         if (date == null) Tap(key, Change.SKIP) else Tap(key, Change.SNOOZE, date.toString())
 }
 
-enum class Change { DONE, SNOOZE, SKIP, ADD, REMOVE }
+enum class Change { DONE, REOPEN, SNOOZE, SKIP, ADD, REMOVE }
 
 /** What was done to the row with this [key], and when. [date]: snoozed until.
  * For ADD the key is the id of the new task and [text] what was said. REMOVE
- * takes that back while the phone does not have it. */
+ * takes that back while the phone does not have it. [subtask]: the id of the one
+ * that was done or reopened, instead of the row. */
 data class Tap(
     val key: String,
     val action: Change = Change.DONE,
     val date: String = "",
     val at: Long = System.currentTimeMillis(),
-    val text: String = ""
+    val text: String = "",
+    val subtask: String = ""
 )
 
 /** A tap that the phone has not handled yet, on the row as it was shown. */
@@ -103,7 +119,14 @@ data class Check(
     val at: Long,
     val action: Change = Change.DONE,
     val date: String = ""
-)
+) {
+    /** Whether a [later] one is about the same circle and says it anew. Two
+     * checks of a routine are two times. */
+    fun replacedBy(later: Check): Boolean {
+        val actions = setOf(action, later.action)
+        return id == later.id && Change.REOPEN in actions && (actions - Change.REOPEN - Change.DONE).isEmpty()
+    }
+}
 
 /** A new task that the phone has not made yet. */
 data class Added(val owner: String, val id: String, val text: String, val at: Long)
@@ -114,18 +137,24 @@ data class TaskList(val owner: String, val count: Int, val items: List<Item>, va
     /** The list with the [checks] of its owner applied. The phone republishes
      * before it removes a check: one that is in the list matches no row. */
     fun with(checks: List<Check>, new: List<Added> = emptyList()): Snapshot {
-        val mine = checks.filter { it.owner == owner }.sortedBy { it.at }
+        val all = checks.filter { it.owner == owner }.sortedBy { it.at }
+        val mine = all.filterIndexed { at, check -> all.drop(at + 1).none(check::replacedBy) }
         val rows = items.toMutableList()
         for (check in mine) {
             val index = rows.indexOfFirst {
                 it.id == check.id && it.due == check.due && it.progress == check.progress
             }
-            if (index < 0) continue
+            val next = rows.getOrNull(index)?.checked()
+            // A subtask can also be a row of its own, which may take more checks.
+            if (check.action == Change.REOPEN || check.action == Change.DONE && next == null) {
+                rows.replaceAll { it.tick(check.id, check.action == Change.DONE) }
+            }
+            if (index < 0 || check.action == Change.REOPEN) continue
             val row = rows.removeAt(index)
             when (check.action) {
-                Change.DONE -> row.checked()?.let { rows.add(index, it) }
+                Change.DONE -> next?.let { rows.add(index, it) }
                 // The last two are never a check.
-                Change.SKIP, Change.ADD, Change.REMOVE -> Unit
+                Change.REOPEN, Change.SKIP, Change.ADD, Change.REMOVE -> Unit
                 Change.SNOOZE -> {
                     // By date as the phone sorts them, undated last.
                     val place = rows.indexOfFirst { it.due.isBlank() || it.due > check.date }
@@ -148,7 +177,15 @@ data class Snapshot(
     val pending: Int = 0,
     val checked: Boolean = false,
     val added: List<Added> = emptyList()
-)
+) {
+    /** What the phone has to do for [tap], null when its row or subtask is gone. */
+    fun check(tap: Tap): Check? {
+        val row = if (tap.subtask.isEmpty()) items.find { it.key(owner) == tap.key }
+            else if (items.none { item -> item.subtasks.any { it.id == tap.subtask } }) null
+            else items.find { it.id == tap.subtask } ?: Item(tap.subtask, "", "")
+        return row?.let { Check(owner, it.id, it.due, it.progress, tap.at, tap.action, tap.date) }
+    }
+}
 
 /**
  * The tasks in the Wearable Data Layer: Play services keeps them on the watch
@@ -187,10 +224,10 @@ object TaskStore {
                 .put("at", added.at))
             return list.with(checks, new.filter { it.id != added.id } + added).copy(checked = true)
         }
-        val item = shown.items.find { it.key(list.owner) == tap.key } ?: return shown
-        val check = Check(list.owner, item.id, item.due, item.progress, tap.at, tap.action, tap.date)
+        val check = shown.check(tap) ?: return shown
+        val id = UUID.randomUUID().toString()
         val json = JSONObject()
-            .put("check", UUID.randomUUID().toString())
+            .put("check", id)
             .put("owner", check.owner)
             .put("id", check.id)
             .put("due", check.due)
@@ -198,7 +235,8 @@ object TaskStore {
             .put("at", check.at)
             .put("action", check.action.name.lowercase())
             .put("date", check.date)
-        put(context, CHECKS + tap.key, json)
+        // A subtask can be ticked again while the phone removes the tick before it.
+        put(context, CHECKS + if (tap.subtask.isEmpty()) tap.key else id, json)
         return list.with(checks + check, new).copy(checked = true)
     }
 
@@ -216,8 +254,13 @@ object TaskStore {
         val added = json.optJSONArray("added")
         return TaskList(json.getString("owner"), json.getInt("count"), List(rows.length()) {
             val row = rows.getJSONObject(it)
+            val subtasks = row.optJSONArray("subtasks")
             Item(row.getString("id"), row.getString("title"), row.getString("due"), row.getString("progress"),
-                if (row.has("repeat")) row.getBoolean("repeat") else null)
+                if (row.has("repeat")) row.getBoolean("repeat") else null,
+                List(subtasks?.length() ?: 0) { at ->
+                    val sub = subtasks!!.getJSONObject(at)
+                    Subtask(sub.getString("id"), sub.getString("title"), sub.getBoolean("done"))
+                }, row.optInt("cut"), row.optInt("cutDone"))
         }, List(added?.length() ?: 0) { added!!.getString(it) }.toSet())
     }
 

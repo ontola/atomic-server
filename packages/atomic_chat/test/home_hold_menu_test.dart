@@ -26,7 +26,7 @@ ShellController _controller(WidgetTester tester) =>
 
 Future<TestGesture> _holdHome(WidgetTester tester) async {
   final gesture = await tester.startGesture(tester.getCenter(
-      find.byWidgetPredicate((w) => w is HoldFan && w.tooltip == 'Menu')));
+      find.byWidgetPredicate((w) => w is HoldFan<HomeSection>)));
   await tester.pump(const Duration(milliseconds: 400));
   await tester.pump(const Duration(milliseconds: 200));
   return gesture;
@@ -178,7 +178,7 @@ void main() {
         lessThanOrEqualTo(420));
   });
 
-  testWidgets('a tap on Home goes home', (tester) async {
+  testWidgets('a tap on Menu goes home', (tester) async {
     await tester.pumpWidget(_shell(api));
     await tester.pumpAndSettle();
     _controller(tester).openPage<void>(

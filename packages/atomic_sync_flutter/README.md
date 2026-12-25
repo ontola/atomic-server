@@ -155,10 +155,16 @@ StreamBuilder(
   builder: (context, s) => Text(switch (s.data?.state) {
     VaultBackupState.backedUp => 'Backed up at ${s.data!.at}',
     VaultBackupState.full => 'Your backup is full',
+    VaultBackupState.paused => 'Cloud Vault is paused for this account',
     _ => s.data?.message ?? 'Not backed up',
   }),
 )
 ```
+
+`VaultBackupRows(backup:, drive:, otherwise:)` shows this for one drive in a
+settings section, with a switch and "Back up now"; `filesOnlyOnWifi:` adds a
+switch for that setting, which the app keeps. `forHandle` takes a handle
+instead of a node.
 
 `accountSession` is the store `AtomicNodeSettings` keeps the session in. Keep
 one `VaultBackup` per node, and `dispose()` it. From `start()` on it:
@@ -166,6 +172,10 @@ one `VaultBackup` per node, and `dispose()` it. From `start()` on it:
 - backs up the private drive and the drives this identity made that no server
   hosts, enrolling them the first time. `setEnabled(drive, false)` stops that. A
   drive that was switched off on another device is not enrolled again.
+  With `startOnlyWhenAsked` a drive that has no vault yet is `off` until
+  `setEnabled(drive, true)`; vaults the account has are used without asking. Pass
+  a `VaultRequests` that keeps the drives switched on, so that a switch without a
+  connection still counts after a restart.
 - sends changes 5 seconds after the last one (30 at most), looks every minute
   for what other devices did, and sends the rest when the app is hidden or quits.
 - retries by itself, and continues after a restart. `backedUp` is only said once
@@ -173,6 +183,9 @@ one `VaultBackup` per node, and `dispose()` it. From `start()` on it:
   `full` state; nothing is bought.
 - counts files whose bytes are not on this device (`filesNotHere`) or that are
   too large for the vault (`filesTooLarge`). Those are not backed up from here.
+- asks `maySendFiles`, when given, before every piece of a file. While it says
+  no, everything but the contents of files is backed up and `filesWaiting` counts
+  those; the state is `backedUp`. Call `tryAgain()` when the answer changes.
 
 Nothing is sent when the account does not provably belong to the signed-in
 identity (`otherIdentity`): its recovery backup, a hosted drive or an existing

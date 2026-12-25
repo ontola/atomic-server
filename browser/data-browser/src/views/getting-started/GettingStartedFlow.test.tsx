@@ -200,8 +200,21 @@ vi.mock('../../components/NewIdentitySection', () => ({
   },
 }));
 vi.mock('./ConnectDeviceStep', () => ({
-  ConnectDeviceStep: ({ onRetry }: { onRetry: () => void }) => (
-    <button onClick={onRetry}>Connect device</button>
+  ConnectDeviceStep: ({
+    onRetry,
+    onRestoring,
+    onConnected,
+  }: {
+    onRetry: () => void;
+    onRestoring: (running: boolean) => void;
+    onConnected: (drive: string) => void;
+  }) => (
+    <>
+      <button onClick={onRetry}>Connect device</button>
+      <button onClick={() => onRestoring(true)}>Restore starts</button>
+      <button onClick={() => onConnected('did:ad:home')}>Home arrives</button>
+      <button onClick={() => onConnected('did:ad:other')}>Other arrives</button>
+    </>
   ),
 }));
 vi.mock('../../components/Vault/LinkProviderPanel', () => ({
@@ -554,6 +567,30 @@ it('opens the identity made while signing up on the portal', async () => {
   expect(window.location.hash).toBe('');
 });
 
+it('does not hold signup on a first backup that hangs', async () => {
+  state.agent = { subject: undefined };
+  await show('?from_portal=true&email=new%40example.com');
+  vi.mocked(ensureVaultBackup).mockReturnValue(new Promise(() => {}));
+  vi.useFakeTimers();
+
+  try {
+    const done = vi.fn();
+    const { onAfterCreate } = state.identityProps as {
+      onAfterCreate: (drive: string) => Promise<void>;
+    };
+    void onAfterCreate('did:ad:newhome').then(done);
+    await vi.advanceTimersByTimeAsync(30_000);
+
+    expect(ensureVaultBackup).toHaveBeenCalledWith(
+      state.store,
+      'did:ad:newhome',
+    );
+    expect(done).toHaveBeenCalled();
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
 it('makes a new identity when the portal hands none over', async () => {
   state.agent = { subject: undefined };
   await show('?from_portal=true&email=new%40example.com');
@@ -899,6 +936,105 @@ it('resumes when a late desktop account answer arrives without a second secret',
   } finally {
     vi.useRealTimers();
   }
+});
+
+it('leaves a restore in the recovery step alone when the account answers late', async () => {
+  vi.useFakeTimers();
+
+  try {
+    state.hasData = false;
+    const pending = Promise.withResolvers<string>();
+    state.accountReady.mockReturnValueOnce(pending.promise);
+    await signInOnDesktop();
+    await act(() => vi.advanceTimersByTimeAsync(8_000));
+    fireEvent.click(screen.getByText('Restore starts'));
+    await act(async () => pending.resolve('signed-in'));
+    expect(screen.getByText('Connect device')).toBeTruthy();
+    expect(state.restoreVault).not.toHaveBeenCalled();
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+it('finishes signing in when the missing drive arrives in the recovery step', async () => {
+  state.hasData = false;
+  state.restoreVault.mockResolvedValue({
+    status: 'failed',
+    error: new Error('Vault is temporarily unreachable'),
+  });
+  await signInOnDesktop();
+  expect(ensureVaultBackup).not.toHaveBeenCalled();
+  // `hasData` stays false: a slow server must not send the drive back here.
+  await act(async () => fireEvent.click(screen.getByText('Home arrives')));
+  expect(state.restoreVault).toHaveBeenCalledOnce();
+  expect(state.navigate).toHaveBeenCalledWith('/app/show?subject=did:ad:home');
+  expect(state.store.ensurePrivateDrive).toHaveBeenCalledOnce();
+  expect(ensureVaultBackup).toHaveBeenCalledWith(state.store, 'did:ad:home');
+  expect(state.prepareIdentitySwitch).toHaveBeenCalledOnce();
+});
+
+it('opens another restored drive without looking for the home again', async () => {
+  state.hasData = false;
+  state.restoreVault.mockResolvedValue({
+    status: 'no-backup',
+    reason: 'drive is not backed up',
+    otherBackupAvailable: true,
+  });
+  await signInOnDesktop();
+  await act(async () => fireEvent.click(screen.getByText('Other arrives')));
+  expect(state.navigate).toHaveBeenCalledWith('/app/show?subject=did:ad:other');
+  expect(state.restoreVault).toHaveBeenCalledOnce();
+});
+
+describe('a slow Cloud Vault restore', () => {
+  type Report = (fraction: number) => void;
+  let report: Report;
+  let finish: (outcome: unknown) => void;
+
+  beforeEach(async () => {
+    vi.useFakeTimers();
+    state.hasData = false;
+    state.restoreVault.mockImplementationOnce(
+      (_store, _drive, _deps, onProgress: Report) => {
+        report = onProgress;
+
+        return new Promise(resolve => {
+          finish = resolve;
+        });
+      },
+    );
+    await signInOnDesktop();
+  });
+  afterEach(() => void vi.useRealTimers());
+
+  it('shows its progress and is not cut off while it advances', async () => {
+    for (const fraction of [0.1, 0.2, 0.3]) {
+      await act(() => vi.advanceTimersByTimeAsync(44_000));
+      await act(async () => report(fraction));
+    }
+
+    await act(() => vi.advanceTimersByTimeAsync(170_000));
+    expect(screen.getByRole('progressbar').getAttribute('value')).toBe('30');
+    expect(screen.queryByText('Connect device')).toBeNull();
+
+    state.restoreListed.mockResolvedValueOnce([]);
+    state.hasData = true;
+    await act(async () => finish({ status: 'restored', outcome: {} }));
+    expect(state.navigate).toHaveBeenCalledWith(
+      '/app/show?subject=did:ad:home',
+    );
+  });
+
+  it('falls through when it never starts', async () => {
+    await act(() => vi.advanceTimersByTimeAsync(45_000));
+    expect(screen.getByText('Connect device')).toBeTruthy();
+  });
+
+  it('falls through when it stalls', async () => {
+    await act(async () => report(0.5));
+    await act(() => vi.advanceTimersByTimeAsync(180_000));
+    expect(screen.getByText('Connect device')).toBeTruthy();
+  });
 });
 
 it('waits for the account before checking Vault on an empty desktop', async () => {

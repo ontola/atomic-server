@@ -14,6 +14,7 @@ import { Datatype } from './datatypes.js';
 import { errorMessageFromResponse } from './error.js';
 import { core } from './ontologies/core.js';
 import { server, type Server } from './ontologies/server.js';
+import { readZipEntries } from './read-zip.js';
 import type { Store } from './store.js';
 import type { Resource } from './resource.js';
 import type { JSONValue } from './value.js';
@@ -51,6 +52,8 @@ export interface PublishedRelease {
 export interface ReleaseReference {
   url: string;
   id: string;
+  /** Its `ui.js`, when this page has the package. */
+  code?: string | Uint8Array;
 }
 
 type CapabilityKind =
@@ -301,6 +304,8 @@ export async function installRelease(
     },
   });
   await installation.save();
+  if (release.code)
+    await store.notifyAppCodeSaved(installation.subject, release.code);
 
   return installation.subject;
 }
@@ -333,6 +338,8 @@ export async function updateInstallationRelease(
   const resource = await store.getResource<Server.Installation>(installation);
   await setInstallationRelease(resource, options);
   await resource.save();
+  if (options.release.code)
+    await store.notifyAppCodeSaved(installation, options.release.code);
 }
 
 /**
@@ -375,6 +382,14 @@ export async function setInstallationRelease(
 
 type InstallStore = Pick<Store, 'getAgent' | 'getServerUrl'>;
 
+export interface PublishedZip {
+  id: string;
+  subject: string;
+  release: PublishedRelease;
+  /** The `ui.js` in the zip, as {@link ReleaseReference.code}. */
+  code?: Uint8Array;
+}
+
 /**
  * Publishes a wasip2 zip as a private release on the store's server and
  * returns its id, the `Release` resource the server recorded for it, and the
@@ -390,7 +405,7 @@ export async function publishZipRelease(
   file: Blob,
   options: { world?: string; public?: boolean } = {},
   transport: typeof fetch = fetch,
-): Promise<{ id: string; subject: string; release: PublishedRelease }> {
+): Promise<PublishedZip> {
   const agent = store.getAgent();
   if (!agent) throw new Error('sign in before publishing a plugin release');
   const url = new URL('/plugin-release-package', store.getServerUrl());
@@ -421,9 +436,10 @@ export async function publishZipRelease(
     );
   }
 
-  return response.json() as Promise<{
-    id: string;
-    subject: string;
-    release: PublishedRelease;
-  }>;
+  const published = (await response.json()) as PublishedZip;
+  const files = await readZipEntries(new Uint8Array(bytes), ['ui.js']).catch(
+    () => undefined,
+  );
+
+  return { ...published, code: files?.get('ui.js') };
 }

@@ -108,6 +108,61 @@ class TaskStoreTest {
         assertEquals(Change.SKIP to "", skip.action to skip.date)
     }
 
+    private val holiday = Item("holiday", "Prepare the holiday", "", repeat = false, subtasks = listOf(
+        Subtask("passports", "Check passports", true), Subtask("bags", "Pack", false)), cut = 3, cutDone = 1)
+    private val pack = Item("bags", "Pack", "2026-12-30")
+    private val holidays = TaskList("me", 2, listOf(holiday, pack))
+    private fun tick(id: String, at: Long, done: Boolean = true) =
+        Check("me", id, "", "", at, if (done) Change.DONE else Change.REOPEN)
+
+    @Test fun ticksOfASubtaskEndInTheLastOne() {
+        assertEquals(2 to 5, holiday.count())
+        assertNull(gym.count())
+        val list = holidays.copy(items = listOf(holiday), count = 1)
+        fun shown(vararg checks: Check) = list.with(checks.toList())
+        val ticked = shown(tick("bags", 1))
+        assertEquals(3 to 5, ticked.items.single().count())
+        assertEquals(1, ticked.pending)
+        // Read in any order; those before the last one no longer count.
+        val back = shown(tick("bags", 2, false), tick("bags", 1), tick("passports", 3, false))
+        assertEquals(listOf(false, false), back.items.single().subtasks.map { it.done })
+        assertEquals(2, back.pending)
+        assertTrue(shown(tick("bags", 3), tick("bags", 2, false), tick("bags", 1)).items.single().subtasks[1].done)
+        // The task itself stays, and a tick that the phone has applied changes nothing.
+        assertEquals(1, ticked.count)
+        assertEquals(ticked.items, TaskList("me", 1, ticked.items).with(listOf(tick("bags", 1))).items)
+        assertEquals(list.items, shown(tick("gone", 1)).items)
+    }
+
+    @Test fun aSubtaskThatIsAlsoARowIsOneTask() {
+        val shown = holidays.with(emptyList())
+        val tap = Tap(holiday.key("me"), Change.DONE, at = 1, subtask = "bags")
+        val check = shown.check(tap)!!
+        assertEquals(Check("me", "bags", "2026-12-30", "", 1), check)
+        val ticked = holidays.with(listOf(check))
+        assertEquals(listOf(holiday.tick("bags", true)), ticked.items)
+        assertEquals(1, ticked.count)
+        // Checked in the list: ticked here too. Reopened: the row is back.
+        val row = shown.check(Tap(pack.key("me"), at = 1))!!
+        assertEquals(ticked.items, holidays.with(listOf(row)).items)
+        val back = ticked.check(tap.copy(action = Change.REOPEN, at = 2))!!
+        assertEquals(holidays.items, holidays.with(listOf(row, back)).items)
+        // A snooze before it is not forgotten.
+        val later = shown.check(Tap(pack.key("me"), Change.SNOOZE, "2026-12-31", at = 1))!!
+        assertEquals("2026-12-31", holidays.with(listOf(later, back)).items.first { it.id == "bags" }.due)
+        assertNull(shown.check(tap.copy(subtask = "gone")))
+    }
+
+    @Test fun theNextTimeOfARoutineStartsItsSubtasksOver() {
+        val routine = holiday.copy(progress = "0/2", repeat = true)
+        val list = TaskList("me", 1, listOf(routine))
+        val done = Check("me", "holiday", "", "0/2", 2)
+        val next = list.with(listOf(tick("bags", 1), done)).items.single()
+        assertEquals("1/2", next.progress)
+        assertEquals(0 to 5, next.count())
+        assertEquals(1 to 5, list.with(listOf(done, tick("bags", 3))).items.single().count())
+    }
+
     @Test fun aNewTaskIsShownAtOnceAndWaits() {
         val call = Added("me", "1", "Call", 5)
         val mow = Added("me", "2", "Mow", 6)
@@ -146,6 +201,11 @@ class TaskStoreTest {
         assertEquals(TaskList("me", 7, listOf(gym)), TaskStore.parseList(JSONObject(json)))
         val newer = json.replace("}]", ""","repeat":true}]""")
         assertEquals(listOf(gym.copy(repeat = true)), TaskStore.parseList(JSONObject(newer)).items)
+        val subtasks = json.replace("}]", ""","subtasks":[{"id":"warm","title":"Warm up","done":true,"new":1}]}]""")
+        val item = TaskStore.parseList(JSONObject(subtasks)).items.single()
+        assertEquals(gym.copy(subtasks = listOf(Subtask("warm", "Warm up", true))), item)
+        val cut = subtasks.replace("}]}", """}],"cut":4,"cutDone":3}""")
+        assertEquals(4 to 5, TaskStore.parseList(JSONObject(cut)).items.single().count())
         val added = json.replace("}]}", """}],"added":["1"]}""")
         assertEquals(setOf("1"), TaskStore.parseList(JSONObject(added)).added)
     }

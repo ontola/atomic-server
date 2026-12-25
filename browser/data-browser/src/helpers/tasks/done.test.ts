@@ -16,6 +16,7 @@ import {
   type Frequency,
 } from '@tomic/lib';
 import { saveRoutineEdit, setDone, setRepeat, stopRepeating } from './done';
+import { isTaskDone } from './subtasks';
 import { applyTaskCompletion } from '@tomic/table-page/TablePage/taskCompletion';
 import { TASK_DRIVE, TaskParentError } from './workflow';
 
@@ -518,5 +519,60 @@ describe('setDone on a table with a task workflow', () => {
       expect(readRoutine(r).entries).toHaveLength(0);
       expect(r.get(completedAt)).toEqual(expect.any(Number));
     });
+  });
+});
+
+describe('subtasks', () => {
+  const rowClass = 'https://example.com/task-class';
+
+  async function family(parentValues: Record<string, unknown>) {
+    const {
+      r: child,
+      save,
+      store,
+    } = await resource({
+      [core.properties.isA]: [rowClass],
+      [core.properties.parent]: 'https://example.com/parent',
+    });
+    const parent = new Resource('https://example.com/parent');
+    parent.applyHydratedValues([
+      [core.properties.isA, [rowClass]],
+      ...Object.entries(parentValues),
+    ] as never);
+    const schema = new Resource(rowClass);
+    schema.applyHydratedValues([[core.properties.recommends, [status]]]);
+
+    for (const known of [parent, schema]) {
+      known.loading = false;
+      store.resources.set(known.subject, known);
+    }
+
+    return { child, parent, save, store };
+  }
+
+  it('get a new time when their tick is from an earlier round', async () => {
+    const { child, store } = await family({
+      [repeat]: [taskSchema.intervals.daily],
+    });
+    const old = Date.now() - 3 * 86_400_000;
+
+    for (const done of [undefined, [Done]]) {
+      if (done) await child.set(status, done, false);
+      await child.set(completedAt, old, false);
+      expect(isTaskDone(store, child)).toBe(false);
+      await setDone(child, true, store);
+      expect(child.get(completedAt)).toBeGreaterThan(old);
+      expect(isTaskDone(store, child)).toBe(true);
+    }
+
+    await setDone(child, false, store);
+    expect(isTaskDone(store, child)).toBe(false);
+  });
+
+  it('keep their time under a task that does not repeat', async () => {
+    const { child, store } = await family({});
+    await child.set(completedAt, 5, false);
+    await setDone(child, true, store);
+    expect(child.get(completedAt)).toBe(5);
   });
 });

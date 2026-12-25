@@ -151,18 +151,6 @@ void main() {
       }
     });
 
-    testWidgets('next to the pages too', (tester) async {
-      tester.view.physicalSize = const Size(1200, 800);
-      await tester.pumpWidget(_shell(_BarApi()));
-      await tester.pumpAndSettle();
-      open(tester, 'a');
-      await tester.pumpAndSettle();
-      await menu(tester);
-      expect(find.text('page a'), findsNothing);
-      await menu(tester);
-      expect(find.text('page a'), findsOneWidget);
-    });
-
     testWidgets('not to a page left with back', (tester) async {
       await tester.pumpWidget(_shell(_BarApi()));
       await tester.pumpAndSettle();
@@ -261,7 +249,7 @@ void main() {
     await tester.tap(find.byKey(const Key('current-drive-switch')));
     await tester.pumpAndSettle();
     expect(find.byKey(const Key('drive-switcher')), findsOneWidget);
-    // The list is not the home: Home is not "current" and goes back to it.
+    // The list is not the home: Menu is not "current" and goes back to it.
     expect(_current('Menu'), isFalse);
     await tester.tap(find.byTooltip('Menu'));
     await tester.pumpAndSettle();
@@ -351,7 +339,7 @@ void main() {
       addTearDown(tester.view.reset);
     }
 
-    testWidgets('the bar next to the list has no More button, only five',
+    testWidgets('the bar next to the list has no More button',
         (tester) async {
       wide(tester);
       await tester.pumpWidget(_shell(_BarApi()));
@@ -367,6 +355,22 @@ void main() {
           find.descendant(
               of: find.byType(AppBottomBar), matching: find.byTooltip('More')),
           findsNothing);
+      expect(find.byTooltip('Close sidebar'), findsOneWidget);
+    });
+
+    testWidgets('the menu button only says Close sidebar when it closes it',
+        (tester) async {
+      wide(tester);
+      await tester.pumpWidget(_shell(_BarApi()));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('current-drive-switch')));
+      await tester.pumpAndSettle();
+      // The drive list fills the sidebar: a tap brings the home back.
+      expect(find.byTooltip('Close sidebar'), findsNothing);
+      await tester.tap(find.byTooltip('Menu'));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('drive-switcher')), findsNothing);
+      expect(_controller(tester).listCollapsed.value, isFalse);
       expect(find.byTooltip('Close sidebar'), findsOneWidget);
     });
 

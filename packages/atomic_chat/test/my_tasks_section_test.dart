@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 
 import 'package:atomic_chat/atomic_chat.dart';
+import 'package:atomic_chat/src/sidebar_metrics.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart' show RenderParagraph;
 import 'package:flutter_test/flutter_test.dart';
@@ -17,6 +18,7 @@ TaskItem task(String id,
         String open = '',
         String parent = 'Sprint',
         String drive = 'did:ad:drive',
+        List<Subtask> subtasks = const [],
         String? onboarding}) =>
     (
       subject: id,
@@ -34,6 +36,7 @@ TaskItem task(String id,
       parentName: parent,
       emoji: null,
       picture: null,
+      subtasks: subtasks,
       onboarding: onboarding,
     );
 
@@ -131,6 +134,12 @@ class TasksApi extends FakeApi {
   Future<void> setTaskDone(String subject, bool isDone) async {
     done.add((subject, isDone));
     await saving?.future;
+    _editSubtasks((_, list) => [
+          for (final s in list)
+            s.subject == subject
+                ? (subject: subject, title: s.title, done: isDone)
+                : s
+        ]);
     if (timer case final t? when t.task == subject) {
       timer = running(subject, paused: t.paused, done: isDone);
     }
@@ -139,7 +148,34 @@ class TasksApi extends FakeApi {
         if (t.subject != subject) t
     ];
   }
+
+  bool failAdd = false;
+
+  @override
+  Future<void> addSubtask(String parent, String title) async {
+    if (failAdd) throw StateError('Could not write');
+    _editSubtasks((task, list) => [
+          ...list,
+          if (task == parent) (subject: title, title: title, done: false)
+        ]);
+  }
+
+  void _editSubtasks(List<Subtask> Function(String, List<Subtask>) edit) =>
+      tasks = [
+        for (final t in tasks)
+          task(t.subject,
+              due: t.due,
+              progress: t.progress,
+              open: t.open,
+              drive: t.drive,
+              onboarding: t.onboarding,
+              subtasks: edit(t.subject, t.subtasks))
+      ];
 }
+
+/// A subtask of a task made with [task].
+Subtask sub(String id, {bool done = false}) =>
+    (subject: id, title: 'Sub $id', done: done);
 
 class _TwoDrives extends TasksApi {
   _TwoDrives(super.tasks);
@@ -231,6 +267,17 @@ void main() {
     expect(paused.done, isTrue);
   });
 
+  test('subtasks as the bridge sends them', () {
+    final tasks = AssistantJson.parseTasks('[{"subject":"a","subtasks":['
+        '{"subject":"s","title":"S","done":true},{"subject":"u"}]},'
+        '{"subject":"b"}]');
+    expect(tasks.first.subtasks, [
+      (subject: 's', title: 'S', done: true),
+      (subject: 'u', title: '', done: false),
+    ]);
+    expect(tasks.last.subtasks, isEmpty);
+  });
+
   group('the home', () {
     setUp(() {
       SharedPreferences.setMockInitialValues({
@@ -282,6 +329,235 @@ void main() {
       expect(find.text(' · Tomorrow'), findsOneWidget);
       expect(find.text('Jan 5'), findsOneWidget);
       expect(find.textContaining('Team'), findsNothing);
+      await _done(tester);
+    });
+
+    final unfold = find.byKey(const ValueKey('task-subtasks-a'));
+    Finder box(String id) => find.byKey(ValueKey('subtask-done-$id'));
+    bool checked(WidgetTester tester, String id) =>
+        tester.widget<Checkbox>(box(id)).value!;
+    TasksApi withSubtasks() => TasksApi([
+          task('a',
+              progress: '1/2', subtasks: [sub('x', done: true), sub('y')]),
+          task('b'),
+        ]);
+
+    testWidgets('subtasks: a count with its icon, unfolded below the task',
+        (tester) async {
+      final semantics = tester.ensureSemantics();
+      await tester.pumpWidget(_shell(withSubtasks()));
+      await tester.pumpAndSettle();
+      // Apart from the routine's own progress: by the icon and when read out.
+      expect(
+          find.textContaining(' · \uFFFC · 1/2', findRichText: true),
+          findsOneWidget);
+      expect(
+          find.descendant(
+              of: find.byKey(const ValueKey('task-a')),
+              matching: find.byIcon(Icons.checklist_rounded)),
+          findsOneWidget);
+      expect(find.byKey(const ValueKey('task-subtasks-b')), findsNothing);
+      expect(find.text('Sub x'), findsNothing);
+      expect(
+          tester.getSemantics(unfold),
+          isSemantics(
+              label: '1 of 2 subtasks done Task a',
+              isButton: true,
+              isExpanded: false));
+
+      await tester.tap(unfold);
+      await tester.pumpAndSettle();
+      expect(find.byType(ResourceView), findsNothing);
+      expect(tester.getSemantics(unfold), isSemantics(isExpanded: true));
+      expect((checked(tester, 'x'), checked(tester, 'y')), (true, false));
+      expect(find.byTooltip('Reopen'), findsOneWidget);
+      TextDecoration? line(String title) => tester
+          .widget<RichText>(find.descendant(
+              of: find.text(title), matching: find.byType(RichText)))
+          .text
+          .style
+          ?.decoration;
+      expect(line('Sub x'), TextDecoration.lineThrough);
+      expect(line('Sub y'), isNot(TextDecoration.lineThrough));
+      expect(tester.getTopLeft(find.text('Sub x')).dx,
+          greaterThan(tester.getTopLeft(find.text('Task a')).dx));
+      for (final target in [unfold, box('x'), find.byType(AddSubtaskField)]) {
+        expect(tester.getSize(target).shortestSide, greaterThanOrEqualTo(44));
+      }
+      expect(tester.takeException(), isNull);
+      semantics.dispose();
+      await _done(tester);
+    });
+
+    testWidgets(
+        'at 360 px a task with subtasks keeps its title: the count unfolds '
+        'them, with no third button', (tester) async {
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = const Size(360, 780);
+      addTearDown(tester.view.reset);
+      await tester.pumpWidget(_shell(TasksApi([
+        task('a',
+            due: DateTime.now().toIso8601String().substring(0, 10),
+            parent: 'Renovation of the old office building',
+            subtasks: [sub('x', done: true), sub('y')]),
+        task('b'),
+      ])));
+      await tester.pumpAndSettle();
+      final row = find.byKey(const ValueKey('task-a'));
+      final target = tester.getRect(unfold);
+      expect(target.height, greaterThanOrEqualTo(44));
+      // Wholly on the row, clear of the box before it and the button after it.
+      expect(tester.getRect(row).contains(target.topLeft), isTrue);
+      expect(tester.getRect(row).bottom, greaterThanOrEqualTo(target.bottom));
+      expect(target.right,
+          lessThan(tester.getRect(find.byKey(const ValueKey('task-reassign-a'))).left));
+      expect(tester.getCenter(find.text('1/2')).dx,
+          inInclusiveRange(target.left, target.right));
+      // As wide as that of a task without subtasks, for 20 or more characters.
+      double room(String id) =>
+          tester.getRect(find.byKey(ValueKey('task-reassign-$id'))).left -
+          tester.getTopLeft(find.text('Task $id')).dx;
+      expect(room('a'), room('b'));
+      expect(room('a'), greaterThan(160));
+      // The edges of the target count, below and above the short line too.
+      for (final (at, shown) in [(0.05, 1), (0.95, 0)]) {
+        final target = tester.getRect(unfold);
+        await tester.tapAt(
+            Offset(target.center.dx, target.top + target.height * at));
+        await tester.pumpAndSettle();
+        expect(find.text('Sub x'), findsNWidgets(shown));
+      }
+      expect(find.byType(ResourceView), findsNothing);
+      expect(tester.takeException(), isNull);
+      await _done(tester);
+    });
+
+    testWidgets('a swipe puts off the task, not from one of its subtasks',
+        (tester) async {
+      final api = withSubtasks();
+      await tester.pumpWidget(_shell(api));
+      await tester.pumpAndSettle();
+      await tester.tap(unfold);
+      await tester.pumpAndSettle();
+      await tester.drag(find.text('Sub y'), const Offset(-600, 0));
+      await tester.pumpAndSettle();
+      expect(api.later, isEmpty);
+      await tester.drag(
+          find.byKey(const ValueKey('task-a')), const Offset(-600, 0));
+      await tester.pumpAndSettle();
+      expect(api.later, hasLength(1));
+      expect(api.later.single, startsWith('a  > '));
+      await _done(tester);
+    });
+
+    testWidgets('subtasks keep to the compact grid of a wide sidebar',
+        (tester) async {
+      _tablet(tester);
+      SidebarMetrics.debugOverride = SidebarMetrics.desktop;
+      addTearDown(() => SidebarMetrics.debugOverride = null);
+      await tester.pumpWidget(_shell(withSubtasks()));
+      await tester.pumpAndSettle();
+      expect(tester.getSize(unfold).height, SidebarMetrics.desktop.chevronSlot);
+      await tester.tap(unfold);
+      await tester.pumpAndSettle();
+      expect(tester.getTopLeft(find.text('Sub x')).dx,
+          tester.getTopLeft(find.text('Add subtask')).dx);
+      expect(tester.getSize(find.byType(AddSubtaskField)).height,
+          SidebarMetrics.desktop.rowHeight);
+      await _done(tester);
+    });
+
+    testWidgets('a subtask is ticked and reopened in place, its task stays',
+        (tester) async {
+      final api = withSubtasks()..saving = Completer<void>();
+      await tester.pumpWidget(_shell(api));
+      await tester.pumpAndSettle();
+      await tester.tap(unfold);
+      await tester.pumpAndSettle();
+      await tester.tap(box('y'));
+      await tester.pumpAndSettle();
+      // Before it is saved.
+      expect(checked(tester, 'y'), isTrue);
+      expect(find.text('2/2'), findsOneWidget);
+      api.saving!.complete();
+      api.saving = null;
+      await tester.pumpAndSettle();
+      // The list was read again: still unfolded, still there.
+      expect(checked(tester, 'y'), isTrue);
+      await tester.tap(box('x'));
+      await tester.pumpAndSettle();
+      expect(checked(tester, 'x'), isFalse);
+      expect(api.done, [('y', true), ('x', false)]);
+      expect(find.text('Task a'), findsOneWidget);
+      await _done(tester);
+    });
+
+    testWidgets('a subtask that is not saved goes back and can be retried',
+        (tester) async {
+      final api = withSubtasks()..saving = Completer<void>();
+      await tester.pumpWidget(_shell(api));
+      await tester.pumpAndSettle();
+      await tester.tap(unfold);
+      await tester.pumpAndSettle();
+      await tester.tap(box('y'));
+      await tester.pumpAndSettle();
+      api.saving!.completeError(StateError('Could not write'));
+      await tester.pumpAndSettle();
+      expect(checked(tester, 'y'), isFalse);
+      api.saving = null;
+      await tester.tap(find.text('Try again').first);
+      await tester.pumpAndSettle();
+      expect(checked(tester, 'y'), isTrue);
+      await _done(tester);
+    });
+
+    testWidgets('the title of a subtask opens it', (tester) async {
+      _tablet(tester);
+      await tester.pumpWidget(_shell(withSubtasks()));
+      await tester.pumpAndSettle();
+      await tester.tap(unfold);
+      await tester.pumpAndSettle();
+      await tester.ensureVisible(find.text('Sub y'));
+      await tester.tap(find.text('Sub y'));
+      await tester.pumpAndSettle();
+      expect(
+          tester.widget<ResourceView>(find.byType(ResourceView)).subject, 'y');
+      await _done(tester);
+    });
+
+    testWidgets('subtasks are added one after the other, with the keyboard up',
+        (tester) async {
+      final api = withSubtasks();
+      await tester.pumpWidget(_shell(api));
+      await tester.pumpAndSettle();
+      await tester.tap(unfold);
+      await tester.pumpAndSettle();
+      final field = find.descendant(
+          of: find.byType(AddSubtaskField), matching: find.byType(TextField));
+      await tester.ensureVisible(field);
+      await tester.tap(field);
+      tester.view.viewInsets = const FakeViewPadding(bottom: 900);
+      addTearDown(tester.view.reset);
+      await tester.pumpAndSettle();
+      final screen = tester.view.physicalSize / tester.view.devicePixelRatio;
+      expect(
+          tester.getRect(field).bottom,
+          lessThanOrEqualTo(
+              screen.height - 900 / tester.view.devicePixelRatio));
+      for (final name in ['One', 'Two']) {
+        await tester.enterText(field, name);
+        await tester.testTextInput.receiveAction(TextInputAction.done);
+        await tester.pumpAndSettle();
+        expect(find.text(name), findsOneWidget);
+        expect(tester.widget<TextField>(field).focusNode!.hasFocus, isTrue);
+        // Pushed down by the new one, but still in view for the next.
+        expect(field.hitTestable(), findsOneWidget);
+      }
+      api.failAdd = true;
+      await tester.enterText(field, 'Three');
+      await tester.testTextInput.receiveAction(TextInputAction.done);
+      await tester.pumpAndSettle();
+      expect(find.text('Add subtask · Three'), findsWidgets);
       await _done(tester);
     });
 
@@ -642,7 +918,7 @@ void main() {
       await tester.pumpAndSettle();
       final header = find.byKey(const ValueKey('home-panel-tasks'));
       final icon = find.descendant(
-          of: header, matching: find.byIcon(Icons.checklist_rounded));
+          of: header, matching: find.byIcon(ClassIcons.tasks));
       final check = find.byKey(const ValueKey('task-done-a'));
       expect(icon, findsOneWidget);
       expect(tester.getSize(check).width, greaterThanOrEqualTo(44));

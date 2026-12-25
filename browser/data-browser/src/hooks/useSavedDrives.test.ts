@@ -33,3 +33,11 @@ it('prevents duplicate stars and removes both addresses of a saved drive in one 
   expect(setList).toHaveBeenCalledOnce();
   expect(setList).toHaveBeenCalledWith(['atomic:keep', 'did:ad:older']);
 });
+
+it('removes several drives in one write', () => {
+  setList.mockClear();
+  const { result } = renderHook(useSavedDrives);
+  result.current[2](['atomic:older', 'did:ad:project', 'atomic:missing']);
+  expect(setList).toHaveBeenCalledOnce();
+  expect(setList).toHaveBeenCalledWith(['atomic:keep']);
+});
