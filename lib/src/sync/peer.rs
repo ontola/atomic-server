@@ -1678,6 +1678,7 @@ fn paired_subscriptions(store: &Db, peer: &str, primary: &str) -> Vec<String> {
         .opened_drives()
         .into_iter()
         .map(|drive| crate::Subject::from(drive).pure_id())
+        .filter(|drive| store.keeps_drive(drive))
         .filter(|drive| {
             drive != primary && !paired.predates_drive_list() && paired.syncs_drive(store, drive)
         })
@@ -6203,8 +6204,20 @@ mod live_push_read_filter_tests {
         let primary = crate::Subject::from(b).pure_id();
         assert_eq!(
             paired_subscriptions(&db, id, &primary),
-            [crate::Subject::from(a).pure_id()]
+            [crate::Subject::from(a.as_str()).pure_id()]
         );
+
+        // Not one that this device no longer keeps.
+        let c = db.create_drive("Third").await.unwrap();
+        db.set_active_drive(&c).unwrap();
+        add_known_peer_for_drive(&db, id, "Replica", &c);
+        let third = crate::Subject::from(c.as_str()).pure_id();
+        assert!(paired_subscriptions(&db, id, &primary).contains(&third));
+        db.set_active_drive(&primary).unwrap();
+        db.keep_only_drives(std::slice::from_ref(&primary))
+            .await
+            .unwrap();
+        assert!(!paired_subscriptions(&db, id, &primary).contains(&third));
         db.setup("Bob").await.unwrap();
         assert!(paired_subscriptions(&db, id, &primary).is_empty());
     }
