@@ -128,27 +128,46 @@ describe('syncDeviceDirectory', () => {
     expect(syncPeer).not.toHaveBeenCalled();
   });
 
-  it('dials the other devices automatically, never itself', async () => {
-    managedFetch.mockImplementation(async (path: string) =>
-      path === '/devices'
-        ? Response.json([
-            {
-              device_id: 'old-record-of-this-app',
-              name: 'Mac',
-              node_id: `did:ad:node:${OWN}`,
-            },
-            {
-              device_id: 'other',
-              name: 'Phone',
-              node_id: `did:ad:node:${OTHER}`,
-            },
-          ])
-        : new Response(''),
-    );
+  it('dials the other devices, and removes its own old record', async () => {
+    const records = new Map([
+      ['old', { device_id: 'old', name: 'Mac', node_id: `did:ad:node:${OWN}` }],
+      [
+        'phone',
+        { device_id: 'phone', name: 'Phone', node_id: `did:ad:node:${OTHER}` },
+      ],
+    ]);
+    managedFetch.mockImplementation(async (path: string, init: RequestInit) => {
+      const id = path.split('/')[2];
+      if (init.method === 'DELETE') records.delete(id);
+
+      if (init.method === 'PUT') {
+        records.set(id, { device_id: id, ...JSON.parse(String(init.body)) });
+      }
+
+      return Response.json([...records.values()]);
+    });
     await syncDirectory();
 
     expect(syncPeer.mock.calls).toEqual([
       [`did:ad:node:${OTHER}`, 'atomic:drive', undefined, { automatic: true }],
+    ]);
+    expect(records.size).toBe(2);
+    expect(records.has('old')).toBe(false);
+  });
+
+  it('keeps the old record when the new one was not stored', async () => {
+    managedFetch.mockImplementation(async (_path: string, init: RequestInit) =>
+      init.method === 'PUT'
+        ? new Response('', { status: 503 })
+        : Response.json([
+            { device_id: 'old', name: 'Mac', node_id: `did:ad:node:${OWN}` },
+          ]),
+    );
+    await syncDirectory();
+
+    expect(managedFetch.mock.calls.map(([, init]) => init.method)).toEqual([
+      'PUT',
+      undefined,
     ]);
   });
 });

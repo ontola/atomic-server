@@ -134,10 +134,10 @@ function directoryId(accountKey: string, nodeDid: string): string {
 
 /** Register/refresh this device in the account's directory. */
 async function upsertOwnDeviceRecord(
-  accountKey: string,
+  recordId: string,
   nodeDid: string,
 ): Promise<void> {
-  await managedFetch(`/devices/${directoryId(accountKey, nodeDid)}`, {
+  await managedFetch(`/devices/${recordId}`, {
     method: 'PUT',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ ...describeThisDevice(), node_id: nodeDid }),
@@ -151,7 +151,7 @@ async function upsertOwnDeviceRecord(
  * lastSync the user already has.
  */
 async function seedKnownPeersFromDirectory(
-  ownNodeDid: string | null,
+  own: { recordId: string; nodeDid: string } | null,
 ): Promise<string[]> {
   if (typeof localStorage === 'undefined') return [];
 
@@ -160,6 +160,7 @@ async function seedKnownPeersFromDirectory(
   if (!response.ok) return [];
 
   const devices = (await response.json()) as DeviceRecord[];
+  const registered = devices.some(d => d.device_id === own?.recordId);
   const peers = readKnownPeers();
 
   // By hex: a record may spell the same node `did:ad:node:` or `atomic:node:`.
@@ -172,7 +173,16 @@ async function seedKnownPeersFromDirectory(
 
     const raw = nodeDidToRaw(device.node_id);
 
-    if (ownNodeDid && raw === nodeDidToRaw(ownNodeDid)) continue;
+    if (own && raw === nodeDidToRaw(own.nodeDid)) {
+      // Older versions kept this device under `atomic-device-id`.
+      if (registered && device.device_id !== own.recordId) {
+        await managedFetch(`/devices/${device.device_id}`, {
+          method: 'DELETE',
+        }).catch(() => undefined);
+      }
+
+      continue;
+    }
 
     // Every other device in the account is a candidate to auto-connect to —
     // including ones already in the local list (they may not be connected yet).
@@ -241,9 +251,15 @@ export async function syncDeviceDirectory(
   syncedThisSession = true;
 
   const nodeDid = await waitForOwnNodeDid();
+  const own = nodeDid && {
+    nodeDid,
+    recordId: directoryId(account.email, nodeDid),
+  };
 
-  if (nodeDid) {
-    await upsertOwnDeviceRecord(account.email, nodeDid).catch(() => undefined);
+  if (own) {
+    await upsertOwnDeviceRecord(own.recordId, own.nodeDid).catch(
+      () => undefined,
+    );
   } else if (isRunningInTauri()) {
     // Not announced and unable to dial: leave it to the next call.
     syncedThisSession = false;
@@ -251,7 +267,7 @@ export async function syncDeviceDirectory(
     return;
   }
 
-  const peerNodeIds = await seedKnownPeersFromDirectory(nodeDid).catch(
+  const peerNodeIds = await seedKnownPeersFromDirectory(own || null).catch(
     () => [] as string[],
   );
   await autoConnectPeers(peerNodeIds, drive, agent);
