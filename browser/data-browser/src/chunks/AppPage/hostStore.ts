@@ -444,13 +444,18 @@ export async function handleRequest(
       await refuseOutsideApp(store, subject, app, drive);
 
       // `save` on the server only sets, so a property the view removed goes
-      // as its own write. Without this, `resource.remove(p).save()` left `p`
-      // in place while the view believed it gone. Removed first: if the
-      // save then fails, a retry sees the property already gone rather than
-      // a value the view thinks it no longer owns.
+      // as its own write. Set first: an app that moves a value to another
+      // property still has it when the new one is refused. If the removal
+      // fails, the view keeps it for the next save.
       const removed = (request.remove ?? []).filter(
         (p): p is string => typeof p === 'string' && p !== '',
       );
+
+      await writeAsApp(store, drive, app, {
+        op: 'save',
+        subject,
+        propVals: request.propVals ?? {},
+      });
 
       if (removed.length) {
         await writeAsApp(store, drive, app, {
@@ -460,11 +465,6 @@ export async function handleRequest(
         });
       }
 
-      await writeAsApp(store, drive, app, {
-        op: 'save',
-        subject,
-        propVals: request.propVals ?? {},
-      });
       await refresh(store, subject, {
         ...Object.fromEntries(removed.map(p => [p, undefined])),
         ...request.propVals,
