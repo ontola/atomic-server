@@ -906,7 +906,7 @@ class LoginScreenState extends State<LoginScreen> {
                             width: 18,
                             height: 18,
                             child: shared.AtomicSpinner())
-                        : Text(t('Sign In')),
+                        : Text(t('Sign in')),
                   ),
                 ),
                 const SizedBox(width: 8),

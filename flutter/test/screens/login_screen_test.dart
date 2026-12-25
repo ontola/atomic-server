@@ -659,7 +659,7 @@ void main() {
         final seen = await openSignIn(tester);
         await tester.enterText(
             find.byKey(const ValueKey('signin-secret')), text);
-        await tester.tap(find.text('Sign In'));
+        await tester.tap(find.text('Sign in'));
         // Signed in, the screen keeps its spinner until the app replaces
         // it, so it never settles.
         await tester.pump();
@@ -703,7 +703,7 @@ void main() {
       ]) {
         await tester.enterText(
             find.byKey(const ValueKey('signin-secret')), text);
-        await tester.tap(find.text('Sign In'));
+        await tester.tap(find.text('Sign in'));
         await tester.pumpAndSettle();
         expect(find.textContaining(says), findsOneWidget, reason: text);
       }

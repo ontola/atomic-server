@@ -212,8 +212,8 @@ class _ResourceViewState extends State<ResourceView>
 
   /// Whether the web view is shown. Until then a [ResourceSkeleton] in the
   /// page's colours covers it (the resource's title where the page's header
-  /// will be), never a black box or a spinner: a page that was told to open
-  /// a resource first shows the last one, or its own loading state.
+  /// will be), never a black box: a page that was told to open a
+  /// resource first shows the last one, or its own loading state.
   bool _revealed = true;
 
   /// The placeholder is gone (faded out).
@@ -380,14 +380,15 @@ class _ResourceViewState extends State<ResourceView>
   }
 
   /// The same for a page of the app's own: until it shows anything, and one
-  /// that starts making something ([practiceNewPath]) until its dialog is up.
+  /// that starts making something ([practiceNewPath]) until its dialog
+  /// or the new resource is up.
   /// After 5 s whatever the page does show is better than the spinner.
   void _watchPath(String path) {
     final dialog = Uri.parse(path).queryParameters.containsKey('create');
     unawaited(_page
         ?.runJavaScript('(function(){var t=Date.now();function c(){'
             'var m=document.querySelector("main");'
-            'if(document.querySelector("dialog[open]")||'
+            'if(document.querySelector("dialog[open],main[about]")||'
             '(!$dialog&&m&&m.innerText.trim())||'
             '(Date.now()-t>5000&&document.body.innerText.trim())){'
             '${_post('{method:"revealed",ms:Date.now()-t}')};return}'

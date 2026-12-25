@@ -36,7 +36,6 @@ const Map<String, Map<String, String>> kTranslations = {
         'Plak je secret om weer bij je account te komen.',
     'Show': 'Tonen',
     'Hide': 'Verbergen',
-    'Sign In': 'Inloggen',
     'Paste': 'Plakken',
     'Drive not synced yet. Try again.':
         'De drive is nog niet gesynchroniseerd. Probeer het opnieuw.',
@@ -501,7 +500,6 @@ const Map<String, Map<String, String>> kTranslations = {
         'Füge dein Geheimnis ein, um deine Identität wiederherzustellen.',
     'Show': 'Anzeigen',
     'Hide': 'Ausblenden',
-    'Sign In': 'Anmelden',
     'Paste': 'Einfügen',
     'Drive not synced yet. Try again.':
         'Das Laufwerk ist noch nicht synchronisiert. Versuche es noch einmal.',
@@ -750,7 +748,6 @@ const Map<String, Map<String, String>> kTranslations = {
         'Collez votre secret pour restaurer votre identité.',
     'Show': 'Afficher',
     'Hide': 'Masquer',
-    'Sign In': 'Se connecter',
     'Paste': 'Coller',
     'Drive not synced yet. Try again.':
         'Le lecteur n’est pas encore synchronisé. Réessayez.',
@@ -998,7 +995,6 @@ const Map<String, Map<String, String>> kTranslations = {
         'Pega tu secreto para recuperar tu identidad.',
     'Show': 'Mostrar',
     'Hide': 'Ocultar',
-    'Sign In': 'Iniciar sesión',
     'Paste': 'Pegar',
     'Drive not synced yet. Try again.':
         'La unidad aún no está sincronizada. Inténtalo de nuevo.',
@@ -1246,7 +1242,6 @@ const Map<String, Map<String, String>> kTranslations = {
         'Tempel kunci rahasiamu untuk memulihkan identitasmu.',
     'Show': 'Tampilkan',
     'Hide': 'Sembunyikan',
-    'Sign In': 'Masuk',
     'Paste': 'Tempel',
     'Drive not synced yet. Try again.': 'Drive belum disinkronkan. Coba lagi.',
     'Not a node ID': 'Bukan ID node',

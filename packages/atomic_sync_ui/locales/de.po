@@ -104,10 +104,6 @@ msgid "Hide"
 msgstr "Ausblenden"
 
 #: ../../../flutter/lib/screens/login_screen.dart
-msgid "Sign In"
-msgstr "Anmelden"
-
-#: ../../../flutter/lib/screens/login_screen.dart
 msgid "Paste"
 msgstr "Einfügen"
 
