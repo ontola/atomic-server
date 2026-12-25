@@ -1892,7 +1892,7 @@ impl Commit {
     /// Creates an identifier using the server_url
     /// Works for both Signed and Unsigned Commits
     #[tracing::instrument(skip_all)]
-    pub async fn into_resource(&self, store: &impl Storelike) -> AtomicResult<Resource> {
+    pub async fn into_resource(&self, _store: &impl Storelike) -> AtomicResult<Resource> {
         let commit_subject = match self.signature.as_ref() {
             Some(sig) => crate::identifiers::commit_subject(sig),
             None => {
@@ -1900,19 +1900,21 @@ impl Commit {
                 format!("internal:/commitsUnsigned/{}", now)
             }
         };
-        // `new_instance(COMMIT, …)` already set `isA: Commit`, so the
-        // resource is `is_native()` from here on: every `set_unsafe`
-        // below takes the propval-only branch and never materializes a Loro
-        // state doc. That is exactly what keeps the commit's `loroUpdate`
-        // (its signed payload) from being re-derived as a doc snapshot.
-        let mut resource = Resource::new_instance(urls::COMMIT, store).await?;
-        resource.set_subject(commit_subject);
+        // With `isA: Commit` set from the start the resource is `is_native()`
+        // from here on: every `set_unsafe` below takes the propval-only
+        // branch and never materializes a Loro state doc. That is exactly
+        // what keeps the commit's `loroUpdate` (its signed payload) from
+        // being re-derived as a doc snapshot. Not `new_instance`, which reads
+        // the Commit class from the store: every signature check comes here.
+        let classes: Value = vec![urls::COMMIT.to_string()].into();
+        let mut resource = Resource::from_propvals(
+            std::iter::once((urls::IS_A.to_string(), classes)).collect(),
+            commit_subject.into(),
+        );
         resource.set_unsafe(
             urls::SUBJECT.into(),
             Value::new(self.subject.as_str(), &DataType::AtomicUrl)?,
         )?;
-        let classes = vec![urls::COMMIT.to_string()];
-        resource.set_unsafe(urls::IS_A.into(), classes.into())?;
         resource.set_unsafe(
             urls::CREATED_AT.into(),
             Value::new(&self.created_at.to_string(), &DataType::Timestamp)?,

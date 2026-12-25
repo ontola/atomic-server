@@ -755,7 +755,9 @@ pub async fn import_envelope_with(
     if actual != expected {
         return Err(format!("envelope is about {actual}, not {expected}").into());
     }
-    commit.validate_signature(store).await?;
+    // Looked up before the signature is checked, which is the costly part.
+    // Nothing is written for one that is here already or that a newer one
+    // replaced, so what it claims does not matter.
     let signature = commit
         .signature
         .as_deref()
@@ -796,6 +798,7 @@ pub async fn import_envelope_with(
             });
         }
     }
+    commit.validate_signature(store).await?;
     ops.push(Operation {
         tree: Tree::Envelopes,
         method: Method::Insert,

@@ -2317,7 +2317,7 @@ re-creation clears the remembered deletion.
 
 `vaultAutoBackup.test.ts` and `vault.test.ts` verify that sign-out before import prevents local writes and that unreadable backup objects are reported as partial recovery.
 
-`vaultHttp.test.ts` also publishes a checkpoint whose number another device took first (409) and checks that the pass seals again under the next number and commits the lane once. `vaultAutoBackup.test.ts` checks that a session change for the same account during first sign-in does not stop the restore, and that a different account still stops it before import. The Rust Vault test `a_pending_recreation_still_clears_its_tombstone` restores an edit whose creating delta is unreadable onto a device that had the subject tombstoned, and checks the stored resource is no longer tombstoned.
+`vaultHttp.test.ts` also publishes a checkpoint whose number another device took first (409) and checks that the pass seals again under the next number and commits the lane once. `vaultAutoBackup.test.ts` checks that a session change for the same account during first sign-in does not stop the restore, and that a different account still stops it before import. The Rust Vault test `a_pending_recreation_still_clears_its_tombstone` restores an update of which only a part applies (the creating delta is unreadable) onto a device that had the subject tombstoned, and checks the stored resource is no longer tombstoned. When nothing of it applies, nothing is stored and the tombstone stays (`an_entry_with_nothing_to_merge_creates_nothing`).
 
 `lib/src/vault/multi_device_tests.rs` covers the plugin Releases a drive's Installations pin (#3017): restored from the node's release cache with their package, shipped once by a delta, and refused when they do not hash to their id. A browser backup first fetches them from the drive's server: `helpers/managed/vaultReleases.test.ts` (routes, hashes, refusals, never failing the backup), `a_fetched_release_is_checked_and_then_backed_up` and `wasm/tests/vault.rs` (taking one in), and `vault-mocked.spec.ts` (a plugin installed on a real node ends up in the stored backup). `helpers/managed/vaultRestore.test.ts` covers the snapshot picker bringing them back. Not covered: a private Release the person may not read.
 
@@ -2357,6 +2357,13 @@ An install writes a lane of its own (`planning/encrypted-vault-format.md`).
   pulls and keeps its lane. `vaultPull.test.ts` has two tabs on one database.
 - `wasm/tests/vault.rs` crosses the binding
   (`a_database_keeps_its_lane_until_somebody_else_writes_it`).
+- What a checkpoint may claim: `lane_tests.rs`
+  `a_wiped_install_does_not_cover_what_it_could_not_restore`,
+  `a_checkpoint_leaves_what_another_install_builds_on` and
+  `an_unreadable_resource_does_not_make_the_others_start_over`;
+  `multi_device_tests.rs`
+  `a_checkpoint_covers_nothing_over_one_it_has_not_seen` and
+  `a_note_a_checkpoint_left_out_is_shipped_whole_when_it_returns`.
 - Not covered: two copies that upload the same number to one reservation at the
   same moment, a real profile copy in a browser, and the Tauri command itself.
 
@@ -3222,6 +3229,21 @@ backup-file restores skip files. `helpers/managed/vaultRestore.test.ts`
 picking a snapshot restores the file bytes its resources name and reports
 files left behind. `helpers/managed/vaultBlobs.test.ts` (`repairing files that
 are missing on this device`) covers getting back only missing file contents.
+
+A restore in the browser: `helpers/managed/vaultRestoreJoin.test.ts` has several
+callers join one restore of a drive (one import, progress for all, one session
+that ends, a failure), says once that documents are incomplete, and fetches
+files after the documents: four at once, on after an interruption, and once when
+somebody asks for the missing files meanwhile. `vaultAutoBackup.test.ts` follows
+those files over backup passes; `vaultBlobs.test.ts` (`leaves the stored files
+alone when they are still coming in after a restore`) backs up meanwhile;
+`useVaultBackup.scope.test.tsx` checks that the Sync page does not call them
+missing. In Rust the batched import is under every vault test, plus
+`an_entry_that_leaves_the_drive_is_undone_before_the_write` and
+`an_edit_on_discarded_history_does_not_stop_a_restore`; writes and peers next to
+an import are in `lib/tests/concurrent_commit_and_peer_apply.rs`.
+`lib/tests/vault_restore_cost.rs` measures an import and is `#[ignore]`d. Not
+covered: closing a real tab halfway through the files.
 
 `e2e/tests/vault-mocked.spec.ts` runs the real app, sealing and local database
 against an account service in the test that keeps what it is given

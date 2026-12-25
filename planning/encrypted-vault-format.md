@@ -384,6 +384,16 @@ Reads the objects under `prefix`, opens them, decodes each pack, and merges each
 entry into the store. Restore **merges rather than overwrites**, so running it
 over a partially-synced device converges instead of clobbering local edits.
 
+**Entries are merged in memory and written in batches.** Every write of a
+resource also writes its index entries, and packs keep coming back to the same
+resources, so the importer (`lib/src/vault/staged.rs`) reads a document once,
+merges the entries for it, and writes up to 256 documents or 8 MiB in one
+transaction. Just before that write it takes the lock of every subject in the
+batch and merges in what was saved to the store since. Whatever needs the store
+to be up to date (a deletion, a re-creation) writes the batch first. One import
+runs per store at a time. An entry that does not merge is counted as waiting and
+the rest goes on.
+
 **Order is planned, not taken from the listing.** With no checkpoint present the
 plan is "everything, in key order" — what a format-1 vault needs. With one, the
 newest checkpoint is opened first (for its maps, not to apply it first) and the
@@ -728,7 +738,7 @@ objects in parts through the shared import path.
   (`export_vault_blobs` / `import_vault_blobs`, WASM `vaultBlob*`, browser
   `backupBlobs` / `restoreDriveBlobs`), but the browser file store hands out a
   file as one value, so one whole file is held in WASM memory at a time (JS
-  holds one sealed 8 MiB chunk). Files over about 4 GiB (64 chunks of 63 MiB)
+  holds one sealed 8 MiB chunk, and up to four single-chunk files in a restore). Files over about 4 GiB (64 chunks of 63 MiB)
   are skipped. A backup file downloaded from the vault holds sealed history
   only.
 - **Per-object signatures.** Integrity today comes from the AEAD tag, which
