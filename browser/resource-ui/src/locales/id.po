@@ -2935,8 +2935,7 @@ msgstr "Hapus filter"
 msgid "Filter operator"
 msgstr "Operator filter"
 
-#: ../table-page/src/TablePage/useTableView.ts
-#: ../table-page/src/TablePage/useTableView.ts
+#: ../table-page/src/TablePage/tableOps.ts
 #: ../table-page/src/TablePage/useTableView.ts
 msgid "Default View"
 msgstr "Tampilan bawaan"

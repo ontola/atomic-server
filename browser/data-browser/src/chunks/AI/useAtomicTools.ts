@@ -448,7 +448,7 @@ const viewConfigShape = {
     .array(z.string())
     .optional()
     .describe(
-      'The columns this view shows, in order, by name. Any column left out is hidden in this view (but keeps its data).',
+      'The columns this view shows, in order, by name; the title column is `name`. One left out is hidden here (but keeps its data).',
     ),
   columnOrder: z
     .array(z.string())

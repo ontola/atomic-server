@@ -2936,8 +2936,7 @@ msgstr "Quitar filtro"
 msgid "Filter operator"
 msgstr "Operador de filtro"
 
-#: ../table-page/src/TablePage/useTableView.ts
-#: ../table-page/src/TablePage/useTableView.ts
+#: ../table-page/src/TablePage/tableOps.ts
 #: ../table-page/src/TablePage/useTableView.ts
 msgid "Default View"
 msgstr "Vista predeterminada"
