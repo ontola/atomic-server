@@ -125,6 +125,8 @@ pub(crate) fn set_foreground(foreground: bool) {
     BACKGROUND.store(!foreground, SeqCst);
     apply_pause();
     if foreground {
+        // The network callback is off in the background.
+        atomic_lib::sync::peer::network_changed();
         atomic_lib::sync::dial_gate::reset_unreachable_peers();
         search_again_now();
     }
