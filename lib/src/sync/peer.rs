@@ -2689,16 +2689,6 @@ async fn dial_and_sync(
         remove_live_peer_any_quiet(&remote_key);
     }
 
-    let my_node_id = endpoint.id();
-    let my_relay = endpoint.addr().relay_urls().next().cloned();
-    tracing::info!(
-        "[sync] my NodeID: {}, relay: {:?}, connecting to: {}, drive: {}",
-        &my_node_id.to_string()[..16],
-        my_relay,
-        &node_id.to_string()[..node_id.to_string().len().min(16)],
-        &drive[..drive.len().min(20)],
-    );
-
     const CONNECT_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(20);
     let remote_short = &node_id.to_string()[..node_id.to_string().len().min(16)];
     // Prefer a stored relay/address hint over a bare node id, so a re-dial does
@@ -2737,6 +2727,16 @@ async fn dial_and_sync(
             );
         }
     };
+    // Only a real dial: a caller that waits for a running one asks often.
+    let my_node_id = endpoint.id();
+    let my_relay = endpoint.addr().relay_urls().next().cloned();
+    tracing::info!(
+        "[sync] my NodeID: {}, relay: {:?}, connecting to: {}, drive: {}",
+        &my_node_id.to_string()[..16],
+        my_relay,
+        remote_short,
+        &drive[..drive.len().min(20)],
+    );
     // Dropped before `done`, also by a caller's timeout: a failed attempt.
     let progress = drive_sync::begin(drive, drive_sync::Party::device(&remote_key));
     let connected =
