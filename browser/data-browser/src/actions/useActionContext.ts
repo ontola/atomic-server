@@ -24,6 +24,10 @@ import type { ActionContext } from './types';
 
 /** Capabilities and callbacks the consuming surface provides. */
 export interface ActionContextOverrides {
+  /** The drive of the resource, when it may not be the open one. */
+  drive?: string;
+  /** Leaves out what changes the resource. */
+  readOnly?: boolean;
   external?: boolean;
   showCodeUsageDialog?: () => void;
   openEmojiPicker?: () => void;
@@ -95,20 +99,21 @@ export async function buildActionContext(
  */
 export function useActionContext(
   subject: string,
-  overrides: ActionContextOverrides = {},
+  { drive: ownDrive, readOnly, ...overrides }: ActionContextOverrides = {},
 ): ActionContext {
   const store = useStore();
   const navigate = useNavigateWithTransition();
   const resource = useResource(subject);
-  const canWrite = useCanWrite(resource);
+  const canWrite = useCanWrite(resource) && !readOnly;
   const [currentSubject] = useCurrentSubject();
   const { enableScope } = useQueryScopeHandler(subject);
   const addChild = useNewRoute(subject);
   const [favorites, addFavorite, removeFavorite] = useFavorites();
   const { setContextItems, isOpen, setIsOpen } = useAISidebar();
-  const [drive] = useDrive();
+  const [openDrive] = useDrive();
+  const drive = ownDrive ?? openDrive;
   const [parent] = useString(resource, core.properties.parent);
-  const driveResource = useResource(drive);
+  const driveResource = useResource(drive, { drive: ownDrive });
   const [trashFolder] = useString(
     driveResource,
     dataBrowser.properties.trashFolder,

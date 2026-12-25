@@ -7,6 +7,8 @@ See [STATUS.md](server/STATUS.md) to learn more about which features will remain
 
 ## UNRELEASED
 
+- Each task in My tasks has a menu with everything you can do with it, and takes less room on a phone. See the [browser changelog](browser/CHANGELOG.md).
+
 ## [v0.42.3] - 2026-12-25
 
 - My tasks in the desktop app no longer says that you have no tasks when a drive is on another server or not on this device yet. It asks the server that has the drive, and you can remove old drives whose server is gone from your list right there. See the [browser changelog](browser/CHANGELOG.md) ([#3218](https://github.com/ontola/atomic-server/pull/3218)).

@@ -1812,7 +1812,9 @@ msgstr "Atomic Data naar deze resource importeren"
 msgid "Confirm Delete"
 msgstr "Verwijderen bevestigen"
 
+#. 0: title
 #. 0: ctx.resource.title
+#: ../data-browser/src/components/MyTasks/MyTasksList.tsx
 #: ../data-browser/src/components/ResourceContextMenu/index.tsx
 msgid "Open {0} menu"
 msgstr "Menu van {0} openen"
@@ -2504,6 +2506,7 @@ msgid "Link copied to clipboard"
 msgstr "Link naar klembord gekopieerd"
 
 #: ../data-browser/src/components/Drives/DriveRow.tsx
+#: ../data-browser/src/components/MyTasks/MyTasksList.tsx
 #: ../data-browser/src/components/ResourceContextMenu/ParentContextMenuTrigger.tsx
 #: ../data-browser/src/components/SideBar/AccountMenu.tsx
 #: ../table-page/src/TablePage/ExpandedRowDialog.tsx
@@ -14557,6 +14560,7 @@ msgstr "Opnieuw toegewezen"
 
 #: ../data-browser/src/components/Assign/AssignDialogHost.tsx
 #: ../data-browser/src/components/MyTasks/TaskActions.tsx
+#: ../data-browser/src/components/MyTasks/TaskMenu.tsx
 msgid "Reassign"
 msgstr "Opnieuw toewijzen"
 
@@ -14929,6 +14933,7 @@ msgstr "Timer pauzeren · Alleen tijdregistratie"
 msgid "Track time and link edits in this drive to this task"
 msgstr "Houd tijd bij en koppel wijzigingen in deze drive aan deze taak"
 
+#: ../data-browser/src/components/MyTasks/TaskMenu.tsx
 #: ../data-browser/src/components/MyTasks/TaskWork.tsx
 msgid "View linked edits"
 msgstr "Gekoppelde wijzigingen bekijken"
@@ -18793,3 +18798,7 @@ msgstr "De laatste wijziging die we kennen is van {0}."
 #: ../data-browser/src/chunks/AppPage/OpenAppGate.tsx
 msgid "We can't tell who changed it."
 msgstr "We weten niet wie hem heeft veranderd."
+
+#: ../data-browser/src/components/MyTasks/TaskMenu.tsx
+msgid "Due date…"
+msgstr "Deadline…"

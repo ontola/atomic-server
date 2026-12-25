@@ -276,7 +276,7 @@ const Line = styled.div`
     max-width: 100%;
     white-space: normal;
   }
-  & > button:not([data-overdue]) {
+  & > button:not([data-due='overdue']) {
     color: ${p => p.theme.colors.main};
     background: ${p => p.theme.colors.mainSelectedBg};
   }

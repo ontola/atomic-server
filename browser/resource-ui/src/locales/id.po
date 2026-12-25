@@ -1812,7 +1812,9 @@ msgstr "Impor Atomic Data ke sumber daya ini"
 msgid "Confirm Delete"
 msgstr "Konfirmasi penghapusan"
 
+#. 0: title
 #. 0: ctx.resource.title
+#: ../data-browser/src/components/MyTasks/MyTasksList.tsx
 #: ../data-browser/src/components/ResourceContextMenu/index.tsx
 msgid "Open {0} menu"
 msgstr "Buka menu {0}"
@@ -2503,6 +2505,7 @@ msgid "Link copied to clipboard"
 msgstr "Tautan disalin ke papan klip"
 
 #: ../data-browser/src/components/Drives/DriveRow.tsx
+#: ../data-browser/src/components/MyTasks/MyTasksList.tsx
 #: ../data-browser/src/components/ResourceContextMenu/ParentContextMenuTrigger.tsx
 #: ../data-browser/src/components/SideBar/AccountMenu.tsx
 #: ../table-page/src/TablePage/ExpandedRowDialog.tsx
@@ -14546,6 +14549,7 @@ msgstr "Dialihkan"
 
 #: ../data-browser/src/components/Assign/AssignDialogHost.tsx
 #: ../data-browser/src/components/MyTasks/TaskActions.tsx
+#: ../data-browser/src/components/MyTasks/TaskMenu.tsx
 msgid "Reassign"
 msgstr "Alihkan"
 
@@ -14918,6 +14922,7 @@ msgstr "Jeda pengatur waktu · Hanya waktu"
 msgid "Track time and link edits in this drive to this task"
 msgstr "Catat waktu dan tautkan perubahan di drive ini ke tugas ini"
 
+#: ../data-browser/src/components/MyTasks/TaskMenu.tsx
 #: ../data-browser/src/components/MyTasks/TaskWork.tsx
 msgid "View linked edits"
 msgstr "Lihat perubahan yang ditautkan"
@@ -18774,3 +18779,7 @@ msgstr "Perubahan terakhir yang kami ketahui dibuat oleh {0}."
 #: ../data-browser/src/chunks/AppPage/OpenAppGate.tsx
 msgid "We can't tell who changed it."
 msgstr "Kami tidak tahu siapa yang mengubahnya."
+
+#: ../data-browser/src/components/MyTasks/TaskMenu.tsx
+msgid "Due date…"
+msgstr "Tanggal tenggat…"

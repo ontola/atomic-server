@@ -1812,7 +1812,9 @@ msgstr "Import Atomic Data to this resource"
 msgid "Confirm Delete"
 msgstr "Confirm Delete"
 
+#. 0: title
 #. 0: ctx.resource.title
+#: ../data-browser/src/components/MyTasks/MyTasksList.tsx
 #: ../data-browser/src/components/ResourceContextMenu/index.tsx
 msgid "Open {0} menu"
 msgstr "Open {0} menu"
@@ -2504,6 +2506,7 @@ msgid "Link copied to clipboard"
 msgstr "Link copied to clipboard"
 
 #: ../data-browser/src/components/Drives/DriveRow.tsx
+#: ../data-browser/src/components/MyTasks/MyTasksList.tsx
 #: ../data-browser/src/components/ResourceContextMenu/ParentContextMenuTrigger.tsx
 #: ../data-browser/src/components/SideBar/AccountMenu.tsx
 #: ../table-page/src/TablePage/ExpandedRowDialog.tsx
@@ -14557,6 +14560,7 @@ msgstr "Reassigned"
 
 #: ../data-browser/src/components/Assign/AssignDialogHost.tsx
 #: ../data-browser/src/components/MyTasks/TaskActions.tsx
+#: ../data-browser/src/components/MyTasks/TaskMenu.tsx
 msgid "Reassign"
 msgstr "Reassign"
 
@@ -14929,6 +14933,7 @@ msgstr "Pause timer · Time only"
 msgid "Track time and link edits in this drive to this task"
 msgstr "Track time and link edits in this drive to this task"
 
+#: ../data-browser/src/components/MyTasks/TaskMenu.tsx
 #: ../data-browser/src/components/MyTasks/TaskWork.tsx
 msgid "View linked edits"
 msgstr "View linked edits"
@@ -18793,3 +18798,7 @@ msgstr "The last edit we know of is by {0}."
 #: ../data-browser/src/chunks/AppPage/OpenAppGate.tsx
 msgid "We can't tell who changed it."
 msgstr "We can't tell who changed it."
+
+#: ../data-browser/src/components/MyTasks/TaskMenu.tsx
+msgid "Due date…"
+msgstr "Due date…"

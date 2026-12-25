@@ -37,6 +37,10 @@ export function ResourceContextMenuHost(): JSX.Element | null {
       key={state.openId}
       subject={state.subject}
       anchorPoint={state.point}
+      bindActive={active => {
+        if (!active) state.opener?.focus({ preventScroll: true });
+      }}
+      {...state.options}
     />
   );
 

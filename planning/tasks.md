@@ -35,6 +35,14 @@ project-management module.
   No date clears them. Today, Tomorrow and Next week (Monday) follow the
   local calendar. Choosing a specific date or using a section's plus
   overrides the setting for one task.
+- **The menu of a row** (`MyTasks/TaskMenu.tsx`): the three dots or a
+  right-click anywhere on a row open the app's one resource menu for the task,
+  led by the timer, Due date…, Reassign and View linked edits. It works on the
+  task's own drive, so Move to Trash uses the Trash there. On a phone it
+  replaces the buttons: only the clock of a running or paused timer stays, and
+  a task without details is one line. A task that stands for a comment or
+  checklist item has no Trash, Move, Share or Edit there: the comment or
+  document would keep showing it as assigned.
 - **Reassign** transfers your place on a writable task in one edit. Use
   the task's drive for the picker, preserve other assignees and leave
   status and due date alone. The regular Assign action adds a person.

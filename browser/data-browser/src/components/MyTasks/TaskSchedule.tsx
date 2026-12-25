@@ -18,6 +18,7 @@ import {
 } from 'react-icons/lu';
 import { styled } from 'styled-components';
 import type { DropdownTriggerProps } from '@tomic/ui/components/Dropdown/DropdownTrigger';
+import { useCombineRefs } from '@tomic/ui/hooks/useCombineRefs';
 import { calendarDateToLocalDate } from '@tomic/ui/helpers/dates/calendarDate';
 import { DueLabel } from '../DueDateChip';
 import { DropdownMenu, type DropdownItem } from '../Dropdown';
@@ -38,6 +39,7 @@ type Props = {
   value?: string;
   /** `preset` is the id of the chosen `dateChoices` option. */
   onChange: (date?: string, preset?: string) => void;
+  triggerRef?: React.Ref<HTMLButtonElement>;
 };
 
 function dayAfter(base: Date, days: number) {
@@ -90,7 +92,12 @@ export function dateChoices(today: string, due?: string) {
   ];
 }
 
-function dateTrigger(label: string, icon: React.ReactNode, overdue: boolean) {
+function dateTrigger(
+  label: string,
+  icon: React.ReactNode,
+  due: 'none' | 'overdue' | 'open',
+  triggerRef?: React.Ref<HTMLButtonElement>,
+) {
   const Trigger = ({
     id,
     menuId,
@@ -101,13 +108,13 @@ function dateTrigger(label: string, icon: React.ReactNode, overdue: boolean) {
     <TaskAction
       type='button'
       id={id}
-      ref={ref}
+      ref={useCombineRefs([ref, triggerRef])}
       title={label}
       aria-label={label}
       aria-controls={menuId}
       aria-expanded={isActive}
       aria-haspopup='menu'
-      data-overdue={overdue || undefined}
+      data-due={due}
       onClick={onClick}
     >
       {icon}
@@ -128,6 +135,7 @@ export function TaskSchedule({
   last,
   onRepeat,
   intervals,
+  triggerRef,
 }: Props) {
   const { locale } = useLocale();
   const isNew = title === undefined;
@@ -186,7 +194,8 @@ export function TaskSchedule({
         ) : (
           <LuCalendarPlus aria-hidden />
         ),
-        !!deadline && deadline < today,
+        !deadline ? 'none' : deadline < today ? 'overdue' : 'open',
+        triggerRef,
       ),
     [
       triggerLabel,
@@ -196,6 +205,7 @@ export function TaskSchedule({
       dueLabel,
       last?.again,
       summary,
+      triggerRef,
     ],
   );
 
@@ -480,7 +490,7 @@ export const TaskAction = styled.button`
   svg {
     font-size: 1.05rem;
   }
-  &[data-overdue] {
+  &[data-due='overdue'] {
     color: ${p => p.theme.colors.alert};
   }
   &:hover,
