@@ -540,12 +540,10 @@ msgstr "Campo obligatorio."
 #. 0: e instanceof Error ? e.message \\: e
 #. 0: JSON.stringify(error)
 #. 0: searchError.message
-#. 0: resource.error.message
 #: ../data-browser/src/components/Settings/SyncSettings.tsx
 #: ../data-browser/src/components/Settings/SyncSettings.tsx
 #: src/components/forms/Field.tsx
 #: src/components/forms/SearchBox/SearchBoxWindow.tsx
-#: src/views/ResourceRow.tsx
 msgid "Error: {0}"
 msgstr "Error: {0}"
 
@@ -845,6 +843,7 @@ msgid "I already have an account"
 msgstr "Ya tengo una cuenta"
 
 #: ../data-browser/src/components/MyTasks/useTaskCompletion.tsx
+#: ../data-browser/src/components/PanelPage/PanelFailures.tsx
 #: ../data-browser/src/views/DriveUnavailable.tsx
 #: ../data-browser/src/views/ErrorPage.tsx
 #: ../data-browser/src/views/File/ConvertToDocumentButton.tsx
@@ -18539,6 +18538,20 @@ msgstr "No se pudieron restaurar algunos archivos. No se ha eliminado nada de tu
 #: ../data-browser/src/helpers/managed/incompleteRestore.ts
 msgid "Part of the history of your documents could not be restored. Nothing was removed from your backup, and restoring again is safe."
 msgstr "No se pudo restaurar una parte del historial de tus documentos. No se ha eliminado nada de tu copia de seguridad y puedes volver a restaurarla sin riesgo."
+
+#: src/views/ResourceRow.tsx
+msgid "You don’t have access to this item"
+msgstr "No tienes acceso a este elemento"
+
+#: src/views/ResourceRow.tsx
+msgid "This item could not be loaded"
+msgstr "No se pudo cargar este elemento"
+
+#: ../data-browser/src/components/PanelPage/PanelFailures.tsx
+msgid "# item could not be loaded"
+msgid_plural "# items could not be loaded"
+msgstr[0] "No se pudo cargar # elemento"
+msgstr[1] "No se pudieron cargar # elementos"
 
 #: ../data-browser/src/components/MyTasks/TaskMenu.tsx
 msgid "Due date…"
