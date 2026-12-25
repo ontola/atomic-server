@@ -258,9 +258,19 @@ impl Db {
             }
         }
         self.save_dropped_blobs(&hashes)?;
+        let gone: Vec<String> = removed.iter().map(|r| r.subject.pure_id()).collect();
+        // Before, so no backup claims to hold what is going, and after, for
+        // what an import read back in between.
+        crate::vault::lane::distrust_lanes(self, &gone)?;
+        for id in &gone {
+            // An old deletion mark would keep it from coming back, and the
+            // next backup would report it as deleted.
+            crate::sync::tombstones::clear_tombstone(self, id);
+        }
         self.apply_transaction_with_source(&mut transaction, None, Vec::new(), false)?;
-        for r in &removed {
-            crate::envelopes::clear_envelopes(self, &r.subject.pure_id());
+        crate::vault::lane::distrust_lanes(self, &gone)?;
+        for id in &gone {
+            crate::envelopes::clear_envelopes(self, id);
         }
         report.resources += removed.len();
         Ok(true)
