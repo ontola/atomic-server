@@ -99,15 +99,16 @@ void main() {
   });
 
   test('without AI or consent nothing is sent, also not later', () async {
-    for (final off in [
-      {'enabled': false, 'consent': true},
-      {'enabled': true, 'consent': false},
-      null,
+    for (final (off, why) in [
+      ({'enabled': false, 'consent': true}, 'not available'),
+      ({'enabled': true, 'consent': false}, 'no consent'),
+      (null, 'no account or key'),
     ]) {
       final ai = make(hosted: off == null ? () async => null : null);
       status = {...?off, 'model': 'm'};
       await remember(ai, 'one');
       expect(await improve(ai), isFalse);
+      expect(log.last, contains(why));
       status = {'enabled': true, 'consent': true, 'model': 'm'};
       expect(await improve(make()), isFalse);
     }
