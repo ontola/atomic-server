@@ -11,12 +11,44 @@ fn key(store: &Db, drive: &str) -> Vec<u8> {
     format!("first_transfer:{drive}").into_bytes()
 }
 
+/// The first line of the marker: a transfer is under way or was cut off.
+const CUT_OFF: &str = "1";
+/// The first line of the marker: only the drive's own resource came, along
+/// with a page of it. Nobody has begun to send the rest.
+const ROOT_ONLY: &str = "root";
+
 /// The first chunk of `drive` arrived, and more follow.
 pub fn started(store: &Db, drive: &str) -> AtomicResult<()> {
+    let key = key(store, drive);
+    let marker = match marker(store, &key) {
+        Some(marker) => match marker.strip_prefix(ROOT_ONLY) {
+            Some(given_to) => format!("{CUT_OFF}{given_to}"),
+            None => return Ok(()),
+        },
+        None => CUT_OFF.to_string(),
+    };
+    store.kv.insert(Tree::PluginMeta, &key, marker.as_bytes())
+}
+
+/// The resource of `drive` came along with something in it. Without this mark
+/// the drive would count as here, and the rest would not be looked for.
+pub fn root_only(store: &Db, drive: &str) -> AtomicResult<()> {
     if is_unfinished(store, drive) {
         return Ok(());
     }
-    store.kv.insert(Tree::PluginMeta, &key(store, drive), b"1")
+    store
+        .kv
+        .insert(Tree::PluginMeta, &key(store, drive), ROOT_ONLY.as_bytes())
+}
+
+/// Whether the rest of `drive` was on its way: worth another try soon.
+pub fn is_cut_off(store: &Db, drive: &str) -> bool {
+    marker(store, &key(store, drive)).is_some_and(|m| !m.starts_with(ROOT_ONLY))
+}
+
+fn marker(store: &Db, key: &[u8]) -> Option<String> {
+    let marker = store.kv.get(Tree::PluginMeta, key).ok().flatten()?;
+    Some(String::from_utf8_lossy(&marker).into_owned())
 }
 
 /// An exchange about `drive` with `other` (a node id or server origin)
@@ -35,7 +67,7 @@ pub fn completed(store: &Db, drive: &str, other: &str, had_it: bool) -> AtomicRe
 }
 
 /// Note on the marker `key`, if it is there, that what it marks was handed to
-/// `other`. The marker is `1` and then one line for each of them.
+/// `other`. The marker has a first line of its own, and then one line for each of them.
 pub(crate) fn given_to(store: &Db, key: &[u8], other: &str) -> AtomicResult<()> {
     let Some(marker) = store.kv.get(Tree::PluginMeta, key)? else {
         return Ok(());
@@ -77,4 +109,32 @@ pub(crate) fn sender_lacks_drive(
         && !pull_from
             .iter()
             .any(|(s, vv)| is_drive(s) && !vv.is_empty())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[tokio::test]
+    async fn a_drive_of_which_only_the_root_came_is_unfinished_but_not_cut_off() {
+        let db = Db::init_temp("first_transfer_root_only").await.unwrap();
+        let drive = "atomic:far-drive";
+        root_only(&db, drive).unwrap();
+        assert!(is_unfinished(&db, drive));
+        assert!(!is_cut_off(&db, drive));
+
+        // A device without the drive was given what is here. Then the rest
+        // begins to arrive, which does not forget that.
+        completed(&db, drive, "other", false).unwrap();
+        started(&db, drive).unwrap();
+        assert!(is_cut_off(&db, drive));
+        completed(&db, drive, "other", true).unwrap();
+        assert!(is_unfinished(&db, drive));
+
+        // A page that arrives meanwhile changes nothing.
+        root_only(&db, drive).unwrap();
+        assert!(is_cut_off(&db, drive));
+        completed(&db, drive, "", true).unwrap();
+        assert!(!is_unfinished(&db, drive));
+    }
 }

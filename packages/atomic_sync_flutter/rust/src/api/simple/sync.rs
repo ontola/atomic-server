@@ -750,7 +750,7 @@ pub(crate) async fn follow_listed_drives(home: String) {
         "[home] other drives: {followed} followed, {} not available here",
         wanted.len() - followed
     );
-    if wanted.iter().any(|d| first_transfer::is_unfinished(store, d)) {
+    if wanted.iter().any(|d| first_transfer::is_cut_off(store, d)) {
         retry_missing_soon();
     }
     // Fetching the private drive may have revealed more drives.
@@ -883,13 +883,13 @@ async fn fetch_missing_from_peers(store: &atomic_lib::Db, home: &str) {
         "[home] other drives: {followed} followed from paired devices, {} not available",
         tried.len() - followed
     );
-    if !unreachable.is_empty() || tried.iter().any(|d| first_transfer::is_unfinished(store, d)) {
+    if !unreachable.is_empty() || tried.iter().any(|d| first_transfer::is_cut_off(store, d)) {
         retry_missing_soon();
     }
 }
 
 /// A device did not answer in time (asleep, or the link was being rebuilt), or
-/// a drive arrived only partly: look again in a minute rather than after
+/// a transfer was cut off: look again in a minute rather than after
 /// [`MISSING_DRIVES_RETRY`].
 fn retry_missing_soon() {
     if let Ok(mut last) = LAST_MISSING_CHECK.lock() {

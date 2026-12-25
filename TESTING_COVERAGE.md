@@ -153,6 +153,15 @@ Sidebar timer. `sidebar-shortcuts.spec.ts` checks that hover and keyboard
 focus reveal Pause in the collapsed header. Pausing stops task attribution
 without expanding the panel or navigating away, and the full page can resume.
 
+A timed task that is not on this device. `host/tasks.rs` tests that its timer has the
+name and drive kept on the interval, `useTaskLink.test.tsx` that the web list and
+sidebar show that name, and `my_tasks_section_test.dart` that the pinned row opens
+in the task's own drive. Opening it: `host/embed.rs` covers each `fetchMissing`
+answer and which server is asked, `session_tests.rs` in the Flutter bridge fetches
+from a second server without switching the session, `client-db.native.test.ts` shares
+one request, and `DriveUnavailable.test.tsx` checks the text per answer. Gap: no test
+on a real phone, and no real server that refuses the account.
+
 Resource assignments. `table-row-comments.spec.ts` assigns a newly saved
 row from the context menu and checks the avatar, empty discussion, switching
 rows, reload and first comment count. `task-list-view.spec.ts` checks the same

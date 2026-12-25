@@ -46,6 +46,15 @@ export interface NativeAppWrite {
   properties?: string[];
 }
 
+/** What looking for a resource on a server gave: `Lookup` in Rust. */
+export type NativeLookup =
+  | 'found'
+  | 'deleted'
+  | 'notFound'
+  | 'refused'
+  | 'unreachable'
+  | 'noServer';
+
 /** The native host behind a store, or undefined for a store with another database. */
 export function nativeHostOf(store: {
   getClientDb(): unknown;
@@ -65,6 +74,10 @@ export class NativeClientDb {
   initError: Error | undefined;
   private ready = false;
   private initPromise: Promise<boolean> | undefined;
+  private readonly lookups = new Map<
+    string,
+    Promise<NativeLookup | undefined>
+  >();
 
   constructor(private readonly channel: NativeChannel) {}
 
@@ -133,6 +146,33 @@ export class NativeClientDb {
       jsonAd: r.jsonAd ?? null,
       snapshot: bytes(r.snapshot),
     }));
+  }
+
+  /**
+   * Asks the host to look for a page that is not on this device: on the server
+   * of `drive` (the drive it is in, as far as known), or on the one the app is
+   * connected to. After `found` it can be read. Slow: only for a page someone
+   * opened, never for a read that missed. Undefined when the host has nothing
+   * to say about it, or is too old to know this call.
+   */
+  fetchMissing(
+    subject: string,
+    drive?: string,
+  ): Promise<NativeLookup | undefined> {
+    const key = JSON.stringify([subject, drive]);
+    const pending = this.lookups.get(key);
+    if (pending) return pending;
+
+    const lookup = this.channel
+      .call('fetchMissing', [subject, drive ?? null])
+      .then(
+        answer => (answer ?? undefined) as NativeLookup | undefined,
+        () => undefined,
+      )
+      .finally(() => this.lookups.delete(key));
+    this.lookups.set(key, lookup);
+
+    return lookup;
   }
 
   async getLoroSnapshot(subject: string): Promise<Uint8Array | null> {
