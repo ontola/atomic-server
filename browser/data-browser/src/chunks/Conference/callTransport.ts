@@ -52,11 +52,14 @@ export interface CallContext {
 export interface LivekitGrant {
   url: string;
   token: string;
+  /** A Cloud Server hosts the meeting: this is the only way to its call. */
+  hosted?: boolean;
 }
 
 /**
  * Hands out a LiveKit grant for `room` (the sha256 of the meeting subject),
- * with `name` as the participant's name. Null: no LiveKit here.
+ * with `name` as the participant's name. Null: no LiveKit here. Throws
+ * {@link CallRefused} when there is no call.
  */
 export type LivekitTokenSource = (
   room: string,
@@ -138,7 +141,17 @@ export const joinLivekit: Transport = async ctx => {
     throw new Error('livekit-token: none offered');
   }
 
-  const { url, token } = grant;
+  try {
+    return await connect(ctx, grant);
+  } catch (err) {
+    throw grant.hosted ? new CallRefused('later', err) : err;
+  }
+};
+
+async function connect(
+  ctx: CallContext,
+  { url, token }: LivekitGrant,
+): Promise<() => void> {
   const { Room, RoomEvent, Track } = await import('livekit-client');
   const room = new Room();
 
@@ -196,7 +209,7 @@ export const joinLivekit: Transport = async ctx => {
   return () => {
     void room.disconnect();
   };
-};
+}
 
 /**
  * Use the LiveKit SFU when the app or the managed saas offers one; in every
@@ -232,9 +245,8 @@ export async function joinCall(
           }),
       });
     } catch (err) {
-      if (meeting && 'access' in meeting) {
-        throw err instanceof CallRefused ? err : new CallRefused('later', err);
-      }
+      if (err instanceof CallRefused) throw err;
+      if (meeting && 'access' in meeting) throw new CallRefused('later', err);
 
       console.warn('LiveKit unavailable, using peer-to-peer call:', err);
     }

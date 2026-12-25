@@ -10,6 +10,7 @@ export 'src/account/delete_account_dialog.dart';
 export 'src/account/hosted_drive.dart';
 export 'src/account/identity_handback.dart';
 export 'src/account/link_dialog.dart';
+export 'src/account/meeting_access.dart';
 export 'src/account/pasted_secret.dart';
 export 'src/account/provider_sign_in.dart';
 export 'src/account/secret_sign_in.dart';

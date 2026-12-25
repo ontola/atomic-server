@@ -1,4 +1,6 @@
 import type { NativeChannel } from '@tomic/lib';
+import type { LivekitGrant } from '../chunks/Conference/callTransport';
+import { CallRefused } from '../chunks/Conference/meetingAccess';
 import type { ResourceUsage } from '../helpers/storageMap';
 
 let host: NativeChannel | undefined;
@@ -310,26 +312,34 @@ export async function joinCall(meeting: string): Promise<boolean> {
  * The call page asks the app for a LiveKit grant for `room` (the sha256 of
  * the meeting subject): the app holds the account and calls the saas itself,
  * so no session or CORS is needed in the page. Null when the app has none
- * (not signed in, an older app): the call goes peer-to-peer.
+ * (not signed in): the call goes peer-to-peer. Throws {@link CallRefused} when
+ * the app says there is no call, or does not say.
  */
 export async function livekitToken(
   room: string,
   name: string,
-): Promise<{ url: string; token: string } | null> {
+): Promise<LivekitGrant | null> {
   if (!host) return null;
 
-  try {
-    const grant = (await host.call('livekitToken', [room, name])) as {
-      url?: unknown;
-      token?: unknown;
-    } | null;
+  const answer = (await host.call('livekitToken', [room, name]).catch(cause => {
+    throw new CallRefused('later', cause);
+  })) as Partial<Record<keyof LivekitGrant | 'refused', unknown>> | null;
 
-    return typeof grant?.url === 'string' && typeof grant.token === 'string'
-      ? { url: grant.url, token: grant.token }
-      : null;
-  } catch {
-    return null;
+  if (!answer) return null;
+
+  if (typeof answer.url !== 'string' || typeof answer.token !== 'string') {
+    const { refused } = answer;
+
+    throw new CallRefused(
+      refused === 'account' || refused === 'refused' ? refused : 'later',
+    );
   }
+
+  return {
+    url: answer.url,
+    token: answer.token,
+    hosted: answer.hosted === true,
+  };
 }
 
 /** The call page tells the app how its call is carried, for the app to show. */

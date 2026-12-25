@@ -40,6 +40,7 @@ import {
   type CallContext,
 } from './callTransport';
 import { CallRefused } from './meetingAccess';
+import type { LivekitGrant } from './callTransport';
 
 const track = (kind: string) => ({ kind }) as MediaStreamTrack;
 const ctx = (): CallContext => ({
@@ -177,6 +178,27 @@ describe('joinCall transport selection', () => {
     expect(mocks.connect).not.toHaveBeenCalled();
     expect(c.onTransport).toHaveBeenCalledWith('mesh');
     leave();
+  });
+
+  it('never goes peer-to-peer when the app says there is no other way', async () => {
+    const c = { ...ctx(), onTransport: vi.fn() };
+    const go = (livekitToken: () => Promise<LivekitGrant>) =>
+      joinCall(
+        { ...c, livekitToken },
+        { livekit: joinLivekit, mesh: joinMesh },
+      );
+
+    await expect(
+      go(async () => {
+        throw new CallRefused('account');
+      }),
+    ).rejects.toMatchObject({ reason: 'account' });
+
+    mocks.connect.mockRejectedValueOnce(new Error('boom'));
+    await expect(
+      go(async () => ({ url: 'wss://app', token: 'a', hosted: true })),
+    ).rejects.toMatchObject({ reason: 'later' });
+    expect(c.onTransport).not.toHaveBeenCalled();
   });
 
   describe('of a meeting that a Cloud Server hosts', () => {
