@@ -17,6 +17,10 @@ abstract interface class AgentSecretStore {
   Future<void> archive(String key, String secret);
 }
 
+/// Since version 10 the plugin wipes what it keeps on Android when it cannot
+/// read it. A lost secret is a lost identity, so a failure is reported instead.
+const keepOnError = AndroidOptions(resetOnError: false);
+
 /// The default: the OS keychain / keystore (`flutter_secure_storage`).
 /// On macOS it uses the login keychain, which needs no entitlement.
 ///
@@ -34,10 +38,11 @@ class SecureAgentSecrets implements AgentSecretStore {
   final String? keychainGroup;
 
   FlutterSecureStorage get _storage => FlutterSecureStorage(
+        aOptions: keepOnError,
         iOptions: IOSOptions(groupId: keychainGroup),
         mOptions: MacOsOptions(
             groupId: keychainGroup,
-            useDataProtectionKeyChain: keychainGroup != null),
+            usesDataProtectionKeychain: keychainGroup != null),
       );
 
   /// A refused or cancelled keychain prompt is a [StoreException]: making a

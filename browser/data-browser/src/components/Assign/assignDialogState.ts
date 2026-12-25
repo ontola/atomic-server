@@ -18,6 +18,22 @@ export interface AssignRequest {
 type Listener = (request: AssignRequest) => void;
 
 const listeners = new Set<Listener>();
+let saving = 0;
+
+/** Whether a pick is still being saved: the dialog closes before that. */
+export function assignSaving(): boolean {
+  return saving > 0;
+}
+
+export async function whileAssignSaving(save: () => Promise<void>) {
+  saving++;
+
+  try {
+    await save();
+  } finally {
+    saving--;
+  }
+}
 
 /**
  * Opens the agent picker that assigns someone to `subject`. With `assign`,

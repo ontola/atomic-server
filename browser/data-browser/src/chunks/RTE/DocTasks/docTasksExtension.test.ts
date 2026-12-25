@@ -44,6 +44,8 @@ function setup(html: string) {
   const handlers: DocTaskHandlers = {
     assign: vi.fn(),
     checkedChanged: vi.fn(),
+    opens: vi.fn(() => false),
+    open: vi.fn(),
   };
   const element = document.createElement('div');
   document.body.append(element);
@@ -306,6 +308,58 @@ describe('/assign in a document', () => {
     await flush();
 
     expect(handlers.checkedChanged).not.toHaveBeenCalled();
+  });
+});
+
+describe('pressing a practice task', () => {
+  function practice() {
+    const made = setup(assignedList());
+    assign(made.editor, 'did:ad:t1');
+    vi.mocked(made.handlers.opens).mockReturnValue(true);
+    const line = made.editor.view.dom.querySelector('li[data-task] p')!;
+
+    // The words run from 0 to 100.
+    const press = (x: number, up = x, init: MouseEventInit = {}) => {
+      const at = (clientX: number) => ({
+        bubbles: true,
+        cancelable: true,
+        clientX,
+        clientY: 10,
+        ...init,
+      });
+      const target = x > 100 ? line : line.querySelector('.doc-task-words')!;
+      target.dispatchEvent(new MouseEvent('pointerdown', at(x)));
+      target.dispatchEvent(new MouseEvent('click', at(up)));
+    };
+
+    return { ...made, press };
+  }
+
+  afterEach(() => vi.restoreAllMocks());
+
+  it('opens it, once', () => {
+    const { handlers, press } = practice();
+    press(50);
+    expect(handlers.open).toHaveBeenCalledExactlyOnceWith('did:ad:t1');
+    expect(handlers.checkedChanged).not.toHaveBeenCalled();
+  });
+
+  it('leaves the words editable: beside them, a selection, or with the cursor in them', () => {
+    const { editor: e, handlers, press } = practice();
+    press(150);
+    press(10, 80);
+    press(50, 50, { shiftKey: true });
+    cursorIn(e, 'Call the plumber');
+    vi.spyOn(e.view, 'hasFocus').mockReturnValue(true);
+    press(50);
+    expect(handlers.open).not.toHaveBeenCalled();
+  });
+
+  it('does nothing on an ordinary assigned item', () => {
+    const { handlers, press } = practice();
+    vi.mocked(handlers.opens).mockReturnValue(false);
+    press(50);
+    expect(handlers.open).not.toHaveBeenCalled();
   });
 });
 

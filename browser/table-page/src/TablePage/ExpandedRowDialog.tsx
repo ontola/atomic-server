@@ -6,6 +6,7 @@ import { styled } from 'styled-components';
 import { FaEllipsisVertical, FaExpand } from 'react-icons/fa6';
 import {
   Dialog,
+  DIALOG_MEDIA_BREAK_POINT,
   DialogContent,
   DialogTitle,
   useDialog,
@@ -174,6 +175,11 @@ const Header = styled.div`
     margin-block: 0;
     min-width: 0;
   }
+
+  @media (max-width: ${DIALOG_MEDIA_BREAK_POINT}) {
+    align-items: start;
+    gap: 0.25rem;
+  }
 `;
 
 const HeaderActions = styled.div`
@@ -181,4 +187,10 @@ const HeaderActions = styled.div`
   gap: 0.25rem;
   margin-inline-start: auto;
   flex-shrink: 0;
+
+  @media (max-width: ${DIALOG_MEDIA_BREAK_POINT}) {
+    gap: 0;
+    /* In line with the close button and the title's first line. */
+    margin-block-start: -0.25rem;
+  }
 `;

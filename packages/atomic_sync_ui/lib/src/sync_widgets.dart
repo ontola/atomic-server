@@ -211,7 +211,8 @@ abstract final class KeyValueGrid {
   /// Rows are at least this tall; single-line rows are exactly this tall.
   static const rowHeight = 48.0;
 
-  /// The fixed slot at the right edge: copy, refresh, chevron, spinner.
+  /// The slot at the right edge: copy, refresh, chevron, spinner. A wider
+  /// control (a switch) takes the room it needs.
   static const trailingSlot = 48.0;
 
   /// The space right of the slot (the slot's own padding is inside it).
@@ -286,8 +287,8 @@ class KeyValueRow extends StatelessWidget {
     final valueStyle = mono ? SyncText.mono(c) : SyncText.caption(c);
     final labelText = Text(label,
         key: const Key('kv-label'),
-        maxLines: 1,
-        overflow: TextOverflow.ellipsis,
+        maxLines: stacked ? null : 1,
+        overflow: stacked ? null : TextOverflow.ellipsis,
         style: SyncText.body(c));
     final Widget valueColumn = valueWidget != null
         ? Align(alignment: Alignment.centerLeft, child: valueWidget)
@@ -311,8 +312,10 @@ class KeyValueRow extends StatelessWidget {
     final grid = stacked
         ? Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
             labelText,
-            for (final text in [value, subtitle])
-              if (text != null && text.isNotEmpty) Text(text, style: valueStyle),
+            if (value case final text? when text.isNotEmpty)
+              Text(text, style: valueStyle),
+            if (subtitle case final text? when text.isNotEmpty)
+              Text(text, key: const Key('kv-subtitle'), style: valueStyle),
           ])
         : valueWidget != null
         ? Row(children: [
@@ -348,10 +351,11 @@ class KeyValueRow extends StatelessWidget {
             const SizedBox(width: SyncGap.m),
           ],
           Expanded(child: grid),
-          SizedBox(
+          ConstrainedBox(
               key: const Key('kv-slot'),
-              width: KeyValueGrid.trailingSlot,
-              child: Center(child: slot)),
+              constraints:
+                  const BoxConstraints(minWidth: KeyValueGrid.trailingSlot),
+              child: Center(widthFactor: 1, child: slot)),
         ]),
       ),
     );

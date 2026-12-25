@@ -4,6 +4,7 @@ import type { Commit } from './commit.js';
 import { AtomicError, ErrorType } from './error.js';
 import { BLOCK_AFTER_FAILURES } from './local-outbox.js';
 import { LoroLoader } from './loro-loader.js';
+import { conversations } from './ontologies/conversations.js';
 import { core } from './ontologies/core.js';
 import { StoreEvents } from './store.js';
 import { testStore } from './test-store.js';
@@ -26,9 +27,9 @@ const pendingDeps = () =>
  * `lib/src/commit.rs` does, and refused as `PENDING_DEPS` when the import
  * leaves ops pending. Reading the server's state answers with its snapshot.
  */
-async function storeWithLoroServer() {
+async function storeWithLoroServer({ ownAgent = false } = {}) {
   vi.spyOn(console, 'warn').mockImplementation(() => {});
-  const { store, postCommitSpy } = await testStore();
+  const { store, agentDID, postCommitSpy } = await testStore();
   const server: { doc?: LoroDoc } = {};
   /** When set, refuse this many more commits whatever they hold. */
   const forced = { refusals: 0 };
@@ -52,7 +53,9 @@ async function storeWithLoroServer() {
   const resource = await store.newResource({
     isA: 'https://atomicdata.dev/classes/Folder',
     propVals: { [NAME]: 'Before' },
-    parent: 'https://example.com/drive',
+    ...(ownAgent
+      ? { subject: agentDID, did: false, noParent: true }
+      : { parent: 'https://example.com/drive' }),
   });
   await resource.save();
 
@@ -185,6 +188,41 @@ describe('a pending-deps refusal that repeats (Sentry ATOMIC-SERVER-R)', () => {
     assert(props.get(DESCRIPTION)).toBe('mine');
     assert(resource.get(NAME)).toBe('Renamed elsewhere');
     assert(resource.get(DESCRIPTION)).toBe('mine');
+  });
+});
+
+describe('an agent whose server missed earlier edits (#2683)', () => {
+  const ENCRYPTION_KEY = conversations.properties.encryptionKey;
+
+  it('lands the edit with the missing history, and keeps both sides', async () => {
+    const { store, resource, subject, server, postCommitSpy, fetchSnapshot } =
+      await storeWithLoroServer({ ownAgent: true });
+    assert(subject).toBe(store.normalizeSubject(store.getAgent()!.subject!));
+    const before = server.doc!.export({ mode: 'snapshot' });
+
+    // Acknowledged here, then lost: the server is back at the state before it
+    // (another data directory, a restored backup) and took an edit of its own.
+    await resource.set(DESCRIPTION, 'lost on the server', false);
+    await resource.save();
+    server.doc = new LoroLoader.Loro.LoroDoc();
+    server.doc.import(before);
+    server.doc.getMap('properties').set(NAME, 'Renamed elsewhere');
+    server.doc.commit();
+    postCommitSpy.mockClear();
+
+    // What a client does at startup.
+    await resource.set(ENCRYPTION_KEY, 'key', false);
+    await resource.save().catch(() => undefined);
+    await drainRepeatedly(store, subject);
+
+    // Refused as a delta, accepted with the whole history.
+    assert(postCommitSpy).toHaveBeenCalledTimes(2);
+    assert(fetchSnapshot).not.toHaveBeenCalled();
+    assert(store.outbox.getEntry(subject)).toBeUndefined();
+    const props = server.doc.getMap('properties');
+    assert(props.get(ENCRYPTION_KEY)).toBe('key');
+    assert(props.get(DESCRIPTION)).toBe('lost on the server');
+    assert(props.get(NAME)).toBe('Renamed elsewhere');
   });
 });
 

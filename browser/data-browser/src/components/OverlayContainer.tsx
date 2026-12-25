@@ -31,6 +31,7 @@ import {
   ConfirmationDialogTheme,
 } from '@tomic/resource-ui/components/ConfirmationDialog';
 import { ResourceInline } from '@tomic/resource-ui/views/ResourceInline/index';
+import { useTaskDetails } from '@tomic/resource-ui/hooks/useTaskDetails';
 import { ResourceUsage } from '@tomic/resource-ui/components/ResourceUsage/index';
 import {
   useServerSearch,
@@ -592,6 +593,7 @@ function usePaletteResults(
     ranked.length > 0 || commandCount > 0,
   );
   const listed = waiting ? [] : ranked;
+  const tasks = useTaskDetails(listed);
   const driveHits = new Set(driveResults);
 
   if (!showRecent) {
@@ -684,6 +686,7 @@ function usePaletteResults(
     waiting: waiting && !error,
     allDrivesEqual,
     resources,
+    tasks,
   };
 }
 
@@ -706,6 +709,7 @@ function DesktopSearch({ request }: { request: LauncherRequest }) {
     openNamedTask,
     waiting,
     resources,
+    tasks,
   } = usePaletteResults(query, undefined, true);
   const {
     colors: { bg, bg1, bg2, text, textLight, main },
@@ -729,6 +733,7 @@ function DesktopSearch({ request }: { request: LauncherRequest }) {
     const title = matchedTitle || chat?.title || resource?.title || subject;
     const emoji = resource?.get(dataBrowser.properties.emoji);
     const host = driveOf.get(subject);
+    const task = tasks.get(subject);
     const description =
       !matchedTitle &&
       searchQuery &&
@@ -749,9 +754,13 @@ function DesktopSearch({ request }: { request: LauncherRequest }) {
             ? '💬'
             : resource?.hasClasses(ai.classes.aiChat)
               ? '✦'
-              : '↗',
+              : task
+                ? task.done
+                  ? '✓'
+                  : '○'
+                : '↗',
       heading: !showRecent && !index && rows.length ? 'Resources' : undefined,
-      detail: hint ? hint.before + hint.match + hint.after : undefined,
+      detail: hint ? hint.before + hint.match + hint.after : task?.text,
       drive: host ? driveDisplayName(drives.get(host)?.title, host) : undefined,
     });
   }
@@ -872,6 +881,7 @@ function SearchOverlay({
     rows,
     waiting,
     allDrivesEqual,
+    tasks,
   } = usePaletteResults(query, scope, !!launcher);
   const totalItemCount = rows.length;
   // Keep the user's choice if a slower drive supplies a better match.
@@ -1136,6 +1146,7 @@ function SearchOverlay({
                             query={searchQuery}
                             subject={subject}
                             matchedTitle={matchedTitles.get(subject)}
+                            task={tasks.get(subject)?.text}
                             conversationTitle={
                               chatBySubject.get(subject)?.title
                             }
@@ -1257,6 +1268,8 @@ function SearchScope({ subject }: { subject: string }) {
 interface ResultCardProps {
   subject: string;
   matchedTitle?: string;
+  /** What a task shows under its title. */
+  task?: string;
   /** The AI chat message that matched. */
   message?: string;
   conversationTitle?: string;
@@ -1408,6 +1421,7 @@ function DriveName({ drive }: { drive: string }): JSX.Element {
 const ResultCard: React.FC<ResultCardProps> = ({
   subject,
   matchedTitle,
+  task,
   message,
   conversationTitle,
   otherDrive,
@@ -1423,7 +1437,10 @@ const ResultCard: React.FC<ResultCardProps> = ({
       label={conversationTitle}
       glyph={conversationTitle && <MemberIcon subject={subject} />}
     />
-    {!conversationTitle && (
+    {task && (
+      <ResultHintLine data-testid='search-result-task'>{task}</ResultHintLine>
+    )}
+    {!conversationTitle && !(task && matchedTitle) && (
       <SearchResultHint
         subject={subject}
         query={query}

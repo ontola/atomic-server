@@ -524,7 +524,8 @@ void main() {
       expect(find.text('Work'), findsOneWidget);
     });
 
-    testWidgets('with every panel off a row opens the Home sections dialog',
+    testWidgets(
+        'with every panel off a row opens the Menu sections dialog',
         (tester) async {
       SharedPreferences.setMockInitialValues({
         homeHiddenKey: [for (final s in HomeSection.values) s.name]
@@ -534,7 +535,7 @@ void main() {
       await tester.pumpAndSettle();
       await tester.tap(find.byKey(const Key('home-sections-row')));
       await tester.pumpAndSettle();
-      expect(find.text('Home sections'), findsWidgets);
+      expect(find.text('Menu sections'), findsWidgets);
       await tester.tap(find.byType(Checkbox).first);
       await tester.pumpAndSettle();
     });
@@ -611,7 +612,7 @@ void main() {
       expect(find.text('A chat'), findsOneWidget);
     });
 
-    group('holding a heading opens the Home sections dialog', () {
+    group('holding a heading opens the Menu sections dialog', () {
       setUp(() => SharedPreferences.setMockInitialValues({}));
 
       Future<void> pumpHome(WidgetTester tester) async {
@@ -651,7 +652,7 @@ void main() {
       testWidgets('it lists every section with a checkbox', (tester) async {
         await pumpHome(tester);
         await hold(tester, 'AI chats');
-        expect(find.text('Home sections'), findsOneWidget);
+        expect(find.text('Menu sections'), findsOneWidget);
         for (final s in HomeSection.values) {
           expect(
               find.descendant(
@@ -3013,9 +3014,9 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.byType(ChatScreen), findsOneWidget);
       // Home sits first in the row.
-      expect(tester.getCenter(find.byTooltip('Home')).dx,
+      expect(tester.getCenter(find.byTooltip('Menu')).dx,
           lessThan(tester.getCenter(find.byTooltip('Search')).dx));
-      await tester.tap(find.byTooltip('Home'));
+      await tester.tap(find.byTooltip('Menu'));
       await tester.pumpAndSettle();
       expect(find.byType(ChatScreen), findsNothing);
       expect(find.byType(ChatsScreen), findsOneWidget);

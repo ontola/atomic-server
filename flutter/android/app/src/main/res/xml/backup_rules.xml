@@ -2,7 +2,11 @@
 <!-- Android 11 and older. The secure storage preferences are encrypted with a
      keystore key that never leaves the device: restored onto another one they
      cannot be read (nor written) and the person was signed out with no word
-     why. Left out of backups; the app asks for the secret instead. -->
+     why. Left out of backups, with the wrapped key and the cipher settings that
+     belong to them; the app asks for the secret instead. -->
 <full-backup-content>
     <exclude domain="sharedpref" path="FlutterSecureStorage.xml" />
+    <exclude domain="sharedpref" path="FlutterSecureKeyStorage.xml" />
+    <exclude domain="sharedpref" path="FlutterSecureStorageConfiguration.xml" />
+    <exclude domain="sharedpref" path="FlutterSecureStorageConfiguration:FlutterSecureStorage.xml" />
 </full-backup-content>

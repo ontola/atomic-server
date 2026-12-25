@@ -8,8 +8,8 @@ use super::{
     profiles::{same_agent, short_agent, AgentProfiles},
     recents::{ActivityKind, RecentsIndex},
     rows::{
-        emoji_of, first_class, name_of, picture_fields, resource_row, row_resource, with_icon,
-        DriveCache, AI_CHAT,
+        emoji_of, first_class, name_of, picture_fields, resource_row, row_resource, title_of,
+        with_icon, DriveCache, AI_CHAT,
     },
     LocalWritePusher,
 };
@@ -443,6 +443,8 @@ pub async fn forget_drive(
     // Older clients saved their list on the Agent. A device can have both
     // lists, and may have opened a drive before its private drive arrived.
     let agent = store.get_default_agent()?;
+    let one_at_a_time = crate::db::bring_along::lock_drive_lists().await;
+    let mut changed = Vec::new();
     for owner in [Subject::from(home.as_str()), agent.subject] {
         if !store.has_resource_locally(&owner.pure_id()) {
             continue;
@@ -457,8 +459,12 @@ pub async fn forget_drive(
             continue;
         }
         resource.set_unsafe(urls::DRIVES.into(), Value::ResourceArray(kept))?;
-        let response = node.save_locally(&mut resource).await?;
-        pusher.push(&response).await;
+        changed.push(node.save_locally(&mut resource).await?);
+    }
+    store.change_waiting_drives(&home, |w| w.retain(|d| drive_key(d) != target))?;
+    drop(one_at_a_time);
+    for response in &changed {
+        pusher.push(response).await;
     }
     store.retain_opened_drives(|d| drive_key(d) != target)
 }
@@ -574,6 +580,13 @@ pub async fn list_children(store: &Db, parent: &str, limit: usize) -> AtomicResu
             .map(|v| v.to_string())
             .unwrap_or_default();
         if resource.has_class(urls::PLAIN_TEXT) && about.starts_with("did:ad:agent:") {
+            continue;
+        }
+        // The task of a checklist item or comment, shown there (`isItemTask`).
+        if !about.is_empty()
+            && resource.get_subjects(urls::IS_A).is_empty()
+            && resource.get(super::tasks::ASSIGNEES).is_ok()
+        {
             continue;
         }
         let mut row = resource_row(store, &subject, &resource, ("expandable", json!(false))).await;
@@ -925,7 +938,7 @@ fn hit_rows(store: &Db, query: &str, hits: impl Iterator<Item = (Subject, f32)>)
                 name
             }
         };
-        let title = name_of(&resource);
+        let title = title_of(&resource);
         let boost = OFTEN_OPENED
             .contains(&class_url.as_str())
             .then(|| name_match_rank(&title, query))
