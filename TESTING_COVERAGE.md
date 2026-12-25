@@ -1469,6 +1469,10 @@ Both matter because `iroh_transport` holds the router and node identity in
 | Iroh stops and starts again in one process: sockets closed, no dials while stopped, sync resumes | `lib/tests/peer_stop.rs` |
 | Iroh NodeID survives an unclean kill (`abort()`, no flush) | `lib/tests/identity_durability.rs` |
 | Paired peer + its relay/direct addresses survive a kill | `lib/tests/identity_durability.rs` |
+| A data folder copied to another computer: the app there gets its own NodeID, keeps the drive, paired devices and unsent edits, and syncs with the original | `lib/tests/copied_data_folder.rs` |
+| The desktop app registers itself in the account's device list and dials the other devices without pairing them | `browser/data-browser/src/helpers/managed/devices.test.ts`, `server/tests/it/iroh_pairing.rs` |
+| A server's copied data folder keeps its NodeID | `lib/tests/identity_durability.rs` |
+| When a node key is kept or replaced: same computer, renamed, no machine id, another computer, and a key from before the fingerprint with and without the other copy online. Not covered: reading the machine id on macOS and Windows; finding the other copy through iroh's lookup server and relays | `lib/src/sync/node_key.rs`, `lib/src/sync/machine.rs` |
 | A snapshot opened while a commit lands stays intact (redb race before 4.3; timing-dependent) | `lib/src/db/redb_store.rs` `readers_keep_their_snapshot_during_non_durable_commits` |
 | A failed disk write, disk read or panic inside redb is recorded (`Db::write_failure`), a full disk apart, and a reopen has the durable data; a reader panic or refused operation is not recorded | `lib/src/db/redb_store.rs` tests on a file that fails on demand |
 | The server stops with the reason when its store refuses writes, also with a request in progress, and keeps running on a full disk | `server/src/serve.rs` `store_failure_tests`. Not covered: the whole binary (checked by hand with a file size limit and a full tmpfs), the desktop app's message |

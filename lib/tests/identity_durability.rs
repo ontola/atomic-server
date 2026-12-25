@@ -106,6 +106,25 @@ async fn the_node_identity_survives_an_unclean_kill() {
     );
 }
 
+/// A server's data folder is copied or moved on purpose, and the server keeps
+/// its NodeID. It is also what made two of a person's computers one device,
+/// which is why an app passes its machine to `start_on` (see
+/// `cross_process_sync`).
+#[tokio::test]
+async fn a_copied_store_comes_up_as_the_same_node_on_a_server() {
+    let (original, copy) = (scratch_dir("original"), scratch_dir("copy"));
+
+    let store = open_store(&original).await;
+    let (id, router) = atomic_lib::sync::peer::start(store).await.unwrap();
+    std::fs::copy(original.join("atomic.redb"), copy.join("atomic.redb")).unwrap();
+
+    let (copy_id, _router) = atomic_lib::sync::peer::start(open_store(&copy).await)
+        .await
+        .unwrap();
+    assert_eq!(copy_id, id);
+    drop(router);
+}
+
 // ── Known peers and their routing data ─────────────────────────────────────
 
 const PEER_ID: &str =

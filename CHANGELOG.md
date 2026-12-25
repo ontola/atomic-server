@@ -7,6 +7,9 @@ See [STATUS.md](server/STATUS.md) to learn more about which features will remain
 
 ## UNRELEASED
 
+- Desktop app: when you move to a new computer and the app's data comes along (Migration Assistant, a copied folder), the new computer becomes a device of its own. The old and the new one were the same device to the others, so pairing and sync between them or with a phone kept failing. Your drives, sign-in, paired devices and unsent changes stay. If both computers are already in use, open the app on one, then restart it on the other. A server keeps its device id when you move its data folder.
+- Desktop app: it is in the list of devices of your atomic.place account again, so your other computers find it after you sign in, without a pairing code. It had stopped adding itself.
+
 - Installed plugins keep working after a server changes its public name (`ATOMIC_SERVER_URL`). Private plugins installed under the old name stopped loading.
 - The User page of the native app now separates the server of the open drive (**Server for** and its name) from **Your devices**, which are for all your drives. **In use** marks the server of that drive, and a drive without one says so. Opening a drive connects to its own server; before, its changes could keep waiting on the device. atomic.place has its own card on top. When your account hosts the drive there, one button, **Switch to atomic.place**, moves that drive, and copies it there first if it is missing. If that fails, the server you used stays in use. When the drive is not hosted there yet, the card says so. Other servers are marked **Self-hosted**. The old address `node1.atomicserver.eu` is now shown and used as `node1.atomic.place`, also on a phone that had saved the old one.
 

@@ -839,9 +839,10 @@ pub fn run() {
         });
       }
 
-      let config = atomic_server_lib::config::build_config(opts)
+      let mut config = atomic_server_lib::config::build_config(opts)
         .map_err(|e| format!("Initialization failed: {e}"))
         .expect("failed init config");
+      config.machine = atomic_lib::sync::machine::fingerprint();
 
       let config_clone = config.clone();
       let _ = node_for_server

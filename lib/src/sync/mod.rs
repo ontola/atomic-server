@@ -26,6 +26,10 @@ pub mod invite;
 mod iroh_e2e;
 #[cfg(feature = "iroh")]
 pub mod local_directory;
+#[cfg(feature = "iroh")]
+pub mod machine;
+#[cfg(feature = "iroh")]
+mod node_key;
 /// The durable dirty-subject queue a device drains to a hub.
 #[cfg(feature = "db")]
 pub mod outbox;

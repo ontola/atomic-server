@@ -612,6 +612,10 @@ pub struct Config {
     pub compaction: atomic_lib::db::compaction::CompactionPolicy,
     /// `--mcp-public-origin`, parsed and validated.
     pub mcp_public_origin: Option<McpPublicOrigin>,
+    /// Set by the desktop app: a data folder that was copied from another
+    /// computer then gets a NodeID of its own. A server keeps its NodeID when
+    /// its data folder moves; see [`atomic_lib::sync::peer::start_on`].
+    pub machine: Option<atomic_lib::sync::machine::Fingerprint>,
 }
 
 impl Config {
@@ -856,6 +860,7 @@ pub fn build_config(opts: Opts) -> AtomicServerResult<Config> {
     Ok(Config {
         host_mode,
         mcp_public_origin,
+        machine: None,
         compaction,
         initialize,
         repopulate_defaults,
@@ -1042,6 +1047,13 @@ mod tests {
             config.compaction,
             atomic_lib::db::compaction::CompactionPolicy::default()
         );
+    }
+
+    /// Only the desktop app sets it: recreating a container or moving the data
+    /// folder must not change a server's NodeID.
+    #[test]
+    fn a_server_keeps_its_node_id_on_every_machine() {
+        assert_eq!(build_temp_config("machine").unwrap().machine, None);
     }
 
     #[test]

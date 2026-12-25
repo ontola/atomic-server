@@ -209,6 +209,7 @@ async fn post_iroh_sync(
     base_url: &str,
     node_did: &str,
     drive: &str,
+    automatic: bool,
 ) -> (reqwest::StatusCode, serde_json::Value) {
     let agent = Client::new(base_url)
         .await
@@ -221,7 +222,7 @@ async fn post_iroh_sync(
         atomic_lib::client::get_authentication_headers(&url, &agent).expect("auth headers");
     let mut request = reqwest::Client::new()
         .post(&url)
-        .json(&serde_json::json!({ "nodeId": node_did, "drive": drive }));
+        .json(&serde_json::json!({ "nodeId": node_did, "drive": drive, "automatic": automatic }));
     for (key, value) in headers {
         request = request.header(key, value);
     }
@@ -237,6 +238,16 @@ async fn post_iroh_sync(
 /// because a user pasted a pairing code.
 #[tokio::test]
 async fn a_public_drive_reconciles_between_two_servers_over_iroh() {
+    drive_reaches_another_server(false).await;
+}
+
+/// The same for a device the app picked from the account's device list.
+#[tokio::test]
+async fn a_public_drive_reconciles_after_an_automatic_dial() {
+    drive_reaches_another_server(true).await;
+}
+
+async fn drive_reaches_another_server(automatic: bool) {
     // Both servers are subprocesses, and this process runs none. `atomic_lib::sync::peer`
     // holds the router and node identity in globals, so every server sharing a
     // process also shares one node id — meaning a co-resident server from
@@ -244,7 +255,7 @@ async fn a_public_drive_reconciles_between_two_servers_over_iroh() {
     // and the pairing would dial a node whose store has none of Alice's data.
     // Keeping this process server-free makes the test independent of what else
     // is running in the binary.
-    let source = start_server_process("source").await;
+    let source = start_server_process(&format!("source_{automatic}")).await;
     let url_a = source.base_url.clone();
 
     // Public, so the peer — running under its own, unrelated agent — is
@@ -290,9 +301,9 @@ async fn a_public_drive_reconciles_between_two_servers_over_iroh() {
     await_publicly_readable(&url_a, &drive).await;
     await_publicly_readable(&url_a, &subject).await;
 
-    let peer = start_server_process("peer").await;
+    let peer = start_server_process(&format!("peer_{automatic}")).await;
 
-    let (status, body) = post_iroh_sync(&peer.base_url, &node_a, &drive).await;
+    let (status, body) = post_iroh_sync(&peer.base_url, &node_a, &drive, automatic).await;
 
     assert_eq!(status, 200, "pairing request failed: {body}");
     assert_eq!(body.get("error"), None, "pairing reported an error: {body}");
@@ -337,7 +348,7 @@ async fn pairing_with_a_malformed_node_id_is_refused_not_crashed() {
         "iroh:abcdef",
         "did:ad:node:zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz",
     ] {
-        let (status, body) = post_iroh_sync(&url, bad, "did:ad:somedrive").await;
+        let (status, body) = post_iroh_sync(&url, bad, "did:ad:somedrive", false).await;
 
         assert_eq!(status, 400, "{bad} should be rejected, got {status} {body}");
         assert!(
@@ -509,7 +520,7 @@ async fn a_paired_device_can_be_forgotten() {
     await_publicly_readable(&source.base_url, &drive).await;
 
     let peer = start_server_process("forget_peer").await;
-    let (status, body) = post_iroh_sync(&peer.base_url, &node_a, &drive).await;
+    let (status, body) = post_iroh_sync(&peer.base_url, &node_a, &drive, false).await;
     assert_eq!(status, 200, "pairing should succeed: {body}");
 
     assert!(
