@@ -131,8 +131,7 @@ test.describe('assign a comment', () => {
     await page.getByTestId('menu-item-assign').click();
     const dialog = page.getByRole('dialog');
     await expect(dialog.getByRole('heading', { name: 'Assign' })).toBeVisible();
-    await expect(dialog.getByPlaceholder('Search people')).toBeFocused();
-    await page.keyboard.type('Mira');
+    await expect(dialog.getByTestId('assign-person').first()).toBeFocused();
     await page
       .getByTestId('searchbox-results')
       .getByText(name)
@@ -158,13 +157,9 @@ test.describe('assign a comment', () => {
     await next.hover();
     await next.getByRole('button', { name: 'More actions' }).click();
     await page.getByTestId('menu-item-assign').click();
-    await expect(dialog.getByPlaceholder('Search people')).toBeFocused();
-    await expect(
-      dialog.getByText('Recent assignees', { exact: true }),
-    ).toBeVisible();
-    await expect(
-      dialog.getByTestId('assign-person').first(),
-    ).toHaveAccessibleName(name);
+    const first = dialog.getByTestId('assign-person').first();
+    await expect(first).toHaveAccessibleName(name);
+    await expect(first).toBeFocused();
     await expect(dialog.getByRole('button', { name, exact: true })).toHaveCount(
       1,
     );

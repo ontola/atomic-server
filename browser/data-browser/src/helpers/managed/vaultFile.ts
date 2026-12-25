@@ -455,7 +455,6 @@ export async function restoreDriveFromFile({
   /** The epoch of the drive key in hand; the file must be sealed under it. */
   keyEpoch: number;
   db: VaultCapableDb;
-  devicePubkey: string;
   driveKey: Uint8Array;
   onProgress?: (done: number, total: number) => void;
 }): Promise<RestoreOutcome> {

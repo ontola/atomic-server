@@ -13,15 +13,17 @@ import { Row } from '@tomic/ui/components/Row';
 interface ResourceCardTitleProps {
   resource: Resource;
   alternateTitle?: string;
+  /** Off keeps `children` next to a long title on a narrow card. */
+  wrapItems?: boolean;
 }
 
 export const ResourceCardTitle: FC<
   PropsWithChildren<ResourceCardTitleProps>
-> = ({ resource, children, alternateTitle }) => {
+> = ({ resource, children, alternateTitle, wrapItems = true }) => {
   const title = alternateTitle ?? resource.title;
 
   return (
-    <TitleRow center gap='1ch' justify='space-between' wrapItems>
+    <TitleRow center gap='1ch' justify='space-between' wrapItems={wrapItems}>
       <TitleAndIcon center gap='1ch'>
         <ResourceGlyph resource={resource} />
         <TitleLink subject={resource.subject}>

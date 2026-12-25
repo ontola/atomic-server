@@ -8,9 +8,10 @@ import 'package:atomic_sync_ui/atomic_sync_ui.dart';
 import 'package:flutter/widgets.dart';
 
 import '../bridge/api/error.dart' as bridge;
+import '../bridge/api/resources.dart' show AtomicStore;
 import '../bridge/api/vault.dart';
 import 'atomic_flutter.dart' show AtomicNode;
-import 'bridge_store_backend.dart' show storeExceptionFromBridge;
+import 'bridge_store_backend.dart' show BridgeStoreBackend, storeExceptionFromBridge;
 
 /// How far the backup is, of one drive or of all.
 enum VaultBackupState {
@@ -39,6 +40,10 @@ enum VaultBackupState {
   /// One pass is larger than the vault takes.
   tooLarge,
 
+  /// The account's Cloud Vault is paused: nothing is sent, and what is there
+  /// can still be read.
+  paused,
+
   /// It did not work; it is tried again by itself.
   failed,
 }
@@ -52,6 +57,8 @@ class VaultBackupStatus {
     this.pending = false,
     this.filesNotHere = 0,
     this.filesTooLarge = 0,
+    this.filesWaiting = 0,
+    this.inVault = false,
     this.drives = const {},
   });
 
@@ -75,6 +82,14 @@ class VaultBackupStatus {
 
   /// Files larger than the vault takes. They are in no backup.
   final int filesTooLarge;
+
+  /// Files that are not in the vault yet because [VaultBackup.maySendFiles]
+  /// said no. The rest of the drive is, and they follow by themselves.
+  final int filesWaiting;
+
+  /// On [VaultBackupState.off] of one drive: the account does keep a backup of
+  /// it, to which this device adds nothing.
+  final bool inVault;
 
   /// The same per drive, by subject. Empty on the status of one drive.
   final Map<String, VaultBackupStatus> drives;
@@ -148,33 +163,33 @@ abstract interface class VaultNode {
 }
 
 class _BridgeVaultNode implements VaultNode {
-  _BridgeVaultNode(this._node);
-  final AtomicNode _node;
+  _BridgeVaultNode(this._handle, this._isOnServer);
+  final AtomicStore _handle;
+  final bool Function(String drive) _isOnServer;
 
   @override
-  String? get agent => _node.identity.subject;
+  String? get agent => _handle.agentSubject();
   @override
-  bool isSignedInAs(String agent) => _node.handle.isSignedInAs(agent: agent);
+  bool isSignedInAs(String agent) => _handle.isSignedInAs(agent: agent);
   @override
-  bool isOnServer(String drive) =>
-      _node.sync.status.connected && _node.store.drive == drive;
+  bool isOnServer(String drive) => _isOnServer(drive);
   @override
-  Future<List<OwnVaultDrive>> ownDrives() => _node.handle.ownVaultDrives();
+  Future<List<OwnVaultDrive>> ownDrives() => _handle.ownVaultDrives();
   @override
   Future<void> setChoice(String drive, VaultChoice choice) =>
-      _node.handle.setVaultChoice(drive: drive, choice: choice);
+      _handle.setVaultChoice(drive: drive, choice: choice);
   @override
   Future<bool> accountConfirmed(String agent, String session) =>
-      _node.handle.vaultAccountConfirmed(agent: agent, session: session);
+      _handle.vaultAccountConfirmed(agent: agent, session: session);
   @override
   Future<void> setAccountConfirmed(String agent, String session, bool yes) =>
-      _node.handle.setVaultAccountConfirmed(
+      _handle.setVaultAccountConfirmed(
         agent: agent,
         session: session,
         confirmed: yes,
       );
   @override
-  Future<String> newKey() => _node.handle.newVaultKey();
+  Future<String> newKey() => _handle.newVaultKey();
   @override
   Future<AtomicVault> open(
     String drive,
@@ -182,7 +197,7 @@ class _BridgeVaultNode implements VaultNode {
     String envelope,
     int keyEpoch,
   ) =>
-      _node.handle.openVault(
+      _handle.openVault(
         drive: drive,
         pseudonym: pseudonym,
         envelope: envelope,
@@ -190,8 +205,16 @@ class _BridgeVaultNode implements VaultNode {
       );
   @override
   Future<bool> nextChange(Duration timeout) async =>
-      (await _node.store.backend.waitForStoreEvent(timeout)).kind !=
+      (await BridgeStoreBackend(_handle).waitForStoreEvent(timeout)).kind !=
       ResourceEventKind.timeout;
+}
+
+/// Keeps, over restarts, the drives the person switched on here that have no
+/// vault yet: switched on without a connection, say. See
+/// [VaultBackup.startOnlyWhenAsked].
+abstract interface class VaultRequests {
+  Future<Set<String>> read();
+  Future<void> write(Set<String> drives);
 }
 
 /// When [VaultBackup] does its work.
@@ -225,6 +248,11 @@ class _Stopped implements Exception {
   const _Stopped();
 }
 
+/// The person switched the backup of this drive off halfway.
+class _SwitchedOff extends _Stopped {
+  const _SwitchedOff();
+}
+
 /// Backs the signed-in person's own drives up to their account's Cloud Vault,
 /// end to end encrypted, and keeps doing so: shortly after every change, every
 /// minute for the work of their other devices, and when the app is put away.
@@ -238,7 +266,8 @@ class _Stopped implements Exception {
 ///
 /// Backed up are the drives this identity made that no server hosts, plus its
 /// private drive. A drive is enrolled by itself the first time, unless it was
-/// switched off ([setEnabled]); nothing here buys or changes a plan.
+/// switched off ([setEnabled]) or the app passes [startOnlyWhenAsked]; nothing
+/// here buys or changes a plan.
 ///
 /// The drive key never reaches Dart: it is made, unwrapped and used in the
 /// native library. A backup counts only when the portal confirmed every object
@@ -250,6 +279,8 @@ class VaultBackup with WidgetsBindingObserver {
     required AtomicAccountSessionStore session,
     AtomicVaultClient Function(String session)? client,
     this.timing = const VaultBackupTiming(),
+    this.startOnlyWhenAsked,
+    this.maySendFiles,
   })  : _node = node,
         _sessions = session,
         _client = client ?? _clientFor;
@@ -258,7 +289,36 @@ class VaultBackup with WidgetsBindingObserver {
     AtomicNode node, {
     required AtomicAccountSessionStore session,
     VaultBackupTiming timing = const VaultBackupTiming(),
-  }) : this(node: _BridgeVaultNode(node), session: session, timing: timing);
+    VaultRequests? startOnlyWhenAsked,
+    Future<bool> Function()? maySendFiles,
+  }) : this(
+          node: _BridgeVaultNode(
+            node.handle,
+            (drive) => node.sync.status.connected && node.store.drive == drive,
+          ),
+          session: session,
+          timing: timing,
+          startOnlyWhenAsked: startOnlyWhenAsked,
+          maySendFiles: maySendFiles,
+        );
+
+  /// For an app that works on the bridge without an [AtomicNode]. The service
+  /// backs up for the agent [handle] signs as, so give it a handle of its own
+  /// and start another service when somebody else signs in. A drive that ever
+  /// had a server is known by the store itself.
+  VaultBackup.forHandle(
+    AtomicStore handle, {
+    required AtomicAccountSessionStore session,
+    VaultBackupTiming timing = const VaultBackupTiming(),
+    VaultRequests? startOnlyWhenAsked,
+    Future<bool> Function()? maySendFiles,
+  }) : this(
+          node: _BridgeVaultNode(handle, (_) => false),
+          session: session,
+          timing: timing,
+          startOnlyWhenAsked: startOnlyWhenAsked,
+          maySendFiles: maySendFiles,
+        );
 
   static AtomicVaultClient _clientFor(String session) => AtomicVaultClient(
         AtomicAccountClient(
@@ -270,6 +330,18 @@ class VaultBackup with WidgetsBindingObserver {
   final AtomicAccountSessionStore _sessions;
   final AtomicVaultClient Function(String session) _client;
   final VaultBackupTiming timing;
+
+  /// When given, a drive without a vault gets one only after the person switched
+  /// it on here ([setEnabled]), and is off until then. Vaults the account has
+  /// already are used without asking. For an app that cannot know whether the
+  /// person declined the backup elsewhere. When null, every own drive is
+  /// enrolled by itself.
+  final VaultRequests? startOnlyWhenAsked;
+
+  /// Whether the contents of files may be sent now, asked before every piece of
+  /// one: false on mobile data, say. Everything else is always sent. Call
+  /// [tryAgain] when the answer changes. When null, they always may.
+  final Future<bool> Function()? maySendFiles;
 
   final _changes = StreamController<VaultBackupStatus>.broadcast();
   final Map<String, VaultBackupStatus> _drives = {};
@@ -294,6 +366,26 @@ class VaultBackup with WidgetsBindingObserver {
   DateTime _checkAgain = DateTime(0);
   String? _assumedFor;
   final Map<String, _Open> _open = {};
+
+  /// Drives the person switched off in this run, by [_name]. A pass that is
+  /// going on read the choice before that, and must not undo it.
+  final Set<String> _off = {};
+
+  /// Drives the person switched on that were not enrolled since, by [_name].
+  late final Future<Set<String>> _requested = () async {
+    return {...?await startOnlyWhenAsked?.read()};
+  }();
+
+  Future<void> _ask(String name, bool on) async {
+    final asked = await _requested;
+    if (on ? asked.add(name) : asked.remove(name)) {
+      await startOnlyWhenAsked?.write({...asked});
+    }
+  }
+
+  /// An account that names no identity, and until when that is not asked again.
+  String? _unnamedFor;
+  DateTime _unnamedUntil = DateTime(0);
 
   /// What is known now.
   VaultBackupStatus get status => _status;
@@ -322,11 +414,27 @@ class VaultBackup with WidgetsBindingObserver {
   Future<VaultBackupStatus> backUpNow() async {
     _notBefore = null;
     _refusedSession = null;
+    _unnamedFor = null;
+    _pullAgain();
     await _pass(pull: true);
     return _status;
   }
 
-  /// Send what is not in the vault yet. True when everything is there.
+  /// Do not wait any longer after a failure: the connection may be back.
+  void tryAgain() {
+    if (_status.state == VaultBackupState.failed) _notBefore = null;
+    _pullAgain();
+    if (_started && !_asleep) _automatic();
+  }
+
+  void _pullAgain() {
+    for (final open in _open.values) {
+      open.pullAfter = DateTime(0);
+    }
+  }
+
+  /// Send what is not in the vault yet. True when everything is there, but for
+  /// the files that wait ([VaultBackupStatus.filesWaiting]).
   Future<bool> flush() async {
     if (_pending || _queued != null || _status.state == VaultBackupState.busy) {
       await _pass(pull: false);
@@ -338,6 +446,18 @@ class VaultBackup with WidgetsBindingObserver {
   /// in the vault alone; on also turns it on again at the account when it was
   /// switched off there.
   Future<void> setEnabled(String drive, bool enabled) async {
+    enabled ? _off.remove(_name(drive)) : _off.add(_name(drive));
+    // Before the choice: that only takes back an earlier "off".
+    await _ask(_name(drive), enabled);
+    if (enabled) {
+      // Also without a connection this drive is on from now.
+      _drives.updateAll(
+        (subject, was) =>
+            _sameDrive(subject, drive) && was.state == VaultBackupState.off
+                ? VaultBackupStatus(VaultBackupState.waiting, at: was.at)
+                : was,
+      );
+    }
     await _native(
       () => _node.setChoice(
         drive,
@@ -397,7 +517,7 @@ class VaultBackup with WidgetsBindingObserver {
     if (asleep == _asleep) return;
     _asleep = asleep;
     if (!asleep) {
-      _automatic();
+      tryAgain();
     } else if (_pending) {
       _automatic(pull: false);
     }
@@ -438,10 +558,22 @@ class VaultBackup with WidgetsBindingObserver {
       run = await _begin();
       if (run == null) return _stand(VaultBackupState.signedOut);
       if (!await _identityFits(run)) {
-        return _stand(
-          VaultBackupState.otherIdentity,
-          message: 'This account belongs to another identity',
-        );
+        if (!run.unnamed ||
+            startOnlyWhenAsked == null ||
+            (await _requested).isNotEmpty) {
+          return _stand(
+            VaultBackupState.otherIdentity,
+            message: 'This account belongs to another identity',
+          );
+        }
+        // It names nobody and keeps no vault of ours: nothing is on, and
+        // nothing is wrong. The portal limits how often it is asked this.
+        run.fits = false;
+        final key = '${run.agent}\n${run.session}';
+        if (_unnamedFor != key || !DateTime.now().isBefore(_unnamedUntil)) {
+          _unnamedFor = key;
+          _unnamedUntil = DateTime.now().add(const Duration(hours: 1));
+        }
       }
       await _backUpAll(run, pull);
     } on _Stopped {
@@ -464,10 +596,26 @@ class VaultBackup with WidgetsBindingObserver {
     }
   }
 
-  /// Nothing can be said per drive: keep what was known to be in the vault.
+  /// The same goes for every drive: keep what was known to be in the vault.
   void _stand(VaultBackupState state, {String? message}) {
     _pending = true;
-    _drives.clear();
+    if (state == VaultBackupState.failed &&
+        _drives.isNotEmpty &&
+        _drives.values.every((d) => d.state == VaultBackupState.off)) {
+      // Nothing is on, so nothing failed.
+      _status = _together();
+      return;
+    }
+    // After a pass that did not get anywhere (no connection) the drives are
+    // still the same ones. Otherwise nothing can be said about them.
+    final keep = state == VaultBackupState.failed &&
+        _drives.values.any((d) => d.state != VaultBackupState.off);
+    if (!keep) _drives.clear();
+    _drives.updateAll(
+      (_, was) => was.state == VaultBackupState.off
+          ? was
+          : VaultBackupStatus(state, at: was.at, message: message),
+    );
     _status = VaultBackupStatus(state, at: _status.at, message: message);
   }
 
@@ -475,6 +623,7 @@ class VaultBackup with WidgetsBindingObserver {
   void _plan() {
     final ok = switch (_status.state) {
       VaultBackupState.failed ||
+      VaultBackupState.paused ||
       VaultBackupState.full ||
       VaultBackupState.tooLarge ||
       VaultBackupState.otherIdentity =>
@@ -510,6 +659,7 @@ class VaultBackup with WidgetsBindingObserver {
         await _sessions.read() != run.session) {
       throw const _Stopped();
     }
+    if (_off.contains(run.drive)) throw const _SwitchedOff();
   }
 
   /// Whether the account belongs to the signed-in identity. An account that
@@ -523,6 +673,10 @@ class VaultBackup with WidgetsBindingObserver {
     Future<bool> keepsOurs() async => (await run.client.vaults()).any(
           (v) => _node.isSignedInAs(v.agent ?? ''),
         );
+    if (_unnamedFor == key && DateTime.now().isBefore(_unnamedUntil)) {
+      run.unnamed = true;
+      return keepsOurs();
+    }
     final List<String> agents;
     try {
       agents = await run.client.accountAgents();
@@ -542,6 +696,7 @@ class VaultBackup with WidgetsBindingObserver {
       return true;
     }
     final named = agents.any(_node.isSignedInAs);
+    run.unnamed = agents.isEmpty;
     await _check(run);
     await _native(
       () => _node.setAccountConfirmed(run.agent, run.session, named),
@@ -555,13 +710,16 @@ class VaultBackup with WidgetsBindingObserver {
     final own = await _native(_node.ownDrives);
     final vaults = await run.client.vaults();
     final hosted = await run.client.hostedDrives();
+    final asked = await _requested;
     await _check(run);
     _drives.removeWhere((drive, _) => !own.any((d) => d.subject == drive));
 
     for (final (i, drive) in own.indexed) {
       final subject = drive.subject;
-      final vault =
+      final listed =
           vaults.where((v) => _sameDrive(v.drive, subject)).firstOrNull;
+      final endedThere = listed?.status == 'disabled';
+      final vault = endedThere || !run.fits ? null : listed;
       final before = _drives[subject];
       VaultBackupStatus stays(VaultBackupState state, [String? message]) =>
           VaultBackupStatus(state, at: before?.at, message: message);
@@ -574,22 +732,39 @@ class VaultBackup with WidgetsBindingObserver {
         _drives.remove(subject);
         continue;
       }
-      if (drive.choice == VaultChoice.disabled) {
-        _drives[subject] = stays(VaultBackupState.off);
+      if (drive.choice == VaultChoice.disabled ||
+          _off.contains(_name(subject))) {
+        _drives[subject] = VaultBackupStatus(
+          VaultBackupState.off,
+          at: before?.at,
+          inVault: vault != null,
+        );
         continue;
       }
-      if (vault == null && drive.choice == VaultChoice.enabled) {
-        // It was on. Enrolling again would undo someone's choice.
+      // It was on. Enrolling again would undo someone's choice.
+      final wasOn = endedThere || drive.choice == VaultChoice.enabled;
+      if (vault == null &&
+          (!run.fits ||
+              !asked.contains(_name(subject)) &&
+                  (wasOn || startOnlyWhenAsked != null))) {
         _drives[subject] = stays(
           VaultBackupState.off,
-          'The backup of this drive was switched off elsewhere',
+          wasOn ? 'The backup of this drive was switched off elsewhere' : null,
         );
         continue;
       }
       _drives[subject] = stays(VaultBackupState.busy);
       _emit();
+      run.drive = _name(subject);
       try {
         _drives[subject] = await _backUp(run, drive, vault, pull, before?.at);
+      } on _SwitchedOff {
+        _drives[subject] = stays(VaultBackupState.off);
+        // Again: this pass may have written its own choice in the meantime.
+        // Unless the person switched it on again since.
+        if (_off.contains(_name(subject))) {
+          await _native(() => _node.setChoice(subject, VaultChoice.disabled));
+        }
       } on _Stopped {
         rethrow;
       } catch (e) {
@@ -598,6 +773,8 @@ class VaultBackup with WidgetsBindingObserver {
         if (why.state == VaultBackupState.signedOut) rethrow;
         _pending = true;
         _drives[subject] = stays(why.state, why.message);
+      } finally {
+        run.drive = null;
       }
       _emit();
     }
@@ -619,6 +796,7 @@ class VaultBackup with WidgetsBindingObserver {
     const order = [
       VaultBackupState.busy,
       VaultBackupState.failed,
+      VaultBackupState.paused,
       VaultBackupState.full,
       VaultBackupState.tooLarge,
       VaultBackupState.waiting,
@@ -640,6 +818,7 @@ class VaultBackup with WidgetsBindingObserver {
       message: worst.message,
       filesNotHere: on.fold(0, (n, s) => n + s.filesNotHere),
       filesTooLarge: on.fold(0, (n, s) => n + s.filesTooLarge),
+      filesWaiting: on.fold(0, (n, s) => n + s.filesWaiting),
     );
   }
 
@@ -653,6 +832,7 @@ class VaultBackup with WidgetsBindingObserver {
       pending: _pending,
       filesNotHere: _status.filesNotHere,
       filesTooLarge: _status.filesTooLarge,
+      filesWaiting: _status.filesWaiting,
       drives: Map.unmodifiable(_drives),
     );
     _changes.add(_status);
@@ -683,26 +863,48 @@ class VaultBackup with WidgetsBindingObserver {
         emoji: drive.emoji,
       );
     }
+    // Answered: from here on the account decides, also when it is switched off
+    // there later.
+    await _ask(_name(drive.subject), false);
     if (known.agent != null && !_node.isSignedInAs(known.agent!)) {
       throw const AtomicVaultException(
         AtomicVaultFailure.refused,
         'The backup of this drive belongs to another identity',
       );
     }
-    if (!known.writable) {
-      throw const AtomicVaultException(
-        AtomicVaultFailure.refused,
-        'Cloud Vault is paused for this account',
-      );
-    }
     final pseudonym = known.pseudonym;
+    if (!known.writable) {
+      // Nothing can be sent, but the work of other devices is still there.
+      if (known.readable) {
+        final open =
+            await _openVault(run, drive.subject, pseudonym, create: false);
+        await _catchUp(run, open, pull);
+      }
+      throw const AtomicVaultException(AtomicVaultFailure.refused, _paused);
+    }
     final open = await _openVault(run, drive.subject, pseudonym, create: true);
     if (drive.choice != VaultChoice.enabled) {
+      await _check(run);
       await _native(() => _node.setChoice(drive.subject, VaultChoice.enabled));
     }
 
     // Other devices first: what they did belongs in what is sealed next. When
     // that fails, this device's own work is still worth saving.
+    await _catchUp(run, open, pull);
+    final sent = await _send(run, open);
+    final files = await _sendFiles(run, open);
+    return VaultBackupStatus(
+      VaultBackupState.backedUp,
+      at: sent ?? (files.sent ? DateTime.now() : open.storedAt ?? last),
+      message: open.pullProblem,
+      filesNotHere: files.notHere,
+      filesTooLarge: files.tooLarge,
+      filesWaiting: files.waiting,
+    );
+  }
+
+  /// Get what other devices did. A failure is kept with [open].
+  Future<void> _catchUp(_Run run, _Open open, bool pull) async {
     final now = DateTime.now();
     // And look at the vault's list of files again: others free up space in it.
     if (pull) open.files.clear();
@@ -724,16 +926,6 @@ class VaultBackup with WidgetsBindingObserver {
         open.pullAfter = now.add(_backoff(open.pullFailures));
       }
     }
-
-    final sent = await _send(run, open);
-    final files = await _sendFiles(run, open);
-    return VaultBackupStatus(
-      VaultBackupState.backedUp,
-      at: sent ?? (files.sent ? DateTime.now() : open.storedAt ?? last),
-      message: open.pullProblem,
-      filesNotHere: files.notHere,
-      filesTooLarge: files.tooLarge,
-    );
   }
 
   /// The vault, opened natively with the key the portal keeps. Asked for every
@@ -791,7 +983,7 @@ class VaultBackup with WidgetsBindingObserver {
       if (!state.enrollment.writable) {
         throw const AtomicVaultException(
           AtomicVaultFailure.refused,
-          'Cloud Vault is paused for this account',
+          _paused,
         );
       }
       if (state.enrollment.keyEpoch != open.epoch) {
@@ -892,15 +1084,24 @@ class VaultBackup with WidgetsBindingObserver {
     );
   }
 
-  Future<({bool sent, int notHere, int tooLarge})> _sendFiles(
+  Future<bool> _filesMayGo() async {
+    try {
+      return await maySendFiles?.call() ?? true;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  Future<({bool sent, int notHere, int tooLarge, int waiting})> _sendFiles(
     _Run run,
     _Open open,
   ) async {
     final vault = open.vault;
     final hashes = await _native(vault.fileHashes);
     open.files.retainAll(hashes);
-    var notHere = 0, tooLarge = 0;
-    var sent = false;
+    var notHere = 0, tooLarge = 0, waiting = 0;
+    // After one "no" the rest of this pass only counts what waits.
+    var sent = false, go = true;
     Set<String>? stored;
     try {
       for (final hash in hashes) {
@@ -933,12 +1134,14 @@ class VaultBackup with WidgetsBindingObserver {
         ];
         for (var i = 0; i < todo.length; i += 8) {
           final batch = todo.skip(i).take(8).toList();
+          if (!(go = go && await _filesMayGo())) break;
           await _check(run);
           final slots = await run.client.reserve(open.pseudonym, [
             for (final (_, u) in batch) u,
           ]);
           for (final (j, slot) in slots.indexed) {
             if (slot.alreadyStored) continue;
+            if (!(go = go && await _filesMayGo())) break;
             final bytes = await _native(
               () => vault.sealFileChunk(hash: hash, index: batch[j].$1),
             );
@@ -948,12 +1151,21 @@ class VaultBackup with WidgetsBindingObserver {
             sent = true;
           }
         }
-        open.files.add(hash);
+        if (go || todo.isEmpty) {
+          open.files.add(hash);
+        } else {
+          waiting++;
+        }
       }
     } finally {
       await vault.closeFile();
     }
-    return (sent: sent, notHere: notHere, tooLarge: tooLarge);
+    return (
+      sent: sent,
+      notHere: notHere,
+      tooLarge: tooLarge,
+      waiting: waiting,
+    );
   }
 
   Future<VaultImported> _pull(
@@ -1160,6 +1372,8 @@ class VaultBackup with WidgetsBindingObserver {
 
   // ── Small things ──
 
+  static const _paused = 'Cloud Vault is paused for this account';
+
   static Future<T> _native<T>(Future<T> Function() call) async {
     try {
       return await call();
@@ -1175,6 +1389,7 @@ class VaultBackup with WidgetsBindingObserver {
               AtomicVaultFailure.signedOut => VaultBackupState.signedOut,
               AtomicVaultFailure.full => VaultBackupState.full,
               AtomicVaultFailure.tooLarge => VaultBackupState.tooLarge,
+              _ when message == _paused => VaultBackupState.paused,
               _ => VaultBackupState.failed,
             },
             message: message,
@@ -1189,11 +1404,15 @@ class VaultBackup with WidgetsBindingObserver {
           ),
       };
 
-  /// `did:ad:` and `atomic:` are one scheme, and a hint is not the name.
-  static bool _sameDrive(String a, String b) => _name(a) == _name(b);
+  static bool _sameDrive(String a, String b) => sameVaultDrive(a, b);
   static String _name(String subject) =>
       subject.split('?').first.replaceFirst(RegExp('^(did:ad:|atomic:)'), '');
 }
+
+/// Whether two subjects name one drive: `did:ad:` and `atomic:` are one scheme,
+/// and a hint is not the name.
+bool sameVaultDrive(String a, String b) =>
+    VaultBackup._name(a) == VaultBackup._name(b);
 
 /// Why a [VaultBackup.restore] did not happen. [toString] is fit to show.
 class VaultBackupException implements Exception {
@@ -1209,6 +1428,12 @@ class _Run {
   _Run(this.session, this.agent, this.client);
   final String session, agent;
   final AtomicVaultClient client;
+
+  /// The account names no identity at all, and whether it may be sent anything.
+  bool unnamed = false, fits = true;
+
+  /// The drive that is being backed up, by [VaultBackup._name].
+  String? drive;
 }
 
 /// A vault that is open natively.

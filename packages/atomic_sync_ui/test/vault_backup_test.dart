@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:typed_data';
 
@@ -155,6 +156,49 @@ void main() {
         fails(AtomicVaultFailure.unreachable));
     expect(got, [for (var i = 0; i < 20; i++) i]);
     expect(asked, lessThanOrEqualTo(28));
+  });
+
+  test('a download may take long, but not bring nothing', () async {
+    const silence = Duration(milliseconds: 200);
+    late StreamController<List<int>> body;
+    var ended = false;
+    final client = AtomicVaultClient(silence: silence, AtomicAccountClient(
+        'https://portal.example',
+        client: MockClient.streaming((request, _) async {
+          if (request.method == 'POST') {
+            return http.StreamedResponse(
+                Stream.value(utf8.encode(jsonEncode({
+                  'downloads': [
+                    {'object_key': 'k', 'url': 'https://store.example/k'}
+                  ],
+                }))),
+                200);
+          }
+          body = StreamController(onCancel: () => ended = true);
+          return http.StreamedResponse(body.stream, 200);
+        }))
+      ..restoreSession(
+          jsonEncode({'origin': 'https://portal.example', 'cookie': 'c'})));
+    const objects = [AtomicVaultObject(id: '1', key: 'k', kind: 'blob')];
+    var got = 0;
+    Future<void> start() => client.download(
+        pseudonym, objects, (_, bytes) async => got = bytes.length);
+
+    final long = start();
+    for (var i = 0; i < 8; i++) {
+      await Future<void>.delayed(silence ~/ 4);
+      body.add([i]);
+    }
+    await body.close();
+    await long;
+    expect(got, 8);
+
+    ended = false;
+    final hangs = expectLater(start(), fails(AtomicVaultFailure.unreachable));
+    await Future<void>.delayed(silence ~/ 4);
+    body.add([1]);
+    await hangs;
+    expect(ended, isTrue);
   });
 
   test('another place, an insecure one or a redirect is refused', () async {

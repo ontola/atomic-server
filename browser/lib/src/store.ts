@@ -84,6 +84,7 @@ import * as trashOps from './trash.js';
 import { DEFAULT_ONTOLOGY_DESCRIPTION } from './drive-location.js';
 import { server, type Server } from './ontologies/server.js';
 import { notifications } from './ontologies/notifications.js';
+import { calendar } from './ontologies/calendar.js';
 import { contacts } from './ontologies/contacts.js';
 import { conversations } from './ontologies/conversations.js';
 import { forms } from './ontologies/forms.js';
@@ -133,7 +134,7 @@ const LOCAL_READ_DEADLINE_MS = 1_000;
  * reads then share the worker with the database's own start.
  */
 const LOCAL_READ_DEADLINE_DURING_PULL_MS = 150;
-import { BLOB, endpoints, INTERNAL_ID } from './urls.js';
+import { BLOB, endpoints, INTERNAL_ID, isLoopbackHost } from './urls.js';
 import {
   hasLocalNetworkConsent,
   holdLocalNetworkRequest,
@@ -216,6 +217,11 @@ type LoroEphemeralCallback = (update: Uint8Array) => void;
 /** Callback for drive-scoped presence updates */
 type PresenceCallback = (update: Uint8Array) => void;
 type SubjectCallback = (subject: string, drive?: string) => void;
+type AppCodeCallback = (
+  app: string,
+  code: string | Uint8Array,
+  previous?: string,
+) => void;
 
 /** The public key an agent subject names, whatever its spelling. */
 function agentKeyOf(subject: string): string {
@@ -305,6 +311,13 @@ export type DriveRoute =
   | { at: 'local' }
   | { at: 'server'; url: string }
   | { at: 'unknown' };
+
+/** The companion server of a drive, or undefined for the server in use.
+ *  `remembered` is the server this store keeps for the drive. */
+export type DriveServerResolver = (
+  drive: string,
+  remembered?: string,
+) => string | undefined;
 
 type Fetch = typeof fetch;
 type CreateResourceOptions = {
@@ -457,11 +470,16 @@ export interface DriveSyncSession {
   probe?: DriveSyncState;
   /** The connection the round belongs to. */
   signal?: AbortSignal;
+  /** The drive's root is neither here nor in the answer: the reader may read
+   *  only a part of the drive. */
+  partial?: boolean;
 }
 
 interface DriveSyncRecord {
   active?: DriveSyncSession;
   completed?: StoreSyncStatus['lastDriveSync'];
+  /** See {@link DriveSyncSession.partial}, of the completed round. */
+  partial?: boolean;
   error?: StoreSyncStatus['lastDriveSyncError'];
 }
 
@@ -526,6 +544,8 @@ export enum StoreEvents {
    * the SideBar.
    */
   ResourceManuallyCreated = 'resource-manually-created',
+  /** This page saved the code of an app: see {@link Store.notifyAppCodeSaved}. */
+  AppCodeSaved = 'app-code-saved',
   /** Event that gets called whenever the stores agent changes */
   AgentChanged = 'agent-changed',
   /** Event that gets called whenever the server url changes */
@@ -604,6 +624,13 @@ function searchDebug(...args: unknown[]): void {
 export interface CreateDriveOpts {
   /** Create the drive unhosted: no server hosts it until explicit hosting enrollment. */
   unhosted?: boolean;
+  /**
+   * Origin of the server that hosts the drive, also when the Store is connected
+   * to another one. That server has to accept the drive: if it cannot be
+   * reached or refuses, `createDrive` throws and nothing is kept or listed.
+   * Without it the drive goes to the Store's own server, or waits for it.
+   */
+  server?: string;
   /** Shown on the drive page. Personal drives default to 'Your personal drive.'. */
   description?: string;
   /** Subdomain to serve the drive on (e.g. 'my-drive'). */
@@ -627,6 +654,7 @@ type StoreEventHandlers = {
   [StoreEvents.ResourceSaved]: ResourceCallback;
   [StoreEvents.ResourceRemoved]: SubjectCallback;
   [StoreEvents.ResourceManuallyCreated]: ResourceCallback;
+  [StoreEvents.AppCodeSaved]: AppCodeCallback;
   [StoreEvents.AgentChanged]: AgentCallback;
   [StoreEvents.ServerURLChanged]: ServerURLCallback;
   [StoreEvents.DriveChanged]: DriveCallback;
@@ -767,6 +795,9 @@ const embeddedVocabulary = new Set<string>([
   // lib/defaults/notifications.json, likewise not on the catalog yet.
   ...Object.values(notifications.classes),
   ...Object.values(notifications.properties),
+  // lib/defaults/calendar.json, likewise.
+  ...Object.values(calendar.classes),
+  ...Object.values(calendar.properties),
   // lib/defaults/contacts.json, likewise.
   ...Object.values(contacts.classes),
   ...Object.values(contacts.properties),
@@ -1266,15 +1297,18 @@ export class Store {
    * Whether a read of `subject` can go to the network. Without a server of
    * its own a Store can still read an `https` subject from its own origin,
    * but an `atomic:` or `did:ad:` subject has nowhere to go: what is in
-   * memory or in the client database is all there is.
+   * memory or in the client database is all there is. Neither has one whose
+   * drive another server keeps, unless the read names a `drive` with a known
+   * server: it then goes to that one.
    */
-  private canFetch(subject: string): boolean {
+  private canFetch(subject: string, drive?: string): boolean {
     if (this.noServer) return false;
 
     if (
       isAtomicIdentifier(subject) &&
       !this.driveServerResolver &&
-      this.livesElsewhere(this.driveOfSubject(subject))
+      this.livesElsewhere(this.driveOfSubject(subject)) &&
+      !(drive && this.routeOf(drive).at === 'server')
     )
       return false;
 
@@ -4168,6 +4202,9 @@ export class Store {
    * deleted resource, so it is dropped and the stored document read in its
    * place (`Resource.replaceWithStoredDocument`), an unsaved edit included:
    * a merge would bring the deleted content back, and so would the next save.
+   *
+   * In the native apps the local database is the embedded node: see
+   * {@link mergeFromEmbeddedNode}.
    */
   public async mergeFromLocalDatabase(
     subjects: string[],
@@ -4179,7 +4216,13 @@ export class Store {
     // An import filled it, so it can answer.
     this.clientDbIsNew = false;
 
-    if (!clientDb) return;
+    if (!clientDb) {
+      if (this.requireOnlineWrites)
+        await this.mergeFromEmbeddedNode(subjects, removed, replaced);
+
+      return;
+    }
+
     if (!clientDb.isReady && !(await clientDb.waitForReady())) return;
 
     for (const raw of removed) {
@@ -4187,21 +4230,7 @@ export class Store {
         this.removeResource(raw);
     }
 
-    const takeStored = new Set(replaced.map(raw => this.resolveSubject(raw)));
-
-    // Re-created after this store destroyed it, and the import admitted the
-    // re-creation: the destroy no longer describes what is stored. An unsent
-    // destroy (`hasPendingDestroy`) still wins.
-    //
-    // A queued write of the copy that is dropped goes with it: its delta was
-    // made on the deleted document, and draining it would export against that
-    // document's base.
-    for (const subject of takeStored) {
-      if (this.hasPendingDestroy(subject)) continue;
-
-      this.clearDestroyed(subject);
-      this.outbox.discard(subject);
-    }
+    const takeStored = this.admitReplaced(replaced);
 
     for (const raw of subjects) {
       const subject = this.resolveSubject(raw);
@@ -4274,6 +4303,90 @@ export class Store {
 
       this._withoutLoroHistory.delete(subject);
       this.addResource(resource, { skipCommitCompare: true });
+    }
+  }
+
+  /**
+   * Re-created after this store destroyed it, and the import admitted the
+   * re-creation: the destroy no longer describes what is stored. An unsent
+   * destroy (`hasPendingDestroy`) still wins.
+   *
+   * A queued write of the copy that is dropped goes with it: its delta was
+   * made on the deleted document, and draining it would export against that
+   * document's base.
+   */
+  private admitReplaced(replaced: string[]): Set<string> {
+    const subjects = new Set(replaced.map(raw => this.resolveSubject(raw)));
+
+    for (const subject of subjects) {
+      if (this.hasPendingDestroy(subject)) continue;
+
+      this.clearDestroyed(subject);
+      this.outbox.discard(subject);
+    }
+
+    return subjects;
+  }
+
+  /**
+   * {@link mergeFromLocalDatabase} with the embedded node as the database.
+   * The node also pushes what an import changed over the websocket. That does
+   * not cover all of it: a deletion is not announced when the push falls
+   * behind, state is refused for a subject this store destroyed, and state
+   * under the commit id the open copy already has is taken for an echo and
+   * does not re-render.
+   */
+  private async mergeFromEmbeddedNode(
+    subjects: string[],
+    removed: string[],
+    replaced: string[],
+  ): Promise<void> {
+    for (const raw of removed) this.removeResource(raw);
+
+    const refused = new Set(
+      replaced
+        .map(raw => this.resolveSubject(raw))
+        .filter(subject => this.isDestroyed(subject)),
+    );
+    const takeStored = this.admitReplaced(replaced);
+    // The person can have switched to a drive on another server meanwhile.
+    const elsewhere = !isLoopbackHost(new URL(this.getServerUrl()).hostname);
+
+    for (const raw of subjects) {
+      const subject = this.resolveSubject(raw);
+      const resource = this.resources.get(subject);
+
+      if (elsewhere) {
+        // That server cannot answer for the node; the next read asks it.
+        if (takeStored.has(subject) || !resource?.hasUnsavedChanges())
+          this.evictResource(subject);
+        continue;
+      }
+
+      if (
+        (!resource && !refused.has(subject)) ||
+        this.isDestroyed(subject) ||
+        this.hasPendingDestroy(subject)
+      ) {
+        continue;
+      }
+
+      const replacing = resource && takeStored.has(subject);
+
+      if (replacing) {
+        resource.dropDocument();
+        resource.loading = true;
+      }
+
+      try {
+        // Merged into the open copy, so an unsaved edit stays.
+        await this.fetchResourceFromServer(subject);
+        if (resource) this.notify(resource);
+      } catch (error) {
+        // One that cannot be read must not keep the others from updating.
+        if (replacing) this.failResource(subject, asError(error));
+        console.warn(`Could not refresh ${subject} from the node`, error);
+      }
     }
   }
 
@@ -5047,30 +5160,71 @@ export class Store {
       subject: personalSubject,
     });
 
+    const key = this.normalizeSubject(drive.subject);
     if (opts.unhosted) this.registerUnhostedDrive(drive.subject);
-    await drive.save();
+    else if (opts.server) this.creatingOn.set(key, new URL(opts.server).origin);
 
-    if (personal) {
-      const oldPointer = await this.linkPrivateDrive(
-        drive,
-        agent.subject,
-        agentName,
-      );
-      await this.maybeMigrateOldPrivateDrive(drive, [
-        oldPointer,
-        agent.initialDrive,
-      ]);
-    } else {
-      await this.addToSavedDrives(drive, privateDriveResource!);
+    try {
+      await this.saveNewDrive(drive);
+
+      if (personal) {
+        const oldPointer = await this.linkPrivateDrive(
+          drive,
+          agent.subject,
+          agentName,
+        );
+        await this.maybeMigrateOldPrivateDrive(drive, [
+          oldPointer,
+          agent.initialDrive,
+        ]);
+      } else {
+        await this.addToSavedDrives(drive, privateDriveResource!);
+      }
+
+      // Every drive gets a default Ontology: the home for classes and
+      // properties created inside the drive (e.g. table Row classes), so they
+      // don't pile up directly under the drive itself. Skip if a previous
+      // device already created one — two random ontology DIDs would fork.
+      await this.ensureDefaultOntology(drive);
+    } finally {
+      this.creatingOn.delete(key);
     }
 
-    // Every drive gets a default Ontology: the home for classes and
-    // properties created inside the drive (e.g. table Row classes), so they
-    // don't pile up directly under the drive itself. Skip if a previous
-    // device already created one — two random ontology DIDs would fork.
-    await this.ensureDefaultOntology(drive);
-
     return drive;
+  }
+
+  /** Drives {@link createDrive} is making right now, with the server chosen
+   *  for each. Their commits go there without switching the Store's server. */
+  private readonly creatingOn = new Map<string, string>();
+
+  /** The first save of a new drive. With a chosen server, only that server's
+   *  acceptance counts; a drive it did not take is dropped again. */
+  private async saveNewDrive(drive: Resource): Promise<void> {
+    const key = this.normalizeSubject(drive.subject);
+    const chosen = this.creatingOn.get(key);
+
+    if (!chosen) {
+      await drive.save();
+
+      return;
+    }
+
+    this.setDriveServer(key, chosen);
+
+    try {
+      const { boundary } = await drive.saveWithReceipt();
+
+      if (boundary !== 'server-accepted')
+        throw new AtomicError(
+          `${new URL(chosen).host} could not be reached, so the drive was not created.`,
+          ErrorType.Transport,
+        );
+    } catch (e) {
+      this.outbox.discard(drive.subject);
+      this.forgetDriveServer(key);
+      this.removeResource(drive.subject);
+      throw e;
+    }
   }
 
   /**
@@ -6224,11 +6378,10 @@ export class Store {
   }
 
   /**
-   * Whether `subject` is stamped with a drive this device does not sync. A
-   * drive is synced and subscribed only for someone who can read its root, so
-   * someone who can read just a folder of it never gets the root, here or in
-   * the local database, and nothing but a read from the server updates
-   * their cached copy (#2995).
+   * Whether `subject` is stamped with a drive whose root this device does not
+   * hold: one that is not open, or that the reader may read only a part of.
+   * A sync of that part does not say when a resource was deleted or closed to
+   * them (the server cannot tell them which), so a read asks (#2995).
    */
   private async inUnsyncedDrive(subject: string): Promise<boolean> {
     const drive = this.getResolved(subject)?.get(
@@ -6407,11 +6560,16 @@ export class Store {
       fromProxy?: boolean;
       /** Drive owning this read, including members not yet cached here. */
       drive?: string;
+      /** Ask this server instead of the drive's own, and sign the read for it.
+       * Only for an origin the app itself trusts (its embedded node, a host the
+       * account names): never one that a resource or a query names. */
+      trustedServer?: string;
       /** Overwrites the existing resource and sets it to loading. */
       setLoading?: boolean;
       /** Do not use WebSockets, use HTTP(S) */
       noWebSocket?: boolean;
-      /** @internal Skip publishing the primary HTTP query result. */
+      /** @internal Skip publishing the primary HTTP query result. Returns what
+       * the server answered, never a copy this store already had. */
       transient?: boolean;
       /** HTTP Method, defaults to GET */
       method?: 'GET' | 'POST';
@@ -6434,7 +6592,7 @@ export class Store {
     // Without a server the client database is the authority: "refresh from
     // the server" is a read from it.
     if (
-      !this.canFetch(normalizedSubject) ||
+      (!opts.trustedServer && !this.canFetch(normalizedSubject, opts.drive)) ||
       (!!opts.drive && this.isUnhostedDrive(opts.drive)) ||
       this.isUnhostedSubject(normalizedSubject)
     ) {
@@ -6481,6 +6639,8 @@ export class Store {
             normalizedSubject,
             fetch,
             opts.setLoading ||
+              // Asked of another host than the read it would join.
+              (opts.fromProxy && !isEmbeddedVocabulary(subject)) ||
               // The socket can answer what a hanging request does not.
               // Without one there is only that request to wait for.
               (this._serverConnected &&
@@ -6525,9 +6685,11 @@ export class Store {
     normalizedSubject: string,
     opts: NonNullable<Parameters<Store['fetchResourceFromServer']>[1]>,
   ): Promise<Resource<C>> {
-    const serverURL = opts.drive
-      ? this.getServerUrl(opts.drive)
-      : this.serverForSubject(normalizedSubject);
+    const serverURL =
+      opts.trustedServer ??
+      (opts.drive
+        ? this.serverForDriveRead(normalizedSubject, opts.drive)
+        : this.serverForSubject(normalizedSubject));
 
     // Never ask the network for a loopback subject a hosted page cannot reach:
     // it only triggers a local-network prompt and a CORS error.
@@ -6649,7 +6811,7 @@ export class Store {
 
       if (cancelled) {
         const cached = this.resources.get(normalizedSubject);
-        if (cached?.isReady()) return cached as Resource<C>;
+        if (cached?.isReady() && !opts.transient) return cached as Resource<C>;
 
         throw new RequestCancelledError(`Resource fetch cancelled: ${subject}`);
       }
@@ -6663,6 +6825,7 @@ export class Store {
       // server is no evidence about the resource: keep what we have and
       // let the reconnect refetch settle it.
       if (
+        !opts.transient &&
         isTransportError(resource.error) &&
         this.hasRenderableContent(this.resources.get(normalizedSubject))
       ) {
@@ -6898,7 +7061,7 @@ export class Store {
     if (!drive || this.isUnhostedDrive(drive)) return undefined;
     const key = this.normalizeSubject(drive);
 
-    return this.driveServerResolver?.(key) ?? this.rememberedDriveServer(key);
+    return this.companionServer(key) ?? this.rememberedDriveServer(key);
   }
 
   private rememberedDriveServer(key: string): string | undefined {
@@ -6948,6 +7111,17 @@ export class Store {
     this.scheduleOutboxDrain();
   }
 
+  private forgetDriveServer(key: string): void {
+    this.driveServers.delete(key);
+    const storageKey = this.driveHostKey(key);
+
+    try {
+      if (storageKey) localStorage.removeItem(storageKey);
+    } catch {
+      /* Storage is optional. */
+    }
+  }
+
   /** `drive` moved to another server: what the previous one refused or lacked
    *  says nothing about this one. */
   private moveQueuedEdits(drive: string, serverUrl: string): void {
@@ -6962,27 +7136,54 @@ export class Store {
     this.emitSyncStatus();
   }
 
-  private driveServerResolver?: (drive: string) => string | undefined;
+  private driveServerResolver?: DriveServerResolver;
+
+  private companionServer(drive: string): string | undefined {
+    if (!this.driveServerResolver) return undefined;
+
+    return this.driveServerResolver(
+      drive,
+      this.rememberedDriveServer(this.normalizeSubject(drive)),
+    );
+  }
 
   /** Resolve a drive to a trusted companion without switching the active drive.
    * Only the host app supplies origins here: resource fields identify a drive,
    * not an endpoint for signed requests. `grants` on the person's own home
    * drive is an exception: `revokeAgent` asks the servers named there. */
-  public setDriveServerResolver(
-    resolve?: (drive: string) => string | undefined,
-  ) {
+  public setDriveServerResolver(resolve?: DriveServerResolver) {
     this.driveServerResolver = resolve;
   }
 
   /** Returns the base URL of the companion server for this drive. */
   public getServerUrl(drive?: string): string {
-    return (drive && this.driveServerResolver?.(drive)) || this.serverUrl;
+    return (
+      (drive &&
+        (this.creatingOn.get(this.normalizeSubject(drive)) ??
+          this.companionServer(drive))) ||
+      this.serverUrl
+    );
   }
 
   public serverForSubject(subject: string): string {
-    if (!this.driveServerResolver) return this.serverUrl;
+    if (!this.driveServerResolver && !this.creatingOn.size)
+      return this.serverUrl;
 
     return this.getServerUrl(this.driveOfSubject(subject));
+  }
+
+  /** The server a read of `subject` in `drive` goes to, and is signed for: the
+   * one this store keeps for the drive. Without it a request to that server
+   * counts as foreign and goes out unsigned, and a query answers unsigned
+   * requests with an empty list. A URL on another host is not signed for it. */
+  private serverForDriveRead(subject: string, drive: string): string {
+    const route = this.routeOf(drive);
+
+    return route.at === 'server' &&
+      (!/^https?:/.test(subject) ||
+        new URL(subject).origin === new URL(route.url).origin)
+      ? route.url
+      : this.getServerUrl(drive);
   }
 
   // During an explicit transfer, only matching signed writes already in
@@ -7930,7 +8131,7 @@ export class Store {
     return (
       !this.heldRoute(subject) &&
       (this.canCommit ||
-        (this.requireOnlineWrites &&
+        ((this.requireOnlineWrites || this.creatingOn.size > 0) &&
           this.serverForSubject(subject) !== this.serverUrl))
     );
   }
@@ -8223,6 +8424,7 @@ export class Store {
 
     if (drive) {
       const syncedDrive = this.normalizeSubject(drive);
+      const partial = this.activeDriveSync(drive)?.partial;
       if (
         this.serverUrl &&
         !this.isUnhostedDrive(drive) &&
@@ -8232,6 +8434,7 @@ export class Store {
         this.setDriveServer(syncedDrive, this.serverUrl);
       this.driveSyncs.set(syncedDrive, {
         completed: { drive, count, timestamp },
+        partial,
       });
 
       // Writes the server refused for a missing parent (a drive root it never
@@ -8290,10 +8493,13 @@ export class Store {
     (this.activeDriveSync(drive) ?? this.startDriveSync(drive)).pulling = true;
   }
 
+  /** Whether the local index can answer for `drive`. Not when only a part of
+   *  it is readable: the server cannot say which resources of such a drive were
+   *  deleted or closed while this device was away, so the index may list them. */
   public hasCompletedDriveSyncFor(drive: string | undefined): boolean {
-    return (
-      !!drive && !!this.driveSyncs.get(this.normalizeSubject(drive))?.completed
-    );
+    const record = drive && this.driveSyncs.get(this.normalizeSubject(drive));
+
+    return !!record && !!record.completed && !record.partial;
   }
 
   /** Fire once when this drive has finished, returning the unsubscribe function. */
@@ -8431,6 +8637,23 @@ export class Store {
 
     this.recentlyCreatedSubjects.set(resource.subject, now);
     await this.eventManager.emit(StoreEvents.ResourceManuallyCreated, resource);
+  }
+
+  /**
+   * Tells listeners that the person's own action in this page gave `app` this
+   * exact `code`. Only for code that was just saved, never for code that is
+   * merely found on a resource.
+   *
+   * An edit of existing code also gives `previous`: the code that was on the
+   * resource just before this one was set. Leave it out when the person chose
+   * the whole of `code`, as for a new app or another version of a package.
+   */
+  public async notifyAppCodeSaved(
+    app: string,
+    code: string | Uint8Array,
+    previous?: string,
+  ): Promise<void> {
+    await this.eventManager.emit(StoreEvents.AppCodeSaved, app, code, previous);
   }
 
   /**
@@ -9207,8 +9430,13 @@ export class Store {
     });
   }
 
-  /** Close the WebSocket connection. Persists across refresh until reconnect(). */
-  public disconnect(): void {
+  /**
+   * Close the WebSocket connection. Persists across refresh until
+   * reconnect(), for every store on this origin; not with `remember` false,
+   * for a host that is done with this store rather than a person who wants
+   * to be offline.
+   */
+  public disconnect(remember = true): void {
     const existing = this.webSockets.get(this.serverUrl);
 
     if (existing) {
@@ -9217,7 +9445,7 @@ export class Store {
       this.reads.detachServer();
     }
 
-    if (typeof localStorage !== 'undefined') {
+    if (remember && typeof localStorage !== 'undefined') {
       try {
         localStorage.setItem('ws-disconnected', '1');
       } catch (e) {
@@ -9879,7 +10107,8 @@ export class Store {
     }
 
     const update = this._commitLogUpdates.get(entry.id);
-    if (!update) return undefined;
+    // Before Loro loads there is no answer yet, so do not remember one.
+    if (!update || !LoroLoader.isLoaded()) return undefined;
     const summaries = this.diffCommitProperties(entry.subject, update);
     this._commitLogSummaries.set(entry.id, summaries);
 

@@ -5,6 +5,7 @@ import android.content.Intent
 import android.content.res.Configuration
 import android.net.ConnectivityManager
 import android.net.Network
+import android.net.NetworkCapabilities
 import android.net.wifi.WifiManager
 import android.os.Bundle
 import androidx.core.view.WindowCompat
@@ -82,6 +83,9 @@ class MainActivity: FlutterActivity() {
                 if (call.method == "coldStart") result.success(coldStart) else result.notImplemented()
             }
         networkChannel = MethodChannel(flutterEngine.dartExecutor.binaryMessenger, NETWORK_CHANNEL)
+        networkChannel?.setMethodCallHandler { call, result ->
+            if (call.method == "isMetered") result.success(isMetered()) else result.notImplemented()
+        }
         dartListening = false
         channel = MethodChannel(flutterEngine.dartExecutor.binaryMessenger, CHANNEL)
         channel?.setMethodCallHandler { call, result ->
@@ -123,7 +127,8 @@ class MainActivity: FlutterActivity() {
      * While the app is in front, Iroh's endpoint runs: hold a MulticastLock so
      * its mDNS (local network discovery) receives the other devices' answers
      * (Android drops multicast to apps without one), and tell Dart when the
-     * network changes, so the device search looks again at once.
+     * network changes, so the device search looks again at once and files that
+     * wait for wifi (lib/atomic/network_meter.dart) go.
      */
     override fun onStart() {
         super.onStart()
@@ -146,6 +151,16 @@ class MainActivity: FlutterActivity() {
                     notifyNetworkChanged()
                 }
                 override fun onLost(network: Network) = notifyNetworkChanged()
+
+                // Comes after onAvailable, and when the person marks a wifi
+                // network as metered.
+                private var metered: Boolean? = null
+                override fun onCapabilitiesChanged(network: Network, capabilities: NetworkCapabilities) {
+                    val now = !capabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_NOT_METERED)
+                    val before = metered
+                    metered = now
+                    if (before != null && before != now) notifyNetworkChanged()
+                }
             }
             cm.registerDefaultNetworkCallback(callback)
             networkCallback = callback
@@ -167,6 +182,13 @@ class MainActivity: FlutterActivity() {
         super.onStop()
     }
 
+    /** Mobile data, a hotspot or a network marked as metered; also when unknown. */
+    private fun isMetered(): Boolean = try {
+        (getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager).isActiveNetworkMetered
+    } catch (e: Exception) {
+        true
+    }
+
     private fun notifyNetworkChanged() {
         runOnUiThread { networkChannel?.invokeMethod("changed", null) }
     }
@@ -186,8 +208,9 @@ class MainActivity: FlutterActivity() {
         if (intent.action == Intent.ACTION_VIEW) {
             val uri = intent.data?.toString()
             if (uri != null && (
-                    uri.startsWith("did:ad:node:") ||
-                    uri.startsWith("atomic:node:") ||
+                    // A device to pair with, or a task that the watch opens here.
+                    uri.startsWith("did:ad:") ||
+                    uri.startsWith("atomic:") && !uri.startsWith("atomic://") ||
                     // The mailed sign-in App Link; Dart checks the host again.
                     uri.startsWith("https://atomic.place/signin")
                 )) {

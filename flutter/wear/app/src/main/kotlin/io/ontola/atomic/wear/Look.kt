@@ -11,5 +11,9 @@ internal object Look {
     val main = Color.rgb(108, 144, 237)
     const val TITLE_SP = 14f
     const val CAPTION_SP = 12f
+    /** Above the tasks: the mark and how many are open. */
+    const val COUNT_SP = 13f
+    const val MARK_DP = 23f
+    const val MARK_GAP_DP = 4f
     const val CORNER_DP = 19f
 }

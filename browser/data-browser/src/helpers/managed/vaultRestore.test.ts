@@ -164,6 +164,12 @@ function liveResource(subject: string, doc: LoroDoc) {
 
 const PSEUDONYM = 'pseudo';
 const DEVICE = '03'.repeat(32);
+
+/** A database that writes `DEVICE` and has seen all the vault reports of it. */
+const vaultLane: VaultCapableDb['vaultLane'] = (_drive, lanes) => ({
+  lane: DEVICE,
+  segment: lanes[DEVICE] ?? 0,
+});
 const KEY = new Uint8Array(32).fill(7);
 const CKPT_KEY = `vault/${PSEUDONYM}/checkpoints/ckpt-000002.loro`;
 
@@ -237,6 +243,8 @@ describe('restoreDriveToSnapshot', () => {
     const db: VaultCapableDb = {
       vaultExport: vi.fn(),
       vaultCommitSegment: vi.fn(),
+      vaultLane,
+      vaultPullPlan: vi.fn(),
       vaultImport: vi.fn(async () => ({
         packsRead: 1,
         resourcesRestored: 1,
@@ -275,6 +283,7 @@ describe('restoreDriveToSnapshot', () => {
       if (url.endsWith('/state'))
         return new Response(
           JSON.stringify({
+            lanes: {},
             checkpoints: [
               { id: 'snap-1', checkpoint_n: 1, checkpoint_object_id: 'o1' },
               { id: 'snap-2', checkpoint_n: 2, checkpoint_object_id: 'o2' },
@@ -317,7 +326,6 @@ describe('restoreDriveToSnapshot', () => {
       db: s.db,
       drive: 'drive',
       drivePseudonym: PSEUDONYM,
-      devicePubkey: DEVICE,
       driveKey: KEY,
       keyEpoch: 1,
       snapshotId: 'snap-2',
@@ -336,7 +344,6 @@ describe('restoreDriveToSnapshot', () => {
       snapshotId: 'snap-2',
       driveKey: KEY,
       keyEpoch: 1,
-      devicePubkey: DEVICE,
       openScratchDb: async () => s.scratch,
     });
 
@@ -348,7 +355,7 @@ describe('restoreDriveToSnapshot', () => {
       KEY,
       1,
       PSEUDONYM,
-      DEVICE,
+      'scratch',
       [{ objectKey: CKPT_KEY, sealed: new Uint8Array([9, 9]) }],
       'drive',
     );
@@ -371,6 +378,7 @@ describe('restoreDriveToSnapshot', () => {
       if (url.endsWith('/state'))
         return new Response(
           JSON.stringify({
+            lanes: {},
             checkpoints: [
               { id: 'snap-2', checkpoint_n: 2, checkpoint_object_id: 'o2' },
             ],
@@ -401,7 +409,6 @@ describe('restoreDriveToSnapshot', () => {
       snapshotId: 'snap-2',
       driveKey: KEY,
       keyEpoch: 1,
-      devicePubkey: DEVICE,
       openScratchDb: async () => s.scratch,
     });
 
@@ -428,7 +435,6 @@ describe('restoreDriveToSnapshot', () => {
         snapshotId: 'gone',
         driveKey: KEY,
         keyEpoch: 1,
-        devicePubkey: DEVICE,
         openScratchDb: async () => s.scratch,
       }),
     ).rejects.toThrow(/no longer stored/);
@@ -467,12 +473,13 @@ describe('restoreDriveToSnapshot', () => {
     expect(s.db.vaultImport).toHaveBeenCalledTimes(1);
     expect(outcome.reverted).toBe(3);
     expect(outcome.tombstonesApplied).toBe(1);
-    // 'gone' was not on this device, so it came from the checkpoint object.
+    // 'gone' was not on this device, so it came from the checkpoint object, not
+    // read as this device's lane: it may have been permanently deleted here.
     expect(s.db.vaultImport).toHaveBeenCalledWith(
       KEY,
       1,
       PSEUDONYM,
-      DEVICE,
+      '',
       [{ objectKey: CKPT_KEY, sealed: new Uint8Array([9, 9]) }],
       'drive',
     );
@@ -661,8 +668,13 @@ describe('restoreDriveToSnapshot', () => {
    * those resources name come back from the vault's sealed file objects, even
    * though the plain restore path is not the one running.
    */
-  it('also brings back the file bytes the snapshot references', async () => {
+  it('also brings back the file bytes and plugin Releases the snapshot references', async () => {
     const HASH = 'ab'.repeat(32);
+    const PACKAGE = 'ef'.repeat(32);
+    const releases = new Map([
+      ['release-1', JSON.stringify({ package: PACKAGE })],
+      ['release-2', JSON.stringify({ source: 'no package' })],
+    ]);
     const OTHER = 'cd'.repeat(32);
     const BLOB_ID = 'ee'.repeat(32);
     const blobKey = `vault/${PSEUDONYM}/blobs/${BLOB_ID}/000000`;
@@ -700,6 +712,7 @@ describe('restoreDriveToSnapshot', () => {
         .mockReturnValue(['builtin', 'drive', 'file']),
       getLoroSnapshot: (s: string) =>
         state.get(s) ?? (s === 'builtin' ? new Uint8Array([1]) : null),
+      vaultReleases: vi.fn(async () => releases),
       free: vi.fn(),
     };
     // The device's drive still has the live resources, but not the file's bytes.
@@ -715,6 +728,8 @@ describe('restoreDriveToSnapshot', () => {
     const db: VaultCapableDb & VaultBlobDb = {
       vaultExport: vi.fn(),
       vaultCommitSegment: vi.fn(),
+      vaultLane,
+      vaultPullPlan: vi.fn(),
       vaultImport: vi.fn(),
       vaultFileHashes: vi.fn(async () => {
         throw new Error('a snapshot restore wants the snapshot files');
@@ -749,6 +764,7 @@ describe('restoreDriveToSnapshot', () => {
       if (url.endsWith('/state'))
         return new Response(
           JSON.stringify({
+            lanes: {},
             checkpoints: [
               { id: 'snap-2', checkpoint_n: 2, checkpoint_object_id: 'o2' },
             ],
@@ -792,20 +808,32 @@ describe('restoreDriveToSnapshot', () => {
       db,
       drive: 'drive',
       drivePseudonym: PSEUDONYM,
-      devicePubkey: DEVICE,
       driveKey: KEY,
       keyEpoch: 1,
       snapshotId: 'snap-2',
       openScratchDb: async () => scratch,
+      sealReleases: (_key, _epoch, sealed) => {
+        expect(sealed).toBe(releases);
+
+        return new Uint8Array([42]);
+      },
       listDriveSubjects: async () => ['drive', 'file'],
     });
 
     expect(outcome.blobs).toEqual({
       restored: 1,
       present: 0,
-      missing: 0,
+      // The package: wanted, and not among the stored files here.
+      missing: 1,
       unreadable: 0,
     });
+    expect(db.vaultImport).toHaveBeenCalledWith(
+      expect.any(Uint8Array),
+      1,
+      'fetched-releases',
+      expect.any(String),
+      [{ objectKey: expect.any(String), sealed: new Uint8Array([42]) }],
+    );
     // Ends with the file's bytes on this device.
     expect(local.get(HASH)).toBeTruthy();
     expect(db.vaultBlobRestore).toHaveBeenCalledWith(
@@ -813,7 +841,7 @@ describe('restoreDriveToSnapshot', () => {
       1,
       BLOB_ID,
       [expect.any(Uint8Array)],
-      [HASH],
+      [HASH, PACKAGE],
     );
   });
 });

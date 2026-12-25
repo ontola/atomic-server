@@ -5,7 +5,7 @@ import {
   matchesCreationSearch,
   creationTableTemplates,
 } from './creationCatalog';
-import { FaAtom } from 'react-icons/fa6';
+import { LuAtom } from 'react-icons/lu';
 import { getIconForClass } from '../../helpers/iconMap';
 import { tableTemplates } from '@tomic/table-page/TablePage/tableTemplates';
 import { creationAssistantAsk } from './creationAssistant';
@@ -49,7 +49,7 @@ it('suggests four assistant-built starters, each left unfinished', () => {
     // Each one wears its class's icon, so it has to name a class.
     expect(item.subject ?? item.shortname).toBeTruthy();
     expect(getIconForClass(item.subject, undefined, item.shortname)).not.toBe(
-      FaAtom,
+      LuAtom,
     );
   }
 });

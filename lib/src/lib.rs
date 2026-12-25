@@ -9,6 +9,9 @@ pub mod aggregate;
 pub mod app_rights;
 pub mod atoms;
 pub mod authentication;
+/// Calendars other apps subscribe to, made from resources with a date.
+#[cfg(all(feature = "db", not(target_arch = "wasm32")))]
+pub mod calendar_feed;
 /// **Internal:** chat log models; outside the application API contract.
 pub mod chat_log;
 /// **Internal:** schema constraints; outside the application API contract.

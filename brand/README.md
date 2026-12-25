@@ -12,7 +12,7 @@ repositories.
 
 | File | Used for |
 | --- | --- |
-| `src/place-mark.svg` | Atomic Place — browser app, portal and marketing site |
+| `src/place-mark.svg` | Atomic Place — browser app, portal and marketing site; without its tile also the macOS menu bar icon |
 | `src/place-mark-mono.svg` | single-ink Atomic Place favicon contexts |
 | `src/atomic-mark.svg` | AtomicServer — server and existing native/docs/package icons |
 | `src/atomic-mark-mono.svg` | single-ink contexts (Safari pinned tab). Ring and orb are separated by a real gap instead of the colour mark's white keyline, which carries no information once flattened |

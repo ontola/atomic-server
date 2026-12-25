@@ -8,7 +8,7 @@ license = "MIT"
 name = "atomic_lib"
 readme = "README.md"
 repository = "https://github.com/ontola/atomic-server"
-version = "0.42.2"
+version = "0.42.3"
 
 
 [dependencies]
@@ -49,7 +49,9 @@ serde_jcs = "0.2"
 oxrdf = { version = "0.3.5", optional = true }
 serde_json = "1"
 # Formulas for computed columns (`expression`). Pure Rust, builds for WASM.
-evalexpr = { version = "13", default-features = false }
+# Stay on 11: 11.3.1 is the last MIT release, 12.0.0 and later are AGPL-3.0-only
+# (`cargo deny check licenses` guards this, see /deny.toml).
+evalexpr = { version = "11.3.1", default-features = false }
 sled = { version = "0.34", optional = true, features = ["no_logs"] }
 # Not older than 4.3: `begin_read` there recorded the transaction and read its
 # root in two steps, so a `Durability::None` commit in between could free pages
@@ -113,7 +115,7 @@ tracing-chrome = "0.7.2"
 tracing-subscriber = { version = "0.3.23", features = ["registry"] }
 # Native durability tests and benchmarks construct Runtime::new() directly.
 # Keep the multithread runtime test-only so normal/WASM builds stay unchanged.
-tokio = { version = "1.52.3", features = ["rt-multi-thread", "macros"] }
+tokio = { version = "1.52.3", features = ["rt-multi-thread", "macros", "test-util"] }
 
 [dependencies.opentelemetry]
 optional = true

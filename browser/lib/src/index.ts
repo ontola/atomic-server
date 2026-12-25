@@ -38,6 +38,7 @@ export * from './ontologies/ai.js';
 export * from './ontologies/canvas.js';
 export * from './ontologies/forks.js';
 export * from './ontologies/notifications.js';
+export * from './ontologies/calendar.js';
 export * from './ontologies/contacts.js';
 export * from './ontologies/conversations.js';
 export * from './ontologies/i18n.js';
@@ -435,6 +436,8 @@ export * from './task-routines.js';
 export {
   taskSchema,
   isResourceDone,
+  isTaskRow,
+  isSubtask,
   frequencies,
   frequency,
   periodEnd,

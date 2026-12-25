@@ -10,9 +10,12 @@ import {
   type AppDescription,
   type CreatedApp,
 } from './plugin-app.js';
+import { pluginSchema } from './plugin-log.js';
+import type { JSONValue } from './value.js';
 import {
   ensureSchema,
   findSchema,
+  type EnsuredSchema,
   type SchemaSpec,
   type SchemaStore,
 } from './plugin-schema.js';
@@ -257,7 +260,7 @@ export async function recordCatalogProvenance(
   store: SchemaStore,
   drive: string,
   subject: string,
-  from: { id: string; version: string; url: string; integrity: string },
+  from: CatalogProvenance,
 ): Promise<void> {
   const resource = await store.getResource(subject);
   await setCatalogProvenance(store, drive, resource, from);
@@ -276,22 +279,32 @@ export async function setCatalogProvenance(
   store: SchemaStore,
   drive: string,
   resource: Pick<Awaited<ReturnType<SchemaStore['getResource']>>, 'set'>,
-  from: { id: string; version: string; url: string; integrity: string },
+  from: CatalogProvenance,
 ): Promise<void> {
   const schema = await ensureSchema(store, drive, catalogAppSchema());
-  await resource.set(schema.properties['app-catalog-id'], from.id);
-  await resource.set(schema.properties['app-version'], from.version);
-  await resource.set(schema.properties['app-module'], from.url);
-  await resource.set(schema.properties['app-module-integrity'], from.integrity);
+
+  for (const [property, value] of Object.entries(
+    provenanceValues(schema, from),
+  ))
+    await resource.set(property, value);
 }
 
-const recordProvenance = (
-  store: SchemaStore,
-  drive: string,
-  subject: string,
-  app: CatalogApp,
-) =>
-  recordCatalogProvenance(store, drive, subject, { ...app, url: app.module });
+interface CatalogProvenance {
+  id: string;
+  version: string;
+  url: string;
+  integrity: string;
+}
+
+const provenanceValues = (
+  { properties }: EnsuredSchema,
+  from: CatalogProvenance,
+): Record<string, JSONValue> => ({
+  [properties['app-catalog-id']]: from.id,
+  [properties['app-version']]: from.version,
+  [properties['app-module']]: from.url,
+  [properties['app-module-integrity']]: from.integrity,
+});
 
 /**
  * Installs a catalog app into `drive`: downloads and verifies its module, then
@@ -299,24 +312,43 @@ const recordProvenance = (
  * through `createApp`. The returned secret is the app agent's, as from
  * `createApp`; the caller decides where it goes (the data-browser hands it to
  * the node).
+ *
+ * The drive's plugin vocabulary is made while the module downloads. The app
+ * itself waits until the module is verified, so a refused one leaves no app.
  */
 export async function installCatalogApp(
   store: SchemaStore,
-  options: { drive: string; app: CatalogApp; transport?: typeof fetch },
+  options: {
+    drive: string;
+    app: CatalogApp;
+    transport?: typeof fetch;
+    /** Told when the download is in and it starts on the app itself. Never
+     *  called when the install failed before that. */
+    onCreate?: () => void;
+  },
 ): Promise<CreatedApp> {
   const { drive, app } = options;
-  const source = await fetchCatalogAppModule(app, options.transport);
-  const created = await createApp(store, {
+  const [source, schema] = await Promise.all([
+    fetchCatalogAppModule(app, options.transport),
+    ensureSchema(store, drive, {
+      properties: [
+        ...pluginSchema().properties,
+        ...catalogAppSchema().properties,
+      ],
+      classes: pluginSchema().classes,
+    }),
+  ]);
+  options.onCreate?.();
+
+  return createApp(store, {
     drive,
     name: app.name,
     emoji: app.emoji,
     description: app.description,
     rowName: app.rowName,
     source,
+    values: provenanceValues(schema, { ...app, url: app.module }),
   });
-  await recordProvenance(store, drive, created.app, app);
-
-  return created;
 }
 
 /**
@@ -335,7 +367,12 @@ export async function updateCatalogApp(
   const { drive, subject, app } = options;
   const source = await fetchCatalogAppModule(app, options.transport);
   await updateApp(store, drive, { app: subject, source });
-  await recordProvenance(store, drive, subject, app);
+  // The person chose this version as a whole, whatever was there before.
+  await store.notifyAppCodeSaved?.(subject, source);
+  await recordCatalogProvenance(store, drive, subject, {
+    ...app,
+    url: app.module,
+  });
 
   return describeApp(store, drive, subject);
 }

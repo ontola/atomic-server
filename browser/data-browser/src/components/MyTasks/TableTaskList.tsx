@@ -3,8 +3,7 @@ import { useRef, useState } from 'react';
 import { styled } from 'styled-components';
 import {
   frequency,
-  taskSchema,
-  type Frequency,
+  scheduleValues,
   useAllMembers,
   useCurrentAgent,
   useResources,
@@ -12,7 +11,7 @@ import {
 } from '@tomic/react';
 import type { TaskListViewProps } from '@tomic/resource-ui/ResourceUIHost';
 import { PanelCreate } from '../PanelPage/PanelPage';
-import { QuickTask } from './QuickTask';
+import { QuickTask, type CreateTask } from './QuickTask';
 import { TaskList, type TaskFilters } from './MyTasksList';
 import { taskFromResource } from './useAssignedTasks';
 
@@ -54,23 +53,11 @@ export default function TableTaskList({
   const [creating, setCreating] = useState(false);
   const trigger = useRef<HTMLButtonElement>(null);
 
-  const create = async (
-    name: string,
-    due?: string | null,
-    repeat?: Frequency,
-    repeatOn?: string,
-  ) => {
+  const create: CreateTask = async (name, schedule) => {
     if (!me || readOnly) return false;
 
     try {
-      await createRow(name, {
-        [taskSchema.properties.assignees]: [me],
-        ...(repeat
-          ? { [taskSchema.properties.repeat]: [taskSchema.intervals[repeat]] }
-          : {}),
-        ...(repeatOn ? { [taskSchema.properties.repeatOn]: repeatOn } : {}),
-        ...(due === undefined ? {} : { [taskSchema.properties.dueDate]: due }),
-      });
+      await createRow(name, scheduleValues(schedule));
       if (quickFilterQuery) clearQuickFilter();
       if (status === 'done') setStatus(undefined);
 

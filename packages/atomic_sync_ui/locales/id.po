@@ -7,6 +7,20 @@ msgstr ""
 "Content-Type: text/plain; charset=utf-8\n"
 "Content-Transfer-Encoding: 8bit\n"
 
+#: ../../atomic_chat/lib/src/app_bottom_bar.dart
+msgid "Close sidebar"
+msgstr "Tutup bilah sisi"
+
+#: ../../atomic_chat/lib/src/app_bottom_bar.dart
+msgid "Menu"
+msgstr "Menu"
+
+#: ../../atomic_chat/lib/src/app_bottom_bar.dart
+#: ../../atomic_chat/lib/src/chats_screen.dart
+#: ../../atomic_chat/lib/src/home_sections_dialog.dart
+msgid "Menu sections"
+msgstr "Bagian menu"
+
 #: ../../atomic_chat/lib/src/blocked_people_screen.dart
 #: ../../atomic_chat/lib/src/people_actions.dart
 msgid "That did not work"
@@ -50,12 +64,50 @@ msgid "Add practice tasks"
 msgstr ""
 
 #: ../../atomic_chat/lib/src/chats_screen.dart
+#: ../../atomic_chat/lib/src/search_screen.dart
 msgid "Untitled"
 msgstr "Tanpa judul"
 
 #: ../../atomic_chat/lib/src/chats_screen.dart
 msgid "Mark done"
 msgstr "Tandai selesai"
+
+#: ../../atomic_chat/lib/src/chats_screen.dart
+msgid "Reassign"
+msgstr "Alihkan"
+
+#: ../../atomic_chat/lib/src/chats_screen.dart
+msgid "Subtasks"
+msgstr "Subtugas"
+
+#: ../../atomic_chat/lib/src/chats_screen.dart
+msgid "Reopen"
+msgstr "Buka kembali"
+
+#: ../../atomic_chat/lib/src/chats_screen.dart
+msgid "Skip this time"
+msgstr ""
+
+#: ../../atomic_chat/lib/src/chats_screen.dart
+#: ../../atomic_chat/lib/src/my_tasks.dart
+msgid "Tomorrow"
+msgstr "Besok"
+
+#: ../../atomic_chat/lib/src/chats_screen.dart
+msgid "1 day later"
+msgstr ""
+
+#: ../../atomic_chat/lib/src/chats_screen.dart
+msgid "Skipped"
+msgstr "Dilewati"
+
+#: ../../atomic_chat/lib/src/chats_screen.dart
+msgid "Moved to {date}"
+msgstr ""
+
+#: ../../atomic_chat/lib/src/chats_screen.dart
+msgid "Undo"
+msgstr "Urungkan"
 
 #: ../../atomic_chat/lib/src/chats_screen.dart
 #: ../../atomic_chat/lib/src/my_tasks.dart
@@ -72,6 +124,11 @@ msgstr "Mulai pengatur waktu tugas"
 #: ../lib/src/user_panel.dart
 msgid "Try again"
 msgstr "Coba lagi"
+
+#: ../../atomic_chat/lib/src/chats_screen.dart
+#: ../../atomic_chat/lib/src/my_tasks.dart
+msgid "Add subtask"
+msgstr "Tambah subtugas"
 
 #: ../../atomic_chat/lib/src/chats_screen.dart
 msgid "No open tasks assigned to you"
@@ -100,6 +157,10 @@ msgstr "Temukan aplikasi"
 #: ../../atomic_chat/lib/src/conversation_screen.dart
 msgid "Report or block"
 msgstr "Laporkan atau blokir"
+
+#: ../../atomic_chat/lib/src/drive_home.dart
+msgid "New"
+msgstr "Baru"
 
 #: ../../atomic_chat/lib/src/feedback_dialog.dart
 msgid "Send feedback"
@@ -305,8 +366,8 @@ msgid "Today"
 msgstr "Hari ini"
 
 #: ../../atomic_chat/lib/src/my_tasks.dart
-msgid "Tomorrow"
-msgstr "Besok"
+msgid "{done} of {total} subtasks done"
+msgstr "{done} dari {total} subtugas selesai"
 
 #: ../../atomic_chat/lib/src/my_tasks.dart
 msgid "Resume task timer"
@@ -457,6 +518,18 @@ msgstr "Transkrip obrolan (dapat diedit)"
 msgid "{count} earlier messages were omitted to fit the report. The most recent messages are included."
 msgstr "{count} pesan sebelumnya dihilangkan agar laporan muat. Pesan terbaru disertakan."
 
+#: ../../atomic_chat/lib/src/resource_row.dart
+msgid "Done"
+msgstr "Selesai"
+
+#: ../../atomic_chat/lib/src/resource_row.dart
+msgid "Not done"
+msgstr "Belum selesai"
+
+#: ../../atomic_chat/lib/src/resource_view.dart
+msgid "Could not open this"
+msgstr ""
+
 #: ../../atomic_chat/lib/src/send_to_team_dialog.dart
 msgid "Email for a reply (optional)"
 msgstr "Email untuk balasan (opsional)"
@@ -593,6 +666,94 @@ msgstr ""
 msgid "Add device"
 msgstr ""
 
+#: ../../atomic_sync_flutter/lib/src/vault_backup_rows.dart
+msgid "Off on this device"
+msgstr "Nonaktif di perangkat ini"
+
+#: ../../atomic_sync_flutter/lib/src/vault_backup_rows.dart
+msgid "Back up this drive from this device"
+msgstr "Cadangkan drive ini dari perangkat ini"
+
+#: ../../atomic_sync_flutter/lib/src/vault_backup_rows.dart
+msgid "Back up now"
+msgstr "Cadangkan sekarang"
+
+#: ../../atomic_sync_flutter/lib/src/vault_backup_rows.dart
+msgid "Send files only on wifi"
+msgstr "Kirim file hanya lewat Wi-Fi"
+
+#: ../../atomic_sync_flutter/lib/src/vault_backup_rows.dart
+msgid "Other changes also use mobile data."
+msgstr "Perubahan lain juga memakai data seluler."
+
+#: ../../atomic_sync_flutter/lib/src/vault_backup_rows.dart
+msgid "Last backup: {ago}"
+msgstr "Cadangan terakhir: {ago}"
+
+#: ../../atomic_sync_flutter/lib/src/vault_backup_rows.dart
+msgid "Switched off on another device"
+msgstr "Dinonaktifkan di perangkat lain"
+
+#: ../../atomic_sync_flutter/lib/src/vault_backup_rows.dart
+msgid "Off"
+msgstr "Nonaktif"
+
+#: ../../atomic_sync_flutter/lib/src/vault_backup_rows.dart
+msgid "Paused: sign in to your account again"
+msgstr "Dijeda: masuk lagi ke akun Anda"
+
+#: ../../atomic_sync_flutter/lib/src/vault_backup_rows.dart
+msgid "Off: the linked account belongs to someone else"
+msgstr "Nonaktif: akun yang ditautkan milik orang lain"
+
+#: ../../atomic_sync_flutter/lib/src/vault_backup_rows.dart
+msgid "Checking the backup…"
+msgstr "Memeriksa cadangan…"
+
+#: ../../atomic_sync_flutter/lib/src/vault_backup_rows.dart
+msgid "Backing up…"
+msgstr "Mencadangkan…"
+
+#: ../../atomic_sync_flutter/lib/src/vault_backup_rows.dart
+msgid "Backed up"
+msgstr "Sudah dicadangkan"
+
+#: ../../atomic_sync_flutter/lib/src/vault_backup_rows.dart
+msgid "Backed up: {ago}"
+msgstr "Dicadangkan: {ago}"
+
+#: ../../atomic_sync_flutter/lib/src/vault_backup_rows.dart
+msgid "Changes from another device are missing: {reason}"
+msgstr "Perubahan dari perangkat lain belum ada: {reason}"
+
+#: ../../atomic_sync_flutter/lib/src/vault_backup_rows.dart
+msgid "Files waiting for wifi: {n}"
+msgstr "File menunggu Wi-Fi: {n}"
+
+#: ../../atomic_sync_flutter/lib/src/vault_backup_rows.dart
+msgid "Files too large to back up: {n}"
+msgstr "File terlalu besar untuk dicadangkan: {n}"
+
+#: ../../atomic_sync_flutter/lib/src/vault_backup_rows.dart
+msgid "Your backup is full"
+msgstr "Cadangan Anda penuh"
+
+#: ../../atomic_sync_flutter/lib/src/vault_backup_rows.dart
+msgid "This drive is too large for Cloud Vault"
+msgstr "Drive ini terlalu besar untuk Cloud Vault"
+
+#: ../../atomic_sync_flutter/lib/src/vault_backup_rows.dart
+msgid "Cloud Vault is paused for this account"
+msgstr "Cloud Vault dijeda untuk akun ini"
+
+#: ../../atomic_sync_flutter/lib/src/vault_backup_rows.dart
+msgid "The backup failed"
+msgstr "Pencadangan gagal"
+
+#: ../../atomic_sync_flutter/lib/src/vault_backup_rows.dart
+msgid "Not backed up: {reason}"
+msgstr "Belum dicadangkan: {reason}"
+
 #: ../lib/src/account/delete_account_dialog.dart
 msgid "This account is already being deleted. You do not have to do anything."
 msgstr ""
@@ -638,7 +799,7 @@ msgid "Your account, linked devices, passkeys, recovery backup and unused AI cre
 msgstr ""
 
 #: ../lib/src/account/delete_account_dialog.dart
-msgid "Your drives on Cloud Server, also the ones you share: the others lose them too"
+msgid "Your drives on Cloud Server that only you can open"
 msgstr ""
 
 #: ../lib/src/account/delete_account_dialog.dart
@@ -655,6 +816,10 @@ msgstr ""
 
 #: ../lib/src/account/delete_account_dialog.dart
 msgid "This stays"
+msgstr ""
+
+#: ../lib/src/account/delete_account_dialog.dart
+msgid "Drives on Cloud Server that others can open too"
 msgstr ""
 
 #: ../lib/src/account/delete_account_dialog.dart
@@ -789,6 +954,94 @@ msgstr ""
 #: ../lib/src/peer_details_sheet.dart
 msgid "{n}d ago"
 msgstr ""
+
+#: ../lib/src/drive_sync_status.dart
+msgid "another device"
+msgstr "perangkat lain"
+
+#: ../lib/src/drive_sync_status.dart
+msgid "trying again"
+msgstr "mencoba lagi"
+
+#: ../lib/src/drive_sync_status.dart
+msgid "last synced {when}"
+msgstr "terakhir disinkronkan {when}"
+
+#: ../lib/src/drive_sync_status.dart
+msgid "Connecting to {name}"
+msgstr "Menghubungkan ke {name}"
+
+#: ../lib/src/drive_sync_status.dart
+msgid "Syncing with {name}"
+msgstr "Menyinkronkan dengan {name}"
+
+#: ../lib/src/drive_sync_status.dart
+msgid "{n} of {total} items received"
+msgstr "{n} dari {total} item diterima"
+
+#: ../lib/src/drive_sync_status.dart
+msgid "1 item received"
+msgstr "1 item diterima"
+
+#: ../lib/src/drive_sync_status.dart
+msgid "{n} items received"
+msgstr "{n} item diterima"
+
+#: ../lib/src/drive_sync_status.dart
+msgid "Up to date"
+msgstr "Terbaru"
+
+#: ../lib/src/drive_sync_status.dart
+msgid "Can't reach {name}"
+msgstr "Tidak dapat menjangkau {name}"
+
+#: ../lib/src/drive_sync_status.dart
+msgid "Syncing with {name} did not finish"
+msgstr "Sinkronisasi dengan {name} belum selesai"
+
+#: ../lib/src/drive_sync_status.dart
+msgid "Another device has changes that are not on this device"
+msgstr "Perangkat lain memiliki perubahan yang belum ada di perangkat ini"
+
+#: ../lib/src/drive_sync_status.dart
+msgid "{name} has changes that are not on this device"
+msgstr "{name} memiliki perubahan yang belum ada di perangkat ini"
+
+#: ../lib/src/drive_sync_status.dart
+msgid "connect to it to get them"
+msgstr "hubungkan untuk mengambilnya"
+
+#: ../lib/src/drive_sync_status.dart
+msgid "Waiting for a device that has this drive"
+msgstr "Menunggu perangkat yang memiliki drive ini"
+
+#: ../lib/src/drive_sync_status.dart
+#: ../lib/src/this_device_card.dart
+#: ../lib/src/user_panel.dart
+msgid "Drive"
+msgstr "Drive"
+
+#: ../lib/src/drive_sync_status.dart
+msgid "Other drives"
+msgstr "Drive lainnya"
+
+#: ../lib/src/drive_sync_status.dart
+#: ../lib/src/user_panel.dart
+msgid "1 more drive not on this device yet"
+msgstr ""
+
+#: ../lib/src/drive_sync_status.dart
+#: ../lib/src/user_panel.dart
+msgid "{n} more drives not on this device yet"
+msgstr ""
+
+#: ../lib/src/drive_sync_status.dart
+msgid "Waiting for a device that has these drives"
+msgstr "Menunggu perangkat yang memiliki drive-drive ini"
+
+#: ../lib/src/drive_sync_status.dart
+msgid "{n} more drives up to date"
+msgstr "{n} drive lainnya sudah terbaru"
 
 #: ../lib/src/hold_fan.dart
 msgid "More options"
@@ -1145,11 +1398,6 @@ msgid "On disk"
 msgstr ""
 
 #: ../lib/src/this_device_card.dart
-#: ../lib/src/user_panel.dart
-msgid "Drive"
-msgstr "Drive"
-
-#: ../lib/src/this_device_card.dart
 msgid "Storage of {name}"
 msgstr ""
 
@@ -1362,23 +1610,19 @@ msgid "Could not load drives"
 msgstr "Gagal memuat drive"
 
 #: ../lib/src/user_panel.dart
+msgid "Looking for your devices"
+msgstr "Mencari perangkat Anda"
+
+#: ../lib/src/user_panel.dart
 msgid "Invite someone"
 msgstr "Undang seseorang"
-
-#: ../lib/src/user_panel.dart
-msgid "1 more drive not on this device yet"
-msgstr ""
-
-#: ../lib/src/user_panel.dart
-msgid "{n} more drives not on this device yet"
-msgstr ""
 
 #: ../lib/src/user_panel.dart
 msgid "User"
 msgstr "Pengguna"
 
-#~ msgid "Your voice goes through OpenRouter to OpenAI."
-#~ msgstr "Suara Anda dikirim ke OpenAI melalui OpenRouter."
+#~ msgid "Your drives on Cloud Server, also the ones you share: the others lose them too"
+#~ msgstr ""
 
 #~ msgid "Could not connect: {why}"
 #~ msgstr ""

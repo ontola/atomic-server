@@ -157,6 +157,7 @@ import {
   isClientDbEnabled,
   setClientDbEnabled,
 } from '../../helpers/clientDbMode';
+import { rememberDesktopDriveServer } from '../../helpers/managed/desktopDrive';
 import { PRODUCT_NAME } from '../../helpers/managed/product';
 import {
   enableCloudSyncForDrive,
@@ -1739,8 +1740,12 @@ export function SyncSettings({ requestedDrive }: { requestedDrive?: string }) {
   function switchToServer(server: string) {
     try {
       if (server !== baseURL) setServer(server);
-      if (status.drive && !store.isUnhostedDrive(status.drive))
+
+      if (status.drive && !store.isUnhostedDrive(status.drive)) {
         store.setDriveServer(status.drive, server);
+        rememberDesktopDriveServer(store, status.drive, server);
+      }
+
       // The open connection has not synced this drive yet.
       if (server === baseURL)
         store.reconnect().catch(e => store.notifyError(e));
@@ -2256,7 +2261,7 @@ export function SyncSettings({ requestedDrive }: { requestedDrive?: string }) {
       <ServiceRows>
         <VaultPanel
           vault={vault}
-          mergeOnly={isNode}
+          canRollBack={!isNode}
           included={serverRow.standing === 'current'}
           onRestored={() => window.location.reload()}
         />

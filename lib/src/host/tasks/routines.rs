@@ -31,7 +31,7 @@ struct FromLast {
 }
 
 impl Progress {
-    fn done(&self) -> bool {
+    pub(super) fn done(&self) -> bool {
         self.amount >= self.target || (self.amount - self.target).abs() <= self.target * 1e-12
     }
 
@@ -53,6 +53,10 @@ impl Progress {
     /// The deadline, unless it follows the calendar.
     pub(super) fn due(&self) -> Option<i64> {
         self.from_last.map(|last| last.due)
+    }
+
+    pub(super) fn last_check_at(&self) -> Option<i64> {
+        self.last_check.as_ref().map(|(_, at)| *at)
     }
 
     pub(super) fn hidden(&self) -> bool {
@@ -260,10 +264,12 @@ pub(super) enum Edit {
 pub(super) struct CheckIn<'a> {
     pub(super) id: &'a str,
     pub(super) at: i64,
+    /// Leaves the period out instead of counting for its goal.
+    pub(super) skip: bool,
 }
 
 /// Whether a late check-in can be logged: only once, and not before the day
-/// the schedule started, as on the web.
+/// the schedule started, unless it counts from the last time. As on the web.
 pub(super) fn accepts(resource: &Resource, check: &CheckIn, clock: Clock) -> bool {
     let then = Clock {
         now: check.at,
@@ -275,9 +281,10 @@ pub(super) fn accepts(resource: &Resource, check: &CheckIn, clock: Clock) -> boo
     let day = |at: i64| (clock.local_day)(at);
     let start = events.iter().rfind(|e| e["kind"] == "plan");
     !events.iter().any(|e| e["id"] == check.id)
-        && start
-            .and_then(|plan| plan["at"].as_f64())
-            .is_some_and(|at| day(at as i64) <= day(check.at))
+        && start.is_some_and(|plan| {
+            let at = plan["at"].as_f64();
+            plan["from"] == "last" || at.is_some_and(|at| day(at as i64) <= day(check.at))
+        })
 }
 
 /// One tap counts one visit. For a quantity, checking the box confirms the
@@ -295,7 +302,7 @@ pub(super) fn check(
         ..clock
     };
     let before = progress(resource, agent, then).ok_or("Missing routine goal")?;
-    if done == before.done() {
+    if done == before.done() || (check.skip && before.skipped) {
         return Ok(Edit::Unchanged);
     }
     let (events, stored) = events(resource, then).ok_or("Missing repeat interval")?;
@@ -303,13 +310,16 @@ pub(super) fn check(
         resource.push_list_item(LOG, event.clone())?;
     }
     if done {
-        let amount = if before.measured() {
+        let amount = if check.skip {
+            0.0
+        } else if before.measured() {
             before.target - before.amount
         } else {
             1.0
         };
         let event = json!({
-            "kind": "check", "agent": agent, "id": check.id,
+            "kind": if check.skip { "skip" } else { "check" },
+            "agent": agent, "id": check.id,
             "plan": before.plan, "at": check.at, "recordedAt": clock.now,
             "amount": amount,
         });
@@ -346,4 +356,115 @@ pub(super) fn check(
                 .map(|(_, at)| *at),
         )
     })
+}
+
+/// Whether a subtask's tick at `at` belongs to the round its parent is in
+/// (`tickedThisRound`); always, when the parent does not repeat. A round begins
+/// with the calendar period or after the latest check-in, whichever is later.
+/// While the parent is done, the round is the one that got it there.
+///
+/// An interval after the last time has no period: its round begins on the day
+/// the parent opened again, or after the previous time when it was done before
+/// that day.
+pub(super) fn ticked_this_round(parent: &Resource, at: i64, agent: &str, clock: Clock) -> bool {
+    let (Some(repeat), Some((events, _))) = (frequency(parent), events(parent, clock)) else {
+        return true;
+    };
+    let Some(plan) = events.iter().rfind(|e| e["kind"] == "plan") else {
+        return true;
+    };
+    let period = |at: i64| period_end(repeat, (clock.local_day)(at));
+    let removed: HashSet<&str> = events
+        .iter()
+        .filter(|e| e["kind"] == "undo")
+        .filter_map(|e| e["entry"].as_str())
+        .collect();
+    if plan["from"] == "last" {
+        let person = canonicalize_scheme(agent);
+        let mut times: Vec<i64> = events
+            .iter()
+            .filter(|e| {
+                (e["kind"] == "check" || e["kind"] == "skip")
+                    && !e["id"].as_str().is_some_and(|id| removed.contains(id))
+                    && (plan["personal"] == false
+                        || e["agent"]
+                            .as_str()
+                            .is_some_and(|who| canonicalize_scheme(who) == person))
+            })
+            .filter_map(|e| Some(e["at"].as_f64()? as i64))
+            .collect();
+        times.sort_unstable();
+        let day = clock.local_day;
+        let Some(&last) = times.last() else {
+            return true;
+        };
+        let closed = day(clock.now) < due_after(repeat, day(last));
+        let previous = times.iter().rfind(|t| !closed || day(**t) < day(last));
+        return previous.is_none_or(|previous| {
+            let opened = due_after(repeat, day(*previous));
+            if closed && day(last) < opened {
+                at > *previous
+            } else {
+                day(at) >= opened
+            }
+        });
+    }
+    // One person's own check-ins say nothing about a shared subtask.
+    let mut checks: Vec<(i64, f64)> = events
+        .iter()
+        .filter(|e| {
+            plan["personal"] == false
+                && e["kind"] == "check"
+                && e["plan"] == plan["id"]
+                && !e["id"].as_str().is_some_and(|id| removed.contains(id))
+        })
+        .filter_map(|e| Some((e["at"].as_f64()? as i64, e["amount"].as_f64()?)))
+        .filter(|(at, _)| period(*at) == period(clock.now))
+        .collect();
+    checks.sort_by_key(|(at, _)| *at);
+    let target = plan["target"].as_f64().unwrap_or(1.0);
+    let (mut start, mut amount) = (0, 0.0);
+    for (checked, part) in checks {
+        amount += part;
+        if amount >= target * (1.0 - 1e-12) {
+            break;
+        }
+        start = checked;
+    }
+    at > start && period(at) == period(clock.now)
+}
+
+/// Whether each person has a goal of their own.
+pub(super) fn personal(resource: &Resource, clock: Clock) -> bool {
+    events(resource, clock).is_some_and(|(events, _)| {
+        events
+            .iter()
+            .rfind(|e| e["kind"] == "plan")
+            .is_some_and(|plan| plan["personal"] == true)
+    })
+}
+
+/// Takes back the skip `id` of `agent`. False when there is none, or not any
+/// more.
+pub(super) fn undo_skip(
+    resource: &mut Resource,
+    agent: &str,
+    id: &str,
+    clock: Clock,
+) -> AtomicResult<bool> {
+    let events = events(resource, clock).map_or_else(Vec::new, |(events, _)| events);
+    let skipped = events.iter().any(|e| {
+        e["kind"] == "skip"
+            && e["id"] == id
+            && e["agent"].as_str().is_some_and(|a| super::same(a, agent))
+    });
+    if !skipped || events.iter().any(|e| e["entry"] == id) {
+        return Ok(false);
+    }
+    let event = json!({
+        "kind": "undo", "agent": agent, "id": random_string(32),
+        "at": clock.now, "entry": id,
+    });
+    resource.push_list_item(LOG, event)?;
+    Ok(true)
 }

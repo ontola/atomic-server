@@ -1,4 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { CollectionBuilder } from './collectionBuilder.js';
+import { ErrorType } from './error.js';
+import { collections } from './ontologies/collections.js';
 import { core } from './ontologies/core.js';
 import { Resource, SaveQueuedError } from './resource.js';
 import { Store, StoreEvents } from './store.js';
@@ -146,6 +149,126 @@ describe('routing in a store with several drives', () => {
       store.uploadFiles([new File(['test'], 'private.txt')], A),
     ).rejects.toThrow('Local storage');
     expect(fetch).not.toHaveBeenCalled();
+  });
+
+  it('signs a read of a drive on another server for that server, and nothing else', async () => {
+    const { store } = await testStore({ serverUrl: own });
+    store.setDriveServer(A, cloud);
+    const requests: { url: string; signed: boolean }[] = [];
+    store.injectFetch(async (input, init) => {
+      const url = String(input);
+      requests.push({
+        url,
+        signed: 'x-atomic-signature' in (init?.headers ?? {}),
+      });
+
+      return new Response(JSON.stringify({ '@id': url }));
+    });
+    const read = (subject: string, drive: string) =>
+      store.fetchResourceFromServer(subject, { drive });
+
+    await read(`${cloud}/query?drive=${A}`, 'did:ad:drive-a');
+    await read('atomic:task', A);
+    await read(A, A);
+    // The connected server's own URL stays there, whatever the drive.
+    await read(`${own}/query?drive=${A}`, A);
+    await read('atomic:other', B);
+    // Not a server this store keeps for the drive.
+    await read('https://elsewhere.example/query?drive=x', A);
+
+    expect(requests).toEqual([
+      { url: `${cloud}/query?drive=${A}`, signed: true },
+      { url: `${cloud}/resource?subject=atomic%3Atask`, signed: true },
+      { url: `${cloud}/resource?subject=atomic%3Adrive-a`, signed: true },
+      { url: `${own}/query?drive=${A}`, signed: true },
+      { url: `${own}/resource?subject=atomic%3Aother`, signed: true },
+      { url: 'https://elsewhere.example/query?drive=x', signed: false },
+    ]);
+
+    // Without the drive a read cannot know that server, and stays here.
+    requests.length = 0;
+    await expect(store.fetchResourceFromServer(A)).rejects.toThrow('Not found');
+    expect(requests).toEqual([]);
+  });
+
+  it('asks a server the app trusts instead of the route, signed, and returns only its own answer', async () => {
+    const { store } = await testStore({ serverUrl: own });
+    store.setDriveServer(A, own);
+    store.hydrateResourceFromJsonAd(
+      A,
+      JSON.stringify({ '@id': A, [core.properties.name]: 'Kept copy' }),
+    );
+    const requests: { url: string; signed: boolean }[] = [];
+    let down = false;
+    store.injectFetch(async (input, init) => {
+      const url = String(input);
+      requests.push({
+        url,
+        signed: 'x-atomic-signature' in (init?.headers ?? {}),
+      });
+      if (down) throw new TypeError('Failed to fetch');
+      const query = new URL(url).pathname === '/query';
+
+      return Response.json(
+        {
+          '@id': query ? url : A,
+          [core.properties.name]: 'Fresh',
+          ...(query && {
+            [collections.properties.members]: ['atomic:task'],
+            [collections.properties.totalMembers]: 1,
+          }),
+        },
+        { headers: { 'x-atomic-server-version': '0.42.2' } },
+      );
+    });
+    const read = () =>
+      store.fetchResourceFromServer(A, {
+        drive: A,
+        trustedServer: cloud,
+        noWebSocket: true,
+        transient: true,
+      });
+
+    expect((await read()).title).toBe('Fresh');
+    expect(store.resources.get(A)?.title).toBe('Kept copy');
+
+    const members = await new CollectionBuilder(store, cloud)
+      .setDrive(A)
+      .setProperty(core.properties.isA)
+      .setValue('atomic:class')
+      .build({ throwOnError: true, trustedServer: true })
+      .getAllMembers();
+    expect(members).toEqual(['atomic:task']);
+    expect(
+      requests.map(({ url, signed }) => [new URL(url).origin, signed]),
+    ).toEqual([
+      [cloud, true],
+      [cloud, true],
+    ]);
+    // Reading elsewhere does not move the drive's edits.
+    expect(store.routeOf(A)).toEqual({ at: 'server', url: own });
+
+    // A kept copy is no answer from a server that cannot be reached.
+    down = true;
+    expect((await read()).error).toMatchObject({ type: ErrorType.Transport });
+  });
+
+  it('tells the companion resolver which server is remembered, so it cannot outlive a move', async () => {
+    const { store } = await testStore({ serverUrl: own });
+    store.setDriveServerResolver((drive, remembered) =>
+      drive === A && remembered === cloud ? cloud : undefined,
+    );
+    expect(store.getServerUrl(A)).toBe(own);
+    store.setDriveServer(A, cloud);
+    expect(store.getServerUrl(A)).toBe(cloud);
+    expect(store.heldRoute(A)).toBeUndefined();
+    store.setDriveServer(A, 'https://third.example');
+    expect(store.getServerUrl(A)).toBe(own);
+    store.outbox.markDirty(A);
+    expect(store.heldRoute(A)).toEqual({
+      at: 'server',
+      url: 'https://third.example',
+    });
   });
 
   it('waits for a verified destination when an older queue has no route', async () => {

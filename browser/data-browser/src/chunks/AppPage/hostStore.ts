@@ -1256,6 +1256,8 @@ export interface ProxyPlatform {
   id: string;
   name: string;
   description?: string;
+  /** A `data:` SVG or PNG, or an https URL. Only ever for an `<img>`. */
+  icon?: string;
 }
 
 /**
@@ -1286,18 +1288,27 @@ export async function proxyPlatforms(origin: string): Promise<ProxyPlatform[]> {
     typeof value === 'string' && value.trim()
       ? value.trim().slice(0, max)
       : undefined;
+  const picture = (value: unknown) =>
+    typeof value === 'string' &&
+    value.length <= 20_000 &&
+    /^(https:\/\/|data:image\/(svg\+xml|png)[;,])/i.test(value)
+      ? value
+      : undefined;
   const found = new Map<string, ProxyPlatform>();
 
   for (const entry of platforms.slice(0, 1000)) {
-    const { id, name, description } = (entry ?? {}) as Record<string, unknown>;
+    const row = (entry ?? {}) as Record<string, unknown>;
+    const { id, name, description } = row;
 
     if (!isPlatformId(id) || found.has(id)) continue;
 
     const summary = text(description, 500);
+    const icon = picture(row.icon);
     found.set(id, {
       id,
       name: text(name, 200) ?? id,
       ...(summary ? { description: summary } : {}),
+      ...(icon ? { icon } : {}),
     });
   }
 

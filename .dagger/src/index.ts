@@ -427,6 +427,7 @@ const BROWSER_WORKSPACE_PACKAGES = [
   'data-browser',
   'e2e',
   'edit-mode',
+  'flutter-web',
   'form-app',
   'form-renderer',
   'lib',
@@ -1454,11 +1455,16 @@ export class AtomicServer {
 
     // Drop in @tomic/lib source. Other packages are unused by the
     // integration tests, except @tomic/mcp: hosted-mcp.integration.test.ts
-    // imports its bridge from `../../mcp/src`.
+    // imports its bridge from `../../mcp/src`, and flutter-web, which has
+    // integration tests of its own on the same server fixture.
     const withSource = installed
       .withDirectory('/repo/browser/utils', browser.directory('utils'))
       .withDirectory('/repo/browser/lib', browser.directory('lib'))
-      .withDirectory('/repo/browser/mcp', browser.directory('mcp'));
+      .withDirectory('/repo/browser/mcp', browser.directory('mcp'))
+      .withDirectory(
+        '/repo/browser/flutter-web',
+        browser.directory('flutter-web'),
+      );
 
     const prepared = withSource
       .withFile('/repo/target/debug/atomic-server', binary, {
@@ -1473,7 +1479,11 @@ export class AtomicServer {
       freshPreparedCheck
         ? runtime.withEnvVariable('ATOMIC_BUNDLE_CHECK_NONCE', this.e2eRunNonce)
         : runtime,
-      ['pnpm', 'run', 'test:integration'],
+      [
+        'sh',
+        '-c',
+        'pnpm run test:integration && pnpm -C ../flutter-web run test:integration',
+      ],
     ).stdout();
   }
 

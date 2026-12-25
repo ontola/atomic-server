@@ -150,6 +150,39 @@ struct RemovedSubject {
     subject: Subject,
     /// See [`DbEvent::Destroyed::drive`]: read before the resource was gone.
     drive: Option<Subject>,
+    /// See [`DbEvent::Destroyed::rights`].
+    rights: Arc<PropVals>,
+}
+
+/// Who could read `resource`, as the properties a rights check looks at. The
+/// ancestors removed with it (`above`) are folded in, because they are gone
+/// when the check runs: their grants join its own, and its parent becomes the
+/// first ancestor that stays.
+fn rights_of_removed(resource: &Resource, above: Option<&PropVals>) -> PropVals {
+    let mut readers: Vec<String> = [
+        resource.get(urls::READ).ok(),
+        resource.get(urls::WRITE).ok(),
+        above.and_then(|above| above.get(urls::READ)),
+    ]
+    .into_iter()
+    .flatten()
+    .filter_map(|grants| grants.to_subjects(None).ok())
+    .flatten()
+    .collect();
+    readers.sort_unstable();
+    readers.dedup();
+    let mut rights = PropVals::new();
+    rights.insert(urls::READ.into(), readers.into());
+    for prop in [urls::PARENT, urls::DRIVE_PROP] {
+        let value = match above {
+            Some(above) => above.get(prop),
+            None => resource.get(prop).ok(),
+        };
+        if let Some(value) = value {
+            rights.insert(prop.into(), value.clone());
+        }
+    }
+    rights
 }
 
 /// Event emitted when a resource is created, updated, or deleted.
@@ -185,6 +218,11 @@ pub enum DbEvent {
         /// clients subscribe per drive and not per resource, a `None` here
         /// means no client is ever told.
         drive: Option<Subject>,
+        /// Who could read this resource, read before it was removed: `read`,
+        /// `parent` and `drive` as a rights check needs them now that it and
+        /// the ancestors removed with it are gone. `None` when a commit did it;
+        /// its response carries the resource.
+        rights: Option<Arc<PropVals>>,
         /// Optional transport/source identity for echo suppression.
         source_id: Option<String>,
         /// See [`DbEvent::Changed::from_commit`].
@@ -372,9 +410,8 @@ impl QueryIndexReport {
 /// a changed atom only evaluates filters that could care about it.
 #[derive(Default, Debug)]
 struct DriveFilters {
-    /// Every watched filter for this drive. Kept alongside the routed views
-    /// so rebuilds and full enumerations stay simple.
-    all: Vec<Arc<query_index::QueryFilter>>,
+    /// The ids of the filters below, so that adding one twice does nothing.
+    ids: HashSet<[u8; query_index::QUERY_ID_LEN]>,
     /// Filters indexed under every property they reference: each constraint's
     /// property plus `sort_by`. A filter appears once per distinct property.
     by_property: HashMap<String, Vec<Arc<query_index::QueryFilter>>>,
@@ -385,11 +422,14 @@ struct DriveFilters {
 }
 
 impl DriveFilters {
-    fn insert(&mut self, filter: Arc<query_index::QueryFilter>) {
-        self.all.push(filter.clone());
+    fn insert(&mut self, filter: query_index::QueryFilter) -> AtomicResult<()> {
+        if !self.ids.insert(query_index::query_id(&filter)?) {
+            return Ok(());
+        }
+        let filter = Arc::new(filter);
         if filter.filters.iter().any(|c| c.property.is_none()) {
             self.unrouted.push(filter);
-            return;
+            return Ok(());
         }
         let mut props: HashSet<&String> = filter
             .filters
@@ -406,6 +446,7 @@ impl DriveFilters {
                 .or_default()
                 .push(filter.clone());
         }
+        Ok(())
     }
 
     /// The filters a changed atom with `property` must be checked against.
@@ -478,7 +519,8 @@ pub struct Db {
     /// DID-form drives) and routed by property within each drive (see
     /// [`DriveFilters`]). The KV `Tree::WatchedQueries` is the persistence
     /// layer; this map is the runtime lookup. Populated from the KV at Db
-    /// open, kept in sync by `Db::register_watched_query`. The hot path in
+    /// open. A filter whose index is being built is in this map but not yet
+    /// in the KV, see `Db::build_query_index`. The hot path in
     /// `check_if_atom_matches_watched_query_filters` reads from here and
     /// never touches msgpack on a commit.
     watched_queries_by_drive: Arc<RwLock<HashMap<String, DriveFilters>>>,
@@ -496,6 +538,8 @@ pub struct Db {
     /// store, not global — see [`crate::subject_lock`].
     pub(crate) subject_locks: crate::subject_lock::SubjectLocks,
     plugin_locks: crate::subject_lock::SubjectLocks,
+    /// One query index build at a time per filter, keyed by query id.
+    query_build_locks: crate::subject_lock::SubjectLocks,
     /// Last sequence number given per drive, held while a commit's batch
     /// lands so the stream stays in order. See [`drive_events`].
     drive_event_seq: Arc<std::sync::Mutex<HashMap<String, u64>>>,
@@ -685,6 +729,7 @@ impl Db {
             filter_drive_roots: Arc::new(RwLock::new(HashMap::new())),
             subject_locks: Default::default(),
             plugin_locks: Default::default(),
+            query_build_locks: Default::default(),
             drive_event_seq: Default::default(),
             drive_events_on: Default::default(),
             base_domain,
@@ -2005,22 +2050,21 @@ impl Db {
         self.apply_commit(commit, &opts).await?;
         self.set_active_drive(&did)?;
 
-        // Record the new drive on the private drive's `drives` list when
-        // that home already exists. Otherwise keep writing to the Agent so
-        // `create_drive` in tests / first-run does not mint a second drive.
-        let listed = if let Ok(personal) = self.private_drive_subject() {
-            self.get_resource(&personal.as_str().into())
-                .await
-                .ok()
-                .map(|_| personal)
-        } else {
-            None
-        };
-        if let Some(personal) = listed {
-            if personal != did {
-                self.push_drive_to_list(&personal, &did).await?;
+        // Record the new drive on the private drive's `drives` list when this
+        // device holds that drive. Otherwise it waits for it (see
+        // `bring_along`), and older apps read it from the Agent meanwhile.
+        let personal = self.private_drive_subject().ok();
+        if let Some(personal) = personal
+            .as_ref()
+            .filter(|home| self.holds_private_drive(home))
+        {
+            if *personal != did {
+                self.push_drive_to_list(personal, &did).await?;
             }
         } else {
+            if personal.is_some() {
+                self.list_drive_in_home(&did).await?;
+            }
             let agent = self.get_default_agent()?;
             self.push_drive_to_list(&agent.subject.to_string(), &did)
                 .await?;
@@ -2048,6 +2092,10 @@ impl Db {
 
     /// [`Self::ensure_private_drive`] for an explicit agent rather than the
     /// default one. The agent needs its private key.
+    ///
+    /// Another device may hold the same drive with content. The genesis made
+    /// here merges with it, but nothing is written to its `drives` list until
+    /// the two have synced (see [`Self::holds_private_drive`]).
     pub async fn ensure_private_drive_for(
         &self,
         agent: &crate::agents::Agent,
@@ -2095,11 +2143,13 @@ impl Db {
             update_index: true,
             ..crate::commit::CommitOpts::no_validations_no_index()
         };
+        self.mark_private_drive_unsynced(&did)?;
         self.apply_commit(commit, &opts).await?;
         Ok(did)
     }
 
     async fn push_drive_to_list(&self, list_subject: &str, drive_did: &str) -> AtomicResult<()> {
+        let _one_at_a_time = bring_along::lock_drive_lists().await;
         let mut resource = self.get_resource(&list_subject.into()).await?;
         let mut drives: Vec<crate::values::SubResource> = resource
             .get(urls::DRIVES)
@@ -2245,6 +2295,13 @@ impl Db {
                             subjects.push(subject);
                         }
                     }
+                }
+            }
+        }
+        if let Ok(personal) = self.private_drive_subject() {
+            for waiting in self.waiting_drives(&personal) {
+                if !subjects.contains(&waiting) {
+                    subjects.push(waiting);
                 }
             }
         }
@@ -2570,6 +2627,8 @@ impl Db {
         let mut agent = self.create_agent(Some(agent_name)).await?;
         self.set_default_agent(agent.clone());
         let drive = self.ensure_private_drive().await?;
+        // The key was made a moment ago, so no other device has this drive.
+        self.mark_private_drive_synced(&drive)?;
         // `create_drive` — which this used to call — set the active drive as
         // part of creating one. `ensure_private_drive` deliberately does not:
         // materializing a home is not the same act as switching to it. Setup IS
@@ -4327,43 +4386,34 @@ impl Db {
         })
     }
 
-    /// Register a filter to be watched. Persists to `Tree::WatchedQueries`
-    /// (idempotent — same filter encodes to the same bytes) and pushes into
-    /// the in-memory `watched_queries_by_drive` map. The KV `contains_key`
-    /// short-circuit keeps the in-memory Vec from growing on duplicate
-    /// `watch()` calls (e.g. when a client reconnects and re-watches a
-    /// filter that's already persisted).
-    pub(crate) fn register_watched_query(
-        &self,
-        filter: query_index::QueryFilter,
-    ) -> AtomicResult<()> {
-        // Before the persisted short-circuit: a client re-watching after the
-        // queried subject arrived here gets its drive root resolved now.
+    /// Have commits update the members of this filter from now on, without
+    /// saying that its index is complete (that is `Tree::WatchedQueries`).
+    /// Adding the same filter again does nothing.
+    pub(crate) fn maintain_query(&self, filter: query_index::QueryFilter) -> AtomicResult<()> {
+        // Also for a known filter: a client re-watching after the queried
+        // subject arrived here gets its drive root resolved now.
         self.cache_filter_drive_root(&filter.drive);
-        let filter_bytes = filter.encode()?;
-        // Skip if already persisted — avoids growing the in-memory Vec on
-        // re-watches. The KV is authoritative for "what filters exist"; the
-        // in-memory map is just a decoded mirror.
-        if self
-            .kv
-            .contains_key(crate::db::trees::Tree::WatchedQueries, &filter_bytes)
-            .unwrap_or(false)
-        {
-            return Ok(());
-        }
-        self.kv
-            .insert(crate::db::trees::Tree::WatchedQueries, &filter_bytes, b"")?;
         let drive_key = filter.drive.as_str().to_string();
         if let Ok(mut map) = self.watched_queries_by_drive.write() {
-            map.entry(drive_key).or_default().insert(Arc::new(filter));
+            map.entry(drive_key).or_default().insert(filter)?;
         }
         Ok(())
     }
 
+    /// Persist a filter in `Tree::WatchedQueries`, unless it is there already.
+    pub(crate) fn register_watched_query(
+        &self,
+        filter: &query_index::QueryFilter,
+    ) -> AtomicResult<()> {
+        if filter.is_watched(self) {
+            return Ok(());
+        }
+        self.kv.insert(Tree::WatchedQueries, &filter.encode()?, b"")
+    }
+
     /// Rebuild the in-memory watched-queries map from `Tree::WatchedQueries`.
     /// Called once at Db open (after KV/migrations are ready) so the map is
-    /// authoritative on first commit. Subsequent `register_watched_query`
-    /// calls keep both stores in sync.
+    /// authoritative on first commit.
     pub(crate) fn populate_watched_queries_cache(&self) -> AtomicResult<()> {
         let mut new_map: HashMap<String, DriveFilters> = HashMap::new();
         for entry in self.kv.iter_tree(crate::db::trees::Tree::WatchedQueries) {
@@ -4380,7 +4430,7 @@ impl Db {
             };
             self.cache_filter_drive_root(&qf.drive);
             let drive_key = qf.drive.as_str().to_string();
-            new_map.entry(drive_key).or_default().insert(Arc::new(qf));
+            new_map.entry(drive_key).or_default().insert(qf)?;
         }
         if let Ok(mut map) = self.watched_queries_by_drive.write() {
             *map = new_map;
@@ -5221,9 +5271,8 @@ impl Db {
 
     async fn query_complex(&self, q: &Query) -> AtomicResult<QueryResult> {
         let q_filter = QueryFilter::try_from_query(q)?;
-        let mut result = query_sorted_indexed(self, q, &q_filter).await?;
 
-        // Rebuild whenever the filter is not watched, whatever the index
+        // Build whenever the filter is not watched, whatever the index
         // currently holds.
         //
         // This used to also require `total_count == 0`. But "not watched" means
@@ -5234,92 +5283,116 @@ impl Db {
         // kept returning a number that was wrong and entirely plausible. Empty
         // was treated as suspicious and partial as authoritative, which is
         // backwards: partial is the state that looks fine.
+        //
+        // Checked before the index is read: a build that finishes between the
+        // two is then simply seen, never mistaken for the answer read earlier.
         if !q_filter.is_watched(self) {
-            info!(filter = ?q_filter, "Building query index");
-            crate::metrics::query_indexed();
-            let (atoms, chosen) = self.plan_candidate_iterator(q, &q_filter);
-            q_filter.watch(self)?;
-
-            let mut transaction = Transaction::new();
-
-            // Drop whatever was there first, so the rebuild is authoritative
-            // rather than merged into a set of unknown provenance — otherwise
-            // a stale member for a resource that no longer matches survives a
-            // rebuild that was supposed to correct exactly that.
-            let id = query_index::query_id(&q_filter)?;
-            for kv in self.kv.scan_prefix(Tree::QueryMembers, &id) {
-                let (key, _) = kv?;
-                transaction.push(Operation {
-                    tree: Tree::QueryMembers,
-                    method: Method::Delete,
-                    key,
-                    val: None,
-                });
+            let id = hex::encode(query_index::query_id(&q_filter)?);
+            let _building = self.query_build_locks.lock(&id).await;
+            // An identical query may have built it while this one waited.
+            if !q_filter.is_watched(self) {
+                self.build_query_index(q, &q_filter)?;
             }
-            // Every candidate is verified against ALL of the filter's
-            // constraints on its materialized row (no Loro decode), so the
-            // member index only holds true AND-matches — including for
-            // non-equality operators, whose candidate sets are supersets.
-            let mut built: HashSet<String> = HashSet::new();
-            for atom in atoms.flatten() {
-                let Ok(resource) = self.get_resource_shallow(&atom.subject) else {
-                    // No row to verify against (external/never-stored) —
-                    // don't index what we can't confirm.
-                    continue;
-                };
-                if !query_index::resource_matches_filter(&resource, &q_filter)
-                    || !self.filter_accepts_resource_drive(&q_filter, &resource)
-                {
-                    continue;
-                }
-                let prop = query_index::index_key_property(&q_filter, &atom);
-                let sort_key = query_index::sort_key_for(&resource, prop);
+        }
+
+        query_sorted_indexed(self, q, &q_filter).await
+    }
+
+    /// Fill the member index of a filter from the stored resources, and mark
+    /// the filter as watched in the same write. So other queries never see a
+    /// half-built index, and a build that fails or is cut off is done again.
+    /// Commits update the index from the start of the build on.
+    ///
+    /// The caller holds the filter's `query_build_locks` entry. This must not
+    /// become async: nothing it waits for could then need that same lock.
+    fn build_query_index(&self, q: &Query, q_filter: &QueryFilter) -> AtomicResult<()> {
+        info!(filter = ?q_filter, "Building query index");
+        crate::metrics::query_indexed();
+        q_filter.maintain(self)?;
+
+        let mut transaction = Transaction::new();
+
+        // Drop whatever was there first, so the rebuild is authoritative
+        // rather than merged into a set of unknown provenance — otherwise
+        // a stale member for a resource that no longer matches survives a
+        // rebuild that was supposed to correct exactly that.
+        let id = query_index::query_id(q_filter)?;
+        for kv in self.kv.scan_prefix(Tree::QueryMembers, &id) {
+            let (key, _) = kv?;
+            transaction.push(Operation {
+                tree: Tree::QueryMembers,
+                method: Method::Delete,
+                key,
+                val: None,
+            });
+        }
+        // Listed last: a row written from the start of the build on is either
+        // a candidate, or in the index and not among the members deleted above.
+        let (atoms, chosen) = self.plan_candidate_iterator(q, q_filter);
+        // Every candidate is verified against ALL of the filter's
+        // constraints on its materialized row (no Loro decode), so the
+        // member index only holds true AND-matches — including for
+        // non-equality operators, whose candidate sets are supersets.
+        let mut built: HashSet<String> = HashSet::new();
+        for atom in atoms.flatten() {
+            let Ok(resource) = self.get_resource_shallow(&atom.subject) else {
+                // No row to verify against (external/never-stored) —
+                // don't index what we can't confirm.
+                continue;
+            };
+            if !query_index::resource_matches_filter(&resource, q_filter)
+                || !self.filter_accepts_resource_drive(q_filter, &resource)
+            {
+                continue;
+            }
+            let prop = query_index::index_key_property(q_filter, &atom);
+            let sort_key = query_index::sort_key_for(&resource, prop);
+            update_indexed_member(
+                q_filter,
+                atom.subject.as_str(),
+                &sort_key,
+                false,
+                &mut transaction,
+            )?;
+            built.insert(atom.subject.as_str().to_string());
+        }
+        // A member the scanned constraint's index does not know about is
+        // a member the filter would have listed forever without. Say so,
+        // and file it.
+        let missed = self.cross_check_first_build(q_filter, chosen, &built);
+        if !missed.is_empty() {
+            let subjects: Vec<String> = missed
+                .iter()
+                .map(|r| r.get_subject().as_str().to_string())
+                .collect();
+            tracing::warn!(
+                filter = ?q_filter,
+                missing = ?subjects,
+                "query index build missed members its candidate index did not list; added"
+            );
+            for resource in &missed {
+                // The cross-check only walks property-bearing
+                // constraints, so the filter always has a key property.
+                let prop = query_index::filter_key_property(q_filter)
+                    .cloned()
+                    .unwrap_or_default();
+                let sort_key = query_index::sort_key_for(resource, &prop);
                 update_indexed_member(
-                    &q_filter,
-                    atom.subject.as_str(),
+                    q_filter,
+                    resource.get_subject().as_str(),
                     &sort_key,
                     false,
                     &mut transaction,
                 )?;
-                built.insert(atom.subject.as_str().to_string());
             }
-            // A member the scanned constraint's index does not know about is
-            // a member the filter would have listed forever without. Say so,
-            // and file it.
-            let missed = self.cross_check_first_build(&q_filter, chosen, &built);
-            if !missed.is_empty() {
-                let subjects: Vec<String> = missed
-                    .iter()
-                    .map(|r| r.get_subject().as_str().to_string())
-                    .collect();
-                tracing::warn!(
-                    filter = ?q_filter,
-                    missing = ?subjects,
-                    "query index build missed members its candidate index did not list; added"
-                );
-                for resource in &missed {
-                    // The cross-check only walks property-bearing
-                    // constraints, so the filter always has a key property.
-                    let prop = query_index::filter_key_property(&q_filter)
-                        .cloned()
-                        .unwrap_or_default();
-                    let sort_key = query_index::sort_key_for(resource, &prop);
-                    update_indexed_member(
-                        &q_filter,
-                        resource.get_subject().as_str(),
-                        &sort_key,
-                        false,
-                        &mut transaction,
-                    )?;
-                }
-            }
-            self.apply_transaction(&mut transaction)?;
-
-            // Query through the new indexes.
-            result = query_sorted_indexed(self, q, &q_filter).await?;
         }
-
-        Ok(result)
+        transaction.push(Operation {
+            tree: Tree::WatchedQueries,
+            method: Method::Insert,
+            key: q_filter.encode()?,
+            val: Some(Vec::new()),
+        });
+        self.apply_transaction(&mut transaction)
     }
 
     #[instrument(skip_all)]
@@ -5375,6 +5448,7 @@ impl Db {
             transaction,
             removed,
             inherited_drive,
+            None,
             events,
             &mut visited,
         )
@@ -5383,13 +5457,16 @@ impl Db {
 
     /// [`Self::recursive_remove`] with the set of subjects this cascade has
     /// already queued. Each subject is removed once, so the cascade ends even
-    /// when parent links form a loop.
+    /// when parent links form a loop. `above` is [`rights_of_removed`] of the
+    /// parent this cascade came from.
+    #[allow(clippy::too_many_arguments)]
     async fn recursive_remove_visiting(
         &self,
         subject: &Subject,
         transaction: &mut Transaction,
         removed: &mut Vec<RemovedSubject>,
         inherited_drive: Option<Subject>,
+        above: Option<&PropVals>,
         mut events: Option<&mut Vec<drive_events::PendingEvent>>,
         visited: &mut HashSet<String>,
     ) -> AtomicResult<()> {
@@ -5415,9 +5492,11 @@ impl Db {
                         .await,
                 );
             }
+            let rights = Arc::new(rights_of_removed(&resource, above));
             removed.push(RemovedSubject {
                 subject: subject.without_params(),
                 drive: drive.clone(),
+                rights: rights.clone(),
             });
             let mut children = resource.get_children(self).await?;
             for child in children.iter_mut() {
@@ -5427,6 +5506,7 @@ impl Db {
                     transaction,
                     removed,
                     drive.clone(),
+                    Some(rights.as_ref()),
                     events.as_deref_mut(),
                     visited,
                 ))
@@ -5460,6 +5540,7 @@ impl Db {
             let _ = self.db_events.send(DbEvent::Destroyed {
                 subject: r.subject.clone(),
                 drive: r.drive.clone(),
+                rights: Some(r.rights.clone()),
                 source_id: None,
                 from_commit: false,
                 commit_json: None,
@@ -5978,6 +6059,7 @@ impl Db {
                     .resource_old
                     .as_ref()
                     .and_then(|old| old.get_drive()),
+                rights: None,
                 source_id: commit_response.source_id.clone(),
                 from_commit: true,
                 commit_json,

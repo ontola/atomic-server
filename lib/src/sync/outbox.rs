@@ -52,6 +52,14 @@ pub fn backoff_ms(failures: u32) -> i64 {
     (BACKOFF_BASE_MS << shift).min(BACKOFF_MAX_MS)
 }
 
+/// How long to wait for `at`, within the bounds of a backoff.
+fn delay_until(at: i64) -> std::time::Duration {
+    let delay = at
+        .saturating_sub(crate::utils::now())
+        .clamp(BACKOFF_BASE_MS, BACKOFF_MAX_MS);
+    std::time::Duration::from_millis(delay as u64)
+}
+
 /// Marks a recorded server the app found by itself ([`Outbox::may_serve`]).
 const FOUND: &str = "found:";
 
@@ -475,12 +483,29 @@ impl Outbox {
                 next = Some(next.map_or(at, |old| old.min(at)));
             }
         }
-        Ok(next.map(|at| {
-            let delay = at
-                .saturating_sub(crate::utils::now())
-                .clamp(BACKOFF_BASE_MS, BACKOFF_MAX_MS);
-            std::time::Duration::from_millis(delay as u64)
-        }))
+        Ok(next.map(delay_until))
+    }
+
+    /// [`Self::retry_delay`] for every entry that `transport` permits, in
+    /// whichever drive: what [`Self::drain_drives`] would send over it. An
+    /// entry it does not permit starts no timer.
+    pub async fn retry_delay_over<T: CommitTransport>(
+        db: &Db,
+        transport: &mut T,
+    ) -> AtomicResult<Option<std::time::Duration>> {
+        let mut next: Option<i64> = None;
+        for (entry, drive, server) in Self::routed_entries(db).await? {
+            let (Some(at), Some(drive)) = (entry.ready_at(), drive) else {
+                continue;
+            };
+            if server.as_deref() == transport.server_origin()
+                && next.is_none_or(|old| at < old)
+                && transport.permits(db, &drive, &entry).await
+            {
+                next = Some(at);
+            }
+        }
+        Ok(next.map(delay_until))
     }
 
     /// Deliver the queued writes of `drives` for every signer on this device,

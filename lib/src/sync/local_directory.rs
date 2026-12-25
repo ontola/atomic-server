@@ -141,7 +141,7 @@ pub fn advertise_on(endpoint: &Endpoint, drives: &[String]) {
 pub fn advertise(drives: &[String]) {
     *ADVERTISED.lock().unwrap() = drives.to_vec();
     if let Some(endpoint) = super::peer::endpoint() {
-        advertise_on(endpoint, drives);
+        advertise_on(&endpoint, drives);
     }
 }
 
@@ -151,14 +151,16 @@ pub(crate) fn advertised_drives() -> Vec<String> {
 }
 
 /// Listen to what the endpoint's mDNS lookup hears and record the nodes that
-/// advertise tags. Runs until the lookup is dropped. Only the local network
-/// counts: tags that came through a relay's DNS record are not "nearby", which
-/// subscribing to the mDNS service alone guarantees.
+/// advertise tags. Runs until the endpoint closes, which drops the lookup.
+/// Only the local network counts: tags that came through a relay's DNS record
+/// are not "nearby", which subscribing to the mDNS service alone guarantees.
 pub fn listen(mdns: &MdnsAddressLookup) -> tokio::task::JoinHandle<()> {
     use futures::StreamExt;
     let mdns = mdns.clone();
     tokio::spawn(async move {
         let mut stream = mdns.subscribe().await;
+        // Held here it would keep its sockets open after the endpoint closed.
+        drop(mdns);
         while let Some(event) = stream.next().await {
             let DiscoveryEvent::Discovered { endpoint_info, .. } = event else {
                 continue;
