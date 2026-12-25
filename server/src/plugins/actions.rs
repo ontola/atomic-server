@@ -282,6 +282,7 @@ async fn invoke_consumed(
     let output = embedded_runtime()
         .map_err(|e| e.to_string())?
         .run_without_host(
+            super::run_places::WithoutHost::Action,
             package.source.as_deref().unwrap_or_default(),
             &input.to_string(),
             WITHOUT_HOST_DEADLINE,

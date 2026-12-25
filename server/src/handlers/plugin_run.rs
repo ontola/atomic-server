@@ -12,7 +12,11 @@ use actix_web::{web, HttpResponse};
 use crate::{
     appstate::AppState,
     errors::{AtomicServerError, AtomicServerResult},
-    plugins::{host_abi::JsAbi, js_runtime, run_places},
+    plugins::{
+        host_abi::JsAbi,
+        js_runtime,
+        run_places::{self, WithoutHost},
+    },
 };
 
 #[derive(serde::Deserialize, Debug)]
@@ -66,7 +70,7 @@ pub async fn handle_plugin_run(
 
     // Has the runtime's own, shorter deadline. What goes wrong here is in the
     // source the caller sent.
-    let manifest = js_runtime::describe_manifest(&body.source)
+    let manifest = js_runtime::describe_manifest(WithoutHost::In(&place), &body.source)
         .await
         .map_err(AtomicServerError::bad_request)?;
     check_upload(manifest.as_ref(), &body.input)?;

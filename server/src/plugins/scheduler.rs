@@ -14,6 +14,7 @@ use crate::plugins::apply::ApplyOptions;
 use crate::plugins::js_runtime;
 use crate::plugins::plan::plan_verdict;
 use crate::plugins::run_log;
+use crate::plugins::run_places::{Place, WithoutHost};
 use crate::plugins::store_host::StoreApplyHost;
 
 /// How often to look for work. Well below the minimum interval a plugin may
@@ -153,7 +154,10 @@ pub async fn run_due(appstate: &AppState) -> usize {
         }
         // Before the run is claimed: a server that stops while this waits must
         // not find an interrupted run when it starts again.
-        let place = super::run_places::take(&key.drive).await;
+        let Some(place) = super::run_places::take(&key.drive).await else {
+            // Stays due for the next tick.
+            continue;
+        };
         // That can take a while. Changed or turned off meanwhile, or taken
         // over by another node: the next tick looks again.
         let unchanged = appstate
@@ -179,7 +183,7 @@ pub async fn run_due(appstate: &AppState) -> usize {
             continue;
         }
 
-        let outcome = run_one(appstate, &key).await;
+        let outcome = run_one(appstate, &place, &key).await;
         drop(place);
         match outcome {
             Ok(verdict) if super::actions::waits(&verdict).is_some() => {
@@ -355,9 +359,11 @@ pub(crate) struct PreparedRun {
 }
 
 /// `what` names the consumer ("trigger", "schedule") in the error shown when
-/// nobody authorized its reads.
+/// nobody authorized its reads. `place` is the run's own: reading the manifest
+/// runs the source too.
 pub(crate) async fn prepare_run(
     appstate: &AppState,
+    place: &Place,
     drive: &str,
     plugin: &str,
     auto_apply: Option<&AutoApplyGrant>,
@@ -401,7 +407,7 @@ pub(crate) async fn prepare_run(
         plugin: plugin.to_string(),
         drive: drive.to_string(),
         for_agent: ForAgent::AgentSubject(agent.as_str().into()),
-        manifest: js_runtime::describe_manifest(&source).await?,
+        manifest: js_runtime::describe_manifest(WithoutHost::In(place), &source).await?,
     };
     host.validate_binding().await?;
     Ok(PreparedRun {
@@ -412,7 +418,11 @@ pub(crate) async fn prepare_run(
     })
 }
 
-async fn run_one(appstate: &AppState, key: &PluginScheduleKey) -> Result<String, String> {
+async fn run_one(
+    appstate: &AppState,
+    place: &Place,
+    key: &PluginScheduleKey,
+) -> Result<String, String> {
     let runtime = js_runtime::embedded_runtime().map_err(|e| e.to_string())?;
 
     let schedule = appstate
@@ -427,6 +437,7 @@ async fn run_one(appstate: &AppState, key: &PluginScheduleKey) -> Result<String,
         host,
     } = prepare_run(
         appstate,
+        place,
         &key.drive,
         &key.plugin,
         schedule.auto_apply.as_ref(),

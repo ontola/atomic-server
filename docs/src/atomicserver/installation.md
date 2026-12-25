@@ -788,7 +788,7 @@ Options:
           [default: 2000]
 
       --plugin-runs-at-once <PLUGIN_RUNS_AT_ONCE>
-          How many runs of plugins' JavaScript work at the same time on this server, over all drives and everything that starts one; the others wait their turn. One drive gets at most all but one of them, and so do the runs people start by hand together. One more, a short one, can read what a plugin asks for or check an app. So together they use at most `--plugin-memory-mb` times this number plus one. `--background-slices` limits background runs further
+          How many runs of plugins' JavaScript work at the same time on this server, over all drives and everything that starts one; the others wait their turn. One drive gets at most all but one of them, and so do the runs people start by hand together. Two more, short ones, can check what a plugin is and prepare what it asks of an integration. So together they use at most `--plugin-memory-mb` times this number plus two. `--background-slices` limits background runs further
 
           [env: ATOMIC_PLUGIN_RUNS_AT_ONCE=]
           [default: 8]

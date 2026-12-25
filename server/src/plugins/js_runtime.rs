@@ -19,7 +19,7 @@ use crate::errors::{AtomicServerError, AtomicServerResult};
 
 pub use super::host_core::PluginHost;
 use super::host_core::{self, FetchRequest, HostCore, ResourceGrants};
-use super::run_places;
+use super::run_places::WithoutHost;
 
 mod bindings {
     wasmtime::component::bindgen!({
@@ -176,15 +176,16 @@ impl JsRuntime {
     ) -> AtomicServerResult<Result<String, String>> {
         self.run_bounded(source, input, host, false, deadline).await
     }
-    /// Runs `source` with nothing it can reach, in the place kept for that.
-    /// Waiting for the place does not count towards `deadline`.
+    /// Runs `source` with nothing it can reach. Waiting until it may work
+    /// (`place`) does not count towards `deadline`.
     pub(crate) async fn run_without_host(
         &self,
+        place: WithoutHost<'_>,
         source: &str,
         input: &str,
         deadline: std::time::Duration,
     ) -> AtomicServerResult<Result<String, String>> {
-        let _place = run_places::take_without_host().await?;
+        let _entered = place.enter().await?;
         self.run_within(source, input, NoCapabilities, deadline)
             .await
     }
@@ -202,7 +203,7 @@ impl JsRuntime {
     /// dropped and reported as stopped.
     ///
     /// It takes no place among the runs that work at once: who starts a run
-    /// does ([`run_places`]), before any lock and before this deadline.
+    /// does ([`super::run_places`]), before any lock and before this deadline.
     async fn run_bounded<H: PluginHost>(
         &self,
         source: &str,
@@ -350,10 +351,14 @@ struct NoCapabilities;
 #[async_trait::async_trait]
 impl PluginHost for NoCapabilities {}
 
-pub async fn describe_manifest(source: &str) -> Result<Option<super::manifest::Manifest>, String> {
+pub async fn describe_manifest(
+    place: WithoutHost<'_>,
+    source: &str,
+) -> Result<Option<super::manifest::Manifest>, String> {
     let raw = embedded_runtime()
         .map_err(|e| e.to_string())?
         .run_without_host(
+            place,
             source,
             r#"{"trigger":{"kind":"manual","at":0},"describe":true}"#,
             WITHOUT_HOST_DEADLINE,
@@ -550,11 +555,12 @@ mod tests {
     #[actix_rt::test]
     async fn manifests_are_evaluated_without_host_access() {
         assert!(describe_manifest(
+            WithoutHost::Check,
             "__atomic.read('private'); export const manifest = {schemaVersion:1};"
         )
         .await
         .is_err());
-        let manifest = describe_manifest("export const manifest = {schemaVersion:1, operations:[{id:'list',method:'GET',url:'https://api.test/items',effect:'read'}]};").await.unwrap().unwrap();
+        let manifest = describe_manifest(WithoutHost::Check, "export const manifest = {schemaVersion:1, operations:[{id:'list',method:'GET',url:'https://api.test/items',effect:'read'}]};").await.unwrap().unwrap();
         assert_eq!(manifest.operations.len(), 1);
     }
 

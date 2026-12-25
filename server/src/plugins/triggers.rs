@@ -255,6 +255,22 @@ async fn deliver(
             }
         }
     }
+    // Also for a saved verdict: its plugin's manifest is read again. Before the
+    // marker: a server that stops while this waits has not started the run.
+    // And before the guard counts it, which is once for each run.
+    let Some(place) = super::run_places::take(&key.drive).await else {
+        return 0;
+    };
+    // That can take a while. Changed or turned off meanwhile, or taken over by
+    // another node: the next round looks again.
+    if !unchanged(appstate, key, trigger)
+        || !appstate
+            .leases
+            .holds(&appstate.store, &key.drive, &key.plugin)
+            .await
+    {
+        return 0;
+    }
     if executes && !resuming_action {
         let admitted =
             guard
@@ -272,19 +288,6 @@ async fn deliver(
                 return 0;
             }
         }
-    }
-    // Also for a saved verdict: its plugin's manifest is read again. Before the
-    // marker: a server that stops while this waits has not started the run.
-    let place = super::run_places::take(&key.drive).await;
-    // That can take a while. Changed or turned off meanwhile, or taken over by
-    // another node: the next round looks again.
-    if !unchanged(appstate, key, trigger)
-        || !appstate
-            .leases
-            .holds(&appstate.store, &key.drive, &key.plugin)
-            .await
-    {
-        return 0;
     }
     if executes {
         if let Err(e) = appstate.store.set_trigger_started(key, &event.id) {
@@ -320,6 +323,7 @@ fn unchanged(appstate: &AppState, key: &PluginTriggerKey, trigger: &PluginTrigge
 /// The event's verdict: the saved one, or what the plugin says now.
 async fn propose(
     appstate: &AppState,
+    place: &super::run_places::Place,
     key: &PluginTriggerKey,
     trigger: &PluginTrigger,
     event: &mut atomic_lib::db::plugin_trigger::QueuedEvent,
@@ -337,6 +341,7 @@ async fn propose(
         host,
     } = prepare_run(
         appstate,
+        place,
         &key.drive,
         &key.plugin,
         trigger.auto_apply.as_ref(),
@@ -378,7 +383,7 @@ async fn run(
     place: super::run_places::Place,
 ) -> Result<String, String> {
     let now = event.at;
-    let verdict = propose(appstate, key, trigger, event).await?;
+    let verdict = propose(appstate, &place, key, trigger, event).await?;
     // Applying it runs no JavaScript.
     drop(place);
     event.verdict = Some(verdict.clone());
@@ -781,28 +786,80 @@ mod tests {
         assert_eq!(f.appstate.store.trigger_started(&key).unwrap(), None);
     }
 
-    #[actix_rt::test]
-    async fn a_run_that_waits_for_a_place_has_not_started_and_runs_later() {
-        let mut f = fixture("trigger_waits_for_place").await;
-        write_plugin(&mut f, "After waiting").await;
-        let key = arm(&f, true).await;
-        add_watched(&f, "Arrival").await;
-        let taken = crate::plugins::run_places::take_all(&f.drive).await;
-        {
-            // Long enough to reach the wait; then the server stops.
-            let waiting = drained(&f.appstate);
-            let waited = tokio::time::timeout(std::time::Duration::from_secs(1), waiting).await;
-            assert!(waited.is_err(), "it ran without a place");
+    /// Another drive on the same server, that uses the same plugin vocabulary.
+    async fn another_drive(f: &Fixture) -> Fixture {
+        let store = &f.appstate.store;
+        let first = store.get_resource(&f.drive.as_str().into()).await.unwrap();
+        let agent = store.get_default_agent().unwrap().subject.to_string();
+        let own = |property| (property, Value::ResourceArray(vec![agent.as_str().into()]));
+        let drive = crate::plugins::test_fixture::genesis(
+            store,
+            vec![
+                (urls::IS_A, Value::ResourceArray(vec![urls::DRIVE.into()])),
+                (urls::NAME, Value::String("Another drive".into())),
+                (
+                    urls::DEFAULT_ONTOLOGY,
+                    first.get(urls::DEFAULT_ONTOLOGY).unwrap().clone(),
+                ),
+                own(urls::READ),
+                own(urls::WRITE),
+            ],
+        )
+        .await;
+        Fixture {
+            terms: drive_terms(store, &drive).await.unwrap(),
+            appstate: f.appstate.clone(),
+            drive,
+            plugin: String::new(),
         }
-        assert_eq!(f.appstate.store.trigger_started(&key).unwrap(), None);
-        assert_eq!(last_error(&f, &key), None);
-        assert_eq!(pending(&f, &key), 1);
+    }
+
+    #[actix_rt::test]
+    async fn a_drive_that_has_its_share_does_not_hold_up_another() {
+        let mut busy = fixture("trigger_share").await;
+        let mut other = another_drive(&busy).await;
+        write_plugin(&mut busy, "After waiting").await;
+        write_plugin(&mut other, "Meanwhile").await;
+        let key = arm(&busy, true).await;
+        arm(&other, true).await;
+        add_watched(&busy, "Arrival").await;
+        add_watched(&other, "Arrival").await;
+
+        let taken = crate::plugins::run_places::take_all(&busy.drive).await;
+        let guard = Arc::new(Mutex::new(Guard::default()));
+        // More often than one plugin may run in a minute: not having a place
+        // counts for nothing.
+        for _ in 0..=RATE_LIMIT {
+            drain(&busy.appstate, &guard).await;
+        }
+        assert_eq!(children_named(&other, &other.drive, "Meanwhile").await, 1);
+        // The busy drive's event is neither started, failed nor lost.
+        let store = &busy.appstate.store;
+        assert_eq!(store.trigger_started(&key).unwrap(), None);
+        assert_eq!(last_error(&busy, &key), None);
+        assert_eq!(pending(&busy, &key), 1);
 
         drop(taken);
+        drain(&busy.appstate, &guard).await;
+        assert_eq!(last_error(&busy, &key), None);
+        assert_eq!(children_named(&busy, &busy.drive, "After waiting").await, 1);
+        assert_eq!(pending(&busy, &key), 0);
+    }
+
+    /// People who publish or check a lot must not stop anyone's triggers.
+    #[actix_rt::test]
+    async fn a_trigger_does_not_wait_for_what_people_check() {
+        let mut f = fixture("trigger_check_place").await;
+        write_plugin(&mut f, "Not held up").await;
+        let key = arm(&f, true).await;
+        add_watched(&f, "Arrival").await;
+        let _checking = crate::plugins::run_places::WithoutHost::Check
+            .enter()
+            .await
+            .unwrap();
         drained(&f.appstate).await;
         assert_eq!(last_error(&f, &key), None);
-        assert_eq!(children_named(&f, &f.drive, "After waiting").await, 1);
-        assert_eq!(pending(&f, &key), 0);
+        assert_eq!(children_named(&f, &f.drive, "Not held up").await, 1);
     }
 
     #[actix_rt::test]

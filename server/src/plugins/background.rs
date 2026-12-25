@@ -1033,7 +1033,10 @@ pub fn tick(appstate: &AppState) -> usize {
                     break;
                 };
                 // Before the slice is claimed and marked as running.
-                let place = super::run_places::take(&key.drive).await;
+                let Some(place) = super::run_places::take(&key.drive).await else {
+                    // Stays due for the next tick.
+                    break;
+                };
                 let again = run_slice(&appstate, &key).await;
                 drop(place);
                 drop(permit);

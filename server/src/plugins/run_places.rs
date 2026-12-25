@@ -20,9 +20,9 @@ use crate::errors::{AppErrorType, AtomicServerError, AtomicServerResult};
 
 /// How long a request waits for a place before it is told to try again.
 const REQUEST_WAIT: Duration = Duration::from_secs(10);
-/// How long a run without a host waits. Each takes seconds at most, so this is
-/// for a server on which many come at once.
-const WITHOUT_HOST_WAIT: Duration = Duration::from_secs(60);
+/// How long [`WithoutHost::Check`] waits. Each run there takes seconds at most,
+/// so this is for a server on which many come at once.
+const CHECK_WAIT: Duration = Duration::from_secs(60);
 
 /// Who asks for a place.
 #[derive(Clone, Copy, PartialEq)]
@@ -31,6 +31,13 @@ enum For {
     Request,
     /// Nobody does: a schedule, trigger, sync or background run.
     Unattended,
+}
+
+/// Why there is no place now.
+enum Full {
+    /// The drive has its share; others may still get one.
+    Drive,
+    Server,
 }
 
 #[derive(Default)]
@@ -70,36 +77,39 @@ impl Places {
         })
     }
 
-    fn try_take(self: &Arc<Self>, drive: &str, who: For) -> Option<Place> {
+    fn try_take(self: &Arc<Self>, drive: &str, who: For) -> Result<Place, Full> {
         let mut taken = self.taken.lock().unwrap_or_else(|e| e.into_inner());
         let of_drive = taken.by_drive.get(drive).copied().unwrap_or(0);
         let request = usize::from(who == For::Request);
-        if taken.total >= self.most
-            || of_drive >= self.share
-            || (who == For::Request && taken.requests >= self.share)
-        {
-            return None;
+        if of_drive >= self.share {
+            return Err(Full::Drive);
+        }
+        if taken.total >= self.most || (who == For::Request && taken.requests >= self.share) {
+            return Err(Full::Server);
         }
         taken.total += 1;
         taken.requests += request;
         taken.by_drive.insert(drive.to_string(), of_drive + 1);
-        Some(Place {
+        Ok(Place {
             places: self.clone(),
             drive: drive.to_string(),
             who,
         })
     }
 
-    async fn take(self: &Arc<Self>, drive: &str, who: For) -> Place {
+    /// Waits for a place. Unattended work of a drive that has its share does
+    /// not: the worker that asks also serves other drives.
+    async fn take(self: &Arc<Self>, drive: &str, who: For) -> Option<Place> {
         let drive = atomic_lib::db::drive_events::pure(drive);
         loop {
             // Made before looking: it hears of every place that is given back
             // from here on, also before it is first polled.
             let freed = self.freed.notified();
-            if let Some(place) = self.try_take(&drive, who) {
-                return place;
+            match self.try_take(&drive, who) {
+                Ok(place) => return Some(place),
+                Err(Full::Drive) if who == For::Unattended => return None,
+                Err(_) => freed.await,
             }
-            freed.await;
         }
     }
 
@@ -110,7 +120,9 @@ impl Places {
     ) -> AtomicServerResult<Place> {
         tokio::time::timeout(wait, self.take(drive, For::Request))
             .await
-            .map_err(|_| busy())
+            .ok()
+            .flatten()
+            .ok_or_else(busy)
     }
 }
 
@@ -145,9 +157,11 @@ fn places() -> &'static Arc<Places> {
     &PLACES
 }
 
-/// A place for work of `drive` nobody waits for. Waits as long as it takes:
-/// such work never fails because the server is busy.
-pub async fn take(drive: &str) -> Place {
+/// A place for work of `drive` nobody waits for. Waits as long as it takes when
+/// the server is full: such work never fails because the server is busy. `None`
+/// when only the drive itself has its share: leave the work due, so that it is
+/// tried again later and the work of other drives goes on.
+pub async fn take(drive: &str) -> Option<Place> {
     places().take(drive, For::Unattended).await
 }
 
@@ -156,15 +170,32 @@ pub async fn take_for_request(drive: &str) -> AtomicServerResult<Place> {
     places().take_within(drive, REQUEST_WAIT).await
 }
 
-/// The place for a run that has no host behind it: a manifest that is read, the
-/// request an integration action prepares, an app that is checked. There is one
-/// on top of the others. Such a run waits for nothing but itself, so a plugin
-/// that holds a place and starts one always gets on. First come, first served.
-pub(super) async fn take_without_host() -> AtomicServerResult<SemaphorePermit<'static>> {
-    static ONE: Semaphore = Semaphore::const_new(1);
-    match tokio::time::timeout(WITHOUT_HOST_WAIT, ONE.acquire()).await {
-        Ok(permit) => permit.map_err(|e| e.to_string().into()),
-        Err(_) => Err(busy()),
+/// Where a run works that has no host behind it, and so waits for nothing.
+pub enum WithoutHost<'a> {
+    /// In the place its caller has, before or after the run that is for.
+    In(&'a Place),
+    /// In the extra place for the request an integration action prepares while
+    /// the plugin that asked for it waits.
+    Action,
+    /// In the extra place for what a person asks for: a manifest to publish or
+    /// approve, an app to check. There may be many of those, so they never
+    /// share a place with what a running plugin needs.
+    Check,
+}
+
+impl WithoutHost<'_> {
+    pub(super) async fn enter(self) -> AtomicServerResult<Option<SemaphorePermit<'static>>> {
+        static ACTION: Semaphore = Semaphore::const_new(1);
+        static CHECK: Semaphore = Semaphore::const_new(1);
+        let entered = match self {
+            Self::In(_) => return Ok(None),
+            // As long as it takes: few can wait here, each for a short run.
+            Self::Action => ACTION.acquire().await,
+            Self::Check => tokio::time::timeout(CHECK_WAIT, CHECK.acquire())
+                .await
+                .map_err(|_| busy())?,
+        };
+        entered.map(Some).map_err(|e| e.to_string().into())
     }
 }
 
@@ -180,8 +211,8 @@ fn busy() -> AtomicServerError {
 #[cfg(test)]
 pub(super) async fn take_all(drive: &str) -> Vec<Place> {
     let mut all = Vec::new();
-    while all.len() < places().share {
-        all.push(take(drive).await);
+    while let Some(place) = take(drive).await {
+        all.push(place);
     }
     all
 }
@@ -202,12 +233,18 @@ mod tests {
     #[tokio::test]
     async fn one_drive_leaves_a_place_for_another() {
         let places = Places::new(3);
-        let first = places.take("did:ad:one", For::Unattended).await;
+        let first = places.take("did:ad:one", For::Unattended).await.unwrap();
         // The same drive, named another way.
-        let _second = places.take("did:ad:one?drive=x", For::Unattended).await;
+        let _second = places
+            .take("did:ad:one?drive=x", For::Unattended)
+            .await
+            .unwrap();
         assert!(places.take_within("did:ad:one", SHORT).await.is_err());
+        // Its unattended work does not wait: the others' would wait behind it.
+        let skipped = places.take("did:ad:one", For::Unattended);
+        assert!(tokio::time::timeout(LONG, skipped).await.unwrap().is_none());
 
-        let other = places.take("did:ad:two", For::Unattended).await;
+        let other = places.take("did:ad:two", For::Unattended).await.unwrap();
         let refused = places.take_within("did:ad:three", SHORT).await;
         assert!(refused.is_err(), "all places are taken");
 
@@ -228,7 +265,7 @@ mod tests {
         let _second = places.take_within("did:ad:two", SHORT).await.unwrap();
         assert!(places.take_within("did:ad:three", SHORT).await.is_err());
         let worker = places.take("did:ad:three", For::Unattended);
-        let _worker = tokio::time::timeout(LONG, worker).await.expect("free");
+        let _worker = tokio::time::timeout(LONG, worker).await.unwrap().unwrap();
         drop(first);
         assert!(places.take_within("did:ad:three", SHORT).await.is_ok());
         assert_eq!(total(&places), 2);
@@ -239,7 +276,7 @@ mod tests {
         use actix_web::ResponseError;
         // At least one, and with one any drive can have it.
         let places = Places::new(0);
-        let _only = places.take("did:ad:one", For::Unattended).await;
+        let _only = places.take("did:ad:one", For::Unattended).await.unwrap();
         let refused = places.take_within("did:ad:two", SHORT).await.err().unwrap();
         assert_eq!(
             refused.status_code(),
@@ -250,15 +287,16 @@ mod tests {
 
     #[tokio::test]
     async fn who_waits_gets_the_place_that_is_given_back() {
-        let places = Places::new(1);
-        let held = places.take("did:ad:one", For::Unattended).await;
+        let places = Places::new(2);
+        let _other = places.take("did:ad:zero", For::Unattended).await.unwrap();
+        let held = places.take("did:ad:one", For::Unattended).await.unwrap();
 
         // Someone who gives up while waiting leaves nothing behind.
-        let mut gone = Box::pin(places.take("did:ad:one", For::Unattended));
+        let mut gone = Box::pin(places.take("did:ad:two", For::Unattended));
         assert!(futures::poll!(&mut gone).is_pending());
         drop(gone);
 
-        let mut waiting: Vec<_> = ["did:ad:one", "did:ad:two"]
+        let mut waiting: Vec<_> = ["did:ad:two", "did:ad:three"]
             .map(|drive| Box::pin(places.take(drive, For::Unattended)))
             .into();
         for wait in &mut waiting {
@@ -266,16 +304,21 @@ mod tests {
         }
         drop(held);
         for wait in waiting {
-            drop(tokio::time::timeout(LONG, wait).await.expect("woken"));
+            drop(
+                tokio::time::timeout(LONG, wait)
+                    .await
+                    .expect("woken")
+                    .unwrap(),
+            );
         }
-        assert_eq!(total(&places), 0);
+        assert_eq!(total(&places), 1);
     }
 
     /// Also when the server has one place and the plugin that holds it calls an
     /// integration, which prepares its request in JavaScript of its own.
     #[tokio::test]
     async fn a_plugin_that_starts_javascript_does_not_wait_for_itself() {
-        use crate::plugins::js_runtime::{embedded_runtime, PluginHost};
+        use crate::plugins::js_runtime::{embedded_runtime, PluginHost, WITHOUT_HOST_DEADLINE};
         const INPUT: &str = r#"{"trigger":{"kind":"manual","at":0}}"#;
         struct RunsAnother;
         #[async_trait::async_trait]
@@ -290,7 +333,7 @@ mod tests {
                 let runtime = embedded_runtime().map_err(|e| e.to_string())?;
                 let source = "export function run() { return { inner: true }; }";
                 runtime
-                    .run_without_host(source, INPUT, LONG)
+                    .run_without_host(WithoutHost::Action, source, INPUT, WITHOUT_HOST_DEADLINE)
                     .await
                     .map_err(|e| e.to_string())?
             }

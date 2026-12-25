@@ -221,10 +221,10 @@ pub struct Opts {
     /// How many runs of plugins' JavaScript work at the same time on this
     /// server, over all drives and everything that starts one; the others wait
     /// their turn. One drive gets at most all but one of them, and so do the
-    /// runs people start by hand together. One more, a short one, can read
-    /// what a plugin asks for or check an app. So together they use at most
-    /// `--plugin-memory-mb` times this number plus one. `--background-slices`
-    /// limits background runs further.
+    /// runs people start by hand together. Two more, short ones, can check
+    /// what a plugin is and prepare what it asks of an integration. So
+    /// together they use at most `--plugin-memory-mb` times this number plus
+    /// two. `--background-slices` limits background runs further.
     #[clap(long, default_value = "8", env = "ATOMIC_PLUGIN_RUNS_AT_ONCE")]
     pub plugin_runs_at_once: std::num::NonZeroUsize,
 

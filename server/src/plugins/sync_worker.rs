@@ -97,6 +97,7 @@ async fn execute(db: &Db, drive: &str, plugin: &str) -> Result<(), String> {
         .await;
     let mut schedule = read(db, drive, plugin)?;
     let mut session = sync_session::read(db, drive, plugin)?;
+    let found = json!([schedule, session]);
     // Only running work is resumed automatically. An uncertain or failed
     // effect requires an operator, regardless of whether a schedule is due.
     if session.as_ref().is_some_and(|s| s.status == "error") {
@@ -156,7 +157,20 @@ async fn execute(db: &Db, drive: &str, plugin: &str) -> Result<(), String> {
     };
     host.validate_binding().await?;
     // Before anything is saved, and before `plugin-sync/*` is locked.
-    let _place = super::run_places::take(drive).await;
+    let Some(_place) = super::run_places::take(drive).await else {
+        // Stays due for the next tick.
+        return Ok(());
+    };
+    // That can take a while. Changed or turned off meanwhile: the next tick
+    // looks again.
+    if found
+        != json!([
+            read(db, drive, plugin)?,
+            sync_session::read(db, drive, plugin)?
+        ])
+    {
+        return Ok(());
+    }
     if !continuing {
         let s = schedule.as_mut().unwrap();
         // Persist backoff before reads; a failing provider must not be hammered.

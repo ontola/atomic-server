@@ -20,7 +20,7 @@ pub fn is_broken(check: &Value) -> bool {
 pub async fn check(source: String, page: Value, left: i64) -> Value {
     use std::time::Duration;
 
-    use crate::plugins::js_runtime::embedded_runtime;
+    use crate::plugins::{js_runtime::embedded_runtime, run_places::WithoutHost};
 
     /// An app opens in a fraction of a second. This is for one that does not.
     const MOST: Duration = Duration::from_secs(5);
@@ -43,7 +43,7 @@ pub async fn check(source: String, page: Value, left: i64) -> Value {
             .map_err(|e| e.to_string())?
             .map_err(|e| e.to_string())?;
         runtime
-            .run_without_host(&source, &input, MOST)
+            .run_without_host(WithoutHost::Check, &source, &input, MOST)
             .await
             .map_err(|e| e.to_string())
     });
