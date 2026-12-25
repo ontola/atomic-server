@@ -225,8 +225,8 @@ class _ResourceViewState extends State<ResourceView>
   bool _skeletonGone = true;
 
   /// The page painted its own header for this resource: the placeholder
-  /// covers only what is under it from then on, and the page's back arrow
-  /// takes over from the [EmbedBackButton].
+  /// covers only what is under it from then on. Once the placeholder is gone
+  /// too, the page's back arrow takes over from the [EmbedBackButton].
   bool _headerShown = false;
 
   /// What the app knows of the resource before the page has read it, for the
@@ -398,7 +398,8 @@ class _ResourceViewState extends State<ResourceView>
             'if(document.querySelector("dialog[open],main[about]")||'
             '(!$dialog&&m&&m.innerText.trim())||'
             '(Date.now()-t>5000&&document.body.innerText.trim())){'
-            '${_post('{method:"revealed",ms:Date.now()-t}')};return}'
+            'requestAnimationFrame(function(){requestAnimationFrame(function(){'
+            '${_post('{method:"revealed",ms:Date.now()-t}')}})});return}'
             'if(Date.now()-t<${ResourceView.revealPath.inMilliseconds})'
             'setTimeout(c,32)}c()})()')
         .catchError((_) {}));
@@ -1517,9 +1518,12 @@ class _ResourceViewState extends State<ResourceView>
                                   spinner: widget.path != null),
                             ),
                           ),
-                        // Until the page has painted its own arrow in the same
-                        // place (which its dialogs then lie over).
-                        if (!widget.hasTopBar && !_headerShown)
+                        // Until the page shows its own arrow in the same place
+                        // (which its dialogs then lie over). Not at `header`
+                        // already: on Android the web view can stay empty for
+                        // half a second after it.
+                        if (!widget.hasTopBar &&
+                            !(_headerShown && _skeletonGone))
                           EmbedBackButton(onPressed: _back),
                         // The resource's menu, in the header's top right corner.
                         if (widget.path == null &&
@@ -1573,7 +1577,8 @@ const kEmbedBackQuery = {'back': '1'};
 
 /// The back arrow of a page without an [AppTopBar], at the left of the page's
 /// header row, for as long as the page does not draw it itself: while it loads
-/// and when it failed. Same place, size and icon as the page's own.
+/// and when it failed. Same place, size and icon as the page's own, which it
+/// covers (not the line under the header) while both are there.
 class EmbedBackButton extends StatelessWidget {
   final VoidCallback onPressed;
 
@@ -1583,26 +1588,38 @@ class EmbedBackButton extends StatelessWidget {
   Widget build(BuildContext context) => Positioned(
         top: 0,
         left: kEmbedNavBarTrailingInset,
-        child: IconButton(
-          iconSize: 20,
-          padding: EdgeInsets.zero,
-          visualDensity: VisualDensity.compact,
-          color: context.appColors.textSecondary,
-          style: IconButton.styleFrom(
-            tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-            fixedSize: const Size.square(kEmbedNavBarHeight),
-            minimumSize: const Size.square(kEmbedNavBarHeight),
+        child: Stack(children: [
+          Positioned.fill(
+            bottom: 1,
+            child: ColoredBox(color: _pageColor(context)),
           ),
-          tooltip: MaterialLocalizations.of(context).backButtonTooltip,
-          onPressed: onPressed,
-          icon: const BackButtonIcon(),
-        ),
+          IconButton(
+            iconSize: 20,
+            padding: EdgeInsets.zero,
+            visualDensity: VisualDensity.compact,
+            color: context.appColors.textSecondary,
+            style: IconButton.styleFrom(
+              tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+              fixedSize: const Size.square(kEmbedNavBarHeight),
+              minimumSize: const Size.square(kEmbedNavBarHeight),
+            ),
+            tooltip: MaterialLocalizations.of(context).backButtonTooltip,
+            onPressed: onPressed,
+            icon: const BackButtonIcon(),
+          ),
+        ]),
       );
 }
 
 /// Names of the person's drives by [driveKey], as the home last read them:
 /// the page's breadcrumb starts with the drive before it has read the drive.
 final Map<String, String> knownDriveNames = {};
+
+/// The web page's own background.
+Color _pageColor(BuildContext context) =>
+    Theme.of(context).brightness == Brightness.dark
+        ? Colors.black
+        : Colors.white;
 
 /// What covers a resource page until its web view shows the resource: the
 /// page's own background (white, or black in dark mode), nothing else. The
@@ -1620,9 +1637,7 @@ class ResourceSkeleton extends StatelessWidget {
   @override
   Widget build(BuildContext context) => ColoredBox(
         key: const Key('resource-skeleton'),
-        color: Theme.of(context).brightness == Brightness.dark
-            ? Colors.black
-            : Colors.white,
+        color: _pageColor(context),
         child: spinner
             // Not for a page that is there at once.
             ? TweenAnimationBuilder<double>(

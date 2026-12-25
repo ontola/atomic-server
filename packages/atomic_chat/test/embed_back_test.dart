@@ -110,15 +110,29 @@ void main() {
 
     testWidgets('$name keeps the arrow until the page has painted its own',
         (tester) async {
+      // Whichever the page says first, it takes both: its header is painted
+      // and nothing covers the page any more.
+      await open(tester, view);
+      final header = {
+        'method': 'header',
+        if (view.subject.isNotEmpty) 'subject': view.subject,
+      };
+      page.post(header);
+      await tester.pump(const Duration(seconds: 1));
+      expect(arrow, findsOneWidget);
+      page.post({'method': 'revealed', 'ms': 1});
+      await tester.pump();
+      expect(arrow, findsOneWidget);
+      await tester.pumpAndSettle();
+      expect(arrow, findsNothing);
+      await close(tester);
+
       await open(tester, view);
       page.post({'method': 'revealed', 'ms': 1});
       await tester.pumpAndSettle();
       expect(arrow, findsOneWidget);
 
-      page.post({
-        'method': 'header',
-        if (view.subject.isNotEmpty) 'subject': view.subject,
-      });
+      page.post(header);
       await tester.pumpAndSettle();
       expect(arrow, findsNothing);
       await close(tester);
