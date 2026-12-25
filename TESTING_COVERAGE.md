@@ -4496,6 +4496,10 @@ clicks during completion, read-only rows and ordinary issues.
 trashing and restoring in the task's own drive, and `my-tasks.spec.ts` opening
 it by keyboard and right-click, the Trash of another unhosted drive, marking
 done and the single line on a phone. Not covered: a touch long press.
+This drive or All drives, also in the sidebar: `useTaskScope.test.ts` covers the
+default, the saved choice and its use in the panel at once, `my-tasks.spec.ts`
+the panel next to the page on unhosted drives, and `my_tasks_section_test.dart`
+(atomic_chat) the app's Home. Not covered: the call from a real web view.
 `useTaskSearch.test.ts` covers assigned messages and checklist lines, project
 names and skipping source reads for empty queries. `TaskSchedule.test.tsx`
 covers future and overdue dates, calendar boundaries and daylight saving.

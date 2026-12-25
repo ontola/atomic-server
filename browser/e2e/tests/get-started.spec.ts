@@ -339,7 +339,10 @@ mobileTest(
     await drawer.click();
     await sidebar.getByTestId('sidebar-more-button').click();
     await page.getByRole('menuitem', { name: 'My tasks' }).click();
-    await expect(page).toHaveURL(/\/app\/my-tasks\?scope=all/);
+    await expect(page).toHaveURL(/\/app\/my-tasks/);
+    await expect(
+      page.getByRole('main').getByRole('button', { name: 'All drives' }),
+    ).toHaveAttribute('aria-pressed', 'true');
     await expect(
       sidebar.getByTestId('sidebar-more-button'),
     ).not.toBeInViewport();
