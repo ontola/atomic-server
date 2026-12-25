@@ -368,6 +368,11 @@ its context menu. The tablet composer check simulates a
 shorter visual viewport with zero keyboard inset; physical Firefox Android
 keyboard behavior still needs device verification.
 
+The back arrow of the app's web pages: `embed/EmbedBack.test.tsx` (what the page
+posts) and `packages/atomic_chat/test/embed_back_test.dart` (the app's own arrow
+until then, one arrow under a title bar, back in the page first). Not covered:
+the two together in a real web view.
+
 The panel preferences in `embed/settings.test.tsx` exercise both hiding a
 default panel and enabling an optional one. For the shared creation dialog,
 `dashboard.spec.ts` checks that Enter leaves a blank name in the form and that

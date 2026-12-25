@@ -114,6 +114,11 @@ class ResourceView extends StatefulWidget {
   /// With [menuAnchor]: the web app's Reassign dialog instead of the menu.
   final bool reassign;
 
+  /// A page of the app's own (settings) with a [title] has no breadcrumb of a
+  /// resource, so it gets the title bar of the native screens. Every other
+  /// page has its back arrow in its own header ([kEmbedBackQuery]).
+  bool get hasTopBar => path != null && title.isNotEmpty;
+
   const ResourceView({
     super.key,
     required this.api,
@@ -220,7 +225,8 @@ class _ResourceViewState extends State<ResourceView>
   bool _skeletonGone = true;
 
   /// The page painted its own header for this resource: the placeholder
-  /// covers only what is under it from then on.
+  /// covers only what is under it from then on, and the page's back arrow
+  /// takes over from the [EmbedBackButton].
   bool _headerShown = false;
 
   /// What the app knows of the resource before the page has read it, for the
@@ -323,6 +329,7 @@ class _ResourceViewState extends State<ResourceView>
           // The page's first paint is in the app's light or dark mode.
           'scheme': scheme,
           'sidebarIcons': AppSidebarIcons.queryValue,
+          if (!widget.hasTopBar) ...kEmbedBackQuery,
         }),
         onMessage: _onMessage,
         onLoaded: _pageLoaded,
@@ -1023,9 +1030,19 @@ class _ResourceViewState extends State<ResourceView>
       // The page is up: what the app knows of presence and following was
       // pushed before it could listen.
       _pushPresence(force: true);
-      if (request['subject'] == widget.subject && !_headerShown && mounted) {
+      // A page of the app's own names no subject. Once nothing covers the
+      // page, the header of whatever it went on to counts too.
+      final subject = request['subject'];
+      if ((subject == null || subject == widget.subject || _revealed) &&
+          !_headerShown &&
+          mounted) {
         setState(() => _headerShown = true);
       }
+      return;
+    }
+    if (request['method'] == 'back') {
+      // The arrow in the page's header.
+      unawaited(_back());
       return;
     }
     if (request['method'] == 'revealed') {
@@ -1404,8 +1421,12 @@ class _ResourceViewState extends State<ResourceView>
     if (_menuOnly) return _leave();
     final page = _page;
     if (page != null) {
+      // A page that does not answer (stuck, or failed to load) is left.
       final went = await page
-          .runJavaScriptReturningResult('window.atomicEmbed?.back() === true');
+          .runJavaScriptReturningResult('window.atomicEmbed?.back() === true')
+          .timeout(ResourceView.flushTimeout, onTimeout: () => false)
+          .catchError((Object _) => false);
+      if (!mounted) return;
       if ('$went' == 'true' || went == true) return;
     }
     await _leave();
@@ -1448,16 +1469,13 @@ class _ResourceViewState extends State<ResourceView>
         },
         child: Scaffold(
           backgroundColor: c.bgBody,
-          // A page of the app's own (settings) has no breadcrumb of a
-          // resource, so it gets the title bar of the native screens.
-          appBar: widget.path != null && widget.title.isNotEmpty
-              ? AppTopBar(title: widget.title)
-              : null,
+          appBar: widget.hasTopBar ? AppTopBar(title: widget.title) : null,
           body: SafeArea(
             bottom: false,
             child: _error != null
                 ? Stack(children: [
                     Center(child: ErrorText('$_error', color: c.alert)),
+                    if (!widget.hasTopBar) EmbedBackButton(onPressed: _back),
                     // The menu stays reachable on a page that failed.
                     if (widget.path == null &&
                         ShellScope.maybeOf(context) != null)
@@ -1498,6 +1516,10 @@ class _ResourceViewState extends State<ResourceView>
                               child: const ResourceSkeleton(),
                             ),
                           ),
+                        // Until the page has painted its own arrow in the same
+                        // place (which its dialogs then lie over).
+                        if (!widget.hasTopBar && !_headerShown)
+                          EmbedBackButton(onPressed: _back),
                         // The resource's menu, in the header's top right corner.
                         if (widget.path == null &&
                             ShellScope.maybeOf(context) != null)
@@ -1543,6 +1565,39 @@ const kEmbedNavBarHeight = 36.0;
 /// button's 8 dp of inner space the icon sits 12 dp in, like the web header's
 /// own padding.
 const kEmbedNavBarTrailingInset = 4.0;
+
+/// Asks the embedded page for a back arrow in its header (`EmbedBack.tsx`): for
+/// every page shown without an [AppTopBar].
+const kEmbedBackQuery = {'back': '1'};
+
+/// The back arrow of a page without an [AppTopBar], at the left of the page's
+/// header row, for as long as the page does not draw it itself: while it loads
+/// and when it failed. Same place, size and icon as the page's own.
+class EmbedBackButton extends StatelessWidget {
+  final VoidCallback onPressed;
+
+  const EmbedBackButton({super.key, required this.onPressed});
+
+  @override
+  Widget build(BuildContext context) => Positioned(
+        top: 0,
+        left: kEmbedNavBarTrailingInset,
+        child: IconButton(
+          iconSize: 20,
+          padding: EdgeInsets.zero,
+          visualDensity: VisualDensity.compact,
+          color: context.appColors.textSecondary,
+          style: IconButton.styleFrom(
+            tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+            fixedSize: const Size.square(kEmbedNavBarHeight),
+            minimumSize: const Size.square(kEmbedNavBarHeight),
+          ),
+          tooltip: MaterialLocalizations.of(context).backButtonTooltip,
+          onPressed: onPressed,
+          icon: const BackButtonIcon(),
+        ),
+      );
+}
 
 /// Names of the person's drives by [driveKey], as the home last read them:
 /// the page's breadcrumb starts with the drive before it has read the drive.
