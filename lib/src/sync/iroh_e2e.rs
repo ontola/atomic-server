@@ -1421,6 +1421,65 @@ async fn a_dialer_passes_on_what_was_deleted_on_it() {
     assert!(gone, "A still has the page that was deleted on B");
 }
 
+/// B holds a page again after a signed deletion of it. The old deletion is
+/// stale, so B does not pass it on to A.
+#[tokio::test]
+async fn a_dialer_does_not_pass_on_a_deletion_of_what_it_holds() {
+    use crate::sync::{engine, tombstones};
+
+    let pair = setup_pair("dialer_holds_deleted").await;
+    let page = pair
+        .db_a
+        .create_resource(CANVAS_CLASS, &pair.drive, "Back again", None)
+        .await
+        .unwrap();
+    sync_b_from_a(&pair).await;
+
+    let subject = crate::Subject::from(page.as_str());
+    let agent = pair.db_b.get_default_agent().unwrap();
+    let stored = pair.db_b.get_resource(&subject).await.unwrap();
+    let mut commit = crate::commit::CommitBuilder::new(subject.clone());
+    commit.destroy(true);
+    let commit = commit.sign(&agent, &pair.db_b, &stored).await.unwrap();
+    let json = commit
+        .into_resource(&pair.db_b)
+        .await
+        .unwrap()
+        .to_json_ad(None)
+        .unwrap();
+    engine::ingest_commit_json(&pair.db_b, &json, &engine::CommitIngestOpts::peer())
+        .await
+        .unwrap();
+    // Only the stored copy: the page is not in B's version vectors, so A
+    // offers it again.
+    pair.db_b
+        .kv
+        .insert(
+            crate::db::trees::Tree::Resources,
+            page.as_bytes(),
+            &pair
+                .db_a
+                .kv
+                .get(crate::db::trees::Tree::Resources, page.as_bytes())
+                .unwrap()
+                .unwrap(),
+        )
+        .unwrap();
+    assert!(pair.db_b.has_resource_locally(&page));
+    assert!(tombstones::destroy_envelope(&pair.db_b, &page).is_some());
+
+    let _ = crate::sync::peer::sync_drive_with_peer_using(
+        &pair.ep_b,
+        &pair.node_id_a,
+        &pair.drive,
+        &pair.db_b,
+        true,
+    )
+    .await;
+    tokio::time::sleep(std::time::Duration::from_secs(2)).await;
+    assert!(pair.db_a.has_resource_locally(&page));
+}
+
 /// A removed a page without a signed deletion, for example because it moved
 /// the content elsewhere. That is A's own housekeeping: B keeps its copy.
 #[tokio::test]

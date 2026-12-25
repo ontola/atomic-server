@@ -3010,7 +3010,10 @@ async fn dial_and_sync(
                     deleted_here = diff
                         .push
                         .iter()
-                        .filter(|s| super::tombstones::is_tombstoned(store, s))
+                        .filter(|s| {
+                            super::tombstones::is_tombstoned(store, s)
+                                && !store.has_stored_resource(&s.as_str().into())
+                        })
                         .cloned()
                         .collect();
                     drive_not_at_peer = super::first_transfer::sender_lacks_drive(
