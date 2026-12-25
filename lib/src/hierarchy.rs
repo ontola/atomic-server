@@ -35,6 +35,18 @@ impl fmt::Display for Right {
     }
 }
 
+/// The properties [`check_rights`] and envelope retention decide on: grants,
+/// the parent they are inherited from, and whether signed history is kept.
+/// [`classify_auth_impact`] labels exactly these, and a lens may not derive
+/// them ([`crate::lens::NOT_DERIVABLE`]).
+pub const RIGHTS_PROPERTIES: [&str; 5] = [
+    urls::READ,
+    urls::WRITE,
+    urls::APPEND,
+    urls::PARENT,
+    urls::RETENTION,
+];
+
 /// The authorization relevance of a single commit: which authority-defining
 /// facts it establishes or mutates. A cross-agent verifier (e.g. a granted
 /// replica reconstructing a drive) must retain and replay these to prove who
@@ -87,14 +99,17 @@ pub fn classify_auth_impact(
     is_genesis: bool,
     is_destroy: bool,
 ) -> AuthImpact {
+    // A property added to the list does not compile until it has a label here.
+    let [read, write, append, parent, retention] =
+        RIGHTS_PROPERTIES.map(|prop| changed_props.contains(prop));
     AuthImpact {
         genesis: is_genesis,
-        read: changed_props.contains(urls::READ),
-        write: changed_props.contains(urls::WRITE),
-        append: changed_props.contains(urls::APPEND),
-        parent: changed_props.contains(urls::PARENT),
+        read,
+        write,
+        append,
+        parent,
         destroy: is_destroy,
-        retention: changed_props.contains(urls::RETENTION),
+        retention,
     }
 }
 
@@ -117,6 +132,44 @@ pub fn check_read<'a>(
     for_agent: &'a ForAgent,
 ) -> AsyncResult<'a, AtomicResult<String>> {
     Box::pin(check_rights(store, resource, for_agent, Right::Read))
+}
+
+/// Whether anyone may read `subject` who knows it: an Agent or a hashed
+/// Property.
+pub fn is_readable_by_id(subject: &crate::Subject) -> bool {
+    let id = crate::agents::migrate_legacy_agent_subject(&subject.pure_id());
+    crate::identifiers::is_agent_id(&id) || crate::property_identity::is_property_id(&id)
+}
+
+/// Whether `agent` holds a read grant that reaches `resource`: what decides if
+/// a drive whose root the agent cannot read may name this resource to it.
+///
+/// [`check_read`] also lets anyone read what [`is_readable_by_id`]. That is no
+/// reason to tell someone the id, so for those the parent decides here.
+pub async fn check_granted_read<S: Storelike>(
+    store: &S,
+    resource: &Resource,
+    agent: &ForAgent,
+    cache: &std::sync::Mutex<RightsCache>,
+) -> bool {
+    if !is_readable_by_id(resource.get_subject()) {
+        return check_rights_cached(store, resource, agent, Right::Read, Some(cache))
+            .await
+            .is_ok();
+    }
+    let Ok(parent) = resource.get(urls::PARENT) else {
+        return false;
+    };
+    let parent = store.normalize_subject(&crate::Subject::from(parent.to_string()));
+    if is_readable_by_id(&parent) {
+        return false;
+    }
+    let Ok(parent) = fetch_for_rights(store, &parent).await else {
+        return false;
+    };
+    check_rights_cached(store, &parent, agent, Right::Read, Some(cache))
+        .await
+        .is_ok()
 }
 
 /// Memo of rights outcomes for one agent, scoped to a single request/query.
@@ -376,6 +429,96 @@ pub async fn check_parent_chain<S: Storelike>(
     Err(format!("The parent chain of {subject} is deeper than {MAX_PARENT_DEPTH} levels").into())
 }
 
+/// What [`drive_of_parent`] found above a resource.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) enum ParentDrive {
+    Found(String),
+    /// The chain has an ancestor that is not held here, loops, or is longer
+    /// than [`MAX_PARENT_DEPTH`]. `last` is the furthest ancestor the walk
+    /// reached (where a loop closes), `None` when the parent itself is missing.
+    Unknown {
+        last: Option<String>,
+    },
+}
+
+impl ParentDrive {
+    /// The drive, or the furthest known ancestor when there is none. For
+    /// checks that must not fall back to what the resource says of itself.
+    #[cfg(feature = "db")]
+    pub(crate) fn or_last(self) -> Option<String> {
+        match self {
+            ParentDrive::Found(drive) => Some(drive),
+            ParentDrive::Unknown { last } => last,
+        }
+    }
+}
+
+/// The drive of a resource (by `pure_id`) that is about to be written but is
+/// not stored yet, `None` to read the store instead.
+pub(crate) type StagedDrives<'a> = dyn Fn(&str) -> Option<String> + Sync + 'a;
+
+/// The drive a child of `parent` belongs to: the first ancestor that is a Drive
+/// or has no parent. The `drive` stamps on the way up do not decide, because
+/// moving a folder does not rewrite the stamps of what is inside it. Only when
+/// the chain ends early does the stamp of the furthest ancestor held here stand
+/// in for the rest of it.
+pub(crate) async fn drive_of_parent(
+    store: &impl Storelike,
+    parent: &crate::Subject,
+    staged: Option<&StagedDrives<'_>>,
+) -> ParentDrive {
+    let mut seen = std::collections::HashSet::new();
+    let mut current = parent.clone();
+    let mut last = None;
+    let mut stamp = None;
+    for _ in 0..MAX_PARENT_DEPTH {
+        let key = store.normalize_subject(&current).pure_id();
+        if let Some(drive) = staged.and_then(|lookup| lookup(&key)) {
+            return ParentDrive::Found(drive);
+        }
+        if !seen.insert(key) {
+            last = Some(current.to_string());
+            break;
+        }
+        let Ok(ancestor) = store.get_resource_shallow(&current).await else {
+            break;
+        };
+        // A Drive without a stamp, or stamped with itself, is its own drive.
+        let drive = ancestor.get_drive().map(|drive| drive.to_string());
+        stamp = ancestor.get(urls::DRIVE_PROP).ok().map(|v| v.to_string());
+        match ancestor.get(urls::PARENT) {
+            Ok(next)
+                if drive == stamp && drive.as_deref() != Some(ancestor.get_subject().as_str()) =>
+            {
+                last = Some(current.to_string());
+                current = crate::Subject::from(next.to_string());
+            }
+            _ => return ParentDrive::Found(drive.unwrap_or_else(|| current.to_string())),
+        }
+    }
+    match stamp {
+        Some(drive) => ParentDrive::Found(drive),
+        None => ParentDrive::Unknown { last },
+    }
+}
+
+/// The drive a stored resource is in now: the one its parents lead to, else
+/// its own `drive`. That stamp can be behind: moving a folder leaves the
+/// stamps of its contents as they were until their next commit.
+pub async fn current_drive(store: &impl Storelike, resource: &Resource) -> Option<crate::Subject> {
+    let own = resource.get_drive();
+    if own.as_ref() == Some(resource.get_subject()) {
+        return own;
+    }
+    if let Ok(parent) = resource.get(urls::PARENT) {
+        let parent = crate::Subject::from(parent.to_string());
+        if let ParentDrive::Found(drive) = drive_of_parent(store, &parent, None).await {
+            return Some(drive.into());
+        }
+    }
+    own
+}
+
 /// Whether `resource` is a Commit, going by what it is rather than by the
 /// properties it carries: a commit id (`atomic:commit:` / `did:ad:commit:`),
 /// or a pre-DID commit row (`…/commits/{signature}` with `isA: Commit`).
@@ -597,6 +740,18 @@ fn check_top_level_drive_creation(
     )))
 }
 
+/// The one spelling of `agent` that rights are compared in.
+///
+/// A store migrated from the pre-DID era holds its grants as
+/// `internal:/agents/{pubkey}`, while the agent signing in is
+/// `did:ad:agent:{pubkey}`. Same key, same identity, two spellings, and rights
+/// are compared as strings, so without the translation the owner of a resource
+/// silently loses every explicit right to it.
+pub(crate) fn normalize_agent(store: &impl Storelike, agent: &str) -> crate::Subject {
+    let migrated = crate::agents::migrate_legacy_agent_subject(agent);
+    store.normalize_subject(&migrated.as_str().into())
+}
+
 /// Same key as `a` and `b`, in whatever spelling either arrives in.
 pub(crate) fn same_agent_key(a: &str, b: &str) -> bool {
     let strip = |s: &str| crate::identifiers::agent_public_key(s).map(|k| k.to_string());
@@ -680,11 +835,7 @@ fn check_rights_impl<'a, S: Storelike>(
         // Translated on this side too, so both operands of every comparison
         // below are in the same (DID) form regardless of which spelling the
         // caller arrived with. Idempotent for an already-DID agent.
-        let normalized_for_agent = store.normalize_subject(
-            &crate::agents::migrate_legacy_agent_subject(&for_agent)
-                .as_str()
-                .into(),
-        );
+        let normalized_for_agent = normalize_agent(store, &for_agent);
         if resource.get_subject() == &normalized_for_agent {
             return Ok("Agents can always edit themselves or their children.".into());
         }
@@ -712,6 +863,21 @@ fn check_rights_impl<'a, S: Storelike>(
             return Ok("Agents are publicly readable.".into());
         }
 
+        // A hashed Property's ID is the hash of its ontology, shortname and
+        // datatype, so knowing the ID means knowing what it defines: anyone
+        // may read it, wherever it is kept. Only when the stored fields hash
+        // to the ID, so the rule never rests on a write path having checked
+        // them. Only the resource itself; it grants nothing to children.
+        // Hashed Classes follow once their IDs land.
+        if matches!(right, Right::Read) && depth == 0 {
+            let subject = resource.get_subject().pure_id();
+            if crate::property_identity::is_property_id(&subject)
+                && crate::commit::verify_property_genesis(&subject, resource.get_propvals()).is_ok()
+            {
+                return Ok("Hashed Properties are publicly readable.".into());
+            }
+        }
+
         // Writing an Agent is the owner's alone (handled above, with the
         // node). Grants stored in the Agent resource or inherited from a
         // parent do not extend it, so an Agent resource that was created
@@ -735,9 +901,20 @@ fn check_rights_impl<'a, S: Storelike>(
                 Right::Read => {
                     // Commits can be read when their subject / target is readable.
                     let commit_subject = resource.get(urls::SUBJECT)?;
-                    let target =
-                        fetch_for_rights(store, &commit_subject.to_string().as_str().into())
-                            .await?;
+                    // Many commits are about one resource. Its verdict is
+                    // memoized after the first, so don't load it again: a
+                    // commits collection would otherwise read every target
+                    // once per commit.
+                    // Normalized like the loaded row's subject, which is
+                    // what the memo is keyed by.
+                    let target_subject =
+                        store.normalize_subject(&commit_subject.to_string().as_str().into());
+                    match cached_outcome(cache, right, &target_subject) {
+                        Some(true) => return Ok(cached_allow_msg()),
+                        Some(false) => return Err(cached_deny_err(right, for_agent_enum)),
+                        None => {}
+                    }
+                    let target = fetch_for_rights(store, &target_subject).await?;
                     check_rights_step(
                         store,
                         &target,
@@ -776,17 +953,7 @@ fn check_rights_impl<'a, S: Storelike>(
                             ));
                         }
                         agent => {
-                            // A store migrated from the pre-DID era holds its
-                            // grants as `internal:/agents/{pubkey}`, while the
-                            // agent signing in is `did:ad:agent:{pubkey}`.
-                            // Same key, same identity, two spellings — and
-                            // this is a string comparison, so without the
-                            // translation the owner of a resource silently
-                            // loses every explicit right to it.
-                            let migrated = crate::agents::migrate_legacy_agent_subject(agent);
-                            let normalized_agent =
-                                store.normalize_subject(&migrated.as_str().into());
-                            if normalized_agent == normalized_for_agent {
+                            if normalize_agent(store, agent) == normalized_for_agent {
                                 return Ok(format!(
                                     "Right has been explicitly set in {}",
                                     resource.get_subject()
@@ -794,45 +961,6 @@ fn check_rights_impl<'a, S: Storelike>(
                             }
                         }
                     };
-                }
-            }
-        }
-
-        // Drive-first (race-free fast path): if this resource carries a `drive`
-        // stamp (set at genesis from its cert), check the grant on the drive
-        // directly. The drive is a stable, long-lived resource whose grants are
-        // always materialized, so this avoids the recursive parent walk that
-        // races a not-yet-materialized parent under concurrent creation (the
-        // parent-before-child 401 cascade). A deny at the drive falls through to
-        // the recursive walk below, which still honors explicit grants on
-        // intermediate parents.
-        if let Ok(drive_val) = resource.get(urls::DRIVE_PROP) {
-            let drive_subject = crate::Subject::from(drive_val.to_string());
-            if &drive_subject != resource.get_subject() {
-                // Consult the memo by subject *before* fetching: a cached allow
-                // is a hit, a cached deny skips the drive fetch and falls
-                // through to the parent walk (intermediate parents can still
-                // grant). Same idea as the parent path below.
-                match cached_outcome(cache, right, &drive_subject) {
-                    Some(true) => return Ok(cached_allow_msg()),
-                    Some(false) => {}
-                    None => {
-                        if let Ok(drive_res) = fetch_for_rights(store, &drive_subject).await {
-                            if let Ok(reason) = check_rights_step(
-                                store,
-                                &drive_res,
-                                for_agent_enum,
-                                right,
-                                cache,
-                                walk,
-                                depth + 1,
-                            )
-                            .await
-                            {
-                                return Ok(reason);
-                            }
-                        }
-                    }
                 }
             }
         }
@@ -900,7 +1028,35 @@ fn check_rights_impl<'a, S: Storelike>(
                 );
             }
         }
-        // resource has no parent and agent is not in rights array - check fails
+        // No parent held here to ask. The `drive` stamp stands in for it: a
+        // child can arrive before its parent under concurrent creation, and
+        // the drive's grants are what the missing chain leads to. It does not
+        // stand in for a parent that is here and refuses, because the stamp of
+        // something inside a moved folder still names the old drive.
+        if let Ok(drive_val) = resource.get(urls::DRIVE_PROP) {
+            let drive_subject = crate::Subject::from(drive_val.to_string());
+            if &drive_subject != resource.get_subject() {
+                match cached_outcome(cache, right, &drive_subject) {
+                    Some(true) => return Ok(cached_allow_msg()),
+                    Some(false) => {}
+                    None => {
+                        if let Ok(drive_res) = fetch_for_rights(store, &drive_subject).await {
+                            return check_rights_step(
+                                store,
+                                &drive_res,
+                                for_agent_enum,
+                                right,
+                                cache,
+                                walk,
+                                depth + 1,
+                            )
+                            .await;
+                        }
+                    }
+                }
+            }
+        }
+
         Err(no_right_err(right, for_agent_enum))
     })
 }

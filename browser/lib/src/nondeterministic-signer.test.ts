@@ -67,9 +67,11 @@ describe('personal drive derivation under a non-deterministic signer', () => {
     );
 
     // The wording is user-facing: this message is shown when creating a drive
-    // fails, so it has to name the thing the user knows ("private drive") and
+    // fails, so it has to name the thing the user knows ("personal drive") and
     // carry the one action that fixes it.
-    await expect(agent.privateDriveSubject()).rejects.toThrow(/private drive/i);
+    await expect(agent.privateDriveSubject()).rejects.toThrow(
+      /personal drive/i,
+    );
     await expect(agent.privateDriveSubject()).rejects.toThrow(
       /sign in with the secret again/i,
     );

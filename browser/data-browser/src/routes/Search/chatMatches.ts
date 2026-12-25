@@ -1,27 +1,32 @@
 // @wc-ignore-file
+import { searchTerms } from './rankSearchHits';
+
 export type ChatMatchKind = 'dm' | 'ai';
+
+/** One readable message of an AI chat, addressed by its log entry id. */
+export interface ChatLine {
+  id: string;
+  text: string;
+}
 
 export interface ChatCandidate {
   subject: string;
   kind: ChatMatchKind;
   /** Member names (DM) or the chat title (AI chat). */
   names: string[];
-  /** Message text that is already loaded locally. Never fetched for search. */
-  texts?: string[];
+  /** Messages already in this session's store. Never fetched per query. */
+  messages?: () => ChatLine[];
 }
 
 export interface ChatMatch {
   subject: string;
   kind: ChatMatchKind;
+  /** A conversation is named after its other members. */
+  title?: string;
   /** What matched: a name or title, or the text of a message. */
   via: 'name' | 'message';
-}
-
-/** Case-insensitive substring match; an empty query matches nothing. */
-export function includesQuery(text: string, query: string): boolean {
-  const needle = query.trim().toLowerCase();
-
-  return needle !== '' && text.toLowerCase().includes(needle);
+  /** The message that matched, so a result can open the chat there. */
+  hit?: ChatLine;
 }
 
 /** The readable text of an AI chat log entry: `t`, or the text parts of
@@ -55,16 +60,23 @@ export function findChatMatches(
   query: string,
   candidates: ChatCandidate[],
 ): ChatMatch[] {
-  if (query.trim() === '') return [];
+  const search = searchTerms(query);
+  if (!search.term) return [];
 
   const byName: ChatMatch[] = [];
   const byMessage: ChatMatch[] = [];
 
-  for (const { subject, kind, names, texts = [] } of candidates) {
-    if (names.some(name => includesQuery(name, query))) {
-      byName.push({ subject, kind, via: 'name' });
-    } else if (texts.some(text => includesQuery(text, query))) {
-      byMessage.push({ subject, kind, via: 'message' });
+  for (const { subject, kind, names, messages } of candidates) {
+    if (names.some(search.matchesTitle)) {
+      byName.push({
+        subject,
+        kind,
+        via: 'name',
+        title: kind === 'dm' ? names.join(', ') : undefined,
+      });
+    } else if (!search.titleOnly && messages) {
+      const hit = messages().find(line => search.matchesText(line.text));
+      if (hit) byMessage.push({ subject, kind, via: 'message', hit });
     }
   }
 

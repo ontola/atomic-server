@@ -102,18 +102,6 @@ export function UiHint({
     return () => clearTimeout(t);
   }, [shown, nudge]);
 
-  useEffect(() => {
-    if (!shown) return;
-
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') dismissUiHint();
-    };
-
-    document.addEventListener('keydown', onKey);
-
-    return () => document.removeEventListener('keydown', onKey);
-  }, [shown]);
-
   return (
     <HintPopover
       open={shown}
@@ -123,6 +111,8 @@ export function UiHint({
       // Not the popover's own dismissal: a new page's title takes focus on
       // arrival, which it would count as an outside interaction.
       onOpenChange={() => {}}
+      // The popover keeps Escape from reaching document listeners.
+      onEscapeKeyDown={dismissUiHint}
       onOpenAutoFocus={e => e.preventDefault()}
       onCloseAutoFocus={e => e.preventDefault()}
       Trigger={
@@ -158,7 +148,11 @@ export function UiHint({
         </IconButton>
       </HintBody>
       <RadixPopover.Arrow asChild width={20} height={10}>
-        <svg viewBox='0 0 30 10' preserveAspectRatio='none'>
+        <svg
+          data-testid='ui-hint-arrow'
+          viewBox='0 0 30 10'
+          preserveAspectRatio='none'
+        >
           {/* Covers the bubble's border under the arrow's base. */}
           <rect x='2' y='-3' width='26' height='3.5' />
           <path d='M0 0 L15 10 L30 0' vectorEffect='non-scaling-stroke' />

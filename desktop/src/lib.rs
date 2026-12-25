@@ -2,10 +2,12 @@ mod launcher;
 mod mcp_import;
 mod mcp_stdio;
 mod mcp_store;
+#[cfg(not(windows))]
 mod menu;
 mod system_tray;
 mod updates;
 mod vault_blobs;
+mod vault_pull;
 // The NFS virtual drive is unix-only: `nfsserve` does not build for windows
 // (see the dependency note in Cargo.toml).
 #[cfg(unix)]
@@ -58,25 +60,28 @@ const PAIR_LINK_RETRY_WINDOW: std::time::Duration = std::time::Duration::from_se
 struct EmbeddedNode {
   store: std::sync::OnceLock<atomic_lib::Db>,
   config_file: std::sync::OnceLock<std::path::PathBuf>,
-  /// Why the node never came up, if it didn't. The server runs on its own
-  /// thread, so a boot failure there used to be an unwind into nothing: the
+  /// Why the node is not running, if it isn't: it never came up, or it stopped
+  /// later because its database no longer accepts changes. The server runs on
+  /// its own thread, so a failure there used to be an unwind into nothing: the
   /// window stayed open, `store` stayed empty, and every node-backed feature
   /// reported "still starting up" forever. Recording the reason lets the UI say
   /// what actually went wrong.
-  startup_error: std::sync::OnceLock<String>,
+  stopped_because: std::sync::OnceLock<String>,
 }
 
 impl EmbeddedNode {
   /// The store, or an explanation of why there isn't one.
   fn require_store(&self) -> Result<atomic_lib::Db, String> {
-    if let Some(store) = self.store.get() {
-      return Ok(store.clone());
+    // Before the store: it stays set when the node stops later.
+    if let Some(error) = self.stopped_because.get() {
+      return Err(format!("The local node is not running: {error}"));
     }
 
-    Err(match self.startup_error.get() {
-      Some(error) => format!("The local node failed to start: {error}"),
-      None => "The local node has not finished starting up.".to_string(),
-    })
+    self
+      .store
+      .get()
+      .cloned()
+      .ok_or_else(|| "The local node has not finished starting up.".to_string())
   }
 }
 
@@ -209,21 +214,10 @@ mod vault_ipc {
   pub use atomic_lib::vault::{
     dek::DriveVaultKey,
     store::{MemoryVaultStore, VaultObjectStore},
-    sync::{
-      commit_lane_state, drive_prefix, export_vault_segment, import_vault_batch, CheckpointPolicy,
-      HistoryKeep, SegmentKind,
-    },
+    sync::{commit_lane_state, export_vault_segment, CheckpointPolicy, HistoryKeep, SegmentKind},
   };
   pub use base64::engine::general_purpose::STANDARD;
   use base64::Engine as _;
-
-  #[derive(serde::Deserialize)]
-  #[serde(rename_all = "camelCase")]
-  pub struct VaultObjectIn {
-    pub object_key: String,
-    /// base64
-    pub sealed: String,
-  }
 
   #[derive(serde::Serialize)]
   #[serde(rename_all = "camelCase")]
@@ -243,6 +237,9 @@ mod vault_ipc {
     /// Checkpoints only: the lanes this object provably subsumes, which is what
     /// `POST /checkpoint` publishes and what pruning acts on.
     pub coverage: std::collections::BTreeMap<String, u32>,
+    /// Checkpoints only: earlier checkpoints this one provably contains,
+    /// published with the coverage so the control plane can delete them.
+    pub contains: Vec<u64>,
   }
 
   pub fn kind_name(kind: SegmentKind) -> &'static str {
@@ -250,19 +247,6 @@ mod vault_ipc {
       SegmentKind::Pack => "pack",
       SegmentKind::Checkpoint => "checkpoint",
     }
-  }
-
-  #[derive(serde::Serialize)]
-  #[serde(rename_all = "camelCase")]
-  pub struct VaultImportOut {
-    pub packs_read: usize,
-    pub resources_restored: usize,
-    pub tombstones_applied: usize,
-    /// Objects the newest checkpoint already subsumed, so they were never read.
-    pub objects_skipped: usize,
-    /// Objects that would not open. Non-zero means part of the vault is corrupt
-    /// or foreign; everything else still restored.
-    pub objects_unreadable: usize,
   }
 
   pub fn decode_key(key_b64: &str, epoch: u32) -> Result<DriveVaultKey, String> {
@@ -286,7 +270,7 @@ mod vault_ipc {
 
   /// Run vault work on a thread of its own.
   ///
-  /// `export_vault_segment` and `import_vault_batch` borrow a `&dyn
+  /// `export_vault_segment` and `import_vault_batch_into` borrow a `&dyn
   /// VaultObjectStore` across their awaits, so their futures are not `Send` and
   /// cannot live in a Tauri command's future directly. Giving them a
   /// current-thread runtime keeps that constraint where it belongs instead of
@@ -388,6 +372,7 @@ async fn vault_export(
       unchanged: summary.unchanged,
       tombstones: summary.tombstones,
       coverage: summary.coverage,
+      contains: summary.contains,
     }))
   })
   .await
@@ -408,91 +393,48 @@ async fn vault_commit_segment(
   let store = vault_ipc::store_of(&node)?;
 
   vault_ipc::commit_lane_state(&store, &drive_pseudonym, &device_pubkey, segment)
+    .and_then(|()| store.flush())
     .map_err(|e| format!("Could not record the segment: {e}"))
 }
 
-/// Merge downloaded vault objects into the node's store.
-///
-/// Objects are applied in the order given, so the caller must pass them sorted
-/// by key: a later segment's deletion has to win over an earlier segment's copy
-/// of the same resource.
-#[tauri::command]
-async fn vault_import(
-  key: String,
-  key_epoch: u32,
-  drive_pseudonym: String,
-  device_pubkey: String,
-  objects: Vec<vault_ipc::VaultObjectIn>,
-  node: tauri::State<'_, std::sync::Arc<EmbeddedNode>>,
-) -> Result<vault_ipc::VaultImportOut, String> {
-  let store = vault_ipc::store_of(&node)?;
-  let key = vault_ipc::decode_key(&key, key_epoch)?;
-
-  vault_ipc::on_worker_thread(move || {
-    use base64::Engine as _;
-    use vault_ipc::{VaultObjectStore as _, STANDARD};
-
-    let staging = vault_ipc::MemoryVaultStore::new();
-
-    for object in &objects {
-      let sealed = STANDARD.decode(&object.sealed).map_err(|e| {
-        format!(
-          "Vault object {} is not valid base64: {e}",
-          object.object_key
-        )
-      })?;
-      staging
-        .put(&object.object_key, &sealed)
-        .map_err(|e| format!("Could not stage vault object {}: {e}", object.object_key))?;
-    }
-
-    let summary = vault_ipc::block_on(vault_ipc::import_vault_batch(
-      &store,
-      &key,
-      &staging,
-      &vault_ipc::drive_prefix(&drive_pseudonym),
-      Some((&drive_pseudonym, &device_pubkey)),
-    ))?
-    .map_err(|e| format!("Could not restore from the vault: {e}"))?;
-
-    Ok(vault_ipc::VaultImportOut {
-      packs_read: summary.packs_read,
-      resources_restored: summary.resources_restored,
-      tombstones_applied: summary.tombstones_applied,
-      objects_skipped: summary.objects_skipped,
-      objects_unreadable: summary.objects_unreadable,
-    })
-  })
-  .await
-}
-
-/// Start the read-only NFS virtual drive (unix only). Returns the current status, including the `mount` command to run.
+/// Start and mount the writable NFS virtual drive on Unix.
 #[cfg(unix)]
 #[tauri::command]
-fn virtual_drive_start(
+async fn virtual_drive_start(
   app: tauri::AppHandle,
   node: tauri::State<'_, std::sync::Arc<EmbeddedNode>>,
   vfs: tauri::State<'_, std::sync::Arc<vfs::VfsController>>,
 ) -> Result<vfs::VfsStatus, String> {
   let store = node.require_store()?;
-  let started = vfs.start(store);
-  let status = vfs.status();
-  system_tray::set_virtual_drive_mounted(&app, status.mounted);
-  started?;
-
-  Ok(status)
+  let vfs = vfs.inner().clone();
+  tokio::task::spawn_blocking(move || {
+    let started = vfs.start(store);
+    // Also after a failure: the drive may still be mounted from before.
+    let status = vfs.status();
+    system_tray::set_virtual_drive_mounted(&app, status.mounted);
+    started?;
+    Ok(status)
+  })
+  .await
+  .map_err(|e| e.to_string())?
 }
 
 #[cfg(unix)]
 #[tauri::command]
-fn virtual_drive_stop(
+async fn virtual_drive_stop(
   app: tauri::AppHandle,
   vfs: tauri::State<'_, std::sync::Arc<vfs::VfsController>>,
-) -> vfs::VfsStatus {
-  vfs.stop();
-  let status = vfs.status();
-  system_tray::set_virtual_drive_mounted(&app, status.mounted);
-  status
+) -> Result<vfs::VfsStatus, String> {
+  let vfs = vfs.inner().clone();
+  tokio::task::spawn_blocking(move || {
+    let stopped = vfs.stop();
+    let status = vfs.status();
+    system_tray::set_virtual_drive_mounted(&app, status.mounted);
+    stopped?;
+    Ok(status)
+  })
+  .await
+  .map_err(|e| e.to_string())?
 }
 
 #[cfg(unix)]
@@ -510,26 +452,210 @@ fn virtual_drive_open() -> Result<(), String> {
   vfs::open_mount()
 }
 
-/// Bring the main window forward, also when it was hidden or minimized.
-fn show_main_window(app: &tauri::AppHandle) -> Option<tauri::WebviewWindow> {
+/// What is remembered of the main window. Not whether it is visible: quitting
+/// from the tray while it is closed must not make the next start invisible.
+const WINDOW_STATE: tauri_plugin_window_state::StateFlags =
+  tauri_plugin_window_state::StateFlags::SIZE
+    .union(tauri_plugin_window_state::StateFlags::POSITION)
+    .union(tauri_plugin_window_state::StateFlags::MAXIMIZED);
+
+/// The main window waits for macOS to finish leaving fullscreen and is hidden
+/// after that (see `hide_main_window`).
+#[cfg(target_os = "macos")]
+static HIDE_AFTER_FULLSCREEN: std::sync::atomic::AtomicBool =
+  std::sync::atomic::AtomicBool::new(false);
+
+/// Bring the main window forward, also when it was closed (hidden) or
+/// minimized. Callable from any thread: AppKit only activates and focuses on the
+/// main one.
+fn show_main_window(app: &tauri::AppHandle) {
   use tauri::Manager;
-  let main = app.get_webview_window("main")?;
+  let handle = app.clone();
+  let _ = app.run_on_main_thread(move || {
+    let Some(main) = handle.get_webview_window("main") else {
+      return;
+    };
+    #[cfg(target_os = "macos")]
+    {
+      HIDE_AFTER_FULLSCREEN.store(false, std::sync::atomic::Ordering::Relaxed);
+      let _ = handle.set_activation_policy(tauri::ActivationPolicy::Regular);
+      // Undoes Cmd+H.
+      let _ = handle.show();
+      // Neither the launcher panel nor the tray makes this the active app, and
+      // `set_focus` does nothing for a window that is still minimized.
+      use objc2_app_kit::{NSApplicationActivationOptions, NSRunningApplication};
+      let _ = NSRunningApplication::currentApplication()
+        .activateWithOptions(NSApplicationActivationOptions::ActivateAllWindows);
+    }
+    let _ = main.show();
+    let _ = main.unminimize();
+    let _ = main.set_focus();
+  });
+}
+
+/// Shrinks the main window to the screen it is on. The remembered size can come
+/// from a larger monitor that is no longer connected, and on Windows the page
+/// draws the close button, which would then be out of reach.
+fn fit_main_window(app: &tauri::AppHandle) {
+  use tauri::Manager;
+  let Some(main) = app.get_webview_window("main") else {
+    return;
+  };
+  if main.is_maximized().unwrap_or(false) || main.is_fullscreen().unwrap_or(false) {
+    return;
+  }
+  let (Ok(Some(monitor)), Ok(outer), Ok(inner), Ok(position)) = (
+    main
+      .current_monitor()
+      .and_then(|m| m.map_or_else(|| main.primary_monitor(), |m| Ok(Some(m)))),
+    main.outer_size(),
+    main.inner_size(),
+    main.outer_position(),
+  ) else {
+    return;
+  };
+  let area = monitor.work_area();
+  let extra_width = outer.width.saturating_sub(area.size.width);
+  let extra_height = outer.height.saturating_sub(area.size.height);
+  if extra_width == 0 && extra_height == 0 {
+    return;
+  }
+  let _ = main.set_size(tauri::PhysicalSize::new(
+    inner.width.saturating_sub(extra_width),
+    inner.height.saturating_sub(extra_height),
+  ));
+  // A side that had to shrink now fills the screen, so it starts at the edge.
+  let _ = main.set_position(tauri::PhysicalPosition::new(
+    if extra_width > 0 {
+      area.position.x
+    } else {
+      position.x
+    },
+    if extra_height > 0 {
+      area.position.y
+    } else {
+      position.y
+    },
+  ));
+}
+
+/// Closing the main window hides it. The node, sync and the tray keep running,
+/// and so does the page: the launcher asks it for its search results. WebKit
+/// suspends the page of a hidden window, so `tauri.conf.json` and
+/// `tauri.windows.conf.json` set `backgroundThrottling` to `disabled` for this
+/// window. Without that Option+A finds nothing once the window is closed.
+///
+/// On macOS the Dock icon goes too, until the window is shown again. Main
+/// thread only.
+fn hide_main_window(app: &tauri::AppHandle) {
+  use tauri::Manager;
+  let Some(main) = app.get_webview_window("main") else {
+    return;
+  };
   #[cfg(target_os = "macos")]
-  let _ = app.show();
-  let _ = main.show();
-  let _ = main.unminimize();
-  let _ = main.set_focus();
-  Some(main)
+  {
+    use std::sync::atomic::Ordering;
+    // Closed again while it is still leaving fullscreen.
+    if HIDE_AFTER_FULLSCREEN.load(Ordering::Relaxed) {
+      return;
+    }
+    // Hiding a fullscreen window leaves its empty black Space behind.
+    if main.is_fullscreen().unwrap_or(false) {
+      HIDE_AFTER_FULLSCREEN.store(true, Ordering::Relaxed);
+      let _ = main.set_fullscreen(false);
+      return;
+    }
+  }
+  // The plugin itself only saves on exit, which can be weeks away now.
+  use tauri_plugin_window_state::AppHandleExt;
+  if let Err(e) = app.save_window_state(WINDOW_STATE) {
+    eprintln!("[window] could not remember the window size: {e}");
+  }
+  let _ = main.hide();
+  #[cfg(target_os = "macos")]
+  let _ = app.set_activation_policy(tauri::ActivationPolicy::Accessory);
+}
+
+/// Finishes a close that had to leave fullscreen first. Tauri has no event for
+/// the end of that transition (it already reports "not fullscreen" at the
+/// start), so listen for the one of AppKit. Main thread only.
+#[cfg(target_os = "macos")]
+fn hide_when_fullscreen_ends(app: &tauri::AppHandle) -> tauri::Result<()> {
+  use objc2_app_kit::NSWindowDidExitFullScreenNotification;
+  use tauri::Manager;
+  use tauri_nspanel::{objc2_foundation::NSNotificationCenter, AnyObject};
+
+  let main = app
+    .get_webview_window("main")
+    .ok_or(tauri::Error::WindowNotFound)?;
+  let ns_window = main.ns_window()?.cast::<AnyObject>();
+  let handle = app.clone();
+  let on_exit = block2::RcBlock::new(move |_| {
+    if HIDE_AFTER_FULLSCREEN.swap(false, std::sync::atomic::Ordering::Relaxed) {
+      hide_main_window(&handle);
+    }
+  });
+  // SAFETY: `ns_window` is the live NSWindow of the main window, which is never
+  // destroyed while the app runs. AppKit posts this on the main thread, and
+  // without a queue the block runs there.
+  unsafe {
+    // The notification center keeps the observer for as long as the app runs.
+    NSNotificationCenter::defaultCenter().addObserverForName_object_queue_usingBlock(
+      Some(NSWindowDidExitFullScreenNotification),
+      ns_window.as_ref(),
+      None,
+      &on_exit,
+    );
+  }
+  Ok(())
+}
+
+/// The port of the embedded node in a debug build. `vite-tauri.mjs` has the same
+/// number.
+#[cfg(debug_assertions)]
+const DEV_PORT: u32 = 9894;
+
+/// Whether an option was set by the environment (`.env` included) or on the
+/// command line.
+fn is_given(env: &str, flags: &[&str]) -> bool {
+  std::env::var_os(env).is_some()
+    || std::env::args().any(|arg| {
+      flags
+        .iter()
+        .any(|flag| arg == *flag || arg.starts_with(&format!("{flag}=")))
+    })
+}
+
+/// A debug build runs next to the installed app, so it gets its own port and
+/// folders. With the defaults of the installed app it would talk to that app's
+/// node, or be locked out of its database. Explicit options still win.
+#[cfg(debug_assertions)]
+fn separate_from_installed_app(opts: &mut atomic_server_lib::config::Opts) {
+  if !is_given("ATOMIC_PORT", &["--port", "-p"]) {
+    opts.port = DEV_PORT;
+  }
+  let home = atomic_lib::config::default_config_dir_path()
+    .expect("the default config folder")
+    .with_file_name("atomic-dev");
+  opts.data_dir.get_or_insert_with(|| home.join("data"));
+  opts.cache_dir.get_or_insert_with(|| home.join("cache"));
+  opts.config_dir.get_or_insert(home);
 }
 
 pub fn run() {
   let mut opts = atomic_server_lib::config::read_opts();
+  #[cfg(debug_assertions)]
+  separate_from_installed_app(&mut opts);
   // Peers reach the node over Iroh. Keep its default HTTP listener on loopback.
-  if std::env::var_os("ATOMIC_IP").is_none()
-    && !std::env::args().any(|a| a == "--ip" || a.starts_with("--ip="))
-  {
+  if !is_given("ATOMIC_IP", &["--ip"]) {
     opts.ip = std::net::IpAddr::V4(std::net::Ipv4Addr::LOCALHOST);
   }
+  #[allow(unused_mut)]
+  let mut context = tauri::generate_context!();
+  // The single-instance check goes by identifier: with the same one, a debug
+  // build would only bring the installed app forward and exit.
+  #[cfg(debug_assertions)]
+  context.config_mut().identifier.push_str(".dev");
   // The frontend constructs its Store during module evaluation, before it
   // can await IPC. Publish only the configured HTTP port before it loads.
   let embedded_port = opts.port;
@@ -553,7 +679,15 @@ pub fn run() {
     .plugin(tauri_plugin_opener::init())
     // Only the Rust side draws dialogs (the MCP server confirmation). The
     // capability file grants the webview no `dialog:*` permission on purpose.
-    .plugin(tauri_plugin_dialog::init());
+    .plugin(tauri_plugin_dialog::init())
+    // Remembers the size and place of the main window. The launcher has a fixed
+    // size and places itself.
+    .plugin(
+      tauri_plugin_window_state::Builder::new()
+        .with_state_flags(WINDOW_STATE)
+        .with_denylist(&[launcher::LABEL])
+        .build(),
+    );
 
   // The launcher window is an NSPanel (see `launcher.rs`).
   #[cfg(target_os = "macos")]
@@ -599,7 +733,9 @@ pub fn run() {
       fetch_workspace,
       vault_export,
       vault_commit_segment,
-      vault_import,
+      vault_pull::vault_import,
+      vault_pull::vault_lane,
+      vault_pull::vault_pull_plan,
       vault_blobs::vault_file_hashes,
       vault_blobs::vault_blob_present,
       vault_blobs::vault_blob_open,
@@ -621,6 +757,8 @@ pub fn run() {
       mcp_stdio::mcp_import,
       updates::pending_update,
       updates::install_update,
+      launcher::launcher_request,
+      launcher::launcher_results,
       launcher::launcher_open,
       launcher::launcher_run,
       launcher::launcher_hide
@@ -632,7 +770,9 @@ pub fn run() {
     fetch_workspace,
     vault_export,
     vault_commit_segment,
-    vault_import,
+    vault_pull::vault_lane,
+    vault_pull::vault_import,
+    vault_pull::vault_pull_plan,
     vault_blobs::vault_file_hashes,
     vault_blobs::vault_blob_present,
     vault_blobs::vault_blob_open,
@@ -650,12 +790,21 @@ pub fn run() {
     mcp_stdio::mcp_import,
     updates::pending_update,
     updates::install_update,
+    launcher::launcher_request,
+    launcher::launcher_results,
     launcher::launcher_open,
     launcher::launcher_run,
     launcher::launcher_hide
   ]);
 
   builder
+    .on_page_load(|webview, payload| {
+      use tauri::Manager;
+      // Not in `setup`: on Linux the restored size is not applied yet there.
+      if webview.label() == "main" && payload.event() == tauri::webview::PageLoadEvent::Finished {
+        fit_main_window(webview.app_handle());
+      }
+    })
     .setup(move |app| {
       {
         use tauri::Manager;
@@ -670,6 +819,8 @@ pub fn run() {
           if let Some(webview) = handle.get_webview_window("main") {
             dispatch_pair_links(|js| webview.eval(js), &state);
           }
+          // The page asks something about the link, so it has to be visible.
+          show_main_window(&handle);
         });
 
         // At-least-once delivery loop (see PairLinks doc-comment).
@@ -705,6 +856,7 @@ pub fn run() {
       let _ = node_for_server
         .config_file
         .set(config.config_file_path.clone());
+      let app_handle = app.handle().clone();
       // This is not the cleanest solution, but running actix inside the tauri / tokio runtime is not
       std::thread::spawn(move || {
         let rt = actix_rt::Runtime::new().unwrap();
@@ -717,48 +869,70 @@ pub fn run() {
           },
         ));
 
-        // Don't panic: this thread has no one to unwind to, and the window
-        // outlives it either way. Record the reason so the UI can show it.
-        if let Err(e) = result {
-          let reason = explain_startup_failure(&e.to_string());
-          eprintln!("[node] the embedded server stopped: {reason}");
-          let _ = node_for_server.startup_error.set(reason);
+        match result {
+          // The server handles SIGTERM and SIGINT and stops. Without this the
+          // app would stay behind in the tray without its node.
+          Ok(()) => app_handle.exit(0),
+          // Don't panic: this thread has no one to unwind to, and the window
+          // outlives it either way. Record the reason so the UI can show it.
+          Err(e) => {
+            let reason = explain_startup_failure(&e.to_string());
+            eprintln!("[node] the embedded server stopped: {reason}");
+            let _ = node_for_server.stopped_because.set(reason);
+          }
         }
       });
 
       #[cfg(feature = "updater")]
       updates::watch(app.handle().clone());
 
-      let menu = crate::menu::build(app.handle())?;
-      app.handle().set_menu(menu)?;
-      app
-        .handle()
-        .on_menu_event(|app, event| crate::menu::on_event(app, event.id().as_ref()));
-      let shortcut = launcher::setup(app.handle());
-      system_tray::setup(app, &config, shortcut)?;
+      // On Windows the page draws the title bar and a menu bar would sit on top
+      // of it. The page and WebView2 handle the shortcuts there.
+      #[cfg(not(windows))]
+      {
+        let menu = crate::menu::build(app.handle())?;
+        app.handle().set_menu(menu)?;
+        app
+          .handle()
+          .on_menu_event(|app, event| crate::menu::on_event(app, event.id().as_ref()));
+      }
+      #[cfg(target_os = "macos")]
+      hide_when_fullscreen_ends(app.handle())?;
+      let search_shortcut = launcher::setup(app.handle());
+      system_tray::setup(app, &config, search_shortcut)?;
 
       Ok(())
     })
-    .build(tauri::generate_context!())
+    .build(context)
     .expect("Tauri Error.")
-    .run(move |app, event| {
-      // The hidden search window must not keep an instance alive without
-      // its main window. Opening it once should not change close-to-quit.
-      if let tauri::RunEvent::WindowEvent {
+    .run(move |app, event| match event {
+      // Local MCP servers must not outlive the app.
+      tauri::RunEvent::Exit => mcp_stdio_for_exit.kill_all(),
+      // Quitting (Cmd+Q, the tray, a restart after an update) does not come
+      // through here: it ends the event loop without closing windows.
+      tauri::RunEvent::WindowEvent {
         label,
-        event: tauri::WindowEvent::Destroyed,
+        event: tauri::WindowEvent::CloseRequested { api, .. },
         ..
-      } = &event
-      {
+      } if label == "main" => {
         use tauri::Manager;
-        if label == "main" && app.get_webview_window(launcher::LABEL).is_some() {
+        api.prevent_close();
+        // The node starts once per process. If it stopped, a hidden app would
+        // only come back broken, so let closing and opening start a fresh one.
+        if app
+          .state::<std::sync::Arc<EmbeddedNode>>()
+          .stopped_because
+          .get()
+          .is_some()
+        {
           app.exit(0);
+        } else {
+          hide_main_window(app);
         }
       }
-
-      // Local MCP servers must not outlive the app.
-      if let tauri::RunEvent::Exit = event {
-        mcp_stdio_for_exit.kill_all();
-      }
+      // The app was opened again from the Dock, Finder or Spotlight.
+      #[cfg(target_os = "macos")]
+      tauri::RunEvent::Reopen { .. } => show_main_window(app),
+      _ => {}
     });
 }

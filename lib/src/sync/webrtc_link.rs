@@ -31,14 +31,18 @@
 
 use super::browser_peer::BrowserPeerSession;
 use super::{engine, protocol, ws_apply};
-use crate::agents::Agent;
+use crate::agents::{Agent, ForAgent};
 use crate::db::EphemeralEvent;
 use crate::errors::AtomicResult;
+use crate::invite_token::InviteToken;
 use crate::{Db, DbEvent, Storelike};
 use tokio::sync::{broadcast, Mutex, Notify};
 
 /// A peer's CHALLENGE is `{64 hex}:{64 hex}`; the browser refuses more.
 const MAX_CHALLENGE_FRAME: usize = 256;
+
+/// An `AUTH`, with or without an invite in it. The session has the same cap.
+const MAX_AUTH_PAYLOAD: usize = 8191;
 
 /// What handling one inbound frame produced.
 #[derive(Debug, Default, Clone, PartialEq, Eq)]
@@ -57,6 +61,8 @@ struct LinkState {
     session: BrowserPeerSession,
     challenged: bool,
     accepted: bool,
+    /// The peer accepts `DRIVE_SCHEMA`; cleared once this link sent it.
+    send_schema: bool,
     authenticated: bool,
 }
 
@@ -124,6 +130,7 @@ impl WebRtcPeerLink {
                     session,
                     challenged: false,
                     accepted: false,
+                    send_schema: false,
                     authenticated: false,
                 }),
                 events,
@@ -179,8 +186,14 @@ impl WebRtcPeerLink {
                     return Err("Unexpected authentication acknowledgement".into());
                 }
                 state.accepted = true;
+                state.send_schema = protocol::decode_auth_ok(&frame[1..])
+                    .iter()
+                    .any(|cap| cap == protocol::CAP_DRIVE_SCHEMA);
             }
             _ => {
+                let joined = tag == protocol::tag::AUTH
+                    && !state.authenticated
+                    && self.accept_invite(&state.session, &frame[1..]).await?;
                 let result = ws_apply::import_scope(
                     Some(self.source.clone()),
                     state.session.handle(&self.db, frame),
@@ -192,6 +205,10 @@ impl WebRtcPeerLink {
                 }
                 out.frames = result.frames;
                 out.changed = result.changed;
+                if joined {
+                    // The drive's access list grew: what shows it reads again.
+                    out.changed.push(self.drive.clone());
+                }
                 // The frame was admitted by the session (right agent, right
                 // drive, readable). Hand it to everything on this node that
                 // listens, the presence hub first, and keep returning it for
@@ -211,7 +228,43 @@ impl WebRtcPeerLink {
             }
         }
         out.ready = state.ready();
+        if out.ready && std::mem::take(&mut state.send_schema) {
+            out.frames
+                .extend(super::schema::drive_schema_frames(&self.db, &self.drive).await);
+        }
         Ok(out)
+    }
+
+    /// Honours the invite a newcomer sends along with its `AUTH`, as the
+    /// browser's `authorizeBrowserInvite` does: grants the access in a commit
+    /// signed by this node's agent, so that the session's own rights check
+    /// then lets the peer in. `false` when the `AUTH` carries no invite.
+    async fn accept_invite(
+        &self,
+        session: &BrowserPeerSession,
+        payload: &[u8],
+    ) -> AtomicResult<bool> {
+        #[derive(serde::Deserialize)]
+        struct Invited {
+            #[serde(rename = "browserInvite")]
+            token: Option<String>,
+        }
+        if payload.len() > MAX_AUTH_PAYLOAD {
+            return Err("Peer authentication is too large".into());
+        }
+        let Some(token) = serde_json::from_slice::<Invited>(payload)?.token else {
+            return Ok(false);
+        };
+        // Prove who asks before anything is granted to them.
+        let ForAgent::AgentSubject(invitee) = session.verify_auth(&self.db, payload).await? else {
+            return Err("An invite needs a signed-in peer".into());
+        };
+        let target = InviteToken::decode(&token)?.target;
+        if crate::identifiers::canonicalize_scheme(target.as_str()) != self.drive {
+            return Err("This invite is for another drive".into());
+        }
+        super::invite_grant::redeem_here(&token, &self.db, &invitee.to_string()).await?;
+        Ok(true)
     }
 
     /// The `SYNC` frame that tells the peer what this node holds of the drive,
@@ -625,5 +678,184 @@ mod tests {
         assert!(WebRtcPeerLink::new(db.clone(), &drive, "short", None).is_err());
         let (link, _) = WebRtcPeerLink::new(db, &drive, &"ab".repeat(32), None).unwrap();
         assert!(link.handle(&protocol::encode_auth_ok()).await.is_err());
+    }
+
+    /// Alice's device holds a drive only she may read; Bob has nothing.
+    struct Invited {
+        alice_db: Db,
+        alice: Agent,
+        drive: String,
+        bob_db: Db,
+        bob: Agent,
+    }
+
+    async fn invited() -> Invited {
+        let (alice_db, alice, drive) = node(None).await;
+        let mut resource = alice_db.get_resource(&drive.as_str().into()).await.unwrap();
+        resource
+            .set(
+                crate::urls::READ.into(),
+                vec![alice.subject.to_string()].into(),
+                &alice_db,
+            )
+            .await
+            .unwrap();
+        resource.save_locally(&alice_db).await.unwrap();
+        let (bob_db, bob, _) = node(None).await;
+        Invited {
+            alice_db,
+            alice,
+            drive: crate::identifiers::canonicalize_scheme(&drive),
+            bob_db,
+            bob,
+        }
+    }
+
+    impl Invited {
+        fn token(&self, signer: &Agent, drive: &str) -> String {
+            InviteToken::new_for_peers(drive, true, crate::utils::now() + 60_000, signer)
+                .unwrap()
+                .encode()
+                .unwrap()
+        }
+
+        /// Bob dials Alice with `token` in his AUTH, as an invited browser
+        /// does. `tamper` edits the AUTH before it is sent.
+        async fn dial(
+            &self,
+            token: Option<&str>,
+            tamper: impl Fn(&mut serde_json::Value),
+        ) -> AtomicResult<(WebRtcPeerLink, WebRtcPeerLink, PeerLinkOutput)> {
+            let binding = "ab".repeat(32);
+            let (a, challenge_a) =
+                WebRtcPeerLink::new(self.alice_db.clone(), &self.drive, &binding, None)?;
+            let (b, challenge_b) = WebRtcPeerLink::new(
+                self.bob_db.clone(),
+                &self.drive,
+                &binding,
+                Some(self.alice.subject.to_string()),
+            )?;
+            let auth_from_a = a.handle(&challenge_b).await?.frames;
+            let auth_from_b = b.handle(&challenge_a).await?.frames.remove(0);
+            let mut auth: serde_json::Value = serde_json::from_slice(&auth_from_b[1..])?;
+            if let Some(token) = token {
+                auth["browserInvite"] = token.into();
+            }
+            tamper(&mut auth);
+            let mut frame = vec![protocol::tag::AUTH];
+            frame.extend(serde_json::to_vec(&auth)?);
+
+            let accepted = a.handle(&frame).await?;
+            for ok in deliver(&b, auth_from_a).await {
+                a.handle(&ok).await?;
+            }
+            deliver(&b, accepted.frames.clone()).await;
+            Ok((a, b, accepted))
+        }
+
+        async fn rights(&self, property: &str) -> String {
+            self.alice_db
+                .get_resource(&self.drive.as_str().into())
+                .await
+                .unwrap()
+                .get(property)
+                .map(|v| v.to_string())
+                .unwrap_or_default()
+        }
+    }
+
+    #[tokio::test]
+    async fn an_invited_agent_is_let_in_and_receives_the_drive() {
+        let s = invited().await;
+        let token = s.token(&s.alice, &s.drive);
+        let (a, b, accepted) = s.dial(Some(&token), |_| {}).await.unwrap();
+
+        assert_eq!(accepted.changed, vec![s.drive.clone()]);
+        for right in [crate::urls::READ, crate::urls::WRITE] {
+            assert!(s.rights(right).await.contains(&s.bob.subject.to_string()));
+        }
+        // Alice offers what she has, Bob asks for it, Alice sends it.
+        let sync = b.reconcile_frame().await.unwrap().unwrap();
+        let answers = deliver(&a, vec![sync]).await;
+        deliver(&b, answers).await;
+        assert!(s
+            .bob_db
+            .get_resource(&s.drive.as_str().into())
+            .await
+            .is_ok());
+    }
+
+    #[tokio::test]
+    async fn nobody_gets_in_without_an_invite_this_device_made_for_this_drive() {
+        let s = invited().await;
+        let good = s.token(&s.alice, &s.drive);
+        let other_drive = s.token(&s.alice, &s.bob_drive().await);
+        let own = s.token(&s.bob, &s.drive);
+        let limited = InviteToken::new(
+            s.drive.clone(),
+            true,
+            crate::utils::now() + 60_000,
+            &s.alice,
+            Some(1),
+        )
+        .unwrap()
+        .encode()
+        .unwrap();
+        let expired = InviteToken::new_for_peers(&s.drive, true, crate::utils::now() - 1, &s.alice)
+            .unwrap()
+            .encode()
+            .unwrap();
+        for token in [
+            None,
+            Some(&other_drive),
+            Some(&own),
+            Some(&limited),
+            Some(&expired),
+        ] {
+            assert!(s.dial(token.map(|t| t.as_str()), |_| {}).await.is_err());
+        }
+        // A good invite does not help someone who cannot prove who they are.
+        let stolen_name = |auth: &mut serde_json::Value| {
+            auth["https://atomicdata.dev/properties/auth/signature"] = "AAAA".into();
+        };
+        assert!(s.dial(Some(&good), stolen_name).await.is_err());
+        for right in [crate::urls::READ, crate::urls::WRITE] {
+            assert!(!s.rights(right).await.contains(&s.bob.subject.to_string()));
+        }
+    }
+
+    #[tokio::test]
+    async fn an_invite_is_worth_nothing_once_its_maker_may_no_longer_edit() {
+        let s = invited().await;
+        let token = s.token(&s.alice, &s.drive);
+        let mut drive = s
+            .alice_db
+            .get_resource(&s.drive.as_str().into())
+            .await
+            .unwrap();
+        let carol = Agent::new(None).unwrap().subject.to_string();
+        drive
+            .set(crate::urls::WRITE.into(), vec![carol].into(), &s.alice_db)
+            .await
+            .unwrap();
+        drive.save_locally(&s.alice_db).await.unwrap();
+        // She can still read it, so only the invite is what fails.
+        let alice = s.alice.subject.to_string();
+        assert!(s.rights(crate::urls::READ).await.contains(&alice));
+
+        let err = s.dial(Some(&token), |_| {}).await.err().unwrap();
+        assert!(err.to_string().contains("can no longer share"), "{err}");
+        for right in [crate::urls::READ, crate::urls::WRITE] {
+            assert!(!s.rights(right).await.contains(&s.bob.subject.to_string()));
+        }
+    }
+
+    impl Invited {
+        async fn bob_drive(&self) -> String {
+            self.alice_db
+                .create_resource(crate::urls::DRIVE, &self.drive, "Another", None)
+                .await
+                .unwrap()
+        }
     }
 }

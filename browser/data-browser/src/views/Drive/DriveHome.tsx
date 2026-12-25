@@ -40,7 +40,10 @@ import {
   toRelativeDateTime,
   toShortRelativeTime,
 } from '@tomic/resource-ui/helpers/dates/relativeDate';
-import { isHiddenFromChildLists } from '@helpers/hiddenFromChildLists';
+import {
+  isHiddenFromChildLists,
+  releasePackageFiles,
+} from '@helpers/hiddenFromChildLists';
 import { useHiddenDriveSubjects } from '@hooks/useVisibleDriveChildren';
 import { useRecentComments } from '@hooks/useRecentComments';
 import { lastEditedAt } from './lastEditedAt';
@@ -55,35 +58,39 @@ export { lastEditedAt };
 const MAX_PEOPLE = 6;
 const ACTIVITY_VISIBLE = 10;
 
-const QUICK_CREATE: { label: string; classSubject: string; Icon: IconType }[] =
-  [
-    {
-      label: 'Document',
-      classSubject: dataBrowser.classes.documentV2,
-      Icon: FaFileLines,
-    },
-    { label: 'Table', classSubject: dataBrowser.classes.table, Icon: FaTable },
-    {
-      label: 'Canvas',
-      classSubject: canvas.classes.canvas,
-      Icon: FaPaintbrush,
-    },
-    {
-      label: 'Folder',
-      classSubject: dataBrowser.classes.folder,
-      Icon: FaFolder,
-    },
-    {
-      label: 'Meeting',
-      classSubject: dataBrowser.classes.meeting,
-      Icon: FaVideo,
-    },
-    {
-      label: 'Chat room',
-      classSubject: dataBrowser.classes.chatroom,
-      Icon: FaComment,
-    },
-  ];
+// In a function, so the labels follow the app language.
+const quickCreate = (): {
+  label: string;
+  classSubject: string;
+  Icon: IconType;
+}[] => [
+  {
+    label: 'Document',
+    classSubject: dataBrowser.classes.documentV2,
+    Icon: FaFileLines,
+  },
+  { label: 'Table', classSubject: dataBrowser.classes.table, Icon: FaTable },
+  {
+    label: 'Canvas',
+    classSubject: canvas.classes.canvas,
+    Icon: FaPaintbrush,
+  },
+  {
+    label: 'Folder',
+    classSubject: dataBrowser.classes.folder,
+    Icon: FaFolder,
+  },
+  {
+    label: 'Meeting',
+    classSubject: dataBrowser.classes.meeting,
+    Icon: FaVideo,
+  },
+  {
+    label: 'Chat room',
+    classSubject: dataBrowser.classes.chatroom,
+    Icon: FaComment,
+  },
+];
 
 /** Shortcuts for the classes people create most. */
 export function QuickCreateCards({ parent }: { parent: string }): JSX.Element {
@@ -95,7 +102,7 @@ export function QuickCreateCards({ parent }: { parent: string }): JSX.Element {
       <Button data-testid='drive-new-button' onClick={navigateToNewRoute}>
         <FaPlus /> <span>New</span>
       </Button>
-      {QUICK_CREATE.map(({ label, classSubject, Icon }) => (
+      {quickCreate().map(({ label, classSubject, Icon }) => (
         <Button
           key={classSubject}
           subtle
@@ -287,15 +294,14 @@ export function ActivityFeed({
   const children = useMemo(() => new Set(subjects), [subjects]);
   const commented = useRecentComments(drive);
   const hidden = useHiddenDriveSubjects(drive);
-  // Resources that were commented on are candidates too, unless the drive
-  // keeps them out of sight (Comments folder, Trash, ...).
+  // Resources that were opened or commented on are candidates too, unless the
+  // drive keeps them out of sight (Comments folder, Trash, ...).
   const candidates = useMemo(
     () =>
       Array.from(
         new Set([
           ...subjects,
-          ...recent,
-          ...Array.from(commented.keys()).filter(
+          ...[...recent, ...commented.keys()].filter(
             subject => !hidden.has(canonicalizeScheme(subject)),
           ),
         ]),
@@ -305,6 +311,7 @@ export function ActivityFeed({
   const resources = useResources(candidates, { allowIncomplete: true });
   const items = useMemo(() => {
     const edits: { subject: string; at?: number }[] = [];
+    const packages = releasePackageFiles(resources.values());
 
     for (const [subject, resource] of resources) {
       // Only the drive's own children and recents that sit inside it. Recents
@@ -314,8 +321,9 @@ export function ActivityFeed({
         continue;
       }
 
-      // AI chats and agent notes are reached elsewhere.
+      // AI chats, agent notes and installed plugins are reached elsewhere.
       if (
+        packages.has(canonicalizeScheme(subject)) ||
         isHiddenFromChildLists(
           resource.getClasses(),
           resource.get(dataBrowser.properties.about) as string | undefined,

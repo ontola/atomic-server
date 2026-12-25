@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest';
-import type { StoreSyncStatus } from '@tomic/lib';
+import type { Store, StoreSyncStatus } from '@tomic/lib';
 import {
   deriveNodeStatuses,
+  driveContents,
   currentDriveSync,
   currentDriveValue,
   driveHostedByNode,
@@ -19,7 +20,70 @@ describe('drive-specific server status', () => {
       syncInProgress: false,
       lastDriveSync: { drive: 'did:ad:work', count: 28, timestamp: 100 },
     } as StoreSyncStatus;
-    expect(deriveNodeStatuses(status).server).toBe('unknown');
+    expect(deriveNodeStatuses(status, false).server).toBe('unknown');
+  });
+
+  it('does not claim "in sync" while a refused edit or file is waiting', () => {
+    const status = {
+      drive: 'did:ad:work',
+      serverConnected: true,
+      pendingDirtyCount: 0,
+      blockedCount: 1,
+      syncInProgress: false,
+      lastDriveSync: { drive: 'did:ad:work', count: 28, timestamp: 100 },
+    } as StoreSyncStatus;
+    expect(deriveNodeStatuses(status, false).server).toBe('synced');
+    expect(deriveNodeStatuses(status, true).server).toBe('unsynced');
+  });
+});
+
+describe('what an empty list in a drive means', () => {
+  const drive = 'https://node.example/drive';
+  // The store of someone who may read only a part of the drive: its finished
+  // sync does not count as a complete one.
+  const store = {
+    hasServer: true,
+    getServerUrl: () => 'https://node.example',
+    isUnhostedDrive: () => false,
+    isLiveSyncedDrive: () => true,
+    hasCompletedDriveSyncFor: () => false,
+    normalizeSubject: (subject: string) => subject,
+    outbox: { getEntry: () => undefined },
+  } as unknown as Store;
+  const status = (over: Partial<StoreSyncStatus>) =>
+    ({ drive, serverConnected: true, ...over }) as StoreSyncStatus;
+  const synced = { drive, count: 3, timestamp: 100 };
+
+  it('waits for the first sync', () => {
+    expect(driveContents(store, drive, status({}))).toBe('starting');
+    expect(
+      driveContents(store, drive, status({ serverConnected: false })),
+    ).toBe('unreachable');
+  });
+
+  it('is known after the sync of a partly readable drive', () => {
+    const lastDriveSync = synced as StoreSyncStatus['lastDriveSync'];
+
+    for (const serverConnected of [true, false])
+      expect(
+        driveContents(store, drive, status({ lastDriveSync, serverConnected })),
+      ).toBe('known');
+  });
+
+  it('does not take the sync of another drive for its own', () => {
+    const other = 'https://node.example/other';
+    const lastDriveSync = {
+      ...synced,
+      drive: other,
+    } as StoreSyncStatus['lastDriveSync'];
+
+    expect(
+      driveContents(
+        store,
+        drive,
+        status({ drive: other, lastDriveSync, serverConnected: false }),
+      ),
+    ).toBe('unreachable');
   });
 });
 
@@ -140,6 +204,56 @@ describe('shouldAutoEnroll', () => {
 
   it('switches an enrolled drive that this device has not switched to', () => {
     expect(shouldAutoEnroll(base)).toBe(true);
+  });
+
+  it('leaves hosted drives to desktop routing even if the embedded node has a copy', () => {
+    const desktop = {
+      route: 'default',
+      embedded: true,
+      hasDriveRoot: true,
+      resourceCount: 2,
+    } as const;
+    expect(shouldAutoEnroll({ ...base, desktop })).toBe(false);
+    expect(
+      shouldAutoEnroll({
+        ...base,
+        desktop: { ...desktop, route: 'checking' },
+      }),
+    ).toBe(false);
+    expect(
+      shouldAutoEnroll({
+        ...base,
+        desktop: { ...desktop, route: 'remote', embedded: false },
+      }),
+    ).toBe(false);
+  });
+
+  it('waits for a populated embedded source before uploading a newly paid drive', () => {
+    const paid = { ...base, accountEnrolled: false, paidPlanActive: true };
+    const desktop = {
+      route: 'default',
+      embedded: true,
+      hasDriveRoot: true,
+    } as const;
+    expect(shouldAutoEnroll({ ...paid, desktop })).toBe(false);
+    expect(
+      shouldAutoEnroll({ ...paid, desktop: { ...desktop, resourceCount: 0 } }),
+    ).toBe(false);
+    expect(
+      shouldAutoEnroll({
+        ...paid,
+        desktop: { ...desktop, resourceCount: 1, hasDriveRoot: false },
+      }),
+    ).toBe(false);
+    expect(
+      shouldAutoEnroll({
+        ...paid,
+        desktop: { ...desktop, resourceCount: 3, route: 'checking' },
+      }),
+    ).toBe(false);
+    expect(
+      shouldAutoEnroll({ ...paid, desktop: { ...desktop, resourceCount: 3 } }),
+    ).toBe(true);
   });
 
   it('enrolls a paid drive that is not enrolled yet', () => {

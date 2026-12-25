@@ -51,6 +51,62 @@ async function openRowComments(page: Page, rowIndex: number) {
 test.describe('table row comments', () => {
   test.beforeEach(before);
 
+  test('a context menu assignment stays visible without adding a comment', async ({
+    page,
+  }) => {
+    await createTableFromDialog(page, { name: 'Team' });
+    await waitForGridMounted(page);
+    await setGridCell(page, 2, 2, 'Prepare the release');
+    await setGridCell(page, 3, 2, 'Plan the next sprint');
+    await waitForRowsMaterialized(page);
+
+    const row = page.locator('[aria-rowindex="2"]');
+    const marker = row.getByTestId('row-assignment-button');
+    await expect(marker).toHaveCount(0);
+    await row.locator('[aria-colindex="2"]').click({ button: 'right' });
+    await page.getByRole('menuitem', { name: 'Assign…' }).click();
+    const dialog = page.getByRole('dialog');
+    // Few people, so they are simply listed.
+    await expect(dialog.getByTestId('assign-person').first()).toBeFocused();
+    await page
+      .getByTestId('searchbox-results')
+      .getByText(/Dev User/)
+      .first()
+      .click();
+    await expect(dialog).toHaveCount(0);
+    await page.getByRole('heading', { name: 'Team' }).first().hover();
+    await expect(marker).toBeVisible();
+    await expect(page.getByTestId('row-assignment-button')).toHaveCount(1);
+    await expect(bubble(page, 2)).toHaveAttribute('data-persistent', '');
+    await expect(bubble(page, 2)).toHaveAccessibleName(/Dev User/);
+    await marker.click();
+
+    const panel = page.getByTestId('comments-panel');
+    const assigned = panel.getByTestId('comment-assignees');
+    await expect(assigned).toContainText('Dev User');
+    await expect(panel.locator('[data-entry-key]')).toHaveCount(0);
+    await openRowComments(page, 3);
+    await expect(panel.getByTestId('comments-panel-subtitle')).toHaveText(
+      'Plan the next sprint',
+    );
+    await expect(assigned).toHaveCount(0);
+    await openRowComments(page, 3);
+
+    await waitForSynced(page);
+    await page.reload();
+    await waitForGridMounted(page);
+    await expect(marker).toBeVisible();
+    await openRowComments(page, 2);
+    await expect(assigned).toContainText('Dev User');
+    await expect(panel.locator('[data-entry-key]')).toHaveCount(0);
+    const input = panel.getByLabel('Chat input');
+    await input.fill('Ready for review');
+    await input.press('Enter');
+    await expect(bubble(page, 2)).toHaveAccessibleName(/\(1\)/);
+    await expect(marker).toBeVisible();
+    await expect(assigned).toContainText('Dev User');
+  });
+
   test('each row carries its own thread, reachable from the gutter', async ({
     page,
   }) => {
@@ -73,8 +129,48 @@ test.describe('table row comments', () => {
     await expect(bubble(page, 2)).toHaveCount(1);
     await expect(bubble(page, ROWS.length + 2)).toHaveCount(0);
 
-    // Comment on the first row.
-    await openRowComments(page, 2);
+    // Measure before entering the gutter. Playwright can otherwise mask a
+    // jump by retrying the click at the button's new position.
+    const first = page.locator('[aria-rowindex="2"]');
+    const header = first.getByRole('rowheader');
+    const comment = bubble(page, 2);
+    const openRow = header.getByTitle('Open resource');
+    const checkbox = header.getByRole('checkbox');
+    const nameCell = first.locator('[aria-colindex="2"]');
+    await nameCell.hover();
+    await expect(comment).toHaveCSS('opacity', '1');
+    await expect(checkbox).toHaveCSS('opacity', '1');
+    await expect(openRow).toBeVisible();
+    const positions = async () => ({
+      comment: (await comment.boundingBox())?.x,
+      number: (await openRow.boundingBox())?.x,
+    });
+    const initial = await positions();
+    await comment.hover();
+    expect(await positions()).toEqual(initial);
+    await expect(openRow).toHaveText('1', { useInnerText: true });
+    await checkbox.click();
+    await expect(checkbox).toBeChecked();
+    await openRow.hover();
+    await expect(openRow).toHaveText('1', { useInnerText: true });
+    expect(await positions()).toEqual(initial);
+    await checkbox.click();
+    await expect(checkbox).not.toBeChecked();
+
+    // Reach the same actions from a data cell with the pointer away.
+    await nameCell.click();
+    await page.mouse.move(0, 0);
+    await page.keyboard.press('ArrowLeft');
+    await expect(header).toBeFocused();
+    await page.keyboard.press('Tab');
+    await expect(checkbox).toBeFocused();
+    await page.keyboard.press('Space');
+    await expect(checkbox).toBeChecked();
+    await page.keyboard.press('Space');
+    await expect(checkbox).not.toBeChecked();
+    await page.keyboard.press('Tab');
+    await expect(comment).toBeFocused();
+    await page.keyboard.press('Enter');
     const panel = page.getByTestId('comments-panel');
     await expect(panel).toHaveAttribute('data-open', '');
     // The page still shows the whole table, so the panel says which row it is.
@@ -119,9 +215,15 @@ test.describe('table row comments', () => {
     // The comment is on the row, not on this tab: it is still there, and still
     // counted, after a reload — once the commit has reached the server.
     await waitForSynced(page);
+    // Simulate viewing the saved thread on a device that has not read it.
+    await page.evaluate(() =>
+      localStorage.removeItem('atomic.comments.lastSeen'),
+    );
     await page.reload();
     await waitForGridMounted(page);
     await expect(bubble(page, 2)).toHaveText('1', { timeout: 30000 });
+    await expect(bubble(page, 2)).toHaveAttribute('data-unseen', '');
+    await expect(bubble(page, 2)).toHaveAccessibleName(/unread/);
 
     await openRowComments(page, 2);
     await expect(
@@ -137,6 +239,7 @@ test.describe('table row comments', () => {
       page.getByTestId('comments-panel').locator('[data-entry-key]'),
     ).toHaveCount(2, { timeout: 15000 });
     await expect(bubble(page, 2)).toHaveText('2', { timeout: 15000 });
+    await expect(bubble(page, 2)).not.toHaveAttribute('data-unseen');
     await test.info().attach('saved-table-row-comments', {
       body: await page.screenshot(),
       contentType: 'image/png',

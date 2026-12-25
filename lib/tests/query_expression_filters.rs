@@ -41,6 +41,7 @@ fn query_for(table: &str) -> Query {
             table.to_string(),
         ))),
         aggregation: None,
+        count_limit: None,
     }
 }
 

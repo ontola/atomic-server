@@ -1,11 +1,6 @@
 // @wc-ignore-file
 import { describe, expect, it, vi } from 'vitest';
 
-vi.mock('@tomic/react', () => ({
-  contacts: { properties: {} },
-  core: {},
-  urls: { instances: {} },
-}));
 vi.mock('@components/AI/AISettingsContext', () => ({}));
 vi.mock('@components/SideBar/AIPanel', () => ({}));
 vi.mock('./usePrivateDrive', () => ({}));
@@ -23,6 +18,7 @@ const {
   deriveOnboardingSteps,
   hasInviteForDrives,
   isDefaultDriveName,
+  isTextEdit,
 } = await import('./useOnboardingProgress');
 
 const base: OnboardingInput = {
@@ -41,8 +37,33 @@ describe('deriveOnboardingSteps', () => {
   it('lists the steps in order, none done for a new person', () => {
     const steps = deriveOnboardingSteps(base);
 
-    expect(steps.map(s => s.id)).toEqual(['name', 'create', 'invite', 'save']);
+    expect(steps.map(s => s.id)).toEqual([
+      'profile',
+      'name',
+      'edit',
+      'create',
+      'invite',
+      'save',
+    ]);
     expect(steps.some(s => s.done)).toBe(false);
+  });
+
+  it('counts editing independently of creating a new resource', () => {
+    expect(done({ ...base, editedDocument: true })).toMatchObject({
+      edit: true,
+      create: false,
+    });
+    expect(done({ ...base, childCount: 5 }).edit).toBe(false);
+  });
+
+  it('recognises a saved profile name independently of the drive title', () => {
+    expect(
+      done({ ...base, profileName: '   ', driveName: 'Acme' }).profile,
+    ).toBe(false);
+    expect(done({ ...base, profileName: 'Jo' })).toMatchObject({
+      profile: true,
+      name: false,
+    });
   });
 
   it('counts a name as done once it is not a default one', () => {
@@ -109,6 +130,21 @@ describe('deriveOnboardingSteps', () => {
   });
 });
 
+describe('isTextEdit', () => {
+  const batch = (...diffs: unknown[]) =>
+    ({ events: diffs.map(diff => ({ diff })) }) as never;
+
+  it('does not take a checked item for an edit of the document', () => {
+    const check = { type: 'map', updated: { checked: true } };
+    expect(isTextEdit(batch(check))).toBe(false);
+    expect(isTextEdit(batch(check, { type: 'text', diff: [] }))).toBe(true);
+    expect(isTextEdit(batch({ type: 'list', diff: [] }))).toBe(true);
+    expect(isTextEdit(batch({ type: 'map', updated: { level: 2 } }))).toBe(
+      true,
+    );
+  });
+});
+
 describe('hasInviteForDrives', () => {
   it('matches an invite target against the drives', () => {
     expect(hasInviteForDrives(['did:ad:a'], ['did:ad:a'])).toBe(true);
@@ -132,13 +168,14 @@ describe('deriveAdvancedSteps', () => {
       deriveAdvancedSteps({ ...base, ...input }).map(s => [s.id, s.done]),
     );
 
-  it('lists table, form, ai, app, message, desktop, none done for a new drive', () => {
+  it('lists table, form, ai, app, message, connect, desktop, none done for a new drive', () => {
     expect(deriveAdvancedSteps(base).map(s => s.id)).toEqual([
       'table',
       'form',
       'ai',
       'app',
       'message',
+      'connect',
       'desktop',
     ]);
     expect(adv()).toEqual({
@@ -147,8 +184,15 @@ describe('deriveAdvancedSteps', () => {
       ai: false,
       app: false,
       message: false,
+      connect: false,
       desktop: false,
     });
+  });
+
+  it('counts Connect an app once the drive has an installed or connected app', () => {
+    expect(adv({ hasConnectedApp: true }).connect).toBe(true);
+    // An app built with AI is not one from the catalog.
+    expect(adv({ hasApp: true }).connect).toBe(false);
   });
 
   it("does not count the Welcome template's Tasks table", () => {
@@ -174,11 +218,15 @@ describe('deriveAdvancedSteps', () => {
     expect(adv({ hasConversation: true }).message).toBe(true);
   });
 
-  it('counts the desktop step once clicked, and leaves it out in the desktop app', () => {
-    expect(adv({ desktopDownloadOpened: true }).desktop).toBe(true);
-    expect(adv({ inDesktopApp: true })).not.toHaveProperty('desktop');
-    expect(
-      deriveAdvancedSteps({ ...base, inDesktopApp: true }).map(s => s.id),
-    ).toEqual(['table', 'form', 'ai', 'app', 'message']);
+  it('only credits installation for the platform running the installed app', () => {
+    expect(adv({ device: 'desktop', installed: true }).desktop).toBe(true);
+    expect(adv({ device: 'desktop', installed: true })).not.toHaveProperty(
+      'mobile',
+    );
+    expect(adv({ device: 'mobile', installed: false }).mobile).toBe(false);
+    expect(adv({ device: 'mobile', installed: true }).mobile).toBe(true);
+    expect(adv({ device: 'mobile', installed: true })).not.toHaveProperty(
+      'desktop',
+    );
   });
 });

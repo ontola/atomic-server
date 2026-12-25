@@ -101,6 +101,23 @@ test('Flutter repairs official Ubuntu mirrors in both APT source formats', async
   }
 });
 
+test('a reused batch publishes both live sites and propagates publication failures', async () => {
+  const pipeline = new AtomicServer(source());
+  const published = [];
+  for (const name of ['docsPublish', 'typedocPublish']) {
+    pipeline[name] = async (...args) => published.push([name, ...args]);
+  }
+  await pipeline.publishCiDocs('token');
+  assert.deepEqual(published, [
+    ['docsPublish', 'token', true],
+    ['typedocPublish', 'token', true],
+  ]);
+  pipeline.typedocPublish = async () => {
+    throw new Error('TypeDoc failed');
+  };
+  await assert.rejects(pipeline.publishCiDocs('token'), /TypeDoc failed/);
+});
+
 test('ci validates E2E overrides before work and forwards all budget arguments', async () => {
   const pipeline = new AtomicServer(source());
   const calls = [];
@@ -325,6 +342,26 @@ function stubCi(pipeline) {
     pipeline[name] = async () => '';
   }
 }
+
+test('only a successful full suite can return its environment', async () => {
+  const pipeline = new AtomicServer(source());
+  stubCi(pipeline);
+  const run = mode =>
+    pipeline.ci('token', false, 'mancave', mode, 0, 0, -1, false, 'run', false, true);
+  let recorded = 0;
+  pipeline.ciEnvironment = async () => {
+    recorded++;
+    return 'tested environment';
+  };
+  await run('light');
+  assert.equal(recorded, 0);
+  assert.equal(await run('full'), 'tested environment');
+  pipeline.endToEnd = async () => {
+    throw new Error('red suite');
+  };
+  await assert.rejects(run('full'), /red suite/);
+  assert.equal(recorded, 1);
+});
 
 test('build-job limits reject invalid counts before any work', () => {
   for (const limit of [-1, 0.5, NaN, Infinity, Number.MAX_SAFE_INTEGER + 1]) {
@@ -610,7 +647,7 @@ for (const sequential of [false, true]) {
     }
 
     const args = ['token', false, 'hosted', 'full', 0, 0, -1, false, 'run'];
-    // Omitting the final argument also checks that existing callers stay parallel.
+    // Omitting the scheduling option checks that existing callers stay parallel.
     const result = sequential
       ? await pipeline.ci(...args, true)
       : await pipeline.ci(...args);
@@ -702,7 +739,7 @@ test('HTTP runtime width is opt-in and reaches native service and JS integration
   }
 });
 
-test('the vault and shell wasm tests run in Node on their own target volume', async () => {
+test('the vault, shell and panic wasm tests run in Node on their own target volume', async () => {
   const pipeline = new AtomicServer(source());
   resetCalls();
   await pipeline.wasmTest();
@@ -716,6 +753,8 @@ test('the vault and shell wasm tests run in Node on their own target volume', as
     'vault',
     '--test',
     'shell',
+    '--test',
+    'panic',
   ]);
   assert.ok(
     calls.some(
@@ -737,4 +776,29 @@ test('the vault and shell wasm tests run in Node on their own target volume', as
     ),
     false,
   );
+});
+
+test('BROWSER_WORKSPACE_PACKAGES lists every browser workspace package', async () => {
+  const { readdirSync, existsSync } = await import('node:fs');
+  const repo = nodePath.resolve(import.meta.dirname, '..');
+  const indexSource = readFileSync(
+    nodePath.join(repo, '.dagger/src/index.ts'),
+    'utf8',
+  );
+  const block = indexSource.match(
+    /const BROWSER_WORKSPACE_PACKAGES = \[([\s\S]*?)\];/,
+  );
+  assert.ok(block, 'BROWSER_WORKSPACE_PACKAGES not found in index.ts');
+  const listed = [...block[1].matchAll(/'([^']+)'/g)].map((m) => m[1]).sort();
+  const browser = nodePath.join(repo, 'browser');
+  const onDisk = readdirSync(browser, { withFileTypes: true })
+    .filter(
+      (entry) =>
+        entry.isDirectory() &&
+        existsSync(nodePath.join(browser, entry.name, 'package.json')),
+    )
+    .map((entry) => entry.name)
+    .filter((name) => name !== 'node_modules')
+    .sort();
+  assert.deepEqual(listed, onDisk);
 });

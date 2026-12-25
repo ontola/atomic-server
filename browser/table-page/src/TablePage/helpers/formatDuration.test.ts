@@ -21,8 +21,11 @@ describe('formatClock', () => {
     expect(formatClock(1999)).toBe('0:00:01');
   });
 
-  it('clamps a negative span (clock skew) to zero', () => {
-    expect(formatClock(-5000)).toBe('0:00:00');
+  it('keeps the sign of a span that ends before it starts', () => {
+    expect(formatClock(-HOUR)).toBe('-1:00:00');
+    expect(formatClock(-5000)).toBe('-0:00:05');
+    // Less than a second either way is no time at all, not minus zero.
+    expect(formatClock(-999)).toBe('0:00:00');
   });
 });
 

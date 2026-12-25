@@ -6,9 +6,11 @@
  */
 
 import { openClientDb, isStorageBlockedDbError } from './client-db-open.js';
+import type { LocalSearchAnswer } from './search.js';
 import { wasmBinaryUrl } from './wasm-url.js';
 import { shellSigner, type ClientDbShellRun } from './shell-signer.js';
 import type {
+  ClientDbCsvExport,
   ClientDbOutboxWrite,
   ClientDbQueryOpts,
   ClientDbQueryResult,
@@ -20,6 +22,26 @@ type WasmModule = any;
 let db: WasmModule | null = null;
 let initPromise: Promise<ClientDbInitTimings> | null = null;
 
+/** The longest panic message passed to the page. */
+const MAX_PANIC_LENGTH = 2000;
+
+/** The message of the panic that trapped this worker's WASM, if any. */
+let lastPanic: string | undefined;
+
+/**
+ * The WASM panic hook calls this with the panic's message (`report_panic` in
+ * `wasm/src/lib.rs`) just before the module aborts. Its own console line stays
+ * in this worker, where the page's error reporting never sees it, and the trap
+ * that follows says only `unreachable executed`. So the message is passed to
+ * the page, which names it in the crash it reports.
+ */
+(globalThis as Record<string, unknown>).__atomicWasmPanic = (
+  message: unknown,
+) => {
+  lastPanic = String(message).slice(0, MAX_PANIC_LENGTH);
+  self.postMessage({ type: 'wasm-panic', message: lastPanic });
+};
+
 type Rows = Array<{ jsonAd: string | null; snapshot: Uint8Array | null }>;
 
 export interface VaultExportResult {
@@ -30,6 +52,8 @@ export interface VaultExportResult {
   unchanged: number;
   tombstones: number;
   coverage: Record<string, number>;
+  /** Checkpoints only: earlier checkpoint numbers this one provably contains. */
+  contains?: number[];
   /**
    * The parts an object too large for one was cut into, in order; `sealed`
    * is then its small head. Fetch each with `vaultExportPart` and upload
@@ -100,6 +124,13 @@ export interface VaultPullPlan {
   anchor?: string | null;
 }
 
+/** The lane this database writes in one vault; see `lib/src/vault/lane.rs`. */
+export interface VaultLane {
+  lane: string;
+  /** The last segment of it that is recorded as stored, 0 for a new lane. */
+  segment: number;
+}
+
 /** What `init` is asked to open, and with what. */
 export interface ClientDbInitRequest {
   wasmUrl: string;
@@ -120,6 +151,13 @@ export interface ClientDbInitRequest {
    *  server hosts gets its pages from the server. */
   unhostedDrives?: string[];
 }
+
+/**
+ * For each item of a batch why it was not stored, or null when it was. Only
+ * given when the sender asked for it with `perItem`: a tab from before it
+ * exists would take the answer for a success, so there the batch fails.
+ */
+export type BatchErrors = (string | null)[];
 
 /**
  * THE method list of the worker RPC. Each entry is `[request fields, result]`.
@@ -144,8 +182,8 @@ export interface ClientDbRpc {
   ];
   /** Written in one transaction and made durable by one flush. */
   putResourcesWithSnapshots: [
-    { items: RpcReq<'putResourceWithSnapshot'>[] },
-    void,
+    { items: RpcReq<'putResourceWithSnapshot'>[]; perItem?: boolean },
+    BatchErrors,
   ];
   /** A resource written from its Loro snapshot alone: the WASM side derives the
    *  row and the indexes from the doc, in one transaction, and the outbox rows
@@ -163,7 +201,10 @@ export interface ClientDbRpc {
     void,
   ];
   /** Written in one transaction and made durable by one flush. */
-  putLoroSnapshots: [{ items: RpcReq<'putLoroSnapshot'>[] }, void];
+  putLoroSnapshots: [
+    { items: RpcReq<'putLoroSnapshot'>[]; perItem?: boolean },
+    BatchErrors,
+  ];
   outboxEntries: [{ agent: string }, string[] | null];
   outboxWrite: [{ durable: boolean } & ClientDbOutboxWrite, void];
   applyCommit: [{ commitJsonAd: string }, void];
@@ -177,8 +218,9 @@ export interface ClientDbRpc {
       parents?: string | string[];
       filters?: Record<string, string | number | string[]>;
       includeTrashed?: boolean;
+      withStatus?: boolean;
     },
-    string[] | null,
+    LocalSearchAnswer,
   ];
   allSubjects: [object, string[]];
   populate: [object, void];
@@ -187,6 +229,10 @@ export interface ClientDbRpc {
   importAllResources: [{ jsonArray: string }, number];
   getLoroSnapshot: [{ subject: string }, Uint8Array | null];
   historyAttribution: [{ subject: string }, unknown];
+  exportCsv: [
+    { subject: string; displayRefsAsName: boolean },
+    ClientDbCsvExport,
+  ];
   envelopesFor: [{ subjects: string[] }, string];
   importEnvelopes: [{ envelopes: string }, unknown];
   putBlob: [{ hash: Uint8Array; data: Uint8Array }, void];
@@ -196,7 +242,16 @@ export interface ClientDbRpc {
   getVersionVectorsForDrive: [{ drive: string }, unknown];
   getDriveSubjects: [{ drive: string }, string[]];
   sh: [ClientDbShellRun, string];
-  applyStateUpdates: [{ subjects: string[]; states: Uint8Array[] }, number];
+  driveSchemaFrames: [{ drive: string }, Uint8Array[]];
+  cacheDriveSchema: [{ payload: Uint8Array }, void];
+  cachedPropertyIdentity: [
+    { subject: string },
+    { ontology: string; shortname: string; datatype: string } | null,
+  ];
+  applyStateUpdates: [
+    { subjects: string[]; states: Uint8Array[]; skipped?: number[] },
+    number,
+  ];
   getVersionVectorsForSubjects: [{ subjects: string[] }, unknown];
   indexPendingSearch: [{ limit: number }, number];
   createPeerSession: [
@@ -243,6 +298,10 @@ export interface ClientDbRpc {
     },
     VaultImportSummary,
   ];
+  vaultLane: [
+    { drivePseudonym: string; laneHeads: Record<string, number> },
+    VaultLane,
+  ];
   vaultPullPlan: [
     {
       drivePseudonym: string;
@@ -250,6 +309,7 @@ export interface ClientDbRpc {
       laneHeads: Record<string, number>;
       objectKeys: string[];
       publishedCheckpoint: number;
+      unsupersededCheckpoints: number[];
     },
     VaultPullPlan,
   ];
@@ -302,8 +362,16 @@ function writeOutbox(write: ClientDbOutboxWrite): void {
 
 /** Message types sent from worker back to main thread */
 export type WorkerResponse =
-  | { id: number; type: 'ok'; data?: unknown }
-  | { id: number; type: 'error'; message: string };
+  | { id: number; type: 'ok'; data?: unknown; t?: WorkerTiming }
+  | { id: number; type: 'error'; message: string; t?: WorkerTiming };
+
+/** How long a message waited in {@link workQueue} before its handler ran
+ *  (`q`) and how long the handler took (`w`), in milliseconds. Measured here
+ *  because the worker's clock is not the page's. */
+export interface WorkerTiming {
+  q: number;
+  w: number;
+}
 
 /** Persist what was written, now. Per-write redb commits use
  *  `Durability::None`; see the periodic tick below. */
@@ -322,6 +390,56 @@ function flushSnapshots(items: { outbox?: ClientDbOutboxWrite }[]): void {
   }
 
   flushNow();
+}
+
+const putOne = {
+  putResourceWithSnapshot: (m: RpcReq<'putResourceWithSnapshot'>) =>
+    m.snapshot
+      ? db!.putResourceWithSnapshot(m.jsonAd, m.snapshot)
+      : db!.putResource(m.jsonAd),
+  putLoroSnapshot: (m: RpcReq<'putLoroSnapshot'>) =>
+    db!.putLoroSnapshot(
+      m.subject,
+      m.snapshot,
+      m.lastCommit ?? null,
+      m.replace ?? null,
+    ),
+};
+
+/**
+ * Store a batch with one flush. The database refuses a whole batch for one bad
+ * item, so then the items are stored one by one and only the bad ones fail.
+ * That happens here and not in the tab, so nothing sent later (a removal, a
+ * newer write) can get in between. Storing an item again is harmless, and its
+ * outbox rows were not written yet: those only follow a stored item.
+ */
+async function putBatch<T extends { outbox?: ClientDbOutboxWrite }>(
+  { items, perItem }: { items: T[]; perItem?: boolean },
+  putAll: () => Promise<void>,
+  put: (item: T) => Promise<void>,
+): Promise<BatchErrors> {
+  const errors: BatchErrors = items.map(() => null);
+
+  try {
+    await putAll();
+  } catch (batchError) {
+    // After a trap nothing works until the page replaced this worker.
+    if (!perItem || batchError instanceof WebAssembly.RuntimeError)
+      throw batchError;
+
+    for (const [i, item] of items.entries()) {
+      try {
+        await put(item);
+      } catch (e) {
+        if (e instanceof WebAssembly.RuntimeError) throw e;
+        errors[i] = errorMessage(e);
+      }
+    }
+  }
+
+  flushSnapshots(items.filter((_, i) => errors[i] === null));
+
+  return errors;
 }
 
 type Handlers = {
@@ -380,35 +498,35 @@ const handlers: Handlers = {
     dirty = true;
   },
   putResourceWithSnapshot: async m => {
-    if (m.snapshot) await db!.putResourceWithSnapshot(m.jsonAd, m.snapshot);
-    else await db!.putResource(m.jsonAd);
+    await putOne.putResourceWithSnapshot(m);
     flushSnapshots([m]);
   },
-  putResourcesWithSnapshots: async ({ items }) => {
-    await db!.putResourcesWithSnapshots(
-      items.map(item => item.jsonAd),
-      items.map(item => item.snapshot ?? null),
-    );
-    flushSnapshots(items);
-  },
+  putResourcesWithSnapshots: m =>
+    putBatch(
+      m,
+      () =>
+        db!.putResourcesWithSnapshots(
+          m.items.map(item => item.jsonAd),
+          m.items.map(item => item.snapshot ?? null),
+        ),
+      putOne.putResourceWithSnapshot,
+    ),
   putLoroSnapshot: async m => {
-    await db!.putLoroSnapshot(
-      m.subject,
-      m.snapshot,
-      m.lastCommit ?? null,
-      m.replace ?? null,
-    );
+    await putOne.putLoroSnapshot(m);
     flushSnapshots([m]);
   },
-  putLoroSnapshots: async ({ items }) => {
-    await db!.putLoroSnapshots(
-      items.map(item => item.subject),
-      items.map(item => item.snapshot),
-      items.map(item => item.lastCommit ?? null),
-      items.map(item => !!item.replace),
-    );
-    flushSnapshots(items);
-  },
+  putLoroSnapshots: m =>
+    putBatch(
+      m,
+      () =>
+        db!.putLoroSnapshots(
+          m.items.map(item => item.subject),
+          m.items.map(item => item.snapshot),
+          m.items.map(item => item.lastCommit ?? null),
+          m.items.map(item => !!item.replace),
+        ),
+      putOne.putLoroSnapshot,
+    ),
   outboxEntries: m => db!.outboxEntries(m.agent) as string[],
   outboxWrite: m => {
     writeOutbox(m);
@@ -452,6 +570,7 @@ const handlers: Handlers = {
       m.parents ?? null,
       m.filters ?? null,
       m.includeTrashed ?? null,
+      m.withStatus ?? null,
     ),
   allSubjects: () => db!.allSubjects(),
   populate: async () => {
@@ -476,6 +595,7 @@ const handlers: Handlers = {
     return count;
   },
   getLoroSnapshot: m => db!.getLoroSnapshot(m.subject),
+  exportCsv: m => db!.exportCsv(m.subject, m.displayRefsAsName),
   historyAttribution: async m =>
     (await db!.historyAttribution(m.subject)) as string,
   envelopesFor: m => db!.envelopesFor(JSON.stringify(m.subjects)) as string,
@@ -537,6 +657,7 @@ const handlers: Handlers = {
 
     return summary;
   },
+  vaultLane: m => db!.vaultLane(m.drivePseudonym, m.laneHeads),
   vaultPullPlan: m =>
     db!.vaultPullPlan(
       m.drivePseudonym,
@@ -544,6 +665,7 @@ const handlers: Handlers = {
       m.laneHeads,
       m.objectKeys,
       m.publishedCheckpoint,
+      m.unsupersededCheckpoints,
     ),
   // Backup completion must survive an immediate reload, or the cursor is lost
   // and the same data uploads again. Keep the retry armed if flush fails, but
@@ -582,7 +704,12 @@ const handlers: Handlers = {
   // Search entries are about three quarters of a pulled resource's index
   // writes; they are added afterwards by `indexPendingSearch`.
   applyStateUpdates: async m => {
-    const applied = await db!.applyStateUpdates(m.subjects, m.states, true);
+    const applied = await db!.applyStateUpdates(
+      m.subjects,
+      m.states,
+      true,
+      m.skipped,
+    );
 
     dirty = true;
 
@@ -610,6 +737,12 @@ const handlers: Handlers = {
 
     return out;
   },
+  driveSchemaFrames: async m => (await db!.driveSchemaFrames?.(m.drive)) ?? [],
+  cacheDriveSchema: m => {
+    db!.cacheDriveSchema?.(m.payload);
+    dirty = true;
+  },
+  cachedPropertyIdentity: m => db!.cachedPropertyIdentity?.(m.subject) ?? null,
   getVersionVectorsForSubjects: m =>
     db!.getVersionVectorsForSubjects(m.subjects),
 };
@@ -699,6 +832,7 @@ async function doInit(
   db = opened.db;
   await migrateIndexKeys(db);
   await migrateMessages(db, unhostedDrives ?? []);
+  scheduleRowRightsRefresh(db);
   const t3 = performance.now();
 
   return {
@@ -791,6 +925,48 @@ async function runChatMigration(
   }
 }
 
+/** Rows compared per slice: small enough that a request waits a few tens of
+ *  milliseconds for one at most. */
+const ROW_RIGHTS_SLICE = 25;
+const ROW_RIGHTS_PAUSE_MS = 50;
+
+/**
+ * Brings stored rows whose rights properties differ from their document back in
+ * line (`lib/src/db/row_rights.rs`): this store decides from them what a WebRTC
+ * peer may read. Most databases have nothing to do. Not part of `init`: every
+ * slice goes through `workQueue`, between the other requests, and the next open
+ * carries on where this one stopped.
+ */
+function scheduleRowRightsRefresh(opened: WasmModule): void {
+  const failed = (e: unknown) => {
+    console.error('[ClientDb] checking stored rows failed:', e);
+    reportTrap(e);
+  };
+
+  const next = () => {
+    workQueue = workQueue.then(async () => {
+      if (db !== opened) return;
+
+      try {
+        const step = JSON.parse(
+          await opened.refreshRowRightsStep(ROW_RIGHTS_SLICE),
+        );
+        dirty = true;
+
+        if (!step.finished) setTimeout(next, ROW_RIGHTS_PAUSE_MS);
+      } catch (e) {
+        failed(e);
+      }
+    });
+  };
+
+  try {
+    if (opened.rowRightsRefreshPending?.()) setTimeout(next, 0);
+  } catch (e) {
+    failed(e);
+  }
+}
+
 async function ensureInit(): Promise<void> {
   if (initPromise) {
     await initPromise;
@@ -842,15 +1018,65 @@ setInterval(() => {
 }, FLUSH_INTERVAL_MS);
 
 type ApplyStatesRequest = Extract<WorkerRequest, { type: 'applyStateUpdates' }>;
+type BackgroundRequest = Extract<
+  WorkerRequest,
+  { type: 'applyStateUpdates' | 'importEnvelopes' | 'indexPendingSearch' }
+>;
 
-/** The most resources one coalesced write carries. */
-const MAX_COALESCED_STATES = 2000;
+/** The most pulled resources one write carries. A read or a save that arrives
+ *  meanwhile waits for at most one such write. */
+const MAX_COALESCED_STATES = 200;
 
-/** Pulled states that arrived while the worker was busy, with no other message
- *  between them. They are applied as one transaction, so a page that several
- *  of them touch (a parent's member list, the search index) is written once.
- *  A first pull queues dozens of batches of 100 faster than they are stored. */
-let statesBuffer: { msgs: ApplyStatesRequest[]; count: number } | null = null;
+/** Work of a drive pull (pulled states, their envelopes, search indexing),
+ *  waiting for the worker to have nothing else to do. A first pull queues
+ *  dozens of batches of 100 faster than they are stored; kept in `workQueue`
+ *  they held back every read and every save checkpoint until the last one. */
+const background: {
+  msg: BackgroundRequest;
+  seq: number;
+  receivedAt: number;
+}[] = [];
+/** The `seq` of the newest background request that arrived. */
+let lastSeq = 0;
+/** For each waiting request that may not overtake pull work, oldest first:
+ *  `lastSeq` when it arrived. No background step goes past the first of
+ *  them, so states that arrive after a removal are stored after it. */
+const marks: number[] = [];
+/** Pull work runs between other requests once it has waited this long, so a
+ *  steady stream of reads cannot hold it back for good. */
+const MAX_BACKGROUND_WAIT_MS = 250;
+/** When the last background step ended. */
+let backgroundRanAt = 0;
+/** Messages in `workQueue` that have not finished. */
+let foreground = 0;
+let backgroundScheduled = false;
+
+/** Requests that may run before queued pull work. A read that overtakes a
+ *  pulled state returns what it would have returned a moment earlier, and
+ *  these writes merge with the stored document, as a pulled state does, so
+ *  either order gives the same result. Everything else (a removal, a
+ *  replacing write, a flush) keeps its place behind the pull work that
+ *  arrived before it. */
+const OVERTAKES_PULL = new Set<RpcType>([
+  'getResource',
+  'getResourceWithSnapshot',
+  'getResourcesWithSnapshots',
+  'getLoroSnapshot',
+  'query',
+  'search',
+  'getBlob',
+  'outboxEntries',
+  'outboxWrite',
+  'putResourceWithSnapshot',
+  'putResourcesWithSnapshots',
+]);
+
+function overtakesPull(msg: WorkerRequest): boolean {
+  if (msg.type === 'putLoroSnapshot') return !msg.replace;
+  if (msg.type === 'putLoroSnapshots') return !msg.items.some(i => i.replace);
+
+  return OVERTAKES_PULL.has(msg.type);
+}
 
 /**
  * A WASM trap (a Rust panic or abort) poisons the instance: lock and borrow
@@ -863,75 +1089,187 @@ function reportTrap(error: unknown): void {
     globalThis.reportError?.(error);
 }
 
-function respond(id: number, outcome: { data: unknown } | { error: unknown }) {
+/** An error's message, with the panic behind it when it is a WASM trap. */
+function errorMessage(error: unknown): string {
+  const message = error instanceof Error ? error.message : String(error);
+
+  return error instanceof WebAssembly.RuntimeError && lastPanic
+    ? `${message} (${lastPanic})`
+    : message;
+}
+
+function respond(
+  id: number,
+  outcome: { data: unknown } | { error: unknown },
+  t?: WorkerTiming,
+) {
   const response: WorkerResponse =
     'error' in outcome
       ? {
           id,
           type: 'error',
-          message:
-            outcome.error instanceof Error
-              ? outcome.error.message
-              : String(outcome.error),
+          message: errorMessage(outcome.error),
+          t,
         }
-      : { id, type: 'ok', data: outcome.data };
+      : { id, type: 'ok', data: outcome.data, t };
 
   self.postMessage(response);
 }
 
-function queueApplyStates(msg: ApplyStatesRequest): void {
-  if (statesBuffer && statesBuffer.count < MAX_COALESCED_STATES) {
-    statesBuffer.msgs.push(msg);
-    statesBuffer.count += msg.subjects.length;
+async function run(msg: WorkerRequest, receivedAt: number): Promise<void> {
+  const startedAt = performance.now();
+  const timing = (): WorkerTiming => ({
+    q: startedAt - receivedAt,
+    w: performance.now() - startedAt,
+  });
 
-    return;
+  try {
+    const data = await handleMessage(msg);
+    respond(msg.id, { data }, timing());
+  } catch (error) {
+    respond(msg.id, { error }, timing());
+    reportTrap(error);
+  }
+}
+
+/** Take the oldest background request, unless it arrived after a request that
+ *  is waiting to go before it. */
+function nextBackground(): BackgroundRequest | undefined {
+  if (!background[0] || background[0].seq > (marks[0] ?? Infinity)) return;
+
+  return background.shift()!.msg;
+}
+
+/** Run the oldest background request. Pulled states that follow each other
+ *  are applied as one transaction, so a page that several of them touch (a
+ *  parent's member list) is written once. */
+async function runBackground(): Promise<void> {
+  const first = nextBackground();
+
+  if (!first) return;
+  if (first.type === 'applyStateUpdates') await applyStates(first);
+  else await run(first, performance.now());
+
+  backgroundRanAt = performance.now();
+}
+
+async function applyStates(first: ApplyStatesRequest): Promise<void> {
+  const msgs: ApplyStatesRequest[] = [first];
+  let count = first.subjects.length;
+
+  while (
+    background[0]?.msg.type === 'applyStateUpdates' &&
+    count < MAX_COALESCED_STATES
+  ) {
+    const next = nextBackground() as ApplyStatesRequest | undefined;
+
+    if (!next) break;
+    msgs.push(next);
+    count += next.subjects.length;
   }
 
-  const buffer = { msgs: [msg], count: msg.subjects.length };
+  try {
+    const skipped: number[] = [];
+    const applied = await handleMessage({
+      id: first.id,
+      type: 'applyStateUpdates',
+      skipped,
+      subjects: msgs.flatMap(m => m.subjects),
+      states: msgs.flatMap(m => m.states),
+    });
 
-  statesBuffer = buffer;
-  workQueue = workQueue.then(async () => {
-    // Messages that piled up while the worker was busy are dispatched before
-    // this timer fires, so they join the buffer instead of queueing behind it.
-    await new Promise(resolve => setTimeout(resolve, 30));
+    if (msgs.length === 1) {
+      respond(first.id, { data: applied });
 
-    if (statesBuffer === buffer) statesBuffer = null;
-
-    try {
-      await handleMessage({
-        id: msg.id,
-        type: 'applyStateUpdates',
-        subjects: buffer.msgs.flatMap(m => m.subjects),
-        states: buffer.msgs.flatMap(m => m.states),
-      });
-      dirty = true;
-      buffer.msgs.forEach(m => respond(m.id, { data: m.subjects.length }));
-    } catch (error) {
-      buffer.msgs.forEach(m => respond(m.id, { error }));
-      reportTrap(error);
+      return;
     }
-  });
+
+    // The Rust writer lists skipped positions in input order. Do not
+    // attribute a parked or malformed update to a neighbouring request.
+    if (count - skipped.length !== applied) {
+      throw new Error('The database did not report which updates were skipped');
+    }
+
+    let offset = 0;
+    let cursor = 0;
+
+    for (const msg of msgs) {
+      const start = cursor;
+      offset += msg.subjects.length;
+      while (cursor < skipped.length && skipped[cursor]! < offset) cursor++;
+      respond(msg.id, { data: msg.subjects.length - (cursor - start) });
+    }
+  } catch (error) {
+    msgs.forEach(m => respond(m.id, { error }));
+    reportTrap(error);
+  }
+}
+
+/** Whether pull work has waited too long: since it arrived, or since the last
+ *  step when there is more of it. */
+function backgroundIsOverdue(): boolean {
+  if (!background[0]) return false;
+  const since = Math.max(background[0].receivedAt, backgroundRanAt);
+
+  return performance.now() - since > MAX_BACKGROUND_WAIT_MS;
+}
+
+/** Take one background step when nothing else is queued. The timer lets
+ *  messages that arrived during the previous step be dispatched first. */
+function scheduleBackground(): void {
+  if (backgroundScheduled || background.length === 0) return;
+
+  backgroundScheduled = true;
+  setTimeout(() => {
+    backgroundScheduled = false;
+    // The last foreground message to finish schedules again.
+    if (foreground > 0) return;
+
+    workQueue = workQueue.then(runBackground).then(scheduleBackground);
+  }, 0);
 }
 
 self.onmessage = (event: MessageEvent<WorkerRequest>) => {
   const msg = event.data;
 
-  if (msg.type === 'applyStateUpdates') {
-    queueApplyStates(msg);
+  // Validate each pair of arrays before combining requests. An unmatched
+  // subject would otherwise receive the next caller's document.
+  if (
+    msg.type === 'applyStateUpdates' &&
+    msg.subjects.length !== msg.states.length
+  ) {
+    respond(msg.id, { error: 'Expected one state per subject' });
 
     return;
   }
 
-  // Anything else closes the buffer, so a later message cannot overtake it.
-  // Envelopes ride along with every chunk of a pull and depend on nothing
-  // in it, so they do not.
-  if (msg.type !== 'importEnvelopes') statesBuffer = null;
+  if (
+    msg.type === 'applyStateUpdates' ||
+    msg.type === 'importEnvelopes' ||
+    msg.type === 'indexPendingSearch'
+  ) {
+    background.push({ msg, seq: ++lastSeq, receivedAt: performance.now() });
+    scheduleBackground();
+
+    return;
+  }
+
+  const mark = overtakesPull(msg) ? undefined : lastSeq;
+  const receivedAt = performance.now();
+
+  if (mark !== undefined) marks.push(mark);
+
+  foreground++;
   workQueue = workQueue.then(async () => {
-    try {
-      respond(msg.id, { data: await handleMessage(msg) });
-    } catch (error) {
-      respond(msg.id, { error });
-      reportTrap(error);
+    if (mark !== undefined) {
+      // Requests run in order of arrival, so `marks[0]` is this one's.
+      while (background[0] && background[0].seq <= mark) await runBackground();
+      marks.shift();
     }
+
+    await run(msg, receivedAt);
+
+    if (backgroundIsOverdue()) await runBackground();
+    if (--foreground === 0) scheduleBackground();
   });
 };

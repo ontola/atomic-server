@@ -16,9 +16,10 @@ import { useSettings } from '../../helpers/AppSettings';
 import { openExternal } from '../../helpers/openExternal';
 import { DESKTOP_DOWNLOAD_URL } from '../../components/Logo';
 import { HostingHint } from '../../components/HostingHint';
-import { styled, css } from 'styled-components';
+import { styled } from 'styled-components';
 import { Button } from '@tomic/ui/components/Button';
-import { Column } from '@tomic/ui/components/Row';
+import { Spinner } from '../../components/Spinner';
+import { holdBootSplash } from '../../helpers/bootSplash';
 import { isEmbedded } from '../../helpers/embedMode';
 import '@tomic/service-ui/background.css';
 
@@ -28,19 +29,31 @@ type ShellProps = ComponentProps<'div'> & {
    * drives that a server hosts still works there. Opens the content anyway.
    */
   onSignIn?: () => void;
+  /**
+   * For a screen that keeps nothing in the local database: it opens without
+   * checking that database, which another tab of this site may be holding.
+   */
+  skipStorageCheck?: boolean;
 };
 
-export function Shell({ children, onSignIn, ...props }: ShellProps) {
+export function Shell({
+  children,
+  onSignIn,
+  skipStorageCheck = false,
+  ...props
+}: ShellProps) {
   const store = useStore();
   const { agent } = useSettings();
   const native = isRunningInTauri();
   const [signingIn, setSigningIn] = useState(false);
-  const mode = onboardingStorageMode({
-    native,
-    opfs: hasOpfs(),
-    unhosted: newIdentityIsUnhosted(store),
-    signedIn: !!agent || signingIn,
-  });
+  const mode = skipStorageCheck
+    ? 'server-only'
+    : onboardingStorageMode({
+        native,
+        opfs: hasOpfs(),
+        unhosted: newIdentityIsUnhosted(store),
+        signedIn: !!agent || signingIn,
+      });
   const [state, setState] = useState<'checking' | 'ready' | 'failed'>(
     'checking',
   );
@@ -76,24 +89,26 @@ export function Shell({ children, onSignIn, ...props }: ShellProps) {
       {ready ? (
         children
       ) : mode === 'no-local-storage' ? (
-        <Card data-testid='no-local-storage'>
-          <CardTitle>This browser can’t store data on this device</CardTitle>
-          <Column gap='1rem'>
-            <CardText>
-              Drives without a server are kept in your browser, and this browser
-              has no storage for them. Use another browser, such as Chrome,
-              Firefox, Safari or Edge, or the desktop app.
-            </CardText>
-            {onSignIn ? (
-              <CardText>
-                If your drives are on a server, you can sign in here.
-              </CardText>
-            ) : null}
-            <CtaButton onClick={() => void openExternal(DESKTOP_DOWNLOAD_URL)}>
+        <StorageNotice
+          data-testid='no-local-storage'
+          title='This browser can’t store data on this device'
+        >
+          <Subtitle>
+            Drives without a server are kept in your browser, and this browser
+            has no storage for them. Use another browser, such as Chrome,
+            Firefox, Safari or Edge, or the desktop app.
+          </Subtitle>
+          {onSignIn ? (
+            <Subtitle>
+              If your drives are on a server, you can sign in here.
+            </Subtitle>
+          ) : null}
+          <ButtonStack>
+            <PillButton onClick={() => void openExternal(DESKTOP_DOWNLOAD_URL)}>
               Get the desktop app
-            </CtaButton>
+            </PillButton>
             {onSignIn ? (
-              <CtaButton
+              <PillButton
                 subtle
                 onClick={() => {
                   setSigningIn(true);
@@ -101,46 +116,89 @@ export function Shell({ children, onSignIn, ...props }: ShellProps) {
                 }}
               >
                 Sign in
-              </CtaButton>
+              </PillButton>
             ) : null}
-            <HostingHint reason='no-local-storage' />
-          </Column>
-        </Card>
+          </ButtonStack>
+          <HostingHint reason='no-local-storage' />
+        </StorageNotice>
+      ) : state === 'checking' ? (
+        <MarkLoading caption='Checking local storage…' holdSplash />
       ) : (
-        <Card>
-          {state === 'checking' ? (
-            <p role='status'>Checking local storage…</p>
-          ) : (
-            <>
-              {native ? (
-                <>
-                  <CardTitle>The local node could not start</CardTitle>
-                  <p>
-                    AtomicServer stores this app’s data in its embedded node.
-                    Quit other AtomicServer processes using the same data
-                    directory or port 9883, then reopen the app.
-                  </p>
-                </>
-              ) : (
-                <>
-                  <CardTitle>
-                    This browser could not open local storage
-                  </CardTitle>
-                  <p>
-                    Open this link in a non-private browser window and allow
-                    this site to store data. If you are already in a regular
-                    window, close other tabs for this site and try again.
-                  </p>
-                </>
-              )}
-              <Button onClick={() => window.location.reload()}>
-                Reload and try again
-              </Button>
-            </>
-          )}
-        </Card>
+        <StorageNotice
+          title={
+            native
+              ? 'The local node could not start'
+              : 'This browser could not open local storage'
+          }
+        >
+          <Subtitle>
+            {native
+              ? 'AtomicServer stores this app’s data in its embedded node. Quit other AtomicServer processes using the same data directory or port 9883, then reopen the app.'
+              : 'Open this link in a non-private browser window and allow this site to store data. If you are already in a regular window, close other tabs for this site and try again.'}
+          </Subtitle>
+          <ButtonStack>
+            <PillButton onClick={() => window.location.reload()}>
+              Reload and try again
+            </PillButton>
+          </ButtonStack>
+        </StorageNotice>
       )}
     </ShellSurface>
+  );
+}
+
+/** Why the onboarding cannot go on: the mark standing still, then the words. */
+function StorageNotice({
+  title,
+  children,
+  ...props
+}: ComponentProps<'div'> & { title: string }) {
+  return (
+    <Landing {...props}>
+      <Mark still size='5rem' />
+      <Title>{title}</Title>
+      {children}
+    </Landing>
+  );
+}
+
+/**
+ * The boot splash inside the app: the orbiting mark at the middle of the page
+ * and one muted caption hanging below it, as in index.html. With `holdSplash`
+ * the splash itself stays up while this is mounted, so a start shows one
+ * loader.
+ */
+export function MarkLoading({
+  caption,
+  holdSplash = false,
+}: {
+  caption: string;
+  holdSplash?: boolean;
+}) {
+  useEffect(() => (holdSplash ? holdBootSplash() : undefined), [holdSplash]);
+
+  return (
+    <Landing
+      role='status'
+      aria-live='polite'
+      aria-busy='true'
+      // Shell pads 4rem more below than above; this puts the mark back at
+      // the middle of the page, where the splash drew it.
+      style={isEmbedded() ? undefined : { translate: '0 2rem' }}
+    >
+      <Mark size='min(8rem, 36vw)' />
+      <LoadingCaption>{caption}</LoadingCaption>
+    </Landing>
+  );
+}
+
+/** The orbiting mark on a cyan-to-blue glow, as on the boot splash; `still`
+ * dims it and stops it: something stopped, nothing is loading. */
+export function Mark({ size, still }: { size: string; still?: boolean }) {
+  return (
+    <Glow $still={still}>
+      <Spinner size={size} />
+    </Glow>
   );
 }
 
@@ -170,17 +228,13 @@ const ShellSurface = styled.div.attrs(({ theme }) => ({
   display: flex;
   flex-direction: column;
   align-items: center;
-  /* Every onboarding step begins at the top; short forms must not float
-     halfway down the viewport. Leave room to scroll the last action above
-     the shared fixed Feedback control. */
-  & > * {
-    margin-block: 0;
-  }
   /* The Android (Tauri) webview draws edge-to-edge under the system status
      and navigation bars — 100dvh includes those strips, so centered content
      ends up half-hidden behind the nav bar (the welcome buttons were
      unreachable on a phone). The safe-area insets (needs viewport-fit=cover,
-     set in index.html) pad the content back into the visible region. */
+     set in index.html) pad the content back into the visible region. The
+     bottom leaves room to scroll the last action above the fixed Feedback
+     control. */
   padding: ${p =>
     isEmbedded()
       ? // The app's web view: the page fills the pane, no margin around it.
@@ -191,79 +245,125 @@ const ShellSurface = styled.div.attrs(({ theme }) => ({
   box-sizing: border-box;
 `;
 
-const cardSurface = css`
-  box-sizing: border-box;
-  width: 100%;
-  margin-inline: auto;
-  padding: ${p => p.theme.size(7)};
-  border-radius: ${p => p.theme.radius};
-  border: 1px solid ${p => p.theme.colors.bg2};
-  background: ${p => p.theme.colors.bg1};
-  box-shadow: ${p => p.theme.boxShadowSoft};
-  backdrop-filter: blur(10px);
-`;
-
-export const Card = styled.div`
-  ${cardSurface}
-  max-width: 26.5rem;
-`;
-
-export const CardTitle = styled.h2`
-  margin: 0 0 ${p => p.theme.size(6)} 0;
+export const Title = styled.h2`
+  margin: 0;
   font-size: 1.4rem;
   font-weight: 700;
   line-height: 1.25;
-  text-align: center;
 `;
 
-export const CardSubtitle = styled.p`
-  margin: 0 0 ${p => p.theme.size(2)} 0;
+export const Subtitle = styled.p`
+  margin: 0;
   font-size: 0.95rem;
   color: ${p => p.theme.colors.textLight};
-  text-align: center;
 `;
 
-export const CardError = styled.p`
-  margin: ${p => p.theme.size(4)} 0 0 0;
+export const ErrorText = styled.p`
+  margin: 0;
   font-size: 0.9rem;
   color: ${p => p.theme.colors.alert};
 `;
 
-/** Body text in a Column, which already spaces its children. */
-const CardText = styled.p`
-  margin: 0;
-`;
-
-export const CtaButton = styled(Button)`
-  width: fit-content;
-  min-width: 12.5rem;
-  align-self: center;
-  justify-content: center;
-`;
-
-export const OnboardingWrap = styled.div`
-  width: 100%;
-  max-width: 40rem;
-  margin-inline: auto;
+/**
+ * Every onboarding screen is one column on the background, no card: a form
+ * starts at the top and reads from the left, a landing (`centred`: welcome, loading, a storage
+ * problem) sits in the middle of the page. Auto margins rather than centring
+ * the Shell, so a phone too short for it still scrolls from the top.
+ */
+export const Page = styled.div<{ $centred?: boolean }>`
+  margin-block: ${p => (p.$centred ? 'auto' : 'clamp(0px, 6vh, 4rem) 0')};
+  position: relative;
   display: flex;
   flex-direction: column;
-  align-items: center;
-`;
-
-export const OnboardingCard = styled.div`
-  ${cardSurface}
-  max-width: 36rem;
-`;
-
-export const FooterBar = styled.div`
+  gap: ${p => p.theme.size(4)};
   width: 100%;
-  max-width: 36rem;
+  max-width: ${p => (p.$centred ? '24rem' : '30rem')};
   margin-inline: auto;
-  margin-top: ${p => p.theme.size(5)};
+  overflow-wrap: anywhere;
+  ${p => p.$centred && 'align-items: center; text-align: center;'}
+
+  & > ${Title} {
+    margin-block: ${p => (p.$centred ? p.theme.size(4) : 0)};
+  }
+
+  & > p:empty {
+    display: none;
+  }
+`;
+
+export const Landing = styled(Page).attrs({ $centred: true })``;
+
+/** Hangs below the mark, so the mark alone is centred, where the splash
+ *  draws it. */
+const LoadingCaption = styled(Subtitle)`
+  position: absolute;
+  top: calc(100% + 1.75rem);
+  inset-inline: 0;
+`;
+
+const Glow = styled.div<{ $still?: boolean }>`
+  position: relative;
+  display: grid;
+  place-items: center;
+  ${p => p.$still && 'opacity: 0.6; & * { animation: none !important; }'}
+
+  &::before {
+    content: '';
+    position: absolute;
+    left: 50%;
+    top: 50%;
+    z-index: -1;
+    width: 46rem;
+    aspect-ratio: 1;
+    translate: -50% -50%;
+    pointer-events: none;
+    --glow: ${p => (p.$still ? 0 : p.theme.darkMode ? 0.32 : 0.16)};
+    background: radial-gradient(
+      closest-side,
+      rgb(1 236 255 / var(--glow)),
+      rgb(34 16 255 / calc(var(--glow) * 0.55)) 45%,
+      transparent 72%
+    );
+    filter: blur(30px);
+    opacity: 0.55;
+  }
+`;
+
+export const ButtonStack = styled.div`
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+  width: 100%;
+  max-width: 17rem;
+  margin-top: ${p => p.theme.size(3)};
+`;
+
+/** The one action button: an ink pill, or an outlined one when `subtle`. */
+export const PillButton = styled(Button)`
+  && {
+    min-height: 3rem;
+    border-radius: 999px;
+    font-weight: 600;
+    justify-content: center;
+    --button-bg-color: ${p => (p.subtle ? 'transparent' : p.theme.colors.text)};
+    --button-bg-color-hover: ${p =>
+      p.subtle ? p.theme.colors.bg1 : p.theme.colors.text};
+    --button-border-color: ${p =>
+      p.subtle ? p.theme.colors.bg2 : p.theme.colors.text};
+    --button-border-color-hover: ${p => p.theme.colors.textLight};
+    --button-text-color: ${p =>
+      p.subtle ? p.theme.colors.text : p.theme.colors.bg};
+    --button-text-color-hover: var(--button-text-color);
+  }
+`;
+
+/** Back and the step dots, under a form. */
+export const FooterBar = styled.div`
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: ${p => p.theme.size(4)};
+  margin-top: ${p => p.theme.size(4)};
 `;
 
 export const BackLabel = styled.span`

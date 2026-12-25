@@ -1,5 +1,71 @@
 [
   {
+    "@id": "https://atomicdata.dev/task/v1/routine-log",
+    "https://atomicdata.dev/properties/isA": [
+      "https://atomicdata.dev/classes/Property"
+    ],
+    "https://atomicdata.dev/properties/name": "Routine log",
+    "https://atomicdata.dev/properties/shortname": "routine-log",
+    "https://atomicdata.dev/properties/description": "Calendar goals, check-ins, skips and corrections for this task, attributed to the agent who recorded them.",
+    "https://atomicdata.dev/properties/datatype": "https://atomicdata.dev/datatypes/json",
+    "https://atomicdata.dev/properties/parent": "https://atomicdata.dev/task/v1",
+    "https://atomicdata.dev/properties/read": [
+      "https://atomicdata.dev/agents/publicAgent"
+    ]
+  },
+  {
+    "@id": "https://atomicdata.dev/task/v1/invited",
+    "https://atomicdata.dev/properties/isA": [
+      "https://atomicdata.dev/classes/Property"
+    ],
+    "https://atomicdata.dev/properties/name": "Invited",
+    "https://atomicdata.dev/properties/shortname": "invited",
+    "https://atomicdata.dev/properties/description": "Open invitations for this task: who is assigned once they accept. Each entry has a hash of the invitation (id), who invited (by), when (at) and until when (expires, ms), the inviter's private contact (contact) and the agent to replace (replaces). It never holds an email address or the invitation itself.",
+    "https://atomicdata.dev/properties/datatype": "https://atomicdata.dev/datatypes/json",
+    "https://atomicdata.dev/properties/parent": "https://atomicdata.dev/task/v1",
+    "https://atomicdata.dev/properties/read": [
+      "https://atomicdata.dev/agents/publicAgent"
+    ]
+  },
+  {
+    "@id": "https://atomicdata.dev/task/v1/repeat",
+    "https://atomicdata.dev/properties/isA": [
+      "https://atomicdata.dev/classes/Property",
+      "https://atomicdata.dev/classes/SelectProperty"
+    ],
+    "https://atomicdata.dev/properties/name": "Repeat",
+    "https://atomicdata.dev/properties/shortname": "repeat",
+    "https://atomicdata.dev/properties/description": "One shared check per local calendar period: daily, weekly (Monday start), monthly, quarterly or yearly.",
+    "https://atomicdata.dev/properties/datatype": "https://atomicdata.dev/datatypes/resourceArray",
+    "https://atomicdata.dev/properties/parent": "https://atomicdata.dev/task/v1",
+    "https://atomicdata.dev/properties/classtype": "https://atomicdata.dev/classes/Tag",
+    "https://atomicdata.dev/properties/allowsOnly": [
+      "https://atomicdata.dev/task/v1/daily",
+      "https://atomicdata.dev/task/v1/weekly",
+      "https://atomicdata.dev/task/v1/monthly",
+      "https://atomicdata.dev/task/v1/quarterly",
+      "https://atomicdata.dev/task/v1/yearly"
+    ],
+    "https://atomicdata.dev/properties/read": [
+      "https://atomicdata.dev/agents/publicAgent"
+    ],
+    "https://atomicdata.dev/properties/max": 1
+  },
+  {
+    "@id": "https://atomicdata.dev/task/v1/activity-key",
+    "https://atomicdata.dev/properties/isA": [
+      "https://atomicdata.dev/classes/Property"
+    ],
+    "https://atomicdata.dev/properties/name": "Task activity key",
+    "https://atomicdata.dev/properties/shortname": "activity-key",
+    "https://atomicdata.dev/properties/description": "Opaque key for matching task work on existing Loro changes. Do not copy it outside the task.",
+    "https://atomicdata.dev/properties/datatype": "https://atomicdata.dev/datatypes/string",
+    "https://atomicdata.dev/properties/parent": "https://atomicdata.dev/task/v1",
+    "https://atomicdata.dev/properties/read": [
+      "https://atomicdata.dev/agents/publicAgent"
+    ]
+  },
+  {
     "@id": "https://atomicdata.dev/task/v1/status",
     "https://atomicdata.dev/properties/isA": [
       "https://atomicdata.dev/classes/Property",
@@ -79,6 +145,90 @@
     ]
   },
   {
+    "@id": "https://atomicdata.dev/task/v1/repeat-on",
+    "https://atomicdata.dev/properties/isA": [
+      "https://atomicdata.dev/classes/Property"
+    ],
+    "https://atomicdata.dev/properties/name": "Repeat on",
+    "https://atomicdata.dev/properties/shortname": "repeat-on",
+    "https://atomicdata.dev/properties/description": "First due date for a repeating task. Sets its weekday or calendar day. When unset, use the end of each period.",
+    "https://atomicdata.dev/properties/datatype": "https://atomicdata.dev/datatypes/date",
+    "https://atomicdata.dev/properties/parent": "https://atomicdata.dev/task/v1",
+    "https://atomicdata.dev/properties/read": [
+      "https://atomicdata.dev/agents/publicAgent"
+    ]
+  },
+  {
+    "@id": "https://atomicdata.dev/task/v1/completed-at",
+    "https://atomicdata.dev/properties/isA": [
+      "https://atomicdata.dev/classes/Property"
+    ],
+    "https://atomicdata.dev/properties/name": "Completed at",
+    "https://atomicdata.dev/properties/shortname": "completed-at",
+    "https://atomicdata.dev/properties/description": "When the resource was marked done. Any resource can carry it, not only a task row. A resource with a status is done when that status is Done; one without a status is done when it has this.",
+    "https://atomicdata.dev/properties/datatype": "https://atomicdata.dev/datatypes/timestamp",
+    "https://atomicdata.dev/properties/parent": "https://atomicdata.dev/task/v1",
+    "https://atomicdata.dev/properties/read": [
+      "https://atomicdata.dev/agents/publicAgent"
+    ]
+  },
+  {
+    "@id": "https://atomicdata.dev/task/v1/status-property",
+    "https://atomicdata.dev/properties/isA": [
+      "https://atomicdata.dev/classes/Property"
+    ],
+    "https://atomicdata.dev/properties/name": "Status property",
+    "https://atomicdata.dev/properties/shortname": "status-property",
+    "https://atomicdata.dev/properties/description": "On a table: the select property whose options are its rows' workflow states. Set together with todo-status, doing-status and done-status. The column only shows the state; completed-at stays what marks a row done.",
+    "https://atomicdata.dev/properties/datatype": "https://atomicdata.dev/datatypes/atomicURL",
+    "https://atomicdata.dev/properties/parent": "https://atomicdata.dev/task/v1",
+    "https://atomicdata.dev/properties/read": [
+      "https://atomicdata.dev/agents/publicAgent"
+    ]
+  },
+  {
+    "@id": "https://atomicdata.dev/task/v1/todo-status",
+    "https://atomicdata.dev/properties/isA": [
+      "https://atomicdata.dev/classes/Property"
+    ],
+    "https://atomicdata.dev/properties/name": "Todo status",
+    "https://atomicdata.dev/properties/shortname": "todo-status",
+    "https://atomicdata.dev/properties/description": "On a table: the option of its status-property that a reopened row moves to.",
+    "https://atomicdata.dev/properties/datatype": "https://atomicdata.dev/datatypes/atomicURL",
+    "https://atomicdata.dev/properties/parent": "https://atomicdata.dev/task/v1",
+    "https://atomicdata.dev/properties/read": [
+      "https://atomicdata.dev/agents/publicAgent"
+    ]
+  },
+  {
+    "@id": "https://atomicdata.dev/task/v1/doing-status",
+    "https://atomicdata.dev/properties/isA": [
+      "https://atomicdata.dev/classes/Property"
+    ],
+    "https://atomicdata.dev/properties/name": "Doing status",
+    "https://atomicdata.dev/properties/shortname": "doing-status",
+    "https://atomicdata.dev/properties/description": "On a table: the option of its status-property that a Todo row moves to when someone starts working on it.",
+    "https://atomicdata.dev/properties/datatype": "https://atomicdata.dev/datatypes/atomicURL",
+    "https://atomicdata.dev/properties/parent": "https://atomicdata.dev/task/v1",
+    "https://atomicdata.dev/properties/read": [
+      "https://atomicdata.dev/agents/publicAgent"
+    ]
+  },
+  {
+    "@id": "https://atomicdata.dev/task/v1/done-status",
+    "https://atomicdata.dev/properties/isA": [
+      "https://atomicdata.dev/classes/Property"
+    ],
+    "https://atomicdata.dev/properties/name": "Done status",
+    "https://atomicdata.dev/properties/shortname": "done-status",
+    "https://atomicdata.dev/properties/description": "On a table: the option of its status-property that a row moves to when it is marked done.",
+    "https://atomicdata.dev/properties/datatype": "https://atomicdata.dev/datatypes/atomicURL",
+    "https://atomicdata.dev/properties/parent": "https://atomicdata.dev/task/v1",
+    "https://atomicdata.dev/properties/read": [
+      "https://atomicdata.dev/agents/publicAgent"
+    ]
+  },
+  {
     "@id": "https://atomicdata.dev/task/v1/todo",
     "https://atomicdata.dev/properties/isA": [
       "https://atomicdata.dev/classes/Tag"
@@ -127,6 +277,66 @@
     ]
   },
   {
+    "@id": "https://atomicdata.dev/task/v1/daily",
+    "https://atomicdata.dev/properties/isA": [
+      "https://atomicdata.dev/classes/Tag"
+    ],
+    "https://atomicdata.dev/properties/name": "Daily",
+    "https://atomicdata.dev/properties/shortname": "daily",
+    "https://atomicdata.dev/properties/parent": "https://atomicdata.dev/task/v1/repeat",
+    "https://atomicdata.dev/properties/read": [
+      "https://atomicdata.dev/agents/publicAgent"
+    ]
+  },
+  {
+    "@id": "https://atomicdata.dev/task/v1/weekly",
+    "https://atomicdata.dev/properties/isA": [
+      "https://atomicdata.dev/classes/Tag"
+    ],
+    "https://atomicdata.dev/properties/name": "Weekly",
+    "https://atomicdata.dev/properties/shortname": "weekly",
+    "https://atomicdata.dev/properties/parent": "https://atomicdata.dev/task/v1/repeat",
+    "https://atomicdata.dev/properties/read": [
+      "https://atomicdata.dev/agents/publicAgent"
+    ]
+  },
+  {
+    "@id": "https://atomicdata.dev/task/v1/monthly",
+    "https://atomicdata.dev/properties/isA": [
+      "https://atomicdata.dev/classes/Tag"
+    ],
+    "https://atomicdata.dev/properties/name": "Monthly",
+    "https://atomicdata.dev/properties/shortname": "monthly",
+    "https://atomicdata.dev/properties/parent": "https://atomicdata.dev/task/v1/repeat",
+    "https://atomicdata.dev/properties/read": [
+      "https://atomicdata.dev/agents/publicAgent"
+    ]
+  },
+  {
+    "@id": "https://atomicdata.dev/task/v1/quarterly",
+    "https://atomicdata.dev/properties/isA": [
+      "https://atomicdata.dev/classes/Tag"
+    ],
+    "https://atomicdata.dev/properties/name": "Quarterly",
+    "https://atomicdata.dev/properties/shortname": "quarterly",
+    "https://atomicdata.dev/properties/parent": "https://atomicdata.dev/task/v1/repeat",
+    "https://atomicdata.dev/properties/read": [
+      "https://atomicdata.dev/agents/publicAgent"
+    ]
+  },
+  {
+    "@id": "https://atomicdata.dev/task/v1/yearly",
+    "https://atomicdata.dev/properties/isA": [
+      "https://atomicdata.dev/classes/Tag"
+    ],
+    "https://atomicdata.dev/properties/name": "Yearly",
+    "https://atomicdata.dev/properties/shortname": "yearly",
+    "https://atomicdata.dev/properties/parent": "https://atomicdata.dev/task/v1/repeat",
+    "https://atomicdata.dev/properties/read": [
+      "https://atomicdata.dev/agents/publicAgent"
+    ]
+  },
+  {
     "@id": "https://atomicdata.dev/task/v1",
     "https://atomicdata.dev/properties/isA": [
       "https://atomicdata.dev/class/ontology"
@@ -139,7 +349,17 @@
       "https://atomicdata.dev/task/v1/body",
       "https://atomicdata.dev/task/v1/assignee",
       "https://atomicdata.dev/task/v1/assignees",
-      "https://atomicdata.dev/task/v1/due-date"
+      "https://atomicdata.dev/task/v1/due-date",
+      "https://atomicdata.dev/task/v1/completed-at",
+      "https://atomicdata.dev/task/v1/status-property",
+      "https://atomicdata.dev/task/v1/todo-status",
+      "https://atomicdata.dev/task/v1/doing-status",
+      "https://atomicdata.dev/task/v1/done-status",
+      "https://atomicdata.dev/task/v1/activity-key",
+      "https://atomicdata.dev/task/v1/repeat",
+      "https://atomicdata.dev/task/v1/repeat-on",
+      "https://atomicdata.dev/task/v1/routine-log",
+      "https://atomicdata.dev/task/v1/invited"
     ],
     "https://atomicdata.dev/properties/read": [
       "https://atomicdata.dev/agents/publicAgent"

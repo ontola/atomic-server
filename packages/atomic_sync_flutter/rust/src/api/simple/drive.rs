@@ -20,6 +20,18 @@ pub async fn set_active_drive(subject: String) -> Result<(), String> {
     db()?.set_active_drive(&subject).map_err(err)
 }
 
+/// The current agent's private drive, derived without creating it.
+pub async fn private_drive_subject() -> Result<String, String> {
+    db()?.private_drive_subject().map_err(err)
+}
+
+/// Remove a drive from the list without deleting the drive or its contents.
+pub async fn forget_drive(subject: String) -> Result<(), String> {
+    atomic_lib::host::lists::forget_drive(&node()?, crate::host::pusher().as_ref(), &subject)
+        .await
+        .map_err(err)
+}
+
 /// List drives belonging to the current agent, with names.
 pub async fn list_drives() -> Result<Vec<String>, String> {
     Ok(drives_by_use()

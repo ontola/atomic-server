@@ -21,14 +21,18 @@ use crate::{
     sync::protocol,
 };
 use futures::{SinkExt, StreamExt};
-use tokio::sync::{broadcast, mpsc, watch};
+use tokio::sync::{broadcast, mpsc};
 #[cfg(not(target_os = "android"))]
 use tokio_tungstenite::connect_async;
 use tokio_tungstenite::tungstenite::Message;
 
+mod replica;
+
 /// A message received from the server over WebSocket.
 #[derive(Clone, Debug)]
 pub enum WsMessage {
+    /// Verified by the receiving store before caching.
+    DriveSchema { schema: protocol::DriveSchema },
     /// An edit in progress on `subject`: `EPHEMERAL (0x40)` of kind `DOC`,
     /// raw Loro update bytes.
     LoroSyncUpdate { subject: String, update: Vec<u8> },
@@ -50,6 +54,7 @@ pub enum WsMessage {
     /// push, or response to a `GET`). Carries the Loro bytes and, when the
     /// server sets `HAS_COMMIT_ID`, the commit id that produced them.
     Update {
+        request_id: u16,
         subject: String,
         loro_bytes: Vec<u8>,
         commit_id: Option<String>,
@@ -89,6 +94,8 @@ pub enum WsMessage {
         push: Vec<String>,
         remove: Vec<String>,
         remove_commits: std::collections::HashMap<String, String>,
+        /// Per `pull` subject, what the server already has of it.
+        pull_from: std::collections::HashMap<String, std::collections::HashMap<String, i32>>,
     },
     /// A `SYNC_PUSH` (0x33) frame: the server is sending us resource state.
     SyncPush {
@@ -135,23 +142,24 @@ pub enum WsMessage {
 /// # }
 /// ```
 pub struct WsClient {
+    next_request: std::sync::atomic::AtomicU16,
     /// Send frames (text or binary) to the writer task
     tx: mpsc::Sender<Message>,
-    /// Broadcast channel for incoming messages
-    broadcast_tx: broadcast::Sender<WsMessage>,
+    /// Only the socket reader keeps subscriptions alive.
+    broadcast_tx: broadcast::WeakSender<WsMessage>,
     /// `http(s)://host[:port]` of the server, derived from the `ws(s)://`
     /// URL. This is what `authenticate` signs as `requestedSubject`: the
     /// server binds an AUTH proof to its own origin, so a proof signed for
     /// anything else (the agent's own subject, another server) is refused.
     origin: String,
+    /// Catch-ups requested on this connection only.
+    replica: replica::ServerReplica,
     /// Capability names the server advertised in its `AUTH_OK` payload.
     /// Empty until authenticated, and for servers older than 2026-09.
     server_capabilities: std::sync::Arc<std::sync::Mutex<Vec<String>>>,
     /// The nonce from the server's `CHALLENGE`, once it arrived. `None` on a
     /// server that predates the frame.
     challenge: std::sync::Arc<std::sync::Mutex<Option<String>>>,
-    /// Flips to `true` when the reader task ends, i.e. the socket closed.
-    closed: watch::Receiver<bool>,
 }
 
 /// How long `authenticate` waits for the server's `CHALLENGE` when it has
@@ -162,7 +170,7 @@ const CHALLENGE_WAIT: std::time::Duration = std::time::Duration::from_millis(300
 /// `ws://host:port/ws` → `http://host:port`; `wss://` → `https://`. Falls
 /// back to the input when it does not parse, so a bad URL still fails at
 /// connect time with a useful error rather than here.
-fn http_origin_of_ws_url(url: &str) -> String {
+pub fn http_origin_of_ws_url(url: &str) -> String {
     let Ok(parsed) = url::Url::parse(url) else {
         return url.to_string();
     };
@@ -201,6 +209,8 @@ impl WsClient {
         // error only means a provider is already installed.
         #[cfg(not(target_os = "android"))]
         let connected = {
+            // rustls 0.23.48 deprecates the ring provider (no post-quantum key exchange); we keep ring on purpose until we choose a replacement.
+            #[allow(deprecated)]
             let _ = rustls::crypto::ring::default_provider().install_default();
             connect_async(url).await
         };
@@ -215,21 +225,17 @@ impl WsClient {
 
         let (mut write, mut read) = ws_stream.split();
         let (tx, mut rx) = mpsc::channel::<Message>(64);
-        let (broadcast_tx, _) = broadcast::channel::<WsMessage>(256);
-        let broadcast_tx_clone = broadcast_tx.clone();
-        let (closed_tx, closed_rx) = watch::channel(false);
+        let (incoming, _) = broadcast::channel::<WsMessage>(256);
+        let broadcast_tx = incoming.downgrade();
 
-        // Writer task: forwards frames verbatim to the WebSocket
-        tokio::spawn(async move {
+        let writer = async move {
             while let Some(msg) = rx.recv().await {
                 if write.send(msg).await.is_err() {
                     break;
                 }
             }
-        });
-
-        // Reader task: parses incoming frames into WsMessages
-        tokio::spawn(async move {
+        };
+        let reader = async move {
             while let Some(Ok(msg)) = read.next().await {
                 let parsed = match msg {
                     Message::Text(text) => Some(parse_server_message(&text)),
@@ -249,22 +255,32 @@ impl WsClient {
                         }
                         parse_binary_message(&bin)
                     }
+                    // Keep polling after CLOSE to flush the automatic reply.
                     _ => None,
                 };
                 if let Some(parsed) = parsed {
-                    let _ = broadcast_tx_clone.send(parsed);
+                    let _ = incoming.send(parsed);
                 }
             }
-            let _ = closed_tx.send(true);
+        };
+
+        // Either half ending closes the other. In particular, dropping the
+        // last client closes the writer channel and releases the socket.
+        tokio::spawn(async move {
+            tokio::select! {
+                _ = writer => {},
+                _ = reader => {},
+            }
         });
 
         let client = Self {
+            next_request: std::sync::atomic::AtomicU16::new(1),
             tx,
             broadcast_tx,
             origin,
+            replica: Default::default(),
             server_capabilities,
             challenge,
-            closed: closed_rx,
         };
         // Introduce ourselves: the capabilities we speak, so the server can
         // answer COMMIT with a slim COMMIT_OK. A pre-2026-09 server drops the
@@ -280,18 +296,13 @@ impl WsClient {
 
     /// Whether the socket has closed (the server went away or dropped us).
     pub fn is_closed(&self) -> bool {
-        *self.closed.borrow()
+        self.tx.is_closed()
     }
 
     /// Resolves once the socket has closed. Used by load tests to notice a
     /// server restart without waiting for a keepalive to fail.
     pub async fn wait_closed(&self) {
-        let mut rx = self.closed.clone();
-        while !*rx.borrow_and_update() {
-            if rx.changed().await.is_err() {
-                return;
-            }
-        }
+        self.tx.closed().await;
     }
 
     /// The nonce the server issued in its `CHALLENGE`, if it has arrived.
@@ -334,6 +345,20 @@ impl WsClient {
         &self.origin
     }
 
+    /// Keep GETs, direct posts and all signer queues on one sequence for
+    /// the lifetime of the socket. A late reply must not match the first
+    /// request of the next drain pass. Zero is reserved for push frames.
+    pub fn next_request_id(&self) -> u16 {
+        loop {
+            let id = self
+                .next_request
+                .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+            if id != 0 {
+                return id;
+            }
+        }
+    }
+
     /// Capability names the server advertised on `AUTH_OK` (see
     /// `protocol::CAPABILITIES`). Empty before authentication and for servers
     /// that predate the list.
@@ -347,7 +372,10 @@ impl WsClient {
     /// Subscribe to incoming messages. Returns a broadcast receiver.
     /// Multiple subscribers can be created.
     pub fn subscribe(&self) -> broadcast::Receiver<WsMessage> {
-        self.broadcast_tx.subscribe()
+        self.broadcast_tx
+            .upgrade()
+            .map(|tx| tx.subscribe())
+            .unwrap_or_else(|| broadcast::channel(1).1)
     }
 
     /// Authenticate with the server using an Agent's credentials.
@@ -379,10 +407,15 @@ impl WsClient {
                     // A refused AUTH is answered with request_id 0.
                     WsMessage::Error {
                         request_id: 0,
+                        code,
                         message,
-                        ..
                     } => {
-                        return Err(AtomicError::from(format!("Auth failed: {}", message)));
+                        use protocol::error_code::{AUTH_FAILED, AUTH_REQUIRED};
+                        let mut error = AtomicError::from(format!("Auth failed: {message}"));
+                        if matches!(code, AUTH_FAILED | AUTH_REQUIRED) {
+                            error.error_type = crate::AtomicErrorType::UnauthorizedError;
+                        }
+                        return Err(error);
                     }
                     _ => continue,
                 }
@@ -570,14 +603,18 @@ impl WsClient {
 /// (closed socket, timeout) come back as an `UNKNOWN`-coded refusal so the
 /// entry is retried later rather than dropped or parked.
 impl crate::sync::outbox::CommitTransport for std::sync::Arc<WsClient> {
+    fn server_origin(&self) -> Option<&str> {
+        Some(self.origin())
+    }
+
     async fn post_commit(
         &mut self,
-        request_id: u16,
         commit_json: &str,
     ) -> Result<String, crate::sync::outbox::CommitRefused> {
         use crate::sync::outbox::CommitRefused;
         use crate::sync::protocol::error_code;
 
+        let request_id = self.next_request_id();
         let mut rx = self.subscribe();
         self.send_binary(protocol::encode_commit(request_id, commit_json))
             .await
@@ -637,6 +674,9 @@ fn parse_binary_message(bin: &[u8]) -> Option<WsMessage> {
     use protocol::tag;
     let tag = *bin.first()?;
     match tag {
+        tag::DRIVE_SCHEMA => {
+            protocol::DriveSchema::decode(&bin[1..]).map(|schema| WsMessage::DriveSchema { schema })
+        }
         tag::AUTH_OK => Some(WsMessage::Authenticated),
         tag::KEEPALIVE => Some(WsMessage::Keepalive),
         tag::ERROR => Some(match protocol::decode_error(&bin[1..]) {
@@ -721,6 +761,7 @@ fn parse_binary_message(bin: &[u8]) -> Option<WsMessage> {
                 push: diff.push,
                 remove: diff.remove,
                 remove_commits: diff.remove_commits,
+                pull_from: diff.pull_from,
             })
         }
         tag::SYNC_PUSH => {
@@ -752,10 +793,120 @@ fn decode_update_frame(payload: &[u8]) -> Option<WsMessage> {
     use protocol::flags;
     let decoded = protocol::decode_update(payload)?;
     Some(WsMessage::Update {
+        request_id: decoded.request_id,
         subject: decoded.subject,
         loro_bytes: decoded.loro_bytes,
         commit_id: decoded.commit_id,
         is_snapshot: decoded.flag_bits & flags::SNAPSHOT != 0,
         is_push: decoded.flag_bits & flags::PUSH != 0,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use tokio::time::{timeout, Duration};
+
+    async fn pair() -> (
+        WsClient,
+        tokio_tungstenite::WebSocketStream<tokio::net::TcpStream>,
+    ) {
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let url = format!("ws://{}/ws", listener.local_addr().unwrap());
+        let (client, peer) = tokio::join!(WsClient::connect(&url), async {
+            tokio_tungstenite::accept_async(listener.accept().await.unwrap().0)
+                .await
+                .unwrap()
+        });
+        (client.unwrap(), peer)
+    }
+
+    #[tokio::test]
+    async fn a_late_reply_cannot_acknowledge_the_next_drain() {
+        use crate::sync::outbox::CommitTransport;
+        let (client, mut peer) = pair().await;
+        let mut transport = std::sync::Arc::new(client);
+        let mut rx = transport.subscribe();
+        peer.next().await.unwrap().unwrap(); // HELLO
+        let get = transport.next_request_id();
+        let reply = protocol::encode_update(protocol::flags::SNAPSHOT, get, "atomic:a", None, &[1]);
+        peer.send(Message::Binary(reply.into())).await.unwrap();
+        assert!(matches!(rx.recv().await.unwrap(), WsMessage::Update {
+            request_id, is_push: false, is_snapshot: true, ..
+        } if request_id == get));
+
+        let mut previous = get;
+        for _ in 0..2 {
+            // Each newly started drain gives the transport a local id of 1.
+            let (ack, id) =
+                tokio::join!(CommitTransport::post_commit(&mut transport, "{}"), async {
+                    let frame = peer.next().await.unwrap().unwrap().into_data();
+                    let id = protocol::decode_commit(&frame[1..]).unwrap().request_id;
+                    assert_ne!(id, previous);
+                    for (rid, commit) in [(previous, "late"), (id, "current")] {
+                        let reply = protocol::encode_commit_ok_slim(rid, commit);
+                        peer.send(Message::Binary(reply.into())).await.unwrap();
+                    }
+                    id
+                });
+            assert_eq!(ack.unwrap(), "current");
+            previous = id;
+        }
+    }
+
+    #[tokio::test]
+    async fn subscriptions_end_on_either_disconnect_after_buffered_frames() {
+        use tokio::sync::broadcast::error::RecvError::Closed;
+
+        for remote_close in [true, false] {
+            let (client, mut peer) = pair().await;
+            let mut rx = client.subscribe();
+            if remote_close {
+                assert!(matches!(peer.next().await, Some(Ok(Message::Binary(_))))); // HELLO
+                peer.send(Message::Binary(protocol::encode_keepalive().into()))
+                    .await
+                    .unwrap();
+                peer.close(None).await.unwrap();
+                let reply = timeout(Duration::from_secs(3), peer.next()).await.unwrap();
+                assert!(matches!(reply, Some(Ok(Message::Close(_)))));
+                drop(peer);
+                timeout(Duration::from_secs(3), client.wait_closed())
+                    .await
+                    .unwrap();
+                assert!(client.is_closed());
+                assert!(matches!(rx.recv().await, Ok(WsMessage::Keepalive)));
+                assert!(matches!(
+                    client.subscribe().try_recv(),
+                    Err(broadcast::error::TryRecvError::Closed)
+                ));
+            } else {
+                drop(client);
+            }
+            assert!(matches!(
+                timeout(Duration::from_secs(3), rx.recv()).await,
+                Ok(Err(Closed))
+            ));
+        }
+    }
+
+    #[tokio::test]
+    async fn only_explicit_auth_refusals_end_retries() {
+        use protocol::error_code::{AUTH_FAILED, AUTH_REQUIRED, BUSY, UNKNOWN};
+        for code in [AUTH_FAILED, AUTH_REQUIRED, BUSY, UNKNOWN] {
+            let (client, mut peer) = pair().await;
+            let (result, ()) = tokio::join!(
+                client.authenticate_with_frame(vec![protocol::tag::AUTH]),
+                async {
+                    peer.next().await.unwrap().unwrap(); // HELLO
+                    peer.next().await.unwrap().unwrap(); // AUTH
+                    let refusal = protocol::encode_error(0, code, "denied");
+                    peer.send(Message::Binary(refusal.into())).await.unwrap();
+                }
+            );
+            assert_eq!(
+                result.unwrap_err().error_type == crate::AtomicErrorType::UnauthorizedError,
+                matches!(code, AUTH_FAILED | AUTH_REQUIRED)
+            );
+        }
+    }
 }

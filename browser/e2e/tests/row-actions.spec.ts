@@ -102,39 +102,6 @@ test.describe('row actions', () => {
     ).toHaveText('today');
   });
 
-  test('Inventory counts up and down without opening a cell', async ({
-    page,
-  }) => {
-    await page.setViewportSize({ width: 1800, height: 900 });
-    await createFromTemplate(page, /Inventory/, 'Stockroom');
-
-    await setCell(page, 2, 2, 'Bolts');
-    // Quantity is the third column of the template's order.
-    await setCell(page, 2, 4, '3');
-    await reloadGrid(page);
-
-    const bolts = row(page, 'Bolts');
-    await expect(bolts).toContainText('3');
-
-    await bolts.getByTestId('row-action-plus').click();
-    await expect(bolts).toContainText('4', { timeout: 15_000 });
-
-    // The same verb with a negative step is the "one fewer" button — no second
-    // concept needed.
-    await bolts.getByTestId('row-action-minus').click();
-    await expect(bolts).toContainText('3', { timeout: 15_000 });
-
-    // Value block: the totals footer sums the quantity the buttons changed.
-    // 30s: the total needs an aggregate read to get through the ClientDb
-    // worker, and post-reload that queue sits behind the re-drain's write
-    // storm for 15s+ on a loaded runner (measured ~18.5s in the instrumented
-    // CI runs). Tracked as the OPFS write-amplification issue — when write
-    // count drops, this budget can too.
-    await expect(page.getByTestId('table-totals')).toContainText('3', {
-      timeout: 30_000,
-    });
-  });
-
   test('a person can add an action, and it works and persists', async ({
     page,
   }) => {

@@ -14,6 +14,7 @@ import {
   core,
   publishZipRelease,
   readInstallationReview,
+  removeDeviceRelease,
   server,
   updateInstallationRelease,
   useCanWrite,
@@ -32,8 +33,6 @@ import { useEffect, useId, useRef, useState } from 'react';
 import {
   FaFloppyDisk,
   FaGear,
-  FaPause,
-  FaPlay,
   FaBan,
   FaTrash,
   FaArrowUp,
@@ -56,19 +55,15 @@ import {
   onboardingSteps,
   type OnboardingStepId,
 } from './configFormLogic';
+import { StatusButton } from './StatusButton';
 import { useInstallationConfigSchema } from './useInstallationConfigSchema';
 import { ResourceInline } from '@tomic/resource-ui/views/ResourceInline/ResourceInline';
 import { useCustomViews } from '@components/CustomViewProvider';
 import {
   InstallationReviewDialog,
+  UPDATE_VERB,
   type PendingInstallation,
 } from '@chunks/Plugins/InstallationReviewDialog';
-
-const UPDATE_VERB = {
-  title: 'Update app',
-  confirm: 'Update',
-  busy: 'Updating…',
-};
 
 /**
  * One installed release on a drive, for either runtime. Status changes are
@@ -114,12 +109,19 @@ export const InstallationPage: React.FC<
   const [configEdited, setConfigEdited] = useState(false);
   const [formRevision, setFormRevision] = useState(0);
   const saveState = useSaveState(resource);
-  const [changing, setChanging] = useState(false);
+  // The status shown until the server confirms a change: the new one is set
+  // locally first, and a reload before the confirmation would show the old.
+  const [savingFrom, setSavingFrom] = useState<InstallationStatus>();
   const [pending, setPending] = useState<PendingInstallation>();
+  // An uploaded zip is published to a server, and this drive may have none.
+  const canUpload = !store.isUnhostedSubject(resource.subject);
   const [publishing, setPublishing] = useState(false);
   const zipInputRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
+    // In an unhosted drive there is no server to have computed any.
+    if (store.isUnhostedSubject(resource.subject)) return;
+
     // Loro snapshots omit the server-computed manifest metadata, including
     // the config schema. Load it even when the installation is already cached.
     store
@@ -129,6 +131,8 @@ export const InstallationPage: React.FC<
 
   const title = `${namespace ? `${namespace}/` : ''}${name ?? ''}`;
   const currentStatus = (status as InstallationStatus | undefined) ?? 'draft';
+  const shownStatus = savingFrom ?? currentStatus;
+  const changing = savingFrom !== undefined;
   const declared = capabilitiesFromPermissions(permissions);
   const hasFullDriveAccess = declared.some(
     c => c.title === 'full-drive-access',
@@ -157,7 +161,7 @@ export const InstallationPage: React.FC<
   };
 
   const changeStatus = async (next: InstallationStatus) => {
-    setChanging(true);
+    setSavingFrom(currentStatus);
 
     try {
       await setStatus(next);
@@ -166,7 +170,7 @@ export const InstallationPage: React.FC<
     } catch (err) {
       toast.error(err instanceof Error ? err.message : String(err));
     } finally {
-      setChanging(false);
+      setSavingFrom(undefined);
     }
   };
 
@@ -187,10 +191,11 @@ export const InstallationPage: React.FC<
         id,
         subject,
         release: published,
+        code,
       } = await publishZipRelease(store, drive, file);
       setPending({
         review: readInstallationReview({ ...published, id }),
-        release: { url: subject, id },
+        release: { url: subject, id, code },
         currentConfig: config as JSONValue | undefined,
       });
     } catch (err) {
@@ -251,10 +256,10 @@ export const InstallationPage: React.FC<
             <Row center gap='1ch'>
               <PluginName>{title}</PluginName>
               <StatusBadge
-                data-status={currentStatus}
-                aria-label={`Status: ${currentStatus}`}
+                data-status={shownStatus}
+                aria-label={`Status: ${shownStatus}`}
               >
-                {currentStatus}
+                {shownStatus}
               </StatusBadge>
             </Row>
             {version && <span>v{version}</span>}
@@ -264,28 +269,12 @@ export const InstallationPage: React.FC<
         <Column>
           {canWrite && (
             <Row justify='flex-end' wrapItems>
-              {currentStatus === 'active' && (
-                <Button
-                  subtle
-                  disabled={changing}
-                  onClick={() => changeStatus('paused')}
-                >
-                  <FaPause />
-                  <span>Pause</span>
-                </Button>
-              )}
-              {(currentStatus === 'paused' || currentStatus === 'draft') && (
-                <Button
-                  disabled={changing}
-                  onClick={() => changeStatus('active')}
-                >
-                  <FaPlay />
-                  <span>
-                    {currentStatus === 'draft' ? 'Install' : 'Resume'}
-                  </span>
-                </Button>
-              )}
-              {currentStatus !== 'revoked' && (
+              <StatusButton
+                status={currentStatus}
+                saving={changing}
+                onChange={changeStatus}
+              />
+              {currentStatus !== 'revoked' && canUpload && (
                 <label>
                   <Button as='div' subtle disabled={changing || publishing}>
                     <FaArrowUp aria-hidden />
@@ -481,7 +470,10 @@ export const InstallationPage: React.FC<
         bindShow={open => !open && setConfirm(undefined)}
         onConfirm={async () => {
           const parent = resource.props.parent;
+          // In a drive without a server its code is a resource in the drive.
+          const stored = canUpload ? undefined : release;
           await resource.destroy();
+          await removeDeviceRelease(store, stored);
           await refreshCustomViews();
           navigate(constructOpenURL(parent));
         }}

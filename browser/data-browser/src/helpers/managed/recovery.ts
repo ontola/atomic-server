@@ -7,6 +7,11 @@ import {
 } from '../verifyAgentSecret';
 import { base64ToBytes, randomBytes } from '@tomic/resource-ui/helpers/bytes';
 import { hasPasskeyApi } from '../passkeySupport';
+import {
+  PasskeyPromptEndedError,
+  promptForPasskey,
+  WEBAUTHN_TIMEOUT_MS,
+} from '../passkeyPrompt';
 import { accountPasskey } from './accountPasskey';
 import { getManagedAccount } from './session';
 import { isRunningInTauri } from '../tauri';
@@ -295,9 +300,6 @@ type PrfExtensionOutputs = {
   prf?: { enabled?: boolean; results?: { first?: ArrayBuffer } };
 };
 
-/** How long to wait for the user's authenticator before giving up. */
-const WEBAUTHN_TIMEOUT_MS = 60_000;
-
 /**
  * The Relying Party the recovery passkey belongs to.
  *
@@ -423,7 +425,7 @@ async function evaluatePrf(
   salt: Uint8Array,
   rpId = passkeyRpId(),
 ): Promise<ArrayBuffer> {
-  const assertion = (await navigator.credentials.get({
+  const assertion = await promptForPasskey('get', {
     publicKey: {
       challenge: randomBytes(32),
       // Must name the same RP the credential was created under, for the same
@@ -439,7 +441,7 @@ async function evaluatePrf(
       timeout: WEBAUTHN_TIMEOUT_MS,
       extensions: { prf: { eval: { first: salt } } },
     },
-  } as CredentialRequestOptions)) as PublicKeyCredential | null;
+  } as CredentialRequestOptions);
 
   if (!assertion) {
     throw new PrfUnsupportedError('No passkey was provided.');
@@ -522,7 +524,7 @@ async function wrapDekWithPasskey(
   const account = await accountPasskey(prfSalt, createNew);
   const credential =
     account?.credential ??
-    ((await navigator.credentials.create({
+    (await promptForPasskey('create', {
       publicKey: {
         challenge: randomBytes(32),
         rp: { name: PRODUCT_NAME, id: passkeyRpId() },
@@ -545,7 +547,7 @@ async function wrapDekWithPasskey(
         timeout: WEBAUTHN_TIMEOUT_MS,
         extensions: { prf: { eval: { first: prfSalt } } },
       },
-    } as CredentialCreationOptions)) as PublicKeyCredential | null);
+    } as CredentialCreationOptions));
 
   if (!credential) {
     throw new PrfUnsupportedError('Passkey creation was cancelled.');
@@ -1200,6 +1202,9 @@ async function unlockPasskeyWrapper(recovery: RecoverySecret) {
     try {
       return await unlockPasskeyGroup(rpId, wrappers);
     } catch (error) {
+      // Given up on: another prompt would keep the person waiting again.
+      if (error instanceof PasskeyPromptEndedError) throw error;
+
       lastError = error;
     }
   }
@@ -1211,7 +1216,7 @@ async function unlockPasskeyGroup(
   rpId: string | undefined,
   wrappers: RecoveryWrapper[],
 ) {
-  const assertion = (await navigator.credentials.get({
+  const assertion = await promptForPasskey('get', {
     publicKey: {
       challenge: randomBytes(32),
       rpId,
@@ -1235,7 +1240,7 @@ async function unlockPasskeyGroup(
         },
       },
     },
-  } as CredentialRequestOptions)) as PublicKeyCredential | null;
+  } as CredentialRequestOptions);
   const wrapper =
     assertion &&
     wrappers.find(
@@ -1403,14 +1408,21 @@ export function backupOwnerMismatch(
  * `assisted: false` leaves the account-alone way out, for a caller that needs
  * the person to show they are here: the passkey still asks on this gesture,
  * and anything else is theirs to type.
+ *
+ * `passkeyEnded` says that the passkey prompt was given up on
+ * ({@link PasskeyPromptEndedError}), as opposed to answered or refused.
  */
 export async function tryAutoUnlock(
   recovery: RecoverySecret,
   accountEmail: string | undefined,
   { assisted = true }: { assisted?: boolean } = {},
-): Promise<{ secret: string } | { methods: UnlockMethod[]; reason?: string }> {
+): Promise<
+  | { secret: string }
+  | { methods: UnlockMethod[]; reason?: string; passkeyEnded?: true }
+> {
   const methods = unlockMethods(recovery, accountEmail);
   let reason: string | undefined;
+  let passkeyEnded: true | undefined;
 
   for (const method of methods) {
     if (method === 'assisted' && !assisted) continue;
@@ -1424,11 +1436,14 @@ export async function tryAutoUnlock(
     } catch (err) {
       // Fall through to the next way, remembering the first reason.
       reason ??= err instanceof Error && err.message ? err.message : undefined;
+
+      if (err instanceof PasskeyPromptEndedError) passkeyEnded = true;
     }
   }
 
   return {
     methods: [...methods.filter(m => m !== 'assisted'), 'secret'],
+    passkeyEnded,
     reason:
       reason ??
       (recovery.format_version >= 2
@@ -1856,7 +1871,7 @@ export async function saveRecoverySecret(input: RecoverySecretInput) {
 }
 
 const RATE_LIMITED =
-  'Too many requests for the encrypted recovery backup. Wait a minute and try again.';
+  'Too many requests for the encrypted recovery backup. Wait an hour and try again.';
 
 const pendingRecoveryReads = new Map<string, Promise<RecoverySecret | null>>();
 const recoveryReadCooldowns = new Map<string, number>();
@@ -2041,10 +2056,15 @@ export function forgetCachedRecoverySecret(agentSubject?: string): void {
  *
  * `agentSubject` picks a specific account out of the cache, for a device that
  * holds several; without it the most recently saved one wins.
+ *
+ * Null means there is no backup. When the server could not say and this device
+ * has no copy either, that is not known, so it throws why.
  */
 export async function getUnlockableRecoverySecret(
   agentSubject?: string,
 ): Promise<RecoverySecret | null> {
+  let unknown: { reason: unknown } | undefined;
+
   try {
     const fromServer = await getRecoverySecret();
 
@@ -2054,28 +2074,30 @@ export async function getUnlockableRecoverySecret(
     ) {
       return fromServer;
     }
-  } catch {
+  } catch (reason) {
     // Offline or control plane down — the cache is exactly the fallback.
+    unknown = { reason };
   }
 
   const cached = readCachedBackups();
+  let found: RecoverySecret | undefined;
 
   if (agentSubject) {
-    return (
-      cached.find(entry => sameAgent(entry.agent_subject, agentSubject)) ?? null
-    );
+    found = cached.find(entry => sameAgent(entry.agent_subject, agentSubject));
+  } else {
+    // A device that holds another account's backup must not offer it to the
+    // account signed in here: its passkey and code open the wrong identity.
+    const account = await getManagedAccount().catch(() => null);
+    found = (
+      account
+        ? cached.filter(entry => entry.owner_email === account.email)
+        : cached
+    ).at(-1);
   }
 
-  // A device that holds another account's backup must not offer it to the
-  // account signed in here: its passkey and code open the wrong identity.
-  const account = await getManagedAccount().catch(() => null);
+  if (!found && unknown) throw unknown.reason;
 
-  return (
-    (account
-      ? cached.filter(entry => entry.owner_email === account.email)
-      : cached
-    ).at(-1) ?? null
-  );
+  return found ?? null;
 }
 
 export type AccountBackupOutcome =

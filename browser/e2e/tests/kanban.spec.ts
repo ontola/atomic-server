@@ -1,10 +1,16 @@
 import { before } from './session-fixtures';
 import { test, expect, type Page, type Locator } from './session-fixtures';
+import { collectionCatalogUrl } from '../scripts/view-catalog.mjs';
 import {
   createTableFromDialog,
   expandAdvancedMenu,
+  FRONTEND_URL,
+  openSubject,
   reloadReconnected,
+  setGridCell,
   smoke,
+  useUnhostedDrive,
+  waitForClientDbFlush,
 } from './test-utils';
 
 const NAME_PROP = 'https://atomicdata.dev/properties/name';
@@ -106,20 +112,36 @@ const column = (page: Page, name: string) =>
 const cardIn = (col: Locator, title: string) =>
   col.getByTestId('kanban-card').filter({ hasText: title });
 
-/** Creates an Issue Tracker table and lands on its kanban board. */
+/** Creates an Issue Tracker table (opens on its issues) and goes to its board. */
 async function createIssueTracker(page: Page, name: string) {
   await createTableFromDialog(page, { template: /Issue Tracker/, name });
+  await page.getByRole('tab', { name: 'Board' }).click();
   await expect(page.getByTestId('kanban-board')).toBeVisible();
+}
+
+async function openColumnMenu(page: Page, col: Locator) {
+  await col.getByRole('button', { name: 'Column options' }).click();
+  const menu = page.getByRole('menu');
+  await expect(menu).toBeVisible();
+
+  return menu;
 }
 
 /**
  * Adds a card with `title` to the given column via its inline "Add …"
- * button. The label is the table's row name — `createIssueTracker` always
- * names the table "Bugs", which `NewTableDialog` auto-singularizes to "Bug".
+ * button. The label is the table's singular row name.
  */
-async function addCard(page: Page, col: Locator, title: string) {
-  await col.getByRole('button', { name: 'Add Bug' }).first().click();
-  const input = col.getByPlaceholder('Bug title…');
+async function addCard(
+  page: Page,
+  col: Locator,
+  title: string,
+  rowName = 'Issue',
+) {
+  await col
+    .getByRole('button', { name: `Add ${rowName}` })
+    .first()
+    .click();
+  const input = col.getByPlaceholder(`${rowName} title…`);
   await input.fill(title);
   await input.press('Enter');
   // Close the (rapid-entry) input so it doesn't overlap later interactions.
@@ -127,15 +149,71 @@ async function addCard(page: Page, col: Locator, title: string) {
   await expect(cardIn(col, title)).toBeVisible();
 }
 
+async function assignToMe(page: Page, card: Locator) {
+  const subject = (await card.getAttribute('data-kanban-card-subject'))!;
+  await page.evaluate(async id => {
+    const store = window.store;
+    const task = await store.getResource(id);
+    await task.set('https://atomicdata.dev/task/v1/assignees', [
+      store.getAgent()!.subject,
+    ]);
+    await task.save();
+  }, subject);
+
+  return subject;
+}
+
+/** Filters the open view on the tasks of whoever is looking. */
+async function filterOnMe(page: Page) {
+  await page.getByTitle('Filter', { exact: true }).click();
+  await page.getByRole('menuitem', { name: 'Assignees', exact: true }).click();
+  const match = page.getByRole('combobox', { name: 'Match' });
+  await match.selectOption({ label: 'Me (whoever is viewing)' });
+  await expect(
+    page
+      .getByRole('toolbar', { name: 'Table filters' })
+      .getByTestId('filter-chip')
+      .filter({ hasText: 'Assignees' }),
+  ).toContainText('containsme');
+  await page.keyboard.press('Escape');
+  await expect(match).toBeHidden();
+}
+
+/** Whether the only resource named `title` is assigned to the signed-in agent. */
+function isAssignedToMe(page: Page, title: string) {
+  return page.evaluate(
+    ({ name, nameProp }) => {
+      const store = window.store;
+      const rows = [...store.resources.values()].filter(
+        resource => resource.get(nameProp) === name,
+      );
+      const assignees = rows[0]?.get(
+        'https://atomicdata.dev/task/v1/assignees',
+      ) as string[] | undefined;
+
+      return (
+        rows.length === 1 &&
+        !rows[0].new &&
+        assignees?.length === 1 &&
+        assignees[0] === store.getAgent()?.subject
+      );
+    },
+    { name: title, nameProp: NAME_PROP },
+  );
+}
+
 test.describe('kanban', () => {
   test.beforeEach(before);
 
-  test('issue-tracker template opens a kanban board with status columns', async ({
+  test('issue-tracker template has a kanban board with status columns', async ({
     page,
   }) => {
     await createIssueTracker(page, 'Bugs');
 
-    // Both views exist (rendered as tabs); the kanban board is the default.
+    // The views are tabs; the issue list is the default.
+    await expect(
+      page.getByRole('tab', { name: 'Issues', exact: true }),
+    ).toBeVisible();
     await expect(page.getByRole('tab', { name: 'Board' })).toBeVisible();
     await expect(page.getByRole('tab', { name: 'All issues' })).toBeVisible();
 
@@ -146,6 +224,117 @@ test.describe('kanban', () => {
     // A freshly created board has no uncategorized issues yet — the "No
     // status" column stays hidden until one exists.
     await expect(column(page, 'No status')).not.toBeVisible();
+  });
+
+  test('the column menu shows which event moves tasks into a custom lane', async ({
+    page,
+  }) => {
+    await createTableFromDialog(page, { template: /Reading list/ });
+    const options = column(page, 'Reading').getByRole('button', {
+      name: 'Column options',
+    });
+    const menu = page.getByRole('menu');
+    const selected = menu.getByRole('img', { name: 'Current' });
+    const timer = menu.getByRole('menuitem', { name: /When the timer starts/ });
+    await options.click();
+    await expect(menu.getByText('Move tasks here')).toBeVisible();
+    await expect(menu.getByRole('textbox')).toHaveCount(0);
+    await expect(selected).toHaveCount(0);
+    await timer.click();
+    await options.click();
+    await expect(timer.getByRole('img', { name: 'Current' })).toBeVisible();
+    await timer.click();
+    await options.click();
+    await expect(timer).toBeVisible();
+    await expect(selected).toHaveCount(0);
+  });
+
+  test('only a mapped Finished lane completes and reopens assignments on drag', async ({
+    page,
+  }) => {
+    await createTableFromDialog(page, {
+      template: /Reading list/,
+      name: 'Tasks',
+    });
+    const todo = column(page, 'Want to read');
+    const doing = column(page, 'Reading');
+    const done = column(page, 'Finished');
+    const title = 'Verify source';
+    await addCard(page, doing, title, 'Book');
+    const subject = await assignToMe(page, cardIn(doing, title));
+    const completedAt = () =>
+      page.evaluate(
+        id =>
+          window.store
+            .getResourceLoading(id)
+            .get('https://atomicdata.dev/task/v1/completed-at'),
+        subject,
+      );
+    const panel = page.getByTestId('tasks-panel');
+    await panel.getByRole('button', { name: 'Expand My tasks' }).click();
+    const assignment = panel.getByRole('checkbox', { name: `Done ${title}` });
+    await expect(assignment).toBeVisible();
+
+    const move = async (from: Locator, to: Locator) => {
+      await dndDrag(
+        page,
+        cardIn(from, title),
+        to.getByTestId('kanban-column-body'),
+      );
+      await waitForCardStatus(page, title, to);
+    };
+
+    // A book shelf's label alone must never change task state.
+    await move(doing, done);
+    expect(await completedAt()).toBeUndefined();
+    await expect(assignment).toBeVisible();
+    await move(done, doing);
+    await reloadReconnected(page);
+    await expect(cardIn(doing, title)).toBeVisible();
+
+    const map = async (lane: Locator, event: string) => {
+      await lane.getByRole('button', { name: 'Column options' }).click();
+      await page.getByRole('menuitem', { name: event }).click();
+    };
+
+    await map(todo, 'When reopened');
+    await map(doing, 'When the timer starts');
+    await map(done, 'When completed');
+    await cardIn(doing, title)
+      .getByRole('button', { name: 'Start task timer' })
+      .click();
+    const active = panel.getByTestId('active-task-timer');
+    await expect(active).toContainText(title);
+    await expect(
+      active.getByRole('button', { name: 'Pause task timer' }),
+    ).toBeVisible();
+    await move(doing, done);
+    await expect(assignment).toHaveCount(0);
+    await expect(active).toHaveCount(0);
+    await expect.poll(completedAt).toEqual(expect.any(Number));
+    await reloadReconnected(page);
+    await expect(cardIn(done, title)).toBeVisible();
+    expect(await completedAt()).toEqual(expect.any(Number));
+    await move(done, doing);
+    await expect(assignment).toBeVisible();
+    expect(await completedAt()).toBeUndefined();
+    await expect(
+      panel.getByRole('button', { name: 'Resume task timer' }),
+    ).toBeVisible();
+    await expect(cardIn(doing, title)).toBeVisible();
+
+    // A repeating task is done by its check-ins, so a drag has to record one.
+    await page.evaluate(async id => {
+      const task = window.store.getResourceLoading(id);
+      await task.set('https://atomicdata.dev/task/v1/repeat', [
+        'https://atomicdata.dev/task/v1/weekly',
+      ]);
+      await task.save();
+    }, subject);
+    await move(doing, done);
+    await expect(assignment).toHaveCount(0);
+    await move(done, doing);
+    await expect(assignment).toBeVisible();
   });
 
   test('dragging a card never shows a "No status" column', async ({ page }) => {
@@ -261,7 +450,7 @@ test.describe('kanban', () => {
 
     // Another lane can be made the default from its menu.
     const doing = column(page, 'doing');
-    await doing.getByRole('button', { name: 'Lane options' }).click();
+    await doing.getByRole('button', { name: 'Column options' }).click();
     await page.getByTestId('menu-item-default-lane').click();
     await expect(doing.getByTestId('kanban-column-default')).toBeVisible();
     await expect(
@@ -277,10 +466,177 @@ test.describe('kanban', () => {
     await page.getByRole('tab', { name: 'All tasks' }).click();
     const breakdown = page.getByTestId('table-breakdown');
     await expect(breakdown).toBeVisible({ timeout: 30_000 });
-    await expect(breakdown.getByText('1 rows')).toHaveCount(2, {
+    await expect(breakdown.getByText('1 row', { exact: true })).toHaveCount(2, {
       timeout: 30_000,
     });
     await expect(breakdown).not.toContainText('0 rows');
+  });
+
+  // On a drive no server hosts, which is what most people have.
+  test('a card or row added under an assignee filter is assigned to them', async ({
+    page,
+  }) => {
+    await openSubject(page, await useUnhostedDrive(page));
+    await createIssueTracker(page, 'Bugs');
+    await filterOnMe(page);
+
+    const todo = column(page, 'todo');
+    await addCard(page, todo, 'Fix the tap');
+    await expect.poll(() => isAssignedToMe(page, 'Fix the tap')).toBe(true);
+
+    await waitForClientDbFlush(page);
+    await page.reload();
+    await expect(cardIn(todo, 'Fix the tap')).toBeVisible({ timeout: 30_000 });
+
+    await page.getByRole('tab', { name: 'All issues' }).click();
+    await filterOnMe(page);
+    await expect(
+      page.getByRole('gridcell', { name: 'Fix the tap' }),
+    ).toBeVisible();
+    // Row 2 is the card; row 3 the empty row at the bottom.
+    await setGridCell(page, 3, 2, 'Paint the fence');
+    await expect.poll(() => isAssignedToMe(page, 'Paint the fence')).toBe(true);
+
+    await waitForClientDbFlush(page);
+    await page.reload();
+    await expect(
+      page.getByRole('gridcell', { name: 'Paint the fence' }),
+    ).toBeVisible({ timeout: 30_000 });
+  });
+
+  test('a shared status gets its own name and color in one table', async ({
+    page,
+  }) => {
+    await createIssueTracker(page, 'Bugs');
+    const doing = column(page, 'doing');
+    await addCard(page, doing, 'Login button misaligned');
+    const tag = (await doing
+      .getByTestId('kanban-column-body')
+      .getAttribute('data-kanban-column-id'))!;
+    const sharedTag = () =>
+      page.evaluate(async subject => {
+        const resource = await window.store.getResource(subject);
+
+        return [
+          resource.title,
+          resource.get('https://atomicdata.dev/properties/color'),
+        ];
+      }, tag);
+    const original = await sharedTag();
+
+    const menu = await openColumnMenu(page, doing);
+    // Working on and completing tasks write this status, so it has to stay.
+    await expect(
+      menu.getByRole('menuitem', { name: 'Delete column' }),
+    ).toHaveCount(0);
+    await menu.getByRole('menuitem', { name: 'Rename or change' }).click();
+    const editor = page.getByRole('dialog', { name: 'Edit label' });
+    await expect(editor).toContainText('in this table only');
+    await expect(editor.getByLabel('Tag name')).toBeFocused();
+    await editor.getByRole('button', { name: 'Teal' }).click();
+    await expect(
+      editor.getByRole('button', { name: 'Teal', pressed: true }),
+    ).toBeVisible();
+    await editor.getByLabel('Tag name').fill('In review');
+    await editor.getByLabel('Tag name').press('Enter');
+    await expect(editor).toHaveCount(0);
+
+    const renamed = column(page, 'In review');
+    await expect(cardIn(renamed, 'Login button misaligned')).toBeVisible();
+
+    await reloadReconnected(page);
+    await expect(cardIn(renamed, 'Login button misaligned')).toBeVisible({
+      timeout: 30_000,
+    });
+    await expect(renamed.getByTestId('kanban-column-body')).toHaveAttribute(
+      'data-kanban-column-id',
+      tag,
+    );
+    expect(await sharedTag()).toEqual(original);
+
+    await page.getByRole('tab', { name: 'All issues' }).click();
+    await expect(
+      page.getByRole('gridcell', { name: 'In review' }).first(),
+    ).toBeVisible({ timeout: 15_000 });
+  });
+
+  // On a drive no server hosts, which is what most people have.
+  test('columns are added, moved and deleted, and their cards are kept', async ({
+    page,
+  }) => {
+    await openSubject(page, await useUnhostedDrive(page));
+    await createIssueTracker(page, 'Bugs');
+    const names = () =>
+      page
+        .getByTestId('kanban-column')
+        .evaluateAll(columns =>
+          columns.map(
+            el =>
+              el
+                .querySelector('[data-testid=kanban-column-title]')
+                ?.textContent?.toLowerCase() ?? 'no status',
+          ),
+        );
+
+    const pick = async (col: Locator, name: string) => {
+      const menu = await openColumnMenu(page, col);
+      await menu.getByRole('menuitem', { name }).click();
+    };
+
+    const initial = await names();
+    await pick(column(page, 'todo'), 'Add column to the right');
+    const editor = page.getByRole('dialog', { name: 'Edit label' });
+    const name = editor.getByLabel('Tag name');
+    await expect(name).toHaveValue('New column');
+    await expect(name).toBeFocused();
+    await expect(editor).toContainText('everywhere this label is used');
+    // The name is selected, so typing replaces it.
+    await page.keyboard.type('Waiting');
+    await page.keyboard.press('Enter');
+
+    const waiting = column(page, 'Waiting');
+    await expect
+      .poll(names)
+      .toEqual([initial[0], 'waiting', ...initial.slice(1)]);
+
+    await addCard(page, waiting, 'Order new screens');
+    await pick(waiting, 'Move left');
+    await expect.poll(names).toEqual(['waiting', ...initial]);
+    await pick(waiting, 'New issues start here by default');
+    await expect(waiting.getByTestId('kanban-column-default')).toBeVisible();
+
+    await waitForClientDbFlush(page);
+    await page.reload();
+    await expect(cardIn(waiting, 'Order new screens')).toBeVisible({
+      timeout: 30_000,
+    });
+    expect(await names()).toEqual(['waiting', ...initial]);
+
+    const tag = await waiting
+      .getByTestId('kanban-column-body')
+      .getAttribute('data-kanban-column-id');
+    await pick(waiting, 'Delete column');
+    const dialog = page.getByRole('dialog');
+    await expect(dialog).toContainText('It has 1 card.');
+    await dialog.getByRole('button', { name: 'Delete' }).click();
+    await expect(
+      cardIn(column(page, 'No status'), 'Order new screens'),
+    ).toBeVisible();
+    await expect.poll(names).toEqual([...initial, 'no status']);
+    await expect(page.getByTestId('kanban-column-default')).toHaveCount(0);
+
+    await waitForClientDbFlush(page);
+    await page.reload();
+    await expect(
+      cardIn(column(page, 'No status'), 'Order new screens'),
+    ).toBeVisible({ timeout: 30_000 });
+    // Another table may use the label, so it outlives the column.
+    expect(
+      await page.evaluate(
+        async subject => (await window.store.getResource(subject!)).title,
+        tag,
+      ),
+    ).toBe('Waiting');
   });
 
   test('clicking a card opens it in the expanded modal (not full-screen)', async ({
@@ -304,6 +660,76 @@ test.describe('kanban', () => {
     // …and it's a modal, not a navigation: still on the table URL.
     await expect(page).toHaveURL(/\/app\/show/);
     await expect(page.getByTestId('kanban-board')).toBeVisible();
+  });
+
+  test('card dialogs share comments with the full page of each row', async ({
+    page,
+  }) => {
+    await createIssueTracker(page, 'Bugs');
+    const todo = column(page, 'todo');
+    const first = 'Align the sign-in button';
+    const second = 'Fix the search shortcut';
+    await addCard(page, todo, first);
+    await addCard(page, todo, second);
+
+    const dialog = page.getByRole('dialog');
+    const thread = dialog.getByTestId('row-comments');
+    const input = thread.getByLabel('Chat input');
+
+    const open = async (title: string) => {
+      const card = cardIn(todo, title);
+      await card.hover();
+      await card.getByRole('button', { name: 'Open', exact: true }).click();
+      await expect(dialog).toContainText(title);
+      await expect(input).toBeVisible();
+      await expect(input).not.toBeFocused();
+    };
+
+    const close = async () => {
+      await dialog.getByRole('button', { name: /^close$/i }).click();
+      await expect(dialog).toBeHidden();
+    };
+
+    const message = 'Can we check the mobile layout too?';
+    await open(first);
+    await input.fill(message);
+    await input.press('Enter');
+    await expect(input).toHaveValue('');
+    await expect(thread.getByText(message)).toBeVisible();
+    await page.setViewportSize({ width: 390, height: 844 });
+    await input.evaluate(el => el.scrollIntoView({ block: 'end' }));
+    await expect(input).toBeInViewport({ ratio: 1 });
+    expect(await thread.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(
+      true,
+    );
+    await page.setViewportSize({ width: 1280, height: 720 });
+    await close();
+
+    await open(second);
+    const reply = 'The shortcut works on my keyboard.';
+    await input.fill(reply);
+    await input.press('Enter');
+    await expect(thread.getByText(reply)).toBeVisible();
+    await expect(thread.getByText(message)).toHaveCount(0);
+    await close();
+    await open(first);
+    await expect(thread.getByText(message)).toBeVisible();
+    await expect(thread.getByText(reply)).toHaveCount(0);
+
+    // The full page already has a comments panel. Both surfaces must use
+    // the same thread, attached to the row rather than to the table.
+    const subject = await cardIn(todo, first).getAttribute(
+      'data-kanban-card-subject',
+    );
+    expect(subject).toBeTruthy();
+    await dialog.getByRole('button', { name: 'Open as page' }).click();
+    await expect(page).toHaveURL(
+      url => url.searchParams.get('subject') === subject,
+    );
+    await page.getByTestId('navbar-comments-button').click();
+    await expect(
+      page.getByTestId('comments-panel').getByText(message),
+    ).toBeVisible();
   });
 
   test('clicking a card title edits it inline', async ({ page }) => {
@@ -508,4 +934,71 @@ test.describe('kanban', () => {
     await expect(copyTab).toHaveCount(0);
     await expect(boardTab).toBeVisible();
   });
+});
+
+test('starting a task timer moves the card to Doing, pausing leaves it there', async ({
+  page,
+}) => {
+  // The general fixture seeds an empty catalog. Exercise the normal app
+  // origin with the pinned catalog so a late iframe cannot replace the board.
+  const views = 'https://ontola.github.io/atomic-plugins/views/';
+  await page.addInitScript(
+    ({ origin, url }) => {
+      if (window === window.top && location.origin === origin)
+        localStorage.setItem('view-catalog-url', url);
+    },
+    { origin: new URL(FRONTEND_URL).origin, url: views + 'catalog.json' },
+  );
+  const requested: string[] = [];
+  await page.route(views + '**', async route => {
+    const file = route.request().url().slice(views.length);
+    requested.push(file);
+    if (file !== 'catalog.json') return route.abort();
+    await route.fulfill({
+      response: await page.request.get(collectionCatalogUrl()),
+    });
+  });
+  await before({ page });
+  await createIssueTracker(page, 'Bugs');
+
+  const todo = column(page, 'todo');
+  const doing = column(page, 'doing');
+  const done = column(page, 'done');
+  await addCard(page, todo, 'My work');
+  await addCard(page, todo, 'Another assignment');
+  await assignToMe(page, cardIn(todo, 'Another assignment'));
+
+  const first = cardIn(todo, 'My work');
+  await expect(
+    first.getByRole('button', { name: 'Start task timer' }),
+  ).toBeVisible();
+  await first.getByRole('button', { name: 'Start task timer' }).click();
+  const active = cardIn(doing, 'My work');
+  await expect(
+    active.getByRole('button', { name: 'Pause task timer' }),
+  ).toBeVisible({ timeout: 45_000 });
+  await expect(active).not.toContainText('Working on');
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+
+  const panel = page.getByTestId('tasks-panel');
+  const toggle = panel.getByRole('button', {
+    name: /^(Expand|Collapse) My tasks$/,
+  });
+  if ((await toggle.getAttribute('aria-expanded')) === 'false')
+    await toggle.click();
+  await panel
+    .getByRole('checkbox', { name: 'Done Another assignment' })
+    .click();
+  await expect(cardIn(done, 'Another assignment')).toBeVisible();
+  await expect(
+    active.getByRole('button', { name: 'Pause task timer' }),
+  ).toBeVisible();
+  await active.getByRole('button', { name: 'Pause task timer' }).click();
+  await expect(
+    cardIn(doing, 'My work').getByRole('button', { name: 'Resume task timer' }),
+  ).toBeVisible();
+  await expect(active).not.toContainText('Paused');
+  expect(requested).toContain('catalog.json');
+  expect(requested).not.toContain('kanban.js');
+  await expect(page.getByTestId('collection-view-frame')).toHaveCount(0);
 });

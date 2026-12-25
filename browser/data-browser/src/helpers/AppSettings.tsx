@@ -5,6 +5,7 @@ import {
   useContext,
   useMemo,
   useEffect,
+  useState,
   type JSX,
 } from 'react';
 import { DarkModeOption, useDarkMode } from './useDarkMode';
@@ -13,17 +14,19 @@ import {
   useServerURL,
   Agent,
   useStore,
-  StoreEvents,
+  useDrive,
   Client,
   loadLenses,
 } from '@tomic/react';
-import { SIDEBAR_TOGGLE_WIDTH } from '../components/SideBar';
+import { SIDEBAR_TOGGLE_WIDTH } from '../components/SideBar/SidebarCSSVars';
+import { useMediaQuery } from '../hooks/useMediaQuery';
 import { serverURLStorage } from './serverURLStorage';
 import { useLocalStorage } from '../hooks/useLocalStorage';
 import { errorHandler } from '../handlers/errorHandler';
 import { isDev } from '../config';
 import { getLocalServerOrigin, isRunningInTauri } from './tauri';
 import { fetchManagedInfo, isAtomicServer } from './managedServer';
+import { driveStorage } from './driveStorage';
 import { rememberManagedPortalUrl } from './managed/api';
 import { isTouchPrimary } from './pointer';
 import {
@@ -42,7 +45,7 @@ export const AppSettingsContextProvider = (
   // == SYSTEM ==
   const [agent, setAgent] = useCurrentAgent();
   const [baseURL, setBaseURL] = useServerURL();
-  const [drive, innerSetDrive] = useLocalStorage('drive', '');
+  const [drive = '', selectDrive] = useDrive();
 
   // == APPEARANCE ==
   const [darkMode, setDarkMode, darkModeSetting] = useDarkMode();
@@ -69,10 +72,17 @@ export const AppSettingsContextProvider = (
     },
     [setShowSidebarIconsLocal],
   );
-  const [sideBarLocked, setSideBarLocked] = useLocalStorage(
-    'sideBarOpen',
-    window.innerWidth > SIDEBAR_TOGGLE_WIDTH,
+  const sideBarDockable = useMediaQuery(
+    `(min-width: ${SIDEBAR_TOGGLE_WIDTH}px)`,
+    true,
   );
+  const [desktopOpen, setDesktopOpen] = useLocalStorage('sideBarOpen', true);
+  const [overlayOpen, setOverlayOpen] = useState(false);
+  // Leaving the narrow layout dismisses its temporary drawer. The desktop
+  // preference survives both resizing the window and opening the drawer.
+  if (sideBarDockable && overlayOpen) setOverlayOpen(false);
+  const sideBarLocked = sideBarDockable ? desktopOpen : overlayOpen;
+  const setSideBarLocked = sideBarDockable ? setDesktopOpen : setOverlayOpen;
   // Phones and tablets default to a bottom navbar: the sidebar toggle, the
   // search button and the context menu matter more within thumb reach than a
   // navbar that sits in the same place on every device. Only the default —
@@ -92,17 +102,7 @@ export const AppSettingsContextProvider = (
 
   const store = useStore();
 
-  useEffect(() => {
-    return store.on(StoreEvents.DriveChanged, newDrive => {
-      if (newDrive !== drive) {
-        innerSetDrive(newDrive);
-      }
-    });
-  }, [drive, store, innerSetDrive]);
-
-  useEffect(() => {
-    store.setDrive(drive);
-  }, [drive, store]);
+  useEffect(() => driveStorage.subscribe(selectDrive), [selectDrive]);
 
   // Lenses carry values from a renamed or retyped property to its successor.
   // The store only applies the ones it has loaded, so bring in the drive's.
@@ -145,9 +145,11 @@ export const AppSettingsContextProvider = (
     // known-servers list on *every* mount, so removing it from the sync page
     // never stuck, and pointing `VITE_ATOMIC_SERVER_URL` somewhere else left
     // a permanent ghost entry for a server the app doesn't use.
-    const currentOrigin = isDev()
-      ? (import.meta.env.VITE_ATOMIC_SERVER_URL ?? getLocalServerOrigin())
-      : getLocalServerOrigin();
+    // The desktop app always has its own node, whose port it knows.
+    const currentOrigin =
+      isDev() && !isRunningInTauri()
+        ? (import.meta.env.VITE_ATOMIC_SERVER_URL ?? getLocalServerOrigin())
+        : getLocalServerOrigin();
 
     fetchManagedInfo(currentOrigin).then(info => {
       // Only the node this app is served from names its portal. See
@@ -178,70 +180,15 @@ export const AppSettingsContextProvider = (
 
   const setDrive = useCallback(
     (newDrive: string) => {
-      innerSetDrive(newDrive);
+      // Store.setDrive handles routing and persistence. A server root
+      // opened on desktop must not override its embedded node on restart.
+      selectDrive(newDrive);
 
-      // A bare origin is a server switch (`https://host`). An HTTP drive
-      // with a path is a workspace — including one on another origin.
-      // Following that origin would move the whole session (websocket,
-      // DID auth, every later fetch) onto a replica that may not speak
-      // this client's protocol. Fetch it cross-origin; keep the home
-      // server. `Store.setDrive` is the other half of this split.
-      if (Client.isBareHttpOrigin(newDrive)) {
-        const url = new URL(newDrive);
-        // Opening a drive that lives elsewhere does mean reading from its
-        // server for now.
-        setBaseURL(url.origin);
-
-        // But it is not a decision about where this app belongs. On a device
-        // with its own node, persisting it is how a single visit to one
-        // `https://…/drive/…` entry in the switcher left the app booting
-        // against that server forever, ignoring the node running beside it.
-        // Session-only here; `setServer` is the deliberate route.
-        if (!isRunningInTauri()) {
-          serverURLStorage.set(url.origin);
-        }
-
-        return;
-      }
-
-      // An HTTP drive with a path is a workspace, not a server: it is fetched
-      // cross-origin and the home server stays where it is. That means it must
-      // not reach the come-home branch below either. Before the origin/drive
-      // split above, every `http(s)://` subject left through the early return;
-      // now only a bare origin does, so without this a `https://host/drive/abc`
-      // would fall through and repoint the session that was meant to stay.
-      if (newDrive.startsWith('http://') || newDrive.startsWith('https://')) {
-        return;
-      }
-
-      // A `did:` drive names no server, so this branch did nothing at all —
-      // and that is how switching away and back stranded the app. Opening an
-      // `https://…` drive repoints the store at that origin; coming back to a
-      // drive that lives on THIS device left it pointed at the previous one.
-      // Every collection then answers from a server that does not hold this
-      // drive — or, if it is unreachable, answers nothing — and the sidebar
-      // renders empty with no indication that the app is asking the wrong
-      // machine. Restarting fixed it, which is what made it look
-      // intermittent: `embeddedNodeWins` re-applies the device's own node at
-      // boot, and nothing re-applied it here.
-      //
-      // Same rule as boot: a server the person actually chose outranks the
-      // node running beside them — but it does NOT mean "stay wherever the
-      // last drive put you". Gating the whole restore on `wasExplicitlyChosen`
-      // left anyone who had ever picked a server stranded on the origin of the
-      // https drive they just came from, which is the bug this branch is
-      // supposed to fix, merely harder to reach.
-      //
-      // So come home either way; only the destination differs.
-      if (isRunningInTauri()) {
-        const chosen = serverURLStorage.wasExplicitlyChosen()
-          ? serverURLStorage.get()
-          : undefined;
-
-        setBaseURL(chosen ?? getLocalServerOrigin());
+      if (Client.isBareHttpOrigin(newDrive) && !isRunningInTauri()) {
+        serverURLStorage.set(new URL(newDrive).origin);
       }
     },
-    [innerSetDrive, setBaseURL],
+    [selectDrive],
   );
 
   const setAgentSafely = useCallback(
@@ -266,6 +213,7 @@ export const AppSettingsContextProvider = (
       setMainColor,
       colorfulMode,
       setColorfulMode,
+      sideBarDockable,
       sideBarLocked,
       setSideBarLocked,
       agent,
@@ -296,6 +244,7 @@ export const AppSettingsContextProvider = (
       setMainColor,
       colorfulMode,
       setColorfulMode,
+      sideBarDockable,
       sideBarLocked,
       setSideBarLocked,
       agent,
@@ -343,7 +292,9 @@ export interface AppSettings {
   drive: string;
   /** Sets the current Drive (and therefore, server!) */
   setDrive: (s: string) => void;
-  /** If the Sidebar should be locked to the side */
+  /** Whether the sidebar can dock beside the page at this width. */
+  sideBarDockable: boolean;
+  /** Whether the sidebar is pinned on desktop or the narrow drawer is open. */
   sideBarLocked: boolean;
   setSideBarLocked: (s: boolean) => void;
   /** The currently signed in Agent */
@@ -390,6 +341,7 @@ const initialState: AppSettings = {
   setColorfulMode: () => undefined,
   drive: '',
   setDrive: () => undefined,
+  sideBarDockable: true,
   sideBarLocked: false,
   setSideBarLocked: () => undefined,
   agent: undefined,

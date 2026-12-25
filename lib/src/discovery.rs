@@ -14,8 +14,8 @@
 //! fine. A malicious peer that announces itself for a drive gets rejected
 //! the moment the client checks commit signatures.
 //!
-//! Addressing (relay URL, direct addresses) is handled by Iroh's
-//! `discovery_n0()`. Pkarr only maps: drive_did → [NodeID, NodeID, ...].
+//! Addressing (relay URL, direct addresses) is handled by Iroh's n0
+//! address lookup (`presets::N0`). Pkarr only maps: drive_did → [NodeID, NodeID, ...].
 
 use crate::errors::AtomicResult;
 
@@ -51,8 +51,10 @@ pub const HTTP_LABEL: &str = "_atomic_http";
 const NODES_TTL: u32 = 300;
 /// How many NodeIDs a record keeps. Every install publishes a fresh one and
 /// nothing removes it, so without a cap the record fills with dead devices
-/// (and stops fitting a TXT record). The newest replicas are kept.
-const MAX_NODE_IDS: usize = 6;
+/// (and stops fitting the packet, 1000 bytes in all). The newest replicas are
+/// kept. Every app on every device is one, so a person with a few apps on a
+/// laptop and a phone has more than six that are in use.
+const MAX_NODE_IDS: usize = 10;
 const HTTP_TTL: u32 = 3600;
 
 /// What a drive's pkarr record holds: where its replicas can be reached.
@@ -185,7 +187,13 @@ pub async fn publish_drive_record(
             push_unique(&mut record.http_origins, origin);
         }
 
-        let packet = build_packet(&keypair, &record)?;
+        // Many or long origins leave less room: the oldest devices go first.
+        let packet = loop {
+            match build_packet(&keypair, &record) {
+                Err(_) if record.node_ids.len() > 1 => record.node_ids.pop(),
+                built => break built?,
+            };
+        };
         match client.publish(&packet, cas).await {
             Ok(()) => {
                 tracing::info!(
@@ -627,6 +635,17 @@ mod tests {
         let record = DriveRecord {
             node_ids: vec![],
             http_origins: vec!["https://a.example.com".into()],
+        };
+        let packet = build_packet(&keypair, &record).unwrap();
+        assert_eq!(parse_record(&packet), record);
+    }
+
+    #[test]
+    fn a_full_record_of_devices_and_a_server_fits_the_packet() {
+        let keypair = drive_did_to_pkarr_keypair(&fake_drive_did(0x23)).unwrap();
+        let record = DriveRecord {
+            node_ids: (0..MAX_NODE_IDS).map(|i| format!("{i:064x}")).collect(),
+            http_origins: vec!["https://a-server-with-a-long-name.example.com".into()],
         };
         let packet = build_packet(&keypair, &record).unwrap();
         assert_eq!(parse_record(&packet), record);

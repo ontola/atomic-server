@@ -1,6 +1,7 @@
 import {
   applyHostFromStore,
   applyPlan,
+  core,
   ensureSchema,
   findSchema,
   planHostFromStore,
@@ -28,6 +29,7 @@ import {
 import PluginWorker from '@tomic/lib/plugin-run.worker.js?worker';
 import { useEffect, useState } from 'react';
 import { signRequest } from '@tomic/react';
+import { fetchPlugin, pluginUrl } from './pluginRequest';
 
 /**
  * Running a plugin and applying what it proposed are separate calls on purpose.
@@ -160,7 +162,9 @@ export async function setPluginSource(
 ): Promise<void> {
   const schema = await pluginClassesFor(store, drive);
   const resource = await store.getResource(plugin);
-  await resource.set(schema.properties['plugin-source'], source);
+  const previous = resource.get(schema.properties['plugin-source']);
+  // Unvalidated, so that it is set at once: nothing comes after `previous`.
+  await resource.set(schema.properties['plugin-source'], source, false);
   if (association.workspace !== undefined)
     await resource.set(
       schema.properties['plugin-workspace'],
@@ -172,6 +176,15 @@ export async function setPluginSource(
       association.connections,
     );
   await resource.save();
+
+  const parent = resource.get(core.properties.parent);
+  const app = parent ? await store.getResource(parent) : undefined;
+  if (app?.get(schema.properties.entrypoint) === resource.subject)
+    await store.notifyAppCodeSaved(
+      app.subject,
+      source,
+      typeof previous === 'string' ? previous : undefined,
+    );
 }
 
 /**
@@ -373,9 +386,11 @@ async function needsServer(
 
   if (!agent) return false;
 
-  const url = `${store.getServerUrl()}/plugin-secret?drive=${encodeURIComponent(
+  const url = pluginUrl(
+    `${store.getServerUrl()}/plugin-secret`,
     target.drive,
-  )}&plugin=${encodeURIComponent(target.plugin)}`;
+    target.plugin,
+  );
 
   try {
     const response = await fetch(url, {
@@ -501,12 +516,8 @@ export async function setPluginSchedule(
     plugin: target.plugin,
     intervalSeconds,
   });
-  const response = await fetch(url, {
+  const response = await fetchPlugin(agent, url, {
     method: 'POST',
-    headers: {
-      ...(await signRequest(url, agent, {}, { method: 'POST', body: payload })),
-      'Content-Type': 'application/json',
-    },
     body: payload,
   });
 

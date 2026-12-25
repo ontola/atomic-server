@@ -1,8 +1,12 @@
 import 'dart:async';
 
 import 'backend.dart';
+import 'comments.dart';
+import 'files.dart';
+import 'lists.dart';
 import 'exceptions.dart';
 import 'resource.dart';
+import 'server_search.dart';
 import 'urls.dart';
 import 'value.dart';
 
@@ -19,14 +23,54 @@ class Store {
   /// [drive] is the default parent of [newResource] and the default scope of
   /// [search]. Who signs a write is the backend's agent (over the bridge, the
   /// `AtomicStore` handle's, which `AtomicFlutter.open` creates).
-  Store({required this.backend, this.drive});
+  Store({required this.backend, String? drive, String? Function()? readDrive})
+      : _drive = drive,
+        _readDrive = readDrive;
+
+  // A native node can confirm its selection after an asynchronous creation.
+  final String? Function()? _readDrive;
 
   final StoreBackend backend;
 
-  /// The drive this store works in; `null` searches every drive and makes
-  /// [newResource] require a `parent`. Assign it to follow a drive switch
-  /// (`node.drives.switchTo` does); resources already read stay cached.
-  String? drive;
+  /// Comments on resources, when the backend keeps them (the bridge and
+  /// [InMemoryBackend] do).
+  CommentsBackend? get comments =>
+      backend is CommentsBackend ? backend as CommentsBackend : null;
+
+  /// Files (blobs with a `File` resource), when the backend keeps them (the
+  /// bridge and [InMemoryBackend] do).
+  FilesBackend? get files =>
+      backend is FilesBackend ? backend as FilesBackend : null;
+
+  /// Item-by-item edits of JSON arrays with undo and redo, when the backend
+  /// has them (the bridge and [InMemoryBackend] do).
+  ListsBackend? get lists =>
+      backend is ListsBackend ? backend as ListsBackend : null;
+
+  /// Search on the server, when the backend can (the bridge and
+  /// [InMemoryBackend] do).
+  ServerSearchBackend? get serverSearch =>
+      backend is ServerSearchBackend ? backend as ServerSearchBackend : null;
+
+  final _driveChanges = StreamController<String?>.broadcast();
+  String? _drive;
+
+  /// The default parent and search scope. With `null`, [search] covers all
+  /// drives and [newResource] needs a parent. On a node use
+  /// `node.drives.switchTo` so the native store confirms the change first.
+  String? get drive => _drive;
+
+  set drive(String? subject) {
+    if (_drive == subject) return;
+    _drive = subject;
+    _driveChanges.add(subject);
+  }
+
+  /// The current [drive] on subscription and each subsequent change.
+  Stream<String?> watchDrive() => Stream.multi((events) {
+        events.add(drive);
+        events.onCancel = _driveChanges.stream.listen(events.add).cancel;
+      });
 
   final Map<String, Resource> _resources = {};
 
@@ -95,9 +139,17 @@ class Store {
         limit: limit);
   }
 
-  /// Create a drive named [name] and return it.
+  /// Create a drive named [name] and work in it, like the native store.
   Future<Resource> createDrive(String name) async {
+    final before = drive;
     final subject = await backend.createDrive(name);
+    // A concurrent switch or sign-in may already have selected another drive.
+    final read = _readDrive;
+    if (read != null) {
+      drive = read();
+    } else if (drive == before) {
+      drive = subject;
+    }
     return getResource(subject, fresh: true);
   }
 

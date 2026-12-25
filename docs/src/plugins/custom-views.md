@@ -128,7 +128,8 @@ Writes (`save`, `destroy`, `newResource`) follow the same rules for write access
 
 A plugin whose view edits schema (a form builder, a table editor) can declare the `edit-schema` capability next to `custom-view`. Once granted at install, its view may write the classes of the resource it shows (and, for a table, the class of its rows), the properties those classes list, and anything in their ontology, without a Write Request each time. A class that sits directly in a drive grants only itself and its properties, never the drive.
 
-Drive apps follow a stricter rule: they read what the signed-in person can read, and write only under their own app resource, signed by the app's own agent.
+Drive apps follow a stricter rule: they read what the signed-in person can read, and write only under their own app resource or where a resource's rights name the app's agent, signed by the app's own agent.
+Adding a drive app as a tab on a table outside the app puts the app's agent on that table's `write` rights, so the app may write the table and its rows; removing the table's last tab of that app takes it off again.
 
 ### Host UI
 
@@ -148,6 +149,10 @@ Some things a frame cannot do well on its own: a menu is cut off at the frame's 
 | `store.ui.setPreference(key, value)` | Stores a browser-local string preference. Pass `null` to remove it. Preferences are limited to 64 entries and 64 KiB of serialized text. |
 | `store.files.upload(file)` | Uploads a browser `File` under this app's write root. |
 | `store.files.read(subject)` | Reads an Atomic File as a `Blob` when its bytes are available to the signed-in user. |
+| `store.files.importFromUrl({ url, parent?, filename?, mimeType? })` | Has the drive's server download a public `https:` URL into a new File. Resolves to `{ subject }`. See [Documents and files from elsewhere](#documents-and-files-from-elsewhere). |
+| `store.documents.getMarkdown(subject)` | The rich-text body of a document as Markdown, or `''` when it has none. |
+| `store.documents.read(subject)` | `{ markdown, version }`: the body and a version of it, for `ifVersion`. |
+| `store.documents.setMarkdown(subject, markdown, { ifVersion }?)` | Replaces the whole rich-text body of a document with Markdown. With `ifVersion`, only when the body is still the one that was read. |
 | `store.ui.fetchPublicDocument(url)` | Confirms an import in Atomic and returns public HTML as `{text, url}`, with a 2 MiB response limit. Returns `null` on cancellation. |
 | `store.ui.download(blob, name)` | Confirms and saves a browser-generated file of at most 50 MB. |
 | `store.ui.replaceAppRoute({note})` | Updates the `note` launch parameter on the current app page. Pass `null` to remove it. |
@@ -172,6 +177,70 @@ Request them after the view has loaded, ideally from a person's action.
 Calls that wait on the person (`confirm`, `menu`, `share`, the pickers, `form`,
 `openExternal`, `fetchPublicDocument`, `download`) have no timeout. Every other call fails after 60 seconds without an answer.
 
+### Documents and files from elsewhere
+
+A view that brings content in from another service (an importer, a sync) needs two things a frame cannot do by itself: write the rich-text body of a document, and fetch a file. The drive's server does both. Detect them first, since an older host has neither:
+
+```js
+if (store.documents?.setMarkdown) {
+  await store.documents.setMarkdown(page.subject, '# Notes\n\nFrom **elsewhere**.');
+}
+
+if (store.files?.importFromUrl) {
+  const { subject } = await store.files.importFromUrl({
+    url: 'https://files.example.com/photo.png',
+    parent: page.subject,
+    filename: 'photo.png',
+  });
+}
+```
+
+**`store.documents.getMarkdown(subject)`** resolves to the body as Markdown, for anything the signed-in person can read. **`store.documents.setMarkdown(subject, markdown)`** replaces the body, with the same rights as `save` on that resource, and is signed by the app's agent. It is one edit on top of the existing document, so the history keeps the earlier body and an open editor updates in place. At most 2 MiB of Markdown per call.
+
+`setMarkdown` replaces the whole body: what someone typed since you read it is gone from the page (the history still has it). When that matters, read with **`store.documents.read(subject)`**, which resolves to `{ markdown, version }`, and write with `setMarkdown(subject, markdown, { ifVersion: version })`. The server compares and writes under the resource's lock; when the body changed in between, nothing is written and the call fails with the code `conflict`. Read again and decide what to do with the newer text. The version follows the body only, not the resource's other properties. A write refused by the write rate limit fails with `rate-limited`.
+
+The Data Browser shows the body of a [Document](https://atomicdata.dev/classes/DocumentV2) or a Meeting. `setMarkdown` writes the body of any resource, but a resource of another class does not show it; give the resource the Document class when the body should be visible.
+
+Both directions understand:
+
+| Markdown | In the document |
+| --- | --- |
+| `#` to `######`, paragraphs, `---` | Headings, paragraphs, rules |
+| ```` ``` ```` fences with a language | Code blocks |
+| `>` | Block quotes |
+| `-`, `1.`, `- [ ]`, nested by indentation | Bullet, numbered and task lists |
+| `**bold**`, `*italic*`, `~~strike~~`, `` `code` ``, `[text](url)`, `<br>` | Marks and hard breaks |
+| `![alt](src "title")` | An image. `src` can be the download URL of an Atomic File. |
+| GFM pipe tables | Tables. The first row is the header row. |
+| `> [!NOTE]` as the first line of a quote | A note block |
+
+This is CommonMark with GFM tables and GitHub's `> [!NOTE]`, and no service's dialect. Any other tag (`<callout>`, `<toggle>`, `<table>`, `<span color="red">`) stays in the body as the text it is, so nothing is lost, and reads back the same. A plugin that gets another dialect from a service turns it into plain Markdown before it calls `setMarkdown`.
+
+Not kept when reading a body back: text alignment, underline and colours, image size and float, a table's column widths, more than one line of text in a table cell, and blank paragraphs. A table without a header row gets its first row as one. A mention of a resource is read as a link to it, and written back as a link. An image inside a heading, a list item or a table cell is written as a link to the image.
+
+**`store.files.importFromUrl({ url, parent?, filename?, mimeType? })`** downloads `url` on the server and stores it as an Atomic File under `parent` (your app when left out). `parent` must be somewhere your view may create resources, checked before anything is fetched. `filename` defaults to the last part of the URL's path and `mimeType` to the response's `Content-Type`, or else to a guess from the filename. Limits:
+
+- `https:` only, on the default port, without credentials in the URL, at most 4096 characters.
+- Every address the host resolves to must be public: loopback, private, link-local, carrier-grade NAT and cloud metadata addresses are refused, also after each redirect (at most four).
+- At most 50 MB (50,000,000 bytes) and 45 seconds per file. A larger or slower download fails; nothing is stored.
+- Imports count towards the server's per-account write rate limit, like uploads.
+
+The request carries no cookies or credentials, so a URL has to be readable by anyone who has it, such as a signed download link. Import it soon after you get it: such links usually expire.
+
+All three need a drive that is hosted on a server. On a drive that is only on the person's devices they reject with the code `unsupported`.
+
+### Integration proxy
+
+A view can call third-party APIs through the [integration proxy](../app/apps.md) the person uses. The frame never gets the person's credentials: the host checks each call and adds a short-lived capability.
+
+| Call | Resolves to | Notes |
+| --- | --- | --- |
+| `store.proxy.connections({ platform })` | `[{ connectionId, platform }]` | Connections for `platform` delegated to this app. |
+| `store.proxy.connect({ platform })` | `{ status, connectionId?, platform? }` | Asks the person to connect, in the host's own UI. |
+| `store.proxy.request({ platform, connectionId, path, method?, query?, body?, ifMatch? })` | `{ status, headers, body }` | One provider call. `body` is parsed when it is JSON. |
+| `store.proxy.platforms()` | `{ origin, platforms: [{ id, name, description?, icon? }] }` | The proxy in use and the services it offers, from its `/catalog/apps` index (or the ids in `/catalog` on an older proxy). Needs no connection. |
+| `store.proxy.document({ platform })` | `{ text, selection? }` | The proxy's public OpenAPI document for `platform` as YAML text, and its optional query selection as JSON text. Needs no connection. `platform` is a catalog id such as `github`. |
+
 ### Keyboard
 
 Keys your view does not handle are passed to the Data Browser, so its shortcuts (search, Escape to close) keep working while focus is in your view. Only Escape and keys held with Ctrl, Cmd or Alt are passed on, and never the text editing ones (select all, copy, paste, cut, undo, redo). Call `event.preventDefault()` on a key your view handles itself and the Data Browser will not see it.
@@ -191,7 +260,7 @@ Plugins written before `store` use `new RPCClient()` with `getPageContext`, `get
 
 ## App frames
 
-A drive app's view (an app made with `createApp`, or an Installation's app) gets a `store` from `/plugin-ui?format=client` instead of an `RPCClient`. It speaks the same versioned wire protocol (`atomic.view.request` / `atomic.view.response`, the `ViewOperation`s in `@tomic/plugin`). Besides the shared `store` calls above, it has these:
+A drive app's view (an app made with `createApp`, or an Installation's app) runs from the source in the drive and gets a `store` from the page (`viewClient.js`, also at `/plugin-ui?format=client`) instead of an `RPCClient`. It speaks the same versioned wire protocol (`atomic.view.request` / `atomic.view.response`, the `ViewOperation`s in `@tomic/plugin`). Besides the shared `store` calls above, it has these:
 
 #### `store.getMany(subjects): Promise<Array<Resource | { subject, error }>>`
 
@@ -201,6 +270,17 @@ Reads up to 100 resources in one round trip to the host, instead of one `getReso
 const subjects = await store.query({ property: PARENT, value: table });
 const rows = await store.getMany(subjects.slice(0, 100));
 for (const row of rows) if (!row.error) render(row.get(NAME));
+```
+
+#### `store.getColumns(rowClass)` and `store.getRows({ table, rowClass })`
+
+What `getData()` names for a table, read in one call: `getColumns` gives the property of each column by its shortname, and `getRows` every row, without the table's views. A row or column that cannot be read is left out.
+
+```js
+const { table, rowClass } = await store.getData();
+const column = await store.getColumns(rowClass);
+const rows = await store.getRows({ table, rowClass });
+rows.forEach(row => render(row.get(column.amount)));
 ```
 
 #### `store.getTheme(): { colorScheme: 'light' | 'dark' }` and `store.onThemeChange(handler)`
@@ -216,6 +296,12 @@ store.onThemeChange(({ colorScheme }) => chart.setDark(colorScheme === 'dark'));
 ```css
 .saved { color: var(--t-color-success); }
 ```
+
+## As a table tab
+
+A packaged plugin's view can also be a tab on a table. A View in the table's `table-views` whose `view-kind` is the subject of the plugin's Installation renders that Installation's `ui.js` in the same frame drive apps use, with the same `store` (including `store.getData()` for the table, and `store.proxy`). The module exports `view({ root, store })`. Every Installation of a Release shares that Release's `ui.js`, so installing the plugin in many drives does not copy its code into each one.
+
+Such a view writes as the Installation's own agent, within the Installation's write scope, and integration-proxy connections are delegated to that agent.
 
 ## Catalog collection views
 
@@ -238,6 +324,7 @@ schema setup. A collection renderer works through `store.collection`:
 | `sort(property)` | Cycles the host's sort for a visible property. |
 | `open(subject)` | Opens the host's resource editor for a row in this view. |
 | `navigate(subject)` | Opens that row's page in the host. |
+| `openMenu(subject, at)` | Opens the host's resource menu for a row, at a `MouseEvent` or `{ x, y }` in the frame. Only honoured right after a user interaction (a click or key in the frame), so call it from an event handler. A right-click on an element with `data-atomic-subject` does this without any code (`data-kanban-card-subject` is a legacy fallback for the published Kanban view; mark rows with `data-atomic-subject`); a view that handles the right-click itself calls `preventDefault()`. |
 | `setDefault(property, value)` | Sets a bound select property's default; pass `null` to clear it. |
 | `setPresence(subject, dragging)` | Announces an active row when the host supplies presence; pass `null` to clear it. |
 

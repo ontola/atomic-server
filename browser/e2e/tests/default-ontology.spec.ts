@@ -5,6 +5,7 @@ import {
   openCurrentDrive,
   openDriveSettings,
   openSubject,
+  sidebarResourceLink,
 } from './test-utils';
 
 test.describe('default ontology', () => {
@@ -17,17 +18,12 @@ test.describe('default ontology', () => {
     // template title). Its Row class must be filed under the drive's default
     // ontology (created by `store.createDrive`) instead of under the drive.
     await createTableFromDialog(page, { template: /Issue Tracker/ });
-    await expect(page.getByTestId('kanban-board')).toBeVisible();
+    await expect(page.getByTestId('issues-view')).toBeVisible();
 
     // The sidebar shows the table, but NOT the default ontology — it's schema
     // plumbing, hidden from the tree.
-    const sidebar = page.getByRole('navigation');
-    await expect(
-      sidebar.getByRole('button', { name: 'Issue Tracker' }).first(),
-    ).toBeVisible();
-    await expect(sidebar.getByRole('button', { name: 'Ontology' })).toHaveCount(
-      0,
-    );
+    await expect(sidebarResourceLink(page, 'Issue Tracker')).toBeVisible();
+    await expect(sidebarResourceLink(page, 'Ontology')).toHaveCount(0);
 
     // The drive page's Resources list hides it as well, but it is still the
     // drive's "Default Ontology" setting. Read its subject from there and open it.

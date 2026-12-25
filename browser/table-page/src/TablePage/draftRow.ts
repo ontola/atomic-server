@@ -4,6 +4,8 @@ import {
   core,
   isAtomicIdentifier,
   useStore,
+  type Core,
+  type Store,
 } from '@tomic/react';
 import { useSyncExternalStore } from 'react';
 
@@ -31,6 +33,32 @@ export function hasUserContent(resource: Resource): boolean {
 }
 
 /**
+ * Whether the row has a value for every property its classes require. The
+ * server refuses a genesis without them, and a refused genesis is dropped
+ * while the row already counts as saved: every later edit was then sent on its
+ * own and refused again, one error toast per edit (#2994). A class that is not
+ * loaded is skipped; the server stays the authority.
+ */
+export function hasRequiredValues(resource: Resource, store: Store): boolean {
+  return resource
+    .getClasses()
+    .every(classSubject =>
+      (
+        store.getResourceLoading<Core.Class>(classSubject).props.requires ?? []
+      ).every(property => resource.get(property) !== undefined),
+    );
+}
+
+/** A draft row the user has filled in enough to save. */
+export function isDraftReadyToSave(resource: Resource, store: Store): boolean {
+  return (
+    isUnsavedDraft(resource) &&
+    hasUserContent(resource) &&
+    hasRequiredValues(resource, store)
+  );
+}
+
+/**
  * {@link isUnsavedDraft}, kept current: `new` is a plain field on the resource,
  * so reading it during render goes stale once the row is saved.
  */
@@ -40,6 +68,22 @@ export function useIsUnsavedDraft(resource: Resource): boolean {
   return useSyncExternalStore(
     callback => store.subscribe(resource.subject, callback),
     () => isUnsavedDraft(resource),
+  );
+}
+
+/**
+ * A draft with something in it that cannot be saved, because a value its class
+ * requires is missing.
+ */
+export function useIsIncompleteDraft(resource: Resource): boolean {
+  const store = useStore();
+
+  return useSyncExternalStore(
+    callback => store.subscribe(resource.subject, callback),
+    () =>
+      isUnsavedDraft(resource) &&
+      hasUserContent(resource) &&
+      !hasRequiredValues(resource, store),
   );
 }
 

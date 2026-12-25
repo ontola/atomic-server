@@ -48,6 +48,9 @@ pub struct AppState {
     /// (`plugins::lease`).
     #[cfg(feature = "wasm-plugins")]
     pub leases: Arc<crate::plugins::lease::Leases>,
+    /// The background runs of this process (`plugins::background`).
+    #[cfg(feature = "wasm-plugins")]
+    pub background: Arc<crate::plugins::background::Runner>,
     /// Per-agent and per-peer budgets for the write endpoints; see
     /// `crate::rate_limit`. Sized from `--write-rate-limit` and
     /// `--anonymous-write-rate-limit`.
@@ -153,6 +156,11 @@ impl AppState {
                 .filter(|d| !d.is_empty())
                 .map(str::to_string),
             host_mode: config.host_mode.clone(),
+            mcp_url: config
+                .mcp_public_origin
+                .as_ref()
+                .map(|gateway| crate::mcp::oauth::resource_url(&gateway.origin)),
+            public_domain: plugins::server_info::domain_is_public(&config.opts.domain),
         };
 
         // Register all built-in endpoints
@@ -177,6 +185,7 @@ impl AppState {
         store.add_endpoint(plugins::vector_search::vector_search_endpoint())?;
 
         set_default_agent(&config, &store).await?;
+        store.adopt_legacy_drives()?;
 
         // The core models (classes, properties, default ontologies) are seeded
         // by `Db::init_redb_file` above: `populate::bootstrap` runs on every
@@ -254,9 +263,7 @@ impl AppState {
 
         // This closure is called every time a Commit is created
         let send_commit = move |commit_response: &CommitResponse| {
-            commit_monitor_clone.do_send(crate::actor_messages::CommitMessage {
-                commit_response: commit_response.clone(),
-            });
+            commit_monitor_clone.do_send(crate::commit_monitor::commit_message(commit_response));
         };
         store.set_handle_commit(Box::new(send_commit));
 
@@ -278,6 +285,10 @@ impl AppState {
             config.opts.commit_hard_limit,
         );
         let captcha = Arc::new(crate::captcha::AltchaVerifier::from_store(&store));
+        #[cfg(feature = "wasm-plugins")]
+        let background = Arc::new(crate::plugins::background::Runner::new(
+            config.opts.background_slices,
+        ));
 
         Ok(AppState {
             store,
@@ -295,6 +306,8 @@ impl AppState {
             host_abi,
             #[cfg(feature = "wasm-plugins")]
             leases: Arc::new(crate::plugins::lease::Leases::system()),
+            #[cfg(feature = "wasm-plugins")]
+            background,
         })
     }
 

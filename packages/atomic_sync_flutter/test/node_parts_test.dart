@@ -3,7 +3,11 @@ import 'dart:convert';
 import 'package:atomic_sync/atomic_sync.dart';
 import 'package:atomic_sync/testing.dart';
 import 'package:atomic_sync_flutter/atomic_sync_flutter.dart';
+import 'package:atomic_sync_flutter/bridge/api/error.dart' as bridge;
 import 'package:atomic_sync_flutter/bridge/api/node.dart' as bridge;
+import 'package:atomic_sync_flutter/bridge/api/resources.dart' as bridge;
+import 'package:atomic_sync_flutter/src/agent_secrets.dart'
+    show ArchivedAgents;
 import 'package:atomic_sync_flutter/src/identity.dart' show driveAfterSignIn;
 import 'package:atomic_sync_flutter/testing.dart';
 import 'package:http/http.dart' as http;
@@ -17,6 +21,72 @@ Store _store() {
   final backend = InMemoryBackend();
   return Store(backend: backend);
 }
+
+class _DriveHandle extends Fake implements bridge.AtomicStore {
+  String active = 'home';
+  final List<bool> chosen = [];
+
+  /// The server is connected, but does not serve the active drive.
+  @override
+  Future<void> openWsSync(
+      {required String serverOrigin, required bool chosen}) async {
+    this.chosen.add(chosen);
+    throw const bridge.AtomicError(
+        kind: bridge.ErrorKind.notFound, message: 'not on this server');
+  }
+
+  @override
+  String drive() => active;
+
+  @override
+  Future<void> switchDrive({required String drive}) async {
+    if (drive == 'home') {
+      throw const bridge.AtomicError(
+          kind: bridge.ErrorKind.storage, message: 'Cannot switch');
+    }
+    active = drive;
+  }
+
+  @override
+  Future<bridge.StoreSignIn> signIn({required String secret}) async {
+    active = 'private';
+    return const bridge.StoreSignIn(
+        agentSubject: 'alice', needsSync: false, broughtAlong: ['home']);
+  }
+}
+
+class _SignOutHandle extends Fake implements bridge.AtomicStore {
+  _SignOutHandle(this.log);
+
+  final List<String> log;
+  String? agent = 'did:ad:agent:alice';
+
+  @override
+  String? agentSubject() => agent;
+
+  @override
+  Future<void> signOut() async {
+    log.add('signOut');
+    agent = null;
+  }
+}
+
+class _LoggedSecrets extends MemoryAgentSecrets {
+  _LoggedSecrets(this.log);
+
+  final List<String> log;
+
+  @override
+  Future<void> archive(String key, String secret) {
+    log.add('archive');
+    return super.archive(key, secret);
+  }
+}
+
+String _secretOf(String subject) => base64Encode(utf8.encode(jsonEncode({
+      'privateKey': base64Encode(List.filled(32, 7)),
+      'subject': subject,
+    })));
 
 void main() {
   group('mapping the bridge rows', () {
@@ -118,6 +188,17 @@ void main() {
       peers.disconnect(_a);
       expect(peers.liveIds, isEmpty);
     });
+
+    test('a stopped peer has nobody connected and keeps its id', () async {
+      final peers = FakePeers();
+      final id = await peers.start();
+      peers.connect(_a);
+      await peers.stop();
+      expect(peers.running, isFalse);
+      expect(peers.liveIds, isEmpty);
+      expect(await peers.start(), id);
+      expect(peers.running, isTrue);
+    });
   });
 
   group('FakeServerSync, FakeDrives, FakeIdentity', () {
@@ -133,6 +214,19 @@ void main() {
       await sync.disconnect();
       expect(sync.status.connected, isFalse);
       expect(sync.status.origin, 'https://s.example');
+    });
+
+    test('only connect is a choice, and a server without the drive is said',
+        () async {
+      final handle = _DriveHandle();
+      final sync = BridgeServerSync(handle, _store());
+      await expectLater(
+          sync.connect('https://s.example'),
+          throwsA(isA<StoreException>()
+              .having((e) => e.kind, 'kind', StoreErrorKind.notFound)));
+      // Reached, so not offline: the drive has to come from elsewhere.
+      expect(await sync.resume('https://s.example'), ResumeStatus.needsSync);
+      expect(handle.chosen, [true, false]);
     });
 
     test('creating or switching a drive moves the store', () async {
@@ -152,9 +246,35 @@ void main() {
       await sub.cancel();
     });
 
+    test('only the final native drive is published on a failed switch',
+        () async {
+      final handle = _DriveHandle();
+      final store = _store()..drive = handle.drive();
+      final drives = BridgeDrives(handle, store);
+      final identity =
+          BridgeIdentity(handle, store, (s, d, needs, old) async {}, null,
+              archive: ArchivedAgents(MemoryAgentSecrets(), 'k'));
+      final changes = <String?>[];
+      final sub = drives.watchCurrent().listen(changes.add);
+      // The new agent loaded, but switching back to 'home' failed.
+      await expectLater(
+          identity.signIn('alice'), throwsA(isA<StoreException>()));
+      expect(store.drive, 'private');
+      await drives.switchTo('work');
+      await expectLater(
+          drives.switchTo('home'), throwsA(isA<StoreException>()));
+      await Future<void>.delayed(Duration.zero);
+      expect(changes, ['home', 'private', 'work']);
+      expect(store.newResource().parent, handle.drive());
+      await sub.cancel();
+    });
+
     test('identity: create, sign out, sign in', () async {
       final store = _store();
-      final id = FakeIdentity(store);
+      final node = FakeNode(store);
+      final id = node.identity;
+      final changes = <String?>[];
+      final sub = node.drives.watchCurrent().listen(changes.add);
       final made = await id.create('Alice');
       expect(store.drive, made.drive);
       await id.updateProfile(name: 'Alice B', description: 'hi');
@@ -166,12 +286,83 @@ void main() {
       expect(found.needsSync, isTrue);
       expect(store.drive, 'did:ad:other');
       await expectLater(id.signIn('bad'), throwsA(isA<StoreException>()));
+      await Future<void>.delayed(Duration.zero);
+      expect(changes, [null, made.drive, null, 'did:ad:other']);
+      await sub.cancel();
+    });
+
+    test('the real identity keeps the secret before it forgets the agent',
+        () async {
+      final log = <String>[];
+      final handle = _SignOutHandle(log);
+      final store = _store()..drive = 'home';
+      final secrets = _LoggedSecrets(log);
+      final alice = _secretOf('did:ad:agent:alice');
+      BridgeIdentity signedIn() => BridgeIdentity(handle, store,
+              (secret, drive, needs, old) async {
+            log.add('changed: $secret, $drive');
+          }, alice, archive: ArchivedAgents(secrets, 'k'));
+
+      await signedIn().signOut(keepOnDevice: true);
+      expect(log, ['archive', 'signOut', 'changed: null, null']);
+      expect(store.drive, isNull);
+      expect(secrets.values['k.old'], alice);
+
+      // Signing out never deletes a copy that was kept before; forget does.
+      handle.agent = 'did:ad:agent:alice';
+      await signedIn().signOut();
+      expect(secrets.values['k.old'], alice);
+      await signedIn().forget('did:ad:agent:alice');
+      expect(secrets.values, isEmpty);
+    });
+
+    test('accounts on one device: switching keeps them apart', () async {
+      final store = _store();
+      final id = FakeIdentity(store);
+      final alice = await id.create('Alice');
+      id.work = [alice.drive];
+      await id.signOut(keepOnDevice: true);
+      expect(store.drive, isNull);
+      expect((await id.accounts()).single.name, 'Alice');
+
+      final bob = await id.create('Bob');
+      expect(bob.drive, isNot(alice.drive));
+      final back = await id.switchTo(alice.agentSubject);
+      expect(back.broughtAlong, isEmpty);
+      expect(store.drive, alice.drive);
+      expect((await id.accounts()).single.subject, bob.agentSubject);
+
+      expect(await id.secretOf(bob.agentSubject), bob.secret);
+      await id.forget(bob.agentSubject);
+      expect(await id.accounts(), isEmpty);
+      await expectLater(
+          id.switchTo(bob.agentSubject), throwsA(isA<StoreException>()));
+      expect(id.subject, alice.agentSubject, reason: 'still signed in');
+
+      await id.signOut();
+      await id.forget(alice.agentSubject);
+      expect(await id.accounts(), isEmpty, reason: 'removed from the device');
+    });
+
+    test('a switch that fails signs in as before', () async {
+      final store = _store();
+      final id = FakeIdentity(store);
+      final alice = await id.create('Alice');
+      await id.signOut(keepOnDevice: true);
+      final bob = await id.create('Bob');
+      id.known.remove(alice.secret);
+      await expectLater(
+          id.switchTo(alice.agentSubject), throwsA(isA<StoreException>()));
+      expect(id.subject, bob.agentSubject);
+      expect(store.drive, bob.drive);
     });
 
     test('signing in keeps working in the drive that came along', () async {
       final store = _store();
       final id = FakeIdentity(store);
       final made = await id.create('Guest');
+      final changes = <String?>[];
+      final sub = FakeDrives(store).watchCurrent().listen(changes.add);
       // The drive the person works in is brought along to the new account.
       id.work = [made.drive];
       id.known['bob'] = (drive: 'did:ad:bob', needsSync: false);
@@ -180,6 +371,9 @@ void main() {
       expect(found.broughtAlong, [made.drive]);
       expect(found.drive, made.drive, reason: 'SignIn.drive is truthful');
       expect(store.drive, made.drive);
+      await Future<void>.delayed(Duration.zero);
+      expect(changes, [made.drive]);
+      await sub.cancel();
     });
 
     test('a plain sign-in goes to the account drive', () async {
@@ -288,10 +482,10 @@ void main() {
   });
 
   group('serverless invite links', () {
-    Sharing sharing({InviteAcceptor? accept}) => Sharing(
-        Store(backend: InMemoryBackend(), drive: 'did:ad:test:home'),
-        (t, w, e, m) => 'tok+en/=',
-        acceptor: accept);
+    Sharing sharing({InviteAcceptor? accept, InviteAcceptorVia? via}) =>
+        Sharing(Store(backend: InMemoryBackend(), drive: 'did:ad:test:home'),
+            (t, w, e, m) => 'tok+en/=',
+            acceptor: accept, acceptorVia: via);
 
     test('passes the chosen issuing origin to the hosted token signer', () {
       final calls = <String>[];
@@ -346,6 +540,24 @@ void main() {
           s.acceptInvite('not a link'),
           throwsA(isA<StoreException>().having(
               (e) => e.message, 'message', contains('not an invite link'))));
+    });
+
+    test('a link can name the inviting devices', () async {
+      final link = sharing()
+          .inviteLink(null, 'did:ad:test:shared', nodes: ['node-a', 'node-b']);
+      expect(
+          link, 'atomic:invite?token=tok%2Ben%2F%3D&node=node-a&node=node-b');
+      expect(Sharing.parseInvite('atomic:invite?token=abc')!.nodes, isEmpty);
+
+      final seen = <(String, List<String>)>[];
+      final s = sharing(via: (token, nodes) async {
+        seen.add((token, nodes));
+        return const AcceptedInvite(drive: 'did:ad:test:shared', write: true);
+      });
+      expect(s.canAccept, isTrue);
+      await s.acceptInvite(link);
+      expect(seen.single.$1, 'tok+en/=');
+      expect(seen.single.$2, ['node-a', 'node-b']);
     });
 
     test('without a node that can accept, it says so', () async {

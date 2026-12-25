@@ -1,4 +1,4 @@
-import { Datatype, type FilterOperator } from '@tomic/react';
+import { Datatype, taskSchema, type FilterOperator } from '@tomic/react';
 import { useCallback, useState } from 'react';
 import type { ExpressionFilter, PropVal } from '@tomic/react';
 import { localOffsetMinutes } from './formulaEngine.js';
@@ -136,7 +136,7 @@ export function operatorLabelForColumn(
   datatype: Datatype,
 ): string {
   if (operator === 'eq' && datatype === Datatype.RESOURCEARRAY) {
-    return 'contains';
+    return /* @wc-include */ 'contains';
   }
 
   return operatorLabel(operator);
@@ -205,6 +205,27 @@ const UNITS: Record<DerivedValueKind, DerivedFilterUnit> = {
 /** The value that means "the moment the query runs". */
 export const NOW_VALUE = 'now';
 
+/**
+ * The value that means "whoever is looking" in a filter on an Agent column,
+ * such as a task's assignees: stored as this marker, not a subject, so each
+ * viewer of the same view sees their own rows ("Assigned to me"). Shaped like
+ * an agent no key can produce, so a text filter on "me" stays literal.
+ */
+export const ME_VALUE = 'did:ad:agent:me';
+
+/**
+ * Whether a filter value means the viewer. Views made before the marker
+ * above stored a bare `me` on `task/v1/assignees`; that still counts there,
+ * and nowhere else.
+ */
+export function isMeFilter(filter: Pick<TableFilter, 'property' | 'value'>) {
+  return (
+    filter.value === ME_VALUE ||
+    (filter.value === 'me' &&
+      filter.property === taskSchema.properties.assignees)
+  );
+}
+
 export function derivedFilterUnit(spec: DerivedColumnSpec): DerivedFilterUnit {
   return UNITS[spec.valueKind ?? 'number'];
 }
@@ -221,6 +242,10 @@ export function splitFilters(
   filters: TableFilter[],
   derivedColumns: DerivedColumnSpec[],
   now: number,
+  /** The viewer's agent, for {@link ME_VALUE}. */
+  me?: string,
+  /** The checkbox columns, which read as false while they hold no value. */
+  booleans: ReadonlySet<string> = new Set(),
 ): {
   propVals: PropVal[];
   expressionFilters: ExpressionFilter[];
@@ -241,6 +266,25 @@ export function splitFilters(
       continue;
     }
 
+    // The index lists values, and a checkbox nobody touched has none (nor has
+    // one a row action unticked). Ask for "not ticked", evaluated per row.
+    if (
+      filter.property &&
+      filter.value === 'false' &&
+      booleans.has(filter.property)
+    ) {
+      expressionFilters.push({
+        expression: {
+          kind: 'formula',
+          formula: 'coalesce(ticked, 0)',
+          vars: { ticked: filter.property },
+        },
+        operator: 'eq',
+        value: 0,
+      });
+      continue;
+    }
+
     if (filter.derived === undefined) {
       const operator = filter.operator ?? 'eq';
       const supported =
@@ -251,7 +295,8 @@ export function splitFilters(
       if (filter.property && supported) {
         propVals.push({
           property: filter.property,
-          value: filter.value,
+          // Without a signed-in agent the marker stays, and matches no one.
+          value: isMeFilter(filter) ? (me ?? ME_VALUE) : filter.value,
           operator: filter.operator,
         });
       } else {

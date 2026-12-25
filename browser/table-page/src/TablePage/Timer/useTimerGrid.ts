@@ -4,7 +4,12 @@ import type {
   FramePoint,
   TimerGridHost,
 } from '@tomic/resource-ui/collectionView';
-import { useStore, type AggregateFunction, type Property } from '@tomic/react';
+import {
+  getEffectiveConstraint,
+  useStore,
+  type AggregateFunction,
+  type Property,
+} from '@tomic/react';
 import { usePropertyTitles } from '../helpers/usePropertyTitles.js';
 import {
   computeDerived,
@@ -22,11 +27,14 @@ import {
   aggregateKey,
   aggregateRowCount,
   formatAggregateValue,
+  type TimedOutcome,
 } from '../tableAggregates.js';
+import { useLiveOutcomes } from '../useTableAggregates.js';
 import type { TablePageContextType } from '../tablePageContext.js';
 import type { TableColumn } from '../useTableColumns.js';
 
 const noProperties: Property[] = [];
+const noOutcomes: TimedOutcome[] = [];
 
 type Menu = { key: string; point?: FramePoint };
 
@@ -60,7 +68,7 @@ export function useTimerGrid({
   const store = useStore();
   const {
     aggregates,
-    aggregateOutcomes,
+    aggregateOutcomes: outcomes,
     rowCount,
     rowsLoading,
     breakdownColumn,
@@ -71,12 +79,13 @@ export function useTimerGrid({
     setBreakdown,
     breakdownGranularity,
   } = context;
+  const aggregateOutcomes = useLiveOutcomes(enabled ? outcomes : noOutcomes);
   const titles = usePropertyTitles(enabled ? classProperties : noProperties);
   const grid = useMemo<TimerGridHost | undefined>(() => {
     if (!enabled) return;
 
     const rowTotal = aggregateRowCount(aggregates);
-    const outcomes = new Map(
+    const values = new Map(
       aggregateOutcomes.map(result => [aggregateKey(result), result.value]),
     );
     const model = columns.map(column => ({
@@ -114,7 +123,7 @@ export function useTimerGrid({
           row: total.row ?? 0,
           fn: total.function,
           display: formatAggregateValue(
-            outcomes.get(aggregateKey(total)),
+            values.get(aggregateKey(total)),
             total.function,
             column.property,
             column.derived,
@@ -173,7 +182,12 @@ export function useTimerGrid({
           throw new Error('This row action is unavailable.');
         }
 
-        return applyRowAction(row, spec, property);
+        return applyRowAction(
+          row,
+          spec,
+          property,
+          getEffectiveConstraint(store, row.getClasses(), property.subject),
+        );
       },
       request(command, args, point) {
         const column = columns.find(candidate => candidate.key === args.key);

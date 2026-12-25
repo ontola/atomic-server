@@ -1,12 +1,15 @@
 import 'dart:async';
 
+import 'package:flutter/foundation.dart' show listEquals;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import 'copyable_error.dart';
 import 'device_stats.dart';
+import 'drive_sync_status.dart';
 import 'error_snack.dart';
 import 'server_settings_section.dart';
+import 'account/secret_sign_in.dart';
 import 'settings_backend.dart';
 import 'strings.dart';
 import 'sync_widgets.dart';
@@ -60,16 +63,30 @@ class AtomicUserPanel extends StatefulWidget {
   const AtomicUserPanel({
     super.key,
     required this.backend,
+    this.syncingDrives = false,
+    this.driveSync = const [],
+    this.openDrives,
     this.avatarBuilder,
     this.openProfile,
     this.accountBuilder,
     this.thisDeviceBuilder,
     this.signInAsOther,
     this.onSignedOut,
+    this.openDemo,
     this.onCopied,
   });
 
   final AtomicSettingsBackend backend;
+
+  /// The host is syncing. Read the local drive list again when it finishes.
+  final bool syncingDrives;
+
+  /// How each drive's sync stands: on the row of the drive in use, and a row
+  /// for each other drive. A host that cannot say leaves it empty.
+  final List<DriveSyncStatus> driveSync;
+
+  /// Opens the host's drive list. Standalone panels use their own picker.
+  final VoidCallback? openDrives;
 
   /// The circle for an identity; its picture, emoji or initial by default.
   final Widget Function(AtomicIdentity? agent, double radius)? avatarBuilder;
@@ -94,6 +111,10 @@ class AtomicUserPanel extends StatefulWidget {
   /// Called after signing out. Without it the panel reloads.
   final VoidCallback? onSignedOut;
 
+  /// Opens the app's demo, listed below the accounts of this device. Null: the
+  /// app has none.
+  final VoidCallback? openDemo;
+
   /// Says that something was copied; a SnackBar by default.
   final void Function(BuildContext context, String message)? onCopied;
 
@@ -105,7 +126,6 @@ class _AtomicUserPanelState extends State<AtomicUserPanel> {
   AtomicSettingsBackend get _backend => widget.backend;
   Translate get t => tOf(context);
 
-  final _secretField = TextEditingController();
   bool _loading = true;
   String? _error;
   AtomicIdentity? _agent;
@@ -113,6 +133,15 @@ class _AtomicUserPanelState extends State<AtomicUserPanel> {
   String? _peerId;
   String? _activeDrive;
   Map<String, String> _drives = {};
+  final _driveChanges = ValueNotifier(0);
+
+  /// Names of the drives in [AtomicUserPanel.driveSync], and those being read.
+  final Map<String, String> _syncNames = {};
+  final Set<String> _namesAsked = {};
+  Timer? _agoTick;
+  int _driveRead = 0;
+  bool _readingDrives = false;
+  String? _driveError;
   int _loads = 0;
   StreamSubscription<AtomicIdentity?>? _watch;
 
@@ -121,11 +150,58 @@ class _AtomicUserPanelState extends State<AtomicUserPanel> {
   String? _linked;
   String? _signInNote;
   bool _signInFailed = false;
+  List<AtomicIdentity> _others = const [];
 
   @override
   void initState() {
     super.initState();
+    _readSyncNames();
     _load();
+  }
+
+  /// A name is asked again while it is unknown: a drive gets one when it
+  /// arrives.
+  void _readSyncNames() {
+    for (final status in widget.driveSync) {
+      final drive = status.drive;
+      if (status.state == DriveSyncState.waiting ||
+          (_syncNames[drive] ?? '').isNotEmpty ||
+          !_namesAsked.add(drive)) {
+        continue;
+      }
+      _backend.getDriveName(drive).then((name) {
+        if (mounted && name.isNotEmpty) {
+          setState(() => _syncNames[drive] = name);
+        }
+      }, onError: (Object _) {
+        // Not on this device yet.
+      }).whenComplete(() => _namesAsked.remove(drive));
+    }
+    // "2m ago" grows older without news from the host.
+    if (widget.driveSync.isEmpty) {
+      _agoTick?.cancel();
+      _agoTick = null;
+    } else {
+      _agoTick ??= Timer.periodic(const Duration(seconds: 30), (_) {
+        if (mounted) setState(() {});
+      });
+    }
+  }
+
+  @override
+  void didUpdateWidget(AtomicUserPanel oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (!listEquals(oldWidget.driveSync, widget.driveSync)) _readSyncNames();
+    if (oldWidget.syncingDrives == widget.syncingDrives) return;
+    // The picker is on a separate route. Notify it after the panel rebuilds.
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || _loading) return;
+      if (widget.syncingDrives) {
+        _driveChanges.value++;
+      } else {
+        _readDrives();
+      }
+    });
   }
 
   @override
@@ -139,21 +215,26 @@ class _AtomicUserPanelState extends State<AtomicUserPanel> {
   @override
   void dispose() {
     _watch?.cancel();
-    _secretField.dispose();
+    _agoTick?.cancel();
+    _driveChanges.dispose();
     super.dispose();
   }
 
   Future<void> _load() async {
-    List<String> drives = const [];
     try {
       final agent = await _backend.getActiveAgent();
       final deviceName = await _backend.getDeviceName();
       final peerId = await _backend.getPeerId();
+      final others = _backend.switchAccount == null
+          ? const <AtomicIdentity>[]
+          : await _backend.otherAccounts();
       if (!mounted) return;
       // Show the panel now; a person with many drives must not wait for
       // every drive's name before seeing their own devices.
       setState(() {
+        if (_agent?.subject != agent?.subject) _drives = {};
         _agent = agent;
+        _others = others;
         _deviceName = deviceName;
         _peerId = peerId;
         _activeDrive = _backend.getActiveDrive();
@@ -167,11 +248,7 @@ class _AtomicUserPanelState extends State<AtomicUserPanel> {
           if (mounted) setState(() => _linked = a);
         }, onError: (Object _) {});
       }
-      // Listing the drives reads each one, which is slow with many: after the
-      // panel is up.
-      drives = await _backend.listDrives();
-      if (!mounted) return;
-      setState(() => _drives = {for (final d in drives) d: _drives[d] ?? ''});
+      await _readDrives();
     } catch (e) {
       if (mounted) {
         setState(() {
@@ -181,18 +258,44 @@ class _AtomicUserPanelState extends State<AtomicUserPanel> {
         });
       }
     }
-    // Names fill in as they arrive, in parallel, each with a deadline.
-    await Future.wait([
-      for (final d in drives)
-        () async {
-          try {
-            final name = await _backend
-                .getDriveName(d)
-                .timeout(const Duration(seconds: 5));
-            if (mounted) setState(() => _drives[d] = name);
-          } catch (_) {}
-        }(),
-    ]);
+  }
+
+  /// Keep the panel and an already open picker in step. A switch or sync
+  /// can start another read while names from the previous one are arriving.
+  Future<void> _readDrives() async {
+    final read = ++_driveRead;
+    void update(VoidCallback change) {
+      if (!mounted || read != _driveRead) return;
+      setState(change);
+      _driveChanges.value++;
+    }
+
+    update(() {
+      _readingDrives = true;
+      _driveError = null;
+    });
+    try {
+      // When the host owns the picker, only the current drive needs a label.
+      final drives = widget.openDrives == null
+          ? await _backend.listDrives().timeout(const Duration(seconds: 30))
+          : [if (_activeDrive case final drive?) drive];
+      if (!mounted || read != _driveRead) return;
+      update(() => _drives = {for (final d in drives) d: _drives[d] ?? ''});
+      await Future.wait(drives.map((d) async {
+        try {
+          final name = await _backend
+              .getDriveName(d)
+              .timeout(const Duration(seconds: 5));
+          update(() => _drives[d] = name);
+        } catch (_) {
+          // A listed drive might not be on this device yet.
+        }
+      }));
+    } catch (e) {
+      update(() => _driveError = '$e');
+    } finally {
+      update(() => _readingDrives = false);
+    }
   }
 
   /// Follows the agent, so a name changed on another device shows without a
@@ -292,9 +395,15 @@ class _AtomicUserPanelState extends State<AtomicUserPanel> {
     }
   }
 
-  Future<void> _copySecret() async {
+  /// Copies the key of [account], or of who is signed in. A [dialog] closes, so
+  /// the line that says so is not behind it.
+  Future<void> _copySecret([BuildContext? dialog, AtomicIdentity? account]) async {
+    if (dialog != null) Navigator.pop(dialog);
     try {
-      _copy(await _backend.exportSecret(), t('Secret key'));
+      final secret = account == null
+          ? await _backend.exportSecret()
+          : await _backend.exportAccountSecret(account.subject);
+      if (mounted) _copy(secret, t('Secret key'));
     } catch (e) {
       if (mounted) _fail(t('Could not copy the secret key'), e);
     }
@@ -310,24 +419,14 @@ class _AtomicUserPanelState extends State<AtomicUserPanel> {
     }
   }
 
-  Future<void> _signInWithSecret() async {
-    String note;
-    var failed = false;
-    try {
-      note = await _backend.signInWithSecret!(_secretField.text.trim());
-      _secretField.clear();
-    } catch (e) {
-      note = '$e';
-      failed = true;
-    }
-    if (!mounted) return;
+  void _signedInWithSecret(String note) {
     setState(() {
       _signInNote = note;
-      _signInFailed = failed;
-      _signInOpen = failed;
+      _signInFailed = false;
+      _signInOpen = false;
       _revealed = null;
     });
-    if (!failed) await _load();
+    unawaited(_load());
   }
 
   Future<void> _signInWithAccount() async {
@@ -353,24 +452,39 @@ class _AtomicUserPanelState extends State<AtomicUserPanel> {
   }
 
   Future<void> _signOut() async {
-    final confirm = await showDialog<bool>(
+    final keep = _backend.signOutAndKeep;
+    final signOut = await showDialog<Future<void> Function()>(
       context: context,
       builder: (ctx) => AlertDialog(
         title: Text(t('Sign out?')),
-        content: Text(t("Your data stays on this device, but you'll need your secret key to sign back in.")),
+        content: Text(keep == null
+            ? t("Your data stays on this device, but you'll need your secret key to sign back in.")
+            : t('Keep this account on this device to switch back to it later. Anyone who can open this app can then do that too. If you remove it, only your secret key opens your data again, so save a copy of the key first.')),
         actions: [
           TextButton(
-              onPressed: () => Navigator.pop(ctx, false),
-              child: Text(t('Cancel'))),
-          TextButton(
-              onPressed: () => Navigator.pop(ctx, true),
-              child: Text(t('Sign out'))),
+              onPressed: () => Navigator.pop(ctx), child: Text(t('Cancel'))),
+          if (keep == null)
+            TextButton(
+                onPressed: () => Navigator.pop(ctx, _backend.signOut),
+                child: Text(t('Sign out')))
+          else ...[
+            TextButton(
+                onPressed: () => _copySecret(ctx), child: Text(t('Copy secret key'))),
+            TextButton(
+                style: TextButton.styleFrom(
+                    foregroundColor: Theme.of(ctx).colorScheme.error),
+                onPressed: () => Navigator.pop(ctx, _backend.signOut),
+                child: Text(t('Sign out and remove'))),
+            FilledButton(
+                onPressed: () => Navigator.pop(ctx, keep),
+                child: Text(t('Sign out and keep'))),
+          ],
         ],
       ),
     );
-    if (confirm != true) return;
+    if (signOut == null) return;
     try {
-      await _backend.signOut!();
+      await signOut();
       final done = widget.onSignedOut;
       if (done != null) return done();
       _revealed = null;
@@ -379,6 +493,105 @@ class _AtomicUserPanelState extends State<AtomicUserPanel> {
       if (mounted) _fail(t('Could not sign out'), e);
     }
   }
+
+  String _accountName(AtomicIdentity account) =>
+      (account.name?.isNotEmpty ?? false)
+          ? shownAgentName(t, account.name!)
+          : t('Account');
+
+  Future<void> _switchAccount(AtomicIdentity account) async {
+    try {
+      await _backend.switchAccount!(account.subject);
+    } catch (e) {
+      if (mounted) _fail(t('Could not switch account'), e);
+    }
+    if (!mounted) return;
+    setState(() {
+      _revealed = null;
+      _signInNote = null;
+    });
+    await _load();
+  }
+
+  Future<void> _newAccount() async {
+    final name = await _ask(
+        t('New account'), t('Name, seen on all your devices'));
+    if (name == null || name.isEmpty) return;
+    try {
+      await _backend.createAccount!(name);
+      await _load();
+    } catch (e) {
+      if (mounted) _fail(t('Could not make the account'), e);
+    }
+  }
+
+  Future<void> _forgetAccount(AtomicIdentity account) async {
+    final sure = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Text(t('Remove {name} from this device?',
+            {'name': _accountName(account)})),
+        content: Text(t(
+            'This removes the secret key of this account from this device. Without a copy of the key nobody can open its data here any more, so save the key first.')),
+        actions: [
+          TextButton(
+              onPressed: () => Navigator.pop(ctx), child: Text(t('Cancel'))),
+          TextButton(
+              onPressed: () => _copySecret(ctx, account),
+              child: Text(t('Copy secret key'))),
+          TextButton(
+              style: TextButton.styleFrom(
+                  foregroundColor: Theme.of(ctx).colorScheme.error),
+              onPressed: () => Navigator.pop(ctx, true),
+              child: Text(t('Remove'))),
+        ],
+      ),
+    );
+    if (sure != true) return;
+    try {
+      await _backend.forgetAccount!(account.subject);
+      if (mounted) await _load();
+    } catch (e) {
+      if (mounted) _fail(t('Could not remove the account'), e);
+    }
+  }
+
+  /// The other accounts of this device, a new one while signed out, and the
+  /// app's demo.
+  Widget _accounts(AppColors c) => Padding(
+        padding: const EdgeInsets.only(top: SyncGap.l),
+        child: SyncCard(divided: true, children: [
+          for (final account in _others)
+            SyncRow(
+              icon: Icons.switch_account_outlined,
+              title: _accountName(account),
+              subtitle: t('Switch to this account'),
+              onTap: () => _switchAccount(account),
+              trailing: _backend.forgetAccount == null
+                  ? null
+                  : IconButton(
+                      icon: const Icon(Icons.close),
+                      color: c.textSecondary,
+                      tooltip: t('Remove from this device'),
+                      onPressed: () => _forgetAccount(account),
+                    ),
+            ),
+          if (_agent == null && _backend.createAccount != null)
+            SyncRow(
+              icon: Icons.person_add_outlined,
+              title: t('New account'),
+              subtitle: t('Starts with an empty drive'),
+              onTap: _newAccount,
+            ),
+          if (widget.openDemo != null)
+            SyncRow(
+              icon: Icons.science_outlined,
+              title: t('View the demo'),
+              subtitle: t('Made-up data, apart from your own'),
+              onTap: widget.openDemo,
+            ),
+        ]),
+      );
 
   Future<void> _openInvite() async {
     final link = await _ask(t('Open an invite'), t('Paste the invite link'));
@@ -479,20 +692,34 @@ class _AtomicUserPanelState extends State<AtomicUserPanel> {
     if (_loading) return const Center(child: AtomicSpinner());
     final c = syncColors(context);
     final info = _info;
+    final error = _error ?? _driveError;
     return ListView(
-      padding: const EdgeInsets.fromLTRB(SyncGap.l, SyncGap.xs, SyncGap.l, 32),
+      // Own padding, so the list does not add the system bar's by itself.
+      padding: EdgeInsets.fromLTRB(SyncGap.l, SyncGap.xs, SyncGap.l,
+          32 + MediaQuery.paddingOf(context).bottom),
       children: [
-        if (_error != null)
+        if (error != null)
           Padding(
             padding: const EdgeInsets.only(bottom: SyncGap.m),
-            child: SyncNote(_error!,
+            child: SyncNote(error,
                 tone: SyncTone.error, icon: Icons.error_outline),
           ),
         _identity(c),
         if (_backend.signInWithSecret != null ||
             _backend.signInWithAccount != null)
           _secrets(c),
+        if (_others.isNotEmpty ||
+            (_agent == null && _backend.createAccount != null) ||
+            widget.openDemo != null)
+          _accounts(c),
         _workspaceSwitcher(c),
+        OtherDrivesSync(
+          statuses: [
+            for (final s in widget.driveSync)
+              if (_activeDrive == null || !s.isFor(_activeDrive!)) s,
+          ],
+          nameOf: (drive) => _syncNames[drive] ?? _drives[drive] ?? '',
+        ),
         if (widget.accountBuilder != null)
           widget.accountBuilder!(context, info),
         widget.thisDeviceBuilder?.call(context, info) ??
@@ -515,14 +742,18 @@ class _AtomicUserPanelState extends State<AtomicUserPanel> {
     final custom = widget.avatarBuilder;
     if (custom != null) return custom(agent, radius);
     final bytes = agent?.imageBytes;
-    final name = shownAgentName(t, agent?.name ?? '');
+    final emoji = agent?.emoji;
+    final name = chosenAgentName(agent?.name);
     return CircleAvatar(
       radius: radius,
       backgroundImage: bytes == null ? null : MemoryImage(bytes),
       child: bytes != null
           ? null
-          : Text(agent?.emoji ??
-              (name.isEmpty ? '?' : name.substring(0, 1).toUpperCase())),
+          : emoji != null
+              ? Text(emoji)
+              : name != null
+                  ? Text(name.characters.first.toUpperCase())
+                  : Icon(Icons.person, size: radius * 1.1),
     );
   }
 
@@ -655,21 +886,11 @@ class _AtomicUserPanelState extends State<AtomicUserPanel> {
             if (_signInOpen && _backend.signInWithSecret != null)
               Padding(
                 padding: const EdgeInsets.all(SyncGap.l),
-                child: Column(children: [
-                  TextField(
-                    key: const ValueKey('user-signin-secret'),
-                    controller: _secretField,
-                    obscureText: true,
-                    decoration: InputDecoration(
-                        labelText: t('Secret key'), helperText: t('What you made on this device is added to it.')),
-                  ),
-                  const SizedBox(height: SyncGap.m),
-                  SyncActionButton(
-                    kind: SyncButtonKind.primary,
-                    label: t('Sign in'),
-                    onPressed: _signInWithSecret,
-                  ),
-                ]),
+                child: AtomicSecretSignIn(
+                  signIn: _backend.signInWithSecret!,
+                  onSignedIn: _signedInWithSecret,
+                  helperText: t('What you made on this device is added to it.'),
+                ),
               ),
           ]),
           if (_signInNote != null)
@@ -681,19 +902,52 @@ class _AtomicUserPanelState extends State<AtomicUserPanel> {
         ]),
       );
 
-  /// One row: the current drive. It opens a sheet to switch, so the page
-  /// is not a list of every drive.
+  String? get _driveProgress => widget.syncingDrives
+      ? t('Syncing…')
+      : _readingDrives
+          ? t('Loading')
+          : null;
+
+  /// Open the drive list from the current drive.
   Widget _workspaceSwitcher(AppColors c) {
     final active = _activeDrive;
+    final sync = active == null
+        ? null
+        : widget.driveSync.where((s) => s.isFor(active)).firstOrNull;
+    // The host may be busy with another drive: that one's row spins then.
+    final progress = sync != null || widget.driveSync.any((s) => s.busy)
+        ? (_readingDrives ? t('Loading') : null)
+        : _driveProgress;
+    final mark = progress == null ? sync?.mark(context) : null;
+    final title = active != null
+        ? _driveLabel(active)
+        : progress ??
+            (_driveError == null ? t('No drive') : t('Could not load drives'));
     return Padding(
       padding: const EdgeInsets.only(top: SyncGap.l),
       child: SyncCard(divided: true, children: [
         SyncRow(
           icon: Icons.folder_outlined,
-          title: active == null ? t('No drive') : _driveLabel(active),
-          subtitle: t('Drive'),
-          trailing: Icon(Icons.expand_more, size: 24, color: c.textSecondary),
-          onTap: _pickWorkspace,
+          title: title,
+          subtitle: sync?.line(t) ??
+              (active != null && progress != null && widget.syncingDrives
+                  ? t('Looking for your devices')
+                  : t('Drive')),
+          trailing: Row(mainAxisSize: MainAxisSize.min, children: [
+            if (mark != null) mark,
+            if (progress != null)
+              ExcludeSemantics(
+                excluding: active == null,
+                child: AtomicSpinner(size: 20, semanticsLabel: progress),
+              ),
+            // The same mark as the switcher on the drive's own page.
+            Icon(
+              Icons.unfold_more,
+              size: 24,
+              color: c.textSecondary,
+            ),
+          ]),
+          onTap: widget.openDrives ?? _pickWorkspace,
         ),
         if (_backend.inviteLink != null && active != null)
           SyncRow(
@@ -711,57 +965,17 @@ class _AtomicUserPanelState extends State<AtomicUserPanel> {
     );
   }
 
-  /// The drives that are on this device, each once. Listed drives that
-  /// have not been received (no name yet) are one line, not forty.
   Future<void> _pickWorkspace() async {
-    String key(String drive) =>
-        drive.replaceFirst(RegExp(r'^(did:ad:|atomic:)'), '').split('?').first;
-    final seen = <String>{};
-    final shown = <String>[];
-    var elsewhere = 0;
-    for (final d in _drives.keys) {
-      if (!seen.add(key(d))) continue;
-      final named = (_drives[d] ?? '').isNotEmpty;
-      if (named || d == _activeDrive) {
-        shown.add(d);
-      } else {
-        elsewhere++;
-      }
-    }
-    final c = syncColors(context);
     final picked = await showModalBottomSheet<String>(
       context: context,
       isScrollControlled: true,
-      backgroundColor: c.bgBody,
+      backgroundColor: syncColors(context).bgBody,
       shape: const RoundedRectangleBorder(
           borderRadius: BorderRadius.vertical(top: Radius.circular(12))),
       builder: (ctx) => SafeArea(
-        child: ListView(
-          shrinkWrap: true,
-          children: [
-            for (final d in shown)
-              SyncRow(
-                icon: d == _activeDrive
-                    ? Icons.radio_button_checked
-                    : Icons.radio_button_off,
-                title: _driveLabel(d),
-                onTap: () => Navigator.pop(ctx, d),
-              ),
-            if (elsewhere > 0)
-              SyncRow(
-                icon: Icons.cloud_download_outlined,
-                iconColor: c.textSecondary,
-                title: elsewhere == 1
-                    ? t('1 more drive not on this device yet')
-                    : t('{n} more drives not on this device yet',
-                        {'n': elsewhere}),
-              ),
-            SyncRow(
-              icon: Icons.add,
-              title: t('New drive'),
-              onTap: () => Navigator.pop(ctx, ''),
-            ),
-          ],
+        child: ListenableBuilder(
+          listenable: _driveChanges,
+          builder: (ctx, _) => _driveChoices(ctx),
         ),
       ),
     );
@@ -772,16 +986,80 @@ class _AtomicUserPanelState extends State<AtomicUserPanel> {
       await _switch(picked);
     }
   }
+
+  /// Wait for all names before counting drives still missing on this device.
+  Widget _driveChoices(BuildContext ctx) {
+    final progress = _driveProgress;
+    final seen = <String>{};
+    final shown = <String>[];
+    var elsewhere = 0;
+    for (final d in _drives.keys) {
+      if (!seen.add(driveKey(d))) continue;
+      final named = (_drives[d] ?? '').isNotEmpty;
+      if (named || d == _activeDrive) {
+        shown.add(d);
+      } else {
+        elsewhere++;
+      }
+    }
+    return ListView(
+      shrinkWrap: true,
+      children: [
+        if (progress != null)
+          Semantics(
+            liveRegion: true,
+            child: SyncRow(
+              title: progress,
+              trailing: const ExcludeSemantics(child: AtomicSpinner(size: 20)),
+            ),
+          )
+        else if (_driveError != null)
+          SyncRow(
+            icon: Icons.error_outline,
+            title: t('Could not load drives'),
+            trailing: TextButton(
+              onPressed: _readDrives,
+              child: Text(t('Try again')),
+            ),
+          )
+        else if (_drives.isEmpty)
+          SyncRow(icon: Icons.folder_outlined, title: t('No drive')),
+        for (final d in shown)
+          SyncRow(
+            icon: d == _activeDrive
+                ? Icons.radio_button_checked
+                : Icons.radio_button_off,
+            title: _driveLabel(d),
+            onTap: () => Navigator.pop(ctx, d),
+          ),
+        if (elsewhere > 0 && progress == null && _driveError == null)
+          SyncRow(
+            icon: Icons.cloud_download_outlined,
+            iconColor: syncColors(ctx).textSecondary,
+            title: elsewhere == 1
+                ? t('1 more drive not on this device yet')
+                : t('{n} more drives not on this device yet', {'n': elsewhere}),
+          ),
+        SyncRow(
+          icon: Icons.add,
+          title: t('New drive'),
+          onTap: () => Navigator.pop(ctx, ''),
+        ),
+      ],
+    );
+  }
 }
 
 /// Opens [AtomicUserPanel] over [backend]: a dialog on a wide screen, a full
 /// screen page on a narrow one. Takes the panel's hooks like the panel does.
+/// It closes after signing out and before [openDemo].
 Future<void> showAtomicUserDialog(
   BuildContext context, {
   required AtomicSettingsBackend backend,
   Widget Function(AtomicIdentity? agent, double radius)? avatarBuilder,
   Future<void> Function(BuildContext context, AtomicIdentity agent)?
       openProfile,
+  VoidCallback? openDemo,
 }) {
   // Its own messenger: the panel's snacks stay in this route, above its
   // barrier, and never reach the host app's scaffold behind it.
@@ -796,6 +1074,13 @@ Future<void> showAtomicUserDialog(
             backend: backend,
             avatarBuilder: avatarBuilder,
             openProfile: openProfile,
+            onSignedOut: () => Navigator.of(ctx).pop(),
+            openDemo: openDemo == null
+                ? null
+                : () {
+                    Navigator.of(ctx).pop();
+                    openDemo();
+                  },
           ),
         ),
       );

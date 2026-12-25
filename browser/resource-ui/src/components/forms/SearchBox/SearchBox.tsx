@@ -28,6 +28,8 @@ import {
   SB_HIGHLIGHT,
   SB_TOP_RADIUS,
 } from './searchboxVars.js';
+import { termLabel } from '../../../helpers/termLabel.js';
+import { OptionOverridesContext } from '../../Tag/optionOverrides.js';
 import { useDialogTreeContext } from '@tomic/ui/components/Dialog/dialogContext';
 import { useResourceFormContext } from '../ResourceFormContext.js';
 import clsx from 'clsx';
@@ -39,6 +41,10 @@ interface SearchBoxProps {
   value: string | undefined;
   isA?: string;
   scopes?: string[];
+  /** The drive whose people and resources to search. The open drive by default. */
+  drive?: string;
+  /** Hide the person whose assignment is being transferred. */
+  excludeAgent?: string;
   allowsOnly?: string[];
   placeholder?: string;
   disabled?: boolean;
@@ -59,6 +65,8 @@ export function SearchBox({
   value,
   isA,
   scopes,
+  drive,
+  excludeAgent,
   placeholder,
   disabled,
   className,
@@ -83,6 +91,7 @@ export function SearchBox({
   const typeResource = useResource(isA);
   const [open, setOpen] = useState(false);
   const containerRef = useContext(DropdownPortalContext);
+  const { overrides } = useContext(OptionOverridesContext);
   const [justFocussed, setJustFocussed] = useState(false);
   const { inDialog } = useDialogTreeContext();
   const { inResourceForm } = useResourceFormContext();
@@ -164,7 +173,7 @@ export function SearchBox({
 
   const title = selectedResource.error
     ? selectedResource.subject
-    : selectedResource.title;
+    : termLabel(selectedResource.subject, selectedResource.title, overrides);
 
   return (
     <RadixPopover.Root open={open}>
@@ -246,6 +255,8 @@ export function SearchBox({
               searchValue={inputValue}
               onChange={setInputValue}
               scopes={scopes}
+              drive={drive}
+              excludeAgent={excludeAgent}
               isA={isA}
               placeholder={placeholderText}
               triggerRef={triggerRef}

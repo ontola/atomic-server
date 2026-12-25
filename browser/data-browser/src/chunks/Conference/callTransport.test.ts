@@ -61,8 +61,11 @@ describe('joinCall transport selection', () => {
         JSON.stringify({ url: 'wss://lk', token: 't', identity: 'i' }),
       ),
     );
-    const leave = await run();
+    const c = { ...ctx(), onTransport: vi.fn(), onRecording: vi.fn() };
+    const leave = await run(c);
 
+    expect(c.onTransport).toHaveBeenCalledWith('livekit');
+    expect(c.onRecording).toHaveBeenCalledWith(false);
     expect(mocks.connect).toHaveBeenCalledWith('wss://lk', 't');
     expect(mocks.publishTrack).toHaveBeenCalledTimes(2);
     const body = JSON.parse(mocks.managedFetch.mock.calls[0][1].body);
@@ -76,7 +79,10 @@ describe('joinCall transport selection', () => {
 
   it('falls back to the mesh on 503', async () => {
     mocks.managedFetch.mockResolvedValue(new Response('', { status: 503 }));
-    const leave = await run();
+    const c = { ...ctx(), onTransport: vi.fn() };
+    const leave = await run(c);
+
+    expect(c.onTransport).toHaveBeenCalledWith('mesh');
 
     expect(mocks.connect).not.toHaveBeenCalled();
     leave();
@@ -105,6 +111,23 @@ describe('joinCall transport selection', () => {
     expect(mocks.leave).toHaveBeenCalled();
   });
 
+  it('leaves the room and goes peer-to-peer when publishing fails', async () => {
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+    mocks.managedFetch.mockResolvedValue(
+      new Response(JSON.stringify({ url: 'wss://lk', token: 't' })),
+    );
+    mocks.publishTrack.mockRejectedValueOnce(
+      new Error('negotiation timed out'),
+    );
+    const c = { ...ctx(), onTransport: vi.fn() };
+    const leave = await run(c);
+
+    expect(mocks.disconnect).toHaveBeenCalled();
+    expect(c.onTransport).not.toHaveBeenCalledWith('livekit');
+    expect(c.onTransport).toHaveBeenCalledWith('mesh');
+    leave();
+  });
+
   it('skips the token call without a managed api', async () => {
     const leave = await joinCall(
       ctx(),
@@ -115,5 +138,43 @@ describe('joinCall transport selection', () => {
     expect(mocks.managedFetch).not.toHaveBeenCalled();
     leave();
     expect(mocks.leave).toHaveBeenCalled();
+  });
+
+  it('takes the grant from a token source instead of the saas', async () => {
+    const source = vi.fn().mockResolvedValue({ url: 'wss://app', token: 'a' });
+    const c = { ...ctx(), onTransport: vi.fn(), livekitToken: source };
+    // Even where no managed api is known: the app holds the account.
+    const leave = await joinCall(
+      c,
+      { livekit: joinLivekit, mesh: joinMesh },
+      () => false,
+    );
+
+    expect(source).toHaveBeenCalledWith(
+      expect.stringMatching(/^[0-9a-f]{64}$/),
+      'did:ad:agent:abc',
+    );
+    expect(mocks.managedFetch).not.toHaveBeenCalled();
+    expect(mocks.connect).toHaveBeenCalledWith('wss://app', 'a');
+    expect(c.onTransport).toHaveBeenCalledWith('livekit');
+    leave();
+  });
+
+  it('goes peer-to-peer when the token source has no grant', async () => {
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const c = {
+      ...ctx(),
+      onTransport: vi.fn(),
+      livekitToken: async () => null,
+    };
+    const leave = await joinCall(
+      c,
+      { livekit: joinLivekit, mesh: joinMesh },
+      () => false,
+    );
+
+    expect(mocks.connect).not.toHaveBeenCalled();
+    expect(c.onTransport).toHaveBeenCalledWith('mesh');
+    leave();
   });
 });

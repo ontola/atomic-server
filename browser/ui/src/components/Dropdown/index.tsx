@@ -85,6 +85,8 @@ export interface DropdownMenuProps {
    */
   searchPlaceholder?: string;
   searchLabel?: string;
+  /** Non-interactive progress above the choices while more items load. */
+  loadingStatus?: ReactNode;
   /** Shown when the filter query matches nothing. */
   noMatchText?: string;
   /**
@@ -203,6 +205,7 @@ export function DropdownMenu({
   searchable = true,
   searchPlaceholder,
   searchLabel,
+  loadingStatus,
   noMatchText,
   noMatchItem,
   bindActive = () => undefined,
@@ -327,6 +330,10 @@ export function DropdownMenu({
     const menuRect = { width: menu.offsetWidth, height: menu.offsetHeight };
 
     if (anchorPoint) {
+      // In a modal dialog the menu is positioned against the dialog (its
+      // transform makes it the containing block), the point against the
+      // viewport.
+      const offset = dialog?.getBoundingClientRect() ?? { x: 0, y: 0 };
       const left =
         anchorPoint.x + menuRect.width > window.innerWidth
           ? anchorPoint.x - menuRect.width
@@ -336,8 +343,8 @@ export function DropdownMenu({
           ? anchorPoint.y - menuRect.height
           : anchorPoint.y;
 
-      menu.style.left = `${Math.max(0, left)}px`;
-      menu.style.top = `${Math.max(visibleTop + 8, Math.min(preferredTop, visibleBottom - menuRect.height - 8))}px`;
+      menu.style.left = `${Math.max(0, left) - offset.x}px`;
+      menu.style.top = `${Math.max(visibleTop + 8, Math.min(preferredTop, visibleBottom - menuRect.height - 8)) - offset.y}px`;
 
       return;
     }
@@ -646,7 +653,8 @@ export function DropdownMenu({
                 />
               </SearchInputWrapper>
             )}
-            {noMatch && (
+            {loadingStatus}
+            {noMatch && !loadingStatus && (
               <NoResults>{noMatchText ?? 'No matching actions'}</NoResults>
             )}
             {normalizedItems.map((props, i) => {

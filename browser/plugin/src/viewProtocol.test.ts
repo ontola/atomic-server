@@ -184,6 +184,8 @@ it('carries the proxy ops; the relay op is gone', () => {
     'proxyFetch',
     'proxyConnections',
     'proxyConnect',
+    'proxyDocument',
+    'proxyPlatforms',
   ] as const)
     expect(isViewRequest(viewRequest(1, op, { platform: 'pets' }))).toBe(true);
   expect(isViewRequest({ ...viewRequest(1, 'get'), op: 'proxy' })).toBe(false);
@@ -192,11 +194,15 @@ it('carries the proxy ops; the relay op is gone', () => {
   const store = generatedStore(f);
   void store.proxy.connections({ platform: 'pets' });
   void store.proxy.connect({ platform: 'pets' });
+  void store.proxy.document({ platform: 'pets' });
+  void store.proxy.platforms();
   const sent = f.parent.postMessage.mock.calls.map(([m]) => m);
   expect(sent.every(isViewRequest)).toBe(true);
   expect(sent.map(m => [m.op, m.args.platform])).toEqual([
     ['proxyConnections', 'pets'],
     ['proxyConnect', 'pets'],
+    ['proxyDocument', 'pets'],
+    ['proxyPlatforms', undefined],
   ]);
 });
 
@@ -527,6 +533,33 @@ it('reads many resources in one round trip, with errors in place', async () => {
     store.getMany(Array.from({ length: 101 }, (_, i) => `did:ad:${i}`)),
   ).rejects.toThrow('at most 100');
   expect(f.parent.postMessage).toHaveBeenCalledTimes(1);
+});
+
+it('keeps a value set while an earlier save is on its way for the next save', async () => {
+  const f = frame();
+  const store = generatedStore(f);
+  const asked = () => f.parent.postMessage.mock.lastCall![0];
+  const reply = (result: unknown) =>
+    f.reply({
+      type: 'atomic.view.response',
+      version: 1,
+      id: asked().id,
+      result,
+    });
+
+  const loading = store.getResource('did:ad:card');
+  reply({ subject: 'did:ad:card', title: 'Card', props: {} });
+  const card = await loading;
+
+  const first = card.set('interval', 1).set('answered', true).save();
+  card.set('interval', 2);
+  reply({ subject: 'did:ad:card' });
+  await first;
+
+  const second = card.save();
+  expect(asked().args.propVals).toEqual({ interval: 2 });
+  reply({ subject: 'did:ad:card' });
+  await second;
 });
 
 it('knows whether the host is light or dark, before and after a theme message', () => {

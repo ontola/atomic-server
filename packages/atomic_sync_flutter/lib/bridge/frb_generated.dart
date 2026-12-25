@@ -3,12 +3,14 @@
 
 // ignore_for_file: unused_import, unused_element, unnecessary_import, duplicate_ignore, invalid_use_of_internal_member, annotate_overrides, non_constant_identifier_names, curly_braces_in_flow_control_structures, prefer_const_literals_to_create_immutables, unused_field
 
+import 'api/app_stream.dart';
 import 'api/assistant.dart';
 import 'api/context.dart';
 import 'api/embed.dart';
 import 'api/error.dart';
 import 'api/node.dart';
 import 'api/resources.dart';
+import 'api/shared_vault.dart';
 import 'api/simple/agent.dart';
 import 'api/simple/drive.dart';
 import 'api/simple/files.dart';
@@ -20,6 +22,7 @@ import 'api/simple/sync.dart';
 import 'api/simple/types.dart';
 import 'api/simple/webrtc_peer.dart';
 import 'api/simple/ws_sync.dart';
+import 'api/vault.dart';
 import 'dart:async';
 import 'dart:convert';
 import 'frb_generated.dart';
@@ -86,7 +89,7 @@ class RustLib extends BaseEntrypoint<RustLibApi, RustLibApiImpl, RustLibWire> {
   String get codegenVersion => '2.12.0';
 
   @override
-  int get rustContentHash => -2051376710;
+  int get rustContentHash => 900140546;
 
   static const kDefaultExternalLibraryLoaderConfig =
       ExternalLibraryLoaderConfig(
@@ -98,21 +101,95 @@ class RustLib extends BaseEntrypoint<RustLibApi, RustLibApiImpl, RustLibWire> {
 }
 
 abstract class RustLibApi extends BaseApi {
+  String crateApiAppStreamAppStreamChannel({required AppStream that});
+
+  void crateApiAppStreamAppStreamClose({required AppStream that});
+
+  Future<String> crateApiAppStreamAppStreamClosed({required AppStream that});
+
+  Stream<Uint8List> crateApiAppStreamAppStreamDatagrams(
+      {required AppStream that});
+
+  String crateApiAppStreamAppStreamDrive({required AppStream that});
+
+  int? crateApiAppStreamAppStreamMaxDatagramSize({required AppStream that});
+
+  Stream<Uint8List> crateApiAppStreamAppStreamMessages(
+      {required AppStream that});
+
+  String crateApiAppStreamAppStreamPeerAgent({required AppStream that});
+
+  String crateApiAppStreamAppStreamPeerNode({required AppStream that});
+
+  int? crateApiAppStreamAppStreamRttMs({required AppStream that});
+
+  void crateApiAppStreamAppStreamSendDatagram(
+      {required AppStream that, required List<int> data});
+
+  Future<void> crateApiAppStreamAppStreamSendMessage(
+      {required AppStream that, required List<int> data});
+
   Future<AcceptedInvite> crateApiResourcesAtomicStoreAcceptInvite(
       {required AtomicStore that, required String token});
+
+  Future<AcceptedInvite> crateApiResourcesAtomicStoreAcceptInviteVia(
+      {required AtomicStore that,
+      required String token,
+      required List<String> nodes});
 
   void crateApiResourcesAtomicStoreAddKnownPeer(
       {required AtomicStore that,
       required String nodeId,
       required String name});
 
+  Future<String> crateApiResourcesAtomicStoreAddSubtask(
+      {required AtomicStore that,
+      required String parent,
+      required String title});
+
+  Future<bool> crateApiResourcesAtomicStoreAddTask(
+      {required AtomicStore that,
+      required String text,
+      required String id,
+      required PlatformInt64 at});
+
   String? crateApiResourcesAtomicStoreAgentSubject({required AtomicStore that});
+
+  Future<AppStream> crateApiResourcesAtomicStoreAppDial(
+      {required AtomicStore that,
+      required String nodeId,
+      required String channel});
+
+  Stream<AppStream> crateApiResourcesAtomicStoreAppListen(
+      {required AtomicStore that, required String channel});
+
+  void crateApiResourcesAtomicStoreAppUnlisten(
+      {required AtomicStore that, required String channel});
 
   Future<String> crateApiResourcesAtomicStoreAppendChatEntry(
       {required AtomicStore that,
       required String chat,
       required String role,
       required String partsJson});
+
+  Future<String> crateApiResourcesAtomicStoreAppendLogEntry(
+      {required AtomicStore that,
+      required String parent,
+      required String fieldsJson,
+      String? pageName,
+      String? key});
+
+  Future<void> crateApiResourcesAtomicStoreBlockPerson(
+      {required AtomicStore that, required String agent});
+
+  Future<bool> crateApiResourcesAtomicStoreCheckOffTask(
+      {required AtomicStore that,
+      required String subject,
+      required String id,
+      required PlatformInt64 at});
+
+  void crateApiResourcesAtomicStoreChoosePeer(
+      {required AtomicStore that, required String nodeId});
 
   Future<void> crateApiResourcesAtomicStoreCloseWsSync(
       {required AtomicStore that});
@@ -122,6 +199,18 @@ abstract class RustLibApi extends BaseApi {
 
   Future<String> crateApiResourcesAtomicStoreCreateAiChat(
       {required AtomicStore that, required String name});
+
+  Future<String> crateApiResourcesAtomicStoreCreateDocument(
+      {required AtomicStore that,
+      required String parent,
+      required String name,
+      required String text});
+
+  Future<String> crateApiResourcesAtomicStoreCreateDocumentFrom(
+      {required AtomicStore that,
+      required String parent,
+      required String name,
+      required String source});
 
   String crateApiResourcesAtomicStoreCreateInviteToken(
       {required AtomicStore that,
@@ -140,12 +229,31 @@ abstract class RustLibApi extends BaseApi {
   Future<String> crateApiResourcesAtomicStoreCreateResourceWithValues(
       {required AtomicStore that, required List<PropValue> values});
 
+  Future<void> crateApiResourcesAtomicStoreDeleteComment(
+      {required AtomicStore that, required String id});
+
   Future<void> crateApiResourcesAtomicStoreDestroyResource(
       {required AtomicStore that, required String subject});
 
   String crateApiResourcesAtomicStoreDeviceName({required AtomicStore that});
 
   String? crateApiResourcesAtomicStoreDrive({required AtomicStore that});
+
+  Future<void> crateApiResourcesAtomicStoreEditComment(
+      {required AtomicStore that, required String id, required String text});
+
+  Future<void> crateApiResourcesAtomicStoreEditList(
+      {required AtomicStore that,
+      required String subject,
+      required String property,
+      required List<ListReplace> replace,
+      required List<int> delete,
+      required List<String> push});
+
+  Future<String> crateApiResourcesAtomicStoreEmbedCall(
+      {required AtomicStore that,
+      required String method,
+      required String argsJson});
 
   Future<void> crateApiResourcesAtomicStoreFollowConversation(
       {required AtomicStore that, required String subject});
@@ -155,6 +263,9 @@ abstract class RustLibApi extends BaseApi {
 
   Future<ResourceData> crateApiResourcesAtomicStoreGetResourceData(
       {required AtomicStore that, required String subject});
+
+  Future<bool> crateApiResourcesAtomicStoreHasOnboardingBoard(
+      {required AtomicStore that});
 
   Future<String> crateApiResourcesAtomicStoreImportAiChat(
       {required AtomicStore that,
@@ -166,6 +277,9 @@ abstract class RustLibApi extends BaseApi {
 
   bool crateApiResourcesAtomicStoreIsEncryptedAtRest(
       {required AtomicStore that});
+
+  bool crateApiResourcesAtomicStoreIsSignedInAs(
+      {required AtomicStore that, required String agent});
 
   bool crateApiResourcesAtomicStoreIsSyncing({required AtomicStore that});
 
@@ -187,6 +301,12 @@ abstract class RustLibApi extends BaseApi {
   Future<String> crateApiResourcesAtomicStoreListAiChats(
       {required AtomicStore that, required int limit, required int offset});
 
+  Future<String> crateApiResourcesAtomicStoreListApps(
+      {required AtomicStore that, required String drive});
+
+  Future<String> crateApiResourcesAtomicStoreListBlockedPeople(
+      {required AtomicStore that});
+
   Future<String> crateApiResourcesAtomicStoreListChildren(
       {required AtomicStore that, required String parent, required int limit});
 
@@ -199,11 +319,20 @@ abstract class RustLibApi extends BaseApi {
   Future<String> crateApiResourcesAtomicStoreListFavorites(
       {required AtomicStore that, required int limit});
 
+  Future<String> crateApiResourcesAtomicStoreListMyTasks(
+      {required AtomicStore that});
+
   Future<String> crateApiResourcesAtomicStoreListNotifications(
       {required AtomicStore that, required int limit});
 
+  Future<String> crateApiResourcesAtomicStoreListOntologies(
+      {required AtomicStore that, required String drive});
+
   Future<String> crateApiResourcesAtomicStoreListRecentResources(
       {required AtomicStore that, required String drive, required int limit});
+
+  Future<String> crateApiResourcesAtomicStoreListSharedWithMe(
+      {required AtomicStore that, required int limit});
 
   List<LivePeerInfo> crateApiResourcesAtomicStoreLiveUnpairedPeers(
       {required AtomicStore that});
@@ -223,6 +352,9 @@ abstract class RustLibApi extends BaseApi {
   Future<String> crateApiResourcesAtomicStoreNewDrive(
       {required AtomicStore that, required String name});
 
+  Future<String> crateApiResourcesAtomicStoreNewVaultKey(
+      {required AtomicStore that});
+
   void crateApiResourcesAtomicStoreNoteResourceOpened(
       {required AtomicStore that,
       required String drive,
@@ -234,14 +366,42 @@ abstract class RustLibApi extends BaseApi {
       String? drive,
       Uint8List? storeKey});
 
+  Future<AtomicVault> crateApiResourcesAtomicStoreOpenVault(
+      {required AtomicStore that,
+      required String drive,
+      required String pseudonym,
+      required String envelope,
+      required int keyEpoch});
+
   Future<void> crateApiResourcesAtomicStoreOpenWsSync(
-      {required AtomicStore that, required String serverOrigin});
+      {required AtomicStore that,
+      required String serverOrigin,
+      required bool chosen});
+
+  Future<List<OwnVaultDrive>> crateApiResourcesAtomicStoreOwnVaultDrives(
+      {required AtomicStore that});
+
+  Future<String> crateApiResourcesAtomicStorePauseTaskTimer(
+      {required AtomicStore that});
+
+  Future<String> crateApiResourcesAtomicStorePostComment(
+      {required AtomicStore that,
+      required String about,
+      String? drive,
+      required String text,
+      String? replyTo,
+      String? anchor});
 
   Future<ProfileInfo> crateApiResourcesAtomicStoreProfile(
       {required AtomicStore that});
 
   Future<bool> crateApiResourcesAtomicStorePushPending(
       {required AtomicStore that});
+
+  Future<void> crateApiResourcesAtomicStorePutLogEntry(
+      {required AtomicStore that,
+      required String id,
+      required String fieldsJson});
 
   Future<String> crateApiResourcesAtomicStoreReadChat(
       {required AtomicStore that, required String subject});
@@ -273,6 +433,9 @@ abstract class RustLibApi extends BaseApi {
       String? before,
       required int limit});
 
+  Future<String> crateApiResourcesAtomicStoreReadComments(
+      {required AtomicStore that, String? about, String? drive});
+
   Future<String> crateApiResourcesAtomicStoreReadConversation(
       {required AtomicStore that, required String subject});
 
@@ -288,8 +451,33 @@ abstract class RustLibApi extends BaseApi {
       String? before,
       required int limit});
 
+  Future<Uint8List?> crateApiResourcesAtomicStoreReadFile(
+      {required AtomicStore that, required String file});
+
+  Future<String> crateApiResourcesAtomicStoreRecentLogEntries(
+      {required AtomicStore that, required String parent, required int limit});
+
+  Future<bool> crateApiResourcesAtomicStoreRedo(
+      {required AtomicStore that, required String subject});
+
+  Future<bool> crateApiResourcesAtomicStoreRefineTask(
+      {required AtomicStore that,
+      required String text,
+      required String id,
+      required String title,
+      required String due,
+      required String repeat});
+
   void crateApiResourcesAtomicStoreRemoveKnownPeer(
       {required AtomicStore that, required String nodeId});
+
+  Future<void> crateApiResourcesAtomicStoreRemoveLogEntry(
+      {required AtomicStore that, required String id});
+
+  Future<bool> crateApiResourcesAtomicStoreReopenTask(
+      {required AtomicStore that,
+      required String subject,
+      required PlatformInt64 at});
 
   Future<String> crateApiResourcesAtomicStoreResourceIcons(
       {required AtomicStore that, required List<String> subjects});
@@ -311,6 +499,13 @@ abstract class RustLibApi extends BaseApi {
       required List<String> classes});
 
   Future<List<SearchHit>> crateApiResourcesAtomicStoreSearchResources(
+      {required AtomicStore that,
+      required String query,
+      String? drive,
+      required int limit,
+      String? isA});
+
+  Future<List<SearchHit>> crateApiResourcesAtomicStoreSearchServer(
       {required AtomicStore that,
       required String query,
       String? drive,
@@ -339,28 +534,116 @@ abstract class RustLibApi extends BaseApi {
       required String name,
       required String description});
 
+  Future<void> crateApiResourcesAtomicStoreSetTaskDone(
+      {required AtomicStore that, required String subject, required bool done});
+
+  Future<void> crateApiResourcesAtomicStoreSetVaultAccountConfirmed(
+      {required AtomicStore that,
+      required String agent,
+      required String session,
+      required bool confirmed});
+
+  Future<void> crateApiResourcesAtomicStoreSetVaultChoice(
+      {required AtomicStore that,
+      required String drive,
+      required VaultChoice choice});
+
   Future<StoreSetup> crateApiResourcesAtomicStoreSetup(
       {required AtomicStore that, required String name});
 
+  Future<String> crateApiResourcesAtomicStoreSharedVaultAnswer(
+      {required AtomicStore that,
+      required String session,
+      required AppStream stream});
+
+  String crateApiResourcesAtomicStoreSharedVaultChannel(
+      {required AtomicStore that});
+
+  SharedVaultInfo? crateApiResourcesAtomicStoreSharedVaultInfo(
+      {required AtomicStore that, required String drive});
+
+  Future<List<String>> crateApiResourcesAtomicStoreSharedVaultInvite(
+      {required AtomicStore that,
+      required String session,
+      required String drive,
+      required List<AppStream> streams,
+      required bool replace});
+
+  Future<SharedVaultReport> crateApiResourcesAtomicStoreSharedVaultSync(
+      {required AtomicStore that,
+      required String session,
+      required String drive,
+      required bool changed});
+
+  void crateApiResourcesAtomicStoreSharedVaultUnlink(
+      {required AtomicStore that, required String drive});
+
   bool crateApiResourcesAtomicStoreSharesStoreWith(
       {required AtomicStore that, required AtomicStore other});
+
+  Future<String> crateApiResourcesAtomicStoreSignCalendarFeed(
+      {required AtomicStore that,
+      required String feed,
+      required CalendarFeedSettings settings});
 
   Future<StoreSignIn> crateApiResourcesAtomicStoreSignIn(
       {required AtomicStore that, required String secret});
 
   Future<void> crateApiResourcesAtomicStoreSignOut({required AtomicStore that});
 
+  Future<bool> crateApiResourcesAtomicStoreSkipTask(
+      {required AtomicStore that,
+      required String subject,
+      required String id,
+      required PlatformInt64 at});
+
+  Future<bool> crateApiResourcesAtomicStoreSnoozeTask(
+      {required AtomicStore that,
+      required String subject,
+      required String from,
+      required String to});
+
   Future<String> crateApiResourcesAtomicStoreStartPeer(
       {required AtomicStore that});
 
+  Future<String> crateApiResourcesAtomicStoreStartTaskTimer(
+      {required AtomicStore that, required String subject});
+
   Future<void> crateApiResourcesAtomicStoreSwitchDrive(
       {required AtomicStore that, required String drive});
+
+  Future<bool> crateApiResourcesAtomicStoreSyncOnboarding(
+      {required AtomicStore that});
 
   Future<PeerSyncOutcome> crateApiResourcesAtomicStoreSyncWithPeer(
       {required AtomicStore that, required String nodeId});
 
   Future<PeersSyncOutcome> crateApiResourcesAtomicStoreSyncWithPeers(
       {required AtomicStore that});
+
+  Future<String> crateApiResourcesAtomicStoreTaskTimer(
+      {required AtomicStore that});
+
+  Future<void> crateApiResourcesAtomicStoreUnblockPerson(
+      {required AtomicStore that, required String agent});
+
+  Future<bool> crateApiResourcesAtomicStoreUndo(
+      {required AtomicStore that, required String subject});
+
+  Future<bool> crateApiResourcesAtomicStoreUndoSkipTask(
+      {required AtomicStore that, required String subject, required String id});
+
+  Future<String> crateApiResourcesAtomicStoreUploadFile(
+      {required AtomicStore that,
+      required String parent,
+      required String filename,
+      required String mimetype,
+      required List<int> bytes});
+
+  Future<bool> crateApiResourcesAtomicStoreVaultAccountConfirmed(
+      {required AtomicStore that,
+      required String agent,
+      required String session});
 
   Future<ResourceEvent> crateApiResourcesAtomicStoreWaitForResourceEvent(
       {required AtomicStore that,
@@ -372,6 +655,53 @@ abstract class RustLibApi extends BaseApi {
 
   Future<void> crateApiResourcesAtomicStoreWarmSearch(
       {required AtomicStore that});
+
+  Future<void> crateApiVaultAtomicVaultAddDownloaded(
+      {required AtomicVault that,
+      required String key,
+      required List<int> sealed});
+
+  Future<void> crateApiVaultAtomicVaultCloseFile({required AtomicVault that});
+
+  Future<void> crateApiVaultAtomicVaultCommit({required AtomicVault that});
+
+  Future<void> crateApiVaultAtomicVaultDiscardDownloaded(
+      {required AtomicVault that});
+
+  Future<List<String>> crateApiVaultAtomicVaultFileHashes(
+      {required AtomicVault that});
+
+  Future<bool> crateApiVaultAtomicVaultHasDrive({required AtomicVault that});
+
+  Future<VaultImported> crateApiVaultAtomicVaultImportDownloaded(
+      {required AtomicVault that});
+
+  Future<String?> crateApiVaultAtomicVaultImportFile(
+      {required AtomicVault that, required List<String> wanted});
+
+  int crateApiVaultAtomicVaultKeyEpoch({required AtomicVault that});
+
+  Future<List<String>> crateApiVaultAtomicVaultMissingFiles(
+      {required AtomicVault that});
+
+  Future<VaultFile> crateApiVaultAtomicVaultPlanFile(
+      {required AtomicVault that, required String hash});
+
+  Future<VaultPullPlan> crateApiVaultAtomicVaultPlanPull(
+      {required AtomicVault that,
+      required VaultHeads heads,
+      required List<String> keys});
+
+  Future<SealedBackup?> crateApiVaultAtomicVaultSeal(
+      {required AtomicVault that,
+      required VaultHeads heads,
+      required int checkpointN});
+
+  Future<Uint8List> crateApiVaultAtomicVaultSealFileChunk(
+      {required AtomicVault that, required String hash, required int index});
+
+  Future<Uint8List> crateApiVaultAtomicVaultTakeSealed(
+      {required AtomicVault that, required String key});
 
   Future<void> crateApiSimpleWebrtcPeerWebRtcLinkClose(
       {required WebRtcLink that});
@@ -388,6 +718,12 @@ abstract class RustLibApi extends BaseApi {
   void crateApiSimplePeersAddKnownPeer(
       {required String nodeId, required String name});
 
+  Future<String> crateApiAssistantAddSubtask(
+      {required String parent, required String title});
+
+  Future<bool> crateApiAssistantAddTask(
+      {required String text, required String id, required PlatformInt64 at});
+
   AgentInfo crateApiSimpleAgentAgentFromSecret({required String secret});
 
   Future<String> crateApiAssistantAppendChatEntry(
@@ -395,15 +731,25 @@ abstract class RustLibApi extends BaseApi {
 
   BackgroundActivity crateApiSimpleStoreBackgroundActivity();
 
+  Future<void> crateApiAssistantBlockPerson({required String agent});
+
+  Future<bool> crateApiAssistantCheckOffTask(
+      {required String subject, required String id, required PlatformInt64 at});
+
+  void crateApiSimplePeersChoosePeer({required String nodeId});
+
   Future<void> crateApiSimpleAgentClearAgent();
 
   Future<void> crateApiSimplePresenceClearPresence({required String drive});
+
+  String? crateApiSimpleWsSyncClientTelemetryServer();
 
   Future<void> crateApiSimpleSyncCloseWsSync();
 
   Future<void> crateApiSimpleWsSyncCloseWsSync();
 
-  Future<void> crateApiSimpleSyncConnectHomeServer({required String origin});
+  Future<void> crateApiSimpleSyncConnectHomeServer(
+      {required String origin, required bool chosen});
 
   AgentInfo crateApiSimpleAgentCreateAgent({required String name});
 
@@ -432,6 +778,10 @@ abstract class RustLibApi extends BaseApi {
   Future<void> crateApiSimpleStoreFlushDb();
 
   Future<void> crateApiAssistantFollowConversation({required String subject});
+
+  Future<void> crateApiSimpleDriveForgetDrive({required String subject});
+
+  Future<void> crateApiSimpleSyncForgetServer({required String serverUrl});
 
   bool crateApiSimpleSyncGenesisAnswerVerifies(
       {required String body, required String drive});
@@ -464,6 +814,8 @@ abstract class RustLibApi extends BaseApi {
   Future<List<VersionMetadata>> crateApiSimpleResourceGetResourceHistory(
       {required String subject});
 
+  Future<bool> crateApiAssistantHasOnboardingBoard();
+
   Future<String> crateApiAssistantImportAiChat(
       {required String name, required String entriesJson});
 
@@ -484,6 +836,10 @@ abstract class RustLibApi extends BaseApi {
   Future<String> crateApiAssistantListAiChats(
       {required int limit, required int offset});
 
+  Future<String> crateApiAssistantListApps({required String drive});
+
+  Future<String> crateApiAssistantListBlockedPeople();
+
   Future<String> crateApiAssistantListChildren(
       {required String parent, required int limit});
 
@@ -495,10 +851,16 @@ abstract class RustLibApi extends BaseApi {
 
   Future<String> crateApiAssistantListFavorites({required int limit});
 
+  Future<String> crateApiAssistantListMyTasks();
+
   Future<String> crateApiAssistantListNotifications({required int limit});
+
+  Future<String> crateApiAssistantListOntologies({required String drive});
 
   Future<String> crateApiAssistantListRecentResources(
       {required String drive, required int limit});
+
+  Future<String> crateApiAssistantListSharedWithMe({required int limit});
 
   int crateApiSimplePeersLivePeerCount();
 
@@ -520,14 +882,19 @@ abstract class RustLibApi extends BaseApi {
 
   Future<OntologyInstall> crateApiResourcesOntologyInstallDefault();
 
-  Future<void> crateApiSimpleStoreOpenDb({required String path});
+  Future<void> crateApiSimpleStoreOpenDb(
+      {required String path, required bool allowCompaction});
 
   Future<WebRtcLinkStart> crateApiSimpleWebrtcPeerOpenWebrtcLink(
       {required String drive, required String binding, String? expectedPeer});
 
-  Future<void> crateApiSimpleSyncOpenWsSync({required String serverUrl});
+  Future<void> crateApiSimpleSyncOpenWsSync(
+      {required String serverUrl, required bool chosen});
 
-  Future<void> crateApiSimpleWsSyncOpenWsSync({required String serverOrigin});
+  Future<void> crateApiSimpleWsSyncOpenWsSync(
+      {required String serverOrigin, required bool chosen});
+
+  Future<String> crateApiAssistantPauseTaskTimer();
 
   Future<void> crateApiSimplePeersPeerAnnounce({required String driveSubject});
 
@@ -550,6 +917,8 @@ abstract class RustLibApi extends BaseApi {
   Future<String> crateApiSimplePresencePresence({required String drive});
 
   BigInt crateApiSimplePresencePresenceRevision();
+
+  Future<String> crateApiSimpleDrivePrivateDriveSubject();
 
   Future<String> crateApiAssistantReadChat({required String subject});
 
@@ -580,7 +949,17 @@ abstract class RustLibApi extends BaseApi {
   Future<String> crateApiContextReadResourceText(
       {required String subject, required int maxChars});
 
+  Future<bool> crateApiAssistantRefineTask(
+      {required String text,
+      required String id,
+      required String title,
+      required String due,
+      required String repeat});
+
   void crateApiSimplePeersRemoveKnownPeer({required String nodeId});
+
+  Future<bool> crateApiAssistantReopenTask(
+      {required String subject, required PlatformInt64 at});
 
   Future<List<String>> crateApiSimpleSyncResolveDriveOrigins(
       {required String drive});
@@ -641,11 +1020,27 @@ abstract class RustLibApi extends BaseApi {
       required String property,
       required String value});
 
+  Future<void> crateApiAssistantSetTaskDone(
+      {required String subject, required bool done});
+
   Future<SetupResult> crateApiSimpleAgentSetup({required String name});
 
   String crateApiAssistantShellToolDescription({required bool write});
 
+  Future<String> crateApiResourcesSignCalendarFeed(
+      {required String feed, required CalendarFeedSettings settings});
+
+  Future<bool> crateApiAssistantSkipTask(
+      {required String subject, required String id, required PlatformInt64 at});
+
+  Future<bool> crateApiAssistantSnoozeTask(
+      {required String subject, required String from, required String to});
+
   Future<String> crateApiSimplePeersStartPeer();
+
+  Future<String> crateApiAssistantStartTaskTimer({required String subject});
+
+  Future<void> crateApiSimplePeersStopPeer();
 
   StoreRecovery? crateApiSimpleStoreStoreRecovery();
 
@@ -655,10 +1050,21 @@ abstract class RustLibApi extends BaseApi {
 
   Future<int> crateApiSimpleSyncSyncDriveToServer({required String serverUrl});
 
+  Future<bool> crateApiAssistantSyncOnboarding();
+
+  Future<String> crateApiAssistantTaskTimer();
+
+  Future<void> crateApiAssistantUnblockPerson({required String agent});
+
+  Future<bool> crateApiAssistantUndoSkipTask(
+      {required String subject, required String id});
+
   Future<String> crateApiSimpleAgentUploadAgentPicture(
       {required String filename,
       required String mimetype,
       required List<int> bytes});
+
+  Future<VaultHeads> crateApiVaultVaultHeadsDefault();
 
   Future<int> crateApiSimplePeersWaitForPeerCountChange({required int current});
 
@@ -680,12 +1086,28 @@ abstract class RustLibApi extends BaseApi {
   Future<String> crateApiSimpleResourceWatchResource({required String subject});
 
   RustArcIncrementStrongCountFnType
+      get rust_arc_increment_strong_count_AppStream;
+
+  RustArcDecrementStrongCountFnType
+      get rust_arc_decrement_strong_count_AppStream;
+
+  CrossPlatformFinalizerArg get rust_arc_decrement_strong_count_AppStreamPtr;
+
+  RustArcIncrementStrongCountFnType
       get rust_arc_increment_strong_count_AtomicStore;
 
   RustArcDecrementStrongCountFnType
       get rust_arc_decrement_strong_count_AtomicStore;
 
   CrossPlatformFinalizerArg get rust_arc_decrement_strong_count_AtomicStorePtr;
+
+  RustArcIncrementStrongCountFnType
+      get rust_arc_increment_strong_count_AtomicVault;
+
+  RustArcDecrementStrongCountFnType
+      get rust_arc_decrement_strong_count_AtomicVault;
+
+  CrossPlatformFinalizerArg get rust_arc_decrement_strong_count_AtomicVaultPtr;
 
   RustArcIncrementStrongCountFnType
       get rust_arc_increment_strong_count_WebRtcLink;
@@ -705,6 +1127,322 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   });
 
   @override
+  String crateApiAppStreamAppStreamChannel({required AppStream that}) {
+    return handler.executeSync(SyncTask(
+      callFfi: () {
+        final serializer = SseSerializer(generalizedFrbRustBinding);
+        sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerAppStream(
+            that, serializer);
+        return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 1)!;
+      },
+      codec: SseCodec(
+        decodeSuccessData: sse_decode_String,
+        decodeErrorData: null,
+      ),
+      constMeta: kCrateApiAppStreamAppStreamChannelConstMeta,
+      argValues: [that],
+      apiImpl: this,
+    ));
+  }
+
+  TaskConstMeta get kCrateApiAppStreamAppStreamChannelConstMeta =>
+      const TaskConstMeta(
+        debugName: "AppStream_channel",
+        argNames: ["that"],
+      );
+
+  @override
+  void crateApiAppStreamAppStreamClose({required AppStream that}) {
+    return handler.executeSync(SyncTask(
+      callFfi: () {
+        final serializer = SseSerializer(generalizedFrbRustBinding);
+        sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerAppStream(
+            that, serializer);
+        return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 2)!;
+      },
+      codec: SseCodec(
+        decodeSuccessData: sse_decode_unit,
+        decodeErrorData: null,
+      ),
+      constMeta: kCrateApiAppStreamAppStreamCloseConstMeta,
+      argValues: [that],
+      apiImpl: this,
+    ));
+  }
+
+  TaskConstMeta get kCrateApiAppStreamAppStreamCloseConstMeta =>
+      const TaskConstMeta(
+        debugName: "AppStream_close",
+        argNames: ["that"],
+      );
+
+  @override
+  Future<String> crateApiAppStreamAppStreamClosed({required AppStream that}) {
+    return handler.executeNormal(NormalTask(
+      callFfi: (port_) {
+        final serializer = SseSerializer(generalizedFrbRustBinding);
+        sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerAppStream(
+            that, serializer);
+        pdeCallFfi(generalizedFrbRustBinding, serializer,
+            funcId: 3, port: port_);
+      },
+      codec: SseCodec(
+        decodeSuccessData: sse_decode_String,
+        decodeErrorData: null,
+      ),
+      constMeta: kCrateApiAppStreamAppStreamClosedConstMeta,
+      argValues: [that],
+      apiImpl: this,
+    ));
+  }
+
+  TaskConstMeta get kCrateApiAppStreamAppStreamClosedConstMeta =>
+      const TaskConstMeta(
+        debugName: "AppStream_closed",
+        argNames: ["that"],
+      );
+
+  @override
+  Stream<Uint8List> crateApiAppStreamAppStreamDatagrams(
+      {required AppStream that}) {
+    final sink = RustStreamSink<Uint8List>();
+    unawaited(handler.executeNormal(NormalTask(
+      callFfi: (port_) {
+        final serializer = SseSerializer(generalizedFrbRustBinding);
+        sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerAppStream(
+            that, serializer);
+        sse_encode_StreamSink_list_prim_u_8_strict_Sse(sink, serializer);
+        pdeCallFfi(generalizedFrbRustBinding, serializer,
+            funcId: 4, port: port_);
+      },
+      codec: SseCodec(
+        decodeSuccessData: sse_decode_unit,
+        decodeErrorData: null,
+      ),
+      constMeta: kCrateApiAppStreamAppStreamDatagramsConstMeta,
+      argValues: [that, sink],
+      apiImpl: this,
+    )));
+    return sink.stream;
+  }
+
+  TaskConstMeta get kCrateApiAppStreamAppStreamDatagramsConstMeta =>
+      const TaskConstMeta(
+        debugName: "AppStream_datagrams",
+        argNames: ["that", "sink"],
+      );
+
+  @override
+  String crateApiAppStreamAppStreamDrive({required AppStream that}) {
+    return handler.executeSync(SyncTask(
+      callFfi: () {
+        final serializer = SseSerializer(generalizedFrbRustBinding);
+        sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerAppStream(
+            that, serializer);
+        return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 5)!;
+      },
+      codec: SseCodec(
+        decodeSuccessData: sse_decode_String,
+        decodeErrorData: null,
+      ),
+      constMeta: kCrateApiAppStreamAppStreamDriveConstMeta,
+      argValues: [that],
+      apiImpl: this,
+    ));
+  }
+
+  TaskConstMeta get kCrateApiAppStreamAppStreamDriveConstMeta =>
+      const TaskConstMeta(
+        debugName: "AppStream_drive",
+        argNames: ["that"],
+      );
+
+  @override
+  int? crateApiAppStreamAppStreamMaxDatagramSize({required AppStream that}) {
+    return handler.executeSync(SyncTask(
+      callFfi: () {
+        final serializer = SseSerializer(generalizedFrbRustBinding);
+        sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerAppStream(
+            that, serializer);
+        return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 6)!;
+      },
+      codec: SseCodec(
+        decodeSuccessData: sse_decode_opt_box_autoadd_u_32,
+        decodeErrorData: null,
+      ),
+      constMeta: kCrateApiAppStreamAppStreamMaxDatagramSizeConstMeta,
+      argValues: [that],
+      apiImpl: this,
+    ));
+  }
+
+  TaskConstMeta get kCrateApiAppStreamAppStreamMaxDatagramSizeConstMeta =>
+      const TaskConstMeta(
+        debugName: "AppStream_max_datagram_size",
+        argNames: ["that"],
+      );
+
+  @override
+  Stream<Uint8List> crateApiAppStreamAppStreamMessages(
+      {required AppStream that}) {
+    final sink = RustStreamSink<Uint8List>();
+    unawaited(handler.executeNormal(NormalTask(
+      callFfi: (port_) {
+        final serializer = SseSerializer(generalizedFrbRustBinding);
+        sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerAppStream(
+            that, serializer);
+        sse_encode_StreamSink_list_prim_u_8_strict_Sse(sink, serializer);
+        pdeCallFfi(generalizedFrbRustBinding, serializer,
+            funcId: 7, port: port_);
+      },
+      codec: SseCodec(
+        decodeSuccessData: sse_decode_unit,
+        decodeErrorData: null,
+      ),
+      constMeta: kCrateApiAppStreamAppStreamMessagesConstMeta,
+      argValues: [that, sink],
+      apiImpl: this,
+    )));
+    return sink.stream;
+  }
+
+  TaskConstMeta get kCrateApiAppStreamAppStreamMessagesConstMeta =>
+      const TaskConstMeta(
+        debugName: "AppStream_messages",
+        argNames: ["that", "sink"],
+      );
+
+  @override
+  String crateApiAppStreamAppStreamPeerAgent({required AppStream that}) {
+    return handler.executeSync(SyncTask(
+      callFfi: () {
+        final serializer = SseSerializer(generalizedFrbRustBinding);
+        sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerAppStream(
+            that, serializer);
+        return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 8)!;
+      },
+      codec: SseCodec(
+        decodeSuccessData: sse_decode_String,
+        decodeErrorData: null,
+      ),
+      constMeta: kCrateApiAppStreamAppStreamPeerAgentConstMeta,
+      argValues: [that],
+      apiImpl: this,
+    ));
+  }
+
+  TaskConstMeta get kCrateApiAppStreamAppStreamPeerAgentConstMeta =>
+      const TaskConstMeta(
+        debugName: "AppStream_peer_agent",
+        argNames: ["that"],
+      );
+
+  @override
+  String crateApiAppStreamAppStreamPeerNode({required AppStream that}) {
+    return handler.executeSync(SyncTask(
+      callFfi: () {
+        final serializer = SseSerializer(generalizedFrbRustBinding);
+        sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerAppStream(
+            that, serializer);
+        return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 9)!;
+      },
+      codec: SseCodec(
+        decodeSuccessData: sse_decode_String,
+        decodeErrorData: null,
+      ),
+      constMeta: kCrateApiAppStreamAppStreamPeerNodeConstMeta,
+      argValues: [that],
+      apiImpl: this,
+    ));
+  }
+
+  TaskConstMeta get kCrateApiAppStreamAppStreamPeerNodeConstMeta =>
+      const TaskConstMeta(
+        debugName: "AppStream_peer_node",
+        argNames: ["that"],
+      );
+
+  @override
+  int? crateApiAppStreamAppStreamRttMs({required AppStream that}) {
+    return handler.executeSync(SyncTask(
+      callFfi: () {
+        final serializer = SseSerializer(generalizedFrbRustBinding);
+        sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerAppStream(
+            that, serializer);
+        return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 10)!;
+      },
+      codec: SseCodec(
+        decodeSuccessData: sse_decode_opt_box_autoadd_u_32,
+        decodeErrorData: null,
+      ),
+      constMeta: kCrateApiAppStreamAppStreamRttMsConstMeta,
+      argValues: [that],
+      apiImpl: this,
+    ));
+  }
+
+  TaskConstMeta get kCrateApiAppStreamAppStreamRttMsConstMeta =>
+      const TaskConstMeta(
+        debugName: "AppStream_rtt_ms",
+        argNames: ["that"],
+      );
+
+  @override
+  void crateApiAppStreamAppStreamSendDatagram(
+      {required AppStream that, required List<int> data}) {
+    return handler.executeSync(SyncTask(
+      callFfi: () {
+        final serializer = SseSerializer(generalizedFrbRustBinding);
+        sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerAppStream(
+            that, serializer);
+        sse_encode_list_prim_u_8_loose(data, serializer);
+        return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 11)!;
+      },
+      codec: SseCodec(
+        decodeSuccessData: sse_decode_unit,
+        decodeErrorData: sse_decode_atomic_error,
+      ),
+      constMeta: kCrateApiAppStreamAppStreamSendDatagramConstMeta,
+      argValues: [that, data],
+      apiImpl: this,
+    ));
+  }
+
+  TaskConstMeta get kCrateApiAppStreamAppStreamSendDatagramConstMeta =>
+      const TaskConstMeta(
+        debugName: "AppStream_send_datagram",
+        argNames: ["that", "data"],
+      );
+
+  @override
+  Future<void> crateApiAppStreamAppStreamSendMessage(
+      {required AppStream that, required List<int> data}) {
+    return handler.executeNormal(NormalTask(
+      callFfi: (port_) {
+        final serializer = SseSerializer(generalizedFrbRustBinding);
+        sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerAppStream(
+            that, serializer);
+        sse_encode_list_prim_u_8_loose(data, serializer);
+        pdeCallFfi(generalizedFrbRustBinding, serializer,
+            funcId: 12, port: port_);
+      },
+      codec: SseCodec(
+        decodeSuccessData: sse_decode_unit,
+        decodeErrorData: sse_decode_atomic_error,
+      ),
+      constMeta: kCrateApiAppStreamAppStreamSendMessageConstMeta,
+      argValues: [that, data],
+      apiImpl: this,
+    ));
+  }
+
+  TaskConstMeta get kCrateApiAppStreamAppStreamSendMessageConstMeta =>
+      const TaskConstMeta(
+        debugName: "AppStream_send_message",
+        argNames: ["that", "data"],
+      );
+
+  @override
   Future<AcceptedInvite> crateApiResourcesAtomicStoreAcceptInvite(
       {required AtomicStore that, required String token}) {
     return handler.executeNormal(NormalTask(
@@ -714,7 +1452,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
             that, serializer);
         sse_encode_String(token, serializer);
         pdeCallFfi(generalizedFrbRustBinding, serializer,
-            funcId: 1, port: port_);
+            funcId: 13, port: port_);
       },
       codec: SseCodec(
         decodeSuccessData: sse_decode_accepted_invite,
@@ -733,6 +1471,37 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       );
 
   @override
+  Future<AcceptedInvite> crateApiResourcesAtomicStoreAcceptInviteVia(
+      {required AtomicStore that,
+      required String token,
+      required List<String> nodes}) {
+    return handler.executeNormal(NormalTask(
+      callFfi: (port_) {
+        final serializer = SseSerializer(generalizedFrbRustBinding);
+        sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerAtomicStore(
+            that, serializer);
+        sse_encode_String(token, serializer);
+        sse_encode_list_String(nodes, serializer);
+        pdeCallFfi(generalizedFrbRustBinding, serializer,
+            funcId: 14, port: port_);
+      },
+      codec: SseCodec(
+        decodeSuccessData: sse_decode_accepted_invite,
+        decodeErrorData: sse_decode_atomic_error,
+      ),
+      constMeta: kCrateApiResourcesAtomicStoreAcceptInviteViaConstMeta,
+      argValues: [that, token, nodes],
+      apiImpl: this,
+    ));
+  }
+
+  TaskConstMeta get kCrateApiResourcesAtomicStoreAcceptInviteViaConstMeta =>
+      const TaskConstMeta(
+        debugName: "AtomicStore_accept_invite_via",
+        argNames: ["that", "token", "nodes"],
+      );
+
+  @override
   void crateApiResourcesAtomicStoreAddKnownPeer(
       {required AtomicStore that,
       required String nodeId,
@@ -744,7 +1513,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
             that, serializer);
         sse_encode_String(nodeId, serializer);
         sse_encode_String(name, serializer);
-        return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 2)!;
+        return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 15)!;
       },
       codec: SseCodec(
         decodeSuccessData: sse_decode_unit,
@@ -763,6 +1532,70 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       );
 
   @override
+  Future<String> crateApiResourcesAtomicStoreAddSubtask(
+      {required AtomicStore that,
+      required String parent,
+      required String title}) {
+    return handler.executeNormal(NormalTask(
+      callFfi: (port_) {
+        final serializer = SseSerializer(generalizedFrbRustBinding);
+        sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerAtomicStore(
+            that, serializer);
+        sse_encode_String(parent, serializer);
+        sse_encode_String(title, serializer);
+        pdeCallFfi(generalizedFrbRustBinding, serializer,
+            funcId: 16, port: port_);
+      },
+      codec: SseCodec(
+        decodeSuccessData: sse_decode_String,
+        decodeErrorData: sse_decode_atomic_error,
+      ),
+      constMeta: kCrateApiResourcesAtomicStoreAddSubtaskConstMeta,
+      argValues: [that, parent, title],
+      apiImpl: this,
+    ));
+  }
+
+  TaskConstMeta get kCrateApiResourcesAtomicStoreAddSubtaskConstMeta =>
+      const TaskConstMeta(
+        debugName: "AtomicStore_add_subtask",
+        argNames: ["that", "parent", "title"],
+      );
+
+  @override
+  Future<bool> crateApiResourcesAtomicStoreAddTask(
+      {required AtomicStore that,
+      required String text,
+      required String id,
+      required PlatformInt64 at}) {
+    return handler.executeNormal(NormalTask(
+      callFfi: (port_) {
+        final serializer = SseSerializer(generalizedFrbRustBinding);
+        sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerAtomicStore(
+            that, serializer);
+        sse_encode_String(text, serializer);
+        sse_encode_String(id, serializer);
+        sse_encode_i_64(at, serializer);
+        pdeCallFfi(generalizedFrbRustBinding, serializer,
+            funcId: 17, port: port_);
+      },
+      codec: SseCodec(
+        decodeSuccessData: sse_decode_bool,
+        decodeErrorData: sse_decode_atomic_error,
+      ),
+      constMeta: kCrateApiResourcesAtomicStoreAddTaskConstMeta,
+      argValues: [that, text, id, at],
+      apiImpl: this,
+    ));
+  }
+
+  TaskConstMeta get kCrateApiResourcesAtomicStoreAddTaskConstMeta =>
+      const TaskConstMeta(
+        debugName: "AtomicStore_add_task",
+        argNames: ["that", "text", "id", "at"],
+      );
+
+  @override
   String? crateApiResourcesAtomicStoreAgentSubject(
       {required AtomicStore that}) {
     return handler.executeSync(SyncTask(
@@ -770,7 +1603,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
         final serializer = SseSerializer(generalizedFrbRustBinding);
         sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerAtomicStore(
             that, serializer);
-        return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 3)!;
+        return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 18)!;
       },
       codec: SseCodec(
         decodeSuccessData: sse_decode_opt_String,
@@ -789,6 +1622,97 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       );
 
   @override
+  Future<AppStream> crateApiResourcesAtomicStoreAppDial(
+      {required AtomicStore that,
+      required String nodeId,
+      required String channel}) {
+    return handler.executeNormal(NormalTask(
+      callFfi: (port_) {
+        final serializer = SseSerializer(generalizedFrbRustBinding);
+        sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerAtomicStore(
+            that, serializer);
+        sse_encode_String(nodeId, serializer);
+        sse_encode_String(channel, serializer);
+        pdeCallFfi(generalizedFrbRustBinding, serializer,
+            funcId: 19, port: port_);
+      },
+      codec: SseCodec(
+        decodeSuccessData:
+            sse_decode_Auto_Owned_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerAppStream,
+        decodeErrorData: sse_decode_atomic_error,
+      ),
+      constMeta: kCrateApiResourcesAtomicStoreAppDialConstMeta,
+      argValues: [that, nodeId, channel],
+      apiImpl: this,
+    ));
+  }
+
+  TaskConstMeta get kCrateApiResourcesAtomicStoreAppDialConstMeta =>
+      const TaskConstMeta(
+        debugName: "AtomicStore_app_dial",
+        argNames: ["that", "nodeId", "channel"],
+      );
+
+  @override
+  Stream<AppStream> crateApiResourcesAtomicStoreAppListen(
+      {required AtomicStore that, required String channel}) {
+    final sink = RustStreamSink<AppStream>();
+    unawaited(handler.executeNormal(NormalTask(
+      callFfi: (port_) {
+        final serializer = SseSerializer(generalizedFrbRustBinding);
+        sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerAtomicStore(
+            that, serializer);
+        sse_encode_String(channel, serializer);
+        sse_encode_StreamSink_Auto_Owned_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerAppStream_Sse(
+            sink, serializer);
+        pdeCallFfi(generalizedFrbRustBinding, serializer,
+            funcId: 20, port: port_);
+      },
+      codec: SseCodec(
+        decodeSuccessData: sse_decode_unit,
+        decodeErrorData: null,
+      ),
+      constMeta: kCrateApiResourcesAtomicStoreAppListenConstMeta,
+      argValues: [that, channel, sink],
+      apiImpl: this,
+    )));
+    return sink.stream;
+  }
+
+  TaskConstMeta get kCrateApiResourcesAtomicStoreAppListenConstMeta =>
+      const TaskConstMeta(
+        debugName: "AtomicStore_app_listen",
+        argNames: ["that", "channel", "sink"],
+      );
+
+  @override
+  void crateApiResourcesAtomicStoreAppUnlisten(
+      {required AtomicStore that, required String channel}) {
+    return handler.executeSync(SyncTask(
+      callFfi: () {
+        final serializer = SseSerializer(generalizedFrbRustBinding);
+        sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerAtomicStore(
+            that, serializer);
+        sse_encode_String(channel, serializer);
+        return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 21)!;
+      },
+      codec: SseCodec(
+        decodeSuccessData: sse_decode_unit,
+        decodeErrorData: null,
+      ),
+      constMeta: kCrateApiResourcesAtomicStoreAppUnlistenConstMeta,
+      argValues: [that, channel],
+      apiImpl: this,
+    ));
+  }
+
+  TaskConstMeta get kCrateApiResourcesAtomicStoreAppUnlistenConstMeta =>
+      const TaskConstMeta(
+        debugName: "AtomicStore_app_unlisten",
+        argNames: ["that", "channel"],
+      );
+
+  @override
   Future<String> crateApiResourcesAtomicStoreAppendChatEntry(
       {required AtomicStore that,
       required String chat,
@@ -803,7 +1727,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
         sse_encode_String(role, serializer);
         sse_encode_String(partsJson, serializer);
         pdeCallFfi(generalizedFrbRustBinding, serializer,
-            funcId: 4, port: port_);
+            funcId: 22, port: port_);
       },
       codec: SseCodec(
         decodeSuccessData: sse_decode_String,
@@ -822,6 +1746,129 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       );
 
   @override
+  Future<String> crateApiResourcesAtomicStoreAppendLogEntry(
+      {required AtomicStore that,
+      required String parent,
+      required String fieldsJson,
+      String? pageName,
+      String? key}) {
+    return handler.executeNormal(NormalTask(
+      callFfi: (port_) {
+        final serializer = SseSerializer(generalizedFrbRustBinding);
+        sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerAtomicStore(
+            that, serializer);
+        sse_encode_String(parent, serializer);
+        sse_encode_String(fieldsJson, serializer);
+        sse_encode_opt_String(pageName, serializer);
+        sse_encode_opt_String(key, serializer);
+        pdeCallFfi(generalizedFrbRustBinding, serializer,
+            funcId: 23, port: port_);
+      },
+      codec: SseCodec(
+        decodeSuccessData: sse_decode_String,
+        decodeErrorData: sse_decode_atomic_error,
+      ),
+      constMeta: kCrateApiResourcesAtomicStoreAppendLogEntryConstMeta,
+      argValues: [that, parent, fieldsJson, pageName, key],
+      apiImpl: this,
+    ));
+  }
+
+  TaskConstMeta get kCrateApiResourcesAtomicStoreAppendLogEntryConstMeta =>
+      const TaskConstMeta(
+        debugName: "AtomicStore_append_log_entry",
+        argNames: ["that", "parent", "fieldsJson", "pageName", "key"],
+      );
+
+  @override
+  Future<void> crateApiResourcesAtomicStoreBlockPerson(
+      {required AtomicStore that, required String agent}) {
+    return handler.executeNormal(NormalTask(
+      callFfi: (port_) {
+        final serializer = SseSerializer(generalizedFrbRustBinding);
+        sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerAtomicStore(
+            that, serializer);
+        sse_encode_String(agent, serializer);
+        pdeCallFfi(generalizedFrbRustBinding, serializer,
+            funcId: 24, port: port_);
+      },
+      codec: SseCodec(
+        decodeSuccessData: sse_decode_unit,
+        decodeErrorData: sse_decode_atomic_error,
+      ),
+      constMeta: kCrateApiResourcesAtomicStoreBlockPersonConstMeta,
+      argValues: [that, agent],
+      apiImpl: this,
+    ));
+  }
+
+  TaskConstMeta get kCrateApiResourcesAtomicStoreBlockPersonConstMeta =>
+      const TaskConstMeta(
+        debugName: "AtomicStore_block_person",
+        argNames: ["that", "agent"],
+      );
+
+  @override
+  Future<bool> crateApiResourcesAtomicStoreCheckOffTask(
+      {required AtomicStore that,
+      required String subject,
+      required String id,
+      required PlatformInt64 at}) {
+    return handler.executeNormal(NormalTask(
+      callFfi: (port_) {
+        final serializer = SseSerializer(generalizedFrbRustBinding);
+        sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerAtomicStore(
+            that, serializer);
+        sse_encode_String(subject, serializer);
+        sse_encode_String(id, serializer);
+        sse_encode_i_64(at, serializer);
+        pdeCallFfi(generalizedFrbRustBinding, serializer,
+            funcId: 25, port: port_);
+      },
+      codec: SseCodec(
+        decodeSuccessData: sse_decode_bool,
+        decodeErrorData: sse_decode_atomic_error,
+      ),
+      constMeta: kCrateApiResourcesAtomicStoreCheckOffTaskConstMeta,
+      argValues: [that, subject, id, at],
+      apiImpl: this,
+    ));
+  }
+
+  TaskConstMeta get kCrateApiResourcesAtomicStoreCheckOffTaskConstMeta =>
+      const TaskConstMeta(
+        debugName: "AtomicStore_check_off_task",
+        argNames: ["that", "subject", "id", "at"],
+      );
+
+  @override
+  void crateApiResourcesAtomicStoreChoosePeer(
+      {required AtomicStore that, required String nodeId}) {
+    return handler.executeSync(SyncTask(
+      callFfi: () {
+        final serializer = SseSerializer(generalizedFrbRustBinding);
+        sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerAtomicStore(
+            that, serializer);
+        sse_encode_String(nodeId, serializer);
+        return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 26)!;
+      },
+      codec: SseCodec(
+        decodeSuccessData: sse_decode_unit,
+        decodeErrorData: null,
+      ),
+      constMeta: kCrateApiResourcesAtomicStoreChoosePeerConstMeta,
+      argValues: [that, nodeId],
+      apiImpl: this,
+    ));
+  }
+
+  TaskConstMeta get kCrateApiResourcesAtomicStoreChoosePeerConstMeta =>
+      const TaskConstMeta(
+        debugName: "AtomicStore_choose_peer",
+        argNames: ["that", "nodeId"],
+      );
+
+  @override
   Future<void> crateApiResourcesAtomicStoreCloseWsSync(
       {required AtomicStore that}) {
     return handler.executeNormal(NormalTask(
@@ -830,7 +1877,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
         sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerAtomicStore(
             that, serializer);
         pdeCallFfi(generalizedFrbRustBinding, serializer,
-            funcId: 5, port: port_);
+            funcId: 27, port: port_);
       },
       codec: SseCodec(
         decodeSuccessData: sse_decode_unit,
@@ -856,7 +1903,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
         final serializer = SseSerializer(generalizedFrbRustBinding);
         sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerAtomicStore(
             that, serializer);
-        return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 6)!;
+        return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 28)!;
       },
       codec: SseCodec(
         decodeSuccessData: sse_decode_opt_String,
@@ -884,7 +1931,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
             that, serializer);
         sse_encode_String(name, serializer);
         pdeCallFfi(generalizedFrbRustBinding, serializer,
-            funcId: 7, port: port_);
+            funcId: 29, port: port_);
       },
       codec: SseCodec(
         decodeSuccessData: sse_decode_String,
@@ -900,6 +1947,72 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       const TaskConstMeta(
         debugName: "AtomicStore_create_ai_chat",
         argNames: ["that", "name"],
+      );
+
+  @override
+  Future<String> crateApiResourcesAtomicStoreCreateDocument(
+      {required AtomicStore that,
+      required String parent,
+      required String name,
+      required String text}) {
+    return handler.executeNormal(NormalTask(
+      callFfi: (port_) {
+        final serializer = SseSerializer(generalizedFrbRustBinding);
+        sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerAtomicStore(
+            that, serializer);
+        sse_encode_String(parent, serializer);
+        sse_encode_String(name, serializer);
+        sse_encode_String(text, serializer);
+        pdeCallFfi(generalizedFrbRustBinding, serializer,
+            funcId: 30, port: port_);
+      },
+      codec: SseCodec(
+        decodeSuccessData: sse_decode_String,
+        decodeErrorData: sse_decode_atomic_error,
+      ),
+      constMeta: kCrateApiResourcesAtomicStoreCreateDocumentConstMeta,
+      argValues: [that, parent, name, text],
+      apiImpl: this,
+    ));
+  }
+
+  TaskConstMeta get kCrateApiResourcesAtomicStoreCreateDocumentConstMeta =>
+      const TaskConstMeta(
+        debugName: "AtomicStore_create_document",
+        argNames: ["that", "parent", "name", "text"],
+      );
+
+  @override
+  Future<String> crateApiResourcesAtomicStoreCreateDocumentFrom(
+      {required AtomicStore that,
+      required String parent,
+      required String name,
+      required String source}) {
+    return handler.executeNormal(NormalTask(
+      callFfi: (port_) {
+        final serializer = SseSerializer(generalizedFrbRustBinding);
+        sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerAtomicStore(
+            that, serializer);
+        sse_encode_String(parent, serializer);
+        sse_encode_String(name, serializer);
+        sse_encode_String(source, serializer);
+        pdeCallFfi(generalizedFrbRustBinding, serializer,
+            funcId: 31, port: port_);
+      },
+      codec: SseCodec(
+        decodeSuccessData: sse_decode_String,
+        decodeErrorData: sse_decode_atomic_error,
+      ),
+      constMeta: kCrateApiResourcesAtomicStoreCreateDocumentFromConstMeta,
+      argValues: [that, parent, name, source],
+      apiImpl: this,
+    ));
+  }
+
+  TaskConstMeta get kCrateApiResourcesAtomicStoreCreateDocumentFromConstMeta =>
+      const TaskConstMeta(
+        debugName: "AtomicStore_create_document_from",
+        argNames: ["that", "parent", "name", "source"],
       );
 
   @override
@@ -920,7 +2033,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
         sse_encode_opt_box_autoadd_i_64(expiresAt, serializer);
         sse_encode_opt_box_autoadd_i_64(maxUsages, serializer);
         sse_encode_opt_String(serverOrigin, serializer);
-        return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 8)!;
+        return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 32)!;
       },
       codec: SseCodec(
         decodeSuccessData: sse_decode_String,
@@ -960,7 +2073,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
         sse_encode_String(classUrl, serializer);
         sse_encode_String(name, serializer);
         pdeCallFfi(generalizedFrbRustBinding, serializer,
-            funcId: 9, port: port_);
+            funcId: 33, port: port_);
       },
       codec: SseCodec(
         decodeSuccessData: sse_decode_String,
@@ -989,7 +2102,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
             that, serializer);
         sse_encode_list_prop_value(values, serializer);
         pdeCallFfi(generalizedFrbRustBinding, serializer,
-            funcId: 10, port: port_);
+            funcId: 34, port: port_);
       },
       codec: SseCodec(
         decodeSuccessData: sse_decode_String,
@@ -1009,6 +2122,34 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           );
 
   @override
+  Future<void> crateApiResourcesAtomicStoreDeleteComment(
+      {required AtomicStore that, required String id}) {
+    return handler.executeNormal(NormalTask(
+      callFfi: (port_) {
+        final serializer = SseSerializer(generalizedFrbRustBinding);
+        sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerAtomicStore(
+            that, serializer);
+        sse_encode_String(id, serializer);
+        pdeCallFfi(generalizedFrbRustBinding, serializer,
+            funcId: 35, port: port_);
+      },
+      codec: SseCodec(
+        decodeSuccessData: sse_decode_unit,
+        decodeErrorData: sse_decode_atomic_error,
+      ),
+      constMeta: kCrateApiResourcesAtomicStoreDeleteCommentConstMeta,
+      argValues: [that, id],
+      apiImpl: this,
+    ));
+  }
+
+  TaskConstMeta get kCrateApiResourcesAtomicStoreDeleteCommentConstMeta =>
+      const TaskConstMeta(
+        debugName: "AtomicStore_delete_comment",
+        argNames: ["that", "id"],
+      );
+
+  @override
   Future<void> crateApiResourcesAtomicStoreDestroyResource(
       {required AtomicStore that, required String subject}) {
     return handler.executeNormal(NormalTask(
@@ -1018,7 +2159,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
             that, serializer);
         sse_encode_String(subject, serializer);
         pdeCallFfi(generalizedFrbRustBinding, serializer,
-            funcId: 11, port: port_);
+            funcId: 36, port: port_);
       },
       codec: SseCodec(
         decodeSuccessData: sse_decode_unit,
@@ -1043,7 +2184,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
         final serializer = SseSerializer(generalizedFrbRustBinding);
         sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerAtomicStore(
             that, serializer);
-        return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 12)!;
+        return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 37)!;
       },
       codec: SseCodec(
         decodeSuccessData: sse_decode_String,
@@ -1068,7 +2209,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
         final serializer = SseSerializer(generalizedFrbRustBinding);
         sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerAtomicStore(
             that, serializer);
-        return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 13)!;
+        return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 38)!;
       },
       codec: SseCodec(
         decodeSuccessData: sse_decode_opt_String,
@@ -1087,6 +2228,103 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       );
 
   @override
+  Future<void> crateApiResourcesAtomicStoreEditComment(
+      {required AtomicStore that, required String id, required String text}) {
+    return handler.executeNormal(NormalTask(
+      callFfi: (port_) {
+        final serializer = SseSerializer(generalizedFrbRustBinding);
+        sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerAtomicStore(
+            that, serializer);
+        sse_encode_String(id, serializer);
+        sse_encode_String(text, serializer);
+        pdeCallFfi(generalizedFrbRustBinding, serializer,
+            funcId: 39, port: port_);
+      },
+      codec: SseCodec(
+        decodeSuccessData: sse_decode_unit,
+        decodeErrorData: sse_decode_atomic_error,
+      ),
+      constMeta: kCrateApiResourcesAtomicStoreEditCommentConstMeta,
+      argValues: [that, id, text],
+      apiImpl: this,
+    ));
+  }
+
+  TaskConstMeta get kCrateApiResourcesAtomicStoreEditCommentConstMeta =>
+      const TaskConstMeta(
+        debugName: "AtomicStore_edit_comment",
+        argNames: ["that", "id", "text"],
+      );
+
+  @override
+  Future<void> crateApiResourcesAtomicStoreEditList(
+      {required AtomicStore that,
+      required String subject,
+      required String property,
+      required List<ListReplace> replace,
+      required List<int> delete,
+      required List<String> push}) {
+    return handler.executeNormal(NormalTask(
+      callFfi: (port_) {
+        final serializer = SseSerializer(generalizedFrbRustBinding);
+        sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerAtomicStore(
+            that, serializer);
+        sse_encode_String(subject, serializer);
+        sse_encode_String(property, serializer);
+        sse_encode_list_list_replace(replace, serializer);
+        sse_encode_list_prim_u_32_loose(delete, serializer);
+        sse_encode_list_String(push, serializer);
+        pdeCallFfi(generalizedFrbRustBinding, serializer,
+            funcId: 40, port: port_);
+      },
+      codec: SseCodec(
+        decodeSuccessData: sse_decode_unit,
+        decodeErrorData: sse_decode_atomic_error,
+      ),
+      constMeta: kCrateApiResourcesAtomicStoreEditListConstMeta,
+      argValues: [that, subject, property, replace, delete, push],
+      apiImpl: this,
+    ));
+  }
+
+  TaskConstMeta get kCrateApiResourcesAtomicStoreEditListConstMeta =>
+      const TaskConstMeta(
+        debugName: "AtomicStore_edit_list",
+        argNames: ["that", "subject", "property", "replace", "delete", "push"],
+      );
+
+  @override
+  Future<String> crateApiResourcesAtomicStoreEmbedCall(
+      {required AtomicStore that,
+      required String method,
+      required String argsJson}) {
+    return handler.executeNormal(NormalTask(
+      callFfi: (port_) {
+        final serializer = SseSerializer(generalizedFrbRustBinding);
+        sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerAtomicStore(
+            that, serializer);
+        sse_encode_String(method, serializer);
+        sse_encode_String(argsJson, serializer);
+        pdeCallFfi(generalizedFrbRustBinding, serializer,
+            funcId: 41, port: port_);
+      },
+      codec: SseCodec(
+        decodeSuccessData: sse_decode_String,
+        decodeErrorData: sse_decode_String,
+      ),
+      constMeta: kCrateApiResourcesAtomicStoreEmbedCallConstMeta,
+      argValues: [that, method, argsJson],
+      apiImpl: this,
+    ));
+  }
+
+  TaskConstMeta get kCrateApiResourcesAtomicStoreEmbedCallConstMeta =>
+      const TaskConstMeta(
+        debugName: "AtomicStore_embed_call",
+        argNames: ["that", "method", "argsJson"],
+      );
+
+  @override
   Future<void> crateApiResourcesAtomicStoreFollowConversation(
       {required AtomicStore that, required String subject}) {
     return handler.executeNormal(NormalTask(
@@ -1096,7 +2334,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
             that, serializer);
         sse_encode_String(subject, serializer);
         pdeCallFfi(generalizedFrbRustBinding, serializer,
-            funcId: 14, port: port_);
+            funcId: 42, port: port_);
       },
       codec: SseCodec(
         decodeSuccessData: sse_decode_unit,
@@ -1125,7 +2363,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
         sse_encode_String(parent, serializer);
         sse_encode_u_32(limit, serializer);
         pdeCallFfi(generalizedFrbRustBinding, serializer,
-            funcId: 15, port: port_);
+            funcId: 43, port: port_);
       },
       codec: SseCodec(
         decodeSuccessData: sse_decode_list_String,
@@ -1153,7 +2391,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
             that, serializer);
         sse_encode_String(subject, serializer);
         pdeCallFfi(generalizedFrbRustBinding, serializer,
-            funcId: 16, port: port_);
+            funcId: 44, port: port_);
       },
       codec: SseCodec(
         decodeSuccessData: sse_decode_resource_data,
@@ -1172,6 +2410,33 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       );
 
   @override
+  Future<bool> crateApiResourcesAtomicStoreHasOnboardingBoard(
+      {required AtomicStore that}) {
+    return handler.executeNormal(NormalTask(
+      callFfi: (port_) {
+        final serializer = SseSerializer(generalizedFrbRustBinding);
+        sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerAtomicStore(
+            that, serializer);
+        pdeCallFfi(generalizedFrbRustBinding, serializer,
+            funcId: 45, port: port_);
+      },
+      codec: SseCodec(
+        decodeSuccessData: sse_decode_bool,
+        decodeErrorData: sse_decode_atomic_error,
+      ),
+      constMeta: kCrateApiResourcesAtomicStoreHasOnboardingBoardConstMeta,
+      argValues: [that],
+      apiImpl: this,
+    ));
+  }
+
+  TaskConstMeta get kCrateApiResourcesAtomicStoreHasOnboardingBoardConstMeta =>
+      const TaskConstMeta(
+        debugName: "AtomicStore_has_onboarding_board",
+        argNames: ["that"],
+      );
+
+  @override
   Future<String> crateApiResourcesAtomicStoreImportAiChat(
       {required AtomicStore that,
       required String name,
@@ -1184,7 +2449,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
         sse_encode_String(name, serializer);
         sse_encode_String(entriesJson, serializer);
         pdeCallFfi(generalizedFrbRustBinding, serializer,
-            funcId: 17, port: port_);
+            funcId: 46, port: port_);
       },
       codec: SseCodec(
         decodeSuccessData: sse_decode_String,
@@ -1212,7 +2477,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
             that, serializer);
         sse_encode_String(bundle, serializer);
         pdeCallFfi(generalizedFrbRustBinding, serializer,
-            funcId: 18, port: port_);
+            funcId: 47, port: port_);
       },
       codec: SseCodec(
         decodeSuccessData: sse_decode_ontology_install,
@@ -1239,7 +2504,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
         final serializer = SseSerializer(generalizedFrbRustBinding);
         sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerAtomicStore(
             that, serializer);
-        return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 19)!;
+        return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 48)!;
       },
       codec: SseCodec(
         decodeSuccessData: sse_decode_bool,
@@ -1258,13 +2523,40 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       );
 
   @override
+  bool crateApiResourcesAtomicStoreIsSignedInAs(
+      {required AtomicStore that, required String agent}) {
+    return handler.executeSync(SyncTask(
+      callFfi: () {
+        final serializer = SseSerializer(generalizedFrbRustBinding);
+        sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerAtomicStore(
+            that, serializer);
+        sse_encode_String(agent, serializer);
+        return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 49)!;
+      },
+      codec: SseCodec(
+        decodeSuccessData: sse_decode_bool,
+        decodeErrorData: null,
+      ),
+      constMeta: kCrateApiResourcesAtomicStoreIsSignedInAsConstMeta,
+      argValues: [that, agent],
+      apiImpl: this,
+    ));
+  }
+
+  TaskConstMeta get kCrateApiResourcesAtomicStoreIsSignedInAsConstMeta =>
+      const TaskConstMeta(
+        debugName: "AtomicStore_is_signed_in_as",
+        argNames: ["that", "agent"],
+      );
+
+  @override
   bool crateApiResourcesAtomicStoreIsSyncing({required AtomicStore that}) {
     return handler.executeSync(SyncTask(
       callFfi: () {
         final serializer = SseSerializer(generalizedFrbRustBinding);
         sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerAtomicStore(
             that, serializer);
-        return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 20)!;
+        return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 50)!;
       },
       codec: SseCodec(
         decodeSuccessData: sse_decode_bool,
@@ -1290,7 +2582,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
         final serializer = SseSerializer(generalizedFrbRustBinding);
         sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerAtomicStore(
             that, serializer);
-        return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 21)!;
+        return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 51)!;
       },
       codec: SseCodec(
         decodeSuccessData: sse_decode_list_known_peer_info,
@@ -1321,7 +2613,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
         sse_encode_u_32(limit, serializer);
         sse_encode_bool(includeOwn, serializer);
         pdeCallFfi(generalizedFrbRustBinding, serializer,
-            funcId: 22, port: port_);
+            funcId: 52, port: port_);
       },
       codec: SseCodec(
         decodeSuccessData: sse_decode_list_activity_entry,
@@ -1356,7 +2648,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
         sse_encode_u_32(limit, serializer);
         sse_encode_bool(includeOwn, serializer);
         pdeCallFfi(generalizedFrbRustBinding, serializer,
-            funcId: 23, port: port_);
+            funcId: 53, port: port_);
       },
       codec: SseCodec(
         decodeSuccessData: sse_decode_list_activity_entry,
@@ -1385,7 +2677,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
         sse_encode_u_32(limit, serializer);
         sse_encode_u_32(offset, serializer);
         pdeCallFfi(generalizedFrbRustBinding, serializer,
-            funcId: 24, port: port_);
+            funcId: 54, port: port_);
       },
       codec: SseCodec(
         decodeSuccessData: sse_decode_String,
@@ -1404,6 +2696,61 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       );
 
   @override
+  Future<String> crateApiResourcesAtomicStoreListApps(
+      {required AtomicStore that, required String drive}) {
+    return handler.executeNormal(NormalTask(
+      callFfi: (port_) {
+        final serializer = SseSerializer(generalizedFrbRustBinding);
+        sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerAtomicStore(
+            that, serializer);
+        sse_encode_String(drive, serializer);
+        pdeCallFfi(generalizedFrbRustBinding, serializer,
+            funcId: 55, port: port_);
+      },
+      codec: SseCodec(
+        decodeSuccessData: sse_decode_String,
+        decodeErrorData: sse_decode_atomic_error,
+      ),
+      constMeta: kCrateApiResourcesAtomicStoreListAppsConstMeta,
+      argValues: [that, drive],
+      apiImpl: this,
+    ));
+  }
+
+  TaskConstMeta get kCrateApiResourcesAtomicStoreListAppsConstMeta =>
+      const TaskConstMeta(
+        debugName: "AtomicStore_list_apps",
+        argNames: ["that", "drive"],
+      );
+
+  @override
+  Future<String> crateApiResourcesAtomicStoreListBlockedPeople(
+      {required AtomicStore that}) {
+    return handler.executeNormal(NormalTask(
+      callFfi: (port_) {
+        final serializer = SseSerializer(generalizedFrbRustBinding);
+        sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerAtomicStore(
+            that, serializer);
+        pdeCallFfi(generalizedFrbRustBinding, serializer,
+            funcId: 56, port: port_);
+      },
+      codec: SseCodec(
+        decodeSuccessData: sse_decode_String,
+        decodeErrorData: sse_decode_atomic_error,
+      ),
+      constMeta: kCrateApiResourcesAtomicStoreListBlockedPeopleConstMeta,
+      argValues: [that],
+      apiImpl: this,
+    ));
+  }
+
+  TaskConstMeta get kCrateApiResourcesAtomicStoreListBlockedPeopleConstMeta =>
+      const TaskConstMeta(
+        debugName: "AtomicStore_list_blocked_people",
+        argNames: ["that"],
+      );
+
+  @override
   Future<String> crateApiResourcesAtomicStoreListChildren(
       {required AtomicStore that, required String parent, required int limit}) {
     return handler.executeNormal(NormalTask(
@@ -1414,7 +2761,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
         sse_encode_String(parent, serializer);
         sse_encode_u_32(limit, serializer);
         pdeCallFfi(generalizedFrbRustBinding, serializer,
-            funcId: 25, port: port_);
+            funcId: 57, port: port_);
       },
       codec: SseCodec(
         decodeSuccessData: sse_decode_String,
@@ -1442,7 +2789,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
             that, serializer);
         sse_encode_u_32(limit, serializer);
         pdeCallFfi(generalizedFrbRustBinding, serializer,
-            funcId: 26, port: port_);
+            funcId: 58, port: port_);
       },
       codec: SseCodec(
         decodeSuccessData: sse_decode_String,
@@ -1469,7 +2816,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
         sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerAtomicStore(
             that, serializer);
         pdeCallFfi(generalizedFrbRustBinding, serializer,
-            funcId: 27, port: port_);
+            funcId: 59, port: port_);
       },
       codec: SseCodec(
         decodeSuccessData: sse_decode_list_drive_summary,
@@ -1497,7 +2844,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
             that, serializer);
         sse_encode_u_32(limit, serializer);
         pdeCallFfi(generalizedFrbRustBinding, serializer,
-            funcId: 28, port: port_);
+            funcId: 60, port: port_);
       },
       codec: SseCodec(
         decodeSuccessData: sse_decode_String,
@@ -1516,6 +2863,33 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       );
 
   @override
+  Future<String> crateApiResourcesAtomicStoreListMyTasks(
+      {required AtomicStore that}) {
+    return handler.executeNormal(NormalTask(
+      callFfi: (port_) {
+        final serializer = SseSerializer(generalizedFrbRustBinding);
+        sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerAtomicStore(
+            that, serializer);
+        pdeCallFfi(generalizedFrbRustBinding, serializer,
+            funcId: 61, port: port_);
+      },
+      codec: SseCodec(
+        decodeSuccessData: sse_decode_String,
+        decodeErrorData: sse_decode_atomic_error,
+      ),
+      constMeta: kCrateApiResourcesAtomicStoreListMyTasksConstMeta,
+      argValues: [that],
+      apiImpl: this,
+    ));
+  }
+
+  TaskConstMeta get kCrateApiResourcesAtomicStoreListMyTasksConstMeta =>
+      const TaskConstMeta(
+        debugName: "AtomicStore_list_my_tasks",
+        argNames: ["that"],
+      );
+
+  @override
   Future<String> crateApiResourcesAtomicStoreListNotifications(
       {required AtomicStore that, required int limit}) {
     return handler.executeNormal(NormalTask(
@@ -1525,7 +2899,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
             that, serializer);
         sse_encode_u_32(limit, serializer);
         pdeCallFfi(generalizedFrbRustBinding, serializer,
-            funcId: 29, port: port_);
+            funcId: 62, port: port_);
       },
       codec: SseCodec(
         decodeSuccessData: sse_decode_String,
@@ -1544,6 +2918,34 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       );
 
   @override
+  Future<String> crateApiResourcesAtomicStoreListOntologies(
+      {required AtomicStore that, required String drive}) {
+    return handler.executeNormal(NormalTask(
+      callFfi: (port_) {
+        final serializer = SseSerializer(generalizedFrbRustBinding);
+        sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerAtomicStore(
+            that, serializer);
+        sse_encode_String(drive, serializer);
+        pdeCallFfi(generalizedFrbRustBinding, serializer,
+            funcId: 63, port: port_);
+      },
+      codec: SseCodec(
+        decodeSuccessData: sse_decode_String,
+        decodeErrorData: sse_decode_atomic_error,
+      ),
+      constMeta: kCrateApiResourcesAtomicStoreListOntologiesConstMeta,
+      argValues: [that, drive],
+      apiImpl: this,
+    ));
+  }
+
+  TaskConstMeta get kCrateApiResourcesAtomicStoreListOntologiesConstMeta =>
+      const TaskConstMeta(
+        debugName: "AtomicStore_list_ontologies",
+        argNames: ["that", "drive"],
+      );
+
+  @override
   Future<String> crateApiResourcesAtomicStoreListRecentResources(
       {required AtomicStore that, required String drive, required int limit}) {
     return handler.executeNormal(NormalTask(
@@ -1554,7 +2956,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
         sse_encode_String(drive, serializer);
         sse_encode_u_32(limit, serializer);
         pdeCallFfi(generalizedFrbRustBinding, serializer,
-            funcId: 30, port: port_);
+            funcId: 64, port: port_);
       },
       codec: SseCodec(
         decodeSuccessData: sse_decode_String,
@@ -1573,6 +2975,34 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       );
 
   @override
+  Future<String> crateApiResourcesAtomicStoreListSharedWithMe(
+      {required AtomicStore that, required int limit}) {
+    return handler.executeNormal(NormalTask(
+      callFfi: (port_) {
+        final serializer = SseSerializer(generalizedFrbRustBinding);
+        sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerAtomicStore(
+            that, serializer);
+        sse_encode_u_32(limit, serializer);
+        pdeCallFfi(generalizedFrbRustBinding, serializer,
+            funcId: 65, port: port_);
+      },
+      codec: SseCodec(
+        decodeSuccessData: sse_decode_String,
+        decodeErrorData: sse_decode_atomic_error,
+      ),
+      constMeta: kCrateApiResourcesAtomicStoreListSharedWithMeConstMeta,
+      argValues: [that, limit],
+      apiImpl: this,
+    ));
+  }
+
+  TaskConstMeta get kCrateApiResourcesAtomicStoreListSharedWithMeConstMeta =>
+      const TaskConstMeta(
+        debugName: "AtomicStore_list_shared_with_me",
+        argNames: ["that", "limit"],
+      );
+
+  @override
   List<LivePeerInfo> crateApiResourcesAtomicStoreLiveUnpairedPeers(
       {required AtomicStore that}) {
     return handler.executeSync(SyncTask(
@@ -1580,7 +3010,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
         final serializer = SseSerializer(generalizedFrbRustBinding);
         sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerAtomicStore(
             that, serializer);
-        return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 31)!;
+        return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 66)!;
       },
       codec: SseCodec(
         decodeSuccessData: sse_decode_list_live_peer_info,
@@ -1608,7 +3038,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
             that, serializer);
         sse_encode_String(secret, serializer);
         pdeCallFfi(generalizedFrbRustBinding, serializer,
-            funcId: 32, port: port_);
+            funcId: 67, port: port_);
       },
       codec: SseCodec(
         decodeSuccessData: sse_decode_store_agent_load,
@@ -1636,7 +3066,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
             that, serializer);
         sse_encode_String(subject, serializer);
         pdeCallFfi(generalizedFrbRustBinding, serializer,
-            funcId: 33, port: port_);
+            funcId: 68, port: port_);
       },
       codec: SseCodec(
         decodeSuccessData: sse_decode_unit,
@@ -1670,7 +3100,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
         sse_encode_String(newParent, serializer);
         sse_encode_u_32(index, serializer);
         pdeCallFfi(generalizedFrbRustBinding, serializer,
-            funcId: 34, port: port_);
+            funcId: 69, port: port_);
       },
       codec: SseCodec(
         decodeSuccessData: sse_decode_unit,
@@ -1698,7 +3128,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
             that, serializer);
         sse_encode_String(name, serializer);
         pdeCallFfi(generalizedFrbRustBinding, serializer,
-            funcId: 35, port: port_);
+            funcId: 70, port: port_);
       },
       codec: SseCodec(
         decodeSuccessData: sse_decode_String,
@@ -1717,6 +3147,33 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       );
 
   @override
+  Future<String> crateApiResourcesAtomicStoreNewVaultKey(
+      {required AtomicStore that}) {
+    return handler.executeNormal(NormalTask(
+      callFfi: (port_) {
+        final serializer = SseSerializer(generalizedFrbRustBinding);
+        sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerAtomicStore(
+            that, serializer);
+        pdeCallFfi(generalizedFrbRustBinding, serializer,
+            funcId: 71, port: port_);
+      },
+      codec: SseCodec(
+        decodeSuccessData: sse_decode_String,
+        decodeErrorData: sse_decode_atomic_error,
+      ),
+      constMeta: kCrateApiResourcesAtomicStoreNewVaultKeyConstMeta,
+      argValues: [that],
+      apiImpl: this,
+    ));
+  }
+
+  TaskConstMeta get kCrateApiResourcesAtomicStoreNewVaultKeyConstMeta =>
+      const TaskConstMeta(
+        debugName: "AtomicStore_new_vault_key",
+        argNames: ["that"],
+      );
+
+  @override
   void crateApiResourcesAtomicStoreNoteResourceOpened(
       {required AtomicStore that,
       required String drive,
@@ -1728,7 +3185,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
             that, serializer);
         sse_encode_String(drive, serializer);
         sse_encode_String(subject, serializer);
-        return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 36)!;
+        return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 72)!;
       },
       codec: SseCodec(
         decodeSuccessData: sse_decode_unit,
@@ -1760,7 +3217,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
         sse_encode_opt_String(drive, serializer);
         sse_encode_opt_list_prim_u_8_strict(storeKey, serializer);
         pdeCallFfi(generalizedFrbRustBinding, serializer,
-            funcId: 37, port: port_);
+            funcId: 73, port: port_);
       },
       codec: SseCodec(
         decodeSuccessData:
@@ -1780,23 +3237,62 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       );
 
   @override
+  Future<AtomicVault> crateApiResourcesAtomicStoreOpenVault(
+      {required AtomicStore that,
+      required String drive,
+      required String pseudonym,
+      required String envelope,
+      required int keyEpoch}) {
+    return handler.executeNormal(NormalTask(
+      callFfi: (port_) {
+        final serializer = SseSerializer(generalizedFrbRustBinding);
+        sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerAtomicStore(
+            that, serializer);
+        sse_encode_String(drive, serializer);
+        sse_encode_String(pseudonym, serializer);
+        sse_encode_String(envelope, serializer);
+        sse_encode_u_32(keyEpoch, serializer);
+        pdeCallFfi(generalizedFrbRustBinding, serializer,
+            funcId: 74, port: port_);
+      },
+      codec: SseCodec(
+        decodeSuccessData:
+            sse_decode_Auto_Owned_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerAtomicVault,
+        decodeErrorData: sse_decode_atomic_error,
+      ),
+      constMeta: kCrateApiResourcesAtomicStoreOpenVaultConstMeta,
+      argValues: [that, drive, pseudonym, envelope, keyEpoch],
+      apiImpl: this,
+    ));
+  }
+
+  TaskConstMeta get kCrateApiResourcesAtomicStoreOpenVaultConstMeta =>
+      const TaskConstMeta(
+        debugName: "AtomicStore_open_vault",
+        argNames: ["that", "drive", "pseudonym", "envelope", "keyEpoch"],
+      );
+
+  @override
   Future<void> crateApiResourcesAtomicStoreOpenWsSync(
-      {required AtomicStore that, required String serverOrigin}) {
+      {required AtomicStore that,
+      required String serverOrigin,
+      required bool chosen}) {
     return handler.executeNormal(NormalTask(
       callFfi: (port_) {
         final serializer = SseSerializer(generalizedFrbRustBinding);
         sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerAtomicStore(
             that, serializer);
         sse_encode_String(serverOrigin, serializer);
+        sse_encode_bool(chosen, serializer);
         pdeCallFfi(generalizedFrbRustBinding, serializer,
-            funcId: 38, port: port_);
+            funcId: 75, port: port_);
       },
       codec: SseCodec(
         decodeSuccessData: sse_decode_unit,
         decodeErrorData: sse_decode_atomic_error,
       ),
       constMeta: kCrateApiResourcesAtomicStoreOpenWsSyncConstMeta,
-      argValues: [that, serverOrigin],
+      argValues: [that, serverOrigin, chosen],
       apiImpl: this,
     ));
   }
@@ -1804,7 +3300,98 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   TaskConstMeta get kCrateApiResourcesAtomicStoreOpenWsSyncConstMeta =>
       const TaskConstMeta(
         debugName: "AtomicStore_open_ws_sync",
-        argNames: ["that", "serverOrigin"],
+        argNames: ["that", "serverOrigin", "chosen"],
+      );
+
+  @override
+  Future<List<OwnVaultDrive>> crateApiResourcesAtomicStoreOwnVaultDrives(
+      {required AtomicStore that}) {
+    return handler.executeNormal(NormalTask(
+      callFfi: (port_) {
+        final serializer = SseSerializer(generalizedFrbRustBinding);
+        sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerAtomicStore(
+            that, serializer);
+        pdeCallFfi(generalizedFrbRustBinding, serializer,
+            funcId: 76, port: port_);
+      },
+      codec: SseCodec(
+        decodeSuccessData: sse_decode_list_own_vault_drive,
+        decodeErrorData: sse_decode_atomic_error,
+      ),
+      constMeta: kCrateApiResourcesAtomicStoreOwnVaultDrivesConstMeta,
+      argValues: [that],
+      apiImpl: this,
+    ));
+  }
+
+  TaskConstMeta get kCrateApiResourcesAtomicStoreOwnVaultDrivesConstMeta =>
+      const TaskConstMeta(
+        debugName: "AtomicStore_own_vault_drives",
+        argNames: ["that"],
+      );
+
+  @override
+  Future<String> crateApiResourcesAtomicStorePauseTaskTimer(
+      {required AtomicStore that}) {
+    return handler.executeNormal(NormalTask(
+      callFfi: (port_) {
+        final serializer = SseSerializer(generalizedFrbRustBinding);
+        sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerAtomicStore(
+            that, serializer);
+        pdeCallFfi(generalizedFrbRustBinding, serializer,
+            funcId: 77, port: port_);
+      },
+      codec: SseCodec(
+        decodeSuccessData: sse_decode_String,
+        decodeErrorData: sse_decode_atomic_error,
+      ),
+      constMeta: kCrateApiResourcesAtomicStorePauseTaskTimerConstMeta,
+      argValues: [that],
+      apiImpl: this,
+    ));
+  }
+
+  TaskConstMeta get kCrateApiResourcesAtomicStorePauseTaskTimerConstMeta =>
+      const TaskConstMeta(
+        debugName: "AtomicStore_pause_task_timer",
+        argNames: ["that"],
+      );
+
+  @override
+  Future<String> crateApiResourcesAtomicStorePostComment(
+      {required AtomicStore that,
+      required String about,
+      String? drive,
+      required String text,
+      String? replyTo,
+      String? anchor}) {
+    return handler.executeNormal(NormalTask(
+      callFfi: (port_) {
+        final serializer = SseSerializer(generalizedFrbRustBinding);
+        sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerAtomicStore(
+            that, serializer);
+        sse_encode_String(about, serializer);
+        sse_encode_opt_String(drive, serializer);
+        sse_encode_String(text, serializer);
+        sse_encode_opt_String(replyTo, serializer);
+        sse_encode_opt_String(anchor, serializer);
+        pdeCallFfi(generalizedFrbRustBinding, serializer,
+            funcId: 78, port: port_);
+      },
+      codec: SseCodec(
+        decodeSuccessData: sse_decode_String,
+        decodeErrorData: sse_decode_atomic_error,
+      ),
+      constMeta: kCrateApiResourcesAtomicStorePostCommentConstMeta,
+      argValues: [that, about, drive, text, replyTo, anchor],
+      apiImpl: this,
+    ));
+  }
+
+  TaskConstMeta get kCrateApiResourcesAtomicStorePostCommentConstMeta =>
+      const TaskConstMeta(
+        debugName: "AtomicStore_post_comment",
+        argNames: ["that", "about", "drive", "text", "replyTo", "anchor"],
       );
 
   @override
@@ -1816,7 +3403,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
         sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerAtomicStore(
             that, serializer);
         pdeCallFfi(generalizedFrbRustBinding, serializer,
-            funcId: 39, port: port_);
+            funcId: 79, port: port_);
       },
       codec: SseCodec(
         decodeSuccessData: sse_decode_profile_info,
@@ -1843,7 +3430,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
         sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerAtomicStore(
             that, serializer);
         pdeCallFfi(generalizedFrbRustBinding, serializer,
-            funcId: 40, port: port_);
+            funcId: 80, port: port_);
       },
       codec: SseCodec(
         decodeSuccessData: sse_decode_bool,
@@ -1862,6 +3449,37 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       );
 
   @override
+  Future<void> crateApiResourcesAtomicStorePutLogEntry(
+      {required AtomicStore that,
+      required String id,
+      required String fieldsJson}) {
+    return handler.executeNormal(NormalTask(
+      callFfi: (port_) {
+        final serializer = SseSerializer(generalizedFrbRustBinding);
+        sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerAtomicStore(
+            that, serializer);
+        sse_encode_String(id, serializer);
+        sse_encode_String(fieldsJson, serializer);
+        pdeCallFfi(generalizedFrbRustBinding, serializer,
+            funcId: 81, port: port_);
+      },
+      codec: SseCodec(
+        decodeSuccessData: sse_decode_unit,
+        decodeErrorData: sse_decode_atomic_error,
+      ),
+      constMeta: kCrateApiResourcesAtomicStorePutLogEntryConstMeta,
+      argValues: [that, id, fieldsJson],
+      apiImpl: this,
+    ));
+  }
+
+  TaskConstMeta get kCrateApiResourcesAtomicStorePutLogEntryConstMeta =>
+      const TaskConstMeta(
+        debugName: "AtomicStore_put_log_entry",
+        argNames: ["that", "id", "fieldsJson"],
+      );
+
+  @override
   Future<String> crateApiResourcesAtomicStoreReadChat(
       {required AtomicStore that, required String subject}) {
     return handler.executeNormal(NormalTask(
@@ -1871,7 +3489,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
             that, serializer);
         sse_encode_String(subject, serializer);
         pdeCallFfi(generalizedFrbRustBinding, serializer,
-            funcId: 41, port: port_);
+            funcId: 82, port: port_);
       },
       codec: SseCodec(
         decodeSuccessData: sse_decode_String,
@@ -1904,7 +3522,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
         sse_encode_String(after, serializer);
         sse_encode_u_32(limit, serializer);
         pdeCallFfi(generalizedFrbRustBinding, serializer,
-            funcId: 42, port: port_);
+            funcId: 83, port: port_);
       },
       codec: SseCodec(
         decodeSuccessData: sse_decode_String,
@@ -1937,7 +3555,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
         sse_encode_opt_String(before, serializer);
         sse_encode_u_32(limit, serializer);
         pdeCallFfi(generalizedFrbRustBinding, serializer,
-            funcId: 43, port: port_);
+            funcId: 84, port: port_);
       },
       codec: SseCodec(
         decodeSuccessData: sse_decode_String,
@@ -1965,7 +3583,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
             that, serializer);
         sse_encode_String(subject, serializer);
         pdeCallFfi(generalizedFrbRustBinding, serializer,
-            funcId: 44, port: port_);
+            funcId: 85, port: port_);
       },
       codec: SseCodec(
         decodeSuccessData: sse_decode_String,
@@ -1998,7 +3616,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
         sse_encode_String(after, serializer);
         sse_encode_u_32(limit, serializer);
         pdeCallFfi(generalizedFrbRustBinding, serializer,
-            funcId: 45, port: port_);
+            funcId: 86, port: port_);
       },
       codec: SseCodec(
         decodeSuccessData: sse_decode_String,
@@ -2031,7 +3649,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
         sse_encode_opt_String(before, serializer);
         sse_encode_u_32(limit, serializer);
         pdeCallFfi(generalizedFrbRustBinding, serializer,
-            funcId: 46, port: port_);
+            funcId: 87, port: port_);
       },
       codec: SseCodec(
         decodeSuccessData: sse_decode_String,
@@ -2050,6 +3668,35 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       );
 
   @override
+  Future<String> crateApiResourcesAtomicStoreReadComments(
+      {required AtomicStore that, String? about, String? drive}) {
+    return handler.executeNormal(NormalTask(
+      callFfi: (port_) {
+        final serializer = SseSerializer(generalizedFrbRustBinding);
+        sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerAtomicStore(
+            that, serializer);
+        sse_encode_opt_String(about, serializer);
+        sse_encode_opt_String(drive, serializer);
+        pdeCallFfi(generalizedFrbRustBinding, serializer,
+            funcId: 88, port: port_);
+      },
+      codec: SseCodec(
+        decodeSuccessData: sse_decode_String,
+        decodeErrorData: sse_decode_atomic_error,
+      ),
+      constMeta: kCrateApiResourcesAtomicStoreReadCommentsConstMeta,
+      argValues: [that, about, drive],
+      apiImpl: this,
+    ));
+  }
+
+  TaskConstMeta get kCrateApiResourcesAtomicStoreReadCommentsConstMeta =>
+      const TaskConstMeta(
+        debugName: "AtomicStore_read_comments",
+        argNames: ["that", "about", "drive"],
+      );
+
+  @override
   Future<String> crateApiResourcesAtomicStoreReadConversation(
       {required AtomicStore that, required String subject}) {
     return handler.executeNormal(NormalTask(
@@ -2059,7 +3706,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
             that, serializer);
         sse_encode_String(subject, serializer);
         pdeCallFfi(generalizedFrbRustBinding, serializer,
-            funcId: 47, port: port_);
+            funcId: 89, port: port_);
       },
       codec: SseCodec(
         decodeSuccessData: sse_decode_String,
@@ -2092,7 +3739,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
         sse_encode_String(after, serializer);
         sse_encode_u_32(limit, serializer);
         pdeCallFfi(generalizedFrbRustBinding, serializer,
-            funcId: 48, port: port_);
+            funcId: 90, port: port_);
       },
       codec: SseCodec(
         decodeSuccessData: sse_decode_String,
@@ -2126,7 +3773,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
         sse_encode_opt_String(before, serializer);
         sse_encode_u_32(limit, serializer);
         pdeCallFfi(generalizedFrbRustBinding, serializer,
-            funcId: 49, port: port_);
+            funcId: 91, port: port_);
       },
       codec: SseCodec(
         decodeSuccessData: sse_decode_String,
@@ -2146,6 +3793,128 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           );
 
   @override
+  Future<Uint8List?> crateApiResourcesAtomicStoreReadFile(
+      {required AtomicStore that, required String file}) {
+    return handler.executeNormal(NormalTask(
+      callFfi: (port_) {
+        final serializer = SseSerializer(generalizedFrbRustBinding);
+        sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerAtomicStore(
+            that, serializer);
+        sse_encode_String(file, serializer);
+        pdeCallFfi(generalizedFrbRustBinding, serializer,
+            funcId: 92, port: port_);
+      },
+      codec: SseCodec(
+        decodeSuccessData: sse_decode_opt_list_prim_u_8_strict,
+        decodeErrorData: sse_decode_atomic_error,
+      ),
+      constMeta: kCrateApiResourcesAtomicStoreReadFileConstMeta,
+      argValues: [that, file],
+      apiImpl: this,
+    ));
+  }
+
+  TaskConstMeta get kCrateApiResourcesAtomicStoreReadFileConstMeta =>
+      const TaskConstMeta(
+        debugName: "AtomicStore_read_file",
+        argNames: ["that", "file"],
+      );
+
+  @override
+  Future<String> crateApiResourcesAtomicStoreRecentLogEntries(
+      {required AtomicStore that, required String parent, required int limit}) {
+    return handler.executeNormal(NormalTask(
+      callFfi: (port_) {
+        final serializer = SseSerializer(generalizedFrbRustBinding);
+        sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerAtomicStore(
+            that, serializer);
+        sse_encode_String(parent, serializer);
+        sse_encode_u_32(limit, serializer);
+        pdeCallFfi(generalizedFrbRustBinding, serializer,
+            funcId: 93, port: port_);
+      },
+      codec: SseCodec(
+        decodeSuccessData: sse_decode_String,
+        decodeErrorData: sse_decode_atomic_error,
+      ),
+      constMeta: kCrateApiResourcesAtomicStoreRecentLogEntriesConstMeta,
+      argValues: [that, parent, limit],
+      apiImpl: this,
+    ));
+  }
+
+  TaskConstMeta get kCrateApiResourcesAtomicStoreRecentLogEntriesConstMeta =>
+      const TaskConstMeta(
+        debugName: "AtomicStore_recent_log_entries",
+        argNames: ["that", "parent", "limit"],
+      );
+
+  @override
+  Future<bool> crateApiResourcesAtomicStoreRedo(
+      {required AtomicStore that, required String subject}) {
+    return handler.executeNormal(NormalTask(
+      callFfi: (port_) {
+        final serializer = SseSerializer(generalizedFrbRustBinding);
+        sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerAtomicStore(
+            that, serializer);
+        sse_encode_String(subject, serializer);
+        pdeCallFfi(generalizedFrbRustBinding, serializer,
+            funcId: 94, port: port_);
+      },
+      codec: SseCodec(
+        decodeSuccessData: sse_decode_bool,
+        decodeErrorData: sse_decode_atomic_error,
+      ),
+      constMeta: kCrateApiResourcesAtomicStoreRedoConstMeta,
+      argValues: [that, subject],
+      apiImpl: this,
+    ));
+  }
+
+  TaskConstMeta get kCrateApiResourcesAtomicStoreRedoConstMeta =>
+      const TaskConstMeta(
+        debugName: "AtomicStore_redo",
+        argNames: ["that", "subject"],
+      );
+
+  @override
+  Future<bool> crateApiResourcesAtomicStoreRefineTask(
+      {required AtomicStore that,
+      required String text,
+      required String id,
+      required String title,
+      required String due,
+      required String repeat}) {
+    return handler.executeNormal(NormalTask(
+      callFfi: (port_) {
+        final serializer = SseSerializer(generalizedFrbRustBinding);
+        sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerAtomicStore(
+            that, serializer);
+        sse_encode_String(text, serializer);
+        sse_encode_String(id, serializer);
+        sse_encode_String(title, serializer);
+        sse_encode_String(due, serializer);
+        sse_encode_String(repeat, serializer);
+        pdeCallFfi(generalizedFrbRustBinding, serializer,
+            funcId: 95, port: port_);
+      },
+      codec: SseCodec(
+        decodeSuccessData: sse_decode_bool,
+        decodeErrorData: sse_decode_atomic_error,
+      ),
+      constMeta: kCrateApiResourcesAtomicStoreRefineTaskConstMeta,
+      argValues: [that, text, id, title, due, repeat],
+      apiImpl: this,
+    ));
+  }
+
+  TaskConstMeta get kCrateApiResourcesAtomicStoreRefineTaskConstMeta =>
+      const TaskConstMeta(
+        debugName: "AtomicStore_refine_task",
+        argNames: ["that", "text", "id", "title", "due", "repeat"],
+      );
+
+  @override
   void crateApiResourcesAtomicStoreRemoveKnownPeer(
       {required AtomicStore that, required String nodeId}) {
     return handler.executeSync(SyncTask(
@@ -2154,7 +3923,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
         sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerAtomicStore(
             that, serializer);
         sse_encode_String(nodeId, serializer);
-        return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 50)!;
+        return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 96)!;
       },
       codec: SseCodec(
         decodeSuccessData: sse_decode_unit,
@@ -2173,6 +3942,65 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       );
 
   @override
+  Future<void> crateApiResourcesAtomicStoreRemoveLogEntry(
+      {required AtomicStore that, required String id}) {
+    return handler.executeNormal(NormalTask(
+      callFfi: (port_) {
+        final serializer = SseSerializer(generalizedFrbRustBinding);
+        sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerAtomicStore(
+            that, serializer);
+        sse_encode_String(id, serializer);
+        pdeCallFfi(generalizedFrbRustBinding, serializer,
+            funcId: 97, port: port_);
+      },
+      codec: SseCodec(
+        decodeSuccessData: sse_decode_unit,
+        decodeErrorData: sse_decode_atomic_error,
+      ),
+      constMeta: kCrateApiResourcesAtomicStoreRemoveLogEntryConstMeta,
+      argValues: [that, id],
+      apiImpl: this,
+    ));
+  }
+
+  TaskConstMeta get kCrateApiResourcesAtomicStoreRemoveLogEntryConstMeta =>
+      const TaskConstMeta(
+        debugName: "AtomicStore_remove_log_entry",
+        argNames: ["that", "id"],
+      );
+
+  @override
+  Future<bool> crateApiResourcesAtomicStoreReopenTask(
+      {required AtomicStore that,
+      required String subject,
+      required PlatformInt64 at}) {
+    return handler.executeNormal(NormalTask(
+      callFfi: (port_) {
+        final serializer = SseSerializer(generalizedFrbRustBinding);
+        sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerAtomicStore(
+            that, serializer);
+        sse_encode_String(subject, serializer);
+        sse_encode_i_64(at, serializer);
+        pdeCallFfi(generalizedFrbRustBinding, serializer,
+            funcId: 98, port: port_);
+      },
+      codec: SseCodec(
+        decodeSuccessData: sse_decode_bool,
+        decodeErrorData: sse_decode_atomic_error,
+      ),
+      constMeta: kCrateApiResourcesAtomicStoreReopenTaskConstMeta,
+      argValues: [that, subject, at],
+      apiImpl: this,
+    ));
+  }
+
+  TaskConstMeta get kCrateApiResourcesAtomicStoreReopenTaskConstMeta =>
+      const TaskConstMeta(
+        debugName: "AtomicStore_reopen_task",
+        argNames: ["that", "subject", "at"],
+      );
+
+  @override
   Future<String> crateApiResourcesAtomicStoreResourceIcons(
       {required AtomicStore that, required List<String> subjects}) {
     return handler.executeNormal(NormalTask(
@@ -2182,7 +4010,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
             that, serializer);
         sse_encode_list_String(subjects, serializer);
         pdeCallFfi(generalizedFrbRustBinding, serializer,
-            funcId: 51, port: port_);
+            funcId: 99, port: port_);
       },
       codec: SseCodec(
         decodeSuccessData: sse_decode_String,
@@ -2209,7 +4037,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
         sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerAtomicStore(
             that, serializer);
         sse_encode_String(subject, serializer);
-        return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 52)!;
+        return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 100)!;
       },
       codec: SseCodec(
         decodeSuccessData: sse_decode_String,
@@ -2242,7 +4070,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
         sse_encode_list_prop_value(changes, serializer);
         sse_encode_list_String(remove, serializer);
         pdeCallFfi(generalizedFrbRustBinding, serializer,
-            funcId: 53, port: port_);
+            funcId: 101, port: port_);
       },
       codec: SseCodec(
         decodeSuccessData: sse_decode_unit,
@@ -2277,7 +4105,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
         sse_encode_u_32(limit, serializer);
         sse_encode_list_String(classes, serializer);
         pdeCallFfi(generalizedFrbRustBinding, serializer,
-            funcId: 54, port: port_);
+            funcId: 102, port: port_);
       },
       codec: SseCodec(
         decodeSuccessData: sse_decode_String,
@@ -2312,7 +4140,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
         sse_encode_u_32(limit, serializer);
         sse_encode_opt_String(isA, serializer);
         pdeCallFfi(generalizedFrbRustBinding, serializer,
-            funcId: 55, port: port_);
+            funcId: 103, port: port_);
       },
       codec: SseCodec(
         decodeSuccessData: sse_decode_list_search_hit,
@@ -2331,6 +4159,41 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       );
 
   @override
+  Future<List<SearchHit>> crateApiResourcesAtomicStoreSearchServer(
+      {required AtomicStore that,
+      required String query,
+      String? drive,
+      required int limit,
+      String? isA}) {
+    return handler.executeNormal(NormalTask(
+      callFfi: (port_) {
+        final serializer = SseSerializer(generalizedFrbRustBinding);
+        sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerAtomicStore(
+            that, serializer);
+        sse_encode_String(query, serializer);
+        sse_encode_opt_String(drive, serializer);
+        sse_encode_u_32(limit, serializer);
+        sse_encode_opt_String(isA, serializer);
+        pdeCallFfi(generalizedFrbRustBinding, serializer,
+            funcId: 104, port: port_);
+      },
+      codec: SseCodec(
+        decodeSuccessData: sse_decode_list_search_hit,
+        decodeErrorData: sse_decode_atomic_error,
+      ),
+      constMeta: kCrateApiResourcesAtomicStoreSearchServerConstMeta,
+      argValues: [that, query, drive, limit, isA],
+      apiImpl: this,
+    ));
+  }
+
+  TaskConstMeta get kCrateApiResourcesAtomicStoreSearchServerConstMeta =>
+      const TaskConstMeta(
+        debugName: "AtomicStore_search_server",
+        argNames: ["that", "query", "drive", "limit", "isA"],
+      );
+
+  @override
   Future<String> crateApiResourcesAtomicStoreSendChatRoomMessage(
       {required AtomicStore that,
       required String subject,
@@ -2345,7 +4208,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
         sse_encode_String(text, serializer);
         sse_encode_opt_String(replyTo, serializer);
         pdeCallFfi(generalizedFrbRustBinding, serializer,
-            funcId: 56, port: port_);
+            funcId: 105, port: port_);
       },
       codec: SseCodec(
         decodeSuccessData: sse_decode_String,
@@ -2376,7 +4239,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
         sse_encode_String(subject, serializer);
         sse_encode_String(text, serializer);
         pdeCallFfi(generalizedFrbRustBinding, serializer,
-            funcId: 57, port: port_);
+            funcId: 106, port: port_);
       },
       codec: SseCodec(
         decodeSuccessData: sse_decode_String,
@@ -2404,7 +4267,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
         sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerAtomicStore(
             that, serializer);
         sse_encode_String(name, serializer);
-        return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 58)!;
+        return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 107)!;
       },
       codec: SseCodec(
         decodeSuccessData: sse_decode_unit,
@@ -2431,7 +4294,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
         sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerAtomicStore(
             that, serializer);
         sse_encode_String(drive, serializer);
-        return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 59)!;
+        return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 108)!;
       },
       codec: SseCodec(
         decodeSuccessData: sse_decode_unit,
@@ -2462,7 +4325,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
         sse_encode_String(name, serializer);
         sse_encode_String(description, serializer);
         pdeCallFfi(generalizedFrbRustBinding, serializer,
-            funcId: 60, port: port_);
+            funcId: 109, port: port_);
       },
       codec: SseCodec(
         decodeSuccessData: sse_decode_unit,
@@ -2481,6 +4344,102 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       );
 
   @override
+  Future<void> crateApiResourcesAtomicStoreSetTaskDone(
+      {required AtomicStore that,
+      required String subject,
+      required bool done}) {
+    return handler.executeNormal(NormalTask(
+      callFfi: (port_) {
+        final serializer = SseSerializer(generalizedFrbRustBinding);
+        sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerAtomicStore(
+            that, serializer);
+        sse_encode_String(subject, serializer);
+        sse_encode_bool(done, serializer);
+        pdeCallFfi(generalizedFrbRustBinding, serializer,
+            funcId: 110, port: port_);
+      },
+      codec: SseCodec(
+        decodeSuccessData: sse_decode_unit,
+        decodeErrorData: sse_decode_atomic_error,
+      ),
+      constMeta: kCrateApiResourcesAtomicStoreSetTaskDoneConstMeta,
+      argValues: [that, subject, done],
+      apiImpl: this,
+    ));
+  }
+
+  TaskConstMeta get kCrateApiResourcesAtomicStoreSetTaskDoneConstMeta =>
+      const TaskConstMeta(
+        debugName: "AtomicStore_set_task_done",
+        argNames: ["that", "subject", "done"],
+      );
+
+  @override
+  Future<void> crateApiResourcesAtomicStoreSetVaultAccountConfirmed(
+      {required AtomicStore that,
+      required String agent,
+      required String session,
+      required bool confirmed}) {
+    return handler.executeNormal(NormalTask(
+      callFfi: (port_) {
+        final serializer = SseSerializer(generalizedFrbRustBinding);
+        sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerAtomicStore(
+            that, serializer);
+        sse_encode_String(agent, serializer);
+        sse_encode_String(session, serializer);
+        sse_encode_bool(confirmed, serializer);
+        pdeCallFfi(generalizedFrbRustBinding, serializer,
+            funcId: 111, port: port_);
+      },
+      codec: SseCodec(
+        decodeSuccessData: sse_decode_unit,
+        decodeErrorData: sse_decode_atomic_error,
+      ),
+      constMeta: kCrateApiResourcesAtomicStoreSetVaultAccountConfirmedConstMeta,
+      argValues: [that, agent, session, confirmed],
+      apiImpl: this,
+    ));
+  }
+
+  TaskConstMeta
+      get kCrateApiResourcesAtomicStoreSetVaultAccountConfirmedConstMeta =>
+          const TaskConstMeta(
+            debugName: "AtomicStore_set_vault_account_confirmed",
+            argNames: ["that", "agent", "session", "confirmed"],
+          );
+
+  @override
+  Future<void> crateApiResourcesAtomicStoreSetVaultChoice(
+      {required AtomicStore that,
+      required String drive,
+      required VaultChoice choice}) {
+    return handler.executeNormal(NormalTask(
+      callFfi: (port_) {
+        final serializer = SseSerializer(generalizedFrbRustBinding);
+        sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerAtomicStore(
+            that, serializer);
+        sse_encode_String(drive, serializer);
+        sse_encode_vault_choice(choice, serializer);
+        pdeCallFfi(generalizedFrbRustBinding, serializer,
+            funcId: 112, port: port_);
+      },
+      codec: SseCodec(
+        decodeSuccessData: sse_decode_unit,
+        decodeErrorData: sse_decode_atomic_error,
+      ),
+      constMeta: kCrateApiResourcesAtomicStoreSetVaultChoiceConstMeta,
+      argValues: [that, drive, choice],
+      apiImpl: this,
+    ));
+  }
+
+  TaskConstMeta get kCrateApiResourcesAtomicStoreSetVaultChoiceConstMeta =>
+      const TaskConstMeta(
+        debugName: "AtomicStore_set_vault_choice",
+        argNames: ["that", "drive", "choice"],
+      );
+
+  @override
   Future<StoreSetup> crateApiResourcesAtomicStoreSetup(
       {required AtomicStore that, required String name}) {
     return handler.executeNormal(NormalTask(
@@ -2490,7 +4449,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
             that, serializer);
         sse_encode_String(name, serializer);
         pdeCallFfi(generalizedFrbRustBinding, serializer,
-            funcId: 61, port: port_);
+            funcId: 113, port: port_);
       },
       codec: SseCodec(
         decodeSuccessData: sse_decode_store_setup,
@@ -2509,6 +4468,187 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       );
 
   @override
+  Future<String> crateApiResourcesAtomicStoreSharedVaultAnswer(
+      {required AtomicStore that,
+      required String session,
+      required AppStream stream}) {
+    return handler.executeNormal(NormalTask(
+      callFfi: (port_) {
+        final serializer = SseSerializer(generalizedFrbRustBinding);
+        sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerAtomicStore(
+            that, serializer);
+        sse_encode_String(session, serializer);
+        sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerAppStream(
+            stream, serializer);
+        pdeCallFfi(generalizedFrbRustBinding, serializer,
+            funcId: 114, port: port_);
+      },
+      codec: SseCodec(
+        decodeSuccessData: sse_decode_String,
+        decodeErrorData: sse_decode_atomic_error,
+      ),
+      constMeta: kCrateApiResourcesAtomicStoreSharedVaultAnswerConstMeta,
+      argValues: [that, session, stream],
+      apiImpl: this,
+    ));
+  }
+
+  TaskConstMeta get kCrateApiResourcesAtomicStoreSharedVaultAnswerConstMeta =>
+      const TaskConstMeta(
+        debugName: "AtomicStore_shared_vault_answer",
+        argNames: ["that", "session", "stream"],
+      );
+
+  @override
+  String crateApiResourcesAtomicStoreSharedVaultChannel(
+      {required AtomicStore that}) {
+    return handler.executeSync(SyncTask(
+      callFfi: () {
+        final serializer = SseSerializer(generalizedFrbRustBinding);
+        sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerAtomicStore(
+            that, serializer);
+        return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 115)!;
+      },
+      codec: SseCodec(
+        decodeSuccessData: sse_decode_String,
+        decodeErrorData: null,
+      ),
+      constMeta: kCrateApiResourcesAtomicStoreSharedVaultChannelConstMeta,
+      argValues: [that],
+      apiImpl: this,
+    ));
+  }
+
+  TaskConstMeta get kCrateApiResourcesAtomicStoreSharedVaultChannelConstMeta =>
+      const TaskConstMeta(
+        debugName: "AtomicStore_shared_vault_channel",
+        argNames: ["that"],
+      );
+
+  @override
+  SharedVaultInfo? crateApiResourcesAtomicStoreSharedVaultInfo(
+      {required AtomicStore that, required String drive}) {
+    return handler.executeSync(SyncTask(
+      callFfi: () {
+        final serializer = SseSerializer(generalizedFrbRustBinding);
+        sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerAtomicStore(
+            that, serializer);
+        sse_encode_String(drive, serializer);
+        return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 116)!;
+      },
+      codec: SseCodec(
+        decodeSuccessData: sse_decode_opt_box_autoadd_shared_vault_info,
+        decodeErrorData: sse_decode_atomic_error,
+      ),
+      constMeta: kCrateApiResourcesAtomicStoreSharedVaultInfoConstMeta,
+      argValues: [that, drive],
+      apiImpl: this,
+    ));
+  }
+
+  TaskConstMeta get kCrateApiResourcesAtomicStoreSharedVaultInfoConstMeta =>
+      const TaskConstMeta(
+        debugName: "AtomicStore_shared_vault_info",
+        argNames: ["that", "drive"],
+      );
+
+  @override
+  Future<List<String>> crateApiResourcesAtomicStoreSharedVaultInvite(
+      {required AtomicStore that,
+      required String session,
+      required String drive,
+      required List<AppStream> streams,
+      required bool replace}) {
+    return handler.executeNormal(NormalTask(
+      callFfi: (port_) {
+        final serializer = SseSerializer(generalizedFrbRustBinding);
+        sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerAtomicStore(
+            that, serializer);
+        sse_encode_String(session, serializer);
+        sse_encode_String(drive, serializer);
+        sse_encode_list_Auto_Owned_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerAppStream(
+            streams, serializer);
+        sse_encode_bool(replace, serializer);
+        pdeCallFfi(generalizedFrbRustBinding, serializer,
+            funcId: 117, port: port_);
+      },
+      codec: SseCodec(
+        decodeSuccessData: sse_decode_list_String,
+        decodeErrorData: sse_decode_atomic_error,
+      ),
+      constMeta: kCrateApiResourcesAtomicStoreSharedVaultInviteConstMeta,
+      argValues: [that, session, drive, streams, replace],
+      apiImpl: this,
+    ));
+  }
+
+  TaskConstMeta get kCrateApiResourcesAtomicStoreSharedVaultInviteConstMeta =>
+      const TaskConstMeta(
+        debugName: "AtomicStore_shared_vault_invite",
+        argNames: ["that", "session", "drive", "streams", "replace"],
+      );
+
+  @override
+  Future<SharedVaultReport> crateApiResourcesAtomicStoreSharedVaultSync(
+      {required AtomicStore that,
+      required String session,
+      required String drive,
+      required bool changed}) {
+    return handler.executeNormal(NormalTask(
+      callFfi: (port_) {
+        final serializer = SseSerializer(generalizedFrbRustBinding);
+        sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerAtomicStore(
+            that, serializer);
+        sse_encode_String(session, serializer);
+        sse_encode_String(drive, serializer);
+        sse_encode_bool(changed, serializer);
+        pdeCallFfi(generalizedFrbRustBinding, serializer,
+            funcId: 118, port: port_);
+      },
+      codec: SseCodec(
+        decodeSuccessData: sse_decode_shared_vault_report,
+        decodeErrorData: sse_decode_atomic_error,
+      ),
+      constMeta: kCrateApiResourcesAtomicStoreSharedVaultSyncConstMeta,
+      argValues: [that, session, drive, changed],
+      apiImpl: this,
+    ));
+  }
+
+  TaskConstMeta get kCrateApiResourcesAtomicStoreSharedVaultSyncConstMeta =>
+      const TaskConstMeta(
+        debugName: "AtomicStore_shared_vault_sync",
+        argNames: ["that", "session", "drive", "changed"],
+      );
+
+  @override
+  void crateApiResourcesAtomicStoreSharedVaultUnlink(
+      {required AtomicStore that, required String drive}) {
+    return handler.executeSync(SyncTask(
+      callFfi: () {
+        final serializer = SseSerializer(generalizedFrbRustBinding);
+        sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerAtomicStore(
+            that, serializer);
+        sse_encode_String(drive, serializer);
+        return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 119)!;
+      },
+      codec: SseCodec(
+        decodeSuccessData: sse_decode_unit,
+        decodeErrorData: sse_decode_atomic_error,
+      ),
+      constMeta: kCrateApiResourcesAtomicStoreSharedVaultUnlinkConstMeta,
+      argValues: [that, drive],
+      apiImpl: this,
+    ));
+  }
+
+  TaskConstMeta get kCrateApiResourcesAtomicStoreSharedVaultUnlinkConstMeta =>
+      const TaskConstMeta(
+        debugName: "AtomicStore_shared_vault_unlink",
+        argNames: ["that", "drive"],
+      );
+
+  @override
   bool crateApiResourcesAtomicStoreSharesStoreWith(
       {required AtomicStore that, required AtomicStore other}) {
     return handler.executeSync(SyncTask(
@@ -2518,7 +4658,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
             that, serializer);
         sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerAtomicStore(
             other, serializer);
-        return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 62)!;
+        return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 120)!;
       },
       codec: SseCodec(
         decodeSuccessData: sse_decode_bool,
@@ -2537,6 +4677,37 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       );
 
   @override
+  Future<String> crateApiResourcesAtomicStoreSignCalendarFeed(
+      {required AtomicStore that,
+      required String feed,
+      required CalendarFeedSettings settings}) {
+    return handler.executeNormal(NormalTask(
+      callFfi: (port_) {
+        final serializer = SseSerializer(generalizedFrbRustBinding);
+        sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerAtomicStore(
+            that, serializer);
+        sse_encode_String(feed, serializer);
+        sse_encode_box_autoadd_calendar_feed_settings(settings, serializer);
+        pdeCallFfi(generalizedFrbRustBinding, serializer,
+            funcId: 121, port: port_);
+      },
+      codec: SseCodec(
+        decodeSuccessData: sse_decode_String,
+        decodeErrorData: sse_decode_atomic_error,
+      ),
+      constMeta: kCrateApiResourcesAtomicStoreSignCalendarFeedConstMeta,
+      argValues: [that, feed, settings],
+      apiImpl: this,
+    ));
+  }
+
+  TaskConstMeta get kCrateApiResourcesAtomicStoreSignCalendarFeedConstMeta =>
+      const TaskConstMeta(
+        debugName: "AtomicStore_sign_calendar_feed",
+        argNames: ["that", "feed", "settings"],
+      );
+
+  @override
   Future<StoreSignIn> crateApiResourcesAtomicStoreSignIn(
       {required AtomicStore that, required String secret}) {
     return handler.executeNormal(NormalTask(
@@ -2546,7 +4717,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
             that, serializer);
         sse_encode_String(secret, serializer);
         pdeCallFfi(generalizedFrbRustBinding, serializer,
-            funcId: 63, port: port_);
+            funcId: 122, port: port_);
       },
       codec: SseCodec(
         decodeSuccessData: sse_decode_store_sign_in,
@@ -2573,7 +4744,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
         sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerAtomicStore(
             that, serializer);
         pdeCallFfi(generalizedFrbRustBinding, serializer,
-            funcId: 64, port: port_);
+            funcId: 123, port: port_);
       },
       codec: SseCodec(
         decodeSuccessData: sse_decode_unit,
@@ -2592,6 +4763,72 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       );
 
   @override
+  Future<bool> crateApiResourcesAtomicStoreSkipTask(
+      {required AtomicStore that,
+      required String subject,
+      required String id,
+      required PlatformInt64 at}) {
+    return handler.executeNormal(NormalTask(
+      callFfi: (port_) {
+        final serializer = SseSerializer(generalizedFrbRustBinding);
+        sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerAtomicStore(
+            that, serializer);
+        sse_encode_String(subject, serializer);
+        sse_encode_String(id, serializer);
+        sse_encode_i_64(at, serializer);
+        pdeCallFfi(generalizedFrbRustBinding, serializer,
+            funcId: 124, port: port_);
+      },
+      codec: SseCodec(
+        decodeSuccessData: sse_decode_bool,
+        decodeErrorData: sse_decode_atomic_error,
+      ),
+      constMeta: kCrateApiResourcesAtomicStoreSkipTaskConstMeta,
+      argValues: [that, subject, id, at],
+      apiImpl: this,
+    ));
+  }
+
+  TaskConstMeta get kCrateApiResourcesAtomicStoreSkipTaskConstMeta =>
+      const TaskConstMeta(
+        debugName: "AtomicStore_skip_task",
+        argNames: ["that", "subject", "id", "at"],
+      );
+
+  @override
+  Future<bool> crateApiResourcesAtomicStoreSnoozeTask(
+      {required AtomicStore that,
+      required String subject,
+      required String from,
+      required String to}) {
+    return handler.executeNormal(NormalTask(
+      callFfi: (port_) {
+        final serializer = SseSerializer(generalizedFrbRustBinding);
+        sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerAtomicStore(
+            that, serializer);
+        sse_encode_String(subject, serializer);
+        sse_encode_String(from, serializer);
+        sse_encode_String(to, serializer);
+        pdeCallFfi(generalizedFrbRustBinding, serializer,
+            funcId: 125, port: port_);
+      },
+      codec: SseCodec(
+        decodeSuccessData: sse_decode_bool,
+        decodeErrorData: sse_decode_atomic_error,
+      ),
+      constMeta: kCrateApiResourcesAtomicStoreSnoozeTaskConstMeta,
+      argValues: [that, subject, from, to],
+      apiImpl: this,
+    ));
+  }
+
+  TaskConstMeta get kCrateApiResourcesAtomicStoreSnoozeTaskConstMeta =>
+      const TaskConstMeta(
+        debugName: "AtomicStore_snooze_task",
+        argNames: ["that", "subject", "from", "to"],
+      );
+
+  @override
   Future<String> crateApiResourcesAtomicStoreStartPeer(
       {required AtomicStore that}) {
     return handler.executeNormal(NormalTask(
@@ -2600,7 +4837,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
         sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerAtomicStore(
             that, serializer);
         pdeCallFfi(generalizedFrbRustBinding, serializer,
-            funcId: 65, port: port_);
+            funcId: 126, port: port_);
       },
       codec: SseCodec(
         decodeSuccessData: sse_decode_String,
@@ -2619,6 +4856,34 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       );
 
   @override
+  Future<String> crateApiResourcesAtomicStoreStartTaskTimer(
+      {required AtomicStore that, required String subject}) {
+    return handler.executeNormal(NormalTask(
+      callFfi: (port_) {
+        final serializer = SseSerializer(generalizedFrbRustBinding);
+        sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerAtomicStore(
+            that, serializer);
+        sse_encode_String(subject, serializer);
+        pdeCallFfi(generalizedFrbRustBinding, serializer,
+            funcId: 127, port: port_);
+      },
+      codec: SseCodec(
+        decodeSuccessData: sse_decode_String,
+        decodeErrorData: sse_decode_atomic_error,
+      ),
+      constMeta: kCrateApiResourcesAtomicStoreStartTaskTimerConstMeta,
+      argValues: [that, subject],
+      apiImpl: this,
+    ));
+  }
+
+  TaskConstMeta get kCrateApiResourcesAtomicStoreStartTaskTimerConstMeta =>
+      const TaskConstMeta(
+        debugName: "AtomicStore_start_task_timer",
+        argNames: ["that", "subject"],
+      );
+
+  @override
   Future<void> crateApiResourcesAtomicStoreSwitchDrive(
       {required AtomicStore that, required String drive}) {
     return handler.executeNormal(NormalTask(
@@ -2628,7 +4893,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
             that, serializer);
         sse_encode_String(drive, serializer);
         pdeCallFfi(generalizedFrbRustBinding, serializer,
-            funcId: 66, port: port_);
+            funcId: 128, port: port_);
       },
       codec: SseCodec(
         decodeSuccessData: sse_decode_unit,
@@ -2647,6 +4912,33 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       );
 
   @override
+  Future<bool> crateApiResourcesAtomicStoreSyncOnboarding(
+      {required AtomicStore that}) {
+    return handler.executeNormal(NormalTask(
+      callFfi: (port_) {
+        final serializer = SseSerializer(generalizedFrbRustBinding);
+        sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerAtomicStore(
+            that, serializer);
+        pdeCallFfi(generalizedFrbRustBinding, serializer,
+            funcId: 129, port: port_);
+      },
+      codec: SseCodec(
+        decodeSuccessData: sse_decode_bool,
+        decodeErrorData: sse_decode_atomic_error,
+      ),
+      constMeta: kCrateApiResourcesAtomicStoreSyncOnboardingConstMeta,
+      argValues: [that],
+      apiImpl: this,
+    ));
+  }
+
+  TaskConstMeta get kCrateApiResourcesAtomicStoreSyncOnboardingConstMeta =>
+      const TaskConstMeta(
+        debugName: "AtomicStore_sync_onboarding",
+        argNames: ["that"],
+      );
+
+  @override
   Future<PeerSyncOutcome> crateApiResourcesAtomicStoreSyncWithPeer(
       {required AtomicStore that, required String nodeId}) {
     return handler.executeNormal(NormalTask(
@@ -2656,7 +4948,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
             that, serializer);
         sse_encode_String(nodeId, serializer);
         pdeCallFfi(generalizedFrbRustBinding, serializer,
-            funcId: 67, port: port_);
+            funcId: 130, port: port_);
       },
       codec: SseCodec(
         decodeSuccessData: sse_decode_peer_sync_outcome,
@@ -2683,7 +4975,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
         sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerAtomicStore(
             that, serializer);
         pdeCallFfi(generalizedFrbRustBinding, serializer,
-            funcId: 68, port: port_);
+            funcId: 131, port: port_);
       },
       codec: SseCodec(
         decodeSuccessData: sse_decode_peers_sync_outcome,
@@ -2702,6 +4994,187 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       );
 
   @override
+  Future<String> crateApiResourcesAtomicStoreTaskTimer(
+      {required AtomicStore that}) {
+    return handler.executeNormal(NormalTask(
+      callFfi: (port_) {
+        final serializer = SseSerializer(generalizedFrbRustBinding);
+        sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerAtomicStore(
+            that, serializer);
+        pdeCallFfi(generalizedFrbRustBinding, serializer,
+            funcId: 132, port: port_);
+      },
+      codec: SseCodec(
+        decodeSuccessData: sse_decode_String,
+        decodeErrorData: sse_decode_atomic_error,
+      ),
+      constMeta: kCrateApiResourcesAtomicStoreTaskTimerConstMeta,
+      argValues: [that],
+      apiImpl: this,
+    ));
+  }
+
+  TaskConstMeta get kCrateApiResourcesAtomicStoreTaskTimerConstMeta =>
+      const TaskConstMeta(
+        debugName: "AtomicStore_task_timer",
+        argNames: ["that"],
+      );
+
+  @override
+  Future<void> crateApiResourcesAtomicStoreUnblockPerson(
+      {required AtomicStore that, required String agent}) {
+    return handler.executeNormal(NormalTask(
+      callFfi: (port_) {
+        final serializer = SseSerializer(generalizedFrbRustBinding);
+        sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerAtomicStore(
+            that, serializer);
+        sse_encode_String(agent, serializer);
+        pdeCallFfi(generalizedFrbRustBinding, serializer,
+            funcId: 133, port: port_);
+      },
+      codec: SseCodec(
+        decodeSuccessData: sse_decode_unit,
+        decodeErrorData: sse_decode_atomic_error,
+      ),
+      constMeta: kCrateApiResourcesAtomicStoreUnblockPersonConstMeta,
+      argValues: [that, agent],
+      apiImpl: this,
+    ));
+  }
+
+  TaskConstMeta get kCrateApiResourcesAtomicStoreUnblockPersonConstMeta =>
+      const TaskConstMeta(
+        debugName: "AtomicStore_unblock_person",
+        argNames: ["that", "agent"],
+      );
+
+  @override
+  Future<bool> crateApiResourcesAtomicStoreUndo(
+      {required AtomicStore that, required String subject}) {
+    return handler.executeNormal(NormalTask(
+      callFfi: (port_) {
+        final serializer = SseSerializer(generalizedFrbRustBinding);
+        sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerAtomicStore(
+            that, serializer);
+        sse_encode_String(subject, serializer);
+        pdeCallFfi(generalizedFrbRustBinding, serializer,
+            funcId: 134, port: port_);
+      },
+      codec: SseCodec(
+        decodeSuccessData: sse_decode_bool,
+        decodeErrorData: sse_decode_atomic_error,
+      ),
+      constMeta: kCrateApiResourcesAtomicStoreUndoConstMeta,
+      argValues: [that, subject],
+      apiImpl: this,
+    ));
+  }
+
+  TaskConstMeta get kCrateApiResourcesAtomicStoreUndoConstMeta =>
+      const TaskConstMeta(
+        debugName: "AtomicStore_undo",
+        argNames: ["that", "subject"],
+      );
+
+  @override
+  Future<bool> crateApiResourcesAtomicStoreUndoSkipTask(
+      {required AtomicStore that,
+      required String subject,
+      required String id}) {
+    return handler.executeNormal(NormalTask(
+      callFfi: (port_) {
+        final serializer = SseSerializer(generalizedFrbRustBinding);
+        sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerAtomicStore(
+            that, serializer);
+        sse_encode_String(subject, serializer);
+        sse_encode_String(id, serializer);
+        pdeCallFfi(generalizedFrbRustBinding, serializer,
+            funcId: 135, port: port_);
+      },
+      codec: SseCodec(
+        decodeSuccessData: sse_decode_bool,
+        decodeErrorData: sse_decode_atomic_error,
+      ),
+      constMeta: kCrateApiResourcesAtomicStoreUndoSkipTaskConstMeta,
+      argValues: [that, subject, id],
+      apiImpl: this,
+    ));
+  }
+
+  TaskConstMeta get kCrateApiResourcesAtomicStoreUndoSkipTaskConstMeta =>
+      const TaskConstMeta(
+        debugName: "AtomicStore_undo_skip_task",
+        argNames: ["that", "subject", "id"],
+      );
+
+  @override
+  Future<String> crateApiResourcesAtomicStoreUploadFile(
+      {required AtomicStore that,
+      required String parent,
+      required String filename,
+      required String mimetype,
+      required List<int> bytes}) {
+    return handler.executeNormal(NormalTask(
+      callFfi: (port_) {
+        final serializer = SseSerializer(generalizedFrbRustBinding);
+        sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerAtomicStore(
+            that, serializer);
+        sse_encode_String(parent, serializer);
+        sse_encode_String(filename, serializer);
+        sse_encode_String(mimetype, serializer);
+        sse_encode_list_prim_u_8_loose(bytes, serializer);
+        pdeCallFfi(generalizedFrbRustBinding, serializer,
+            funcId: 136, port: port_);
+      },
+      codec: SseCodec(
+        decodeSuccessData: sse_decode_String,
+        decodeErrorData: sse_decode_atomic_error,
+      ),
+      constMeta: kCrateApiResourcesAtomicStoreUploadFileConstMeta,
+      argValues: [that, parent, filename, mimetype, bytes],
+      apiImpl: this,
+    ));
+  }
+
+  TaskConstMeta get kCrateApiResourcesAtomicStoreUploadFileConstMeta =>
+      const TaskConstMeta(
+        debugName: "AtomicStore_upload_file",
+        argNames: ["that", "parent", "filename", "mimetype", "bytes"],
+      );
+
+  @override
+  Future<bool> crateApiResourcesAtomicStoreVaultAccountConfirmed(
+      {required AtomicStore that,
+      required String agent,
+      required String session}) {
+    return handler.executeNormal(NormalTask(
+      callFfi: (port_) {
+        final serializer = SseSerializer(generalizedFrbRustBinding);
+        sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerAtomicStore(
+            that, serializer);
+        sse_encode_String(agent, serializer);
+        sse_encode_String(session, serializer);
+        pdeCallFfi(generalizedFrbRustBinding, serializer,
+            funcId: 137, port: port_);
+      },
+      codec: SseCodec(
+        decodeSuccessData: sse_decode_bool,
+        decodeErrorData: sse_decode_atomic_error,
+      ),
+      constMeta: kCrateApiResourcesAtomicStoreVaultAccountConfirmedConstMeta,
+      argValues: [that, agent, session],
+      apiImpl: this,
+    ));
+  }
+
+  TaskConstMeta
+      get kCrateApiResourcesAtomicStoreVaultAccountConfirmedConstMeta =>
+          const TaskConstMeta(
+            debugName: "AtomicStore_vault_account_confirmed",
+            argNames: ["that", "agent", "session"],
+          );
+
+  @override
   Future<ResourceEvent> crateApiResourcesAtomicStoreWaitForResourceEvent(
       {required AtomicStore that,
       required String subject,
@@ -2714,7 +5187,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
         sse_encode_String(subject, serializer);
         sse_encode_u_32(timeoutMs, serializer);
         pdeCallFfi(generalizedFrbRustBinding, serializer,
-            funcId: 69, port: port_);
+            funcId: 138, port: port_);
       },
       codec: SseCodec(
         decodeSuccessData: sse_decode_resource_event,
@@ -2743,7 +5216,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
             that, serializer);
         sse_encode_u_32(timeoutMs, serializer);
         pdeCallFfi(generalizedFrbRustBinding, serializer,
-            funcId: 70, port: port_);
+            funcId: 139, port: port_);
       },
       codec: SseCodec(
         decodeSuccessData: sse_decode_store_event,
@@ -2770,7 +5243,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
         sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerAtomicStore(
             that, serializer);
         pdeCallFfi(generalizedFrbRustBinding, serializer,
-            funcId: 71, port: port_);
+            funcId: 140, port: port_);
       },
       codec: SseCodec(
         decodeSuccessData: sse_decode_unit,
@@ -2789,6 +5262,423 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       );
 
   @override
+  Future<void> crateApiVaultAtomicVaultAddDownloaded(
+      {required AtomicVault that,
+      required String key,
+      required List<int> sealed}) {
+    return handler.executeNormal(NormalTask(
+      callFfi: (port_) {
+        final serializer = SseSerializer(generalizedFrbRustBinding);
+        sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerAtomicVault(
+            that, serializer);
+        sse_encode_String(key, serializer);
+        sse_encode_list_prim_u_8_loose(sealed, serializer);
+        pdeCallFfi(generalizedFrbRustBinding, serializer,
+            funcId: 141, port: port_);
+      },
+      codec: SseCodec(
+        decodeSuccessData: sse_decode_unit,
+        decodeErrorData: sse_decode_atomic_error,
+      ),
+      constMeta: kCrateApiVaultAtomicVaultAddDownloadedConstMeta,
+      argValues: [that, key, sealed],
+      apiImpl: this,
+    ));
+  }
+
+  TaskConstMeta get kCrateApiVaultAtomicVaultAddDownloadedConstMeta =>
+      const TaskConstMeta(
+        debugName: "AtomicVault_add_downloaded",
+        argNames: ["that", "key", "sealed"],
+      );
+
+  @override
+  Future<void> crateApiVaultAtomicVaultCloseFile({required AtomicVault that}) {
+    return handler.executeNormal(NormalTask(
+      callFfi: (port_) {
+        final serializer = SseSerializer(generalizedFrbRustBinding);
+        sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerAtomicVault(
+            that, serializer);
+        pdeCallFfi(generalizedFrbRustBinding, serializer,
+            funcId: 142, port: port_);
+      },
+      codec: SseCodec(
+        decodeSuccessData: sse_decode_unit,
+        decodeErrorData: null,
+      ),
+      constMeta: kCrateApiVaultAtomicVaultCloseFileConstMeta,
+      argValues: [that],
+      apiImpl: this,
+    ));
+  }
+
+  TaskConstMeta get kCrateApiVaultAtomicVaultCloseFileConstMeta =>
+      const TaskConstMeta(
+        debugName: "AtomicVault_close_file",
+        argNames: ["that"],
+      );
+
+  @override
+  Future<void> crateApiVaultAtomicVaultCommit({required AtomicVault that}) {
+    return handler.executeNormal(NormalTask(
+      callFfi: (port_) {
+        final serializer = SseSerializer(generalizedFrbRustBinding);
+        sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerAtomicVault(
+            that, serializer);
+        pdeCallFfi(generalizedFrbRustBinding, serializer,
+            funcId: 143, port: port_);
+      },
+      codec: SseCodec(
+        decodeSuccessData: sse_decode_unit,
+        decodeErrorData: sse_decode_atomic_error,
+      ),
+      constMeta: kCrateApiVaultAtomicVaultCommitConstMeta,
+      argValues: [that],
+      apiImpl: this,
+    ));
+  }
+
+  TaskConstMeta get kCrateApiVaultAtomicVaultCommitConstMeta =>
+      const TaskConstMeta(
+        debugName: "AtomicVault_commit",
+        argNames: ["that"],
+      );
+
+  @override
+  Future<void> crateApiVaultAtomicVaultDiscardDownloaded(
+      {required AtomicVault that}) {
+    return handler.executeNormal(NormalTask(
+      callFfi: (port_) {
+        final serializer = SseSerializer(generalizedFrbRustBinding);
+        sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerAtomicVault(
+            that, serializer);
+        pdeCallFfi(generalizedFrbRustBinding, serializer,
+            funcId: 144, port: port_);
+      },
+      codec: SseCodec(
+        decodeSuccessData: sse_decode_unit,
+        decodeErrorData: null,
+      ),
+      constMeta: kCrateApiVaultAtomicVaultDiscardDownloadedConstMeta,
+      argValues: [that],
+      apiImpl: this,
+    ));
+  }
+
+  TaskConstMeta get kCrateApiVaultAtomicVaultDiscardDownloadedConstMeta =>
+      const TaskConstMeta(
+        debugName: "AtomicVault_discard_downloaded",
+        argNames: ["that"],
+      );
+
+  @override
+  Future<List<String>> crateApiVaultAtomicVaultFileHashes(
+      {required AtomicVault that}) {
+    return handler.executeNormal(NormalTask(
+      callFfi: (port_) {
+        final serializer = SseSerializer(generalizedFrbRustBinding);
+        sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerAtomicVault(
+            that, serializer);
+        pdeCallFfi(generalizedFrbRustBinding, serializer,
+            funcId: 145, port: port_);
+      },
+      codec: SseCodec(
+        decodeSuccessData: sse_decode_list_String,
+        decodeErrorData: sse_decode_atomic_error,
+      ),
+      constMeta: kCrateApiVaultAtomicVaultFileHashesConstMeta,
+      argValues: [that],
+      apiImpl: this,
+    ));
+  }
+
+  TaskConstMeta get kCrateApiVaultAtomicVaultFileHashesConstMeta =>
+      const TaskConstMeta(
+        debugName: "AtomicVault_file_hashes",
+        argNames: ["that"],
+      );
+
+  @override
+  Future<bool> crateApiVaultAtomicVaultHasDrive({required AtomicVault that}) {
+    return handler.executeNormal(NormalTask(
+      callFfi: (port_) {
+        final serializer = SseSerializer(generalizedFrbRustBinding);
+        sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerAtomicVault(
+            that, serializer);
+        pdeCallFfi(generalizedFrbRustBinding, serializer,
+            funcId: 146, port: port_);
+      },
+      codec: SseCodec(
+        decodeSuccessData: sse_decode_bool,
+        decodeErrorData: null,
+      ),
+      constMeta: kCrateApiVaultAtomicVaultHasDriveConstMeta,
+      argValues: [that],
+      apiImpl: this,
+    ));
+  }
+
+  TaskConstMeta get kCrateApiVaultAtomicVaultHasDriveConstMeta =>
+      const TaskConstMeta(
+        debugName: "AtomicVault_has_drive",
+        argNames: ["that"],
+      );
+
+  @override
+  Future<VaultImported> crateApiVaultAtomicVaultImportDownloaded(
+      {required AtomicVault that}) {
+    return handler.executeNormal(NormalTask(
+      callFfi: (port_) {
+        final serializer = SseSerializer(generalizedFrbRustBinding);
+        sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerAtomicVault(
+            that, serializer);
+        pdeCallFfi(generalizedFrbRustBinding, serializer,
+            funcId: 147, port: port_);
+      },
+      codec: SseCodec(
+        decodeSuccessData: sse_decode_vault_imported,
+        decodeErrorData: sse_decode_atomic_error,
+      ),
+      constMeta: kCrateApiVaultAtomicVaultImportDownloadedConstMeta,
+      argValues: [that],
+      apiImpl: this,
+    ));
+  }
+
+  TaskConstMeta get kCrateApiVaultAtomicVaultImportDownloadedConstMeta =>
+      const TaskConstMeta(
+        debugName: "AtomicVault_import_downloaded",
+        argNames: ["that"],
+      );
+
+  @override
+  Future<String?> crateApiVaultAtomicVaultImportFile(
+      {required AtomicVault that, required List<String> wanted}) {
+    return handler.executeNormal(NormalTask(
+      callFfi: (port_) {
+        final serializer = SseSerializer(generalizedFrbRustBinding);
+        sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerAtomicVault(
+            that, serializer);
+        sse_encode_list_String(wanted, serializer);
+        pdeCallFfi(generalizedFrbRustBinding, serializer,
+            funcId: 148, port: port_);
+      },
+      codec: SseCodec(
+        decodeSuccessData: sse_decode_opt_String,
+        decodeErrorData: sse_decode_atomic_error,
+      ),
+      constMeta: kCrateApiVaultAtomicVaultImportFileConstMeta,
+      argValues: [that, wanted],
+      apiImpl: this,
+    ));
+  }
+
+  TaskConstMeta get kCrateApiVaultAtomicVaultImportFileConstMeta =>
+      const TaskConstMeta(
+        debugName: "AtomicVault_import_file",
+        argNames: ["that", "wanted"],
+      );
+
+  @override
+  int crateApiVaultAtomicVaultKeyEpoch({required AtomicVault that}) {
+    return handler.executeSync(SyncTask(
+      callFfi: () {
+        final serializer = SseSerializer(generalizedFrbRustBinding);
+        sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerAtomicVault(
+            that, serializer);
+        return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 149)!;
+      },
+      codec: SseCodec(
+        decodeSuccessData: sse_decode_u_32,
+        decodeErrorData: null,
+      ),
+      constMeta: kCrateApiVaultAtomicVaultKeyEpochConstMeta,
+      argValues: [that],
+      apiImpl: this,
+    ));
+  }
+
+  TaskConstMeta get kCrateApiVaultAtomicVaultKeyEpochConstMeta =>
+      const TaskConstMeta(
+        debugName: "AtomicVault_key_epoch",
+        argNames: ["that"],
+      );
+
+  @override
+  Future<List<String>> crateApiVaultAtomicVaultMissingFiles(
+      {required AtomicVault that}) {
+    return handler.executeNormal(NormalTask(
+      callFfi: (port_) {
+        final serializer = SseSerializer(generalizedFrbRustBinding);
+        sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerAtomicVault(
+            that, serializer);
+        pdeCallFfi(generalizedFrbRustBinding, serializer,
+            funcId: 150, port: port_);
+      },
+      codec: SseCodec(
+        decodeSuccessData: sse_decode_list_String,
+        decodeErrorData: sse_decode_atomic_error,
+      ),
+      constMeta: kCrateApiVaultAtomicVaultMissingFilesConstMeta,
+      argValues: [that],
+      apiImpl: this,
+    ));
+  }
+
+  TaskConstMeta get kCrateApiVaultAtomicVaultMissingFilesConstMeta =>
+      const TaskConstMeta(
+        debugName: "AtomicVault_missing_files",
+        argNames: ["that"],
+      );
+
+  @override
+  Future<VaultFile> crateApiVaultAtomicVaultPlanFile(
+      {required AtomicVault that, required String hash}) {
+    return handler.executeNormal(NormalTask(
+      callFfi: (port_) {
+        final serializer = SseSerializer(generalizedFrbRustBinding);
+        sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerAtomicVault(
+            that, serializer);
+        sse_encode_String(hash, serializer);
+        pdeCallFfi(generalizedFrbRustBinding, serializer,
+            funcId: 151, port: port_);
+      },
+      codec: SseCodec(
+        decodeSuccessData: sse_decode_vault_file,
+        decodeErrorData: sse_decode_atomic_error,
+      ),
+      constMeta: kCrateApiVaultAtomicVaultPlanFileConstMeta,
+      argValues: [that, hash],
+      apiImpl: this,
+    ));
+  }
+
+  TaskConstMeta get kCrateApiVaultAtomicVaultPlanFileConstMeta =>
+      const TaskConstMeta(
+        debugName: "AtomicVault_plan_file",
+        argNames: ["that", "hash"],
+      );
+
+  @override
+  Future<VaultPullPlan> crateApiVaultAtomicVaultPlanPull(
+      {required AtomicVault that,
+      required VaultHeads heads,
+      required List<String> keys}) {
+    return handler.executeNormal(NormalTask(
+      callFfi: (port_) {
+        final serializer = SseSerializer(generalizedFrbRustBinding);
+        sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerAtomicVault(
+            that, serializer);
+        sse_encode_box_autoadd_vault_heads(heads, serializer);
+        sse_encode_list_String(keys, serializer);
+        pdeCallFfi(generalizedFrbRustBinding, serializer,
+            funcId: 152, port: port_);
+      },
+      codec: SseCodec(
+        decodeSuccessData: sse_decode_vault_pull_plan,
+        decodeErrorData: sse_decode_atomic_error,
+      ),
+      constMeta: kCrateApiVaultAtomicVaultPlanPullConstMeta,
+      argValues: [that, heads, keys],
+      apiImpl: this,
+    ));
+  }
+
+  TaskConstMeta get kCrateApiVaultAtomicVaultPlanPullConstMeta =>
+      const TaskConstMeta(
+        debugName: "AtomicVault_plan_pull",
+        argNames: ["that", "heads", "keys"],
+      );
+
+  @override
+  Future<SealedBackup?> crateApiVaultAtomicVaultSeal(
+      {required AtomicVault that,
+      required VaultHeads heads,
+      required int checkpointN}) {
+    return handler.executeNormal(NormalTask(
+      callFfi: (port_) {
+        final serializer = SseSerializer(generalizedFrbRustBinding);
+        sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerAtomicVault(
+            that, serializer);
+        sse_encode_box_autoadd_vault_heads(heads, serializer);
+        sse_encode_u_32(checkpointN, serializer);
+        pdeCallFfi(generalizedFrbRustBinding, serializer,
+            funcId: 153, port: port_);
+      },
+      codec: SseCodec(
+        decodeSuccessData: sse_decode_opt_box_autoadd_sealed_backup,
+        decodeErrorData: sse_decode_atomic_error,
+      ),
+      constMeta: kCrateApiVaultAtomicVaultSealConstMeta,
+      argValues: [that, heads, checkpointN],
+      apiImpl: this,
+    ));
+  }
+
+  TaskConstMeta get kCrateApiVaultAtomicVaultSealConstMeta =>
+      const TaskConstMeta(
+        debugName: "AtomicVault_seal",
+        argNames: ["that", "heads", "checkpointN"],
+      );
+
+  @override
+  Future<Uint8List> crateApiVaultAtomicVaultSealFileChunk(
+      {required AtomicVault that, required String hash, required int index}) {
+    return handler.executeNormal(NormalTask(
+      callFfi: (port_) {
+        final serializer = SseSerializer(generalizedFrbRustBinding);
+        sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerAtomicVault(
+            that, serializer);
+        sse_encode_String(hash, serializer);
+        sse_encode_u_32(index, serializer);
+        pdeCallFfi(generalizedFrbRustBinding, serializer,
+            funcId: 154, port: port_);
+      },
+      codec: SseCodec(
+        decodeSuccessData: sse_decode_list_prim_u_8_strict,
+        decodeErrorData: sse_decode_atomic_error,
+      ),
+      constMeta: kCrateApiVaultAtomicVaultSealFileChunkConstMeta,
+      argValues: [that, hash, index],
+      apiImpl: this,
+    ));
+  }
+
+  TaskConstMeta get kCrateApiVaultAtomicVaultSealFileChunkConstMeta =>
+      const TaskConstMeta(
+        debugName: "AtomicVault_seal_file_chunk",
+        argNames: ["that", "hash", "index"],
+      );
+
+  @override
+  Future<Uint8List> crateApiVaultAtomicVaultTakeSealed(
+      {required AtomicVault that, required String key}) {
+    return handler.executeNormal(NormalTask(
+      callFfi: (port_) {
+        final serializer = SseSerializer(generalizedFrbRustBinding);
+        sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerAtomicVault(
+            that, serializer);
+        sse_encode_String(key, serializer);
+        pdeCallFfi(generalizedFrbRustBinding, serializer,
+            funcId: 155, port: port_);
+      },
+      codec: SseCodec(
+        decodeSuccessData: sse_decode_list_prim_u_8_strict,
+        decodeErrorData: sse_decode_atomic_error,
+      ),
+      constMeta: kCrateApiVaultAtomicVaultTakeSealedConstMeta,
+      argValues: [that, key],
+      apiImpl: this,
+    ));
+  }
+
+  TaskConstMeta get kCrateApiVaultAtomicVaultTakeSealedConstMeta =>
+      const TaskConstMeta(
+        debugName: "AtomicVault_take_sealed",
+        argNames: ["that", "key"],
+      );
+
+  @override
   Future<void> crateApiSimpleWebrtcPeerWebRtcLinkClose(
       {required WebRtcLink that}) {
     return handler.executeNormal(NormalTask(
@@ -2797,7 +5687,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
         sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerWebRtcLink(
             that, serializer);
         pdeCallFfi(generalizedFrbRustBinding, serializer,
-            funcId: 72, port: port_);
+            funcId: 156, port: port_);
       },
       codec: SseCodec(
         decodeSuccessData: sse_decode_unit,
@@ -2825,7 +5715,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
             that, serializer);
         sse_encode_list_prim_u_8_loose(frame, serializer);
         pdeCallFfi(generalizedFrbRustBinding, serializer,
-            funcId: 73, port: port_);
+            funcId: 157, port: port_);
       },
       codec: SseCodec(
         decodeSuccessData: sse_decode_web_rtc_link_output,
@@ -2852,7 +5742,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
         sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerWebRtcLink(
             that, serializer);
         pdeCallFfi(generalizedFrbRustBinding, serializer,
-            funcId: 74, port: port_);
+            funcId: 158, port: port_);
       },
       codec: SseCodec(
         decodeSuccessData: sse_decode_list_list_prim_u_8_strict,
@@ -2880,7 +5770,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
         sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerWebRtcLink(
             that, serializer);
         pdeCallFfi(generalizedFrbRustBinding, serializer,
-            funcId: 75, port: port_);
+            funcId: 159, port: port_);
       },
       codec: SseCodec(
         decodeSuccessData: sse_decode_opt_list_prim_u_8_strict,
@@ -2907,7 +5797,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
         final serializer = SseSerializer(generalizedFrbRustBinding);
         sse_encode_String(nodeId, serializer);
         sse_encode_String(name, serializer);
-        return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 76)!;
+        return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 160)!;
       },
       codec: SseCodec(
         decodeSuccessData: sse_decode_unit,
@@ -2926,12 +5816,66 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       );
 
   @override
+  Future<String> crateApiAssistantAddSubtask(
+      {required String parent, required String title}) {
+    return handler.executeNormal(NormalTask(
+      callFfi: (port_) {
+        final serializer = SseSerializer(generalizedFrbRustBinding);
+        sse_encode_String(parent, serializer);
+        sse_encode_String(title, serializer);
+        pdeCallFfi(generalizedFrbRustBinding, serializer,
+            funcId: 161, port: port_);
+      },
+      codec: SseCodec(
+        decodeSuccessData: sse_decode_String,
+        decodeErrorData: sse_decode_String,
+      ),
+      constMeta: kCrateApiAssistantAddSubtaskConstMeta,
+      argValues: [parent, title],
+      apiImpl: this,
+    ));
+  }
+
+  TaskConstMeta get kCrateApiAssistantAddSubtaskConstMeta =>
+      const TaskConstMeta(
+        debugName: "add_subtask",
+        argNames: ["parent", "title"],
+      );
+
+  @override
+  Future<bool> crateApiAssistantAddTask(
+      {required String text, required String id, required PlatformInt64 at}) {
+    return handler.executeNormal(NormalTask(
+      callFfi: (port_) {
+        final serializer = SseSerializer(generalizedFrbRustBinding);
+        sse_encode_String(text, serializer);
+        sse_encode_String(id, serializer);
+        sse_encode_i_64(at, serializer);
+        pdeCallFfi(generalizedFrbRustBinding, serializer,
+            funcId: 162, port: port_);
+      },
+      codec: SseCodec(
+        decodeSuccessData: sse_decode_bool,
+        decodeErrorData: sse_decode_String,
+      ),
+      constMeta: kCrateApiAssistantAddTaskConstMeta,
+      argValues: [text, id, at],
+      apiImpl: this,
+    ));
+  }
+
+  TaskConstMeta get kCrateApiAssistantAddTaskConstMeta => const TaskConstMeta(
+        debugName: "add_task",
+        argNames: ["text", "id", "at"],
+      );
+
+  @override
   AgentInfo crateApiSimpleAgentAgentFromSecret({required String secret}) {
     return handler.executeSync(SyncTask(
       callFfi: () {
         final serializer = SseSerializer(generalizedFrbRustBinding);
         sse_encode_String(secret, serializer);
-        return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 77)!;
+        return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 163)!;
       },
       codec: SseCodec(
         decodeSuccessData: sse_decode_agent_info,
@@ -2959,7 +5903,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
         sse_encode_String(role, serializer);
         sse_encode_String(partsJson, serializer);
         pdeCallFfi(generalizedFrbRustBinding, serializer,
-            funcId: 78, port: port_);
+            funcId: 164, port: port_);
       },
       codec: SseCodec(
         decodeSuccessData: sse_decode_String,
@@ -2982,7 +5926,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     return handler.executeSync(SyncTask(
       callFfi: () {
         final serializer = SseSerializer(generalizedFrbRustBinding);
-        return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 79)!;
+        return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 165)!;
       },
       codec: SseCodec(
         decodeSuccessData: sse_decode_background_activity,
@@ -3001,12 +5945,91 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       );
 
   @override
+  Future<void> crateApiAssistantBlockPerson({required String agent}) {
+    return handler.executeNormal(NormalTask(
+      callFfi: (port_) {
+        final serializer = SseSerializer(generalizedFrbRustBinding);
+        sse_encode_String(agent, serializer);
+        pdeCallFfi(generalizedFrbRustBinding, serializer,
+            funcId: 166, port: port_);
+      },
+      codec: SseCodec(
+        decodeSuccessData: sse_decode_unit,
+        decodeErrorData: sse_decode_String,
+      ),
+      constMeta: kCrateApiAssistantBlockPersonConstMeta,
+      argValues: [agent],
+      apiImpl: this,
+    ));
+  }
+
+  TaskConstMeta get kCrateApiAssistantBlockPersonConstMeta =>
+      const TaskConstMeta(
+        debugName: "block_person",
+        argNames: ["agent"],
+      );
+
+  @override
+  Future<bool> crateApiAssistantCheckOffTask(
+      {required String subject,
+      required String id,
+      required PlatformInt64 at}) {
+    return handler.executeNormal(NormalTask(
+      callFfi: (port_) {
+        final serializer = SseSerializer(generalizedFrbRustBinding);
+        sse_encode_String(subject, serializer);
+        sse_encode_String(id, serializer);
+        sse_encode_i_64(at, serializer);
+        pdeCallFfi(generalizedFrbRustBinding, serializer,
+            funcId: 167, port: port_);
+      },
+      codec: SseCodec(
+        decodeSuccessData: sse_decode_bool,
+        decodeErrorData: sse_decode_String,
+      ),
+      constMeta: kCrateApiAssistantCheckOffTaskConstMeta,
+      argValues: [subject, id, at],
+      apiImpl: this,
+    ));
+  }
+
+  TaskConstMeta get kCrateApiAssistantCheckOffTaskConstMeta =>
+      const TaskConstMeta(
+        debugName: "check_off_task",
+        argNames: ["subject", "id", "at"],
+      );
+
+  @override
+  void crateApiSimplePeersChoosePeer({required String nodeId}) {
+    return handler.executeSync(SyncTask(
+      callFfi: () {
+        final serializer = SseSerializer(generalizedFrbRustBinding);
+        sse_encode_String(nodeId, serializer);
+        return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 168)!;
+      },
+      codec: SseCodec(
+        decodeSuccessData: sse_decode_unit,
+        decodeErrorData: null,
+      ),
+      constMeta: kCrateApiSimplePeersChoosePeerConstMeta,
+      argValues: [nodeId],
+      apiImpl: this,
+    ));
+  }
+
+  TaskConstMeta get kCrateApiSimplePeersChoosePeerConstMeta =>
+      const TaskConstMeta(
+        debugName: "choose_peer",
+        argNames: ["nodeId"],
+      );
+
+  @override
   Future<void> crateApiSimpleAgentClearAgent() {
     return handler.executeNormal(NormalTask(
       callFfi: (port_) {
         final serializer = SseSerializer(generalizedFrbRustBinding);
         pdeCallFfi(generalizedFrbRustBinding, serializer,
-            funcId: 80, port: port_);
+            funcId: 169, port: port_);
       },
       codec: SseCodec(
         decodeSuccessData: sse_decode_unit,
@@ -3031,7 +6054,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
         final serializer = SseSerializer(generalizedFrbRustBinding);
         sse_encode_String(drive, serializer);
         pdeCallFfi(generalizedFrbRustBinding, serializer,
-            funcId: 81, port: port_);
+            funcId: 170, port: port_);
       },
       codec: SseCodec(
         decodeSuccessData: sse_decode_unit,
@@ -3050,12 +6073,35 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       );
 
   @override
+  String? crateApiSimpleWsSyncClientTelemetryServer() {
+    return handler.executeSync(SyncTask(
+      callFfi: () {
+        final serializer = SseSerializer(generalizedFrbRustBinding);
+        return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 171)!;
+      },
+      codec: SseCodec(
+        decodeSuccessData: sse_decode_opt_String,
+        decodeErrorData: null,
+      ),
+      constMeta: kCrateApiSimpleWsSyncClientTelemetryServerConstMeta,
+      argValues: [],
+      apiImpl: this,
+    ));
+  }
+
+  TaskConstMeta get kCrateApiSimpleWsSyncClientTelemetryServerConstMeta =>
+      const TaskConstMeta(
+        debugName: "client_telemetry_server",
+        argNames: [],
+      );
+
+  @override
   Future<void> crateApiSimpleSyncCloseWsSync() {
     return handler.executeNormal(NormalTask(
       callFfi: (port_) {
         final serializer = SseSerializer(generalizedFrbRustBinding);
         pdeCallFfi(generalizedFrbRustBinding, serializer,
-            funcId: 82, port: port_);
+            funcId: 172, port: port_);
       },
       codec: SseCodec(
         decodeSuccessData: sse_decode_unit,
@@ -3079,7 +6125,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       callFfi: (port_) {
         final serializer = SseSerializer(generalizedFrbRustBinding);
         pdeCallFfi(generalizedFrbRustBinding, serializer,
-            funcId: 83, port: port_);
+            funcId: 173, port: port_);
       },
       codec: SseCodec(
         decodeSuccessData: sse_decode_unit,
@@ -3098,20 +6144,22 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       );
 
   @override
-  Future<void> crateApiSimpleSyncConnectHomeServer({required String origin}) {
+  Future<void> crateApiSimpleSyncConnectHomeServer(
+      {required String origin, required bool chosen}) {
     return handler.executeNormal(NormalTask(
       callFfi: (port_) {
         final serializer = SseSerializer(generalizedFrbRustBinding);
         sse_encode_String(origin, serializer);
+        sse_encode_bool(chosen, serializer);
         pdeCallFfi(generalizedFrbRustBinding, serializer,
-            funcId: 84, port: port_);
+            funcId: 174, port: port_);
       },
       codec: SseCodec(
         decodeSuccessData: sse_decode_unit,
         decodeErrorData: sse_decode_String,
       ),
       constMeta: kCrateApiSimpleSyncConnectHomeServerConstMeta,
-      argValues: [origin],
+      argValues: [origin, chosen],
       apiImpl: this,
     ));
   }
@@ -3119,7 +6167,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   TaskConstMeta get kCrateApiSimpleSyncConnectHomeServerConstMeta =>
       const TaskConstMeta(
         debugName: "connect_home_server",
-        argNames: ["origin"],
+        argNames: ["origin", "chosen"],
       );
 
   @override
@@ -3128,7 +6176,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       callFfi: () {
         final serializer = SseSerializer(generalizedFrbRustBinding);
         sse_encode_String(name, serializer);
-        return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 85)!;
+        return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 175)!;
       },
       codec: SseCodec(
         decodeSuccessData: sse_decode_agent_info,
@@ -3153,7 +6201,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
         final serializer = SseSerializer(generalizedFrbRustBinding);
         sse_encode_String(name, serializer);
         pdeCallFfi(generalizedFrbRustBinding, serializer,
-            funcId: 86, port: port_);
+            funcId: 176, port: port_);
       },
       codec: SseCodec(
         decodeSuccessData: sse_decode_String,
@@ -3178,7 +6226,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
         final serializer = SseSerializer(generalizedFrbRustBinding);
         sse_encode_String(name, serializer);
         pdeCallFfi(generalizedFrbRustBinding, serializer,
-            funcId: 87, port: port_);
+            funcId: 177, port: port_);
       },
       codec: SseCodec(
         decodeSuccessData: sse_decode_String,
@@ -3205,7 +6253,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
         sse_encode_String(parentSubject, serializer);
         sse_encode_String(name, serializer);
         pdeCallFfi(generalizedFrbRustBinding, serializer,
-            funcId: 88, port: port_);
+            funcId: 178, port: port_);
       },
       codec: SseCodec(
         decodeSuccessData: sse_decode_String,
@@ -3233,7 +6281,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
         sse_encode_String(classUrl, serializer);
         sse_encode_String(name, serializer);
         pdeCallFfi(generalizedFrbRustBinding, serializer,
-            funcId: 89, port: port_);
+            funcId: 179, port: port_);
       },
       codec: SseCodec(
         decodeSuccessData: sse_decode_String,
@@ -3259,7 +6307,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
         final serializer = SseSerializer(generalizedFrbRustBinding);
         sse_encode_list_prop_value(values, serializer);
         pdeCallFfi(generalizedFrbRustBinding, serializer,
-            funcId: 90, port: port_);
+            funcId: 180, port: port_);
       },
       codec: SseCodec(
         decodeSuccessData: sse_decode_String,
@@ -3284,7 +6332,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
         final serializer = SseSerializer(generalizedFrbRustBinding);
         sse_encode_String(subject, serializer);
         pdeCallFfi(generalizedFrbRustBinding, serializer,
-            funcId: 91, port: port_);
+            funcId: 181, port: port_);
       },
       codec: SseCodec(
         decodeSuccessData: sse_decode_unit,
@@ -3307,7 +6355,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     return handler.executeSync(SyncTask(
       callFfi: () {
         final serializer = SseSerializer(generalizedFrbRustBinding);
-        return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 92)!;
+        return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 182)!;
       },
       codec: SseCodec(
         decodeSuccessData: sse_decode_String,
@@ -3334,7 +6382,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
         sse_encode_String(method, serializer);
         sse_encode_String(argsJson, serializer);
         pdeCallFfi(generalizedFrbRustBinding, serializer,
-            funcId: 93, port: port_);
+            funcId: 183, port: port_);
       },
       codec: SseCodec(
         decodeSuccessData: sse_decode_String,
@@ -3358,7 +6406,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
         final serializer = SseSerializer(generalizedFrbRustBinding);
         sse_encode_String(file, serializer);
         pdeCallFfi(generalizedFrbRustBinding, serializer,
-            funcId: 94, port: port_);
+            funcId: 184, port: port_);
       },
       codec: SseCodec(
         decodeSuccessData: sse_decode_list_prim_u_8_strict,
@@ -3382,7 +6430,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       callFfi: (port_) {
         final serializer = SseSerializer(generalizedFrbRustBinding);
         pdeCallFfi(generalizedFrbRustBinding, serializer,
-            funcId: 95, port: port_);
+            funcId: 185, port: port_);
       },
       codec: SseCodec(
         decodeSuccessData: sse_decode_unit,
@@ -3406,7 +6454,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
         final serializer = SseSerializer(generalizedFrbRustBinding);
         sse_encode_String(subject, serializer);
         pdeCallFfi(generalizedFrbRustBinding, serializer,
-            funcId: 96, port: port_);
+            funcId: 186, port: port_);
       },
       codec: SseCodec(
         decodeSuccessData: sse_decode_unit,
@@ -3425,6 +6473,56 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       );
 
   @override
+  Future<void> crateApiSimpleDriveForgetDrive({required String subject}) {
+    return handler.executeNormal(NormalTask(
+      callFfi: (port_) {
+        final serializer = SseSerializer(generalizedFrbRustBinding);
+        sse_encode_String(subject, serializer);
+        pdeCallFfi(generalizedFrbRustBinding, serializer,
+            funcId: 187, port: port_);
+      },
+      codec: SseCodec(
+        decodeSuccessData: sse_decode_unit,
+        decodeErrorData: sse_decode_String,
+      ),
+      constMeta: kCrateApiSimpleDriveForgetDriveConstMeta,
+      argValues: [subject],
+      apiImpl: this,
+    ));
+  }
+
+  TaskConstMeta get kCrateApiSimpleDriveForgetDriveConstMeta =>
+      const TaskConstMeta(
+        debugName: "forget_drive",
+        argNames: ["subject"],
+      );
+
+  @override
+  Future<void> crateApiSimpleSyncForgetServer({required String serverUrl}) {
+    return handler.executeNormal(NormalTask(
+      callFfi: (port_) {
+        final serializer = SseSerializer(generalizedFrbRustBinding);
+        sse_encode_String(serverUrl, serializer);
+        pdeCallFfi(generalizedFrbRustBinding, serializer,
+            funcId: 188, port: port_);
+      },
+      codec: SseCodec(
+        decodeSuccessData: sse_decode_unit,
+        decodeErrorData: sse_decode_String,
+      ),
+      constMeta: kCrateApiSimpleSyncForgetServerConstMeta,
+      argValues: [serverUrl],
+      apiImpl: this,
+    ));
+  }
+
+  TaskConstMeta get kCrateApiSimpleSyncForgetServerConstMeta =>
+      const TaskConstMeta(
+        debugName: "forget_server",
+        argNames: ["serverUrl"],
+      );
+
+  @override
   bool crateApiSimpleSyncGenesisAnswerVerifies(
       {required String body, required String drive}) {
     return handler.executeSync(SyncTask(
@@ -3432,7 +6530,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
         final serializer = SseSerializer(generalizedFrbRustBinding);
         sse_encode_String(body, serializer);
         sse_encode_String(drive, serializer);
-        return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 97)!;
+        return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 189)!;
       },
       codec: SseCodec(
         decodeSuccessData: sse_decode_bool,
@@ -3456,7 +6554,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       callFfi: (port_) {
         final serializer = SseSerializer(generalizedFrbRustBinding);
         pdeCallFfi(generalizedFrbRustBinding, serializer,
-            funcId: 98, port: port_);
+            funcId: 190, port: port_);
       },
       codec: SseCodec(
         decodeSuccessData: sse_decode_opt_box_autoadd_agent_info,
@@ -3479,7 +6577,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     return handler.executeSync(SyncTask(
       callFfi: () {
         final serializer = SseSerializer(generalizedFrbRustBinding);
-        return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 99)!;
+        return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 191)!;
       },
       codec: SseCodec(
         decodeSuccessData: sse_decode_opt_String,
@@ -3506,7 +6604,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
         sse_encode_String(parent, serializer);
         sse_encode_u_32(limit, serializer);
         pdeCallFfi(generalizedFrbRustBinding, serializer,
-            funcId: 100, port: port_);
+            funcId: 192, port: port_);
       },
       codec: SseCodec(
         decodeSuccessData: sse_decode_list_String,
@@ -3529,7 +6627,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     return handler.executeSync(SyncTask(
       callFfi: () {
         final serializer = SseSerializer(generalizedFrbRustBinding);
-        return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 101)!;
+        return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 193)!;
       },
       codec: SseCodec(
         decodeSuccessData: sse_decode_String,
@@ -3552,7 +6650,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     return handler.executeSync(SyncTask(
       callFfi: () {
         final serializer = SseSerializer(generalizedFrbRustBinding);
-        return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 102)!;
+        return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 194)!;
       },
       codec: SseCodec(
         decodeSuccessData: sse_decode_opt_String,
@@ -3575,7 +6673,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     return handler.executeSync(SyncTask(
       callFfi: () {
         final serializer = SseSerializer(generalizedFrbRustBinding);
-        return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 103)!;
+        return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 195)!;
       },
       codec: SseCodec(
         decodeSuccessData: sse_decode_String,
@@ -3598,7 +6696,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     return handler.executeSync(SyncTask(
       callFfi: () {
         final serializer = SseSerializer(generalizedFrbRustBinding);
-        return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 104)!;
+        return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 196)!;
       },
       codec: SseCodec(
         decodeSuccessData: sse_decode_String,
@@ -3622,7 +6720,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       callFfi: (port_) {
         final serializer = SseSerializer(generalizedFrbRustBinding);
         pdeCallFfi(generalizedFrbRustBinding, serializer,
-            funcId: 105, port: port_);
+            funcId: 197, port: port_);
       },
       codec: SseCodec(
         decodeSuccessData: sse_decode_String,
@@ -3645,7 +6743,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     return handler.executeSync(SyncTask(
       callFfi: () {
         final serializer = SseSerializer(generalizedFrbRustBinding);
-        return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 106)!;
+        return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 198)!;
       },
       codec: SseCodec(
         decodeSuccessData: sse_decode_opt_String,
@@ -3672,7 +6770,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
         sse_encode_String(subject, serializer);
         sse_encode_String(property, serializer);
         pdeCallFfi(generalizedFrbRustBinding, serializer,
-            funcId: 107, port: port_);
+            funcId: 199, port: port_);
       },
       codec: SseCodec(
         decodeSuccessData: sse_decode_String,
@@ -3698,7 +6796,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
         final serializer = SseSerializer(generalizedFrbRustBinding);
         sse_encode_String(subject, serializer);
         pdeCallFfi(generalizedFrbRustBinding, serializer,
-            funcId: 108, port: port_);
+            funcId: 200, port: port_);
       },
       codec: SseCodec(
         decodeSuccessData: sse_decode_resource_data,
@@ -3724,7 +6822,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
         final serializer = SseSerializer(generalizedFrbRustBinding);
         sse_encode_String(subject, serializer);
         pdeCallFfi(generalizedFrbRustBinding, serializer,
-            funcId: 109, port: port_);
+            funcId: 201, port: port_);
       },
       codec: SseCodec(
         decodeSuccessData: sse_decode_list_version_metadata,
@@ -3743,6 +6841,30 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       );
 
   @override
+  Future<bool> crateApiAssistantHasOnboardingBoard() {
+    return handler.executeNormal(NormalTask(
+      callFfi: (port_) {
+        final serializer = SseSerializer(generalizedFrbRustBinding);
+        pdeCallFfi(generalizedFrbRustBinding, serializer,
+            funcId: 202, port: port_);
+      },
+      codec: SseCodec(
+        decodeSuccessData: sse_decode_bool,
+        decodeErrorData: sse_decode_String,
+      ),
+      constMeta: kCrateApiAssistantHasOnboardingBoardConstMeta,
+      argValues: [],
+      apiImpl: this,
+    ));
+  }
+
+  TaskConstMeta get kCrateApiAssistantHasOnboardingBoardConstMeta =>
+      const TaskConstMeta(
+        debugName: "has_onboarding_board",
+        argNames: [],
+      );
+
+  @override
   Future<String> crateApiAssistantImportAiChat(
       {required String name, required String entriesJson}) {
     return handler.executeNormal(NormalTask(
@@ -3751,7 +6873,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
         sse_encode_String(name, serializer);
         sse_encode_String(entriesJson, serializer);
         pdeCallFfi(generalizedFrbRustBinding, serializer,
-            funcId: 110, port: port_);
+            funcId: 203, port: port_);
       },
       codec: SseCodec(
         decodeSuccessData: sse_decode_String,
@@ -3775,7 +6897,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       callFfi: (port_) {
         final serializer = SseSerializer(generalizedFrbRustBinding);
         pdeCallFfi(generalizedFrbRustBinding, serializer,
-            funcId: 111, port: port_);
+            funcId: 204, port: port_);
       },
       codec: SseCodec(
         decodeSuccessData: sse_decode_unit,
@@ -3800,7 +6922,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
         final serializer = SseSerializer(generalizedFrbRustBinding);
         sse_encode_String(bundle, serializer);
         pdeCallFfi(generalizedFrbRustBinding, serializer,
-            funcId: 112, port: port_);
+            funcId: 205, port: port_);
       },
       codec: SseCodec(
         decodeSuccessData: sse_decode_ontology_install,
@@ -3827,7 +6949,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
         sse_encode_u_32(limit, serializer);
         sse_encode_bool(includeOwn, serializer);
         pdeCallFfi(generalizedFrbRustBinding, serializer,
-            funcId: 113, port: port_);
+            funcId: 206, port: port_);
       },
       codec: SseCodec(
         decodeSuccessData: sse_decode_list_activity_entry,
@@ -3859,7 +6981,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
         sse_encode_u_32(limit, serializer);
         sse_encode_bool(includeOwn, serializer);
         pdeCallFfi(generalizedFrbRustBinding, serializer,
-            funcId: 114, port: port_);
+            funcId: 207, port: port_);
       },
       codec: SseCodec(
         decodeSuccessData: sse_decode_list_activity_entry,
@@ -3886,7 +7008,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
         sse_encode_u_32(limit, serializer);
         sse_encode_u_32(offset, serializer);
         pdeCallFfi(generalizedFrbRustBinding, serializer,
-            funcId: 115, port: port_);
+            funcId: 208, port: port_);
       },
       codec: SseCodec(
         decodeSuccessData: sse_decode_String,
@@ -3905,6 +7027,54 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       );
 
   @override
+  Future<String> crateApiAssistantListApps({required String drive}) {
+    return handler.executeNormal(NormalTask(
+      callFfi: (port_) {
+        final serializer = SseSerializer(generalizedFrbRustBinding);
+        sse_encode_String(drive, serializer);
+        pdeCallFfi(generalizedFrbRustBinding, serializer,
+            funcId: 209, port: port_);
+      },
+      codec: SseCodec(
+        decodeSuccessData: sse_decode_String,
+        decodeErrorData: sse_decode_String,
+      ),
+      constMeta: kCrateApiAssistantListAppsConstMeta,
+      argValues: [drive],
+      apiImpl: this,
+    ));
+  }
+
+  TaskConstMeta get kCrateApiAssistantListAppsConstMeta => const TaskConstMeta(
+        debugName: "list_apps",
+        argNames: ["drive"],
+      );
+
+  @override
+  Future<String> crateApiAssistantListBlockedPeople() {
+    return handler.executeNormal(NormalTask(
+      callFfi: (port_) {
+        final serializer = SseSerializer(generalizedFrbRustBinding);
+        pdeCallFfi(generalizedFrbRustBinding, serializer,
+            funcId: 210, port: port_);
+      },
+      codec: SseCodec(
+        decodeSuccessData: sse_decode_String,
+        decodeErrorData: sse_decode_String,
+      ),
+      constMeta: kCrateApiAssistantListBlockedPeopleConstMeta,
+      argValues: [],
+      apiImpl: this,
+    ));
+  }
+
+  TaskConstMeta get kCrateApiAssistantListBlockedPeopleConstMeta =>
+      const TaskConstMeta(
+        debugName: "list_blocked_people",
+        argNames: [],
+      );
+
+  @override
   Future<String> crateApiAssistantListChildren(
       {required String parent, required int limit}) {
     return handler.executeNormal(NormalTask(
@@ -3913,7 +7083,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
         sse_encode_String(parent, serializer);
         sse_encode_u_32(limit, serializer);
         pdeCallFfi(generalizedFrbRustBinding, serializer,
-            funcId: 116, port: port_);
+            funcId: 211, port: port_);
       },
       codec: SseCodec(
         decodeSuccessData: sse_decode_String,
@@ -3938,7 +7108,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
         final serializer = SseSerializer(generalizedFrbRustBinding);
         sse_encode_u_32(limit, serializer);
         pdeCallFfi(generalizedFrbRustBinding, serializer,
-            funcId: 117, port: port_);
+            funcId: 212, port: port_);
       },
       codec: SseCodec(
         decodeSuccessData: sse_decode_String,
@@ -3962,7 +7132,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       callFfi: (port_) {
         final serializer = SseSerializer(generalizedFrbRustBinding);
         pdeCallFfi(generalizedFrbRustBinding, serializer,
-            funcId: 118, port: port_);
+            funcId: 213, port: port_);
       },
       codec: SseCodec(
         decodeSuccessData: sse_decode_list_String,
@@ -3986,7 +7156,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       callFfi: (port_) {
         final serializer = SseSerializer(generalizedFrbRustBinding);
         pdeCallFfi(generalizedFrbRustBinding, serializer,
-            funcId: 119, port: port_);
+            funcId: 214, port: port_);
       },
       codec: SseCodec(
         decodeSuccessData: sse_decode_String,
@@ -4011,7 +7181,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
         final serializer = SseSerializer(generalizedFrbRustBinding);
         sse_encode_u_32(limit, serializer);
         pdeCallFfi(generalizedFrbRustBinding, serializer,
-            funcId: 120, port: port_);
+            funcId: 215, port: port_);
       },
       codec: SseCodec(
         decodeSuccessData: sse_decode_String,
@@ -4030,13 +7200,37 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       );
 
   @override
+  Future<String> crateApiAssistantListMyTasks() {
+    return handler.executeNormal(NormalTask(
+      callFfi: (port_) {
+        final serializer = SseSerializer(generalizedFrbRustBinding);
+        pdeCallFfi(generalizedFrbRustBinding, serializer,
+            funcId: 216, port: port_);
+      },
+      codec: SseCodec(
+        decodeSuccessData: sse_decode_String,
+        decodeErrorData: sse_decode_String,
+      ),
+      constMeta: kCrateApiAssistantListMyTasksConstMeta,
+      argValues: [],
+      apiImpl: this,
+    ));
+  }
+
+  TaskConstMeta get kCrateApiAssistantListMyTasksConstMeta =>
+      const TaskConstMeta(
+        debugName: "list_my_tasks",
+        argNames: [],
+      );
+
+  @override
   Future<String> crateApiAssistantListNotifications({required int limit}) {
     return handler.executeNormal(NormalTask(
       callFfi: (port_) {
         final serializer = SseSerializer(generalizedFrbRustBinding);
         sse_encode_u_32(limit, serializer);
         pdeCallFfi(generalizedFrbRustBinding, serializer,
-            funcId: 121, port: port_);
+            funcId: 217, port: port_);
       },
       codec: SseCodec(
         decodeSuccessData: sse_decode_String,
@@ -4055,6 +7249,31 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       );
 
   @override
+  Future<String> crateApiAssistantListOntologies({required String drive}) {
+    return handler.executeNormal(NormalTask(
+      callFfi: (port_) {
+        final serializer = SseSerializer(generalizedFrbRustBinding);
+        sse_encode_String(drive, serializer);
+        pdeCallFfi(generalizedFrbRustBinding, serializer,
+            funcId: 218, port: port_);
+      },
+      codec: SseCodec(
+        decodeSuccessData: sse_decode_String,
+        decodeErrorData: sse_decode_String,
+      ),
+      constMeta: kCrateApiAssistantListOntologiesConstMeta,
+      argValues: [drive],
+      apiImpl: this,
+    ));
+  }
+
+  TaskConstMeta get kCrateApiAssistantListOntologiesConstMeta =>
+      const TaskConstMeta(
+        debugName: "list_ontologies",
+        argNames: ["drive"],
+      );
+
+  @override
   Future<String> crateApiAssistantListRecentResources(
       {required String drive, required int limit}) {
     return handler.executeNormal(NormalTask(
@@ -4063,7 +7282,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
         sse_encode_String(drive, serializer);
         sse_encode_u_32(limit, serializer);
         pdeCallFfi(generalizedFrbRustBinding, serializer,
-            funcId: 122, port: port_);
+            funcId: 219, port: port_);
       },
       codec: SseCodec(
         decodeSuccessData: sse_decode_String,
@@ -4082,11 +7301,36 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       );
 
   @override
+  Future<String> crateApiAssistantListSharedWithMe({required int limit}) {
+    return handler.executeNormal(NormalTask(
+      callFfi: (port_) {
+        final serializer = SseSerializer(generalizedFrbRustBinding);
+        sse_encode_u_32(limit, serializer);
+        pdeCallFfi(generalizedFrbRustBinding, serializer,
+            funcId: 220, port: port_);
+      },
+      codec: SseCodec(
+        decodeSuccessData: sse_decode_String,
+        decodeErrorData: sse_decode_String,
+      ),
+      constMeta: kCrateApiAssistantListSharedWithMeConstMeta,
+      argValues: [limit],
+      apiImpl: this,
+    ));
+  }
+
+  TaskConstMeta get kCrateApiAssistantListSharedWithMeConstMeta =>
+      const TaskConstMeta(
+        debugName: "list_shared_with_me",
+        argNames: ["limit"],
+      );
+
+  @override
   int crateApiSimplePeersLivePeerCount() {
     return handler.executeSync(SyncTask(
       callFfi: () {
         final serializer = SseSerializer(generalizedFrbRustBinding);
-        return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 123)!;
+        return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 221)!;
       },
       codec: SseCodec(
         decodeSuccessData: sse_decode_i_32,
@@ -4109,7 +7353,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     return handler.executeSync(SyncTask(
       callFfi: () {
         final serializer = SseSerializer(generalizedFrbRustBinding);
-        return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 124)!;
+        return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 222)!;
       },
       codec: SseCodec(
         decodeSuccessData: sse_decode_list_String,
@@ -4132,7 +7376,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     return handler.executeSync(SyncTask(
       callFfi: () {
         final serializer = SseSerializer(generalizedFrbRustBinding);
-        return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 125)!;
+        return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 223)!;
       },
       codec: SseCodec(
         decodeSuccessData: sse_decode_String,
@@ -4157,7 +7401,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
         final serializer = SseSerializer(generalizedFrbRustBinding);
         sse_encode_String(secret, serializer);
         pdeCallFfi(generalizedFrbRustBinding, serializer,
-            funcId: 126, port: port_);
+            funcId: 224, port: port_);
       },
       codec: SseCodec(
         decodeSuccessData: sse_decode_String,
@@ -4183,7 +7427,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
         final serializer = SseSerializer(generalizedFrbRustBinding);
         sse_encode_String(subject, serializer);
         pdeCallFfi(generalizedFrbRustBinding, serializer,
-            funcId: 127, port: port_);
+            funcId: 225, port: port_);
       },
       codec: SseCodec(
         decodeSuccessData: sse_decode_unit,
@@ -4213,7 +7457,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
         sse_encode_String(newParent, serializer);
         sse_encode_u_32(index, serializer);
         pdeCallFfi(generalizedFrbRustBinding, serializer,
-            funcId: 128, port: port_);
+            funcId: 226, port: port_);
       },
       codec: SseCodec(
         decodeSuccessData: sse_decode_unit,
@@ -4238,7 +7482,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
         final serializer = SseSerializer(generalizedFrbRustBinding);
         sse_encode_String(name, serializer);
         pdeCallFfi(generalizedFrbRustBinding, serializer,
-            funcId: 129, port: port_);
+            funcId: 227, port: port_);
       },
       codec: SseCodec(
         decodeSuccessData: sse_decode_String,
@@ -4263,7 +7507,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
         final serializer = SseSerializer(generalizedFrbRustBinding);
         sse_encode_String(drive, serializer);
         sse_encode_String(subject, serializer);
-        return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 130)!;
+        return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 228)!;
       },
       codec: SseCodec(
         decodeSuccessData: sse_decode_unit,
@@ -4287,7 +7531,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       callFfi: (port_) {
         final serializer = SseSerializer(generalizedFrbRustBinding);
         pdeCallFfi(generalizedFrbRustBinding, serializer,
-            funcId: 131, port: port_);
+            funcId: 229, port: port_);
       },
       codec: SseCodec(
         decodeSuccessData: sse_decode_ontology_install,
@@ -4306,27 +7550,29 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       );
 
   @override
-  Future<void> crateApiSimpleStoreOpenDb({required String path}) {
+  Future<void> crateApiSimpleStoreOpenDb(
+      {required String path, required bool allowCompaction}) {
     return handler.executeNormal(NormalTask(
       callFfi: (port_) {
         final serializer = SseSerializer(generalizedFrbRustBinding);
         sse_encode_String(path, serializer);
+        sse_encode_bool(allowCompaction, serializer);
         pdeCallFfi(generalizedFrbRustBinding, serializer,
-            funcId: 132, port: port_);
+            funcId: 230, port: port_);
       },
       codec: SseCodec(
         decodeSuccessData: sse_decode_unit,
         decodeErrorData: sse_decode_String,
       ),
       constMeta: kCrateApiSimpleStoreOpenDbConstMeta,
-      argValues: [path],
+      argValues: [path, allowCompaction],
       apiImpl: this,
     ));
   }
 
   TaskConstMeta get kCrateApiSimpleStoreOpenDbConstMeta => const TaskConstMeta(
         debugName: "open_db",
-        argNames: ["path"],
+        argNames: ["path", "allowCompaction"],
       );
 
   @override
@@ -4339,7 +7585,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
         sse_encode_String(binding, serializer);
         sse_encode_opt_String(expectedPeer, serializer);
         pdeCallFfi(generalizedFrbRustBinding, serializer,
-            funcId: 133, port: port_);
+            funcId: 231, port: port_);
       },
       codec: SseCodec(
         decodeSuccessData: sse_decode_web_rtc_link_start,
@@ -4358,20 +7604,22 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       );
 
   @override
-  Future<void> crateApiSimpleSyncOpenWsSync({required String serverUrl}) {
+  Future<void> crateApiSimpleSyncOpenWsSync(
+      {required String serverUrl, required bool chosen}) {
     return handler.executeNormal(NormalTask(
       callFfi: (port_) {
         final serializer = SseSerializer(generalizedFrbRustBinding);
         sse_encode_String(serverUrl, serializer);
+        sse_encode_bool(chosen, serializer);
         pdeCallFfi(generalizedFrbRustBinding, serializer,
-            funcId: 134, port: port_);
+            funcId: 232, port: port_);
       },
       codec: SseCodec(
         decodeSuccessData: sse_decode_unit,
         decodeErrorData: sse_decode_String,
       ),
       constMeta: kCrateApiSimpleSyncOpenWsSyncConstMeta,
-      argValues: [serverUrl],
+      argValues: [serverUrl, chosen],
       apiImpl: this,
     ));
   }
@@ -4379,24 +7627,26 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   TaskConstMeta get kCrateApiSimpleSyncOpenWsSyncConstMeta =>
       const TaskConstMeta(
         debugName: "open_ws_sync",
-        argNames: ["serverUrl"],
+        argNames: ["serverUrl", "chosen"],
       );
 
   @override
-  Future<void> crateApiSimpleWsSyncOpenWsSync({required String serverOrigin}) {
+  Future<void> crateApiSimpleWsSyncOpenWsSync(
+      {required String serverOrigin, required bool chosen}) {
     return handler.executeNormal(NormalTask(
       callFfi: (port_) {
         final serializer = SseSerializer(generalizedFrbRustBinding);
         sse_encode_String(serverOrigin, serializer);
+        sse_encode_bool(chosen, serializer);
         pdeCallFfi(generalizedFrbRustBinding, serializer,
-            funcId: 135, port: port_);
+            funcId: 233, port: port_);
       },
       codec: SseCodec(
         decodeSuccessData: sse_decode_unit,
         decodeErrorData: sse_decode_String,
       ),
       constMeta: kCrateApiSimpleWsSyncOpenWsSyncConstMeta,
-      argValues: [serverOrigin],
+      argValues: [serverOrigin, chosen],
       apiImpl: this,
     ));
   }
@@ -4404,7 +7654,31 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   TaskConstMeta get kCrateApiSimpleWsSyncOpenWsSyncConstMeta =>
       const TaskConstMeta(
         debugName: "open_ws_sync",
-        argNames: ["serverOrigin"],
+        argNames: ["serverOrigin", "chosen"],
+      );
+
+  @override
+  Future<String> crateApiAssistantPauseTaskTimer() {
+    return handler.executeNormal(NormalTask(
+      callFfi: (port_) {
+        final serializer = SseSerializer(generalizedFrbRustBinding);
+        pdeCallFfi(generalizedFrbRustBinding, serializer,
+            funcId: 234, port: port_);
+      },
+      codec: SseCodec(
+        decodeSuccessData: sse_decode_String,
+        decodeErrorData: sse_decode_String,
+      ),
+      constMeta: kCrateApiAssistantPauseTaskTimerConstMeta,
+      argValues: [],
+      apiImpl: this,
+    ));
+  }
+
+  TaskConstMeta get kCrateApiAssistantPauseTaskTimerConstMeta =>
+      const TaskConstMeta(
+        debugName: "pause_task_timer",
+        argNames: [],
       );
 
   @override
@@ -4414,7 +7688,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
         final serializer = SseSerializer(generalizedFrbRustBinding);
         sse_encode_String(driveSubject, serializer);
         pdeCallFfi(generalizedFrbRustBinding, serializer,
-            funcId: 136, port: port_);
+            funcId: 235, port: port_);
       },
       codec: SseCodec(
         decodeSuccessData: sse_decode_unit,
@@ -4440,7 +7714,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
         final serializer = SseSerializer(generalizedFrbRustBinding);
         sse_encode_String(driveSubject, serializer);
         pdeCallFfi(generalizedFrbRustBinding, serializer,
-            funcId: 137, port: port_);
+            funcId: 236, port: port_);
       },
       codec: SseCodec(
         decodeSuccessData: sse_decode_i_32,
@@ -4463,7 +7737,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     return handler.executeSync(SyncTask(
       callFfi: () {
         final serializer = SseSerializer(generalizedFrbRustBinding);
-        return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 138)!;
+        return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 237)!;
       },
       codec: SseCodec(
         decodeSuccessData: sse_decode_unit,
@@ -4486,7 +7760,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     return handler.executeSync(SyncTask(
       callFfi: () {
         final serializer = SseSerializer(generalizedFrbRustBinding);
-        return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 139)!;
+        return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 238)!;
       },
       codec: SseCodec(
         decodeSuccessData: sse_decode_String,
@@ -4511,7 +7785,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
         final serializer = SseSerializer(generalizedFrbRustBinding);
         sse_encode_String(nodeId, serializer);
         pdeCallFfi(generalizedFrbRustBinding, serializer,
-            funcId: 140, port: port_);
+            funcId: 239, port: port_);
       },
       codec: SseCodec(
         decodeSuccessData: sse_decode_String,
@@ -4536,7 +7810,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
         final serializer = SseSerializer(generalizedFrbRustBinding);
         sse_encode_u_32(timeoutMs, serializer);
         pdeCallFfi(generalizedFrbRustBinding, serializer,
-            funcId: 141, port: port_);
+            funcId: 240, port: port_);
       },
       codec: SseCodec(
         decodeSuccessData: sse_decode_opt_String,
@@ -4560,7 +7834,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       callFfi: (port_) {
         final serializer = SseSerializer(generalizedFrbRustBinding);
         pdeCallFfi(generalizedFrbRustBinding, serializer,
-            funcId: 142, port: port_);
+            funcId: 241, port: port_);
       },
       codec: SseCodec(
         decodeSuccessData: sse_decode_String,
@@ -4586,7 +7860,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
         final serializer = SseSerializer(generalizedFrbRustBinding);
         sse_encode_String(commitJson, serializer);
         pdeCallFfi(generalizedFrbRustBinding, serializer,
-            funcId: 143, port: port_);
+            funcId: 242, port: port_);
       },
       codec: SseCodec(
         decodeSuccessData: sse_decode_String,
@@ -4611,7 +7885,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
         final serializer = SseSerializer(generalizedFrbRustBinding);
         sse_encode_String(drive, serializer);
         pdeCallFfi(generalizedFrbRustBinding, serializer,
-            funcId: 144, port: port_);
+            funcId: 243, port: port_);
       },
       codec: SseCodec(
         decodeSuccessData: sse_decode_String,
@@ -4634,7 +7908,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     return handler.executeSync(SyncTask(
       callFfi: () {
         final serializer = SseSerializer(generalizedFrbRustBinding);
-        return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 145)!;
+        return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 244)!;
       },
       codec: SseCodec(
         decodeSuccessData: sse_decode_u_64,
@@ -4653,13 +7927,37 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       );
 
   @override
+  Future<String> crateApiSimpleDrivePrivateDriveSubject() {
+    return handler.executeNormal(NormalTask(
+      callFfi: (port_) {
+        final serializer = SseSerializer(generalizedFrbRustBinding);
+        pdeCallFfi(generalizedFrbRustBinding, serializer,
+            funcId: 245, port: port_);
+      },
+      codec: SseCodec(
+        decodeSuccessData: sse_decode_String,
+        decodeErrorData: sse_decode_String,
+      ),
+      constMeta: kCrateApiSimpleDrivePrivateDriveSubjectConstMeta,
+      argValues: [],
+      apiImpl: this,
+    ));
+  }
+
+  TaskConstMeta get kCrateApiSimpleDrivePrivateDriveSubjectConstMeta =>
+      const TaskConstMeta(
+        debugName: "private_drive_subject",
+        argNames: [],
+      );
+
+  @override
   Future<String> crateApiAssistantReadChat({required String subject}) {
     return handler.executeNormal(NormalTask(
       callFfi: (port_) {
         final serializer = SseSerializer(generalizedFrbRustBinding);
         sse_encode_String(subject, serializer);
         pdeCallFfi(generalizedFrbRustBinding, serializer,
-            funcId: 146, port: port_);
+            funcId: 246, port: port_);
       },
       codec: SseCodec(
         decodeSuccessData: sse_decode_String,
@@ -4686,7 +7984,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
         sse_encode_String(after, serializer);
         sse_encode_u_32(limit, serializer);
         pdeCallFfi(generalizedFrbRustBinding, serializer,
-            funcId: 147, port: port_);
+            funcId: 247, port: port_);
       },
       codec: SseCodec(
         decodeSuccessData: sse_decode_String,
@@ -4714,7 +8012,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
         sse_encode_opt_String(before, serializer);
         sse_encode_u_32(limit, serializer);
         pdeCallFfi(generalizedFrbRustBinding, serializer,
-            funcId: 148, port: port_);
+            funcId: 248, port: port_);
       },
       codec: SseCodec(
         decodeSuccessData: sse_decode_String,
@@ -4739,7 +8037,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
         final serializer = SseSerializer(generalizedFrbRustBinding);
         sse_encode_String(subject, serializer);
         pdeCallFfi(generalizedFrbRustBinding, serializer,
-            funcId: 149, port: port_);
+            funcId: 249, port: port_);
       },
       codec: SseCodec(
         decodeSuccessData: sse_decode_String,
@@ -4767,7 +8065,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
         sse_encode_String(after, serializer);
         sse_encode_u_32(limit, serializer);
         pdeCallFfi(generalizedFrbRustBinding, serializer,
-            funcId: 150, port: port_);
+            funcId: 250, port: port_);
       },
       codec: SseCodec(
         decodeSuccessData: sse_decode_String,
@@ -4795,7 +8093,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
         sse_encode_opt_String(before, serializer);
         sse_encode_u_32(limit, serializer);
         pdeCallFfi(generalizedFrbRustBinding, serializer,
-            funcId: 151, port: port_);
+            funcId: 251, port: port_);
       },
       codec: SseCodec(
         decodeSuccessData: sse_decode_String,
@@ -4820,7 +8118,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
         final serializer = SseSerializer(generalizedFrbRustBinding);
         sse_encode_String(subject, serializer);
         pdeCallFfi(generalizedFrbRustBinding, serializer,
-            funcId: 152, port: port_);
+            funcId: 252, port: port_);
       },
       codec: SseCodec(
         decodeSuccessData: sse_decode_String,
@@ -4848,7 +8146,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
         sse_encode_String(after, serializer);
         sse_encode_u_32(limit, serializer);
         pdeCallFfi(generalizedFrbRustBinding, serializer,
-            funcId: 153, port: port_);
+            funcId: 253, port: port_);
       },
       codec: SseCodec(
         decodeSuccessData: sse_decode_String,
@@ -4876,7 +8174,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
         sse_encode_opt_String(before, serializer);
         sse_encode_u_32(limit, serializer);
         pdeCallFfi(generalizedFrbRustBinding, serializer,
-            funcId: 154, port: port_);
+            funcId: 254, port: port_);
       },
       codec: SseCodec(
         decodeSuccessData: sse_decode_String,
@@ -4901,7 +8199,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
         final serializer = SseSerializer(generalizedFrbRustBinding);
         sse_encode_String(file, serializer);
         pdeCallFfi(generalizedFrbRustBinding, serializer,
-            funcId: 155, port: port_);
+            funcId: 255, port: port_);
       },
       codec: SseCodec(
         decodeSuccessData: sse_decode_opt_list_prim_u_8_strict,
@@ -4928,7 +8226,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
         sse_encode_String(subject, serializer);
         sse_encode_u_32(maxChars, serializer);
         pdeCallFfi(generalizedFrbRustBinding, serializer,
-            funcId: 156, port: port_);
+            funcId: 256, port: port_);
       },
       codec: SseCodec(
         decodeSuccessData: sse_decode_String,
@@ -4947,12 +8245,46 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       );
 
   @override
+  Future<bool> crateApiAssistantRefineTask(
+      {required String text,
+      required String id,
+      required String title,
+      required String due,
+      required String repeat}) {
+    return handler.executeNormal(NormalTask(
+      callFfi: (port_) {
+        final serializer = SseSerializer(generalizedFrbRustBinding);
+        sse_encode_String(text, serializer);
+        sse_encode_String(id, serializer);
+        sse_encode_String(title, serializer);
+        sse_encode_String(due, serializer);
+        sse_encode_String(repeat, serializer);
+        pdeCallFfi(generalizedFrbRustBinding, serializer,
+            funcId: 257, port: port_);
+      },
+      codec: SseCodec(
+        decodeSuccessData: sse_decode_bool,
+        decodeErrorData: sse_decode_String,
+      ),
+      constMeta: kCrateApiAssistantRefineTaskConstMeta,
+      argValues: [text, id, title, due, repeat],
+      apiImpl: this,
+    ));
+  }
+
+  TaskConstMeta get kCrateApiAssistantRefineTaskConstMeta =>
+      const TaskConstMeta(
+        debugName: "refine_task",
+        argNames: ["text", "id", "title", "due", "repeat"],
+      );
+
+  @override
   void crateApiSimplePeersRemoveKnownPeer({required String nodeId}) {
     return handler.executeSync(SyncTask(
       callFfi: () {
         final serializer = SseSerializer(generalizedFrbRustBinding);
         sse_encode_String(nodeId, serializer);
-        return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 157)!;
+        return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 258)!;
       },
       codec: SseCodec(
         decodeSuccessData: sse_decode_unit,
@@ -4971,6 +8303,33 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       );
 
   @override
+  Future<bool> crateApiAssistantReopenTask(
+      {required String subject, required PlatformInt64 at}) {
+    return handler.executeNormal(NormalTask(
+      callFfi: (port_) {
+        final serializer = SseSerializer(generalizedFrbRustBinding);
+        sse_encode_String(subject, serializer);
+        sse_encode_i_64(at, serializer);
+        pdeCallFfi(generalizedFrbRustBinding, serializer,
+            funcId: 259, port: port_);
+      },
+      codec: SseCodec(
+        decodeSuccessData: sse_decode_bool,
+        decodeErrorData: sse_decode_String,
+      ),
+      constMeta: kCrateApiAssistantReopenTaskConstMeta,
+      argValues: [subject, at],
+      apiImpl: this,
+    ));
+  }
+
+  TaskConstMeta get kCrateApiAssistantReopenTaskConstMeta =>
+      const TaskConstMeta(
+        debugName: "reopen_task",
+        argNames: ["subject", "at"],
+      );
+
+  @override
   Future<List<String>> crateApiSimpleSyncResolveDriveOrigins(
       {required String drive}) {
     return handler.executeNormal(NormalTask(
@@ -4978,7 +8337,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
         final serializer = SseSerializer(generalizedFrbRustBinding);
         sse_encode_String(drive, serializer);
         pdeCallFfi(generalizedFrbRustBinding, serializer,
-            funcId: 158, port: port_);
+            funcId: 260, port: port_);
       },
       codec: SseCodec(
         decodeSuccessData: sse_decode_list_String,
@@ -5004,7 +8363,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
         final serializer = SseSerializer(generalizedFrbRustBinding);
         sse_encode_list_String(subjects, serializer);
         pdeCallFfi(generalizedFrbRustBinding, serializer,
-            funcId: 159, port: port_);
+            funcId: 261, port: port_);
       },
       codec: SseCodec(
         decodeSuccessData: sse_decode_String,
@@ -5028,7 +8387,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       callFfi: () {
         final serializer = SseSerializer(generalizedFrbRustBinding);
         sse_encode_String(subject, serializer);
-        return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 160)!;
+        return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 262)!;
       },
       codec: SseCodec(
         decodeSuccessData: sse_decode_String,
@@ -5056,7 +8415,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
         sse_encode_String(secret, serializer);
         sse_encode_opt_String(driveHint, serializer);
         pdeCallFfi(generalizedFrbRustBinding, serializer,
-            funcId: 161, port: port_);
+            funcId: 263, port: port_);
       },
       codec: SseCodec(
         decodeSuccessData: sse_decode_String,
@@ -5088,7 +8447,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
         sse_encode_list_String(drives, serializer);
         sse_encode_bool(write, serializer);
         pdeCallFfi(generalizedFrbRustBinding, serializer,
-            funcId: 162, port: port_);
+            funcId: 264, port: port_);
       },
       codec: SseCodec(
         decodeSuccessData: sse_decode_String,
@@ -5117,7 +8476,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
         sse_encode_list_prop_value(changes, serializer);
         sse_encode_list_String(remove, serializer);
         pdeCallFfi(generalizedFrbRustBinding, serializer,
-            funcId: 163, port: port_);
+            funcId: 265, port: port_);
       },
       codec: SseCodec(
         decodeSuccessData: sse_decode_unit,
@@ -5149,7 +8508,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
         sse_encode_u_32(limit, serializer);
         sse_encode_list_String(classes, serializer);
         pdeCallFfi(generalizedFrbRustBinding, serializer,
-            funcId: 164, port: port_);
+            funcId: 266, port: port_);
       },
       codec: SseCodec(
         decodeSuccessData: sse_decode_String,
@@ -5177,7 +8536,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
         sse_encode_u_32(limit, serializer);
         sse_encode_opt_String(isA, serializer);
         pdeCallFfi(generalizedFrbRustBinding, serializer,
-            funcId: 165, port: port_);
+            funcId: 267, port: port_);
       },
       codec: SseCodec(
         decodeSuccessData: sse_decode_list_search_hit,
@@ -5205,7 +8564,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
         sse_encode_String(text, serializer);
         sse_encode_opt_String(replyTo, serializer);
         pdeCallFfi(generalizedFrbRustBinding, serializer,
-            funcId: 166, port: port_);
+            funcId: 268, port: port_);
       },
       codec: SseCodec(
         decodeSuccessData: sse_decode_String,
@@ -5232,7 +8591,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
         sse_encode_String(subject, serializer);
         sse_encode_String(text, serializer);
         pdeCallFfi(generalizedFrbRustBinding, serializer,
-            funcId: 167, port: port_);
+            funcId: 269, port: port_);
       },
       codec: SseCodec(
         decodeSuccessData: sse_decode_String,
@@ -5258,7 +8617,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
         final serializer = SseSerializer(generalizedFrbRustBinding);
         sse_encode_String(origin, serializer);
         pdeCallFfi(generalizedFrbRustBinding, serializer,
-            funcId: 168, port: port_);
+            funcId: 270, port: port_);
       },
       codec: SseCodec(
         decodeSuccessData: sse_decode_String,
@@ -5283,7 +8642,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
         final serializer = SseSerializer(generalizedFrbRustBinding);
         sse_encode_String(subject, serializer);
         pdeCallFfi(generalizedFrbRustBinding, serializer,
-            funcId: 169, port: port_);
+            funcId: 271, port: port_);
       },
       codec: SseCodec(
         decodeSuccessData: sse_decode_unit,
@@ -5311,7 +8670,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
         sse_encode_String(description, serializer);
         sse_encode_opt_String(icon, serializer);
         pdeCallFfi(generalizedFrbRustBinding, serializer,
-            funcId: 170, port: port_);
+            funcId: 272, port: port_);
       },
       codec: SseCodec(
         decodeSuccessData: sse_decode_unit,
@@ -5335,7 +8694,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       callFfi: () {
         final serializer = SseSerializer(generalizedFrbRustBinding);
         sse_encode_bool(foreground, serializer);
-        return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 171)!;
+        return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 273)!;
       },
       codec: SseCodec(
         decodeSuccessData: sse_decode_unit,
@@ -5359,7 +8718,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       callFfi: () {
         final serializer = SseSerializer(generalizedFrbRustBinding);
         sse_encode_String(name, serializer);
-        return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 172)!;
+        return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 274)!;
       },
       codec: SseCodec(
         decodeSuccessData: sse_decode_unit,
@@ -5383,7 +8742,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       callFfi: () {
         final serializer = SseSerializer(generalizedFrbRustBinding);
         sse_encode_String(subject, serializer);
-        return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 173)!;
+        return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 275)!;
       },
       codec: SseCodec(
         decodeSuccessData: sse_decode_unit,
@@ -5410,7 +8769,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
         sse_encode_String(drive, serializer);
         sse_encode_String(entryJson, serializer);
         pdeCallFfi(generalizedFrbRustBinding, serializer,
-            funcId: 174, port: port_);
+            funcId: 276, port: port_);
       },
       codec: SseCodec(
         decodeSuccessData: sse_decode_unit,
@@ -5440,7 +8799,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
         sse_encode_String(property, serializer);
         sse_encode_String(value, serializer);
         pdeCallFfi(generalizedFrbRustBinding, serializer,
-            funcId: 175, port: port_);
+            funcId: 277, port: port_);
       },
       codec: SseCodec(
         decodeSuccessData: sse_decode_unit,
@@ -5459,13 +8818,40 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       );
 
   @override
+  Future<void> crateApiAssistantSetTaskDone(
+      {required String subject, required bool done}) {
+    return handler.executeNormal(NormalTask(
+      callFfi: (port_) {
+        final serializer = SseSerializer(generalizedFrbRustBinding);
+        sse_encode_String(subject, serializer);
+        sse_encode_bool(done, serializer);
+        pdeCallFfi(generalizedFrbRustBinding, serializer,
+            funcId: 278, port: port_);
+      },
+      codec: SseCodec(
+        decodeSuccessData: sse_decode_unit,
+        decodeErrorData: sse_decode_String,
+      ),
+      constMeta: kCrateApiAssistantSetTaskDoneConstMeta,
+      argValues: [subject, done],
+      apiImpl: this,
+    ));
+  }
+
+  TaskConstMeta get kCrateApiAssistantSetTaskDoneConstMeta =>
+      const TaskConstMeta(
+        debugName: "set_task_done",
+        argNames: ["subject", "done"],
+      );
+
+  @override
   Future<SetupResult> crateApiSimpleAgentSetup({required String name}) {
     return handler.executeNormal(NormalTask(
       callFfi: (port_) {
         final serializer = SseSerializer(generalizedFrbRustBinding);
         sse_encode_String(name, serializer);
         pdeCallFfi(generalizedFrbRustBinding, serializer,
-            funcId: 176, port: port_);
+            funcId: 279, port: port_);
       },
       codec: SseCodec(
         decodeSuccessData: sse_decode_setup_result,
@@ -5488,7 +8874,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       callFfi: () {
         final serializer = SseSerializer(generalizedFrbRustBinding);
         sse_encode_bool(write, serializer);
-        return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 177)!;
+        return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 280)!;
       },
       codec: SseCodec(
         decodeSuccessData: sse_decode_String,
@@ -5507,12 +8893,96 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       );
 
   @override
+  Future<String> crateApiResourcesSignCalendarFeed(
+      {required String feed, required CalendarFeedSettings settings}) {
+    return handler.executeNormal(NormalTask(
+      callFfi: (port_) {
+        final serializer = SseSerializer(generalizedFrbRustBinding);
+        sse_encode_String(feed, serializer);
+        sse_encode_box_autoadd_calendar_feed_settings(settings, serializer);
+        pdeCallFfi(generalizedFrbRustBinding, serializer,
+            funcId: 281, port: port_);
+      },
+      codec: SseCodec(
+        decodeSuccessData: sse_decode_String,
+        decodeErrorData: sse_decode_atomic_error,
+      ),
+      constMeta: kCrateApiResourcesSignCalendarFeedConstMeta,
+      argValues: [feed, settings],
+      apiImpl: this,
+    ));
+  }
+
+  TaskConstMeta get kCrateApiResourcesSignCalendarFeedConstMeta =>
+      const TaskConstMeta(
+        debugName: "sign_calendar_feed",
+        argNames: ["feed", "settings"],
+      );
+
+  @override
+  Future<bool> crateApiAssistantSkipTask(
+      {required String subject,
+      required String id,
+      required PlatformInt64 at}) {
+    return handler.executeNormal(NormalTask(
+      callFfi: (port_) {
+        final serializer = SseSerializer(generalizedFrbRustBinding);
+        sse_encode_String(subject, serializer);
+        sse_encode_String(id, serializer);
+        sse_encode_i_64(at, serializer);
+        pdeCallFfi(generalizedFrbRustBinding, serializer,
+            funcId: 282, port: port_);
+      },
+      codec: SseCodec(
+        decodeSuccessData: sse_decode_bool,
+        decodeErrorData: sse_decode_String,
+      ),
+      constMeta: kCrateApiAssistantSkipTaskConstMeta,
+      argValues: [subject, id, at],
+      apiImpl: this,
+    ));
+  }
+
+  TaskConstMeta get kCrateApiAssistantSkipTaskConstMeta => const TaskConstMeta(
+        debugName: "skip_task",
+        argNames: ["subject", "id", "at"],
+      );
+
+  @override
+  Future<bool> crateApiAssistantSnoozeTask(
+      {required String subject, required String from, required String to}) {
+    return handler.executeNormal(NormalTask(
+      callFfi: (port_) {
+        final serializer = SseSerializer(generalizedFrbRustBinding);
+        sse_encode_String(subject, serializer);
+        sse_encode_String(from, serializer);
+        sse_encode_String(to, serializer);
+        pdeCallFfi(generalizedFrbRustBinding, serializer,
+            funcId: 283, port: port_);
+      },
+      codec: SseCodec(
+        decodeSuccessData: sse_decode_bool,
+        decodeErrorData: sse_decode_String,
+      ),
+      constMeta: kCrateApiAssistantSnoozeTaskConstMeta,
+      argValues: [subject, from, to],
+      apiImpl: this,
+    ));
+  }
+
+  TaskConstMeta get kCrateApiAssistantSnoozeTaskConstMeta =>
+      const TaskConstMeta(
+        debugName: "snooze_task",
+        argNames: ["subject", "from", "to"],
+      );
+
+  @override
   Future<String> crateApiSimplePeersStartPeer() {
     return handler.executeNormal(NormalTask(
       callFfi: (port_) {
         final serializer = SseSerializer(generalizedFrbRustBinding);
         pdeCallFfi(generalizedFrbRustBinding, serializer,
-            funcId: 178, port: port_);
+            funcId: 284, port: port_);
       },
       codec: SseCodec(
         decodeSuccessData: sse_decode_String,
@@ -5531,11 +9001,60 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       );
 
   @override
+  Future<String> crateApiAssistantStartTaskTimer({required String subject}) {
+    return handler.executeNormal(NormalTask(
+      callFfi: (port_) {
+        final serializer = SseSerializer(generalizedFrbRustBinding);
+        sse_encode_String(subject, serializer);
+        pdeCallFfi(generalizedFrbRustBinding, serializer,
+            funcId: 285, port: port_);
+      },
+      codec: SseCodec(
+        decodeSuccessData: sse_decode_String,
+        decodeErrorData: sse_decode_String,
+      ),
+      constMeta: kCrateApiAssistantStartTaskTimerConstMeta,
+      argValues: [subject],
+      apiImpl: this,
+    ));
+  }
+
+  TaskConstMeta get kCrateApiAssistantStartTaskTimerConstMeta =>
+      const TaskConstMeta(
+        debugName: "start_task_timer",
+        argNames: ["subject"],
+      );
+
+  @override
+  Future<void> crateApiSimplePeersStopPeer() {
+    return handler.executeNormal(NormalTask(
+      callFfi: (port_) {
+        final serializer = SseSerializer(generalizedFrbRustBinding);
+        pdeCallFfi(generalizedFrbRustBinding, serializer,
+            funcId: 286, port: port_);
+      },
+      codec: SseCodec(
+        decodeSuccessData: sse_decode_unit,
+        decodeErrorData: null,
+      ),
+      constMeta: kCrateApiSimplePeersStopPeerConstMeta,
+      argValues: [],
+      apiImpl: this,
+    ));
+  }
+
+  TaskConstMeta get kCrateApiSimplePeersStopPeerConstMeta =>
+      const TaskConstMeta(
+        debugName: "stop_peer",
+        argNames: [],
+      );
+
+  @override
   StoreRecovery? crateApiSimpleStoreStoreRecovery() {
     return handler.executeSync(SyncTask(
       callFfi: () {
         final serializer = SseSerializer(generalizedFrbRustBinding);
-        return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 179)!;
+        return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 287)!;
       },
       codec: SseCodec(
         decodeSuccessData: sse_decode_opt_box_autoadd_store_recovery,
@@ -5559,7 +9078,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       callFfi: (port_) {
         final serializer = SseSerializer(generalizedFrbRustBinding);
         pdeCallFfi(generalizedFrbRustBinding, serializer,
-            funcId: 180, port: port_);
+            funcId: 288, port: port_);
       },
       codec: SseCodec(
         decodeSuccessData: sse_decode_String,
@@ -5583,7 +9102,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       callFfi: (port_) {
         final serializer = SseSerializer(generalizedFrbRustBinding);
         pdeCallFfi(generalizedFrbRustBinding, serializer,
-            funcId: 181, port: port_);
+            funcId: 289, port: port_);
       },
       codec: SseCodec(
         decodeSuccessData: sse_decode_String,
@@ -5608,7 +9127,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
         final serializer = SseSerializer(generalizedFrbRustBinding);
         sse_encode_String(serverUrl, serializer);
         pdeCallFfi(generalizedFrbRustBinding, serializer,
-            funcId: 182, port: port_);
+            funcId: 290, port: port_);
       },
       codec: SseCodec(
         decodeSuccessData: sse_decode_i_32,
@@ -5627,6 +9146,105 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       );
 
   @override
+  Future<bool> crateApiAssistantSyncOnboarding() {
+    return handler.executeNormal(NormalTask(
+      callFfi: (port_) {
+        final serializer = SseSerializer(generalizedFrbRustBinding);
+        pdeCallFfi(generalizedFrbRustBinding, serializer,
+            funcId: 291, port: port_);
+      },
+      codec: SseCodec(
+        decodeSuccessData: sse_decode_bool,
+        decodeErrorData: sse_decode_String,
+      ),
+      constMeta: kCrateApiAssistantSyncOnboardingConstMeta,
+      argValues: [],
+      apiImpl: this,
+    ));
+  }
+
+  TaskConstMeta get kCrateApiAssistantSyncOnboardingConstMeta =>
+      const TaskConstMeta(
+        debugName: "sync_onboarding",
+        argNames: [],
+      );
+
+  @override
+  Future<String> crateApiAssistantTaskTimer() {
+    return handler.executeNormal(NormalTask(
+      callFfi: (port_) {
+        final serializer = SseSerializer(generalizedFrbRustBinding);
+        pdeCallFfi(generalizedFrbRustBinding, serializer,
+            funcId: 292, port: port_);
+      },
+      codec: SseCodec(
+        decodeSuccessData: sse_decode_String,
+        decodeErrorData: sse_decode_String,
+      ),
+      constMeta: kCrateApiAssistantTaskTimerConstMeta,
+      argValues: [],
+      apiImpl: this,
+    ));
+  }
+
+  TaskConstMeta get kCrateApiAssistantTaskTimerConstMeta => const TaskConstMeta(
+        debugName: "task_timer",
+        argNames: [],
+      );
+
+  @override
+  Future<void> crateApiAssistantUnblockPerson({required String agent}) {
+    return handler.executeNormal(NormalTask(
+      callFfi: (port_) {
+        final serializer = SseSerializer(generalizedFrbRustBinding);
+        sse_encode_String(agent, serializer);
+        pdeCallFfi(generalizedFrbRustBinding, serializer,
+            funcId: 293, port: port_);
+      },
+      codec: SseCodec(
+        decodeSuccessData: sse_decode_unit,
+        decodeErrorData: sse_decode_String,
+      ),
+      constMeta: kCrateApiAssistantUnblockPersonConstMeta,
+      argValues: [agent],
+      apiImpl: this,
+    ));
+  }
+
+  TaskConstMeta get kCrateApiAssistantUnblockPersonConstMeta =>
+      const TaskConstMeta(
+        debugName: "unblock_person",
+        argNames: ["agent"],
+      );
+
+  @override
+  Future<bool> crateApiAssistantUndoSkipTask(
+      {required String subject, required String id}) {
+    return handler.executeNormal(NormalTask(
+      callFfi: (port_) {
+        final serializer = SseSerializer(generalizedFrbRustBinding);
+        sse_encode_String(subject, serializer);
+        sse_encode_String(id, serializer);
+        pdeCallFfi(generalizedFrbRustBinding, serializer,
+            funcId: 294, port: port_);
+      },
+      codec: SseCodec(
+        decodeSuccessData: sse_decode_bool,
+        decodeErrorData: sse_decode_String,
+      ),
+      constMeta: kCrateApiAssistantUndoSkipTaskConstMeta,
+      argValues: [subject, id],
+      apiImpl: this,
+    ));
+  }
+
+  TaskConstMeta get kCrateApiAssistantUndoSkipTaskConstMeta =>
+      const TaskConstMeta(
+        debugName: "undo_skip_task",
+        argNames: ["subject", "id"],
+      );
+
+  @override
   Future<String> crateApiSimpleAgentUploadAgentPicture(
       {required String filename,
       required String mimetype,
@@ -5638,7 +9256,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
         sse_encode_String(mimetype, serializer);
         sse_encode_list_prim_u_8_loose(bytes, serializer);
         pdeCallFfi(generalizedFrbRustBinding, serializer,
-            funcId: 183, port: port_);
+            funcId: 295, port: port_);
       },
       codec: SseCodec(
         decodeSuccessData: sse_decode_String,
@@ -5657,6 +9275,30 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       );
 
   @override
+  Future<VaultHeads> crateApiVaultVaultHeadsDefault() {
+    return handler.executeNormal(NormalTask(
+      callFfi: (port_) {
+        final serializer = SseSerializer(generalizedFrbRustBinding);
+        pdeCallFfi(generalizedFrbRustBinding, serializer,
+            funcId: 296, port: port_);
+      },
+      codec: SseCodec(
+        decodeSuccessData: sse_decode_vault_heads,
+        decodeErrorData: null,
+      ),
+      constMeta: kCrateApiVaultVaultHeadsDefaultConstMeta,
+      argValues: [],
+      apiImpl: this,
+    ));
+  }
+
+  TaskConstMeta get kCrateApiVaultVaultHeadsDefaultConstMeta =>
+      const TaskConstMeta(
+        debugName: "vault_heads_default",
+        argNames: [],
+      );
+
+  @override
   Future<int> crateApiSimplePeersWaitForPeerCountChange(
       {required int current}) {
     return handler.executeNormal(NormalTask(
@@ -5664,7 +9306,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
         final serializer = SseSerializer(generalizedFrbRustBinding);
         sse_encode_i_32(current, serializer);
         pdeCallFfi(generalizedFrbRustBinding, serializer,
-            funcId: 184, port: port_);
+            funcId: 297, port: port_);
       },
       codec: SseCodec(
         decodeSuccessData: sse_decode_i_32,
@@ -5691,7 +9333,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
         sse_encode_String(subject, serializer);
         sse_encode_u_32(timeoutMs, serializer);
         pdeCallFfi(generalizedFrbRustBinding, serializer,
-            funcId: 185, port: port_);
+            funcId: 298, port: port_);
       },
       codec: SseCodec(
         decodeSuccessData: sse_decode_resource_event,
@@ -5717,7 +9359,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
         final serializer = SseSerializer(generalizedFrbRustBinding);
         sse_encode_u_32(timeoutMs, serializer);
         pdeCallFfi(generalizedFrbRustBinding, serializer,
-            funcId: 186, port: port_);
+            funcId: 299, port: port_);
       },
       codec: SseCodec(
         decodeSuccessData: sse_decode_store_event,
@@ -5741,7 +9383,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       callFfi: (port_) {
         final serializer = SseSerializer(generalizedFrbRustBinding);
         pdeCallFfi(generalizedFrbRustBinding, serializer,
-            funcId: 187, port: port_);
+            funcId: 300, port: port_);
       },
       codec: SseCodec(
         decodeSuccessData: sse_decode_String,
@@ -5767,7 +9409,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
         final serializer = SseSerializer(generalizedFrbRustBinding);
         sse_encode_String(subject, serializer);
         pdeCallFfi(generalizedFrbRustBinding, serializer,
-            funcId: 188, port: port_);
+            funcId: 301, port: port_);
       },
       codec: SseCodec(
         decodeSuccessData: sse_decode_unit,
@@ -5791,7 +9433,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       callFfi: (port_) {
         final serializer = SseSerializer(generalizedFrbRustBinding);
         pdeCallFfi(generalizedFrbRustBinding, serializer,
-            funcId: 189, port: port_);
+            funcId: 302, port: port_);
       },
       codec: SseCodec(
         decodeSuccessData: sse_decode_unit,
@@ -5816,7 +9458,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
         final serializer = SseSerializer(generalizedFrbRustBinding);
         sse_encode_String(parent, serializer);
         pdeCallFfi(generalizedFrbRustBinding, serializer,
-            funcId: 190, port: port_);
+            funcId: 303, port: port_);
       },
       codec: SseCodec(
         decodeSuccessData: sse_decode_String,
@@ -5842,7 +9484,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
         final serializer = SseSerializer(generalizedFrbRustBinding);
         sse_encode_String(subject, serializer);
         pdeCallFfi(generalizedFrbRustBinding, serializer,
-            funcId: 191, port: port_);
+            funcId: 304, port: port_);
       },
       codec: SseCodec(
         decodeSuccessData: sse_decode_String,
@@ -5861,12 +9503,28 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       );
 
   RustArcIncrementStrongCountFnType
+      get rust_arc_increment_strong_count_AppStream => wire
+          .rust_arc_increment_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerAppStream;
+
+  RustArcDecrementStrongCountFnType
+      get rust_arc_decrement_strong_count_AppStream => wire
+          .rust_arc_decrement_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerAppStream;
+
+  RustArcIncrementStrongCountFnType
       get rust_arc_increment_strong_count_AtomicStore => wire
           .rust_arc_increment_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerAtomicStore;
 
   RustArcDecrementStrongCountFnType
       get rust_arc_decrement_strong_count_AtomicStore => wire
           .rust_arc_decrement_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerAtomicStore;
+
+  RustArcIncrementStrongCountFnType
+      get rust_arc_increment_strong_count_AtomicVault => wire
+          .rust_arc_increment_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerAtomicVault;
+
+  RustArcDecrementStrongCountFnType
+      get rust_arc_decrement_strong_count_AtomicVault => wire
+          .rust_arc_decrement_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerAtomicVault;
 
   RustArcIncrementStrongCountFnType
       get rust_arc_increment_strong_count_WebRtcLink => wire
@@ -5877,11 +9535,33 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           .rust_arc_decrement_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerWebRtcLink;
 
   @protected
+  AnyhowException dco_decode_AnyhowException(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return AnyhowException(raw as String);
+  }
+
+  @protected
+  AppStream
+      dco_decode_Auto_Owned_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerAppStream(
+          dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return AppStreamImpl.frbInternalDcoDecode(raw as List<dynamic>);
+  }
+
+  @protected
   AtomicStore
       dco_decode_Auto_Owned_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerAtomicStore(
           dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     return AtomicStoreImpl.frbInternalDcoDecode(raw as List<dynamic>);
+  }
+
+  @protected
+  AtomicVault
+      dco_decode_Auto_Owned_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerAtomicVault(
+          dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return AtomicVaultImpl.frbInternalDcoDecode(raw as List<dynamic>);
   }
 
   @protected
@@ -5893,11 +9573,27 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  AppStream
+      dco_decode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerAppStream(
+          dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return AppStreamImpl.frbInternalDcoDecode(raw as List<dynamic>);
+  }
+
+  @protected
   AtomicStore
       dco_decode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerAtomicStore(
           dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     return AtomicStoreImpl.frbInternalDcoDecode(raw as List<dynamic>);
+  }
+
+  @protected
+  AtomicVault
+      dco_decode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerAtomicVault(
+          dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return AtomicVaultImpl.frbInternalDcoDecode(raw as List<dynamic>);
   }
 
   @protected
@@ -5916,6 +9612,14 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  AppStream
+      dco_decode_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerAppStream(
+          dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return AppStreamImpl.frbInternalDcoDecode(raw as List<dynamic>);
+  }
+
+  @protected
   AtomicStore
       dco_decode_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerAtomicStore(
           dynamic raw) {
@@ -5924,11 +9628,34 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  AtomicVault
+      dco_decode_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerAtomicVault(
+          dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return AtomicVaultImpl.frbInternalDcoDecode(raw as List<dynamic>);
+  }
+
+  @protected
   WebRtcLink
       dco_decode_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerWebRtcLink(
           dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     return WebRtcLinkImpl.frbInternalDcoDecode(raw as List<dynamic>);
+  }
+
+  @protected
+  RustStreamSink<AppStream>
+      dco_decode_StreamSink_Auto_Owned_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerAppStream_Sse(
+          dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    throw UnimplementedError();
+  }
+
+  @protected
+  RustStreamSink<Uint8List> dco_decode_StreamSink_list_prim_u_8_strict_Sse(
+      dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    throw UnimplementedError();
   }
 
   @protected
@@ -6015,13 +9742,14 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   BackgroundActivity dco_decode_background_activity(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     final arr = raw as List<dynamic>;
-    if (arr.length != 4)
-      throw Exception('unexpected arr length: expect 4 but see ${arr.length}');
+    if (arr.length != 5)
+      throw Exception('unexpected arr length: expect 5 but see ${arr.length}');
     return BackgroundActivity(
       total: dco_decode_u_32(arr[0]),
       byKind: dco_decode_Map_String_u_32_None(arr[1]),
       lastError: dco_decode_opt_String(arr[2]),
       lastOkMs: dco_decode_opt_box_autoadd_i_64(arr[3]),
+      drives: dco_decode_list_drive_sync_status(arr[4]),
     );
   }
 
@@ -6038,9 +9766,28 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  CalendarFeedSettings dco_decode_box_autoadd_calendar_feed_settings(
+      dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return dco_decode_calendar_feed_settings(raw);
+  }
+
+  @protected
   PlatformInt64 dco_decode_box_autoadd_i_64(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     return dco_decode_i_64(raw);
+  }
+
+  @protected
+  SealedBackup dco_decode_box_autoadd_sealed_backup(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return dco_decode_sealed_backup(raw);
+  }
+
+  @protected
+  SharedVaultInfo dco_decode_box_autoadd_shared_vault_info(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return dco_decode_shared_vault_info(raw);
   }
 
   @protected
@@ -6053,6 +9800,27 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   int dco_decode_box_autoadd_u_32(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     return raw as int;
+  }
+
+  @protected
+  VaultHeads dco_decode_box_autoadd_vault_heads(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return dco_decode_vault_heads(raw);
+  }
+
+  @protected
+  CalendarFeedSettings dco_decode_calendar_feed_settings(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    final arr = raw as List<dynamic>;
+    if (arr.length != 5)
+      throw Exception('unexpected arr length: expect 5 but see ${arr.length}');
+    return CalendarFeedSettings(
+      token: dco_decode_String(arr[0]),
+      sources: dco_decode_list_String(arr[1]),
+      privateSources: dco_decode_list_String(arr[2]),
+      classes: dco_decode_list_String(arr[3]),
+      mapping: dco_decode_String(arr[4]),
+    );
   }
 
   @protected
@@ -6073,6 +9841,25 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       emoji: dco_decode_opt_String(arr[2]),
       unreadable: dco_decode_bool(arr[3]),
       active: dco_decode_bool(arr[4]),
+    );
+  }
+
+  @protected
+  DriveSyncStatus dco_decode_drive_sync_status(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    final arr = raw as List<dynamic>;
+    if (arr.length != 9)
+      throw Exception('unexpected arr length: expect 9 but see ${arr.length}');
+    return DriveSyncStatus(
+      drive: dco_decode_String(arr[0]),
+      state: dco_decode_String(arr[1]),
+      otherSide: dco_decode_opt_String(arr[2]),
+      connected: dco_decode_bool(arr[3]),
+      received: dco_decode_u_32(arr[4]),
+      expected: dco_decode_opt_box_autoadd_u_32(arr[5]),
+      lastOkMs: dco_decode_opt_box_autoadd_i_64(arr[6]),
+      retrying: dco_decode_bool(arr[7]),
+      connectToGet: dco_decode_bool(arr[8]),
     );
   }
 
@@ -6116,6 +9903,17 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  List<AppStream>
+      dco_decode_list_Auto_Owned_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerAppStream(
+          dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return (raw as List<dynamic>)
+        .map(
+            dco_decode_Auto_Owned_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerAppStream)
+        .toList();
+  }
+
+  @protected
   List<String> dco_decode_list_String(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     return (raw as List<dynamic>).map(dco_decode_String).toList();
@@ -6140,6 +9938,12 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  List<DriveSyncStatus> dco_decode_list_drive_sync_status(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return (raw as List<dynamic>).map(dco_decode_drive_sync_status).toList();
+  }
+
+  @protected
   List<KnownPeerInfo> dco_decode_list_known_peer_info(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     return (raw as List<dynamic>).map(dco_decode_known_peer_info).toList();
@@ -6152,9 +9956,33 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  List<ListReplace> dco_decode_list_list_replace(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return (raw as List<dynamic>).map(dco_decode_list_replace).toList();
+  }
+
+  @protected
   List<LivePeerInfo> dco_decode_list_live_peer_info(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     return (raw as List<dynamic>).map(dco_decode_live_peer_info).toList();
+  }
+
+  @protected
+  List<OwnVaultDrive> dco_decode_list_own_vault_drive(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return (raw as List<dynamic>).map(dco_decode_own_vault_drive).toList();
+  }
+
+  @protected
+  List<int> dco_decode_list_prim_u_32_loose(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return raw as List<int>;
+  }
+
+  @protected
+  Uint32List dco_decode_list_prim_u_32_strict(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return raw as Uint32List;
   }
 
   @protected
@@ -6179,6 +10007,24 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   List<(String, int)> dco_decode_list_record_string_u_32(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     return (raw as List<dynamic>).map(dco_decode_record_string_u_32).toList();
+  }
+
+  @protected
+  ListReplace dco_decode_list_replace(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    final arr = raw as List<dynamic>;
+    if (arr.length != 2)
+      throw Exception('unexpected arr length: expect 2 but see ${arr.length}');
+    return ListReplace(
+      index: dco_decode_u_32(arr[0]),
+      item: dco_decode_String(arr[1]),
+    );
+  }
+
+  @protected
+  List<SealedObject> dco_decode_list_sealed_object(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return (raw as List<dynamic>).map(dco_decode_sealed_object).toList();
   }
 
   @protected
@@ -6237,6 +10083,18 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  SealedBackup? dco_decode_opt_box_autoadd_sealed_backup(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return raw == null ? null : dco_decode_box_autoadd_sealed_backup(raw);
+  }
+
+  @protected
+  SharedVaultInfo? dco_decode_opt_box_autoadd_shared_vault_info(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return raw == null ? null : dco_decode_box_autoadd_shared_vault_info(raw);
+  }
+
+  @protected
   StoreRecovery? dco_decode_opt_box_autoadd_store_recovery(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     return raw == null ? null : dco_decode_box_autoadd_store_recovery(raw);
@@ -6252,6 +10110,20 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   Uint8List? dco_decode_opt_list_prim_u_8_strict(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     return raw == null ? null : dco_decode_list_prim_u_8_strict(raw);
+  }
+
+  @protected
+  OwnVaultDrive dco_decode_own_vault_drive(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    final arr = raw as List<dynamic>;
+    if (arr.length != 4)
+      throw Exception('unexpected arr length: expect 4 but see ${arr.length}');
+    return OwnVaultDrive(
+      subject: dco_decode_String(arr[0]),
+      name: dco_decode_String(arr[1]),
+      emoji: dco_decode_opt_String(arr[2]),
+      choice: dco_decode_vault_choice(arr[3]),
+    );
   }
 
   @protected
@@ -6340,6 +10212,36 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  SealedBackup dco_decode_sealed_backup(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    final arr = raw as List<dynamic>;
+    if (arr.length != 8)
+      throw Exception('unexpected arr length: expect 8 but see ${arr.length}');
+    return SealedBackup(
+      checkpoint: dco_decode_bool(arr[0]),
+      lane: dco_decode_String(arr[1]),
+      segment: dco_decode_u_32(arr[2]),
+      checkpointN: dco_decode_u_32(arr[3]),
+      objects: dco_decode_list_sealed_object(arr[4]),
+      coverage: dco_decode_Map_String_u_32_None(arr[5]),
+      contains: dco_decode_list_prim_u_32_strict(arr[6]),
+      tooLarge: dco_decode_bool(arr[7]),
+    );
+  }
+
+  @protected
+  SealedObject dco_decode_sealed_object(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    final arr = raw as List<dynamic>;
+    if (arr.length != 2)
+      throw Exception('unexpected arr length: expect 2 but see ${arr.length}');
+    return SealedObject(
+      key: dco_decode_String(arr[0]),
+      size: dco_decode_u_32(arr[1]),
+    );
+  }
+
+  @protected
   SearchHit dco_decode_search_hit(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     final arr = raw as List<dynamic>;
@@ -6364,6 +10266,32 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       agentSecret: dco_decode_String(arr[0]),
       agentSubject: dco_decode_String(arr[1]),
       driveSubject: dco_decode_String(arr[2]),
+    );
+  }
+
+  @protected
+  SharedVaultInfo dco_decode_shared_vault_info(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    final arr = raw as List<dynamic>;
+    if (arr.length != 2)
+      throw Exception('unexpected arr length: expect 2 but see ${arr.length}');
+    return SharedVaultInfo(
+      owner: dco_decode_String(arr[0]),
+      writers: dco_decode_list_String(arr[1]),
+    );
+  }
+
+  @protected
+  SharedVaultReport dco_decode_shared_vault_report(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    final arr = raw as List<dynamic>;
+    if (arr.length != 4)
+      throw Exception('unexpected arr length: expect 4 but see ${arr.length}');
+    return SharedVaultReport(
+      downloaded: dco_decode_u_32(arr[0]),
+      uploaded: dco_decode_bool(arr[1]),
+      bytes: dco_decode_u_64(arr[2]),
+      formerWriters: dco_decode_list_String(arr[3]),
     );
   }
 
@@ -6462,6 +10390,65 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  VaultChoice dco_decode_vault_choice(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return VaultChoice.values[raw as int];
+  }
+
+  @protected
+  VaultFile dco_decode_vault_file(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    final arr = raw as List<dynamic>;
+    if (arr.length != 3)
+      throw Exception('unexpected arr length: expect 3 but see ${arr.length}');
+    return VaultFile(
+      blobId: dco_decode_opt_String(arr[0]),
+      chunks: dco_decode_list_prim_u_32_strict(arr[1]),
+      tooLarge: dco_decode_bool(arr[2]),
+    );
+  }
+
+  @protected
+  VaultHeads dco_decode_vault_heads(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    final arr = raw as List<dynamic>;
+    if (arr.length != 4)
+      throw Exception('unexpected arr length: expect 4 but see ${arr.length}');
+    return VaultHeads(
+      lanes: dco_decode_Map_String_u_32_None(arr[0]),
+      newestCheckpoint: dco_decode_u_32(arr[1]),
+      unsuperseded: dco_decode_list_prim_u_32_strict(arr[2]),
+      maxParts: dco_decode_u_32(arr[3]),
+    );
+  }
+
+  @protected
+  VaultImported dco_decode_vault_imported(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    final arr = raw as List<dynamic>;
+    if (arr.length != 3)
+      throw Exception('unexpected arr length: expect 3 but see ${arr.length}');
+    return VaultImported(
+      resources: dco_decode_u_32(arr[0]),
+      deletions: dco_decode_u_32(arr[1]),
+      unreadable: dco_decode_u_32(arr[2]),
+    );
+  }
+
+  @protected
+  VaultPullPlan dco_decode_vault_pull_plan(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    final arr = raw as List<dynamic>;
+    if (arr.length != 3)
+      throw Exception('unexpected arr length: expect 3 but see ${arr.length}');
+    return VaultPullPlan(
+      behind: dco_decode_bool(arr[0]),
+      objects: dco_decode_list_String(arr[1]),
+      together: dco_decode_bool(arr[2]),
+    );
+  }
+
+  @protected
   VersionMetadata dco_decode_version_metadata(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     final arr = raw as List<dynamic>;
@@ -6505,11 +10492,36 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  AnyhowException sse_decode_AnyhowException(SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    var inner = sse_decode_String(deserializer);
+    return AnyhowException(inner);
+  }
+
+  @protected
+  AppStream
+      sse_decode_Auto_Owned_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerAppStream(
+          SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    return AppStreamImpl.frbInternalSseDecode(
+        sse_decode_usize(deserializer), sse_decode_i_32(deserializer));
+  }
+
+  @protected
   AtomicStore
       sse_decode_Auto_Owned_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerAtomicStore(
           SseDeserializer deserializer) {
     // Codec=Sse (Serialization based), see doc to use other codecs
     return AtomicStoreImpl.frbInternalSseDecode(
+        sse_decode_usize(deserializer), sse_decode_i_32(deserializer));
+  }
+
+  @protected
+  AtomicVault
+      sse_decode_Auto_Owned_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerAtomicVault(
+          SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    return AtomicVaultImpl.frbInternalSseDecode(
         sse_decode_usize(deserializer), sse_decode_i_32(deserializer));
   }
 
@@ -6523,11 +10535,29 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  AppStream
+      sse_decode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerAppStream(
+          SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    return AppStreamImpl.frbInternalSseDecode(
+        sse_decode_usize(deserializer), sse_decode_i_32(deserializer));
+  }
+
+  @protected
   AtomicStore
       sse_decode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerAtomicStore(
           SseDeserializer deserializer) {
     // Codec=Sse (Serialization based), see doc to use other codecs
     return AtomicStoreImpl.frbInternalSseDecode(
+        sse_decode_usize(deserializer), sse_decode_i_32(deserializer));
+  }
+
+  @protected
+  AtomicVault
+      sse_decode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerAtomicVault(
+          SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    return AtomicVaultImpl.frbInternalSseDecode(
         sse_decode_usize(deserializer), sse_decode_i_32(deserializer));
   }
 
@@ -6549,11 +10579,29 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  AppStream
+      sse_decode_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerAppStream(
+          SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    return AppStreamImpl.frbInternalSseDecode(
+        sse_decode_usize(deserializer), sse_decode_i_32(deserializer));
+  }
+
+  @protected
   AtomicStore
       sse_decode_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerAtomicStore(
           SseDeserializer deserializer) {
     // Codec=Sse (Serialization based), see doc to use other codecs
     return AtomicStoreImpl.frbInternalSseDecode(
+        sse_decode_usize(deserializer), sse_decode_i_32(deserializer));
+  }
+
+  @protected
+  AtomicVault
+      sse_decode_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerAtomicVault(
+          SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    return AtomicVaultImpl.frbInternalSseDecode(
         sse_decode_usize(deserializer), sse_decode_i_32(deserializer));
   }
 
@@ -6564,6 +10612,21 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     // Codec=Sse (Serialization based), see doc to use other codecs
     return WebRtcLinkImpl.frbInternalSseDecode(
         sse_decode_usize(deserializer), sse_decode_i_32(deserializer));
+  }
+
+  @protected
+  RustStreamSink<AppStream>
+      sse_decode_StreamSink_Auto_Owned_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerAppStream_Sse(
+          SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    throw UnimplementedError('Unreachable ()');
+  }
+
+  @protected
+  RustStreamSink<Uint8List> sse_decode_StreamSink_list_prim_u_8_strict_Sse(
+      SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    throw UnimplementedError('Unreachable ()');
   }
 
   @protected
@@ -6657,11 +10720,13 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     var var_byKind = sse_decode_Map_String_u_32_None(deserializer);
     var var_lastError = sse_decode_opt_String(deserializer);
     var var_lastOkMs = sse_decode_opt_box_autoadd_i_64(deserializer);
+    var var_drives = sse_decode_list_drive_sync_status(deserializer);
     return BackgroundActivity(
         total: var_total,
         byKind: var_byKind,
         lastError: var_lastError,
-        lastOkMs: var_lastOkMs);
+        lastOkMs: var_lastOkMs,
+        drives: var_drives);
   }
 
   @protected
@@ -6677,9 +10742,30 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  CalendarFeedSettings sse_decode_box_autoadd_calendar_feed_settings(
+      SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    return (sse_decode_calendar_feed_settings(deserializer));
+  }
+
+  @protected
   PlatformInt64 sse_decode_box_autoadd_i_64(SseDeserializer deserializer) {
     // Codec=Sse (Serialization based), see doc to use other codecs
     return (sse_decode_i_64(deserializer));
+  }
+
+  @protected
+  SealedBackup sse_decode_box_autoadd_sealed_backup(
+      SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    return (sse_decode_sealed_backup(deserializer));
+  }
+
+  @protected
+  SharedVaultInfo sse_decode_box_autoadd_shared_vault_info(
+      SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    return (sse_decode_shared_vault_info(deserializer));
   }
 
   @protected
@@ -6693,6 +10779,29 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   int sse_decode_box_autoadd_u_32(SseDeserializer deserializer) {
     // Codec=Sse (Serialization based), see doc to use other codecs
     return (sse_decode_u_32(deserializer));
+  }
+
+  @protected
+  VaultHeads sse_decode_box_autoadd_vault_heads(SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    return (sse_decode_vault_heads(deserializer));
+  }
+
+  @protected
+  CalendarFeedSettings sse_decode_calendar_feed_settings(
+      SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    var var_token = sse_decode_String(deserializer);
+    var var_sources = sse_decode_list_String(deserializer);
+    var var_privateSources = sse_decode_list_String(deserializer);
+    var var_classes = sse_decode_list_String(deserializer);
+    var var_mapping = sse_decode_String(deserializer);
+    return CalendarFeedSettings(
+        token: var_token,
+        sources: var_sources,
+        privateSources: var_privateSources,
+        classes: var_classes,
+        mapping: var_mapping);
   }
 
   @protected
@@ -6716,6 +10825,30 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
         emoji: var_emoji,
         unreadable: var_unreadable,
         active: var_active);
+  }
+
+  @protected
+  DriveSyncStatus sse_decode_drive_sync_status(SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    var var_drive = sse_decode_String(deserializer);
+    var var_state = sse_decode_String(deserializer);
+    var var_otherSide = sse_decode_opt_String(deserializer);
+    var var_connected = sse_decode_bool(deserializer);
+    var var_received = sse_decode_u_32(deserializer);
+    var var_expected = sse_decode_opt_box_autoadd_u_32(deserializer);
+    var var_lastOkMs = sse_decode_opt_box_autoadd_i_64(deserializer);
+    var var_retrying = sse_decode_bool(deserializer);
+    var var_connectToGet = sse_decode_bool(deserializer);
+    return DriveSyncStatus(
+        drive: var_drive,
+        state: var_state,
+        otherSide: var_otherSide,
+        connected: var_connected,
+        received: var_received,
+        expected: var_expected,
+        lastOkMs: var_lastOkMs,
+        retrying: var_retrying,
+        connectToGet: var_connectToGet);
   }
 
   @protected
@@ -6757,6 +10890,22 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
         lastSynced: var_lastSynced,
         lastSent: var_lastSent,
         lastReceived: var_lastReceived);
+  }
+
+  @protected
+  List<AppStream>
+      sse_decode_list_Auto_Owned_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerAppStream(
+          SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+
+    var len_ = sse_decode_i_32(deserializer);
+    var ans_ = <AppStream>[];
+    for (var idx_ = 0; idx_ < len_; ++idx_) {
+      ans_.add(
+          sse_decode_Auto_Owned_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerAppStream(
+              deserializer));
+    }
+    return ans_;
   }
 
   @protected
@@ -6810,6 +10959,19 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  List<DriveSyncStatus> sse_decode_list_drive_sync_status(
+      SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+
+    var len_ = sse_decode_i_32(deserializer);
+    var ans_ = <DriveSyncStatus>[];
+    for (var idx_ = 0; idx_ < len_; ++idx_) {
+      ans_.add(sse_decode_drive_sync_status(deserializer));
+    }
+    return ans_;
+  }
+
+  @protected
   List<KnownPeerInfo> sse_decode_list_known_peer_info(
       SseDeserializer deserializer) {
     // Codec=Sse (Serialization based), see doc to use other codecs
@@ -6836,6 +10998,18 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  List<ListReplace> sse_decode_list_list_replace(SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+
+    var len_ = sse_decode_i_32(deserializer);
+    var ans_ = <ListReplace>[];
+    for (var idx_ = 0; idx_ < len_; ++idx_) {
+      ans_.add(sse_decode_list_replace(deserializer));
+    }
+    return ans_;
+  }
+
+  @protected
   List<LivePeerInfo> sse_decode_list_live_peer_info(
       SseDeserializer deserializer) {
     // Codec=Sse (Serialization based), see doc to use other codecs
@@ -6846,6 +11020,33 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       ans_.add(sse_decode_live_peer_info(deserializer));
     }
     return ans_;
+  }
+
+  @protected
+  List<OwnVaultDrive> sse_decode_list_own_vault_drive(
+      SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+
+    var len_ = sse_decode_i_32(deserializer);
+    var ans_ = <OwnVaultDrive>[];
+    for (var idx_ = 0; idx_ < len_; ++idx_) {
+      ans_.add(sse_decode_own_vault_drive(deserializer));
+    }
+    return ans_;
+  }
+
+  @protected
+  List<int> sse_decode_list_prim_u_32_loose(SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    var len_ = sse_decode_i_32(deserializer);
+    return deserializer.buffer.getUint32List(len_);
+  }
+
+  @protected
+  Uint32List sse_decode_list_prim_u_32_strict(SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    var len_ = sse_decode_i_32(deserializer);
+    return deserializer.buffer.getUint32List(len_);
   }
 
   @protected
@@ -6883,6 +11084,27 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     var ans_ = <(String, int)>[];
     for (var idx_ = 0; idx_ < len_; ++idx_) {
       ans_.add(sse_decode_record_string_u_32(deserializer));
+    }
+    return ans_;
+  }
+
+  @protected
+  ListReplace sse_decode_list_replace(SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    var var_index = sse_decode_u_32(deserializer);
+    var var_item = sse_decode_String(deserializer);
+    return ListReplace(index: var_index, item: var_item);
+  }
+
+  @protected
+  List<SealedObject> sse_decode_list_sealed_object(
+      SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+
+    var len_ = sse_decode_i_32(deserializer);
+    var ans_ = <SealedObject>[];
+    for (var idx_ = 0; idx_ < len_; ++idx_) {
+      ans_.add(sse_decode_sealed_object(deserializer));
     }
     return ans_;
   }
@@ -6965,6 +11187,30 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  SealedBackup? sse_decode_opt_box_autoadd_sealed_backup(
+      SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+
+    if (sse_decode_bool(deserializer)) {
+      return (sse_decode_box_autoadd_sealed_backup(deserializer));
+    } else {
+      return null;
+    }
+  }
+
+  @protected
+  SharedVaultInfo? sse_decode_opt_box_autoadd_shared_vault_info(
+      SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+
+    if (sse_decode_bool(deserializer)) {
+      return (sse_decode_box_autoadd_shared_vault_info(deserializer));
+    } else {
+      return null;
+    }
+  }
+
+  @protected
   StoreRecovery? sse_decode_opt_box_autoadd_store_recovery(
       SseDeserializer deserializer) {
     // Codec=Sse (Serialization based), see doc to use other codecs
@@ -6996,6 +11242,20 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     } else {
       return null;
     }
+  }
+
+  @protected
+  OwnVaultDrive sse_decode_own_vault_drive(SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    var var_subject = sse_decode_String(deserializer);
+    var var_name = sse_decode_String(deserializer);
+    var var_emoji = sse_decode_opt_String(deserializer);
+    var var_choice = sse_decode_vault_choice(deserializer);
+    return OwnVaultDrive(
+        subject: var_subject,
+        name: var_name,
+        emoji: var_emoji,
+        choice: var_choice);
   }
 
   @protected
@@ -7070,6 +11330,36 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  SealedBackup sse_decode_sealed_backup(SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    var var_checkpoint = sse_decode_bool(deserializer);
+    var var_lane = sse_decode_String(deserializer);
+    var var_segment = sse_decode_u_32(deserializer);
+    var var_checkpointN = sse_decode_u_32(deserializer);
+    var var_objects = sse_decode_list_sealed_object(deserializer);
+    var var_coverage = sse_decode_Map_String_u_32_None(deserializer);
+    var var_contains = sse_decode_list_prim_u_32_strict(deserializer);
+    var var_tooLarge = sse_decode_bool(deserializer);
+    return SealedBackup(
+        checkpoint: var_checkpoint,
+        lane: var_lane,
+        segment: var_segment,
+        checkpointN: var_checkpointN,
+        objects: var_objects,
+        coverage: var_coverage,
+        contains: var_contains,
+        tooLarge: var_tooLarge);
+  }
+
+  @protected
+  SealedObject sse_decode_sealed_object(SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    var var_key = sse_decode_String(deserializer);
+    var var_size = sse_decode_u_32(deserializer);
+    return SealedObject(key: var_key, size: var_size);
+  }
+
+  @protected
   SearchHit sse_decode_search_hit(SseDeserializer deserializer) {
     // Codec=Sse (Serialization based), see doc to use other codecs
     var var_subject = sse_decode_String(deserializer);
@@ -7095,6 +11385,29 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
         agentSecret: var_agentSecret,
         agentSubject: var_agentSubject,
         driveSubject: var_driveSubject);
+  }
+
+  @protected
+  SharedVaultInfo sse_decode_shared_vault_info(SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    var var_owner = sse_decode_String(deserializer);
+    var var_writers = sse_decode_list_String(deserializer);
+    return SharedVaultInfo(owner: var_owner, writers: var_writers);
+  }
+
+  @protected
+  SharedVaultReport sse_decode_shared_vault_report(
+      SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    var var_downloaded = sse_decode_u_32(deserializer);
+    var var_uploaded = sse_decode_bool(deserializer);
+    var var_bytes = sse_decode_u_64(deserializer);
+    var var_formerWriters = sse_decode_list_String(deserializer);
+    return SharedVaultReport(
+        downloaded: var_downloaded,
+        uploaded: var_uploaded,
+        bytes: var_bytes,
+        formerWriters: var_formerWriters);
   }
 
   @protected
@@ -7180,6 +11493,59 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  VaultChoice sse_decode_vault_choice(SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    var inner = sse_decode_i_32(deserializer);
+    return VaultChoice.values[inner];
+  }
+
+  @protected
+  VaultFile sse_decode_vault_file(SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    var var_blobId = sse_decode_opt_String(deserializer);
+    var var_chunks = sse_decode_list_prim_u_32_strict(deserializer);
+    var var_tooLarge = sse_decode_bool(deserializer);
+    return VaultFile(
+        blobId: var_blobId, chunks: var_chunks, tooLarge: var_tooLarge);
+  }
+
+  @protected
+  VaultHeads sse_decode_vault_heads(SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    var var_lanes = sse_decode_Map_String_u_32_None(deserializer);
+    var var_newestCheckpoint = sse_decode_u_32(deserializer);
+    var var_unsuperseded = sse_decode_list_prim_u_32_strict(deserializer);
+    var var_maxParts = sse_decode_u_32(deserializer);
+    return VaultHeads(
+        lanes: var_lanes,
+        newestCheckpoint: var_newestCheckpoint,
+        unsuperseded: var_unsuperseded,
+        maxParts: var_maxParts);
+  }
+
+  @protected
+  VaultImported sse_decode_vault_imported(SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    var var_resources = sse_decode_u_32(deserializer);
+    var var_deletions = sse_decode_u_32(deserializer);
+    var var_unreadable = sse_decode_u_32(deserializer);
+    return VaultImported(
+        resources: var_resources,
+        deletions: var_deletions,
+        unreadable: var_unreadable);
+  }
+
+  @protected
+  VaultPullPlan sse_decode_vault_pull_plan(SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    var var_behind = sse_decode_bool(deserializer);
+    var var_objects = sse_decode_list_String(deserializer);
+    var var_together = sse_decode_bool(deserializer);
+    return VaultPullPlan(
+        behind: var_behind, objects: var_objects, together: var_together);
+  }
+
+  @protected
   VersionMetadata sse_decode_version_metadata(SseDeserializer deserializer) {
     // Codec=Sse (Serialization based), see doc to use other codecs
     var var_id = sse_decode_list_prim_u_8_strict(deserializer);
@@ -7219,12 +11585,37 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  void sse_encode_AnyhowException(
+      AnyhowException self, SseSerializer serializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_String(self.message, serializer);
+  }
+
+  @protected
+  void
+      sse_encode_Auto_Owned_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerAppStream(
+          AppStream self, SseSerializer serializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_usize(
+        (self as AppStreamImpl).frbInternalSseEncode(move: true), serializer);
+  }
+
+  @protected
   void
       sse_encode_Auto_Owned_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerAtomicStore(
           AtomicStore self, SseSerializer serializer) {
     // Codec=Sse (Serialization based), see doc to use other codecs
     sse_encode_usize(
         (self as AtomicStoreImpl).frbInternalSseEncode(move: true), serializer);
+  }
+
+  @protected
+  void
+      sse_encode_Auto_Owned_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerAtomicVault(
+          AtomicVault self, SseSerializer serializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_usize(
+        (self as AtomicVaultImpl).frbInternalSseEncode(move: true), serializer);
   }
 
   @protected
@@ -7238,11 +11629,30 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
 
   @protected
   void
+      sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerAppStream(
+          AppStream self, SseSerializer serializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_usize(
+        (self as AppStreamImpl).frbInternalSseEncode(move: false), serializer);
+  }
+
+  @protected
+  void
       sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerAtomicStore(
           AtomicStore self, SseSerializer serializer) {
     // Codec=Sse (Serialization based), see doc to use other codecs
     sse_encode_usize(
         (self as AtomicStoreImpl).frbInternalSseEncode(move: false),
+        serializer);
+  }
+
+  @protected
+  void
+      sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerAtomicVault(
+          AtomicVault self, SseSerializer serializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_usize(
+        (self as AtomicVaultImpl).frbInternalSseEncode(move: false),
         serializer);
   }
 
@@ -7265,6 +11675,15 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
 
   @protected
   void
+      sse_encode_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerAppStream(
+          AppStream self, SseSerializer serializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_usize(
+        (self as AppStreamImpl).frbInternalSseEncode(move: null), serializer);
+  }
+
+  @protected
+  void
       sse_encode_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerAtomicStore(
           AtomicStore self, SseSerializer serializer) {
     // Codec=Sse (Serialization based), see doc to use other codecs
@@ -7274,11 +11693,48 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
 
   @protected
   void
+      sse_encode_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerAtomicVault(
+          AtomicVault self, SseSerializer serializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_usize(
+        (self as AtomicVaultImpl).frbInternalSseEncode(move: null), serializer);
+  }
+
+  @protected
+  void
       sse_encode_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerWebRtcLink(
           WebRtcLink self, SseSerializer serializer) {
     // Codec=Sse (Serialization based), see doc to use other codecs
     sse_encode_usize(
         (self as WebRtcLinkImpl).frbInternalSseEncode(move: null), serializer);
+  }
+
+  @protected
+  void
+      sse_encode_StreamSink_Auto_Owned_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerAppStream_Sse(
+          RustStreamSink<AppStream> self, SseSerializer serializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_String(
+        self.setupAndSerialize(
+            codec: SseCodec(
+          decodeSuccessData:
+              sse_decode_Auto_Owned_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerAppStream,
+          decodeErrorData: sse_decode_AnyhowException,
+        )),
+        serializer);
+  }
+
+  @protected
+  void sse_encode_StreamSink_list_prim_u_8_strict_Sse(
+      RustStreamSink<Uint8List> self, SseSerializer serializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_String(
+        self.setupAndSerialize(
+            codec: SseCodec(
+          decodeSuccessData: sse_decode_list_prim_u_8_strict,
+          decodeErrorData: sse_decode_AnyhowException,
+        )),
+        serializer);
   }
 
   @protected
@@ -7345,6 +11801,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     sse_encode_Map_String_u_32_None(self.byKind, serializer);
     sse_encode_opt_String(self.lastError, serializer);
     sse_encode_opt_box_autoadd_i_64(self.lastOkMs, serializer);
+    sse_encode_list_drive_sync_status(self.drives, serializer);
   }
 
   @protected
@@ -7361,10 +11818,31 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  void sse_encode_box_autoadd_calendar_feed_settings(
+      CalendarFeedSettings self, SseSerializer serializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_calendar_feed_settings(self, serializer);
+  }
+
+  @protected
   void sse_encode_box_autoadd_i_64(
       PlatformInt64 self, SseSerializer serializer) {
     // Codec=Sse (Serialization based), see doc to use other codecs
     sse_encode_i_64(self, serializer);
+  }
+
+  @protected
+  void sse_encode_box_autoadd_sealed_backup(
+      SealedBackup self, SseSerializer serializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_sealed_backup(self, serializer);
+  }
+
+  @protected
+  void sse_encode_box_autoadd_shared_vault_info(
+      SharedVaultInfo self, SseSerializer serializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_shared_vault_info(self, serializer);
   }
 
   @protected
@@ -7381,6 +11859,24 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  void sse_encode_box_autoadd_vault_heads(
+      VaultHeads self, SseSerializer serializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_vault_heads(self, serializer);
+  }
+
+  @protected
+  void sse_encode_calendar_feed_settings(
+      CalendarFeedSettings self, SseSerializer serializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_String(self.token, serializer);
+    sse_encode_list_String(self.sources, serializer);
+    sse_encode_list_String(self.privateSources, serializer);
+    sse_encode_list_String(self.classes, serializer);
+    sse_encode_String(self.mapping, serializer);
+  }
+
+  @protected
   void sse_encode_datatype(Datatype self, SseSerializer serializer) {
     // Codec=Sse (Serialization based), see doc to use other codecs
     sse_encode_i_32(self.index, serializer);
@@ -7394,6 +11890,21 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     sse_encode_opt_String(self.emoji, serializer);
     sse_encode_bool(self.unreadable, serializer);
     sse_encode_bool(self.active, serializer);
+  }
+
+  @protected
+  void sse_encode_drive_sync_status(
+      DriveSyncStatus self, SseSerializer serializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_String(self.drive, serializer);
+    sse_encode_String(self.state, serializer);
+    sse_encode_opt_String(self.otherSide, serializer);
+    sse_encode_bool(self.connected, serializer);
+    sse_encode_u_32(self.received, serializer);
+    sse_encode_opt_box_autoadd_u_32(self.expected, serializer);
+    sse_encode_opt_box_autoadd_i_64(self.lastOkMs, serializer);
+    sse_encode_bool(self.retrying, serializer);
+    sse_encode_bool(self.connectToGet, serializer);
   }
 
   @protected
@@ -7429,6 +11940,18 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     sse_encode_opt_box_autoadd_i_64(self.lastSynced, serializer);
     sse_encode_opt_box_autoadd_u_32(self.lastSent, serializer);
     sse_encode_opt_box_autoadd_u_32(self.lastReceived, serializer);
+  }
+
+  @protected
+  void
+      sse_encode_list_Auto_Owned_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerAppStream(
+          List<AppStream> self, SseSerializer serializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_i_32(self.length, serializer);
+    for (final item in self) {
+      sse_encode_Auto_Owned_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerAppStream(
+          item, serializer);
+    }
   }
 
   @protected
@@ -7471,6 +11994,16 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  void sse_encode_list_drive_sync_status(
+      List<DriveSyncStatus> self, SseSerializer serializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_i_32(self.length, serializer);
+    for (final item in self) {
+      sse_encode_drive_sync_status(item, serializer);
+    }
+  }
+
+  @protected
   void sse_encode_list_known_peer_info(
       List<KnownPeerInfo> self, SseSerializer serializer) {
     // Codec=Sse (Serialization based), see doc to use other codecs
@@ -7491,6 +12024,16 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  void sse_encode_list_list_replace(
+      List<ListReplace> self, SseSerializer serializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_i_32(self.length, serializer);
+    for (final item in self) {
+      sse_encode_list_replace(item, serializer);
+    }
+  }
+
+  @protected
   void sse_encode_list_live_peer_info(
       List<LivePeerInfo> self, SseSerializer serializer) {
     // Codec=Sse (Serialization based), see doc to use other codecs
@@ -7498,6 +12041,33 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     for (final item in self) {
       sse_encode_live_peer_info(item, serializer);
     }
+  }
+
+  @protected
+  void sse_encode_list_own_vault_drive(
+      List<OwnVaultDrive> self, SseSerializer serializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_i_32(self.length, serializer);
+    for (final item in self) {
+      sse_encode_own_vault_drive(item, serializer);
+    }
+  }
+
+  @protected
+  void sse_encode_list_prim_u_32_loose(
+      List<int> self, SseSerializer serializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_i_32(self.length, serializer);
+    serializer.buffer
+        .putUint32List(self is Uint32List ? self : Uint32List.fromList(self));
+  }
+
+  @protected
+  void sse_encode_list_prim_u_32_strict(
+      Uint32List self, SseSerializer serializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_i_32(self.length, serializer);
+    serializer.buffer.putUint32List(self);
   }
 
   @protected
@@ -7534,6 +12104,23 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     sse_encode_i_32(self.length, serializer);
     for (final item in self) {
       sse_encode_record_string_u_32(item, serializer);
+    }
+  }
+
+  @protected
+  void sse_encode_list_replace(ListReplace self, SseSerializer serializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_u_32(self.index, serializer);
+    sse_encode_String(self.item, serializer);
+  }
+
+  @protected
+  void sse_encode_list_sealed_object(
+      List<SealedObject> self, SseSerializer serializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_i_32(self.length, serializer);
+    for (final item in self) {
+      sse_encode_sealed_object(item, serializer);
     }
   }
 
@@ -7606,6 +12193,28 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  void sse_encode_opt_box_autoadd_sealed_backup(
+      SealedBackup? self, SseSerializer serializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+
+    sse_encode_bool(self != null, serializer);
+    if (self != null) {
+      sse_encode_box_autoadd_sealed_backup(self, serializer);
+    }
+  }
+
+  @protected
+  void sse_encode_opt_box_autoadd_shared_vault_info(
+      SharedVaultInfo? self, SseSerializer serializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+
+    sse_encode_bool(self != null, serializer);
+    if (self != null) {
+      sse_encode_box_autoadd_shared_vault_info(self, serializer);
+    }
+  }
+
+  @protected
   void sse_encode_opt_box_autoadd_store_recovery(
       StoreRecovery? self, SseSerializer serializer) {
     // Codec=Sse (Serialization based), see doc to use other codecs
@@ -7635,6 +12244,16 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     if (self != null) {
       sse_encode_list_prim_u_8_strict(self, serializer);
     }
+  }
+
+  @protected
+  void sse_encode_own_vault_drive(
+      OwnVaultDrive self, SseSerializer serializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_String(self.subject, serializer);
+    sse_encode_String(self.name, serializer);
+    sse_encode_opt_String(self.emoji, serializer);
+    sse_encode_vault_choice(self.choice, serializer);
   }
 
   @protected
@@ -7695,6 +12314,26 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  void sse_encode_sealed_backup(SealedBackup self, SseSerializer serializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_bool(self.checkpoint, serializer);
+    sse_encode_String(self.lane, serializer);
+    sse_encode_u_32(self.segment, serializer);
+    sse_encode_u_32(self.checkpointN, serializer);
+    sse_encode_list_sealed_object(self.objects, serializer);
+    sse_encode_Map_String_u_32_None(self.coverage, serializer);
+    sse_encode_list_prim_u_32_strict(self.contains, serializer);
+    sse_encode_bool(self.tooLarge, serializer);
+  }
+
+  @protected
+  void sse_encode_sealed_object(SealedObject self, SseSerializer serializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_String(self.key, serializer);
+    sse_encode_u_32(self.size, serializer);
+  }
+
+  @protected
   void sse_encode_search_hit(SearchHit self, SseSerializer serializer) {
     // Codec=Sse (Serialization based), see doc to use other codecs
     sse_encode_String(self.subject, serializer);
@@ -7710,6 +12349,24 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     sse_encode_String(self.agentSecret, serializer);
     sse_encode_String(self.agentSubject, serializer);
     sse_encode_String(self.driveSubject, serializer);
+  }
+
+  @protected
+  void sse_encode_shared_vault_info(
+      SharedVaultInfo self, SseSerializer serializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_String(self.owner, serializer);
+    sse_encode_list_String(self.writers, serializer);
+  }
+
+  @protected
+  void sse_encode_shared_vault_report(
+      SharedVaultReport self, SseSerializer serializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_u_32(self.downloaded, serializer);
+    sse_encode_bool(self.uploaded, serializer);
+    sse_encode_u_64(self.bytes, serializer);
+    sse_encode_list_String(self.formerWriters, serializer);
   }
 
   @protected
@@ -7782,6 +12439,46 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  void sse_encode_vault_choice(VaultChoice self, SseSerializer serializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_i_32(self.index, serializer);
+  }
+
+  @protected
+  void sse_encode_vault_file(VaultFile self, SseSerializer serializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_opt_String(self.blobId, serializer);
+    sse_encode_list_prim_u_32_strict(self.chunks, serializer);
+    sse_encode_bool(self.tooLarge, serializer);
+  }
+
+  @protected
+  void sse_encode_vault_heads(VaultHeads self, SseSerializer serializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_Map_String_u_32_None(self.lanes, serializer);
+    sse_encode_u_32(self.newestCheckpoint, serializer);
+    sse_encode_list_prim_u_32_strict(self.unsuperseded, serializer);
+    sse_encode_u_32(self.maxParts, serializer);
+  }
+
+  @protected
+  void sse_encode_vault_imported(VaultImported self, SseSerializer serializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_u_32(self.resources, serializer);
+    sse_encode_u_32(self.deletions, serializer);
+    sse_encode_u_32(self.unreadable, serializer);
+  }
+
+  @protected
+  void sse_encode_vault_pull_plan(
+      VaultPullPlan self, SseSerializer serializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_bool(self.behind, serializer);
+    sse_encode_list_String(self.objects, serializer);
+    sse_encode_bool(self.together, serializer);
+  }
+
+  @protected
   void sse_encode_version_metadata(
       VersionMetadata self, SseSerializer serializer) {
     // Codec=Sse (Serialization based), see doc to use other codecs
@@ -7813,6 +12510,92 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
 }
 
 @sealed
+class AppStreamImpl extends RustOpaque implements AppStream {
+  // Not to be used by end users
+  AppStreamImpl.frbInternalDcoDecode(List<dynamic> wire)
+      : super.frbInternalDcoDecode(wire, _kStaticData);
+
+  // Not to be used by end users
+  AppStreamImpl.frbInternalSseDecode(BigInt ptr, int externalSizeOnNative)
+      : super.frbInternalSseDecode(ptr, externalSizeOnNative, _kStaticData);
+
+  static final _kStaticData = RustArcStaticData(
+    rustArcIncrementStrongCount:
+        RustLib.instance.api.rust_arc_increment_strong_count_AppStream,
+    rustArcDecrementStrongCount:
+        RustLib.instance.api.rust_arc_decrement_strong_count_AppStream,
+    rustArcDecrementStrongCountPtr:
+        RustLib.instance.api.rust_arc_decrement_strong_count_AppStreamPtr,
+  );
+
+  String get channel => RustLib.instance.api.crateApiAppStreamAppStreamChannel(
+        that: this,
+      );
+
+  /// Close the connection.
+  void close() => RustLib.instance.api.crateApiAppStreamAppStreamClose(
+        that: this,
+      );
+
+  /// Completes when the connection closes (by either side, or because the
+  /// other device went away), with the reason.
+  Future<String> closed() =>
+      RustLib.instance.api.crateApiAppStreamAppStreamClosed(
+        that: this,
+      );
+
+  /// The datagrams the other side sends. Ends with the connection. Call once.
+  Stream<Uint8List> datagrams() =>
+      RustLib.instance.api.crateApiAppStreamAppStreamDatagrams(
+        that: this,
+      );
+
+  /// The drive the connection is for.
+  String get drive => RustLib.instance.api.crateApiAppStreamAppStreamDrive(
+        that: this,
+      );
+
+  /// Largest datagram the path takes now; null when the peer takes none.
+  int? maxDatagramSize() =>
+      RustLib.instance.api.crateApiAppStreamAppStreamMaxDatagramSize(
+        that: this,
+      );
+
+  /// The messages the other side sends. Ends when it closes the stream or
+  /// the connection is lost. Call once.
+  Stream<Uint8List> messages() =>
+      RustLib.instance.api.crateApiAppStreamAppStreamMessages(
+        that: this,
+      );
+
+  /// The agent the other device proved (on the dialing side: our own).
+  String get peerAgent =>
+      RustLib.instance.api.crateApiAppStreamAppStreamPeerAgent(
+        that: this,
+      );
+
+  /// The other device's node id.
+  String get peerNode =>
+      RustLib.instance.api.crateApiAppStreamAppStreamPeerNode(
+        that: this,
+      );
+
+  /// Round-trip time in milliseconds; null while no path is in use.
+  int? rttMs() => RustLib.instance.api.crateApiAppStreamAppStreamRttMs(
+        that: this,
+      );
+
+  /// Send a datagram: unreliable and unordered, for media. Fails when the
+  /// connection is gone or the datagram is too large.
+  void sendDatagram({required List<int> data}) => RustLib.instance.api
+      .crateApiAppStreamAppStreamSendDatagram(that: this, data: data);
+
+  /// Send one message on the reliable, ordered stream.
+  Future<void> sendMessage({required List<int> data}) => RustLib.instance.api
+      .crateApiAppStreamAppStreamSendMessage(that: this, data: data);
+}
+
+@sealed
 class AtomicStoreImpl extends RustOpaque implements AtomicStore {
   // Not to be used by end users
   AtomicStoreImpl.frbInternalDcoDecode(List<dynamic> wire)
@@ -7841,16 +12624,60 @@ class AtomicStoreImpl extends RustOpaque implements AtomicStore {
       RustLib.instance.api
           .crateApiResourcesAtomicStoreAcceptInvite(that: this, token: token);
 
+  /// [`Self::accept_invite`], trying `nodes` first: Iroh node ids of the
+  /// inviter's devices, as an invite link can carry them (`&node=`). Such an
+  /// invite also works when the inviter's device never announced the drive,
+  /// or the directory cannot be reached.
+  Future<AcceptedInvite> acceptInviteVia(
+          {required String token, required List<String> nodes}) =>
+      RustLib.instance.api.crateApiResourcesAtomicStoreAcceptInviteVia(
+          that: this, token: token, nodes: nodes);
+
   /// Remember a paired device. A non-empty `name` renames a known one.
   void addKnownPeer({required String nodeId, required String name}) =>
       RustLib.instance.api.crateApiResourcesAtomicStoreAddKnownPeer(
           that: this, nodeId: nodeId, name: name);
+
+  /// Adds a subtask named `title` at the end of the task `parent` and returns
+  /// its subject. Synced like any other edit.
+  Future<String> addSubtask({required String parent, required String title}) =>
+      RustLib.instance.api.crateApiResourcesAtomicStoreAddSubtask(
+          that: this, parent: parent, title: title);
+
+  /// Adds a task that was said on a watch at `at` (ms) to the person's own
+  /// drive. `id` names it, so it is added once. False when it was there
+  /// already, an error when it can't be added yet.
+  Future<bool> addTask(
+          {required String text,
+          required String id,
+          required PlatformInt64 at}) =>
+      RustLib.instance.api.crateApiResourcesAtomicStoreAddTask(
+          that: this, text: text, id: id, at: at);
 
   /// The subject of the agent that signs, if one is set.
   String? agentSubject() =>
       RustLib.instance.api.crateApiResourcesAtomicStoreAgentSubject(
         that: this,
       );
+
+  /// Open `channel` on device `node_id`, for this handle's drive, as this
+  /// store's agent. Needs [`AtomicStore::start_peer`] first. The other
+  /// device must [`AtomicStore::app_listen`] on the same channel, and this
+  /// agent must be able to read the drive there.
+  Future<AppStream> appDial(
+          {required String nodeId, required String channel}) =>
+      RustLib.instance.api.crateApiResourcesAtomicStoreAppDial(
+          that: this, nodeId: nodeId, channel: channel);
+
+  /// Accept connections on `channel`. Each arrives authenticated (an agent
+  /// that may read one of this store's drives). Replaces an earlier listener
+  /// on the same channel, whose stream then ends.
+  Stream<AppStream> appListen({required String channel}) => RustLib.instance.api
+      .crateApiResourcesAtomicStoreAppListen(that: this, channel: channel);
+
+  /// Stop accepting connections on `channel`. Open ones stay open.
+  void appUnlisten({required String channel}) => RustLib.instance.api
+      .crateApiResourcesAtomicStoreAppUnlisten(that: this, channel: channel);
 
   /// Add a message to a chat: `role` is `user` or `assistant`, `parts_json` the
   /// message's parts as the web app stores them (`[{"type":"text","text":…}]`).
@@ -7862,6 +12689,43 @@ class AtomicStoreImpl extends RustOpaque implements AtomicStore {
           required String partsJson}) =>
       RustLib.instance.api.crateApiResourcesAtomicStoreAppendChatEntry(
           that: this, chat: chat, role: role, partsJson: partsJson);
+
+  /// Add an entry to the log of `parent` and return its id. `page_name`
+  /// puts it on the page with that name (one per day, say), made when
+  /// needed; `None` uses the newest page with room. `key` gives the entry a
+  /// fixed key (a migration that must agree between devices); `None` makes
+  /// a fresh time-sorted one.
+  Future<String> appendLogEntry(
+          {required String parent,
+          required String fieldsJson,
+          String? pageName,
+          String? key}) =>
+      RustLib.instance.api.crateApiResourcesAtomicStoreAppendLogEntry(
+          that: this,
+          parent: parent,
+          fieldsJson: fieldsJson,
+          pageName: pageName,
+          key: key);
+
+  /// Block `agent`: their DMs, messages and notifications are hidden on every
+  /// device of this person. Nobody else can see it.
+  Future<void> blockPerson({required String agent}) => RustLib.instance.api
+      .crateApiResourcesAtomicStoreBlockPerson(that: this, agent: agent);
+
+  /// Marks a task done for a tap at `at` (ms) on a watch. `id` names the tap,
+  /// so it counts once. False when there was nothing to write.
+  Future<bool> checkOffTask(
+          {required String subject,
+          required String id,
+          required PlatformInt64 at}) =>
+      RustLib.instance.api.crateApiResourcesAtomicStoreCheckOffTask(
+          that: this, subject: subject, id: id, at: at);
+
+  /// The person pairs with this device themselves (a code they scanned or
+  /// entered): if it came in through an invite for this handle's drive, it
+  /// counts from now on as a device they chose. Not for a rename or a sync.
+  void choosePeer({required String nodeId}) => RustLib.instance.api
+      .crateApiResourcesAtomicStoreChoosePeer(that: this, nodeId: nodeId);
 
   /// Close this handle's session. Writes wait in the outbox for the next
   /// [`AtomicStore::open_ws_sync`].
@@ -7880,6 +12744,25 @@ class AtomicStoreImpl extends RustOpaque implements AtomicStore {
   /// app's AI sidebar does. Returns the chat's subject.
   Future<String> createAiChat({required String name}) => RustLib.instance.api
       .crateApiResourcesAtomicStoreCreateAiChat(that: this, name: name);
+
+  /// A document named `name` under `parent`, its body written from the
+  /// Markdown `text` (a template). Returns its subject. Pushed like every
+  /// local write.
+  Future<String> createDocument(
+          {required String parent,
+          required String name,
+          required String text}) =>
+      RustLib.instance.api.crateApiResourcesAtomicStoreCreateDocument(
+          that: this, parent: parent, name: name, text: text);
+
+  /// A document named `name` under `parent` whose body is a copy of the
+  /// document `source` (a template). Returns its subject.
+  Future<String> createDocumentFrom(
+          {required String parent,
+          required String name,
+          required String source}) =>
+      RustLib.instance.api.crateApiResourcesAtomicStoreCreateDocumentFrom(
+          that: this, parent: parent, name: name, source: source);
 
   /// A signed invite for `target` (a drive or any resource): whoever opens
   /// the link `<server>/app/invite?token=<token>` and accepts gets read, or
@@ -7920,6 +12803,10 @@ class AtomicStoreImpl extends RustOpaque implements AtomicStore {
       RustLib.instance.api.crateApiResourcesAtomicStoreCreateResourceWithValues(
           that: this, values: values);
 
+  /// Remove this agent's own comment `id`.
+  Future<void> deleteComment({required String id}) => RustLib.instance.api
+      .crateApiResourcesAtomicStoreDeleteComment(that: this, id: id);
+
   /// Destroy `subject` and, recursively, its children: a signed destroy
   /// commit by this handle's agent, queued for the server like any write.
   /// [`AtomicError::NotFound`] when this device does not have it.
@@ -7938,6 +12825,38 @@ class AtomicStoreImpl extends RustOpaque implements AtomicStore {
   String? drive() => RustLib.instance.api.crateApiResourcesAtomicStoreDrive(
         that: this,
       );
+
+  /// Replace the text of this agent's own comment `id`.
+  Future<void> editComment({required String id, required String text}) =>
+      RustLib.instance.api.crateApiResourcesAtomicStoreEditComment(
+          that: this, id: id, text: text);
+
+  /// Edit the JSON array `property` of `subject` as one signed commit and
+  /// one undo step: `replace` items in place, then `delete` items (by their
+  /// index before the deletes), then `push` items (JSON) at the end. List
+  /// operations, not a replaced array, so edits from other devices merge.
+  /// [`AtomicStore::undo`] takes the edit back.
+  Future<void> editList(
+          {required String subject,
+          required String property,
+          required List<ListReplace> replace,
+          required List<int> delete,
+          required List<String> push}) =>
+      RustLib.instance.api.crateApiResourcesAtomicStoreEditList(
+          that: this,
+          subject: subject,
+          property: property,
+          replace: replace,
+          delete: delete,
+          push: push);
+
+  /// [`embed_call`] answered from this handle's store, signing as its agent
+  /// and pushing its writes through its own session: for an app that opened
+  /// its store with `AtomicStore.open` instead of `open_db`.
+  Future<String> embedCall(
+          {required String method, required String argsJson}) =>
+      RustLib.instance.api.crateApiResourcesAtomicStoreEmbedCall(
+          that: this, method: method, argsJson: argsJson);
 
   /// Get a conversation onto this device and follow it: fetched from the
   /// connected server when missing, and its new messages arrive over the open
@@ -7959,6 +12878,14 @@ class AtomicStoreImpl extends RustOpaque implements AtomicStore {
   Future<ResourceData> getResourceData({required String subject}) =>
       RustLib.instance.api.crateApiResourcesAtomicStoreGetResourceData(
           that: this, subject: subject);
+
+  /// Whether this person has the practice tasks for a new account already
+  /// (finished or not). An error while that is not known: the personal drive
+  /// is not on this device yet, or there is no agent.
+  Future<bool> hasOnboardingBoard() =>
+      RustLib.instance.api.crateApiResourcesAtomicStoreHasOnboardingBoard(
+        that: this,
+      );
 
   /// Import a whole AI chat at once: an AI chat named `name` in the agent's
   /// private drive with every message of `entries_json`, a JSON array of
@@ -7986,6 +12913,10 @@ class AtomicStoreImpl extends RustOpaque implements AtomicStore {
       RustLib.instance.api.crateApiResourcesAtomicStoreIsEncryptedAtRest(
         that: this,
       );
+
+  /// Whether `agent` is the signed-in agent, however it is written.
+  bool isSignedInAs({required String agent}) => RustLib.instance.api
+      .crateApiResourcesAtomicStoreIsSignedInAs(that: this, agent: agent);
 
   /// Whether the session is open now.
   bool isSyncing() =>
@@ -8032,6 +12963,18 @@ class AtomicStoreImpl extends RustOpaque implements AtomicStore {
       RustLib.instance.api.crateApiResourcesAtomicStoreListAiChats(
           that: this, limit: limit, offset: offset);
 
+  /// The apps of `drive`, its own first, then the installed ones, as JSON
+  /// rows like [`Self::list_favorites`].
+  Future<String> listApps({required String drive}) => RustLib.instance.api
+      .crateApiResourcesAtomicStoreListApps(that: this, drive: drive);
+
+  /// The people this person blocked, newest first, as JSON `[{subject, name,
+  /// blocked_at, picture?}]`. Read from the local store.
+  Future<String> listBlockedPeople() =>
+      RustLib.instance.api.crateApiResourcesAtomicStoreListBlockedPeople(
+        that: this,
+      );
+
   /// The children of `parent` in the web sidebar's order, as JSON `{total,
   /// children: [{subject, title, class_name, expandable, emoji?, icon_file?,
   /// image_url?}]}`: the first `limit` by `sortOrder` (else creation time),
@@ -8064,6 +13007,18 @@ class AtomicStoreImpl extends RustOpaque implements AtomicStore {
   Future<String> listFavorites({required int limit}) => RustLib.instance.api
       .crateApiResourcesAtomicStoreListFavorites(that: this, limit: limit);
 
+  /// My tasks: the open resources whose `task/v1/assignees` name this
+  /// device's agent, in every drive on this device, by due date (none last)
+  /// then oldest first, as the web app's My tasks lists them. JSON
+  /// `[{subject, title, class_name, class_url, status, due, repeat,
+  /// created_at, open, drive, drive_name, parent_name, subtasks, emoji?,
+  /// icon_file?, image_url?}]`, with `subtasks` as `[{subject, title, done}]`.
+  /// Empty without an agent.
+  Future<String> listMyTasks() =>
+      RustLib.instance.api.crateApiResourcesAtomicStoreListMyTasks(
+        that: this,
+      );
+
   /// The notifications in the Inbox of the person's private drive (what the web
   /// app recorded there), newest first, one per source, as JSON `[{subject,
   /// title, body, about, kind, actor, source, occurred_at, read}]`. Read from the
@@ -8071,13 +13026,24 @@ class AtomicStoreImpl extends RustOpaque implements AtomicStore {
   Future<String> listNotifications({required int limit}) => RustLib.instance.api
       .crateApiResourcesAtomicStoreListNotifications(that: this, limit: limit);
 
+  /// The ontologies in `drive`, as JSON rows like [`Self::list_favorites`].
+  Future<String> listOntologies({required String drive}) => RustLib.instance.api
+      .crateApiResourcesAtomicStoreListOntologies(that: this, drive: drive);
+
   /// The `limit` resources of `drive` this device opened last, newest first, as
-  /// JSON `[{subject, title, class_name, opened_at}]`. Resources that are gone
-  /// are left out.
+  /// JSON `[{subject, title, class_name, opened_at, task?, parent_name?}]`.
+  /// Resources that are gone are left out. `task` is `{done, due, progress,
+  /// assignees}` for a task, `parent_name` the table or folder of a task, or
+  /// of a row whose class has no name here.
   Future<String> listRecentResources(
           {required String drive, required int limit}) =>
       RustLib.instance.api.crateApiResourcesAtomicStoreListRecentResources(
           that: this, drive: drive, limit: limit);
+
+  /// What others shared with the person (the web app's Shared with me),
+  /// newest first, as JSON rows like [`Self::list_favorites`].
+  Future<String> listSharedWithMe({required int limit}) => RustLib.instance.api
+      .crateApiResourcesAtomicStoreListSharedWithMe(that: this, limit: limit);
 
   /// Devices connected right now that are not paired.
   List<LivePeerInfo> liveUnpairedPeers() =>
@@ -8086,9 +13052,10 @@ class AtomicStoreImpl extends RustOpaque implements AtomicStore {
       );
 
   /// Sign as the agent of `secret` from now on (this handle only). When
-  /// the secret names a drive, this handle works in it. `needs_sync` says
-  /// that drive is not in the store yet: fetch it from a server
-  /// ([`AtomicStore::open_ws_sync`]) or a paired device first.
+  /// the secret names a drive, this handle works in it; otherwise it stays
+  /// in its drive, or takes the agent's private drive when it has none.
+  /// `needs_sync` says that drive is not in the store yet: fetch it from a
+  /// server ([`AtomicStore::open_ws_sync`]) or a paired device first.
   Future<StoreAgentLoad> loadAgent({required String secret}) =>
       RustLib.instance.api
           .crateApiResourcesAtomicStoreLoadAgent(that: this, secret: secret);
@@ -8115,20 +13082,80 @@ class AtomicStoreImpl extends RustOpaque implements AtomicStore {
   Future<String> newDrive({required String name}) => RustLib.instance.api
       .crateApiResourcesAtomicStoreNewDrive(that: this, name: name);
 
+  /// Make a drive key; returns it wrapped for the signed-in agent.
+  Future<String> newVaultKey() =>
+      RustLib.instance.api.crateApiResourcesAtomicStoreNewVaultKey(
+        that: this,
+      );
+
   /// Record that this device opened `subject` in `drive`. Local to the device:
   /// nothing is committed or synced.
   void noteResourceOpened({required String drive, required String subject}) =>
       RustLib.instance.api.crateApiResourcesAtomicStoreNoteResourceOpened(
           that: this, drive: drive, subject: subject);
 
+  /// Open the vault of `drive` with its wrapped key. Takes over from an
+  /// earlier opening of the same vault.
+  Future<AtomicVault> openVault(
+          {required String drive,
+          required String pseudonym,
+          required String envelope,
+          required int keyEpoch}) =>
+      RustLib.instance.api.crateApiResourcesAtomicStoreOpenVault(
+          that: this,
+          drive: drive,
+          pseudonym: pseudonym,
+          envelope: envelope,
+          keyEpoch: keyEpoch);
+
   /// Open this handle's own WebSocket session to the server at
   /// `server_origin`: sign in as this handle's agent, subscribe to its
   /// drive (fetching it when missing), apply what the server sends, and send
   /// what waits in the store's outbox. Replaces the session this handle had.
-  /// Writes through this handle go out over it from now on.
-  Future<void> openWsSync({required String serverOrigin}) =>
+  /// Writes through this handle go out over it from now on. `chosen`:
+  /// the person, or their account, named this server for this drive, so it
+  /// may replace the one the drive has. [`ErrorKind::NotFound`] means that the session is open but
+  /// this server does not serve the drive.
+  Future<void> openWsSync(
+          {required String serverOrigin, required bool chosen}) =>
       RustLib.instance.api.crateApiResourcesAtomicStoreOpenWsSync(
-          that: this, serverOrigin: serverOrigin);
+          that: this, serverOrigin: serverOrigin, chosen: chosen);
+
+  /// The drives of the signed-in agent that are its own to back up, the
+  /// private drive first. Any other drive that has a server is left out until
+  /// something was decided about its backup here.
+  Future<List<OwnVaultDrive>> ownVaultDrives() =>
+      RustLib.instance.api.crateApiResourcesAtomicStoreOwnVaultDrives(
+        that: this,
+      );
+
+  /// Pauses the running timer. Answers as [`Self::task_timer`].
+  Future<String> pauseTaskTimer() =>
+      RustLib.instance.api.crateApiResourcesAtomicStorePauseTaskTimer(
+        that: this,
+      );
+
+  /// Comment `text` (markdown; mentions as `[@id="<subject>" label="<name>"]`)
+  /// on `about` as this device's agent, as the web app's comment panel does.
+  /// It lands in the `Comments` folder of `drive` (the drive of `about` when
+  /// `None`), so that drive's readers read it. `reply_to` is the `id` of the
+  /// comment answered. `anchor` places it at a spot in `about` (a W3C Web
+  /// Annotation `FragmentSelector` value; for a PDF an RFC 3778 fragment
+  /// such as `page=3&viewrect=120,300,0,0`); `readComments` gives it back.
+  /// Returns the comment's id (`<page>#<key>`).
+  Future<String> postComment(
+          {required String about,
+          String? drive,
+          required String text,
+          String? replyTo,
+          String? anchor}) =>
+      RustLib.instance.api.crateApiResourcesAtomicStorePostComment(
+          that: this,
+          about: about,
+          drive: drive,
+          text: text,
+          replyTo: replyTo,
+          anchor: anchor);
 
   /// The profile of the signing agent: what the store holds, else what the
   /// connected server has.
@@ -8143,6 +13170,12 @@ class AtomicStoreImpl extends RustOpaque implements AtomicStore {
       RustLib.instance.api.crateApiResourcesAtomicStorePushPending(
         that: this,
       );
+
+  /// Replace the fields of entry `id` (author and createdAt stay unless
+  /// given). Also puts back a removed entry under its old id.
+  Future<void> putLogEntry({required String id, required String fieldsJson}) =>
+      RustLib.instance.api.crateApiResourcesAtomicStorePutLogEntry(
+          that: this, id: id, fieldsJson: fieldsJson);
 
   /// The entries of a chat, oldest first, as a JSON array of the fields the web
   /// app stores: `id`, `a`, `c`, `role`, `parts` (array) and the rest as is.
@@ -8192,6 +13225,15 @@ class AtomicStoreImpl extends RustOpaque implements AtomicStore {
       RustLib.instance.api.crateApiResourcesAtomicStoreReadChatRoomPage(
           that: this, subject: subject, before: before, limit: limit);
 
+  /// The comments about `about` (every comment, when `None`), in `drive` or in
+  /// every drive this store holds, oldest first, as JSON `[{id, page, drive,
+  /// about, author, mine, text, c, reply_to?, edited?, mentions, blocked?}]`.
+  /// `drive` of a comment is the drive its page lives in: who can read it. Read from the
+  /// local store, never waiting on the network.
+  Future<String> readComments({String? about, String? drive}) =>
+      RustLib.instance.api.crateApiResourcesAtomicStoreReadComments(
+          that: this, about: about, drive: drive);
+
   /// The messages of a conversation, oldest first, as JSON `[{id, author,
   /// author_name, mine, text, c, reply_to?}]`: `id` the message's subject,
   /// `author` who signed it (an agent subject), `author_name` their name (the
@@ -8219,9 +13261,54 @@ class AtomicStoreImpl extends RustOpaque implements AtomicStore {
       RustLib.instance.api.crateApiResourcesAtomicStoreReadConversationPage(
           that: this, subject: subject, before: before, limit: limit);
 
+  /// The bytes of the File `file`, when this store holds them (uploaded
+  /// here, or synced in from a device or the server); `None` while they
+  /// have not arrived.
+  Future<Uint8List?> readFile({required String file}) => RustLib.instance.api
+      .crateApiResourcesAtomicStoreReadFile(that: this, file: file);
+
+  /// The newest `limit` entries of the log of `parent`, oldest first, as a
+  /// JSON array of objects (their fields plus `id`).
+  Future<String> recentLogEntries(
+          {required String parent, required int limit}) =>
+      RustLib.instance.api.crateApiResourcesAtomicStoreRecentLogEntries(
+          that: this, parent: parent, limit: limit);
+
+  /// Do again what [`AtomicStore::undo`] took back on `subject`.
+  Future<bool> redo({required String subject}) => RustLib.instance.api
+      .crateApiResourcesAtomicStoreRedo(that: this, subject: subject);
+
+  /// Gives the task that `add_task` made of `text` a better `title`, a `due`
+  /// date and a `repeat` interval ("" is none). False and nothing written when
+  /// someone changed the task since.
+  Future<bool> refineTask(
+          {required String text,
+          required String id,
+          required String title,
+          required String due,
+          required String repeat}) =>
+      RustLib.instance.api.crateApiResourcesAtomicStoreRefineTask(
+          that: this,
+          text: text,
+          id: id,
+          title: title,
+          due: due,
+          repeat: repeat);
+
   /// Forget a paired device.
   void removeKnownPeer({required String nodeId}) => RustLib.instance.api
       .crateApiResourcesAtomicStoreRemoveKnownPeer(that: this, nodeId: nodeId);
+
+  /// Remove entry `id`.
+  Future<void> removeLogEntry({required String id}) => RustLib.instance.api
+      .crateApiResourcesAtomicStoreRemoveLogEntry(that: this, id: id);
+
+  /// Opens a task again for a tap at `at` (ms) on a watch. False, and nothing
+  /// written, when it is open or was done after that.
+  Future<bool> reopenTask(
+          {required String subject, required PlatformInt64 at}) =>
+      RustLib.instance.api.crateApiResourcesAtomicStoreReopenTask(
+          that: this, subject: subject, at: at);
 
   /// The emojis of `subjects` as JSON `{subject: emoji}`, only for those that
   /// have one. For rows that do not carry their icon themselves (the activity
@@ -8274,6 +13361,20 @@ class AtomicStoreImpl extends RustOpaque implements AtomicStore {
       RustLib.instance.api.crateApiResourcesAtomicStoreSearchResources(
           that: this, query: query, drive: drive, limit: limit, isA: isA);
 
+  /// [`AtomicStore::search_resources`] on the server this handle's session is
+  /// open on, for what this device does not hold (yet). The server ranks and
+  /// returns only what this agent may read; `score` is 0. Hits outside the
+  /// drives this session follows are fetched into the local store, so each
+  /// hit can be read with [`AtomicStore::get_resource_data`]. Fails with
+  /// `Network` without an open session.
+  Future<List<SearchHit>> searchServer(
+          {required String query,
+          String? drive,
+          required int limit,
+          String? isA}) =>
+      RustLib.instance.api.crateApiResourcesAtomicStoreSearchServer(
+          that: this, query: query, drive: drive, limit: limit, isA: isA);
+
   /// Post `text` in a meeting or chat room as this device's agent, as the web
   /// app does, so web clients show it. `reply_to` is the `id` of the message it
   /// answers. Returns the entry's id (`<page>#<key>`).
@@ -8306,34 +13407,141 @@ class AtomicStoreImpl extends RustOpaque implements AtomicStore {
       RustLib.instance.api.crateApiResourcesAtomicStoreSetProfile(
           that: this, name: name, description: description);
 
+  /// Marks a resource done (task status Done, `completed-at` stamped) or open
+  /// again, as the web app does. Synced like any other edit.
+  Future<void> setTaskDone({required String subject, required bool done}) =>
+      RustLib.instance.api.crateApiResourcesAtomicStoreSetTaskDone(
+          that: this, subject: subject, done: done);
+
+  /// Remember, over restarts, what the account behind `session` said.
+  Future<void> setVaultAccountConfirmed(
+          {required String agent,
+          required String session,
+          required bool confirmed}) =>
+      RustLib.instance.api.crateApiResourcesAtomicStoreSetVaultAccountConfirmed(
+          that: this, agent: agent, session: session, confirmed: confirmed);
+
+  /// Remember whether `drive` is to be backed up from this device.
+  Future<void> setVaultChoice(
+          {required String drive, required VaultChoice choice}) =>
+      RustLib.instance.api.crateApiResourcesAtomicStoreSetVaultChoice(
+          that: this, drive: drive, choice: choice);
+
   /// Create an agent named `name` and its private drive in this store, and
   /// sign with that agent from now on, working in the new drive. Returns
   /// the agent's secret (to keep) and the drive's subject.
   Future<StoreSetup> setup({required String name}) => RustLib.instance.api
       .crateApiResourcesAtomicStoreSetup(that: this, name: name);
 
+  /// Answer a device that dialled on [`AtomicStore::shared_vault_channel`].
+  /// Returns the drive whose vault this device takes part in now.
+  Future<String> sharedVaultAnswer(
+          {required String session, required AppStream stream}) =>
+      RustLib.instance.api.crateApiResourcesAtomicStoreSharedVaultAnswer(
+          that: this, session: session, stream: stream);
+
+  /// The channel a device listens on to be let in to a vault.
+  String sharedVaultChannel() =>
+      RustLib.instance.api.crateApiResourcesAtomicStoreSharedVaultChannel(
+        that: this,
+      );
+
+  /// The shared vault of `drive` on this device, null when it has none.
+  SharedVaultInfo? sharedVaultInfo({required String drive}) => RustLib
+      .instance.api
+      .crateApiResourcesAtomicStoreSharedVaultInfo(that: this, drive: drive);
+
+  /// Turn on a shared vault for `drive` with the devices behind `streams`
+  /// (dialled on [`AtomicStore::shared_vault_channel`]). Only on a device of
+  /// the drive's creator. Returns the agents that take part now. With
+  /// `replace`, writers that are not among the devices lose access, and
+  /// `streams` may be empty: then only the owner is left.
+  Future<List<String>> sharedVaultInvite(
+          {required String session,
+          required String drive,
+          required List<AppStream> streams,
+          required bool replace}) =>
+      RustLib.instance.api.crateApiResourcesAtomicStoreSharedVaultInvite(
+          that: this,
+          session: session,
+          drive: drive,
+          streams: streams,
+          replace: replace);
+
+  /// Fetch what others wrote to the vault of `drive` and bring what this
+  /// device wrote. `changed`: this device may hold changes the vault lacks.
+  /// Without it and without news this is one small request.
+  Future<SharedVaultReport> sharedVaultSync(
+          {required String session,
+          required String drive,
+          required bool changed}) =>
+      RustLib.instance.api.crateApiResourcesAtomicStoreSharedVaultSync(
+          that: this, session: session, drive: drive, changed: changed);
+
+  /// Stop using the vault of `drive` on this device. The stored objects and
+  /// the other devices are untouched.
+  void sharedVaultUnlink({required String drive}) => RustLib.instance.api
+      .crateApiResourcesAtomicStoreSharedVaultUnlink(that: this, drive: drive);
+
   /// Whether both handles are on the same open store.
   bool sharesStoreWith({required AtomicStore other}) => RustLib.instance.api
       .crateApiResourcesAtomicStoreSharesStoreWith(that: this, other: other);
 
-  /// Sign in as the agent of `secret` like [`AtomicStore::load_agent`], and
-  /// when this handle was signed in as a different agent that has work, bring
+  /// This agent's signature over the settings of the calendar feed `feed`,
+  /// for its `feedSignature`: without it a server does not serve the feed.
+  /// `mapping` is JSON. The same settings give the same signature. See
+  /// [`atomic_lib::calendar_feed::sign`].
+  Future<String> signCalendarFeed(
+          {required String feed, required CalendarFeedSettings settings}) =>
+      RustLib.instance.api.crateApiResourcesAtomicStoreSignCalendarFeed(
+          that: this, feed: feed, settings: settings);
+
+  /// Sign in as the agent of `secret`. This handle then works in the drive
+  /// the secret names, or in the agent's private drive when it names none:
+  /// the drive that was open belongs to whoever was signed in before. When
+  /// nobody was signed in, the drive this account last had open here goes
+  /// first.
+  ///
+  /// When a different agent was signed in and has work, bring
   /// that work along: the old agent adds the new one to `write` on every drive
   /// it can write, and the drives are listed on the new agent's home (see
-  /// `Db::bring_along`). Both writes are local and sync later.
+  /// `Db::bring_along`). Both writes are local and sync later. To stay in a
+  /// drive that came along, switch back to it.
   ///
   /// `previous_secret` is the old agent's secret whenever there was a
   /// different old agent, work or not. The package never stores it: the app
   /// decides where it is archived.
+  ///
+  /// Signed out first ([`AtomicStore::sign_out`]) nothing is brought along:
+  /// that is how an app switches between accounts.
   Future<StoreSignIn> signIn({required String secret}) => RustLib.instance.api
       .crateApiResourcesAtomicStoreSignIn(that: this, secret: secret);
 
-  /// Stop signing: the agent is forgotten by this handle (the data stays in
-  /// the store; keep the secret to sign in again). Closes the server session.
+  /// Stop signing: the agent is forgotten by this handle and no drive is open
+  /// (the data stays in the store; keep the secret to sign in again). Closes
+  /// the server session.
   Future<void> signOut() =>
       RustLib.instance.api.crateApiResourcesAtomicStoreSignOut(
         that: this,
       );
+
+  /// Leaves out the period of a repeating task that `at` (ms) is in. `id`
+  /// names the tap, so it counts once. False when there was nothing to write.
+  Future<bool> skipTask(
+          {required String subject,
+          required String id,
+          required PlatformInt64 at}) =>
+      RustLib.instance.api.crateApiResourcesAtomicStoreSkipTask(
+          that: this, subject: subject, id: id, at: at);
+
+  /// Moves the due date (`YYYY-MM-DD`, "" for none) of an open task. False,
+  /// and nothing written, when it is no longer `from`.
+  Future<bool> snoozeTask(
+          {required String subject,
+          required String from,
+          required String to}) =>
+      RustLib.instance.api.crateApiResourcesAtomicStoreSnoozeTask(
+          that: this, subject: subject, from: from, to: to);
 
   /// Start the Iroh peer (once per process) and return this device's node
   /// id. The peer serves this handle's store when it is the first to start
@@ -8344,22 +13552,84 @@ class AtomicStoreImpl extends RustOpaque implements AtomicStore {
         that: this,
       );
 
+  /// Starts the timer on a task (closing the interval that is open) and
+  /// moves it from Todo to Doing, as the web app's Play does. Answers as
+  /// [`Self::task_timer`]; `null` when there is no Task time table yet: the
+  /// web task page creates it on its first Play. Synced like any other edit.
+  Future<String> startTaskTimer({required String subject}) => RustLib
+      .instance.api
+      .crateApiResourcesAtomicStoreStartTaskTimer(that: this, subject: subject);
+
   /// Work in `drive` from now on, and remember it: the next
   /// [`AtomicStore::open`] of this file starts there.
   Future<void> switchDrive({required String drive}) => RustLib.instance.api
       .crateApiResourcesAtomicStoreSwitchDrive(that: this, drive: drive);
+
+  /// Checks off the practice tasks whose step happened. Returns whether any
+  /// was, so the caller lists the tasks again.
+  Future<bool> syncOnboarding() =>
+      RustLib.instance.api.crateApiResourcesAtomicStoreSyncOnboarding(
+        that: this,
+      );
 
   /// Sync this handle's drive with one device, in both directions.
   Future<PeerSyncOutcome> syncWithPeer({required String nodeId}) =>
       RustLib.instance.api
           .crateApiResourcesAtomicStoreSyncWithPeer(that: this, nodeId: nodeId);
 
-  /// Sync this handle's drive with every paired and every connected device,
-  /// at once, each bounded in time. Starts the peer when needed.
+  /// Sync this handle's drive with its paired and connected replicas.
+  /// Each attempt is bounded in time. Starts the peer when needed.
   Future<PeersSyncOutcome> syncWithPeers() =>
       RustLib.instance.api.crateApiResourcesAtomicStoreSyncWithPeers(
         that: this,
       );
+
+  /// The task timer: the newest interval of the person's private Task time
+  /// table, as the web app's My tasks shows it. JSON `{task, title,
+  /// started_at, ended_at, paused, done}` (ms, `ended_at` null while it
+  /// runs), or `null` when no timer was ever started or without an agent.
+  Future<String> taskTimer() =>
+      RustLib.instance.api.crateApiResourcesAtomicStoreTaskTimer(
+        that: this,
+      );
+
+  /// Take `agent` off the list again.
+  Future<void> unblockPerson({required String agent}) => RustLib.instance.api
+      .crateApiResourcesAtomicStoreUnblockPerson(that: this, agent: agent);
+
+  /// Take back this handle's last [`AtomicStore::edit_list`] on `subject`
+  /// (not another device's), as a signed commit like any edit. False when
+  /// there is nothing to undo, also after the app restarted.
+  Future<bool> undo({required String subject}) => RustLib.instance.api
+      .crateApiResourcesAtomicStoreUndo(that: this, subject: subject);
+
+  /// Takes back the skip `id`. False when there is none.
+  Future<bool> undoSkipTask({required String subject, required String id}) =>
+      RustLib.instance.api.crateApiResourcesAtomicStoreUndoSkipTask(
+          that: this, subject: subject, id: id);
+
+  /// Keep `bytes` as a blob (named by its BLAKE3 hash) and create a `File`
+  /// for them under `parent`, as the web app does: the data browser shows
+  /// and opens it, and the server takes the blob on the next sync
+  /// (downloadable at `<server>/download/files/<hash>`). At most 64 MB.
+  /// Returns the File's subject.
+  Future<String> uploadFile(
+          {required String parent,
+          required String filename,
+          required String mimetype,
+          required List<int> bytes}) =>
+      RustLib.instance.api.crateApiResourcesAtomicStoreUploadFile(
+          that: this,
+          parent: parent,
+          filename: filename,
+          mimetype: mimetype,
+          bytes: bytes);
+
+  /// Whether the account behind `session` last said it belongs to `agent`.
+  Future<bool> vaultAccountConfirmed(
+          {required String agent, required String session}) =>
+      RustLib.instance.api.crateApiResourcesAtomicStoreVaultAccountConfirmed(
+          that: this, agent: agent, session: session);
 
   /// Wait until `subject` changes or is destroyed, or `timeout_ms` passes.
   /// Call it in a loop (re-reading the resource on `Changed`) to watch a
@@ -8381,6 +13651,107 @@ class AtomicStoreImpl extends RustOpaque implements AtomicStore {
       RustLib.instance.api.crateApiResourcesAtomicStoreWarmSearch(
         that: this,
       );
+}
+
+@sealed
+class AtomicVaultImpl extends RustOpaque implements AtomicVault {
+  // Not to be used by end users
+  AtomicVaultImpl.frbInternalDcoDecode(List<dynamic> wire)
+      : super.frbInternalDcoDecode(wire, _kStaticData);
+
+  // Not to be used by end users
+  AtomicVaultImpl.frbInternalSseDecode(BigInt ptr, int externalSizeOnNative)
+      : super.frbInternalSseDecode(ptr, externalSizeOnNative, _kStaticData);
+
+  static final _kStaticData = RustArcStaticData(
+    rustArcIncrementStrongCount:
+        RustLib.instance.api.rust_arc_increment_strong_count_AtomicVault,
+    rustArcDecrementStrongCount:
+        RustLib.instance.api.rust_arc_decrement_strong_count_AtomicVault,
+    rustArcDecrementStrongCountPtr:
+        RustLib.instance.api.rust_arc_decrement_strong_count_AtomicVaultPtr,
+  );
+
+  /// Keep one downloaded object for the next `import` or `import_file`.
+  Future<void> addDownloaded(
+          {required String key, required List<int> sealed}) =>
+      RustLib.instance.api.crateApiVaultAtomicVaultAddDownloaded(
+          that: this, key: key, sealed: sealed);
+
+  /// Let go of the file that was read last.
+  Future<void> closeFile() =>
+      RustLib.instance.api.crateApiVaultAtomicVaultCloseFile(
+        that: this,
+      );
+
+  /// Record the sealed pass as stored. Only after every upload was
+  /// confirmed, and a checkpoint published.
+  Future<void> commit() => RustLib.instance.api.crateApiVaultAtomicVaultCommit(
+        that: this,
+      );
+
+  Future<void> discardDownloaded() =>
+      RustLib.instance.api.crateApiVaultAtomicVaultDiscardDownloaded(
+        that: this,
+      );
+
+  /// Hashes of the files in the drive.
+  Future<List<String>> fileHashes() =>
+      RustLib.instance.api.crateApiVaultAtomicVaultFileHashes(
+        that: this,
+      );
+
+  /// Whether the drive itself is on this device.
+  Future<bool> hasDrive() =>
+      RustLib.instance.api.crateApiVaultAtomicVaultHasDrive(
+        that: this,
+      );
+
+  /// Merge the downloaded objects into the store.
+  Future<VaultImported> importDownloaded() =>
+      RustLib.instance.api.crateApiVaultAtomicVaultImportDownloaded(
+        that: this,
+      );
+
+  /// Open the downloaded chunks of one file and keep it when it is one of
+  /// `wanted`; returns its hash then.
+  Future<String?> importFile({required List<String> wanted}) =>
+      RustLib.instance.api
+          .crateApiVaultAtomicVaultImportFile(that: this, wanted: wanted);
+
+  int keyEpoch() => RustLib.instance.api.crateApiVaultAtomicVaultKeyEpoch(
+        that: this,
+      );
+
+  /// Those whose bytes are not on this device.
+  Future<List<String>> missingFiles() =>
+      RustLib.instance.api.crateApiVaultAtomicVaultMissingFiles(
+        that: this,
+      );
+
+  Future<VaultFile> planFile({required String hash}) => RustLib.instance.api
+      .crateApiVaultAtomicVaultPlanFile(that: this, hash: hash);
+
+  /// Which of the listed `keys` to download. Ask with no keys first.
+  Future<VaultPullPlan> planPull(
+          {required VaultHeads heads, required List<String> keys}) =>
+      RustLib.instance.api.crateApiVaultAtomicVaultPlanPull(
+          that: this, heads: heads, keys: keys);
+
+  /// Seal what the vault does not have yet; None when there is nothing.
+  Future<SealedBackup?> seal(
+          {required VaultHeads heads, required int checkpointN}) =>
+      RustLib.instance.api.crateApiVaultAtomicVaultSeal(
+          that: this, heads: heads, checkpointN: checkpointN);
+
+  /// One chunk of a file, sealed.
+  Future<Uint8List> sealFileChunk({required String hash, required int index}) =>
+      RustLib.instance.api.crateApiVaultAtomicVaultSealFileChunk(
+          that: this, hash: hash, index: index);
+
+  /// The bytes of one sealed object, handed over once.
+  Future<Uint8List> takeSealed({required String key}) => RustLib.instance.api
+      .crateApiVaultAtomicVaultTakeSealed(that: this, key: key);
 }
 
 @sealed

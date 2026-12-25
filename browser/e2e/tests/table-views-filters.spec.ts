@@ -1,6 +1,11 @@
 import { before } from './session-fixtures';
 import { test, expect, type Page } from './session-fixtures';
-import { editableTitle, FRONTEND_URL } from './test-utils';
+import {
+  editableTitle,
+  FRONTEND_URL,
+  reloadReconnected,
+  setGridCell,
+} from './test-utils';
 
 /**
  * UI e2e for the table view's filtering + Views feature: the different filter
@@ -376,8 +381,9 @@ test.describe('table filtering + views', () => {
       animations: 'disabled',
     });
     await page.keyboard.press('Escape');
+    // The narrow layout starts with its drawer closed; the desktop sidebar
+    // preference does not carry over.
     await page.setViewportSize({ width: 390, height: 844 });
-    await page.getByRole('button', { name: /Show \/ hide sidebar/ }).click();
     await expect(page.getByTestId('sidebar')).toHaveCSS('opacity', '0');
     await filterChip(page, 'Age').click();
     await expect(value).toBeVisible();
@@ -524,8 +530,9 @@ test.describe('table filtering + views', () => {
       fullPage: true,
       animations: 'disabled',
     });
+    // The narrow layout starts with its drawer closed; the desktop sidebar
+    // preference does not carry over.
     await page.setViewportSize({ width: 390, height: 844 });
-    await page.getByRole('button', { name: /Show \/ hide sidebar/ }).click();
     await expect(page.getByTestId('sidebar')).toHaveCSS('opacity', '0');
     await expect(
       page.getByRole('tab', { name: 'Filtered people', exact: true }),
@@ -535,6 +542,52 @@ test.describe('table filtering + views', () => {
       fullPage: true,
       animations: 'disabled',
     });
+  });
+
+  // The local database answers a filtered view from its cached member list, so
+  // an edit that ends a row's membership must delete that row's entry too:
+  // otherwise the row stays listed, a reload included.
+  test('a row that no longer matches leaves, and stays away after a reload', async ({
+    page,
+  }) => {
+    const { table } = await createPeopleTable(page);
+    await addFilter(page, 'Age', 'gt', '26');
+    const alice = page.getByRole('gridcell', { name: 'Alice' });
+    const charlie = page.getByRole('gridcell', { name: 'Charlie' });
+    await expect(page.getByRole('gridcell', { name: 'Bob' })).toHaveCount(0);
+    await expect(alice).toBeVisible();
+    await page.waitForFunction(subject => {
+      const { resources } = window.store;
+      const view = resources
+        .get(subject)
+        ?.get('https://atomicdata.dev/properties/table-default-view');
+
+      return JSON.stringify(
+        resources
+          .get(view as string)
+          ?.get('https://atomicdata.dev/properties/view-filters') ?? '',
+      ).includes('"26"');
+    }, table);
+
+    // The row goes while its cell is still being checked, so this edits it
+    // where every row shows: a second view, without a filter.
+    await page.getByTitle('Add view').click();
+    await page.getByRole('menuitem', { name: 'Table', exact: true }).click();
+    await expect(page.getByRole('gridcell', { name: 'Bob' })).toBeVisible();
+    const rowIndex = await page
+      .getByRole('row')
+      .filter({ has: alice })
+      .getAttribute('aria-rowindex');
+    await setGridCell(page, Number(rowIndex), 3, '20');
+
+    await page.getByRole('tab').first().click();
+    await expect(alice).toHaveCount(0, { timeout: 15_000 });
+    await expect(charlie).toBeVisible();
+
+    await reloadReconnected(page);
+    await expect(filterChip(page, 'Age')).toContainText('26');
+    await expect(charlie).toBeVisible({ timeout: 15_000 });
+    await expect(alice).toHaveCount(0);
   });
 
   test('views persist filters across reload and isolate them', async ({

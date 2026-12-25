@@ -219,6 +219,24 @@ void main() {
         findsOneWidget);
   });
 
+  testWidgets('accepting a document keeps the active drive', (tester) async {
+    final node = FakeNode(
+      Store(backend: InMemoryBackend(), drive: drive),
+      acceptInvite: (_) async =>
+          const AcceptedInvite(drive: 'did:ad:test:document', write: false),
+    );
+    await tester.runAsync(() => node.identity.create('Alice'));
+    final before = node.drives.current;
+    await openPanel(tester, node);
+    await tester.tap(find.text('Open an invite'));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byType(TextField), 'atomic:invite?token=abc');
+    await tester.testTextInput.receiveAction(TextInputAction.done);
+    await real(tester, () async {});
+    expect(node.store.drive, before);
+    expect(find.textContaining('Invitation accepted.'), findsOneWidget);
+  });
+
   testWidgets('Open an invite says why a link does not work', (tester) async {
     final node = FakeNode(
       Store(backend: InMemoryBackend(), drive: drive),
@@ -319,10 +337,77 @@ void main() {
 
     await tester.tap(find.widgetWithText(OutlinedButton, 'Sign out'));
     await tester.pumpAndSettle();
-    await tester.tap(find.widgetWithText(TextButton, 'Sign out'));
+    await tester.tap(find.text('Sign out and remove'));
     await real(tester, () async {});
     expect(node.identity.secret, isNull);
-    expect(find.text('You'), findsOneWidget);
+    expect(node.store.drive, isNull);
+    expect(await tester.runAsync(node.identity.accounts), isEmpty);
+    // The panel closed: the app shows that nobody is signed in.
+    expect(find.text('User'), findsNothing);
+  });
+
+  test('removing the account also removes a copy kept earlier', () async {
+    final node = newNode();
+    final alice = await node.identity.create('Alice');
+    await node.identity.signOut(keepOnDevice: true);
+    await node.identity.signIn(alice.secret);
+    await AtomicNodeSettings(node).signOut!();
+    expect(await node.identity.accounts(), isEmpty);
+  });
+
+  testWidgets('accounts: sign out and keep, start anew, switch back, remove',
+      (tester) async {
+    final node = newNode();
+    final alice = await tester.runAsync(() => node.identity.create('Alice'));
+    await openPanel(tester, node);
+    await tester.tap(find.widgetWithText(OutlinedButton, 'Sign out'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Sign out and keep'));
+    await real(tester, () async {});
+
+    // Signed out: Alice is listed, and a new account starts empty.
+    await tester.tap(find.byType(AtomicAccountButton));
+    await real(tester, () async {});
+    expect(find.text('Alice'), findsOneWidget);
+    await tester.tap(find.text('New account'));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byType(TextField), 'Bob');
+    await tester.tap(find.text('Save'));
+    await real(tester, () async {});
+    expect(node.store.drive, isNot(alice!.drive));
+    expect(find.text('New account'), findsNothing);
+
+    await tester.tap(find.text('Alice'));
+    await real(tester, () async {});
+    expect(node.identity.secret, alice.secret);
+    expect(node.store.drive, alice.drive);
+
+    // Now Bob is the other one. Removing him warns first.
+    await tester.tap(find.byTooltip('Remove from this device'));
+    await tester.pumpAndSettle();
+    expect(find.text('Remove Bob from this device?'), findsOneWidget);
+    await tester.tap(find.text('Remove'));
+    await real(tester, () async {});
+    expect(find.text('Bob'), findsNothing);
+    expect(await tester.runAsync(node.identity.accounts), isEmpty);
+  });
+
+  testWidgets('the demo row closes the panel and opens the demo',
+      (tester) async {
+    var opened = 0;
+    await tester.pumpWidget(MaterialApp(
+        home: Scaffold(
+            appBar: AppBar(actions: [
+      AtomicAccountButton(node: newNode(), openDemo: () => opened++)
+    ]))));
+    await tester.tap(find.byType(AtomicAccountButton));
+    await tester.pumpAndSettle();
+    await tester.scrollUntilVisible(find.text('View the demo'), 100,
+        scrollable: find.byType(Scrollable).first);
+    await tester.tap(find.text('View the demo'));
+    await tester.pumpAndSettle();
+    expect(opened, 1);
+    expect(find.text('User'), findsNothing);
   });
 
   testWidgets('workspaces: the current one is shown, others switch, new add',

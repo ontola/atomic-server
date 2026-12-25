@@ -37,6 +37,29 @@ MaterialApp(
 | AI and voice | `HostedAi`, `voice.dart`, `hosted_voice.dart` (the `voice_*` SharedPreferences keys), `VoiceSettings` (the voice section of the host's AI settings) |
 | Small widgets | `HoldFan` (from `atomic_sync_ui`, re-exported) |
 
+## An AI chat inside another app
+
+`ChatScreen` can be a page of an app with its own tools:
+
+```dart
+ChatScreen(
+  api: api,                              // canConnectAccount + connectAccount:
+  subject: chat,                         // the app signs in on its own page
+  tools: myTools,
+  toolLook: (step) => step.toolName == 'add_space'
+      ? ToolLook('Proposed a room', icon: Icons.meeting_room_outlined)
+      : null,                            // null: the package's own words
+  actions: [planButton],                 // in the title bar
+  attachActions: [
+    AttachAction(label: 'Scan room', icon: Icons.view_in_ar, run: scan),
+  ],
+  attachmentPicker: picker,              // keeps(file): also what the AI
+)                                        // cannot read, such as a PDF
+```
+
+`toolLook` only changes what is shown; the chat stores the call as it was, so
+other apps and the AI see the real tool.
+
 ## The bottom bar
 
 Home, Search, New, Profile and Settings (or the page's More menu). The

@@ -1,20 +1,19 @@
-import { useEffect, useEffectEvent, type JSX } from 'react';
+import { useEffect, type JSX } from 'react';
 import { invoke } from '@tauri-apps/api/core';
 import { useNavigateWithTransition } from '../hooks/useNavigateWithTransition';
 import { isRunningInTauri } from '../helpers/tauri';
-import { usePaletteItems } from '../actions/appMenuItems';
+import { usePaletteItems } from '../actions/usePaletteItems';
 import { useStore } from '@tomic/react';
 import { get } from 'idb-keyval';
 import { AGENT_FALLBACK_KEY, AGENT_IDB_KEY } from '../helpers/agentStorage';
 import { serverURLStorage } from '../helpers/serverURLStorage';
+import toast from 'react-hot-toast';
 import { closeOverlay } from './overlayState';
 
-// The desktop launcher (Option/Alt+A from any app, `desktop/src/launcher.rs`)
-// is a second window running this same app at `/app/launcher`. The shell tells
-// it to start over by dispatching LAUNCHER_SHOW_EVENT, and hands what was
-// picked to the main window as LAUNCHER_OPEN_EVENT (detail: an app path), or,
-// for an app-menu item (New resource, Settings…), as LAUNCHER_RUN_EVENT
-// (detail: the item's id): those run code of the main window.
+// The native Option/Alt+A panel loads launcher.html. useLauncherRequest
+// connects it to the main window's palette. The /app/launcher route remains
+// available as a standalone fallback. Both use the native open/run commands
+// to focus the main window and dispatch an app path or a menu item ID here.
 
 export const LAUNCHER_SHOW_EVENT = 'atomic-launcher-show';
 export const LAUNCHER_OPEN_EVENT = 'atomic-launcher-open';
@@ -69,6 +68,7 @@ export function LauncherOpenListener(): JSX.Element | null {
       // Only in-app paths: this event is dispatched by the shell, but a path is
       // still a navigation target.
       if (typeof path === 'string' && path.startsWith('/app')) {
+        // A search left open in this window would cover where it lands.
         closeOverlay();
         navigate(path);
       }
@@ -82,25 +82,30 @@ export function LauncherOpenListener(): JSX.Element | null {
   return null;
 }
 
-/** Run tray and launcher actions against the main window's current drive. */
+/** Main window: runs the app-menu item the launcher or the tray picked, by
+ * id, against its current drive. */
 export function LauncherRunListener(): JSX.Element | null {
   const items = usePaletteItems();
-  const run = useEffectEvent((id: string) => {
-    const item = items.find(candidate => candidate.id === id);
-
-    if (item) {
-      closeOverlay();
-      item.onClick();
-    }
-  });
 
   useEffect(() => {
-    const handle = (event: Event) => run((event as CustomEvent<string>).detail);
+    const handle = (event: Event) => {
+      const id = (event as CustomEvent).detail;
+      const item = items.find(candidate => candidate.id === id);
+
+      // The launcher offers what the palette offers on some page; the main
+      // window may be on another, or the item may be gone. Say so.
+      if (item) {
+        closeOverlay();
+        item.onClick();
+      } else {
+        toast.error('This action is not available on the current page.');
+      }
+    };
 
     window.addEventListener(LAUNCHER_RUN_EVENT, handle);
 
     return () => window.removeEventListener(LAUNCHER_RUN_EVENT, handle);
-  }, []);
+  }, [items]);
 
   return null;
 }

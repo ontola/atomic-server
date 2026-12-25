@@ -6,12 +6,14 @@
 // Static analysis wrongly picks the IO variant, thus ignore this
 // ignore_for_file: argument_type_not_assignable
 
+import 'api/app_stream.dart';
 import 'api/assistant.dart';
 import 'api/context.dart';
 import 'api/embed.dart';
 import 'api/error.dart';
 import 'api/node.dart';
 import 'api/resources.dart';
+import 'api/shared_vault.dart';
 import 'api/simple/agent.dart';
 import 'api/simple/drive.dart';
 import 'api/simple/files.dart';
@@ -23,6 +25,7 @@ import 'api/simple/sync.dart';
 import 'api/simple/types.dart';
 import 'api/simple/webrtc_peer.dart';
 import 'api/simple/ws_sync.dart';
+import 'api/vault.dart';
 import 'dart:async';
 import 'dart:convert';
 import 'frb_generated.dart';
@@ -36,16 +39,36 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
     required super.portManager,
   });
 
+  CrossPlatformFinalizerArg get rust_arc_decrement_strong_count_AppStreamPtr =>
+      wire.rust_arc_decrement_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerAppStream;
+
   CrossPlatformFinalizerArg
       get rust_arc_decrement_strong_count_AtomicStorePtr => wire
           .rust_arc_decrement_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerAtomicStore;
+
+  CrossPlatformFinalizerArg
+      get rust_arc_decrement_strong_count_AtomicVaultPtr => wire
+          .rust_arc_decrement_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerAtomicVault;
 
   CrossPlatformFinalizerArg get rust_arc_decrement_strong_count_WebRtcLinkPtr =>
       wire.rust_arc_decrement_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerWebRtcLink;
 
   @protected
+  AnyhowException dco_decode_AnyhowException(dynamic raw);
+
+  @protected
+  AppStream
+      dco_decode_Auto_Owned_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerAppStream(
+          dynamic raw);
+
+  @protected
   AtomicStore
       dco_decode_Auto_Owned_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerAtomicStore(
+          dynamic raw);
+
+  @protected
+  AtomicVault
+      dco_decode_Auto_Owned_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerAtomicVault(
           dynamic raw);
 
   @protected
@@ -54,8 +77,18 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
           dynamic raw);
 
   @protected
+  AppStream
+      dco_decode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerAppStream(
+          dynamic raw);
+
+  @protected
   AtomicStore
       dco_decode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerAtomicStore(
+          dynamic raw);
+
+  @protected
+  AtomicVault
+      dco_decode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerAtomicVault(
           dynamic raw);
 
   @protected
@@ -67,14 +100,33 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   Map<String, int> dco_decode_Map_String_u_32_None(dynamic raw);
 
   @protected
+  AppStream
+      dco_decode_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerAppStream(
+          dynamic raw);
+
+  @protected
   AtomicStore
       dco_decode_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerAtomicStore(
+          dynamic raw);
+
+  @protected
+  AtomicVault
+      dco_decode_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerAtomicVault(
           dynamic raw);
 
   @protected
   WebRtcLink
       dco_decode_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerWebRtcLink(
           dynamic raw);
+
+  @protected
+  RustStreamSink<AppStream>
+      dco_decode_StreamSink_Auto_Owned_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerAppStream_Sse(
+          dynamic raw);
+
+  @protected
+  RustStreamSink<Uint8List> dco_decode_StreamSink_list_prim_u_8_strict_Sse(
+      dynamic raw);
 
   @protected
   String dco_decode_String(dynamic raw);
@@ -104,7 +156,17 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   AgentInfo dco_decode_box_autoadd_agent_info(dynamic raw);
 
   @protected
+  CalendarFeedSettings dco_decode_box_autoadd_calendar_feed_settings(
+      dynamic raw);
+
+  @protected
   PlatformInt64 dco_decode_box_autoadd_i_64(dynamic raw);
+
+  @protected
+  SealedBackup dco_decode_box_autoadd_sealed_backup(dynamic raw);
+
+  @protected
+  SharedVaultInfo dco_decode_box_autoadd_shared_vault_info(dynamic raw);
 
   @protected
   StoreRecovery dco_decode_box_autoadd_store_recovery(dynamic raw);
@@ -113,10 +175,19 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   int dco_decode_box_autoadd_u_32(dynamic raw);
 
   @protected
+  VaultHeads dco_decode_box_autoadd_vault_heads(dynamic raw);
+
+  @protected
+  CalendarFeedSettings dco_decode_calendar_feed_settings(dynamic raw);
+
+  @protected
   Datatype dco_decode_datatype(dynamic raw);
 
   @protected
   DriveSummary dco_decode_drive_summary(dynamic raw);
+
+  @protected
+  DriveSyncStatus dco_decode_drive_sync_status(dynamic raw);
 
   @protected
   ErrorKind dco_decode_error_kind(dynamic raw);
@@ -134,6 +205,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   KnownPeerInfo dco_decode_known_peer_info(dynamic raw);
 
   @protected
+  List<AppStream>
+      dco_decode_list_Auto_Owned_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerAppStream(
+          dynamic raw);
+
+  @protected
   List<String> dco_decode_list_String(dynamic raw);
 
   @protected
@@ -146,13 +222,28 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   List<DriveSummary> dco_decode_list_drive_summary(dynamic raw);
 
   @protected
+  List<DriveSyncStatus> dco_decode_list_drive_sync_status(dynamic raw);
+
+  @protected
   List<KnownPeerInfo> dco_decode_list_known_peer_info(dynamic raw);
 
   @protected
   List<Uint8List> dco_decode_list_list_prim_u_8_strict(dynamic raw);
 
   @protected
+  List<ListReplace> dco_decode_list_list_replace(dynamic raw);
+
+  @protected
   List<LivePeerInfo> dco_decode_list_live_peer_info(dynamic raw);
+
+  @protected
+  List<OwnVaultDrive> dco_decode_list_own_vault_drive(dynamic raw);
+
+  @protected
+  List<int> dco_decode_list_prim_u_32_loose(dynamic raw);
+
+  @protected
+  Uint32List dco_decode_list_prim_u_32_strict(dynamic raw);
 
   @protected
   List<int> dco_decode_list_prim_u_8_loose(dynamic raw);
@@ -165,6 +256,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   List<(String, int)> dco_decode_list_record_string_u_32(dynamic raw);
+
+  @protected
+  ListReplace dco_decode_list_replace(dynamic raw);
+
+  @protected
+  List<SealedObject> dco_decode_list_sealed_object(dynamic raw);
 
   @protected
   List<SearchHit> dco_decode_list_search_hit(dynamic raw);
@@ -188,6 +285,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   PlatformInt64? dco_decode_opt_box_autoadd_i_64(dynamic raw);
 
   @protected
+  SealedBackup? dco_decode_opt_box_autoadd_sealed_backup(dynamic raw);
+
+  @protected
+  SharedVaultInfo? dco_decode_opt_box_autoadd_shared_vault_info(dynamic raw);
+
+  @protected
   StoreRecovery? dco_decode_opt_box_autoadd_store_recovery(dynamic raw);
 
   @protected
@@ -195,6 +298,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   Uint8List? dco_decode_opt_list_prim_u_8_strict(dynamic raw);
+
+  @protected
+  OwnVaultDrive dco_decode_own_vault_drive(dynamic raw);
 
   @protected
   PeerSyncOutcome dco_decode_peer_sync_outcome(dynamic raw);
@@ -218,10 +324,22 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   ResourceEvent dco_decode_resource_event(dynamic raw);
 
   @protected
+  SealedBackup dco_decode_sealed_backup(dynamic raw);
+
+  @protected
+  SealedObject dco_decode_sealed_object(dynamic raw);
+
+  @protected
   SearchHit dco_decode_search_hit(dynamic raw);
 
   @protected
   SetupResult dco_decode_setup_result(dynamic raw);
+
+  @protected
+  SharedVaultInfo dco_decode_shared_vault_info(dynamic raw);
+
+  @protected
+  SharedVaultReport dco_decode_shared_vault_report(dynamic raw);
 
   @protected
   StoreAgentLoad dco_decode_store_agent_load(dynamic raw);
@@ -254,6 +372,21 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   BigInt dco_decode_usize(dynamic raw);
 
   @protected
+  VaultChoice dco_decode_vault_choice(dynamic raw);
+
+  @protected
+  VaultFile dco_decode_vault_file(dynamic raw);
+
+  @protected
+  VaultHeads dco_decode_vault_heads(dynamic raw);
+
+  @protected
+  VaultImported dco_decode_vault_imported(dynamic raw);
+
+  @protected
+  VaultPullPlan dco_decode_vault_pull_plan(dynamic raw);
+
+  @protected
   VersionMetadata dco_decode_version_metadata(dynamic raw);
 
   @protected
@@ -263,8 +396,21 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   WebRtcLinkStart dco_decode_web_rtc_link_start(dynamic raw);
 
   @protected
+  AnyhowException sse_decode_AnyhowException(SseDeserializer deserializer);
+
+  @protected
+  AppStream
+      sse_decode_Auto_Owned_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerAppStream(
+          SseDeserializer deserializer);
+
+  @protected
   AtomicStore
       sse_decode_Auto_Owned_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerAtomicStore(
+          SseDeserializer deserializer);
+
+  @protected
+  AtomicVault
+      sse_decode_Auto_Owned_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerAtomicVault(
           SseDeserializer deserializer);
 
   @protected
@@ -273,8 +419,18 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
           SseDeserializer deserializer);
 
   @protected
+  AppStream
+      sse_decode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerAppStream(
+          SseDeserializer deserializer);
+
+  @protected
   AtomicStore
       sse_decode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerAtomicStore(
+          SseDeserializer deserializer);
+
+  @protected
+  AtomicVault
+      sse_decode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerAtomicVault(
           SseDeserializer deserializer);
 
   @protected
@@ -287,14 +443,33 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
       SseDeserializer deserializer);
 
   @protected
+  AppStream
+      sse_decode_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerAppStream(
+          SseDeserializer deserializer);
+
+  @protected
   AtomicStore
       sse_decode_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerAtomicStore(
+          SseDeserializer deserializer);
+
+  @protected
+  AtomicVault
+      sse_decode_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerAtomicVault(
           SseDeserializer deserializer);
 
   @protected
   WebRtcLink
       sse_decode_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerWebRtcLink(
           SseDeserializer deserializer);
+
+  @protected
+  RustStreamSink<AppStream>
+      sse_decode_StreamSink_Auto_Owned_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerAppStream_Sse(
+          SseDeserializer deserializer);
+
+  @protected
+  RustStreamSink<Uint8List> sse_decode_StreamSink_list_prim_u_8_strict_Sse(
+      SseDeserializer deserializer);
 
   @protected
   String sse_decode_String(SseDeserializer deserializer);
@@ -325,7 +500,19 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   AgentInfo sse_decode_box_autoadd_agent_info(SseDeserializer deserializer);
 
   @protected
+  CalendarFeedSettings sse_decode_box_autoadd_calendar_feed_settings(
+      SseDeserializer deserializer);
+
+  @protected
   PlatformInt64 sse_decode_box_autoadd_i_64(SseDeserializer deserializer);
+
+  @protected
+  SealedBackup sse_decode_box_autoadd_sealed_backup(
+      SseDeserializer deserializer);
+
+  @protected
+  SharedVaultInfo sse_decode_box_autoadd_shared_vault_info(
+      SseDeserializer deserializer);
 
   @protected
   StoreRecovery sse_decode_box_autoadd_store_recovery(
@@ -335,10 +522,20 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   int sse_decode_box_autoadd_u_32(SseDeserializer deserializer);
 
   @protected
+  VaultHeads sse_decode_box_autoadd_vault_heads(SseDeserializer deserializer);
+
+  @protected
+  CalendarFeedSettings sse_decode_calendar_feed_settings(
+      SseDeserializer deserializer);
+
+  @protected
   Datatype sse_decode_datatype(SseDeserializer deserializer);
 
   @protected
   DriveSummary sse_decode_drive_summary(SseDeserializer deserializer);
+
+  @protected
+  DriveSyncStatus sse_decode_drive_sync_status(SseDeserializer deserializer);
 
   @protected
   ErrorKind sse_decode_error_kind(SseDeserializer deserializer);
@@ -356,6 +553,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   KnownPeerInfo sse_decode_known_peer_info(SseDeserializer deserializer);
 
   @protected
+  List<AppStream>
+      sse_decode_list_Auto_Owned_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerAppStream(
+          SseDeserializer deserializer);
+
+  @protected
   List<String> sse_decode_list_String(SseDeserializer deserializer);
 
   @protected
@@ -370,6 +572,10 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
       SseDeserializer deserializer);
 
   @protected
+  List<DriveSyncStatus> sse_decode_list_drive_sync_status(
+      SseDeserializer deserializer);
+
+  @protected
   List<KnownPeerInfo> sse_decode_list_known_peer_info(
       SseDeserializer deserializer);
 
@@ -378,8 +584,21 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
       SseDeserializer deserializer);
 
   @protected
+  List<ListReplace> sse_decode_list_list_replace(SseDeserializer deserializer);
+
+  @protected
   List<LivePeerInfo> sse_decode_list_live_peer_info(
       SseDeserializer deserializer);
+
+  @protected
+  List<OwnVaultDrive> sse_decode_list_own_vault_drive(
+      SseDeserializer deserializer);
+
+  @protected
+  List<int> sse_decode_list_prim_u_32_loose(SseDeserializer deserializer);
+
+  @protected
+  Uint32List sse_decode_list_prim_u_32_strict(SseDeserializer deserializer);
 
   @protected
   List<int> sse_decode_list_prim_u_8_loose(SseDeserializer deserializer);
@@ -392,6 +611,13 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   List<(String, int)> sse_decode_list_record_string_u_32(
+      SseDeserializer deserializer);
+
+  @protected
+  ListReplace sse_decode_list_replace(SseDeserializer deserializer);
+
+  @protected
+  List<SealedObject> sse_decode_list_sealed_object(
       SseDeserializer deserializer);
 
   @protected
@@ -418,6 +644,14 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   PlatformInt64? sse_decode_opt_box_autoadd_i_64(SseDeserializer deserializer);
 
   @protected
+  SealedBackup? sse_decode_opt_box_autoadd_sealed_backup(
+      SseDeserializer deserializer);
+
+  @protected
+  SharedVaultInfo? sse_decode_opt_box_autoadd_shared_vault_info(
+      SseDeserializer deserializer);
+
+  @protected
   StoreRecovery? sse_decode_opt_box_autoadd_store_recovery(
       SseDeserializer deserializer);
 
@@ -426,6 +660,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   Uint8List? sse_decode_opt_list_prim_u_8_strict(SseDeserializer deserializer);
+
+  @protected
+  OwnVaultDrive sse_decode_own_vault_drive(SseDeserializer deserializer);
 
   @protected
   PeerSyncOutcome sse_decode_peer_sync_outcome(SseDeserializer deserializer);
@@ -449,10 +686,23 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   ResourceEvent sse_decode_resource_event(SseDeserializer deserializer);
 
   @protected
+  SealedBackup sse_decode_sealed_backup(SseDeserializer deserializer);
+
+  @protected
+  SealedObject sse_decode_sealed_object(SseDeserializer deserializer);
+
+  @protected
   SearchHit sse_decode_search_hit(SseDeserializer deserializer);
 
   @protected
   SetupResult sse_decode_setup_result(SseDeserializer deserializer);
+
+  @protected
+  SharedVaultInfo sse_decode_shared_vault_info(SseDeserializer deserializer);
+
+  @protected
+  SharedVaultReport sse_decode_shared_vault_report(
+      SseDeserializer deserializer);
 
   @protected
   StoreAgentLoad sse_decode_store_agent_load(SseDeserializer deserializer);
@@ -485,6 +735,21 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   BigInt sse_decode_usize(SseDeserializer deserializer);
 
   @protected
+  VaultChoice sse_decode_vault_choice(SseDeserializer deserializer);
+
+  @protected
+  VaultFile sse_decode_vault_file(SseDeserializer deserializer);
+
+  @protected
+  VaultHeads sse_decode_vault_heads(SseDeserializer deserializer);
+
+  @protected
+  VaultImported sse_decode_vault_imported(SseDeserializer deserializer);
+
+  @protected
+  VaultPullPlan sse_decode_vault_pull_plan(SseDeserializer deserializer);
+
+  @protected
   VersionMetadata sse_decode_version_metadata(SseDeserializer deserializer);
 
   @protected
@@ -494,9 +759,23 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   WebRtcLinkStart sse_decode_web_rtc_link_start(SseDeserializer deserializer);
 
   @protected
+  void sse_encode_AnyhowException(
+      AnyhowException self, SseSerializer serializer);
+
+  @protected
+  void
+      sse_encode_Auto_Owned_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerAppStream(
+          AppStream self, SseSerializer serializer);
+
+  @protected
   void
       sse_encode_Auto_Owned_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerAtomicStore(
           AtomicStore self, SseSerializer serializer);
+
+  @protected
+  void
+      sse_encode_Auto_Owned_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerAtomicVault(
+          AtomicVault self, SseSerializer serializer);
 
   @protected
   void
@@ -505,8 +784,18 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   void
+      sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerAppStream(
+          AppStream self, SseSerializer serializer);
+
+  @protected
+  void
       sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerAtomicStore(
           AtomicStore self, SseSerializer serializer);
+
+  @protected
+  void
+      sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerAtomicVault(
+          AtomicVault self, SseSerializer serializer);
 
   @protected
   void
@@ -519,13 +808,32 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   void
+      sse_encode_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerAppStream(
+          AppStream self, SseSerializer serializer);
+
+  @protected
+  void
       sse_encode_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerAtomicStore(
           AtomicStore self, SseSerializer serializer);
 
   @protected
   void
+      sse_encode_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerAtomicVault(
+          AtomicVault self, SseSerializer serializer);
+
+  @protected
+  void
       sse_encode_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerWebRtcLink(
           WebRtcLink self, SseSerializer serializer);
+
+  @protected
+  void
+      sse_encode_StreamSink_Auto_Owned_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerAppStream_Sse(
+          RustStreamSink<AppStream> self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_StreamSink_list_prim_u_8_strict_Sse(
+      RustStreamSink<Uint8List> self, SseSerializer serializer);
 
   @protected
   void sse_encode_String(String self, SseSerializer serializer);
@@ -558,8 +866,20 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
       AgentInfo self, SseSerializer serializer);
 
   @protected
+  void sse_encode_box_autoadd_calendar_feed_settings(
+      CalendarFeedSettings self, SseSerializer serializer);
+
+  @protected
   void sse_encode_box_autoadd_i_64(
       PlatformInt64 self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_box_autoadd_sealed_backup(
+      SealedBackup self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_box_autoadd_shared_vault_info(
+      SharedVaultInfo self, SseSerializer serializer);
 
   @protected
   void sse_encode_box_autoadd_store_recovery(
@@ -569,10 +889,22 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   void sse_encode_box_autoadd_u_32(int self, SseSerializer serializer);
 
   @protected
+  void sse_encode_box_autoadd_vault_heads(
+      VaultHeads self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_calendar_feed_settings(
+      CalendarFeedSettings self, SseSerializer serializer);
+
+  @protected
   void sse_encode_datatype(Datatype self, SseSerializer serializer);
 
   @protected
   void sse_encode_drive_summary(DriveSummary self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_drive_sync_status(
+      DriveSyncStatus self, SseSerializer serializer);
 
   @protected
   void sse_encode_error_kind(ErrorKind self, SseSerializer serializer);
@@ -590,6 +922,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   void sse_encode_known_peer_info(KnownPeerInfo self, SseSerializer serializer);
 
   @protected
+  void
+      sse_encode_list_Auto_Owned_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerAppStream(
+          List<AppStream> self, SseSerializer serializer);
+
+  @protected
   void sse_encode_list_String(List<String> self, SseSerializer serializer);
 
   @protected
@@ -605,6 +942,10 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
       List<DriveSummary> self, SseSerializer serializer);
 
   @protected
+  void sse_encode_list_drive_sync_status(
+      List<DriveSyncStatus> self, SseSerializer serializer);
+
+  @protected
   void sse_encode_list_known_peer_info(
       List<KnownPeerInfo> self, SseSerializer serializer);
 
@@ -613,8 +954,24 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
       List<Uint8List> self, SseSerializer serializer);
 
   @protected
+  void sse_encode_list_list_replace(
+      List<ListReplace> self, SseSerializer serializer);
+
+  @protected
   void sse_encode_list_live_peer_info(
       List<LivePeerInfo> self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_list_own_vault_drive(
+      List<OwnVaultDrive> self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_list_prim_u_32_loose(
+      List<int> self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_list_prim_u_32_strict(
+      Uint32List self, SseSerializer serializer);
 
   @protected
   void sse_encode_list_prim_u_8_loose(List<int> self, SseSerializer serializer);
@@ -630,6 +987,13 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   void sse_encode_list_record_string_u_32(
       List<(String, int)> self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_list_replace(ListReplace self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_list_sealed_object(
+      List<SealedObject> self, SseSerializer serializer);
 
   @protected
   void sse_encode_list_search_hit(
@@ -658,6 +1022,14 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
       PlatformInt64? self, SseSerializer serializer);
 
   @protected
+  void sse_encode_opt_box_autoadd_sealed_backup(
+      SealedBackup? self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_opt_box_autoadd_shared_vault_info(
+      SharedVaultInfo? self, SseSerializer serializer);
+
+  @protected
   void sse_encode_opt_box_autoadd_store_recovery(
       StoreRecovery? self, SseSerializer serializer);
 
@@ -667,6 +1039,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   void sse_encode_opt_list_prim_u_8_strict(
       Uint8List? self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_own_vault_drive(OwnVaultDrive self, SseSerializer serializer);
 
   @protected
   void sse_encode_peer_sync_outcome(
@@ -693,10 +1068,24 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   void sse_encode_resource_event(ResourceEvent self, SseSerializer serializer);
 
   @protected
+  void sse_encode_sealed_backup(SealedBackup self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_sealed_object(SealedObject self, SseSerializer serializer);
+
+  @protected
   void sse_encode_search_hit(SearchHit self, SseSerializer serializer);
 
   @protected
   void sse_encode_setup_result(SetupResult self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_shared_vault_info(
+      SharedVaultInfo self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_shared_vault_report(
+      SharedVaultReport self, SseSerializer serializer);
 
   @protected
   void sse_encode_store_agent_load(
@@ -730,6 +1119,21 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   void sse_encode_usize(BigInt self, SseSerializer serializer);
 
   @protected
+  void sse_encode_vault_choice(VaultChoice self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_vault_file(VaultFile self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_vault_heads(VaultHeads self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_vault_imported(VaultImported self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_vault_pull_plan(VaultPullPlan self, SseSerializer serializer);
+
+  @protected
   void sse_encode_version_metadata(
       VersionMetadata self, SseSerializer serializer);
 
@@ -747,6 +1151,18 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 class RustLibWire implements BaseWire {
   RustLibWire.fromExternalLibrary(ExternalLibrary lib);
 
+  void rust_arc_increment_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerAppStream(
+          int ptr) =>
+      wasmModule
+          .rust_arc_increment_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerAppStream(
+              ptr);
+
+  void rust_arc_decrement_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerAppStream(
+          int ptr) =>
+      wasmModule
+          .rust_arc_decrement_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerAppStream(
+              ptr);
+
   void rust_arc_increment_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerAtomicStore(
           int ptr) =>
       wasmModule
@@ -757,6 +1173,18 @@ class RustLibWire implements BaseWire {
           int ptr) =>
       wasmModule
           .rust_arc_decrement_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerAtomicStore(
+              ptr);
+
+  void rust_arc_increment_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerAtomicVault(
+          int ptr) =>
+      wasmModule
+          .rust_arc_increment_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerAtomicVault(
+              ptr);
+
+  void rust_arc_decrement_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerAtomicVault(
+          int ptr) =>
+      wasmModule
+          .rust_arc_decrement_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerAtomicVault(
               ptr);
 
   void rust_arc_increment_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerWebRtcLink(
@@ -779,11 +1207,27 @@ external RustLibWasmModule get wasmModule;
 @anonymous
 extension type RustLibWasmModule._(JSObject _) implements JSObject {
   external void
+      rust_arc_increment_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerAppStream(
+          int ptr);
+
+  external void
+      rust_arc_decrement_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerAppStream(
+          int ptr);
+
+  external void
       rust_arc_increment_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerAtomicStore(
           int ptr);
 
   external void
       rust_arc_decrement_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerAtomicStore(
+          int ptr);
+
+  external void
+      rust_arc_increment_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerAtomicVault(
+          int ptr);
+
+  external void
+      rust_arc_decrement_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerAtomicVault(
           int ptr);
 
   external void

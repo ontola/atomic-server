@@ -1,13 +1,24 @@
 import { createRoute } from '@tanstack/react-router';
+import { styled } from 'styled-components';
 import { useEffect, useRef, useState, type JSX } from 'react';
 import { appRoute } from './RootRoutes';
 import { pathNames, paths } from './paths';
 import { useSettings } from '../helpers/AppSettings';
 import { useNavigateWithTransition } from '../hooks/useNavigateWithTransition';
-import { useCreateDrive } from '../hooks/useCreateDrive';
-import { Shell, Card, CardTitle } from '../views/getting-started/chrome';
+import {
+  hasPlaceChoice,
+  rememberNewDrivePlace,
+  type NewDrivePlace,
+} from '../helpers/newDrivePlaces';
+import {
+  NewDrivePlaceField,
+  useNewDrivePlaces,
+} from '../components/NewDrivePlaceField';
+import { Row } from '../components/Row';
+import { DriveStayedHereError, useCreateDrive } from '../hooks/useCreateDrive';
+import { constructOpenURL } from '../helpers/navigation';
+import { Page, Shell, Subtitle, Title } from '../views/getting-started/chrome';
 import { Button } from '../components/Button';
-import { Column } from '../components/Row';
 import { ErrorBlock } from '../components/ErrorLook';
 
 export const NewDriveRoute = createRoute({
@@ -16,52 +27,98 @@ export const NewDriveRoute = createRoute({
   component: () => <NewDrivePage />,
 });
 
-// Reached from the managed portal's dashboard ("+ New drive"). The drive is
-// created *here* rather than in the portal because the portal only ever holds
-// a session cookie, never the agent's private key. It makes the drive on load
-// and opens it, empty; the drive page offers what to put in it.
+// Reached from the managed portal's dashboard ("+ New drive") and from the
+// Flutter app. The drive is created *here* rather than in the portal because
+// the portal only ever holds a session cookie, never the agent's private key.
+// With one possible place it makes the drive on load; otherwise it asks where
+// first. The drive opens empty; its page offers what to put in it.
 function NewDrivePage(): JSX.Element {
   const { agent } = useSettings();
   const navigate = useNavigateWithTransition();
   const createDrive = useCreateDrive();
+  const options = useNewDrivePlaces();
   const started = useRef(false);
+  const [picked, setPicked] = useState<NewDrivePlace>();
+  const [creating, setCreating] = useState(false);
   const [error, setError] = useState<Error>();
+  const ask = !!options && hasPlaceChoice(options);
+  const place = picked ?? options?.initial;
+  const madeHere =
+    error instanceof DriveStayedHereError ? error.drive : undefined;
 
-  function create() {
+  function create(where: NewDrivePlace) {
     setError(undefined);
-    createDrive().catch(e =>
-      setError(e instanceof Error ? e : new Error(String(e))),
+    setCreating(true);
+    createDrive(where).then(
+      () => {
+        if (ask) rememberNewDrivePlace(where);
+      },
+      e => {
+        setCreating(false);
+        setError(e instanceof Error ? e : new Error(String(e)));
+      },
     );
   }
 
   useEffect(() => {
-    if (!agent) {
-      navigate(paths.welcome);
-
-      return;
-    }
-
-    if (started.current) return;
-    started.current = true;
-    create();
+    if (!agent) navigate(paths.welcome);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [agent]);
+
+  useEffect(() => {
+    if (!agent || !options || ask || started.current) return;
+    started.current = true;
+    create(options.initial);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [agent, options, ask]);
 
   if (!agent) return <Shell />;
 
   return (
     <Shell>
-      <Card>
-        <CardTitle>New drive</CardTitle>
-        {error ? (
-          <Column>
-            <ErrorBlock error={error} />
-            <Button onClick={create}>Try again</Button>
-          </Column>
-        ) : (
-          <p>Creating your drive…</p>
+      <Page>
+        <Title>New drive</Title>
+        {(ask || !options) && !madeHere && (
+          <NewDrivePlaceField
+            options={options}
+            value={place}
+            onChange={setPicked}
+            disabled={creating}
+          />
         )}
-      </Card>
+        {madeHere ? (
+          // Not an ErrorBlock: that one says that loading failed.
+          <Notice role='alert'>{error?.message}</Notice>
+        ) : (
+          error && <ErrorBlock error={error} />
+        )}
+        {madeHere ? (
+          <Row>
+            <Button
+              onClick={() => navigate(constructOpenURL(madeHere.subject))}
+            >
+              Open drive
+            </Button>
+          </Row>
+        ) : ask || !options || error ? (
+          <Row>
+            <Button
+              onClick={() => place && create(place)}
+              disabled={creating || !place}
+              loading={creating ? 'Creating' : undefined}
+            >
+              {options && !ask ? 'Try again' : 'Create'}
+            </Button>
+          </Row>
+        ) : (
+          <Subtitle>Creating your drive…</Subtitle>
+        )}
+      </Page>
     </Shell>
   );
 }
+
+const Notice = styled.p`
+  color: ${p => p.theme.colors.alert};
+  text-wrap: pretty;
+`;

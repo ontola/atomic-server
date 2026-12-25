@@ -22,7 +22,7 @@ class AppSettingsBackend extends shared.AtomicSettingsBackend {
       final p = await OwnProfile.load();
       return shared.AtomicIdentity(
         subject: agent.subject,
-        name: p.name ?? agent.name,
+        name: shared.chosenAgentName(p.name ?? agent.name),
         description: p.description,
         imageUrl: p.imageUrl,
         imageBytes: p.imageBytes,
@@ -30,7 +30,8 @@ class AppSettingsBackend extends shared.AtomicSettingsBackend {
       );
     } catch (e) {
       debugPrint('Own profile not read: $e');
-      return shared.AtomicIdentity(subject: agent.subject, name: agent.name);
+      return shared.AtomicIdentity(
+          subject: agent.subject, name: shared.chosenAgentName(agent.name));
     }
   }
 
@@ -188,6 +189,7 @@ class AppSettingsBackend extends shared.AtomicSettingsBackend {
   shared.AtomicServerBackend get servers => AppServerBackend();
   @override
   Future<void> Function() get signOut => () async {
+        await AtomicClient.clearAgent();
         await AccountStore.clear();
         await AtomicSession.clear();
       };
@@ -213,8 +215,9 @@ class AppServerBackend extends shared.AtomicServerBackend {
   @override
   Future<void> switchTo(String url) async {
     await AtomicClient.closeWsSync();
-    await AtomicSession.setActiveServer(url);
-    await AtomicClient.openWsSync(url);
+    // Picked by the person: never replaced by the account's answer.
+    await AtomicSession.setActiveServer(url, chosen: true);
+    await AtomicClient.openWsSync(url, chosen: true);
   }
 
   @override
@@ -224,6 +227,7 @@ class AppServerBackend extends shared.AtomicServerBackend {
     if (shared.sameOrigin(url, await AtomicSession.activeServer())) {
       await AtomicClient.closeWsSync();
     }
+    await AtomicClient.forgetServer(url);
     await AtomicSession.removeKnownServer(url);
   }
 

@@ -1,7 +1,10 @@
-import { describe, expect, it } from 'vitest';
+import { beforeAll, describe, expect, it } from 'vitest';
+import { evaluateFormula } from './formulaEngine.js';
+import { useRealFormulaEngine } from './formulaEngine.testing.js';
 import {
   derivedFilterKey,
   filterKey,
+  ME_VALUE,
   parseFilterKey,
   splitFilters,
   type TableFilter,
@@ -65,6 +68,50 @@ describe('filter keys', () => {
 });
 
 describe('splitFilters', () => {
+  it('reads "me" as whoever is looking, and matches no one when signed out', () => {
+    const assignees = 'https://atomicdata.dev/task/v1/assignees';
+    const filters: TableFilter[] = [
+      { property: assignees, operator: 'eq', value: ME_VALUE },
+    ];
+
+    expect(splitFilters(filters, [], NOW, 'did:ad:agent:a').propVals).toEqual([
+      { property: assignees, operator: 'eq', value: 'did:ad:agent:a' },
+    ]);
+    expect(splitFilters(filters, [], NOW, 'did:ad:agent:b').propVals).toEqual([
+      { property: assignees, operator: 'eq', value: 'did:ad:agent:b' },
+    ]);
+
+    const signedOut = splitFilters(filters, [], NOW);
+    expect(signedOut.propVals).toEqual([
+      { property: assignees, operator: 'eq', value: ME_VALUE },
+    ]);
+    expect(signedOut.hasUnresolved).toBe(false);
+  });
+
+  it('keeps a text filter on "me" literal', () => {
+    const name = 'https://example.com/name';
+    const filters: TableFilter[] = [
+      { property: name, operator: 'contains', value: 'me' },
+      { property: name, operator: 'eq', value: 'me' },
+    ];
+
+    expect(splitFilters(filters, [], NOW, 'did:ad:agent:a').propVals).toEqual([
+      { property: name, operator: 'contains', value: 'me' },
+      { property: name, operator: 'eq', value: 'me' },
+    ]);
+  });
+
+  it('still reads a bare "me" stored on task assignees as the viewer', () => {
+    const assignees = 'https://atomicdata.dev/task/v1/assignees';
+    const filters: TableFilter[] = [
+      { property: assignees, operator: 'eq', value: 'me' },
+    ];
+
+    expect(splitFilters(filters, [], NOW, 'did:ad:agent:a').propVals).toEqual([
+      { property: assignees, operator: 'eq', value: 'did:ad:agent:a' },
+    ]);
+  });
+
   it('keeps stored constraints on the indexed side', () => {
     const filters: TableFilter[] = [
       { property: START, operator: 'gt', value: '5' },
@@ -186,5 +233,52 @@ describe('splitFilters', () => {
     expect(splitFilters(filters, [duration], NOW).expressionFilters).toEqual(
       [],
     );
+  });
+});
+
+describe('a checkbox that was never ticked (#1990)', () => {
+  const BOUGHT = 'https://x/bought';
+  const isFalse: TableFilter[] = [
+    { property: BOUGHT, operator: 'eq', value: 'false' },
+  ];
+  const booleans = new Set([BOUGHT]);
+
+  beforeAll(useRealFormulaEngine);
+
+  it('counts as false', async () => {
+    const { propVals, expressionFilters } = splitFilters(
+      isFalse,
+      [],
+      NOW,
+      undefined,
+      booleans,
+    );
+
+    // An index lookup only finds rows that hold a value.
+    expect(propVals).toEqual([]);
+    expect(expressionFilters).toHaveLength(1);
+
+    const [{ expression, operator, value }] = expressionFilters;
+    expect(operator).toBe('eq');
+
+    // The evaluator the store runs this filter with.
+    const matches = (bought: boolean | undefined) =>
+      evaluateFormula(expression, { [BOUGHT]: bought }, NOW) === value;
+    expect(matches(undefined)).toBe(true);
+    expect(matches(false)).toBe(true);
+    expect(matches(true)).toBe(false);
+  });
+
+  it('leaves True, and the text "false" in another column, to the index', () => {
+    const isTrue: TableFilter[] = [
+      { property: BOUGHT, operator: 'eq', value: 'true' },
+    ];
+
+    expect(
+      splitFilters(isTrue, [], NOW, undefined, booleans).expressionFilters,
+    ).toEqual([]);
+    expect(splitFilters(isFalse, [], NOW).propVals).toEqual([
+      { property: BOUGHT, operator: 'eq', value: 'false' },
+    ]);
   });
 });

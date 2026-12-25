@@ -12,18 +12,22 @@ use actix_web::{
     web::Data,
     App,
 };
-use atomic_lib::{agents::ForAgent, urls, Storelike};
+use atomic_lib::{
+    agents::{Agent, ForAgent},
+    urls, Storelike,
+};
 use base64::Engine;
 
 /// Returns the request with signed headers. Also adds a json-ad accept header - overwrite this if you need something else.
 fn build_request_authenticated(path: &str, appstate: &AppState) -> TestRequest {
+    build_request_as(path, appstate, &appstate.store.get_default_agent().unwrap())
+}
+
+fn build_request_as(path: &str, appstate: &AppState, agent: &Agent) -> TestRequest {
     let origin = appstate.config.get_origin();
     let url = format!("{}{}", origin, path);
-    let headers = atomic_lib::client::get_authentication_headers(
-        &url,
-        &appstate.store.get_default_agent().unwrap(),
-    )
-    .expect("could not get auth headers");
+    let headers = atomic_lib::client::get_authentication_headers(&url, agent)
+        .expect("could not get auth headers");
 
     let mut prereq = test::TestRequest::with_uri(path);
     for (k, v) in headers {
@@ -420,9 +424,90 @@ async fn websocket_route_answers_400_to_a_request_that_is_not_an_upgrade() {
     assert_eq!(resp.status(), actix_web::http::StatusCode::BAD_REQUEST);
 }
 
+/// Which phrases many documents hold is counted before any rights check, so
+/// an incomplete search is only reported to who may read every parent.
+#[actix_rt::test]
+async fn an_incomplete_search_is_reported_to_readers_only() {
+    use atomic_lib::{Resource, Value};
+    use clap::Parser;
+    let unique_string = atomic_lib::utils::random_string(10);
+    let opts = Opts::parse_from([
+        "atomic-server",
+        "--initialize",
+        "--data-dir",
+        &format!("./.temp/{}/db", unique_string),
+        "--config-dir",
+        &format!("./.temp/{}/config", unique_string),
+    ]);
+    let mut config = config::build_config(opts).expect("failed init config");
+    config.search_index_path = format!("./.temp/{}/search_index", unique_string).into();
+    let appstate = crate::appstate::AppState::init(config)
+        .await
+        .expect("failed init appstate");
+    let store = &appstate.store;
+    let app = test::init_service(
+        App::new()
+            .app_data(Data::new(appstate.clone()))
+            .configure(crate::routes::config_routes),
+    )
+    .await;
+
+    let reader = Agent::new(Some("Reader")).unwrap();
+    let stranger = Agent::new(Some("Stranger")).unwrap();
+    let folder = |subject: &str, propvals: Vec<(&str, Value)>| {
+        let mut resource = Resource::new(subject.into());
+        resource.set_class(urls::FOLDER).unwrap();
+        resource.set_name("heating the network").unwrap();
+        for (property, value) in propvals {
+            resource.set_unsafe(property.into(), value).unwrap();
+        }
+        resource
+    };
+    let read = vec![reader.subject.to_string()].into();
+    let shared = folder("atomic:shared", vec![(urls::READ, read)]);
+    store.add_resource(&shared).await.unwrap();
+    store
+        .add_resource(&folder("atomic:closed", vec![]))
+        .await
+        .unwrap();
+    // More than one query checks for words in a row.
+    for i in 0..301 {
+        let doc = folder(
+            &format!("atomic:doc-{i}"),
+            vec![(urls::PARENT, Value::AtomicUrl("atomic:shared".into()))],
+        );
+        store.add_resource(&doc).await.unwrap();
+    }
+
+    let reported = async |agent: Option<&Agent>, params: &str| {
+        let path = format!("/search?q=%22heating%20network%22{params}");
+        let request = match agent {
+            Some(agent) => build_request_as(&path, &appstate, agent),
+            None => TestRequest::with_uri(&path),
+        };
+        let resp = test::call_service(&app, request.to_request()).await;
+        assert_eq!(resp.status(), 200, "{params}");
+        get_body(resp).contains(urls::SEARCH_INCOMPLETE)
+    };
+    let shared = "&parents=atomic:shared";
+    assert!(reported(Some(&reader), shared).await);
+    assert!(!reported(Some(&stranger), shared).await);
+    assert!(!reported(None, shared).await);
+    // Every parent counts, also one this server does not have, and without
+    // any the whole server was searched.
+    for params in [
+        "&parents=atomic:shared,atomic:closed",
+        "&parents=atomic:shared,https://example.com/elsewhere",
+        "&parents=",
+        "",
+    ] {
+        assert!(!reported(Some(&reader), params).await, "{params}");
+    }
+}
+
 #[actix_rt::test]
 async fn test_did_agent_edit() {
-    use atomic_lib::{agents::Agent, commit::CommitBuilder, urls, Resource, Value};
+    use atomic_lib::{commit::CommitBuilder, urls, Resource, Value};
     let unique_string = atomic_lib::utils::random_string(10);
     use clap::Parser;
     let opts = Opts::parse_from([
@@ -1487,6 +1572,62 @@ async fn server_info_endpoint_with_home_drive() {
         Some("http://localhost/"),
         "homeDrive should be the configured drive: {body}"
     );
+}
+
+/// `/server` names the computer (`name`) for a server without a domain, so the
+/// drive list can say "IRO" instead of an IP address. A domain-hosted server
+/// keeps its OS hostname to itself unless the operator chose a device name.
+#[actix_rt::test]
+async fn server_info_device_name() {
+    async fn name_of(appstate: &AppState) -> Option<String> {
+        let app = test::init_service(
+            App::new()
+                .app_data(Data::new(appstate.clone()))
+                .configure(crate::routes::config_routes),
+        )
+        .await;
+        let req = build_request_authenticated("/server", appstate).to_request();
+        let resp = test::call_service(&app, req).await;
+        assert!(resp.status().is_success());
+        let json: serde_json::Value = serde_json::from_str(&get_body(resp)).unwrap();
+        json[urls::NAME].as_str().map(str::to_string)
+    }
+
+    // Default domain (localhost): the computer's name, chosen or not.
+    let local = init_test_appstate(&[]).await;
+    assert_eq!(
+        name_of(&local).await,
+        Some(atomic_lib::sync::peer::effective_device_name(&local.store)),
+    );
+    atomic_lib::sync::peer::set_device_name(&local.store, "IRO");
+    assert_eq!(name_of(&local).await.as_deref(), Some("IRO"));
+
+    // A public domain does not leak the OS hostname...
+    let public = init_test_appstate(&["--domain", "example.com"]).await;
+    assert_eq!(name_of(&public).await, None);
+    // ...but a name the operator set is meant to be shown.
+    atomic_lib::sync::peer::set_device_name(&public.store, "IRO");
+    assert_eq!(name_of(&public).await.as_deref(), Some("IRO"));
+}
+
+#[test]
+fn domain_is_public_only_for_real_domains() {
+    use crate::plugins::server_info::domain_is_public;
+
+    for domain in [
+        "localhost",
+        "app.localhost",
+        "127.0.0.1",
+        "192.168.1.5",
+        "::1",
+        "[::1]",
+    ] {
+        assert!(!domain_is_public(domain), "{domain}");
+    }
+
+    for domain in ["atomicdata.dev", "example.com", "iro.local"] {
+        assert!(domain_is_public(domain), "{domain}");
+    }
 }
 
 /// Phase 3 of `planning/atomic-forms.md`: builds a Form + FormPage + FormField
@@ -2672,5 +2813,438 @@ async fn test_resource_endpoints_do_not_fetch_external_urls() {
         hits.load(Ordering::SeqCst),
         0,
         "the server made an outbound request to the external URL"
+    );
+}
+
+/// A gateway serves this node's `/mcp` under its own name
+/// (`--mcp-public-origin`), as one hosting provider's address for every
+/// customer. Through it the whole OAuth flow names the gateway (issuer,
+/// resource, the `server` the consent page signs for, `iss` on the code), and
+/// the token works on `/mcp` there. `/server` advertises the address.
+#[actix_rt::test]
+async fn mcp_through_a_gateway_origin() {
+    use base64::engine::general_purpose::URL_SAFE_NO_PAD;
+    use clap::Parser;
+
+    let unique_string = atomic_lib::utils::random_string(10);
+    let opts = Opts::parse_from([
+        "atomic-server",
+        "--initialize",
+        "--data-dir",
+        &format!("./.temp/{}/db", unique_string),
+        "--config-dir",
+        &format!("./.temp/{}/config", unique_string),
+        "--domain",
+        "node1.test",
+        "--app-url",
+        "https://app.gateway.test",
+        "--mcp-public-origin",
+        "https://gateway.test",
+    ]);
+    let mut config = config::build_config(opts).expect("failed init config");
+    config.search_index_path = format!("./.temp/{}/search_index", unique_string).into();
+    let appstate = crate::appstate::AppState::init(config.clone())
+        .await
+        .expect("failed init appstate");
+    let app = test::init_service(
+        App::new()
+            .app_data(Data::new(appstate.clone()))
+            .configure(crate::routes::config_routes),
+    )
+    .await;
+    let gateway = |req: TestRequest| {
+        req.insert_header(("X-Forwarded-Host", "gateway.test"))
+            .insert_header(("X-Forwarded-Proto", "https"))
+    };
+    let json_of = |body: &str| -> serde_json::Value {
+        serde_json::from_str(body).unwrap_or_else(|e| panic!("{e}: {body}"))
+    };
+
+    // The node says where MCP clients should go.
+    let resp = test::call_service(
+        &app,
+        build_request_authenticated("/server", &appstate).to_request(),
+    )
+    .await;
+    let body = get_body(resp);
+    assert_eq!(
+        json_of(&body)[urls::SERVER_MCP_URL].as_str(),
+        Some("https://gateway.test/mcp"),
+        "{body}"
+    );
+
+    // Metadata names the gateway, not the node.
+    let resp = test::call_service(
+        &app,
+        gateway(TestRequest::with_uri(
+            "/.well-known/oauth-protected-resource",
+        ))
+        .to_request(),
+    )
+    .await;
+    let meta = json_of(&get_body(resp));
+    assert_eq!(meta["resource"], "https://gateway.test/mcp");
+    assert_eq!(meta["authorization_servers"][0], "https://gateway.test");
+    let resp = test::call_service(
+        &app,
+        gateway(TestRequest::with_uri(
+            "/.well-known/oauth-authorization-server",
+        ))
+        .to_request(),
+    )
+    .await;
+    let meta = json_of(&get_body(resp));
+    assert_eq!(meta["issuer"], "https://gateway.test");
+    assert_eq!(meta["token_endpoint"], "https://gateway.test/oauth/token");
+
+    // Only the MCP and OAuth handlers answer as the gateway: any other
+    // route that gets the gateway's host is answered as the node itself.
+    let resp = test::call_service(
+        &app,
+        gateway(TestRequest::with_uri("/server"))
+            .insert_header(("Accept", "application/ad+json"))
+            .to_request(),
+    )
+    .await;
+    let body = get_body(resp);
+    assert_eq!(
+        json_of(&body)["@id"].as_str(),
+        Some(format!("{}/server", appstate.config.get_origin()).as_str()),
+        "{body}"
+    );
+
+    // A host the node does not serve is not taken from the header.
+    let resp = test::call_service(
+        &app,
+        TestRequest::with_uri("/.well-known/oauth-authorization-server")
+            .insert_header(("X-Forwarded-Host", "evil.example"))
+            .insert_header(("X-Forwarded-Proto", "https"))
+            .to_request(),
+    )
+    .await;
+    let meta = json_of(&get_body(resp));
+    assert_eq!(meta["issuer"], appstate.config.get_origin());
+
+    // No token: the challenge points at the gateway's metadata.
+    let resp = test::call_service(
+        &app,
+        gateway(TestRequest::post().uri("/mcp"))
+            .set_payload(r#"{"jsonrpc":"2.0","id":1,"method":"tools/list"}"#)
+            .to_request(),
+    )
+    .await;
+    assert_eq!(resp.status(), 401);
+    let challenge = resp
+        .headers()
+        .get("WWW-Authenticate")
+        .unwrap()
+        .to_str()
+        .unwrap()
+        .to_string();
+    assert!(
+        challenge.contains("https://gateway.test/.well-known/oauth-protected-resource"),
+        "{challenge}"
+    );
+
+    // Register, then authorize: the consent page is told to sign for the gateway.
+    let redirect_uri = "https://client.example/callback";
+    let resp = test::call_service(
+        &app,
+        gateway(TestRequest::post().uri("/oauth/register"))
+            .set_json(
+                serde_json::json!({"client_name": "Gateway test", "redirect_uris": [redirect_uri]}),
+            )
+            .to_request(),
+    )
+    .await;
+    assert_eq!(resp.status(), 201);
+    let client_id = json_of(&get_body(resp))["client_id"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    let verifier = "dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk";
+    let challenge = URL_SAFE_NO_PAD.encode(ring::digest::digest(
+        &ring::digest::SHA256,
+        verifier.as_bytes(),
+    ));
+    let mut authorize = url::Url::parse("https://gateway.test/oauth/authorize").unwrap();
+    authorize
+        .query_pairs_mut()
+        .append_pair("response_type", "code")
+        .append_pair("client_id", &client_id)
+        .append_pair("redirect_uri", redirect_uri)
+        .append_pair("code_challenge", &challenge)
+        .append_pair("code_challenge_method", "S256")
+        .append_pair("state", "s1");
+    let resp = test::call_service(
+        &app,
+        gateway(TestRequest::with_uri(&format!(
+            "/oauth/authorize?{}",
+            authorize.query().unwrap()
+        )))
+        .to_request(),
+    )
+    .await;
+    assert_eq!(resp.status(), 302);
+    let consent =
+        url::Url::parse(resp.headers().get("Location").unwrap().to_str().unwrap()).unwrap();
+    assert_eq!(
+        consent.origin().ascii_serialization(),
+        "https://app.gateway.test"
+    );
+    assert_eq!(consent.path(), "/app/authorize-mcp");
+    assert!(consent
+        .query_pairs()
+        .any(|(k, v)| k == "server" && v == "https://gateway.test"));
+
+    // The app signs as the person for the gateway's URLs.
+    let person = appstate.store.get_default_agent().unwrap();
+    let signed_post = |path: &str, body: serde_json::Value| {
+        let raw = serde_json::to_vec(&body).unwrap();
+        let headers = atomic_lib::client::get_authentication_headers_v2(
+            "POST",
+            &format!("https://gateway.test{path}"),
+            &raw,
+            &person,
+        )
+        .unwrap();
+        let mut req = gateway(TestRequest::post().uri(path))
+            .insert_header(("Content-Type", "application/json"))
+            .set_payload(raw);
+        for (k, v) in headers {
+            req = req.insert_header((k, v));
+        }
+        req.to_request()
+    };
+    let resp = test::call_service(
+        &app,
+        signed_post("/oauth/agent", serde_json::json!({"client_id": client_id})),
+    )
+    .await;
+    let status = resp.status();
+    let issued = json_of(&get_body(resp));
+    assert!(status.is_success(), "{status}: {issued}");
+    let resp = test::call_service(
+        &app,
+        signed_post(
+            "/oauth/approve",
+            serde_json::json!({
+                "client_id": client_id,
+                "redirect_uri": redirect_uri,
+                "code_challenge": challenge,
+                "nonce": issued["nonce"],
+                "state": "s1",
+            }),
+        ),
+    )
+    .await;
+    let status = resp.status();
+    let approved = json_of(&get_body(resp));
+    assert!(status.is_success(), "{status}: {approved}");
+    let back = url::Url::parse(approved["redirect_url"].as_str().unwrap()).unwrap();
+    let param = |name: &str| {
+        back.query_pairs()
+            .find(|(k, _)| k == name)
+            .map(|(_, v)| v.to_string())
+    };
+    assert_eq!(param("iss").as_deref(), Some("https://gateway.test"));
+    let code = param("code").unwrap();
+
+    // The token is for the gateway's `/mcp`, and works there.
+    let resp = test::call_service(
+        &app,
+        gateway(TestRequest::post().uri("/oauth/token"))
+            .set_form([
+                ("grant_type", "authorization_code"),
+                ("code", code.as_str()),
+                ("code_verifier", verifier),
+                ("redirect_uri", redirect_uri),
+                ("client_id", client_id.as_str()),
+                ("resource", "https://gateway.test/mcp"),
+            ])
+            .to_request(),
+    )
+    .await;
+    let status = resp.status();
+    let tokens = json_of(&get_body(resp));
+    assert!(status.is_success(), "{status}: {tokens}");
+    let access = tokens["access_token"].as_str().unwrap();
+    let resp = test::call_service(
+        &app,
+        gateway(TestRequest::post().uri("/mcp"))
+            .insert_header(("Authorization", format!("Bearer {access}")))
+            .insert_header(("Content-Type", "application/json"))
+            .set_payload(r#"{"jsonrpc":"2.0","id":2,"method":"tools/list"}"#)
+            .to_request(),
+    )
+    .await;
+    let listed = json_of(&get_body(resp));
+    let names: Vec<&str> = listed["result"]["tools"]
+        .as_array()
+        .unwrap_or_else(|| panic!("{listed}"))
+        .iter()
+        .filter_map(|t| t["name"].as_str())
+        .collect();
+    assert!(names.contains(&"get_resource"), "{names:?}");
+}
+
+/// A resource with a genesis subject, readable by `readers`.
+async fn stored_document(
+    appstate: &AppState,
+    name: &str,
+    parent: Option<&str>,
+    readers: Vec<String>,
+) -> atomic_lib::Resource {
+    let store = &appstate.store;
+    let mut resource = atomic_lib::Resource::new("did:ad:placeholder".into());
+    resource.set_class(urls::FOLDER).unwrap();
+    resource
+        .set_string(urls::NAME.into(), name, store)
+        .await
+        .unwrap();
+    if let Some(parent) = parent {
+        resource
+            .set(
+                urls::PARENT.into(),
+                atomic_lib::Value::AtomicUrl(parent.into()),
+                store,
+            )
+            .await
+            .unwrap();
+    }
+    resource
+        .set(urls::READ.into(), readers.into(), store)
+        .await
+        .unwrap();
+    resource.save_as_genesis(store).await.unwrap();
+    resource
+}
+
+/// `/app/show?subject=…` is how the app links to every resource with an Atomic
+/// identifier. A public one is embedded in the page; anything else, private or
+/// foreign, gives the same default tags as a resource that does not exist.
+#[actix_rt::test]
+async fn app_show_embeds_only_a_public_resource_this_server_stores() {
+    let appstate = init_test_appstate(&[]).await;
+    let public = stored_document(
+        &appstate,
+        "Public page",
+        None,
+        vec![urls::PUBLIC_AGENT.into()],
+    )
+    .await;
+    let private = stored_document(&appstate, "Private page", None, vec![]).await;
+    let public = public.get_subject().pure_id();
+    let private = private.get_subject().pure_id();
+    let app = test::init_service(
+        App::new()
+            .app_data(Data::new(appstate.clone()))
+            .configure(crate::routes::config_routes),
+    )
+    .await;
+
+    let mut heads = Vec::new();
+    let legacy = public.replacen("atomic:", "did:ad:", 1);
+    let missing = format!("{}AAAA", &private[..private.len() - 4]);
+    for subject in [
+        public.as_str(),
+        legacy.as_str(),
+        &format!("{public}?drive=elsewhere"),
+        missing.as_str(),
+        private.as_str(),
+        "https://example.com/",
+        "http://127.0.0.1:1/x",
+        "internal:/",
+        "/",
+        "atomic:blob:0000000000000000000000000000000000000000000000000000000000000000",
+    ] {
+        let uri = format!("/app/show?subject={}", urlencoding::encode(subject));
+        let req = test::TestRequest::with_uri(&uri)
+            .insert_header(("Accept", "text/html"))
+            .to_request();
+        let resp = test::call_service(&app, req).await;
+        assert!(resp.status().is_success(), "{uri}: {}", resp.status());
+        let body = get_body(resp);
+        let start = body.find("<meta name=\"description\"").unwrap();
+        let end = start + body[start..].find("<script nonce").unwrap();
+        // Only the nonce differs between two answers.
+        heads.push(
+            body[start..end]
+                .lines()
+                .filter(|line| {
+                    line.contains("<meta name=\"description\"") || line.contains("<meta property=")
+                })
+                .collect::<Vec<_>>()
+                .join("\n"),
+        );
+    }
+
+    assert!(public.starts_with("atomic:"), "{public}");
+    assert!(legacy.starts_with("did:ad:"), "{legacy}");
+    for head in &heads[..3] {
+        assert!(head.contains("content=\"Public page\""), "{head}");
+        let encoded = head
+            .split("json-ad-initial\" content=\"")
+            .nth(1)
+            .and_then(|rest| rest.split('"').next())
+            .expect("the resource is in the page");
+        let json = base64::engine::general_purpose::STANDARD
+            .decode(encoded)
+            .unwrap();
+        let json: serde_json::Value = serde_json::from_slice(&json).unwrap();
+        assert_eq!(json["@id"].as_str(), Some(public.as_str()));
+    }
+    let missing = &heads[3];
+    assert!(!missing.contains("json-ad-initial"), "{missing}");
+    for head in &heads[4..] {
+        assert_eq!(head, missing);
+    }
+}
+
+/// A query over HTTP that asks for its members gets them in the same answer,
+/// with the history a client needs to keep editing them, and only those the
+/// asker may read. The sidebar draws from this one request.
+#[actix_rt::test]
+async fn query_over_http_includes_nested_members_when_asked() {
+    let appstate = init_test_appstate(&[]).await;
+    let public = vec![urls::PUBLIC_AGENT.to_string()];
+    let drive = stored_document(&appstate, "Root", None, public).await;
+    let drive = drive.get_subject().pure_id();
+    let child = stored_document(&appstate, "Child", Some(&drive), vec![]).await;
+    let child = child.get_subject().pure_id();
+    let app = test::init_service(
+        App::new()
+            .app_data(Data::new(appstate.clone()))
+            .configure(crate::routes::config_routes),
+    )
+    .await;
+
+    let uri = format!(
+        "/query?property={}&value={}&include_nested=true",
+        urlencoding::encode(urls::PARENT),
+        urlencoding::encode(&drive),
+    );
+    let mut answers = Vec::new();
+    for accept in ["application/ad+json;nested=array", "application/ad+json"] {
+        let req = test::TestRequest::with_uri(&uri)
+            .insert_header(("Accept", accept))
+            .to_request();
+        let resp = test::call_service(&app, req).await;
+        assert!(resp.status().is_success(), "{}", resp.status());
+        answers.push(serde_json::from_str::<serde_json::Value>(&get_body(resp)).unwrap());
+    }
+
+    let list = answers[0].as_array().expect("an array with the members");
+    assert_eq!(list.len(), 2, "{list:?}");
+    assert_eq!(list[0]["@id"].as_str(), Some(child.as_str()));
+    assert_eq!(list[0][urls::NAME].as_str(), Some("Child"));
+    assert!(list[0][urls::LORO_UPDATE].is_string(), "{:?}", list[0]);
+    assert_eq!(
+        list[1][urls::COLLECTION_MEMBERS][0].as_str(),
+        Some(child.as_str())
+    );
+    assert!(
+        answers[1].is_object(),
+        "atomic-cli reads the answer as one object"
     );
 }

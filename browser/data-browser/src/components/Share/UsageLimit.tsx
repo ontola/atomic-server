@@ -1,5 +1,6 @@
 import type { JSX } from 'react';
 import { styled } from 'styled-components';
+import { Checkbox, CheckboxLabel } from '@tomic/ui/components/forms/Checkbox';
 
 export interface UsageLimitState {
   /** Whether the link stops working after a number of people used it */
@@ -48,16 +49,15 @@ export function UsageLimitField({
 }: UsageLimitFieldProps): JSX.Element {
   return (
     <Row>
-      <Toggle>
-        <input
-          type='checkbox'
+      <CheckboxLabel>
+        <Checkbox
           checked={limit.enabled}
           disabled={disabled}
           data-test='invite-limit-toggle'
-          onChange={e => onChange({ ...limit, enabled: e.target.checked })}
+          onChange={enabled => onChange({ ...limit, enabled })}
         />
         <span>Limit uses</span>
-      </Toggle>
+      </CheckboxLabel>
       {limit.enabled && (
         <>
           <NumberInput
@@ -89,14 +89,6 @@ const Row = styled.div`
   gap: 0.5rem;
   font-size: 0.9em;
   color: ${p => p.theme.colors.textLight};
-`;
-
-const Toggle = styled.label`
-  display: inline-flex;
-  align-items: center;
-  gap: 0.4rem;
-  cursor: pointer;
-  user-select: none;
 `;
 
 const NumberInput = styled.input`

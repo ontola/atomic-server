@@ -74,6 +74,22 @@ it('keeps no history without an agent', () => {
   expect(window.localStorage.length).toBe(0);
 });
 
+it('treats old and new drive addresses as one visit, including on removal', () => {
+  window.localStorage.setItem(
+    driveHistoryKey(A),
+    JSON.stringify(['did:ad:lake', 'atomic:lake', 'did:ad:river']),
+  );
+  const { result } = renderHook(() => useDriveHistory(['atomic:river']), {
+    wrapper: wrapperFor(() => A),
+  });
+
+  expect(result.current[0]).toEqual(['did:ad:lake']);
+  act(() => result.current[1]('atomic:lake'));
+  expect(result.current[0]).toEqual(['atomic:lake']);
+  act(() => result.current[2]('did:ad:lake'));
+  expect(result.current[0]).toEqual([]);
+});
+
 it('removes a drive under both its did:ad: and atomic: spellings', () => {
   const hook = renderHook(() => useDriveHistory(), {
     wrapper: wrapperFor(() => A),

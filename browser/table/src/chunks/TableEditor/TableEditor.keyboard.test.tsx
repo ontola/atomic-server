@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 // @wc-ignore-file
 import { useMemo, useState, type JSX } from 'react';
+import { createPortal } from 'react-dom';
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { ThemeProvider, type DefaultTheme } from 'styled-components';
@@ -39,6 +40,8 @@ const ROW_COUNT = 3;
  */
 interface TestCellProps {
   rowIndex: number;
+  columnIndex: number;
+  portal?: boolean;
   /** Renders its own popover/dialog-like surface that owns the Escape key. */
   ownsEscape?: boolean;
   /** Drops focus when its surface closes, like a dialog restoring focus to a
@@ -48,6 +51,8 @@ interface TestCellProps {
 
 function TestCell({
   rowIndex,
+  columnIndex,
+  portal,
   ownsEscape,
   dropsFocusOnClose,
 }: TestCellProps): JSX.Element {
@@ -55,10 +60,13 @@ function TestCell({
   const isEditing =
     cursorMode === CursorMode.Edit &&
     selectedRow === rowIndex &&
-    selectedColumn === 1;
+    selectedColumn === columnIndex;
 
   return (
-    <Cell rowIndex={rowIndex} columnIndex={1}>
+    <Cell rowIndex={rowIndex} columnIndex={columnIndex}>
+      {isEditing &&
+        portal &&
+        createPortal(<button>Pick a day</button>, document.body)}
       {isEditing ? (
         ownsEscape ? (
           <SurfaceEditor
@@ -190,31 +198,51 @@ function draftGrid(
   );
 }
 
-function renderGrid(cellProps: Omit<TestCellProps, 'rowIndex'> = {}) {
+function renderGrid(
+  cellProps: Omit<TestCellProps, 'rowIndex' | 'columnIndex'> = {},
+  columns = ['name'],
+  container?: HTMLElement,
+) {
   const onSelectedCellChange = vi.fn();
+  const onClearCells = vi.fn();
+  const onPasteCommand = vi.fn();
 
   render(
     <ThemeProvider theme={theme}>
       <FancyTable
-        columns={['name']}
+        columns={columns}
         itemCount={ROW_COUNT}
+        onClearCells={onClearCells}
+        onPasteCommand={onPasteCommand}
         columnToKey={String}
         labelledBy='table-title'
         onSelectedCellChange={onSelectedCellChange}
         HeadingComponent={() => <></>}
         NewColumnButtonComponent={() => null}
       >
-        {({ index }) => <TestCell rowIndex={index} {...cellProps} />}
+        {({ index }) => (
+          <>
+            {columns.map((column, i) => (
+              <TestCell
+                key={column}
+                rowIndex={index}
+                columnIndex={i + 1}
+                {...cellProps}
+              />
+            ))}
+          </>
+        )}
       </FancyTable>
     </ThemeProvider>,
+    { container },
   );
 
-  return { onSelectedCellChange };
+  return { onSelectedCellChange, onClearCells, onPasteCommand };
 }
 
-function getCell(row: number): HTMLElement {
+function getCell(row: number, column = 1): HTMLElement {
   const cell = document.querySelector(
-    `[aria-rowindex="${row + 2}"] > [aria-colindex="2"]`,
+    `[aria-rowindex="${row + 2}"] > [aria-colindex="${column + 1}"]`,
   );
 
   if (!cell) {
@@ -253,6 +281,171 @@ beforeAll(() => {
 });
 
 afterEach(cleanup);
+
+function selectCell(row: number, column = 1) {
+  const cell = getCell(row, column);
+  fireEvent.mouseDown(cell);
+  fireEvent.mouseUp(cell);
+  fireEvent.click(cell);
+}
+
+describe('grid navigation and selection', () => {
+  it('tabs through data cells in both directions and finishes at either end', () => {
+    const { onSelectedCellChange } = renderGrid({}, ['name', 'date']);
+
+    selectCell(1);
+    fireEvent.keyDown(getCell(1), { key: 'Enter' });
+
+    const tab = (shiftKey = false) =>
+      fireEvent.keyDown(document.activeElement!, { key: 'Tab', shiftKey });
+
+    tab(true);
+    expect(selectedCell(onSelectedCellChange)).toEqual([0, 2]);
+    tab();
+    expect(selectedCell(onSelectedCellChange)).toEqual([1, 1]);
+    tab();
+    expect(selectedCell(onSelectedCellChange)).toEqual([1, 2]);
+    tab();
+    tab();
+    tab();
+    expect(selectedCell(onSelectedCellChange)).toEqual([2, 2]);
+    expect(screen.queryByRole('textbox')).toBeNull();
+
+    selectCell(0);
+    fireEvent.keyDown(getCell(0), { key: 'Enter' });
+    tab(true);
+    expect(selectedCell(onSelectedCellChange)).toEqual([0, 1]);
+    expect(screen.queryByRole('textbox')).toBeNull();
+  });
+
+  it('keeps arrows on the same row and never extends a range past the last row', () => {
+    const { onClearCells, onSelectedCellChange } = renderGrid();
+    selectCell(1);
+    fireEvent.keyDown(getCell(1), { key: 'ArrowRight' });
+    expect(selectedCell(onSelectedCellChange)).toEqual([1, 1]);
+    fireEvent.keyDown(getCell(1), { key: 'ArrowDown', shiftKey: true });
+    fireEvent.keyDown(getCell(1), { key: 'ArrowDown', shiftKey: true });
+    fireEvent.keyDown(getCell(1), { key: 'Delete' });
+    expect(onClearCells).toHaveBeenCalledExactlyOnceWith([
+      [1, 'name'],
+      [2, 'name'],
+    ]);
+
+    fireEvent.keyDown(getCell(1), { key: 'Escape' });
+    fireEvent.keyDown(getCell(1), { key: 'Enter' });
+    expect(screen.getByLabelText('edit row 1')).toBe(document.activeElement);
+  });
+
+  it('starts typing with Unicode characters and leaves composition and handled keys alone', () => {
+    renderGrid();
+    selectCell(0);
+    fireEvent.keyDown(getCell(0), { key: 'x', isComposing: true });
+    fireEvent.keyDown(getCell(0), { key: 'ArrowDown', altKey: true });
+    expect(screen.queryByRole('textbox')).toBeNull();
+    fireEvent.keyDown(getCell(0), { key: 'é' });
+    const input = screen.getByLabelText('edit row 0');
+    fireEvent.keyDown(input, { key: 'Escape', isComposing: true });
+    fireEvent.keyDown(input, { key: 'Enter', isComposing: true });
+    input.addEventListener('keydown', e => e.preventDefault(), { once: true });
+    fireEvent.keyDown(input, { key: 'Tab' });
+    expect(document.activeElement).toBe(input);
+  });
+
+  it('leaves Escape, navigation and paste inside a portaled editor to the popup', () => {
+    const { onPasteCommand } = renderGrid({ portal: true });
+    const clipboardData = {
+      getData: () => '<table><tr><td>June</td></tr></table>',
+    };
+
+    selectCell(0);
+    fireEvent.keyDown(getCell(0), { key: 'Enter' });
+    const popup = screen.getByRole('button', { name: 'Pick a day' });
+    popup.focus();
+    fireEvent.paste(popup, { clipboardData });
+    expect(onPasteCommand).not.toHaveBeenCalled();
+    expect(fireEvent.keyDown(popup, { key: 'Tab' })).toBe(true);
+    expect(fireEvent.keyDown(popup, { key: 'Escape' })).toBe(true);
+    expect(document.activeElement).toBe(popup);
+
+    fireEvent.keyDown(screen.getByLabelText('edit row 0'), { key: 'Escape' });
+    fireEvent.paste(document.body, { clipboardData });
+    expect(onPasteCommand).not.toHaveBeenCalled();
+    fireEvent.paste(getCell(0), { clipboardData });
+    expect(onPasteCommand).toHaveBeenCalledExactlyOnceWith([
+      { index: [0, 'name'], data: 'June' },
+    ]);
+  });
+});
+
+describe('embedded in a rich text editor', () => {
+  // The browser targets the editor's own selection, not the focused cell.
+  function embed() {
+    const editor = document.createElement('div');
+    editor.setAttribute('contenteditable', 'true');
+    editor.innerHTML = '<p>Intro</p>';
+    const text = editor.querySelector('p')!;
+    const container = document.createElement('div');
+    container.setAttribute('contenteditable', 'false');
+    editor.append(container);
+    document.body.append(editor);
+    const editorEvent = vi.fn();
+
+    for (const type of ['copy', 'cut', 'paste', 'beforeinput']) {
+      editor.addEventListener(type, editorEvent);
+    }
+
+    return {
+      text,
+      editor,
+      editorEvent,
+      ...renderGrid({}, ['name'], container),
+    };
+  }
+
+  const clipboardData = {
+    getData: () => '<table><tr><td>June</td></tr></table>',
+  };
+
+  it('keeps clipboard and input of a focused cell from the editor (#2097)', () => {
+    const { text, editor, editorEvent, onPasteCommand } = embed();
+    selectCell(0);
+
+    // `false`: the default is prevented, or the browser edits the document.
+    expect(fireEvent.paste(text, { clipboardData })).toBe(false);
+    expect(fireEvent.paste(getCell(0), { clipboardData })).toBe(false);
+    expect(onPasteCommand).toHaveBeenCalledTimes(2);
+    expect(onPasteCommand).toHaveBeenCalledWith([
+      { index: [0, 'name'], data: 'June' },
+    ]);
+    expect(fireEvent.cut(text)).toBe(false);
+    expect(fireEvent.copy(text)).toBe(false);
+    // What the browser does for a Delete the grid handled itself.
+    expect(
+      fireEvent(
+        text,
+        new InputEvent('beforeinput', {
+          bubbles: true,
+          cancelable: true,
+          inputType: 'deleteContentForward',
+        }),
+      ),
+    ).toBe(false);
+    expect(editorEvent).not.toHaveBeenCalled();
+    editor.remove();
+  });
+
+  it('leaves the editor its own clipboard events', () => {
+    const { text, editor, editorEvent, onPasteCommand } = embed();
+    selectCell(0);
+    editor.tabIndex = 0;
+    editor.focus();
+
+    expect(fireEvent.paste(text, { clipboardData })).toBe(true);
+    expect(onPasteCommand).not.toHaveBeenCalled();
+    expect(editorEvent).toHaveBeenCalledTimes(1);
+    editor.remove();
+  });
+});
 
 describe('keyboard navigation after leaving edit mode', () => {
   it('moves the cursor after Escape from a plain cell editor', () => {

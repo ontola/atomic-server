@@ -255,3 +255,4 @@ atomic-server import --file bundle.json --parent <drive subject>
 Import the Ontology resource before the Classes and Properties (their `parent` is
 the Ontology, and a term needs its parent stored first), or add `--force` to skip
 the checks. The signing agent needs `append` on the parent.
+

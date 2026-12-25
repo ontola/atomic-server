@@ -2,7 +2,12 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { core } from './ontologies/core.js';
 import { Resource } from './resource.js';
 import { mockLocalPersistence, testStore } from './test-store.js';
-import { AtomicError, ErrorType, RequestCancelledError } from './error.js';
+import {
+  AtomicError,
+  ErrorType,
+  OutboxPermissionError,
+  RequestCancelledError,
+} from './error.js';
 import { BLOCK_AFTER_FAILURES } from './local-outbox.js';
 import { ErrorCode } from './ws-v2.js';
 import { StoreEvents } from './store.js';
@@ -212,6 +217,38 @@ describe('explicit save acknowledgement', () => {
     store.setServerConnected(false);
   });
 
+  it('names a refused file and what to do about it, not its id', async () => {
+    const { store } = await testStore();
+    const drive = await store.newResource({
+      isA: 'https://atomicdata.dev/classes/Drive',
+      noParent: true,
+      propVals: { 'https://atomicdata.dev/properties/name': 'holiday.mp4' },
+    });
+    const errors: string[] = [];
+    store.on(StoreEvents.Error, e => errors.push(e.message));
+    const notify = (status: number) =>
+      (
+        store as unknown as {
+          notifyBlockedSync(subject: string, message: string): void;
+        }
+      ).notifyBlockedSync(
+        drive.subject,
+        `Uploading the file to the server failed (HTTP ${status}). It stays on this device.`,
+      );
+
+    notify(413);
+    notify(415);
+
+    expect(errors[0]).toBe(
+      '"holiday.mp4" is too large for this server. It stays on this device. Remove it or add a smaller version.',
+    );
+    expect(errors[1]).toContain('"holiday.mp4" could not be sent');
+    expect(errors[1]).toContain('Sync page');
+    expect(errors.join()).not.toContain(drive.subject);
+    expect(errors.join()).not.toContain('access');
+    store.setServerConnected(false);
+  });
+
   it('names the date of an old blocked entry, not of a fresh one', async () => {
     const { store } = await testStore();
     const refusal =
@@ -266,8 +303,8 @@ describe('explicit save acknowledgement', () => {
     store.addResource(drive);
     const refusal =
       'Unauthorized. No https://atomicdata.dev/properties/write right has been found for atomic:agent:x in this resource or its parents';
-    const errors: string[] = [];
-    store.on(StoreEvents.Error, e => errors.push(e.message));
+    const errors: Error[] = [];
+    store.on(StoreEvents.Error, e => errors.push(e));
 
     (
       store as unknown as {
@@ -276,8 +313,10 @@ describe('explicit save acknowledgement', () => {
     ).notifyBlockedSync(drive.subject, refusal);
 
     expect(errors).toHaveLength(1);
-    expect(errors[0]).toContain('"Team notes" was not synced');
-    expect(errors[0]).toContain(
+    expect(errors[0]).toBeInstanceOf(OutboxPermissionError);
+    expect(errors[0]).toMatchObject({ drive: drive.subject });
+    expect(errors[0].message).toContain('"Team notes" was not synced');
+    expect(errors[0].message).toContain(
       'Review it on the Sync page, where you can discard it.',
     );
     store.setServerConnected(false);

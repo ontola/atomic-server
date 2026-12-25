@@ -37,7 +37,7 @@ import {
 } from './profileReviewed';
 import { useIsPrivateDrive } from '@hooks/useIsPrivateDrive';
 import { useInheritedRights } from '../../routes/Share/useInheritedRights';
-import { openCloudServerSales } from '../../helpers/openCloudServerSales';
+import { HostingHint } from '../HostingHint';
 import { getAccountServiceUrl } from '../../helpers/managed/cloudSync';
 import { useHasManagedAccount } from '../../hooks/useHasManagedAccount';
 import {
@@ -45,17 +45,20 @@ import {
   getManagedAccount,
 } from '../../helpers/managed/session';
 import { useIsLinkedToAccount } from '@hooks/useIsLinkedToAccount';
+import { isEmbedded } from '../../helpers/embedMode';
 import { openSaveWorkDialog } from '../SaveWork/saveWorkDialogState';
 import { sendShareInvites } from '../../helpers/managed/shareInvites';
-import { EmailInviteInput, isEmailAddress } from './EmailInviteInput';
+import { EmailInviteInput, parseRecipients } from './EmailInviteInput';
 import { describeEditorSeats, useEditorSeats } from './useEditorSeats';
 import { PeopleWithAccess, effectiveRole } from './PeopleWithAccess';
 import { ResourceLinkNavigationContext } from '@tomic/resource-ui/components/ResourceLinkNavigationContext';
+import { CreateKeyDialog } from '../CreateKeyDialog';
 import { PublicAccess } from './PublicAccess';
 import { RoleSwitch, type ShareRole } from './RoleSelect';
-import { useShareRights } from './useShareRights';
+import { grantShareAccess, useShareRights } from './useShareRights';
 import { usePendingInvites } from './usePendingInvites';
 import { useClassLabel } from './useClassLabel';
+import { useDriveOnlyOnDevices } from './useDriveOnlyOnDevices';
 import { inviteLinkPrefix, useCreateInviteLink } from './useCreateInviteLink';
 import { copyInviteLink, type CreateInviteLink } from './copyInviteLink';
 import {
@@ -212,10 +215,9 @@ function ShareOverview({
   const accountLinked = useIsLinkedToAccount();
   const isPrivateDrive = useIsPrivateDrive(resource.subject);
   const store = useStore();
-  const isUnhostedDrive =
-    canWrite &&
-    resource.hasClasses(server.classes.drive) &&
-    store.isUnhostedDrive(resource.subject);
+  const isDrive = resource.hasClasses(server.classes.drive);
+  const onlyOnDevices = useDriveOnlyOnDevices(resource.subject, isDrive);
+  const isUnhostedDrive = canWrite && onlyOnDevices;
   const [agent] = useCurrentAgent();
   const [title] = useTitle(resource);
   const [rights, setRole] = useShareRights(resource);
@@ -227,66 +229,105 @@ function ShareOverview({
   const agentResource = useResource(agent?.subject);
   const [agentName] = useTitle(agentResource);
 
-  const [emails, setEmails] = useState<string[]>([]);
+  const [recipients, setRecipients] = useState<string[]>([]);
   const [draft, setDraft] = useState('');
-  const [emailRole, setEmailRole] = useState<ShareRole>('write');
+  const [role, setRoleForInvite] = useState<ShareRole>('write');
   const [message, setMessage] = useState('');
   const [sending, setSending] = useState(false);
   const [err, setErr] = useState<Error>();
 
-  const composing =
-    hasAccount && canWrite && (emails.length > 0 || draft.trim() !== '');
+  const composing = canWrite && (recipients.length > 0 || draft.trim() !== '');
+  const { agents, emails, invalid } = parseRecipients(
+    [...recipients, draft.trim()],
+    hasAccount,
+  );
 
   const publicRight = rights.find(
     r => r.agentSubject === urls.instances.publicAgent,
   );
+  // The switch has no "Can add". Any choice made with it clears that right.
+  const publicLevel =
+    publicRight?.role === 'write'
+      ? 'write'
+      : resource
+            .getSubjects(core.properties.read)
+            .includes(urls.instances.publicAgent)
+        ? 'read'
+        : 'off';
   const inheritedPublic = inheritedRights.find(
     r => r.agentSubject === urls.instances.publicAgent && (r.read || r.write),
   );
 
   const resetCompose = () => {
-    setEmails([]);
+    setRecipients([]);
     setDraft('');
     setMessage('');
     setErr(undefined);
   };
 
   const handleSend = async () => {
-    const typed = draft.trim().toLowerCase();
-    const recipients = typed ? [...emails, typed] : emails;
-    const invalid = recipients.find(e => !isEmailAddress(e));
+    if (!composing || sending) return;
 
-    if (invalid) {
-      setErr(new Error(`${invalid} is not an email address.`));
+    if (invalid.length) {
+      setErr(
+        new Error(
+          hasAccount
+            ? 'Enter a valid email address or Atomic ID.'
+            : 'Enter a valid Atomic ID.',
+        ),
+      );
 
       return;
     }
-
-    if (recipients.length === 0) return;
 
     setSending(true);
     setErr(undefined);
 
     try {
-      const link = await createInviteLink({ write: emailRole === 'write' });
-      await sendShareInvites({
-        emails: Array.from(new Set(recipients)),
-        link,
-        title,
-        write: emailRole === 'write',
-        inviterName: agentName,
-        message: message.trim(),
-      });
-      const sent = Array.from(new Set(recipients));
-      // The invites are out; failing to note them must not read as a failed send.
-      await pending
-        .record(sent, emailRole)
-        .catch(error => store.notifyError(error as Error));
-      toast.success(
-        recipients.length === 1
-          ? `Invite sent to ${recipients[0]}`
-          : `Invite sent to ${recipients.length} people`,
-      );
+      if (agents.length) {
+        const granted = await grantShareAccess(
+          resource,
+          agents,
+          role,
+          agent?.subject,
+          inheritedRights,
+        );
+
+        if (!granted && !emails.length) {
+          setErr(new Error('These people already have access.'));
+          setSending(false);
+
+          return;
+        }
+
+        if (granted) toast.success('Access granted.');
+
+        // If mail delivery fails, only the emails still need to be retried.
+        setRecipients(emails);
+        setDraft('');
+      }
+
+      if (emails.length) {
+        const link = await createInviteLink({ write: role === 'write' });
+        await sendShareInvites({
+          emails,
+          link,
+          title,
+          write: role === 'write',
+          inviterName: agentName,
+          message: message.trim(),
+        });
+        // The invites are out; failing to note them must not read as a failed send.
+        await pending
+          .record(emails, role)
+          .catch(error => store.notifyError(error as Error));
+        toast.success(
+          emails.length === 1
+            ? `Invite sent to ${emails[0]}`
+            : `Invite sent to ${emails.length} people`,
+        );
+      }
+
       resetCompose();
     } catch (e) {
       setErr(e as Error);
@@ -304,33 +345,46 @@ function ShareOverview({
         <Stack>
           {isPrivateDrive && <PrivateDriveWarning />}
           {isUnhostedDrive && (
-            <UnhostedDriveNotice
-              subject={resource.subject}
-              offerHosting={!!getAccountServiceUrl()}
-              onDone={onDone}
+            <HostingHint
+              reason='invited-people'
+              drive={resource.subject}
+              driveName={title}
             />
           )}
-          {canWrite && hasAccount && (
+          {canWrite && (
             <EmailInviteInput
-              emails={emails}
-              onEmailsChange={setEmails}
+              recipients={recipients}
+              onRecipientsChange={next => {
+                setRecipients(next);
+                setErr(undefined);
+              }}
+              allowEmail={hasAccount}
               draft={draft}
-              onDraftChange={setDraft}
-              role={emailRole}
-              onRoleChange={setEmailRole}
+              onDraftChange={next => {
+                setDraft(next);
+                setErr(undefined);
+              }}
+              role={role}
+              onRoleChange={setRoleForInvite}
               disabled={sending}
             />
           )}
           {canWrite && hasAccount && editorSeats && (
             <SeatsNote>{describeEditorSeats(editorSeats)}</SeatsNote>
           )}
-          {canWrite && !hasAccount && (
+          {canWrite && !hasAccount && !composing && (
             <InviteLinkField
               createInviteLink={createInviteLink}
               onCopied={pending.recordLink}
+              canLimit={!onlyOnDevices}
             />
           )}
-          {composing ? (
+          {composing && agents.length > 0 && (
+            <SeatsNote>
+              People added by Atomic ID won't receive an email.
+            </SeatsNote>
+          )}
+          {composing && hasAccount && emails.length > 0 && (
             <MessageField>
               <label htmlFor='share-invite-message'>
                 <strong>Message</strong> <Optional>(optional)</Optional>
@@ -345,7 +399,8 @@ function ShareOverview({
                 disabled={sending}
               />
             </MessageField>
-          ) : (
+          )}
+          {!composing && (
             <>
               {/* Opening a profile closes the dialog behind it. */}
               <ResourceLinkNavigationContext.Provider value={onDone}>
@@ -366,7 +421,7 @@ function ShareOverview({
                 />
               </ResourceLinkNavigationContext.Provider>
               <PublicAccess
-                level={publicRight?.role ?? 'off'}
+                level={publicLevel}
                 inherited={
                   inheritedPublic && {
                     level: inheritedPublic.write ? 'write' : 'read',
@@ -414,7 +469,7 @@ function ShareOverview({
               loading={sending ? 'Sending…' : undefined}
               data-test='share-send'
             >
-              Send
+              {agents.length || !hasAccount ? 'Share' : 'Send'}
             </Button>
           </>
         ) : (
@@ -425,6 +480,7 @@ function ShareOverview({
                 onCopied={pending.recordLink}
               />
             )}
+            {canWrite && <CreateKeyDialog subtle target={resource.subject} />}
             <Spacer />
             <Button onClick={onDone}>Done</Button>
           </>
@@ -485,9 +541,12 @@ function CopyInviteLinkSplit({
 function InviteLinkField({
   createInviteLink,
   onCopied,
+  canLimit,
 }: {
   createInviteLink: CreateInviteLink;
   onCopied: (role: ShareRole) => Promise<void>;
+  /** Only a server can count how many people used the link. */
+  canLimit: boolean;
 }): JSX.Element {
   const store = useStore();
   const [role, setRole] = useState<ShareRole>('write');
@@ -501,7 +560,7 @@ function InviteLinkField({
     setErr(undefined);
 
     try {
-      const maxUsages = parseMaxUsages(limit);
+      const maxUsages = canLimit ? parseMaxUsages(limit) : undefined;
       setLink(
         await copyInviteLink(createInviteLink, role, maxUsages, onCopied),
       );
@@ -522,7 +581,10 @@ function InviteLinkField({
             $muted={!link}
             title={link}
           >
-            {link ?? inviteLinkPrefix(store.getServerUrl())}
+            {link ??
+              (isEmbedded()
+                ? 'Invite link'
+                : inviteLinkPrefix(store.getServerUrl()))}
           </LinkText>
           <RoleSwitch
             value={role}
@@ -537,14 +599,20 @@ function InviteLinkField({
           {busy ? 'Preparing invite…' : 'Copy invite link'}
         </Button>
       </LinkRow>
-      <UsageLimitField
-        limit={limit}
-        onChange={next => {
-          setLimit(next);
-          setLink(undefined);
-        }}
-        disabled={busy}
-      />
+      {canLimit ? (
+        <UsageLimitField
+          limit={limit}
+          onChange={next => {
+            setLimit(next);
+            setLink(undefined);
+          }}
+          disabled={busy}
+        />
+      ) : (
+        <SeatsNote>
+          Anyone with this link can join. It expires after 30 days.
+        </SeatsNote>
+      )}
       {err && <ErrorLook>{err.message}</ErrorLook>}
     </>
   );
@@ -591,63 +659,11 @@ function PrivateDriveWarning(): JSX.Element {
     <PrivateDriveWarningBox role='alert'>
       <FaTriangleExclamation />
       <span>
-        This is your <strong>private drive</strong>. Sharing it shares your
+        This is your <strong>personal drive</strong>. Sharing it shares your
         drive list, favourites, notifications and AI chats along with it. To
         work with someone, make a drive for the work and share that instead.
       </span>
     </PrivateDriveWarningBox>
-  );
-}
-
-function UnhostedDriveNotice({
-  subject,
-  offerHosting,
-  onDone,
-}: {
-  subject: string;
-  offerHosting: boolean;
-  onDone: () => void;
-}): JSX.Element {
-  return (
-    <PrivateDriveWarningBox role='note' data-test='unhosted-drive-notice'>
-      <FaTriangleExclamation />
-      <UnhostedBody>
-        <span>
-          This drive is not on a server. People you invite can open it only
-          while one of your devices has it open in a browser.
-        </span>
-        {offerHosting && <UpgradePitch subject={subject} onDone={onDone} />}
-      </UnhostedBody>
-    </PrivateDriveWarningBox>
-  );
-}
-
-function UpgradePitch({
-  subject,
-  onDone,
-}: {
-  subject: string;
-  onDone: () => void;
-}): JSX.Element {
-  const [name] = useString(useResource(subject), core.properties.name);
-
-  return (
-    <>
-      <span>
-        <strong>
-          A Cloud Server keeps this drive online for everyone, so nobody has to
-          keep a browser open.
-        </strong>
-      </span>
-      <UpgradeButton
-        onClick={() => {
-          onDone();
-          void openCloudServerSales(subject, name);
-        }}
-      >
-        Read more
-      </UpgradeButton>
-    </>
   );
 }
 
@@ -726,6 +742,7 @@ const Optional = styled.span`
 
 const Split = styled.div`
   display: inline-flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 0.75rem;
 `;
@@ -782,20 +799,6 @@ const LinkText = styled.span<{ $muted: boolean }>`
   white-space: nowrap;
   color: ${p => (p.$muted ? p.theme.colors.textLight : p.theme.colors.text)};
   user-select: all;
-`;
-
-const UnhostedBody = styled.span`
-  display: flex;
-  flex-direction: column;
-  align-items: flex-start;
-  gap: 0.6rem;
-  min-width: 0;
-`;
-
-const UpgradeButton = styled(Button)`
-  max-width: 100%;
-  white-space: normal;
-  text-align: start;
 `;
 
 /**

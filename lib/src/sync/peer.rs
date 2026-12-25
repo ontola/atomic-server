@@ -3,7 +3,8 @@
 //! Any device running atomic-lib with the `iroh` feature becomes a peer node.
 //! Peers connect via NodeID — no port forwarding, DNS, or TLS needed.
 //!
-//! Addressing (relay URL, direct addresses) is handled by Iroh's `discovery_n0()`.
+//! Addressing (relay URL, direct addresses) is handled by Iroh's n0 address
+//! lookup (`presets::N0`) and mDNS on the local network.
 //! Peer discovery (agent → NodeID) is handled by pkarr in `discovery.rs`.
 //!
 //! Wire format is the same v2 protocol used over WebSocket; see
@@ -13,8 +14,8 @@
 //! immediately after `AUTH_OK` — see `encode_hello` / `decode_hello` in
 //! [`super::protocol`].
 
-use crate::{agents::ForAgent, Db, Storelike};
-use iroh::{protocol::Router, Endpoint, NodeId};
+use crate::{agents::ForAgent, host::drive_sync, Db, Storelike};
+use iroh::{protocol::Router, Endpoint, EndpointId as NodeId, Watcher};
 use std::sync::OnceLock;
 use tokio::io::AsyncReadExt;
 
@@ -109,6 +110,8 @@ fn load_or_create_secret_key(store: &Db) -> iroh::SecretKey {
         if bytes.len() == 32 {
             let mut arr = [0u8; 32];
             arr.copy_from_slice(&bytes);
+            // Same 32-byte Ed25519 seed as iroh 0.35 wrote, so the NodeID
+            // (its public key) is unchanged across the upgrade.
             return iroh::SecretKey::from_bytes(&arr);
         }
     }
@@ -118,7 +121,7 @@ fn load_or_create_secret_key(store: &Db) -> iroh::SecretKey {
     // and must survive the very next app kill — otherwise every restart mints a
     // new NodeID, the paired server is effectively a stranger again, and the
     // user has to re-scan the QR. A one-time fsync here is well worth that.
-    let key = iroh::SecretKey::generate(rand::rngs::OsRng);
+    let key = iroh::SecretKey::generate();
     let _ = store.kv.insert(
         crate::db::trees::Tree::PluginMeta,
         IROH_SECRET_KEY,
@@ -128,15 +131,38 @@ fn load_or_create_secret_key(store: &Db) -> iroh::SecretKey {
     key
 }
 
+// The endpoint is process-wide. Remember background startup even before
+// the auto-connect task subscribes. Hosts without a lifecycle stay active.
+static AUTO_CONNECT: LazyLock<tokio::sync::watch::Sender<bool>> =
+    LazyLock::new(|| tokio::sync::watch::channel(true).0);
+
+/// Pause proactive dials only. Incoming connections, explicit sync and
+/// established streams must still work while the app is in the background.
+pub fn set_auto_connect_enabled(enabled: bool) {
+    // Duplicate lifecycle notifications must not bypass the retry delay.
+    AUTO_CONNECT.send_if_modified(|active| {
+        let changed = *active != enabled;
+        *active = enabled;
+        changed
+    });
+}
+
 /// Start the Iroh peer node. Returns the NodeID and a Router that must be kept alive.
 ///
 /// The NodeID is persistent — derived from a secret key stored in the DB.
 /// Waits for the relay connection to be established before returning,
 /// so that other peers can discover and connect to us immediately.
+/// After [`stop`] it opens a new endpoint under the same NodeID.
 pub async fn start(store: Db) -> anyhow::Result<(NodeId, Router)> {
     crate::client::install_default_crypto_provider();
+    let _turn = LIFECYCLE.lock().await;
     let secret_key = load_or_create_secret_key(&store);
-    let endpoint: Endpoint = Endpoint::builder()
+    // mDNS lookup is built here rather than handed to the builder, so
+    // `local_directory::listen` can subscribe to what it hears.
+    let mdns = iroh_mdns_address_lookup::MdnsAddressLookup::builder()
+        .build(secret_key.public())
+        .map_err(|e| anyhow::anyhow!("mDNS address lookup: {e}"))?;
+    let endpoint: Endpoint = Endpoint::builder(iroh::endpoint::presets::N0)
         .secret_key(secret_key)
         // n0 discovery (relay + pkarr) reaches devices across networks, but two
         // devices on the same Wi-Fi should not have to round-trip through a
@@ -144,21 +170,19 @@ pub async fn start(store: Db) -> anyhow::Result<(NodeId, Router)> {
         // restrictive/mobile networks (a tablet dialing a phone by the QR's node
         // id timed out). Local mDNS discovery lets same-LAN peers find and dial
         // each other directly.
-        .discovery_n0()
-        .discovery_local_network()
+        .address_lookup(mdns.clone())
         .bind()
         .await?;
 
-    let node_id = endpoint.node_id();
+    let node_id = endpoint.id();
     NODE_ID.set(node_id.to_string()).ok();
-    ENDPOINT.set(endpoint.clone()).ok();
     // Offline discovery of the devices that hold a drive: listen to the tags
     // other devices advertise on the local network, and advertise ours.
-    super::local_directory::listen(&endpoint);
+    super::local_directory::listen(&mdns);
     super::local_directory::advertise_on(&endpoint, &super::local_directory::advertised_drives());
 
-    // Wait for relay connection so discovery_n0 can find us
-    let relay = endpoint.home_relay();
+    // Wait for relay connection so the n0 address lookup can find us
+    let relay = endpoint.home_relay_status();
     tracing::info!("Iroh NodeID: {node_id}, waiting for relay...");
     let relay_url =
         tokio::time::timeout(std::time::Duration::from_secs(10), wait_for_relay(relay)).await;
@@ -169,7 +193,14 @@ pub async fn start(store: Db) -> anyhow::Result<(NodeId, Router)> {
     }
 
     let bg_store = store.clone();
-    let router = Router::builder(endpoint)
+    let router = Router::builder(endpoint.clone())
+        .accept(
+            super::app_stream::APP_ALPN,
+            super::app_stream::AppHandler {
+                store: store.clone(),
+                my_node_id: node_id.to_string(),
+            },
+        )
         .accept(
             ATOMIC_ALPN,
             AtomicHandler {
@@ -180,7 +211,18 @@ pub async fn start(store: Db) -> anyhow::Result<(NodeId, Router)> {
         .spawn();
 
     // Keep router alive globally — dropping it stops incoming connections
-    ROUTER.set(router.clone()).ok();
+    running().get_or_insert_with(|| Running {
+        endpoint,
+        router: router.clone(),
+    });
+
+    // The loops below outlive the endpoint: they use whichever one runs, so a
+    // start after a `stop` wakes the dialer and must not add a second set.
+    if !first_start_of(&bg_store) {
+        super::dial_gate::reset_unreachable_peers();
+        AUTO_CONNECT.send_modify(|_| {});
+        return Ok((node_id, router));
+    }
 
     // Start live sync — watches for local changes, pushes to connected peers
     start_live_sync(bg_store.clone());
@@ -193,27 +235,45 @@ pub async fn start(store: Db) -> anyhow::Result<(NodeId, Router)> {
         // Brief delay so relay can register our NodeID
         tokio::time::sleep(std::time::Duration::from_secs(1)).await;
 
-        loop {
-            let drive = match auto_store.get_active_drive() {
-                Some(d) => d,
-                None => {
-                    tokio::time::sleep(std::time::Duration::from_secs(10)).await;
-                    continue;
+        let mut enabled = AUTO_CONNECT.subscribe();
+        let mut delay = 0;
+        'round: loop {
+            if delay > 0 {
+                tokio::select! {
+                    _ = enabled.changed() => {}
+                    _ = tokio::time::sleep(std::time::Duration::from_secs(delay)) => {}
                 }
+            }
+            if enabled.wait_for(|active| *active).await.is_err() {
+                return;
+            }
+            if self::endpoint().is_none() {
+                // Stopped. The next `start` changes the channel.
+                if enabled.changed().await.is_err() {
+                    return;
+                }
+                delay = 0;
+                continue;
+            }
+            delay = 10;
+            let Some(drive) = auto_store.get_active_drive() else {
+                continue;
             };
             let peers = get_known_peers(&auto_store);
             if peers.is_empty() {
-                tokio::time::sleep(std::time::Duration::from_secs(10)).await;
                 continue;
             }
 
             let mut all_connected = true;
             for peer in &peers {
-                if normalize_node_id(&peer.node_id) == my_id {
+                // A drive switch is not consent to pair the new drive.
+                if !peer.syncs_drive(&auto_store, &drive)
+                    || normalize_node_id(&peer.node_id) == my_id
+                {
                     continue;
                 }
                 let peer_key = normalize_node_id(&peer.node_id);
-                if live_peer_ids().contains(&peer_key) {
+                if follows_live(&peer_key, &drive) {
                     continue;
                 }
 
@@ -222,15 +282,24 @@ pub async fn start(store: Db) -> anyhow::Result<(NodeId, Router)> {
                 // also dials if still offline — otherwise one side never connects
                 // when relay discovery is flaky.
                 if normalize_node_id(&my_id) > peer_key {
-                    if live_peer_ids().contains(&peer_key) {
-                        continue;
+                    tokio::select! {
+                        _ = enabled.changed() => {
+                            delay = 0;
+                            continue 'round;
+                        }
+                        _ = tokio::time::sleep(std::time::Duration::from_secs(3)) => {}
                     }
-                    tokio::time::sleep(std::time::Duration::from_secs(3)).await;
-                    if live_peer_ids().contains(&peer_key) {
+                    if follows_live(&peer_key, &drive) {
                         continue;
                     }
                 }
 
+                // Never dial a stale snapshot after a pause/resume during
+                // the previous connection attempt. Re-read drive and peers.
+                if enabled.has_changed().unwrap_or(true) {
+                    delay = 0;
+                    continue 'round;
+                }
                 all_connected = false;
                 tracing::info!(
                     "[auto_connect] connecting to {}",
@@ -248,34 +317,36 @@ pub async fn start(store: Db) -> anyhow::Result<(NodeId, Router)> {
                 }
             }
 
-            if all_connected {
-                // All peers connected — wait and check periodically for disconnects or new peers
-                tokio::time::sleep(std::time::Duration::from_secs(30)).await;
-            } else {
-                // Some peers failed — retry sooner
-                tokio::time::sleep(std::time::Duration::from_secs(5)).await;
-            }
+            delay = if all_connected { 30 } else { 5 };
         }
     });
 
     Ok((node_id, router))
 }
 
-/// Wait until the relay watcher emits a Some(url).
+/// Wait until a home relay is connected, and return its url.
 async fn wait_for_relay(
-    mut watcher: iroh::watchable::Watcher<Option<iroh::RelayUrl>>,
+    mut watcher: impl Watcher<Value = Vec<iroh::endpoint::RelayStatus>>,
 ) -> Option<iroh::RelayUrl> {
+    let connected = |relays: Vec<iroh::endpoint::RelayStatus>| {
+        relays
+            .into_iter()
+            .find(|r| r.is_connected())
+            .map(|r| r.url().clone())
+    };
     // Check current value first
-    if let Ok(Some(url)) = watcher.get() {
+    if let Some(url) = connected(watcher.get()) {
         return Some(url);
     }
     // Wait for next update
     loop {
-        if watcher.updated().await.is_err() {
-            return None;
-        }
-        if let Ok(Some(url)) = watcher.get() {
-            return Some(url);
+        match watcher.updated().await {
+            Err(_) => return None,
+            Ok(relays) => {
+                if let Some(url) = connected(relays) {
+                    return Some(url);
+                }
+            }
         }
     }
 }
@@ -291,11 +362,11 @@ impl iroh::protocol::ProtocolHandler for AtomicHandler {
     fn accept(
         &self,
         connection: iroh::endpoint::Connection,
-    ) -> futures::future::BoxFuture<'static, anyhow::Result<()>> {
+    ) -> impl std::future::Future<Output = Result<(), iroh::protocol::AcceptError>> + Send {
         let store = self.store.clone();
         let my_node_id = self.my_node_id.clone();
-        Box::pin(async move {
-            let remote = connection.remote_node_id()?;
+        async move {
+            let remote = connection.remote_id();
             let remote_str = normalize_node_id(&remote.to_string());
             tracing::info!("[accept] incoming connection from {remote_str}");
 
@@ -321,20 +392,81 @@ impl iroh::protocol::ProtocolHandler for AtomicHandler {
             }
 
             Ok(())
-        })
+        }
     }
 }
 
-/// Global endpoint, set once on startup. Needed for outgoing connections.
-static ENDPOINT: OnceLock<Endpoint> = OnceLock::new();
-
-/// The endpoint started by [`start`], for dialing out.
-pub fn endpoint() -> Option<&'static Endpoint> {
-    ENDPOINT.get()
+/// The endpoint of this process while it runs.
+struct Running {
+    endpoint: Endpoint,
+    /// Must be kept alive or incoming connections stop working.
+    router: Router,
 }
 
-/// Global router, must be kept alive or incoming connections stop working.
-static ROUTER: OnceLock<Router> = OnceLock::new();
+static RUNNING: Mutex<Option<Running>> = Mutex::new(None);
+
+/// Held during a start or a stop: a stop that comes while the endpoint still
+/// starts waits for it, instead of finding nothing to close.
+static LIFECYCLE: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+
+fn running() -> std::sync::MutexGuard<'static, Option<Running>> {
+    RUNNING.lock().unwrap_or_else(|e| e.into_inner())
+}
+
+/// The endpoint started by [`start`], for dialing out. `None` before the start
+/// and after [`stop`].
+pub fn endpoint() -> Option<Endpoint> {
+    running().as_ref().map(|r| r.endpoint.clone())
+}
+
+/// Close every connection and the endpoint itself, so that this device sends
+/// nothing at all: no keepalives, relay pings or mDNS queries. For a phone in
+/// the background whose changes travel another way. The NodeID stays, and
+/// [`start`] opens a new endpoint under it.
+pub async fn stop() {
+    let _turn = LIFECYCLE.lock().await;
+    let Some(old) = running().take() else {
+        return;
+    };
+    for peer in live_peer_ids() {
+        remove_live_peer_any(&peer);
+    }
+    if let Err(e) = old.router.shutdown().await {
+        tracing::warn!("Iroh did not stop cleanly: {e}");
+        old.endpoint.close().await;
+    }
+    tracing::info!("Iroh stopped");
+}
+
+/// Whether the background loops for `store` still have to be started. They
+/// hold the store, so its address is not reused.
+fn first_start_of(store: &Db) -> bool {
+    static STARTED: Mutex<Vec<usize>> = Mutex::new(Vec::new());
+    let key = std::sync::Arc::as_ptr(&store.kv).cast::<()>() as usize;
+    let mut started = STARTED.lock().unwrap_or_else(|e| e.into_inner());
+    let first = !started.contains(&key);
+    if first {
+        started.push(key);
+    }
+    first
+}
+
+/// Tell `endpoint` where `addr` lives (relay url, direct addresses), so a
+/// later dial by bare node id needs no discovery. This was
+/// `Endpoint::add_node_addr` in iroh 0.35; iroh 1.x does it with a
+/// [`iroh::address_lookup::MemoryLookup`].
+pub fn add_endpoint_addr(
+    endpoint: &Endpoint,
+    addr: iroh::EndpointAddr,
+) -> crate::errors::AtomicResult<()> {
+    let lookup = iroh::address_lookup::MemoryLookup::new();
+    lookup.add_endpoint_info(addr);
+    endpoint
+        .address_lookup()
+        .map_err(|e| format!("Iroh endpoint closed: {e}"))?
+        .add(lookup);
+    Ok(())
+}
 
 // ── Live sync (persistent connections) ──────────────────────────────────
 
@@ -370,6 +502,9 @@ fn live_peers() -> std::sync::MutexGuard<'static, HashMap<String, LivePeer>> {
 /// were pinned in a separate append-only list for the life of the process.
 struct LivePeer {
     generation: u64,
+    /// The drives synced or subscribed on this link. Someone else's device
+    /// gets these alone, and only what its agent may read.
+    drives: std::collections::HashSet<String>,
     tx: tokio::sync::mpsc::Sender<Vec<u8>>,
     /// The peer listed `canonical-scheme`: live frames carry `atomic:`
     /// subjects. A peer that predates the rename gets `did:ad:`.
@@ -381,6 +516,15 @@ struct LivePeer {
     /// Never read; held so the QUIC connection stays open exactly as long
     /// as the registration does.
     _connection: Option<iroh::endpoint::Connection>,
+}
+
+impl LivePeer {
+    /// Whether this link takes `drive` at all; the reader's rights decide the
+    /// rest. A device that proved our own agent takes every drive of the
+    /// account, whichever one the link was dialled for.
+    fn serves(&self, store: &Db, drive: &str) -> bool {
+        self.drives.contains(drive) || is_own_agent(store, &self.agent)
+    }
 }
 
 /// Monotonic id per live connection; see [`LIVE_PEERS`].
@@ -421,6 +565,37 @@ pub fn live_peer_count() -> usize {
 /// Returns the node IDs of currently connected live peers.
 pub fn live_peer_ids() -> Vec<String> {
     live_peers().keys().cloned().collect()
+}
+
+/// Live links this drive goes out on, in either identifier scheme.
+pub fn live_peer_ids_for_drive(store: &Db, drive: &str) -> Vec<String> {
+    let drive = crate::Subject::from(drive).pure_id();
+    live_peers()
+        .iter()
+        .filter(|(_, peer)| peer.serves(store, &drive))
+        .map(|(key, _)| key.clone())
+        .collect()
+}
+
+/// Whether the link to `peer_id` was opened or subscribed for `drive`, so
+/// nothing is left to reconcile. An own device without this still gets live
+/// changes, but not yet what it missed earlier.
+pub fn follows_live(peer_id: &str, drive: &str) -> bool {
+    let drive = crate::Subject::from(drive).pure_id();
+    live_peers()
+        .get(&normalize_node_id(peer_id))
+        .is_some_and(|peer| peer.drives.contains(&drive))
+}
+
+/// Whether `agent` is the account this device is signed in to. Holding its key
+/// is what makes another device the person's own.
+fn is_own_agent(store: &Db, agent: &ForAgent) -> bool {
+    let ForAgent::AgentSubject(subject) = agent else {
+        return false;
+    };
+    store
+        .get_default_agent()
+        .is_ok_and(|own| own.subject.pure_id() == subject.pure_id())
 }
 
 /// Live peers that are not in the known (paired) list, with the name each gave
@@ -468,6 +643,9 @@ const PUSH_VERDICT_TIMEOUT: std::time::Duration = std::time::Duration::from_secs
 /// How long the dial side waits for the next frame of a bulk exchange before
 /// it gives up on it as incomplete.
 const EXCHANGE_IDLE_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(120);
+
+/// How much of a frame is read at once in a bulk exchange.
+const READ_PART: usize = 256 * 1024;
 
 /// The far side's answer to the dial side's bulk-sync push.
 #[derive(Debug)]
@@ -596,25 +774,54 @@ fn resolve_commit_waiter(
 /// its writes to a paired peer, which validates them like a hub would.
 pub struct LivePeerCommitTransport {
     peer: String,
+    generation: Option<u64>,
 }
 
 impl LivePeerCommitTransport {
     pub fn new(peer_id: &str) -> Self {
-        Self {
-            peer: normalize_node_id(peer_id),
-        }
+        let peer = normalize_node_id(peer_id);
+        let generation = live_peers().get(&peer).map(|p| p.generation);
+        Self { peer, generation }
     }
 
     /// Whether the peer currently has a live link.
     pub fn is_live(&self) -> bool {
-        live_peers().contains_key(&self.peer)
+        live_peers()
+            .get(&self.peer)
+            .is_some_and(|p| Some(p.generation) == self.generation)
     }
 }
 
 impl crate::sync::outbox::CommitTransport for LivePeerCommitTransport {
+    async fn permits(
+        &mut self,
+        db: &Db,
+        drive: &str,
+        entry: &crate::sync::outbox::OutboxEntry,
+    ) -> bool {
+        let Some(generation) = self.generation else {
+            return false;
+        };
+        let own = live_peers()
+            .get(&self.peer)
+            .is_some_and(|peer| is_own_agent(db, &peer.agent));
+        if !own
+            && !get_known_peers(db).iter().any(|peer| {
+                normalize_node_id(&peer.node_id) == self.peer && peer.syncs_drive(db, drive)
+            })
+        {
+            return false;
+        }
+        // Like live updates, check the authenticated reader, falling back
+        // to the drive for a delete whose resource has already gone.
+        let subject = if entry.destroy { drive } else { &entry.subject };
+        readable_live_peers(db, subject)
+            .await
+            .contains(&(self.peer.clone(), generation))
+    }
+
     async fn post_commit(
         &mut self,
-        _request_id: u16,
         commit_json: &str,
     ) -> Result<String, crate::sync::outbox::CommitRefused> {
         use crate::sync::outbox::CommitRefused;
@@ -637,7 +844,11 @@ impl crate::sync::outbox::CommitTransport for LivePeerCommitTransport {
             }
         };
 
-        let Some(tx) = live_peers().get(&self.peer).map(|p| p.tx.clone()) else {
+        let Some(tx) = live_peers()
+            .get(&self.peer)
+            .filter(|p| Some(p.generation) == self.generation)
+            .map(|p| p.tx.clone())
+        else {
             forget();
             return Err(transport_error(format!(
                 "peer {} is not live",
@@ -673,27 +884,47 @@ pub async fn drain_outbox_to_live_peer(
     store: &Db,
     peer_id: &str,
 ) -> crate::errors::AtomicResult<crate::sync::outbox::DrainReport> {
+    use crate::sync::outbox::Outbox;
     let mut transport = LivePeerCommitTransport::new(peer_id);
-    crate::sync::outbox::Outbox::drain_all(store, &mut transport).await
+    // `permits` decides per drive whether this peer may have it.
+    let drives = Outbox::pending_drives(store).await?;
+    Outbox::drain_drives(store, &mut transport, drives).await
 }
 
-/// Drain the outbox to the first live peer, if any. `None` when there is
-/// no live link or nothing to send.
+/// When the first entry that the link to `peer_id` may send can be sent (again).
+/// `None` when nothing waits for this link.
+async fn outbox_retry_delay(store: &Db, peer_id: &str) -> Option<std::time::Duration> {
+    let mut transport = LivePeerCommitTransport::new(peer_id);
+    crate::sync::outbox::Outbox::retry_delay_over(store, &mut transport)
+        .await
+        .ok()?
+}
+
+/// Deliver each drive to a live peer that takes it. A different drive's
+/// link must not consume the queue or prevent trying the right one.
 pub async fn drain_outbox_to_any_live_peer(store: &Db) -> Option<crate::sync::outbox::DrainReport> {
-    if !crate::sync::outbox::Outbox::any_pending(store) {
-        return None;
-    }
-    let peer = live_peer_ids().into_iter().next()?;
-    match drain_outbox_to_live_peer(store, &peer).await {
-        Ok(report) => Some(report),
-        Err(e) => {
-            tracing::warn!(
+    let mut total = crate::sync::outbox::DrainReport::default();
+    let mut attempted = false;
+    for peer in live_peer_ids() {
+        if !crate::sync::outbox::Outbox::any_pending(store) {
+            break;
+        }
+        match drain_outbox_to_live_peer(store, &peer).await {
+            Ok(report) => {
+                attempted = true;
+                total.sent += report.sent;
+                total.blocked += report.blocked;
+                total.dropped += report.dropped;
+                total.deferred += report.deferred;
+                total.remaining = report.remaining;
+            }
+            Err(e) => tracing::warn!(
                 "[live] outbox drain to {} failed: {e}",
                 &peer[..peer.len().min(12)]
-            );
-            None
+            ),
         }
     }
+    attempted.then_some(total)
 }
 
 /// Drop a live peer entry (dead write loop, closed channel, or reconnect).
@@ -743,6 +974,7 @@ fn remove_live_peer_inner(peer_id: &str, generation: Option<u64>, notify: bool) 
     };
     if let Some(peer) = removed {
         drop(peer);
+        drive_sync::link_closed(&key);
         tracing::info!("[live] removed peer {}", &key[..key.len().min(12)]);
         if notify {
             push_event(&key, 0, "disconnected");
@@ -817,22 +1049,32 @@ async fn readable_live_peers(
     store: &Db,
     subject: &str,
 ) -> std::collections::HashSet<(String, u64)> {
-    let candidates: Vec<(String, u64, ForAgent)> = live_peers()
-        .iter()
-        .map(|(id, p)| (id.clone(), p.generation, p.agent.clone()))
-        .collect();
     let mut allowed = std::collections::HashSet::new();
-    if candidates.is_empty() {
+    if live_peers().is_empty() {
         return allowed;
     }
     let subj = crate::Subject::from_raw(subject, store.get_base_domain().as_deref());
     let Ok(resource) = store.get_resource(&subj).await else {
         return allowed;
     };
+    let drive = super::ws_apply::owning_drive(store, &resource).await;
+    let drive = crate::Subject::from(drive).pure_id();
+    let candidates: Vec<_> = live_peers()
+        .iter()
+        .filter(|(_, peer)| peer.serves(store, &drive))
+        .map(|(id, p)| (id.clone(), p.generation, p.agent.clone()))
+        .collect();
+    let by_id = crate::hierarchy::is_readable_by_id(resource.get_subject());
     for (id, generation, agent) in candidates {
-        if crate::hierarchy::check_read(store, &resource, &agent)
-            .await
-            .is_ok()
+        // Being readable for who knows the id is no reason to tell the id.
+        let may_be_told = !by_id
+            || super::engine::agent_may_read_drive(store, &drive, &agent).await
+            || crate::hierarchy::check_granted_read(store, &resource, &agent, &Default::default())
+                .await;
+        if may_be_told
+            && crate::hierarchy::check_read(store, &resource, &agent)
+                .await
+                .is_ok()
         {
             allowed.insert((id, generation));
         }
@@ -989,21 +1231,152 @@ pub fn broadcast_live_update(store: &Db, subject_key: &str, loro_bytes: &[u8]) {
     });
 }
 
+/// Whole documents sent a moment ago. A change without a delta is sent as the
+/// stored snapshot, and an import (a bulk pull, a Cloud Vault restore) writes
+/// one document many times in a row. The first change goes out at once; of those
+/// right after it only the last is worth sending.
+#[derive(Default)]
+struct RecentSnapshots(HashMap<String, RecentSnapshot>);
+
+struct RecentSnapshot {
+    sent: tokio::time::Instant,
+    changed: tokio::time::Instant,
+    /// What changed since it was sent: the peer it came from, when all of it
+    /// came from that one.
+    waiting: Option<Option<String>>,
+}
+
+impl RecentSnapshots {
+    /// Sent again once the document was left alone this long.
+    const QUIET: std::time::Duration = std::time::Duration::from_millis(300);
+    /// And at least this often while it keeps changing.
+    const LONGEST: std::time::Duration = std::time::Duration::from_secs(10);
+
+    /// `subject` changed. True when it is to be sent now, false when
+    /// [`Self::take_due`] will give it.
+    fn changed(
+        &mut self,
+        subject: &str,
+        from_peer: &Option<String>,
+        now: tokio::time::Instant,
+    ) -> bool {
+        let Some(recent) = self.0.get_mut(subject) else {
+            self.0.insert(
+                subject.to_string(),
+                RecentSnapshot {
+                    sent: now,
+                    changed: now,
+                    waiting: None,
+                },
+            );
+            return true;
+        };
+        recent.changed = now;
+        recent.waiting = Some(match recent.waiting.take() {
+            Some(other) if other != *from_peer => None,
+            _ => from_peer.clone(),
+        });
+        false
+    }
+
+    fn due(recent: &RecentSnapshot) -> tokio::time::Instant {
+        (recent.changed + Self::QUIET).min(recent.sent + Self::LONGEST)
+    }
+
+    /// When to call [`Self::take_due`] next.
+    fn next(&self) -> Option<tokio::time::Instant> {
+        self.0.values().map(Self::due).min()
+    }
+
+    /// Those to send now. What did not change since it was sent is forgotten.
+    fn take_due(&mut self, now: tokio::time::Instant) -> Vec<(String, Option<String>)> {
+        let mut send = Vec::new();
+        self.0.retain(|subject, recent| {
+            if Self::due(recent) > now {
+                return true;
+            }
+            let Some(from_peer) = recent.waiting.take() else {
+                return false;
+            };
+            send.push((subject.clone(), from_peer));
+            recent.sent = now;
+            recent.changed = now;
+            true
+        });
+        send
+    }
+}
+
+/// Send the stored snapshot of `subject_key` to the peers that may read it.
+async fn send_stored_snapshot(store: &Db, subject_key: &str, from_peer: Option<&str>) {
+    let bytes = store
+        .kv
+        .get(
+            crate::db::trees::Tree::LoroSnapshots,
+            subject_key.as_bytes(),
+        )
+        .ok()
+        .flatten()
+        .filter(|b| !b.is_empty());
+    let Some(bytes) = bytes else { return };
+    let allowed = readable_live_peers(store, subject_key).await;
+    send_live_update_wire_msg_except(
+        &|wire| encode_live_update_wire_msg(subject_key, &bytes, wire),
+        from_peer,
+        &allowed,
+    );
+}
+
 /// Start the live sync system. Watches for local changes and pushes to all connected peers.
 pub(crate) fn start_live_sync(store: Db) {
     // Spawn the push loop: watches db_events, pushes deltas/destroys to live peers
     tokio::spawn(async move {
         let mut rx = store.subscribe_events();
         tracing::info!("[live_sync] push loop started");
+        // Changes whose events the channel dropped.
+        let mut missed: Vec<crate::Subject> = Vec::new();
+        let mut lag = crate::db::write_log::LagCursor::new(&store);
 
+        let mut recent = RecentSnapshots::default();
         loop {
-            let event = match rx.recv().await {
-                Ok(e) => e,
-                Err(tokio::sync::broadcast::error::RecvError::Lagged(_)) => continue,
-                Err(_) => {
-                    tokio::time::sleep(std::time::Duration::from_secs(1)).await;
-                    rx = store.subscribe_events();
-                    continue;
+            // Checked before the next event too: a long import never pauses.
+            for (subject, from_peer) in recent.take_due(tokio::time::Instant::now()) {
+                send_stored_snapshot(&store, &subject, from_peer.as_deref()).await;
+            }
+            let event = if let Some(subject) = missed.pop() {
+                // Sent as the current state, like any change without a delta.
+                crate::DbEvent::Changed {
+                    subject,
+                    delta: None,
+                    source_id: None,
+                    is_new: false,
+                    from_commit: false,
+                }
+            } else {
+                if rx.is_empty() {
+                    lag.caught_up(&store);
+                }
+                let received = match recent.next() {
+                    Some(due) => match tokio::time::timeout_at(due, rx.recv()).await {
+                        Ok(received) => received,
+                        Err(_) => continue,
+                    },
+                    None => rx.recv().await,
+                };
+                match received {
+                    Ok(e) => e,
+                    // The channel holds 64 events and a bulk import sends
+                    // hundreds. The dropped ones used to be lost to every
+                    // live peer until its next full sync.
+                    Err(tokio::sync::broadcast::error::RecvError::Lagged(skipped)) => {
+                        missed = lag.missed(&store, skipped, "The live peer push");
+                        continue;
+                    }
+                    Err(_) => {
+                        tokio::time::sleep(std::time::Duration::from_secs(1)).await;
+                        rx = store.subscribe_events();
+                        continue;
+                    }
                 }
             };
 
@@ -1024,15 +1397,14 @@ pub(crate) fn start_live_sync(store: Db) {
                 crate::DbEvent::Changed {
                     delta: Some(delta), ..
                 } if !delta.is_empty() => Some(delta.clone()),
-                crate::DbEvent::Changed { .. } => store
-                    .kv
-                    .get(
-                        crate::db::trees::Tree::LoroSnapshots,
-                        subject_key.as_bytes(),
-                    )
-                    .ok()
-                    .flatten()
-                    .filter(|b| !b.is_empty()),
+                crate::DbEvent::Changed { .. } => {
+                    if !live_peers().is_empty()
+                        && recent.changed(&subject_key, &from_peer, tokio::time::Instant::now())
+                    {
+                        send_stored_snapshot(&store, &subject_key, from_peer.as_deref()).await;
+                    }
+                    continue;
+                }
                 // A destroy crosses the link as the signed commit that caused
                 // it (planning/serverless-p2p.md, principle 3): the peer
                 // validates signature and rights exactly as for any other
@@ -1092,13 +1464,15 @@ pub(crate) fn start_live_sync(store: Db) {
     });
 }
 
-/// Register a live peer connection. Spawns read/write loops.
 /// Per-connection cache of drive-level write verdicts for live UPDATE/DESTROY
 /// frames, so a burst of writes to the same drive (e.g. live typing in one
 /// document) doesn't re-walk the rights hierarchy on every single frame.
 /// Scoped to one connection's lifetime — a fresh connection re-evaluates from
 /// scratch, which is exactly when a changed enrollment/rights grant should
-/// take effect anyway.
+/// take effect anyway. Keyed by the drive and by whether the verdict was given
+/// with owner trust: one never answers for the other.
+type DriveCache = std::collections::HashMap<(String, bool), bool>;
+
 /// Test window onto [admitted_for_drive] — the admission boundary the
 /// agent-resource guard lives in — without standing up two Iroh endpoints and
 /// forging a frame to reach it.
@@ -1108,9 +1482,18 @@ pub(crate) async fn admitted_for_drive_for_test(
     agent: &ForAgent,
     drive_subject: &str,
     trust_owned: bool,
-    cache: &mut std::collections::HashMap<String, bool>,
+    cache: &mut DriveCache,
 ) -> bool {
     admitted_for_drive(store, agent, drive_subject, trust_owned, cache).await
+}
+
+/// Queue `frame` on the live link to `peer_id`, as that link's own code would.
+/// Lets a test send a frame no production path sends.
+#[cfg(test)]
+pub(crate) fn send_frame_to_live_peer_for_test(peer_id: &str, frame: &[u8]) -> bool {
+    live_peers()
+        .get(&normalize_node_id(peer_id))
+        .is_some_and(|peer| peer.tx.try_send(frame_with_len(frame)).is_ok())
 }
 
 async fn admitted_for_drive(
@@ -1118,9 +1501,10 @@ async fn admitted_for_drive(
     agent: &ForAgent,
     drive_subject: &str,
     trust_owned: bool,
-    cache: &mut std::collections::HashMap<String, bool>,
+    cache: &mut DriveCache,
 ) -> bool {
-    if let Some(&verdict) = cache.get(drive_subject) {
+    let cache_key = (drive_subject.to_string(), trust_owned);
+    if let Some(&verdict) = cache.get(&cache_key) {
         return verdict;
     }
 
@@ -1141,8 +1525,73 @@ async fn admitted_for_drive(
         Err(_) => super::engine::admit_unknown_drive(store, drive_subject, agent),
     };
 
-    cache.insert(drive_subject.to_string(), verdict);
+    cache.insert(cache_key, verdict);
     verdict
+}
+
+/// How a live link came to be, which decides where owner trust (see
+/// [`super::engine::may_accept_drive_write`]) applies on it.
+struct LiveLink {
+    /// The peer's normalized node id.
+    peer_key: String,
+    /// Whether this device dialed the peer. A link the peer dialed has no owner
+    /// trust.
+    initiated_by_us: bool,
+    /// The drive somebody asked this device to dial the peer for when it opened
+    /// this link. `None` when the app dialed by itself.
+    dialed_drive: Option<String>,
+}
+
+impl LiveLink {
+    /// Whether this device dialed the peer for `drive_subject`: to open this
+    /// link, or at another time according to [`KnownPeer::drives`]. One link
+    /// serves every drive the two devices share, so a server that holds
+    /// several of our drives keeps relaying all of them. A drive the peer was
+    /// never dialed for is not covered.
+    fn dialed_for(&self, store: &Db, drive_subject: &str) -> bool {
+        let asked = self.dialed_drive.as_deref();
+        self.initiated_by_us
+            && !is_invited_to(store, &self.peer_key, drive_subject)
+            && (asked.is_some_and(|dialed| same_drive(store, dialed, drive_subject))
+                || is_paired_for(store, &self.peer_key, drive_subject))
+    }
+
+    /// Whether a live frame that writes to `drive_subject` is admitted: on the
+    /// peer's own rights, or with owner trust for a drive we dialed it for.
+    async fn admits(
+        &self,
+        store: &Db,
+        agent: &ForAgent,
+        drive_subject: &str,
+        cache: &mut DriveCache,
+    ) -> bool {
+        admitted_for_drive(store, agent, drive_subject, false, cache).await
+            || (self.dialed_for(store, drive_subject)
+                && admitted_for_drive(store, agent, drive_subject, true, cache).await)
+    }
+}
+
+impl LiveLink {
+    /// Show on the drive that this device did not take `update`. Only on a link
+    /// this device dialed, for a drive that is followed on it: that is where the
+    /// drive otherwise shows as up to date with the peer.
+    async fn note_not_taken(
+        &self,
+        store: &Db,
+        agent: &ForAgent,
+        drive: &str,
+        update: &super::protocol::DecodedUpdate,
+        cache: &mut DriveCache,
+    ) {
+        if !self.initiated_by_us || !follows_live(&self.peer_key, drive) {
+            return;
+        }
+        let change = drive_sync::Change::update(store, &update.subject, &update.loro_bytes);
+        if let Some(change) = change.filter(|c| c.is_missing_from(store)) {
+            let connect_to_get = admitted_for_drive(store, agent, drive, true, cache).await;
+            drive_sync::change_not_taken(drive, &self.peer_key, change, connect_to_get);
+        }
+    }
 }
 
 /// Keep a live UPDATE whose ops all wait for a base this store lacks (see
@@ -1154,10 +1603,13 @@ async fn park_live_update(
     store: &Db,
     agent: &ForAgent,
     parked: super::ws_apply::ParkedUpdate,
-    trust_owned: bool,
-    cache: &mut std::collections::HashMap<String, bool>,
+    link: &LiveLink,
+    cache: &mut DriveCache,
 ) -> crate::errors::AtomicResult<bool> {
-    if !admitted_for_drive(store, agent, &parked.drive_subject, trust_owned, cache).await {
+    if !link
+        .admits(store, agent, &parked.drive_subject, cache)
+        .await
+    {
         return Ok(false);
     }
     super::ws_apply::park_resolved(store, parked)?;
@@ -1169,14 +1621,15 @@ async fn park_live_update(
 /// signature and the signer's rights are the authority, same as the live
 /// link. An unsigned entry (legacy tombstone, cascade child, sender without
 /// the envelope) still goes through the drive-level admission + ACL check.
+/// Returns `false` when that check left the entry out.
 async fn apply_peer_remove(
     store: &Db,
     agent: &ForAgent,
     subject: &str,
     trust_owned: bool,
-    drive_cache: &mut std::collections::HashMap<String, bool>,
+    drive_cache: &mut DriveCache,
     destroy_commit: Option<&str>,
-) {
+) -> bool {
     if let Some(commit_json) = destroy_commit {
         match super::engine::ingest_commit_json(
             store,
@@ -1185,13 +1638,13 @@ async fn apply_peer_remove(
         )
         .await
         {
-            Ok(_) => return,
+            Ok(_) => return true,
             Err(e) => {
                 tracing::warn!(
                     "[sync] rejected signed SYNC_DIFF remove for {}: {e}",
                     crate::utils::truncate_string(subject, 30)
                 );
-                return;
+                return true;
             }
         }
     }
@@ -1206,12 +1659,14 @@ async fn apply_peer_remove(
                     crate::utils::truncate_string(subject, 30),
                     crate::utils::truncate_string(&drive_subject, 30)
                 );
+                return false;
             }
         }
         None => {
             let _ = super::ws_apply::apply_destroy(store, subject).await;
         }
     }
+    true
 }
 
 /// Clear `drive_cache` when `agent` no longer matches `previous` — a late
@@ -1224,25 +1679,70 @@ async fn apply_peer_remove(
 fn invalidate_drive_cache_on_identity_change(
     agent: &ForAgent,
     previous: &ForAgent,
-    drive_cache: &mut std::collections::HashMap<String, bool>,
+    drive_cache: &mut DriveCache,
 ) {
     if agent != previous {
         drive_cache.clear();
     }
 }
 
+/// Reconnecting for a second workspace replaces the first stream. On a
+/// link we dial, request the other drives this account opened and already
+/// paired to this specific device.
+fn paired_subscriptions(store: &Db, peer: &str, primary: &str) -> Vec<String> {
+    let Some(paired) = get_known_peers(store)
+        .into_iter()
+        .find(|p| normalize_node_id(&p.node_id) == peer)
+    else {
+        return Vec::new();
+    };
+    store
+        .opened_drives()
+        .into_iter()
+        .map(|drive| crate::Subject::from(drive).pure_id())
+        .filter(|drive| {
+            drive != primary && !paired.predates_drive_list() && paired.syncs_drive(store, drive)
+        })
+        .collect()
+}
+
+/// A validated SUB or UNSUB only affects the link that requested it.
+fn apply_live_subscription(peer: &str, generation: u64, output: &super::engine::HandleOutput) {
+    if output.subscribe.is_none() && output.unsubscribe.is_none() {
+        return;
+    }
+    let mut peers = live_peers();
+    let Some(link) = peers
+        .get_mut(peer)
+        .filter(|link| link.generation == generation)
+    else {
+        return;
+    };
+    if let Some(id) = &output.subscribe {
+        link.drives
+            .insert(crate::Subject::from(id.as_str()).pure_id());
+    }
+    if let Some(id) = &output.unsubscribe {
+        link.drives
+            .remove(&crate::Subject::from(id.as_str()).pure_id());
+    }
+}
+
+/// Register a live peer connection. Spawns read/write loops.
 #[allow(clippy::too_many_arguments)]
 fn register_live_peer(
     peer_id: String,
+    drive: Option<String>,
     mut send: iroh::endpoint::SendStream,
     mut recv: iroh::endpoint::RecvStream,
     store: Db,
     agent: ForAgent,
-    // True when WE dialed this peer. Lets updates to a drive we own through
-    // even when the relaying peer is a different agent (a server holding our
-    // drive) — see `may_accept_drive_write`. Never relaxed for peers that
-    // dialed into us.
+    // Whether WE dialed this peer, and the drive somebody asked us to dial it
+    // for. Lets updates to that drive through when we own it, even when the
+    // relaying peer is a different agent (a server holding our drive) — see
+    // `LiveLink`. Never relaxed when the peer dialed into us.
     initiated_by_us: bool,
+    dialed_drive: Option<String>,
     // Dial side: the QUIC connection this stream lives on, kept alive with
     // the registration so the live stream is not dropped under it. The
     // accept side's connection is owned by the protocol handler.
@@ -1252,6 +1752,11 @@ fn register_live_peer(
     peer_caps: Vec<String>,
 ) {
     let key = normalize_node_id(&peer_id);
+    let link = LiveLink {
+        peer_key: key.clone(),
+        initiated_by_us,
+        dialed_drive,
+    };
     let wire = super::engine::WireScheme::from_caps(&peer_caps);
     // F9 minimal (planning/unified-sync.md): this function upgrades BOTH
     // the initiator's own explicitly-dialed connection AND an accept-side
@@ -1270,6 +1775,20 @@ fn register_live_peer(
     // back to the requester) through the same write loop.
     let tx_for_read = tx.clone();
 
+    let mut drives: std::collections::HashSet<_> = drive.iter().cloned().collect();
+    if let Some(primary) = drive.filter(|_| link.initiated_by_us) {
+        for other in paired_subscriptions(&store, &key, &primary) {
+            let frame = super::protocol::encode_sub(&wire.subject(&other));
+            if tx.try_send(frame_with_len(&frame)).is_ok() {
+                drives.insert(other);
+            }
+        }
+    }
+    let own_device = is_own_agent(&store, &agent);
+    if own_device {
+        remember_own_device(&store, &key);
+    }
+
     // Add to peer map — replace if already connected (incoming may supersede outgoing)
     let generation = LIVE_PEER_GENERATION.fetch_add(1, std::sync::atomic::Ordering::Relaxed) + 1;
     let is_new_peer = {
@@ -1281,11 +1800,17 @@ fn register_live_peer(
                 &key[..key.len().min(12)]
             );
         }
+        // Two own devices with different drives open would otherwise keep
+        // replacing each other's link. Never copy another agent's drives.
+        if let Some(old) = map.get(&key).filter(|old| own_device && old.agent == agent) {
+            drives.extend(old.drives.iter().cloned());
+        }
         // Dropping the replaced entry closes the connection it pinned.
         let _replaced = map.insert(
             key.clone(),
             LivePeer {
                 generation,
+                drives,
                 tx,
                 canonical_scheme: wire.is_canonical(),
                 agent: agent.clone(),
@@ -1307,25 +1832,39 @@ fn register_live_peer(
         let store_drain = store.clone();
         let peer_drain = key.clone();
         tokio::spawn(async move {
+            const AFTER_A_FAILED_DRAIN: std::time::Duration = std::time::Duration::from_secs(30);
+            let is_current = || {
+                live_peers()
+                    .get(&peer_drain)
+                    .is_some_and(|p| p.generation == generation)
+            };
             // Let the HELLO and agent frames below go first.
             tokio::time::sleep(std::time::Duration::from_millis(200)).await;
-            if !crate::sync::outbox::Outbox::any_pending(&store_drain) {
-                return;
-            }
-            match drain_outbox_to_live_peer(&store_drain, &peer_drain).await {
-                Ok(report) => tracing::info!(
-                    "[live] outbox drain to {}: {} sent, {} deferred, {} blocked, {} dropped, {} remaining",
-                    &peer_drain[..peer_drain.len().min(12)],
-                    report.sent,
-                    report.deferred,
-                    report.blocked,
-                    report.dropped,
-                    report.remaining
-                ),
-                Err(e) => tracing::warn!(
-                    "[live] outbox drain to {} failed: {e}",
-                    &peer_drain[..peer_drain.len().min(12)]
-                ),
+            while crate::sync::outbox::Outbox::any_pending(&store_drain) && is_current() {
+                let drained = drain_outbox_to_live_peer(&store_drain, &peer_drain).await;
+                match &drained {
+                    Ok(report) => tracing::info!(
+                        "[live] outbox drain to {}: {} sent, {} deferred, {} blocked, {} dropped, {} remaining",
+                        &peer_drain[..peer_drain.len().min(12)],
+                        report.sent,
+                        report.deferred,
+                        report.blocked,
+                        report.dropped,
+                        report.remaining
+                    ),
+                    Err(e) => tracing::warn!(
+                        "[live] outbox drain to {} failed: {e}",
+                        &peer_drain[..peer_drain.len().min(12)]
+                    ),
+                }
+                // An entry that failed while the previous link went away is in
+                // its backoff now, and nothing else sends it over this link.
+                match outbox_retry_delay(&store_drain, &peer_drain).await {
+                    // The store failed, so the entries got no backoff.
+                    Some(_) if drained.is_err() => tokio::time::sleep(AFTER_A_FAILED_DRAIN).await,
+                    Some(delay) => tokio::time::sleep(delay).await,
+                    None => return,
+                }
             }
         });
     }
@@ -1404,8 +1943,7 @@ fn register_live_peer(
         // used consistently by both the UPDATE/DESTROY gate below and the
         // generic fallback dispatch, instead of each re-deciding independently.
         let mut agent = agent;
-        let mut drive_cache: std::collections::HashMap<String, bool> =
-            std::collections::HashMap::new();
+        let mut drive_cache = DriveCache::new();
         // Whether this peer has ever sent a KEEPALIVE. Older builds do not, and
         // silence from them means nothing — tearing the link down on a timeout
         // would turn every working idle connection to an older peer into a
@@ -1498,8 +2036,8 @@ fn register_live_peer(
             // rule restated where the frames actually land, in case the two
             // ever drift. Only for connections dialed *into* us: on the dial
             // side `agent` is the remote's best-effort auth-back, and every
-            // write there is gated on our own ownership (`initiated_by_us`).
-            if !initiated_by_us
+            // write there is gated on its own rights or on `LiveLink`.
+            if !link.initiated_by_us
                 && matches!(agent, ForAgent::Public)
                 && buf[0] != super::protocol::tag::AUTH
             {
@@ -1512,6 +2050,11 @@ fn register_live_peer(
                     .send(frame_with_len(&auth_required_error(buf[0])))
                     .await;
                 break;
+            }
+
+            if buf[0] == super::protocol::tag::DRIVE_SCHEMA {
+                super::schema::receive(&store, &buf[1..]);
+                continue;
             }
 
             // The peer answered something we sent (a SYNC_PUSH it refused, a
@@ -1591,14 +2134,8 @@ fn register_live_peer(
                         // could have it open either.
                         match super::ws_apply::resolve_destroy_drive(&store, &decoded.drive).await {
                             Some(drive_subject) => {
-                                admitted_for_drive(
-                                    &store,
-                                    &agent,
-                                    &drive_subject,
-                                    initiated_by_us,
-                                    &mut drive_cache,
-                                )
-                                .await
+                                link.admits(&store, &agent, &drive_subject, &mut drive_cache)
+                                    .await
                             }
                             None => false,
                         }
@@ -1677,18 +2214,28 @@ fn register_live_peer(
                                     &store,
                                     &agent,
                                     parked,
-                                    initiated_by_us,
+                                    &link,
                                     &mut drive_cache,
                                 )
                                 .await
                                 {
                                     Ok(true) => {}
-                                    Ok(false) => tracing::warn!(
-                                        "[live] rejected parked UPDATE for {} from {}: not admitted for drive {}",
-                                        &decoded.subject[..decoded.subject.len().min(20)],
-                                        &read_peer_id[..read_peer_id.len().min(12)],
-                                        &drive[..drive.len().min(20)]
-                                    ),
+                                    Ok(false) => {
+                                        tracing::warn!(
+                                            "[live] rejected parked UPDATE for {} from {}: not admitted for drive {}",
+                                            &decoded.subject[..decoded.subject.len().min(20)],
+                                            &read_peer_id[..read_peer_id.len().min(12)],
+                                            &drive[..drive.len().min(20)]
+                                        );
+                                        link.note_not_taken(
+                                            &store,
+                                            &agent,
+                                            &drive,
+                                            &decoded,
+                                            &mut drive_cache,
+                                        )
+                                        .await;
+                                    }
                                     Err(e) => tracing::warn!(
                                         "[live] could not park UPDATE for {}: {e}",
                                         &decoded.subject[..decoded.subject.len().min(20)]
@@ -1699,14 +2246,16 @@ fn register_live_peer(
                             super::ws_apply::LiveUpdate::Nothing => None,
                         };
                         if let Some(resolved) = resolved {
-                            if admitted_for_drive(
-                                &store,
-                                &agent,
-                                &resolved.drive_subject,
-                                initiated_by_us,
-                                &mut drive_cache,
-                            )
-                            .await
+                            if let Err(e) = resolved.check_identity(&store, &decoded.subject).await
+                            {
+                                tracing::warn!(
+                                    "[live] rejected UPDATE for {} from {}: {e}",
+                                    crate::utils::truncate_string(&decoded.subject, 20),
+                                    &read_peer_id[..read_peer_id.len().min(12)]
+                                );
+                            } else if link
+                                .admits(&store, &agent, &resolved.drive_subject, &mut drive_cache)
+                                .await
                             {
                                 // Attribute this write to the peer it came
                                 // from: `add_resource_opts` reads the import
@@ -1765,8 +2314,58 @@ fn register_live_peer(
                                     &read_peer_id[..read_peer_id.len().min(12)],
                                     &resolved.drive_subject[..resolved.drive_subject.len().min(20)]
                                 );
+                                link.note_not_taken(
+                                    &store,
+                                    &agent,
+                                    &resolved.drive_subject,
+                                    &decoded,
+                                    &mut drive_cache,
+                                )
+                                .await;
                             }
                         }
+                    }
+                }
+                continue;
+            }
+
+            // An AUTH frame on a live peer link changes who the link is, so it
+            // is held to the same node binding the handshake uses, the dial
+            // side and the accept side alike (`handle_peer_auth_frame`). The
+            // generic fallback below runs AUTH as `AuthChallenge::None`, which
+            // ignores the node binding and so must never reach an AUTH frame.
+            if buf[0] == super::protocol::tag::AUTH {
+                let my_node_key = normalize_node_id(get_node_id().unwrap_or_default());
+                let agent_before_auth = agent.clone();
+                let reply = handle_peer_auth_frame(
+                    &buf[1..],
+                    &store,
+                    &mut agent,
+                    &my_node_key,
+                    link.initiated_by_us,
+                )
+                .await;
+                let refused = !reply
+                    .iter()
+                    .any(|r| r.first() == Some(&super::protocol::tag::AUTH_OK));
+                for r in &reply {
+                    let _ = tx_for_read.send(frame_with_len(r)).await;
+                }
+                if refused {
+                    tracing::warn!(
+                        "[live] refusing AUTH from {}",
+                        &read_peer_id[..read_peer_id.len().min(12)]
+                    );
+                    break;
+                }
+                invalidate_drive_cache_on_identity_change(
+                    &agent,
+                    &agent_before_auth,
+                    &mut drive_cache,
+                );
+                if let Some(entry) = live_peers().get_mut(&read_peer_id) {
+                    if entry.generation == generation {
+                        entry.agent = agent.clone();
                     }
                 }
                 continue;
@@ -1782,16 +2381,15 @@ fn register_live_peer(
             // a SYNC_PUSH arriving in live mode must be checked as whoever
             // this connection actually authenticated as — dispatching as
             // Public here would silently downgrade every fallback-routed
-            // frame regardless of the AUTH this connection already completed
-            // (or a later AUTH mid-session, which this call can apply).
+            // frame regardless of the AUTH this connection already completed.
             //
             // Inside this connection's import scope, so a `COMMIT` the engine
             // applies is attributed to this peer and the push loop does not
             // send it straight back (see `ws_apply::import_scope`).
             let agent_before_frame = agent.clone();
-            let responses = super::ws_apply::import_scope(
+            let output = super::ws_apply::import_scope(
                 Some(read_peer_id.clone()),
-                super::engine::handle_frame_for_caps(&buf, &store, &mut agent, wire),
+                super::engine::handle_frame_full_for_caps(&buf, &store, &mut agent, wire),
             )
             .await;
             invalidate_drive_cache_on_identity_change(
@@ -1803,10 +2401,19 @@ fn register_live_peer(
                 // The live push judges this link by the identity it proved.
                 if let Some(entry) = live_peers().get_mut(&read_peer_id) {
                     if entry.generation == generation {
+                        if !matches!(agent_before_frame, ForAgent::Public) {
+                            entry.drives.clear();
+                        }
                         entry.agent = agent.clone();
                     }
                 }
+                if is_own_agent(&store, &agent) {
+                    remember_own_device(&store, &read_peer_id);
+                }
             }
+            apply_live_subscription(&read_peer_id, generation, &output);
+            let responses = output.frames;
+            drive_sync::note_push(&read_peer_id, &buf, &responses);
             for response in responses {
                 if tx_for_read.send(frame_with_len(&response)).await.is_err() {
                     tracing::warn!(
@@ -1935,40 +2542,58 @@ pub async fn inspect_workspace_peer(
     drive: &str,
     store: &Db,
 ) -> crate::errors::AtomicResult<super::discover::WorkspacePeer> {
-    let endpoint = ENDPOINT.get().ok_or("Iroh peer has not started")?;
-    super::discover::inspect_workspace(endpoint, node_id, drive, store).await
+    let endpoint = endpoint().ok_or("Iroh peer has not started")?;
+    super::discover::inspect_workspace(&endpoint, node_id, drive, store).await
 }
 
 /// Sync a drive with a remote peer over the global endpoint (set by
 /// `start()`), replacing an existing live connection (QR pair / manual
 /// sync). Returns the rich [`PeerSyncOutcome`].
 ///
-/// This and [`sync_drive_with_peer_if_needed`] are the two production entry
-/// points; [`sync_drive_with_peer_using`] takes an explicit endpoint for
-/// tests that run several in one process. All of them are
-/// [`sync_drive_with_peer_using_outcome`].
+/// Call it when somebody named this device; a device that the app picks goes
+/// through [`sync_drive_with_peer_automatically`] or
+/// [`sync_drive_with_peer_if_needed`]. [`sync_drive_with_peer_using`] takes an
+/// explicit endpoint for tests that run several in one process.
 pub async fn sync_drive_with_peer_outcome(
     remote_node_id: &str,
     drive: &str,
     store: &Db,
 ) -> crate::errors::AtomicResult<PeerSyncOutcome> {
-    let endpoint = ENDPOINT
-        .get()
-        .ok_or("Iroh peer not started. Call start() first.")?;
-    sync_drive_with_peer_using_outcome(endpoint, remote_node_id, drive, store, true).await
+    let endpoint = endpoint().ok_or("Iroh peer not started. Call start() first.")?;
+    let agent = store.get_default_agent()?.subject;
+    let outcome =
+        sync_drive_with_peer_using_outcome(&endpoint, remote_node_id, drive, store, true).await?;
+    // Somebody asked for this drive with this peer: the drive to reconnect to.
+    remember_synced_drive(store, &agent, drive);
+    Ok(outcome)
 }
 
-/// Bulk sync only when there is no healthy live stream to this peer
-/// (auto-connect / nudge). Returns the number of resources imported.
+/// [`sync_drive_with_peer_automatically`], only when there is no healthy live
+/// stream to this peer for this drive (auto-connect / nudge). Returns the number of resources imported.
 pub async fn sync_drive_with_peer_if_needed(
     remote_node_id: &str,
     drive: &str,
     store: &Db,
 ) -> crate::errors::AtomicResult<usize> {
-    let endpoint = ENDPOINT
-        .get()
-        .ok_or("Iroh peer not started. Call start() first.")?;
-    sync_drive_with_peer_using(endpoint, remote_node_id, drive, store, false).await
+    let endpoint = endpoint().ok_or("Iroh peer not started. Call start() first.")?;
+    sync_drive_with_peer_automatically(&endpoint, remote_node_id, drive, store, false)
+        .await
+        .map(|o| o.count)
+}
+
+/// Sync `drive` with a device that the app picked by itself: a known one on
+/// reconnect, or one it found while looking for the drive. Unlike a dial a
+/// person asked for, it does not add the drive to the ones the device is paired
+/// for. A device that was not dialed for the drive before syncs it on its own
+/// rights.
+pub async fn sync_drive_with_peer_automatically(
+    endpoint: &Endpoint,
+    remote_node_id: &str,
+    drive: &str,
+    store: &Db,
+    force: bool,
+) -> crate::errors::AtomicResult<PeerSyncOutcome> {
+    dial_and_sync(endpoint, remote_node_id, drive, store, force, false).await
 }
 
 /// Rich result for a peer sync round-trip. `peer_name` is whatever the
@@ -1986,6 +2611,9 @@ pub struct PeerSyncOutcome {
     /// and nothing needed to: the difference between "up to date" and "failed"
     /// is invisible in a count alone.
     pub in_sync: bool,
+    /// The peer has changes that this device did not take. What this device had
+    /// for the peer may still have been sent.
+    pub not_taken: bool,
     /// The hash-first probe (`sync-probe`) found both sides level, so no
     /// version-vector table was sent. False when the probe missed, or the
     /// peer predates the capability and got the full `SYNC` straight away.
@@ -2020,20 +2648,38 @@ pub async fn sync_drive_with_peer_using_outcome(
     store: &Db,
     force: bool,
 ) -> crate::errors::AtomicResult<PeerSyncOutcome> {
+    dial_and_sync(endpoint, remote_node_id, drive, store, force, true).await
+}
+
+/// `asked`: somebody named this device for this drive. Otherwise see
+/// [`sync_drive_with_peer_automatically`].
+async fn dial_and_sync(
+    endpoint: &Endpoint,
+    remote_node_id: &str,
+    drive: &str,
+    store: &Db,
+    force: bool,
+    asked: bool,
+) -> crate::errors::AtomicResult<PeerSyncOutcome> {
     let remote_key = normalize_node_id(remote_node_id);
     let node_id: NodeId = remote_key
         .parse()
         .map_err(|e| format!("Invalid NodeID '{remote_node_id}': {e}"))?;
 
-    if !force && live_peer_ids().contains(&remote_key) {
+    if !force && follows_live(&remote_key, drive) {
         tracing::debug!(
             "[sync] already live with {}, skipping bulk reconnect",
             &remote_key[..remote_key.len().min(12)]
         );
+        // The live link now carries this drive too, as a dial for it would.
+        if asked {
+            note_drive_dialed(store, &remote_key, drive);
+        }
         return Ok(PeerSyncOutcome {
             count: 0,
             pushed: 0,
             in_sync: true,
+            not_taken: false,
             probe_hit: false,
             peer_name: None,
         });
@@ -2043,12 +2689,12 @@ pub async fn sync_drive_with_peer_using_outcome(
         remove_live_peer_any_quiet(&remote_key);
     }
 
-    let my_node_id = endpoint.node_id();
-    let my_relay = endpoint.home_relay();
+    let my_node_id = endpoint.id();
+    let my_relay = endpoint.addr().relay_urls().next().cloned();
     tracing::info!(
         "[sync] my NodeID: {}, relay: {:?}, connecting to: {}, drive: {}",
         &my_node_id.to_string()[..16],
-        my_relay.get(),
+        my_relay,
         &node_id.to_string()[..node_id.to_string().len().min(16)],
         &drive[..drive.len().min(20)],
     );
@@ -2081,6 +2727,8 @@ pub async fn sync_drive_with_peer_using_outcome(
             );
         }
     };
+    // Dropped before `done`, also by a caller's timeout: a failed attempt.
+    let progress = drive_sync::begin(drive, drive_sync::Party::device(&remote_key));
     let connected =
         tokio::time::timeout(CONNECT_TIMEOUT, endpoint.connect(dial, ATOMIC_ALPN)).await;
     drop(attempt);
@@ -2105,6 +2753,7 @@ pub async fn sync_drive_with_peer_using_outcome(
         }
     };
 
+    progress.connected();
     tracing::info!("[sync] connected! Opening bi stream...");
 
     let (mut send, mut recv) = conn.open_bi().await.map_err(|e| {
@@ -2182,13 +2831,30 @@ pub async fn sync_drive_with_peer_using_outcome(
     // that never does stays Public and gets Public semantics. Dialing a peer
     // must not, by itself, grant that peer Sudo over our store.
     let mut remote_agent = ForAgent::Public;
+    let mut schema = super::schema::SchemaSent::default();
     // Same per-connection drive-verdict cache the live loop uses; cleared on
     // a late identity change, since verdicts cached under the old identity
     // are stale (see `invalidate_drive_cache_on_identity_change`).
-    let mut drive_cache: std::collections::HashMap<String, bool> = std::collections::HashMap::new();
+    let mut drive_cache = DriveCache::new();
 
     // Build our local sync state
     let drive_subject = crate::Subject::from_raw(drive, store.get_base_domain().as_deref());
+    // Whether this peer may relay the drive when we own it: somebody asked for
+    // this dial, or for an earlier one. Someone we let in with an invite gets
+    // what the drive grants, not ours.
+    let invited = is_invited_to(store, &remote_key, drive);
+    let paired_for_drive = !invited && (asked || is_paired_for(store, &remote_key, drive));
+    // A drive this device does not hold is fetched as a whole. Only its first
+    // chunk finds nothing stored here.
+    // One that was cut off halfway is still being fetched.
+    let fetching = !store.has_stored_resource(&drive_subject)
+        || super::first_transfer::is_unfinished(store, drive);
+    let mut refused_push = false;
+    // The changes of the peer that this device leaves out and does not have.
+    let mut not_taken: Vec<drive_sync::Change> = Vec::new();
+    // Whether the peer lacks the drive's own resource.
+    let mut drive_not_at_peer = false;
+    let is_drive = |subject: &str| same_drive(store, subject, drive);
     let drive_subjects = super::engine::collect_drive_subjects(store, &drive_subject).await;
     let vvs = super::engine::build_drive_vvs(store, &drive_subjects);
     let sparse = peer_caps
@@ -2277,12 +2943,22 @@ pub async fn sync_drive_with_peer_using_outcome(
         }
 
         let mut buf = vec![0u8; len];
-        recv.read_exact(&mut buf).await.map_err(io_err)?;
+        // In parts, so that a large frame over a slow link counts as moving.
+        for part in buf.chunks_mut(READ_PART) {
+            tokio::time::timeout(EXCHANGE_IDLE_TIMEOUT, recv.read_exact(part))
+                .await
+                .map_err(|_| "The other device stopped halfway a message")?
+                .map_err(io_err)?;
+            progress.moving();
+        }
 
         let tag = buf[0];
         let payload = &buf[1..];
 
         match tag {
+            super::protocol::tag::DRIVE_SCHEMA => {
+                super::schema::receive(store, payload);
+            }
             super::protocol::tag::HELLO => {
                 // First HELLO from the accept side wins; later ones are
                 // ignored. Decoder enforces 64-char cap + UTF-8 + strips
@@ -2290,6 +2966,7 @@ pub async fn sync_drive_with_peer_using_outcome(
                 if peer_display_name.is_none() {
                     peer_display_name = super::protocol::decode_hello(payload);
                     if let Some(name) = &peer_display_name {
+                        progress.named(name);
                         tracing::info!(
                             "[sync] peer {} introduced itself as \"{}\" (capabilities: {:?})",
                             &remote_key[..remote_key.len().min(12)],
@@ -2303,7 +2980,11 @@ pub async fn sync_drive_with_peer_using_outcome(
                         // and only overwrites `name` when non-empty.
                         // Always, name or not: the drive is what a later
                         // `forget-peer` is authorized against.
-                        add_known_peer_for_drive(store, &remote_key, name, drive);
+                        if asked {
+                            add_known_peer_for_drive(store, &remote_key, name, drive);
+                        } else if is_paired_peer(store, &remote_key) {
+                            add_known_peer(store, &remote_key, name);
+                        }
                     }
                 }
                 continue;
@@ -2332,10 +3013,17 @@ pub async fn sync_drive_with_peer_using_outcome(
                         diff.pull.len(),
                         diff.remove.len()
                     );
+                    progress.expect(diff.push.len());
+                    drive_not_at_peer = super::first_transfer::sender_lacks_drive(
+                        is_drive,
+                        &diff.pull,
+                        &diff.push,
+                        &diff.pull_from,
+                    );
                     for subject in &diff.remove {
-                        // Dial side: we chose this peer, so a remove targeting
-                        // THE drive we dialed it for is honored even when the
-                        // peer relaying it is a different agent (trust_owned).
+                        // Dial side: a remove targeting THE drive we dialed
+                        // this peer for is honored when the peer is paired for
+                        // it, even when it is a different agent (trust_owned).
                         // That trust stops at that drive: a peer dialed for a
                         // shared drive must not get to delete in every drive
                         // this node owns. Anything else is judged on the peer's
@@ -2347,15 +3035,18 @@ pub async fn sync_drive_with_peer_using_outcome(
                                 .map(|d| same_drive(store, &d, drive))
                                 .unwrap_or(false);
                         let envelope = diff.remove_commits.get(subject).map(String::as_str);
-                        apply_peer_remove(
+                        let judged = apply_peer_remove(
                             store,
                             &remote_agent,
                             subject,
-                            in_dialed_drive,
+                            in_dialed_drive && paired_for_drive,
                             &mut drive_cache,
                             envelope,
                         )
                         .await;
+                        if !judged && in_dialed_drive {
+                            not_taken.push(drive_sync::Change::deletion(store, subject));
+                        }
                     }
                     pull_subjects = diff.pull;
                     // With no incoming chunks the peer is already waiting for our reply.
@@ -2380,27 +3071,52 @@ pub async fn sync_drive_with_peer_using_outcome(
                 };
                 // Owner trust and blob requests only apply to the drive we dialed for.
                 // Everything else relies on the peer's own write rights.
-                let trust_owned = same_drive(store, &push.drive, drive);
-                if !trust_owned {
+                let in_dialed_drive = same_drive(store, &push.drive, drive);
+                let trust_owned = in_dialed_drive && !invited && (paired_for_drive || fetching);
+                if !in_dialed_drive {
                     tracing::warn!(
                         "SYNC_PUSH for {} while syncing {}: applying without owner trust",
                         push.drive,
                         drive
                     );
                 }
-                let (count, blob_requests) =
+                // Without trust or rights the peer can still take what we have.
+                let refused = in_dialed_drive
+                    && !trust_owned
+                    && !admitted_for_drive(store, &remote_agent, drive, false, &mut drive_cache)
+                        .await;
+                refused_push |= refused;
+                let (count, blob_requests) = if refused {
+                    tracing::info!("[sync] not taking changes to {drive} from this peer");
+                    not_taken.extend(
+                        push.entries
+                            .iter()
+                            .filter_map(|e| {
+                                drive_sync::Change::update(store, &e.subject, &e.loro_bytes)
+                            })
+                            .filter(|change| change.is_missing_from(store)),
+                    );
+                    (0, Vec::new())
+                } else {
+                    if fetching && in_dialed_drive && !push.last {
+                        super::first_transfer::started(store, drive)?;
+                    }
                     super::engine::import_sync_push(&push, store, &remote_agent, trust_owned)
                         .await
-                        .map_err(|rejected| format!("Dropped incoming SYNC_PUSH: {rejected}"))?;
+                        .map_err(|rejected| format!("Dropped incoming SYNC_PUSH: {rejected}"))?
+                };
                 total_imported += count;
-                if trust_owned {
+                if !refused {
+                    progress.received(push.entries.len());
+                }
+                if in_dialed_drive {
                     for request in blob_requests {
                         write_frame(&mut send, &request).await.map_err(io_err)?;
                     }
                 }
                 // Wait for LAST before replying with our own snapshots.
                 if push.last {
-                    if trust_owned {
+                    if in_dialed_drive {
                         (total_pushed, push_chunks) = send_requested(
                             &mut send,
                             store,
@@ -2492,6 +3208,11 @@ pub async fn sync_drive_with_peer_using_outcome(
                                         &mut drive_cache,
                                     );
                                     remote_agent = a;
+                                    for frame in schema.offer(store, drive, &peer_caps).await {
+                                        send.write_all(&frame_with_len(&frame))
+                                            .await
+                                            .map_err(io_err)?;
+                                    }
                                 }
                                 Err(e) => {
                                     tracing::debug!("[sync] peer's auth-back rejected: {e}");
@@ -2528,7 +3249,7 @@ pub async fn sync_drive_with_peer_using_outcome(
     let because = ended_because
         .map(|reason| format!(" The device said: {reason}."))
         .unwrap_or_default();
-    if total_imported == 0 && total_pushed == 0 && !acked_in_sync {
+    if total_imported == 0 && total_pushed == 0 && !acked_in_sync && !refused_push {
         return Err(format!(
             "Connected to that device, but nothing synced: it shared nothing \
              readable with you and took nothing of yours ({remote_agent}).{because}"
@@ -2558,16 +3279,35 @@ pub async fn sync_drive_with_peer_using_outcome(
     // the live read loop, so expect them before it starts reading.
     let push_verdict = (push_chunks > 0).then(|| expect_push_verdict(&remote_key, push_chunks));
 
-    // Dial side: we initiated, so trust this peer to relay drives we own.
+    if !asked && is_own_agent(store, &remote_agent) {
+        add_own_device(store, &remote_key, peer_display_name.as_deref());
+    }
+    let took_all = not_taken.is_empty();
+    // Told before the link goes live, which can add to it, and whatever becomes
+    // of our own push.
+    let progress = if took_all {
+        Some(progress)
+    } else {
+        // A dial that somebody asks for trusts the peer with this drive.
+        let connect_to_get =
+            admitted_for_drive(store, &remote_agent, drive, true, &mut drive_cache).await;
+        progress.not_taken(not_taken, connect_to_get);
+        None
+    };
+
+    // Dial side: when somebody asked for this dial, trust this peer to relay
+    // this drive if we own it.
     // The connection goes into the registry with the stream, so a re-dial
     // replaces (and closes) the link it supersedes instead of leaking it.
     register_live_peer(
         remote_key.clone(),
+        Some(crate::Subject::from(drive).pure_id()),
         send,
         recv,
         store.clone(),
         remote_agent,
         true,
+        asked.then(|| drive.to_string()),
         Some(conn),
         peer_caps.clone(),
     );
@@ -2589,26 +3329,42 @@ pub async fn sync_drive_with_peer_using_outcome(
         }
     }
 
+    if let Some(progress) = progress {
+        progress.done();
+        super::first_transfer::completed(store, drive, &remote_key, !drive_not_at_peer)?;
+        if let Ok(home) = store.private_drive_subject() {
+            if same_drive(store, &home, drive) {
+                if drive_not_at_peer {
+                    store.private_drive_given_to(&home, &remote_key)?;
+                } else if !store.private_drive_was_given_to(&home, &remote_key) {
+                    store.mark_private_drive_synced(&home)?;
+                }
+            }
+        }
+    }
     // The exchange completed and this is a real peer we hold a drive with —
     // stamp it so the UI can show when we last synced, and remember where it
     // lives now (relay + direct addrs) so the next dial skips discovery.
-    mark_peer_synced(
-        store,
-        &remote_key,
-        Some(total_pushed as u32),
-        Some(total_imported as u32),
-    );
-    if let Some(info) = endpoint.remote_info(node_id) {
-        let addr: iroh::NodeAddr = info.into();
-        remember_peer_addr(
-            store,
-            &remote_key,
-            addr.relay_url.map(|u| u.to_string()),
-            addr.direct_addresses
-                .iter()
-                .map(|a| a.to_string())
-                .collect(),
-        );
+    // A device the app found by itself is not added to the list here.
+    if asked || is_paired_peer(store, &remote_key) {
+        if took_all {
+            mark_peer_synced(
+                store,
+                &remote_key,
+                Some(total_pushed as u32),
+                Some(total_imported as u32),
+            );
+        }
+        if let Some(info) = endpoint.remote_info(node_id).await {
+            let addr =
+                iroh::EndpointAddr::from_parts(info.id(), info.into_addrs().map(|a| a.into_addr()));
+            remember_peer_addr(
+                store,
+                &remote_key,
+                addr.relay_urls().next().map(|u| u.to_string()),
+                addr.ip_addrs().map(|a| a.to_string()).collect(),
+            );
+        }
     }
 
     // Remember which drive this node syncs, so it can rebuild this link on its
@@ -2621,21 +3377,35 @@ pub async fn sync_drive_with_peer_using_outcome(
     // Recorded here, after a completed exchange, rather than on the way in: by
     // this point the peer has proved it holds our agent key and the drive has
     // survived the reconcile, so the value is one we're willing to dial again
-    // unattended. Last drive synced wins, matching `create_drive` and
-    // `load_agent_from_secret`.
-    if store.get_active_drive().as_deref() != Some(drive) {
-        if let Err(e) = store.set_active_drive(drive) {
-            tracing::warn!("[sync] could not remember the drive to reconnect to: {e}");
-        }
+    // unattended. Only when there is none: most syncs fetch some other drive in
+    // the background, and that must not move the person to it.
+    if store.get_active_drive().is_none() {
+        remember_synced_drive(store, &agent.subject, drive);
     }
 
     Ok(PeerSyncOutcome {
         count: total_imported,
         pushed: total_pushed,
         in_sync: acked_in_sync,
+        not_taken: !took_all,
         probe_hit: acked_in_sync && probed && !full_sync_sent,
         peer_name: peer_display_name,
     })
+}
+
+/// Makes `drive` the active one after `agent` synced it. Not when someone else is
+/// signed in by now, or nobody: signing out during a sync would otherwise put
+/// the drive back in front of the next account on this device.
+fn remember_synced_drive(store: &Db, agent: &crate::Subject, drive: &str) {
+    let still_signed_in = store
+        .get_default_agent()
+        .is_ok_and(|now| now.subject == *agent);
+    if !still_signed_in || store.get_active_drive().as_deref() == Some(drive) {
+        return;
+    }
+    if let Err(e) = store.set_active_drive(drive) {
+        tracing::warn!("[sync] could not remember the drive to reconnect to: {e}");
+    }
 }
 
 // ── Known peers (persisted in DB) ────────────────────────────────────────
@@ -2670,13 +3440,106 @@ pub struct KnownPeer {
     /// a live connection. A hint alongside the relay, not a requirement.
     #[serde(default)]
     pub direct_addrs: Vec<String>,
-    /// The drives this node has dialed the peer for. This is what a
-    /// `forget-peer` request is authorized against: whoever may write one of
-    /// these drives chose to sync it with that device, and may undo that.
+    /// The drives somebody asked this node to dial the peer for. A dial the app
+    /// makes by itself adds none. On a link we dialed, the
+    /// peer may relay these drives when we own them (see [`LiveLink`]). It is
+    /// also what a `forget-peer` request is authorized against: whoever may
+    /// write one of these drives chose to sync it with that device, and may
+    /// undo that.
     /// Empty for peers recorded before this was tracked; those can only be
     /// forgotten by the node's own agent.
     #[serde(default)]
     pub drives: Vec<String>,
+    /// Those of `drives` it was only remembered for because it redeemed an
+    /// invite made here. This device dials it for them, but it relays nothing
+    /// on our authority: its agent needs rights of its own on the drive.
+    /// [`choose_peer`] ends that.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub invited_to: Vec<String>,
+    /// The account this device was signed in to when the peer proved the same
+    /// one ([`is_own_agent`]).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub own_device_of: Option<String>,
+}
+
+impl KnownPeer {
+    fn predates_drive_list(&self) -> bool {
+        self.drives.is_empty() && self.own_device_of.is_none()
+    }
+
+    /// Whether to sync `drive` with this device without being asked: the
+    /// person paired it for that drive, or it is their own device. A pairing
+    /// without a list predates the list, so it is unknown rather than none and
+    /// keeps syncing. What is sent still depends on what the peer may read.
+    /// A device the app found by itself has no list either, but is known by
+    /// its account.
+    pub fn syncs_drive(&self, store: &Db, drive: &str) -> bool {
+        let target = crate::Subject::from(drive).pure_id();
+        let own = store.get_default_agent().map(|a| a.subject.pure_id()).ok();
+        self.predates_drive_list()
+            || (own.is_some() && self.own_device_of == own)
+            || self
+                .drives
+                .iter()
+                .any(|id| crate::Subject::from(id.as_str()).pure_id() == target)
+    }
+}
+
+/// Whether somebody asked this node to dial `node_id` for `drive`.
+fn is_paired_for(store: &Db, node_id: &str, drive: &str) -> bool {
+    let key = normalize_node_id(node_id);
+    get_known_peers(store)
+        .iter()
+        .filter(|p| normalize_node_id(&p.node_id) == key)
+        .flat_map(|p| &p.drives)
+        .any(|d| same_drive(store, d, drive))
+}
+
+/// Remember a device of this account that the app found by itself, for no drive
+/// in particular. Keeps what is known of a device that is on the list already.
+fn add_own_device(store: &Db, node_id: &str, name: Option<&str>) {
+    if is_paired_peer(store, node_id) {
+        return;
+    }
+    let mut peers = get_known_peers(store);
+    peers.push(KnownPeer {
+        node_id: normalize_node_id(node_id),
+        name: name.unwrap_or_default().to_string(),
+        last_sent: None,
+        last_received: None,
+        last_synced: None,
+        relay_url: None,
+        direct_addrs: Vec::new(),
+        drives: Vec::new(),
+        invited_to: Vec::new(),
+        own_device_of: store.get_default_agent().map(|a| a.subject.pure_id()).ok(),
+    });
+    let _ = store.kv.insert(
+        crate::db::trees::Tree::PluginMeta,
+        KNOWN_PEERS_KEY,
+        &serde_json::to_vec(&peers).unwrap_or_default(),
+    );
+    let _ = store.flush();
+}
+
+/// Record that a paired device proved the account of this one. Does not add
+/// an unknown device to the list.
+fn remember_own_device(store: &Db, node_id: &str) {
+    let own = store.get_default_agent().map(|a| a.subject.pure_id()).ok();
+    let key = normalize_node_id(node_id);
+    let mut peers = get_known_peers(store);
+    let Some(peer) = peers
+        .iter_mut()
+        .find(|p| normalize_node_id(&p.node_id) == key && p.own_device_of != own)
+    else {
+        return;
+    };
+    peer.own_device_of = own;
+    let _ = store.kv.insert(
+        crate::db::trees::Tree::PluginMeta,
+        KNOWN_PEERS_KEY,
+        &serde_json::to_vec(&peers).unwrap_or_default(),
+    );
 }
 
 /// Get all known peers from the DB.
@@ -2696,6 +3559,16 @@ pub fn is_paired_peer(store: &Db, node_id: &str) -> bool {
         .any(|p| normalize_node_id(&p.node_id) == key)
 }
 
+/// Whether `node_id` is only known for `drive` because it redeemed an invite
+/// made here ([`KnownPeer::invited_to`]).
+pub(super) fn is_invited_to(store: &Db, node_id: &str, drive: &str) -> bool {
+    let key = normalize_node_id(node_id);
+    get_known_peers(store).iter().any(|p| {
+        normalize_node_id(&p.node_id) == key
+            && p.invited_to.iter().any(|d| same_drive(store, d, drive))
+    })
+}
+
 pub fn get_known_peers(store: &Db) -> Vec<KnownPeer> {
     if let Ok(Some(bytes)) = store
         .kv
@@ -2712,9 +3585,48 @@ pub fn add_known_peer(store: &Db, node_id: &str, name: &str) {
     add_known_peer_for_drive(store, node_id, name, "");
 }
 
+/// Record that a peer this device already knows was asked for `drive` as well.
+/// Does nothing for an unknown peer: only a completed dial makes one known.
+fn note_drive_dialed(store: &Db, node_id: &str, drive: &str) {
+    let key = normalize_node_id(node_id);
+    if is_paired_peer(store, &key) && !is_paired_for(store, &key, drive) {
+        add_known_peer_for_drive(store, &key, "", drive);
+    }
+}
+
 /// [`add_known_peer`], also recording `drive` (when non-empty) as one of the
 /// drives this node dialed the peer for. See [`KnownPeer::drives`].
 pub fn add_known_peer_for_drive(store: &Db, node_id: &str, name: &str, drive: &str) {
+    upsert_known_peer(store, node_id, name, drive, false);
+}
+
+/// The person paired with this device themselves: end what it only had through
+/// an invite for `drive` ([`KnownPeer::invited_to`]), so that it counts as a
+/// device they chose. Does not add an unknown one.
+///
+/// Apart from [`add_known_peer_for_drive`], which automatic dials, "sync now"
+/// and a rename go through too: none of those is a choice to trust the device.
+/// Call it only where the person entered, scanned or confirmed a pairing code.
+pub fn choose_peer(store: &Db, node_id: &str, drive: &str) {
+    if !is_invited_to(store, node_id, drive) {
+        return;
+    }
+    let key = normalize_node_id(node_id);
+    let mut peers = get_known_peers(store);
+    for peer in &mut peers {
+        if normalize_node_id(&peer.node_id) == key {
+            peer.invited_to.retain(|d| !same_drive(store, d, drive));
+        }
+    }
+    let _ = store.kv.insert(
+        crate::db::trees::Tree::PluginMeta,
+        KNOWN_PEERS_KEY,
+        &serde_json::to_vec(&peers).unwrap_or_default(),
+    );
+    let _ = store.flush();
+}
+
+pub(super) fn upsert_known_peer(store: &Db, node_id: &str, name: &str, drive: &str, invited: bool) {
     let key = normalize_node_id(node_id);
     let mut peers = get_known_peers(store);
     if let Some(existing) = peers
@@ -2723,6 +3635,9 @@ pub fn add_known_peer_for_drive(store: &Db, node_id: &str, name: &str, drive: &s
     {
         if !name.is_empty() {
             existing.name = name.to_string();
+        }
+        if invited && !existing.drives.iter().any(|d| same_drive(store, d, drive)) {
+            existing.invited_to.push(drive.to_string());
         }
         if !drive.is_empty() && !existing.drives.iter().any(|d| d == drive) {
             existing.drives.push(drive.to_string());
@@ -2735,12 +3650,14 @@ pub fn add_known_peer_for_drive(store: &Db, node_id: &str, name: &str, drive: &s
             } else {
                 vec![drive.to_string()]
             },
+            invited_to: invited.then(|| drive.to_string()).into_iter().collect(),
             last_sent: None,
             last_received: None,
             name: name.to_string(),
             last_synced: None,
             relay_url: None,
             direct_addrs: Vec::new(),
+            own_device_of: None,
         });
     }
     let _ = store.kv.insert(
@@ -2783,6 +3700,8 @@ pub fn remember_peer_addr(
             relay_url: None,
             direct_addrs: Vec::new(),
             drives: Vec::new(),
+            invited_to: Vec::new(),
+            own_device_of: None,
         });
         peers.last_mut().unwrap()
     };
@@ -2807,27 +3726,26 @@ pub fn remember_peer_addr(
 /// bare node id. The bare id forces Iroh to discover the address via pkarr,
 /// which is exactly what fails on restrictive networks; a stored relay url lets
 /// the connection go straight through the relay.
-pub(crate) fn dial_target(store: &Db, node_id: NodeId) -> iroh::NodeAddr {
+pub(crate) fn dial_target(store: &Db, node_id: NodeId) -> iroh::EndpointAddr {
     let key = node_id.to_string();
     for peer in get_known_peers(store) {
         if normalize_node_id(&peer.node_id) != normalize_node_id(&key) {
             continue;
         }
-        let mut addr = iroh::NodeAddr::new(node_id);
+        let mut addr = iroh::EndpointAddr::new(node_id);
         if let Some(relay) = peer.relay_url.as_deref().and_then(|s| s.parse().ok()) {
             addr = addr.with_relay_url(relay);
         }
-        let socks: Vec<std::net::SocketAddr> = peer
+        let socks = peer
             .direct_addrs
             .iter()
-            .filter_map(|s| s.parse().ok())
-            .collect();
-        if !socks.is_empty() {
-            addr = addr.with_direct_addresses(socks);
+            .filter_map(|s| s.parse::<std::net::SocketAddr>().ok());
+        for sock in socks {
+            addr = addr.with_ip_addr(sock);
         }
         return addr;
     }
-    iroh::NodeAddr::new(node_id)
+    iroh::EndpointAddr::new(node_id)
 }
 
 /// Stamp a peer's `last_synced` to now, upserting it if unknown. Called when a
@@ -2876,6 +3794,8 @@ pub fn mark_peer_synced(store: &Db, node_id: &str, sent: Option<u32>, received: 
             relay_url: None,
             direct_addrs: Vec::new(),
             drives: Vec::new(),
+            invited_to: Vec::new(),
+            own_device_of: None,
         });
     }
     let _ = store.kv.insert(
@@ -2965,7 +3885,7 @@ fn frame_with_len(frame: &[u8]) -> Vec<u8> {
 /// returns straight after, `accept` then drops the connection, and QUIC
 /// would discard anything not yet delivered — the peer would see a closed
 /// stream with no ERROR in it, which is the silence this exists to replace.
-async fn refuse_stream(send: &mut iroh::endpoint::SendStream, frames: &[Vec<u8>]) {
+pub(super) async fn refuse_stream(send: &mut iroh::endpoint::SendStream, frames: &[Vec<u8>]) {
     for frame in frames {
         let _ = send.write_all(&frame_with_len(frame)).await;
     }
@@ -2976,7 +3896,7 @@ async fn refuse_stream(send: &mut iroh::endpoint::SendStream, frames: &[Vec<u8>]
 /// The drive an `AUTH` frame was signed for (`requestedSubject`). `None`
 /// when the payload does not parse — a frame that did not parse did not
 /// authenticate either, so nothing is bound.
-fn auth_requested_subject(payload: &[u8]) -> Option<String> {
+pub(super) fn auth_requested_subject(payload: &[u8]) -> Option<String> {
     let json = std::str::from_utf8(payload).ok()?;
     let auth: crate::authentication::AuthValues = serde_json::from_str(json).ok()?;
     Some(auth.requested_subject)
@@ -2988,6 +3908,57 @@ fn auth_requested_subject(payload: &[u8]) -> Option<String> {
 /// `"{requestedSubject} {timestamp}"` shape.
 pub fn auth_subject_for(drive: &str, responder_node_id: &str) -> String {
     format!("{drive}#{}", normalize_node_id(responder_node_id))
+}
+
+/// One AUTH policy for every peer (Iroh) link: the handshake and the live
+/// loop, the side that dialed and the side that was dialed. A peer link
+/// carries no origin binding, so a proof is pinned by the node id in its
+/// `requestedSubject`. Only two shapes are honoured:
+///
+///  - `drive#thisNode`: the ordinary node-bound proof, held to this node's id
+///    by [`engine::AuthChallenge::Issued`]. Every dialer at v0.41.0 or later
+///    sends this; see [`auth_subject_for`].
+///  - on the side that dialed, a fragment-less proof that names this node's
+///    own id: the responder's best-effort auth-back, which it signs for the
+///    node it is answering (us).
+///
+/// Every other shape is refused, so no proof signed for another subject — a
+/// node id, a challenge answer, an http origin — decides who the link is, even
+/// when a paired peer sends one. A dialer older than v0.41.0 omits the node
+/// binding and must update before peer-to-peer sync works.
+pub(super) async fn handle_peer_auth_frame(
+    payload: &[u8],
+    store: &Db,
+    agent: &mut ForAgent,
+    my_node_key: &str,
+    initiated_by_us: bool,
+) -> Vec<Vec<u8>> {
+    let requested = auth_requested_subject(payload);
+    let parsed = requested
+        .as_deref()
+        .map(super::protocol::split_challenge_fragment);
+    let honoured = match parsed {
+        // A fragment is present; `handle_auth_frame` holds it to this node's id.
+        Some((_, Some(_))) => true,
+        // Fragment-less: only the responder's auth-back, on the side we dialed.
+        Some((base, None)) => initiated_by_us && normalize_node_id(base) == my_node_key,
+        None => false,
+    };
+    if !honoured {
+        return vec![super::protocol::encode_error(
+            0,
+            super::protocol::error_code::AUTH_FAILED,
+            "Auth failed: the AUTH proof must name this node (requestedSubject `drive#nodeId`)",
+        )];
+    }
+    super::engine::handle_auth_frame(
+        payload,
+        store,
+        agent,
+        super::engine::AuthBinding::Unbound,
+        super::engine::AuthChallenge::Issued(my_node_key),
+    )
+    .await
 }
 
 /// Accept a handshake and hand the stream to live sync when the exchange ends.
@@ -3011,10 +3982,12 @@ async fn handle_stream(
     // minted for one drive must not open a SYNC on another. Set once, when
     // the AUTH succeeds; checked against every handshake SYNC / SYNC_PUSH.
     let mut bound_drive: Option<crate::Subject> = None;
+    let mut schema = super::schema::SchemaSent::default();
     let mut peer_display_name: Option<String> = None;
     // What the dialer listed in its HELLO, which precedes its SYNC. A dialer
     // that sends none predates the rename and is answered in `did:ad:`.
     let mut peer_caps: Vec<String> = Vec::new();
+    let mut progress: Option<drive_sync::Run> = None;
 
     while let Ok(n) = recv.read_u32().await {
         let len = n as usize;
@@ -3092,6 +4065,22 @@ async fn handle_stream(
             }
         }
 
+        if let Some(bound) = &bound_drive {
+            if tag == super::protocol::tag::DRIVE_SCHEMA {
+                super::schema::receive(&store, &buf[1..]);
+                continue;
+            }
+            if tag == super::protocol::tag::SYNC
+                && super::engine::agent_may_read_drive(&store, &bound.to_string(), &agent).await
+            {
+                for frame in schema.offer(&store, &bound.to_string(), &peer_caps).await {
+                    send.write_all(&frame_with_len(&frame))
+                        .await
+                        .map_err(io_err)?;
+                }
+            }
+        }
+
         let push_entries = match &request {
             Request::Push(push) => push.entries.len(),
             _ => 0,
@@ -3117,28 +4106,12 @@ async fn handle_stream(
                 continue;
             }
             Request::Raw(tag::AUTH, payload) => {
-                // Older dialers omit the node binding. Only already paired
-                // devices can use that format.
+                // One policy for every peer-link AUTH (`handle_peer_auth_frame`).
+                // The accept side never dialed, so `initiated_by_us` is false.
                 let requested = auth_requested_subject(payload);
                 let proof = requested.as_deref().map(protocol::split_challenge_fragment);
-                let reply = if !matches!(proof, Some((_, Some(_))))
-                    && !is_paired_peer(&store, &remote_key)
-                {
-                    vec![protocol::encode_error(
-                        0,
-                        protocol::error_code::AUTH_FAILED,
-                        "Auth failed: the AUTH proof must name this node (requestedSubject `drive#nodeId`); upgrade the dialing peer",
-                    )]
-                } else {
-                    engine::handle_auth_frame(
-                        payload,
-                        &store,
-                        &mut agent,
-                        engine::AuthBinding::Unbound,
-                        engine::AuthChallenge::Issued(&my_node_key),
-                    )
-                    .await
-                };
+                let reply =
+                    handle_peer_auth_frame(payload, &store, &mut agent, &my_node_key, false).await;
                 if !reply.iter().any(|r| r.first() == Some(&tag::AUTH_OK)) {
                     tracing::warn!(
                         "[accept] closing: AUTH from {} failed",
@@ -3161,11 +4134,25 @@ async fn handle_stream(
             }
             // The token authorizes an invite, even without pairing.
             Request::Raw(tag::INVITE, payload) => {
-                super::invite::serve(payload, &store, &agent).await
+                let answer = super::invite::serve(payload, &store, &agent).await;
+                // An inbound connection is normally not remembered (F9), but
+                // the owner made this invite. Dial the device from here too,
+                // or nothing flows while its app is closed.
+                if let Some(granted) = answer
+                    .first()
+                    .filter(|f| f.first() == Some(&tag::INVITE_OK))
+                    .and_then(|f| protocol::decode_invite_ok(&f[1..]))
+                {
+                    let name = peer_display_name.as_deref().unwrap_or_default();
+                    upsert_known_peer(&store, &remote_key, name, &granted.drive, true);
+                }
+                answer
             }
             Request::Raw(tag::CALL, payload) => {
-                super::call::serve(payload, &store, &agent, is_paired_peer(&store, &remote_key))
-                    .await
+                let chosen = is_paired_peer(&store, &remote_key)
+                    && !super::call::frame_drive(payload)
+                        .is_some_and(|drive| is_invited_to(&store, &remote_key, &drive));
+                super::call::serve(payload, &store, &agent, chosen).await
             }
             other => {
                 engine::handle_request(
@@ -3184,8 +4171,14 @@ async fn handle_stream(
             r.first() == Some(&tag::SYNC_DIFF)
                 && protocol::decode_sync_diff(&r[1..]).is_some_and(|diff| diff.pull.is_empty())
         });
+        if tag == tag::SYNC {
+            let name = peer_display_name.as_deref();
+            progress = drive_sync::serve(bound_drive.as_ref(), &remote_key, name, &responses);
+        }
+        drive_sync::note_push(&remote_key, &buf, &responses);
         for response in responses {
             if let Err(e) = write_frame(&mut send, &response).await {
+                progress = None;
                 tracing::warn!(
                     "[accept] failed to write response to {}: {e}",
                     &remote_key[..remote_key.len().min(12)]
@@ -3225,9 +4218,26 @@ async fn handle_stream(
                 "[accept] sync complete, transitioning to live mode with {}",
                 &remote_key[..remote_key.len().min(12)]
             );
-            // Never introduce an unknown peer by recording an incoming sync.
-            mark_known_peer_synced(&store, &remote_key, None, Some(imported as u32));
-            register_live_peer(remote_key, send, recv, store, agent, false, None, peer_caps);
+            match progress.take() {
+                Some(run) if no_pushback => run.done(),
+                Some(run) => run.leave_to_the_link(),
+                None => {}
+            }
+            // Never introduce an unknown peer by recording an incoming sync. A
+            // push that was not taken is none.
+            if sync_ok || no_pushback {
+                mark_known_peer_synced(&store, &remote_key, None, Some(imported as u32));
+            }
+            // The AUTH-bound drive was compared with this decoded SYNC or
+            // SYNC_PUSH above. A rejected push does not earn a subscription.
+            let drive = if sync_ok || no_pushback {
+                bound_drive.as_ref().map(crate::Subject::pure_id)
+            } else {
+                None
+            };
+            register_live_peer(
+                remote_key, drive, send, recv, store, agent, false, None, None, peer_caps,
+            );
             return Ok(imported);
         }
     }
@@ -3276,6 +4286,123 @@ mod live_write_admission_tests {
             admitted_for_drive(&db, &server_agent, &drive, true, &mut cache).await,
             "a server we dialed must be able to relay updates to our own drive"
         );
+    }
+
+    /// On a link we dialed, owner trust covers the drive we dialed for and the
+    /// drives this peer is recorded as dialed for, in either spelling of the
+    /// id, and no other drive. A link the peer dialed has none.
+    #[tokio::test]
+    async fn owner_trust_covers_the_drives_a_peer_was_dialed_for() {
+        let db = Db::init_temp("link_trust_scope").await.unwrap();
+        db.setup("Alice").await.unwrap();
+        let dialed = db.create_drive("Dialed").await.unwrap();
+        let recorded = db.create_drive("Recorded").await.unwrap();
+        let other = db.create_drive("Other").await.unwrap();
+        let server = db.create_agent(Some("Server")).await.unwrap();
+        let server = ForAgent::AgentSubject(server.subject.clone());
+        add_known_peer_for_drive(&db, "aa", "Server", &recorded);
+        add_known_peer_for_drive(&db, "bb", "Someone else", &other);
+        let link = |dialed_drive: Option<String>| LiveLink {
+            peer_key: "aa".into(),
+            initiated_by_us: dialed_drive.is_some(),
+            dialed_drive,
+        };
+
+        let mut cache = DriveCache::new();
+        for spelling in [
+            dialed.clone(),
+            crate::identifiers::to_legacy_scheme(&dialed),
+        ] {
+            let link = link(Some(spelling));
+            for (drive, expected) in [(&dialed, true), (&recorded, true), (&other, false)] {
+                assert_eq!(
+                    link.admits(&db, &server, drive, &mut cache).await,
+                    expected,
+                    "{drive}"
+                );
+            }
+        }
+
+        // Syncing a drive with a device is not trusting it: neither a pairing
+        // without a drive list nor an earlier proof of our account counts.
+        add_known_peer(&db, "dd", "Paired long ago");
+        remember_own_device(&db, "aa");
+        for key in ["dd", "aa"] {
+            let known = get_known_peers(&db)
+                .into_iter()
+                .find(|p| p.node_id == key)
+                .unwrap();
+            assert!(known.syncs_drive(&db, &other), "{key}");
+            let link = LiveLink {
+                peer_key: key.into(),
+                initiated_by_us: true,
+                dialed_drive: Some(dialed.clone()),
+            };
+            assert!(!link.admits(&db, &server, &other, &mut cache).await);
+        }
+
+        // The same cache: a verdict given with owner trust does not answer for
+        // a link without it.
+        for drive in [&dialed, &recorded, &other] {
+            assert!(!link(None).admits(&db, &server, drive, &mut cache).await);
+        }
+
+        // And a refusal does not outlive a dial for that drive.
+        note_drive_dialed(&db, "aa", &other);
+        assert!(
+            link(Some(dialed))
+                .admits(&db, &server, &other, &mut cache)
+                .await
+        );
+        // Asking a peer we do not know for a drive does not make it known.
+        note_drive_dialed(&db, "cc", &other);
+        assert!(!is_paired_peer(&db, "cc"));
+    }
+
+    /// Only the person's own choice turns a device that came in through an
+    /// invite into one that relays on our authority, for that drive alone.
+    #[tokio::test]
+    async fn an_invited_peer_relays_only_once_the_person_pairs_with_it() {
+        let db = Db::init_temp("invited_then_chosen").await.unwrap();
+        db.setup("Alice").await.unwrap();
+        let drive = db.create_drive("Shared").await.unwrap();
+        let other = db.create_drive("Other").await.unwrap();
+        let bob = db.create_agent(Some("Bob")).await.unwrap();
+        let bob = ForAgent::AgentSubject(bob.subject.clone());
+        let legacy = crate::identifiers::to_legacy_scheme(&drive);
+        let link = LiveLink {
+            peer_key: "aa".into(),
+            initiated_by_us: true,
+            dialed_drive: Some(drive.clone()),
+        };
+        let mut cache = DriveCache::new();
+        upsert_known_peer(&db, "aa", "Bob", &drive, true);
+        upsert_known_peer(&db, "aa", "Bob", &other, true);
+
+        // A dial, a live link that takes a drive along, a finished sync, a
+        // rename and the invite opened again.
+        add_known_peer_for_drive(&db, "aa", "Bob's phone", &drive);
+        add_known_peer_for_drive(&db, "aa", "", &legacy);
+        note_drive_dialed(&db, "aa", &drive);
+        mark_known_peer_synced(&db, "aa", None, Some(1));
+        add_known_peer(&db, "aa", "Bob");
+        upsert_known_peer(&db, "aa", "Bob", &drive, true);
+        for spelling in [&drive, &legacy] {
+            assert!(is_invited_to(&db, "aa", spelling));
+            assert!(!link.admits(&db, &bob, spelling, &mut cache).await);
+        }
+
+        choose_peer(&db, "aa", &legacy);
+        for spelling in [&drive, &legacy] {
+            assert!(link.admits(&db, &bob, spelling, &mut cache).await);
+        }
+        assert!(!link.admits(&db, &bob, &other, &mut cache).await);
+        // Opening an invite later takes nothing back.
+        upsert_known_peer(&db, "aa", "Bob", &drive, true);
+        assert!(!is_invited_to(&db, "aa", &drive));
+
+        choose_peer(&db, "bb", &drive);
+        assert!(!is_paired_peer(&db, "bb"));
     }
 
     /// A live UPDATE whose ops all wait for a missing base is parked for an
@@ -3335,13 +4462,18 @@ mod live_write_admission_tests {
             } else {
                 mallory.subject.clone()
             };
+            let link = LiveLink {
+                peer_key: "aa".into(),
+                initiated_by_us: false,
+                dialed_drive: None,
+            };
             let mut cache = HashMap::new();
             assert_eq!(
                 park_live_update(
                     &db,
                     &ForAgent::AgentSubject(agent),
                     parked,
-                    false,
+                    &link,
                     &mut cache
                 )
                 .await
@@ -3481,7 +4613,7 @@ mod live_write_admission_tests {
         let (alice, drive) = db.setup("Alice").await.unwrap();
 
         let mut cache = HashMap::new();
-        assert!(!cache.contains_key(&drive));
+        assert!(cache.is_empty());
         admitted_for_drive(
             &db,
             &ForAgent::AgentSubject(alice.subject.clone()),
@@ -3490,7 +4622,7 @@ mod live_write_admission_tests {
             &mut cache,
         )
         .await;
-        assert_eq!(cache.get(&drive), Some(&true));
+        assert_eq!(cache.get(&(drive, false)), Some(&true));
     }
 
     /// F3 follow-up: a `drive_cache` verdict computed under a weaker
@@ -3512,14 +4644,14 @@ mod live_write_admission_tests {
             !admitted_for_drive(&db, &ForAgent::Public, &drive, false, &mut cache).await,
             "Public should not be admitted for Alice's drive"
         );
-        assert_eq!(cache.get(&drive), Some(&false));
+        assert_eq!(cache.get(&(drive.clone(), false)), Some(&false));
 
         // A late AUTH frame strengthens the session to Alice herself.
         let previous = ForAgent::Public;
         let upgraded = ForAgent::AgentSubject(alice.subject.clone());
         invalidate_drive_cache_on_identity_change(&upgraded, &previous, &mut cache);
         assert!(
-            !cache.contains_key(&drive),
+            cache.is_empty(),
             "the stale Public verdict must be gone after the identity change"
         );
 
@@ -3551,12 +4683,12 @@ mod live_write_admission_tests {
             &mut cache,
         )
         .await;
-        assert_eq!(cache.get(&drive), Some(&true));
+        assert_eq!(cache.get(&(drive.clone(), false)), Some(&true));
 
         let same = ForAgent::AgentSubject(alice.subject.clone());
         invalidate_drive_cache_on_identity_change(&same, &same, &mut cache);
         assert_eq!(
-            cache.get(&drive),
+            cache.get(&(drive, false)),
             Some(&true),
             "an unchanged identity must not clear the cache"
         );
@@ -4030,9 +5162,13 @@ mod accept_gate_tests {
         iroh::endpoint::SendStream,
         iroh::endpoint::RecvStream,
     ) {
-        let ep = iroh::Endpoint::builder().bind().await.unwrap();
-        let addr = router.endpoint().node_addr().await.unwrap();
-        ep.add_node_addr(addr).unwrap();
+        let ep = iroh::Endpoint::builder(iroh::endpoint::presets::Minimal)
+            .relay_mode(iroh::RelayMode::Default)
+            .bind()
+            .await
+            .unwrap();
+        let addr = router.endpoint().addr();
+        crate::sync::peer::add_endpoint_addr(&ep, addr).unwrap();
         let conn = ep.connect(*node_id, ATOMIC_ALPN).await.unwrap();
         let (send, recv) = conn.open_bi().await.unwrap();
         (ep, send, recv)
@@ -4239,6 +5375,249 @@ mod accept_gate_tests {
         tokio::time::sleep(std::time::Duration::from_millis(200)).await;
     }
 
+    /// The next frame from the accept side WITHOUT the `read_frame` skip list:
+    /// here we must see the AUTH and UPDATE frames `read_frame` hides.
+    async fn raw_next(recv: &mut iroh::endpoint::RecvStream) -> Option<Vec<u8>> {
+        let n = tokio::time::timeout(std::time::Duration::from_secs(5), recv.read_u32())
+            .await
+            .ok()?
+            .ok()?;
+        let mut buf = vec![0u8; n as usize];
+        recv.read_exact(&mut buf).await.ok()?;
+        Some(buf)
+    }
+
+    /// Regression: on an inbound link, a mid-session AUTH is held to the same
+    /// node binding the handshake enforces. The test authenticates a second
+    /// agent, reaches live mode, then sends a further AUTH frame that is not
+    /// bound to this node, and checks that a drive the connection has no rights
+    /// to is not served.
+    #[tokio::test]
+    async fn inbound_live_mode_auth_requires_node_binding() {
+        let db = Db::init_temp("gate_iroh_live_auth_binding").await.unwrap();
+        let alice = crate::agents::Agent::new(Some("Alice")).unwrap();
+        db.set_default_agent(alice.clone());
+        let (drive, child) = private_drive_with_child(&db, &alice).await;
+        let (node_id, router) = start(db.clone()).await.unwrap();
+        let node = node_id.to_string();
+
+        // A second agent, with rights to one folder of the drive: without any
+        // it is refused before live mode.
+        let mallory = crate::agents::Agent::new(Some("Mallory")).unwrap();
+        let read = crate::Value::from(vec![mallory.subject.to_string()]);
+        db.create_resource(
+            crate::urls::FOLDER,
+            &drive,
+            "Shared",
+            Some(vec![(crate::urls::READ, read)]),
+        )
+        .await
+        .unwrap();
+
+        let (_ep, mut send, mut recv) = raw_stream(&router, &node_id).await;
+
+        // Authenticate as that agent, bound to this node.
+        write_frame(
+            &mut send,
+            &protocol::encode_auth(&mallory, &auth_subject_for(&drive, &node)).unwrap(),
+        )
+        .await;
+
+        // Collect the handshake frames and keep the node's AUTH-back frame.
+        let mut node_proof: Option<Vec<u8>> = None;
+        let mut saw_auth_ok = false;
+        for _ in 0..6 {
+            let Some(frame) = raw_next(&mut recv).await else {
+                break;
+            };
+            match frame.first() {
+                Some(&tag::AUTH_OK) => saw_auth_ok = true,
+                Some(&tag::AUTH) => {
+                    node_proof = Some(frame);
+                    break;
+                }
+                _ => {}
+            }
+        }
+        assert!(saw_auth_ok, "the agent's own AUTH is accepted");
+        let node_proof = node_proof.expect("the node sent an AUTH-back frame");
+
+        // Reach live mode with a SYNC on the bound drive.
+        write_frame(
+            &mut send,
+            &protocol::encode_sync(&drive, "", &[], &std::collections::HashMap::new()),
+        )
+        .await;
+        let mut transitioned = false;
+        for _ in 0..8 {
+            let Some(frame) = raw_next(&mut recv).await else {
+                break;
+            };
+            match frame.first() {
+                Some(&tag::SYNC_OK) | Some(&tag::SYNC_DIFF) => {
+                    transitioned = true;
+                    break;
+                }
+                Some(&tag::SYNC_PUSH)
+                    if protocol::decode_sync_push(&frame[1..])
+                        .map(|p| p.last)
+                        .unwrap_or(false) =>
+                {
+                    transitioned = true;
+                    break;
+                }
+                _ => {}
+            }
+        }
+        assert!(transitioned, "the second agent reaches live mode");
+        tokio::time::sleep(std::time::Duration::from_millis(300)).await;
+
+        // Send the node's AUTH-back frame back on the live link, then request
+        // the resource. A refused frame may close the stream, so the writes
+        // are best effort.
+        let _ = send.write_all(&frame_with_len(&node_proof)).await;
+        tokio::time::sleep(std::time::Duration::from_millis(200)).await;
+
+        // Request a resource the connection has no rights to.
+        let req_id: u16 = 4242;
+        let _ = send
+            .write_all(&frame_with_len(&protocol::encode_get(req_id, &child)))
+            .await;
+
+        let mut served = false;
+        for _ in 0..12 {
+            let Some(frame) = raw_next(&mut recv).await else {
+                break;
+            };
+            match frame.first() {
+                Some(&tag::UPDATE)
+                    if frame.len() >= 4 && u16::from_be_bytes([frame[2], frame[3]]) == req_id =>
+                {
+                    served = true;
+                    break;
+                }
+                Some(&tag::ERROR)
+                    if frame.len() >= 3 && u16::from_be_bytes([frame[1], frame[2]]) == req_id =>
+                {
+                    served = false;
+                    break;
+                }
+                _ => {}
+            }
+        }
+
+        assert!(
+            !served,
+            "a drive the connection has no rights to must not be served"
+        );
+    }
+
+    /// Regression: the same inbound mid-session AUTH path does not grant
+    /// writes. A live state UPDATE is admitted on the connection's identity
+    /// (`admitted_for_drive`), so the node binding above must hold before a
+    /// state UPDATE for a drive the connection has no rights to is applied.
+    /// This test checks that the resource keeps its name.
+    #[tokio::test]
+    async fn inbound_live_mode_auth_does_not_grant_writes() {
+        use crate::loro::AtomicLoroDoc;
+        use crate::values::Value;
+        use crate::Storelike;
+
+        let db = Db::init_temp("gate_iroh_live_auth_binding_write")
+            .await
+            .unwrap();
+        let alice = crate::agents::Agent::new(Some("Alice")).unwrap();
+        db.set_default_agent(alice.clone());
+        let (drive, child) = private_drive_with_child(&db, &alice).await;
+        let (node_id, router) = start(db.clone()).await.unwrap();
+        let node = node_id.to_string();
+
+        let mallory = crate::agents::Agent::new(Some("Mallory")).unwrap();
+        let (_ep, mut send, mut recv) = raw_stream(&router, &node_id).await;
+
+        write_frame(
+            &mut send,
+            &protocol::encode_auth(&mallory, &auth_subject_for(&drive, &node)).unwrap(),
+        )
+        .await;
+
+        let mut node_proof: Option<Vec<u8>> = None;
+        for _ in 0..6 {
+            let Some(frame) = raw_next(&mut recv).await else {
+                break;
+            };
+            if frame.first() == Some(&tag::AUTH) {
+                node_proof = Some(frame);
+                break;
+            }
+        }
+        let node_proof = node_proof.expect("the node sent an auth-back AUTH");
+
+        write_frame(
+            &mut send,
+            &protocol::encode_sync(&drive, "", &[], &std::collections::HashMap::new()),
+        )
+        .await;
+        for _ in 0..8 {
+            let Some(frame) = raw_next(&mut recv).await else {
+                break;
+            };
+            match frame.first() {
+                Some(&tag::SYNC_OK) | Some(&tag::SYNC_DIFF) => break,
+                Some(&tag::SYNC_PUSH)
+                    if protocol::decode_sync_push(&frame[1..])
+                        .map(|p| p.last)
+                        .unwrap_or(false) =>
+                {
+                    break;
+                }
+                _ => {}
+            }
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(300)).await;
+
+        // Send the node's AUTH-back frame, then a state UPDATE for the resource.
+        let _ = send.write_all(&frame_with_len(&node_proof)).await;
+        tokio::time::sleep(std::time::Duration::from_millis(200)).await;
+
+        // A delta renaming the resource, built the way a peer would.
+        let key = crate::Subject::from_raw(&child, db.get_base_domain().as_deref()).pure_id();
+        let stored = db
+            .kv
+            .get(crate::db::trees::Tree::LoroSnapshots, key.as_bytes())
+            .unwrap()
+            .unwrap();
+        let device = AtomicLoroDoc::from_snapshot(&stored).unwrap();
+        device.use_fresh_peer().unwrap();
+        let synced = device.oplog_vv();
+        device
+            .set_property(crate::urls::NAME, &Value::String("Renamed".into()))
+            .unwrap();
+        device.commit_with_message("rename");
+        let delta = device.export_updates_since(&synced);
+        let _ = send
+            .write_all(&frame_with_len(&protocol::encode_update(
+                0, 0, &child, None, &delta,
+            )))
+            .await;
+        tokio::time::sleep(std::time::Duration::from_millis(500)).await;
+
+        let name = db
+            .get_resource(&crate::Subject::from_raw(
+                &child,
+                db.get_base_domain().as_deref(),
+            ))
+            .await
+            .unwrap()
+            .get(crate::urls::NAME)
+            .unwrap()
+            .to_string();
+        assert_eq!(
+            name, "Secret Doc",
+            "a drive the connection has no rights to must not be written through a live UPDATE"
+        );
+    }
+
     /// A naked `DESTROY` frame carries no signature, so it authorises
     /// nothing — not even from the drive's owner, on an authenticated live
     /// link. The resource survives. (planning/serverless-p2p.md, principle 3.)
@@ -4353,6 +5732,103 @@ mod accept_gate_tests {
             "Mallory's destroy must not be applied"
         );
     }
+
+    /// On a link this node dialed, an AUTH proof bound to another node is
+    /// refused and leaves the link's identity unchanged.
+    #[tokio::test]
+    async fn dial_side_live_auth_rejects_a_proof_for_another_node() {
+        let db = Db::init_temp("gate_dial_other_node").await.unwrap();
+        let (alice, drive) = db.setup("Alice").await.unwrap();
+        let my_node = normalize_node_id(&"11".repeat(32));
+        let responder_node = normalize_node_id(&"22".repeat(32));
+
+        let proof =
+            protocol::encode_auth(&alice, &auth_subject_for(&drive, &responder_node)).unwrap();
+
+        let mut agent = ForAgent::Public;
+        let reply = handle_peer_auth_frame(&proof[1..], &db, &mut agent, &my_node, true).await;
+
+        assert_eq!(reply.first().and_then(|r| r.first()), Some(&tag::ERROR));
+        assert!(
+            matches!(agent, ForAgent::Public),
+            "a proof bound to another node must not change the link's identity"
+        );
+    }
+
+    /// The responder's auth-back — signed for this node's own id, no fragment —
+    /// is honoured on the dial side and names the peer.
+    #[tokio::test]
+    async fn dial_side_live_auth_accepts_the_auth_back() {
+        let db = Db::init_temp("gate_dial_authback").await.unwrap();
+        db.setup("Alice").await.unwrap();
+        let my_node = normalize_node_id(&"33".repeat(32));
+        let responder = crate::agents::Agent::new(Some("Responder")).unwrap();
+
+        let auth_back = protocol::encode_auth(&responder, &my_node).unwrap();
+
+        let mut agent = ForAgent::Public;
+        let reply = handle_peer_auth_frame(&auth_back[1..], &db, &mut agent, &my_node, true).await;
+
+        assert_eq!(reply.first().and_then(|r| r.first()), Some(&tag::AUTH_OK));
+        assert!(
+            !matches!(agent, ForAgent::Public),
+            "the auth-back identifies the peer"
+        );
+    }
+
+    /// On a link this node accepted, a fragment-less proof is refused even from
+    /// a paired peer. The accept loop answers a CHALLENGE with a proof our own
+    /// agent signs for `urn:atomic:invite-proof:<thisNode>:<nonce>`; that answer
+    /// must not authenticate as us when sent back as AUTH.
+    #[tokio::test]
+    async fn accept_side_live_auth_refuses_a_paired_peers_challenge_answer() {
+        let db = Db::init_temp("gate_paired_challenge_answer").await.unwrap();
+        let (alice, _drive) = db.setup("Alice").await.unwrap();
+        let my_node = normalize_node_id(&"55".repeat(32));
+        let peer_node = normalize_node_id(&"56".repeat(32));
+        add_known_peer(&db, &peer_node, "Paired");
+
+        // The exact subject the accept loop signs a challenge answer for.
+        let nonce = "ab".repeat(32);
+        let challenge_answer = protocol::encode_auth(
+            &alice,
+            &format!("urn:atomic:invite-proof:{my_node}:{nonce}"),
+        )
+        .unwrap();
+
+        let mut agent = ForAgent::Public;
+        let reply =
+            handle_peer_auth_frame(&challenge_answer[1..], &db, &mut agent, &my_node, false).await;
+
+        assert_eq!(reply.first().and_then(|r| r.first()), Some(&tag::ERROR));
+        assert!(
+            matches!(agent, ForAgent::Public),
+            "a challenge answer must not change the link's identity"
+        );
+    }
+
+    /// The same holds for a proof signed for an http origin: a paired peer that
+    /// runs a server could present one, and it must not authenticate on a peer
+    /// link, which carries no origin binding.
+    #[tokio::test]
+    async fn accept_side_live_auth_refuses_a_paired_peers_https_proof() {
+        let db = Db::init_temp("gate_paired_https").await.unwrap();
+        let (alice, _drive) = db.setup("Alice").await.unwrap();
+        let my_node = normalize_node_id(&"77".repeat(32));
+        let peer_node = normalize_node_id(&"78".repeat(32));
+        add_known_peer(&db, &peer_node, "Paired");
+
+        let proof = protocol::encode_auth(&alice, "https://example.com/some-resource").unwrap();
+
+        let mut agent = ForAgent::Public;
+        let reply = handle_peer_auth_frame(&proof[1..], &db, &mut agent, &my_node, false).await;
+
+        assert_eq!(reply.first().and_then(|r| r.first()), Some(&tag::ERROR));
+        assert!(
+            matches!(agent, ForAgent::Public),
+            "an http-origin proof must not change the link's identity on a peer link"
+        );
+    }
 }
 
 #[cfg(test)]
@@ -4367,6 +5843,7 @@ mod live_peer_registry_tests {
             normalize_node_id(key),
             LivePeer {
                 generation,
+                drives: Default::default(),
                 tx,
                 canonical_scheme: true,
                 agent: ForAgent::Public,
@@ -4455,7 +5932,7 @@ mod peer_sync_volume_tests {
 
 /// Whether two drive subjects name the same drive, ignoring spelling
 /// (routing hints, localized vs. absolute form).
-fn same_drive(store: &Db, a: &str, b: &str) -> bool {
+pub(super) fn same_drive(store: &Db, a: &str, b: &str) -> bool {
     let base = store.get_base_domain();
     crate::Subject::from_raw(a, base.as_deref()).pure_id()
         == crate::Subject::from_raw(b, base.as_deref()).pure_id()
@@ -4489,18 +5966,80 @@ mod unsaved_peers_tests {
 }
 
 #[cfg(test)]
+mod recent_snapshot_tests {
+    use super::*;
+    use std::time::Duration;
+
+    #[test]
+    fn a_document_written_many_times_is_sent_first_and_last() {
+        let start = tokio::time::Instant::now();
+        let mut recent = RecentSnapshots::default();
+        for i in 0..200 {
+            let now = start + Duration::from_millis(i);
+            assert_eq!(recent.changed("chat", &None, now), i == 0);
+            assert!(recent.take_due(now).is_empty());
+        }
+        let end = start + Duration::from_millis(199) + RecentSnapshots::QUIET;
+        assert_eq!(recent.next(), Some(end));
+        assert_eq!(recent.take_due(end), vec![("chat".to_string(), None)]);
+        // Nothing since: forgotten, and the next change goes out at once.
+        let later = end + RecentSnapshots::QUIET;
+        assert!(recent.take_due(later).is_empty());
+        assert_eq!(recent.next(), None);
+        assert!(recent.changed("chat", &None, later));
+    }
+
+    #[test]
+    fn a_document_that_never_rests_is_still_sent() {
+        let start = tokio::time::Instant::now();
+        let mut recent = RecentSnapshots::default();
+        let sent: usize = (0..250)
+            .map(|i| {
+                let now = start + Duration::from_millis(i * 100);
+                usize::from(recent.changed("chat", &None, now)) + recent.take_due(now).len()
+            })
+            .sum();
+        assert_eq!(sent, 3);
+    }
+
+    #[test]
+    fn it_goes_back_to_a_peer_only_when_others_changed_it_too() {
+        let now = tokio::time::Instant::now();
+        let mut recent = RecentSnapshots::default();
+        let peer = Some("peer".to_string());
+        for subject in ["theirs", "both"] {
+            recent.changed(subject, &peer, now);
+            recent.changed(subject, &peer, now);
+        }
+        recent.changed("both", &None, now);
+        let mut due = recent.take_due(now + RecentSnapshots::QUIET);
+        due.sort();
+        assert_eq!(due, vec![("both".into(), None), ("theirs".into(), peer)]);
+    }
+}
+
+#[cfg(test)]
 mod live_push_read_filter_tests {
     use super::initiator_trust_tests::private_drive_with_child;
     use super::*;
 
-    fn register_as(key: &str, agent: ForAgent) -> (u64, tokio::sync::mpsc::Receiver<Vec<u8>>) {
+    fn register_as(
+        key: &str,
+        agent: ForAgent,
+        drive: Option<&str>,
+    ) -> (u64, tokio::sync::mpsc::Receiver<Vec<u8>>) {
         let generation =
             LIVE_PEER_GENERATION.fetch_add(1, std::sync::atomic::Ordering::Relaxed) + 1;
-        let (tx, rx) = tokio::sync::mpsc::channel(8);
+        // Room for what other tests in this process push to every live peer.
+        let (tx, rx) = tokio::sync::mpsc::channel(4096);
         live_peers().insert(
             normalize_node_id(key),
             LivePeer {
                 generation,
+                drives: drive
+                    .into_iter()
+                    .map(|d| crate::Subject::from(d).pure_id())
+                    .collect(),
                 tx,
                 canonical_scheme: true,
                 agent,
@@ -4515,6 +6054,280 @@ mod live_push_read_filter_tests {
         set.contains(&(normalize_node_id(key), g))
     }
 
+    /// Another agent that may read each of `drives`.
+    async fn reader_of(db: &Db, drives: &[&str]) -> ForAgent {
+        let bob = db.create_agent(Some("Bob")).await.unwrap();
+        for drive in drives {
+            let mut root = db.get_resource(&(*drive).into()).await.unwrap();
+            let readers = crate::Value::ResourceArray(vec![bob.subject.to_string().into()]);
+            root.set_unsafe(crate::urls::READ.into(), readers).unwrap();
+            db.add_resource_opts(&root, false, true, true)
+                .await
+                .unwrap();
+        }
+        ForAgent::AgentSubject(bob.subject)
+    }
+
+    #[tokio::test]
+    async fn peer_outbox_requires_both_the_paired_drive_and_the_authenticated_reader() {
+        use crate::host::{create::create_resource_of_class, NoPush};
+
+        let db = Db::init_temp("live_peer_scope").await.unwrap();
+        let (alice, a) = db.setup("Alice").await.unwrap();
+        let b = db.create_drive("Second").await.unwrap();
+        let node = crate::runtime::AtomicNode::from_db(db.clone());
+        let first = create_resource_of_class(&node, &NoPush, &a, crate::urls::FOLDER, "A")
+            .await
+            .unwrap();
+        let second = create_resource_of_class(&node, &NoPush, &b, crate::urls::FOLDER, "B")
+            .await
+            .unwrap();
+
+        let peer = "3333aaaa00000000000000000000000000000000000000000000000000000001";
+        let bob = reader_of(&db, &[&a, &b]).await;
+        let (_, mut public) = register_as(peer, ForAgent::Public, Some(&a));
+        add_known_peer_for_drive(&db, peer, "Replica", &a);
+        let report = drain_outbox_to_live_peer(&db, peer).await.unwrap();
+        assert_eq!(report.remaining, 2);
+        assert!(public.try_recv().is_err());
+
+        // Answers every commit the drain sends, which must be about `subject`.
+        let deliver = async |mut link: tokio::sync::mpsc::Receiver<Vec<u8>>, subject: &str| {
+            let drain = drain_outbox_to_live_peer(&db, peer);
+            tokio::pin!(drain);
+            loop {
+                tokio::select! {
+                    result = &mut drain => break result.unwrap(),
+                    frame = link.recv() => {
+                        let frame = frame.unwrap();
+                        assert_eq!(frame[4], crate::sync::protocol::tag::COMMIT);
+                        let commit = crate::sync::protocol::decode_commit(&frame[5..]).unwrap();
+                        assert!(commit.commit_json.contains(subject));
+                        assert!(resolve_commit_waiter(peer, commit.request_id, Ok("ok".into())));
+                    }
+                }
+            }
+        };
+        let (_, link) = register_as(peer, bob, Some(&a));
+        let report = deliver(link, &first).await;
+        assert!(report.sent > 0);
+        assert_eq!(report.remaining, 1);
+        assert!(node.outbox().has_pending(&second));
+
+        // Our own device takes the other drive too.
+        let own = ForAgent::AgentSubject(alice.subject);
+        let (generation, link) = register_as(peer, own, Some(&a));
+        assert_eq!(deliver(link, &second).await.remaining, 0);
+        remove_live_peer(peer, generation);
+    }
+
+    /// A link that follows a drive but may not send its edits must not keep
+    /// looking at them.
+    #[tokio::test]
+    async fn an_entry_that_the_link_may_not_send_starts_no_timer() {
+        use crate::host::{create::create_resource_of_class, NoPush};
+
+        let db = Db::init_temp("live_retry_permits").await.unwrap();
+        let (_, a) = db.setup("Alice").await.unwrap();
+        let node = crate::runtime::AtomicNode::from_db(db.clone());
+        create_resource_of_class(&node, &NoPush, &a, crate::urls::FOLDER, "A")
+            .await
+            .unwrap();
+        let reader = reader_of(&db, &[&a]).await;
+
+        // Found by the app itself, so not paired for the drive.
+        let peer = "3333aaaa0000000000000000000000000000000000000000000000000000000a";
+        let (generation, _link) = register_as(peer, reader, Some(&a));
+        assert!(live_peer_ids_for_drive(&db, &a).contains(&peer.to_string()));
+        let report = drain_outbox_to_live_peer(&db, peer).await.unwrap();
+        assert_eq!((report.sent, report.remaining), (0, 1));
+        assert_eq!(outbox_retry_delay(&db, peer).await, None);
+
+        add_known_peer_for_drive(&db, peer, "Replica", &a);
+        assert!(outbox_retry_delay(&db, peer).await.is_some());
+        remove_live_peer(peer, generation);
+    }
+
+    /// The access boundary of a live link: a device that proved our own agent
+    /// gets every drive of the account, whichever one it was dialled for.
+    /// Someone else's gets the drives followed on its link, and of those only
+    /// what its agent may read.
+    #[tokio::test]
+    async fn an_own_device_takes_every_drive_and_another_agent_only_what_it_may_read() {
+        let db = Db::init_temp("live_own_device").await.unwrap();
+        let (alice, a) = db.setup("Alice").await.unwrap();
+        let b = db.create_drive("Second").await.unwrap();
+        let in_b = db
+            .create_resource(crate::urls::FOLDER, &b, "B note", None)
+            .await
+            .unwrap();
+        let mallory = db.create_agent(Some("Mallory")).await.unwrap();
+        let mallory = || ForAgent::AgentSubject(mallory.subject.clone());
+
+        let own = "3333aaaa00000000000000000000000000000000000000000000000000000006";
+        let other = "3333aaaa00000000000000000000000000000000000000000000000000000007";
+        let nosy = "3333aaaa00000000000000000000000000000000000000000000000000000008";
+        let nameless = "3333aaaa00000000000000000000000000000000000000000000000000000009";
+        let (g_own, _r1) = register_as(own, ForAgent::AgentSubject(alice.subject), Some(&a));
+        let (g_other, _r2) = register_as(other, mallory(), Some(&a));
+        // Follows B, and is even paired for it, but may not read it.
+        let (g_nosy, _r3) = register_as(nosy, mallory(), Some(&b));
+        add_known_peer_for_drive(&db, nosy, "Nosy", &b);
+        let (g_nameless, _r4) = register_as(nameless, ForAgent::Public, Some(&b));
+
+        // The note, and the root that decides for deletes and presence.
+        for subject in [&in_b, &b] {
+            let set = readable_live_peers(&db, subject).await;
+            assert!(allowed(&set, own, g_own));
+            assert!(!allowed(&set, other, g_other));
+            assert!(!allowed(&set, nosy, g_nosy));
+            assert!(!allowed(&set, nameless, g_nameless));
+        }
+
+        // A reader of B that never followed it on this link gets nothing
+        // either; following it is what the rights are then checked for.
+        let mut root = db.get_resource(&b.as_str().into()).await.unwrap();
+        let readers = vec![mallory().to_string().into()];
+        root.set_unsafe(
+            crate::urls::READ.into(),
+            crate::Value::ResourceArray(readers),
+        )
+        .unwrap();
+        db.add_resource_opts(&root, false, true, true)
+            .await
+            .unwrap();
+        let set = readable_live_peers(&db, &in_b).await;
+        assert!(!allowed(&set, other, g_other));
+        assert!(allowed(&set, nosy, g_nosy));
+
+        // Signed in as someone else, the same link is nobody special.
+        db.set_default_agent(crate::agents::Agent::new(Some("Bob")).unwrap());
+        assert!(!live_peer_ids_for_drive(&db, &b).contains(&normalize_node_id(own)));
+        for (key, generation) in [
+            (own, g_own),
+            (other, g_other),
+            (nosy, g_nosy),
+            (nameless, g_nameless),
+        ] {
+            remove_live_peer(key, generation);
+        }
+    }
+
+    #[tokio::test]
+    async fn a_pairing_without_a_drive_list_is_unknown_and_an_own_device_syncs_all() {
+        let db = Db::init_temp("known_peer_drives").await.unwrap();
+        let (alice, a) = db.setup("Alice").await.unwrap();
+        let id = "3333aaaa0000000000000000000000000000000000000000000000000000000a";
+        let syncs = |drive: &str| get_known_peers(&db)[0].syncs_drive(&db, drive);
+
+        add_known_peer(&db, id, "Paired long ago");
+        assert!(syncs(&a) && syncs("did:ad:other"));
+        add_known_peer_for_drive(&db, id, "", &a);
+        assert!(syncs(&a) && !syncs("did:ad:other"));
+
+        remember_own_device(&db, id);
+        assert!(syncs("did:ad:other"));
+        db.set_default_agent(crate::agents::Agent::new(Some("Bob")).unwrap());
+        assert!(!syncs("did:ad:other"), "only for that account");
+        db.set_default_agent(alice);
+        remember_own_device(&db, &"b".repeat(64));
+        assert_eq!(get_known_peers(&db).len(), 1, "never adds a device");
+    }
+
+    #[tokio::test]
+    async fn live_profile_edits_only_reach_the_personal_drive_link() {
+        let db = Db::init_temp("live_profile_scope").await.unwrap();
+        let (alice, home) = db.setup("Alice").await.unwrap();
+        let other = db.create_drive("Other").await.unwrap();
+        let reader = reader_of(&db, &[&home, &other]).await;
+        let personal = "3333aaaa00000000000000000000000000000000000000000000000000000004";
+        let workspace = "3333aaaa00000000000000000000000000000000000000000000000000000005";
+        let (g_home, mut link_home) = register_as(personal, reader.clone(), Some(&home));
+        let (g_other, mut link_other) = register_as(workspace, reader, Some(&other));
+
+        let allowed = readable_live_peers(&db, &alice.subject.pure_id()).await;
+        send_live_update_wire_msg_except(
+            &|wire| own_agent_update_frame(&db, wire).unwrap(),
+            None,
+            &allowed,
+        );
+        remove_live_peer(personal, g_home);
+        remove_live_peer(workspace, g_other);
+        assert_eq!(
+            link_home.try_recv().unwrap()[4],
+            crate::sync::protocol::tag::UPDATE
+        );
+        assert!(link_other.try_recv().is_err());
+    }
+
+    #[tokio::test]
+    async fn reconnect_only_requests_this_accounts_other_paired_drives() {
+        let db = Db::init_temp("live_reconnect_scope").await.unwrap();
+        let (_, a) = db.setup("Alice").await.unwrap();
+        let b = db.create_drive("Other").await.unwrap();
+        let _local_only = db.create_drive("Never paired").await.unwrap();
+        let id = "3333aaaa00000000000000000000000000000000000000000000000000000003";
+        add_known_peer_for_drive(&db, id, "Replica", &a);
+        add_known_peer_for_drive(&db, id, "Replica", &b);
+        let primary = crate::Subject::from(b).pure_id();
+        assert_eq!(
+            paired_subscriptions(&db, id, &primary),
+            [crate::Subject::from(a).pure_id()]
+        );
+        db.setup("Bob").await.unwrap();
+        assert!(paired_subscriptions(&db, id, &primary).is_empty());
+    }
+
+    #[tokio::test]
+    async fn inbound_live_updates_need_a_subscription_on_this_generation() {
+        use crate::sync::{engine::handle_frame_full, protocol};
+        let db = Db::init_temp("live_inbound_scope").await.unwrap();
+        let (_, a) = db.setup("Alice").await.unwrap();
+        let b = db.create_drive("Other").await.unwrap();
+        let note = db
+            .create_resource(crate::urls::FOLDER, &b, "B note", None)
+            .await
+            .unwrap();
+        let mut reader = reader_of(&db, &[&b]).await;
+        let id = "3333aaaa00000000000000000000000000000000000000000000000000000002";
+        let (generation, _rx) = register_as(id, reader.clone(), Some(&a));
+        let follows = |drive: &str| follows_live(id, drive);
+        assert!(follows(&a));
+        assert!(!follows(&b));
+        assert!(!allowed(
+            &readable_live_peers(&db, &note).await,
+            id,
+            generation
+        ));
+        // Root lookups are the same gate used for deletes and presence.
+        assert!(!allowed(
+            &readable_live_peers(&db, &b).await,
+            id,
+            generation
+        ));
+        let sub = handle_frame_full(&protocol::encode_sub(&b), &db, &mut reader).await;
+        apply_live_subscription(id, generation, &sub);
+        assert!(follows(&a) && follows(&b));
+        assert!(allowed(
+            &readable_live_peers(&db, &note).await,
+            id,
+            generation
+        ));
+        let unsub = handle_frame_full(&protocol::encode_unsub(&b), &db, &mut reader).await;
+        apply_live_subscription(id, generation, &unsub);
+        assert!(follows(&a) && !follows(&b));
+        let (replacement, _rx) = register_as(id, reader, None);
+        apply_live_subscription(id, generation, &sub);
+        assert!(!follows(&a) && !follows(&b));
+        remove_live_peer(id, replacement);
+    }
+
+    /// Whether `frame` arrived. The live peer map is shared by the whole
+    /// process, so public data of other tests can arrive around it.
+    fn received(rx: &mut tokio::sync::mpsc::Receiver<Vec<u8>>, frame: &[u8]) -> bool {
+        std::iter::from_fn(|| rx.try_recv().ok()).any(|got| got == frame)
+    }
+
     /// A live peer without read rights gets nothing for a private subject,
     /// paired or not; one proving an agent with read rights (the owner's own
     /// included) gets it. Fails
@@ -4524,7 +6337,7 @@ mod live_push_read_filter_tests {
         let db = Db::init_temp("live_push_filter").await.unwrap();
         let alice = crate::agents::Agent::new(Some("Alice")).unwrap();
         db.set_default_agent(alice.clone());
-        let (_drive, child) = private_drive_with_child(&db, &alice).await;
+        let (drive, child) = private_drive_with_child(&db, &alice).await;
         let mallory = db.create_agent(Some("Mallory")).await.unwrap();
 
         let stranger = "1111aaaa00000000000000000000000000000000000000000000000000000001";
@@ -4532,14 +6345,23 @@ mod live_push_read_filter_tests {
         let reader = "1111aaaa00000000000000000000000000000000000000000000000000000003";
         let paired = "1111aaaa00000000000000000000000000000000000000000000000000000004";
 
-        let (g_stranger, mut rx_stranger) =
-            register_as(stranger, ForAgent::AgentSubject(mallory.subject.clone()));
-        let (g_public, _rx_public) = register_as(public, ForAgent::Public);
-        let (g_reader, mut rx_reader) =
-            register_as(reader, ForAgent::AgentSubject(alice.subject.clone()));
+        let (g_stranger, mut rx_stranger) = register_as(
+            stranger,
+            ForAgent::AgentSubject(mallory.subject.clone()),
+            Some(&drive),
+        );
+        let (g_public, _rx_public) = register_as(public, ForAgent::Public, Some(&drive));
+        let (g_reader, mut rx_reader) = register_as(
+            reader,
+            ForAgent::AgentSubject(alice.subject.clone()),
+            Some(&drive),
+        );
         // Paired, but proving another agent: pairing grants nothing.
-        let (g_paired, mut rx_paired) =
-            register_as(paired, ForAgent::AgentSubject(mallory.subject.clone()));
+        let (g_paired, mut rx_paired) = register_as(
+            paired,
+            ForAgent::AgentSubject(mallory.subject.clone()),
+            Some(&drive),
+        );
         add_known_peer(&db, paired, "Replica");
 
         let set = readable_live_peers(&db, &child).await;
@@ -4549,14 +6371,49 @@ mod live_push_read_filter_tests {
         assert!(!allowed(&set, paired, g_paired));
 
         // The send itself honours the set.
-        send_live_update_wire_msg_except(&|_| vec![1, 2, 3], None, &set);
-        assert!(rx_stranger.try_recv().is_err(), "stranger got private data");
-        assert_eq!(rx_reader.try_recv().unwrap(), vec![1, 2, 3]);
-        assert!(rx_paired.try_recv().is_err(), "pairing alone must not leak");
+        let frame = b"live_push_filter private frame".to_vec();
+        send_live_update_wire_msg_except(&|_| frame.clone(), None, &set);
+        assert!(
+            !received(&mut rx_stranger, &frame),
+            "stranger got private data"
+        );
+        assert!(received(&mut rx_reader, &frame));
+        assert!(
+            !received(&mut rx_paired, &frame),
+            "pairing alone must not leak"
+        );
 
         // A subject that is not a resource we hold: nobody, not even a reader.
         let missing = readable_live_peers(&db, "did:ad:doesnotexist").await;
         assert!(!allowed(&missing, reader, g_reader));
+
+        // Anyone may read a hashed Property who knows its id. A peer that
+        // cannot read the drive does not get to know it here.
+        let id =
+            crate::property_identity::property_id(&drive, "medical-status", crate::urls::STRING)
+                .unwrap();
+        let mut property = crate::Resource::new(id.clone());
+        for (prop, value) in [
+            (
+                crate::urls::PARENT,
+                crate::Value::AtomicUrl(drive.as_str().into()),
+            ),
+            (
+                crate::urls::SHORTNAME,
+                crate::Value::Slug("medical-status".into()),
+            ),
+            (
+                crate::urls::DATATYPE_PROP,
+                crate::Value::AtomicUrl(crate::urls::STRING.into()),
+            ),
+        ] {
+            property.set(prop.into(), value, &db).await.unwrap();
+        }
+        property.save_locally(&db).await.unwrap();
+        let set = readable_live_peers(&db, &id).await;
+        assert!(allowed(&set, reader, g_reader));
+        assert!(!allowed(&set, stranger, g_stranger));
+        assert!(!allowed(&set, public, g_public));
 
         for k in [stranger, public, reader, paired] {
             live_peers().remove(&normalize_node_id(k));
@@ -4579,19 +6436,23 @@ mod dialer_verdict_tests {
     }
 
     async fn scripted_acceptor() -> Scripted {
-        let ep = iroh::Endpoint::builder()
+        let ep = iroh::Endpoint::builder(iroh::endpoint::presets::Minimal)
+            .relay_mode(iroh::RelayMode::Default)
             .alpns(vec![ATOMIC_ALPN.to_vec()])
             .bind()
             .await
             .unwrap();
-        let node_id = ep.node_id().to_string();
+        let node_id = ep.id().to_string();
         Scripted { ep, node_id }
     }
 
     async fn dialer_for(acceptor: &Scripted) -> iroh::Endpoint {
-        let ep = iroh::Endpoint::builder().bind().await.unwrap();
-        ep.add_node_addr(acceptor.ep.node_addr().await.unwrap())
+        let ep = iroh::Endpoint::builder(iroh::endpoint::presets::Minimal)
+            .relay_mode(iroh::RelayMode::Default)
+            .bind()
+            .await
             .unwrap();
+        crate::sync::peer::add_endpoint_addr(&ep, acceptor.ep.addr()).unwrap();
         ep
     }
 
@@ -4659,7 +6520,7 @@ mod dialer_verdict_tests {
 
         let acceptor = scripted_acceptor().await;
         let dialer = dialer_for(&acceptor).await;
-        let dialer_id = dialer.node_id().to_string();
+        let dialer_id = dialer.id().to_string();
         let script = {
             let ep = acceptor.ep.clone();
             let drive = drive.clone();
@@ -4706,6 +6567,11 @@ mod dialer_verdict_tests {
             Err(error) => error.to_string(),
         };
         assert!(error.contains("ended before"), "{error}");
+        assert!(dialer_db.has_resource_locally(&drive));
+        assert!(
+            crate::sync::first_transfer::is_unfinished(&dialer_db, &drive),
+            "the rest is still to be fetched"
+        );
         remove_live_peer_any_quiet(&acceptor.node_id);
     }
 
@@ -4718,7 +6584,7 @@ mod dialer_verdict_tests {
 
         let acceptor = scripted_acceptor().await;
         let dialer = dialer_for(&acceptor).await;
-        let dialer_id = dialer.node_id().to_string();
+        let dialer_id = dialer.id().to_string();
         let script = {
             let ep = acceptor.ep.clone();
             let drive = drive.clone();
@@ -4791,7 +6657,7 @@ mod dialer_verdict_tests {
 
         let acceptor = scripted_acceptor().await;
         let dialer = dialer_for(&acceptor).await;
-        let dialer_id = dialer.node_id().to_string();
+        let dialer_id = dialer.id().to_string();
         let script = {
             let ep = acceptor.ep.clone();
             let drive = drive.clone();
@@ -4832,5 +6698,86 @@ mod dialer_verdict_tests {
         assert!(error.contains("not confirmed"), "{error}");
         remove_live_peer_any_quiet(&acceptor.node_id);
         script.abort();
+    }
+}
+
+#[cfg(test)]
+mod identity_format_tests {
+    //! The secret key and the known peers are stored as iroh 0.35 wrote them.
+    //! An install that upgrades must come up as the same node and still reach
+    //! its peers, so the stored bytes must read back to the same identity.
+    use super::*;
+
+    /// A 32-byte seed as iroh 0.35 stored it under `_iroh_secret_key`.
+    const SEED: [u8; 32] = [0x42; 32];
+    /// The NodeID iroh 0.35 derived from [`SEED`] (Ed25519 public key, hex).
+    const NODE_ID: &str = "2152f8d19b791d24453242e15f2eab6cb7cffa7b6a5ed30097960e069881db12";
+
+    #[tokio::test]
+    async fn a_stored_secret_key_keeps_its_node_id() {
+        let db = Db::init_temp("identity_format_secret").await.unwrap();
+        db.kv
+            .insert(crate::db::trees::Tree::PluginMeta, IROH_SECRET_KEY, &SEED)
+            .unwrap();
+        let key = load_or_create_secret_key(&db);
+        assert_eq!(key.to_bytes(), SEED, "the stored seed is used as is");
+        assert_eq!(key.public().to_string(), NODE_ID);
+        // The same public key ed25519-dalek 2 (iroh 0.35's) derives.
+        let dalek = ed25519_dalek::SigningKey::from_bytes(&SEED);
+        assert_eq!(key.public().as_bytes(), dalek.verifying_key().as_bytes());
+        // And the `did:ad:node:` form still parses back to it.
+        let parsed: NodeId = normalize_node_id(&format!("did:ad:node:{NODE_ID}"))
+            .parse()
+            .unwrap();
+        assert_eq!(parsed, key.public());
+    }
+
+    #[tokio::test]
+    async fn a_known_peer_stored_by_iroh_0_35_still_dials() {
+        let db = Db::init_temp("identity_format_peers").await.unwrap();
+        let stored = serde_json::json!([{
+            "node_id": NODE_ID,
+            "name": "phone",
+            "relay_url": "https://euw1-1.relay.iroh.network./",
+            "direct_addrs": ["192.168.1.8:4433", "[fe80::1]:4433"]
+        }]);
+        db.kv
+            .insert(
+                crate::db::trees::Tree::PluginMeta,
+                KNOWN_PEERS_KEY,
+                &serde_json::to_vec(&stored).unwrap(),
+            )
+            .unwrap();
+        let peers = get_known_peers(&db);
+        assert_eq!(peers.len(), 1);
+        assert_eq!(peers[0].node_id, NODE_ID);
+        let addr = dial_target(&db, NODE_ID.parse().unwrap());
+        assert_eq!(addr.id.to_string(), NODE_ID);
+        assert_eq!(
+            addr.relay_urls().map(|u| u.to_string()).collect::<Vec<_>>(),
+            vec!["https://euw1-1.relay.iroh.network./"]
+        );
+        let ips: Vec<String> = addr.ip_addrs().map(|a| a.to_string()).collect();
+        assert_eq!(ips.len(), 2);
+        assert!(ips.contains(&"192.168.1.8:4433".to_string()));
+        assert!(ips.contains(&"[fe80::1]:4433".to_string()));
+    }
+
+    /// Signing out while a sync runs: its end must not open the drive again.
+    #[tokio::test]
+    async fn a_sync_that_ends_after_signing_out_leaves_no_drive_open() {
+        let db = Db::init_temp("sync_ends_after_sign_out").await.unwrap();
+        let agent = db.get_default_agent().unwrap().subject;
+        remember_synced_drive(&db, &agent, "atomic:mine");
+        assert_eq!(db.get_active_drive().as_deref(), Some("atomic:mine"));
+
+        db.clear_default_agent();
+        remember_synced_drive(&db, &agent, "atomic:mine");
+        assert_eq!(db.get_active_drive(), None, "nobody is signed in");
+
+        let next = db.create_agent(None).await.unwrap();
+        db.set_default_agent(next);
+        remember_synced_drive(&db, &agent, "atomic:mine");
+        assert_eq!(db.get_active_drive(), None, "someone else is signed in");
     }
 }

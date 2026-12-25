@@ -2,13 +2,17 @@ import { styled } from 'styled-components';
 import { FaCaretDown } from 'react-icons/fa6';
 
 import type { JSX } from 'react';
-import { SegmentedControl } from './SegmentedControl';
+import { SegmentedControl } from '../SegmentedControl';
 
+/** What an invite can grant. */
 export type ShareRole = 'write' | 'read';
 
-interface RoleSelectProps {
-  value: ShareRole;
-  onChange: (role: ShareRole | 'remove') => void;
+/** What someone with access can have. `append` (read and add) is for keys. */
+export type AccessRole = ShareRole | 'append';
+
+interface RoleSelectProps<T extends AccessRole> {
+  value: T;
+  onChange: (role: T | ShareRole | 'remove') => void;
   /** Adds a "Remove access" option, for people who already have access */
   allowRemove?: boolean;
   disabled?: boolean;
@@ -21,23 +25,24 @@ interface RoleSelectProps {
  * Compact "Can write ▾" picker. A native select, so keyboard and screen reader
  * behaviour come for free and it opens as the OS sheet on phones.
  */
-export function RoleSelect({
+export function RoleSelect<T extends AccessRole>({
   value,
   onChange,
   allowRemove,
   disabled,
   plain,
   'aria-label': ariaLabel,
-}: RoleSelectProps): JSX.Element {
+}: RoleSelectProps<T>): JSX.Element {
   return (
     <Wrapper $plain={plain}>
       <Select
         value={value}
         disabled={disabled}
         aria-label={ariaLabel}
-        onChange={e => onChange(e.target.value as ShareRole | 'remove')}
+        onChange={e => onChange(e.target.value as T | ShareRole | 'remove')}
       >
         <option value='write'>Can write</option>
+        {value === 'append' && <option value='append'>Can add</option>}
         <option value='read'>Can read</option>
         {allowRemove && <option value='remove'>Remove access</option>}
       </Select>
@@ -46,10 +51,12 @@ export function RoleSelect({
   );
 }
 
-const ROLE_OPTIONS: { value: ShareRole; label: string }[] = [
-  { value: 'read', label: 'Read' },
-  { value: 'write', label: 'Write' },
-];
+export function shareRoleOptions(): { value: ShareRole; label: string }[] {
+  return [
+    { value: 'read', label: 'Read' },
+    { value: 'write', label: 'Write' },
+  ];
+}
 
 /**
  * Read / Write as a single-click switch, styled like the Public switch. For
@@ -68,7 +75,7 @@ export function RoleSwitch({
 }): JSX.Element {
   return (
     <SegmentedControl
-      options={ROLE_OPTIONS}
+      options={shareRoleOptions()}
       value={value}
       onChange={onChange}
       disabled={disabled}
@@ -77,7 +84,9 @@ export function RoleSwitch({
   );
 }
 
-export function roleLabel(role: ShareRole): string {
+export function roleLabel(role: AccessRole): string {
+  if (role === 'append') return 'Can add';
+
   return role === 'write' ? 'Can write' : 'Can read';
 }
 

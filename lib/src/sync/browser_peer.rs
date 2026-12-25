@@ -107,6 +107,23 @@ impl BrowserPeerSession {
                 .is_ok()
     }
 
+    /// Who an `AUTH` payload proves the peer to be on this channel. Says
+    /// nothing about what that agent may do, and leaves the session as it was.
+    pub(crate) async fn verify_auth(&self, db: &Db, payload: &[u8]) -> AtomicResult<ForAgent> {
+        let auth: crate::authentication::AuthValues = serde_json::from_slice(payload)?;
+        if auth.requested_subject != self.proof_subject {
+            return Err("Wrong drive or channel challenge".into());
+        }
+        if self
+            .expected_peer
+            .as_ref()
+            .is_some_and(|expected| expected != &auth.agent_subject)
+        {
+            return Err("Unexpected peer identity".into());
+        }
+        crate::authentication::get_agent_from_auth_values_and_check(Some(auth), db).await
+    }
+
     pub async fn handle(&mut self, db: &Db, frame: &[u8]) -> AtomicResult<BrowserPeerOutput> {
         if self.closed {
             return Err("Peer session closed".into());
@@ -133,19 +150,7 @@ impl BrowserPeerSession {
             if !matches!(self.agent, ForAgent::Public) {
                 return Err("Peer already authenticated".into());
             }
-            let auth: crate::authentication::AuthValues = serde_json::from_slice(payload)?;
-            if auth.requested_subject != self.proof_subject {
-                return Err("Wrong drive or channel challenge".into());
-            }
-            if self
-                .expected_peer
-                .as_ref()
-                .is_some_and(|expected| expected != &auth.agent_subject)
-            {
-                return Err("Unexpected peer identity".into());
-            }
-            self.agent =
-                crate::authentication::get_agent_from_auth_values_and_check(Some(auth), db).await?;
+            self.agent = self.verify_auth(db, payload).await?;
             if let Ok(drive) = db.get_resource(&self.drive.as_str().into()).await {
                 crate::hierarchy::check_read(db, &drive, &self.agent).await?;
             } else if self.expected_peer.is_none() {
@@ -158,6 +163,9 @@ impl BrowserPeerSession {
             return Err("Peer AUTH required".into());
         }
         match tag {
+            protocol::tag::DRIVE_SCHEMA => {
+                super::schema::receive(db, payload);
+            }
             protocol::tag::SYNC => {
                 let sync = protocol::decode_sync(payload).ok_or("Invalid SYNC")?;
                 if sync.drive != self.drive {

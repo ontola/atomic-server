@@ -2,7 +2,7 @@ use std::{ffi::OsStr, path::Path};
 
 use actix_multipart::{Field, Multipart};
 use actix_web::{web, HttpResponse};
-use atomic_lib::{hierarchy::check_write, urls, Db, Resource, Storelike, Subject, Value};
+use atomic_lib::{hierarchy::check_write, urls, Db, Resource, Subject, Value};
 use futures::{StreamExt, TryStreamExt};
 #[cfg(feature = "img")]
 use image::GenericImageView;
@@ -36,7 +36,7 @@ pub async fn upload_handler(
     let subject = context.signed_subject(&req)?;
     let agent = get_client_agent(req.headers(), &appstate, &subject).await?;
     crate::helpers::enforce_write_rate_limit(&appstate, &req, &agent)?;
-    let parent = store.get_resource(&query.parent.clone().into()).await?;
+    let parent = crate::helpers::get_own_resource(store, &query.parent).await?;
     check_write(store, &parent, &agent).await?;
 
     let mut created_resources: Vec<Resource> = Vec::new();
@@ -107,18 +107,63 @@ async fn save_file_and_create_resource(
         buffer.extend_from_slice(&data);
     }
 
-    let hash = hasher.finalize();
+    file_resource(
+        store,
+        origin,
+        parent,
+        &filename,
+        None,
+        &buffer,
+        hasher.finalize(),
+    )
+    .await
+}
+
+/// Stores `bytes` as a blob and builds the File resource for them, the way
+/// `/upload` does. The caller checks the rights on `parent` and saves it.
+/// `mimetype` is guessed from the filename when not given.
+pub(crate) async fn store_file(
+    store: &Db,
+    origin: &str,
+    parent: &str,
+    filename: &str,
+    mimetype: Option<&str>,
+    bytes: &[u8],
+) -> AtomicServerResult<Resource> {
+    file_resource(
+        store,
+        origin,
+        parent,
+        filename,
+        mimetype,
+        bytes,
+        blake3::hash(bytes),
+    )
+    .await
+}
+
+async fn file_resource(
+    store: &Db,
+    origin: &str,
+    parent: &str,
+    filename: &str,
+    mimetype: Option<&str>,
+    buffer: &[u8],
+    hash: blake3::Hash,
+) -> AtomicServerResult<Resource> {
     let hash_str = hash.to_hex().to_string();
     let hash_bytes = hash.as_bytes();
 
     // Bytes are stored content-addressed in the configured blob backend. The capability to
     // fetch them is the hash itself; no filesystem copy is needed. See
     // docs/src/files.md.
-    store.put_blob(hash_bytes, &buffer).await?;
+    store.put_blob(hash_bytes, buffer).await?;
 
     let byte_count: i64 = buffer.len() as i64;
 
-    let mimetype = guess_mime_for_filename(&filename);
+    let mimetype = mimetype
+        .map(str::to_string)
+        .unwrap_or_else(|| guess_mime_for_filename(filename));
     let subject_path = format!("files/{}", urlencoding::encode(&hash_str));
     // Build a proper Internal subject using Subject::new_local so that
     // Resource::save correctly identifies this as a local resource and applies
@@ -144,14 +189,14 @@ async fn save_file_and_create_resource(
         .await?
         .set_string(urls::MIMETYPE.into(), &mimetype, store)
         .await?
-        .set_string(urls::FILENAME.into(), &filename, store)
+        .set_string(urls::FILENAME.into(), filename, store)
         .await?
         .set_string(urls::DOWNLOAD_URL.into(), &download_url, store)
         .await?;
 
     #[cfg(feature = "img")]
     if mimetype.starts_with("image/") {
-        if let Ok(img) = image::load_from_memory(&buffer) {
+        if let Ok(img) = image::load_from_memory(buffer) {
             let (width, height) = img.dimensions();
             resource
                 .set(

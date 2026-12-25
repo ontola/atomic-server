@@ -2,6 +2,7 @@
 name = "atomic_flutter_rust"
 version = "0.1.0"
 edition = "2021"
+publish = false
 
 [lib]
 crate-type = ["cdylib", "staticlib"]
@@ -15,6 +16,8 @@ serde_json = "1"
 tracing = "0.1"
 log = "0.4"
 urlencoding = "2"
+# The local calendar day, for repeating tasks.
+chrono = { version = "0.4", default-features = false, features = ["clock", "wasmbind"] }
 tracing-subscriber = { version = "0.3", features = ["env-filter"] }
 tracing-android = "0.2"
 
@@ -25,6 +28,10 @@ futures = "0.3"
 
 [target.'cfg(target_arch = "wasm32")'.dependencies]
 atomic_lib = { path = "../../../lib", default-features = false, features = ["db-redb", "wasm"] }
+
+[dev-dependencies]
+# The server end of the WebSocket in `session_tests.rs`; `atomic_lib` uses the same.
+tokio-tungstenite = "0.29.0"
 
 [lints.rust]
 unexpected_cfgs = { level = "warn", check-cfg = ['cfg(frb_expand)'] }
@@ -50,7 +57,3 @@ opt-level = 1
 [profile.release]
 lto = "fat"
 codegen-units = 1
-
-# netdev 0.31 calls macOS-only SCNetworkInterface APIs on iOS.
-[patch.crates-io]
-netdev = { path = "vendor/netdev" }

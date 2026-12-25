@@ -151,9 +151,27 @@ void main() {
     expect(await store.search('home', drive: ''), hasLength(1));
   });
 
-  test('createDrive returns the drive as a resource', () async {
-    final store = Store(backend: backend());
+  test('a late create keeps the drive selected in the meantime', () async {
+    final store = Store(backend: backend(), drive: drive);
+    final pending = store.createDrive('Work');
+    store.drive = 'other';
+    await pending;
+    expect(store.drive, 'other');
+
+    final native =
+        Store(backend: backend(), drive: drive, readDrive: () => 'new');
+    await native.createDrive('Work');
+    expect(native.newResource().parent, 'new');
+  });
+
+  test('createDrive returns the new drive and changes the default parent',
+      () async {
+    final store = Store(backend: backend(), drive: drive);
+    final changes = store.watchDrive().take(2).toList();
     final d = await store.createDrive('Work');
+    expect(await changes, [drive, d.subject]);
+    expect(store.newResource().parent, d.subject);
+    expect(await store.watchDrive().first, d.subject);
     expect(d.name, 'Work');
     expect(d.isA(Classes.drive), isTrue);
   });
@@ -329,6 +347,28 @@ void main() {
     });
   });
 
+  test('serverSearch finds what only the server holds, and keeps the hits',
+      () async {
+    final backend = InMemoryBackend({
+      'did:ad:test:here': {Props.name: const StringValue('Pelican here')},
+    });
+    final store = Store(backend: backend);
+    expect(
+        store.serverSearch!.searchServer('pelican'),
+        throwsA(isA<StoreException>()
+            .having((e) => e.kind, 'kind', StoreErrorKind.network)));
+
+    backend.server = {
+      'did:ad:test:far': {Props.name: const StringValue('Pelican far')},
+      'did:ad:test:other': {Props.name: const StringValue('Heron')},
+    };
+    final hits = await store.serverSearch!.searchServer('pelican');
+    expect(hits.map((h) => h.subject), ['did:ad:test:here', 'did:ad:test:far']);
+    expect((await store.getResource('did:ad:test:far')).get(Props.name),
+        const StringValue('Pelican far'));
+    expect(backend.resources, isNot(contains('did:ad:test:other')));
+  });
+
   test('InMemoryBackend search matches name and description, any case',
       () async {
     final b = backend();
@@ -339,6 +379,26 @@ void main() {
         ['did:ad:test:a']);
     expect(
         (await store.search('eron')).map((h) => h.subject), ['did:ad:test:b']);
+  });
+
+  test('InMemoryBackend search knows the syntax of the index', () async {
+    final b = InMemoryBackend({
+      'a': {Props.name: const StringValue('Heating network, draft')},
+      'b': {Props.name: const StringValue('A network for heating')},
+      'c': {
+        Props.name: const StringValue('scan.pdf'),
+        Props.textContent: const StringValue('The heating\nnetwork'),
+      },
+    });
+    final store = Store(backend: b);
+    Future<List<String>> find(String q, {String? isA}) async =>
+        [for (final h in await store.search(q, drive: '', isA: isA)) h.subject];
+    expect(await find('network heating'), ['a', 'b', 'c']);
+    expect(await find('"heating network"'), ['a', 'c']);
+    expect(await find('"heating network" -draft'), ['c']);
+    expect(await find('draft OR for'), ['a', 'b']);
+    expect(await find('"heating net'), ['a', 'b', 'c'], reason: 'still typing');
+    expect(await find('-draft'), isEmpty);
   });
 
   group('moveTo', () {

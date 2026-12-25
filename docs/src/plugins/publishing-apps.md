@@ -26,6 +26,30 @@ school, a company or a community.
    Atomic asks before it adds the marketplace, because apps from it can be
    installed into their drives.
 
+A packaged plugin (a zip with `plugin.json`, `ui.js` and maybe
+`plugin.wasm`, see [Creating plugins](creating-plugins.md)) gets an entry the
+same way, with `plugin-package` (the zip's URL) and
+`plugin-package-integrity` (its `sha384-` hash) instead of the module fields.
+Unlike a drive app, whose source is copied into every install, a packaged
+plugin is published to the node once per version: every drive's Installation
+of that version uses the same Release. Installing shows the plugin's
+permissions for review first, and an update to a newer version shows them
+again.
+
+An entry with `listed: false` is never shown as a card on the Apps page. It
+is for a plugin that something else installs by its id, such as the plugin
+behind a service's Connect button, which a person should not install by hand.
+`listed` defaults to true.
+
+An entry can also name a `service-class`: the class of the resource a
+service's **Connect** button makes. The Apps page lists the services the
+integration proxy offers only when an enabled packaged plugin in the catalog
+has one. Connect then installs that plugin (with the usual review), or reuses
+the drive's Installation, and adds one resource for the service to the drive
+root: of that class, with the service's id as `shortname`, its name and
+description, and the Installation's agent in `write`. The plugin's default
+view for the class (`viewClasses` in its `plugin.json`) takes over from there.
+
 When two marketplaces offer an app with the same name, the one listed first
 wins.
 

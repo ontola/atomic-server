@@ -63,7 +63,19 @@ export function isOutboxDatabase(db: unknown): db is OutboxDatabase {
   );
 }
 
-export interface OutboxEntry {
+/** Where an edit belongs, captured before its resource can be evicted or
+ * deleted. The drive decides which server gets it, at send time. */
+export interface OutboxOrigin {
+  /** Absent on a row from an older build whose drive was not found yet. */
+  drive?: string;
+  /** The drive's server when the edit was queued. Only a stand-in for a drive
+   *  whose server is not known (never confirmed yet, or that memory was lost
+   *  with localStorage). Without it such an edit would go to whichever server
+   *  is selected next, or nowhere. */
+  queuedFor?: string;
+}
+
+export interface OutboxEntry extends OutboxOrigin {
   subject: string;
   /** When this subject first became dirty since the last successful drain.
    *  Used for ordering and stale-entry detection. */
@@ -109,14 +121,37 @@ export interface OutboxEntry {
    *  `blocked`: a reload retries the entry, it blocks again for the same
    *  reason, and without this it was announced again on every page load. The
    *  entry still retries each session; only the announcement is once. Cleared
-   *  by a fresh edit (`markDirty`), so a new failed attempt is announced. */
+   *  by a fresh edit (`markDirty`), so a new failed attempt is announced,
+   *  except while {@link serverLacks} is set. */
   blockedNotified?: boolean;
+  /** The server said it does not have this resource, or its parent. No edit
+   *  changes that, so `markDirty` retries but keeps `blockedNotified`.
+   *  Persisted. Cleared once the server accepts a commit for the resource or
+   *  refuses one for another reason. */
+  serverLacks?: boolean;
   /** Set once a finished drive resync has re-armed this entry after the server
-   *  refused it for a missing parent. One automatic re-arm per entry: if the
-   *  resync did not deliver the parent, a second block is final until the next
+   *  lacked the resource or its parent. One automatic re-arm per entry: if the
+   *  resync did not deliver it, a second block is final until the next
    *  edit, instead of a retry round on every reconnect. Cleared with the block
    *  by a fresh edit. */
   rearmedAfterResync?: boolean;
+  /** Set once the edit was rebased after a `CAUSALITY_CONFLICT` refusal (see
+   *  `OutboxDrainContext.onConflict`). One rebase per entry: a second
+   *  conflict parks the entry instead of refetching in a loop. In memory
+   *  only; cleared by a successful drain and, with the block, by a fresh
+   *  edit. */
+  rebasedAfterConflict?: boolean;
+  /** `PENDING_DEPS` refusals since this entry last drained (see
+   *  `OutboxDrainContext.isPendingDepsError`). The first one is retried: the
+   *  drain has rewound the save cursor, so the next attempt sends the whole
+   *  oplog. A second means even that was refused, and the entry goes to the
+   *  once-per-entry `onConflict` recovery (sharing `rebasedAfterConflict`);
+   *  after that it is parked. In memory only; cleared by a successful drain
+   *  and, with the block, by a fresh edit. */
+  pendingDepsRefusals?: number;
+  /** Set when the server accepted the document of the last attempt but not its
+   *  file: only the upload is still owed. In memory only. */
+  fileOwed?: boolean;
   /** Epoch ms before which this entry must not be sent: the server refused
    *  it as BUSY (or rate limited it) and said when to come back. Not a
    *  failure: it is never counted in `failures` and never persisted. */
@@ -169,7 +204,8 @@ export const BLOCK_AFTER_FAILURES = 8;
 
 /** Consecutive failed drains of one entry before it counts as persistently
  *  failing and is reported once through `onRepeatedFailure`. Earlier than
- *  `BLOCK_AFTER_FAILURES`, which only applies to errors classed as blocking. */
+ *  `BLOCK_AFTER_FAILURES`, which only applies to errors classed as blocking
+ *  (`isBlockingDrainError`: definite refusals, not failures to get an answer). */
 export const REPORT_AFTER_FAILURES = 4;
 
 /** How many subjects of one tier are drained at once when the caller
@@ -206,9 +242,11 @@ export interface OutboxDrainContext {
    *  a toast and clears related local state. */
   onTerminalDrop?: (entry: OutboxEntry, error: unknown) => void;
   /** Optional: classify a drain failure as BLOCKING — unrecoverable by retry
-   *  (e.g. `401 Unauthorized`) but the entry is kept (not dropped) so it stays
-   *  visible. A blocked entry is skipped by future drains until `markDirty`
-   *  re-arms it. Checked after `isTerminalError`. */
+   *  (e.g. `401 Unauthorized`, or any definite server refusal, see
+   *  `isBlockingDrainError`) but the entry is kept (not dropped) so it stays
+   *  visible. It parks after `BLOCK_AFTER_FAILURES` failures in a row, and is
+   *  then skipped by future drains until `markDirty` re-arms it. Checked after
+   *  `isTerminalError`. Without it, failures retry without end. */
   isBlockingError?: (entry: OutboxEntry, error: unknown) => boolean;
   /** Notification hook fired once when an entry transitions to blocked —
    *  caller typically surfaces a persistent "could not sync" message. */
@@ -217,19 +255,28 @@ export interface OutboxDrainContext {
    *  `REPORT_AFTER_FAILURES` drains in a row, whatever the error. For
    *  reporting only: the entry keeps retrying as before. */
   onRepeatedFailure?: (entry: OutboxEntry, error: unknown) => void;
+  /** Optional: the refusal means the server never saw the state this edit
+   *  was made on (`CAUSALITY_CONFLICT`). The same delta can never succeed,
+   *  so it is neither retried with backoff nor counted as a failure. */
+  isConflictError?: (entry: OutboxEntry, error: unknown) => boolean;
+  /** Optional: the server parked the update as pending (`PENDING_DEPS`): it
+   *  depends on ops the server lacks. The first refusal is retried as an
+   *  ordinary failure (the caller rewinds its cursor so the retry is
+   *  self-contained); a second goes to `onConflict` once, and a third parks
+   *  the entry. Never an endless retry: an entry was seen resent ~250 times
+   *  in two hours (Sentry ATOMIC-SERVER-R). */
+  isPendingDepsError?: (entry: OutboxEntry, error: unknown) => boolean;
+  /** Rebase a conflicted entry once: refetch the resource, merge it, and
+   *  re-apply the local values as a fresh edit. `'rebased'` drains the entry
+   *  again, `'settled'` means nothing was left to send (the caller cleared
+   *  it), `'skip'` leaves it queued untouched, `'park'` blocks it through
+   *  `onBlocked`. Without this hook a conflict is parked at once. */
+  onConflict?: (
+    entry: OutboxEntry,
+    error: unknown,
+  ) => Promise<'rebased' | 'settled' | 'skip' | 'park'>;
 }
 
-/**
- * Pattern-match server error messages that mean "this drain will never
- * succeed, no matter how many times we retry." Returning `true` drops
- * the offending entry from the outbox; `false` keeps it queued for the
- * next drain.
- *
- * Conservative by design — only patterns we're certain are terminal go
- * here. A false positive silently discards a user write, which is worse
- * than retrying forever. Add new entries only with the server-side error
- * string they correspond to.
- */
 /**
  * Whether `subject` names a Commit. Re-exported from `commit.ts` so outbox
  * callers keep a stable import.
@@ -370,6 +417,50 @@ export function isUnrecoverableCommitError(
   }
 }
 
+/**
+ * Refusals that are an answer but not a final one: the server is busy, the
+ * connection was not (yet) authenticated, or the delta needs a self-contained
+ * resend (`PENDING_DEPS` has its own recover-then-park route). Retried
+ * without end, like a failure to get an answer.
+ */
+const TRANSIENT_REFUSAL_CODES: ReadonlySet<number> = new Set([
+  ErrorCode.BUSY,
+  ErrorCode.AUTH_REQUIRED,
+  ErrorCode.AUTH_FAILED,
+  ErrorCode.PENDING_DEPS,
+]);
+
+/**
+ * Whether the server definitely refused this commit (see
+ * `AtomicError.refusal`) for a reason that a resend of the same write will
+ * not change. Anything without an answer (network error, offline, timeout,
+ * dropped socket, a gateway's 5xx, a local database or Loro failure) is not.
+ */
+export function isDefiniteRefusal(error: unknown): boolean {
+  if (!(error instanceof AtomicError) || !error.refusal) return false;
+  if (error.retryAfterMs !== undefined) return false;
+
+  return !TRANSIENT_REFUSAL_CODES.has(refusalCode(error.message, error.code));
+}
+
+/**
+ * Whether a failed drain counts toward parking the entry after
+ * `BLOCK_AFTER_FAILURES` attempts. The default is to park: any definite
+ * refusal does, known or not, so a refusal this client has no name for
+ * (Sentry ATOMIC-SERVER-Z, "Import identity already exists", resent ~20 times
+ * a minute) stops after about 90 s instead of never. Only failures to get an
+ * answer and the refusals in `TRANSIENT_REFUSAL_CODES` retry without end. The
+ * codes of {@link isUnrecoverableCommitError} park also when the error lost
+ * its `refusal` mark (a message read back from the entry, another transport).
+ */
+export function isBlockingDrainError(
+  error: unknown,
+  message: string,
+  code?: number,
+): boolean {
+  return isUnrecoverableCommitError(message, code) || isDefiniteRefusal(error);
+}
+
 /** The delta depends on ops the server never got: the drain clears the save
  *  cursor so the next attempt sends a self-contained snapshot. */
 export const isPendingDepsRefusal = (message: string, code?: number) =>
@@ -391,6 +482,25 @@ export const isNotEnrolledError = (error: unknown) =>
     error instanceof Error ? error.message : String(error),
     error instanceof AtomicError ? error.code : undefined,
   );
+
+/** The refusal is the causality guard's: the delta's writes lost LWW against
+ *  state this client never held. */
+export const isCausalityConflictRefusal = (message: string, code?: number) =>
+  refusalCode(message, code) === ErrorCode.CAUSALITY_CONFLICT;
+
+/**
+ * The properties a causality-conflict refusal names as dropped. The server
+ * ends its message with `dropped=["<property>", ...]` (a Rust `Debug` list,
+ * `lib/src/commit.rs`); `undefined` when the message has no such list.
+ */
+export function droppedPropertiesOf(message: string): string[] | undefined {
+  const list = /dropped=\[([^\]]*)\]/.exec(message)?.[1];
+  if (list === undefined) return undefined;
+
+  return [...list.matchAll(/"((?:[^"\\]|\\.)*)"/g)].map(m =>
+    m[1].replace(/\\(.)/g, '$1'),
+  );
+}
 
 /** The server does not hold the commit's parent. */
 export const isMissingParentRefusal = (message: string, code?: number) =>
@@ -448,13 +558,20 @@ function parseStoredEntries(raw: string | null): PersistedEntry[] {
   }
 }
 
-interface PersistedEntry {
+interface PersistedEntry extends OutboxOrigin {
   subject: string;
   enqueuedAt: number;
   signedGenesis?: unknown;
   signedDestroy?: unknown;
   baseVersion?: string;
   blockedNotified?: boolean;
+  serverLacks?: boolean;
+}
+
+interface CheckpointOptions {
+  baseVersion?: string;
+  replaceBaseVersion?: boolean;
+  dirty: boolean;
 }
 
 export class LocalOutbox {
@@ -506,7 +623,24 @@ export class LocalOutbox {
   private databaseExpected = false;
   private databaseOpenError: Error | undefined;
 
-  constructor(onChange?: () => void) {
+  private createEntry(subject: string): OutboxEntry {
+    return {
+      subject,
+      enqueuedAt: Date.now(),
+      ...this.origin?.(subject),
+    };
+  }
+
+  /** An older build queued this entry without a server. A new change to the
+   *  same document is routed now, and takes the older one along. */
+  private fillServer(entry: OutboxEntry): void {
+    entry.queuedFor ??= this.origin?.(entry.subject).queuedFor;
+  }
+
+  constructor(
+    onChange?: () => void,
+    private readonly origin?: (subject: string) => OutboxOrigin,
+  ) {
     if (onChange) this.onChange = onChange;
     // One-shot: split the old shared queue into per-agent namespaces before
     // hydrating, so a later `rebind` finds each agent's migrated entries.
@@ -631,9 +765,23 @@ export class LocalOutbox {
 
       if (!stored) continue;
       written.set(stored.subject, raw);
-      if (touched.has(stored.subject)) continue;
-
       const live = this.entries.get(stored.subject);
+
+      // Prefer a new edit or delete from this session, but keep where the
+      // work queued before startup belongs.
+      if (live && stored.drive) {
+        live.drive = stored.drive;
+        live.queuedFor = stored.queuedFor;
+      }
+
+      // An edit made before the rows were read (a page-load write) queued a
+      // bare entry: it must not forget what was already announced.
+      if (live && stored.serverLacks) {
+        live.serverLacks = true;
+        live.blockedNotified = stored.blockedNotified;
+      }
+
+      if (touched.has(stored.subject)) continue;
 
       if (live) {
         live.enqueuedAt = Math.min(live.enqueuedAt, stored.enqueuedAt);
@@ -745,17 +893,41 @@ export class LocalOutbox {
    *
    * `baseVersion` is the last-synced save cursor (see
    * {@link OutboxEntry.baseVersion}); `dirty` marks the subject for the drain.
+   *
+   * Checkpoints of one subject run one after another: a local-first save
+   * and the drain's own pre-send checkpoint can overlap, and the newer
+   * snapshot must land last.
    */
   async recordOfflineSave(
     subject: string,
-    opts: {
-      baseVersion?: string;
-      replaceBaseVersion?: boolean;
-      dirty: boolean;
-    },
+    opts: CheckpointOptions,
     persist: (outbox: ClientDbOutboxWrite | undefined) => Promise<boolean>,
   ): Promise<void> {
     const generation = this.bindGeneration;
+    const previous = this.checkpoints.get(subject);
+    const run = () => this.writeCheckpoint(subject, opts, persist, generation);
+    const write = previous ? previous.then(run) : run();
+    const settled = write.catch(() => undefined);
+    this.checkpoints.set(subject, settled);
+
+    try {
+      await write;
+    } finally {
+      if (this.checkpoints.get(subject) === settled) {
+        this.checkpoints.delete(subject);
+      }
+    }
+  }
+
+  /** The last checkpoint of each subject, settled either way. */
+  private checkpoints = new Map<string, Promise<void>>();
+
+  private async writeCheckpoint(
+    subject: string,
+    opts: CheckpointOptions,
+    persist: (outbox: ClientDbOutboxWrite | undefined) => Promise<boolean>,
+    generation: number,
+  ): Promise<void> {
     // Capture the database and row only after binding has loaded the old
     // queue. Otherwise a slow open writes a snapshot without its outbox row.
     // Include attach (5s), short init (17s) and write-open (30s) budgets.
@@ -772,7 +944,7 @@ export class LocalOutbox {
       (!!existing || opts.dirty || opts.baseVersion !== undefined);
     const staged: OutboxEntry | undefined = willExist
       ? {
-          ...(existing ?? { subject, enqueuedAt: Date.now() }),
+          ...(existing ?? this.createEntry(subject)),
           baseVersion: opts.replaceBaseVersion
             ? opts.baseVersion
             : (existing?.baseVersion ?? opts.baseVersion),
@@ -787,12 +959,23 @@ export class LocalOutbox {
 
     const wrote = await persist(write);
 
+    if (generation !== this.bindGeneration || db !== this.database) {
+      throw new RequestCancelledError('Save queue changed during persistence');
+    }
+
+    // The row is in the database now, even if the entry changed meanwhile
+    // (an acknowledgement settled it, or it was discarded). Record it, so the
+    // flush below replaces or deletes it instead of leaving a stale row that
+    // the next open would replay.
+    if (wrote && value !== undefined) this.written.set(subject, value);
+
     if (
-      generation !== this.bindGeneration ||
-      db !== this.database ||
-      (existing && this.entries.get(subject) !== existing) ||
+      // `reroute` replaces the entry; that is still the same queued edit.
+      (existing &&
+        this.entries.get(subject)?.enqueuedAt !== existing.enqueuedAt) ||
       this.entries.get(subject)?.signedDestroy !== staged?.signedDestroy
     ) {
+      await this.flush().catch(() => undefined);
       throw new RequestCancelledError('Save queue changed during persistence');
     }
 
@@ -803,7 +986,12 @@ export class LocalOutbox {
       !this.entries.has(subject) &&
       opts.baseVersion !== undefined
     ) {
-      this.entries.set(subject, { subject, enqueuedAt: staged.enqueuedAt });
+      this.entries.set(subject, {
+        subject,
+        enqueuedAt: staged.enqueuedAt,
+        drive: staged.drive,
+        queuedFor: staged.queuedFor,
+      });
     }
 
     if (opts.replaceBaseVersion) {
@@ -815,10 +1003,6 @@ export class LocalOutbox {
     }
 
     if (opts.dirty) this.markDirty(subject);
-
-    if (wrote && value !== undefined && this.database === db) {
-      this.written.set(subject, value);
-    }
   }
 
   /** Mark a subject as having local Loro edits that need to drain.
@@ -836,28 +1020,29 @@ export class LocalOutbox {
         existing.blocked = false;
         existing.failures = 0;
         existing.rearmedAfterResync = false;
+        existing.rebasedAfterConflict = undefined;
+        existing.pendingDepsRefusals = undefined;
       }
 
-      existing.blockedNotified = undefined;
+      // An edit cannot make the server have the resource: not news again.
+      if (!existing.serverLacks) existing.blockedNotified = undefined;
+      this.fillServer(existing);
 
       this.changed(subject);
 
       return;
     }
 
-    this.entries.set(subject, {
-      subject,
-      enqueuedAt: Date.now(),
-    });
+    this.entries.set(subject, this.createEntry(subject));
     this.changed(subject);
   }
 
   /**
-   * Re-arm the entries parked because the server lacked their parent, for the
-   * subjects `inDrive` accepts. A drive resync is what delivers a parent the
-   * server never received (a drive root, after switching a drive to a node),
-   * so once one has finished the same commit can succeed. Each entry is
-   * re-armed once: a resync that did not deliver the parent leaves it parked
+   * Re-arm the entries parked because the server lacked the resource or its
+   * parent, for the subjects `inDrive` accepts. A drive resync is what delivers
+   * a resource the server never received (a drive root, after switching a drive
+   * to a node), so once one has finished the same commit can succeed. Each entry
+   * is re-armed once: a resync that did not deliver it leaves it parked
    * until the next edit. Returns how many entries were re-armed.
    */
   rearmParentBlocked(inDrive: (subject: string) => boolean): number {
@@ -867,9 +1052,12 @@ export class LocalOutbox {
       if (
         !entry.blocked ||
         entry.rearmedAfterResync ||
-        !isMissingParentRefusal(
-          entry.lastAttemptError ?? '',
-          entry.lastAttemptCode,
+        !(
+          entry.serverLacks ||
+          isMissingParentRefusal(
+            entry.lastAttemptError ?? '',
+            entry.lastAttemptCode,
+          )
         ) ||
         !inDrive(entry.subject)
       ) {
@@ -879,6 +1067,8 @@ export class LocalOutbox {
       entry.blocked = false;
       entry.failures = 0;
       entry.rearmedAfterResync = true;
+      entry.rebasedAfterConflict = undefined;
+      entry.pendingDepsRefusals = undefined;
       rearmed++;
       this.changed(entry.subject);
     }
@@ -911,10 +1101,8 @@ export class LocalOutbox {
    *  dirty so the drain picks it up. Called by `store.newResource` for
    *  DID-derived subjects (the signature *is* the subject). */
   setGenesisCommit(subject: string, commit: Commit): void {
-    const entry: OutboxEntry = this.entries.get(subject) ?? {
-      subject,
-      enqueuedAt: Date.now(),
-    };
+    const entry: OutboxEntry =
+      this.entries.get(subject) ?? this.createEntry(subject);
     entry.signedGenesis = commit;
     this.entries.set(subject, entry);
     this.changed(subject);
@@ -942,10 +1130,8 @@ export class LocalOutbox {
    *  delta left to replay for a subject that is going away. Re-arms a
    *  blocked entry: the delete is a fresh user intent worth attempting. */
   setDestroyCommit(subject: string, commit: Commit): void {
-    const entry: OutboxEntry = this.entries.get(subject) ?? {
-      subject,
-      enqueuedAt: Date.now(),
-    };
+    const entry: OutboxEntry =
+      this.entries.get(subject) ?? this.createEntry(subject);
     entry.signedDestroy = commit;
     entry.baseVersion = undefined;
 
@@ -955,6 +1141,7 @@ export class LocalOutbox {
     }
 
     entry.blockedNotified = undefined;
+    this.fillServer(entry);
 
     this.entries.set(subject, entry);
     this.changed(subject);
@@ -989,10 +1176,8 @@ export class LocalOutbox {
    *  successful drain happened in between), so we must not overwrite it
    *  with a newer version. */
   setBaseVersion(subject: string, baseVersion: string): void {
-    const entry: OutboxEntry = this.entries.get(subject) ?? {
-      subject,
-      enqueuedAt: Date.now(),
-    };
+    const entry: OutboxEntry =
+      this.entries.get(subject) ?? this.createEntry(subject);
 
     if (entry.baseVersion === undefined) {
       entry.baseVersion = baseVersion;
@@ -1012,6 +1197,44 @@ export class LocalOutbox {
 
   pending(): readonly OutboxEntry[] {
     return [...this.entries.values()];
+  }
+
+  /** The server the edits of a drive without a known server were made for. */
+  queuedServer(drive: string): string | undefined {
+    for (const entry of this.entries.values()) {
+      if (entry.drive === drive && entry.queuedFor) return entry.queuedFor;
+    }
+  }
+
+  /** Fill in the drive of a row an older build stored without one. */
+  setDrive(subject: string, drive: string): void {
+    const entry = this.entries.get(subject);
+    if (!entry || entry.drive) return;
+
+    entry.drive = drive;
+    this.changed(subject);
+  }
+
+  /** The entries `moved` accepts go to `queuedFor` now. Everything recorded
+   *  about their attempts is what the previous server said. */
+  reroute(moved: (entry: OutboxEntry) => boolean, queuedFor: string): void {
+    for (const [subject, entry] of this.entries) {
+      if (!moved(entry)) continue;
+
+      const { enqueuedAt, drive, signedGenesis, signedDestroy, baseVersion } =
+        entry;
+      // A new object, so a late answer from the previous server is ignored.
+      this.entries.set(subject, {
+        subject,
+        enqueuedAt,
+        drive,
+        queuedFor,
+        signedGenesis,
+        signedDestroy,
+        baseVersion,
+      });
+      this.changed(subject);
+    }
   }
 
   get size(): number {
@@ -1045,7 +1268,7 @@ export class LocalOutbox {
    *  per-entry backoff. Returns 0 when something is due now, or undefined when
    *  the outbox is empty. `Store.scheduleOutboxDrain` uses this to wake at the
    *  right time instead of busy-retrying a failing entry. */
-  nextDueAt(): number | undefined {
+  nextDueAt(canSend?: (subject: string) => boolean): number | undefined {
     let soonest: number | undefined;
 
     const now = Date.now();
@@ -1054,7 +1277,7 @@ export class LocalOutbox {
       // Blocked entries never become due on their own — they wait for a fresh
       // `markDirty`. Excluding them lets `nextDueAt` return undefined when
       // nothing is drainable, so the scheduler doesn't arm a no-op timer.
-      if (e.blocked) continue;
+      if (e.blocked || (canSend && !canSend(e.subject))) continue;
 
       const due = this.dueAtOf(e, now);
 
@@ -1232,7 +1455,13 @@ export class LocalOutbox {
   ): Promise<void> {
     {
       const live = this.entries.get(entry.subject);
-      if (!live) return;
+      if (!live || live !== entry) return;
+      const generation = this.bindGeneration;
+      const destroy = live.signedDestroy;
+      const stillCurrent = () =>
+        this.bindGeneration === generation &&
+        this.entries.get(entry.subject) === live &&
+        live.signedDestroy === destroy;
 
       // Blocked: an unrecoverable failure (e.g. 401) parked this entry. It
       // waits for a fresh `markDirty` to re-arm — never retried on its own.
@@ -1251,15 +1480,23 @@ export class LocalOutbox {
 
       try {
         await ctx.drainSubject(live.subject);
+        // The successful save still holds this object after the queue
+        // removes it. Clear its error without touching a replacement row.
+        if (
+          generation !== this.bindGeneration ||
+          live.signedDestroy !== destroy
+        )
+          return;
         live.lastAttemptFailure = undefined;
         live.lastAttemptError = undefined;
         live.lastAttemptCode = undefined;
-        // Success — clear the failure counter. The entry itself is usually
-        // already removed by `drainSubject`; this handles the genesis-acked-
-        // but-still-dirty leftover case.
-        const stillLive = this.entries.get(entry.subject);
-        if (stillLive) stillLive.failures = 0;
+        live.failures = 0;
+        live.rebasedAfterConflict = undefined;
+        live.pendingDepsRefusals = undefined;
       } catch (e) {
+        // A late refusal cannot discard the next identity's write or a
+        // deletion that replaced the edit while the POST was in flight.
+        if (!stillCurrent()) return;
         // "Busy, come back in N ms": the server did not look at the commit.
         // Wait, keep every edit queued, and do not count a failure or
         // report it. The node is overloaded, so also slow the other
@@ -1300,13 +1537,28 @@ export class LocalOutbox {
           );
           this.entries.delete(entry.subject);
           ctx.onTerminalDrop?.(live, e);
+        } else if (ctx.isConflictError?.(live, e)) {
+          await this.resolveConflict(live, e, ctx);
+        } else if (this.countPendingDeps(live, e, ctx) > 1) {
+          // Refused again although the retry carried the whole oplog: the
+          // local doc holds ops whose history the server cannot get from it
+          // (a shallow doc, see `Store.recoverPendingDeps`). Retrying sends
+          // the same bytes, so recover once, then park. Reported here, as the
+          // failure streak never reaches `REPORT_AFTER_FAILURES`.
+          await this.resolveConflict(live, e, ctx, () => {
+            if ((live.failures ?? 0) < REPORT_AFTER_FAILURES) {
+              ctx.onRepeatedFailure?.(live, e);
+            }
+          });
         } else {
           // Back off and retry. This includes BLOCKING-classified errors
-          // (e.g. 401): they are usually transient ordering races (parent not
-          // yet synced), so we retry them like any failure. Only once a
-          // blocking error has survived `BLOCK_AFTER_FAILURES` backoff retries
-          // — long past any ordering race — do we park it as genuinely
-          // unauthorized ("stop + surface"); a later `markDirty` re-arms it.
+          // (e.g. 401, or any other definite server refusal): they are often
+          // transient ordering races (parent not yet synced), so we retry them
+          // like any failure. Only once a blocking error has survived
+          // `BLOCK_AFTER_FAILURES` backoff retries — long past any ordering
+          // race — do we park it ("stop + surface"); a later `markDirty`
+          // re-arms it. A non-blocking failure (no answer, busy) retries
+          // without end.
           live.failures = (live.failures ?? 0) + 1;
 
           if (live.failures === REPORT_AFTER_FAILURES) {
@@ -1317,22 +1569,88 @@ export class LocalOutbox {
             live.failures >= BLOCK_AFTER_FAILURES &&
             ctx.isBlockingError?.(live, e)
           ) {
-            console.warn(
-              '[Outbox] blocking entry (stopped retrying after',
-              live.failures,
-              'failures) —',
-              live.subject,
-              '—',
-              live.lastAttemptError,
+            this.park(
+              live,
+              e,
+              ctx,
+              `stopped retrying after ${live.failures} failures`,
             );
-            live.blocked = true;
-            ctx.onBlocked?.(live, e);
           }
         }
       }
 
       this.changed(entry.subject);
     }
+  }
+
+  /** Count a `PENDING_DEPS` refusal on the entry; 0 for any other error. */
+  private countPendingDeps(
+    live: OutboxEntry,
+    e: unknown,
+    ctx: OutboxDrainContext,
+  ): number {
+    if (!ctx.isPendingDepsError?.(live, e)) return 0;
+    live.pendingDepsRefusals = (live.pendingDepsRefusals ?? 0) + 1;
+
+    return live.pendingDepsRefusals;
+  }
+
+  /**
+   * A `CAUSALITY_CONFLICT` refusal: the server dropped the delta's writes by
+   * LWW because this doc never held the stored state. Sending the same delta
+   * again cannot succeed, so rebase it once (refetch, merge, re-apply) and
+   * park it if the rebased commit is refused too. A repeated `PENDING_DEPS`
+   * refusal takes the same once-per-entry route.
+   */
+  private async resolveConflict(
+    live: OutboxEntry,
+    e: unknown,
+    ctx: OutboxDrainContext,
+    onPark?: () => void,
+  ): Promise<void> {
+    const park = () => {
+      onPark?.();
+      this.park(live, e, ctx, 'after a refusal its recovery could not fix');
+    };
+
+    if (live.rebasedAfterConflict || !ctx.onConflict) {
+      park();
+
+      return;
+    }
+
+    live.rebasedAfterConflict = true;
+    let outcome: Awaited<ReturnType<NonNullable<typeof ctx.onConflict>>>;
+
+    try {
+      outcome = await ctx.onConflict(live, e);
+    } catch (err) {
+      console.warn('[Outbox] rebase after conflict failed', live.subject, err);
+      outcome = 'park';
+    }
+
+    if (outcome === 'skip') {
+      live.rebasedAfterConflict = undefined;
+    } else if (outcome === 'park' && this.entries.get(live.subject) === live) {
+      park();
+    }
+  }
+
+  /** Stop retrying `live` until a `markDirty` re-arms it, and report it. */
+  private park(
+    live: OutboxEntry,
+    e: unknown,
+    ctx: OutboxDrainContext,
+    reason: string,
+  ): void {
+    console.warn(
+      `[Outbox] blocking entry (${reason}) —`,
+      live.subject,
+      '—',
+      live.lastAttemptError,
+    );
+    live.blocked = true;
+    ctx.onBlocked?.(live, e);
   }
 
   /**
@@ -1553,6 +1871,8 @@ function toPersisted(e: OutboxEntry): PersistedEntry {
   return {
     subject: e.subject,
     enqueuedAt: e.enqueuedAt,
+    drive: e.drive,
+    queuedFor: e.queuedFor,
     signedGenesis: e.signedGenesis
       ? commitToJsonADObject(e.signedGenesis)
       : undefined,
@@ -1561,6 +1881,7 @@ function toPersisted(e: OutboxEntry): PersistedEntry {
       : undefined,
     baseVersion: e.baseVersion,
     blockedNotified: e.blockedNotified ? true : undefined,
+    serverLacks: e.serverLacks ? true : undefined,
   };
 }
 
@@ -1612,11 +1933,14 @@ function parseEntry(p: unknown): OutboxEntry | undefined {
   return {
     subject: obj.subject,
     enqueuedAt,
+    drive: typeof obj.drive === 'string' ? obj.drive : undefined,
+    queuedFor: typeof obj.queuedFor === 'string' ? obj.queuedFor : undefined,
     signedGenesis,
     signedDestroy,
     baseVersion:
       typeof obj.baseVersion === 'string' ? obj.baseVersion : undefined,
     blockedNotified: obj.blockedNotified === true ? true : undefined,
+    serverLacks: obj.serverLacks === true ? true : undefined,
   };
 }
 

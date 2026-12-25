@@ -23,6 +23,7 @@ import {
 } from '../helpers/hostedMcp';
 import { isRunningInTauri } from '../helpers/tauri';
 import { signInPath } from '../helpers/returnPath';
+import { useAdvertisedMcpUrl } from '../hooks/useAdvertisedMcpUrl';
 import { useNavigateWithTransition } from '../hooks/useNavigateWithTransition';
 import { pathNames, paths } from './paths';
 import { appRoute } from './RootRoutes';
@@ -48,7 +49,7 @@ const text = (value: unknown) => (typeof value === 'string' ? value : '');
  * Allow the app asks the node for an identity for that client, gives it read
  * rights on the drives picked (to edit as well, if allowed), and sends the
  * browser back to the client. The client can only reach what is picked here;
- * revoke it under Connected apps in account settings.
+ * revoke it under Apps and keys in account settings.
  */
 export const AuthorizeMcpRoute = createRoute({
   path: pathNames.authorizeMcp,
@@ -98,14 +99,24 @@ function AuthorizeMcpPage() {
   const name = search.client_name.trim() || 'An app';
   const host = hostOf(search.redirect_uri);
   const serverHost = hostOf(search.server);
+  const known = [
+    window.location.origin,
+    store.getServerUrl(),
+    drive,
+    privateDrive,
+  ];
+  const trustedDirectly =
+    !!search.server && isTrustedServer(search.server, known);
+  // A gateway that serves the person's server under one shared address (a
+  // hosting provider's) is trusted because that server names it on `/server`.
+  const advertised = useAdvertisedMcpUrl(
+    search.server && !trustedDirectly ? store.getServerUrl() : undefined,
+  );
   const trusted =
-    !!search.server &&
-    isTrustedServer(search.server, [
-      window.location.origin,
-      store.getServerUrl(),
-      drive,
-      privateDrive,
-    ]);
+    trustedDirectly ||
+    (!!search.server &&
+      !!advertised &&
+      isTrustedServer(search.server, [advertised]));
   const selected = (
     picked ?? (drive && available.includes(drive) ? [drive] : [])
   ).filter(subject => available.includes(subject));
@@ -124,6 +135,14 @@ function AuthorizeMcpPage() {
         <p>
           This link is incomplete. Start again from the app that sent you here.
         </p>
+      </ConnectPage>
+    );
+  }
+
+  if (!trusted && advertised === undefined) {
+    return (
+      <ConnectPage>
+        <h1>Connect an app</h1>
       </ConnectPage>
     );
   }
@@ -214,14 +233,24 @@ function AuthorizeMcpPage() {
       );
 
       try {
-        await grantAgent(store, issued.agent, selected, canEdit);
+        await grantAgent(
+          store,
+          issued.agent,
+          selected,
+          canEdit ? 'write' : 'read',
+        );
       } catch (e) {
-        throw e instanceof GrantAgentError
-          ? new Error(await describeFailure(e))
-          : e;
+        if (!(e instanceof GrantAgentError)) throw e;
+
+        // Some drives did get it: keep those revocable.
+        if (e.granted.length > 0) {
+          await rememberConnectedApp(store, home, issued.agent, e.granted);
+        }
+
+        throw new Error(await describeFailure(e));
       }
 
-      await rememberConnectedApp(store, home, issued.agent);
+      await rememberConnectedApp(store, home, issued.agent, selected);
 
       const redirect = await approveAuthorization(store, search.server, {
         clientId: search.client_id,

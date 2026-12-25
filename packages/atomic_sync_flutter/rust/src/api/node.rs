@@ -134,6 +134,16 @@ impl AtomicStore {
         atomic_lib::sync::peer::add_known_peer(&self.db, &node_id, &name);
     }
 
+    /// The person pairs with this device themselves (a code they scanned or
+    /// entered): if it came in through an invite for this handle's drive, it
+    /// counts from now on as a device they chose. Not for a rename or a sync.
+    #[frb(sync)]
+    pub fn choose_peer(&self, node_id: String) {
+        if let Some(drive) = self.drive() {
+            atomic_lib::sync::peer::choose_peer(&self.db, &node_id, &drive);
+        }
+    }
+
     /// Forget a paired device.
     #[frb(sync)]
     pub fn remove_known_peer(&self, node_id: String) {
@@ -167,19 +177,19 @@ impl AtomicStore {
     /// Sync this handle's drive with one device, in both directions.
     pub async fn sync_with_peer(&self, node_id: String) -> Result<PeerSyncOutcome, AtomicError> {
         let drive = self.drive().ok_or_else(|| AtomicError::invalid("No drive to sync"))?;
-        if atomic_lib::sync::peer::get_node_id().is_none() {
+        if atomic_lib::sync::peer::endpoint().is_none() {
             return Err(AtomicError::invalid("Peer not started. Call start_peer first."));
         }
         sync::sync_one(&self.db, &drive, &node_id).await.map_err(AtomicError::network)
     }
 
-    /// Sync this handle's drive with every paired and every connected device,
-    /// at once, each bounded in time. Starts the peer when needed.
+    /// Sync this handle's drive with its paired and connected replicas.
+    /// Each attempt is bounded in time. Starts the peer when needed.
     pub async fn sync_with_peers(&self) -> Result<PeersSyncOutcome, AtomicError> {
         let drive = self.drive().ok_or_else(|| AtomicError::invalid("No drive to sync"))?;
         self.start_peer().await?;
         atomic_lib::sync::dial_gate::reset_unreachable_peers();
-        let ids = sync::live_and_paired_ids(&self.db);
+        let ids = sync::live_and_paired_ids(&self.db, &drive);
         Ok(sync::sync_peers(&self.db, &drive, &ids).await)
     }
 
@@ -230,11 +240,11 @@ impl AtomicStore {
 
     // ── Identity ──
 
-    /// Stop signing: the agent is forgotten by this handle (the data stays in
-    /// the store; keep the secret to sign in again). Closes the server session.
+    /// Stop signing: the agent is forgotten by this handle and no drive is open
+    /// (the data stays in the store; keep the secret to sign in again). Closes
+    /// the server session.
     pub async fn sign_out(&self) {
-        self.sync.close().await;
-        self.db.clear_default_agent();
+        self.forget_agent();
     }
 
     /// The profile of the signing agent: what the store holds, else what the
@@ -318,6 +328,18 @@ impl AtomicStore {
     /// only for a token it signed itself and may still share. Then the drive is
     /// synced from that device. Errors are sentences for the person.
     pub async fn accept_invite(&self, token: String) -> Result<AcceptedInvite, AtomicError> {
+        self.accept_invite_via(token, vec![]).await
+    }
+
+    /// [`Self::accept_invite`], trying `nodes` first: Iroh node ids of the
+    /// inviter's devices, as an invite link can carry them (`&node=`). Such an
+    /// invite also works when the inviter's device never announced the drive,
+    /// or the directory cannot be reached.
+    pub async fn accept_invite_via(
+        &self,
+        token: String,
+        nodes: Vec<String>,
+    ) -> Result<AcceptedInvite, AtomicError> {
         use atomic_lib::sync::invite;
         let parsed = atomic_lib::invite_token::InviteToken::decode(token.trim())
             .map_err(|_| AtomicError::invalid("This is not a valid invite. Check the link and try again."))?;
@@ -366,26 +388,38 @@ impl AtomicStore {
         let endpoint = atomic_lib::sync::peer::endpoint()
             .ok_or_else(|| AtomicError::network("Peer not started."))?;
 
-        // Devices that hold the drive: the ones that announced it, and the
-        // ones this device already syncs it with.
-        let mut nodes: Vec<String> = Vec::new();
-        if let Ok(record) = super::simple::directory::resolve_record(
+        // Devices that hold the drive: the ones the link names, the ones that
+        // announced it, and the ones this device already syncs it with.
+        let mut nodes: Vec<String> = nodes
+            .iter()
+            .map(|id| atomic_lib::sync::peer::normalize_node_id(id))
+            .filter(|id| !id.is_empty() && *id != mine)
+            .collect();
+        // With a device to try, a slow directory must not hold the invite up.
+        let wait = match nodes.is_empty() {
+            true => super::simple::PKARR_RESOLVE_TIMEOUT,
+            false => std::time::Duration::from_secs(5),
+        };
+        let lookup = super::simple::directory::resolve_record(
             &target,
             super::simple::directory::DEFAULT_TTL,
             true,
-        )
-        .await
+        );
+        let announced = match tokio::time::timeout(wait, lookup).await {
+            Ok(Ok(record)) => super::simple::directory::others(&record, Some(&mine)),
+            _ => Vec::new(),
+        };
+        for id in announced
+            .into_iter()
+            .chain(sync::live_and_paired_ids(&self.db, &target))
         {
-            nodes = super::simple::directory::others(&record, Some(&mine));
-        }
-        for peer in atomic_lib::sync::peer::get_known_peers(&self.db) {
-            if peer.drives.iter().any(|d| d == &target) && !nodes.contains(&peer.node_id) {
-                nodes.push(peer.node_id);
+            if !nodes.contains(&id) {
+                nodes.push(id);
             }
         }
 
         let (granted, node_id) =
-            invite::redeem_at_any(endpoint, &self.db, &nodes, token.trim())
+            invite::redeem_at_any(&endpoint, &self.db, &nodes, token.trim())
                 .await
                 .map_err(|e| AtomicError::network(e.message))?;
 
@@ -418,7 +452,7 @@ impl AtomicStore {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::api::simple::peers::peer_serves;
+    use crate::api::simple::peers::{is_peer_store, peer_serves};
 
     fn temp_dir(name: &str) -> std::path::PathBuf {
         let dir = std::env::temp_dir().join(format!(
@@ -449,8 +483,12 @@ mod tests {
         assert_eq!(a.known_peers()[0].name, "Laptop");
         assert_eq!(a.known_peers()[0].last_synced, None);
         assert!(b.known_peers().is_empty(), "another store has its own list");
-        assert!(sync::live_and_paired_ids(&a.db).contains(&id));
-        assert!(!sync::live_and_paired_ids(&b.db).contains(&id));
+        let drive = a.drive().unwrap();
+        // A pairing that does not say which drives is unknown, so it is tried.
+        assert!(sync::live_and_paired_ids(&a.db, &drive).contains(&id));
+        atomic_lib::sync::peer::add_known_peer_for_drive(&a.db, &id, "", &drive);
+        assert!(sync::live_and_paired_ids(&a.db, &drive).contains(&id));
+        assert!(!sync::live_and_paired_ids(&b.db, &drive).contains(&id));
         a.add_known_peer(id.clone(), "Desk".into());
         assert_eq!(a.known_peers().len(), 1);
         assert_eq!(a.known_peers()[0].name, "Desk");
@@ -464,11 +502,80 @@ mod tests {
         std::fs::remove_dir_all(dir_b).ok();
     }
 
+    /// Only [`AtomicStore::choose_peer`] does this: a rename and a sync go
+    /// through the calls that must leave it.
+    #[tokio::test]
+    async fn choosing_a_device_ends_what_it_had_through_an_invite() {
+        let (store, dir) = open_with_agent("invited-peer").await;
+        let id = "d1".repeat(32);
+        let drive = store.drive().unwrap();
+        let known = serde_json::json!([
+            { "node_id": id, "name": "", "drives": [drive], "invited_to": [drive] }
+        ]);
+        store
+            .db
+            .kv
+            .insert(
+                atomic_lib::db::trees::Tree::PluginMeta,
+                b"_iroh_known_peers_v2",
+                &serde_json::to_vec(&known).unwrap(),
+            )
+            .unwrap();
+        let invited =
+            || atomic_lib::sync::peer::get_known_peers(&store.db)[0].invited_to.clone();
+        store.add_known_peer(id.clone(), "Renamed".into());
+        assert_eq!(invited(), [drive]);
+        store.choose_peer(id);
+        assert!(invited().is_empty());
+        std::fs::remove_dir_all(dir).ok();
+    }
+
+    #[tokio::test]
+    async fn scoped_peer_candidates_preserve_all_replicas_and_exclude_other_drives() {
+        use atomic_lib::sync::peer::add_known_peer_for_drive;
+
+        let (store, dir) = open_with_agent("scoped-peers").await;
+        let a = "atomic:scope-a";
+        let b = "atomic:scope-b";
+        let shared = "a1".repeat(32);
+        let other_a = "a2".repeat(32);
+        let only_b = "b1".repeat(32);
+        let legacy = "c1".repeat(32);
+        store.add_known_peer(legacy.clone(), "Legacy".into());
+        add_known_peer_for_drive(&store.db, &shared, "", a);
+        add_known_peer_for_drive(&store.db, &shared, "", b);
+        add_known_peer_for_drive(&store.db, &other_a, "", "did:ad:scope-a");
+        add_known_peer_for_drive(&store.db, &only_b, "", b);
+        assert_eq!(
+            sync::live_and_paired_ids(&store.db, a),
+            [legacy.clone(), shared.clone(), other_a]
+        );
+        assert_eq!(
+            sync::live_and_paired_ids(&store.db, b),
+            [legacy.clone(), shared, only_b]
+        );
+        assert_eq!(
+            sync::live_and_paired_ids(&store.db, "atomic:unknown"),
+            [legacy]
+        );
+        std::fs::remove_dir_all(dir).ok();
+    }
+
     #[test]
     fn the_peer_serves_the_first_store_only() {
         assert!(peer_serves(None, 1).is_ok());
         assert!(peer_serves(Some(1), 1).is_ok());
         assert!(peer_serves(Some(1), 2).is_err());
+    }
+
+    /// A write on the store the peer serves reaches the other devices, also
+    /// when that is an app's own store and not the default.
+    #[test]
+    fn writes_go_to_peers_from_the_store_the_peer_serves() {
+        assert!(is_peer_store(Some(7), 7, false));
+        assert!(!is_peer_store(Some(7), 8, true));
+        assert!(is_peer_store(None, 8, true));
+        assert!(!is_peer_store(None, 8, false));
     }
 
     #[tokio::test]
@@ -507,6 +614,55 @@ mod tests {
 
         store.sign_out().await;
         assert_eq!(store.agent_subject(), None);
+        std::fs::remove_dir_all(dir).ok();
+    }
+
+    /// Two people on one device: signing out leaves nothing open for the next
+    /// one, and signing in again finds everything back. Nothing is shared.
+    #[tokio::test]
+    async fn accounts_on_one_device_stay_apart() {
+        let dir = temp_dir("accounts");
+        let open = |secret: Option<String>| {
+            AtomicStore::open(dir.to_string_lossy().into_owned(), secret, None, None)
+        };
+        let store = open(None).await.unwrap();
+        let alice = store.setup("Alice".into()).await.unwrap();
+        // The drive Alice works in is not the one her secret names.
+        let house = store.new_drive("House".into()).await.unwrap();
+
+        store.sign_out().await;
+        assert_eq!(store.drive(), None);
+        // Neither the peer search nor the auto-connect loop has a drive now.
+        assert_eq!(store.db.get_active_drive(), None);
+        assert!(store.db.private_drive_subject().is_err());
+
+        // A restart while signed out starts clean too.
+        let store = open(None).await.unwrap();
+        assert_eq!(store.drive(), None);
+        let bob = store.setup("Bob".into()).await.unwrap();
+        assert_eq!(store.drive(), Some(bob.drive.clone()));
+        let drives = store.list_drives_info().await.unwrap();
+        assert_eq!(drives.len(), 1, "Bob sees only his own drive: {drives:?}");
+
+        // Switching is signing out first: nothing of Bob goes to Alice.
+        store.sign_out().await;
+        let back = store.sign_in(alice.agent_secret.clone()).await.unwrap();
+        assert!(back.brought_along.is_empty());
+        assert_eq!(back.previous_secret, None);
+        assert_eq!(store.drive(), Some(house.clone()), "where Alice left off");
+        let subjects: Vec<_> = store
+            .list_drives_info()
+            .await
+            .unwrap()
+            .into_iter()
+            .map(|d| d.subject)
+            .collect();
+        assert!(subjects.contains(&alice.drive) && subjects.contains(&house));
+        assert!(!subjects.contains(&bob.drive));
+
+        // A restart as Alice stays there.
+        let store = open(Some(alice.agent_secret)).await.unwrap();
+        assert_eq!(store.drive(), Some(house));
         std::fs::remove_dir_all(dir).ok();
     }
 

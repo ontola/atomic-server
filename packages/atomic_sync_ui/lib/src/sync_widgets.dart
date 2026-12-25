@@ -211,7 +211,8 @@ abstract final class KeyValueGrid {
   /// Rows are at least this tall; single-line rows are exactly this tall.
   static const rowHeight = 48.0;
 
-  /// The fixed slot at the right edge: copy, refresh, chevron, spinner.
+  /// The slot at the right edge: copy, refresh, chevron, spinner. A wider
+  /// control (a switch) takes the room it needs.
   static const trailingSlot = 48.0;
 
   /// The space right of the slot (the slot's own padding is inside it).
@@ -224,7 +225,8 @@ abstract final class KeyValueGrid {
 
 /// One line on the [KeyValueGrid]: an optional icon, a label, a left-aligned
 /// value on one line (ellipsised) with an optional muted [subtitle] below it,
-/// and a trailing slot. Label and value share a baseline. Tapping copies
+/// and a trailing slot. Label and value share a baseline. With [stacked] the
+/// value is a sentence: it goes under the label and wraps. Tapping copies
 /// [copy] when given (and says so), else calls [onTap].
 class KeyValueRow extends StatelessWidget {
   const KeyValueRow({
@@ -239,6 +241,7 @@ class KeyValueRow extends StatelessWidget {
     this.onTap,
     this.trailing,
     this.mono = false,
+    this.stacked = false,
     this.expanded,
   });
 
@@ -260,6 +263,7 @@ class KeyValueRow extends StatelessWidget {
   /// Fills the trailing slot (centred in it); a copy icon when [copy] is set.
   final Widget? trailing;
   final bool mono;
+  final bool stacked;
 
   /// Set on a row that expands something: announces expanded/collapsed.
   final bool? expanded;
@@ -283,8 +287,8 @@ class KeyValueRow extends StatelessWidget {
     final valueStyle = mono ? SyncText.mono(c) : SyncText.caption(c);
     final labelText = Text(label,
         key: const Key('kv-label'),
-        maxLines: 1,
-        overflow: TextOverflow.ellipsis,
+        maxLines: stacked ? null : 1,
+        overflow: stacked ? null : TextOverflow.ellipsis,
         style: SyncText.body(c));
     final Widget valueColumn = valueWidget != null
         ? Align(alignment: Alignment.centerLeft, child: valueWidget)
@@ -305,7 +309,15 @@ class KeyValueRow extends StatelessWidget {
                     overflow: TextOverflow.ellipsis),
             ],
           );
-    final grid = valueWidget != null
+    final grid = stacked
+        ? Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            labelText,
+            if (value case final text? when text.isNotEmpty)
+              Text(text, style: valueStyle),
+            if (subtitle case final text? when text.isNotEmpty)
+              Text(text, key: const Key('kv-subtitle'), style: valueStyle),
+          ])
+        : valueWidget != null
         ? Row(children: [
             SizedBox(
                 width: KeyValueGrid.labelWidth(context),
@@ -331,18 +343,19 @@ class KeyValueRow extends StatelessWidget {
         padding: EdgeInsets.only(
             left: SyncGap.l,
             right: KeyValueGrid.rightInset,
-            top: subtitle == null ? 0 : SyncGap.s,
-            bottom: subtitle == null ? 0 : SyncGap.s),
+            top: subtitle == null && !stacked ? 0 : SyncGap.s,
+            bottom: subtitle == null && !stacked ? 0 : SyncGap.s),
         child: Row(children: [
           if (icon != null) ...[
             Icon(icon, size: 24, color: c.main),
             const SizedBox(width: SyncGap.m),
           ],
           Expanded(child: grid),
-          SizedBox(
+          ConstrainedBox(
               key: const Key('kv-slot'),
-              width: KeyValueGrid.trailingSlot,
-              child: Center(child: slot)),
+              constraints:
+                  const BoxConstraints(minWidth: KeyValueGrid.trailingSlot),
+              child: Center(widthFactor: 1, child: slot)),
         ]),
       ),
     );

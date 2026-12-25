@@ -66,6 +66,31 @@ fn to_ws_url(target: &str) -> AtomicResult<String> {
     Err(format!("Not a server URL: {target}").into())
 }
 
+/// Replication pushes a local drive. A saved target may outlive that copy,
+/// and a partially loaded resource is not a drive we can export yet.
+async fn local_drive(store: &Db, drive: &str) -> AtomicResult<Resource> {
+    let subject = drive.into();
+    // A plain get_resource can fall back to fetching a missing URL.
+    if store.has_stored_resource(&subject) {
+        let root = store.get_resource(&subject).await?;
+        if root.has_class(urls::DRIVE) {
+            return Ok(root);
+        }
+    }
+
+    Err("This drive is not available locally for replication.".into())
+}
+
+fn unverified_replication(ws_url: &str, pushed: usize) -> String {
+    if pushed == 0 {
+        format!("No resources were sent to {ws_url}. Could not confirm that both copies match.")
+    } else {
+        format!(
+            "Sent {pushed} resources to {ws_url}, but could not confirm that both copies match."
+        )
+    }
+}
+
 fn handle_replicate_request<'a>(
     context: HandlePostContext<'a>,
 ) -> BoxFuture<'a, AtomicResult<ResourceResponse>> {
@@ -84,10 +109,7 @@ fn handle_replicate_request<'a>(
         // Saying where a drive is replicated is a write-level decision about
         // that drive, so it takes write rights on it — the same check that
         // guards any other change to the drive.
-        let drive_resource = store
-            .get_resource(&request.drive.clone().into())
-            .await
-            .map_err(|_| format!("Drive not found: {}", request.drive))?;
+        let drive_resource = local_drive(store, &request.drive).await?;
         check_write(store, &drive_resource, for_agent)
             .await
             .map_err(|_| "You need write access to the drive you're replicating.")?;
@@ -96,6 +118,10 @@ fn handle_replicate_request<'a>(
             atomic_lib::agents::ForAgent::AgentSubject(s) => s.to_string(),
             _ => return Err("Replication must be requested by a signed-in agent.".into()),
         };
+
+        // The target comes from a caller, and is stored and dialled again on
+        // every restart: it must be a public server before it is kept.
+        atomic_lib::client::ensure_public_url(&ws_url).await?;
 
         store.add_replication_target(
             &request.drive,
@@ -107,17 +133,10 @@ fn handle_replicate_request<'a>(
 
         let outcome = run_replication(store, &request.drive, &ws_url, for_agent).await?;
 
-        // `in_sync` is the only honest success signal. The receiver acks a push
-        // it silently discarded for lack of rights just the same as one it kept,
-        // so a failure here usually means this server's agent isn't authorized
-        // on the drive at the remote.
+        // A hash mismatch alone does not establish that the receiver
+        // rejected a push. There may have been nothing to send.
         if !outcome.in_sync {
-            return Err(format!(
-                "Pushed {} resources to {ws_url}, but it did not accept them — \
-                 this server's agent is likely not authorized on the drive there.",
-                outcome.pushed
-            )
-            .into());
+            return Err(unverified_replication(&ws_url, outcome.pushed).into());
         }
 
         let mut result = Resource::new(subject.to_string());
@@ -175,9 +194,20 @@ pub async fn reconcile_replication_targets(store: &Db) {
     };
 
     for (drive, targets) in drives {
+        // Keep the targets so that a restored local drive can retry on boot.
+        if let Err(e) = local_drive(store, &drive).await {
+            tracing::debug!("[replicate] skipping {drive}: {e}");
+            continue;
+        }
+
         for target in targets {
             let export_as =
                 atomic_lib::agents::ForAgent::AgentSubject(target.authorized_by.as_str().into());
+
+            if let Err(e) = atomic_lib::client::ensure_public_url(&target.url).await {
+                tracing::warn!("[replicate] {drive} to {} skipped: {e}", target.url);
+                continue;
+            }
 
             match run_replication(store, &drive, &target.url, &export_as).await {
                 Ok(outcome) if outcome.in_sync => tracing::info!(
@@ -185,9 +215,12 @@ pub async fn reconcile_replication_targets(store: &Db) {
                     target.url,
                     outcome.pushed
                 ),
-                Ok(_) => tracing::warn!("[replicate] {drive} was not accepted by {}", target.url),
+                Ok(outcome) => tracing::warn!(
+                    "[replicate] {drive}: {}",
+                    unverified_replication(&target.url, outcome.pushed)
+                ),
                 Err(e) => {
-                    tracing::warn!("[replicate] could not reach {}: {e}", target.url)
+                    tracing::warn!("[replicate] {drive} to {} failed: {e}", target.url)
                 }
             }
         }
@@ -230,6 +263,80 @@ mod tests {
         );
         assert_eq!(to_ws_url("wss://a.com/ws").unwrap(), "wss://a.com/ws");
         assert!(to_ws_url("a.com").is_err());
+    }
+
+    #[tokio::test]
+    async fn refuses_a_target_that_is_not_public_and_keeps_nothing() {
+        let store = Db::init_temp("replicate_private_target").await.unwrap();
+        let (agent, drive) = store.setup("Alice").await.unwrap();
+        let owner = ForAgent::AgentSubject(agent.subject.clone());
+
+        for target in [
+            "http://127.0.0.1:9",
+            "http://169.254.169.254",
+            "ws://[::1]:9/ws",
+        ] {
+            let error = call(&store, body(&drive, target), &owner)
+                .await
+                .err()
+                .expect("a private target is refused");
+            assert!(error.to_string().contains("not a public one"), "{error}");
+        }
+        assert!(store.get_all_replication_targets().unwrap().is_empty());
+    }
+
+    #[test]
+    fn an_unverified_empty_push_does_not_claim_rejection() {
+        let message = unverified_replication("wss://example.com/ws", 0);
+        assert!(message.contains("No resources were sent"));
+        assert!(!message.contains("not authorized"));
+    }
+
+    #[tokio::test]
+    async fn skips_missing_classless_and_non_drive_sources_without_losing_targets() {
+        let store = Db::init_temp("replicate_invalid_sources").await.unwrap();
+        let (agent, drive) = store.setup("Alice").await.unwrap();
+        let owner = ForAgent::AgentSubject(agent.subject.clone());
+        assert!(local_drive(&store, &drive).await.is_ok());
+
+        let mut stub = Resource::new("atomic:stub".into());
+        stub.set_unsafe(urls::NAME.into(), Value::String("Partial".into()))
+            .unwrap();
+        store
+            .add_resource_opts(&stub, false, true, true)
+            .await
+            .unwrap();
+        assert!(store.has_stored_resource(stub.get_subject()));
+        assert!(store.has_stored_resource(&agent.subject));
+
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let target = ReplicationTarget {
+            url: format!("ws://{}/ws", listener.local_addr().unwrap()),
+            authorized_by: agent.subject.to_string(),
+        };
+        let sources = ["atomic:missing", "atomic:stub", agent.subject.as_str()];
+        let exercise = async {
+            for source in sources {
+                assert!(call(&store, body(source, &target.url), &owner)
+                    .await
+                    .is_err());
+                assert!(store.get_replication_targets(source).unwrap().is_empty());
+                // Simulate a target persisted by a previous version.
+                store.add_replication_target(source, &target).unwrap();
+            }
+            reconcile_replication_targets(&store).await;
+        };
+        tokio::select! {
+            _ = listener.accept() => panic!("invalid sources must not contact the target"),
+            () = exercise => {}
+        }
+
+        for source in sources {
+            assert_eq!(
+                store.get_replication_targets(source).unwrap(),
+                std::slice::from_ref(&target)
+            );
+        }
     }
 
     /// Choosing where a drive is copied to is a decision about that drive, so it

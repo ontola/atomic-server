@@ -27,6 +27,7 @@ pub const ONTOLOGY: &str = "https://atomicdata.dev/class/ontology";
 pub const ENDPOINT_RESPONSE: &str =
     "https://atomicdata.dev/ontology/server/class/endpoint-response";
 pub const TABLE: &str = "https://atomicdata.dev/classes/Table";
+pub const CONTACT: &str = "https://atomicdata.dev/classes/Contact";
 pub const PLUGIN: &str = "https://atomicdata.dev/classes/Plugin";
 pub const RELEASE: &str = "https://atomicdata.dev/classes/Release";
 pub const INSTALLATION: &str = "https://atomicdata.dev/classes/Installation";
@@ -132,6 +133,9 @@ pub const CONVERSATION_KEYS: &str = "https://atomicdata.dev/properties/conversat
 pub const SEALED: &str = "https://atomicdata.dev/properties/sealed";
 /// On a private drive: the Conversations its owner is in.
 pub const CONVERSATIONS: &str = "https://atomicdata.dev/properties/conversations";
+/// On a private drive: who its owner has blocked, each item sealed for the
+/// owner alone. See `host::blocked`.
+pub const BLOCKED_AGENTS: &str = "https://atomicdata.dev/properties/blockedAgents";
 pub const AVAILABLE_DOMAINS: &str = "https://atomicdata.dev/properties/availableDomains";
 /// Identifies a version in a resource's Loro history. See [crate::history].
 pub const VERSION_ID: &str = "https://atomicdata.dev/properties/versionId";
@@ -145,6 +149,7 @@ pub const SERVER_PORTAL_URL: &str = "https://atomicdata.dev/properties/server/po
 /// The Drive this server serves as its front page, if configured
 /// (`ATOMIC_HOME_DRIVE`). Absent when `/` should fall back to the sign-in flow.
 pub const SERVER_HOME_DRIVE: &str = "https://atomicdata.dev/properties/server/homeDrive";
+pub const SERVER_MCP_URL: &str = "https://atomicdata.dev/properties/server/mcpUrl";
 /// The devices this node syncs with directly — nested [PEER] resources.
 pub const SERVER_PEERS: &str = "https://atomicdata.dev/properties/server/peers";
 /// `open` or `owner` — who may create a new Drive here. Absent on a node older
@@ -171,6 +176,10 @@ pub const COLLECTION_VALUE: &str = "https://atomicdata.dev/properties/collection
 pub const COLLECTION_MEMBER_COUNT: &str =
     "https://atomicdata.dev/properties/collection/totalMembers";
 pub const COLLECTION_TOTAL_PAGES: &str = "https://atomicdata.dev/properties/collection/totalPages";
+/// Set (to `true`) when `totalMembers` stopped counting at a limit: there are
+/// at least that many members. Absent means the count is exact.
+pub const COLLECTION_TOTAL_MEMBERS_IS_LOWER_BOUND: &str =
+    "https://atomicdata.dev/properties/collection/totalMembersIsLowerBound";
 pub const COLLECTION_CURRENT_PAGE: &str =
     "https://atomicdata.dev/properties/collection/currentPage";
 pub const COLLECTION_MEMBERS: &str = "https://atomicdata.dev/properties/collection/members";
@@ -192,6 +201,7 @@ pub const SEARCH_LIMIT: &str = "https://atomicdata.dev/properties/search/limit";
 pub const SEARCH_PROPERTY: &str = "https://atomicdata.dev/properties/search/property";
 pub const SETUP_RESET: &str = "https://atomicdata.dev/properties/setup/reset";
 pub const SEARCH_CHUNKS: &str = "https://atomicdata.dev/properties/search/chunks";
+pub const SEARCH_INCOMPLETE: &str = "https://atomicdata.dev/properties/search/incomplete";
 pub const URL: &str = "https://atomicdata.dev/property/url";
 pub const IMAGE_URL: &str = "https://atomicdata.dev/properties/imageUrl";
 // ... for Hierarchy / Drive
@@ -226,6 +236,8 @@ pub const CHUNKS: &str = "https://atomicdata.dev/properties/chunks";
 pub const FILENAME: &str = "https://atomicdata.dev/properties/filename";
 pub const FILESIZE: &str = "https://atomicdata.dev/properties/filesize";
 pub const MIMETYPE: &str = "https://atomicdata.dev/properties/mimetype";
+/// The plain text in a File, written by the client that uploads it.
+pub const TEXT_CONTENT: &str = "https://atomicdata.dev/properties/textContent";
 pub const INTERNAL_ID: &str = "https://atomicdata.dev/properties/internalId";
 pub const DOWNLOAD_URL: &str = "https://atomicdata.dev/properties/downloadURL";
 pub const ATTACHMENTS: &str = "https://atomicdata.dev/properties/attachments";
@@ -239,6 +251,10 @@ pub const REPLY_TO: &str = "https://atomicdata.dev/properties/replyTo";
 pub const COMMENTS_FOLDER: &str = "https://atomicdata.dev/properties/commentsFolder";
 pub const TRASH_FOLDER: &str = "https://atomicdata.dev/properties/trashFolder";
 pub const TRASHED_FROM: &str = "https://atomicdata.dev/properties/trashedFrom";
+/// The Table with a person's Contacts, on their private drive.
+pub const CONTACTS_TABLE: &str = "https://atomicdata.dev/properties/contactsTable";
+/// On a Contact made by an invite: what the person was invited to.
+pub const INVITED_TO: &str = "https://atomicdata.dev/properties/invitedTo";
 pub const MEETINGS_FOLDER: &str = "https://atomicdata.dev/properties/meetingsFolder";
 pub const FOLLOW_SESSIONS_CHATROOM: &str =
     "https://atomicdata.dev/properties/followSessionsChatroom";
@@ -372,3 +388,12 @@ pub const IMPORT_BASELINE: &str = "https://atomicdata.dev/properties/importBasel
 pub const IMPORT_RESOLUTION: &str = "https://atomicdata.dev/properties/importResolution";
 
 pub const IMPORT_REFERENCE_REVIEW: &str = "https://atomicdata.dev/properties/importReferenceReview";
+
+/// Whether a task is done, when it was, and how often it repeats.
+pub const TASK_STATUS: &str = "https://atomicdata.dev/task/v1/status";
+pub const TASK_COMPLETED_AT: &str = "https://atomicdata.dev/task/v1/completed-at";
+pub const TASK_REPEAT: &str = "https://atomicdata.dev/task/v1/repeat";
+/// Who checked in or skipped a period of a repeating task.
+pub const ROUTINE_LOG: &str = "https://atomicdata.dev/task/v1/routine-log";
+/// Who is assigned to a task once they accept their emailed invitation.
+pub const TASK_INVITED: &str = "https://atomicdata.dev/task/v1/invited";

@@ -14,9 +14,10 @@ function localDayKey(d: Date): string {
   return `${d.getFullYear()}-${month}-${day}`;
 }
 
-/** Creates an Issue Tracker table (Board + All issues views, no date property). */
+/** Creates an Issue Tracker table on its board (it has no date property). */
 async function createIssueTracker(page: Page, name: string) {
   await createTableFromDialog(page, { template: /Issue Tracker/, name });
+  await page.getByRole('tab', { name: 'Board' }).click();
   await expect(page.getByTestId('kanban-board')).toBeVisible();
 }
 
@@ -98,7 +99,9 @@ test.describe('calendar view', () => {
     const dialog = page.getByRole('dialog');
     await expect(dialog).toBeVisible();
     await expect(dialog).toContainText('Ship calendar');
-    await expect(dialog).toContainText('Date');
+    // An issue is a task, so its other columns are under Details.
+    await dialog.getByText('Details', { exact: true }).click();
+    await expect(dialog.getByText('Date', { exact: true })).toBeVisible();
   });
 });
 

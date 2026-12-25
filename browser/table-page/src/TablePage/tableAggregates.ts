@@ -6,6 +6,7 @@ import {
   type AggregateOutcome,
   type Aggregate,
   type Aggregation,
+  type Expression,
   type JSONValue,
   type Property,
 } from '@tomic/react';
@@ -15,6 +16,7 @@ import {
 } from '@tomic/ui/helpers/dates/calendarDate';
 import {
   dependsOnNow,
+  isLive,
   expressionPaths,
   pathKey,
   readPath,
@@ -23,6 +25,7 @@ import {
   type DerivedColumnSpec,
 } from './derivedColumns.js';
 import { evaluateFormula, localOffsetMinutes } from './formulaEngine.js';
+import { formatTiny } from './helpers/formatNumber.js';
 import { quantizedNow } from './tableFiltering.js';
 
 /**
@@ -41,14 +44,31 @@ export {
   type GroupGranularity,
 } from '@tomic/table';
 
-/** How each function reads in the UI: "Sum of Amount", "Rows". */
-export const AGGREGATE_FUNCTION_LABELS: Record<AggregateFunction, string> = {
-  sum: 'Sum',
-  avg: 'Average',
-  min: 'Minimum',
-  max: 'Maximum',
-  count: 'Count',
-};
+/** The name of a function. In a function, so it follows the app language. */
+export function aggregateFunctionLabel(fn: AggregateFunction): string {
+  switch (fn) {
+    case 'sum':
+      return 'Sum';
+    case 'avg':
+      return 'Average';
+    case 'min':
+      return 'Minimum';
+    case 'max':
+      return 'Maximum';
+    case 'count':
+      return 'Count';
+  }
+}
+
+/** How a statistic reads in the UI: "Sum of Amount", "Count". */
+export function aggregateLabel(
+  fn: AggregateFunction,
+  column: string | undefined,
+): string {
+  const label = aggregateFunctionLabel(fn);
+
+  return column ? /* @wc-include */ `${label} of ${column}` : label;
+}
 
 /** Properties worth summing or averaging. */
 export function isNumericProperty(property: Property): boolean {
@@ -177,6 +197,14 @@ export function toAggregation(
     return undefined;
   }
 
+  const ahead = requests.flatMap((request, index) =>
+    aMinuteAhead(
+      request,
+      specById.get(aggregates[index].derived ?? ''),
+      derivedColumns,
+    ),
+  );
+
   const live = aggregates.some(aggregate => {
     const spec = aggregate.derived
       ? specById.get(aggregate.derived)
@@ -188,9 +216,13 @@ export function toAggregation(
   return {
     // Rows are a display concern; each statistic is asked for once and carries
     // its own id, which is how the outcomes are matched back to it.
-    aggregates: groupByColumn
-      ? [...requests, { id: BREAKDOWN_ROWS_ID, function: 'count' }]
-      : requests,
+    aggregates: [
+      ...requests,
+      ...ahead,
+      ...(groupByColumn
+        ? [{ id: BREAKDOWN_ROWS_ID, function: 'count' as const }]
+        : []),
+    ],
     group_by: groupByColumn
       ? {
           property: groupByColumn,
@@ -200,14 +232,108 @@ export function toAggregation(
       : undefined,
     // Only when something actually measures against the present, and quantized:
     // this value is part of the query's identity, so a raw `Date.now()` would
-    // re-run the query on every render. A minute is close enough for a total
-    // while the cells themselves tick every second.
+    // re-run the query on every render. `outcomesAt` moves a total on from here
+    // to the second the cells show.
     ...(live ? { now_ms: now } : {}),
     // A computed total reads dates in the caller's zone, like the cells.
     ...(requests.some(request => request.expression)
       ? { tz_offset_minutes: localOffsetMinutes() }
       : {}),
   };
+}
+
+const AHEAD_MS = 60_000;
+const AHEAD_ID = '__ahead:';
+
+/**
+ * The same statistic a minute later, for a total of a live duration (nothing
+ * for any other). Asked for next to it, it tells how fast the total moves (a
+ * minute per running row), so the total can follow the clock without a query
+ * every second. See `outcomesAt`.
+ */
+export function aMinuteAhead(
+  aggregate: Aggregate,
+  spec: DerivedColumnSpec | undefined,
+  specs: DerivedColumnSpec[],
+): Aggregate[] {
+  if (!aggregate.expression || !spec || !isLive(spec, specs)) return [];
+
+  const later = (expression: Expression): Expression => ({
+    ...expression,
+    formula: expression.formula.replace(
+      /\bnow\s*\(\s*\)/g,
+      `(now() + ${AHEAD_MS})`,
+    ),
+    vars: Object.fromEntries(
+      Object.entries(expression.vars).map(([name, binding]) => [
+        name,
+        typeof binding === 'object' && 'formula' in binding
+          ? later(binding)
+          : binding,
+      ]),
+    ),
+  });
+
+  return [
+    {
+      ...aggregate,
+      id: `${AHEAD_ID}${aggregate.id}`,
+      expression: later(aggregate.expression),
+    },
+  ];
+}
+
+/** An outcome that measures against the clock, with the instant it was read at. */
+export type TimedOutcome = AggregateOutcome & { asOf?: number };
+
+/**
+ * What the outcomes are at `now`: a total of a live duration moves on from the
+ * instant it was read at, at the pace the outcome a minute ahead gives.
+ */
+export function outcomesAt(
+  outcomes: TimedOutcome[],
+  now: number,
+): TimedOutcome[] {
+  const byId = new Map(outcomes.map(outcome => [outcome.id, outcome]));
+
+  return outcomes.flatMap(outcome => {
+    if (outcome.id?.startsWith(AHEAD_ID)) return [];
+
+    const ahead = byId.get(`${AHEAD_ID}${outcome.id}`);
+
+    if (!ahead || outcome.asOf === undefined) return [outcome];
+
+    const elapsed = Math.max(0, now - outcome.asOf);
+
+    const move = (from: number | null, to: number | null | undefined) => {
+      if (from === null || typeof to !== 'number') return from;
+
+      // Within the minute a running row overtakes a finished one, or is
+      // overtaken by it, so only part of the minute counts.
+      if (to > from && to < from + AHEAD_MS) {
+        if (outcome.function === 'max') {
+          return Math.max(from, to - AHEAD_MS + elapsed);
+        }
+
+        if (outcome.function === 'min') return Math.min(to, from + elapsed);
+      }
+
+      return from + ((to - from) * elapsed) / AHEAD_MS;
+    };
+
+    const later = new Map(ahead.groups?.map(g => [g.key, g.value]));
+
+    return [
+      {
+        ...outcome,
+        value: move(outcome.value, ahead.value),
+        groups: outcome.groups?.map(group => ({
+          ...group,
+          value: move(group.value, later.get(group.key)),
+        })),
+      },
+    ];
+  });
 }
 
 /** How many totals rows the configuration needs (always at least one). */
@@ -281,18 +407,10 @@ export function formatAggregateValue(
       : date.toLocaleString();
   }
 
-  const rounded = value.toLocaleString(undefined, { maximumFractionDigits: 2 });
-
-  // A nonzero total must not read as zero: 0.0000375 is a real measurement, and
-  // two decimals would show it as "0". Keep three significant digits instead.
-  if (value !== 0 && Number(value.toFixed(2)) === 0) {
-    return value.toLocaleString(undefined, {
-      maximumSignificantDigits: 3,
-      maximumFractionDigits: 20,
-    });
-  }
-
-  return rounded;
+  return (
+    formatTiny(value) ??
+    value.toLocaleString(undefined, { maximumFractionDigits: 2 })
+  );
 }
 
 /** Formats a bucket key for display. Subjects are resolved by the caller. */
@@ -301,7 +419,7 @@ export function formatGroupKey(
   granularity: GroupGranularity,
 ): string {
   if (key === '') {
-    return '(none)';
+    return /* @wc-include */ '(none)';
   }
 
   // Day and month keys are civil dates, already in the viewer's zone.
@@ -365,20 +483,28 @@ function valueAsNumber(value: JSONValue | undefined): number | undefined {
     : undefined;
 }
 
-/** The bucket a row falls into, the way the store buckets it (`group_key`). */
+/** The buckets a row falls into, the way the store buckets it (`group_keys`). */
+function groupKeysOf(
+  value: JSONValue | undefined,
+  grouping: AggregateGrouping,
+): string[] {
+  // A row counts once under every value it lists, so the groups can add up to
+  // more than the total.
+  if (Array.isArray(value) && value.length > 0) {
+    return [
+      ...new Set(value.map(item => (typeof item === 'string' ? item : ''))),
+    ];
+  }
+
+  return [groupKeyOf(value, grouping)];
+}
+
 function groupKeyOf(
   value: JSONValue | undefined,
   grouping: AggregateGrouping,
 ): string {
-  if (value === undefined || value === null) {
+  if (value === undefined || value === null || Array.isArray(value)) {
     return '';
-  }
-
-  // A select column's first tag, so the groups still add up to the total.
-  if (Array.isArray(value)) {
-    const first = value[0];
-
-    return typeof first === 'string' ? first : '';
   }
 
   const granularity = grouping.granularity ?? 'exact';
@@ -443,14 +569,16 @@ export function aggregateRows(
   loadAtomicWasm?: Parameters<typeof evaluateFormula>[3],
   /** Gives the resource a reference points to, for a formula that reads through one. */
   load: Parameters<typeof readPath>[2] = () => undefined,
-): AggregateOutcome[] {
+): TimedOutcome[] {
   const { aggregates, group_by: grouping } = aggregation;
   const now = aggregation.now_ms ?? Date.now();
   const totals = aggregates.map(() => new Accumulator());
   const perGroup = aggregates.map(() => new Map<string, Accumulator>());
 
   for (const read of rows) {
-    const group = grouping ? groupKeyOf(read(grouping.property), grouping) : '';
+    const groups = grouping
+      ? groupKeysOf(read(grouping.property), grouping)
+      : [];
 
     aggregates.forEach((aggregate, index) => {
       let present = true;
@@ -489,7 +617,7 @@ export function aggregateRows(
 
       accumulate(totals[index]);
 
-      if (grouping) {
+      for (const group of groups) {
         let acc = perGroup[index].get(group);
 
         if (!acc) {
@@ -502,13 +630,14 @@ export function aggregateRows(
     });
   }
 
-  return aggregates.map((aggregate, index): AggregateOutcome => {
-    const outcome: AggregateOutcome = {
+  return aggregates.map((aggregate, index): TimedOutcome => {
+    const outcome: TimedOutcome = {
       id: aggregate.id,
       property: aggregate.property,
       function: aggregate.function,
       value: totals[index].finish(aggregate.function),
       count: totals[index].count,
+      ...(aggregation.now_ms === undefined ? {} : { asOf: now }),
     };
 
     if (!grouping) {

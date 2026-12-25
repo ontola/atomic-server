@@ -61,7 +61,7 @@ while [ $# -gt 0 ]; do
 done
 
 here="$(cd "$(dirname "$0")/.." && pwd)"
-PKG=${PKG:-io.ontola.atomic.dev}  # io.ontola.atomic for the Play build
+PKG=${PKG:-io.ontola.atomic.debug}  # io.ontola.atomic for the Play build
 ACT=$PKG/com.ontola.atomiccanvas_flutter.MainActivity
 ADB="${ADB:-$(command -v adb || echo "$HOME/Library/Android/sdk/platform-tools/adb")}"
 work="$(mktemp -d "${TMPDIR:-/tmp}/perf_android.XXXXXX")"
@@ -279,7 +279,7 @@ if [ "$SEED_LONG" -gt 0 ]; then
 fi
 
 # ── Cold start ────────────────────────────────────────────────────────────
-marks=("main" "rust init" "documents dir" "db open" "runApp" "first frame" "session loaded" "session restored" "home data" "home painted" "warm ready")
+marks=("main" "startup screen" "first frame" "rust init" "documents dir" "db open" "runApp" "session loaded" "session restored" "home data" "home painted" "warm ready")
 if step cold || step memory; then
   for i in $(seq "$RUNS"); do
     start_cold

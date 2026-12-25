@@ -26,8 +26,9 @@ that code compiled into a code path that runs by default — it installs an open
 sync policy (every drive allowed, no quotas) and passes a no-op readiness hook.
 So running your own node keeps your data, and your traffic, entirely yours.
 
-The only exception is [error reporting](#error-reporting-opt-in), which is off
-unless you configure it yourself.
+The only exceptions are [error reporting](#error-reporting-opt-in) and
+[performance telemetry](#performance-telemetry-opt-in), which are off unless
+you configure them yourself, and then go only where you point them.
 
 ## Error reporting (opt-in)
 
@@ -51,6 +52,73 @@ for that), no personal data is attached, and the served front-end bundle is
 identical whether or not a DSN is set: it only contacts Sentry when the server
 injects one. Browser errors carry a few tags about the setup (app version,
 server host and port, connection and sync state), never workspace content.
+
+## Performance telemetry (opt-in)
+
+To find out when and where your server is slow, it can export traces, logs and
+metrics over OTLP (gRPC) to an OpenTelemetry collector, such as
+[SigNoz](https://signoz.io), Jaeger or Grafana. Off by default. Turn it on with:
+
+```sh
+ATOMIC_TRACING=opentelemetry
+OTEL_EXPORTER_OTLP_ENDPOINT=https://ingest.eu2.signoz.cloud:443   # default http://localhost:4317
+OTEL_EXPORTER_OTLP_HEADERS=signoz-ingestion-key=<key>             # if your collector needs one
+OTEL_SERVICE_NAME=atomic-server-myhost                            # default atomic-server
+OTEL_RESOURCE_ATTRIBUTES=deployment.environment=production
+# Optional sampling of root spans (default: keep all)
+OTEL_TRACES_SAMPLER=parentbased_traceidratio
+OTEL_TRACES_SAMPLER_ARG=0.25
+```
+
+What it exports:
+
+- A span per HTTP request, `<METHOD> <route>`, with `http.method` (a standard
+  method, else `other`), `http.route` and `http.target` (both the route label:
+  a pattern such as `/blob/{hash}`, `/query` or `/{resource}`, never the path
+  or its query), `http.status_code`, `otel.status_code` and a random
+  `request_id`.
+- A root span per WebSocket frame that does work (`ws get`, `ws query` for a
+  list, `ws commit`, `ws sync`, …) with `ws.kind`, `ws.outcome` (`ok`,
+  `error`, `busy`), `ws.queue_ms` (time waited before the work started),
+  `ws.work_ms`, `ws.response_frames` and `ws.response_bytes`. A `ws sync`
+  answer is written a little at a time, so other answers go out in between;
+  its `ws.sent_ms` is when its last frame was handed to the socket, counted
+  from receipt. Keepalives and
+  cursor updates are not traced.
+- Below those, only spans of the server that declare no fields (their name and
+  timing). Spans that record arguments, and log events inside spans, are not
+  exported.
+- Histograms in milliseconds: `atomic.ws.frame.duration` and
+  `atomic.ws.frame.queue` (by `ws.kind`, `ws.outcome`) and
+  `atomic.http.request.duration` (by `http.route`, `http.request.method` and
+  `http.response.status_class`), plus a few counters (`commits.applied`,
+  `resources.fetched.http`, `search.queries`, `drives.created`).
+- The browser's own timings, only while export is on. The server then lists
+  `client-telemetry` in its WebSocket `AUTH_OK`, and the bundled app sends,
+  about once a minute, per operation (resource fetch, list load split into
+  server, local database and queue time, commit acknowledgement, local
+  database queue, long tasks) a histogram and its slowest few to
+  `POST /telemetry/client`. They become `atomic.client.op.duration` (by
+  `client.op`, `client.browser`) and a `client.slow_op` span for each
+  operation over a second, with `client.op`, `client.duration_ms`,
+  `client.server_ms`, `client.local_ms`, `client.queue_ms`, `client.browser`
+  and `client.app_version`. Without export the endpoint answers 404 and the
+  app sends nothing. The Flutter app reports, under the same rule, how long a
+  cold start took (`app.first_frame`, `app.db_open`, `app.ready`), with
+  `android-app`, `ios-app` or `desktop-app` as `client.browser`.
+- Logs at `warn` and above, except the per-request error events of `tracing_actix_web`. Set `ATOMIC_OTEL_LOG_LEVEL` to change that (an
+  `EnvFilter` directive: `error`, `off`, `info,atomic_lib=warn`); stdout keeps
+  its own level.
+
+No span or metric carries a subject, a drive, a URL or path, an agent, a client
+IP or a user agent. Every resource sets `service.name`, `service.version` and
+whatever `OTEL_RESOURCE_ATTRIBUTES` adds. Log lines are free text: a warning
+can name the resource it is about. Set `ATOMIC_OTEL_LOG_LEVEL=off` to export no
+logs at all.
+
+Everything goes to the collector you configure, and nowhere else. Queries and
+an alert for SigNoz are in
+[`deploy/signoz/README.md`](https://github.com/ontola/atomic-server/tree/develop/deploy/signoz).
 
 ## 1. Run using docker
 
@@ -337,6 +405,8 @@ ATOMIC_DOMAIN=atomic.example.com
 
 `--domain` does the same. To keep an unnamed server to its own machine, bind it there with `ATOMIC_IP=127.0.0.1` (or `--ip`). The server prints a warning at start when it has no domain and listens on more than the local machine; the default bind address (`::`) is every interface.
 
+Without a domain, apps reach the server by its address (`192.168.1.5:9883`), so the `/server` endpoint reports the computer's name instead, as `https://atomicdata.dev/properties/name`, and the drive list shows that name. It is the name set with `ATOMIC_DEVICE_NAME` (or `--device-name`), or else the computer's hostname. A server with a public `ATOMIC_DOMAIN` keeps its hostname to itself and reports a name only when you set one.
+
 ### Name yourself as the owner
 
 You need your Agent ID: a public identifier that looks like
@@ -376,6 +446,23 @@ or by people you invited.
 
 New Drives you create are enrolled automatically, because you are the owner. Your
 second device is the same Agent, so it needs nothing extra.
+
+### Letting your members create Drives too
+
+An organisation often wants its own people to have private Drives on its server,
+without opening it to strangers. Point the server at the Drive you share with
+them:
+
+```ini
+ATOMIC_OWNER_AGENT=atomic:agent:AbCd...
+ATOMIC_MEMBER_DRIVE=atomic:XyZ...
+```
+
+Everyone named in the rights of that Drive (read, write or append) may then
+create Drives here. Making the Drive public does not make visitors members.
+Whoever may edit that Drive decides who the members are. When you take someone
+off it, they can no longer create Drives, but the Drives they already have here
+stay. There is no storage limit per member.
 
 ### If you are behind a reverse proxy or a tunnel
 
@@ -675,6 +762,24 @@ Options:
           The full URL of the server. It should resolve to the home page. Set this if you use an external server or tunnel, instead of directly exposing atomic-server. If you leave this out, it will be generated from `domain`, `port` and `http` / `https`
 
           [env: ATOMIC_SERVER_URL=]
+
+      --integration-proxy <INTEGRATION_PROXY>
+          The integration proxy this server calls for plugins that work in the background (a sync that runs with nobody's tab open). An origin, such as `https://integrations.example.com`. Background requests go there and nowhere else, whatever a plugin or a person names; turning background work on is refused when the app uses another proxy. Empty turns background proxy access off. The default is the proxy the web app uses by default; this server sends it nothing until a person turns background work on for a plugin that uses it
+
+          [env: ATOMIC_INTEGRATION_PROXY=]
+          [default: https://integrations.atomic.place]
+
+      --background-slices <BACKGROUND_SLICES>
+          How many background runs of plugins work at the same time on this server; the others wait their turn. Each may use up to `--background-memory-mb`, and holds a file it imports (at most 50 MB) while it stores it
+
+          [env: ATOMIC_BACKGROUND_SLICES=]
+          [default: 1]
+
+      --background-memory-mb <BACKGROUND_MEMORY_MB>
+          The memory one background run of a plugin may use, in MiB. A run that needs more fails and says so; raise it for very large accounts
+
+          [env: ATOMIC_BACKGROUND_MEMORY_MB=]
+          [default: 256]
 
       --log-level <LOG_LEVEL>
           How much logs you want. Also influences what is sent to your trace service, if you've set one (e.g. OpenTelemetry)

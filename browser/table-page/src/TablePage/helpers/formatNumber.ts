@@ -1,5 +1,19 @@
 import { urls } from '@tomic/react';
 
+/**
+ * Three significant digits for a nonzero number that two decimals would show as
+ * zero: 0.0000375 is a real measurement and must not read as "0". Undefined for
+ * any other number.
+ */
+export function formatTiny(value: number, locale?: string): string | undefined {
+  return value !== 0 && Number(value.toFixed(2)) === 0
+    ? value.toLocaleString(locale, {
+        maximumSignificantDigits: 3,
+        maximumFractionDigits: 20,
+      })
+    : undefined;
+}
+
 export function formatNumber(
   value: number | undefined,
   fractionDigits: number | undefined,

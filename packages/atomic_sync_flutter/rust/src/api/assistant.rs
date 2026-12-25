@@ -14,7 +14,8 @@ use super::error::AtomicError;
 use super::resources::AtomicStore;
 use super::simple::state::default_store;
 use super::simple::ws_sync::SyncSession;
-use atomic_lib::host::{chats, lists, notifications, shell};
+use crate::host::ShortWaitPusher;
+use atomic_lib::host::{blocked, chats, lists, notifications, onboarding, shell, tasks};
 use flutter_rust_bridge::frb;
 use std::sync::Arc;
 
@@ -31,9 +32,35 @@ fn msg(e: AtomicError) -> String {
     e.message
 }
 
+/// Now, and the calendar days of this device's time zone.
+fn local_clock() -> tasks::Clock {
+    use chrono::{Local, NaiveDate, TimeZone};
+
+    tasks::Clock {
+        now: super::simple::state::now_ms(),
+        local_day: |ms| {
+            let local = Local
+                .timestamp_millis_opt(ms)
+                .single()
+                .map(|at| at.date_naive())
+                .unwrap_or_default();
+            (local - NaiveDate::default()).num_days()
+        },
+    }
+}
+
 /// A value as the JSON string the Dart side reads.
 fn json<T: serde::Serialize>(value: &T) -> Result<String, AtomicError> {
     serde_json::to_string(value).map_err(|e| AtomicError::invalid(e.to_string()))
+}
+
+/// List rows as [`json`], with what a list shows of the tasks among them.
+async fn rows_json(
+    store: &AtomicStore,
+    mut rows: Vec<serde_json::Value>,
+) -> Result<String, AtomicError> {
+    tasks::add_task_details(&store.db, &store.profiles, &mut rows, local_clock()).await;
+    json(&rows)
 }
 
 /// One line of the activity feed.
@@ -121,6 +148,253 @@ impl AtomicStore {
         .map_err(AtomicError::from)
     }
 
+    /// My tasks: the open resources whose `task/v1/assignees` name this
+    /// device's agent, in every drive on this device, by due date (none last)
+    /// then oldest first, as the web app's My tasks lists them. JSON
+    /// `[{subject, title, class_name, class_url, status, due, repeat,
+    /// created_at, open, drive, drive_name, parent_name, subtasks, emoji?,
+    /// icon_file?, image_url?}]`, with `subtasks` as `[{subject, title, done}]`.
+    /// Empty without an agent.
+    pub async fn list_my_tasks(&self) -> Result<String, AtomicError> {
+        use atomic_lib::Storelike;
+        let Ok(agent) = self.db.get_default_agent() else {
+            return Ok("[]".into());
+        };
+        json(
+            &tasks::my_tasks(&self.db, &agent.subject.to_string(), local_clock())
+                .await
+                .map_err(AtomicError::from)?,
+        )
+    }
+
+    /// Marks a resource done (task status Done, `completed-at` stamped) or open
+    /// again, as the web app does. Synced like any other edit.
+    pub async fn set_task_done(&self, subject: String, done: bool) -> Result<(), AtomicError> {
+        tasks::set_done(
+            &self.node(),
+            self.pusher().as_ref(),
+            &subject,
+            done,
+            local_clock(),
+        )
+        .await
+        .map(|_| ())
+        .map_err(AtomicError::from)
+    }
+
+    /// Adds a subtask named `title` at the end of the task `parent` and returns
+    /// its subject. Synced like any other edit.
+    pub async fn add_subtask(&self, parent: String, title: String) -> Result<String, AtomicError> {
+        tasks::add_subtask(
+            &self.node(),
+            self.pusher().as_ref(),
+            &parent,
+            &title,
+            local_clock(),
+        )
+        .await
+        .map_err(AtomicError::from)
+    }
+
+    /// Marks a task done for a tap at `at` (ms) on a watch. `id` names the tap,
+    /// so it counts once. False when there was nothing to write.
+    pub async fn check_off_task(
+        &self,
+        subject: String,
+        id: String,
+        at: i64,
+    ) -> Result<bool, AtomicError> {
+        tasks::check_off(
+            &self.node(),
+            &ShortWaitPusher(self.pusher()),
+            &subject,
+            &id,
+            at,
+            local_clock(),
+        )
+        .await
+        .map_err(AtomicError::from)
+    }
+
+    /// Opens a task again for a tap at `at` (ms) on a watch. False, and nothing
+    /// written, when it is open or was done after that.
+    pub async fn reopen_task(&self, subject: String, at: i64) -> Result<bool, AtomicError> {
+        tasks::reopen(
+            &self.node(),
+            &ShortWaitPusher(self.pusher()),
+            &subject,
+            at,
+            local_clock(),
+        )
+        .await
+        .map_err(AtomicError::from)
+    }
+
+    /// Adds a task that was said on a watch at `at` (ms) to the person's own
+    /// drive. `id` names it, so it is added once. False when it was there
+    /// already, an error when it can't be added yet.
+    pub async fn add_task(&self, text: String, id: String, at: i64) -> Result<bool, AtomicError> {
+        tasks::add_task(
+            &self.node(),
+            &ShortWaitPusher(self.pusher()),
+            &text,
+            &id,
+            at,
+            local_clock(),
+        )
+        .await
+        .map_err(AtomicError::from)
+    }
+
+    /// Gives the task that `add_task` made of `text` a better `title`, a `due`
+    /// date and a `repeat` interval ("" is none). False and nothing written when
+    /// someone changed the task since.
+    pub async fn refine_task(
+        &self,
+        text: String,
+        id: String,
+        title: String,
+        due: String,
+        repeat: String,
+    ) -> Result<bool, AtomicError> {
+        let to = tasks::Refinement {
+            title: &title,
+            due: &due,
+            repeat: &repeat,
+        };
+        tasks::refine_task(
+            &self.node(),
+            &ShortWaitPusher(self.pusher()),
+            &text,
+            &id,
+            to,
+            local_clock(),
+        )
+        .await
+        .map_err(AtomicError::from)
+    }
+
+    /// Leaves out the period of a repeating task that `at` (ms) is in. `id`
+    /// names the tap, so it counts once. False when there was nothing to write.
+    pub async fn skip_task(
+        &self,
+        subject: String,
+        id: String,
+        at: i64,
+    ) -> Result<bool, AtomicError> {
+        tasks::skip(
+            &self.node(),
+            &ShortWaitPusher(self.pusher()),
+            &subject,
+            &id,
+            at,
+            local_clock(),
+        )
+        .await
+        .map_err(AtomicError::from)
+    }
+
+    /// Takes back the skip `id`. False when there is none.
+    pub async fn undo_skip_task(&self, subject: String, id: String) -> Result<bool, AtomicError> {
+        tasks::undo_skip(
+            &self.node(),
+            &ShortWaitPusher(self.pusher()),
+            &subject,
+            &id,
+            local_clock(),
+        )
+        .await
+        .map_err(AtomicError::from)
+    }
+
+    /// Moves the due date (`YYYY-MM-DD`, "" for none) of an open task. False,
+    /// and nothing written, when it is no longer `from`.
+    pub async fn snooze_task(
+        &self,
+        subject: String,
+        from: String,
+        to: String,
+    ) -> Result<bool, AtomicError> {
+        tasks::snooze(
+            &self.node(),
+            &ShortWaitPusher(self.pusher()),
+            &subject,
+            &from,
+            &to,
+            local_clock(),
+        )
+        .await
+        .map_err(AtomicError::from)
+    }
+
+    /// The task timer: the newest interval of the person's private Task time
+    /// table, as the web app's My tasks shows it. JSON `{task, title,
+    /// started_at, ended_at, paused, done}` (ms, `ended_at` null while it
+    /// runs), or `null` when no timer was ever started or without an agent.
+    pub async fn task_timer(&self) -> Result<String, AtomicError> {
+        use atomic_lib::Storelike;
+        if self.db.get_default_agent().is_err() {
+            return Ok("null".into());
+        }
+        json(
+            &tasks::task_timer(&self.db, local_clock())
+                .await
+                .map_err(AtomicError::from)?,
+        )
+    }
+
+    /// Starts the timer on a task (closing the interval that is open) and
+    /// moves it from Todo to Doing, as the web app's Play does. Answers as
+    /// [`Self::task_timer`]; `null` when there is no Task time table yet: the
+    /// web task page creates it on its first Play. Synced like any other edit.
+    pub async fn start_task_timer(&self, subject: String) -> Result<String, AtomicError> {
+        json(
+            &tasks::start_task_timer(
+                &self.node(),
+                self.pusher().as_ref(),
+                &subject,
+                local_clock(),
+            )
+            .await
+            .map_err(AtomicError::from)?,
+        )
+    }
+
+    /// Pauses the running timer. Answers as [`Self::task_timer`].
+    pub async fn pause_task_timer(&self) -> Result<String, AtomicError> {
+        json(
+            &tasks::pause_task_timer(
+                &self.node(),
+                self.pusher().as_ref(),
+                local_clock(),
+            )
+            .await
+            .map_err(AtomicError::from)?,
+        )
+    }
+
+    /// Whether this person has the practice tasks for a new account already
+    /// (finished or not). An error while that is not known: the personal drive
+    /// is not on this device yet, or there is no agent.
+    pub async fn has_onboarding_board(&self) -> Result<bool, AtomicError> {
+        Ok(onboarding::has_onboarding_board(&self.db).await?)
+    }
+
+    /// Checks off the practice tasks whose step happened. Returns whether any
+    /// was, so the caller lists the tasks again.
+    pub async fn sync_onboarding(&self) -> Result<bool, AtomicError> {
+        use atomic_lib::Storelike;
+        if self.db.get_default_agent().is_err() {
+            return Ok(false);
+        }
+        Ok(onboarding::sync_onboarding(
+            &self.node(),
+            self.pusher().as_ref(),
+            local_clock(),
+        )
+        .await?)
+    }
+
     /// What changed lately in every drive, newest first, by whom. Read from the
     /// recents index, which the store's change events keep.
     /// `include_own` adds the person's own changes (the feed's "Show mine"),
@@ -177,14 +451,18 @@ impl AtomicStore {
     }
 
     /// The `limit` resources of `drive` this device opened last, newest first, as
-    /// JSON `[{subject, title, class_name, opened_at}]`. Resources that are gone
-    /// are left out.
+    /// JSON `[{subject, title, class_name, opened_at, task?, parent_name?}]`.
+    /// Resources that are gone are left out. `task` is `{done, due, progress,
+    /// assignees}` for a task, `parent_name` the table or folder of a task, or
+    /// of a row whose class has no name here.
     pub async fn list_recent_resources(
         &self,
         drive: String,
         limit: u32,
     ) -> Result<String, AtomicError> {
-        json(&lists::list_recent_resources(&self.db, &self.recents, &drive, limit as usize).await)
+        let rows =
+            lists::list_recent_resources(&self.db, &self.recents, &drive, limit as usize).await;
+        rows_json(self, rows).await
     }
 
     /// The children of `parent` in the web sidebar's order, as JSON `{total,
@@ -203,8 +481,35 @@ impl AtomicStore {
     /// `[{subject, title, class_name, opened_at}]` (`opened_at` is always 0).
     /// Favorites that are gone or unreadable are left out.
     pub async fn list_favorites(&self, limit: u32) -> Result<String, AtomicError> {
+        let rows = lists::list_favorites(&self.db, limit as usize)
+            .await
+            .map_err(AtomicError::from)?;
+        rows_json(self, rows).await
+    }
+
+    /// What others shared with the person (the web app's Shared with me),
+    /// newest first, as JSON rows like [`Self::list_favorites`].
+    pub async fn list_shared_with_me(&self, limit: u32) -> Result<String, AtomicError> {
+        let rows = lists::list_shared_with_me(&self.db, limit as usize)
+            .await
+            .map_err(AtomicError::from)?;
+        rows_json(self, rows).await
+    }
+
+    /// The ontologies in `drive`, as JSON rows like [`Self::list_favorites`].
+    pub async fn list_ontologies(&self, drive: String) -> Result<String, AtomicError> {
         json(
-            &lists::list_favorites(&self.db, limit as usize)
+            &lists::list_ontologies(&self.db, &drive)
+                .await
+                .map_err(AtomicError::from)?,
+        )
+    }
+
+    /// The apps of `drive`, its own first, then the installed ones, as JSON
+    /// rows like [`Self::list_favorites`].
+    pub async fn list_apps(&self, drive: String) -> Result<String, AtomicError> {
+        json(
+            &lists::list_apps(&self.db, &drive)
                 .await
                 .map_err(AtomicError::from)?,
         )
@@ -273,12 +578,7 @@ impl AtomicStore {
     /// ignore; reading what is already local does not need this.
     pub async fn follow_conversation(&self, subject: String) -> Result<(), AtomicError> {
         self.sync
-            .follow_drive(&self.db, &subject)
-            .await
-            .map_err(AtomicError::network)?;
-        // The subscription only brings what is said from now on.
-        self.sync
-            .catch_up_drive(&self.db, &subject)
+            .follow_and_catch_up(&self.db, &subject)
             .await
             .map_err(AtomicError::network)
     }
@@ -437,6 +737,100 @@ impl AtomicStore {
         .map_err(AtomicError::from)
     }
 
+    // ── Blocked people ───────────────────────────────────────────────────────
+
+    /// The people this person blocked, newest first, as JSON `[{subject, name,
+    /// blocked_at, picture?}]`. Read from the local store.
+    pub async fn list_blocked_people(&self) -> Result<String, AtomicError> {
+        json(&blocked::list_blocked(&self.db, &self.profiles).await)
+    }
+
+    /// Block `agent`: their DMs, messages and notifications are hidden on every
+    /// device of this person. Nobody else can see it.
+    pub async fn block_person(&self, agent: String) -> Result<(), AtomicError> {
+        blocked::block_person(
+            &self.node(),
+            self.pusher().as_ref(),
+            &agent,
+            super::simple::state::now_ms(),
+        )
+        .await
+        .map_err(AtomicError::from)
+    }
+
+    /// Take `agent` off the list again.
+    pub async fn unblock_person(&self, agent: String) -> Result<(), AtomicError> {
+        blocked::unblock_person(&self.node(), self.pusher().as_ref(), &agent)
+            .await
+            .map_err(AtomicError::from)
+    }
+
+    // ── Comments on any resource ─────────────────────────────────────────────
+
+    /// The comments about `about` (every comment, when `None`), in `drive` or in
+    /// every drive this store holds, oldest first, as JSON `[{id, page, drive,
+    /// about, author, mine, text, c, reply_to?, edited?, mentions, blocked?}]`.
+    /// `drive` of a comment is the drive its page lives in: who can read it. Read from the
+    /// local store, never waiting on the network.
+    pub async fn read_comments(
+        &self,
+        about: Option<String>,
+        drive: Option<String>,
+    ) -> Result<String, AtomicError> {
+        json(
+            &atomic_lib::host::comments::read_comments(
+                &self.db,
+                about.as_deref(),
+                drive.as_deref(),
+            )
+            .await
+            .map_err(AtomicError::from)?,
+        )
+    }
+
+    /// Comment `text` (markdown; mentions as `[@id="<subject>" label="<name>"]`)
+    /// on `about` as this device's agent, as the web app's comment panel does.
+    /// It lands in the `Comments` folder of `drive` (the drive of `about` when
+    /// `None`), so that drive's readers read it. `reply_to` is the `id` of the
+    /// comment answered. `anchor` places it at a spot in `about` (a W3C Web
+    /// Annotation `FragmentSelector` value; for a PDF an RFC 3778 fragment
+    /// such as `page=3&viewrect=120,300,0,0`); `readComments` gives it back.
+    /// Returns the comment's id (`<page>#<key>`).
+    pub async fn post_comment(
+        &self,
+        about: String,
+        drive: Option<String>,
+        text: String,
+        reply_to: Option<String>,
+        anchor: Option<String>,
+    ) -> Result<String, AtomicError> {
+        atomic_lib::host::comments::post_comment(
+            &self.node(),
+            self.pusher().as_ref(),
+            &about,
+            drive.as_deref(),
+            &text,
+            reply_to.as_deref(),
+            anchor.as_deref(),
+        )
+        .await
+        .map_err(AtomicError::from)
+    }
+
+    /// Replace the text of this agent's own comment `id`.
+    pub async fn edit_comment(&self, id: String, text: String) -> Result<(), AtomicError> {
+        atomic_lib::host::comments::edit_comment(&self.node(), self.pusher().as_ref(), &id, &text)
+            .await
+            .map_err(AtomicError::from)
+    }
+
+    /// Remove this agent's own comment `id`.
+    pub async fn delete_comment(&self, id: String) -> Result<(), AtomicError> {
+        atomic_lib::host::comments::delete_comment(&self.node(), self.pusher().as_ref(), &id)
+            .await
+            .map_err(AtomicError::from)
+    }
+
     /// Full-text search (type-ahead on the last word) across every drive of this
     /// store, or only in `drive` when given. JSON
     /// `[{subject, title, class_name, drive, score}]`, best first; `drive` is the
@@ -450,10 +844,10 @@ impl AtomicStore {
         limit: u32,
         classes: Vec<String>,
     ) -> Result<String, AtomicError> {
-        json(
-            &lists::search_classes(&self.db, drive.as_deref(), &query, limit as usize, &classes)
-                .map_err(AtomicError::from)?,
-        )
+        let rows =
+            lists::search_classes(&self.db, drive.as_deref(), &query, limit as usize, &classes)
+                .map_err(AtomicError::from)?;
+        rows_json(self, rows).await
     }
 
     /// Read the search index once so the first keystroke is not cold. Call it
@@ -522,6 +916,45 @@ impl AtomicStore {
             &drive,
             &class_url,
             &name,
+        )
+        .await
+        .map_err(AtomicError::from)
+    }
+
+    /// A document named `name` under `parent`, its body written from the
+    /// Markdown `text` (a template). Returns its subject. Pushed like every
+    /// local write.
+    pub async fn create_document(
+        &self,
+        parent: String,
+        name: String,
+        text: String,
+    ) -> Result<String, AtomicError> {
+        atomic_lib::host::create::create_document(
+            &self.node(),
+            self.pusher().as_ref(),
+            &parent,
+            &name,
+            &text,
+        )
+        .await
+        .map_err(AtomicError::from)
+    }
+
+    /// A document named `name` under `parent` whose body is a copy of the
+    /// document `source` (a template). Returns its subject.
+    pub async fn create_document_from(
+        &self,
+        parent: String,
+        name: String,
+        source: String,
+    ) -> Result<String, AtomicError> {
+        atomic_lib::host::create::create_document_from(
+            &self.node(),
+            self.pusher().as_ref(),
+            &parent,
+            &name,
+            &source,
         )
         .await
         .map_err(AtomicError::from)
@@ -642,8 +1075,7 @@ async fn follow_conversations(store: &Arc<atomic_lib::Db>, sync: &SyncSession) -
     }
     let mut followed = 0;
     for subject in subjects {
-        if sync.follow_drive(store, &subject).await.is_ok() {
-            let _ = sync.catch_up_drive(store, &subject).await;
+        if sync.follow_and_catch_up(store, &subject).await.is_ok() {
             followed += 1;
         }
     }
@@ -699,6 +1131,90 @@ pub async fn mark_notification_read(subject: String) -> Result<(), String> {
     store()?.mark_notification_read(subject).await.map_err(msg)
 }
 
+/// [`AtomicStore::list_my_tasks`] on the default store.
+pub async fn list_my_tasks() -> Result<String, String> {
+    store()?.list_my_tasks().await.map_err(msg)
+}
+
+/// [`AtomicStore::set_task_done`] on the default store.
+pub async fn set_task_done(subject: String, done: bool) -> Result<(), String> {
+    store()?.set_task_done(subject, done).await.map_err(msg)
+}
+
+/// [`AtomicStore::add_subtask`] on the default store.
+pub async fn add_subtask(parent: String, title: String) -> Result<String, String> {
+    store()?.add_subtask(parent, title).await.map_err(msg)
+}
+
+/// [`AtomicStore::check_off_task`] on the default store.
+pub async fn check_off_task(subject: String, id: String, at: i64) -> Result<bool, String> {
+    store()?.check_off_task(subject, id, at).await.map_err(msg)
+}
+
+/// [`AtomicStore::reopen_task`] on the default store.
+pub async fn reopen_task(subject: String, at: i64) -> Result<bool, String> {
+    store()?.reopen_task(subject, at).await.map_err(msg)
+}
+
+/// [`AtomicStore::add_task`] on the default store.
+pub async fn add_task(text: String, id: String, at: i64) -> Result<bool, String> {
+    store()?.add_task(text, id, at).await.map_err(msg)
+}
+
+/// [`AtomicStore::refine_task`] on the default store.
+pub async fn refine_task(
+    text: String,
+    id: String,
+    title: String,
+    due: String,
+    repeat: String,
+) -> Result<bool, String> {
+    store()?
+        .refine_task(text, id, title, due, repeat)
+        .await
+        .map_err(msg)
+}
+
+/// [`AtomicStore::skip_task`] on the default store.
+pub async fn skip_task(subject: String, id: String, at: i64) -> Result<bool, String> {
+    store()?.skip_task(subject, id, at).await.map_err(msg)
+}
+
+/// [`AtomicStore::undo_skip_task`] on the default store.
+pub async fn undo_skip_task(subject: String, id: String) -> Result<bool, String> {
+    store()?.undo_skip_task(subject, id).await.map_err(msg)
+}
+
+/// [`AtomicStore::snooze_task`] on the default store.
+pub async fn snooze_task(subject: String, from: String, to: String) -> Result<bool, String> {
+    store()?.snooze_task(subject, from, to).await.map_err(msg)
+}
+
+/// [`AtomicStore::task_timer`] on the default store.
+pub async fn task_timer() -> Result<String, String> {
+    store()?.task_timer().await.map_err(msg)
+}
+
+/// [`AtomicStore::start_task_timer`] on the default store.
+pub async fn start_task_timer(subject: String) -> Result<String, String> {
+    store()?.start_task_timer(subject).await.map_err(msg)
+}
+
+/// [`AtomicStore::pause_task_timer`] on the default store.
+pub async fn pause_task_timer() -> Result<String, String> {
+    store()?.pause_task_timer().await.map_err(msg)
+}
+
+/// [`AtomicStore::has_onboarding_board`] on the default store.
+pub async fn has_onboarding_board() -> Result<bool, String> {
+    store()?.has_onboarding_board().await.map_err(msg)
+}
+
+/// [`AtomicStore::sync_onboarding`] on the default store.
+pub async fn sync_onboarding() -> Result<bool, String> {
+    store()?.sync_onboarding().await.map_err(msg)
+}
+
 /// [`AtomicStore::list_activity`] on the default store.
 pub async fn list_activity(limit: u32, include_own: bool) -> Result<Vec<ActivityEntry>, String> {
     store()?
@@ -744,6 +1260,21 @@ pub async fn list_children(parent: String, limit: u32) -> Result<String, String>
 /// [`AtomicStore::list_favorites`] on the default store.
 pub async fn list_favorites(limit: u32) -> Result<String, String> {
     store()?.list_favorites(limit).await.map_err(msg)
+}
+
+/// [`AtomicStore::list_shared_with_me`] on the default store.
+pub async fn list_shared_with_me(limit: u32) -> Result<String, String> {
+    store()?.list_shared_with_me(limit).await.map_err(msg)
+}
+
+/// [`AtomicStore::list_ontologies`] on the default store.
+pub async fn list_ontologies(drive: String) -> Result<String, String> {
+    store()?.list_ontologies(drive).await.map_err(msg)
+}
+
+/// [`AtomicStore::list_apps`] on the default store.
+pub async fn list_apps(drive: String) -> Result<String, String> {
+    store()?.list_apps(drive).await.map_err(msg)
 }
 
 /// [`AtomicStore::list_conversations`] on the default store.
@@ -857,6 +1388,21 @@ pub async fn send_chat_room_message(
         .send_chat_room_message(subject, text, reply_to)
         .await
         .map_err(msg)
+}
+
+/// [`AtomicStore::list_blocked_people`] on the default store.
+pub async fn list_blocked_people() -> Result<String, String> {
+    store()?.list_blocked_people().await.map_err(msg)
+}
+
+/// [`AtomicStore::block_person`] on the default store.
+pub async fn block_person(agent: String) -> Result<(), String> {
+    store()?.block_person(agent).await.map_err(msg)
+}
+
+/// [`AtomicStore::unblock_person`] on the default store.
+pub async fn unblock_person(agent: String) -> Result<(), String> {
+    store()?.unblock_person(agent).await.map_err(msg)
 }
 
 /// [`AtomicStore::search`] on the default store.

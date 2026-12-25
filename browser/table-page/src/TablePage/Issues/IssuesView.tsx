@@ -8,6 +8,7 @@ import {
   commits,
   core,
   useResources,
+  useResource,
   useStore,
 } from '@tomic/react';
 import {
@@ -19,14 +20,15 @@ import {
   type JSX,
 } from 'react';
 import { styled } from 'styled-components';
-import { FaRegCircleDot, FaRegCircleCheck } from 'react-icons/fa6';
+import { FaRegCircle, FaRegCircleCheck } from 'react-icons/fa6';
 import { LoaderBlock } from '@tomic/ui/components/Loader';
 import { Button } from '@tomic/ui/components/Button';
 import { InputStyled } from '@tomic/ui/components/forms/InputStyles';
 import { useAllMembers } from '../helpers/useAllMembers.js';
-import { useCreateRow } from '../helpers/useCreateRow.js';
+import type { CreateRow } from '../helpers/useCreateRow.js';
 import { IssueRow } from './IssueRow.js';
 import { useIssueStatus } from './useIssueStatus.js';
+import { useTaskWorkflow } from '../Kanban/useTaskWorkflow.js';
 import {
   isIssueClosed,
   matchesIssueFilter,
@@ -34,7 +36,6 @@ import {
 } from './issueStatus.js';
 
 interface IssuesViewProps {
-  /** The Table resource; new issues are created as its children. */
   tableSubject: string;
   tableClass: Resource;
   /** Every property of the class (used to find/adopt the status enum). */
@@ -44,6 +45,7 @@ interface IssuesViewProps {
   viewGroupBy: string | undefined;
   setViewGroupBy: (property: string) => void;
   readOnly: boolean;
+  createRow: CreateRow;
 }
 
 type Filter = 'open' | 'closed';
@@ -64,8 +66,11 @@ export function IssuesView({
   viewGroupBy,
   setViewGroupBy,
   readOnly,
+  createRow,
 }: IssuesViewProps): JSX.Element {
   const store = useStore();
+  const table = useResource(tableSubject);
+  const { workflow } = useTaskWorkflow(table);
 
   const { model, status } = useIssueStatus(
     tableClass,
@@ -73,6 +78,7 @@ export function IssuesView({
     viewGroupBy,
     setViewGroupBy,
     !readOnly,
+    workflow,
   );
 
   // "GitHub issue number", "Ticket number", "Number": the first integer column
@@ -136,8 +142,6 @@ export function IssuesView({
   const [draft, setDraft] = useState('');
   const [creating, setCreating] = useState(false);
   const draftRef = useRef<HTMLInputElement>(null);
-
-  const createRow = useCreateRow(tableSubject, tableClass);
 
   const handleCreate = useCallback(async () => {
     const trimmed = draft.trim();
@@ -280,7 +284,7 @@ export function IssuesView({
             $active={filter === 'open'}
             onClick={() => setFilter('open')}
           >
-            <FaRegCircleDot aria-hidden />
+            <FaRegCircle aria-hidden />
             <span>{open.length} Open</span>
           </StateTab>
           <StateTab

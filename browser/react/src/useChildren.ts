@@ -6,13 +6,20 @@ import {
   isCommitSubject,
   orderChildren,
   StoreEvents,
+  type Resource,
 } from '@tomic/lib';
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { useCollection } from './useCollection.js';
 import { useStore } from './hooks.js';
 
 const sameList = (a: readonly string[], b: readonly string[]) =>
   a.length === b.length && a.every((subject, i) => subject === b[i]);
+
+function childOrderKey(resource: Resource) {
+  const explicit = resource.get(dataBrowser.properties.sortOrder);
+
+  return typeof explicit === 'number' ? explicit : resource.getCreatedAt();
+}
 
 /**
  * Returns the subjects of direct children of a resource.
@@ -30,43 +37,69 @@ const sameList = (a: readonly string[], b: readonly string[]) =>
  * Pass `undefined` to disable fetching (e.g. for Tables/ChatRooms that show
  * children in their own UI).
  *
+ * Pass `drive` when the parent belongs to a drive other than the active one.
+ *
  * With `limit`, only the first `limit` children (in creation order) are read
- * and sorted, and `total` says how many there are. A list that is meant to be
- * scanned by eye, like the sidebar, never needs the rest, and loading all of
- * them cost seconds for a folder with a thousand children.
+ * and sorted. Keep `pageSize` fixed when increasing the limit so the collection
+ * can reuse already loaded pages. Loading an entire large folder costs seconds.
  */
 export function useChildren(
   parentSubject: string | undefined,
-  { limit }: { limit?: number } = {},
+  {
+    drive,
+    limit,
+    pageSize = limit ?? 500,
+  }: {
+    drive?: string;
+    limit?: number;
+    pageSize?: number;
+  } = {},
 ): {
   subjects: string[];
   loading: boolean;
-  /** How many children the parent has, including those beyond `limit`. */
+  /** Raw membership before removing duplicates, commits and destroyed children. */
   total: number;
+  /** The current window has finished reading and there are more slots to read. */
+  hasMore: boolean;
 } {
   const store = useStore();
   const [subjects, setSubjects] = useState<string[]>([]);
-  const [total, setTotal] = useState(0);
+  const [{ total, read }, setPage] = useState({ total: 0, read: 0 });
   const disabled = !parentSubject;
+  const server = store.getServerUrl();
+  const root = drive ?? store.getDrive();
+  const agent = store.getAgent()?.subject;
 
-  // The hook stays mounted when the parent changes (the sidebar switching
-  // drives), but the list belongs to one parent. Reset it during render, so
-  // the previous parent's children are never returned for the new one and the
-  // "never produced a list yet" check below means "for this parent".
-  const [listParent, setListParent] = useState(parentSubject);
+  // Keep the sync state at the start of this query. A sync ending while a
+  // stale first read is pending does not make that answer authoritative.
+  const initialScope = () => ({
+    agent,
+    parentSubject,
+    root,
+    server,
+    store,
+    complete:
+      !!root &&
+      (store.hasCompletedDriveSyncFor(root) || store.isUnhostedDrive(root)),
+  });
+  const [scope, setScope] = useState(initialScope);
 
-  if (listParent !== parentSubject) {
-    setListParent(parentSubject);
+  if (
+    scope.agent !== agent ||
+    scope.parentSubject !== parentSubject ||
+    scope.root !== root ||
+    scope.server !== server ||
+    scope.store !== store
+  ) {
+    setScope(initialScope());
     setSubjects([]);
-    setTotal(0);
+    setPage({ total: 0, read: 0 });
   }
 
-  // `subjectsRef` mirrors `subjects` for the `ResourceUpdated` listener
-  // below — that listener subscribes once and reads the latest list
-  // from the ref instead of being torn down + recreated on every
-  // re-sort (which would race the optimistic re-render).
-  const subjectsRef = useRef<string[]>([]);
-  subjectsRef.current = subjects;
+  const hasMembers = useRef(false);
+  useLayoutEffect(() => {
+    hasMembers.current = subjects.length > 0;
+  }, [subjects]);
 
   const { collection, ready } = useCollection(
     {
@@ -74,78 +107,77 @@ export function useChildren(
       // `Collection.fetchPage` short-circuits when value is undefined, so
       // disabled hooks never hit the server. No sentinel needed.
       value: parentSubject,
+      drive,
       sort_by: commits.properties.createdAt,
       sort_desc: false,
     },
-    { pageSize: limit ?? 500 },
-  );
-
-  /**
-   * Sort a list of subjects by `sortOrder` (explicit) with `createdAt`
-   * as the implicit fallback, breaking ties with the original index
-   * (= server-side createdAt order). Awaits each resource so the
-   * sortOrder value reflects the latest save before we read it.
-   */
-  const sortMembers = useCallback(
-    async (members: readonly string[]): Promise<string[]> => {
-      const keyed = await Promise.all(
-        members.map(async (subject, index) => {
-          // RESILIENT: a single child that fails to load (a fetch timeout /
-          // transient error during the WS-reconnect race) must NOT reject the
-          // whole `Promise.all` — that throws out of `extractMembers` and the
-          // sidebar goes fully empty. Keep the member with no key instead;
-          // `orderChildren` holds it in server position.
-          try {
-            const resource = await store.getResource(subject);
-            const explicit = resource.get(dataBrowser.properties.sortOrder);
-            const key =
-              typeof explicit === 'number' ? explicit : resource.getCreatedAt();
-
-            return { subject, key, index };
-          } catch {
-            return { subject, key: undefined, index };
-          }
-        }),
-      );
-
-      // Ordering lives in `@tomic/lib` (`orderChildren`) so it can be tested
-      // directly: this package has no test setup, and the rule it encodes —
-      // a member with neither `sortOrder` nor `createdAt` must not fall into
-      // the array-index number space — is the whole bug.
-      return orderChildren(keyed);
+    {
+      pageSize,
+      // The sidebar needs each child's sort key and label. Ask for the
+      // resources with the root page instead of fetching them one by one.
+      includeNested:
+        !!parentSubject &&
+        !!root &&
+        canonicalizeScheme(parentSubject) === canonicalizeScheme(root),
     },
-    [store],
   );
 
   // Pull candidate set + initial sort from the collection.
   useEffect(() => {
-    if (disabled) {
-      setSubjects([]);
-
-      return;
-    }
+    if (disabled) return;
 
     // Cancellation flag prevents a slow extract run from
     // `setSubjects(...stale)` after a fresh one already landed. The
     // collection-invalidate path can trigger overlapping runs when the
     // user creates resources faster than `waitForReady` resolves, and
     // the late writer used to overwrite the new data with the old.
-    // `useCollection` keeps handing out the previous parent's collection until
-    // the new one is ready. Its members are not ours; this runs again once the
-    // collection for this parent arrives.
-    if (collection.value !== parentSubject) return;
+    // `useCollection` keeps the previous collection while a new query loads.
+    // Wait for the collection for this parent and drive before reading it.
+    if (
+      !ready ||
+      collection.value !== parentSubject ||
+      (drive && collection.drive !== drive)
+    )
+      return;
 
     let cancelled = false;
+    let loaded = false;
+    let scheduled = false;
+    let offConnected: (() => void) | undefined;
+    // Membership and optimistic changes belong to useCollection. Only the
+    // display order is local. Preserve query positions for ties and absent
+    // keys, including after several drag-and-drop operations.
+    const keys = new Map<string, number | undefined>();
+
+    const publish = () => {
+      scheduled = false;
+      if (cancelled) return;
+      const sorted = orderChildren(
+        Array.from(keys, ([subject, key], index) => ({
+          subject,
+          key,
+          index,
+        })).filter(({ subject }) => !store.isDestroyed(subject)),
+      );
+      setSubjects(prev => (sameList(prev, sorted) ? prev : sorted));
+    };
+
+    const off = store.on(StoreEvents.ResourceUpdated, resource => {
+      const subject = canonicalizeScheme(resource.subject);
+      if (!keys.has(subject) || resource.loading || resource.error) return;
+      const key = childOrderKey(resource);
+      if (key === keys.get(subject)) return;
+      keys.set(subject, key);
+      if (!loaded || scheduled) return;
+      scheduled = true;
+      queueMicrotask(publish);
+    });
 
     const extractMembers = async (attempt = 0) => {
       await collection.waitForReady();
       if (cancelled) return;
 
-      // Resolve all members in parallel — `getMemberWithIndex` is a
-      // worker round-trip per call, so a 200-child folder used to pay
-      // 200× sequential RTT on cold open. Promise.all hands the worker
-      // a batch which it can process while the UI thread is otherwise
-      // idle.
+      // Requests in the same page share one pending read.
       const memberCount =
         limit === undefined
           ? collection.totalMembers
@@ -156,7 +188,6 @@ export function useChildren(
         ),
       );
       if (cancelled) return;
-      setTotal(collection.totalMembers);
 
       // A slot that comes back undefined means the cached page is older than
       // the member count it is being read against — `getMemberWithIndex` asks
@@ -174,8 +205,8 @@ export function useChildren(
       // be answered before its index has the children (the sidebar stayed
       // empty while the drive page, which asks later, listed them all).
       if (
-        subjectsRef.current.length === 0 &&
-        (resolved.length === 0 ||
+        !hasMembers.current &&
+        ((resolved.length === 0 && !scope.complete) ||
           resolved.some(member => member === undefined)) &&
         attempt < 3
       ) {
@@ -189,32 +220,37 @@ export function useChildren(
       // is created/updated, but they're never tree-children. Also dedupe —
       // collection refreshes can race, leaving the same subject indexed
       // twice across pages.
-      const seen = new Set<string>();
-      const candidates: string[] = [];
-
       for (const member of resolved) {
-        if (
-          member &&
-          !isCommitSubject(member) &&
-          !seen.has(canonicalizeScheme(member)) &&
-          // A destroyed child can still come back in an answer to the
-          // `parent=` query — the answer may have been computed before the
-          // destroy landed — and rendering it again is not cosmetic: the row
-          // asks the store for the resource. The store knows what it
-          // destroyed, so this hook does not have to keep its own list (which
-          // a freshly mounted hook, e.g. a folder re-expanded, would not
-          // have).
-          !store.isDestroyed(member)
-        ) {
-          const subject = canonicalizeScheme(member);
-          seen.add(subject);
-          candidates.push(subject);
+        if (member && !isCommitSubject(member) && !store.isDestroyed(member)) {
+          keys.set(canonicalizeScheme(member), undefined);
         }
       }
 
-      const sorted = await sortMembers(candidates);
+      await Promise.all(
+        Array.from(keys.keys(), async subject => {
+          try {
+            const resource = await store.getResource(subject);
+            if (!cancelled) keys.set(subject, childOrderKey(resource));
+          } catch {
+            // A single unavailable child keeps its place in the server order.
+          }
+        }),
+      );
       if (cancelled) return;
-      setSubjects(sorted);
+      loaded = true;
+      publish();
+      setPage({ total: collection.totalMembers, read: memberCount });
+
+      // Nothing here and no server asked: only half an answer. A socket that
+      // came up later used to leave the list empty until a reload.
+      if (keys.size === 0 && !scope.complete && !store.serverConnected) {
+        offConnected = store.onceServerConnected(() => {
+          collection
+            .refresh()
+            .then(() => extractMembers())
+            .catch(e => store.notifyError(e));
+        });
+      }
     };
 
     // Never leave the list empty without saying why.
@@ -222,127 +258,15 @@ export function useChildren(
 
     return () => {
       cancelled = true;
+      off();
+      offConnected?.();
     };
-  }, [collection, disabled, limit, parentSubject, sortMembers, store]);
-
-  /**
-   * Re-sort when any current child's `sortOrder` (or `createdAt`)
-   * changes. Drag-and-drop writes `sortOrder` on the dragged resource
-   * and `Resource.save()` emits `ResourceUpdated` — that's the signal
-   * we hook here. The collection's own subject set hasn't changed (only
-   * a property within an existing member), so `useCollection` doesn't
-   * re-emit and the candidate-fetch effect above doesn't re-fire.
-   *
-   * The listener reads the current subject list from a ref instead of
-   * a closed-over copy, so a re-sort that itself triggers a save
-   * (rare, but possible via fan-out updates) re-evaluates against the
-   * fresh list rather than reverting to the pre-sort order.
-   */
-  useEffect(() => {
-    if (disabled) return;
-
-    let cancelled = false;
-
-    const unsubRemoved = store.on(StoreEvents.ResourceRemoved, subject => {
-      const removed = canonicalizeScheme(subject);
-      setSubjects(prev => {
-        if (!prev.includes(removed)) return prev;
-
-        setTotal(count => Math.max(0, count - 1));
-
-        return prev.filter(s2 => s2 !== removed);
-      });
-    });
-
-    const unsub = store.on(StoreEvents.ResourceUpdated, async resource => {
-      const current = subjectsRef.current;
-      const subject = canonicalizeScheme(resource.subject);
-
-      if (!current.includes(subject)) {
-        // A resource that names this parent but is not in the list means the
-        // query was answered before it existed — a child created moments ago,
-        // or a device that loaded the drive while the commit was still
-        // landing. The collection has no reason of its own to ask again, so
-        // the child stayed missing until a reload
-        // (`server-only-fallback.spec.ts`).
-        //
-        // Add it here rather than re-reading the query: the server's index
-        // lags a fresh commit, so a re-read can answer without the very
-        // resource that prompted it and drop what the sidebar had already
-        // shown.
-        if (
-          parentSubject &&
-          canonicalizeScheme(
-            String(resource.get(core.properties.parent) ?? ''),
-          ) === canonicalizeScheme(parentSubject) &&
-          // Same reason as the candidate filter above. This branch had no
-          // such check, so a destroyed child that a stale answer hydrated
-          // back into the store was re-added here even while the candidate
-          // filter was dropping it.
-          !store.isDestroyed(resource.subject)
-        ) {
-          // A full list stays as it is: the newcomer is the newest child, so
-          // it belongs past the cut.
-          if (limit !== undefined && current.length >= limit) {
-            setTotal(count => count + 1);
-
-            return;
-          }
-
-          const sorted = await sortMembers([...current, subject]);
-          if (cancelled) return;
-
-          setSubjects(prev => {
-            // The list moved on while the sort awaited (a child trashed or
-            // destroyed, a fresh query answer): `sorted` was built from the
-            // old one and would put back what left. Keep what is there and
-            // append the newcomer, which belongs last.
-            if (prev !== current) {
-              return prev.includes(subject) ||
-                (limit !== undefined && prev.length >= limit)
-                ? prev
-                : [...prev, subject];
-            }
-
-            return sameList(prev, sorted) ? prev : sorted;
-          });
-        }
-
-        return;
-      }
-
-      if (current.length === 0) {
-        return;
-      }
-
-      const resorted = await sortMembers(current);
-      if (cancelled) return;
-
-      // Same as above: a re-sort that lands after the list changed under it
-      // is stale, and writing it back made a trashed folder reappear in the
-      // sidebar until the next reload.
-      setSubjects(prev =>
-        prev !== current || sameList(prev, resorted) ? prev : resorted,
-      );
-    });
-
-    return () => {
-      cancelled = true;
-      unsub();
-      unsubRemoved();
-    };
-  }, [collection, disabled, parentSubject, sortMembers, store]);
-
-  // `useCollection` listens for `ResourceManuallyCreated` and routes
-  // it through `applyResourceChange` for an optimistic add — no full
-  // refetch needed. The previous duplicate listener here called
-  // `invalidateCollection` instead, which races: invalidate clears
-  // the optimistic page right back out while the underlying `/query`
-  // refresh is still in flight.
+  }, [collection, disabled, drive, limit, parentSubject, ready, scope, store]);
 
   return {
     subjects: disabled ? [] : subjects,
     loading: disabled ? false : !ready,
     total: disabled ? 0 : total,
+    hasMore: !disabled && read === limit && read < total,
   };
 }

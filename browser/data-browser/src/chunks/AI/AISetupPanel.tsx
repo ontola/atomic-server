@@ -9,6 +9,7 @@ import { LocalOllamaDiscovery } from '@components/AI/LocalOllamaDiscovery';
 import React, { Suspense, useEffect, useState } from 'react';
 import styled from 'styled-components';
 import { Column } from '@tomic/ui/components/Row';
+import { Checkbox, CheckboxLabel } from '@tomic/ui/components/forms/Checkbox';
 import { useAISettings } from '@components/AI/AISettingsContext';
 import { AIProvider } from '@components/AI/aiContstants';
 import { OpenRouterLoginButton } from '@components/AI/OpenRouterLoginButton';
@@ -20,7 +21,7 @@ import { OutlinedSection } from '@tomic/ui/components/OutlinedSection';
 import { useIsOllamaUrlValid } from '@components/AI/useIsOllamaUrlValid';
 import { ProviderStatus } from '@components/AI/ProviderStatus';
 import { Button } from '@tomic/ui/components/Button';
-import { LocalNetworkNotice } from '@components/AI/LocalNetworkNotice';
+import { LocalNetworkNotice } from '@components/LocalNetworkNotice';
 import { effectFetch } from '@helpers/effectFetch';
 import {
   ollamaModels,
@@ -237,13 +238,12 @@ const AISetupPanelSession: React.FC<{ onDismiss?: () => void }> = ({
             />
           </Suspense>
           <CheckboxRow>
-            <input
-              type='checkbox'
+            <Checkbox
               id='sync-gen-features'
               checked={syncGenFeatures}
-              onChange={e => setSyncGenFeatures(e.target.checked)}
+              onChange={setSyncGenFeatures}
             />
-            <label htmlFor='sync-gen-features'>Also use for chat titles</label>
+            <span>Also use for chat titles</span>
           </CheckboxRow>
         </Panel>
       </SetupDialog>
@@ -448,10 +448,6 @@ const Subtle = styled.p`
   color: ${p => p.theme.colors.textLight};
 `;
 
-const CheckboxRow = styled.label`
-  display: flex;
-  align-items: center;
-  gap: 0.5rem;
+const CheckboxRow = styled(CheckboxLabel)`
   color: ${p => p.theme.colors.textLight};
-  cursor: pointer;
 `;

@@ -10,6 +10,7 @@ import {
 import { ThemeProvider } from 'styled-components';
 import { afterEach, expect, it, vi } from 'vitest';
 import type { UseVaultBackup } from '../../helpers/managed/useVaultBackup';
+import { DropdownContainer } from '@tomic/ui/components/Dropdown/DropdownContainer';
 import { VaultPanel } from './VaultPanel';
 import { buildTheme } from '../../styling';
 
@@ -50,11 +51,64 @@ const show = (
 ) =>
   render(
     <ThemeProvider theme={theme}>
-      <VaultPanel vault={vault} included={included} />
+      <DropdownContainer>
+        <VaultPanel vault={vault} included={included} />
+      </DropdownContainer>
     </ThemeProvider>,
   );
 
+/** Everything but "Back up now" sits in the menu. */
+const choose = (id: string, label?: string) => {
+  fireEvent.click(screen.getByTestId('vault-more-options'));
+  const item = screen.getByTestId(`menu-item-${id}`);
+  if (label) expect(item.textContent).toBe(label);
+  fireEvent.click(item);
+};
+
 afterEach(cleanup);
+
+it('keeps only the backup itself in view and the rest in one menu', () => {
+  show(1000, false);
+
+  expect(screen.getAllByRole('button').map(b => b.textContent?.trim())).toEqual(
+    ['Back up now', 'More options'],
+  );
+  fireEvent.click(screen.getByTestId('vault-more-options'));
+  expect(
+    screen.getAllByRole('menuitem', { hidden: true }).map(i => i.textContent),
+  ).toEqual([
+    'Restore an earlier version…',
+    'Save backup as a file…',
+    'Restore from a backup file…',
+    'Manage storage…',
+    'Turn off and delete backups…',
+  ]);
+});
+
+it('does not call saving a file a restore', async () => {
+  let finish: (v: 'saved') => void = () => undefined;
+  const vault = {
+    ...vaultWith(1000),
+    restoreProgress: 0.4,
+    downloadBackup: vi.fn(
+      () =>
+        new Promise<'saved'>(resolve => {
+          finish = resolve;
+        }),
+    ),
+  };
+  show(1000, false, vault);
+
+  expect(screen.getByTestId('vault-restore-progress').textContent).toBe(
+    'Restoring… 40%',
+  );
+  choose('vault-download');
+  expect(screen.getByTestId('vault-restore-progress').textContent).toBe(
+    'Saving the backup file… 40%',
+  );
+  finish('saved');
+  await waitFor(() => expect(screen.getByTestId('vault-notice')).toBeTruthy());
+});
 
 it('shows no bar or quota when included in Cloud Server', () => {
   show(545 * 1024 ** 2, true);
@@ -89,7 +143,7 @@ it('downloads the backup and says so', async () => {
   const vault = vaultWith(1000);
   show(1000, false, vault);
 
-  fireEvent.click(screen.getByTestId('vault-download'));
+  choose('vault-download');
 
   await waitFor(() =>
     expect(screen.getByTestId('vault-notice').textContent).toContain('saved'),
@@ -102,7 +156,9 @@ it('restores from a picked file and clears the input', async () => {
   const onRestored = vi.fn();
   render(
     <ThemeProvider theme={theme}>
-      <VaultPanel vault={vault} onRestored={onRestored} />
+      <DropdownContainer>
+        <VaultPanel vault={vault} onRestored={onRestored} />
+      </DropdownContainer>
     </ThemeProvider>,
   );
   const input = screen.getByTestId('vault-file-input') as HTMLInputElement;
@@ -139,11 +195,13 @@ it('does not reload over a restore that left files behind', async () => {
   const onRestored = vi.fn();
   render(
     <ThemeProvider theme={theme}>
-      <VaultPanel vault={vault} onRestored={onRestored} />
+      <DropdownContainer>
+        <VaultPanel vault={vault} onRestored={onRestored} />
+      </DropdownContainer>
     </ThemeProvider>,
   );
 
-  fireEvent.click(screen.getByTestId('vault-restore'));
+  choose('vault-restore');
 
   await waitFor(() =>
     expect(screen.getByTestId('vault-notice').textContent).toContain(
@@ -166,11 +224,13 @@ it('reloads after a restore that brought everything back', async () => {
   const onRestored = vi.fn();
   render(
     <ThemeProvider theme={theme}>
-      <VaultPanel vault={vault} onRestored={onRestored} />
+      <DropdownContainer>
+        <VaultPanel vault={vault} onRestored={onRestored} />
+      </DropdownContainer>
     </ThemeProvider>,
   );
 
-  fireEvent.click(screen.getByTestId('vault-restore'));
+  choose('vault-restore');
 
   await waitFor(() => expect(onRestored).toHaveBeenCalled());
 });
@@ -197,7 +257,7 @@ it('says the drive is not backed up when it is too large to store', () => {
 
   expect(screen.queryByTestId('vault-summary')).toBeNull();
   expect(screen.getByTestId('vault-too-large').textContent).toBe(
-    'This drive is not backed up. It needs 80 MB, and Cloud Vault stores at most 64 MB in one backup.',
+    'This drive is not backed up. It needs 80\u00a0MB, and Cloud Vault stores at most 64\u00a0MB in one backup.',
   );
 });
 
@@ -215,7 +275,7 @@ it('says new changes are not backed up when an older copy is stored', () => {
 
   expect(screen.queryByTestId('vault-summary')).toBeNull();
   expect(screen.getByTestId('vault-too-large').textContent).toBe(
-    'New changes are not being backed up. They need 70 MB, and Cloud Vault stores at most 64 MB in one backup.',
+    'New changes are not being backed up. They need 70\u00a0MB, and Cloud Vault stores at most 64\u00a0MB in one backup.',
   );
 });
 
@@ -225,3 +285,106 @@ it('shows the usual summary without a problem', () => {
   expect(screen.queryByTestId('vault-too-large')).toBeNull();
   expect(screen.getByTestId('vault-summary')).toBeTruthy();
 });
+
+/** #2558: a failed pass must not read as a healthy or a merely pending one. */
+it('says the last attempt failed, next to when the last backup was made', () => {
+  const vault = vaultWith(1000);
+  const enrollment = (
+    vault.status as { enrollment: { last_backup_at: number | null } }
+  ).enrollment;
+  enrollment.last_backup_at = Date.now() / 1000 - 3 * 3600;
+  show(1000, false, { ...vault, problem: { kind: 'failed' } });
+
+  expect(screen.getByTestId('vault-failed').textContent).toContain('failed');
+  expect(screen.getByTestId('vault-summary').textContent).toContain(
+    'hours ago',
+  );
+});
+
+it('keeps the time of the last backup when "Back up now" fails', () => {
+  show(1000, false, { ...vaultWith(1000), error: 'storage down' });
+
+  expect(screen.getByTestId('vault-error').textContent).toBe('storage down');
+  expect(screen.getByTestId('vault-summary')).toBeTruthy();
+});
+
+it('says so when turning the backup on by itself failed', () => {
+  show(0, false, {
+    ...vaultWith(0),
+    status: { state: 'off' },
+    problem: { kind: 'failed' },
+  });
+
+  expect(screen.getByTestId('vault-failed')).toBeTruthy();
+  expect(screen.getByTestId('vault-enable')).toBeTruthy();
+});
+
+it('offers to recover missing files, and says what could not be', async () => {
+  const vault = {
+    ...vaultWith(1000),
+    missingFiles: 3,
+    repairFiles: vi.fn(async () => ({ recovered: 2, missing: 1 })),
+  };
+  show(1000, false, vault);
+
+  expect(screen.getByTestId('vault-missing-files').textContent).toContain(
+    'The contents of 3 files are missing on this device.',
+  );
+  fireEvent.click(screen.getByTestId('vault-repair-files'));
+
+  await waitFor(() =>
+    expect(screen.getByTestId('vault-notice').textContent).toBe(
+      '2 files recovered, 1 file could not be recovered.',
+    ),
+  );
+  expect(vault.restore).not.toHaveBeenCalled();
+});
+
+it('offers no earlier version where the drive cannot be rolled back', () => {
+  render(
+    <ThemeProvider theme={theme}>
+      <DropdownContainer>
+        <VaultPanel vault={vaultWith(1000)} canRollBack={false} />
+      </DropdownContainer>
+    </ThemeProvider>,
+  );
+  fireEvent.click(screen.getByTestId('vault-more-options'));
+  expect(screen.getByTestId('menu-item-vault-download')).toBeTruthy();
+  expect(screen.queryByTestId('menu-item-vault-restore')).toBeNull();
+});
+
+it.each([true, false])(
+  'warns before deleting every cloud backup (confirm %s)',
+  confirmed => {
+    const confirm = vi.spyOn(window, 'confirm').mockReturnValue(confirmed);
+    const vault = vaultWith(1000);
+    show(1000, false, vault);
+    choose('vault-disable');
+    expect(confirm).toHaveBeenCalledWith(
+      expect.stringContaining('permanently delete'),
+    );
+    expect(vault.disable).toHaveBeenCalledTimes(confirmed ? 1 : 0);
+    confirm.mockRestore();
+  },
+);
+
+it.each([
+  [false, null, 'Waiting for the first backup'],
+  [true, 123, 'paused'],
+  [false, 123, 'backed up by Ava'],
+] as const)(
+  'shows a shared Vault according to receipts and suspension',
+  (suspended, lastBackupAt, text) => {
+    const vault = vaultWith(0);
+    vault.status = {
+      state: 'other',
+      suspended,
+      lastBackupAt,
+      backedUpBy: 'Ava',
+    };
+    show(0, false, vault);
+    expect(screen.getByTestId('vault-managed-elsewhere').textContent).toContain(
+      text,
+    );
+  },
+);

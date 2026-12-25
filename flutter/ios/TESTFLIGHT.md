@@ -16,8 +16,13 @@ repository secrets below, it builds an IPA and uploads to TestFlight:
 
 Use an App Store Connect API key authorized to manage this app's signing. Keep
 its P8 in the password manager; never commit it. `testflight.py` creates a
-certificate and provisioning profile for the run and cleans up only those
-resources afterwards. Other apps' certificates and profiles are untouched.
+Distribution certificate once and reuses it: its private key is derived from the
+P8, so nothing is stored between runs, and `testflight.py` only deletes the run's
+own provisioning profile. It never revokes the certificate, because every revoke
+makes Apple email the account owner. A new P8, or another `pycryptodome` version
+than `testflight-requirements.txt` pins, gives a new key and so a new certificate.
+Apple allows only a few: if it refuses, revoke the certificate of the old key by
+hand (the job log lists them). Other apps' certificates are untouched.
 
 The version comes from pubspec.yaml; the monotonically increasing build number
 comes from github.run_number. Keep the workflow identity when shipping later
@@ -26,9 +31,8 @@ builds, or override the numbering strategy to stay above the last Apple upload.
 A successful upload still requires Apple processing and any export-compliance
 answers before testers can install it. Verify these in App Store Connect.
 
-The Flutter Rust crate vendors netdev 0.31 with a narrow iOS fix: its
-SCNetworkInterface metadata calls are macOS-only. Unix interface enumeration
-remains active on iOS. See `packages/atomic_sync_flutter/rust/vendor/netdev/ATOMIC_PATCH.md`. CI uses
+The Flutter Rust crate no longer vendors netdev: iroh 1.x pulls netdev 0.48,
+which supports iOS natively (its SCNetworkInterface calls are macOS-only). CI uses
 `ATOMIC_CARGO_TARGET_DIR` to keep Cargokit's actual Rust artifacts in the cached
 `packages/atomic_sync_flutter/rust/target` directory, including after a failed Xcode build.
 
@@ -38,14 +42,16 @@ macOS CI provider or locally. Preserve the Apple API key/issuer and bundle ID,
 and keep build numbers above the last uploaded build. The P8 backup is needed;
 GitHub does not reveal stored Actions secret values.
 
-First upload: **1.0.0 (5)** on 2026-10-20, from commit
-`d3f6c33826f98d3ac0a0d10edad6beafbf5151f8`, workflow run `39395781157`.
-Apple processed it as VALID. The initial distribution is the owner's internal
-TestFlight group, **Atomic Internal**.
+The app version follows the repository version (`flutter/pubspec.yaml`, set by
+`scripts/bump-version.mjs`); CI overrides the build number. The initial distribution is
+the owner's internal TestFlight group, **Atomic Internal**.
 
 This app contains third-party cryptography (TLS/QUIC, Ed25519, X25519 and
 ChaCha-based encrypted storage/chat). It does not merely use Apple's OS crypto.
 The build's export-compliance answer is scoped to this internal beta with no
 French App Store distribution. Do not copy it blindly to a worldwide App Store
 release: reassess the French declaration requirements before that release.
-No permanent encryption exemption was added to Info.plist.
+`ITSAppUsesNonExemptEncryption` is deliberately absent from Info.plist: with it set to
+true, Apple rejects every upload (error 90592) until an approved encryption
+document's `ITSEncryptionExportComplianceCode` is also set. Add both together once
+Apple shows the Key under App Encryption Documentation.

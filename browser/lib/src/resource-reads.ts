@@ -73,6 +73,7 @@ interface ReadTarget {
  * one database attachment, a GET_MANY batch to one socket in a list. */
 export class ResourceReads {
   private readonly requests = new Map<string, Promise<Resource>>();
+  private readonly stalled = new WeakSet<Promise<Resource>>();
   local = this.newReader();
 
   constructor(private readonly target: ReadTarget) {}
@@ -158,7 +159,35 @@ export class ResourceReads {
     });
   }
 
-  fetch(key: string, load: () => Promise<Resource>): Promise<Resource> {
+  /** The next node's GETs must not join promises from the retired socket. */
+  detachServer(): void {
+    this.requests.clear();
+  }
+
+  pending(key: string): boolean {
+    return this.requests.has(key);
+  }
+
+  /** Nobody waits for this read any more. It still counts when it finishes. */
+  markStalled(key: string): void {
+    const running = this.requests.get(key);
+    if (running) this.stalled.add(running);
+  }
+
+  /** Whether a read is running that has been waited for too long. */
+  isStalled(key: string): boolean {
+    const running = this.requests.get(key);
+
+    return !!running && this.stalled.has(running);
+  }
+
+  fetch(
+    key: string,
+    load: () => Promise<Resource>,
+    refresh = false,
+  ): Promise<Resource> {
+    if (refresh) this.requests.delete(key);
+
     return shareRead(this.requests, key, load);
   }
 

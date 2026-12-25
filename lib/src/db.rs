@@ -34,9 +34,11 @@ mod query_index;
 #[cfg(all(feature = "db", not(target_arch = "wasm32")))]
 pub mod recovery;
 pub mod redb_store;
+mod row_rights;
 #[cfg(feature = "db")]
 pub mod snapshot_backend;
 pub mod snapshot_backfill;
+mod sync_properties;
 pub mod website;
 pub mod write_log;
 /// The set of drives [`Db::migrate_messages_step`] may write chat log pages
@@ -47,6 +49,8 @@ pub fn chat_migration_drive_set(drives: Vec<String>) -> std::collections::HashSe
 // `PropVal` is half of `QueryFilter`'s public surface: without it a caller
 // outside this crate can read `filters` but cannot build one.
 pub use query_index::{drive_prefix_from_subject, query_id, PropVal, QueryFilter};
+#[cfg(test)]
+mod collection_perf_test;
 #[cfg(feature = "db-sled")]
 pub mod sled_store;
 #[cfg(test)]
@@ -146,6 +150,39 @@ struct RemovedSubject {
     subject: Subject,
     /// See [`DbEvent::Destroyed::drive`]: read before the resource was gone.
     drive: Option<Subject>,
+    /// See [`DbEvent::Destroyed::rights`].
+    rights: Arc<PropVals>,
+}
+
+/// Who could read `resource`, as the properties a rights check looks at. The
+/// ancestors removed with it (`above`) are folded in, because they are gone
+/// when the check runs: their grants join its own, and its parent becomes the
+/// first ancestor that stays.
+fn rights_of_removed(resource: &Resource, above: Option<&PropVals>) -> PropVals {
+    let mut readers: Vec<String> = [
+        resource.get(urls::READ).ok(),
+        resource.get(urls::WRITE).ok(),
+        above.and_then(|above| above.get(urls::READ)),
+    ]
+    .into_iter()
+    .flatten()
+    .filter_map(|grants| grants.to_subjects(None).ok())
+    .flatten()
+    .collect();
+    readers.sort_unstable();
+    readers.dedup();
+    let mut rights = PropVals::new();
+    rights.insert(urls::READ.into(), readers.into());
+    for prop in [urls::PARENT, urls::DRIVE_PROP] {
+        let value = match above {
+            Some(above) => above.get(prop),
+            None => resource.get(prop).ok(),
+        };
+        if let Some(value) = value {
+            rights.insert(prop.into(), value.clone());
+        }
+    }
+    rights
 }
 
 /// Event emitted when a resource is created, updated, or deleted.
@@ -181,6 +218,11 @@ pub enum DbEvent {
         /// clients subscribe per drive and not per resource, a `None` here
         /// means no client is ever told.
         drive: Option<Subject>,
+        /// Who could read this resource, read before it was removed: `read`,
+        /// `parent` and `drive` as a rights check needs them now that it and
+        /// the ancestors removed with it are gone. `None` when a commit did it;
+        /// its response carries the resource.
+        rights: Option<Arc<PropVals>>,
         /// Optional transport/source identity for echo suppression.
         source_id: Option<String>,
         /// See [`DbEvent::Changed::from_commit`].
@@ -368,9 +410,8 @@ impl QueryIndexReport {
 /// a changed atom only evaluates filters that could care about it.
 #[derive(Default, Debug)]
 struct DriveFilters {
-    /// Every watched filter for this drive. Kept alongside the routed views
-    /// so rebuilds and full enumerations stay simple.
-    all: Vec<Arc<query_index::QueryFilter>>,
+    /// The ids of the filters below, so that adding one twice does nothing.
+    ids: HashSet<[u8; query_index::QUERY_ID_LEN]>,
     /// Filters indexed under every property they reference: each constraint's
     /// property plus `sort_by`. A filter appears once per distinct property.
     by_property: HashMap<String, Vec<Arc<query_index::QueryFilter>>>,
@@ -381,11 +422,14 @@ struct DriveFilters {
 }
 
 impl DriveFilters {
-    fn insert(&mut self, filter: Arc<query_index::QueryFilter>) {
-        self.all.push(filter.clone());
+    fn insert(&mut self, filter: query_index::QueryFilter) -> AtomicResult<()> {
+        if !self.ids.insert(query_index::query_id(&filter)?) {
+            return Ok(());
+        }
+        let filter = Arc::new(filter);
         if filter.filters.iter().any(|c| c.property.is_none()) {
             self.unrouted.push(filter);
-            return;
+            return Ok(());
         }
         let mut props: HashSet<&String> = filter
             .filters
@@ -402,6 +446,7 @@ impl DriveFilters {
                 .or_default()
                 .push(filter.clone());
         }
+        Ok(())
     }
 
     /// The filters a changed atom with `property` must be checked against.
@@ -444,6 +489,8 @@ pub struct Db {
     /// Optional remote file storage. Configure before sharing this Db.
     pub blob_backend: Option<Arc<dyn blob_backend::BlobBackend>>,
     default_agent: Arc<Mutex<Option<crate::agents::Agent>>>,
+    /// Only on a private handle for a local save. Never shared with nested writes.
+    local_signer: Option<Arc<crate::agents::Agent>>,
     /// The key this node wraps stored secrets with, set once at startup.
     ///
     /// Held here rather than passed to each call so it cannot be forgotten at
@@ -472,7 +519,8 @@ pub struct Db {
     /// DID-form drives) and routed by property within each drive (see
     /// [`DriveFilters`]). The KV `Tree::WatchedQueries` is the persistence
     /// layer; this map is the runtime lookup. Populated from the KV at Db
-    /// open, kept in sync by `Db::register_watched_query`. The hot path in
+    /// open. A filter whose index is being built is in this map but not yet
+    /// in the KV, see `Db::build_query_index`. The hot path in
     /// `check_if_atom_matches_watched_query_filters` reads from here and
     /// never touches msgpack on a commit.
     watched_queries_by_drive: Arc<RwLock<HashMap<String, DriveFilters>>>,
@@ -490,6 +538,8 @@ pub struct Db {
     /// store, not global — see [`crate::subject_lock`].
     pub(crate) subject_locks: crate::subject_lock::SubjectLocks,
     plugin_locks: crate::subject_lock::SubjectLocks,
+    /// One query index build at a time per filter, keyed by query id.
+    query_build_locks: crate::subject_lock::SubjectLocks,
     /// Last sequence number given per drive, held while a commit's batch
     /// lands so the stream stays in order. See [`drive_events`].
     drive_event_seq: Arc<std::sync::Mutex<HashMap<String, u64>>>,
@@ -573,6 +623,26 @@ fn default_sync_policy() -> Arc<RwLock<Arc<dyn crate::sync::policy::SyncPolicy>>
     Arc::new(RwLock::new(Arc::new(crate::sync::policy::OpenPolicy)))
 }
 
+struct ProjectionOptions {
+    check_required_props: bool,
+    overwrite_existing: bool,
+    index: ProjectionIndex,
+}
+
+enum ProjectionIndex {
+    Skip,
+    Immediate,
+    DeferSearch,
+}
+
+impl ProjectionOptions {
+    const REPLICA: Self = Self {
+        check_required_props: false,
+        overwrite_existing: true,
+        index: ProjectionIndex::Immediate,
+    };
+}
+
 impl Db {
     fn is_remote_not_found(&self, subject: &str) -> bool {
         let Ok(mut map) = self.remote_not_found.lock() else {
@@ -648,6 +718,7 @@ impl Db {
             write_log,
             probe_cache: Default::default(),
             default_agent: Arc::new(Mutex::new(None)),
+            local_signer: None,
             node_key: Arc::new(std::sync::OnceLock::new()),
             endpoints: vec![],
             class_extenders: Arc::new(RwLock::new(vec![])),
@@ -658,6 +729,7 @@ impl Db {
             filter_drive_roots: Arc::new(RwLock::new(HashMap::new())),
             subject_locks: Default::default(),
             plugin_locks: Default::default(),
+            query_build_locks: Default::default(),
             drive_event_seq: Default::default(),
             drive_events_on: Default::default(),
             base_domain,
@@ -723,6 +795,15 @@ impl Db {
         #[cfg(not(target_arch = "wasm32"))]
         self.migrate_ai_chats().await?;
         self.load_lenses().await;
+        // The browser runs this in slices between requests
+        // (`ClientDb.refreshRowRightsStep`). Last, as it uses the lenses and
+        // the watched queries.
+        #[cfg(not(target_arch = "wasm32"))]
+        match self.row_rights_refresh_pending() {
+            Ok(true) => self.spawn_row_rights_refresh(),
+            Ok(false) => {}
+            Err(e) => tracing::error!("Could not check the rights properties of rows: {e}"),
+        }
         Ok(self)
     }
 
@@ -850,7 +931,12 @@ impl Db {
             let snapshot = self.get_loro_snapshot_bytes(&subject.pure_id());
             let mut transaction = Transaction::new();
             let built = self
-                .build_projection_tx(&resource, false, true, true, snapshot, &mut transaction)
+                .build_projection_tx(
+                    &resource,
+                    ProjectionOptions::REPLICA,
+                    snapshot,
+                    &mut transaction,
+                )
                 .await;
             match built.and_then(|_| self.apply_transaction(&mut transaction)) {
                 Ok(()) => {}
@@ -1027,33 +1113,27 @@ impl Db {
             let mut transaction = Transaction::new();
             let mut batched = Vec::new();
             let mut events = Vec::new();
-            for (i, (resource, snapshot)) in entries.iter().enumerate() {
+            for (i, (resource, snapshot)) in entries.into_iter().enumerate() {
                 let key = self.normalize_subject(resource.get_subject()).pure_id();
                 if last.get(&key) != Some(&i) {
                     continue;
                 }
-                let before = transaction.len();
+                let options = ProjectionOptions {
+                    index: if defer_search {
+                        ProjectionIndex::DeferSearch
+                    } else {
+                        ProjectionIndex::Immediate
+                    },
+                    ..ProjectionOptions::REPLICA
+                };
                 let changed = self
-                    .build_projection_tx(
-                        resource,
-                        false,
-                        true,
-                        true,
-                        snapshot.clone(),
-                        &mut transaction,
-                    )
+                    .build_projection_tx(&resource, options, snapshot, &mut transaction)
                     .await?;
-                if defer_search {
-                    let mut added = transaction.split_off(before);
-                    added.retain(|op| !crate::search::is_search_op(op));
-                    transaction.extend(added);
-                    transaction.push(crate::search::pending_marker(&key));
-                }
                 if let Some(changed) = changed {
                     events.extend(
                         drive_events::PendingEvent::new_for_drive(
                             self,
-                            resource,
+                            &resource,
                             false,
                             changed,
                             admitted_drive,
@@ -1061,10 +1141,10 @@ impl Db {
                         .await,
                     );
                 }
-                batched.push(resource.clone());
+                batched.push(resource);
             }
             if !batched.is_empty() {
-                self.apply_transaction_with_source(&mut transaction, None, events)?;
+                self.apply_transaction_with_source(&mut transaction, None, events, false)?;
             }
             batched
         };
@@ -1117,9 +1197,15 @@ impl Db {
         let changed = self
             .build_projection_tx(
                 resource,
-                check_required_props,
-                update_index,
-                overwrite_existing,
+                ProjectionOptions {
+                    check_required_props,
+                    overwrite_existing,
+                    index: if update_index {
+                        ProjectionIndex::Immediate
+                    } else {
+                        ProjectionIndex::Skip
+                    },
+                },
                 snapshot,
                 &mut transaction,
             )
@@ -1128,7 +1214,12 @@ impl Db {
             Some(changed) => drive_events::PendingEvent::new(self, resource, false, changed).await,
             None => None,
         };
-        self.apply_transaction_with_source(&mut transaction, None, event.into_iter().collect())?;
+        self.apply_transaction_with_source(
+            &mut transaction,
+            None,
+            event.into_iter().collect(),
+            false,
+        )?;
         if crate::import_identity::identity(resource).is_some() {
             self.flush()?;
         }
@@ -1152,9 +1243,7 @@ impl Db {
     async fn build_projection_tx(
         &self,
         resource: &Resource,
-        check_required_props: bool,
-        update_index: bool,
-        overwrite_existing: bool,
+        options: ProjectionOptions,
         snapshot: Option<Vec<u8>>,
         transaction: &mut Transaction,
     ) -> AtomicResult<Option<std::collections::BTreeSet<String>>> {
@@ -1184,7 +1273,7 @@ impl Db {
             .get_propvals_canonical(&subject_str)
             .ok()
             .map(|(_, pv)| pv);
-        if !overwrite_existing && existing.is_some() {
+        if !options.overwrite_existing && existing.is_some() {
             return Err(format!(
                 "Failed to add: '{}', already exists, should not be overwritten.",
                 resource.get_subject()
@@ -1199,47 +1288,39 @@ impl Db {
         // state of its own (it would be seeded from its properties, with a
         // fresh peer id each time) is compared by its properties instead.
         // Which properties differ is listed either way, as extra information.
-        let differing: std::collections::BTreeSet<String> = match &existing {
+        let differing = || match &existing {
             None => replicated_props(resource),
             Some(old) => {
                 let new = resource.get_propvals();
                 new.iter()
-                    .filter(|(prop, value)| {
-                        // `Value` has no equality; its debug form names the
-                        // variant and the content.
-                        old.get(*prop).map(|v| format!("{v:?}")) != Some(format!("{value:?}"))
-                    })
+                    .filter(|(prop, value)| old.get(*prop) != Some(*value))
                     .map(|(prop, _)| prop.clone())
                     .chain(old.keys().filter(|prop| !new.contains_key(*prop)).cloned())
                     .collect()
             }
         };
-        let incoming = snapshot.clone().or_else(|| resource.materialized_state());
-        let changed = match (&existing, incoming) {
-            (None, _) => Some(differing),
-            (Some(_), Some(incoming)) => {
-                let stored = self.get_loro_snapshot_bytes(&subject_str);
-                let same = match &stored {
-                    None => false,
-                    Some(stored) if *stored == incoming => true,
-                    Some(stored) => {
-                        match (
-                            crate::loro::AtomicLoroDoc::from_snapshot(stored),
-                            crate::loro::AtomicLoroDoc::from_snapshot(&incoming),
-                        ) {
-                            (Ok(old), Ok(new)) => old.oplog_vv() == new.oplog_vv(),
-                            _ => false,
-                        }
-                    }
-                };
-                (!same).then_some(differing)
-            }
-            (Some(_), None) => (!differing.is_empty()).then_some(differing),
+        let materialized;
+        let incoming = if existing.is_some() && snapshot.is_none() {
+            materialized = resource.materialized_state();
+            materialized.as_deref()
+        } else {
+            snapshot.as_deref()
         };
-        if check_required_props {
+        let changed = match (&existing, incoming) {
+            (None, _) => Some(differing()),
+            (Some(_), Some(incoming)) => {
+                // Both versions come from headers. Replays need no property diff.
+                let stored = version_vectors::read(&*self.kv, subject_str.as_bytes());
+                let same = stored.is_some()
+                    && stored == crate::loro::AtomicLoroDoc::vv_map_from_snapshot(incoming).ok();
+                (!same).then(differing)
+            }
+            (Some(_), None) => Some(differing()).filter(|props| !props.is_empty()),
+        };
+        if options.check_required_props {
             resource.check_required_props(self).await?;
         }
-        if update_index {
+        if !matches!(options.index, ProjectionIndex::Skip) {
             // Every atom is removed and filed again, not only the changed
             // ones. Identical re-puts from a tab are already skipped before
             // they reach here (`Store.persistState`).
@@ -1260,7 +1341,11 @@ impl Db {
                 self.add_atom_to_index(&atom, resource, transaction)
                     .map_err(|e| format!("Failed to add atom to index {}. {}", atom, e))?;
             }
-            crate::search::index_resource(self, resource, transaction)?;
+            if matches!(options.index, ProjectionIndex::DeferSearch) {
+                transaction.push(crate::search::pending_marker(&subject_str));
+            } else {
+                crate::search::index_resource(self, resource, transaction)?;
+            }
         }
         // The snapshot in `Tree::LoroSnapshots` is the authoritative CRDT
         // state. Store it for every CRDT resource in the same transaction as
@@ -1316,6 +1401,23 @@ impl Db {
             .read()
             .map(|guard| guard.clone())
             .unwrap_or_else(|_| Arc::new(crate::sync::policy::OpenPolicy))
+    }
+
+    /// Whether `drive_subject` names `agent` itself in its `read`, `write` or
+    /// `append` rights. Granting the public a right names nobody.
+    fn is_named_on(&self, drive_subject: &str, agent: &crate::agents::ForAgent) -> bool {
+        let crate::agents::ForAgent::AgentSubject(agent) = agent else {
+            return false;
+        };
+        let agent = crate::hierarchy::normalize_agent(self, agent.as_str());
+        let Ok((_, propvals)) = self.get_propvals_canonical(drive_subject) else {
+            return false;
+        };
+        [urls::READ, urls::WRITE, urls::APPEND]
+            .iter()
+            .filter_map(|right| propvals.get(*right)?.to_subjects(None).ok())
+            .flatten()
+            .any(|named| crate::hierarchy::normalize_agent(self, &named) == agent)
     }
 
     /// Record that the server asked a peer for `hash` while importing a
@@ -1574,7 +1676,8 @@ impl Db {
     /// idle (`RedbStore::flush` returns early unless something was written)
     /// and blocks on fsync when not, hence a dedicated OS thread rather than
     /// a tokio task. It holds only a `Weak` to the store and exits once the
-    /// last `Db` clone is dropped.
+    /// last `Db` clone is dropped, or once the store refuses writes for good
+    /// ([`Self::write_failure`], which the host watches).
     #[cfg(not(target_arch = "wasm32"))]
     pub fn spawn_durable_flush(&self, interval: std::time::Duration) {
         let kv: std::sync::Weak<dyn KvStore> = Arc::downgrade(&self.kv);
@@ -1585,6 +1688,9 @@ impl Db {
                 let Some(kv) = kv.upgrade() else { break };
                 if let Err(e) = kv.flush() {
                     tracing::warn!("periodic durable flush failed: {e}");
+                }
+                if kv.write_failure().is_some() {
+                    break;
                 }
             })
             .expect("spawn durable-flush thread");
@@ -1767,42 +1873,111 @@ impl Db {
 
     // ── High-level SDK helpers ──────────────────────────────────────────────────
 
-    /// Get the active drive subject, if one is set.
-    pub fn get_active_drive(&self) -> Option<String> {
-        self.kv
-            .get(trees::Tree::PluginMeta, b"active_drive")
-            .ok()
-            .flatten()
-            .and_then(|v| String::from_utf8(v).ok())
+    // Handles on one database may have different identities. Never let a
+    // device-wide preference pick another account's active drive or names.
+    fn drive_preference_key(&self, name: &str) -> Vec<u8> {
+        let agent = self.default_agent.lock().unwrap();
+        let id = agent
+            .as_ref()
+            .map(|a| a.subject.pure_id())
+            .unwrap_or_default();
+        format!("{name}:{id}").into_bytes()
     }
 
-    /// Every drive that has been the active one on this device, oldest first.
-    fn opened_drives(&self) -> Vec<String> {
-        self.kv
-            .get(trees::Tree::PluginMeta, b"opened_drives")
+    /// For a node that has one fixed agent, such as a server: take over the
+    /// active drive and history an older version stored without an agent.
+    /// The node syncs drives its own agent does not own, so
+    /// [`Self::owns_legacy_drive`] would hide them and the node would stop
+    /// reconnecting on its own.
+    pub fn adopt_legacy_drives(&self) -> AtomicResult<()> {
+        for name in ["active_drive", "opened_drives"] {
+            let key = self.drive_preference_key(name);
+            if self.kv.get(trees::Tree::PluginMeta, &key)?.is_some() {
+                continue;
+            }
+            if let Some(value) = self.kv.get(trees::Tree::PluginMeta, name.as_bytes())? {
+                self.kv.insert(trees::Tree::PluginMeta, &key, &value)?;
+            }
+        }
+        Ok(())
+    }
+
+    /// Older installations stored history without an agent. Recover only
+    /// drives whose root explicitly names this agent as a writer. This also
+    /// recovers an unlisted Welcome drive without exposing another user's.
+    fn owns_legacy_drive(&self, drive: &str) -> bool {
+        let Ok(agent) = self.get_default_agent() else {
+            return false;
+        };
+        self.get_resource_shallow(&drive.into())
             .ok()
-            .flatten()
-            .and_then(|v| serde_json::from_slice(&v).ok())
-            .unwrap_or_default()
+            .and_then(|r| r.get(urls::WRITE).ok()?.to_subjects(None).ok())
+            .is_some_and(|writers| {
+                writers.iter().any(|id| {
+                    crate::Subject::from(id.as_str()).pure_id() == agent.subject.pure_id()
+                })
+            })
+    }
+
+    /// The active drive of this handle's account, if one is set.
+    pub fn get_active_drive(&self) -> Option<String> {
+        let read = |key: &[u8]| {
+            let bytes = self.kv.get(trees::Tree::PluginMeta, key).ok()??;
+            String::from_utf8(bytes).ok()
+        };
+        read(&self.drive_preference_key("active_drive"))
+            .or_else(|| read(b"active_drive").filter(|d| self.owns_legacy_drive(d)))
+    }
+
+    /// Drives opened by this account on this device, oldest first.
+    pub(crate) fn opened_drives(&self) -> Vec<String> {
+        let read = |key: &[u8]| {
+            let bytes = self.kv.get(trees::Tree::PluginMeta, key).ok()??;
+            serde_json::from_slice::<Vec<String>>(&bytes).ok()
+        };
+        read(&self.drive_preference_key("opened_drives")).unwrap_or_else(|| {
+            let mut legacy = read(b"opened_drives").unwrap_or_default();
+            legacy.retain(|d| self.owns_legacy_drive(d));
+            legacy
+        })
+    }
+
+    fn save_opened_drives(&self, opened: &[String]) -> AtomicResult<()> {
+        self.kv.insert(
+            trees::Tree::PluginMeta,
+            &self.drive_preference_key("opened_drives"),
+            &serde_json::to_vec(opened)?,
+        )?;
+        Ok(())
+    }
+
+    /// Remove entries from this device's history without touching drive data.
+    #[cfg(not(target_arch = "wasm32"))]
+    pub(crate) fn retain_opened_drives(&self, keep: impl Fn(&str) -> bool) -> AtomicResult<()> {
+        let mut opened = self.opened_drives();
+        let count = opened.len();
+        opened.retain(|d| keep(d));
+        if opened.len() != count {
+            self.save_opened_drives(&opened)?;
+            self.flush()?;
+        }
+        Ok(())
     }
 
     /// Set the active drive subject. Persisted in the database.
     pub fn set_active_drive(&self, drive: &str) -> AtomicResult<()> {
-        self.kv
-            .insert(trees::Tree::PluginMeta, b"active_drive", drive.as_bytes())?;
+        self.kv.insert(
+            trees::Tree::PluginMeta,
+            &self.drive_preference_key("active_drive"),
+            drive.as_bytes(),
+        )?;
         // Remember every drive that was ever opened: one made by a client
         // (the Welcome drive) is on no `drives` list, and would drop out of
         // `list_drives` as soon as another drive became the active one.
         let mut opened = self.opened_drives();
         if !opened.iter().any(|d| d == drive) {
             opened.push(drive.to_string());
-            self.kv.insert(
-                trees::Tree::PluginMeta,
-                b"opened_drives",
-                serde_json::to_string(&opened)
-                    .unwrap_or_default()
-                    .as_bytes(),
-            )?;
+            self.save_opened_drives(&opened)?;
         }
         // Durable now: with Durability::None a freshly adopted drive is rolled
         // back on the next app kill, and the auto-connect loop (which needs an
@@ -1821,12 +1996,27 @@ impl Db {
         db
     }
 
+    /// Freeze the current account for signing and delivering one local write.
+    pub(crate) fn for_local_write(&self, agent: crate::agents::Agent) -> Db {
+        self.with_own_agent(Some(agent.clone()))
+            .with_outbox_for(agent)
+    }
+
+    /// An embedded app signs explicitly. Keep the node's identity for rights
+    /// checks even when the delivery queue belongs to the app.
+    pub(crate) fn with_outbox_for(&self, agent: crate::agents::Agent) -> Db {
+        Db {
+            local_signer: Some(Arc::new(agent)),
+            ..self.clone()
+        }
+    }
+
     /// Clear the default agent.
     pub fn clear_default_agent(&self) {
         self.default_agent.lock().unwrap().take();
     }
 
-    /// Create a new drive owned by the current agent.
+    /// Create a private drive owned by the current agent.
     /// Signs a genesis commit to produce a `did:ad:` subject.
     /// Sets it as the active drive. Returns the drive DID.
     pub async fn create_drive(&self, name: &str) -> AtomicResult<String> {
@@ -1844,7 +2034,7 @@ impl Db {
         );
         builder.set(
             urls::READ.into(),
-            Value::ResourceArray(vec![urls::PUBLIC_AGENT.into()]),
+            Value::ResourceArray(vec![agent.subject.to_string().into()]),
         );
 
         let commit = crate::commit::Commit::create_did(builder, &agent, self).await?;
@@ -1860,22 +2050,21 @@ impl Db {
         self.apply_commit(commit, &opts).await?;
         self.set_active_drive(&did)?;
 
-        // Record the new drive on the private drive's `drives` list when
-        // that home already exists. Otherwise keep writing to the Agent so
-        // `create_drive` in tests / first-run does not mint a second drive.
-        let listed = if let Ok(personal) = self.private_drive_subject() {
-            self.get_resource(&personal.as_str().into())
-                .await
-                .ok()
-                .map(|_| personal)
-        } else {
-            None
-        };
-        if let Some(personal) = listed {
-            if personal != did {
-                self.push_drive_to_list(&personal, &did).await?;
+        // Record the new drive on the private drive's `drives` list when this
+        // device holds that drive. Otherwise it waits for it (see
+        // `bring_along`), and older apps read it from the Agent meanwhile.
+        let personal = self.private_drive_subject().ok();
+        if let Some(personal) = personal
+            .as_ref()
+            .filter(|home| self.holds_private_drive(home))
+        {
+            if *personal != did {
+                self.push_drive_to_list(personal, &did).await?;
             }
         } else {
+            if personal.is_some() {
+                self.list_drive_in_home(&did).await?;
+            }
             let agent = self.get_default_agent()?;
             self.push_drive_to_list(&agent.subject.to_string(), &did)
                 .await?;
@@ -1903,6 +2092,10 @@ impl Db {
 
     /// [`Self::ensure_private_drive`] for an explicit agent rather than the
     /// default one. The agent needs its private key.
+    ///
+    /// Another device may hold the same drive with content. The genesis made
+    /// here merges with it, but nothing is written to its `drives` list until
+    /// the two have synced (see [`Self::holds_private_drive`]).
     pub async fn ensure_private_drive_for(
         &self,
         agent: &crate::agents::Agent,
@@ -1938,7 +2131,7 @@ impl Db {
         );
         builder.set(
             urls::DESCRIPTION.into(),
-            Value::String("Your private drive.".into()),
+            Value::String("Your personal drive.".into()),
         );
 
         let commit =
@@ -1950,11 +2143,13 @@ impl Db {
             update_index: true,
             ..crate::commit::CommitOpts::no_validations_no_index()
         };
+        self.mark_private_drive_unsynced(&did)?;
         self.apply_commit(commit, &opts).await?;
         Ok(did)
     }
 
     async fn push_drive_to_list(&self, list_subject: &str, drive_did: &str) -> AtomicResult<()> {
+        let _one_at_a_time = bring_along::lock_drive_lists().await;
         let mut resource = self.get_resource(&list_subject.into()).await?;
         let mut drives: Vec<crate::values::SubResource> = resource
             .get(urls::DRIVES)
@@ -2076,12 +2271,16 @@ impl Db {
     /// Falls back to the active drive if the agent resource has no `drives` property.
     pub async fn list_drives(&self) -> AtomicResult<Vec<DriveInfo>> {
         let agent = self.get_default_agent()?;
-        let agent_resource = self.get_resource(&agent.subject).await?;
+        // A device signed in with the secret of another one may not hold the
+        // agent yet; the private home below still lists the drives then.
+        let agent_resource = self.get_resource(&agent.subject).await.ok();
 
         // Keep legacy Agent.drives entries, then include the private home where
         // create_drive records new drives. Read both during the migration.
-        let mut subjects = match agent_resource.get(urls::DRIVES) {
-            Ok(Value::ResourceArray(arr)) => arr.iter().map(|s| s.to_string()).collect::<Vec<_>>(),
+        let mut subjects = match agent_resource.as_ref().map(|a| a.get(urls::DRIVES)) {
+            Some(Ok(Value::ResourceArray(arr))) => {
+                arr.iter().map(|s| s.to_string()).collect::<Vec<_>>()
+            }
             _ => vec![],
         };
         if let Ok(personal) = self.private_drive_subject() {
@@ -2096,6 +2295,13 @@ impl Db {
                             subjects.push(subject);
                         }
                     }
+                }
+            }
+        }
+        if let Ok(personal) = self.private_drive_subject() {
+            for waiting in self.waiting_drives(&personal) {
+                if !subjects.contains(&waiting) {
+                    subjects.push(waiting);
                 }
             }
         }
@@ -2421,6 +2627,8 @@ impl Db {
         let mut agent = self.create_agent(Some(agent_name)).await?;
         self.set_default_agent(agent.clone());
         let drive = self.ensure_private_drive().await?;
+        // The key was made a moment ago, so no other device has this drive.
+        self.mark_private_drive_synced(&drive)?;
         // `create_drive` — which this used to call — set the active drive as
         // part of creating one. `ensure_private_drive` deliberately does not:
         // materializing a home is not the same act as switching to it. Setup IS
@@ -2587,6 +2795,15 @@ impl Db {
             return None;
         }
         Some(format!("internal:{}", url.path()))
+    }
+
+    /// Whether `subject` is this server's own, for `include_external`. Not
+    /// just [`Subject::is_local`]: on atomicdata.dev the canonical vocabulary
+    /// stays `External` (see `Subject::CANONICAL_VOCABULARY_PREFIXES`), and
+    /// counting it as foreign hid the ontologies from the root drive's
+    /// `parent=` listing, the sidebar.
+    pub(crate) fn hosts_subject(&self, subject: &Subject) -> bool {
+        subject.is_local() || self.is_own_authority(subject.as_str())
     }
 
     fn is_own_authority(&self, url: &str) -> bool {
@@ -2808,7 +3025,8 @@ impl Db {
     pub fn list_drive_mappings(&self) -> AtomicResult<Vec<(String, String)>> {
         let mut out = Vec::new();
 
-        for (key, value) in self.kv.scan_prefix(Tree::DriveMapping, b"").flatten() {
+        for row in self.kv.scan_prefix(Tree::DriveMapping, b"") {
+            let (key, value) = row?;
             let (Ok(host), Ok(did)) = (std::str::from_utf8(&key), std::str::from_utf8(&value))
             else {
                 continue;
@@ -2964,11 +3182,11 @@ impl Db {
     ) -> AtomicResult<Vec<(String, Vec<ReplicationTarget>)>> {
         let mut out = Vec::new();
 
-        for (key, value) in self
+        for row in self
             .kv
             .scan_prefix(Tree::PluginMeta, REPLICATION_PREFIX.as_bytes())
-            .flatten()
         {
+            let (key, value) = row?;
             let Ok(key) = std::str::from_utf8(&key) else {
                 continue;
             };
@@ -3157,6 +3375,9 @@ impl Db {
         let subject_str = subject.pure_id();
         let mut propvals = resource.get_propvals().clone();
         canonical_scheme::canonicalize_propvals(&mut propvals);
+        if !subject.is_commit_did() {
+            self.note_drive_schema_tx(resource, &propvals, transaction)?;
+        }
 
         // Persist DID routing hint if available
         if let Subject::Did {
@@ -3246,6 +3467,83 @@ impl Db {
         crate::search::query(self, query, opts)
     }
 
+    /// Resolve ranked hits like collection members. Check each row's own
+    /// rights, sharing ancestor decisions only within this one request.
+    pub async fn resolve_search_hits(
+        &self,
+        subjects: Vec<String>,
+        for_agent: ForAgent,
+        limit: usize,
+    ) -> Vec<Resource> {
+        let rights = std::sync::Mutex::new(RightsCache::default());
+        let mut resources = Vec::new();
+        for id in subjects {
+            if resources.len() == limit {
+                break;
+            }
+            let subject = Subject::from(id.as_str());
+            // Endpoints and parameterized URLs have their own resolution rules.
+            let url = match &subject {
+                Subject::Internal { url, .. }
+                | Subject::Did { url, .. }
+                | Subject::External(url) => url,
+            };
+            let row = if !self.is_endpoint(url) && url.query().is_none() && url.fragment().is_none()
+            {
+                self.search_row(&subject).await
+            } else {
+                None
+            };
+            if let Some(mut row) = row {
+                if crate::hierarchy::check_rights_cached(
+                    self,
+                    &row,
+                    &for_agent,
+                    crate::hierarchy::Right::Read,
+                    Some(&rights),
+                )
+                .await
+                .is_err()
+                {
+                    continue;
+                }
+                // Like a direct skip_dynamic read, preserve the stored drive
+                // hint on an extended resource and the requested id otherwise.
+                match self.mark_member_incomplete(&mut row).await {
+                    Some(true) => {}
+                    Some(false) => {
+                        row.set_subject(id);
+                    }
+                    None => continue,
+                }
+                resources.push(row);
+                continue;
+            }
+            // Older rows without a persisted snapshot need the deterministic
+            // seed served by a direct read before a client can edit them.
+            if let Ok(response) = self.get_resource_extended(&subject, true, &for_agent).await {
+                resources.push(response.to_single());
+            }
+        }
+        resources
+    }
+
+    /// Read the materialized values and their full snapshot together. A
+    /// concurrent edit must not change the body after the rights check.
+    /// Release the writer lock before checking ancestors or running extenders.
+    async fn search_row(&self, subject: &Subject) -> Option<Resource> {
+        let key = self.normalize_subject(subject).pure_id();
+        let _guard = self.subject_locks.lock(&key).await;
+        let mut row = self.get_resource_shallow(subject).ok()?;
+        if !row.is_native() {
+            // A loroUpdate in the row itself can be just an incremental edit.
+            let snapshot = self.get_loro_snapshot_bytes(&key)?;
+            row.insert_propval_raw(urls::LORO_UPDATE.into(), Value::LoroDoc(snapshot));
+            self.serve_derived_last_commit(&mut row, &key, None);
+        }
+        Some(row)
+    }
+
     /// Sets a function that is called whenever a [Commit::apply] is called.
     /// This can be used to listen to events.
     pub fn set_handle_commit(&mut self, on_commit: HandleCommit) {
@@ -3269,7 +3567,7 @@ impl Db {
             Some(&mut events),
         )
         .await?;
-        self.apply_transaction_with_source(&mut transaction, None, events)?;
+        self.apply_transaction_with_source(&mut transaction, None, events, false)?;
         // Tombstone every removed subject so bulk sync (Iroh / WS `SYNC`)
         // does not resurrect them from a peer that still holds a stale copy.
         // Only after the apply succeeded: a tombstone for a resource that is
@@ -3402,6 +3700,12 @@ impl Db {
     /// Flushes the current state to disk.
     pub fn flush(&self) -> AtomicResult<()> {
         self.kv.flush()
+    }
+
+    /// Why this store refuses all further writes until it is opened again, if
+    /// it does. A host that keeps running then only looks healthy.
+    pub fn write_failure(&self) -> Option<kv_store::WriteFailure> {
+        self.kv.write_failure()
     }
 
     /// Removes the DB and all content from disk.
@@ -4082,53 +4386,38 @@ impl Db {
         })
     }
 
-    /// Register a filter to be watched. Persists to `Tree::WatchedQueries`
-    /// (idempotent — same filter encodes to the same bytes) and pushes into
-    /// the in-memory `watched_queries_by_drive` map. The KV `contains_key`
-    /// short-circuit keeps the in-memory Vec from growing on duplicate
-    /// `watch()` calls (e.g. when a client reconnects and re-watches a
-    /// filter that's already persisted).
-    pub(crate) fn register_watched_query(
-        &self,
-        filter: query_index::QueryFilter,
-    ) -> AtomicResult<()> {
-        // Before the persisted short-circuit: a client re-watching after the
-        // queried subject arrived here gets its drive root resolved now.
+    /// Have commits update the members of this filter from now on, without
+    /// saying that its index is complete (that is `Tree::WatchedQueries`).
+    /// Adding the same filter again does nothing.
+    pub(crate) fn maintain_query(&self, filter: query_index::QueryFilter) -> AtomicResult<()> {
+        // Also for a known filter: a client re-watching after the queried
+        // subject arrived here gets its drive root resolved now.
         self.cache_filter_drive_root(&filter.drive);
-        let filter_bytes = filter.encode()?;
-        // Skip if already persisted — avoids growing the in-memory Vec on
-        // re-watches. The KV is authoritative for "what filters exist"; the
-        // in-memory map is just a decoded mirror.
-        if self
-            .kv
-            .contains_key(crate::db::trees::Tree::WatchedQueries, &filter_bytes)
-            .unwrap_or(false)
-        {
-            return Ok(());
-        }
-        self.kv
-            .insert(crate::db::trees::Tree::WatchedQueries, &filter_bytes, b"")?;
         let drive_key = filter.drive.as_str().to_string();
         if let Ok(mut map) = self.watched_queries_by_drive.write() {
-            map.entry(drive_key).or_default().insert(Arc::new(filter));
+            map.entry(drive_key).or_default().insert(filter)?;
         }
         Ok(())
     }
 
+    /// Persist a filter in `Tree::WatchedQueries`, unless it is there already.
+    pub(crate) fn register_watched_query(
+        &self,
+        filter: &query_index::QueryFilter,
+    ) -> AtomicResult<()> {
+        if filter.is_watched(self) {
+            return Ok(());
+        }
+        self.kv.insert(Tree::WatchedQueries, &filter.encode()?, b"")
+    }
+
     /// Rebuild the in-memory watched-queries map from `Tree::WatchedQueries`.
     /// Called once at Db open (after KV/migrations are ready) so the map is
-    /// authoritative on first commit. Subsequent `register_watched_query`
-    /// calls keep both stores in sync.
+    /// authoritative on first commit.
     pub(crate) fn populate_watched_queries_cache(&self) -> AtomicResult<()> {
         let mut new_map: HashMap<String, DriveFilters> = HashMap::new();
         for entry in self.kv.iter_tree(crate::db::trees::Tree::WatchedQueries) {
-            let (k, _v) = match entry {
-                Ok(pair) => pair,
-                Err(e) => {
-                    tracing::warn!("populate_watched_queries_cache: skipping bad entry: {e}");
-                    continue;
-                }
-            };
+            let (k, _v) = entry?;
             let qf = match query_index::QueryFilter::from_bytes(&k) {
                 Ok(qf) => qf,
                 Err(e) => {
@@ -4141,7 +4430,7 @@ impl Db {
             };
             self.cache_filter_drive_root(&qf.drive);
             let drive_key = qf.drive.as_str().to_string();
-            new_map.entry(drive_key).or_default().insert(Arc::new(qf));
+            new_map.entry(drive_key).or_default().insert(qf)?;
         }
         if let Ok(mut map) = self.watched_queries_by_drive.write() {
             *map = new_map;
@@ -4242,7 +4531,7 @@ impl Db {
     /// membership from the raw atom stream.
     #[instrument(level = "trace", skip_all)]
     pub(crate) fn apply_transaction(&self, transaction: &mut Transaction) -> AtomicResult<()> {
-        self.apply_transaction_with_source(transaction, None, Vec::new())
+        self.apply_transaction_with_source(transaction, None, Vec::new(), false)
     }
 
     fn apply_transaction_with_source(
@@ -4250,6 +4539,7 @@ impl Db {
         transaction: &mut Transaction,
         source_id: Option<&str>,
         events: Vec<drive_events::PendingEvent>,
+        durable: bool,
     ) -> AtomicResult<()> {
         // A change's query edges ride in its drive event, in the same batch, so
         // a trigger that was down or lagging replays them from its cursor. A
@@ -4305,7 +4595,11 @@ impl Db {
         for event in events {
             self.queue_drive_event(event, &mut sequence, transaction)?;
         }
-        self.kv.apply_batch(transaction)?;
+        if durable {
+            self.kv.apply_durable_batch(transaction)?;
+        } else {
+            self.kv.apply_batch(transaction)?;
+        }
         drop(sequence);
 
         for op in transaction.iter() {
@@ -4344,11 +4638,12 @@ impl Db {
     pub(crate) async fn resolve_query_member(
         &self,
         subject: &Subject,
+        scoped_row: Option<Resource>,
         q: &Query,
         rights_cache: &std::sync::Mutex<RightsCache>,
         trash: Option<&std::sync::Mutex<crate::trash::TrashLookup<'_>>>,
     ) -> Option<Option<Resource>> {
-        let mut resource = match self.get_resource_shallow(subject) {
+        let mut resource = match scoped_row.map_or_else(|| self.get_resource_shallow(subject), Ok) {
             Ok(resource) => resource,
             Err(_) => {
                 // No materialized row — take the slow, complete path.
@@ -4407,9 +4702,12 @@ impl Db {
             }
         }
 
-        // Same `incomplete` marking as `get_resource_extended(skip_dynamic)`:
-        // tells clients the member may have dynamic properties that a direct
-        // GET would compute.
+        self.mark_member_incomplete(&mut resource).await?;
+        Some(Some(resource))
+    }
+
+    /// Mark a listed resource when a direct GET would add dynamic properties.
+    async fn mark_member_incomplete(&self, resource: &mut Resource) -> Option<bool> {
         let extenders = match self.class_extenders.read() {
             Ok(guard) => guard.clone(),
             Err(_) => return None,
@@ -4422,10 +4720,10 @@ impl Db {
         // from every collection listing and count (planning/silent-failures.md,
         // "A query index silently disagreed with the data it indexes").
         for extender in extenders.iter() {
-            if !extender.can_extend(&resource) {
+            if !extender.can_extend(resource) {
                 continue;
             }
-            match extender.resource_has_extender(&resource) {
+            match extender.resource_has_extender(resource) {
                 Ok(true) => {}
                 Ok(false) => continue,
                 Err(e) => {
@@ -4437,11 +4735,11 @@ impl Db {
                     continue;
                 }
             }
-            match extender.check_scope(&resource, self, None).await {
+            match extender.check_scope(resource, self, None).await {
                 Ok((true, _)) => {
                     resource
                         .insert_propval_raw(crate::urls::INCOMPLETE.into(), Value::Boolean(true));
-                    break;
+                    return Some(true);
                 }
                 Ok((false, _)) => continue,
                 Err(e) => {
@@ -4455,7 +4753,7 @@ impl Db {
             }
         }
 
-        Some(Some(resource))
+        Some(false)
     }
 
     /// Whether a query hit outside the returned page counts towards the
@@ -4464,13 +4762,14 @@ impl Db {
     pub(crate) async fn query_member_counts(
         &self,
         subject: &Subject,
+        scoped_row: Option<Resource>,
         q: &Query,
         rights_cache: &std::sync::Mutex<RightsCache>,
     ) -> bool {
         if q.for_agent == ForAgent::Sudo {
             return true;
         }
-        let Ok(resource) = self.get_resource_shallow(subject) else {
+        let Ok(resource) = scoped_row.map_or_else(|| self.get_resource_shallow(subject), Ok) else {
             return false;
         };
 
@@ -4485,6 +4784,33 @@ impl Db {
         .is_ok()
     }
 
+    /// The drive a basic (unindexed) query is scoped to, when it must be
+    /// checked row by row: only for a DID drive. The prop/val index the basic
+    /// path reads is not keyed by drive, so without this a `drive`-scoped
+    /// single-filter query listed every drive's matches (issue #2944). HTTP
+    /// and `internal:` scopes are left as they were: their subjects already
+    /// sit under their drive's prefix, and the server passes such a prefix as
+    /// the default scope of every collection. A `parent=` query is left alone
+    /// too: children live in their parent's drive, so the parent already
+    /// scopes it, and clients default `drive` to the *active* drive, which
+    /// need not be the one a shared folder lives in.
+    fn basic_query_drive_root(&self, q: &Query) -> Option<Subject> {
+        let drive = q.drive.as_ref()?;
+        if !crate::identifiers::is_atomic_identifier(drive.as_str())
+            || q.property.as_deref() == Some(urls::PARENT)
+        {
+            return None;
+        }
+        // A drive root is its own drive; the lookup also maps a non-root
+        // scope to the drive it lives in.
+        Some(
+            self.get_resource_shallow(drive)
+                .ok()
+                .and_then(|resource| resource.get_drive())
+                .unwrap_or_else(|| drive.clone()),
+        )
+    }
+
     async fn query_basic(&self, q: &Query) -> AtomicResult<QueryResult> {
         let mut subjects: Vec<Subject> = vec![];
         let mut resources: Vec<Resource> = vec![];
@@ -4493,12 +4819,26 @@ impl Db {
         let rights_cache = std::sync::Mutex::new(RightsCache::default());
         let trash = crate::trash::filter_for_query(self, q).map(std::sync::Mutex::new);
         let base_domain = self.get_base_domain();
+        let drive_root = self.basic_query_drive_root(q).map(|root| root.pure_id());
+        // Position among the rows that passed the drive scope, for paging.
+        let mut matched = 0;
 
-        let atoms = self.get_index_iterator_for_query(q);
+        // Counting stops at `count_limit` once the page is full; see
+        // `Query::count_limit`.
+        let mut count = query_index::CountLimit::new(q);
 
-        for atom_res in atoms {
+        let mut atoms = self.get_index_iterator_for_query(q).peekable();
+
+        loop {
+            if count.done(total_count, subjects.len()) {
+                count.stop_before(atoms.peek().is_some());
+                break;
+            }
+            let Some(atom_res) = atoms.next() else {
+                break;
+            };
             let atom = atom_res?;
-            if !q.include_external && !atom.subject.is_local() {
+            if !q.include_external && !self.hosts_subject(&atom.subject) {
                 continue;
             }
             let identity = atom.subject.pure_id();
@@ -4506,7 +4846,25 @@ impl Db {
                 continue;
             }
             let subject = Subject::from_raw(&identity, base_domain.as_deref());
-            let index = seen.len() - 1;
+            // Reuse the drive check's row for rights, counts and nested bodies.
+            // As on the indexed path, only a conflicting stamp excludes a DID.
+            let scoped_row = if let Some(root) = &drive_root {
+                let row = crate::identifiers::is_atomic_identifier(subject.as_str())
+                    .then(|| self.get_resource_shallow(&subject).ok())
+                    .flatten();
+                if row
+                    .as_ref()
+                    .and_then(Resource::get_drive)
+                    .is_some_and(|stamp| stamp.pure_id() != *root)
+                {
+                    continue;
+                }
+                row
+            } else {
+                None
+            };
+            let index = matched;
+            matched += 1;
 
             // Rows outside the returned page still count towards the total,
             // but only when the requesting agent may read them: a total must
@@ -4514,7 +4872,14 @@ impl Db {
             let in_page =
                 q.offset <= index && (q.limit.is_none() || subjects.len() < q.limit.unwrap());
             if !in_page {
-                if self.query_member_counts(&subject, q, &rights_cache).await {
+                if count.reached(total_count) {
+                    // Before a deep page, with the limit already counted: this
+                    // row needs no rights check, but now the count is short.
+                    count.skip();
+                } else if self
+                    .query_member_counts(&subject, scoped_row, q, &rights_cache)
+                    .await
+                {
                     total_count += 1;
                 }
                 continue;
@@ -4532,7 +4897,7 @@ impl Db {
                 }
 
                 if let Some(body) = self
-                    .resolve_query_member(&subject, q, &rights_cache, trash.as_ref())
+                    .resolve_query_member(&subject, scoped_row, q, &rights_cache, trash.as_ref())
                     .await
                 {
                     // Members the agent can't resolve (auth-filtered,
@@ -4548,11 +4913,14 @@ impl Db {
             }
         }
 
+        let (total_count, count_is_lower_bound) = count.result(total_count);
+
         Ok(QueryResult {
             subjects,
             resources,
             aggregates: Vec::new(),
             count: total_count,
+            count_is_lower_bound,
         })
     }
 
@@ -4597,6 +4965,7 @@ impl Db {
             aggregation: None,
             expression_filters: Vec::new(),
             exclude_trashed: q.exclude_trashed,
+            count_limit: None,
         };
 
         let subjects = if requires_query_index(&scan) {
@@ -4719,6 +5088,7 @@ impl Db {
             resources,
             aggregates: Vec::new(),
             count,
+            count_is_lower_bound: false,
         })
     }
 
@@ -4764,9 +5134,11 @@ impl Db {
                 continue;
             };
 
-            let group = aggregation.group_by.as_ref().map(|grouping| {
-                crate::aggregate::group_key(&resource, grouping).unwrap_or_default()
-            });
+            let groups = aggregation
+                .group_by
+                .as_ref()
+                .map(|grouping| crate::aggregate::group_keys(&resource, grouping))
+                .unwrap_or_default();
 
             // A computed value stands in for a stored one: `Some(None)` means
             // "this row has nothing to contribute", which is exactly how a
@@ -4825,7 +5197,7 @@ impl Db {
 
                 accumulate(&mut totals[index]);
 
-                if let Some(group) = &group {
+                for group in &groups {
                     accumulate(per_group[index].entry(group.clone()).or_default());
                 }
             }
@@ -4889,7 +5261,9 @@ impl Db {
         if q.expression_filters.is_empty() && requires_query_index(q) {
             let q_filter = QueryFilter::try_from_query(q)?;
             if q_filter.is_watched(self) {
-                return Ok(query_sorted_indexed_page(self, q, &q_filter).await?.0);
+                return Ok(query_sorted_indexed_page(self, q, &q_filter)
+                    .await?
+                    .subjects);
             }
         }
         Ok(self.query(q).await?.subjects)
@@ -4897,10 +5271,8 @@ impl Db {
 
     async fn query_complex(&self, q: &Query) -> AtomicResult<QueryResult> {
         let q_filter = QueryFilter::try_from_query(q)?;
-        let (mut subjects, mut resources, mut total_count) =
-            query_sorted_indexed(self, q, &q_filter).await?;
 
-        // Rebuild whenever the filter is not watched, whatever the index
+        // Build whenever the filter is not watched, whatever the index
         // currently holds.
         //
         // This used to also require `total_count == 0`. But "not watched" means
@@ -4911,97 +5283,116 @@ impl Db {
         // kept returning a number that was wrong and entirely plausible. Empty
         // was treated as suspicious and partial as authoritative, which is
         // backwards: partial is the state that looks fine.
+        //
+        // Checked before the index is read: a build that finishes between the
+        // two is then simply seen, never mistaken for the answer read earlier.
         if !q_filter.is_watched(self) {
-            info!(filter = ?q_filter, "Building query index");
-            crate::metrics::query_indexed();
-            let (atoms, chosen) = self.plan_candidate_iterator(q, &q_filter);
-            q_filter.watch(self)?;
-
-            let mut transaction = Transaction::new();
-
-            // Drop whatever was there first, so the rebuild is authoritative
-            // rather than merged into a set of unknown provenance — otherwise
-            // a stale member for a resource that no longer matches survives a
-            // rebuild that was supposed to correct exactly that.
-            let id = query_index::query_id(&q_filter)?;
-            for kv in self.kv.scan_prefix(Tree::QueryMembers, &id) {
-                let (key, _) = kv?;
-                transaction.push(Operation {
-                    tree: Tree::QueryMembers,
-                    method: Method::Delete,
-                    key,
-                    val: None,
-                });
+            let id = hex::encode(query_index::query_id(&q_filter)?);
+            let _building = self.query_build_locks.lock(&id).await;
+            // An identical query may have built it while this one waited.
+            if !q_filter.is_watched(self) {
+                self.build_query_index(q, &q_filter)?;
             }
-            // Every candidate is verified against ALL of the filter's
-            // constraints on its materialized row (no Loro decode), so the
-            // member index only holds true AND-matches — including for
-            // non-equality operators, whose candidate sets are supersets.
-            let mut built: HashSet<String> = HashSet::new();
-            for atom in atoms.flatten() {
-                let Ok(resource) = self.get_resource_shallow(&atom.subject) else {
-                    // No row to verify against (external/never-stored) —
-                    // don't index what we can't confirm.
-                    continue;
-                };
-                if !query_index::resource_matches_filter(&resource, &q_filter)
-                    || !self.filter_accepts_resource_drive(&q_filter, &resource)
-                {
-                    continue;
-                }
-                let prop = query_index::index_key_property(&q_filter, &atom);
-                let sort_key = query_index::sort_key_for(&resource, prop);
+        }
+
+        query_sorted_indexed(self, q, &q_filter).await
+    }
+
+    /// Fill the member index of a filter from the stored resources, and mark
+    /// the filter as watched in the same write. So other queries never see a
+    /// half-built index, and a build that fails or is cut off is done again.
+    /// Commits update the index from the start of the build on.
+    ///
+    /// The caller holds the filter's `query_build_locks` entry. This must not
+    /// become async: nothing it waits for could then need that same lock.
+    fn build_query_index(&self, q: &Query, q_filter: &QueryFilter) -> AtomicResult<()> {
+        info!(filter = ?q_filter, "Building query index");
+        crate::metrics::query_indexed();
+        q_filter.maintain(self)?;
+
+        let mut transaction = Transaction::new();
+
+        // Drop whatever was there first, so the rebuild is authoritative
+        // rather than merged into a set of unknown provenance — otherwise
+        // a stale member for a resource that no longer matches survives a
+        // rebuild that was supposed to correct exactly that.
+        let id = query_index::query_id(q_filter)?;
+        for kv in self.kv.scan_prefix(Tree::QueryMembers, &id) {
+            let (key, _) = kv?;
+            transaction.push(Operation {
+                tree: Tree::QueryMembers,
+                method: Method::Delete,
+                key,
+                val: None,
+            });
+        }
+        // Listed last: a row written from the start of the build on is either
+        // a candidate, or in the index and not among the members deleted above.
+        let (atoms, chosen) = self.plan_candidate_iterator(q, q_filter);
+        // Every candidate is verified against ALL of the filter's
+        // constraints on its materialized row (no Loro decode), so the
+        // member index only holds true AND-matches — including for
+        // non-equality operators, whose candidate sets are supersets.
+        let mut built: HashSet<String> = HashSet::new();
+        for atom in atoms.flatten() {
+            let Ok(resource) = self.get_resource_shallow(&atom.subject) else {
+                // No row to verify against (external/never-stored) —
+                // don't index what we can't confirm.
+                continue;
+            };
+            if !query_index::resource_matches_filter(&resource, q_filter)
+                || !self.filter_accepts_resource_drive(q_filter, &resource)
+            {
+                continue;
+            }
+            let prop = query_index::index_key_property(q_filter, &atom);
+            let sort_key = query_index::sort_key_for(&resource, prop);
+            update_indexed_member(
+                q_filter,
+                atom.subject.as_str(),
+                &sort_key,
+                false,
+                &mut transaction,
+            )?;
+            built.insert(atom.subject.as_str().to_string());
+        }
+        // A member the scanned constraint's index does not know about is
+        // a member the filter would have listed forever without. Say so,
+        // and file it.
+        let missed = self.cross_check_first_build(q_filter, chosen, &built);
+        if !missed.is_empty() {
+            let subjects: Vec<String> = missed
+                .iter()
+                .map(|r| r.get_subject().as_str().to_string())
+                .collect();
+            tracing::warn!(
+                filter = ?q_filter,
+                missing = ?subjects,
+                "query index build missed members its candidate index did not list; added"
+            );
+            for resource in &missed {
+                // The cross-check only walks property-bearing
+                // constraints, so the filter always has a key property.
+                let prop = query_index::filter_key_property(q_filter)
+                    .cloned()
+                    .unwrap_or_default();
+                let sort_key = query_index::sort_key_for(resource, &prop);
                 update_indexed_member(
-                    &q_filter,
-                    atom.subject.as_str(),
+                    q_filter,
+                    resource.get_subject().as_str(),
                     &sort_key,
                     false,
                     &mut transaction,
                 )?;
-                built.insert(atom.subject.as_str().to_string());
             }
-            // A member the scanned constraint's index does not know about is
-            // a member the filter would have listed forever without. Say so,
-            // and file it.
-            let missed = self.cross_check_first_build(&q_filter, chosen, &built);
-            if !missed.is_empty() {
-                let subjects: Vec<String> = missed
-                    .iter()
-                    .map(|r| r.get_subject().as_str().to_string())
-                    .collect();
-                tracing::warn!(
-                    filter = ?q_filter,
-                    missing = ?subjects,
-                    "query index build missed members its candidate index did not list; added"
-                );
-                for resource in &missed {
-                    // The cross-check only walks property-bearing
-                    // constraints, so the filter always has a key property.
-                    let prop = query_index::filter_key_property(&q_filter)
-                        .cloned()
-                        .unwrap_or_default();
-                    let sort_key = query_index::sort_key_for(resource, &prop);
-                    update_indexed_member(
-                        &q_filter,
-                        resource.get_subject().as_str(),
-                        &sort_key,
-                        false,
-                        &mut transaction,
-                    )?;
-                }
-            }
-            self.apply_transaction(&mut transaction)?;
-
-            // Query through the new indexes.
-            (subjects, resources, total_count) = query_sorted_indexed(self, q, &q_filter).await?;
         }
-
-        Ok(QueryResult {
-            subjects,
-            resources,
-            aggregates: Vec::new(),
-            count: total_count,
-        })
+        transaction.push(Operation {
+            tree: Tree::WatchedQueries,
+            method: Method::Insert,
+            key: q_filter.encode()?,
+            val: Some(Vec::new()),
+        });
+        self.apply_transaction(&mut transaction)
     }
 
     #[instrument(skip_all)]
@@ -5057,6 +5448,7 @@ impl Db {
             transaction,
             removed,
             inherited_drive,
+            None,
             events,
             &mut visited,
         )
@@ -5065,13 +5457,16 @@ impl Db {
 
     /// [`Self::recursive_remove`] with the set of subjects this cascade has
     /// already queued. Each subject is removed once, so the cascade ends even
-    /// when parent links form a loop.
+    /// when parent links form a loop. `above` is [`rights_of_removed`] of the
+    /// parent this cascade came from.
+    #[allow(clippy::too_many_arguments)]
     async fn recursive_remove_visiting(
         &self,
         subject: &Subject,
         transaction: &mut Transaction,
         removed: &mut Vec<RemovedSubject>,
         inherited_drive: Option<Subject>,
+        above: Option<&PropVals>,
         mut events: Option<&mut Vec<drive_events::PendingEvent>>,
         visited: &mut HashSet<String>,
     ) -> AtomicResult<()> {
@@ -5097,9 +5492,11 @@ impl Db {
                         .await,
                 );
             }
+            let rights = Arc::new(rights_of_removed(&resource, above));
             removed.push(RemovedSubject {
                 subject: subject.without_params(),
                 drive: drive.clone(),
+                rights: rights.clone(),
             });
             let mut children = resource.get_children(self).await?;
             for child in children.iter_mut() {
@@ -5109,6 +5506,7 @@ impl Db {
                     transaction,
                     removed,
                     drive.clone(),
+                    Some(rights.as_ref()),
                     events.as_deref_mut(),
                     visited,
                 ))
@@ -5142,6 +5540,7 @@ impl Db {
             let _ = self.db_events.send(DbEvent::Destroyed {
                 subject: r.subject.clone(),
                 drive: r.drive.clone(),
+                rights: Some(r.rights.clone()),
                 source_id: None,
                 from_commit: false,
                 commit_json: None,
@@ -5232,6 +5631,520 @@ impl Db {
 // Drop is handled by SledStore's own Drop impl which flushes on drop.
 // No explicit Drop needed for Db since Arc<dyn KvStore> handles cleanup.
 
+/// What a compare-and-set asks of the stored resource; see
+/// [`Db::apply_commit_if`].
+pub type Precondition<'a> = dyn Fn(&mut Resource) -> AtomicResult<()> + Send + Sync + 'a;
+
+impl Db {
+    /// [`Storelike::apply_commit`], refused with the error of `holds` when it
+    /// does not accept the resource as it is stored. It is asked under the
+    /// subject's lock, so the answer still holds when the commit is applied.
+    /// Not asked about a resource that does not exist yet.
+    #[tracing::instrument(skip_all)]
+    pub async fn apply_commit_if(
+        &self,
+        commit: Commit,
+        opts: &CommitOpts,
+        holds: &Precondition<'_>,
+    ) -> AtomicResult<CommitResponse> {
+        // A validator or extender may itself write a resource. Give it a
+        // normal store so only this explicit local commit enters the outbox.
+        let stripped = self.local_signer.as_ref().map(|_| Db {
+            local_signer: None,
+            ..self.clone()
+        });
+        let store = stripped.as_ref().unwrap_or(self);
+        let outbox = self
+            .local_signer
+            .as_ref()
+            .map(|agent| crate::sync::outbox::Outbox::for_signer(store.clone(), (**agent).clone()));
+
+        // Persisting a commit is a read-modify-write: `validate_and_build_response`
+        // reads the resource's stored Loro snapshot, applies this commit's ops to
+        // it, and the transaction below writes the result back as a *replace*. A
+        // peer update landing in that window would be overwritten and lost, so the
+        // whole span is exclusive per subject. See `subject_lock` for why this is
+        // a lock rather than a merge, and for the no-reentrancy invariant.
+        let subject_guard = store.subject_locks.lock(&commit.subject.pure_id()).await;
+        // A compare-and-set: against what is stored now, which stays so until
+        // this commit is applied or refused.
+        if let Ok(mut stored) = store.get_resource(&commit.subject).await {
+            holds(&mut stored)?;
+        }
+
+        // A signed destroy is durable (tombstone envelope, re-sent by bulk
+        // sync). If this exact commit is already stored here and the subject
+        // exists again, the subject was recreated after the destroy and this
+        // is a replay, not a delete. Local presence only — a commit DID must
+        // never be resolved over the network.
+        if commit.destroy.unwrap_or(false) && opts.validate_rights {
+            if let Some(sig) = commit.signature.as_ref() {
+                let commit_id = crate::identifiers::commit_subject(sig);
+                if store.has_resource_locally(&commit_id)
+                    && store.has_resource_locally(&commit.subject.pure_id())
+                {
+                    return Err(crate::AtomicError::from(format!(
+                        "Destroy commit for {} was already applied here; refusing replay",
+                        commit.subject
+                    ))
+                    .with_code(crate::sync::protocol::error_code::DESTROY_SETTLED));
+                }
+            }
+        }
+
+        // The same holds for a genesis. If this exact commit is already
+        // stored here and its subject has since been destroyed by a signed
+        // destroy, it is the genesis of the destroyed resource and not a
+        // re-create, whatever the two timestamps say. (A re-create signed on
+        // another clock is judged by `reject_genesis_older_than_destroy`.)
+        if !commit.destroy.unwrap_or(false)
+            && commit.is_genesis != Some(false)
+            && opts.validate_rights
+        {
+            if let Some(sig) = commit.signature.as_ref() {
+                let commit_id = crate::identifiers::commit_subject(sig);
+                if store.has_resource_locally(&commit_id)
+                    && !store.has_resource_locally(&commit.subject.pure_id())
+                    && store.destroyed_at(commit.subject.as_str()).is_some()
+                {
+                    return Err(crate::AtomicError::from(format!(
+                        "Genesis commit for {} was already applied here before that subject was destroyed; refusing replay",
+                        commit.subject
+                    ))
+                    .with_code(crate::sync::protocol::error_code::GENESIS_BEFORE_DESTROY));
+                }
+            }
+        }
+
+        let commit_response = commit.validate_and_build_response(opts, store).await?;
+
+        if let Some(old) = &commit_response.resource_old {
+            if old.get(crate::urls::IMPORT_RESOLUTION).is_ok() {
+                let same_identity = commit_response.resource_new.as_ref().is_some_and(|new| {
+                    crate::import_identity::identity(old) == crate::import_identity::identity(new)
+                });
+                if !same_identity {
+                    return Err(
+                        "A reviewed primary record must retain its identity and history".into(),
+                    );
+                }
+            }
+        }
+        let import_guard = if let Some(new) = &commit_response.resource_new {
+            crate::import_identity::validate_baseline(commit_response.resource_old.as_ref(), new)?;
+            crate::import_identity::validate_reference_review(
+                commit_response.resource_old.as_ref(),
+                new,
+            )?;
+            if let Some((parent, id)) = crate::import_identity::identity(new) {
+                let guard = store
+                    .subject_locks
+                    .lock(&crate::import_identity::lock_key(&parent, &id))
+                    .await;
+                if let Some(found) = crate::import_identity::validate_candidate(
+                    store,
+                    commit_response.resource_old.as_ref(),
+                    new,
+                )
+                .await?
+                {
+                    if Subject::from(found).pure_id() != new.get_subject().pure_id() {
+                        return Err("Import identity already exists; preview again instead of creating a duplicate".into());
+                    }
+                }
+                Some(guard)
+            } else {
+                None
+            }
+        } else {
+            None
+        };
+        let mut transaction = Transaction::new();
+
+        let mut root_subject: Option<String> = None;
+
+        // BEFORE APPLY COMMIT HANDLERS
+        let resource_before = commit_response
+            .resource_new
+            .as_ref()
+            .or(commit_response.resource_old.as_ref());
+
+        if let Some(resource) = resource_before {
+            let extenders = store
+                .class_extenders
+                .read()
+                .map_err(|e| format!("Failed to read class extenders: {}", e))?
+                .clone();
+            for extender in extenders.iter() {
+                if extender.resource_has_extender(resource)? {
+                    if !extender.can_extend(resource) {
+                        // A plugin may not extend a plugin. Silently skipping
+                        // read as "the hook did not run" with no way to tell
+                        // this apart from a class mismatch.
+                        tracing::debug!(
+                            resource = %resource.get_subject(),
+                            "class extender skipped: a plugin cannot extend another plugin"
+                        );
+                        continue;
+                    }
+
+                    let (is_in_scope, cached_root) =
+                        extender.check_scope(resource, store, root_subject).await?;
+
+                    root_subject = cached_root;
+
+                    if !is_in_scope {
+                        continue;
+                    }
+
+                    let Some(handler) = extender.before_commit.as_ref() else {
+                        continue;
+                    };
+
+                    let fut = (handler)(CommitExtenderContext {
+                        store,
+                        commit: &commit_response.commit,
+                        resource,
+                        is_new: commit_response.resource_old.is_none(),
+                        changed_props: &commit_response.changed_props,
+                    });
+                    fut.await?;
+                }
+            }
+        }
+
+        // Commits are signed envelopes, not a queryable class. Keep genesis
+        // and rights/parent/destroy; drop ordinary content certificates.
+        if commit_response.auth_impact().is_critical() {
+            store.add_resource_tx(&commit_response.commit_resource, &mut transaction)?;
+            // A creation's commit is found by its id (it names the resource),
+            // so its atoms stay out of the indexes: five rows and about
+            // 0.5 KB for every new resource that no query asks for. Later
+            // critical commits (rights, parent, destroy) stay queryable by
+            // the subject they are about.
+            if !commit_response.creates_resource() {
+                for atom in commit_response.commit_resource.to_atoms() {
+                    store.add_atom_to_index(
+                        &atom,
+                        &commit_response.commit_resource,
+                        &mut transaction,
+                    )?;
+                }
+            }
+        }
+
+        // The signed envelope itself lives in `Tree::Envelopes`, keyed by the
+        // resource it is about, in the same transaction as the state it
+        // signs. This is what lets any node that holds the resource say who
+        // signed it, independent of the commit rows above.
+        crate::envelopes::record_ops(store, &commit_response, &mut transaction)?;
+
+        // Every subject a destroy removes below (the resource and its
+        // cascade-deleted children). Tombstoned and announced once the
+        // transaction has landed; empty for anything but a destroy.
+        let mut removed: Vec<RemovedSubject> = Vec::new();
+        // The destroyed resource's drive event and one per cascade-deleted
+        // child, each with its own query edges.
+        let mut destroy_events: Vec<drive_events::PendingEvent> = Vec::new();
+
+        match (&commit_response.resource_old, &commit_response.resource_new) {
+            (None, None) if !commit_response.commit.destroy.unwrap_or(false) => {
+                return Err("Neither an old nor a new resource is returned from the commit - something went wrong.".into());
+            }
+            (None, None) => {}
+            (Some(old), None) => {
+                let normalized_commit_subject =
+                    store.normalize_subject(&commit_response.commit.subject);
+                if old.get_subject().as_str() != normalized_commit_subject.as_str() {
+                    return Err(format!(
+                        "Commit for {} removed a different resource ({}) - refusing to apply.",
+                        normalized_commit_subject,
+                        old.get_subject()
+                    )
+                    .into());
+                }
+                if !commit_response.commit.destroy.unwrap_or(false) {
+                    return Err(format!(
+                        "Resource {} was removed but `commit.destroy` was not set.",
+                        normalized_commit_subject
+                    )
+                    .into());
+                }
+                let subject: Subject = commit_response.commit.subject.clone();
+                // Queue the removal (resource, Loro snapshot, index and search
+                // rows, cascaded children) into the same transaction as the
+                // envelope row `record_ops` queued above, so the signed
+                // destroy — what `SYNC_DIFF.removeCommits` carries — lands
+                // with the deletion it signs, or not at all. Tombstones and
+                // the children's `Destroyed` events follow the apply below.
+                store
+                    .recursive_remove(
+                        &subject,
+                        &mut transaction,
+                        &mut removed,
+                        None,
+                        Some(&mut destroy_events),
+                    )
+                    .await?;
+            }
+            _ => {}
+        };
+
+        // A server catch-up can replay a signed deletion only within the
+        // drive we requested. Check the actual transaction (including any
+        // cascade), before writing its envelope, tombstones or notifications.
+        if let Some(expected) = crate::sync::ws_apply::expected_removal() {
+            let (drive, subject) = (&expected.drive, &expected.subject);
+            if removed
+                .first()
+                .is_none_or(|r| r.subject.pure_id() != *subject)
+                || removed.iter().any(|r| {
+                    r.drive
+                        .as_ref()
+                        .is_none_or(|d| self.normalize_subject(d).pure_id() != *drive)
+                })
+            {
+                return Err("Catch-up destroy did not match its subject and drive".into());
+            }
+            if removed
+                .iter()
+                .any(|r| expected.queued.contains(r.subject.pure_id().as_bytes()))
+            {
+                return Err("Catch-up destroy would discard pending edits".into());
+            }
+        }
+
+        if let Some(new) = &commit_response.resource_new {
+            self.add_resource_tx(new, &mut transaction)?;
+
+            // Persist the Loro snapshot so VV-based sync can find it.
+            // Use pure_id() (strips query params/drive hints) for a canonical key.
+            if let Some(snapshot) = new.materialized_state() {
+                transaction.push(trees::Operation {
+                    tree: trees::Tree::LoroSnapshots,
+                    method: trees::Method::Insert,
+                    key: new.get_subject().pure_id().as_bytes().to_vec(),
+                    val: Some(snapshot),
+                });
+            }
+        }
+
+        // A destroy's `recursive_remove` above already queued the index and
+        // search removals for every stored atom of the subject (and its
+        // children); queuing them again here would only duplicate the same
+        // deletes and re-run the watched-query checks.
+        let removal_queued = !removed.is_empty();
+
+        if opts.update_index {
+            if let Some(old) = &commit_response.resource_old {
+                if !removal_queued {
+                    for atom in &commit_response.remove_atoms {
+                        store
+                            .remove_atom_from_index(atom, old, &mut transaction)
+                            .map_err(|e| {
+                                format!("Error removing atom from index: {e}  Atom: {e}")
+                            })?
+                    }
+                }
+            }
+            if let Some(new) = &commit_response.resource_new {
+                for atom in &commit_response.add_atoms {
+                    store
+                        .add_atom_to_index(atom, new, &mut transaction)
+                        .map_err(|e| format!("Error adding atom to index: {e}  Atom: {e}"))?
+                }
+
+                store.index_genesis_derived_atoms(
+                    &commit_response.add_atoms,
+                    new,
+                    &mut transaction,
+                )?;
+                if let Some(old) = &commit_response.resource_old {
+                    if !removal_queued {
+                        query_index::refile_sort_order_entries(store, old, new, &mut transaction)?;
+                        query_index::refile_drive_entries(store, old, new, &mut transaction)?;
+                    }
+                }
+                crate::search::index_resource(store, new, &mut transaction)?;
+            }
+            if commit_response.resource_new.is_none() && !removal_queued {
+                if let Some(old) = &commit_response.resource_old {
+                    crate::search::unindex_subject(
+                        store,
+                        &old.get_subject().pure_id(),
+                        &mut transaction,
+                    )?;
+                }
+            }
+        }
+
+        let drive_events_for_commit: Vec<drive_events::PendingEvent> = if !removed.is_empty() {
+            // A destroy: the cascade already built the event of every subject
+            // it removes, the destroyed one first.
+            destroy_events
+        } else {
+            match commit_response
+                .resource_new
+                .as_ref()
+                .or(commit_response.resource_old.as_ref())
+            {
+                Some(resource) => drive_events::PendingEvent::new(
+                    store,
+                    resource,
+                    commit_response.commit.destroy.unwrap_or(false),
+                    commit_response.changed_props.iter().cloned().collect(),
+                )
+                .await
+                .map(|event| event.with_commit(&commit_response))
+                .into_iter()
+                .collect(),
+                None => Vec::new(),
+            }
+        };
+        // A queued local edit must survive a process exit together with its
+        // delivery record, so that batch waits for durable storage.
+        let delivery = match &outbox {
+            Some(outbox) => outbox.dirty_operation(&commit_response).await?,
+            None => None,
+        };
+        let queued = delivery.is_some();
+        transaction.extend(delivery);
+        store.apply_transaction_with_source(
+            &mut transaction,
+            commit_response.source_id.as_deref(),
+            drive_events_for_commit,
+            queued,
+        )?;
+
+        // An import receipt may be the only evidence available when retrying
+        // after a process kill. Persist identity, snapshot and index before ACK.
+        if !queued
+            && [&commit_response.resource_new, &commit_response.resource_old]
+                .into_iter()
+                .filter_map(|r| r.as_ref())
+                .any(|r| {
+                    crate::import_identity::identity(r).is_some()
+                        || r.get(crate::urls::IMPORT_REFERENCE_REVIEW).is_ok()
+                })
+        {
+            store.flush()?;
+        }
+
+        // Tombstone every subject the destroy removed, so bulk sync (Iroh /
+        // WS `SYNC`) does not resurrect them from a peer that still holds a
+        // stale copy. Only after the transaction above succeeded: a tombstone
+        // for a resource that is still present would suppress it forever.
+        for r in &removed {
+            crate::sync::tombstones::record_tombstone(store, &r.subject.pure_id());
+        }
+
+        // Announce the cascade-deleted children now that the removal has
+        // landed. The destroyed subject itself is announced below, wrapped in
+        // the signed destroy commit, so it is left out here.
+        let top_level = commit_response.commit.subject.pure_id();
+        store.emit_destroyed(removed.iter().filter(|r| r.subject.pure_id() != top_level));
+
+        // Notify subscribers
+        let subject = commit_response.commit.subject.without_params();
+        let is_destroy = commit_response.commit.destroy.unwrap_or(false);
+        let event = if is_destroy {
+            // The signed destroy itself, so a peer transport can forward it
+            // as a `COMMIT` frame. Serialisation failure is not fatal for the
+            // local apply; the event just carries no commit and the destroy
+            // reaches peers on the next bulk reconcile instead.
+            let commit_json = commit_response.commit_resource.to_json_ad(None).ok();
+            DbEvent::Destroyed {
+                subject,
+                drive: commit_response
+                    .resource_old
+                    .as_ref()
+                    .and_then(|old| old.get_drive()),
+                rights: None,
+                source_id: commit_response.source_id.clone(),
+                from_commit: true,
+                commit_json,
+            }
+        } else {
+            DbEvent::Changed {
+                subject,
+                delta: commit_response.fanout_delta().map(<[u8]>::to_vec),
+                source_id: commit_response.source_id.clone(),
+                is_new: commit_response.resource_old.is_none(),
+                from_commit: true,
+            }
+        };
+        let _ = store.db_events.send(event);
+
+        store.handle_commit(&commit_response);
+
+        // The read-modify-write this lock protects (read snapshot, apply ops,
+        // write back the transaction above) is done. Release it before running
+        // AFTER APPLY COMMIT HANDLERS: an `after_commit` extender is allowed to
+        // issue its own follow-up commit to the same subject (see
+        // `atomic_plugin::commit` / `server/src/plugins/wasm.rs`'s `commit`
+        // host function), which re-enters `apply_commit` and tries to lock the
+        // same subject again. Holding the guard across that call would be the
+        // exact self-reentrancy `subject_lock` warns against and deadlocks the
+        // request forever, since nothing else can ever release a lock this
+        // task already holds.
+        drop(import_guard);
+        drop(subject_guard);
+
+        // A Lens starts (or, destroyed, stops) applying. Not part of the
+        // commit: it cannot fail it.
+        if is_destroy {
+            if crate::identifiers::is_lens_id(&top_level) {
+                store.unregister_lens(&top_level);
+            }
+        } else if let Some(new) = &commit_response.resource_new {
+            store.note_lens_related(new).await;
+        }
+
+        // AFTER APPLY COMMIT HANDLERS
+        // Commit has been checked and saved.
+        // Here you can add side-effects, such as creating new Commits.
+        //
+        // Nothing below may fail the commit: it is already persisted, so an
+        // error here would tell the client a saved change failed, and it would
+        // retry or show an error for data that did change (#1848). Each
+        // extender's failure is logged and the next extender still runs.
+        let resource_after = commit_response
+            .resource_new
+            .as_ref()
+            .or(commit_response.resource_old.as_ref());
+
+        if let Some(resource) = resource_after {
+            // A poisoned lock still holds a usable list; a panic elsewhere is
+            // no reason to skip every after-commit side effect.
+            let extenders = match store.class_extenders.read() {
+                Ok(extenders) => extenders.clone(),
+                Err(poisoned) => poisoned.into_inner().clone(),
+            };
+            for extender in extenders.iter() {
+                let result = store
+                    .run_after_commit_extender(
+                        extender,
+                        resource,
+                        &commit_response,
+                        &mut root_subject,
+                    )
+                    .await;
+                if let Err(e) = result {
+                    tracing::error!(
+                        extender = extender.id.as_deref().unwrap_or("<anonymous>"),
+                        plugin = extender.subject.as_deref(),
+                        subject = %commit_response.commit.subject,
+                        commit = %commit_response.commit_resource.get_subject(),
+                        error = %e,
+                        "after_commit extender failed; the commit is saved and still succeeds"
+                    );
+                }
+            }
+        }
+        Ok(commit_response)
+    }
+}
+
 #[cfg_attr(target_arch = "wasm32", async_trait(?Send))]
 #[cfg_attr(not(target_arch = "wasm32"), async_trait)]
 impl Storelike for Db {
@@ -5247,6 +6160,14 @@ impl Storelike for Db {
             .read()
             .map(|guard| guard.clone())
             .unwrap_or_else(|_| Arc::new(crate::sync::policy::OpenPolicy))
+    }
+
+    fn may_enroll_drive(&self, drive_subject: &str, agent: &crate::agents::ForAgent) -> bool {
+        let policy = self.sync_policy();
+        policy.may_enroll_drive(drive_subject, agent)
+            || policy
+                .member_drive()
+                .is_some_and(|members| self.is_named_on(members, agent))
     }
 
     fn get_active_drive(&self) -> Option<String> {
@@ -5366,455 +6287,12 @@ impl Storelike for Db {
     /// Creates, edits or destroys a resource.
     /// Allows for control over which validations should be performed.
     /// Returns the generated Commit, the old Resource and the new Resource.
-    #[tracing::instrument(skip_all)]
     async fn apply_commit(
         &self,
         commit: Commit,
         opts: &CommitOpts,
     ) -> AtomicResult<CommitResponse> {
-        let store = self;
-
-        // Persisting a commit is a read-modify-write: `validate_and_build_response`
-        // reads the resource's stored Loro snapshot, applies this commit's ops to
-        // it, and the transaction below writes the result back as a *replace*. A
-        // peer update landing in that window would be overwritten and lost, so the
-        // whole span is exclusive per subject. See `subject_lock` for why this is
-        // a lock rather than a merge, and for the no-reentrancy invariant.
-        let subject_guard = store.subject_locks.lock(&commit.subject.pure_id()).await;
-
-        // A signed destroy is durable (tombstone envelope, re-sent by bulk
-        // sync). If this exact commit is already stored here and the subject
-        // exists again, the subject was recreated after the destroy and this
-        // is a replay, not a delete. Local presence only — a commit DID must
-        // never be resolved over the network.
-        if commit.destroy.unwrap_or(false) && opts.validate_rights {
-            if let Some(sig) = commit.signature.as_ref() {
-                let commit_id = crate::identifiers::commit_subject(sig);
-                if store.has_resource_locally(&commit_id)
-                    && store.has_resource_locally(&commit.subject.pure_id())
-                {
-                    return Err(crate::AtomicError::from(format!(
-                        "Destroy commit for {} was already applied here; refusing replay",
-                        commit.subject
-                    ))
-                    .with_code(crate::sync::protocol::error_code::DESTROY_SETTLED));
-                }
-            }
-        }
-
-        // The same holds for a genesis. If this exact commit is already
-        // stored here and its subject has since been destroyed by a signed
-        // destroy, it is the genesis of the destroyed resource and not a
-        // re-create, whatever the two timestamps say. (A re-create signed on
-        // another clock is judged by `reject_genesis_older_than_destroy`.)
-        if !commit.destroy.unwrap_or(false)
-            && commit.is_genesis != Some(false)
-            && opts.validate_rights
-        {
-            if let Some(sig) = commit.signature.as_ref() {
-                let commit_id = crate::identifiers::commit_subject(sig);
-                if store.has_resource_locally(&commit_id)
-                    && !store.has_resource_locally(&commit.subject.pure_id())
-                    && store.destroyed_at(commit.subject.as_str()).is_some()
-                {
-                    return Err(crate::AtomicError::from(format!(
-                        "Genesis commit for {} was already applied here before that subject was destroyed; refusing replay",
-                        commit.subject
-                    ))
-                    .with_code(crate::sync::protocol::error_code::GENESIS_BEFORE_DESTROY));
-                }
-            }
-        }
-
-        let commit_response = commit.validate_and_build_response(opts, store).await?;
-
-        if let Some(old) = &commit_response.resource_old {
-            if old.get(crate::urls::IMPORT_RESOLUTION).is_ok() {
-                let same_identity = commit_response.resource_new.as_ref().is_some_and(|new| {
-                    crate::import_identity::identity(old) == crate::import_identity::identity(new)
-                });
-                if !same_identity {
-                    return Err(
-                        "A reviewed primary record must retain its identity and history".into(),
-                    );
-                }
-            }
-        }
-        let import_guard = if let Some(new) = &commit_response.resource_new {
-            crate::import_identity::validate_baseline(commit_response.resource_old.as_ref(), new)?;
-            crate::import_identity::validate_reference_review(
-                commit_response.resource_old.as_ref(),
-                new,
-            )?;
-            if let Some((parent, id)) = crate::import_identity::identity(new) {
-                let guard = self
-                    .subject_locks
-                    .lock(&crate::import_identity::lock_key(&parent, &id))
-                    .await;
-                if let Some(found) = crate::import_identity::validate_candidate(
-                    self,
-                    commit_response.resource_old.as_ref(),
-                    new,
-                )
-                .await?
-                {
-                    if Subject::from(found).pure_id() != new.get_subject().pure_id() {
-                        return Err("Import identity already exists; preview again instead of creating a duplicate".into());
-                    }
-                }
-                Some(guard)
-            } else {
-                None
-            }
-        } else {
-            None
-        };
-        let mut transaction = Transaction::new();
-
-        let mut root_subject: Option<String> = None;
-
-        // BEFORE APPLY COMMIT HANDLERS
-        let resource_before = commit_response
-            .resource_new
-            .as_ref()
-            .or(commit_response.resource_old.as_ref());
-
-        if let Some(resource) = resource_before {
-            let extenders = self
-                .class_extenders
-                .read()
-                .map_err(|e| format!("Failed to read class extenders: {}", e))?
-                .clone();
-            for extender in extenders.iter() {
-                if extender.resource_has_extender(resource)? {
-                    if !extender.can_extend(resource) {
-                        // A plugin may not extend a plugin. Silently skipping
-                        // read as "the hook did not run" with no way to tell
-                        // this apart from a class mismatch.
-                        tracing::debug!(
-                            resource = %resource.get_subject(),
-                            "class extender skipped: a plugin cannot extend another plugin"
-                        );
-                        continue;
-                    }
-
-                    let (is_in_scope, cached_root) =
-                        extender.check_scope(resource, self, root_subject).await?;
-
-                    root_subject = cached_root;
-
-                    if !is_in_scope {
-                        continue;
-                    }
-
-                    let Some(handler) = extender.before_commit.as_ref() else {
-                        continue;
-                    };
-
-                    let fut = (handler)(CommitExtenderContext {
-                        store,
-                        commit: &commit_response.commit,
-                        resource,
-                        is_new: commit_response.resource_old.is_none(),
-                        changed_props: &commit_response.changed_props,
-                    });
-                    fut.await?;
-                }
-            }
-        }
-
-        // Commits are signed envelopes, not a queryable class. Keep genesis
-        // and rights/parent/destroy; drop ordinary content certificates.
-        if commit_response.auth_impact().is_critical() {
-            store.add_resource_tx(&commit_response.commit_resource, &mut transaction)?;
-            // A creation's commit is found by its id (it names the resource),
-            // so its atoms stay out of the indexes: five rows and about
-            // 0.5 KB for every new resource that no query asks for. Later
-            // critical commits (rights, parent, destroy) stay queryable by
-            // the subject they are about.
-            if !commit_response.creates_resource() {
-                for atom in commit_response.commit_resource.to_atoms() {
-                    store.add_atom_to_index(
-                        &atom,
-                        &commit_response.commit_resource,
-                        &mut transaction,
-                    )?;
-                }
-            }
-        }
-
-        // The signed envelope itself lives in `Tree::Envelopes`, keyed by the
-        // resource it is about, in the same transaction as the state it
-        // signs. This is what lets any node that holds the resource say who
-        // signed it, independent of the commit rows above.
-        crate::envelopes::record_ops(store, &commit_response, &mut transaction)?;
-
-        // Every subject a destroy removes below (the resource and its
-        // cascade-deleted children). Tombstoned and announced once the
-        // transaction has landed; empty for anything but a destroy.
-        let mut removed: Vec<RemovedSubject> = Vec::new();
-        // The destroyed resource's drive event and one per cascade-deleted
-        // child, each with its own query edges.
-        let mut destroy_events: Vec<drive_events::PendingEvent> = Vec::new();
-
-        match (&commit_response.resource_old, &commit_response.resource_new) {
-            (None, None) if !commit_response.commit.destroy.unwrap_or(false) => {
-                return Err("Neither an old nor a new resource is returned from the commit - something went wrong.".into());
-            }
-            (None, None) => {}
-            (Some(old), None) => {
-                let normalized_commit_subject =
-                    self.normalize_subject(&commit_response.commit.subject);
-                if old.get_subject().as_str() != normalized_commit_subject.as_str() {
-                    return Err(format!(
-                        "Commit for {} removed a different resource ({}) - refusing to apply.",
-                        normalized_commit_subject,
-                        old.get_subject()
-                    )
-                    .into());
-                }
-                if !commit_response.commit.destroy.unwrap_or(false) {
-                    return Err(format!(
-                        "Resource {} was removed but `commit.destroy` was not set.",
-                        normalized_commit_subject
-                    )
-                    .into());
-                }
-                let subject: Subject = commit_response.commit.subject.clone();
-                // Queue the removal (resource, Loro snapshot, index and search
-                // rows, cascaded children) into the same transaction as the
-                // envelope row `record_ops` queued above, so the signed
-                // destroy — what `SYNC_DIFF.removeCommits` carries — lands
-                // with the deletion it signs, or not at all. Tombstones and
-                // the children's `Destroyed` events follow the apply below.
-                self.recursive_remove(
-                    &subject,
-                    &mut transaction,
-                    &mut removed,
-                    None,
-                    Some(&mut destroy_events),
-                )
-                .await?;
-            }
-            _ => {}
-        };
-
-        if let Some(new) = &commit_response.resource_new {
-            self.add_resource_tx(new, &mut transaction)?;
-
-            // Persist the Loro snapshot so VV-based sync can find it.
-            // Use pure_id() (strips query params/drive hints) for a canonical key.
-            if let Some(snapshot) = new.materialized_state() {
-                transaction.push(trees::Operation {
-                    tree: trees::Tree::LoroSnapshots,
-                    method: trees::Method::Insert,
-                    key: new.get_subject().pure_id().as_bytes().to_vec(),
-                    val: Some(snapshot),
-                });
-            }
-        }
-
-        // A destroy's `recursive_remove` above already queued the index and
-        // search removals for every stored atom of the subject (and its
-        // children); queuing them again here would only duplicate the same
-        // deletes and re-run the watched-query checks.
-        let removal_queued = !removed.is_empty();
-
-        if opts.update_index {
-            if let Some(old) = &commit_response.resource_old {
-                if !removal_queued {
-                    for atom in &commit_response.remove_atoms {
-                        store
-                            .remove_atom_from_index(atom, old, &mut transaction)
-                            .map_err(|e| {
-                                format!("Error removing atom from index: {e}  Atom: {e}")
-                            })?
-                    }
-                }
-            }
-            if let Some(new) = &commit_response.resource_new {
-                for atom in &commit_response.add_atoms {
-                    store
-                        .add_atom_to_index(atom, new, &mut transaction)
-                        .map_err(|e| format!("Error adding atom to index: {e}  Atom: {e}"))?
-                }
-
-                store.index_genesis_derived_atoms(
-                    &commit_response.add_atoms,
-                    new,
-                    &mut transaction,
-                )?;
-                if let Some(old) = &commit_response.resource_old {
-                    if !removal_queued {
-                        query_index::refile_sort_order_entries(store, old, new, &mut transaction)?;
-                    }
-                }
-                crate::search::index_resource(store, new, &mut transaction)?;
-            }
-            if commit_response.resource_new.is_none() && !removal_queued {
-                if let Some(old) = &commit_response.resource_old {
-                    crate::search::unindex_subject(
-                        store,
-                        &old.get_subject().pure_id(),
-                        &mut transaction,
-                    )?;
-                }
-            }
-        }
-
-        let drive_events_for_commit: Vec<drive_events::PendingEvent> = if !removed.is_empty() {
-            // A destroy: the cascade already built the event of every subject
-            // it removes, the destroyed one first.
-            destroy_events
-        } else {
-            match commit_response
-                .resource_new
-                .as_ref()
-                .or(commit_response.resource_old.as_ref())
-            {
-                Some(resource) => drive_events::PendingEvent::new(
-                    store,
-                    resource,
-                    commit_response.commit.destroy.unwrap_or(false),
-                    commit_response.changed_props.iter().cloned().collect(),
-                )
-                .await
-                .map(|event| event.with_commit(&commit_response))
-                .into_iter()
-                .collect(),
-                None => Vec::new(),
-            }
-        };
-        store.apply_transaction_with_source(
-            &mut transaction,
-            commit_response.source_id.as_deref(),
-            drive_events_for_commit,
-        )?;
-
-        // An import receipt may be the only evidence available when retrying
-        // after a process kill. Persist identity, snapshot and index before ACK.
-        if [&commit_response.resource_new, &commit_response.resource_old]
-            .into_iter()
-            .filter_map(|r| r.as_ref())
-            .any(|r| {
-                crate::import_identity::identity(r).is_some()
-                    || r.get(crate::urls::IMPORT_REFERENCE_REVIEW).is_ok()
-            })
-        {
-            store.flush()?;
-        }
-
-        // Tombstone every subject the destroy removed, so bulk sync (Iroh /
-        // WS `SYNC`) does not resurrect them from a peer that still holds a
-        // stale copy. Only after the transaction above succeeded: a tombstone
-        // for a resource that is still present would suppress it forever.
-        for r in &removed {
-            crate::sync::tombstones::record_tombstone(store, &r.subject.pure_id());
-        }
-
-        // Announce the cascade-deleted children now that the removal has
-        // landed. The destroyed subject itself is announced below, wrapped in
-        // the signed destroy commit, so it is left out here.
-        let top_level = commit_response.commit.subject.pure_id();
-        store.emit_destroyed(removed.iter().filter(|r| r.subject.pure_id() != top_level));
-
-        // Notify subscribers
-        let subject = commit_response.commit.subject.without_params();
-        let is_destroy = commit_response.commit.destroy.unwrap_or(false);
-        let event = if is_destroy {
-            // The signed destroy itself, so a peer transport can forward it
-            // as a `COMMIT` frame. Serialisation failure is not fatal for the
-            // local apply; the event just carries no commit and the destroy
-            // reaches peers on the next bulk reconcile instead.
-            let commit_json = commit_response.commit_resource.to_json_ad(None).ok();
-            DbEvent::Destroyed {
-                subject,
-                drive: commit_response
-                    .resource_old
-                    .as_ref()
-                    .and_then(|old| old.get_drive()),
-                source_id: commit_response.source_id.clone(),
-                from_commit: true,
-                commit_json,
-            }
-        } else {
-            DbEvent::Changed {
-                subject,
-                delta: commit_response.fanout_delta().map(<[u8]>::to_vec),
-                source_id: commit_response.source_id.clone(),
-                is_new: commit_response.resource_old.is_none(),
-                from_commit: true,
-            }
-        };
-        let _ = store.db_events.send(event);
-
-        store.handle_commit(&commit_response);
-
-        // The read-modify-write this lock protects (read snapshot, apply ops,
-        // write back the transaction above) is done. Release it before running
-        // AFTER APPLY COMMIT HANDLERS: an `after_commit` extender is allowed to
-        // issue its own follow-up commit to the same subject (see
-        // `atomic_plugin::commit` / `server/src/plugins/wasm.rs`'s `commit`
-        // host function), which re-enters `apply_commit` and tries to lock the
-        // same subject again. Holding the guard across that call would be the
-        // exact self-reentrancy `subject_lock` warns against and deadlocks the
-        // request forever, since nothing else can ever release a lock this
-        // task already holds.
-        drop(import_guard);
-        drop(subject_guard);
-
-        // A Lens starts (or, destroyed, stops) applying. Not part of the
-        // commit: it cannot fail it.
-        if is_destroy {
-            if crate::identifiers::is_lens_id(&top_level) {
-                store.unregister_lens(&top_level);
-            }
-        } else if let Some(new) = &commit_response.resource_new {
-            store.note_lens_related(new).await;
-        }
-
-        // AFTER APPLY COMMIT HANDLERS
-        // Commit has been checked and saved.
-        // Here you can add side-effects, such as creating new Commits.
-        //
-        // Nothing below may fail the commit: it is already persisted, so an
-        // error here would tell the client a saved change failed, and it would
-        // retry or show an error for data that did change (#1848). Each
-        // extender's failure is logged and the next extender still runs.
-        let resource_after = commit_response
-            .resource_new
-            .as_ref()
-            .or(commit_response.resource_old.as_ref());
-
-        if let Some(resource) = resource_after {
-            // A poisoned lock still holds a usable list; a panic elsewhere is
-            // no reason to skip every after-commit side effect.
-            let extenders = match self.class_extenders.read() {
-                Ok(extenders) => extenders.clone(),
-                Err(poisoned) => poisoned.into_inner().clone(),
-            };
-            for extender in extenders.iter() {
-                let result = self
-                    .run_after_commit_extender(
-                        extender,
-                        resource,
-                        &commit_response,
-                        &mut root_subject,
-                    )
-                    .await;
-                if let Err(e) = result {
-                    tracing::error!(
-                        extender = extender.id.as_deref().unwrap_or("<anonymous>"),
-                        plugin = extender.subject.as_deref(),
-                        subject = %commit_response.commit.subject,
-                        commit = %commit_response.commit_resource.get_subject(),
-                        error = %e,
-                        "after_commit extender failed; the commit is saved and still succeeds"
-                    );
-                }
-            }
-        }
-        Ok(commit_response)
+        self.apply_commit_if(commit, opts, &|_| Ok(())).await
     }
 
     fn get_default_agent(&self) -> AtomicResult<crate::agents::Agent> {
@@ -5997,14 +6475,8 @@ impl Storelike for Db {
                         resolved_url
                     )));
                 }
-
-                return self
-                    .handle_not_found(
-                        &resolved_url,
-                        format!("Resource {} not found locally", resolved_url).into(),
-                        self.get_default_agent().ok().as_ref(),
-                    )
-                    .await;
+                // Any other URL is judged below by its host. Its path is the
+                // caller's choice and must not pick a different fetch.
             }
 
             // Only attempt a network fetch for external subjects.
@@ -6090,6 +6562,21 @@ impl Storelike for Db {
                     }
                     Err(e)
                 }
+            }
+        }
+    }
+
+    async fn get_property(&self, subject: &str) -> AtomicResult<crate::schema::Property> {
+        match self.get_resource(&subject.into()).await {
+            Ok(resource) => crate::schema::Property::from_resource(resource),
+            Err(error) => {
+                if error.error_type == crate::errors::AtomicErrorType::NotFoundError {
+                    if let Some(identity) = self.cached_property_identity(subject)? {
+                        return identity
+                            .into_property(crate::identifiers::canonicalize_scheme(subject));
+                    }
+                }
+                Err(format!("Failed getting property {subject}. {error}").into())
             }
         }
     }
@@ -6621,6 +7108,80 @@ mod resolver_tests {
             .await
             .is_ok());
     }
+
+    /// atomicdata.dev keeps its ontologies under their absolute URLs
+    /// (`External`), with the root drive as parent. The sidebar lists the
+    /// root's children with a `parent=` query that leaves out external
+    /// subjects, which dropped exactly those ontologies there.
+    #[tokio::test]
+    async fn own_vocabulary_is_a_child_of_the_atomicdata_dev_root() {
+        use crate::collections::{Collection, CollectionBuilder};
+
+        let id = "own_vocabulary_children";
+        let tmp_dir_path = format!(".temp/db/{id}");
+        let uploads_path = format!(".temp/db/{id}/uploads");
+        let _ = std::fs::remove_dir_all(&tmp_dir_path);
+        std::fs::create_dir_all(&uploads_path).unwrap();
+        let store = Db::init_redb_file(
+            std::path::Path::new(&tmp_dir_path),
+            Some("https://atomicdata.dev".into()),
+            std::path::Path::new(&uploads_path),
+        )
+        .await
+        .unwrap();
+
+        let ontology = "https://atomicdata.dev/ontology/sidebar-test";
+        let foreign = "https://example.com/not-ours";
+        for subject in [ontology, foreign] {
+            let mut resource = Resource::new(subject.into());
+            resource
+                .set_unsafe(urls::PARENT.into(), Value::AtomicUrl("internal:/".into()))
+                .unwrap();
+            resource
+                .set_unsafe(urls::CREATED_AT.into(), Value::Timestamp(1))
+                .unwrap();
+            store
+                .add_resource_opts(&resource, false, true, true)
+                .await
+                .unwrap();
+        }
+
+        for sort_by in [None, Some(urls::CREATED_AT.to_string())] {
+            let members = Collection::collect_members(
+                &store,
+                CollectionBuilder {
+                    subject: "test_subject".into(),
+                    property: Some(urls::PARENT.into()),
+                    value: Some("https://atomicdata.dev/".into()),
+                    filters: Vec::new(),
+                    sort_by: sort_by.clone(),
+                    sort_desc: false,
+                    page_size: 100,
+                    current_page: 0,
+                    name: None,
+                    include_nested: false,
+                    include_external: false,
+                    include_trashed: false,
+                    // As the server scopes a request to the host's drive.
+                    drive: Some(Subject::from_raw("internal:/", None)),
+                    aggregation: None,
+                    expression_filters: Vec::new(),
+                },
+                &crate::agents::ForAgent::Sudo,
+            )
+            .await
+            .unwrap()
+            .members;
+            assert!(
+                members.iter().any(|m| m == ontology),
+                "sort_by {sort_by:?}: {members:?}"
+            );
+            assert!(
+                !members.iter().any(|m| m == foreign),
+                "another host's resource is still external: {members:?}"
+            );
+        }
+    }
 }
 
 #[cfg(test)]
@@ -6873,6 +7434,68 @@ mod private_drive_tests {
     }
 
     #[tokio::test]
+    async fn drive_history_and_private_defaults_belong_to_an_account() {
+        let db = Db::init_temp("private_drive_history").await.unwrap();
+        let (alice, home) = db.setup("Alice").await.unwrap();
+        let extra = db.create_drive("Private").await.unwrap();
+        let root = db.get_resource_shallow(&extra.as_str().into()).unwrap();
+        let readers = root.get(urls::READ).unwrap().to_subjects(None).unwrap();
+        assert_eq!(readers, vec![alice.subject.to_string()]);
+
+        // Simulate a database upgraded from device-wide preferences.
+        let meta = trees::Tree::PluginMeta;
+        db.kv
+            .insert(meta, b"active_drive", extra.as_bytes())
+            .unwrap();
+        db.kv
+            .insert(
+                meta,
+                b"opened_drives",
+                &serde_json::to_vec(&[&extra]).unwrap(),
+            )
+            .unwrap();
+        db.kv
+            .remove(meta, &db.drive_preference_key("active_drive"))
+            .unwrap();
+        db.kv
+            .remove(meta, &db.drive_preference_key("opened_drives"))
+            .unwrap();
+        assert_eq!(db.get_active_drive(), Some(extra.clone()));
+        assert_eq!(db.opened_drives(), vec![extra.clone()]);
+        let bob = db.with_own_agent(Some(crate::agents::Agent::new(Some("Bob")).unwrap()));
+        assert_eq!(bob.get_active_drive(), None);
+        assert!(bob.opened_drives().is_empty());
+        let (_, other) = bob.setup("Bob").await.unwrap();
+        let listed = bob.list_drives().await.unwrap();
+        assert_eq!(listed.len(), 1);
+        assert_eq!(listed[0].subject, other);
+        db.set_active_drive(&home).unwrap();
+        assert_eq!(bob.get_active_drive(), Some(other));
+        assert_eq!(db.get_active_drive(), Some(home));
+        assert_eq!(db.list_drives().await.unwrap().len(), 2);
+    }
+
+    #[tokio::test]
+    async fn a_server_node_keeps_its_active_drive_after_an_upgrade() {
+        // The node replicates a drive that its own agent does not own.
+        let db = Db::init_temp("legacy_drive_of_a_node").await.unwrap();
+        let (_, drive) = db.setup("Owner").await.unwrap();
+        let meta = trees::Tree::PluginMeta;
+        db.kv
+            .insert(meta, b"active_drive", drive.as_bytes())
+            .unwrap();
+        let node = db.with_own_agent(Some(crate::agents::Agent::new(Some("Node")).unwrap()));
+        assert_eq!(node.get_active_drive(), None);
+        node.adopt_legacy_drives().unwrap();
+        assert_eq!(node.get_active_drive().as_deref(), Some(drive.as_str()));
+
+        // Only once: a later start keeps what the node uses by then.
+        node.set_active_drive("did:ad:later").unwrap();
+        node.adopt_legacy_drives().unwrap();
+        assert_eq!(node.get_active_drive().as_deref(), Some("did:ad:later"));
+    }
+
+    #[tokio::test]
     async fn extra_drive_is_listed_on_the_private_drive() {
         let store = Db::init_temp("private_drive_list").await.unwrap();
         let (_agent, personal) = store.setup("Alice").await.unwrap();
@@ -6927,6 +7550,19 @@ mod remote_not_found_tests {
             }
         });
         (url, hits)
+    }
+
+    /// The path of a URL on another host never decides how it is fetched.
+    #[tokio::test]
+    async fn an_identifier_like_path_goes_through_the_address_guard() {
+        let db = Db::init_temp("identifier_path_guard").await.unwrap();
+        let (server, hits) = serve("200 OK");
+
+        for path in ["x", "atomic:x", "did:ad:x", "did", "resource?subject=x"] {
+            let url = format!("{server}/{path}");
+            assert!(db.get_resource(&url.as_str().into()).await.is_err());
+            assert_eq!(hits.load(Ordering::SeqCst), 0, "{url} was requested");
+        }
     }
 
     #[tokio::test]

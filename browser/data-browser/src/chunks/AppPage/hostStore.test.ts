@@ -1,7 +1,10 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { core, signRequest } from '@tomic/react';
+import { core, server, signRequest } from '@tomic/react';
 import type { Store } from '@tomic/react';
+import type { ProxyHost } from '@helpers/proxyConnections';
+import { appAgentOf } from './appAgent';
 import {
+  appChanges,
   handleRequest,
   isHostRequest,
   isWithinApp,
@@ -67,6 +70,7 @@ function fakeStore(parents: Record<string, string | undefined> = {}) {
       get: (property: string) =>
         property === core.properties.parent ? parents[subject] : undefined,
       getPropVals: () => ({ [core.properties.parent]: parents[subject] }),
+      hasClasses: () => false,
     }),
     search: async () => ['did:ad:found'],
   } as unknown as Store;
@@ -165,6 +169,7 @@ describe('writing as the app', () => {
         error: undefined,
         get: (property: string) =>
           property === core.properties.parent ? APP : undefined,
+        hasClasses: () => false,
         getPropVals: () => ({}),
         set,
         save,
@@ -181,6 +186,251 @@ describe('writing as the app', () => {
     expect(sent).toEqual([]);
     expect(set).toHaveBeenCalledWith('p', 'v');
     expect(save).toHaveBeenCalled();
+  });
+
+  describe('a packaged plugin in a drive no server hosts', () => {
+    const PERSON = 'did:ad:agent:cGVyc29u';
+    const AGENT = 'did:ad:agent:cGx1Z2lu';
+    const PLATFORM = 'did:ad:platform';
+    const RELEASE = 'did:ad:release';
+
+    const deviceStore = (agent = AGENT, isInstallation = true) => {
+      const resources: Record<string, Record<string, unknown>> = {
+        [APP]: {
+          [core.properties.parent]: DRIVE,
+          [core.properties.isA]: isInstallation
+            ? [server.classes.installation]
+            : [],
+          [server.properties.pluginAgent]: agent,
+          [server.properties.installationStatus]: 'active',
+          [server.properties.release]: RELEASE,
+        },
+        [RELEASE]: {
+          [core.properties.parent]: APP,
+          [core.properties.isA]: [server.classes.release],
+        },
+        [PLATFORM]: {
+          [core.properties.parent]: DRIVE,
+          [core.properties.write]: [AGENT],
+        },
+        [DRIVE]: { [core.properties.write]: [PERSON] },
+      };
+      const set = vi.fn();
+      const resource = (subject: string) => ({
+        subject,
+        error: undefined,
+        title: subject,
+        get: (property: string) => resources[subject]?.[property],
+        hasClasses: (wanted: string) =>
+          (
+            resources[subject]?.[core.properties.isA] as string[] | undefined
+          )?.includes(wanted) ?? false,
+        canWrite: async () => [true],
+        getPropVals: () => ({}),
+        set,
+        save: vi.fn(),
+      });
+      const store = {
+        ...fakeStore({}),
+        getAgent: () => ({ subject: PERSON }),
+        isUnhostedDrive: () => true,
+        isUnhostedSubject: () => true,
+        getResource: async (subject: string) => resource(subject),
+        newResource: async () => resource('did:ad:new'),
+        uploadFiles: vi.fn(async () => ['did:ad:file']),
+        localDriveSubjects: async (
+          _drive: string,
+          property: string,
+          value: string,
+        ) =>
+          Object.keys(resources).filter(s => resources[s][property] === value),
+      } as unknown as Store;
+
+      return { store, set, resources };
+    };
+
+    const save = (store: Store, subject: string, propVals: object) =>
+      handleRequest(store, APP, DRIVE, req('save', { subject, propVals }));
+
+    it('writes data where a person let it, and nowhere else', async () => {
+      const { store, set } = deviceStore();
+      await save(store, PLATFORM, { p: 'v' });
+      expect(set).toHaveBeenCalledWith('p', 'v');
+      await expect(save(store, DRIVE, { p: 'v' })).rejects.toThrow(
+        'may only write its own data',
+      );
+      expect(sent).toEqual([]);
+    });
+
+    it('changes no rights or place there', async () => {
+      const { store, set } = deviceStore();
+      for (const property of [
+        core.properties.write,
+        core.properties.read,
+        core.properties.parent,
+      ])
+        await expect(
+          save(store, PLATFORM, { [property]: APP }),
+        ).rejects.toThrow('outside its own data');
+      await expect(
+        handleRequest(
+          store,
+          APP,
+          DRIVE,
+          req('create', {
+            parent: PLATFORM,
+            propVals: { [core.properties.write]: [AGENT] },
+          }),
+        ),
+      ).rejects.toThrow('outside its own data');
+      expect(set).not.toHaveBeenCalled();
+      // Sending the same parent back is no move.
+      await save(store, PLATFORM, { [core.properties.parent]: DRIVE });
+    });
+
+    it('cannot name the person as an agent, on itself or anything else', async () => {
+      const { store } = deviceStore();
+      await expect(
+        save(store, APP, { [server.properties.pluginAgent]: PERSON }),
+      ).rejects.toThrow('what is installed');
+
+      // Nor does it work when it is already there, or on a plain drive app.
+      for (const spoofed of [
+        deviceStore(PERSON).store,
+        deviceStore(AGENT, false).store,
+      ])
+        await expect(save(spoofed, PLATFORM, { p: 'v' })).rejects.toThrow(
+          'may only write its own data',
+        );
+      await expect(
+        save(deviceStore(PERSON).store, DRIVE, { p: 'v' }),
+      ).rejects.toThrow('may only write its own data');
+    });
+
+    // The same store throughout: a frame that was open before the change.
+    it.each(['paused', 'revoked', 'draft', undefined])(
+      'stops an open frame once its status is %s',
+      async status => {
+        const { store, set, resources } = deviceStore();
+        const proxy = {
+          origin: 'https://proxy.test',
+          capability: vi.fn(),
+          connections: vi.fn(),
+        } as unknown as ProxyHost;
+        const ask = (op: string, extra: Record<string, unknown> = {}) =>
+          handleRequest(
+            store,
+            APP,
+            DRIVE,
+            req(op, extra),
+            undefined,
+            proxy,
+            appChanges(store, DRIVE, APP),
+          );
+        await ask('save', { subject: APP, propVals: { p: 'v' } });
+        await ask('proxyConnections', { platform: 'pets' });
+        expect(set).toHaveBeenCalledTimes(1);
+
+        resources[APP][server.properties.installationStatus] = status;
+
+        for (const [op, extra] of [
+          ['save', { subject: APP, propVals: { p: 'w' } }],
+          ['save', { subject: PLATFORM, propVals: { p: 'w' } }],
+          ['create', {}],
+          ['destroy', { subject: PLATFORM }],
+          ['apply', { intents: [] }],
+          ['uploadFile', { file: { name: 'a', type: '', bytes: '' } }],
+          ['proxyConnections', { platform: 'pets' }],
+          ['proxyCapability', { platform: 'pets' }],
+          ['getMarkdown', { subject: APP }],
+          ['readMarkdown', { subject: APP }],
+          ['setMarkdown', { subject: APP, markdown: 'x' }],
+          ['importFile', { url: 'https://e.example/x' }],
+        ] as const)
+          await expect(ask(op, extra), op).rejects.toThrow('does not run');
+
+        expect(set).toHaveBeenCalledTimes(1);
+        expect(store.uploadFiles).not.toHaveBeenCalled();
+        expect(proxy.capability).not.toHaveBeenCalled();
+        expect(proxy.connections).toHaveBeenCalledTimes(1);
+        await expect(
+          appAgentOf(store, { drive: DRIVE, app: APP }),
+        ).rejects.toThrow('does not run');
+        // Its rights can still be taken back.
+        expect(
+          await appAgentOf(store, {
+            drive: DRIVE,
+            app: APP,
+            evenInactive: true,
+          }),
+        ).toBe(AGENT);
+      },
+    );
+
+    it('stops an open frame when another tab paused it', async () => {
+      const { store } = deviceStore();
+      await save(store, APP, { p: 'v' });
+      // This page still says active; the database the tabs share does not.
+      store.localDriveSubjects = async () => [];
+      await expect(save(store, APP, { p: 'w' })).rejects.toThrow(
+        'no longer active',
+      );
+    });
+
+    it('stops an open frame once it is uninstalled', async () => {
+      const { store } = deviceStore();
+      const read = store.getResource;
+      store.getResource = (async (subject: string) =>
+        subject === APP
+          ? { subject, error: new Error('gone'), get: () => undefined }
+          : read.call(store, subject)) as unknown as typeof read;
+      await expect(save(store, APP, { p: 'v' })).rejects.toThrow('gone');
+    });
+
+    it('a drive app has no Installation, so it keeps writing its own data', async () => {
+      const { store, set, resources } = deviceStore(AGENT, false);
+      delete resources[APP][server.properties.installationStatus];
+      await save(store, APP, { p: 'v' });
+      expect(set).toHaveBeenCalledWith('p', 'v');
+    });
+
+    it('may not change what the person installed', async () => {
+      const { store, set } = deviceStore();
+      const write = (op: string, extra: Record<string, unknown>) =>
+        handleRequest(store, APP, DRIVE, req(op, extra));
+
+      for (const [property, value] of [
+        [server.properties.release, 'did:ad:other'],
+        [server.properties.releaseId, 'sha256-x'],
+        [server.properties.grants, ['full-drive-access']],
+        [server.properties.installationStatus, 'draft'],
+        [core.properties.isA, []],
+      ] as const)
+        await expect(save(store, APP, { [property]: value })).rejects.toThrow(
+          'what is installed',
+        );
+
+      for (const [op, extra] of [
+        ['save', { subject: APP, remove: [core.properties.isA] }],
+        ['save', { subject: RELEASE, propVals: { p: 'v' } }],
+        ['save', { subject: RELEASE, remove: ['p'] }],
+        ['destroy', { subject: APP }],
+        ['create', { isA: [server.classes.installation] }],
+        [
+          'create',
+          { propVals: { [core.properties.isA]: server.classes.release } },
+        ],
+      ] as const)
+        await expect(write(op, extra), op).rejects.toThrow('what is installed');
+
+      expect(set).not.toHaveBeenCalled();
+      // Its own settings are its own, also next to a value that stays as it was.
+      await save(store, APP, {
+        [server.properties.config]: { a: 1 },
+        [server.properties.installationStatus]: 'active',
+      });
+      expect(set).toHaveBeenCalled();
+    });
   });
 
   it('sends removed properties as their own write, since save only sets', async () => {
@@ -376,12 +626,342 @@ describe('writing as the app', () => {
     ).resolves.toEqual({ table: 'did:ad:other', rowClass: undefined });
   });
 
+  it('names the saved View it is the tab of', async () => {
+    const store = fakeStore();
+    const data = (table: string) =>
+      handleRequest(
+        store,
+        APP,
+        DRIVE,
+        req('data'),
+        table,
+        undefined,
+        undefined,
+        'did:ad:view',
+      );
+
+    await expect(data('did:ad:other')).resolves.toEqual({
+      table: 'did:ad:other',
+      rowClass: undefined,
+      view: 'did:ad:view',
+    });
+    // Not a tab of a saved View: nothing to name, as before.
+    await expect(
+      handleRequest(store, APP, DRIVE, req('data'), 'did:ad:other'),
+    ).resolves.not.toHaveProperty('view');
+  });
+
+  it('names the resource it is the default view of, and nothing else', async () => {
+    const store = fakeStore();
+
+    await expect(
+      handleRequest(
+        store,
+        APP,
+        DRIVE,
+        req('data'),
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        'did:ad:github-platform',
+      ),
+    ).resolves.toEqual({ resource: 'did:ad:github-platform' });
+  });
+
   it('refuses an operation it does not implement', async () => {
     const store = fakeStore();
 
     await expect(handleRequest(store, APP, DRIVE, req('sudo'))).rejects.toThrow(
       /does not do/,
     );
+  });
+});
+
+describe('a document body as Markdown', () => {
+  it('asks the node to replace the body as the app, then re-reads it', async () => {
+    const fetchResourceFromServer = vi.fn(async () => undefined);
+    const store = {
+      ...fakeStore({ 'did:ad:page': APP }),
+      fetchResourceFromServer,
+    } as unknown as Store;
+
+    const result = await handleRequest(
+      store,
+      APP,
+      DRIVE,
+      req('setMarkdown', { subject: 'did:ad:page', markdown: '# Hi' }),
+    );
+
+    expect(result).toEqual({ subject: 'did:ad:page' });
+    expect(fetch).toHaveBeenCalledExactlyOnceWith(
+      'https://node.test/app-write',
+      expect.objectContaining({ method: 'POST' }),
+    );
+    expect(sent).toEqual([
+      {
+        drive: DRIVE,
+        app: APP,
+        op: 'setMarkdown',
+        subject: 'did:ad:page',
+        markdown: '# Hi',
+      },
+    ]);
+    expect(fetchResourceFromServer).toHaveBeenCalledWith('did:ad:page', {
+      forceOverride: true,
+    });
+  });
+
+  it('refuses a body outside the app, or one that is not text, before anything leaves', async () => {
+    const store = fakeStore({ 'did:ad:theirs': DRIVE, 'did:ad:page': APP });
+
+    await expect(
+      handleRequest(
+        store,
+        APP,
+        DRIVE,
+        req('setMarkdown', { subject: 'did:ad:theirs', markdown: 'x' }),
+      ),
+    ).rejects.toThrow('only write its own data');
+    await expect(
+      handleRequest(
+        store,
+        APP,
+        DRIVE,
+        req('setMarkdown', { subject: 'did:ad:page', markdown: { a: 1 } }),
+      ),
+    ).rejects.toThrow('markdown is required');
+    await expect(
+      handleRequest(store, APP, DRIVE, req('setMarkdown', { markdown: 'x' })),
+    ).rejects.toThrow('subject is required');
+    expect(sent).toEqual([]);
+  });
+
+  it('reads the body from the node, signed by the person', async () => {
+    vi.mocked(fetch).mockImplementation((async (
+      url: string,
+      init: RequestInit,
+    ) => {
+      sent.push({ url, ...JSON.parse(init.body as string) });
+
+      return {
+        ok: true,
+        json: async () => ({ markdown: '# Hi\n\ntext' }),
+        text: async () => '',
+      } as unknown as Response;
+    }) as never);
+
+    expect(
+      await handleRequest(
+        fakeStore(),
+        APP,
+        DRIVE,
+        req('getMarkdown', { subject: 'did:ad:anywhere-readable' }),
+      ),
+    ).toBe('# Hi\n\ntext');
+    expect(sent).toEqual([
+      {
+        url: 'https://node.test/app-document-markdown',
+        subject: 'did:ad:anywhere-readable',
+      },
+    ]);
+    expect(signRequest).toHaveBeenLastCalledWith(
+      'https://node.test/app-document-markdown',
+      expect.anything(),
+      {},
+      { method: 'POST', body: '{"subject":"did:ad:anywhere-readable"}' },
+    );
+  });
+
+  it('reads a body with its version, and writes only over that version', async () => {
+    const store = {
+      ...fakeStore({ 'did:ad:page': APP }),
+      fetchResourceFromServer: vi.fn(async () => undefined),
+    } as unknown as Store;
+    let status = 200;
+
+    vi.mocked(fetch).mockImplementation((async (
+      _url: string,
+      init: RequestInit,
+    ) => {
+      sent.push(JSON.parse(init.body as string));
+
+      return {
+        ok: status === 200,
+        status,
+        json: async () => ({ markdown: 'text', version: 'v1' }),
+        text: async () => 'edited since it was read',
+      } as unknown as Response;
+    }) as never);
+
+    expect(
+      await handleRequest(
+        store,
+        APP,
+        DRIVE,
+        req('readMarkdown', { subject: 'did:ad:page' }),
+      ),
+    ).toEqual({ markdown: 'text', version: 'v1' });
+
+    const write = req('setMarkdown', {
+      subject: 'did:ad:page',
+      markdown: 'new',
+      ifVersion: 'v1',
+    });
+
+    await handleRequest(store, APP, DRIVE, write);
+    expect(sent.at(-1)).toMatchObject({ op: 'setMarkdown', ifVersion: 'v1' });
+
+    // The node says the body moved on: the app gets a code it can act on.
+    status = 409;
+    await expect(handleRequest(store, APP, DRIVE, write)).rejects.toMatchObject(
+      { code: 'conflict' },
+    );
+  });
+
+  it('does not read the body of something this person cannot read', async () => {
+    const store = {
+      ...fakeStore(),
+      getResource: async (subject: string) => ({
+        subject,
+        error: new Error('Unauthorized'),
+      }),
+    } as unknown as Store;
+
+    await expect(
+      handleRequest(store, APP, DRIVE, req('getMarkdown', { subject: 'x' })),
+    ).rejects.toThrow('Unauthorized');
+    expect(sent).toEqual([]);
+  });
+
+  it.each(['getMarkdown', 'setMarkdown'])(
+    'says a drive without a node cannot do %s, rather than guessing',
+    async op => {
+      const store = {
+        ...fakeStore({ 'did:ad:page': APP }),
+        isUnhostedDrive: () => true,
+      } as unknown as Store;
+
+      await expect(
+        handleRequest(
+          store,
+          APP,
+          DRIVE,
+          req(op, { subject: 'did:ad:page', markdown: 'x' }),
+        ),
+      ).rejects.toMatchObject({ code: 'unsupported' });
+      expect(sent).toEqual([]);
+    },
+  );
+});
+
+describe('importing a file from a URL', () => {
+  it('has the node download it into the app, and answers the new File', async () => {
+    const fetchResourceFromServer = vi.fn(async () => undefined);
+    const store = {
+      ...fakeStore(),
+      fetchResourceFromServer,
+    } as unknown as Store;
+
+    expect(
+      await handleRequest(
+        store,
+        APP,
+        DRIVE,
+        req('importFile', {
+          url: 'https://files.example/a%20b.png?sig=1',
+          filename: 'a b.png',
+          mimeType: 'image/png',
+        }),
+      ),
+    ).toEqual({ subject: 'did:ad:written' });
+    expect(sent).toEqual([
+      {
+        drive: DRIVE,
+        app: APP,
+        op: 'importFile',
+        parent: APP,
+        url: 'https://files.example/a%20b.png?sig=1',
+        filename: 'a b.png',
+        mimeType: 'image/png',
+      },
+    ]);
+    // Only the node fetched; this page asked the node and nothing else.
+    expect(fetch).toHaveBeenCalledExactlyOnceWith(
+      'https://node.test/app-write',
+      expect.anything(),
+    );
+    expect(fetchResourceFromServer).toHaveBeenCalledWith('did:ad:written', {
+      forceOverride: true,
+    });
+  });
+
+  it('puts it under a parent the app may write, and nowhere else', async () => {
+    const store = fakeStore({ 'did:ad:mine': APP, 'did:ad:theirs': DRIVE });
+
+    await handleRequest(
+      store,
+      APP,
+      DRIVE,
+      req('importFile', { url: 'https://e.example/x', parent: 'did:ad:mine' }),
+    );
+    expect(sent[0]).toMatchObject({ op: 'importFile', parent: 'did:ad:mine' });
+
+    await expect(
+      handleRequest(
+        store,
+        APP,
+        DRIVE,
+        req('importFile', {
+          url: 'https://e.example/x',
+          parent: 'did:ad:theirs',
+        }),
+      ),
+    ).rejects.toThrow('only write its own data');
+    expect(sent).toHaveLength(1);
+  });
+
+  it('refuses anything but a plain https URL before asking the node', async () => {
+    for (const url of [
+      'http://e.example/x.png',
+      'file:///etc/passwd',
+      'https://user:pass@e.example/x.png',
+      'javascript:alert(1)',
+      'not a url',
+      undefined,
+      { href: 'https://e.example' },
+    ]) {
+      await expect(
+        handleRequest(fakeStore(), APP, DRIVE, req('importFile', { url })),
+      ).rejects.toThrow('Only a public https URL can be imported');
+    }
+
+    await expect(
+      handleRequest(
+        fakeStore(),
+        APP,
+        DRIVE,
+        req('importFile', { url: 'https://e.example/x', filename: 7 }),
+      ),
+    ).rejects.toThrow('filename is a short text');
+    expect(sent).toEqual([]);
+  });
+
+  it('says a drive without a node cannot import', async () => {
+    const store = {
+      ...fakeStore(),
+      isUnhostedDrive: () => true,
+    } as unknown as Store;
+
+    await expect(
+      handleRequest(
+        store,
+        APP,
+        DRIVE,
+        req('importFile', { url: 'https://e.example/x' }),
+      ),
+    ).rejects.toMatchObject({ code: 'unsupported' });
+    expect(sent).toEqual([]);
   });
 });
 
@@ -681,6 +1261,185 @@ describe('proxyFetch', () => {
   });
 });
 
+describe('proxyDocument', () => {
+  const proxy = {
+    capability: vi.fn(),
+    connections: vi.fn(),
+    origin: 'https://proxy.example',
+  };
+  const call = (platform: unknown, withProxy = true) =>
+    handleRequest(
+      fakeStore(),
+      APP,
+      DRIVE,
+      req('proxyDocument', { platform }),
+      undefined,
+      withProxy ? proxy : undefined,
+    );
+
+  afterEach(() => vi.unstubAllGlobals());
+
+  it('reads the API document and its selection from the catalog', async () => {
+    const fetchMock = vi.fn(async (url: string, init: RequestInit) => {
+      expect(init.credentials).toBe('omit');
+      expect(init.redirect).toBe('error');
+
+      return url.endsWith('.yaml')
+        ? new Response('openapi: 3.1.0')
+        : new Response('{"paths":[]}');
+    });
+    vi.stubGlobal('fetch', fetchMock);
+
+    await expect(call('pets')).resolves.toEqual({
+      text: 'openapi: 3.1.0',
+      selection: '{"paths":[]}',
+    });
+    expect(fetchMock.mock.calls.map(([url]) => url)).toEqual([
+      'https://proxy.example/catalog/pets.yaml',
+      'https://proxy.example/catalog/pets.selection.json',
+    ]);
+  });
+
+  it('leaves the selection out when the catalog has none', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (url: string) =>
+        url.endsWith('.yaml')
+          ? new Response('openapi: 3.1.0')
+          : new Response('', { status: 404 }),
+      ),
+    );
+
+    await expect(call('pets')).resolves.toEqual({ text: 'openapi: 3.1.0' });
+  });
+
+  it('refuses a platform that is not a catalog id, before fetching', async () => {
+    const fetchMock = vi.fn();
+    vi.stubGlobal('fetch', fetchMock);
+
+    for (const platform of ['../secrets', 'Pets', 'a/b', '', 'x'.repeat(81)])
+      await expect(call(platform)).rejects.toThrow();
+
+    await expect(call('pets', false)).rejects.toThrow(
+      'cannot reach the integration proxy',
+    );
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it('reports a missing platform and a failing catalog', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => new Response('', { status: 404 })),
+    );
+    await expect(call('pets')).rejects.toThrow('has no platform pets');
+
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => new Response('', { status: 502 })),
+    );
+    await expect(call('pets')).rejects.toThrow('HTTP 502');
+  });
+});
+
+describe('proxyPlatforms', () => {
+  const proxy = {
+    capability: vi.fn(),
+    connections: vi.fn(),
+    origin: 'https://proxy.example',
+  };
+  const call = () =>
+    handleRequest(
+      fakeStore(),
+      APP,
+      DRIVE,
+      req('proxyPlatforms'),
+      undefined,
+      proxy,
+    );
+
+  afterEach(() => vi.unstubAllGlobals());
+
+  it('lists the services from the app index, skipping invalid entries', async () => {
+    const fetchMock = vi.fn(async () =>
+      Response.json({
+        version: 1,
+        platforms: [
+          { id: 'github', name: 'GitHub', description: ' Issues and PRs ' },
+          { id: 'pets', name: '' },
+          { id: '../x', name: 'Bad' },
+          { id: 'github', name: 'Duplicate' },
+          null,
+        ],
+      }),
+    );
+    vi.stubGlobal('fetch', fetchMock);
+
+    await expect(call()).resolves.toEqual({
+      origin: 'https://proxy.example',
+      platforms: [
+        { id: 'github', name: 'GitHub', description: 'Issues and PRs' },
+        { id: 'pets', name: 'pets' },
+      ],
+    });
+    expect(fetchMock).toHaveBeenCalledWith(
+      'https://proxy.example/catalog/apps',
+      expect.objectContaining({ credentials: 'omit', redirect: 'error' }),
+    );
+  });
+
+  it('keeps an icon only when it is an image to show in an <img>', async () => {
+    const svg = 'data:image/svg+xml,%3Csvg%3E';
+    const icons: Record<string, [unknown, boolean]> = {
+      svg: [svg, true],
+      'svg-base64': ['data:image/svg+xml;base64,PHN2Zz4=', true],
+      png: ['data:image/png;base64,iVBORw0KGgo=', true],
+      https: ['https://proxy.example/logo.svg', true],
+      http: ['http://proxy.example/logo.svg', false],
+      html: ['data:text/html,<b>x</b>', false],
+      script: ['javascript:alert(1)', false],
+      markup: ['<svg onload="alert(1)">', false],
+      relative: ['/logo.svg', false],
+      long: [svg + 'x'.repeat(20_000), false],
+      object: [{ url: svg }, false],
+    };
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () =>
+        Response.json({
+          platforms: Object.entries(icons).map(([id, [icon]]) => ({
+            id,
+            icon,
+          })),
+        }),
+      ),
+    );
+
+    const { platforms } = (await call()) as {
+      platforms: { id: string; icon?: string }[];
+    };
+    expect(platforms).toHaveLength(Object.keys(icons).length);
+
+    for (const { id, icon } of platforms)
+      expect(icon, id).toBe(icons[id][1] ? icons[id][0] : undefined);
+  });
+
+  it('reports a proxy without an app index', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => new Response('', { status: 404 })),
+    );
+    await expect(call()).rejects.toThrow('HTTP 404');
+  });
+
+  it('reports a failing catalog', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => new Response('', { status: 500 })),
+    );
+    await expect(call()).rejects.toThrow('HTTP 500');
+  });
+});
+
 describe('getMany', () => {
   /** A store holding `rows` in memory; anything else cannot be read. */
   function rowStore(rows: Record<string, Record<string, unknown>>) {
@@ -691,7 +1450,12 @@ describe('getMany', () => {
       getPropVals: () => ({ ...rows[subject] }),
     }));
 
-    return { store: { getResource } as unknown as Store, getResource, rows };
+    const store = {
+      getResource,
+      isUnhostedDrive: () => false,
+    } as unknown as Store;
+
+    return { store, getResource, rows };
   }
 
   it('reads each subject as get does, in order, in one answer', async () => {

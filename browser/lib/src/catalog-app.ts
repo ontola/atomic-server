@@ -1,5 +1,6 @@
 import { core } from './ontologies/core.js';
 import { dataBrowser } from './ontologies/dataBrowser.js';
+import { server } from './ontologies/server.js';
 import { Datatype } from './datatypes.js';
 import { isLoopbackHost } from './urls.js';
 import {
@@ -9,9 +10,12 @@ import {
   type AppDescription,
   type CreatedApp,
 } from './plugin-app.js';
+import { pluginSchema } from './plugin-log.js';
+import type { JSONValue } from './value.js';
 import {
   ensureSchema,
   findSchema,
+  type EnsuredSchema,
   type SchemaSpec,
   type SchemaStore,
 } from './plugin-schema.js';
@@ -148,14 +152,16 @@ function base64(bytes: Uint8Array): string {
   return btoa(binary);
 }
 
-/** The SRI string (`sha384-…`) for `text`'s UTF-8 bytes. */
+/** The SRI string (`sha384-…`) for `text`'s UTF-8 bytes, or for raw bytes. */
 export async function subresourceIntegrity(
-  text: string,
+  content: string | Uint8Array,
   algorithm: keyof typeof ALGORITHMS = 'sha384',
 ): Promise<string> {
   const digest = await crypto.subtle.digest(
     ALGORITHMS[algorithm],
-    new TextEncoder().encode(text),
+    typeof content === 'string'
+      ? new TextEncoder().encode(content)
+      : (content as Uint8Array<ArrayBuffer>),
   );
 
   return `${algorithm}-${base64(new Uint8Array(digest))}`;
@@ -245,20 +251,60 @@ export function catalogAppSchema(): SchemaSpec {
   };
 }
 
-async function recordProvenance(
+/**
+ * Records which catalog entry, version and download a resource was installed
+ * from: a drive app, or the Installation of a packaged plugin
+ * (`catalog-package.ts`). `readInstalledCatalogApps` finds both by it.
+ */
+export async function recordCatalogProvenance(
   store: SchemaStore,
   drive: string,
   subject: string,
-  app: CatalogApp,
+  from: CatalogProvenance,
 ): Promise<void> {
-  const schema = await ensureSchema(store, drive, catalogAppSchema());
   const resource = await store.getResource(subject);
-  await resource.set(schema.properties['app-catalog-id'], app.id);
-  await resource.set(schema.properties['app-version'], app.version);
-  await resource.set(schema.properties['app-module'], app.module);
-  await resource.set(schema.properties['app-module-integrity'], app.integrity);
+  await setCatalogProvenance(store, drive, resource, from);
   await resource.save();
 }
+
+/**
+ * Sets what `recordCatalogProvenance` records, without saving, so a caller
+ * can put it in the same commit as its own changes.
+ *
+ * `app-module` holds the download the resource came from: a drive app's
+ * module, or a packaged plugin's zip. Only `app-catalog-id` and `app-version`
+ * are read back.
+ */
+export async function setCatalogProvenance(
+  store: SchemaStore,
+  drive: string,
+  resource: Pick<Awaited<ReturnType<SchemaStore['getResource']>>, 'set'>,
+  from: CatalogProvenance,
+): Promise<void> {
+  const schema = await ensureSchema(store, drive, catalogAppSchema());
+
+  for (const [property, value] of Object.entries(
+    provenanceValues(schema, from),
+  ))
+    await resource.set(property, value);
+}
+
+interface CatalogProvenance {
+  id: string;
+  version: string;
+  url: string;
+  integrity: string;
+}
+
+const provenanceValues = (
+  { properties }: EnsuredSchema,
+  from: CatalogProvenance,
+): Record<string, JSONValue> => ({
+  [properties['app-catalog-id']]: from.id,
+  [properties['app-version']]: from.version,
+  [properties['app-module']]: from.url,
+  [properties['app-module-integrity']]: from.integrity,
+});
 
 /**
  * Installs a catalog app into `drive`: downloads and verifies its module, then
@@ -266,24 +312,43 @@ async function recordProvenance(
  * through `createApp`. The returned secret is the app agent's, as from
  * `createApp`; the caller decides where it goes (the data-browser hands it to
  * the node).
+ *
+ * The drive's plugin vocabulary is made while the module downloads. The app
+ * itself waits until the module is verified, so a refused one leaves no app.
  */
 export async function installCatalogApp(
   store: SchemaStore,
-  options: { drive: string; app: CatalogApp; transport?: typeof fetch },
+  options: {
+    drive: string;
+    app: CatalogApp;
+    transport?: typeof fetch;
+    /** Told when the download is in and it starts on the app itself. Never
+     *  called when the install failed before that. */
+    onCreate?: () => void;
+  },
 ): Promise<CreatedApp> {
   const { drive, app } = options;
-  const source = await fetchCatalogAppModule(app, options.transport);
-  const created = await createApp(store, {
+  const [source, schema] = await Promise.all([
+    fetchCatalogAppModule(app, options.transport),
+    ensureSchema(store, drive, {
+      properties: [
+        ...pluginSchema().properties,
+        ...catalogAppSchema().properties,
+      ],
+      classes: pluginSchema().classes,
+    }),
+  ]);
+  options.onCreate?.();
+
+  return createApp(store, {
     drive,
     name: app.name,
     emoji: app.emoji,
     description: app.description,
     rowName: app.rowName,
     source,
+    values: provenanceValues(schema, { ...app, url: app.module }),
   });
-  await recordProvenance(store, drive, created.app, app);
-
-  return created;
 }
 
 /**
@@ -302,7 +367,12 @@ export async function updateCatalogApp(
   const { drive, subject, app } = options;
   const source = await fetchCatalogAppModule(app, options.transport);
   await updateApp(store, drive, { app: subject, source });
-  await recordProvenance(store, drive, subject, app);
+  // The person chose this version as a whole, whatever was there before.
+  await store.notifyAppCodeSaved?.(subject, source);
+  await recordCatalogProvenance(store, drive, subject, {
+    ...app,
+    url: app.module,
+  });
 
   return describeApp(store, drive, subject);
 }
@@ -312,6 +382,11 @@ export interface InstalledCatalogApp {
   subject: string;
   id: string;
   version?: string;
+  /**
+   * `plugin` for a packaged plugin's Installation, `app` for a drive app. A
+   * catalog entry is only updated in place by an install of its own kind.
+   */
+  kind: 'app' | 'plugin';
 }
 
 /**
@@ -337,10 +412,15 @@ export async function readInstalledCatalogApps(
     const resource = await store.getResource(subject);
     const id = asString(resource.get(idProp));
     if (!id) continue;
+    const classes = resource.get(core.properties.isA);
     found.push({
       subject,
       id,
       version: versionProp ? asString(resource.get(versionProp)) : undefined,
+      kind:
+        Array.isArray(classes) && classes.includes(server.classes.installation)
+          ? 'plugin'
+          : 'app',
     });
   }
 

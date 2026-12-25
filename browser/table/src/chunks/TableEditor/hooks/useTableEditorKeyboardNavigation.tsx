@@ -2,22 +2,18 @@ import { useCallback } from 'react';
 import {
   HandlerContext,
   handlerMatchesModifier,
+  isGridTarget,
   KeyboardHandler,
   TableCommands,
   tableKeyboardHandlers,
 } from '../helpers/keyboardHandlers.js';
-import { useTableEditorContext } from '../TableEditorContext.js';
+import { CursorMode, useTableEditorContext } from '../TableEditorContext.js';
 import { useTableHost } from '../../../host.js';
 
 const matchShift = (
   handler: KeyboardHandler,
   event: React.KeyboardEvent<HTMLDivElement> | KeyboardEvent,
 ) => handler.shift === undefined || handler.shift === event.shiftKey;
-
-const matchModifier = (
-  handler: KeyboardHandler,
-  event: React.KeyboardEvent<HTMLDivElement> | KeyboardEvent,
-) => handlerMatchesModifier(handler, event);
 
 const matchCondition = (handler: KeyboardHandler, context: HandlerContext) =>
   handler.condition === undefined || handler.condition(context);
@@ -48,37 +44,42 @@ export function useTableEditorKeyboardNavigation(
 
   const handleKeyDown = useCallback(
     (e: React.KeyboardEvent<HTMLDivElement> | KeyboardEvent) => {
-      if (hasControlLock || tableHeaderHasFocus(headerRef)) {
+      const native = 'nativeEvent' in e ? e.nativeEvent : e;
+
+      if (
+        hasControlLock ||
+        rowCount === 0 ||
+        e.defaultPrevented ||
+        native.isComposing ||
+        e.altKey ||
+        tableHeaderHasFocus(headerRef)
+      ) {
         return;
       }
 
+      if ('nativeEvent' in e) {
+        const grid = e.currentTarget;
+
+        if (
+          tableContext.cursorMode === CursorMode.Edit
+            ? !grid.contains(e.target as Node)
+            : !isGridTarget(grid, e.target)
+        ) {
+          return;
+        }
+      }
+
       const translateCursor = (r: number, c: number) => {
-        let row = (selectedRow ?? 0) + r;
-        let column = (selectedColumn ?? 0) + c;
+        // Enter may be targeting the next row before it has been added.
+        // react-window throws if scrollToRow receives an out-of-range index.
+        const row = Math.min(Math.max((selectedRow ?? 0) + r, 0), rowCount - 1);
+        const column = Math.min(
+          Math.max((selectedColumn ?? 0) + c, 0),
+          columnCount,
+        );
 
-        if (column < 0) {
-          row -= 1;
-          column = columnCount;
-        }
-
-        if (column > columnCount) {
-          row += 1;
-          column = 1;
-        }
-
-        // Cursor target may legitimately be outside [0, rowCount) — e.g.
-        // pressing Enter on the last row pre-emptively targets the next
-        // row before the new row exists. react-window v1's `scrollToItem`
-        // silently clamped that; v2's `scrollToRow` throws a RangeError
-        // (`Invalid index specified: N`) and the whole keystroke is lost.
-        // Clamp the scroll target ourselves; setActiveCell already clamps.
-        const clampedRow = Math.min(Math.max(row, 0), rowCount - 1);
-
-        if (listRef.current && rowCount > 0) {
-          listRef.current.scrollToRow({ index: clampedRow, align: 'auto' });
-        }
-
-        setActiveCell(clampedRow, column);
+        listRef.current?.scrollToRow({ index: row, align: 'auto' });
+        setActiveCell(row, column);
       };
 
       const context: HandlerContext = {
@@ -94,13 +95,20 @@ export function useTableEditorKeyboardNavigation(
       const handlers = tableKeyboardHandlers.filter(
         h =>
           !disabledKeyboardInteractions.has(h.id) &&
-          h.keys.has(e.key) &&
+          (h.keys.size === 0 || h.keys.has(e.key)) &&
           h.cursorMode.has(tableContext.cursorMode) &&
           (readOnly ? !h.disabledInReadOnly : true) &&
           matchShift(h, e) &&
-          matchModifier(h, e) &&
+          handlerMatchesModifier(h, e) &&
           matchCondition(h, context),
       );
+
+      if (handlers.length === 0) return;
+
+      // Native events only arrive through the lost-focus fallback.
+      if (!('nativeEvent' in e)) {
+        tableRef.current?.focus({ preventScroll: true });
+      }
 
       for (const handler of handlers) {
         if (handler.preventDefault) {

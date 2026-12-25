@@ -2,17 +2,22 @@ import {
   core,
   dataBrowser,
   server,
+  taskSchema,
   useArray,
   useFileObjectUrl,
   useResource,
   useString,
   useSubject,
+  useValue,
   type Resource,
 } from '@tomic/react';
 import type { IconType } from 'react-icons';
+import { LuAtom } from 'react-icons/lu';
 import { styled } from 'styled-components';
 import { getIconForClass } from '../helpers/iconMap.js';
+import { useTaskDone } from '../hooks/useTaskDone.js';
 import { AvatarImg } from './AvatarImg.js';
+import { TaskStateIcon } from './TaskStateIcon.js';
 
 import type { JSX } from 'react';
 
@@ -68,7 +73,50 @@ export function ResourceGlyph({
   const Icon =
     fallbackIcon ?? getIconForClass(isA[0], undefined, classShortname);
 
+  if (!fallbackIcon && Icon === LuAtom) {
+    return (
+      <RowGlyph
+        resource={resource}
+        rowClass={classResource}
+        shortname={classShortname}
+        className={className}
+      />
+    );
+  }
+
   return <Icon className={className} />;
+}
+
+// Task tables have per-drive row classes. The shared status column also
+// identifies custom task rows before they have a value. Being assigned alone
+// doesn't change the icon of a document, message or unrelated table row.
+function RowGlyph({
+  resource,
+  rowClass,
+  shortname,
+  className,
+}: {
+  resource: Resource;
+  rowClass: Resource;
+  shortname?: string;
+  className?: string;
+}) {
+  const { status } = taskSchema.properties;
+  const [value] = useValue(resource, status);
+  const done = useTaskDone(resource);
+  const [required] = useArray(rowClass, core.properties.requires);
+  const [recommended] = useArray(rowClass, core.properties.recommends);
+
+  if (
+    shortname === 'task' ||
+    value !== undefined ||
+    required.includes(status) ||
+    recommended.includes(status)
+  ) {
+    return <TaskStateIcon done={done} className={className} />;
+  }
+
+  return <LuAtom className={className} />;
 }
 
 interface GlyphImageProps {

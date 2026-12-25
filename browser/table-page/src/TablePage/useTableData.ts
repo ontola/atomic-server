@@ -6,7 +6,9 @@ import {
   Resource,
   useCollection,
   UseCollectionResult,
+  useCurrentAgent,
   useResource,
+  useResources,
   useStore,
   useSubject,
 } from '@tomic/react';
@@ -16,8 +18,9 @@ import { effectiveViewDerivedColumns } from './Timer/timerProperties.js';
 import type { DerivedColumnSpec } from './derivedColumns.js';
 import { useTableView, UseTableViewResult } from './useTableView.js';
 import { toAggregation } from './tableAggregates.js';
-import { getTableDrive } from './tableDrive.js';
+import { loadedOwningDrive } from '@tomic/resource-ui/helpers/owningDrive';
 import { compileViewPredicates } from './viewQuery.js';
+import { quantizedNow } from './tableFiltering.js';
 
 const PAGE_SIZE = 30;
 
@@ -36,6 +39,11 @@ type UseTableDataResult = {
   /** The constraints on computed values, shared with the totals query so the
    *  numbers describe the same rows. */
   queryExpressionFilters: ExpressionFilter[];
+  /**
+   * The row class, its columns or a view tab's own resource is still loading.
+   * Until then the grid has no columns and the tabs have no names.
+   */
+  schemaLoading: boolean;
 } & UseCollectionResult &
   UseTableViewResult &
   ReturnType<typeof useTableColumns>;
@@ -85,7 +93,29 @@ export function useTableData(
       viewEndProp,
     ],
   );
-  const predicates = compileViewPredicates(classSubject, filters, derivedSpecs);
+  // The tabs read each view's name and kind off its own resource.
+  const schemaKey = [classSubject ?? '', ...tableView.views].join('\n');
+  const schemaSubjects = useMemo(
+    () => schemaKey.split('\n').filter(Boolean),
+    [schemaKey],
+  );
+  const schema = useResources(schemaSubjects);
+  const schemaLoading =
+    columnState.columnsLoading ||
+    [...schema.values()].some(
+      // A read that failed is done: show the table rather than wait.
+      schemaResource => schemaResource.loading && !schemaResource.error,
+    );
+
+  const [agent] = useCurrentAgent();
+  const predicates = compileViewPredicates(
+    classSubject,
+    filters,
+    derivedSpecs,
+    quantizedNow(),
+    agent?.subject,
+    columnState.allColumns,
+  );
   const queryValue =
     predicates.classReady && !predicates.hasUnresolved ? resource.subject : '';
   const aggregation = toAggregation(
@@ -107,10 +137,9 @@ export function useTableData(
     expression_filters: predicates.expressionFilters,
     sort_by: sorting.prop,
     sort_desc: sorting.sortDesc,
-    aggregation,
     // The table's own drive, not the active one: a deep link can open a table
     // from another drive, and the local index is keyed by drive.
-    drive: getTableDrive(store, resource),
+    drive: loadedOwningDrive(store, resource),
   };
 
   const { collection, ready, invalidateCollection, mapAll } = useCollection(
@@ -134,6 +163,7 @@ export function useTableData(
     unresolvedAggregates,
     queryFilters: queryFilter.filters,
     queryExpressionFilters: predicates.expressionFilters,
+    schemaLoading,
     collection,
     ready: !!queryValue && ready,
     invalidateCollection,

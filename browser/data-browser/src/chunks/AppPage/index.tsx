@@ -1,5 +1,6 @@
 import { styled } from 'styled-components';
-import { useStore, type Resource } from '@tomic/react';
+import type { Resource } from '@tomic/react';
+import { useOwningOrOpenDrive } from '@tomic/resource-ui/hooks/useOwningDrive';
 import { LoaderBlock } from '@tomic/ui/components/Loader';
 import { AppFrame } from './AppFrame';
 
@@ -15,8 +16,9 @@ export function AppPage({
 }: {
   resource: Resource;
 }): React.JSX.Element {
-  const store = useStore();
-  const drive = store.getDrive();
+  // The app's own drive: its schema, view token and agent are found under it,
+  // whichever drive is open.
+  const drive = useOwningOrOpenDrive(resource.subject);
 
   if (!drive) {
     return <LoaderBlock />;
@@ -25,6 +27,29 @@ export function AppPage({
   return (
     <PageWrapper>
       <AppFrame app={resource.subject} drive={drive} />
+    </PageWrapper>
+  );
+}
+
+/**
+ * A resource shown by the packaged view that is its class's default view.
+ *
+ * The same frame as an app's own page, told which resource it is showing
+ * (`getData()` answers `{ resource }`), so a plugin can give a class a page
+ * of its own without a server module.
+ */
+export function AppResourcePage({
+  app,
+  drive,
+  resource,
+}: {
+  app: string;
+  drive: string;
+  resource: string;
+}): React.JSX.Element {
+  return (
+    <PageWrapper>
+      <AppFrame app={app} drive={drive} resource={resource} />
     </PageWrapper>
   );
 }

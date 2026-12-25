@@ -154,6 +154,8 @@ const PNPM_BIN_DIR = '/root/.local/share/pnpm/bin';
 // there rather than in `~/.cache`.
 const PLAYWRIGHT_PACKAGE_VERSION = '1.63.0';
 const PLAYWRIGHT_VERSION = `v${PLAYWRIGHT_PACKAGE_VERSION}-noble`;
+const PLAYWRIGHT_IMAGE = `mcr.microsoft.com/playwright:${PLAYWRIGHT_VERSION}`;
+const ALPINE_IMAGE = 'alpine:latest';
 // Keep in sync with `flutter/.mise.toml` (`[tools].flutter`). The PR workflow
 // (`atomic-flutter.yml`) uses 3.44.7; cirruslabs publishes no 3.44.x image
 // after 3.44.0, so this stays on the last one there is.
@@ -286,18 +288,17 @@ const E2E_TIMING_SUMMARY = [
 /**
  * Shard sizes, in tests, for `PWTEST_SHARD_WEIGHTS`, keyed by shard count.
  *
- * Playwright cuts the test list into contiguous slices of equal test count, but
- * the tests differ in cost: with equal counts, run 4783 (one worker per shard)
- * took 30.3, ~22.9, 27.1 and 26.5 min, and a shard's minutes are its
- * `E2E-TIMING test-seconds`. These sizes come from the per-file timings of all
- * four shards on run 4790: costed per test in suite order, they put every
- * shard within 2252 to 2279 s of that run. Weights are proportions, so a
- * growing suite keeps the same split. Re-measure from the `E2E-TIMING` lines
- * when it drifts. Playwright wants the weights separated by ":" and one per
- * shard, so only a shard count with an entry here is weighted.
+ * Full runs 6699, 6710, 6712, 6723, 6746 and 6763 had 529–530 tests.
+ * The old split left the fourth shard with most of the slow table specs.
+ * Replaying per-file E2E-TIMING costs with these proportions shortened the
+ * estimated longest shard by about three minutes on those runs.
+ *
+ * To retune, divide each file's seconds over its tests in Playwright order.
+ * Group by worker fixture first (session-fixtures runs last), then by file.
+ * Shift the three boundaries to balance total seconds across the four shards.
  */
 const E2E_SHARD_WEIGHTS: Record<number, string> = {
-  4: '62:90:84:79',
+  4: '118:143:155:114',
 };
 
 /**
@@ -411,6 +412,51 @@ function resolveHostProfile(value: string): HostProfile {
 // no-op and every `cargo fetch` re-downloads the world.
 const CARGO_HOME_BOOKWORM = '/usr/local/cargo';
 const CARGO_HOME_MUSL = '/root/.cargo';
+
+// Every package of the browser pnpm workspace (each `browser/*/package.json`).
+// pnpm 11 re-runs `pnpm install` before `pnpm run` when node_modules looks
+// stale, and that install fails with ERR_PNPM_WORKSPACE_PKG_NOT_FOUND as soon
+// as a `workspace:*` dependency points at a package whose manifest is not in
+// the container (batch #3041 died that way on `@tomic/edit-mode`). So the
+// containers mount all of them, from this one list.
+// scripts/dagger-ci-regression.test.mjs checks it against the real directory,
+// so adding a package without listing it here fails the Dagger unit tests.
+const BROWSER_WORKSPACE_PACKAGES = [
+  'cli',
+  'create-template',
+  'data-browser',
+  'e2e',
+  'edit-mode',
+  'flutter-web',
+  'form-app',
+  'form-renderer',
+  'lib',
+  'mcp',
+  'plugin',
+  'react',
+  'resource-ui',
+  'service-ui',
+  'svelte',
+  'table',
+  'table-page',
+  'ui',
+  'utils',
+];
+
+function withWorkspaceManifests(
+  container: Container,
+  browser: Directory,
+  root: string,
+): Container {
+  return BROWSER_WORKSPACE_PACKAGES.reduce(
+    (c, pkg) =>
+      c.withFile(
+        `${root}/${pkg}/package.json`,
+        browser.file(`${pkg}/package.json`),
+      ),
+    container,
+  );
+}
 
 @object()
 export class AtomicServer {
@@ -694,6 +740,41 @@ export class AtomicServer {
     return [mdbookOut, netlifyOut, pubOut].join('\n');
   }
 
+  /** Resolve mutable CI image tags on this engine. */
+  @func()
+  async ciEnvironment(): Promise<string> {
+    const images = [
+      NODE_IMAGE,
+      RUST_IMAGE,
+      FLUTTER_IMAGE,
+      PLAYWRIGHT_IMAGE,
+      ALPINE_IMAGE,
+    ];
+    const refs = await Promise.all(
+      images.map(image => dag.container().from(image).imageRef()),
+    );
+    if (!refs.every(ref => /@sha256:[a-f0-9]{64}$/.test(ref))) {
+      throw new Error('Unresolved CI image digest');
+    }
+
+    return JSON.stringify({
+      engine: await dag.version(),
+      platform: await dag.defaultPlatform(),
+      refs,
+    });
+  }
+
+  /** A validated batch only published previews. Both live sites still gate develop. */
+  @func()
+  async publishCiDocs(@argument() netlifyAuthToken: Secret): Promise<string> {
+    await Promise.all([
+      this.docsPublish(netlifyAuthToken, true),
+      this.typedocPublish(netlifyAuthToken, true),
+    ]);
+
+    return 'Published docs and TypeDoc';
+  }
+
   @func()
   async ci(
     @argument() netlifyAuthToken: Secret,
@@ -737,6 +818,8 @@ export class AtomicServer {
     @argument() resultsKey: string = '',
     /** Run heavy lanes one at a time, starting with Rust tests, on small hosts. */
     @argument() sequential: boolean = false,
+    /** Return the tested image digests from this same Dagger session. */
+    @argument() recordEnvironment = false,
   ): Promise<string> {
     this.hostProfile = resolveHostProfile(hostProfile);
     this.hostKnobs = HOST_PROFILES[this.hostProfile];
@@ -819,6 +902,15 @@ export class AtomicServer {
           await this.rustTest();
         })(),
       ]);
+    }
+
+    if (recordEnvironment && playwrightMode === 'full') {
+      try {
+        return await this.ciEnvironment();
+      } catch {
+        // A missing receipt forces fresh tests on develop.
+        console.warn('Could not record the full CI environment');
+      }
     }
 
     return 'CI pipeline completed successfully';
@@ -942,7 +1034,9 @@ export class AtomicServer {
     // (see the symlinks below). A fresh name keeps older branches, which
     // mount it with private locks, out of this cache.
     const flutterCargoCache = dag.cacheVolume('flutter-cargo-shared-locks-v1');
-    const flutterRustTarget = this.targetCache('flutter-plugin-rust-target');
+    // v2: the v1 volume on Hetzner-CPX42 held a corrupt atomic_lib rlib
+    // (rust-lld undefined symbols); a new name starts every runner clean.
+    const flutterRustTarget = this.targetCache('flutter-plugin-rust-target-v2');
     const flutterPubCache = dag.cacheVolume('flutter-pub-cache');
     const flutterRustup = dag.cacheVolume('flutter-rustup');
     const pathPrefix = 'export PATH="$HOME/.cargo/bin:$PATH"';
@@ -1094,7 +1188,17 @@ export class AtomicServer {
           dag.container().from(NODE_IMAGE).file('/usr/local/bin/node'),
         ),
       // The rustflags come from `wasm/.cargo/config.toml`.
-      ['wasm-pack', 'test', '--node', '--test', 'vault', '--test', 'shell'],
+      [
+        'wasm-pack',
+        'test',
+        '--node',
+        '--test',
+        'vault',
+        '--test',
+        'shell',
+        '--test',
+        'panic',
+      ],
     ).stdout();
   }
 
@@ -1213,6 +1317,15 @@ export class AtomicServer {
           '/code/browser/data-browser/src/chunks/AppPage/appFrameDocument.ts',
           this.source.file('browser/data-browser/src/chunks/AppPage/appFrameDocument.ts'),
         )
+        // client_telemetry.rs's tests check the op kinds and buckets against the browser's and the Flutter app's.
+        .withFile(
+          '/code/browser/lib/src/client-telemetry.ts',
+          this.source.file('browser/lib/src/client-telemetry.ts'),
+        )
+        .withFile(
+          '/code/flutter/lib/atomic/startup_timings.dart',
+          this.source.file('flutter/lib/atomic/startup_timings.dart'),
+        )
         .withMountedCache('/code/target', this.targetCache('rust-slim-target-v3'))
         .with(touchWorkspaceSources)
         .withWorkdir('/code')
@@ -1304,69 +1417,17 @@ export class AtomicServer {
       .withWorkdir('/repo/browser');
 
     // Mount workspace package manifests for caching and `pnpm install`.
-    const installed = pnpmContainer
+    const installed = withWorkspaceManifests(
+      pnpmContainer,
+      browser,
+      '/repo/browser',
+    )
       .withFile('/repo/browser/package.json', browser.file('package.json'))
       .withFile('/repo/browser/pnpm-lock.yaml', browser.file('pnpm-lock.yaml'))
       .withDirectory('/repo/browser/patches', browser.directory('patches'))
       .withFile(
         '/repo/browser/pnpm-workspace.yaml',
         browser.file('pnpm-workspace.yaml'),
-      )
-      .withFile(
-        '/repo/browser/data-browser/package.json',
-        browser.file('data-browser/package.json'),
-      )
-      .withFile(
-        '/repo/browser/ui/package.json',
-        browser.file('ui/package.json'),
-      )
-      .withFile(
-        '/repo/browser/utils/package.json',
-        browser.file('utils/package.json'),
-      )
-      .withFile(
-        '/repo/browser/table/package.json',
-        browser.file('table/package.json'),
-      )
-      .withFile(
-        '/repo/browser/resource-ui/package.json',
-        browser.file('resource-ui/package.json'),
-      )
-      .withFile(
-        '/repo/browser/table-page/package.json',
-        browser.file('table-page/package.json'),
-      )
-      .withFile(
-        '/repo/browser/lib/package.json',
-        browser.file('lib/package.json'),
-      )
-      .withFile(
-        '/repo/browser/react/package.json',
-        browser.file('react/package.json'),
-      )
-      .withFile(
-        '/repo/browser/svelte/package.json',
-        browser.file('svelte/package.json'),
-      )
-      .withFile(
-        '/repo/browser/cli/package.json',
-        browser.file('cli/package.json'),
-      )
-      .withFile(
-        '/repo/browser/create-template/package.json',
-        browser.file('create-template/package.json'),
-      )
-      .withFile(
-        '/repo/browser/plugin/package.json',
-        browser.file('plugin/package.json'),
-      )
-      .withFile(
-        '/repo/browser/mcp/package.json',
-        browser.file('mcp/package.json'),
-      )
-      .withFile(
-        '/repo/browser/e2e/package.json',
-        browser.file('e2e/package.json'),
       )
       // The lib's tsconfig.json extends the workspace-level tsconfigs.
       .withFile('/repo/browser/tsconfig.json', browser.file('tsconfig.json'))
@@ -1394,11 +1455,16 @@ export class AtomicServer {
 
     // Drop in @tomic/lib source. Other packages are unused by the
     // integration tests, except @tomic/mcp: hosted-mcp.integration.test.ts
-    // imports its bridge from `../../mcp/src`.
+    // imports its bridge from `../../mcp/src`, and flutter-web, which has
+    // integration tests of its own on the same server fixture.
     const withSource = installed
       .withDirectory('/repo/browser/utils', browser.directory('utils'))
       .withDirectory('/repo/browser/lib', browser.directory('lib'))
-      .withDirectory('/repo/browser/mcp', browser.directory('mcp'));
+      .withDirectory('/repo/browser/mcp', browser.directory('mcp'))
+      .withDirectory(
+        '/repo/browser/flutter-web',
+        browser.directory('flutter-web'),
+      );
 
     const prepared = withSource
       .withFile('/repo/target/debug/atomic-server', binary, {
@@ -1413,7 +1479,11 @@ export class AtomicServer {
       freshPreparedCheck
         ? runtime.withEnvVariable('ATOMIC_BUNDLE_CHECK_NONCE', this.e2eRunNonce)
         : runtime,
-      ['pnpm', 'run', 'test:integration'],
+      [
+        'sh',
+        '-c',
+        'pnpm run test:integration && pnpm -C ../flutter-web run test:integration',
+      ],
     ).stdout();
   }
 
@@ -1617,48 +1687,15 @@ export class AtomicServer {
       .withWorkdir('/app');
 
     // Copy workspace files first for caching node_modules.
-    const workspaceContainer = pnpmContainer
+    const workspaceContainer = withWorkspaceManifests(
+      pnpmContainer,
+      browser,
+      '/app',
+    )
       .withFile('/app/package.json', browser.file('package.json'))
       .withFile('/app/pnpm-lock.yaml', browser.file('pnpm-lock.yaml'))
       .withDirectory('/app/patches', browser.directory('patches'))
       .withFile('/app/pnpm-workspace.yaml', browser.file('pnpm-workspace.yaml'))
-      .withFile(
-        '/app/data-browser/package.json',
-        browser.file('data-browser/package.json'),
-      )
-      .withFile('/app/ui/package.json', browser.file('ui/package.json'))
-      .withFile('/app/utils/package.json', browser.file('utils/package.json'))
-      .withFile('/app/table/package.json', browser.file('table/package.json'))
-      .withFile(
-        '/app/resource-ui/package.json',
-        browser.file('resource-ui/package.json'),
-      )
-      .withFile(
-        '/app/table-page/package.json',
-        browser.file('table-page/package.json'),
-      )
-      .withFile('/app/lib/package.json', browser.file('lib/package.json'))
-      .withFile('/app/react/package.json', browser.file('react/package.json'))
-      .withFile('/app/svelte/package.json', browser.file('svelte/package.json'))
-      .withFile('/app/cli/package.json', browser.file('cli/package.json'))
-      .withFile(
-        '/app/create-template/package.json',
-        browser.file('create-template/package.json'),
-      )
-      .withFile('/app/plugin/package.json', browser.file('plugin/package.json'))
-      .withFile('/app/e2e/package.json', browser.file('e2e/package.json'))
-      // The published-form runtime and its renderer. Without their manifests
-      // here, the install gives `form-app` no node_modules and no link to
-      // `@tomic/form-renderer`, so its typecheck and build cannot resolve
-      // either (or `altcha`).
-      .withFile(
-        '/app/form-app/package.json',
-        browser.file('form-app/package.json'),
-      )
-      .withFile(
-        '/app/form-renderer/package.json',
-        browser.file('form-renderer/package.json'),
-      )
       // Cache pnpm's content-addressable store across CI runs. Without
       // this, every push re-downloaded all node_modules from the
       // registry — adding ~30-60s per run depending on registry latency.
@@ -1853,6 +1890,15 @@ export class AtomicServer {
         '/code/browser/data-browser/src/chunks/AppPage/appFrameDocument.ts',
         source.file('browser/data-browser/src/chunks/AppPage/appFrameDocument.ts'),
       )
+      // client_telemetry.rs's tests check the op kinds and buckets against the browser's and the Flutter app's.
+      .withFile(
+        '/code/browser/lib/src/client-telemetry.ts',
+        source.file('browser/lib/src/client-telemetry.ts'),
+      )
+      .withFile(
+        '/code/flutter/lib/atomic/startup_timings.dart',
+        source.file('flutter/lib/atomic/startup_timings.dart'),
+      )
       .withMountedCache('/code/target', this.targetCache('rust-target-v3'))
       .with(touchWorkspaceSources)
       .withWorkdir('/code')
@@ -1951,6 +1997,12 @@ export class AtomicServer {
     // All server builds include `wasm-plugins`: plugin handlers are compiled
     // unconditionally, and the E2E suite also executes server-side plugins.
     // `vector-search` remains excluded because of the ort/musl gap above.
+    //
+    // Release builds (deploys, release assets, Docker images) include
+    // `telemetry`, so OpenTelemetry export can be switched on at runtime with
+    // `ATOMIC_TRACING=opentelemetry`; it stays off unless set. Without it the
+    // deployed binary ignored that setting with a warning. Pure Rust (tonic,
+    // rustls), so musl is fine.
     let wasmPluginsEnabled = false;
     if (target.includes('musl')) {
       if (e2e) {
@@ -1964,7 +2016,7 @@ export class AtomicServer {
         buildArgs.push(
           '--no-default-features',
           '--features',
-          'light,wasm-plugins',
+          'light,wasm-plugins,telemetry',
         );
         wasmPluginsEnabled = true;
       }
@@ -2120,6 +2172,15 @@ export class AtomicServer {
           '/code/browser/data-browser/src/chunks/AppPage/appFrameDocument.ts',
           source.file('browser/data-browser/src/chunks/AppPage/appFrameDocument.ts'),
         )
+        // client_telemetry.rs's tests check the op kinds and buckets against the browser's and the Flutter app's.
+        .withFile(
+          '/code/browser/lib/src/client-telemetry.ts',
+          source.file('browser/lib/src/client-telemetry.ts'),
+        )
+        .withFile(
+          '/code/flutter/lib/atomic/startup_timings.dart',
+          source.file('flutter/lib/atomic/startup_timings.dart'),
+        )
         .withDirectory('/code/server', source.directory('server'))
         .withDirectory('/code/testdata', source.directory('testdata'))
         .withDirectory('/code/lib', source.directory('lib'))
@@ -2148,7 +2209,9 @@ export class AtomicServer {
         .withExec([
           'sh',
           '-c',
-          'echo "<html><body>checks stub</body></html>" > /code/server/assets_tmp/index.html',
+          // The markers of data-browser/index.html, so the tests of what the
+          // server writes into the page have a page to look at.
+          'echo "<html><head><!-- { inject_html_head } --><!-- { inject_script } --></head><body>checks stub</body></html>" > /code/server/assets_tmp/index.html',
         ])
         .withExec(['cargo', 'fetch', '--locked'])
     );
@@ -2390,7 +2453,7 @@ export class AtomicServer {
   async probeDevDrive(): Promise<string> {
     return dag
       .container()
-      .from(`mcr.microsoft.com/playwright:${PLAYWRIGHT_VERSION}`)
+      .from(PLAYWRIGHT_IMAGE)
       .withExec([
         'npm',
         'install',
@@ -2443,7 +2506,7 @@ export class AtomicServer {
   async probeAtomicService(): Promise<string> {
     return dag
       .container()
-      .from('alpine:latest')
+      .from(ALPINE_IMAGE)
       .withExec(['apk', 'add', '--no-cache', 'curl'])
       .withServiceBinding('atomic', this.atomicService())
       .withExec([
@@ -2503,7 +2566,7 @@ export class AtomicServer {
   ): Service {
     let runtime = dag
       .container()
-      .from('alpine:latest')
+      .from(ALPINE_IMAGE)
       .withFile('/atomic-server-bin', atomicServerBinary, {
         permissions: 0o755,
       })
@@ -2593,7 +2656,7 @@ export class AtomicServer {
     // docs deploy already warmed it.
     const playwrightContainer = dag
       .container()
-      .from(`mcr.microsoft.com/playwright:${PLAYWRIGHT_VERSION}`)
+      .from(PLAYWRIGHT_IMAGE)
       .withMountedCache('/opt/npm-global', dag.cacheVolume('npm-global'))
       .withMountedCache('/root/.npm', dag.cacheVolume('npm-cache'))
       .withEnvVariable('NPM_CONFIG_PREFIX', '/opt/npm-global')
@@ -3325,7 +3388,7 @@ export class AtomicServer {
     try {
       let container = dag
         .container()
-        .from('alpine:latest')
+        .from(ALPINE_IMAGE)
         .withMountedCache('/results', dag.cacheVolume('e2e-test-results-v1'));
 
       for (const r of failed) {
@@ -3364,7 +3427,7 @@ export class AtomicServer {
 
     return dag
       .container()
-      .from('alpine:latest')
+      .from(ALPINE_IMAGE)
       .withMountedCache('/results', dag.cacheVolume('e2e-test-results-v1'))
       .withExec([
         'sh',
@@ -3413,6 +3476,23 @@ export class AtomicServer {
     @argument() remoteHost: string,
     @argument() remoteUser: Secret,
     @argument() sshPrivateKey: Secret,
+    /**
+     * SigNoz ingestion key. When given and non-empty, the deploy writes an
+     * OpenTelemetry block into the host's `~/.env` (between `# BEGIN/END
+     * atomic-deploy telemetry` markers, replaced on every such deploy), so the
+     * server exports traces, logs and metrics to SigNoz. When absent or empty,
+     * `~/.env` is not touched.
+     */
+    @argument() signozIngestionKey?: Secret,
+    /** OTLP gRPC endpoint of the SigNoz tenant. */
+    @argument()
+    otelEndpoint: string = 'https://ingest.eu2.signoz.cloud:443',
+    /** `service.name` this host reports as; must be clearly Atomic. */
+    @argument()
+    otelServiceName: string = 'atomic-server-atomicdata-dev',
+    /** `deployment.environment` resource attribute. */
+    @argument()
+    otelEnvironment: string = 'production',
   ): Promise<string> {
     // Build the cross-compiled binary for x86_64-unknown-linux-musl
     const binaryFile = this.rustBuildRelease('x86_64-unknown-linux-musl');
@@ -3420,7 +3500,7 @@ export class AtomicServer {
     // Create deployment container with SSH client
     const deployContainer = dag
       .container()
-      .from('alpine:latest')
+      .from(ALPINE_IMAGE)
       .withExec(['apk', 'add', '--no-cache', 'openssh-client', 'rsync'])
       .withFile('/atomic-server-binary', binaryFile, { permissions: 0o755 });
 
@@ -3460,6 +3540,54 @@ export class AtomicServer {
       ])
       .stdout();
 
+    // Opt-in telemetry: hand the host its OpenTelemetry settings, through
+    // ssh's stdin into a 0600 file (never on a command line), for the script
+    // below to put into `~/.env` before the restart. Nothing is sent, and
+    // `~/.env` stays as it is, without a key.
+    if (signozIngestionKey) {
+      for (const [name, value] of [
+        ['otelEndpoint', otelEndpoint],
+        ['otelServiceName', otelServiceName],
+        ['otelEnvironment', otelEnvironment],
+      ]) {
+        if (!/^[A-Za-z0-9:/._-]+$/.test(value)) {
+          throw new Error(`${name} has characters an env file cannot hold`);
+        }
+      }
+
+      await sshContainer
+        .withSecretVariable('REMOTE_USER', remoteUser)
+        .withSecretVariable('SIGNOZ_INGESTION_KEY', signozIngestionKey)
+        .withEnvVariable('OTEL_ENDPOINT', otelEndpoint)
+        .withEnvVariable('OTEL_SERVICE', otelServiceName)
+        .withEnvVariable('OTEL_ENVIRONMENT', otelEnvironment)
+        // Runs again for every new binary, like the deploy step below.
+        .withEnvVariable('DEPLOY_BINARY_SHA', binarySha)
+        .withExec([
+          'sh',
+          '-c',
+          `set -eu
+          if [ -z "$SIGNOZ_INGESTION_KEY" ]; then
+            echo "No SigNoz ingestion key: telemetry settings left as they are."
+            exit 0
+          fi
+          case "$SIGNOZ_INGESTION_KEY" in
+            *[!A-Za-z0-9._-]*) echo "SIGNOZ_INGESTION_KEY has unexpected characters" >&2; exit 1 ;;
+          esac
+          {
+            echo "# BEGIN atomic-deploy telemetry (written by deployServer; replaced on every deploy with a key)"
+            echo "ATOMIC_TRACING=opentelemetry"
+            echo "OTEL_EXPORTER_OTLP_ENDPOINT=$OTEL_ENDPOINT"
+            echo "OTEL_EXPORTER_OTLP_HEADERS=signoz-ingestion-key=$SIGNOZ_INGESTION_KEY"
+            echo "OTEL_SERVICE_NAME=$OTEL_SERVICE"
+            echo "OTEL_RESOURCE_ATTRIBUTES=deployment.environment=$OTEL_ENVIRONMENT"
+            echo "# END atomic-deploy telemetry"
+          } | ssh -i /root/.ssh/id_rsa "$REMOTE_USER@${remoteHost}" 'umask 077; cat > ~/.env.telemetry-new'
+          echo "Telemetry settings sent; applied at restart."`,
+        ])
+        .sync();
+    }
+
     // Execute deployment commands on remote server
     const deployResult = await sshContainer
       .withSecretVariable('REMOTE_USER', remoteUser)
@@ -3471,11 +3599,15 @@ export class AtomicServer {
           store_dir=\${data_dir:-\$HOME/.local/share/atomic-data}/store &&
           ls -1t ~/atomic-store-2*.redb 2>/dev/null | tail -n +2 | xargs -r rm -f &&
           ls -1t ~/atomic-server-2* 2>/dev/null | tail -n +4 | xargs -r rm -f &&
+          ls -1dt ~/atomic-store-sled-* 2>/dev/null | tail -n +2 | xargs -r rm -rf &&
           if [ -f "$store_dir/atomic.redb" ]; then store_kb=$(du -k "$store_dir/atomic.redb" | cut -f1); else store_kb=$(du -sk "$store_dir" 2>/dev/null | cut -f1); fi &&
           need_kb=$(( \${store_kb:-0} + 1048576 )) &&
           free_kb=$(df -Pk ~ | awk "NR==2 {print \\$4}") &&
           if [ "$free_kb" -lt "$need_kb" ]; then
-            echo "Not enough disk for the store backup: $free_kb KB free, $need_kb KB needed. Nothing was changed." >&2; false;
+            echo "Not enough disk for the store backup: $free_kb KB free, $need_kb KB needed. Nothing was changed." >&2;
+            echo "Largest entries in $HOME:" >&2;
+            du -sh ~/* ~/.[!.]* 2>/dev/null | sort -h | tail -15 >&2;
+            false;
           fi &&
           echo "${binarySha}  $HOME/atomic-server-x86_64-unknown-linux-musl" | sha256sum -c - &&
           mv ~/atomic-server-x86_64-unknown-linux-musl ~/atomic-server &&
@@ -3488,6 +3620,16 @@ export class AtomicServer {
             cp -a "$store_dir" ~/atomic-store-sled-$(date +"%Y-%m-%dT%H:%M:%S");
           else
             echo "No store found in $store_dir" >&2; false;
+          fi &&
+          if [ -f ~/.env.telemetry-new ]; then
+            { touch ~/.env &&
+              sed "/^# BEGIN atomic-deploy telemetry/,/^# END atomic-deploy telemetry/d" ~/.env > ~/.env.telemetry-tmp &&
+              cat ~/.env.telemetry-new >> ~/.env.telemetry-tmp &&
+              chmod --reference="$HOME/.env" ~/.env.telemetry-tmp &&
+              mv ~/.env.telemetry-tmp ~/.env &&
+              echo "OpenTelemetry export configured in ~/.env"; } ||
+              echo "Could not write the telemetry settings; ~/.env is unchanged." >&2;
+            rm -f ~/.env.telemetry-new ~/.env.telemetry-tmp;
           fi &&
           systemctl start atomic &&
           systemctl status atomic

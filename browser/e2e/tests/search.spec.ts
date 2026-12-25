@@ -10,10 +10,14 @@ import {
   newResource,
   typeInSearch,
   searchAndOpen,
+  sidebarResourceLink,
   getCurrentSubject,
   openSubject,
   waitForSearchIndex,
+  waitForSynced,
   smoke,
+  openTaskInput,
+  FRONTEND_URL,
   expandAdvancedMenu,
 } from './test-utils';
 
@@ -129,6 +133,67 @@ test.describe('search', async () => {
     await expect(page.getByRole('heading', { name: targetName })).toBeVisible();
   });
 
+  test('a task shows its state and details, and nothing its identifier', async ({
+    page,
+  }) => {
+    const title = `Water the ferns ${Date.now().toString(36)}`;
+    await page.getByTestId('tasks-open-page').click();
+    const main = page.getByRole('main');
+    const input = await openTaskInput(main);
+    await input.fill(title);
+    await input.press('Enter');
+    const row = page.getByTestId('issue-row').filter({ hasText: title });
+    await expect(row).toBeVisible();
+    await waitForSynced(page);
+
+    await typeInSearch(page, title);
+    const line = page
+      .getByTestId('overlay-panel')
+      .getByTestId('search-result-task');
+    await expect(line).toContainText('Project tasks');
+    await page.keyboard.press('Escape');
+
+    await page.goto(
+      `${FRONTEND_URL}/app/search?query=${encodeURIComponent(title)}`,
+    );
+    const card = main.locator('[about]').filter({ hasText: title }).first();
+    await expect(card.getByRole('img', { name: 'Open' })).toBeVisible();
+    await expect(card).toContainText('Project tasks');
+    await expect(main).not.toContainText(/atomic:|did:ad:/);
+  });
+
+  test('text search breaks title ties using repeated full-page opens', async ({
+    page,
+  }) => {
+    await newResource('folder', page);
+    await setTitle(page, 'Trip notes');
+    const notes = await getCurrentSubject(page);
+    await newResource('folder', page);
+    await setTitle(page, 'Trip receipts');
+    const receipts = await getCurrentSubject(page);
+    await waitForSynced(page);
+    await openSubject(page, notes);
+    await expect(
+      page.getByRole('heading', { name: 'Trip notes' }),
+    ).toBeVisible();
+
+    // Both titles start with Trip. Force the index to put the once-opened
+    // folder first, regardless of incidental server scoring.
+    await page.evaluate(
+      async ids => {
+        const store = window.store;
+        await Promise.all(ids.map(id => store.getResource(id)));
+        const search = store.search.bind(store);
+        store.search = async (q, opts) =>
+          q === 'Trip' ? ids : search(q, opts);
+      },
+      [receipts, notes],
+    );
+    await typeInSearch(page, 'Trip');
+    const rows = page.getByTestId('overlay-panel').locator('[data-index]');
+    await expect(rows).toContainText(['Trip notes', 'Trip receipts']);
+  });
+
   test('scoped search', async ({ page }) => {
     // Two folders and two documents made through the UI, two index waits and a
     // reload: about 10 s of body alone, 29 s at four workers (plus 16 s for
@@ -230,10 +295,10 @@ test.describe('search', async () => {
   });
 
   test('add tags and search for them', async ({ page }) => {
+    const driveSubject = await getCurrentSubject(page);
     const folderName = `TagTestFolder-${timestamp()}`;
     await newResource('folder', page);
     await setTitle(page, folderName);
-    const driveSubject = await page.evaluate(() => window.store.getDrive());
     const folderSubject = await getCurrentSubject(page);
 
     // Add tags via the TagBar. Tags live in More until the resource has one.
@@ -272,12 +337,8 @@ test.describe('search', async () => {
       page.locator('[aria-label="navigation"]').getByText(secondTagName),
     ).toBeVisible();
     await page.keyboard.press('Escape');
-    await expect(
-      page.getByTestId('sidebar').getByRole('button', { name: firstTagName }),
-    ).toBeVisible();
-    await expect(
-      page.getByTestId('sidebar').getByRole('button', { name: secondTagName }),
-    ).toBeVisible();
+    await expect(sidebarResourceLink(page, firstTagName)).toBeVisible();
+    await expect(sidebarResourceLink(page, secondTagName)).toBeVisible();
 
     const tagSubjects = await page.evaluate(
       async ({ subject, tagsProperty }) => {
@@ -293,7 +354,7 @@ test.describe('search', async () => {
     // query instead of sleeping for an assumed index interval.
     await waitForFilteredServerSearch(
       page,
-      driveSubject ?? '',
+      driveSubject,
       tagSubjects,
       folderSubject,
     );
@@ -312,6 +373,31 @@ test.describe('search', async () => {
       page.locator('[data-index]').filter({ hasText: folderName }),
     ).toHaveCount(0);
     await page.keyboard.press('Escape');
+
+    // The preview skips the current page. Open the drive so the tagged
+    // folder's card, including its own menu and tag links, is visible.
+    await waitForSynced(page);
+    await openSubject(page, driveSubject);
+    await typeInSearch(page, `tag:${firstTagName}`);
+    const card = page.locator(`div[about="${folderSubject}"]`);
+    const title = card.getByRole('heading', { level: 2 });
+    const menu = card.getByRole('button', { name: `Open ${folderName} menu` });
+    await expect(title).toHaveText(folderName);
+    await expect(menu).toBeVisible();
+    await expect(card.getByText('No resources', { exact: true })).toBeVisible();
+    await expect(card.getByRole('table')).toHaveCount(0);
+    expect(await title.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(
+      true,
+    );
+
+    for (const name of [firstTagName, secondTagName]) {
+      await expect(card.getByRole('link', { name, exact: true })).toBeVisible();
+    }
+
+    await page.emulateMedia({ media: 'print' });
+    await expect(title).toBeVisible();
+    await expect(menu).toBeHidden();
+    await page.emulateMedia({ media: 'screen' });
   });
 
   // Offline search must resolve from the ClientDb KV index — no server
@@ -398,15 +484,12 @@ test.describe('search', async () => {
     );
 
     // Search while offline — must surface the folder from the local index.
-    // Exclude the "Start AI Chat with …" fallback row: it echoes the query
-    // text, so a plain `hasText` match would pass even with zero real
-    // results.
+    // Both fallback actions echo the query, even with no real results.
     await typeInSearch(page, unique);
     await expect(
       page
-        .locator('[data-index]')
+        .locator('[data-index]:not([data-search-fallback])')
         .filter({ hasText: unique })
-        .filter({ hasNotText: 'Start AI Chat' })
         .first(),
     ).toBeVisible({ timeout: 10000 });
   });

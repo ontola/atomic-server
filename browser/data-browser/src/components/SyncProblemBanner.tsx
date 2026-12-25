@@ -7,6 +7,7 @@ import { focusConnectDevice } from './ConnectDevice';
 import { cardSurface, CARD_SUB_FONT } from './cardSurface';
 import { compactButtons } from './Cloud/ServiceRow';
 import { paths } from '../routes/paths';
+import { serverLabel } from '../helpers/serverUrl';
 import type { SyncProblem } from '../helpers/syncProblem';
 
 /** The sidebar's warning icon links here. */
@@ -32,17 +33,21 @@ function reviewSync(): void {
 export function SyncProblemBanner({
   problem,
   notified,
+  activeAgent,
   retrying,
   onTryAgain,
   onDiscard,
+  onSwitchServer,
 }: {
   problem: SyncProblem;
   /** Error reporting is on, so "we have been notified" is true. */
   notified: boolean;
+  activeAgent?: string;
   retrying: boolean;
   onTryAgain: () => void;
   /** Drop the changes named by `problem.subjects`. */
   onDiscard: () => void;
+  onSwitchServer: (server: string) => void;
 }): JSX.Element {
   const ref = useRef<HTMLDivElement>(null);
 
@@ -74,6 +79,11 @@ export function SyncProblemBanner({
           {problem.body}
           {mine && notified && ' We have been notified.'}
         </Text>
+        {problem.key === 'no-access' && activeAgent && (
+          <Text>
+            Signed-in identity: <Detail as='span'>{activeAgent}</Detail>
+          </Text>
+        )}
         {problem.detail && (
           <Details>
             <summary>Show technical details</summary>
@@ -95,11 +105,26 @@ export function SyncProblemBanner({
                       {retrying ? 'Trying again…' : 'Try again'}
                     </Button>
                   );
+                case 'switch-server':
+                  return (
+                    <Button
+                      key={action}
+                      onClick={() => onSwitchServer(problem.server!)}
+                    >
+                      Connect to {serverLabel(problem.server!)}
+                    </Button>
+                  );
                 case 'connect-device':
                   return (
                     <Button key={action} onClick={focusConnectDevice}>
                       Connect a device
                     </Button>
+                  );
+                case 'review-identity':
+                  return (
+                    <SettingsLink key={action} to={paths.profileSettings}>
+                      Review or switch identity
+                    </SettingsLink>
                   );
                 case 'review-sync':
                   return (
@@ -128,9 +153,9 @@ export function SyncProblemBanner({
                   );
                 case 'storage':
                   return (
-                    <StorageLink key={action} to={paths.storage}>
+                    <SettingsLink key={action} to={paths.storage}>
                       See where space goes
-                    </StorageLink>
+                    </SettingsLink>
                   );
               }
             })}
@@ -202,7 +227,7 @@ const Actions = styled.div`
   ${compactButtons}
 `;
 
-const StorageLink = styled(Link)`
+const SettingsLink = styled(Link)`
   color: ${p => p.theme.colors.main};
   font-size: ${CARD_SUB_FONT};
 `;

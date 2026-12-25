@@ -1,9 +1,19 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:math' as math;
 import 'dart:typed_data';
 import 'package:cryptography/cryptography.dart';
 import 'package:http/http.dart' as http;
 import 'identity_handback.dart';
+
+part 'vault_backup.dart';
+
+/// The portal mails no more sign-in links to new addresses without a bot
+/// check, which only its own page can show. A [StateError] with the portal's
+/// text, so it reads as any other refusal where it is only shown.
+class AtomicBotCheckRequired extends StateError {
+  AtomicBotCheckRequired(super.message);
+}
 
 /// Explicit, provider-neutral account linking. Constructing this client never
 /// makes a network request. Credentials stay bound to one HTTPS origin.
@@ -78,6 +88,18 @@ class AtomicAccountClient {
     _cookie = null;
   }
 
+  /// An agent as the portal names it. An older secret spells its agent as a
+  /// page of a server (`https://atomicdata.dev/agents/<key>`), which the portal
+  /// takes for one without an account.
+  static String _agentName(String subject) {
+    final key = RegExp(r'^https?://[^/]+/agents/([A-Za-z0-9+/_-]{43}=?)$')
+        .firstMatch(subject)
+        ?.group(1);
+    return key == null
+        ? subject
+        : 'atomic:agent:${key.replaceAll('+', '-').replaceAll('/', '_')}';
+  }
+
   /// Sign in with the Atomic agent, as the web app does: the portal issues a
   /// challenge, [sign] signs `"<challenge> <timestamp>"` with the agent key,
   /// and the portal answers 204 with a session cookie. Returns false when the
@@ -86,7 +108,8 @@ class AtomicAccountClient {
   Future<bool> signInWithAgent(
       String agentSubject, Future<String> Function(String message) sign) async {
     final issued = await _request('POST', 'auth/agent/challenge',
-        authenticated: false, body: {'agent_subject': agentSubject});
+        authenticated: false,
+        body: {'agent_subject': _agentName(agentSubject)});
     if (issued.statusCode != 200) return false;
     final challenge = _decode(issued.body);
     if (challenge is! Map ||
@@ -144,11 +167,12 @@ class AtomicAccountClient {
   }
 
   /// Request the portal's normal email link without starting device pairing.
+  /// Throws [AtomicBotCheckRequired] when only the portal's page can send it.
   Future<void> requestEmailSignIn(String email) async {
     final response = await _request('POST', 'signup',
         authenticated: false, body: {'email': email.trim()});
     if (response.statusCode < 200 || response.statusCode >= 300) {
-      throw StateError(_errorOf(response) ?? 'Could not send the email');
+      throw _signupRefusal(response, 'Could not send the email');
     }
   }
 
@@ -161,7 +185,8 @@ class AtomicAccountClient {
   Future<String?> signUpWithAgent(String email, String agentSubject,
       Future<String> Function(String message) sign) async {
     final issued = await _request('POST', 'auth/agent/challenge',
-        authenticated: false, body: {'agent_subject': agentSubject});
+        authenticated: false,
+        body: {'agent_subject': _agentName(agentSubject)});
     final challenge = _decode(issued.body);
     if (issued.statusCode != 200 ||
         challenge is! Map ||
@@ -181,12 +206,20 @@ class AtomicAccountClient {
       },
     });
     if (response.statusCode < 200 || response.statusCode >= 300) {
-      throw StateError(_errorOf(response) ?? 'Could not create the account');
+      throw _signupRefusal(response, 'Could not create the account');
     }
     final json = _decode(response.body);
     return json is Map && json['magic_link'] is String
         ? json['magic_link'] as String
         : null;
+  }
+
+  StateError _signupRefusal(http.Response response, String fallback) {
+    final message = _errorOf(response) ?? fallback;
+    final json = _decode(response.body);
+    return json is Map && json['code'] == 'bot_check_required'
+        ? AtomicBotCheckRequired(message)
+        : StateError(message);
   }
 
   String? _errorOf(http.Response response) {
@@ -433,6 +466,27 @@ class AtomicAccountClient {
     return _object(response);
   }
 
+  /// A LiveKit access token for a video call in [room] (64 lowercase hex
+  /// characters: the sha256 of the meeting's subject, as the web app derives
+  /// it), with [name] as what the others see. Free for every signed-in
+  /// account. Null when this portal runs no LiveKit (404, 503) or the session
+  /// is not valid (401): the call then goes peer-to-peer. Throws on other
+  /// errors and when the portal cannot be reached.
+  Future<({String url, String token})?> livekitToken(String room,
+      {String name = ''}) async {
+    final response = await _request('POST', 'meetings/livekit-token',
+        body: {'room': room, 'name': name},
+        timeout: const Duration(seconds: 8));
+    if (const {401, 404, 503}.contains(response.statusCode)) return null;
+    final data = _object(response);
+    final url = data['url'];
+    final token = data['token'];
+    if (url is! String || token is! String || url.isEmpty || token.isEmpty) {
+      throw const FormatException('Invalid account response');
+    }
+    return (url: url, token: token);
+  }
+
   /// The account's AI credits, from the same `ai/status` the web Sync page
   /// reads. Null when the portal offers none (404/401) or AI is off for the
   /// account. Throws when the portal cannot be reached.
@@ -636,6 +690,34 @@ class AtomicAccountClient {
   Future<List<Map<String, dynamic>>> enrollments() =>
       _list('sync-enrollments', 'enrollments');
 
+  /// Asks the portal to mail [address], the account's own address, a link that
+  /// confirms deleting the account. Nothing is deleted until the person
+  /// confirms on the page behind it. Throws [AtomicAccountDeletionError].
+  ///
+  /// The portal takes this from a [sessionCookie] only: it refuses the bearer
+  /// token of a linked device (403).
+  Future<void> requestAccountDeletion(String address) async {
+    if (!linked) {
+      throw const AtomicAccountDeletionError(AtomicAccountDeletionFailure.signedOut);
+    }
+    final http.Response response;
+    try {
+      response = await _request('DELETE', 'account',
+          body: {'confirm_email': address.trim()});
+    } catch (_) {
+      throw const AtomicAccountDeletionError(AtomicAccountDeletionFailure.offline);
+    }
+    final status = response.statusCode;
+    if (status >= 200 && status < 300) return;
+    throw AtomicAccountDeletionError(switch (status) {
+      400 => AtomicAccountDeletionFailure.wrongAddress,
+      401 => AtomicAccountDeletionFailure.signedOut,
+      403 => AtomicAccountDeletionFailure.browserOnly,
+      409 => AtomicAccountDeletionFailure.inProgress,
+      _ => AtomicAccountDeletionFailure.server,
+    });
+  }
+
   /// Pure authenticated decryption, compatible with the browser's WebCrypto
   /// envelope-v2. AES-GCM stores the 16-byte tag after the ciphertext.
   static Future<String> openAssistedEnvelope(Map<String, dynamic> envelope,
@@ -675,6 +757,29 @@ class AtomicVoiceError implements Exception {
 
   @override
   String toString() => 'AtomicVoiceError($failure)';
+}
+
+/// Why the mail that confirms deleting an account was not sent.
+enum AtomicAccountDeletionFailure {
+  /// A deletion was confirmed before and is still running.
+  inProgress,
+
+  /// The portal no longer takes the session.
+  signedOut,
+
+  /// The portal does not take this from this app's kind of session.
+  browserOnly,
+  wrongAddress,
+  offline,
+  server,
+}
+
+class AtomicAccountDeletionError implements Exception {
+  const AtomicAccountDeletionError(this.failure);
+  final AtomicAccountDeletionFailure failure;
+
+  @override
+  String toString() => 'AtomicAccountDeletionError($failure)';
 }
 
 enum AtomicLinkProgress { pending, approved, expired }
@@ -718,6 +823,11 @@ class AtomicDeviceLink {
   Uri get approvalUrl =>
       origin.replace(path: '/link', queryParameters: {'code': userCode});
 
+  /// [approvalUrl], where the portal first mails [email] a sign-in link by
+  /// itself when nobody is signed in there.
+  Uri emailApprovalUrl(String email) => approvalUrl.replace(
+      queryParameters: {'code': userCode, 'via': 'email', 'email': email});
+
   /// The web app page that sends the identity to this app. [appOrigin] is
   /// [AtomicAccountClient.appOrigin] of the portal.
   Uri sendIdentityUrl(Uri appOrigin) => appOrigin
@@ -731,7 +841,11 @@ class AtomicRecoveredIdentity {
       required this.secret,
       required this.address,
       this.drive});
-  final String subject, secret, address;
+  final String subject, secret;
+
+  /// The account's address; empty when the person signed in with a secret key,
+  /// which names no account.
+  final String address;
   final String? drive;
 }
 

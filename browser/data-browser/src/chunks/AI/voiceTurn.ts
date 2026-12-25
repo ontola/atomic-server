@@ -95,13 +95,18 @@ export async function recordingWav(blob: Blob): Promise<string> {
     source.connect(offline.destination);
     source.start();
     const rendered = await offline.startRendering();
-    const bytes = pcmWav(rendered.getChannelData(0));
-    let binary = '';
-    for (let i = 0; i < bytes.length; i += 8192)
-      binary += String.fromCharCode(...bytes.subarray(i, i + 8192));
 
-    return btoa(binary);
+    return encodeRecording(rendered.getChannelData(0));
   } finally {
     await context.close();
   }
+}
+
+export function encodeRecording(samples: Float32Array): string {
+  const bytes = pcmWav(samples);
+  let binary = '';
+  for (let i = 0; i < bytes.length; i += 8192)
+    binary += String.fromCharCode(...bytes.subarray(i, i + 8192));
+
+  return btoa(binary);
 }

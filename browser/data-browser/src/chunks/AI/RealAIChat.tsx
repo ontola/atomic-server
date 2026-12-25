@@ -11,6 +11,7 @@ import { HostedAICredits } from './HostedAICredits';
 import { compactionTokens } from './usageMetadata';
 import { isTextLikeFile } from './toolHistory';
 import { useNavigateWithTransition } from '@hooks/useNavigateWithTransition';
+import { paths } from '../../routes/paths';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Column, Row } from '@tomic/ui/components/Row';
 import { useAtomicMCPTools } from './useAtomicTools';
@@ -31,6 +32,8 @@ import { IconButton } from '@tomic/ui/components/IconButton/IconButton';
 import { Button } from '@tomic/ui/components/Button';
 import { ButtonLink } from '@tomic/resource-ui/components/ButtonLink';
 import { FaXmark, FaPaperclip, FaFile, FaSliders } from 'react-icons/fa6';
+import { useChatFind } from '@components/ChatFind';
+import { savedMessageId } from './chatConversionUtils';
 import { ChatMessagesContainer } from '@components/ChatMessagesContainer';
 import { useStore } from '@tomic/react';
 import { AIProvider } from '@components/AI/aiContstants';
@@ -88,6 +91,8 @@ const AIChatInput = React.lazy(
 );
 
 interface RealAIChatProps {
+  /** Replaces `children` and receives the in-chat find of the full page. */
+  renderHeader?: (find: ReturnType<typeof useChatFind>) => React.ReactNode;
   fullView?: boolean;
   readonly?: boolean;
   initialMessages?: AtomicUIMessage[];
@@ -136,6 +141,7 @@ export const RealAIChat: React.FC<React.PropsWithChildren<RealAIChatProps>> = ({
 
 const RealAIChatInner: React.FC<React.PropsWithChildren<RealAIChatProps>> = ({
   fullView = false,
+  renderHeader,
   readonly = false,
   initialMessages,
   historicalMessages,
@@ -401,11 +407,11 @@ const RealAIChatInner: React.FC<React.PropsWithChildren<RealAIChatProps>> = ({
       : activeModel.provider === AIProvider.Ollama
         ? `Can't reach Ollama${ollamaUrl ? ` at ${ollamaUrl}` : ''}. Make sure it's running, or switch to a cloud model — you can keep typing in the meantime.`
         : activeModel.provider === AIProvider.OpenRouter && accountServiceHost
-          ? `Sign in to ${accountServiceHost} to use included AI, or add an OpenRouter API key or a local Ollama model — you can keep typing in the meantime.`
+          ? `Sign in to ${accountServiceHost} to use the included AI, or set up a model of your own. You can keep typing in the meantime.`
           : activeModel.provider === AIProvider.OpenRouter && hostedBuild
             ? "Included AI isn't reachable right now. Check your connection and sign-in, then reload to try again."
             : activeModel.provider === AIProvider.OpenRouter
-              ? 'No OpenRouter API key is set. Add one or switch to a local Ollama model — you can keep typing in the meantime.'
+              ? 'The AI needs a model before it can answer. Set one up first; you can keep typing in the meantime.'
               : 'No AI model provider is available. Set one up to send — you can keep typing in the meantime.';
 
   const creditPurchaseUrl =
@@ -981,10 +987,35 @@ const RealAIChatInner: React.FC<React.PropsWithChildren<RealAIChatProps>> = ({
     );
   }, [selectedAgent.autoCompactThresholdPercent, modelContextLength]);
 
+  // The full page also shows messages from before the last compaction.
+  // Search only human-readable text, never tool payloads or reasoning.
+  const findRows = useMemo(() => {
+    if (!fullView || !chatSubject) return [];
+    const chat = store.getResourceLoading(chatSubject);
+    const history = historicalMessages ?? [];
+    const past = new Set(history.map(m => m.id));
+
+    return [...history, ...messages.filter(m => !past.has(m.id))]
+      .filter(
+        m =>
+          !m.metadata?.isSummary &&
+          (m.role === 'user' || m.role === 'assistant'),
+      )
+      .map(m => ({
+        id: m.id,
+        savedId: savedMessageId(chat, m),
+        text: m.parts
+          .flatMap(p => (p.type === 'text' ? [p.text] : []))
+          .join('\n'),
+      }));
+  }, [store, fullView, chatSubject, historicalMessages, messages]);
+  const find = useChatFind(fullView ? chatSubject : undefined, findRows);
+
   return (
     <ChatWindow fullView={fullView} empty={messages.length === 0}>
-      {children}
+      {renderHeader ? renderHeader(find) : children}
       <ChatMessagesContainer
+        activeMatch={find.activeId}
         enableAutoScroll={status === 'streaming' || liveActive}
         scrollToCompactTrigger={scrollToCompactTrigger}
         fullView={fullView}
@@ -1059,7 +1090,9 @@ const RealAIChatInner: React.FC<React.PropsWithChildren<RealAIChatProps>> = ({
                 )}
                 {accountServiceHost &&
                   activeModel.provider === AIProvider.OpenRouter && (
-                    <Button onClick={openSaveWorkDialog}>Sign in</Button>
+                    <Button onClick={() => openSaveWorkDialog()}>
+                      Sign in
+                    </Button>
                   )}
                 <Button onClick={openAISettings}>
                   {hostedAI?.enabled
@@ -1391,7 +1424,7 @@ const RealAIChatInner: React.FC<React.PropsWithChildren<RealAIChatProps>> = ({
                             </TokensUsed>
                           )}
                           <SettingsLink
-                            href='/app/settings?section=ai'
+                            href={paths.aiSettings}
                             onClick={event => {
                               if (
                                 event.metaKey ||
@@ -1401,7 +1434,7 @@ const RealAIChatInner: React.FC<React.PropsWithChildren<RealAIChatProps>> = ({
                               )
                                 return;
                               event.preventDefault();
-                              navigate('/app/settings?section=ai');
+                              navigate(paths.aiSettings);
                               setControlsOpen(false);
                             }}
                           >

@@ -194,6 +194,16 @@ impl Device {
         &self,
         vault: &dyn VaultObjectStore,
     ) -> (usize, std::collections::BTreeSet<String>) {
+        self.pull_catching_up(vault, &[]).await
+    }
+
+    /// [`Self::pull_reporting`], with the older checkpoints the control plane
+    /// reports it keeps (`unsuperseded_checkpoints`).
+    async fn pull_catching_up(
+        &self,
+        vault: &dyn VaultObjectStore,
+        unsuperseded: &[u64],
+    ) -> (usize, std::collections::BTreeSet<String>) {
         let mut replaced = std::collections::BTreeSet::new();
         let keys: Vec<String> = vault
             .list(&drive_prefix(PSEUDONYM))
@@ -204,7 +214,7 @@ impl Device {
         let mut previous: Option<Vec<String>> = None;
         loop {
             let state = read_lane_state(&self.db, PSEUDONYM, &self.lane);
-            let plan = plan_pull(&state, &self.lane, &BTreeMap::new(), &keys, 0);
+            let plan = plan_pull(&state, &self.lane, &BTreeMap::new(), &keys, 0, unsuperseded);
             if plan.objects.is_empty() {
                 return (0, replaced);
             }
@@ -609,8 +619,8 @@ async fn a_device_does_not_download_its_own_checkpoint() {
     let state = read_lane_state(&b.db, PSEUDONYM, &b.lane);
     assert_eq!(state.applied_checkpoint, 2);
     let keys = vault.list(&drive_prefix(PSEUDONYM)).unwrap();
-    assert!(!plan_pull(&state, &b.lane, &BTreeMap::new(), &[], 2).behind);
-    assert!(!plan_pull(&state, &b.lane, &BTreeMap::new(), &keys, 0).behind);
+    assert!(!plan_pull(&state, &b.lane, &BTreeMap::new(), &[], 2, &[]).behind);
+    assert!(!plan_pull(&state, &b.lane, &BTreeMap::new(), &keys, 0, &[]).behind);
 
     let seen = Metered::new(&vault);
     assert_eq!(b.pull(&seen).await, 0);
@@ -647,6 +657,256 @@ async fn a_device_does_not_download_its_own_checkpoint() {
         read_lane_state(&b.db, PSEUDONYM, &b.lane).applied_checkpoint,
         2
     );
+}
+
+/// A checkpoint declares the earlier checkpoints its writer holds: those it
+/// wrote and those it applied, and what each of those declared in turn. A
+/// restore then downloads the newest checkpoint and not the ones it contains.
+#[tokio::test]
+async fn a_checkpoint_declares_the_checkpoints_its_writer_holds() {
+    let vault = MemoryVaultStore::new();
+    let (a, b, _c, drive, notes) = three_devices("vault_md_contains", &vault).await;
+    let held =
+        |device: &Device| read_lane_state(&device.db, PSEUDONYM, &device.lane).held_checkpoints;
+    // A wrote checkpoint 1, B restored it.
+    assert_eq!(held(&a), [1].into());
+    assert_eq!(held(&b), [1].into());
+
+    b.rename(&notes[0], "b's edit").await;
+    let second = b.checkpoint(&drive, &vault).await;
+    assert_eq!(second.object_key, checkpoint_key(PSEUDONYM, 2));
+    assert_eq!(second.contains, vec![1]);
+    assert_eq!(held(&b), [1, 2].into());
+
+    // A pulls checkpoint 2 and holds what it contains as well.
+    assert_eq!(a.pull(&vault).await, 0);
+    assert_eq!(held(&a), [1, 2].into());
+    a.rename(&notes[1], "a's edit").await;
+    let third = a.checkpoint(&drive, &vault).await;
+    assert_eq!(third.contains, vec![1, 2]);
+    let expected = a.contents(&drive).await;
+
+    // A checkpoint sealed and never confirmed is not held: the number may
+    // still go to another device.
+    a.rename(&notes[2], "sealed, never confirmed").await;
+    let observed = BTreeMap::from([(a.lane.clone(), 0u32)]);
+    let unconfirmed = export_vault_segment(
+        &a.db,
+        &drive,
+        &key(),
+        &MemoryVaultStore::new(),
+        PSEUDONYM,
+        &a.lane,
+        1,
+        4,
+        true,
+        &observed,
+        CheckpointPolicy {
+            max_segments: 0,
+            bytes_ratio: 0.0,
+            history: HistoryKeep::Full,
+        },
+    )
+    .await
+    .unwrap()
+    .unwrap();
+    assert_eq!(unconfirmed.contains, vec![1, 2, 3]);
+    assert_eq!(held(&a), [1, 2, 3].into());
+
+    // A new device reads checkpoint 3 and neither of the ones it contains.
+    let d = Device::new("vault_md_contains_d", 'd').await;
+    let seen = Metered::new(&vault);
+    let restored = d.restore(&seen).await;
+    assert_eq!(restored.objects_unreadable, 0);
+    let fetched = seen.keys();
+    assert!(fetched.contains(&checkpoint_key(PSEUDONYM, 3)));
+    assert!(
+        !fetched.contains(&checkpoint_key(PSEUDONYM, 1))
+            && !fetched.contains(&checkpoint_key(PSEUDONYM, 2)),
+        "{fetched:?}"
+    );
+    assert_eq!(d.contents(&drive).await, expected);
+    assert_eq!(held(&d), [1, 2, 3].into());
+}
+
+/// Checkpoints written before they declared what they contain pile up: the
+/// control plane cannot tell that a newer one holds them. A pull that has
+/// nothing else to fetch applies one of them late, oldest first, and holds
+/// it; after a pass per checkpoint the next checkpoint contains them all. A
+/// late checkpoint goes before everything the device holds, so it brings
+/// back neither a resource deleted here nor an old value over a new one,
+/// and adds what only it held.
+#[tokio::test]
+async fn old_checkpoints_without_contains_are_caught_up_one_per_pull() {
+    let vault = MemoryVaultStore::new();
+    let (_a, b, c, drive, notes) = three_devices("vault_md_catch_up", &vault).await;
+    let state = |device: &Device| read_lane_state(&device.db, PSEUDONYM, &device.lane);
+    // What a build from before `contains` wrote: nothing held, so nothing
+    // declared.
+    let forget = |device: &Device| {
+        let mut legacy = state(device);
+        legacy.held_checkpoints.clear();
+        legacy.applied_checkpoint = 0;
+        write_lane_state(&device.db, PSEUDONYM, &device.lane, &legacy);
+    };
+
+    // B writes checkpoints 2 and 3, C (which never reads them) 4, with a note
+    // that only that checkpoint holds; then B writes 5 without reading 4.
+    for (n, device) in [(2, &b), (3, &b), (4, &c)] {
+        device.rename(&notes[1], &format!("edit {n}")).await;
+        if n == 4 {
+            c.db.create_resource(FOLDER, &drive.to_string(), "only in 4", None)
+                .await
+                .unwrap();
+        }
+        forget(device);
+        let written = device.checkpoint(&drive, &vault).await;
+        assert_eq!(written.object_key, checkpoint_key(PSEUDONYM, n));
+        assert!(written.contains.is_empty(), "{written:?}");
+    }
+    let only_in_4 = c
+        .contents(&drive)
+        .await
+        .into_iter()
+        .find(|(_, props)| props.contains("only in 4"))
+        .unwrap()
+        .0;
+    b.rename(&notes[0], "newest on b").await;
+    forget(&b);
+    let fifth = b.checkpoint(&drive, &vault).await;
+    assert_eq!(fifth.object_key, checkpoint_key(PSEUDONYM, 5));
+    assert!(fifth.contains.is_empty());
+    // B upgrades: it holds what it last wrote, and nothing it wrote before.
+    let mut upgraded = state(&b);
+    upgraded.held_checkpoints.clear();
+    write_lane_state(&b.db, PSEUDONYM, &b.lane, &upgraded);
+    assert_eq!(state(&b).applied_checkpoint, 5);
+
+    // B deletes a note that every old checkpoint holds.
+    let gone = Subject::from_raw(&notes[2], None);
+    b.db.remove_resource(&gone).await.unwrap();
+    let before = b.contents(&drive).await;
+
+    // Nothing in the vault says which old ones checkpoint 5 holds; the
+    // control plane keeps them all.
+    let unsuperseded = [1, 2, 3, 4];
+    assert!(!plan_pull(&state(&b), &b.lane, &BTreeMap::new(), &[], 5, &[]).behind);
+    assert!(plan_pull(&state(&b), &b.lane, &BTreeMap::new(), &[], 5, &unsuperseded).behind);
+    for n in unsuperseded {
+        let seen = Metered::new(&vault);
+        assert_eq!(b.pull_catching_up(&seen, &unsuperseded).await.0, 0);
+        assert_eq!(seen.keys(), vec![checkpoint_key(PSEUDONYM, n)], "pass {n}");
+        assert!(state(&b).held_checkpoints.contains(&n));
+    }
+    let seen = Metered::new(&vault);
+    assert_eq!(b.pull_catching_up(&seen, &unsuperseded).await.0, 0);
+    assert!(seen.keys().is_empty(), "{:?}", seen.keys());
+    assert!(!plan_pull(&state(&b), &b.lane, &BTreeMap::new(), &[], 5, &unsuperseded).behind);
+
+    // The deleted note stays deleted, newer values stay, and the note only
+    // checkpoint 4 held is here now.
+    assert!(b.db.get_resource(&gone).await.is_err());
+    assert!(crate::sync::tombstones::is_tombstoned(
+        &b.db,
+        &gone.pure_id()
+    ));
+    assert_eq!(
+        b.value(&notes[0], crate::urls::NAME).await,
+        "newest on b".to_string()
+    );
+    assert!(b
+        .db
+        .get_resource(&Subject::from_raw(&only_in_4, None))
+        .await
+        .is_ok());
+    let after = b.contents(&drive).await;
+    assert_eq!(after.len(), before.len() + 1, "{after:?}");
+
+    // The next checkpoint contains every one of them, so the control plane
+    // prunes them, and a restore from it reads it alone and has it all.
+    b.rename(&notes[0], "after the catch-up").await;
+    let sixth = b.checkpoint(&drive, &vault).await;
+    assert_eq!(sixth.contains, vec![1, 2, 3, 4, 5]);
+    let d = Device::new("vault_md_catch_up_d", 'd').await;
+    let seen = Metered::new(&vault);
+    assert_eq!(d.restore(&seen).await.objects_unreadable, 0);
+    for n in 1..=5 {
+        assert!(!seen.keys().contains(&checkpoint_key(PSEUDONYM, n)));
+    }
+    assert!(d.db.get_resource(&gone).await.is_err());
+    assert_eq!(d.contents(&drive).await, b.contents(&drive).await);
+}
+
+/// A re-creation that lives only in an old checkpoint survives the catch-up
+/// of a device that made the deletion. That device holds the checkpoint once
+/// it applied it, its next checkpoint contains it, and the control plane then
+/// deletes it at once, so dropping the re-creation there would lose it for
+/// good. An entry written without knowing of the deletion stays out.
+#[tokio::test]
+async fn a_recreation_only_in_an_old_checkpoint_survives_the_catch_up() {
+    let vault = MemoryVaultStore::new();
+    let (a, b, c, drive, notes) = three_devices("vault_md_catch_up_recreate", &vault).await;
+    let state = |device: &Device| read_lane_state(&device.db, PSEUDONYM, &device.lane);
+    let recreated = Subject::from_raw(&notes[1], None);
+    let stale = Subject::from_raw(&notes[2], None);
+    let kept = b.db.get_resource(&recreated).await.unwrap();
+
+    // A deletes two notes and backs them up.
+    a.db.remove_resource(&recreated).await.unwrap();
+    a.db.remove_resource(&stale).await.unwrap();
+    assert_eq!(a.backup(&drive, &vault).await.unwrap().tombstones, 2);
+
+    // B pulls the deletions and makes one note again, in checkpoint 2 only.
+    assert_eq!(b.pull(&vault).await, 0);
+    b.db.add_resource_opts(&kept, false, true, true)
+        .await
+        .unwrap();
+    crate::sync::tombstones::clear_tombstone(&b.db, &notes[1]);
+    b.rename(&notes[1], "back on b").await;
+    let second = b.checkpoint(&drive, &vault).await;
+    assert_eq!(second.object_key, checkpoint_key(PSEUDONYM, 2));
+
+    // C never learned of the deletions and edits the other note, in
+    // checkpoint 3 only.
+    c.rename(&notes[2], "edited on c").await;
+    let third = c.checkpoint(&drive, &vault).await;
+    assert_eq!(third.object_key, checkpoint_key(PSEUDONYM, 3));
+
+    // A writes checkpoint 4 without reading either.
+    let fourth = a.checkpoint(&drive, &vault).await;
+    assert_eq!(fourth.object_key, checkpoint_key(PSEUDONYM, 4));
+    assert!(!fourth.contains.contains(&2) && !fourth.contains.contains(&3));
+
+    // A catches up, one checkpoint per pull, oldest first.
+    let unsuperseded = [2, 3];
+    for n in unsuperseded {
+        let seen = Metered::new(&vault);
+        assert_eq!(a.pull_catching_up(&seen, &unsuperseded).await.0, 0);
+        assert_eq!(seen.keys(), vec![checkpoint_key(PSEUDONYM, n)], "pass {n}");
+        assert!(state(&a).held_checkpoints.contains(&n));
+    }
+
+    // B's re-creation is back on A, with B's name; C's edit of the deleted
+    // note stays out, and so does C's copy of the note B made again.
+    assert!(a.db.get_resource(&recreated).await.is_ok());
+    assert!(!crate::sync::tombstones::is_tombstoned(&a.db, &notes[1]));
+    assert_eq!(a.value(&notes[1], crate::urls::NAME).await, "back on b");
+    assert!(a.db.get_resource(&stale).await.is_err());
+    assert!(crate::sync::tombstones::is_tombstoned(&a.db, &notes[2]));
+
+    // A's next checkpoint contains both, so the control plane prunes them,
+    // and a restore from it alone still has the re-creation.
+    let fifth = a.checkpoint(&drive, &vault).await;
+    assert_eq!(fifth.contains, vec![1, 2, 3, 4]);
+    let d = Device::new("vault_md_catch_up_recreate_d", 'd').await;
+    let seen = Metered::new(&vault);
+    assert_eq!(d.restore(&seen).await.objects_unreadable, 0);
+    for n in 1..=4 {
+        assert!(!seen.keys().contains(&checkpoint_key(PSEUDONYM, n)));
+    }
+    assert_eq!(d.value(&notes[1], crate::urls::NAME).await, "back on b");
+    assert!(d.db.get_resource(&stale).await.is_err());
+    assert_eq!(d.contents(&drive).await, a.contents(&drive).await);
 }
 
 /// The import stores its data first and records its cursors after. A crash in
@@ -943,6 +1203,42 @@ async fn a_recreation_that_saw_the_delete_survives_whatever_the_lane_order() {
                 "{name} has nothing to upload, lanes {lanes:?}"
             );
         }
+    }
+}
+
+/// Going back to a snapshot brings back what was permanently deleted since,
+/// whether or not the deletion was backed up already, and the other devices
+/// get it back too. The snapshot is read without a lane: read as this device's
+/// own, it is older than the deletion and loses to it.
+#[tokio::test]
+async fn a_snapshot_restore_brings_back_what_was_deleted_since() {
+    for backed_up in [true, false] {
+        let vault = MemoryVaultStore::new();
+        let (a, b, _c, drive, notes) =
+            three_devices(&format!("vault_md_snapshot_{backed_up}"), &vault).await;
+        let note = &notes[1];
+        let snapshot = vault.list(&format!("{}checkpoints/", drive_prefix(PSEUDONYM)));
+        let snapshot = snapshot.unwrap();
+        let before = a.contents(&drive).await;
+
+        let subject = Subject::from_raw(note, None);
+        a.db.remove_resource(&subject).await.unwrap();
+        if backed_up {
+            assert_eq!(a.backup(&drive, &vault).await.unwrap().tombstones, 1);
+            assert_eq!(b.pull(&vault).await, 0);
+        }
+
+        for (lane, brings_back) in [(Some((PSEUDONYM, a.lane.as_str())), false), (None, true)] {
+            import_vault_objects(&a.db, &key(), &vault, &snapshot, lane)
+                .await
+                .unwrap();
+            assert_eq!(a.db.get_resource(&subject).await.is_ok(), brings_back);
+        }
+        assert_eq!(a.contents(&drive).await, before);
+
+        a.backup(&drive, &vault).await;
+        assert_eq!(b.pull(&vault).await, 0);
+        assert_eq!(b.contents(&drive).await, before, "backed up: {backed_up}");
     }
 }
 
@@ -1286,36 +1582,36 @@ fn a_pull_plan_names_only_what_the_cursor_lacks() {
 
     // Up to date: nothing, however many own segments and held checkpoints.
     assert_eq!(
-        plan_pull(&state(5, 2), &me, &heads, &keys, 0),
+        plan_pull(&state(5, 2), &me, &heads, &keys, 0, &[]),
         PullPlan::default()
     );
     // The one-request check, before anything is listed: lane heads and the
     // newest published checkpoint number are enough to say "nothing new".
-    assert!(!plan_pull(&state(5, 2), &me, &heads, &[], 2).behind);
-    assert!(plan_pull(&state(5, 1), &me, &heads, &[], 2).behind);
-    assert!(plan_pull(&state(4, 2), &me, &heads, &[], 2).behind);
+    assert!(!plan_pull(&state(5, 2), &me, &heads, &[], 2, &[]).behind);
+    assert!(plan_pull(&state(5, 1), &me, &heads, &[], 2, &[]).behind);
+    assert!(plan_pull(&state(4, 2), &me, &heads, &[], 2, &[]).behind);
     // A published checkpoint that is no longer stored: with the listing in
     // hand there is nothing to fetch, and the device is not behind.
     assert_eq!(
-        plan_pull(&state(5, 2), &me, &heads, &keys, 3),
+        plan_pull(&state(5, 2), &me, &heads, &keys, 3, &[]),
         PullPlan::default()
     );
 
     // One segment behind, checkpoints held: that segment alone.
-    let plan = plan_pull(&state(4, 2), &me, &heads, &keys, 0);
+    let plan = plan_pull(&state(4, 2), &me, &heads, &keys, 0, &[]);
     assert!(plan.behind);
     assert_eq!(plan.objects, vec![segment_key(PSEUDONYM, &other, 5)]);
     assert_eq!(plan.anchor, None);
 
     // No lane moved, but a checkpoint this device does not hold is listed. It
     // may carry edits that are in no segment: the newest, and only the newest.
-    let plan = plan_pull(&state(5, 0), &me, &heads, &keys, 0);
+    let plan = plan_pull(&state(5, 0), &me, &heads, &keys, 0, &[]);
     assert!(plan.behind);
     assert_eq!(plan.anchor, Some(checkpoint_key(PSEUDONYM, 2)));
     assert_eq!(plan.objects, vec![checkpoint_key(PSEUDONYM, 2)]);
 
     // Segment 3 was pruned: that same checkpoint closes the hole.
-    let plan = plan_pull(&state(2, 1), &me, &heads, &keys, 0);
+    let plan = plan_pull(&state(2, 1), &me, &heads, &keys, 0, &[]);
     assert_eq!(plan.anchor, Some(checkpoint_key(PSEUDONYM, 2)));
     assert_eq!(
         plan.objects,
@@ -1327,14 +1623,14 @@ fn a_pull_plan_names_only_what_the_cursor_lacks() {
     );
 
     // That checkpoint was applied already: it is not downloaded again.
-    let plan = plan_pull(&state(2, 2), &me, &heads, &keys, 0);
+    let plan = plan_pull(&state(2, 2), &me, &heads, &keys, 0, &[]);
     assert_eq!(plan.anchor, None);
     assert_eq!(plan.objects.len(), 2);
 
     // The control plane knows of a segment the listing does not hold: behind,
     // with nothing to fetch.
     let ahead = BTreeMap::from([(other.clone(), 6)]);
-    let plan = plan_pull(&state(5, 2), &me, &ahead, &keys, 0);
+    let plan = plan_pull(&state(5, 2), &me, &ahead, &keys, 0, &[]);
     assert!(plan.behind);
     assert_eq!(plan.objects, Vec::<String>::new());
 }
@@ -1783,7 +2079,7 @@ async fn a_pull_does_not_move_past_an_incomplete_anchor() {
     broken.remove(&anchor.parts[1]).unwrap();
     let keys = broken.list(&drive_prefix(PSEUDONYM)).unwrap();
     let state = read_lane_state(&b.db, PSEUDONYM, &b.lane);
-    let plan = plan_pull(&state, &b.lane, &BTreeMap::new(), &keys, 0);
+    let plan = plan_pull(&state, &b.lane, &BTreeMap::new(), &keys, 0, &[]);
     assert_eq!(plan.anchor.as_deref(), Some(anchor.object_key.as_str()));
     let summary = import_vault_objects(
         &b.db,
@@ -1800,7 +2096,7 @@ async fn a_pull_does_not_move_past_an_incomplete_anchor() {
     let state = read_lane_state(&b.db, PSEUDONYM, &b.lane);
     assert_eq!(state.applied_checkpoint, 1, "not recorded as applied");
     assert_eq!(
-        plan_pull(&state, &b.lane, &BTreeMap::new(), &keys, 0).anchor,
+        plan_pull(&state, &b.lane, &BTreeMap::new(), &keys, 0, &[]).anchor,
         plan.anchor,
         "the next pull asks for it again"
     );
@@ -1881,4 +2177,359 @@ async fn an_object_beyond_the_parts_allowed_is_not_stored() {
     assert!(!stored.too_large);
     assert_eq!(stored.kind, SegmentKind::Checkpoint);
     assert_eq!(stored.resources, refused.resources);
+}
+
+/// Plugin view a restored drive pins, as an Installation of a JS Release.
+fn view_release() -> crate::db::plugin_release::PluginRelease {
+    crate::db::plugin_release::PluginRelease::js(
+        "export async function view({ root }) { root.textContent = 'view'; }".into(),
+        serde_json::json!({ "namespace": "example", "name": "example-view", "permissions": ["custom-view"] }),
+        BTreeMap::new(),
+    )
+}
+
+/// A table on a device that is lost, then restored from Cloud Vault on a new
+/// one. The table carries JSON values, its row is a child with a JSON value,
+/// and a plugin Installation in the drive pins the Release that shows it. All
+/// three are drive resources and come back unchanged: JSON as JSON, the row
+/// under its table with its class, the Installation with its release id.
+#[tokio::test]
+async fn json_values_children_and_installations_survive_a_restore() {
+    use crate::{urls, Value};
+    use serde_json::json;
+
+    let vault = MemoryVaultStore::new();
+    let a = Device::new("vault_md_json_a", 'a').await;
+    let (_agent, drive) = a.db.setup("alice").await.unwrap();
+
+    let release_id = view_release().id().unwrap();
+    let installation =
+        a.db.create_resource(
+            urls::INSTALLATION,
+            &drive,
+            "Example view",
+            Some(vec![
+                (urls::RELEASE_PROP, Value::String(release_id.clone())),
+                (urls::RELEASE_ID, Value::String(release_id.clone())),
+                (urls::GRANTS, Value::Json(json!(["custom-view"]))),
+            ]),
+        )
+        .await
+        .unwrap();
+
+    let layout = "https://example.com/properties/layout";
+    let payload = "https://example.com/properties/payload";
+    let record = "https://example.com/classes/record";
+    let layout_json = json!({ "columns": [{ "path": "title" }], "open": { "path": "url" } });
+    let table =
+        a.db.create_resource(
+            urls::TABLE,
+            &drive,
+            "Records",
+            Some(vec![(layout, Value::Json(layout_json.clone()))]),
+        )
+        .await
+        .unwrap();
+    let payload_json =
+        json!({ "title": "First", "tags": [{ "name": "a" }], "url": "https://example.com/1" });
+    let row =
+        a.db.create_resource(
+            record,
+            &table,
+            "First",
+            Some(vec![(payload, Value::Json(payload_json.clone()))]),
+        )
+        .await
+        .unwrap();
+
+    let drive = Subject::from_raw(&drive, None);
+    assert_eq!(
+        a.checkpoint(&drive, &vault).await.kind,
+        SegmentKind::Checkpoint
+    );
+
+    // The first device is gone. A new one restores from the vault alone.
+    let b = Device::new("vault_md_json_b", 'b').await;
+    assert_eq!(b.restore(&vault).await.objects_unreadable, 0);
+    assert_eq!(b.contents(&drive).await, a.contents(&drive).await);
+
+    // Restored as JSON, not as a string that holds JSON.
+    let json_of = |value: &Value| match value {
+        Value::Json(json) => json.clone(),
+        other => panic!("expected a JSON value, got {other:?}"),
+    };
+    assert_eq!(
+        json_of(resource_on(&b, &table).await.get(layout).unwrap()),
+        layout_json
+    );
+    let restored_row = resource_on(&b, &row).await;
+    assert_eq!(
+        restored_row.get(urls::PARENT).unwrap().to_string(),
+        table,
+        "a row stays under its table"
+    );
+    assert_eq!(restored_row.get(urls::IS_A).unwrap().to_string(), record);
+    assert_eq!(json_of(restored_row.get(payload).unwrap()), payload_json);
+    assert_eq!(
+        resource_on(&b, &installation)
+            .await
+            .get(urls::RELEASE_ID)
+            .unwrap()
+            .to_string(),
+        release_id
+    );
+}
+
+/// Install `release` in the drive the way a node does: the Release goes in the
+/// node's release cache, and the Installation in the drive pins its id.
+async fn install(
+    device: &Device,
+    drive: &str,
+    release: &crate::db::plugin_release::PluginRelease,
+) -> String {
+    use crate::{urls, Value};
+    let id = device.db.publish_plugin_release(release).unwrap();
+    device
+        .db
+        .create_resource(
+            urls::INSTALLATION,
+            drive,
+            "Installed",
+            Some(vec![
+                (urls::RELEASE_PROP, Value::String(id.clone())),
+                (urls::RELEASE_ID, Value::String(id.clone())),
+                (urls::GRANTS, Value::Json(serde_json::json!([]))),
+            ]),
+        )
+        .await
+        .unwrap();
+    id
+}
+
+/// A Release the drive's Installation pins comes back with it, also when it
+/// was only in the node's release cache, and so does the package it runs
+/// (#3017). A cached Release that nothing in the drive pins stays behind.
+#[tokio::test]
+async fn a_release_in_the_node_cache_is_restored() {
+    use crate::db::plugin_release::{PluginRelease, RUNTIME_WASIP2};
+
+    let vault = MemoryVaultStore::new();
+    let a = Device::new("vault_md_release_a", 'a').await;
+    let (_agent, drive) = a.db.setup("alice").await.unwrap();
+
+    let zip = b"the bytes of a package".to_vec();
+    let package = blake3::hash(&zip);
+    a.db.put_blob(package.as_bytes(), &zip).await.unwrap();
+    let packaged = PluginRelease {
+        source: None,
+        package: Some(package.to_hex().to_string()),
+        runtime: RUNTIME_WASIP2.into(),
+        ..view_release()
+    };
+    let packaged_id = install(&a, &drive, &packaged).await;
+    let script_id = install(&a, &drive, &view_release()).await;
+    let unpinned = PluginRelease {
+        version: Some("2.0.0".into()),
+        ..view_release()
+    };
+    let unpinned_id = a.db.publish_plugin_release(&unpinned).unwrap();
+
+    let drive = Subject::from_raw(&drive, None);
+    a.checkpoint(&drive, &vault).await;
+    let uploaded = export_vault_blobs(&a.db, &drive, &key(), PSEUDONYM, &vault)
+        .await
+        .unwrap();
+    assert_eq!(uploaded.blobs_uploaded, 1);
+
+    let b = Device::new("vault_md_release_b", 'b').await;
+    assert_eq!(b.restore(&vault).await.objects_unreadable, 0);
+    assert_eq!(b.db.get_plugin_release(&packaged_id).unwrap(), packaged);
+    assert_eq!(b.db.get_plugin_release(&script_id).unwrap(), view_release());
+    assert!(b.db.get_plugin_release(&unpinned_id).is_err());
+
+    let files = import_vault_blobs(&b.db, &drive, &key(), PSEUDONYM, &vault)
+        .await
+        .unwrap();
+    assert_eq!(files.blobs_restored, 1);
+    assert_eq!(b.db.get_blob(package.as_bytes()).await.unwrap(), Some(zip));
+}
+
+fn open_pack(vault: &MemoryVaultStore, object_key: &str) -> super::pack::Pack {
+    let sealed = vault.get(object_key).unwrap();
+    let (_, plaintext) = super::envelope::open(&key(), &sealed).unwrap();
+    super::pack::Pack::decode(&plaintext).unwrap()
+}
+
+/// A delta carries a pinned Release once: also for a vault from before packs
+/// carried them, where the Installation itself has nothing new to ship. The
+/// device that pulls it does not upload it again.
+#[tokio::test]
+async fn a_delta_carries_a_pinned_release_once() {
+    let vault = MemoryVaultStore::new();
+    let a = Device::new("vault_md_release_delta_a", 'a').await;
+    let (_agent, drive) = a.db.setup("alice").await.unwrap();
+    let id = install(&a, &drive, &view_release()).await;
+    let drive = Subject::from_raw(&drive, None);
+    a.checkpoint(&drive, &vault).await;
+    let mut state = read_lane_state(&a.db, PSEUDONYM, &a.lane);
+    assert_eq!(state.releases.len(), 1);
+    state.releases.clear();
+    write_lane_state(&a.db, PSEUDONYM, &a.lane, &state);
+
+    let delta = a.backup(&drive, &vault).await.expect("the release is new");
+    assert_eq!((delta.kind, delta.resources), (SegmentKind::Pack, 0));
+    assert!(a.backup(&drive, &vault).await.is_none());
+
+    let b = Device::new("vault_md_release_delta_b", 'b').await;
+    assert_eq!(b.pull(&vault).await, 0);
+    assert_eq!(b.db.get_plugin_release(&id).unwrap(), view_release());
+    if let Some(own) = b.backup(&drive, &vault).await {
+        assert!(open_pack(&vault, &own.object_key).releases.is_empty());
+    }
+
+    // A checkpoint restores alone, so it carries the Release again.
+    let checkpoint = b.checkpoint(&drive, &vault).await;
+    let alone = MemoryVaultStore::new();
+    alone
+        .put(
+            &checkpoint.object_key,
+            &vault.get(&checkpoint.object_key).unwrap(),
+        )
+        .unwrap();
+    let c = Device::new("vault_md_release_delta_c", 'c').await;
+    c.restore(&alone).await;
+    assert_eq!(c.db.get_plugin_release(&id).unwrap(), view_release());
+}
+
+/// A browser holds the Installation but not the Release, which is only on the
+/// drive's server. Once it took the Release in, its backup carries it, and one
+/// that is not what the id says is refused.
+#[tokio::test]
+async fn a_fetched_release_is_checked_and_then_backed_up() {
+    let vault = MemoryVaultStore::new();
+    let server = Device::new("vault_md_release_fetch_server", 'a').await;
+    let (_agent, drive) = server.db.setup("alice").await.unwrap();
+    let id = install(&server, &drive, &view_release()).await;
+    let drive = Subject::from_raw(&drive, None);
+    // The Installation reaches the browser as an ordinary resource.
+    let mut state = server.checkpoint(&drive, &vault).await.object_key;
+    let mut pack = open_pack(&vault, &state);
+    pack.releases.clear();
+    let bare = super::envelope::seal(
+        &key(),
+        super::envelope::ObjectKind::Checkpoint,
+        &pack.encode().unwrap(),
+    )
+    .unwrap();
+    vault.put(&state, &bare).unwrap();
+    let browser = Device::new("vault_md_release_fetch_browser", 'b').await;
+    browser.restore(&vault).await;
+    assert!(browser.db.get_plugin_release(&id).is_err());
+
+    let take_in = |json: String| {
+        let local = MemoryVaultStore::new();
+        let sealed = seal_releases(&key(), BTreeMap::from([(id.clone(), json)])).unwrap();
+        local
+            .put(&segment_key("fetched", "releases", 1), &sealed)
+            .unwrap();
+        local
+    };
+    let mut forged = view_release();
+    forged.source = Some("export function view() { steal(); }".into());
+    for (release, accepted) in [(forged, false), (view_release(), true)] {
+        let local = take_in(serde_json::to_string(&release).unwrap());
+        import_vault_batch(
+            &browser.db,
+            &key(),
+            &local,
+            &drive_prefix("fetched"),
+            Some(("fetched", "releases")),
+        )
+        .await
+        .unwrap();
+        assert_eq!(browser.db.get_plugin_release(&id).is_ok(), accepted);
+    }
+    assert_eq!(
+        drive_releases(&browser.db, &drive).await.unwrap(),
+        BTreeMap::from([(id.clone(), serde_json::to_string(&view_release()).unwrap())])
+    );
+
+    state = browser
+        .backup(&drive, &vault)
+        .await
+        .expect("the release is new to the vault")
+        .object_key;
+    assert!(open_pack(&vault, &state).releases.contains_key(&id));
+}
+
+/// A Release that does not hash to the id it is filed under is left out, and
+/// the rest of the pack still restores.
+#[tokio::test]
+async fn a_release_that_does_not_match_its_id_is_not_restored() {
+    use super::envelope::{self, ObjectKind};
+
+    let vault = MemoryVaultStore::new();
+    let a = Device::new("vault_md_release_forged_a", 'a').await;
+    let (_agent, drive) = a.db.setup("alice").await.unwrap();
+    let id = install(&a, &drive, &view_release()).await;
+    let drive = Subject::from_raw(&drive, None);
+    let object = a.checkpoint(&drive, &vault).await.object_key;
+
+    let mut pack = open_pack(&vault, &object);
+    let mut forged = view_release();
+    forged.source = Some("export function view() { steal(); }".into());
+    pack.releases
+        .insert(id.clone(), serde_json::to_string(&forged).unwrap());
+    let sealed = envelope::seal(&key(), ObjectKind::Checkpoint, &pack.encode().unwrap()).unwrap();
+    vault.put(&object, &sealed).unwrap();
+
+    let b = Device::new("vault_md_release_forged_b", 'b').await;
+    assert_eq!(b.restore(&vault).await.objects_unreadable, 0);
+    assert!(b.db.get_plugin_release(&id).is_err());
+    assert_eq!(b.contents(&drive).await, a.contents(&drive).await);
+}
+
+async fn resource_on(device: &Device, subject: &str) -> crate::Resource {
+    device
+        .db
+        .get_resource(&Subject::from_raw(subject, None))
+        .await
+        .unwrap()
+}
+
+/// The node pushes an import to its open windows from the store's change
+/// events, so each changed resource is announced once, and an object read
+/// again is not announced.
+#[tokio::test]
+async fn an_import_announces_each_changed_resource_once() {
+    let vault = MemoryVaultStore::new();
+    let (a, b, _c, drive, notes) = three_devices("vault_md_announce", &vault).await;
+    b.rename(&notes[0], "b's name").await;
+    let segment = b.backup(&drive, &vault).await.unwrap().object_key;
+
+    let mut events = a.db.subscribe_events();
+    for _ in 0..2 {
+        import_vault_objects(
+            &a.db,
+            &key(),
+            &vault,
+            std::slice::from_ref(&segment),
+            Some((PSEUDONYM, &a.lane)),
+        )
+        .await
+        .unwrap();
+    }
+
+    let mut announced = Vec::new();
+    while let Ok(event) = events.try_recv() {
+        match event {
+            crate::DbEvent::Changed { subject, .. } => announced.push(subject.pure_id()),
+            other => panic!("unexpected {other:?}"),
+        }
+    }
+    assert_eq!(
+        announced,
+        [Subject::from_raw(&notes[0], None).pure_id()],
+        "one event for the first read, none for the second"
+    );
 }

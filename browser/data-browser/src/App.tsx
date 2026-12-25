@@ -1,6 +1,8 @@
+import { serverFromEntryUrl } from './helpers/entryServer';
 import { StoreContext, Store, enableLoro, Client } from '@tomic/react';
 
 import { isDev, isE2E } from './config';
+import { saveBeforeLeaving } from './helpers/saveBeforeLeaving';
 import { registerHandlers } from './handlers';
 import { getAgentFromIDB, saveAgentToIDB } from './helpers/agentStorage';
 import { shouldLock } from './helpers/deviceLock';
@@ -8,7 +10,13 @@ import { registerCustomCreateActions } from './components/forms/NewForm/CustomCr
 import { registerCustomDeleteDialogs } from './components/ResourceContextMenu/customDeleteDialogs';
 import { serverURLStorage } from './helpers/serverURLStorage';
 import { driveStorage } from './helpers/driveStorage';
-import { getLocalServerOrigin, isRunningInTauri } from './helpers/tauri';
+import { restoredDrive } from './helpers/homeDrive';
+import { embeddedNodeFetch } from './helpers/embeddedNodeFetch';
+import {
+  getAppServerUrl,
+  getLocalServerOrigin,
+  isRunningInTauri,
+} from './helpers/tauri';
 import {
   isOriginWithoutNode,
   originMayLackNode,
@@ -28,6 +36,10 @@ import { ProxyConnectReturn } from './chunks/AppPage/ProxyConnectReturn';
 import { router } from './routes/Router';
 
 import { errorHandler } from './handlers/errorHandler';
+import {
+  installDesktopDriveRouting,
+  prepareDesktopDrive,
+} from './helpers/managed/desktopDrive';
 import { registerRefusedDriveHealing } from './helpers/managed/refusedDrive';
 import { PerformanceProfiler, attachStoreToProfiler } from './helpers/profiler';
 
@@ -42,9 +54,7 @@ import { PerformanceProfiler, attachStoreToProfiler } from './helpers/profiler';
  *   server (e.g. `http://localhost:9883`). This is the only "dev edge case" —
  *   no hardcoded vite port lives in the app anymore.
  */
-const defaultServerUrl = isRunningInTauri()
-  ? getLocalServerOrigin()
-  : (import.meta.env.VITE_ATOMIC_SERVER_URL ?? window.location.origin);
+const defaultServerUrl = getAppServerUrl();
 
 // `?server=` on the entry URL (set by drive links once the app is served
 // from a fixed shared origin instead of the hosting node's own domain — see
@@ -55,22 +65,9 @@ const defaultServerUrl = isRunningInTauri()
 // here, synchronously, before `new Store(...)` below — `adoptDriveFromDeepLink`
 // (further down this file) fetches against the Store's `serverUrl`
 // immediately and runs before any async reconciliation
-// (`IdentityReconcileGate`) would get a chance to fix it.
-const searchServerUrl = (() => {
-  const raw = new URLSearchParams(window.location.search).get('server');
-
-  if (!raw) return undefined;
-
-  try {
-    const url = new URL(raw);
-
-    return url.protocol === 'http:' || url.protocol === 'https:'
-      ? url.origin
-      : undefined;
-  } catch {
-    return undefined;
-  }
-})();
+// (`IdentityReconcileGate`) would get a chance to fix it. The MCP consent
+// page's `?server=` is not a choice of server (see `serverFromEntryUrl`).
+const searchServerUrl = serverFromEntryUrl(window.location.href);
 
 if (searchServerUrl) {
   // Following a `?server=` link is choosing that server.
@@ -95,13 +92,13 @@ const storedIsValid =
  * launch, ignoring the node running in the same process, showing "Could not
  * reach the server" for drives sitting on disk.
  *
- * So on Tauri the bar is an explicit choice (see `wasExplicitlyChosen`).
+ * So on Tauri the bar is an explicit choice (see `chosenOverEmbeddedNode`).
  * Anything else loses to the embedded node, including a value stored before
  * this distinction existed — those get one reset, back to the node that was
  * always the right answer.
  */
 const embeddedNodeWins =
-  isRunningInTauri() && !serverURLStorage.wasExplicitlyChosen();
+  isRunningInTauri() && !serverURLStorage.chosenOverEmbeddedNode();
 
 const serverUrl =
   storedIsValid && !embeddedNodeWins ? storedServerUrl! : defaultServerUrl;
@@ -162,19 +159,29 @@ const store = new Store({
   requireOnlineWrites: isRunningInTauri(),
 });
 
-const initialDrive = driveStorage.get();
+// The server puts the opened resource in the page when anyone may read it.
+// First, so the drive can be adopted from it below without a request.
+const fromPage = store.parseMetaTags();
+
+if (isRunningInTauri()) {
+  store.injectFetch(embeddedNodeFetch(getLocalServerOrigin()));
+  const stop = installDesktopDriveRouting(store);
+  if (import.meta.hot) import.meta.hot.dispose(stop);
+}
+
+const storedDrive = driveStorage.get();
+// A stored *bare origin* used to be the pre-DID stand-in for a drive and would
+// still move `serverUrl`, so it is not restored — unless it is the server's
+// home drive (atomicdata.dev's root). No drive at all starts in the home drive
+// too. An HTTP URL with a path is a real legacy drive and is safe to restore:
+// `setDrive` will not follow a foreign origin. See `restoredDrive`.
+const initialDrive = restoredDrive(storedDrive);
 
 if (initialDrive) {
-  // A stored *bare origin* used to be the pre-DID stand-in for a
-  // drive and would still move `serverUrl`. Skip that restore — the
-  // home server comes from `serverURLStorage`, not from `drive`.
-  // An HTTP URL with a path is a real legacy drive and is safe to
-  // restore: `setDrive` will not follow a foreign origin.
-  if (Client.isBareHttpOrigin(initialDrive)) {
-    driveStorage.set('');
-  } else {
-    store.setDrive(initialDrive);
-  }
+  if (isRunningInTauri()) await prepareDesktopDrive(store, initialDrive);
+  store.setDrive(initialDrive);
+} else if (storedDrive) {
+  driveStorage.set('');
 }
 
 // On an origin with no node, a signed-in device with no drive of its own
@@ -195,7 +202,6 @@ if (
   try {
     const home = await initalAgent.privateDriveSubject();
     store.registerUnhostedDrive(home);
-    driveStorage.set(home);
     store.setDrive(home);
   } catch (e) {
     // A key that signs non-deterministically and no cached subject: the
@@ -212,17 +218,18 @@ import { adoptDriveFromDeepLink } from './helpers/adoptDriveFromDeepLink';
 if (!locked) adoptDriveFromDeepLink(store);
 
 import { bootstrap } from './bootstrap';
-bootstrap(store);
+const bundledSubjects = bootstrap(store);
 
 // Initialize the WASM ClientDb in a background worker.
 // Non-blocking — the app works without it.
-// Skipped under Tauri (embedded server makes OPFS redundant) or when the
-// user explicitly opted out via the Sync page toggle.
+// Tauri defaults to the embedded node, including after account sign-in.
+// The Sync page's local database toggle overrides the platform default.
 import { initClientDb } from './helpers/initClientDb';
 import { isClientDbEnabled } from './helpers/clientDbMode';
 
 if (isClientDbEnabled()) {
   initClientDb(store, {
+    bundledSubjects,
     // Dev drive makes an identity straight away, and that identity gets its
     // own database: opening the anonymous one first only to close it again
     // cost a second worker and WebAssembly start.
@@ -236,10 +243,12 @@ if (isClientDbEnabled()) {
 {
   const home = store.getDrive();
 
-  if (!locked && home) void store.getResource(home);
+  if (!locked && home) store.getResourceLoading(home);
 }
 
-store.parseMetaTags();
+// What the page brought along was read as a visitor, and may be older than an
+// edit this device still has to send.
+for (const subject of fromPage) void store.revalidate(subject);
 
 declare global {
   interface Window {
@@ -254,12 +263,17 @@ registerCustomCreateActions();
 registerCustomDeleteDialogs();
 // Register global event handlers.
 registerHandlers(store);
+saveBeforeLeaving(store);
 
 // App resources sync through the normal outbox; signing keys deliberately do
 // not. Resume their encrypted local handovers after that outbox has drained.
 import { startAppKeyRecovery } from './chunks/AppPage/appKeyHandover';
 const stopAppKeyRecovery = startAppKeyRecovery(store);
 if (import.meta.hot) import.meta.hot.dispose(stopAppKeyRecovery);
+
+import { rememberSavedAppCode } from './chunks/AppPage/openedApps';
+const stopRememberingAppCode = rememberSavedAppCode(store);
+if (import.meta.hot) import.meta.hot.dispose(stopRememberingAppCode);
 
 // Make the Store available globally for debugging
 window.store = store;

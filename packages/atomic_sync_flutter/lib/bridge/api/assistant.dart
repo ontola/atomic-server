@@ -6,7 +6,7 @@
 import '../frb_generated.dart';
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 
-// These functions are ignored because they are not marked as `pub`: `activity_entry`, `conversations_in_json_ad`, `follow_conversations_in_background`, `follow_conversations`, `json`, `msg`, `store`
+// These functions are ignored because they are not marked as `pub`: `activity_entry`, `conversations_in_json_ad`, `follow_conversations_in_background`, `follow_conversations`, `json`, `local_clock`, `msg`, `rows_json`, `store`
 
 /// [`AtomicStore::resource_icons`] on the default store.
 Future<String> resourceIcons({required List<String> subjects}) =>
@@ -25,6 +25,87 @@ Future<String> listNotifications({required int limit}) =>
 Future<void> markNotificationRead({required String subject}) =>
     RustLib.instance.api
         .crateApiAssistantMarkNotificationRead(subject: subject);
+
+/// [`AtomicStore::list_my_tasks`] on the default store.
+Future<String> listMyTasks() =>
+    RustLib.instance.api.crateApiAssistantListMyTasks();
+
+/// [`AtomicStore::set_task_done`] on the default store.
+Future<void> setTaskDone({required String subject, required bool done}) =>
+    RustLib.instance.api
+        .crateApiAssistantSetTaskDone(subject: subject, done: done);
+
+/// [`AtomicStore::add_subtask`] on the default store.
+Future<String> addSubtask({required String parent, required String title}) =>
+    RustLib.instance.api
+        .crateApiAssistantAddSubtask(parent: parent, title: title);
+
+/// [`AtomicStore::check_off_task`] on the default store.
+Future<bool> checkOffTask(
+        {required String subject,
+        required String id,
+        required PlatformInt64 at}) =>
+    RustLib.instance.api
+        .crateApiAssistantCheckOffTask(subject: subject, id: id, at: at);
+
+/// [`AtomicStore::reopen_task`] on the default store.
+Future<bool> reopenTask({required String subject, required PlatformInt64 at}) =>
+    RustLib.instance.api.crateApiAssistantReopenTask(subject: subject, at: at);
+
+/// [`AtomicStore::add_task`] on the default store.
+Future<bool> addTask(
+        {required String text,
+        required String id,
+        required PlatformInt64 at}) =>
+    RustLib.instance.api.crateApiAssistantAddTask(text: text, id: id, at: at);
+
+/// [`AtomicStore::refine_task`] on the default store.
+Future<bool> refineTask(
+        {required String text,
+        required String id,
+        required String title,
+        required String due,
+        required String repeat}) =>
+    RustLib.instance.api.crateApiAssistantRefineTask(
+        text: text, id: id, title: title, due: due, repeat: repeat);
+
+/// [`AtomicStore::skip_task`] on the default store.
+Future<bool> skipTask(
+        {required String subject,
+        required String id,
+        required PlatformInt64 at}) =>
+    RustLib.instance.api
+        .crateApiAssistantSkipTask(subject: subject, id: id, at: at);
+
+/// [`AtomicStore::undo_skip_task`] on the default store.
+Future<bool> undoSkipTask({required String subject, required String id}) =>
+    RustLib.instance.api
+        .crateApiAssistantUndoSkipTask(subject: subject, id: id);
+
+/// [`AtomicStore::snooze_task`] on the default store.
+Future<bool> snoozeTask(
+        {required String subject, required String from, required String to}) =>
+    RustLib.instance.api
+        .crateApiAssistantSnoozeTask(subject: subject, from: from, to: to);
+
+/// [`AtomicStore::task_timer`] on the default store.
+Future<String> taskTimer() => RustLib.instance.api.crateApiAssistantTaskTimer();
+
+/// [`AtomicStore::start_task_timer`] on the default store.
+Future<String> startTaskTimer({required String subject}) =>
+    RustLib.instance.api.crateApiAssistantStartTaskTimer(subject: subject);
+
+/// [`AtomicStore::pause_task_timer`] on the default store.
+Future<String> pauseTaskTimer() =>
+    RustLib.instance.api.crateApiAssistantPauseTaskTimer();
+
+/// [`AtomicStore::has_onboarding_board`] on the default store.
+Future<bool> hasOnboardingBoard() =>
+    RustLib.instance.api.crateApiAssistantHasOnboardingBoard();
+
+/// [`AtomicStore::sync_onboarding`] on the default store.
+Future<bool> syncOnboarding() =>
+    RustLib.instance.api.crateApiAssistantSyncOnboarding();
 
 /// [`AtomicStore::list_activity`] on the default store.
 Future<List<ActivityEntry>> listActivity(
@@ -63,6 +144,18 @@ Future<String> listChildren({required String parent, required int limit}) =>
 /// [`AtomicStore::list_favorites`] on the default store.
 Future<String> listFavorites({required int limit}) =>
     RustLib.instance.api.crateApiAssistantListFavorites(limit: limit);
+
+/// [`AtomicStore::list_shared_with_me`] on the default store.
+Future<String> listSharedWithMe({required int limit}) =>
+    RustLib.instance.api.crateApiAssistantListSharedWithMe(limit: limit);
+
+/// [`AtomicStore::list_ontologies`] on the default store.
+Future<String> listOntologies({required String drive}) =>
+    RustLib.instance.api.crateApiAssistantListOntologies(drive: drive);
+
+/// [`AtomicStore::list_apps`] on the default store.
+Future<String> listApps({required String drive}) =>
+    RustLib.instance.api.crateApiAssistantListApps(drive: drive);
 
 /// [`AtomicStore::list_conversations`] on the default store.
 Future<String> listConversations({required int limit}) =>
@@ -131,6 +224,18 @@ Future<String> sendChatRoomMessage(
         {required String subject, required String text, String? replyTo}) =>
     RustLib.instance.api.crateApiAssistantSendChatRoomMessage(
         subject: subject, text: text, replyTo: replyTo);
+
+/// [`AtomicStore::list_blocked_people`] on the default store.
+Future<String> listBlockedPeople() =>
+    RustLib.instance.api.crateApiAssistantListBlockedPeople();
+
+/// [`AtomicStore::block_person`] on the default store.
+Future<void> blockPerson({required String agent}) =>
+    RustLib.instance.api.crateApiAssistantBlockPerson(agent: agent);
+
+/// [`AtomicStore::unblock_person`] on the default store.
+Future<void> unblockPerson({required String agent}) =>
+    RustLib.instance.api.crateApiAssistantUnblockPerson(agent: agent);
 
 /// [`AtomicStore::search`] on the default store.
 Future<String> search(

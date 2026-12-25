@@ -102,6 +102,7 @@ describe('nodeVault', () => {
       unchanged: 0,
       tombstones: 2,
       coverage: { dev: 7 },
+      contains: [1],
     });
 
     const result = await nodeVault.vaultExport(
@@ -119,6 +120,7 @@ describe('nodeVault', () => {
 
     expect(result?.kind).toBe('checkpoint');
     expect(result?.coverage).toEqual({ dev: 7 });
+    expect(result?.contains).toEqual([1]);
 
     const [, args] = invoke.mock.calls[0] as [string, Record<string, unknown>];
     expect(args.checkpointN).toBe(2);
@@ -158,6 +160,43 @@ describe('nodeVault', () => {
     expect(sent.map(o => o.objectKey)).toEqual(['a/000001', 'a/000002']);
     expect(sent.every(o => typeof o.sealed === 'string')).toBe(true);
     expect(outcome.resourcesRestored).toBe(5);
+  });
+
+  it('asks the node which lane to write', async () => {
+    invoke.mockResolvedValue({ lane: 'mine', segment: 3 });
+
+    await expect(nodeVault.vaultLane('pseudo', { mine: 3 })).resolves.toEqual({
+      lane: 'mine',
+      segment: 3,
+    });
+    expect(invoke).toHaveBeenCalledWith('vault_lane', {
+      drivePseudonym: 'pseudo',
+      laneHeads: { mine: 3 },
+    });
+  });
+
+  it('asks the node what a pull has to download', async () => {
+    const plan = { behind: true, objects: ['a/000002'], anchor: null };
+    invoke.mockResolvedValue(plan);
+
+    await expect(
+      nodeVault.vaultPullPlan(
+        'pseudo',
+        'dev',
+        { other: 2 },
+        ['a/000001', 'a/000002'],
+        4,
+        [2],
+      ),
+    ).resolves.toEqual(plan);
+    expect(invoke).toHaveBeenCalledWith('vault_pull_plan', {
+      drivePseudonym: 'pseudo',
+      devicePubkey: 'dev',
+      laneHeads: { other: 2 },
+      objectKeys: ['a/000001', 'a/000002'],
+      publishedCheckpoint: 4,
+      unsupersededCheckpoints: [2],
+    });
   });
 
   it('moves sealed file chunks across native IPC as base64 in both directions', async () => {

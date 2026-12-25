@@ -1,4 +1,4 @@
-import { asError } from '@tomic/react';
+import { asError, RetiredReadError, SaveQueuedError } from '@tomic/react';
 import { STORAGE_BLOCKED_ERROR_NAME } from '@tomic/lib';
 import { storageErrorsOwned } from '../helpers/onboardingStorage';
 import {
@@ -18,6 +18,21 @@ import { toastReportableError } from './reportableErrors';
  * exactly when someone was trying to find out what went wrong.
  */
 export const errorHandler = (thrown: unknown) => {
+  // During desktop startup the drive can switch nodes while its first
+  // reads are pending. Mounted readers follow the new route. A cancelled
+  // write or a genuine server failure still needs to reach the user.
+  if (thrown instanceof RetiredReadError) return;
+
+  // A queued save is pending, not failed: the outbox sends it and the save
+  // status shows it (as `store.notifyError` already decides). It still
+  // reaches this handler as an unhandled rejection, for example from a create
+  // dialog's `onSuccess`, which `useDialog` does not await.
+  if (thrown instanceof SaveQueuedError) {
+    console.info('[errorHandler] save queued, not failed:', thrown.message);
+
+    return;
+  }
+
   const e = asError(thrown);
 
   console.error(e);

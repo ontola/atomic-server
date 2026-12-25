@@ -1,9 +1,15 @@
 import { type Store } from '@tomic/react';
 import { preferencesSchema } from '@tomic/lib';
-import { TEMPLATE_CATALOG } from '../chunks/Templates/catalog';
 import { planTemplate } from '../chunks/Templates/model';
-import { welcomeTemplate } from '../chunks/Templates/welcome';
+import {
+  welcomeTaskBlocks,
+  welcomeTemplate,
+} from '../chunks/Templates/welcome';
 import { onboardingKeys } from '../hooks/useOnboardingProgress';
+import {
+  installWelcomeTasks,
+  type OnboardingTask,
+} from './tasks/onboardingBoard';
 
 /**
  * Build the "Welcome to Atomic" drive for the agent that just started, as a
@@ -11,16 +17,20 @@ import { onboardingKeys } from '../hooks/useOnboardingProgress';
  * drive, so an identity that stays on this device keeps its welcome drive
  * there too and a later sign-in can still bring it along.
  *
+ * The practice tasks (`tasks`) are checklist items of its document. They are
+ * extra: without them the drive is still made.
+ *
  * Returns the drive, to open on its page, and the Welcome document in it.
  */
 export async function startWelcomeDrive(
   store: Store,
   personalDrive: string,
+  tasks: readonly OnboardingTask[],
 ): Promise<{ drive: string; landing: string }> {
-  const { instantiateTemplate } =
+  const { instantiateTemplate, textToBlocks, writeDocument } =
     await import('../chunks/Templates/instantiate');
   // Built now, so the title, names and text are in the current language.
-  const plan = planTemplate(welcomeTemplate(), TEMPLATE_CATALOG, true);
+  const plan = planTemplate(welcomeTemplate());
   const drive = await store.createDrive(plan.title, {
     personal: false,
     unhosted: store.isUnhostedDrive(personalDrive),
@@ -36,7 +46,7 @@ export async function startWelcomeDrive(
   // someone just arriving. Other listeners (collections, backup) already ran.
   store.consumeRecentlyCreated(drive.subject);
 
-  // Remembered so the Getting started card can tell it from a project drive
+  // Remembered so task progress can tell it from a project drive
   // after it is renamed: on the personal drive, so every device knows, and
   // locally as the fallback if that write fails.
   try {
@@ -54,7 +64,28 @@ export async function startWelcomeDrive(
       JSON.stringify(drive.subject),
     );
   } catch {
-    /* The card then counts this drive as a project: a tick too early. */
+    /* The server preference is the primary copy. */
+  }
+
+  const me = store.getAgent()?.subject;
+  const text = plan.parts.find(part => part.kind === 'document')?.text ?? '';
+
+  if (me) {
+    try {
+      await installWelcomeTasks(
+        store,
+        me,
+        { drive: drive.subject, document: subjects.welcome },
+        tasks,
+        (document, rows) =>
+          writeDocument(store, document, [
+            ...textToBlocks(text, subjects),
+            ...welcomeTaskBlocks(tasks, rows),
+          ]),
+      );
+    } catch (error) {
+      console.warn('Could not add practice tasks', error);
+    }
   }
 
   return { drive: drive.subject, landing: subjects.welcome };

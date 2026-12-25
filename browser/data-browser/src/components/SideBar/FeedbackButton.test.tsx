@@ -9,10 +9,14 @@ const mocks = vi.hoisted(() => ({
   submitFeedback: vi.fn(),
   hasManagedSession: vi.fn(),
   getManagedAccountOrNull: vi.fn(),
+  reportingEnabled: true,
 }));
 
-vi.mock('@sentry/react', () => ({ isEnabled: () => true }));
-vi.mock('../../helpers/feedback', () => ({
+vi.mock('../../helpers/sentry', () => ({
+  isErrorReportingEnabled: () => mocks.reportingEnabled,
+}));
+vi.mock('../../helpers/feedback', async importOriginal => ({
+  ...(await importOriginal<typeof import('../../helpers/feedback')>()),
   submitFeedback: mocks.submitFeedback,
   errorFeedbackMessage: (e: Error) => e.message,
 }));
@@ -60,6 +64,7 @@ vi.mock('@tomic/ui/components/forms/InputStyles', () => ({
 }));
 
 beforeEach(() => {
+  mocks.reportingEnabled = true;
   mocks.submitFeedback.mockReset().mockResolvedValue(undefined);
   mocks.hasManagedSession.mockReset().mockResolvedValue(false);
   mocks.getManagedAccountOrNull.mockReset().mockResolvedValue(null);
@@ -139,4 +144,26 @@ it('does not send an empty message', () => {
   const { email } = openForm();
   fireEvent.submit(email.closest('form')!);
   expect(mocks.submitFeedback).not.toHaveBeenCalled();
+});
+
+it('renders nothing when this install cannot send feedback', () => {
+  mocks.reportingEnabled = false;
+  const view = render(<FeedbackButton />);
+  expect(view.queryByRole('button')).toBeNull();
+  expect(view.queryByRole('dialog')).toBeNull();
+});
+
+it('offers to email the text when sending fails', async () => {
+  mocks.submitFeedback.mockRejectedValue(new Error('blocked'));
+  const { view, message } = openForm();
+  fireEvent.change(message, { target: { value: 'It broke & more' } });
+  fireEvent.keyDown(message, { key: 'Enter', ctrlKey: true });
+  const link = await view.findByRole('link', { name: /info@ontola\.io/ });
+  const href = link.getAttribute('href')!;
+  expect(href.startsWith('mailto:info@ontola.io?')).toBe(true);
+  const params = new URLSearchParams(href.slice(href.indexOf('?') + 1));
+  expect(params.get('subject')).toBe('Send feedback');
+  expect(params.get('body')).toBe('It broke & more');
+  // The text stays in the form for another try.
+  expect(message).toHaveProperty('value', 'It broke & more');
 });

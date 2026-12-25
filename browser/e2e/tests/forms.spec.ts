@@ -1,5 +1,5 @@
 import { test, expect, Page } from '@playwright/test';
-import { newResource, before, openSubject } from './test-utils';
+import { before, createForm, editableTitle, openSubject } from './test-utils';
 import { collectFailureState } from './failure-state';
 import { resetPerfTrace } from './perf-attach';
 
@@ -224,31 +224,6 @@ const getFieldSubjectByType = (page: Page, type: string) =>
   );
 
 /**
- * Creates a Form and returns its subject, landing on the builder.
- * Also provisions the data Class, results Table and Page 1.
- */
-const createForm = async (page: Page, formName: string): Promise<string> => {
-  await newResource('form', page);
-  await page.getByPlaceholder('New Form').fill(formName);
-  await page.locator('dialog[open] button:has-text("Create")').click();
-  await page.waitForURL(url => url.pathname.startsWith('/app/show'), {
-    timeout: 15000,
-  });
-  await expect(page.getByTestId('editable-title').first()).toBeVisible({
-    timeout: 15000,
-  });
-
-  const formSubject = await page.evaluate(() => {
-    const main = document.querySelector('main[about]');
-
-    return main?.getAttribute('about') ?? '';
-  });
-  expect(formSubject).toBeTruthy();
-
-  return formSubject;
-};
-
-/**
  * Adds one field per `FIELDS` entry, waiting for each row before the next
  * click. The barrier is load-bearing: `createField` read-modify-writes the
  * page's `formFields`, so overlapping adds would drop fields.
@@ -264,11 +239,59 @@ const addField = async (page: Page, label: string, key: string) => {
 test.describe('forms', async () => {
   test.beforeEach(before);
 
-  test('form dialog pre-fills name and focuses input', async ({ page }) => {
-    await newResource('form', page);
-    const input = page.getByPlaceholder('New Form');
-    await expect(input).toHaveValue('Form');
-    await expect(input).toBeFocused();
+  test('New Form opens the builder with a selected title ready to rename', async ({
+    page,
+  }) => {
+    const formSubject = await createForm(page);
+    await expect(page.locator('dialog[open]')).toHaveCount(0);
+    await expect(editableTitle(page)).toHaveValue('Form');
+    await expect(editableTitle(page)).toBeFocused();
+    const responseName = await page.evaluate(
+      ({ subject, dataClass, name }) => {
+        const resources = window.store.resources;
+        const row = resources.get(subject)?.get(dataClass) as string;
+
+        return resources.get(row)?.get(name);
+      },
+      { subject: formSubject, dataClass: FORM_DATA_CLASS, name: NAME },
+    );
+    expect(responseName).toBe('Response');
+
+    await page.keyboard.type('Team survey');
+    await page.keyboard.press('Enter');
+    await expect(editableTitle(page)).toHaveText('Team survey');
+  });
+
+  test('adding consecutive fields selects their labels for immediate typing', async ({
+    page,
+  }) => {
+    await createForm(page);
+    const input = page.getByTestId('field-label-input');
+
+    for (const [label, type, question] of [
+      ['Short text', 'short-text', 'Your name'],
+      ['Email', 'email', 'Your email'],
+    ]) {
+      await addField(page, label, type);
+      await expect(input).toHaveValue(label);
+      await expect(input).toBeFocused();
+      await page.keyboard.type(question);
+      await expect(page.getByTestId('field-row-' + type)).toContainText(
+        question,
+      );
+    }
+
+    await waitForSync(page);
+    await page.reload();
+    await expect(page.getByTestId('field-row-short-text')).toContainText(
+      'Your name',
+    );
+    await expect(page.getByTestId('field-row-email')).toContainText(
+      'Your email',
+    );
+    await page.getByTestId('field-row-short-text').click();
+    await expect(input).toHaveValue('Your name');
+    await expect(input).not.toBeFocused();
   });
 
   // Breadth, on its own: one field of every type, then a reload. This is

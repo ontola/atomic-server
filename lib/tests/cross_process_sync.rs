@@ -8,15 +8,19 @@
 //! nothing is shared except the bytes on the wire.
 //!
 //! Discovery is deliberately short-circuited — the child hands over its full
-//! `NodeAddr` through a file rather than making the parent find it on the
+//! `EndpointAddr` through a file rather than making the parent find it on the
 //! network. Discovery has its own coverage (`pkarr_discovery_and_iroh_sync`),
 //! and depending on relay/mDNS reachability here would buy nothing but flakes.
-//! What is under test is the reconcile itself, across the process boundary.
+//! Exercise an explicit sync while paused, then lose the link and verify
+//! automatic recovery on resume and live delivery with both apps backgrounded.
 //!
 //! Run: cargo test -p atomic_lib --features db-redb,iroh --test cross_process_sync
 #![cfg(all(feature = "db-redb", feature = "iroh"))]
 
+use atomic_lib::sync::peer;
 use std::path::{Path, PathBuf};
+use std::time::Duration;
+use tokio::time::{sleep, timeout};
 
 const CHILD_DIR_ENV: &str = "ATOMIC_XPROC_CHILD_DIR";
 const CANVAS_CLASS: &str = "https://atomicdata.dev/ontology/canvas/Canvas";
@@ -73,17 +77,14 @@ fn child_hosts_a_drive_over_iroh() {
             .await
             .unwrap();
 
-        let (node_id, router) = atomic_lib::sync::peer::start(store).await.unwrap();
-        let addr = router.endpoint().node_addr().await.unwrap();
+        peer::set_auto_connect_enabled(false);
+        let (node_id, router) = peer::start(store.clone()).await.unwrap();
+        let addr = router.endpoint().addr();
 
         let handshake = Handshake {
             node_id: node_id.to_string(),
-            relay_url: addr.relay_url.map(|u| u.to_string()),
-            direct_addrs: addr
-                .direct_addresses
-                .iter()
-                .map(|a| a.to_string())
-                .collect(),
+            relay_url: addr.relay_urls().next().map(|u| u.to_string()),
+            direct_addrs: addr.ip_addrs().map(|a| a.to_string()).collect(),
             drive,
             secret,
             canvas,
@@ -94,9 +95,20 @@ fn child_hosts_a_drive_over_iroh() {
         )
         .unwrap();
 
-        // Stay reachable. The parent kills this process once it has synced; the
-        // ceiling only stops a stray child outliving a crashed parent.
-        tokio::time::sleep(std::time::Duration::from_secs(120)).await;
+        // A file signals when to edit. Only the child knows the new
+        // resource contents. They must reach the parent via the live link.
+        let _ = timeout(Duration::from_secs(120), async {
+            while !dir.join("edit").exists() {
+                sleep(Duration::from_millis(50)).await;
+            }
+            let id = store
+                .create_resource(CANVAS_CLASS, &handshake.drive, "While backgrounded", None)
+                .await
+                .unwrap();
+            std::fs::write(dir.join("created"), id).unwrap();
+            std::future::pending::<()>().await;
+        })
+        .await;
     });
 }
 
@@ -118,7 +130,6 @@ fn await_handshake(dir: &Path, child: &mut std::process::Child) -> Handshake {
         std::thread::sleep(std::time::Duration::from_millis(100));
     }
 
-    let _ = child.kill();
     panic!("child never published its address");
 }
 
@@ -134,7 +145,7 @@ async fn a_drive_reconciles_across_a_process_boundary() {
     std::fs::create_dir_all(&local_dir).unwrap();
 
     let exe = std::env::current_exe().expect("test binary path");
-    let mut child = std::process::Command::new(exe)
+    let child = std::process::Command::new(exe)
         .args([
             "child_hosts_a_drive_over_iroh",
             "--exact",
@@ -147,33 +158,41 @@ async fn a_drive_reconciles_across_a_process_boundary() {
         .spawn()
         .expect("spawn child");
 
-    let remote = await_handshake(&child_dir, &mut child);
+    // Always reap the child, including on an assertion failure.
+    struct Remote(std::process::Child);
+    impl Drop for Remote {
+        fn drop(&mut self) {
+            let _ = self.0.kill();
+            let _ = self.0.wait();
+        }
+    }
+    let mut child = Remote(child);
+    let remote = await_handshake(&child_dir, &mut child.0);
+    peer::set_auto_connect_enabled(false);
 
     // Same account on this side — a peer only hands over what the agent may
     // read, so signing in as someone else would prove nothing.
     let store = open_store(&local_dir).await;
     store.load_agent_from_secret(&remote.secret).await.unwrap();
 
-    let endpoint = iroh::Endpoint::builder()
-        .discovery_n0()
-        .discovery_local_network()
+    let endpoint = iroh::Endpoint::builder(iroh::endpoint::presets::N0)
+        .address_lookup(iroh_mdns_address_lookup::MdnsAddressLookup::builder())
         .bind()
         .await
         .unwrap();
 
-    let mut addr = iroh::NodeAddr::new(remote.node_id.parse().unwrap());
+    let mut addr = iroh::EndpointAddr::new(remote.node_id.parse().unwrap());
     if let Some(relay) = remote.relay_url.as_deref().and_then(|u| u.parse().ok()) {
         addr = addr.with_relay_url(relay);
     }
-    let socks: Vec<std::net::SocketAddr> = remote
+    for sock in remote
         .direct_addrs
         .iter()
-        .filter_map(|a| a.parse().ok())
-        .collect();
-    if !socks.is_empty() {
-        addr = addr.with_direct_addresses(socks);
+        .filter_map(|a| a.parse::<std::net::SocketAddr>().ok())
+    {
+        addr = addr.with_ip_addr(sock);
     }
-    endpoint.add_node_addr(addr).unwrap();
+    atomic_lib::sync::peer::add_endpoint_addr(&endpoint, addr).unwrap();
 
     let synced = atomic_lib::sync::peer::sync_drive_with_peer_using(
         &endpoint,
@@ -183,9 +202,6 @@ async fn a_drive_reconciles_across_a_process_boundary() {
         true,
     )
     .await;
-
-    let _ = child.kill();
-    let _ = child.wait();
 
     let count = synced.expect("sync with the remote process should succeed");
     assert!(
@@ -209,4 +225,50 @@ async fn a_drive_reconciles_across_a_process_boundary() {
         serde_json::json!([{ "color": 7, "path": [[1.0, 2.0]] }]),
         "the stroke drawn in the other process must survive the reconcile"
     );
+
+    // Lose the explicit link. Start the production reconnect loop with
+    // this peer already paired and reachable, as on a headless restart.
+    endpoint.close().await;
+    timeout(Duration::from_secs(10), peer::wait_for_peer_count_change(1))
+        .await
+        .expect("closed connection must deregister");
+    assert_eq!(peer::live_peer_count(), 0);
+    store.set_active_drive(&remote.drive).unwrap();
+    peer::remember_peer_addr(
+        &store,
+        &remote.node_id,
+        remote.relay_url,
+        remote.direct_addrs,
+    );
+    let (_id, _router) = peer::start(store.clone()).await.unwrap();
+    // Past both the 1 s startup delay and the 3 s dial tie-break.
+    assert!(
+        timeout(Duration::from_secs(5), peer::wait_for_peer_count_change(0))
+            .await
+            .is_err(),
+        "a background start must not reconnect"
+    );
+    peer::set_auto_connect_enabled(true);
+    timeout(Duration::from_secs(15), peer::wait_for_peer_count_change(0))
+        .await
+        .expect("resume must reconnect without manual sync");
+    assert!(peer::live_peer_ids().contains(&remote.node_id));
+
+    // Both sides are now in the background. No forced sync can mask a
+    // dead stream. Exercise the idle keepalive before requesting an edit.
+    peer::set_auto_connect_enabled(false);
+    sleep(atomic_lib::sync::protocol::KEEPALIVE_INTERVAL + Duration::from_secs(1)).await;
+    std::fs::write(child_dir.join("edit"), []).unwrap();
+    timeout(Duration::from_secs(10), async {
+        loop {
+            if let Ok(id) = std::fs::read_to_string(child_dir.join("created")) {
+                if !id.is_empty() && store.get_resource_shallow(&id.as_str().into()).is_ok() {
+                    break;
+                }
+            }
+            sleep(Duration::from_millis(50)).await;
+        }
+    })
+    .await
+    .expect("an incoming edit must still arrive while paused");
 }

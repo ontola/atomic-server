@@ -1,17 +1,26 @@
-import { type Resource, useArray, core, urls } from '@tomic/react';
+import {
+  APPEND_RIGHT,
+  type Resource,
+  useArray,
+  core,
+  urls,
+} from '@tomic/react';
 import { useMemo } from 'react';
 
-export interface RightBools {
+export interface MergedRight {
   read: boolean;
+  /** Can create children. Only set where that is looked up. */
+  append?: boolean;
   write: boolean;
-}
-
-export interface MergedRight extends RightBools {
   agentSubject: string;
   setIn: string;
 }
 
-type UpdateRights = (agent: string, write: boolean, state: boolean) => void;
+export type UpdateRights = (
+  agent: string,
+  write: boolean,
+  state: boolean,
+) => void;
 
 export function useRights(
   resource: Resource,
@@ -33,38 +42,22 @@ export function useRights(
     valueOpts,
   );
 
+  // Not shown as a column, but kept in step: it must not outlive the others.
+  const [appenders, setAppenders] = useArray(resource, APPEND_RIGHT, valueOpts);
+
   const rights: MergedRight[] = useMemo(() => {
-    const rightsMap = new Map<string, RightBools>();
+    const read = new Set(readers);
+    const write = new Set(writers);
+    // Always include the public row first, even when both boxes are clear.
+    const agents = new Set([urls.instances.publicAgent, ...read, ...write]);
 
-    // Always show the public agent
-    rightsMap.set(urls.instances.publicAgent, { read: false, write: false });
-
-    readers.map(agent => {
-      rightsMap.set(agent, {
-        read: true,
-        write: false,
-      });
-    });
-
-    writers.map(agent => {
-      const old = rightsMap.get(agent) ?? { read: false, write: false };
-      rightsMap.set(agent, {
-        ...old,
-        write: true,
-      });
-    });
-
-    return Array.from(rightsMap.entries())
-      .map(([agent, right]) => ({
-        agentSubject: agent,
-        setIn: resource.subject,
-        read: right.read,
-        write: right.write,
-      }))
-      .sort(a => {
-        return a.agentSubject === urls.instances.publicAgent ? -1 : 1;
-      });
-  }, [readers, writers]);
+    return Array.from(agents, agentSubject => ({
+      agentSubject,
+      setIn: resource.subject,
+      read: read.has(agentSubject),
+      write: write.has(agentSubject),
+    }));
+  }, [readers, writers, resource.subject]);
 
   function updateRights(agent: string, write: boolean, state: boolean) {
     let agents = write ? writers : readers;
@@ -73,6 +66,10 @@ export function useRights(
       agents = Array.from(new Set([...agents, agent]));
     } else {
       agents = agents.filter(s => s !== agent);
+
+      if (appenders.includes(agent)) {
+        setAppenders(appenders.filter(s => s !== agent));
+      }
     }
 
     if (write) {

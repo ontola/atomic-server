@@ -50,6 +50,7 @@ fn low_stock_query(table: &str, max: i64) -> Query {
             table.to_string(),
         ))),
         aggregation: None,
+        count_limit: None,
     }
 }
 

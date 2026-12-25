@@ -7,25 +7,12 @@ import {
 } from '@tomic/react';
 import { useEffect, useState, type JSX } from 'react';
 import { formatDate } from '@tomic/resource-ui/helpers/dates/formatDate';
-import { InputBase } from './InputBase.js';
+import { DateCellEditor } from '@tomic/table';
 import { CellContainer, DisplayCellProps, EditCellProps } from './Type.js';
-import { useDateTimeInput } from '@tomic/resource-ui/components/forms/hooks/useDateTimeInput';
 import { useOnValueChange } from '@tomic/ui/helpers/useOnValueChange';
 
-function DateTimeCellEdit({
-  value,
-  onChange,
-}: EditCellProps<JSONValue>): JSX.Element {
-  const [localDate, handleChange] = useDateTimeInput(value as number, onChange);
-
-  return (
-    <InputBase
-      type='datetime-local'
-      value={localDate ?? ''}
-      autoFocus
-      onChange={handleChange}
-    />
-  );
+function DateTimeCellEdit(props: EditCellProps<JSONValue>): JSX.Element {
+  return <DateCellEditor {...props} withTime />;
 }
 
 const toDisplayData = (value: JSONValue, format: string, withTime: boolean) => {

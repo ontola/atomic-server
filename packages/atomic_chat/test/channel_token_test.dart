@@ -1,6 +1,6 @@
 import 'dart:math';
 
-import 'package:atomic_chat/src/warm_resource_web_view.dart';
+import 'package:atomic_embed/atomic_embed.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
@@ -18,8 +18,8 @@ void main() {
 
   test('navigation stays on the page origin, compared as parsed', () {
     const origin = 'https://app.example';
-    expect(isSameOrigin('https://app.example/app/show?subject=x', origin),
-        isTrue);
+    expect(
+        isSameOrigin('https://app.example/app/show?subject=x', origin), isTrue);
     expect(isSameOrigin('https://app.example', origin), isTrue);
     expect(isSameOrigin('https://APP.example:443/x', origin), isTrue);
     // A prefix of the string, another host.
@@ -30,8 +30,10 @@ void main() {
     expect(isSameOrigin('about:blank', origin), isFalse);
     expect(isSameOrigin('javascript:alert(1)', origin), isFalse);
     expect(isSameOrigin('/relative', origin), isFalse);
-    expect(isSameOrigin('http://localhost:8080.other.test/',
-        'http://localhost:8080'), isFalse);
+    expect(
+        isSameOrigin(
+            'http://localhost:8080.other.test/', 'http://localhost:8080'),
+        isFalse);
     expect(isSameOrigin('http://localhost:8080/app', 'http://localhost:8080'),
         isTrue);
   });
@@ -42,7 +44,8 @@ void main() {
   // which acceptsChannelMessage takes. Without it, every open waited for the
   // 2 s reveal fallback and every leave for the 2 s flush timeout.
   test('scripts the app runs in the page post with the token', () {
-    expect(appMessageScript('abc123', '{method:"revealed",ms:1}'),
+    expect(
+        appMessageScript('abc123', '{method:"revealed",ms:1}'),
         'AtomicFlutter.postMessage(JSON.stringify(Object.assign('
         '{token:"abc123"},{method:"revealed",ms:1})))');
     expect(appMessageScript('', '{method:"x"}'),
@@ -57,5 +60,19 @@ void main() {
     final a = newChannelToken(Random(1));
     expect(a, hasLength(32));
     expect(newChannelToken(), isNot(newChannelToken()));
+  });
+
+  test('only a plain web address is opened outside the app', () {
+    expect(externalLink('https://atomic.place/pricing?drive=x').toString(),
+        'https://atomic.place/pricing?drive=x');
+    for (final url in [
+      'about:blank',
+      'javascript:alert(1)',
+      'intent://scan/#Intent;scheme=zxing;end',
+      'file:///etc/hosts',
+      'https://app.example@other.test/x',
+    ]) {
+      expect(externalLink(url), isNull, reason: url);
+    }
   });
 }

@@ -2,6 +2,7 @@ import {
   core,
   dataBrowser,
   unknownSubject,
+  useCurrentAgent,
   useResource,
   useString,
   useStore,
@@ -19,7 +20,7 @@ import { quantizedNow, type TableFilter } from '../TablePage/tableFiltering.js';
 import { effectiveViewDerivedColumns } from '../TablePage/Timer/timerProperties.js';
 import { normalizeViewKind } from '../TablePage/tableViewKinds.js';
 import { compileViewPredicates } from '../TablePage/viewQuery.js';
-import { getTableDrive } from '../TablePage/tableDrive.js';
+import { loadedOwningDrive } from '@tomic/resource-ui/helpers/owningDrive';
 import { useClassProperties } from './useClassProperties.js';
 
 export interface BlockQuery {
@@ -58,11 +59,16 @@ export function useBlockQuery(
     dataBrowser.properties.viewDerivedColumns,
   );
   const timer = normalizeViewKind(viewKind) === 'timer';
-  const columns = useClassProperties(timer ? classSubject : undefined);
 
   const derivedKey = JSON.stringify(storedDerived ?? null);
   const viewFiltersKey = JSON.stringify(storedFilters ?? null);
   const blockFiltersKey = JSON.stringify(blockQuery ?? null);
+  // A filter on an unticked checkbox needs to know it is one.
+  const columns = useClassProperties(
+    timer || `${viewFiltersKey}${blockFiltersKey}`.includes('"false"')
+      ? classSubject
+      : undefined,
+  );
   const derivedColumns = useMemo(() => {
     const stored = JSON.parse(derivedKey) as JSONValue;
 
@@ -77,6 +83,8 @@ export function useBlockQuery(
   }, [derivedKey, timer, columns, start, end]);
 
   const now = quantizedNow();
+  const [agent] = useCurrentAgent();
+  const me = agent?.subject;
   const predicates = useMemo(
     () =>
       compileViewPredicates(
@@ -87,8 +95,18 @@ export function useBlockQuery(
         ],
         derivedColumns,
         now,
+        me,
+        columns,
       ),
-    [classSubject, viewFiltersKey, blockFiltersKey, derivedColumns, now],
+    [
+      classSubject,
+      viewFiltersKey,
+      blockFiltersKey,
+      derivedColumns,
+      now,
+      me,
+      columns,
+    ],
   );
   const viewReady = !viewSubject || (view.isReady() && owner === sourceSubject);
   const unavailable =
@@ -102,7 +120,7 @@ export function useBlockQuery(
     filters: predicates.filters,
     expressionFilters: predicates.expressionFilters,
     derivedColumns,
-    drive: sourceSubject ? getTableDrive(store, source) : undefined,
+    drive: sourceSubject ? loadedOwningDrive(store, source) : undefined,
     now,
     ready:
       !!sourceSubject && predicates.classReady && viewReady && !unavailable,

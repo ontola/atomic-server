@@ -31,6 +31,25 @@ impl LocalWritePusher for BridgePusher {
     }
 }
 
+/// A [`BridgePusher`] that waits only [`PUSH_WAIT`] for the delivery, which goes
+/// on after that: on a socket that stopped answering it takes half a minute,
+/// and what the watch sent next waits behind it. The write itself is saved and
+/// in the outbox before either.
+pub(crate) struct ShortWaitPusher(pub(crate) Arc<dyn LocalWritePusher>);
+
+/// Long enough for a working connection, so that the background sync, which
+/// closes its session afterwards, mostly delivers in the same run.
+const PUSH_WAIT: std::time::Duration = std::time::Duration::from_secs(2);
+
+#[async_trait::async_trait]
+impl LocalWritePusher for ShortWaitPusher {
+    async fn push(&self, response: &CommitResponse) {
+        let (pusher, response) = (self.0.clone(), response.clone());
+        let delivery = tokio::spawn(async move { pusher.push(&response).await });
+        let _ = tokio::time::timeout(PUSH_WAIT, delivery).await;
+    }
+}
+
 /// Asks the server a handle's session is on for an agent, with the library's
 /// HTTP client (which carries the Android TLS setup). The cache in front of
 /// it bounds the time and remembers failures.
@@ -110,4 +129,40 @@ pub(crate) fn chat_rooms() -> &'static ChatRooms {
 /// A value as the JSON string the Dart side reads.
 pub(crate) fn to_json<T: serde::Serialize>(value: &T) -> Result<String, String> {
     serde_json::to_string(value).map_err(|e| e.to_string())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::sync::atomic::{AtomicBool, Ordering};
+
+    struct Slow(AtomicBool);
+
+    #[async_trait::async_trait]
+    impl LocalWritePusher for Slow {
+        async fn push(&self, _: &CommitResponse) {
+            tokio::time::sleep(PUSH_WAIT * 10).await;
+            self.0.store(true, Ordering::SeqCst);
+        }
+    }
+
+    #[tokio::test]
+    async fn a_slow_delivery_is_not_waited_for_but_finishes() {
+        let store = atomic_lib::Db::init_temp("short_wait_pusher").await.unwrap();
+        let (_, drive) = store.setup("Alice").await.unwrap();
+        let node = atomic_lib::runtime::AtomicNode::from_db(store);
+        let mut resource = node.db().get_resource(&drive.as_str().into()).await.unwrap();
+        let name = atomic_lib::Value::String("Yours".into());
+        resource.set_unsafe(atomic_lib::urls::NAME.into(), name).unwrap();
+        let response = node.save_locally(&mut resource).await.unwrap();
+
+        tokio::time::pause();
+        let slow = Arc::new(Slow(AtomicBool::new(false)));
+        let start = tokio::time::Instant::now();
+        ShortWaitPusher(slow.clone()).push(&response).await;
+        assert!(start.elapsed() < PUSH_WAIT * 2);
+        assert!(!slow.0.load(Ordering::SeqCst));
+        tokio::time::sleep(PUSH_WAIT * 10).await;
+        assert!(slow.0.load(Ordering::SeqCst));
+    }
 }

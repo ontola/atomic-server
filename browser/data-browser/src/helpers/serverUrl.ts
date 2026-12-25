@@ -83,3 +83,46 @@ export function serverLabel(server: string): string {
     return server;
   }
 }
+
+/** Whether `hostname` (as `URL.hostname` gives it) is localhost or an IP address. */
+function isAddressHost(hostname: string): boolean {
+  const host = hostname.toLowerCase();
+
+  return (
+    host === 'localhost' ||
+    host.endsWith('.localhost') ||
+    host.startsWith('[') ||
+    /^\d{1,3}(\.\d{1,3}){3}$/.test(host)
+  );
+}
+
+/**
+ * The server that hosts `drive`, named for the drive list: its host, such as
+ * `atomicdata.dev`. A server reached by an IP address or `localhost` is named
+ * after its computer instead, `serverName`, when it is the connected server
+ * (`serverUrl`) and reported one; otherwise `host:port`. An http(s) drive
+ * lives on its own origin; a DID drive on the server this app connects to,
+ * the same rule the store follows (`isForeignOriginSubject`). Undefined when
+ * there is no server.
+ */
+export function driveServerLabel(
+  drive: string,
+  serverUrl: string | undefined,
+  serverName?: string | null,
+): string | undefined {
+  const url = /^https?:\/\//i.test(drive) ? drive : serverUrl;
+
+  if (!url) return undefined;
+
+  try {
+    const { host, hostname } = new URL(url);
+
+    if (serverName && isAddressHost(hostname) && sameOrigin(url, serverUrl)) {
+      return serverName;
+    }
+
+    return host || undefined;
+  } catch {
+    return undefined;
+  }
+}

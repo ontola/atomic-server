@@ -1,7 +1,9 @@
+import 'dart:convert';
+
 import 'package:atomic_sync_ui/atomic_sync_ui.dart' as shared;
 import 'package:atomic_sync_flutter/atomic_sync_flutter.dart'
     show SecureAccountSessionStore;
-import 'package:flutter/foundation.dart' show visibleForTesting;
+import 'package:flutter/foundation.dart' show ValueNotifier, visibleForTesting;
 import 'package:http/http.dart' as http;
 
 import 'atomic_auth.dart';
@@ -18,17 +20,55 @@ class AccountSummary {
     required this.portal,
     this.vault,
     this.server,
+    this.vaultKnown = true,
+    this.serverKnown = true,
   });
 
   final String address;
   final Uri portal;
 
-  /// The drive's Cloud Vault enrollment as the control plane reports it, or
-  /// null when it is off (or could not be read).
+  /// A successful lookup with no matching enrollment means off. A failed
+  /// lookup says nothing about that service or the other service.
   final Map<String, dynamic>? vault;
-
-  /// The drive's Cloud Server enrollment, null when off.
   final Map<String, dynamic>? server;
+  final bool vaultKnown;
+  final bool serverKnown;
+
+  static Future<AccountSummary> forDrive({
+    required String address,
+    required Uri portal,
+    required String? drive,
+    required Future<List<Map<String, dynamic>>> vaults,
+    required Future<List<Map<String, dynamic>>> servers,
+  }) async {
+    Future<({bool known, Map<String, dynamic>? row})> lookup(
+        Future<List<Map<String, dynamic>>> list) async {
+      try {
+        final rows = await list;
+        if (drive == null || drive.isEmpty) return (known: false, row: null);
+        final key = AtomicClient.driveKey(drive);
+        final row = rows.where((e) {
+          final id = e['drive_subject'];
+          return id is String &&
+              AtomicClient.driveKey(id) == key &&
+              e['status'] != 'Disabled';
+        }).firstOrNull;
+        return (known: true, row: row);
+      } catch (_) {
+        return (known: false, row: null);
+      }
+    }
+
+    final (vault, server) = await (lookup(vaults), lookup(servers)).wait;
+    return AccountSummary(
+      address: address,
+      portal: portal,
+      vault: vault.row,
+      server: server.row,
+      vaultKnown: vault.known,
+      serverKnown: server.known,
+    );
+  }
 }
 
 /// The linked account's session, kept by the shared secure store
@@ -43,14 +83,20 @@ class AccountStore {
   static shared.AtomicAccountSessionStore get sessionStore => _store;
   static int _sessionRevision = 0;
 
-  static Future<void> save(String session) {
+  /// Bumped after [save] and [clear]: an account was linked or unlinked.
+  /// Not by what writes to [sessionStore] itself (the sign-in screen).
+  static final sessionChanges = ValueNotifier<int>(0);
+
+  static Future<void> save(String session) async {
     _sessionRevision++;
-    return _store.save(session);
+    await _store.save(session);
+    sessionChanges.value++;
   }
 
-  static Future<void> clear() {
+  static Future<void> clear() async {
     _sessionRevision++;
-    return _store.clear();
+    await _store.clear();
+    sessionChanges.value++;
   }
 
   static Future<String?> read() => _store.read();
@@ -236,12 +282,83 @@ class AccountStore {
     }
   }
 
+  /// Asks the portal to mail [address] the link that confirms deleting the
+  /// linked account. Throws [shared.AtomicAccountDeletionError].
+  ///
+  /// The portal refuses this from a device link's bearer token. This device
+  /// then signs in with its own agent, as [portalCookie] does for the portal's
+  /// pages, and only goes on when that is the same account.
+  static Future<void> requestDeletion(String address,
+      {http.Client? client,
+      @visibleForTesting Future<String?> Function(Uri portal)? cookie}) async {
+    const signedOut = shared.AtomicAccountDeletionError(
+        shared.AtomicAccountDeletionFailure.signedOut);
+    const browserOnly = shared.AtomicAccountDeletionError(
+        shared.AtomicAccountDeletionFailure.browserOnly);
+    final saved = await read();
+    if (saved == null) throw signedOut;
+    final origin = shared.AtomicAccountClient.sessionOrigin(saved);
+    final account =
+        shared.AtomicAccountClient(origin.toString(), client: client)
+          ..restoreSession(saved);
+    try {
+      if (account.sessionCookie == null) {
+        final Object? mine;
+        try {
+          final me = await account.account();
+          mine = me['email'];
+        } on StateError catch (e) {
+          throw e.message == expiredMessage
+              ? signedOut
+              : const shared.AtomicAccountDeletionError(
+                  shared.AtomicAccountDeletionFailure.offline);
+        }
+        final own = await (cookie ?? portalCookie)(origin);
+        if (own == null) throw browserOnly;
+        account.restoreSession(
+            jsonEncode({'origin': origin.toString(), 'cookie': own}));
+        Object? agents;
+        try {
+          agents = (await account.account())['email'];
+        } catch (_) {
+          throw browserOnly;
+        }
+        if (mine == null || agents != mine) throw browserOnly;
+      }
+      await account.requestAccountDeletion(address);
+    } finally {
+      account.close();
+    }
+  }
+
   /// The linked account's portal origin; null when none is linked.
   static Future<Uri?> portal() async {
     final saved = await read();
     return saved == null
         ? null
         : shared.AtomicAccountClient.sessionOrigin(saved);
+  }
+
+  /// Where the linked account's Cloud Server hosts [drive], or the one node
+  /// that hosts all of the account's drives (`hostedDriveOrigin`, the web
+  /// app's `resolveHostedDriveOrigin`). Null when no account is linked or the
+  /// portal gives no answer within [timeout]; never throws.
+  static Future<String?> hostedServer(String? drive,
+      {Duration timeout = const Duration(seconds: 5)}) async {
+    try {
+      final saved = await read();
+      if (saved == null) return null;
+      final origin = shared.AtomicAccountClient.sessionOrigin(saved);
+      final client = shared.AtomicAccountClient(origin.toString())
+        ..restoreSession(saved);
+      try {
+        return await client.hostedDriveOriginFor(drive, timeout: timeout);
+      } finally {
+        client.close();
+      }
+    } catch (_) {
+      return null;
+    }
   }
 
   /// The linked account's AI credits; null when no account is linked or the
@@ -312,26 +429,14 @@ class AccountStore {
       } on StateError catch (e) {
         if (renewed || e.message != expiredMessage) rethrow;
         await renewExpired();
-        return summary(drive, renewed: true);
+        return await summary(drive, renewed: true);
       }
-      Future<Map<String, dynamic>?> forDrive(
-          Future<List<Map<String, dynamic>>> list) async {
-        try {
-          final all = await list;
-          return all
-              .where((e) => e['drive_subject'] == drive)
-              .where((e) => e['status'] != 'Disabled')
-              .firstOrNull;
-        } catch (_) {
-          return null;
-        }
-      }
-
-      return AccountSummary(
+      return await AccountSummary.forDrive(
         address: (me['address'] ?? me['email']) as String,
         portal: origin,
-        vault: await forDrive(client.vaultDrives()),
-        server: await forDrive(client.enrollments()),
+        drive: drive,
+        vaults: client.vaultDrives(),
+        servers: client.enrollments(),
       );
     } finally {
       client.close();

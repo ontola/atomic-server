@@ -38,6 +38,7 @@ export * from './ontologies/ai.js';
 export * from './ontologies/canvas.js';
 export * from './ontologies/forks.js';
 export * from './ontologies/notifications.js';
+export * from './ontologies/calendar.js';
 export * from './ontologies/contacts.js';
 export * from './ontologies/conversations.js';
 export * from './ontologies/i18n.js';
@@ -55,6 +56,7 @@ export * from './client.js';
 export * from './genesis.js';
 export * from './commit.js';
 export * from './error.js';
+export { RetiredReadError } from './websockets.js';
 export * from './withDeadline.js';
 export * from './pkarr.js';
 export * from './datatypes.js';
@@ -108,6 +110,7 @@ export * from './lens-ensure.js';
 export * from './subject.js';
 export * from './value.js';
 export * from './urls.js';
+export * from './local-network.js';
 export * from './truncate.js';
 export * from './collection.js';
 export * from './collectionBuilder.js';
@@ -188,6 +191,19 @@ export {
   type PerfEvent,
   type PerfSnapshot,
 } from './perf-trace.js';
+export {
+  recordClientOp,
+  startClientOp,
+  pageClock,
+  sincePageClock,
+  type PageClock,
+  setClientTelemetryAppVersion,
+  flushClientTelemetry,
+  clientTelemetryEndpoint,
+  type ClientOpKind,
+  type ClientOpBreakdown,
+  type ClientTelemetryReport,
+} from './client-telemetry.js';
 export * from './child-order.js';
 
 export { WebRtcPeer } from './webrtc-peer.js';
@@ -283,11 +299,16 @@ export {
   readSchema,
   schemaValue,
   createApp,
+  createAppShell,
   describeApp,
+  reissueAppKey,
+  setAppTables,
   updateApp,
   type AppDescription,
   type CreateAppOptions,
   type CreatedApp,
+  type CreatedAppShell,
+  type ReissuedAppKey,
 } from './plugin-app.js';
 export {
   catalogAppProperties,
@@ -298,12 +319,31 @@ export {
   installCatalogApp,
   parseCatalogApp,
   readInstalledCatalogApps,
+  recordCatalogProvenance,
+  setCatalogProvenance,
   resolveModuleUrl,
   subresourceIntegrity,
   updateCatalogApp,
   type CatalogApp,
   type InstalledCatalogApp,
 } from './catalog-app.js';
+export {
+  deviceReleaseSource,
+  deviceViewClasses,
+  removeDeviceRelease,
+  requireActive,
+} from './device-package.js';
+export {
+  catalogPackageProperties,
+  fetchCatalogPackage,
+  installCatalogPackage,
+  isViewOnlyRelease,
+  parseCatalogPackage,
+  publishCatalogPackage,
+  updateCatalogPackage,
+  type CatalogPackage,
+  type PublishedCatalogPackage,
+} from './catalog-package.js';
 export {
   parseManifest,
   validateManifest,
@@ -374,6 +414,7 @@ export {
 } from './plugin-connection.js';
 export {
   installRelease,
+  setInstallationRelease,
   updateInstallationRelease,
   publishZipRelease,
   readInstallationReview,
@@ -391,7 +432,25 @@ export {
 } from './plugin-install.js';
 export * from './integration-actions.js';
 
-export { taskSchema } from './task-schema.js';
+export * from './task-routines.js';
+export {
+  taskSchema,
+  isResourceDone,
+  isTaskRow,
+  isSubtask,
+  frequencies,
+  frequency,
+  periodEnd,
+  localDateKey,
+  type Frequency,
+  taskWorkflowOf,
+  type TaskWorkflow,
+} from './task-schema.js';
+export {
+  isTaskActivityKey,
+  randomTaskActivityKey,
+  type TaskActivityEntry,
+} from './task-activity.js';
 export {
   workSchema,
   contactSchema,

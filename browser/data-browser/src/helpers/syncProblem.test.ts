@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { StoreSyncStatus } from '@tomic/react';
-import { describeSyncProblem } from './syncProblem';
+import { describeChangesElsewhere, describeSyncProblem } from './syncProblem';
 
 const DRIVE = 'did:ad:drive';
 
@@ -132,7 +132,11 @@ describe('describeSyncProblem', () => {
       ],
     });
 
-    expect(problem).toMatchObject({ cause: 'you', key: 'no-access' });
+    expect(problem).toMatchObject({
+      cause: 'you',
+      key: 'no-access',
+      actions: ['review-identity', 'try-again'],
+    });
   });
 
   it('treats parked changes with an unknown error as ours, already reported', () => {
@@ -268,5 +272,76 @@ describe('describeSyncProblem', () => {
 
       expect(problem?.cause).toBe('ours');
     });
+  });
+
+  describe('changes the server in use must not get', () => {
+    const own = 'https://own.example';
+    const entry = { subject: 'atomic:note' };
+    const waiting = {
+      ...base,
+      entries: [entry],
+      driveOf: () => DRIVE,
+      heldRoute: () => ({ at: 'server', url: own }) as const,
+    };
+
+    it('names the server they wait for and offers to connect to it', () => {
+      const problem = describeSyncProblem(waiting);
+      expect(problem?.title).toContain('own.example');
+      expect(problem?.actions).toEqual(['switch-server']);
+      expect(problem?.server).toBe(own);
+    });
+
+    it('lets the person say an older change belongs to this server', () => {
+      const problem = describeSyncProblem({
+        ...waiting,
+        heldRoute: () => ({ at: 'unknown' }),
+      });
+      expect(problem?.key).toBe('no-server');
+      expect(problem?.actions).toEqual(['try-again']);
+    });
+
+    it('shows an old delete without a drive, whichever drive is open', () => {
+      const problem = describeSyncProblem({
+        ...waiting,
+        driveOf: () => undefined,
+        heldRoute: () => ({ at: 'unknown' }),
+      });
+      expect(problem?.key).toBe('no-drive');
+      expect(problem?.actions).toEqual(['discard']);
+      expect(problem?.subjects).toEqual([entry.subject]);
+    });
+
+    it('points to another drive whose changes wait, also from a local drive', () => {
+      const elsewhere = {
+        ...waiting,
+        driveOf: () => 'atomic:other',
+        driveTitle: () => 'Holidays',
+      };
+      expect(describeSyncProblem(elsewhere)?.title).toContain('Holidays');
+      expect(describeChangesElsewhere(elsewhere)?.key).toBe('other-drive');
+      expect(describeChangesElsewhere(waiting)).toBeNull();
+    });
+
+    it('is silent about what a local drive keeps', () => {
+      expect(
+        describeSyncProblem({ ...waiting, heldRoute: () => ({ at: 'local' }) }),
+      ).toBeNull();
+    });
+  });
+
+  it('blames the size of a file, not us, when the server says it is too large', () => {
+    const problem = describeSyncProblem({
+      ...base,
+      entries: [
+        {
+          subject: 'atomic:file',
+          blocked: true,
+          lastAttemptError:
+            'Uploading the file to the server failed (HTTP 413). It stays on this device.',
+        },
+      ],
+    });
+    expect(problem?.key).toBe('file-too-large');
+    expect(problem?.cause).toBe('you');
   });
 });

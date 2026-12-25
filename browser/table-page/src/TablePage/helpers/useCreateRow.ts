@@ -8,21 +8,25 @@ import {
 import { useCallback } from 'react';
 import { withTableRowDefaults } from '../rowDefaults.js';
 
+/** Creates a named row; see {@link useCreateRow}. */
+export type CreateRow = (
+  name: string,
+  extra?: Record<string, JSONValue | null>,
+) => Promise<Resource>;
+
 /**
  * Creates a named row of the table's class, as a child of the table.
  * `createdAt` is set because a row without it does not appear in the table.
- * The table's row defaults apply underneath. `extra` presets further
- * properties (a board column's status, say) and wins over a default; a `null`
- * in `extra` leaves that property unset even when the table has a default for
- * it, which is what the board's "No status" lane needs.
+ * `extra` presets further properties (a board column's status, say). Under it
+ * go `getFilterValues`, what the view filters on, and under those the table's
+ * row defaults. A `null` in `extra` leaves that property unset whatever lies
+ * under it, which is what the board's "No status" lane needs.
  */
 export function useCreateRow(
   tableSubject: string,
   tableClass: Resource,
-): (
-  name: string,
-  extra?: Record<string, JSONValue | null>,
-) => Promise<Resource> {
+  getFilterValues: () => Record<string, JSONValue>,
+): CreateRow {
   const store = useStore();
 
   return useCallback(
@@ -39,6 +43,7 @@ export function useCreateRow(
       }
 
       const propVals = await withTableRowDefaults(store, tableSubject, {
+        ...getFilterValues(),
         [core.properties.name]: name,
         [commits.properties.createdAt]: Date.now(),
         ...preset,
@@ -53,11 +58,11 @@ export function useCreateRow(
         isA: tableClass.subject,
         propVals,
       });
-      await row.save();
+      await row.save({ localFirst: true });
       store.notifyResourceManuallyCreated(row);
 
       return row;
     },
-    [store, tableSubject, tableClass],
+    [store, tableSubject, tableClass, getFilterValues],
   );
 }

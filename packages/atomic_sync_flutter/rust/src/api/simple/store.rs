@@ -25,7 +25,12 @@ use super::*;
 /// `atomic.redb.corrupt-<ms>`, a repaired copy (or, failing that, an empty
 /// store) takes its place, and `store_recovery` tells the app so it can say
 /// so. Other errors (permissions, a full disk) are returned as they are.
-pub async fn open_db(path: String) -> Result<(), String> {
+///
+/// Without `allow_compaction` this open never measures or compacts the file,
+/// however long ago that was: it takes as long as the store is big, and it can
+/// only happen here, with nothing else using the file. A start somebody waits
+/// for leaves it to a later open that nobody watches.
+pub async fn open_db(path: String, allow_compaction: bool) -> Result<(), String> {
     // Set up log filtering — suppress noisy TLS/mDNS/iroh internals
     #[cfg(target_os = "android")]
     {
@@ -47,7 +52,7 @@ pub async fn open_db(path: String) -> Result<(), String> {
         return Ok(());
     }
 
-    let (store, recovery, fresh) = open_shared(std::path::Path::new(&path), None).await?;
+    let (store, recovery, fresh) = open_shared(std::path::Path::new(&path), None, allow_compaction).await?;
     if let Some(recovery) = recovery {
         #[cfg(not(target_arch = "wasm32"))]
         state::set_store_recovery(recovery);
@@ -59,8 +64,8 @@ pub async fn open_db(path: String) -> Result<(), String> {
     #[cfg(not(target_arch = "wasm32"))]
     {
         state::set_store_dir(std::path::Path::new(&path));
-        catch_up_search_index(store.db.clone()).await;
         if fresh {
+            start_search_catch_up(store.db.clone()).await;
             store.start_recents(std::path::Path::new(&path));
         }
     }
@@ -77,6 +82,7 @@ pub async fn open_db(path: String) -> Result<(), String> {
 pub(crate) async fn open_shared(
     path: &std::path::Path,
     store_key: Option<[u8; 32]>,
+    allow_compaction: bool,
 ) -> Result<(state::OpenStore, Option<StoreRecovery>, bool), String> {
     #[cfg(not(target_arch = "wasm32"))]
     let key = {
@@ -91,7 +97,9 @@ pub(crate) async fn open_shared(
     }
 
     #[cfg(not(target_arch = "wasm32"))]
-    let (store, recovery) = open_native_store(path, store_key.as_ref()).await?;
+    let (store, recovery) = open_native_store(path, store_key.as_ref(), allow_compaction).await?;
+    #[cfg(target_arch = "wasm32")]
+    let _ = allow_compaction;
     #[cfg(target_arch = "wasm32")]
     let (store, recovery) = (
         atomic_lib::Db::init_redb_opfs(None, "atomic.redb")
@@ -136,6 +144,88 @@ pub struct BackgroundActivity {
     pub last_error: Option<String>,
     /// Unix ms of the last success.
     pub last_ok_ms: Option<i64>,
+    /// How each drive stands that syncs, synced since the app started, or is
+    /// listed by the account and missing here.
+    pub drives: Vec<DriveSyncStatus>,
+}
+
+/// How the sync of one drive stands (`atomic_lib::host::drive_sync`).
+pub struct DriveSyncStatus {
+    pub drive: String,
+    /// `connecting`, `syncing`, `done`, `unreachable`, `stopped`, `not_taken` or
+    /// `waiting`.
+    pub state: String,
+    /// The device's name or the server's host; null for a device without a
+    /// name, and while waiting.
+    pub other_side: Option<String>,
+    /// Connected now, so later changes arrive by themselves.
+    pub connected: bool,
+    pub received: u32,
+    /// How many items the other side said it would send.
+    pub expected: Option<u32>,
+    /// Unix ms of the last exchange that completed.
+    pub last_ok_ms: Option<i64>,
+    /// After a failure: it is tried again without anyone asking.
+    pub retrying: bool,
+    /// With `not_taken`: connecting to that device yourself gets its changes.
+    pub connect_to_get: bool,
+}
+
+fn drive_sync_statuses() -> Vec<DriveSyncStatus> {
+    use atomic_lib::host::drive_sync::{settle, snapshot, Kind, Known, State, Status};
+    use atomic_lib::sync::peer;
+    let Ok(default) = state::default_store() else {
+        return Vec::new();
+    };
+    let store = default.db.as_ref();
+    let peers = std::cell::OnceCell::new();
+    let known = |drive: &str, party: &atomic_lib::host::drive_sync::Party| match party.kind {
+        Kind::Server => Known {
+            linked: default.sync.follows(drive)
+                && default
+                    .sync
+                    .origin()
+                    .is_some_and(|o| ws_sync::canonical_origin(&o) == party.id),
+            name: Some(party.id.split("://").last().unwrap_or_default().to_string()),
+        },
+        Kind::Device => Known {
+            linked: peer::live_peer_ids_for_drive(store, drive).contains(&party.id),
+            name: peers
+                .get_or_init(|| peer::get_known_peers(store))
+                .iter()
+                .find(|p| peer::normalize_node_id(&p.node_id) == party.id)
+                .map(|p| p.name.clone())
+                .or_else(|| peer::live_peer_name(&party.id))
+                .filter(|name| !name.is_empty()),
+        },
+    };
+    settle(store);
+    let mut statuses = snapshot(known);
+    // The drive in use is not in a list yet on a device that just signed in.
+    if let Some(active) = store.get_active_drive() {
+        if !statuses
+            .iter()
+            .any(|s| super::sync::same_drive(&s.drive, &active))
+        {
+            statuses.push(Status::waiting(active));
+        }
+    }
+    statuses
+        .into_iter()
+        // It may have arrived since the last look at what is missing.
+        .filter(|s| s.state != State::Waiting || !store.has_resource_locally(&s.drive))
+        .map(|s| DriveSyncStatus {
+            drive: s.drive,
+            state: s.state.name().to_string(),
+            other_side: s.name,
+            connected: s.connected,
+            received: s.received,
+            expected: s.expected,
+            last_ok_ms: s.last_ok_ms,
+            retrying: s.retrying,
+            connect_to_get: s.connect_to_get,
+        })
+        .collect()
 }
 
 #[frb(sync)]
@@ -146,6 +236,7 @@ pub fn background_activity() -> BackgroundActivity {
         by_kind: s.by_kind.into_iter().collect(),
         last_error: s.last_error,
         last_ok_ms: s.last_ok_ms,
+        drives: drive_sync_statuses(),
     }
 }
 
@@ -160,6 +251,7 @@ pub fn flush_db() -> Result<(), String> {
 pub(crate) async fn open_native_store(
     base_path: &std::path::Path,
     store_key: Option<&[u8; 32]>,
+    allow_compaction: bool,
 ) -> Result<(atomic_lib::Db, Option<StoreRecovery>), String> {
     use atomic_lib::db::recovery::{self, FileEncryption};
     let db_path = base_path.join("atomic.redb");
@@ -189,7 +281,7 @@ pub(crate) async fn open_native_store(
         (_, key) => key,
     };
 
-    let (store, recovered) = match open_store_catching(base_path, store_key).await {
+    let (store, recovered) = match open_store_catching(base_path, store_key, allow_compaction).await {
         Ok(store) => (store, None),
         Err(e) if recovery::is_damaged_store_error(&e) => {
             tracing::error!("The store could not be opened, setting it aside: {e} ({before:?})");
@@ -209,14 +301,14 @@ pub(crate) async fn open_native_store(
                     false
                 }
             };
-            let store = match open_store_catching(base_path, store_key).await {
+            let store = match open_store_catching(base_path, store_key, allow_compaction).await {
                 Ok(store) => store,
                 Err(again) if repaired => {
                     // Only the repaired copy goes; the original is `kept`.
                     tracing::warn!("The repaired store did not open either: {again}");
                     let _ = std::fs::remove_file(&db_path);
                     repaired = false;
-                    open_store_catching(base_path, store_key).await?
+                    open_store_catching(base_path, store_key, allow_compaction).await?
                 }
                 Err(again) => return Err(again),
             };
@@ -279,12 +371,18 @@ pub(crate) const REDB_CACHE_BYTES: usize = 48 * 1024 * 1024;
 pub(crate) async fn open_store_catching(
     base_path: &std::path::Path,
     store_key: Option<&[u8; 32]>,
+    allow_compaction: bool,
 ) -> Result<atomic_lib::Db, String> {
     use futures::FutureExt;
     let uploads_path = base_path.join("uploads");
     let now = state::now_ms();
-    let policy = compaction_check::startup_policy(base_path, now);
+    let policy = compaction_check::startup_policy(base_path, now, allow_compaction);
     let checks = policy.enabled;
+    if checks {
+        // Before it starts too: iOS stops a background task after about 30 s,
+        // and a check that never got to its end would run again every time.
+        compaction_check::record_check(base_path, now);
+    }
     let opening = atomic_lib::Db::init_redb_file_with_key(
         base_path,
         None,
@@ -309,27 +407,46 @@ pub(crate) async fn open_store_catching(
     }
 }
 
-/// Make sure every stored resource is searchable. An index written by an older
-/// build can lack resources that arrived by sync, and nothing else notices: the
-/// library only rebuilds an empty index. Rebuilds once per install (a marker
-/// records it, so later starts cost one key read), then drains resources filed
-/// for deferred indexing.
+/// Make sure every stored resource is searchable, without holding the open for
+/// it. An index written by an older build can lack resources that arrived by
+/// sync, and nothing else notices: the library only rebuilds an empty index.
+/// So it is refilled once per install (a marker records it, later starts cost
+/// one key read); that, and what sync stored without search entries, is
+/// indexed in the background.
+///
+/// Called by the open that opened the file, under `OPEN_DB_LOCK`, so it runs
+/// once per store and process, whichever isolate opened it. The task shares
+/// the store the process keeps open anyway. If the OS ends the process on the
+/// way (a background sync run), what is left is still filed and the next open
+/// goes on with it.
 #[cfg(not(target_arch = "wasm32"))]
-pub(crate) async fn catch_up_search_index(store: std::sync::Arc<atomic_lib::Db>) {
-    let rebuilder = store.clone();
-    let rebuilt = tokio::task::spawn_blocking(move || {
-        atomic_lib::search::rebuild_search_index_once(&rebuilder, "flutter-1")
+pub(crate) async fn start_search_catch_up(store: std::sync::Arc<atomic_lib::Db>) {
+    let filing = store.clone();
+    let filed = tokio::task::spawn_blocking(move || {
+        atomic_lib::search::rebuild_search_index_later(&filing, "flutter-1")
     })
     .await;
-    match rebuilt {
-        Ok(Ok(true)) => tracing::info!("search index rebuilt"),
+    match filed {
+        Ok(Ok(true)) => tracing::info!("search index is rebuilt in the background"),
         Ok(Ok(false)) => {}
         Ok(Err(e)) => tracing::warn!("search index rebuild failed: {e}"),
         Err(e) => tracing::warn!("search index rebuild panicked: {e}"),
     }
-    while let Ok(done) = atomic_lib::search::index_pending(&store, 500).await {
-        if done == 0 {
-            break;
+    tokio::spawn(async move { index_pending_search(&store).await });
+}
+
+/// Index everything that is stored without search entries. In small batches:
+/// one holds the locks of its resources, and an edit of one of those waits.
+#[cfg(not(target_arch = "wasm32"))]
+pub(crate) async fn index_pending_search(store: &atomic_lib::Db) {
+    loop {
+        match atomic_lib::search::index_pending(store, 50).await {
+            Ok(0) => return,
+            Ok(_) => tokio::task::yield_now().await,
+            Err(e) => {
+                tracing::warn!("indexing for search stopped: {e}");
+                return;
+            }
         }
     }
 }

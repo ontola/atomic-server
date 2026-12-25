@@ -1,4 +1,10 @@
-import { Datatype, useCanWrite, useResource } from '@tomic/react';
+import {
+  Datatype,
+  taskSchema,
+  useCanWrite,
+  useResource,
+  useStore,
+} from '@tomic/react';
 import { useCallback, useContext, useMemo, useState } from 'react';
 import {
   FaBolt,
@@ -7,6 +13,7 @@ import {
   FaFile,
   FaHashtag,
   FaPlus,
+  FaRepeat,
 } from 'react-icons/fa6';
 import {
   DIVIDER,
@@ -17,9 +24,13 @@ import { AutoOpenTrigger } from '@tomic/ui/components/Dropdown/AutoOpenTrigger';
 import { buildDefaultTrigger } from '@tomic/resource-ui/components/Dropdown/DefaultTrigger';
 import { Button } from '@tomic/ui/components/Button';
 import type { DropdownTriggerComponent } from '@tomic/ui/components/Dropdown/DropdownTrigger';
+import { hasTaskColumns } from './taskList.js';
 import { NewPropertyDialog } from './PropertyForm/NewPropertyDialog.js';
 import { TablePageContext } from './tablePageContext.js';
-import { ExternalPropertyDialog } from './PropertyForm/ExternalPropertyDialog.js';
+import {
+  addExternalProperty,
+  ExternalPropertyDialog,
+} from './PropertyForm/ExternalPropertyDialog.js';
 import { DerivedColumnDialog } from './DerivedColumnDialog.js';
 import { RowActionDialog } from './RowActionDialog.js';
 import { dataTypeIconMap } from '@tomic/resource-ui/helpers/iconMap';
@@ -84,6 +95,12 @@ export const NewColumnButton: React.FC<{
     addRowAction,
   } = useContext(TablePageContext);
   const tableClassResource = useResource(tableClassSubject);
+  const store = useStore();
+  const canAddRepeat =
+    hasTaskColumns(classProperties) &&
+    !classProperties.some(
+      column => column.subject === taskSchema.properties.repeat,
+    );
 
   const canWrite = useCanWrite(tableClassResource);
 
@@ -169,6 +186,21 @@ export const NewColumnButton: React.FC<{
             },
           ]
         : []),
+      ...(canAddRepeat
+        ? [
+            {
+              id: 'repeat',
+              label: 'Repeat',
+              icon: <FaRepeat />,
+              onClick: () => {
+                const property = taskSchema.properties.repeat;
+                void addExternalProperty(tableClassResource, property)
+                  .then(() => showColumn(property))
+                  .catch(error => store.notifyError(error));
+              },
+            },
+          ]
+        : []),
       {
         id: 'external',
         label: 'External Property',
@@ -176,7 +208,14 @@ export const NewColumnButton: React.FC<{
         icon: <FaHashtag />,
       },
     ];
-  }, [openDialog, allowRowActions]);
+  }, [
+    openDialog,
+    allowRowActions,
+    canAddRepeat,
+    tableClassResource,
+    showColumn,
+    store,
+  ]);
 
   if (!canWrite) {
     return null;

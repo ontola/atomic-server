@@ -2,6 +2,7 @@ import { core } from './ontologies/core.js';
 import { server } from './ontologies/server.js';
 import type { Resource } from './resource.js';
 import type { Store } from './store.js';
+import { taskSchema } from './task-schema.js';
 import type { AtomicValue, JSONValue } from './value.js';
 
 const P = 'https://atomicdata.dev/properties/';
@@ -33,6 +34,8 @@ export const NON_COPIED_PROPS: ReadonlySet<string> = new Set<string>([
   ...RIGHTS_PROPS,
   core.properties.isA,
   core.properties.localId,
+  // An invitation gives access to the original only.
+  taskSchema.properties.invited,
 ]);
 
 export interface CopyResourceOptions {
@@ -91,6 +94,7 @@ export async function copyResource(
       parent,
       isA: classes,
       deferGenesis: original.hasLoroBody(),
+      isCopy: true,
       propVals: withContent
         ? ({
             ...Object.fromEntries(content.map(([p, v]) => [p, rewrite(v)])),
@@ -99,6 +103,9 @@ export async function copyResource(
         : undefined,
     }));
 
+  // Copied values are not edits: a routine keeps its log, not a new check.
+  const write = (prop: string, value: AtomicValue) =>
+    target.set(prop, value, false, undefined, false);
   const identity = target.getPropVals();
   let version: string | undefined;
 
@@ -108,17 +115,17 @@ export async function copyResource(
     version = target.seedLoroBodyFrom(original);
 
     for (const [prop, value] of Object.entries(identity)) {
-      await target.set(prop, value as AtomicValue, false);
+      await write(prop, value as AtomicValue);
     }
   }
 
   if (!withContent) {
     for (const [prop, value] of content) {
-      await target.set(prop, rewrite(value), false);
+      await write(prop, rewrite(value));
     }
 
     for (const [prop, value] of Object.entries(propVals)) {
-      await target.set(prop, value, false);
+      await write(prop, value);
     }
   }
 
@@ -130,7 +137,7 @@ export async function copyResource(
   ]);
 
   for (const prop of Object.keys(target.getPropVals())) {
-    if (!keep.has(prop)) target.remove(prop);
+    if (!keep.has(prop)) target.remove(prop, false);
   }
 
   return { copy: target, version };

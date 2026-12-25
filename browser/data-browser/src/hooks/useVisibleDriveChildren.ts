@@ -1,6 +1,7 @@
 import {
   ai,
   CollectionBuilder,
+  contacts,
   core,
   dataBrowser,
   notifications,
@@ -17,7 +18,10 @@ import { useAppIdentitiesFolder } from './useAppIdentitiesFolder';
 import {
   isDuplicateStandardLocation,
   isHiddenFromChildLists,
-  isStandardNamedFolder,
+  isInviteContact,
+  isItemTask,
+  isStandardNamedLocation,
+  releasePackageFiles,
 } from '../helpers/hiddenFromChildLists';
 
 /**
@@ -29,11 +33,15 @@ import {
  * settings and class/property links), the Comments folder (comments are reached
  * through the Comments panel), the AI Chats folder (chats re-open through the AI
  * sidebar) the Inbox (opens from Notifications in the app menu) and the Trash folder
- * (reached from the account menu at the bottom of the sidebar) and the App identities folder (listed in Drive settings).
+ * (reached from the account menu at the bottom of the sidebar), the Contacts table
+ * and invites not filed in it (Contacts with `invitedTo`) and the App identities folder (listed in Drive settings).
  * Ontologies the user creates themselves still show. AI chats are hidden by
  * class, and agent notes (a PlainText `about` an agent) are hidden too,
  * wherever they sit (the AI sidebar and the agent's page reach them), which
  * also covers legacy drives whose chats sit in a folder. Meetings show.
+ * Installed plugins are plumbing too: their Installation, the Release it runs
+ * and that Release's package zip are hidden (the Apps panel reaches them),
+ * while what a plugin creates for the user, such as a connected service, shows.
  *
  * `subjects` is the filtered list; `allSubjects` is what `useChildren`
  * returned, so callers can tell "nothing" from "only hidden resources".
@@ -42,48 +50,72 @@ export function useVisibleDriveChildren(
   drive: string,
   options?: { limit?: number },
 ) {
-  const { subjects: allSubjects, loading, total } = useChildren(drive, options);
+  const {
+    subjects: allSubjects,
+    loading,
+    total,
+  } = useChildren(drive, { ...options, drive });
   const hidden = useHiddenDriveSubjects(drive);
-  const children = useResources(allSubjects);
-  const emptyFolders = useEmptyFolders(
-    allSubjects.filter(subject => {
-      const child = children.get(subject);
-
-      return (
-        !hidden.has(canonicalizeScheme(subject)) &&
-        !!child &&
-        isStandardNamedFolder(child)
-      );
-    }),
-  );
-  const subjects = useMemo(
-    () =>
-      allSubjects.filter(subject => {
-        if (hidden.has(canonicalizeScheme(subject))) return false;
-
-        const child = children.get(subject);
-
-        return !(
-          child &&
-          (isHiddenFromChildLists(
-            child.getClasses(),
-            child.get(dataBrowser.properties.about) as string | undefined,
-          ) ||
-            isDuplicateStandardLocation(
-              child,
-              emptyFolders.has(subject) ? 0 : undefined,
-            ))
-        );
-      }),
-    [allSubjects, children, hidden, emptyFolders],
-  );
+  const subjects = useVisibleChildSubjects(allSubjects, { drive, hidden });
 
   return { subjects, allSubjects, loading, total };
 }
 
+/** Drive pointers and duplicate standard locations only apply at the root.
+ * Class-based exclusions also apply in ordinary folders. */
+export function useVisibleChildSubjects(
+  allSubjects: string[],
+  { drive, hidden }: { drive?: string; hidden?: Set<string> },
+) {
+  const children = useResources(allSubjects);
+  const emptyFolders = useEmptyFolders(
+    drive,
+    drive
+      ? allSubjects.filter(subject => {
+          const child = children.get(subject);
+
+          return (
+            !hidden?.has(canonicalizeScheme(subject)) &&
+            !!child &&
+            isStandardNamedLocation(child)
+          );
+        })
+      : [],
+  );
+
+  return useMemo(() => {
+    const packages = releasePackageFiles(children.values());
+
+    return allSubjects.filter(subject => {
+      if (hidden?.has(canonicalizeScheme(subject))) return false;
+      if (packages.has(canonicalizeScheme(subject))) return false;
+
+      const child = children.get(subject);
+      if (!child) return true;
+      const classes = child.getClasses();
+
+      return !(
+        classes.includes(notifications.classes.notification) ||
+        classes.includes(notifications.classes.inbox) ||
+        isItemTask(child) ||
+        isHiddenFromChildLists(
+          classes,
+          child.get(dataBrowser.properties.about) as string | undefined,
+        ) ||
+        (drive &&
+          (isInviteContact(child) ||
+            isDuplicateStandardLocation(
+              child,
+              emptyFolders.has(subject) ? 0 : undefined,
+            )))
+      );
+    });
+  }, [allSubjects, children, drive, hidden, emptyFolders]);
+}
+
 /**
  * The standard locations a drive page leaves out (canonical subjects): the
- * default ontology, Comments folder, AI Chats folder, Inbox, Trash and the
+ * default ontology, Comments folder, AI Chats folder, Inbox, Trash, Contacts and the
  * app identities folder (listed in Drive settings).
  */
 export function useHiddenDriveSubjects(drive: string): Set<string> {
@@ -102,6 +134,10 @@ export function useHiddenDriveSubjects(drive: string): Set<string> {
     driveResource,
     dataBrowser.properties.trashFolder,
   );
+  const [contactsTable] = useString(
+    driveResource,
+    contacts.properties.contactsTable,
+  );
   const appIdentities = useAppIdentitiesFolder(drive);
 
   return useMemo(
@@ -113,6 +149,7 @@ export function useHiddenDriveSubjects(drive: string): Set<string> {
           aiChatsFolder,
           inbox,
           trashFolder,
+          contactsTable,
           appIdentities,
         ]
           .filter((subject): subject is string => !!subject)
@@ -124,6 +161,7 @@ export function useHiddenDriveSubjects(drive: string): Set<string> {
       aiChatsFolder,
       inbox,
       trashFolder,
+      contactsTable,
       appIdentities,
     ],
   );
@@ -134,12 +172,16 @@ export function useHiddenDriveSubjects(drive: string): Set<string> {
  * name that is not the drive's pointer), so one page-size-1 query each is
  * cheap. A folder is only in the set once its count is known to be zero.
  */
-function useEmptyFolders(folders: string[]): Set<string> {
+function useEmptyFolders(
+  drive: string | undefined,
+  folders: string[],
+): Set<string> {
   const store = useStore();
   const [empty, setEmpty] = useState<Set<string>>(new Set());
   const key = folders.join(' ');
 
   useEffect(() => {
+    if (!drive) return;
     let cancelled = false;
 
     Promise.all(
@@ -148,6 +190,7 @@ function useEmptyFolders(folders: string[]): Set<string> {
         .filter(Boolean)
         .map(async folder => {
           const collection = await new CollectionBuilder(store)
+            .setDrive(drive)
             .setProperty(core.properties.parent)
             .setValue(folder)
             .setPageSize(1)
@@ -164,7 +207,7 @@ function useEmptyFolders(folders: string[]): Set<string> {
     return () => {
       cancelled = true;
     };
-  }, [key, store]);
+  }, [drive, key, store]);
 
   return empty;
 }

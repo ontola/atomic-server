@@ -50,6 +50,8 @@ To update the Android device IDs, edit `dev.sh` (`ANDROID1_ID` = tablet, `ANDROI
 
 ### Building the Android app
 
+For the optional task list on your watch, see [Wear OS](wear/README.md).
+
 The Rust library is built by cargokit (`packages/atomic_sync_flutter/cargokit`) during the Gradle build, with the toolchain pinned in the repo's `rust-toolchain.toml` (cargokit used to use rustup's `stable`: std 1.95 has no `File::try_lock` on Android, so redb's file lock silently did nothing). rustup installs that toolchain and the Android targets itself on first use; to do it up front:
 
 ```bash
@@ -80,6 +82,10 @@ scripts/deploy_release.sh --no-build SERIAL  # the APK that is there
 ```
 
 It builds the arm64 release APK (cargokit builds the Rust library with `--release`: fat LTO, one codegen unit), refuses an APK with `kernel_blob.bin` (a debug build), installs with `adb install -r`, starts the app and checks it is not `DEBUGGABLE`. Release builds are signed with the debug key, so they replace a debug install from the same machine in place; a device with the app signed by another key fails the install, and the script never uninstalls (that would wipe the store and identity). A debug build is much slower: on the Tablet_A35 emulator a cold start took 1.7 s to the painted home in debug and 0.95 s in a profile build, each Home list read 240 ms against 11-18 ms (`scripts/perf_android.sh --only cold,scroll`).
+
+### Cloud Vault
+
+With a linked account the app takes part in the Cloud Vault backups that the account has of the person's own drives: it sends changes and gets those of their other devices, every minute while it is open, on resume, and after edits. A drive without a backup is off until the person switches it on on the User page, because they may have declined it on another device. The contents of files go only over a network that is not metered, unless **Send files only on wifi** is off; `lib/atomic/network_meter.dart` asks Android or iOS, a phone that does not say counts as metered and a computer never does. `lib/atomic/vault_backup_host.dart` runs one `VaultBackup` (see the [package README](../packages/atomic_sync_flutter/README.md)) for whoever is signed in. The background sync task does not. Not in the web build.
 
 ### Sync / Pairing
 
@@ -143,7 +149,9 @@ not moved keep working.
 final handle = await AtomicStore.open(
     path: dir, agentSecret: secret, drive: driveSubject); // or setup(name)
 final store = Store(backend: BridgeStoreBackend(handle), drive: handle.drive());
-await handle.openWsSync(serverOrigin: 'https://example.com'); // its own session
+await handle.openWsSync(
+    serverOrigin: 'https://example.com',
+    chosen: true); // its own session; chosen: may replace the drive's server
 ```
 
 - A file is opened once per process (Android recreates the activity in the
@@ -184,7 +192,9 @@ old application IDs remain separate and their local data is not migrated.
 
 Only a build signed with the Play upload key carries `io.ontola.atomic`.
 Debug, profile and local release builds (signed with the debug key) are
-`io.ontola.atomic.dev`, so they install next to the Play version. A device
+`io.ontola.atomic.debug`, named "atomic.place (debug)", so they install next to
+the Play version. Builds before December 2026 used `io.ontola.atomic.dev`;
+such an install stays a separate app until you remove it. A device
 that had a debug-key build under `io.ontola.atomic` cannot install the Play
 version ("another user has already installed an incompatible version") until
 that build is removed for every user on the device.

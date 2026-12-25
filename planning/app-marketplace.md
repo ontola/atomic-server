@@ -45,6 +45,36 @@ still good integration.
    The drive settings list them and the resource menu offers "Open in <app>"
    for classes in `handlesClasses`. See `docs/src/plugins.md`.
 
+## How `catalog.json` relates to Listings today
+
+`catalog.json` already installs both kinds through one path for packages: a
+`plugin-package` entry is downloaded, checked against
+`plugin-package-integrity` (an SRI `sha384`), published as a Release
+(`publishZipRelease`) and installed as an Installation after the same review
+as a zip upload. The entry fields map onto a future Listing like this:
+
+| `catalog.json` entry          | Listing (`plugin-runtime-convergence.md`)        |
+| ----------------------------- | ------------------------------------------------ |
+| shortname, name, description, emoji | same fields                                |
+| `version`                     | the Release's version                            |
+| `plugin-package` (zip URL)    | `release` URL, fetched as a remote resource      |
+| `plugin-package-integrity`    | `releaseId`, recomputed by the node on publish   |
+| `enabled`, `experimental`, `listed` | marketplace curation; not on the Release   |
+
+The SRI hash guards the download; the `releaseId` is what an Installation pins.
+They do not replace each other until a Listing points at a Release resource
+directly. Until then:
+
+- Catalog packages are view-only (`plugin.json` + `ui.js`). A package that runs
+  code on the server is refused after publishing and goes through the drive
+  settings upload instead, so a catalog never installs server code without the
+  operator's upload.
+- `listed: false` keeps an entry installable by id (for example Syncables, which
+  the Apps page's Connect button installs) without a card.
+- `app-catalog-id`, `app-version` and `app-module(-integrity)` on the
+  Installation record which entry it came from, so Update matches entries to
+  installs of the same kind only.
+
 ## Principles
 
 - Discovery happens mostly in context: "Open with" for a resource's class,
@@ -70,7 +100,18 @@ still good integration.
 - [ ] **1. One catalog and one install path.** Drive apps as Releases with the
   blob in the drive; marketplaces as a configurable list (today a single
   `plugin-catalog-url`); `catalog.json` as an export; Store renamed Apps;
-  Listing page with a public URL, share and QR. Check with Michiel first that
+  Listing page with a public URL, share and QR. Done so far: catalog entries
+  can name a view-only package (`plugin-package`) that installs as a Release
+  and Installation, and unlisted entries. In a drive no server hosts, a
+  view-only package is stored in the drive as a `Release` with its source
+  (`browser/lib/src/device-package.ts`) and its Installation names an agent
+  nobody holds the key of; the host page enforces the grant and the status.
+  Open there: moving such a drive to a server, updates from an uploaded zip,
+  and one Release copy per install. **Moving breaks the apps**, and nothing
+  warns about it. A packaged app's Release id is not one the server knows. A
+  drive app (`createApp`, `createAppShell`, so also those of the starters)
+  still opens and reads, but every write is refused with "This app has no key
+  of its own", because `handOverAppKey` drops the key in such a drive. Check with Michiel first that
   `catalog.json` may become an export of Listing resources with the same
   fields; the catalog tooling is his.
 - [ ] **2. Discovery in context.** "Open with", empty-state suggestions, Cmd+K

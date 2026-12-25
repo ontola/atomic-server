@@ -3,18 +3,44 @@ import { Property } from '@tomic/react';
 import { useDroppable } from '@dnd-kit/core';
 import { styled } from 'styled-components';
 import { mix, setLightness } from 'polished';
-import { useCallback, useMemo, useRef, useState, type JSX } from 'react';
-import { FaEllipsis, FaPlus, FaStar } from 'react-icons/fa6';
-import { useTagData } from '@tomic/resource-ui/components/Tag/index';
+import {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type JSX,
+} from 'react';
+import {
+  FaArrowLeft,
+  FaArrowRight,
+  FaCheck,
+  FaCircleCheck,
+  FaEllipsis,
+  FaStopwatch,
+  FaPencil,
+  FaPlus,
+  FaRotateLeft,
+  FaStar,
+  FaTrash,
+} from 'react-icons/fa6';
+import type { IconType } from 'react-icons';
+import {
+  TagEditorPopover,
+  useTagData,
+} from '@tomic/resource-ui/components/Tag/index';
 import { IconButton } from '@tomic/ui/components/IconButton/IconButton';
+import { PopoverAnchor } from '@tomic/ui/components/Popover';
 import { SkeletonButton } from '@tomic/ui/components/SkeletonButton';
 import { InputStyled } from '@tomic/ui/components/forms/InputStyles';
 import {
+  DIVIDER,
   DropdownMenu,
   type DropdownItem,
 } from '@tomic/resource-ui/components/Dropdown/index';
 import { buildDefaultTrigger } from '@tomic/resource-ui/components/Dropdown/DefaultTrigger';
 import { KanbanCard } from './KanbanCard.js';
+import type { TaskRole } from './useTaskWorkflow.js';
 
 /** Placeholder subject passed to `useTagData` for the uncategorized column,
  *  which has no tag — its data is loaded but never rendered. */
@@ -22,6 +48,16 @@ const NO_TAG_SUBJECT = 'unknown-subject';
 
 /** Column id used for the bucket of cards that have no group-by value set. */
 export const UNCATEGORIZED_COLUMN_ID = '__uncategorized__';
+
+/** What the user can do with the column itself. */
+export interface ColumnActions {
+  /** Absent at that end of the board. */
+  onMoveLeft?: () => void;
+  onMoveRight?: () => void;
+  onAddRight: () => void;
+  /** Absent for a column that has to stay. */
+  onDelete?: () => void;
+}
 
 interface KanbanColumnProps {
   /** dnd-kit droppable id; a tag subject, or UNCATEGORIZED_COLUMN_ID. */
@@ -34,6 +70,10 @@ interface KanbanColumnProps {
    *  "Add …" affordances instead of a hardcoded "card". */
   rowName: string;
   readOnly: boolean;
+  showTaskTimer?: boolean;
+  /** The task workflow roles this column has. Absent where none can be set. */
+  taskRoles?: TaskRole[];
+  onToggleTaskRole?: (role: TaskRole) => void;
   /** True when the dragged card would drop into this column — highlights the
    *  whole column. Replaces the raw `isOver` flag, which never fired for a
    *  column that already had cards (a card intercepts the drop target). */
@@ -43,6 +83,11 @@ interface KanbanColumnProps {
   /** Make this the column new rows start in (`true`) or stop that (`false`).
    *  Absent for the "No status" column. */
   onSetDefault?: (isDefault: boolean) => void;
+  /** Absent where the user may not change the board's columns. */
+  actions?: ColumnActions;
+  /** Whether the name and colour of this column are being edited. */
+  editing?: boolean;
+  onEditingChange?: (editing: boolean) => void;
   /** Create a card in this column (its enum value is preset by the parent). */
   onAddCard: (name: string) => void | Promise<void>;
   /** Open a card's row in the expanded (modal) view. */
@@ -56,9 +101,15 @@ export function KanbanColumn({
   fields,
   rowName,
   readOnly,
+  showTaskTimer,
+  taskRoles,
+  onToggleTaskRole,
   isDropTarget = false,
   isDefault = false,
   onSetDefault,
+  actions,
+  editing = false,
+  onEditingChange,
   onAddCard,
   onOpenCard,
 }: KanbanColumnProps): JSX.Element {
@@ -89,22 +140,109 @@ export function KanbanColumn({
   }, [draft, onAddCard]);
 
   const lowerRowName = rowName.toLowerCase();
-  const menuItems = useMemo(
-    (): DropdownItem[] =>
-      onSetDefault
-        ? [
-            {
-              id: 'default-lane',
-              label: isDefault
-                ? `Stop starting new ${lowerRowName}s here`
-                : `Start new ${lowerRowName}s here`,
-              icon: <FaStar />,
-              onClick: () => onSetDefault(!isDefault),
-            },
-          ]
-        : [],
-    [onSetDefault, isDefault, lowerRowName],
-  );
+  const startsHere = `New ${lowerRowName}s start here by default`;
+  const menuItems = useMemo((): DropdownItem[] => {
+    const current = <FaCheck role='img' aria-label='Current' />;
+    const items: DropdownItem[] = [];
+
+    if (actions && onEditingChange) {
+      items.push({
+        id: 'edit-column',
+        label: 'Rename or change color',
+        icon: <FaPencil />,
+        onClick: () => onEditingChange(true),
+      });
+      items.push(DIVIDER);
+
+      if (actions.onMoveLeft)
+        items.push({
+          id: 'move-left',
+          label: 'Move left',
+          icon: <FaArrowLeft />,
+          onClick: actions.onMoveLeft,
+        });
+
+      if (actions.onMoveRight)
+        items.push({
+          id: 'move-right',
+          label: 'Move right',
+          icon: <FaArrowRight />,
+          onClick: actions.onMoveRight,
+        });
+
+      items.push({
+        id: 'add-column',
+        label: 'Add column to the right',
+        icon: <FaPlus />,
+        onClick: actions.onAddRight,
+      });
+      items.push(DIVIDER);
+    }
+
+    if (onSetDefault)
+      items.push({
+        id: 'default-lane',
+        label: startsHere,
+        icon: <FaStar />,
+        suffix: isDefault && current,
+        onClick: () => onSetDefault(!isDefault),
+      });
+
+    if (taskRoles && onToggleTaskRole) {
+      const roles: [TaskRole, string, IconType][] = [
+        ['todo', 'When reopened', FaRotateLeft],
+        ['doing', 'When the timer starts', FaStopwatch],
+        ['done', 'When completed', FaCircleCheck],
+      ];
+
+      items.push(
+        DIVIDER,
+        {
+          id: 'task-workflow',
+          label: 'Move tasks here',
+          header: true,
+          disabled: true,
+          onClick: () => undefined,
+        },
+        ...roles.map(([role, label, Icon]) => ({
+          id: `task-role-${role}`,
+          label,
+          icon: <Icon />,
+          suffix: taskRoles.includes(role) && current,
+          onClick: () => onToggleTaskRole(role),
+        })),
+      );
+    }
+
+    if (actions?.onDelete)
+      items.push(DIVIDER, {
+        id: 'delete-column',
+        label: 'Delete column',
+        icon: <FaTrash />,
+        danger: true,
+        onClick: actions.onDelete,
+      });
+
+    return items;
+  }, [
+    actions,
+    onEditingChange,
+    onSetDefault,
+    isDefault,
+    startsHere,
+    taskRoles,
+    onToggleTaskRole,
+  ]);
+
+  const columnRef = useRef<HTMLDivElement>(null);
+
+  // A column added at the edge of the board, or halfway off a phone screen,
+  // has to be in view before its name can be typed.
+  useEffect(() => {
+    if (editing) {
+      columnRef.current?.scrollIntoView({ block: 'nearest', inline: 'center' });
+    }
+  }, [editing]);
 
   const openAdder = useCallback(() => {
     setAdding(true);
@@ -113,18 +251,33 @@ export function KanbanColumn({
   }, []);
 
   return (
-    <Column data-testid='kanban-column'>
+    <Column ref={columnRef} data-testid='kanban-column'>
       <ColumnHeader $bg={headerColor}>
         {tagSubject ? (
-          <ColumnHeaderTitle>{tagText}</ColumnHeaderTitle>
+          <TagEditorPopover
+            subject={tagSubject}
+            open={editing}
+            onOpenChange={open => onEditingChange?.(open)}
+            // The editor was opened from the menu, which has no focus of its
+            // own to go back to.
+            onCloseAutoFocus={event => {
+              event.preventDefault();
+              columnRef.current
+                ?.querySelector<HTMLElement>('[aria-haspopup="menu"]')
+                ?.focus();
+            }}
+          >
+            <PopoverAnchor asChild>
+              <ColumnHeaderTitle data-testid='kanban-column-title'>
+                {tagText}
+              </ColumnHeaderTitle>
+            </PopoverAnchor>
+          </TagEditorPopover>
         ) : (
           <NoStatus>No status</NoStatus>
         )}
         {isDefault && (
-          <DefaultMark
-            data-testid='kanban-column-default'
-            title={`New ${lowerRowName}s start here`}
-          >
+          <DefaultMark data-testid='kanban-column-default' title={startsHere}>
             <FaStar />
           </DefaultMark>
         )}
@@ -135,7 +288,11 @@ export function KanbanColumn({
           </HeaderAdd>
         )}
         {!readOnly && menuItems.length > 0 && (
-          <DropdownMenu Trigger={LaneMenuTrigger} items={menuItems} />
+          <DropdownMenu
+            Trigger={LaneMenuTrigger}
+            items={menuItems}
+            searchable={false}
+          />
         )}
       </ColumnHeader>
       <CardList
@@ -152,6 +309,7 @@ export function KanbanColumn({
             columnId={columnId}
             fields={fields}
             readOnly={readOnly}
+            showTaskTimer={showTaskTimer}
             onOpen={onOpenCard}
           />
         ))}
@@ -218,6 +376,8 @@ const ColumnHeader = styled.div<{ $bg: string | undefined }>`
 const ColumnHeaderTitle = styled.span`
   font-weight: bold;
   font-size: 1.05em;
+  min-width: 0;
+  overflow-wrap: anywhere;
 `;
 
 const NoStatus = styled.span`
@@ -236,6 +396,7 @@ const DefaultMark = styled.span`
 `;
 
 const HeaderButton = styled(IconButton)`
+  flex-shrink: 0;
   height: 1.6rem;
   width: 1.6rem;
   color: inherit;
@@ -252,7 +413,7 @@ const HeaderAdd = styled(HeaderButton)`
 
 const LaneMenuTrigger = buildDefaultTrigger(
   <FaEllipsis />,
-  () => 'Lane options',
+  () => 'Column options',
   HeaderButton,
 );
 

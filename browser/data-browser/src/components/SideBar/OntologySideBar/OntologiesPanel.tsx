@@ -7,17 +7,20 @@ import {
   useStore,
   useTitle,
 } from '@tomic/react';
-import { SideBarMenuRow } from '../SideBarMenuItem';
-import { Row } from '@tomic/ui/components/Row';
+import {
+  SideBarMenuRow,
+  SideBarMenuRowIcon,
+  SideBarMenuRowLabel,
+} from '../SideBarMenuItem';
 import { AtomicLink } from '@tomic/resource-ui/components/AtomicLink';
 import { getIconForClass } from '../../../helpers/iconMap';
 import { ErrorLook } from '../../ErrorLook';
 import { useCallback, useEffect, useState, type JSX } from 'react';
 import { useSettings } from '../../../helpers/AppSettings';
 
-export function OntologiesPanel(): JSX.Element | null {
+export function useOntologies() {
   const store = useStore();
-  const [ontologies, setOntologies] = useState<string[]>([]);
+  const [ontologies, setOntologies] = useState<string[]>();
   const { drive } = useSettings();
 
   const search = useCallback(async () => {
@@ -34,17 +37,37 @@ export function OntologiesPanel(): JSX.Element | null {
   }, [store, drive]);
 
   useEffect(() => {
-    search().then(setOntologies);
+    let cancelled = false;
 
-    // If the drive was just created we need to wait for search to index the new ontology. So we search again after 5 seconds.
-    setTimeout(() => {
-      search().then(setOntologies);
-    }, 5000);
-  }, [drive, search]);
+    const load = () => {
+      void search()
+        .then(subjects => {
+          if (!cancelled) setOntologies(subjects);
+        })
+        .catch(error => {
+          if (!cancelled) store.notifyError(error as Error);
+        });
+    };
+
+    load();
+    // A freshly created drive's ontology can still be indexing.
+    const retry = window.setTimeout(load, 5000);
+
+    return () => {
+      cancelled = true;
+      window.clearTimeout(retry);
+    };
+  }, [store, search]);
+
+  return ontologies;
+}
+
+export function OntologiesPanel(): JSX.Element | null {
+  const ontologies = useOntologies();
 
   return (
     <Wrapper>
-      {ontologies.map(subject => (
+      {ontologies?.map(subject => (
         <Item key={subject} subject={subject} />
       ))}
     </Wrapper>
@@ -70,7 +93,6 @@ function Item({ subject }: ItemProps): JSX.Element {
   const [title] = useTitle(resource);
 
   const Icon = getIconForClass(core.classes.ontology);
-  const { showSidebarIcons } = useSettings();
 
   if (resource.loading) {
     return <div>loading</div>;
@@ -87,10 +109,10 @@ function Item({ subject }: ItemProps): JSX.Element {
   return (
     <StyledLink subject={subject} clean>
       <SideBarMenuRow>
-        <OntologyItemRow gap='1ch' center>
-          {showSidebarIcons && <Icon />}
-          <OntologyTitle>{title}</OntologyTitle>
-        </OntologyItemRow>
+        <SideBarMenuRowIcon>
+          <Icon />
+        </SideBarMenuRowIcon>
+        <SideBarMenuRowLabel>{title}</SideBarMenuRowLabel>
       </SideBarMenuRow>
     </StyledLink>
   );
@@ -102,19 +124,5 @@ const StyledLink = styled(AtomicLink)`
   min-width: 0;
   box-sizing: border-box;
   overflow: hidden;
-  white-space: nowrap;
-`;
-
-const OntologyItemRow = styled(Row)`
-  flex: 1;
-  min-width: 0;
-  width: 100%;
-`;
-
-const OntologyTitle = styled.span`
-  flex: 1;
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
   white-space: nowrap;
 `;

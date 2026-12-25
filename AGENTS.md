@@ -91,10 +91,13 @@ branch, `develop`.
 
 A green `develop` tip asks
 ontola/atomic-saas to deploy atomic.place (its own gate also requires saas
-`main` green), and goes to staging, then (once staging is healthy and the commit is still the tip) to
-production and the live docs, and to TestFlight and Google Play internal
-testing. Store releases (App Store, Play production) stay manual. Release tags
-are plain `vX.Y.Z` (no pre-release suffixes), never pushed without the owner's approval (`tag-release.yml` tags a merged release PR once the owner approves the `release` environment); they
+`main` green), deploys atomicdata.dev and the live docs directly
+(staging.atomicdata.dev was dropped 17 Dec 2026; `deployment.yml` health-checks
+and rolls back, and the tip is re-checked right before production), and goes to
+TestFlight and Google Play internal testing. A manual dispatch of
+`deploy_develop.yml` deploys a ref after the CI check; `deploy_production.yml`
+redeploys or rolls back any commit. Store releases (App Store, Play production) stay manual. Release tags
+are plain `vX.Y.Z` (no pre-release suffixes), never pushed without the owner's approval (`tag-release.yml` tags a merged release PR once the owner comments `/release` on it; the workflow checks the commenter's GitHub user id); they
 publish crates.io, npm, pub.dev, Docker, the GitHub release and desktop installers, and
 deploy nothing. Do not introduce a `main` branch, treat `master` as production,
 or add a job that fast-forwards `main` when a tag is pushed. Hotfixes are fixed
@@ -258,6 +261,43 @@ never hardcode prices. No toasts, banners, pop-ups or blocking upsells.
 
 An **unhosted drive** is a drive no server hosts, so the store skips the server for it (no outbox drain, no WS SUB, no server fetch): `isUnhostedDrive`, `createDrive({ unhosted: true })`. It does **not** mean the data exists nowhere else: Cloud Vault backs such drives up and restores them on a new device, and WebRTC peer links and Iroh sync them between devices. Never call it "local-only" or "the only copy". In UI copy never show the word "unhosted"; a data-loss warning ("Only on this device") is shown only when it is literally true: unhosted AND no active Cloud Vault backup AND no paired device (a saved WebRTC peer link for this drive; Iroh peers are not counted because the known-peer list does not record which drives a node holds). See `planning/sync-onboarding-ux.md`.
 
+### Design every feature for Cloud Vault drives
+
+A drive kept in Cloud Vault, with no server behind it, is what a free
+atomic.place account gets and the most common setup there. A feature that only
+works on a hosted drive is broken for most people, so design for the drive
+without a server first and treat a server as an extra. In code that drive is an
+unhosted drive; Cloud Vault only adds an encrypted backup. It runs no code,
+answers no queries and cannot read the data.
+
+**What such a drive has:** the store and its local database (reads, queries,
+search, file bytes), Loro, the person's own agent to sign with, peer sync while
+two devices are open, and the account service for what it offers.
+**What it does not have:** any `atomic-server` endpoint, class extenders and
+other values a server computes, server plugins, background work while the app is
+closed, or a public URL.
+
+Before building a feature, and again in review:
+
+1. Decide where it runs without a server. Prefer the store, the local database
+   or code shared with the browser through WASM over a new endpoint. If only
+   part needs a server (publishing, background runs, a public link), let the
+   rest work without it.
+2. Never call `store.getServerUrl()` for a drive without checking
+   `driveHasServer(store, drive)` (`browser/data-browser/src/helpers/driveData.ts`)
+   or, in the packages, `store.isUnhostedDrive` / `isUnhostedSubject`.
+   `store.noServer` and `store.hasServer` do **not** answer this: they describe
+   the Store, and on atomic.place the Store has a server URL that is only the
+   app's own origin. A request there can return the app's HTML with status 200.
+3. If a part really cannot work, say so before the person starts, in place and
+   in plain words, not as an error after a click. Use `HostingHint` where hosting
+   closes the gap. This is the fallback, not the design: when the main purpose
+   of a feature needs a server, raise that with the owner before building it.
+4. Test it on a drive made with `createDrive(name, { unhosted: true })`;
+   `browser/e2e/tests/document-image.spec.ts` shows how. The `devDrive` that most
+   e2e specs use is hosted, so a green suite says nothing about this case.
+5. In the PR, say what the feature does on a Cloud Vault drive.
+
 ### Crates
 
 - **`docs`** (`docs`) — Public-facing Atomic Data spec and product documentation. Describes how the protocol works, very important.
@@ -408,7 +448,7 @@ Devices sync via [Iroh](https://iroh.computer) QUIC connections. The transport i
 
 ### Key details
 
-- The `Router` must be kept alive globally (`ROUTER` static) — dropping it stops incoming connections.
+- `peer.rs` keeps the `Router` and its endpoint alive in the `RUNNING` static from `peer::start()` until `peer::stop()`; dropping the `Router` stops incoming connections. A later `start()` opens a new endpoint under the same NodeID.
 - After its final SYNC_PUSH the dialer keeps the stream for live mode and waits there for the responder's per-chunk `SYNC_OK` / `ERROR` before reporting the sync; a stream that ends before the exchange's last frame is an incomplete sync, not a success.
 - Loro snapshots are stored in `Tree::LoroSnapshots` keyed by `Subject::pure_id()` (strips query params/drive hints).
 - `collect_drive_subjects()` and `build_drive_vvs()` must use `pure_id()` consistently to match snapshot keys.
@@ -440,13 +480,14 @@ cargo test -p atomic_lib --features "iroh,db-redb" --lib -- sync::iroh_e2e -- --
 cargo test -p atomic_lib --features db-redb,iroh --test identity_durability  # identity/peers survive an unclean kill
 cargo test -p atomic_lib --features db-redb,iroh --test cross_process_sync   # two OS processes reconcile over Iroh
 cargo test -p atomic-server --test it iroh_pairing  # two servers pair via POST /iroh-sync
-cd wasm && wasm-pack test --node --test vault --test shell   # Cloud Vault and the agent shell through the WASM bindings (Dagger: `wasmTest`)
+cd wasm && wasm-pack test --node --test vault --test shell --test panic   # Cloud Vault, the agent shell and the panic hook through the WASM bindings (Dagger: `wasmTest`)
 cargo test --manifest-path packages/atomic_sync_flutter/rust/Cargo.toml  # Flutter bridge (workspace-excluded, needs --manifest-path)
+cargo test --manifest-path packages/atomic_kotlin/rust/Cargo.toml  # Kotlin/UniFFI binding (workspace-excluded); `cd packages/atomic_kotlin/jvm && gradle test` checks the generated Kotlin
 node tools/flutter-i18n.mjs --check            # Flutter package translations (locales/*.po + translations.g.dart); without --check it updates them
 cd browser/lib && pnpm test                      # JS unit tests
 cd browser && pnpm run -r build                  # Full workspace build
 cd browser && pnpm run test-e2e:light            # Playwright @smoke + @signin (light gate)
-cd browser && pnpm run test-e2e                  # Full Playwright suite (batch / develop / tags)
+cd browser && pnpm run test-e2e                  # Full Playwright suite (batch / develop)
 ```
 
 When you restart an `atomic-server` for tests, gate on `curl` returning HTTP

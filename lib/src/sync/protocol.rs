@@ -69,6 +69,7 @@ pub mod tag {
     /// `[0x38] [drive_utf8]`. The drive hashes differ, so the client should
     /// send its full version-vector `SYNC`. The positive answer is `SYNC_OK`.
     pub const SYNC_RESEND: u8 = 0x38;
+    pub const DRIVE_SCHEMA: u8 = 0x39;
     /// Iroh only, dialer → responder: run an app export on the responder's
     /// node. `[0x50] [request_id: u16] [json CallRequest]`. Answered by
     /// `CALL_RESULT` (or `ERROR` when it cannot be read). See [`super::CallRequest`].
@@ -102,6 +103,7 @@ pub mod tag {
 /// - `commit-pace`: appends a write-load hint to the slim `COMMIT_OK` of a
 ///   client whose `HELLO` lists `commit-pace` (see [`encode_commit_ok_paced`])
 ///   and may refuse commits with `error_code::BUSY` when overloaded.
+/// - `envelope-refs`, `envelope-refs-snapshot64`: see [`CAP_ENVELOPE_REFS`].
 pub const CAPABILITIES: &[&str] = &[
     "keepalive",
     "commit-ok-slim",
@@ -110,6 +112,10 @@ pub const CAPABILITIES: &[&str] = &[
     "canonical-scheme",
     "sparse-sync",
     "commit-pace",
+    CAP_DRIVE_SCHEMA,
+    CAP_ENVELOPE_REFS,
+    #[cfg(target_pointer_width = "64")]
+    CAP_ENVELOPE_SNAPSHOT_REFS,
 ];
 
 /// Server capability: answers a hash-first `SYNC` probe (`probe: true`) with
@@ -132,7 +138,39 @@ pub const CAP_SPARSE_SYNC: &str = "sparse-sync";
 /// - `commit-pace`: the client decodes the `pace_ms` suffix of a slim
 ///   `COMMIT_OK` (needs `commit-ok-slim` too) and understands
 ///   `error_code::BUSY`.
-pub const CLIENT_CAPABILITIES: &[&str] = &["commit-ok-slim", "canonical-scheme", "commit-pace"];
+/// - `envelope-refs`, `envelope-refs-snapshot64`: see [`CAP_ENVELOPE_REFS`].
+pub const CLIENT_CAPABILITIES: &[&str] = &[
+    "commit-ok-slim",
+    "canonical-scheme",
+    "commit-pace",
+    CAP_DRIVE_SCHEMA,
+    CAP_ENVELOPE_REFS,
+    #[cfg(target_pointer_width = "64")]
+    CAP_ENVELOPE_SNAPSHOT_REFS,
+];
+
+/// Capability of whoever receives a `SYNC_PUSH`: an envelope in its
+/// [`sync_push_flags::ENVELOPES`] section may be a reference, the commit
+/// JSON-AD with `loroUpdateSpan` (`{"snapshot": bool, "peers": [[peer,
+/// start, end], ...]}`) in place of `loroUpdate`. The receiver exports that
+/// span from the Loro history the same push carries and verifies the result
+/// (`crate::envelopes::import_envelope`). A sender uses a reference only
+/// where its own export gives back the signed bytes.
+///
+/// The name carries Loro's minor version: another Loro may encode a span to
+/// other bytes, and the receiver would drop that envelope. Change the suffix
+/// with the `loro` dependency (lib/Cargo.toml, browser/lib/package.json).
+pub const CAP_ENVELOPE_REFS: &str = "envelope-refs/loro-1.18";
+
+/// With [`CAP_ENVELOPE_REFS`]: also a commit that signed a Loro *snapshot*
+/// may arrive as a reference. Listed by 64-bit builds only, and only a
+/// 64-bit sender acts on it: a snapshot's blocks are LZ4, and `lz4_flex`
+/// compresses to different bytes on a 32-bit target (the browser's WASM), so
+/// neither side can rebuild what the other width signed. Updates are not
+/// compressed and rebuild the same everywhere, which is why a creation now
+/// signs one (`AtomicLoroDoc::export_all_updates`); this capability is for
+/// the creations signed before that.
+pub const CAP_ENVELOPE_SNAPSHOT_REFS: &str = "envelope-refs-snapshot64/loro-1.18";
 
 /// The client capability a responder consults before appending `pace_ms` to a
 /// slim `COMMIT_OK`.
@@ -1493,6 +1531,12 @@ pub struct DecodedSync {
     pub vvs: Option<std::collections::HashMap<String, std::collections::HashMap<String, i32>>>,
 }
 
+/// Read just the drive of a SYNC already processed by the engine, without
+/// deserializing all of its version vectors a second time.
+pub fn sync_drive(mut data: &[u8]) -> Option<&str> {
+    take_u16_str(&mut data)
+}
+
 /// Decode a SYNC message (after the type tag).
 pub fn decode_sync(mut data: &[u8]) -> Option<DecodedSync> {
     let drive = take_u16_str(&mut data)?;
@@ -1601,6 +1645,79 @@ pub struct SyncPushEnvelope {
     pub json: String,
 }
 
+/// The complete v1 Property hash preimage. Never carries editable metadata
+/// or grants from the Property resource in another drive.
+#[derive(Clone, Debug, Eq, Ord, PartialEq, PartialOrd, serde::Serialize, serde::Deserialize)]
+pub struct SyncProperty {
+    pub ontology: String,
+    pub shortname: String,
+    pub datatype: String,
+}
+
+pub type PropertySchema = std::collections::BTreeMap<String, SyncProperty>;
+
+pub const CAP_DRIVE_SCHEMA: &str = "drive-schema";
+
+/// The schema block of one drive: the hash inputs of every hashed Property
+/// the drive uses. Independent of the drive's rows, so it is sent even when
+/// the row hashes match. A block too large for one frame travels as several.
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
+pub struct DriveSchema {
+    pub drive: String,
+    pub properties: PropertySchema,
+}
+
+impl DriveSchema {
+    /// `[0x39] [json]` frames, each within [`SYNC_PUSH_MAX_BYTES`]. Empty for
+    /// an empty schema.
+    pub fn encode_frames(drive: &str, properties: &PropertySchema) -> Vec<Vec<u8>> {
+        // Tag, the JSON keys and quotes around the drive and the map.
+        let overhead = 64 + drive.len();
+        let mut frames = Vec::new();
+        let mut chunk = PropertySchema::new();
+        let mut size = overhead;
+        let mut flush = |chunk: &mut PropertySchema| {
+            if chunk.is_empty() {
+                return;
+            }
+            let block = DriveSchema {
+                drive: drive.to_owned(),
+                properties: std::mem::take(chunk),
+            };
+            let mut frame = vec![tag::DRIVE_SCHEMA];
+            if serde_json::to_writer(&mut frame, &block).is_ok() {
+                frames.push(frame);
+            }
+        };
+        for (id, property) in properties {
+            let entry = id.len()
+                + property.ontology.len()
+                + property.shortname.len()
+                + property.datatype.len()
+                + 64;
+            if overhead + entry > SYNC_PUSH_MAX_BYTES {
+                tracing::warn!("Property {id} does not fit a DRIVE_SCHEMA frame; not sent");
+                continue;
+            }
+            if size + entry > SYNC_PUSH_MAX_BYTES {
+                flush(&mut chunk);
+                size = overhead;
+            }
+            size += entry;
+            chunk.insert(id.clone(), property.clone());
+        }
+        flush(&mut chunk);
+        frames
+    }
+
+    pub fn decode(payload: &[u8]) -> Option<Self> {
+        if payload.len() >= SYNC_PUSH_MAX_BYTES {
+            return None;
+        }
+        serde_json::from_slice(payload).ok()
+    }
+}
+
 /// Decoded SYNC_PUSH message.
 pub struct DecodedSyncPush {
     pub drive: String,
@@ -1610,6 +1727,16 @@ pub struct DecodedSyncPush {
     pub last: bool,
     /// The [`sync_push_flags::ENVELOPES`] section, empty when absent.
     pub envelopes: Vec<SyncPushEnvelope>,
+}
+
+/// The drive, the number of entries and the `LAST` flag of a whole `SYNC_PUSH`
+/// frame, without decoding the entries. `None` for any other frame.
+pub fn peek_sync_push(frame: &[u8]) -> Option<(&str, usize, bool)> {
+    let mut data = frame.strip_prefix(&[tag::SYNC_PUSH])?;
+    let drive = take_u16_str(&mut data)?;
+    let flag_bits = *data.split_off_first()?;
+    let count = take_u16(&mut data)? as usize;
+    Some((drive, count, flag_bits & sync_push_flags::LAST != 0))
 }
 
 /// Decode a SYNC_PUSH message (after the type tag).
@@ -1651,7 +1778,50 @@ pub fn decode_sync_push(mut data: &[u8]) -> Option<DecodedSyncPush> {
 
 #[cfg(test)]
 mod tests {
+    /// The envelope-reference capabilities name the Loro minor version this
+    /// crate builds with; bumping `loro` must bump them.
+    #[test]
+    fn envelope_ref_capabilities_name_the_loro_minor() {
+        let manifest = include_str!("../../Cargo.toml");
+        let minor = manifest
+            .lines()
+            .find_map(|l| l.trim().strip_prefix("loro = \"~"))
+            .and_then(|v| v.rsplit_once('.').map(|(minor, _)| minor.to_string()))
+            .expect("loro dependency in lib/Cargo.toml");
+        let suffix = format!("/loro-{minor}");
+        assert!(
+            CAP_ENVELOPE_REFS.ends_with(&suffix),
+            "{CAP_ENVELOPE_REFS} vs {suffix}"
+        );
+        assert!(CAP_ENVELOPE_SNAPSHOT_REFS.ends_with(&suffix));
+    }
+
     use super::*;
+
+    #[test]
+    fn a_large_schema_is_split_over_frames_within_the_budget() {
+        let ontology = format!("atomic:{}", "o".repeat(400));
+        let properties: PropertySchema = (0..4000)
+            .map(|n| {
+                (
+                    format!("atomic:prop:{n:064}"),
+                    SyncProperty {
+                        ontology: ontology.clone(),
+                        shortname: format!("field-{n}"),
+                        datatype: crate::urls::INTEGER.into(),
+                    },
+                )
+            })
+            .collect();
+        let frames = DriveSchema::encode_frames("atomic:drive", &properties);
+        assert!(frames.len() > 1);
+        let mut received = PropertySchema::new();
+        for frame in &frames {
+            assert!(frame.len() <= SYNC_PUSH_MAX_BYTES);
+            received.extend(DriveSchema::decode(&frame[1..]).unwrap().properties);
+        }
+        assert_eq!(received, properties);
+    }
 
     #[test]
     fn sync_push_envelopes_round_trip_and_stay_invisible_without_the_flag() {

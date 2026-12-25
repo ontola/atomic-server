@@ -10,6 +10,8 @@ describe('handlerMatchesModifier', () => {
     expect(handlerMatchesModifier({}, noMod, false)).toBe(true);
     expect(handlerMatchesModifier({}, ctrl, false)).toBe(false);
     expect(handlerMatchesModifier({}, meta, true)).toBe(false);
+    expect(handlerMatchesModifier({}, ctrl, true)).toBe(false);
+    expect(handlerMatchesModifier({}, meta, false)).toBe(false);
   });
 
   it('matches Ctrl on non-Mac and Cmd on Mac when mod is true', () => {

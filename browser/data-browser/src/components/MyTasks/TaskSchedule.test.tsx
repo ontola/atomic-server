@@ -1,0 +1,205 @@
+// @vitest-environment jsdom
+// @wc-ignore-file
+import { fireEvent, cleanup, render, screen } from '@testing-library/react';
+import { ThemeProvider } from 'styled-components';
+import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { buildTheme } from '../../styling';
+import { formatDueDate } from '../../helpers/tasks/myTasks';
+import { DropdownContainer } from '../Dropdown/DropdownContainer';
+import { TaskSchedule } from './TaskSchedule';
+
+const theme = buildTheme(false, '#1b50d8');
+
+beforeEach(() => {
+  Element.prototype.scrollIntoView = vi.fn();
+});
+afterEach(cleanup);
+
+function openCalendar(today: string, value?: string) {
+  const onChange = vi.fn();
+  render(
+    <ThemeProvider theme={theme}>
+      <DropdownContainer>
+        <TaskSchedule
+          title='Call'
+          today={today}
+          value={value}
+          onChange={onChange}
+        />
+      </DropdownContainer>
+    </ThemeProvider>,
+  );
+  const button = screen.getByRole('button', { name: 'Set due date for Call' });
+  if (value) expect(button.textContent).toContain(formatDueDate(value));
+  fireEvent.click(button);
+  expect(screen.getByText('Shared due date')).toBeTruthy();
+
+  return onChange;
+}
+
+it.each([
+  ['2026-12-13', '2026-12-14'],
+  ['2026-12-14', '2026-12-21'],
+])('offers an undated task the following Monday from %s', (today, monday) => {
+  const onChange = openCalendar(today);
+  expect(screen.getByText('Today')).toBeTruthy();
+  expect(screen.getByText('Tomorrow')).toBeTruthy();
+  expect(screen.getByText('Choose date')).toBeTruthy();
+  expect(screen.queryByText(/Snooze|Remove due date/)).toBeNull();
+  fireEvent.click(screen.getByText('Next week'));
+  expect(onChange).toHaveBeenCalledWith(monday, 'next-week');
+});
+
+it.each([
+  // Overdue, due today and in the future. Oct 25 is a 25-hour day in Amsterdam.
+  ['2026-12-31', '2026-12-01', 'Snooze 1 week', '2027-01-07'],
+  ['2028-02-28', '2028-02-28', 'Snooze 1 day', '2028-02-29'],
+  ['2026-10-22', '2026-10-25', 'Snooze 1 day', '2026-10-26'],
+  ['2026-10-22', '2026-10-25', 'Snooze 1 week', '2026-11-01'],
+])(
+  'on %s, a deadline of %s and %s give %s',
+  async (today, due, label, expected) => {
+    const onChange = openCalendar(today, due);
+    expect(screen.queryByText(/Today|Tomorrow|Next week/)).toBeNull();
+    const option = await screen.findByRole('menuitem', {
+      name: new RegExp(label),
+    });
+    expect(option.textContent).toContain(formatDueDate(expected));
+    fireEvent.click(option);
+    expect(onChange.mock.calls.map(([date]) => date)).toEqual([expected]);
+  },
+);
+
+it('allows changing or clearing the same deadline', () => {
+  const onChange = openCalendar('2026-12-16', '2026-12-23');
+  fireEvent.click(screen.getByText('Choose date'));
+  const input = screen.getByLabelText('Due date') as HTMLInputElement;
+  expect(input.value).toBe('2026-12-23');
+  fireEvent.change(input, { target: { value: '2026-12-18' } });
+  expect(onChange).toHaveBeenCalledWith('2026-12-18');
+  fireEvent.click(
+    screen.getByRole('button', { name: 'Set due date for Call' }),
+  );
+  fireEvent.click(screen.getByText('Remove due date'));
+  expect(onChange).toHaveBeenLastCalledWith(undefined);
+});
+
+it('keeps repeat options behind one entry and goes back without changing the date', () => {
+  const onChange = vi.fn();
+  const onRepeat = vi.fn();
+  render(
+    <ThemeProvider theme={theme}>
+      <DropdownContainer>
+        <TaskSchedule
+          title='Call'
+          today='2026-12-22'
+          onChange={onChange}
+          onRepeat={onRepeat}
+        />
+      </DropdownContainer>
+    </ThemeProvider>,
+  );
+  fireEvent.click(
+    screen.getByRole('button', { name: 'Set due date for Call' }),
+  );
+  expect(screen.queryByText('Daily')).toBeNull();
+  fireEvent.click(screen.getByText('Repeat…'));
+  expect(screen.getByText('Quarterly')).toBeTruthy();
+  fireEvent.click(screen.getByText('Back to dates'));
+  expect(screen.queryByText('Weekly')).toBeNull();
+  fireEvent.click(screen.getByText('Repeat…'));
+  fireEvent.click(screen.getByText('Weekly'));
+  expect(onRepeat).not.toHaveBeenCalled();
+  expect(screen.getByText('Day of week')).toBeTruthy();
+  expect(screen.getByText('Tuesday').parentElement?.textContent).toContain(
+    formatDueDate('2026-12-22'),
+  );
+  fireEvent.click(screen.getByText('Weekly'));
+  expect(screen.getByText('Monthly')).toBeTruthy();
+  fireEvent.click(screen.getByText('Weekly'));
+  fireEvent.click(screen.getByText('Monday'));
+  expect(onRepeat).toHaveBeenCalledExactlyOnceWith('weekly', '2026-12-28');
+  expect(onChange).not.toHaveBeenCalled();
+});
+
+it.each([
+  [{ due: '2026-12-22', again: false }, 'Due', true],
+  [{ due: '2026-12-31', again: true }, 'Again on', false],
+])(
+  'offers an interval after the last time, now %o',
+  async (last, label, overdue) => {
+    const onRepeat = vi.fn();
+    render(
+      <ThemeProvider theme={theme}>
+        <DropdownContainer>
+          <TaskSchedule
+            title='Plants'
+            today='2026-12-24'
+            repeat='weekly'
+            last={last}
+            onChange={vi.fn()}
+            onRepeat={onRepeat}
+          />
+        </DropdownContainer>
+      </ThemeProvider>,
+    );
+    const button = screen.getByRole('button', {
+      name: 'Change repeat schedule for Plants · A week after the last time',
+    });
+    expect(button.textContent?.trim()).toBe(
+      `${label} ${formatDueDate(last.due)}`,
+    );
+    expect(button.hasAttribute('data-overdue')).toBe(overdue);
+    fireEvent.click(button);
+    fireEvent.click(screen.getByText('Daily'));
+    expect(onRepeat).toHaveBeenLastCalledWith('daily');
+    fireEvent.click(button);
+    fireEvent.click(screen.getByText('Weekly'));
+    const option = await screen.findByRole('menuitem', {
+      name: /A week after/,
+    });
+    expect(option.textContent).toContain('✓');
+    expect(
+      screen.getByText('Any day').parentElement?.textContent,
+    ).not.toContain('✓');
+    fireEvent.click(screen.getByText('Weekly'));
+    fireEvent.click(screen.getByText('Yearly'));
+    fireEvent.click(screen.getByText('A year after the last time'));
+    expect(onRepeat).toHaveBeenLastCalledWith('yearly', undefined, 'last');
+  },
+);
+
+it('shows the chosen weekday and allows returning to a flexible week', async () => {
+  const onRepeat = vi.fn();
+  render(
+    <ThemeProvider theme={theme}>
+      <DropdownContainer>
+        <TaskSchedule
+          title='Plants'
+          today='2026-12-23'
+          repeat='weekly'
+          repeatOn='2026-12-18'
+          onChange={vi.fn()}
+          onRepeat={onRepeat}
+        />
+      </DropdownContainer>
+    </ThemeProvider>,
+  );
+  const button = screen.getByRole('button', { name: /Change repeat schedule/ });
+  expect(button.textContent).toContain('Fri');
+  fireEvent.click(button);
+  fireEvent.click(screen.getByText('Weekly'));
+  expect(
+    (await screen.findByRole('menuitem', { name: /Friday/ })).textContent,
+  ).toContain('✓');
+  fireEvent.click(screen.getByText('Any day'));
+  expect(onRepeat).toHaveBeenCalledExactlyOnceWith('weekly');
+  fireEvent.click(button);
+  fireEvent.click(screen.getByText('Monthly'));
+  fireEvent.click(screen.getByText('Choose date'));
+  const input = screen.getByLabelText('First due date');
+  fireEvent.change(input, { target: { value: '2026-12-01' } });
+  expect(onRepeat).toHaveBeenCalledTimes(1);
+  fireEvent.change(input, { target: { value: '2026-12-31' } });
+  expect(onRepeat).toHaveBeenLastCalledWith('monthly', '2026-12-31');
+});

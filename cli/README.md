@@ -60,7 +60,7 @@ cargo install --path ./
 Run `atomic-cli command --help` for mor information about specific commands.
 
 The write commands (`set`, `remove`, `edit`, `destroy`, `create`, `share`) require some authentication config, which needs to match with the target [atomic-server](https://crates.io/crates/atomic-server).
-It reads the `~/.config/atomic/config.toml` file. Create one with `atomic-cli connect --server https://your-server`: it makes a key on this machine and prints a link to your Atomic app, where you pick which drives it may reach and whether it may edit, and click Allow. Your own agent secret is never needed, and you can revoke the key under Connected apps in your account settings.
+It reads the `~/.config/atomic/config.toml` file. Create one with `atomic-cli connect --server https://your-server`: it makes a key on this machine and prints a link to your Atomic app, where you pick which drives it may reach and whether it may edit, and click Allow. Your own agent secret is never needed, and you can revoke the key under Apps and keys in your account settings.
 
 ## Commands for shells and scripts
 
@@ -113,7 +113,7 @@ atomic-cli revert atomic:<subject> 12@3456
 The write commands read the resource from the server, change it on top of its current state, sign one commit as the configured agent and post it; the server checks the rights. `set` takes `PROPERTY VALUE` or any number of `property=value` pairs, and reads values by the property's datatype (`true`/`false`, numbers, `YYYY-MM-DD`, a subject, a JSON array of subjects); a wrong value or an unknown property fails before anything is sent, naming the datatype or a close property name. `create` checks every resource (required properties, datatypes) before it creates any, and prints `{"@id", "name"}` per resource in input order; `--parent` defaults to the configured drive. `share` adds agents to `read` or `write` (write does not include read; `--public` lets everyone read) or, with `--revoke`, removes them from both, and prints the resulting lists. A refused write exits 1 with the agent and the subject in the message.
 
 `call` sends the same signed `POST /host/call` as the web app; the app runs with at most your rights. `call --list` reads `GET /host/exports`.
-`log` reads the history the server sends with the resource (its Loro oplog), like the History page, with the signer where the server kept the signed commit. `revert` writes new changes on top that make the resource equal to that version; history is kept, the server checks your write rights as for any edit, and who may read or write (`read`, `write`, `append`) is never reverted.
+`log` reads the history the server sends with the resource (its Loro oplog), like the History page, with the signer where the server kept the signed commit. `revert` writes new changes on top that make the resource equal to that version; history is kept, the server checks your write rights as for any edit, and who may read or write (`read`, `write`, `append`) and the check-ins and status of a repeating task are never reverted.
 
 ## Features
 

@@ -62,6 +62,7 @@ export const server = {
     pluginAgent: 'https://atomicdata.dev/properties/pluginAgent',
     pluginPermissions: 'https://atomicdata.dev/properties/pluginPermissions',
     searchChunks: 'https://atomicdata.dev/properties/search/chunks',
+    searchIncomplete: 'https://atomicdata.dev/properties/search/incomplete',
     llmTxt: 'https://atomicdata.dev/properties/llm-txt',
     signalingUrl: 'https://atomicdata.dev/properties/signaling-url',
     runtime: 'https://atomicdata.dev/properties/runtime',
@@ -380,6 +381,7 @@ declare module '../index.js' {
     [server.properties.pluginAgent]: string;
     [server.properties.pluginPermissions]: JSONValue;
     [server.properties.searchChunks]: JSONValue;
+    [server.properties.searchIncomplete]: boolean;
     [server.properties.llmTxt]: string;
     [server.properties.signalingUrl]: string;
     [server.properties.runtime]: string;
@@ -441,6 +443,7 @@ declare module '../index.js' {
     [server.properties.pluginAgent]: 'pluginAgent';
     [server.properties.pluginPermissions]: 'pluginPermissions';
     [server.properties.searchChunks]: 'searchChunks';
+    [server.properties.searchIncomplete]: 'searchIncomplete';
     [server.properties.llmTxt]: 'llmTxt';
     [server.properties.signalingUrl]: 'signalingUrl';
     [server.properties.runtime]: 'runtime';

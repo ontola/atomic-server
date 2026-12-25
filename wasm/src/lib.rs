@@ -12,15 +12,16 @@ use atomic_lib::{
     storelike::{Query, QueryResult, Storelike},
     vault::dek::DriveVaultKey,
     vault::keys::{argon2id_derive_key, Argon2Params},
+    vault::lane::begin_lane,
     vault::parts::{parse_part_key, ObjectSplit},
     vault::secret_envelope::{NewWrapper, SecretEnvelope, Unlock},
     vault::store::{MemoryVaultStore, VaultObjectStore},
     vault::sync::{
         blob_chunks, blob_id_hex, commit_lane_state, drive_file_hashes, drive_prefix,
-        export_vault_segment_split, import_vault_batch_into, merge_into_stored, plan_pull,
-        read_lane_state, read_verified_blob, restore_blob_group, seal_blob_chunk,
-        stored_holds_ops_missing_from, BlobGroupOutcome, CheckpointPolicy, HistoryKeep,
-        SegmentKind, BLOB_SEAL_OVERHEAD,
+        drive_releases, export_vault_segment_split, import_vault_batch_into, merge_into_stored,
+        plan_pull, read_lane_state, read_verified_blob, restore_blob_group, seal_blob_chunk,
+        seal_releases, stored_holds_ops_missing_from, BlobGroupOutcome, CheckpointPolicy,
+        HistoryKeep, SegmentKind, BLOB_SEAL_OVERHEAD,
     },
     Db, Resource, Subject, Value,
 };
@@ -29,9 +30,38 @@ use wasm_bindgen::prelude::*;
 mod shell;
 
 /// Initialize panic hook for better error messages in the browser console.
+///
+/// A panic aborts the module (`unreachable executed`), and the page only sees
+/// that trap, not why. `console_error_panic_hook` writes the message to the
+/// console of the thread that panicked, which for `ClientDb` is its worker:
+/// error reporting on the page never sees it. So the message is also handed
+/// to [`PANIC_CALLBACK`] when the host has set one; the `ClientDb` worker
+/// forwards it to the page, which names it in the crash it reports.
 #[wasm_bindgen(start)]
 pub fn init() {
-    console_error_panic_hook::set_once();
+    static SET: std::sync::Once = std::sync::Once::new();
+    SET.call_once(|| {
+        std::panic::set_hook(Box::new(|info| {
+            console_error_panic_hook::hook(info);
+            report_panic(&info.to_string());
+        }));
+    });
+}
+
+/// The global function (`globalThis[PANIC_CALLBACK](message)`) a panic's
+/// message is passed to. See `browser/lib/src/client-db.worker.ts`.
+pub const PANIC_CALLBACK: &str = "__atomicWasmPanic";
+
+/// Hand a panic's message to the host's [`PANIC_CALLBACK`], if it set one.
+/// Never panics itself: this runs inside the panic hook.
+pub fn report_panic(message: &str) {
+    let Ok(callback) = js_sys::Reflect::get(&js_sys::global(), &JsValue::from_str(PANIC_CALLBACK))
+    else {
+        return;
+    };
+    if let Some(callback) = callback.dyn_ref::<js_sys::Function>() {
+        let _ = callback.call1(&JsValue::NULL, &JsValue::from_str(message));
+    }
 }
 
 /// Marker spliced into the `ClientDb.open` error message when the existing OPFS
@@ -744,6 +774,7 @@ impl ClientDb {
             // `Subject::from` drops the base domain, leaving a localized drive
             // as an `External` subject that matches no stored drive prefix.
             drive: drive.map(|d| Subject::from_raw(&d, base_domain.as_deref())),
+            count_limit: None,
         };
 
         let result = self.node.query(&q).await.map_err(to_js_err)?;
@@ -753,7 +784,9 @@ impl ClientDb {
 
     /// Local KV full-text search. `parents` is a string, a string array, or null.
     /// `filters` is a `{ property: string | string[] }` object, or null.
-    /// Returns an array of subject URLs, ranked.
+    /// Returns an array of subject URLs, ranked. `with_status` asks for
+    /// `{ subjects, incomplete }` instead, `incomplete` meaning that matches
+    /// may be missing. A tab of an older version still expects the array.
     pub fn search(
         &self,
         query: String,
@@ -761,7 +794,14 @@ impl ClientDb {
         parents: JsValue,
         filters: JsValue,
         include_trashed: Option<bool>,
+        with_status: Option<bool>,
     ) -> Result<JsValue, JsError> {
+        #[derive(serde::Serialize)]
+        struct WithStatus {
+            subjects: Vec<String>,
+            incomplete: bool,
+        }
+
         let parents: Option<Vec<String>> = if parents.is_null() || parents.is_undefined() {
             None
         } else if let Some(s) = parents.as_string() {
@@ -776,9 +816,18 @@ impl ClientDb {
             include_trashed: include_trashed.unwrap_or(false),
             ..Default::default()
         };
-        let hits = self.node.search(&query, &opts).map_err(to_js_err)?;
+        let (hits, timings) =
+            atomic_lib::search::query_timed(self.db(), &query, &opts).map_err(to_js_err)?;
         let subjects: Vec<String> = hits.into_iter().map(|h| h.subject.to_string()).collect();
-        serde_wasm_bindgen::to_value(&subjects).map_err(|e| JsError::new(&e.to_string()))
+        let answer = if with_status.unwrap_or(false) {
+            serde_wasm_bindgen::to_value(&WithStatus {
+                subjects,
+                incomplete: timings.incomplete,
+            })
+        } else {
+            serde_wasm_bindgen::to_value(&subjects)
+        };
+        answer.map_err(|e| JsError::new(&e.to_string()))
     }
 
     /// The absolute origin this database's subjects are addressed by in the
@@ -789,6 +838,37 @@ impl ClientDb {
         self.db()
             .get_base_domain()
             .unwrap_or_else(|| "http://localhost".to_string())
+    }
+
+    /// A Table and its rows as CSV, from this database: the same exporter as
+    /// the server's `/export`, for a drive no server hosts. Returns
+    /// `{ name, csv }`, `name` being the Table's name.
+    #[wasm_bindgen(js_name = "exportCsv")]
+    pub async fn export_csv(
+        &self,
+        subject: &str,
+        display_refs_as_name: bool,
+    ) -> Result<JsValue, JsError> {
+        let subject = Subject::from_raw(subject, self.db().get_base_domain().as_deref());
+        let exporter = atomic_lib::export::CsvExporter {
+            store: self.db(),
+            agent: &atomic_lib::agents::ForAgent::Sudo,
+            display_refs_as_name,
+        };
+        let export = exporter
+            .resource_to_csv(&subject)
+            .await
+            .map_err(to_js_err)?;
+        #[derive(serde::Serialize)]
+        struct CsvExport {
+            name: String,
+            csv: String,
+        }
+        let result = CsvExport {
+            name: export.name,
+            csv: export.csv,
+        };
+        serde_wasm_bindgen::to_value(&result).map_err(|e| JsError::new(&e.to_string()))
     }
 
     /// Who signed this resource's history, from the envelopes this client
@@ -814,7 +894,11 @@ impl ClientDb {
         subjects: Vec<String>,
         states: js_sys::Array,
         defer_search: bool,
+        skipped: Option<js_sys::Array>,
     ) -> Result<u32, JsError> {
+        if subjects.len() != states.length() as usize {
+            return Err(JsError::new("Expected one state per subject"));
+        }
         let items: Vec<(String, Vec<u8>)> = subjects
             .into_iter()
             .enumerate()
@@ -826,10 +910,19 @@ impl ClientDb {
             })
             .collect();
 
-        let applied =
-            atomic_lib::sync::ws_apply::apply_state_updates(self.db(), &items, defer_search)
-                .await
-                .map_err(to_js_err)?;
+        let missing = atomic_lib::sync::ws_apply::apply_state_updates_skipped(
+            self.db(),
+            &items,
+            defer_search,
+        )
+        .await
+        .map_err(to_js_err)?;
+        let applied = items.len() - missing.len();
+        if let Some(skipped) = skipped {
+            for index in missing {
+                skipped.push(&JsValue::from(index as u32));
+            }
+        }
 
         Ok(applied as u32)
     }
@@ -861,6 +954,26 @@ impl ClientDb {
         let step = self
             .db()
             .migrate_index_keys_step(limit as usize)
+            .map_err(to_js_err)?;
+        serde_json::to_string(&step).map_err(to_js_err)
+    }
+
+    /// Whether stored rows still have to be compared with their documents
+    /// (`Db::row_rights_refresh_pending`). Call once per open; the worker then
+    /// runs `refreshRowRightsStep` between requests until it is done.
+    #[wasm_bindgen(js_name = "rowRightsRefreshPending")]
+    pub fn row_rights_refresh_pending(&self) -> Result<bool, JsError> {
+        self.db().row_rights_refresh_pending().map_err(to_js_err)
+    }
+
+    /// Compare up to `limit` more rows. Returns `{ "scanned": n, "refreshed": n,
+    /// "failed": n, "finished": bool }` as JSON.
+    #[wasm_bindgen(js_name = "refreshRowRightsStep")]
+    pub async fn refresh_row_rights_step(&self, limit: u32) -> Result<String, JsError> {
+        let step = self
+            .db()
+            .refresh_row_rights_step(limit as usize)
+            .await
             .map_err(to_js_err)?;
         serde_json::to_string(&step).map_err(to_js_err)
     }
@@ -939,6 +1052,7 @@ impl ClientDb {
         let items: Vec<serde_json::Value> =
             serde_json::from_str(envelopes_json).map_err(to_js_err)?;
         let mut kept = 0u32;
+        let mut doc = atomic_lib::envelopes::ReferenceDoc::default();
         for item in items {
             let (Some(subject), Some(json)) = (
                 item.get("subject").and_then(|v| v.as_str()),
@@ -946,7 +1060,7 @@ impl ClientDb {
             ) else {
                 continue;
             };
-            if atomic_lib::envelopes::import_envelope(self.db(), subject, json)
+            if atomic_lib::envelopes::import_envelope_with(self.db(), subject, json, &mut doc)
                 .await
                 .is_ok()
             {
@@ -1034,6 +1148,32 @@ impl ClientDb {
         }
 
         serde_wasm_bindgen::to_value(&result).map_err(|e| JsError::new(&e.to_string()))
+    }
+
+    /// The `DRIVE_SCHEMA` frames for `drive`: the same block every
+    /// transport sends, once per drive per connection.
+    #[wasm_bindgen(js_name = "driveSchemaFrames")]
+    pub async fn drive_schema_frames(&self, drive: String) -> js_sys::Array {
+        atomic_lib::sync::schema::drive_schema_frames(self.db(), &drive)
+            .await
+            .into_iter()
+            .map(|frame| js_sys::Uint8Array::from(frame.as_slice()))
+            .collect()
+    }
+
+    /// Verify and cache a received `DRIVE_SCHEMA` payload (after the tag).
+    #[wasm_bindgen(js_name = "cacheDriveSchema")]
+    pub fn cache_drive_schema(&self, payload: &[u8]) {
+        atomic_lib::sync::schema::receive(self.db(), payload);
+    }
+
+    #[wasm_bindgen(js_name = "cachedPropertyIdentity")]
+    pub fn cached_property_identity(&self, subject: &str) -> Result<JsValue, JsError> {
+        let identity = self
+            .db()
+            .cached_property_identity(subject)
+            .map_err(to_js_err)?;
+        serde_wasm_bindgen::to_value(&identity).map_err(to_js_err)
     }
 
     /// Version vectors for just ONE drive's resources, instead of every
@@ -1444,6 +1584,9 @@ struct VaultExportResult {
     /// Checkpoints only: lanes this object provably subsumes. JS publishes this
     /// verbatim; the control plane prunes against it.
     coverage: std::collections::BTreeMap<String, u32>,
+    /// Checkpoints only: earlier checkpoints this object provably contains.
+    /// JS publishes this with the coverage; the control plane deletes them.
+    contains: Vec<u64>,
     /// The parts the object was cut into, in order, when it did not fit in
     /// one; `sealed` is then its small head. Fetch each with
     /// `vaultExportPart`, upload every part before the head. Empty otherwise.
@@ -1566,6 +1709,14 @@ struct VaultImportResult {
     replaced_subjects: Vec<String>,
 }
 
+/// What `vaultLane` decided.
+#[derive(Serialize)]
+struct VaultLane {
+    lane: String,
+    /// The last segment of it this store saw confirmed. The next is one up.
+    segment: u32,
+}
+
 /// What `vaultPullPlan` decided.
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -1614,6 +1765,21 @@ pub fn vault_wrap_key(drive_key: &[u8], agent_secret: &[u8]) -> Result<String, J
         .map_err(to_js_err)?
         .to_json()
         .map_err(to_js_err)
+}
+
+/// Seal plugin Releases (a `Map` of release id to JSON) as one vault object
+/// that a `ClientDb` takes in with `vaultImport`, which checks each against its
+/// id. For Releases a browser fetched from the drive's server: use a throwaway
+/// key and pseudonym, the object is never uploaded.
+#[wasm_bindgen(js_name = "vaultSealReleases")]
+pub fn vault_seal_releases(
+    key_bytes: &[u8],
+    key_epoch: u32,
+    releases: JsValue,
+) -> Result<Vec<u8>, JsError> {
+    let releases = serde_wasm_bindgen::from_value(releases).map_err(to_js_err)?;
+
+    seal_releases(&drive_key(key_bytes, key_epoch)?, releases).map_err(to_js_err)
 }
 
 /// Recover a drive vault key from its wrapped form.
@@ -1924,6 +2090,7 @@ impl ClientDb {
             unchanged: summary.unchanged,
             tombstones: summary.tombstones,
             coverage: summary.coverage,
+            contains: summary.contains,
             parts,
             bytes: summary.sealed_bytes,
             too_large: summary.too_large,
@@ -1966,6 +2133,26 @@ impl ClientDb {
         self.export_parts.borrow_mut().remove(object_key);
     }
 
+    /// The lane to pull, export and import under, for the vault as
+    /// `GET /state` just described it: `lane_heads` is its `{lane: newest
+    /// segment}` map. Ask before every pass, under the drive's lock and with
+    /// heads read after the last import. See `begin_lane` in
+    /// `lib/src/vault/lane.rs`.
+    #[wasm_bindgen(js_name = "vaultLane")]
+    pub fn vault_lane(
+        &self,
+        drive_pseudonym: &str,
+        lane_heads: JsValue,
+    ) -> Result<JsValue, JsError> {
+        let heads = serde_wasm_bindgen::from_value(lane_heads).map_err(to_js_err)?;
+        let own = begin_lane(self.db(), drive_pseudonym, &heads).map_err(to_js_err)?;
+        serde_wasm_bindgen::to_value(&VaultLane {
+            lane: own.lane,
+            segment: own.segment,
+        })
+        .map_err(to_js_err)
+    }
+
     /// Record that a sealed segment is durably in the vault.
     ///
     /// Sealing and storing are separate steps here: `vaultExport` produces
@@ -2002,6 +2189,10 @@ impl ClientDb {
     /// `outOfScope`; pass it whenever the caller knows the drive, for a pull
     /// (`vaultPullPlan`'s objects) as much as for a restore. Without it (older
     /// callers) every entry is applied.
+    ///
+    /// An empty `device_pubkey` reads the objects without this device's lane:
+    /// for going back to a snapshot, which has to win over what was deleted
+    /// here since. With the lane, such a deletion wins, as it does in a pull.
     #[wasm_bindgen(js_name = "vaultImport")]
     pub async fn vault_import(
         &self,
@@ -2034,7 +2225,7 @@ impl ClientDb {
             &key,
             &staging,
             &drive_prefix(drive_pseudonym),
-            Some((drive_pseudonym, device_pubkey)),
+            Some((drive_pseudonym, device_pubkey)).filter(|(_, lane)| !lane.is_empty()),
             drive.as_ref(),
         )
         .await
@@ -2066,6 +2257,11 @@ impl ClientDb {
     /// published is fetched once, because a checkpoint pass writes no segment
     /// and may carry edits that are nowhere else. The decision lives in
     /// `plan_pull` (`lib/src/vault/sync.rs`).
+    ///
+    /// `unsuperseded_checkpoints` is that answer's list of the older
+    /// checkpoints the control plane keeps because nothing contains them.
+    /// When there is nothing else to fetch, the plan is one of those this
+    /// device does not hold, as `anchor`, so the next checkpoint contains it.
     #[wasm_bindgen(js_name = "vaultPullPlan")]
     pub fn vault_pull_plan(
         &self,
@@ -2074,6 +2270,7 @@ impl ClientDb {
         lane_heads: JsValue,
         object_keys: Vec<String>,
         published_checkpoint: Option<f64>,
+        unsuperseded_checkpoints: Option<Vec<f64>>,
     ) -> Result<JsValue, JsError> {
         let heads: std::collections::BTreeMap<String, u32> =
             if lane_heads.is_undefined() || lane_heads.is_null() {
@@ -2084,7 +2281,19 @@ impl ClientDb {
         let state = read_lane_state(self.db(), drive_pseudonym, device_pubkey);
         // A float-to-int cast saturates, and NaN becomes 0 ("unknown").
         let published = published_checkpoint.unwrap_or(0.0) as u64;
-        let plan = plan_pull(&state, device_pubkey, &heads, &object_keys, published);
+        let unsuperseded: Vec<u64> = unsuperseded_checkpoints
+            .unwrap_or_default()
+            .into_iter()
+            .map(|n| n as u64)
+            .collect();
+        let plan = plan_pull(
+            &state,
+            device_pubkey,
+            &heads,
+            &object_keys,
+            published,
+            &unsuperseded,
+        );
 
         serde_wasm_bindgen::to_value(&VaultPullPlan {
             behind: plan.behind,
@@ -2108,6 +2317,18 @@ impl ClientDb {
         let subject = Subject::from_raw(drive_subject, self.db().get_base_domain().as_deref());
 
         drive_file_hashes(self.db(), &subject).await
+    }
+
+    /// The plugin Releases the drive's Installations pin and this store holds,
+    /// as a `Map` of release id to JSON. See `vaultSealReleases`.
+    #[wasm_bindgen(js_name = "vaultReleases")]
+    pub async fn vault_releases(&self, drive_subject: &str) -> Result<JsValue, JsError> {
+        let subject = Subject::from_raw(drive_subject, self.db().get_base_domain().as_deref());
+        let releases = drive_releases(self.db(), &subject)
+            .await
+            .map_err(to_js_err)?;
+
+        serde_wasm_bindgen::to_value(&releases).map_err(to_js_err)
     }
 
     /// Whether this device already holds the bytes for a hash.
@@ -2233,9 +2454,9 @@ impl ClientDb {
                 status: "restored",
                 hash: Some(hash),
             },
-            BlobGroupOutcome::Unreferenced => VaultBlobRestoreResult {
+            BlobGroupOutcome::Unreferenced(hash) => VaultBlobRestoreResult {
                 status: "unreferenced",
-                hash: None,
+                hash: Some(hash),
             },
             BlobGroupOutcome::Unreadable => VaultBlobRestoreResult {
                 status: "unreadable",

@@ -24,6 +24,7 @@ use atomic_lib::{
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
+use tracing::Instrument;
 
 use crate::{
     actor_messages::{EphemeralSource, EphemeralUpdate, SendFrame},
@@ -32,6 +33,7 @@ use crate::{
     errors::{AtomicServerError, AtomicServerResult},
     handlers::ws_v2,
     helpers::get_auth_headers,
+    telemetry::{FrameTimer, Outcome},
     vector_search::VectorSearchState,
 };
 
@@ -98,6 +100,8 @@ pub async fn web_socket_handler(
             peer_ip: crate::helpers::peer_ip(&req),
             index_status_subscribed: std::collections::HashSet::new(),
             sync_frames: Arc::default(),
+            subscription_turns: SubscriptionTurns::default(),
+            paced: PacedFrames::default(),
         },
         &req,
         stream,
@@ -162,7 +166,11 @@ pub struct WebSocketConnection {
     /// Held while a `SYNC` or `SYNC_PUSH` runs off the worker thread, so this
     /// connection's reconcile frames still run one at a time, in the order
     /// they arrived. The lock queues its waiters first come, first served.
-    sync_frames: Arc<tokio::sync::Mutex<()>>,
+    sync_frames: Arc<tokio::sync::Mutex<atomic_lib::sync::schema::SchemaSent>>,
+    subscription_turns: SubscriptionTurns,
+    /// Reconcile answers not yet handed to the socket writer. See
+    /// [`PacedFrames`].
+    paced: PacedFrames,
 }
 
 #[derive(Message)]
@@ -419,6 +427,8 @@ impl WebSocketConnection {
         if bin.is_empty() {
             return;
         }
+        // One root span per frame worth timing; inert unless export is on.
+        let timer = FrameTimer::new(|| crate::telemetry::classify_binary(bin));
 
         // Writes need an identity. The engine would refuse them for `Public`
         // anyway (no write right, no admission) — but "refuse" used to mean
@@ -427,6 +437,7 @@ impl WebSocketConnection {
         if matches!(bin[0], ws_v2::tag::SYNC_PUSH | ws_v2::tag::BLOB_RESPONSE)
             && !self.require_auth(&format!("frame 0x{:02x}", bin[0]), ctx)
         {
+            timer.finish::<Vec<u8>>(Outcome::Error, &[]);
             return;
         }
 
@@ -443,8 +454,11 @@ impl WebSocketConnection {
                 let bin_vec = bin.to_vec();
                 let request_origin = self.request_origin.clone();
                 let nonce = self.auth_nonce.clone();
+                let started = timer.clone();
+                let span = timer.span();
                 ctx.spawn(
                     async move {
+                        started.mark_started();
                         // The browser signs the server origin as
                         // `requestedSubject`; hold it to that, so a proof
                         // signed for another server (or an HTTP auth header
@@ -473,8 +487,9 @@ impl WebSocketConnection {
                         .await;
                         (responses, agent)
                     }
+                    .instrument(span)
                     .into_actor(self)
-                    .map(|(responses, agent), actor, ctx| {
+                    .map(move |(responses, agent), actor, ctx| {
                         // Subscriptions were admitted under the previous
                         // identity; have the monitor re-check them against
                         // this one (see `Handler<RebindAgent>`).
@@ -487,6 +502,16 @@ impl WebSocketConnection {
                                 });
                         }
                         actor.agent = agent;
+                        let responses: Vec<Vec<u8>> = responses
+                            .into_iter()
+                            .map(|frame| {
+                                crate::telemetry::advertise_client_telemetry(
+                                    frame,
+                                    crate::telemetry::export_enabled(),
+                                )
+                            })
+                            .collect();
+                        timer.finish(Outcome::of_frames(&responses), &responses);
                         for response in responses {
                             ctx.binary(response);
                         }
@@ -522,32 +547,69 @@ impl WebSocketConnection {
                 // gets `did:ad:` back, not a scheme it cannot parse.
                 let wire =
                     atomic_lib::sync::engine::WireScheme::from_caps(&self.client_capabilities);
-                // A drive reconcile walks every resource in the drive, without
-                // yielding, and so held this worker thread for seconds: every
-                // GET and query on this socket (and on the other connections
-                // this worker serves) waited behind it, so a device opening a
-                // large drive saw nothing until its sync had been computed.
-                let off_worker = matches!(bin[0], ws_v2::tag::SYNC | ws_v2::tag::SYNC_PUSH);
+                let tag = bin[0];
+                let caps = self.client_capabilities.clone();
                 let sync_frames = self.sync_frames.clone();
-                let work = async move {
-                    atomic_lib::sync::engine::handle_frame_full_for_caps(
-                        &bin_vec, &store, &mut agent, wire,
-                    )
-                    .await
-                };
-                ctx.spawn(
+                let subscription_turn = matches!(tag, ws_v2::tag::SUB | ws_v2::tag::UNSUB)
+                    .then(|| self.subscription_turns.start(&bin[1..]));
+                let started = timer.clone();
+                let span = timer.span();
+                // Instrumented inside, not around `run_frame`: off the worker
+                // this future is polled on a blocking-pool thread, and the
+                // engine's own spans should nest under the frame's.
+                let work = move |mut sent: Option<
+                    tokio::sync::OwnedMutexGuard<atomic_lib::sync::schema::SchemaSent>,
+                >| {
                     async move {
-                        if off_worker {
-                            let _turn = sync_frames.lock().await;
-                            run_off_worker(work).await
-                        } else {
-                            work.await
+                        // Everything before this (the blocking pool, the sync
+                        // turn) was waiting.
+                        started.mark_started();
+                        let mut out = atomic_lib::sync::engine::handle_frame_full_for_caps(
+                            &bin_vec, &store, &mut agent, wire,
+                        )
+                        .await;
+                        // The drive's schema goes ahead of the first answer to a
+                        // SYNC on this connection, also when the hashes match.
+                        // It names every Property the drive uses, so only for
+                        // who reads all of it; others ask for a Property once a
+                        // resource they read uses it.
+                        if bin_vec[0] == ws_v2::tag::SYNC
+                            && out
+                                .frames
+                                .first()
+                                .is_some_and(|frame| frame.first() != Some(&ws_v2::tag::ERROR))
+                        {
+                            if let (Some(sent), Some(drive)) =
+                                (sent.as_mut(), ws_v2::sync_drive(&bin_vec[1..]))
+                            {
+                                if atomic_lib::sync::engine::agent_may_read_drive(
+                                    &store, drive, &agent,
+                                )
+                                .await
+                                {
+                                    let schema = sent.offer(&store, drive, &caps).await;
+                                    out.frames.splice(0..0, schema);
+                                }
+                            }
                         }
+                        out
                     }
-                    .into_actor(self)
-                    .map(|out, actor, ctx| {
-                        for response in out.frames {
-                            ctx.binary(response);
+                    .instrument(span)
+                };
+                ctx.spawn(run_frame(tag, sync_frames, work).into_actor(self).map(
+                    move |out, actor, ctx| {
+                        timer.finish(Outcome::of_frames(&out.frames), &out.frames);
+                        if takes_sync_turn(tag) {
+                            actor.send_paced(out.frames, timer, ctx);
+                        } else {
+                            for response in out.frames {
+                                ctx.binary(response);
+                            }
+                        }
+                        if subscription_turn
+                            .is_some_and(|turn| !actor.subscription_turns.finish(turn))
+                        {
+                            return;
                         }
                         if let Some(subject) = out.subscribe {
                             actor
@@ -570,12 +632,13 @@ impl WebSocketConnection {
                                     subject,
                                 });
                         }
-                    }),
-                );
+                    },
+                ));
             }
 
             ws_v2::tag::COMMIT => {
                 let Some(decoded) = ws_v2::decode_commit(&bin[1..]) else {
+                    timer.finish::<Vec<u8>>(Outcome::Error, &[]);
                     return;
                 };
                 let request_id = decoded.request_id;
@@ -587,22 +650,26 @@ impl WebSocketConnection {
                     ForAgent::Public => self.write_rate_limiter.check(&self.peer_ip, true),
                 };
                 if let Err(limited) = limited {
-                    ctx.binary(ws_v2::encode_error(
+                    let refusal = ws_v2::encode_error(
                         request_id,
                         ws_v2::error_code::BUSY,
                         &limited.to_string(),
-                    ));
+                    );
+                    timer.finish(Outcome::Busy, std::slice::from_ref(&refusal));
+                    ctx.binary(refusal);
                     return;
                 }
                 // Overloaded: refuse before any work, with a jittered delay.
                 let guard = match self.write_load.try_begin() {
                     Ok(guard) => guard,
                     Err(busy) => {
-                        ctx.binary(ws_v2::encode_error(
+                        let refusal = ws_v2::encode_error(
                             request_id,
                             ws_v2::error_code::BUSY,
                             &busy.message(),
-                        ));
+                        );
+                        timer.finish(Outcome::Busy, std::slice::from_ref(&refusal));
+                        ctx.binary(refusal);
                         return;
                     }
                 };
@@ -615,8 +682,11 @@ impl WebSocketConnection {
                     .unwrap_or_else(|| "http://localhost".to_string());
                 let ack =
                     atomic_lib::sync::engine::CommitAck::negotiated(&self.client_capabilities);
+                let started = timer.clone();
+                let span = timer.span();
                 ctx.spawn(
                     async move {
+                        started.mark_started();
                         let result = crate::handlers::commit::apply_commit_json(
                             &store,
                             &origin,
@@ -630,9 +700,13 @@ impl WebSocketConnection {
                         drop(guard);
                         (request_id, result, pace_ms)
                     }
+                    .instrument(span)
                     .into_actor(self)
                     .map(move |(rid, res, pace_ms), _actor, ctx| {
-                        ctx.binary(ack.frame(rid, &res, pace_ms));
+                        let frame = ack.frame(rid, &res, pace_ms);
+                        let answer = std::slice::from_ref(&frame);
+                        timer.finish(Outcome::of_frames(answer), answer);
+                        ctx.binary(frame);
                     }),
                 );
             }
@@ -642,8 +716,16 @@ impl WebSocketConnection {
             // expects it back; no answer within its deadline means the socket
             // is dead and it reconnects. Peer (QUIC) streams never echo it —
             // see `protocol::tag::KEEPALIVE`.
+            // The echo also tells a client that everything answered before
+            // it has arrived (`replicate` drains its blob requests with it),
+            // so it waits behind reconcile answers still being paced out.
             ws_v2::tag::KEEPALIVE => {
-                ctx.binary(atomic_lib::sync::protocol::encode_keepalive());
+                let echo = atomic_lib::sync::protocol::encode_keepalive();
+                if self.paced.is_empty() {
+                    ctx.binary(echo);
+                } else {
+                    self.send_paced(vec![echo], FrameTimer::default(), ctx);
+                }
             }
 
             // A browser or Rust client introducing itself: display name plus
@@ -703,6 +785,7 @@ impl WebSocketConnection {
     /// Handle the remaining text messages (Loro and presence subscriptions,
     /// the drive inventory, index status).
     fn handle_text(&mut self, text: &str, ctx: &mut ws::WebsocketContext<Self>) {
+        let timer = FrameTimer::new(|| crate::telemetry::classify_text(text));
         if let Some(json) = text.strip_prefix("SUBSCRIBE_INDEX_STATUS ") {
             if let Ok(v) = serde_json::from_str::<serde_json::Value>(json) {
                 if let Some(drive) = v.get("drive").and_then(|d| d.as_str()) {
@@ -716,12 +799,16 @@ impl WebSocketConnection {
                     let checked = drive.clone();
                     let store = self.store.clone();
                     let agent = self.agent.clone();
+                    let started = timer.clone();
+                    let span = timer.span();
                     ctx.spawn(
                         async move {
+                            started.mark_started();
                             atomic_lib::sync::engine::readable_subject(&store, &checked, &agent)
                                 .await
                                 .map(|_| ())
                         }
+                        .instrument(span)
                         .into_actor(self)
                         .map(move |res, actor, ctx| {
                             let readable = res.is_ok();
@@ -736,7 +823,9 @@ impl WebSocketConnection {
                             let payload =
                                 serde_json::json!({ "drive": drive, "indexing": indexing });
                             if let Ok(s) = serde_json::to_string(&payload) {
-                                ctx.text(format!("INDEX_STATUS {s}"));
+                                let answer = format!("INDEX_STATUS {s}");
+                                timer.finish(Outcome::Ok, &[answer.as_bytes()]);
+                                ctx.text(answer);
                             }
                         }),
                     );
@@ -827,8 +916,11 @@ impl WebSocketConnection {
                 let agent = self.agent.clone();
                 let wire =
                     atomic_lib::sync::engine::WireScheme::from_caps(&self.client_capabilities);
+                let started = timer.clone();
+                let span = timer.span();
                 ctx.spawn(
                     async move {
+                        started.mark_started();
                         let items = atomic_lib::sync::engine::drive_items_for_wire(
                             &store, &req.drive, &agent, wire,
                         )
@@ -848,14 +940,23 @@ impl WebSocketConnection {
                             })
                             .map_err(|reason| (req.drive.clone(), reason))
                     }
+                    .instrument(span)
                     .into_actor(self)
-                    .map(|resp, _actor, ctx| match resp {
-                        Ok(resp) => ctx.text(format!("RBSR_ITEMS {resp}")),
-                        Err((drive, reason)) => ctx.binary(ws_v2::encode_error(
-                            0,
-                            ws_v2::error_code::UNAUTHORIZED_READ,
-                            &format!("RBSR_ITEMS refused for {drive}: {reason}"),
-                        )),
+                    .map(move |resp, _actor, ctx| match resp {
+                        Ok(resp) => {
+                            let answer = format!("RBSR_ITEMS {resp}");
+                            timer.finish(Outcome::Ok, &[answer.as_bytes()]);
+                            ctx.text(answer);
+                        }
+                        Err((drive, reason)) => {
+                            let refusal = ws_v2::encode_error(
+                                0,
+                                ws_v2::error_code::UNAUTHORIZED_READ,
+                                &format!("RBSR_ITEMS refused for {drive}: {reason}"),
+                            );
+                            timer.finish(Outcome::Error, std::slice::from_ref(&refusal));
+                            ctx.binary(refusal);
+                        }
                     }),
                 );
             }
@@ -870,6 +971,136 @@ struct RbsrItemsRequest {
     drive: String,
     lo: String,
     hi: Option<String>,
+}
+
+impl WebSocketConnection {
+    /// Write reconcile answers in order, a turn of the socket writer at a
+    /// time, so that answers to other frames (a `GET`, a query) can go out in
+    /// between. A drive pull is many megabytes; written at once, everything
+    /// sent after it waited until the whole pull had reached the client.
+    fn send_paced(
+        &mut self,
+        frames: Vec<Vec<u8>>,
+        timer: FrameTimer,
+        ctx: &mut ws::WebsocketContext<Self>,
+    ) {
+        self.paced.push(frames, timer);
+        if !self.paced.waiting {
+            self.release_paced(ctx);
+        }
+    }
+
+    fn release_paced(&mut self, ctx: &mut ws::WebsocketContext<Self>) {
+        let turn = self.paced.take_turn();
+        for frame in turn.frames {
+            ctx.binary(frame);
+        }
+        for timer in turn.done {
+            timer.sent();
+        }
+        self.paced.waiting = turn.more;
+        if turn.more {
+            ctx.spawn(
+                WriterTurns(PACED_WAIT_TURNS)
+                    .into_actor(self)
+                    .map(|(), actor, ctx| actor.release_paced(ctx)),
+            );
+        }
+    }
+}
+
+/// How many bytes of queued reconcile answers one writer turn takes. At
+/// least one frame always goes, however large.
+const PACED_TURN_BYTES: usize = 64 * 1024;
+
+/// Writer turns to wait between two releases. The first poll of the waiting
+/// future is in the same turn as the release that spawned it, so 2 lets one
+/// whole turn pass in which only other answers are written.
+const PACED_WAIT_TURNS: u8 = 2;
+
+/// Reconcile (`SYNC`, `SYNC_PUSH`) answers waiting for the socket writer,
+/// oldest first, each batch with the timer of the frame that produced it.
+///
+/// The frames are moved in and out, never copied, so a pull is in memory once,
+/// as it was when it was written at once.
+#[derive(Default)]
+struct PacedFrames {
+    queue: std::collections::VecDeque<(Vec<u8>, Option<FrameTimer>)>,
+    /// A release is scheduled; new frames join the queue behind it.
+    waiting: bool,
+}
+
+/// What one writer turn sends.
+struct PacedTurn {
+    frames: Vec<Vec<u8>>,
+    /// Timers whose last frame is in `frames`.
+    done: Vec<FrameTimer>,
+    /// Frames remain for a later turn.
+    more: bool,
+}
+
+impl PacedFrames {
+    fn is_empty(&self) -> bool {
+        self.queue.is_empty()
+    }
+
+    /// Queue `frames`; `timer` is told when the last of them is written.
+    fn push(&mut self, frames: Vec<Vec<u8>>, timer: FrameTimer) {
+        let last = frames.len().saturating_sub(1);
+        let mut timer = Some(timer);
+        for (i, frame) in frames.into_iter().enumerate() {
+            let done = if i == last { timer.take() } else { None };
+            self.queue.push_back((frame, done));
+        }
+    }
+
+    /// The next frames, up to [`PACED_TURN_BYTES`] and at least one.
+    fn take_turn(&mut self) -> PacedTurn {
+        let mut turn = PacedTurn {
+            frames: Vec::new(),
+            done: Vec::new(),
+            more: false,
+        };
+        let mut bytes = 0;
+        while let Some((frame, _)) = self.queue.front() {
+            if !turn.frames.is_empty() && bytes + frame.len() > PACED_TURN_BYTES {
+                break;
+            }
+            let (frame, timer) = self.queue.pop_front().expect("front was Some");
+            bytes += frame.len();
+            turn.frames.push(frame);
+            turn.done.extend(timer);
+        }
+        turn.more = !self.queue.is_empty();
+        turn
+    }
+}
+
+/// Ready after it was polled `n` times without being ready, waking its task
+/// each time.
+///
+/// A WebSocket actor runs only when actix-web-actors polls the response body
+/// for its next chunk, and the HTTP dispatcher does that only while its write
+/// buffer has room (`h1_write_buffer_size`, or a large chunk it writes
+/// directly has gone out). So each poll of this future is a turn of the
+/// writer: a frame released after it went into a socket that had taken the
+/// frame before it, and whatever was answered meanwhile went first.
+struct WriterTurns(u8);
+
+impl std::future::Future for WriterTurns {
+    type Output = ();
+
+    fn poll(
+        mut self: std::pin::Pin<&mut Self>,
+        cx: &mut std::task::Context<'_>,
+    ) -> std::task::Poll<()> {
+        if self.0 == 0 {
+            return std::task::Poll::Ready(());
+        }
+        self.0 -= 1;
+        cx.waker().wake_by_ref();
+        std::task::Poll::Pending
+    }
 }
 
 // ---- Outgoing message handlers (Actor → WebSocket) ----
@@ -901,6 +1132,82 @@ impl Handler<IndexStatusPush> for WebSocketConnection {
 /// Run `fut` on the blocking pool, so the worker thread that owns this
 /// connection keeps answering its other frames meanwhile. Tasks it spawns and
 /// timers it sets still belong to the worker's runtime.
+/// Frames whose work may hold a thread for seconds without yielding, and so
+/// run on the blocking pool instead of on the actix worker.
+///
+/// A drive reconcile walks every resource in the drive, and a GET of a
+/// collection (`/commits` sorts every commit on the server, 13 s on
+/// atomicdata.dev) or a query materializes its whole member list. Run on the
+/// worker, every other GET and query on this socket, and on the other
+/// connections this worker serves, waited behind it. The client gives up on a
+/// request after 10 s, so one page with `/commits` in it showed "Could not
+/// reach the server" for every row and an empty sidebar.
+fn runs_off_worker(tag: u8) -> bool {
+    matches!(
+        tag,
+        ws_v2::tag::SYNC
+            | ws_v2::tag::SYNC_PUSH
+            | ws_v2::tag::GET
+            | ws_v2::tag::GET_MANY
+            | ws_v2::tag::SUB
+    )
+}
+
+/// Only a drive reconcile takes the connection's turn: its frames must run
+/// one at a time, in order, and the schema it sends is tracked per connection.
+/// A read never needs it, and must not wait behind another one.
+fn takes_sync_turn(tag: u8) -> bool {
+    matches!(tag, ws_v2::tag::SYNC | ws_v2::tag::SYNC_PUSH)
+}
+
+/// Which `SUB` or `UNSUB` of a subject came last, while any is being answered.
+/// A `SUB` can take a drive walk, so the `UNSUB` that follows it may finish
+/// first; the late `SUB` must then not register.
+#[derive(Default)]
+struct SubscriptionTurns {
+    count: u64,
+    last: std::collections::HashMap<Vec<u8>, u64>,
+}
+
+impl SubscriptionTurns {
+    fn start(&mut self, subject: &[u8]) -> (Vec<u8>, u64) {
+        self.count += 1;
+        self.last.insert(subject.to_vec(), self.count);
+        (subject.to_vec(), self.count)
+    }
+
+    /// Whether this was still the last one for its subject.
+    fn finish(&mut self, (subject, turn): (Vec<u8>, u64)) -> bool {
+        let is_last = self.last.get(&subject) == Some(&turn);
+        if is_last {
+            self.last.remove(&subject);
+        }
+        is_last
+    }
+}
+
+/// Runs one engine-delegated frame: off the worker when [`runs_off_worker`],
+/// holding the connection's sync turn only when [`takes_sync_turn`].
+async fn run_frame<W, F>(
+    tag: u8,
+    sync_frames: Arc<tokio::sync::Mutex<atomic_lib::sync::schema::SchemaSent>>,
+    work: W,
+) -> atomic_lib::sync::engine::HandleOutput
+where
+    W: FnOnce(Option<tokio::sync::OwnedMutexGuard<atomic_lib::sync::schema::SchemaSent>>) -> F,
+    F: std::future::Future<Output = atomic_lib::sync::engine::HandleOutput> + Send + 'static,
+{
+    if !runs_off_worker(tag) {
+        return work(None).await;
+    }
+    let turn = if takes_sync_turn(tag) {
+        Some(sync_frames.lock_owned().await)
+    } else {
+        None
+    };
+    run_off_worker(work(turn)).await
+}
+
 async fn run_off_worker<F>(fut: F) -> atomic_lib::sync::engine::HandleOutput
 where
     F: std::future::Future<Output = atomic_lib::sync::engine::HandleOutput> + Send + 'static,
@@ -909,12 +1216,12 @@ where
     match actix_web::rt::task::spawn_blocking(move || handle.block_on(fut)).await {
         Ok(out) => out,
         Err(e) => {
-            tracing::error!("Sync frame task failed: {e}");
+            tracing::error!("Off-worker frame task failed: {e}");
             atomic_lib::sync::engine::HandleOutput {
                 frames: vec![ws_v2::encode_error(
                     0,
                     ws_v2::error_code::UNKNOWN,
-                    "Sync failed on the server",
+                    "Request failed on the server",
                 )],
                 ..Default::default()
             }
@@ -925,6 +1232,104 @@ where
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn reads_do_not_hold_the_worker() {
+        // A slow GET (a large collection) must not stall the other GETs on
+        // the socket: those time out in the client after 10 s.
+        assert!(runs_off_worker(ws_v2::tag::GET));
+        assert!(runs_off_worker(ws_v2::tag::GET_MANY));
+        assert!(runs_off_worker(ws_v2::tag::SYNC));
+        assert!(runs_off_worker(ws_v2::tag::SYNC_PUSH));
+        // A SUB on a drive with an unreadable root walks that drive.
+        assert!(runs_off_worker(ws_v2::tag::SUB));
+        assert!(!runs_off_worker(ws_v2::tag::UNSUB));
+    }
+
+    #[test]
+    fn a_late_sub_does_not_undo_the_unsub_after_it() {
+        let mut turns = SubscriptionTurns::default();
+        let sub = turns.start(b"drive");
+        let unsub = turns.start(b"drive");
+        let other = turns.start(b"other");
+        assert!(turns.finish(unsub));
+        assert!(!turns.finish(sub));
+        assert!(turns.finish(other));
+        assert!(turns.last.is_empty());
+    }
+
+    /// A drive pull goes out a turn at a time, in order, each frame moved
+    /// rather than copied; a batch's timer is done with its last frame.
+    #[test]
+    fn paced_frames_keep_their_order_a_turn_at_a_time() {
+        let mut paced = PacedFrames::default();
+        let big = vec![0x33; PACED_TURN_BYTES + 1];
+        paced.push(
+            vec![vec![0x32], big.clone(), vec![0x33; 10]],
+            FrameTimer::default(),
+        );
+        paced.push(vec![vec![0x31]], FrameTimer::default());
+
+        // The diff alone would fit, but the big chunk does not fit beside it.
+        let first = paced.take_turn();
+        assert_eq!(first.frames, vec![vec![0x32]]);
+        assert!(first.done.is_empty() && first.more);
+        // An oversized frame still goes, alone.
+        let second = paced.take_turn();
+        assert_eq!(second.frames, vec![big]);
+        assert!(second.done.is_empty() && second.more);
+        // Small frames share a turn, across batches; both timers are done.
+        let third = paced.take_turn();
+        assert_eq!(third.frames, vec![vec![0x33; 10], vec![0x31]]);
+        assert_eq!(third.done.len(), 2);
+        assert!(!third.more);
+        assert!(paced.is_empty());
+    }
+
+    /// The release after a turn waits for the writer's next turns.
+    #[test]
+    fn writer_turns_is_ready_on_the_turn_after_the_next() {
+        use std::future::Future;
+        let waker = std::task::Waker::noop();
+        let mut cx = std::task::Context::from_waker(waker);
+        let mut turns = std::pin::pin!(WriterTurns(PACED_WAIT_TURNS));
+        assert!(turns.as_mut().poll(&mut cx).is_pending());
+        assert!(turns.as_mut().poll(&mut cx).is_pending());
+        assert!(turns.as_mut().poll(&mut cx).is_ready());
+    }
+
+    /// atomicdata.dev, 20 Dec 2026: every GET took the connection's sync turn
+    /// once GETs ran off the worker, so a GET of `/commits` (13 s) held up
+    /// every later GET and query on that socket; they answered at 23 s, after
+    /// the client had given up on them at 10 s.
+    #[actix_rt::test]
+    async fn a_read_does_not_wait_for_the_sync_turn() {
+        let sync_frames: Arc<tokio::sync::Mutex<atomic_lib::sync::schema::SchemaSent>> =
+            Arc::default();
+        let held = sync_frames.clone().lock_owned().await;
+        let done = |_turn| async { atomic_lib::sync::engine::HandleOutput::default() };
+
+        for tag in [ws_v2::tag::GET, ws_v2::tag::GET_MANY, ws_v2::tag::SUB] {
+            let read = run_frame(tag, sync_frames.clone(), done);
+            assert!(
+                tokio::time::timeout(std::time::Duration::from_secs(5), read)
+                    .await
+                    .is_ok(),
+                "frame 0x{tag:02x} waited for the sync turn"
+            );
+        }
+
+        // A reconcile frame still waits for the one before it.
+        let sync = run_frame(ws_v2::tag::SYNC, sync_frames.clone(), done);
+        tokio::pin!(sync);
+        assert!(
+            tokio::time::timeout(std::time::Duration::from_millis(100), &mut sync)
+                .await
+                .is_err()
+        );
+        drop(held);
+        sync.await;
+    }
 
     #[test]
     fn index_status_subscribe_is_idempotent_per_drive() {

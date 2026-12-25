@@ -163,6 +163,41 @@ describe('store read policy', () => {
     expect(resource.error?.message).toContain('Resource not found');
   });
 
+  it('routes a cold parent read by its supplied drive, before it has a drive stamp', async ({
+    expect,
+  }) => {
+    await enableLoro();
+    const { store } = await testStore();
+    store.setClientDb(fakeDb({}).db);
+    const socket = fakeSocket(store);
+    const fetch = vi.spyOn(store, 'fetchResourceFromServer');
+    store.getResourceLoading('atomic:table', { drive: 'atomic:team' });
+    await store.getResource('atomic:table');
+    expect(fetch).toHaveBeenCalledWith('atomic:table', {
+      drive: 'atomic:team',
+    });
+    expect(socket.fetch).toHaveBeenCalledTimes(1);
+  });
+
+  it('keeps a cold parent of an unhosted drive local, including explicit retries', async ({
+    expect,
+  }) => {
+    await enableLoro();
+    const { store } = await testStore();
+    store.setClientDb(fakeDb({}).db);
+    const socket = fakeSocket(store);
+    const drive = 'atomic:localdrive';
+    store.registerUnhostedDrive(drive);
+    store.getResourceLoading('atomic:private-table', { drive });
+    const resource = await store.getResource('atomic:private-table');
+    expect(resource.error).toBeDefined();
+    await expect(
+      store.fetchResourceFromServer('atomic:private-table', { drive }),
+    ).rejects.toThrow();
+    expect(socket.fetch).not.toHaveBeenCalled();
+    store.unregisterUnhostedDrive(drive);
+  });
+
   it('never sends an unhosted subject to the server', async ({ expect }) => {
     await enableLoro();
     const { store } = await testStore();
@@ -178,21 +213,17 @@ describe('store read policy', () => {
     expect(socket.fetch).not.toHaveBeenCalled();
   });
 
-  it('drops queued writes of a drive that became unhosted', async ({
+  it('keeps queued writes dormant until an unhosted drive has a verified local copy', async ({
     expect,
   }) => {
     await enableLoro();
     const { store } = await testStore();
     const subject = 'atomic:late-note';
     store.outbox.markDirty(subject);
-    vi.spyOn(store, 'isUnhostedSubject').mockReturnValue(true);
+    store.registerUnhostedDrive(subject);
     const post = vi.spyOn(globalThis, 'fetch');
-
-    await (
-      store as unknown as { drainOutboxSubject: (s: string) => Promise<void> }
-    ).drainOutboxSubject(subject);
-
-    expect(store.outbox.getEntry(subject)).toBeUndefined();
+    await store.syncDirtyResources();
+    expect(store.outbox.getEntry(subject)).toBeDefined();
     expect(post).not.toHaveBeenCalled();
   });
 

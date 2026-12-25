@@ -12,6 +12,42 @@
 > ending; attendance events; and choosing among several simultaneous live
 > meetings in the banner.
 
+## Listening and drafting minutes (December 2026)
+
+Web part landed first (replaces the web part of #2959). Follow-ups below.
+
+- [x] Listen is offered only in a live meeting (started, not ended); it never
+  starts the meeting. Each meeting visit asks the editor to confirm they have
+  permission to record; nothing is stored. Recording start and stop are posted
+  in the meeting chat as follow events. Ending the meeting stops the recorder.
+- [x] Microphone only for a phone on the table; on desktop browsers optionally
+  the audio of a shared tab, window or screen (video track disabled).
+- [x] A level dot per source from the same frames as speech detection, with
+  a hint when an input is silent, stalled or too quiet.
+- [x] Each input is transcribed separately through the existing voice service
+  (hosted credits or an OpenRouter key), in short mono WAV segments, with a
+  bounded queue in memory.
+- [x] The transcript is a `MeetingTranscript` child resource of the meeting, its
+  lines entries in its own Loro document (ChatLog entry format). The meeting
+  document holds no transcript. Rights default to the meeting's. Delete
+  transcript destroys the resource with its history; notes and chat stay.
+- [x] Draft minutes from the transcript and notes on request (web only, one
+  prompt in `generateMinutes.ts`); review before appending.
+- [ ] macOS system audio (ScreenCaptureKit) as its own PR, with the gap timer
+  and binary (not JSON) audio through the Tauri channel.
+- [ ] Flutter recorder only if `getUserMedia` in the WebView is not enough; no
+  second copy of the minutes prompt or the meter thresholds.
+- [x] A recording banner on the meeting page for every reader, from the
+  start/stop follow events (no presence). A recorder whose tab dies without
+  logging a stop keeps the banner up until the meeting ends.
+- [ ] A recording badge on attendees (presence).
+- [x] A publicly readable meeting asks for an extra confirmation before
+  listening.
+- [ ] Rights on the transcript apart from the meeting (UI), for public drives.
+- [ ] Servers with `EnvelopeRetention::All` keep every envelope after a
+  destroy; the delete dialog says so. The transcript is saved empty first so
+  the genesis commit, which every server keeps, holds no line.
+
 ## Agenda, notes, and minutes build plan
 
 ### Decided model
@@ -23,6 +59,7 @@ Meeting (isA: Meeting only)
 ├── meetingStartedAt      absent while preparing
 ├── meetingEndedAt        absent until ended
 ├── meetingLeader         persisted agent reference
+├── MeetingTranscript     optional child: transcript lines, deletable
 └── Message children      chat and FollowEvent trail
 ```
 

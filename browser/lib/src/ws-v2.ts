@@ -56,6 +56,7 @@ export const Tag = {
    *  [drive_utf8]`. The drive hashes differ; send the full version-vector
    *  `SYNC`. The positive answer is `SYNC_OK`. */
   SYNC_RESEND: 0x38,
+  DRIVE_SCHEMA: 0x39,
 } as const;
 
 // ---- UPDATE flags ----
@@ -210,7 +211,12 @@ export type ServerCapability =
   | 'get-many'
   /** Appends a `pace_ms` load hint to the slim COMMIT_OK of a client whose
    *  HELLO lists `commit-pace`, and may refuse commits with `BUSY`. */
-  | 'commit-pace';
+  | 'drive-schema'
+  | 'commit-pace'
+  /** Reads an envelope reference in a `SYNC_PUSH`: the commit JSON-AD with
+   *  `loroUpdateSpan` in place of `loroUpdate`, which the receiver exports
+   *  again from the Loro history in the same push. */
+  | 'envelope-refs/loro-1.18';
 
 /** Capability names this client lists in the `HELLO` it sends on open
  *  (mirrors `protocol::CLIENT_CAPABILITIES`). */
@@ -218,6 +224,12 @@ export const CLIENT_CAPABILITIES: readonly string[] = [
   'commit-ok-slim',
   'canonical-scheme',
   'commit-pace',
+  'drive-schema',
+  // The local database (WASM) expands the references; without one the
+  // envelopes of a push are not kept at all. Not `envelope-refs-snapshot64`:
+  // 32-bit WASM cannot rebuild a snapshot a 64-bit build signed. Only
+  // creations from before they signed an update are snapshots.
+  'envelope-refs/loro-1.18',
 ];
 
 /** What this client calls itself in its `HELLO`. Display only. */
@@ -1007,6 +1019,7 @@ const TAG_NAMES: Record<number, string> = {
   [Tag.KEEPALIVE]: 'KEEPALIVE',
   [Tag.CHALLENGE]: 'CHALLENGE',
   [Tag.SYNC_RESEND]: 'SYNC_RESEND',
+  [Tag.DRIVE_SCHEMA]: 'DRIVE_SCHEMA',
 };
 
 /**

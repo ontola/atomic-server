@@ -7,7 +7,442 @@ msgstr ""
 "Content-Type: text/plain; charset=utf-8\n"
 "Content-Transfer-Encoding: 8bit\n"
 
+#: ../../atomic_chat/lib/src/app_bottom_bar.dart
+msgid "Close sidebar"
+msgstr "Fermer la barre latérale"
+
+#: ../../atomic_chat/lib/src/app_bottom_bar.dart
+msgid "Menu"
+msgstr "Menu"
+
+#: ../../atomic_chat/lib/src/app_bottom_bar.dart
+#: ../../atomic_chat/lib/src/chats_screen.dart
+#: ../../atomic_chat/lib/src/home_sections_dialog.dart
+msgid "Menu sections"
+msgstr "Sections du menu"
+
+#: ../../atomic_chat/lib/src/blocked_people_screen.dart
+#: ../../atomic_chat/lib/src/people_actions.dart
+msgid "That did not work"
+msgstr "Cela n'a pas fonctionné"
+
+#: ../../atomic_chat/lib/src/blocked_people_screen.dart
+msgid "Blocked people"
+msgstr "Personnes bloquées"
+
+#: ../../atomic_chat/lib/src/blocked_people_screen.dart
+msgid "You have not blocked anyone. Press and hold a message to block who wrote it."
+msgstr "Vous n'avez bloqué personne. Appuyez longuement sur un message pour bloquer son auteur."
+
+#: ../../atomic_chat/lib/src/blocked_people_screen.dart
+msgid "What they write is hidden and they send you no notifications. Only you can see this list."
+msgstr "Ce qu'elles écrivent est masqué et vous ne recevez pas de notifications de leur part. Vous seul voyez cette liste."
+
+#: ../../atomic_chat/lib/src/blocked_people_screen.dart
+#: ../../atomic_chat/lib/src/people_actions.dart
+msgid "Unknown member"
+msgstr "Membre inconnu"
+
+#: ../../atomic_chat/lib/src/blocked_people_screen.dart
+msgid "Unblock"
+msgstr "Débloquer"
+
+#: ../../atomic_chat/lib/src/chats_screen.dart
+msgid "Could not add the practice tasks"
+msgstr ""
+
+#: ../../atomic_chat/lib/src/chats_screen.dart
+msgid "Adding tasks…"
+msgstr "Ajout des tâches…"
+
+#: ../../atomic_chat/lib/src/chats_screen.dart
+msgid "Add practice tasks"
+msgstr ""
+
+#: ../../atomic_chat/lib/src/chats_screen.dart
+#: ../../atomic_chat/lib/src/search_screen.dart
+msgid "Untitled"
+msgstr "Sans titre"
+
+#: ../../atomic_chat/lib/src/chats_screen.dart
+msgid "Mark done"
+msgstr "Marquer comme terminé"
+
+#: ../../atomic_chat/lib/src/chats_screen.dart
+msgid "Reassign"
+msgstr "Réattribuer"
+
+#: ../../atomic_chat/lib/src/chats_screen.dart
+msgid "Subtasks"
+msgstr "Sous-tâches"
+
+#: ../../atomic_chat/lib/src/chats_screen.dart
+msgid "Reopen"
+msgstr "Rouvrir"
+
+#: ../../atomic_chat/lib/src/chats_screen.dart
+msgid "Skip this time"
+msgstr ""
+
+#: ../../atomic_chat/lib/src/chats_screen.dart
+#: ../../atomic_chat/lib/src/my_tasks.dart
+msgid "Tomorrow"
+msgstr "Demain"
+
+#: ../../atomic_chat/lib/src/chats_screen.dart
+msgid "1 day later"
+msgstr ""
+
+#: ../../atomic_chat/lib/src/chats_screen.dart
+msgid "Skipped"
+msgstr "Ignorée"
+
+#: ../../atomic_chat/lib/src/chats_screen.dart
+msgid "Moved to {date}"
+msgstr ""
+
+#: ../../atomic_chat/lib/src/chats_screen.dart
+msgid "Undo"
+msgstr "Annuler"
+
+#: ../../atomic_chat/lib/src/chats_screen.dart
+#: ../../atomic_chat/lib/src/my_tasks.dart
+msgid "Pause task timer"
+msgstr "Mettre en pause le minuteur de la tâche"
+
+#: ../../atomic_chat/lib/src/chats_screen.dart
+#: ../../atomic_chat/lib/src/my_tasks.dart
+msgid "Start task timer"
+msgstr "Démarrer le minuteur de la tâche"
+
+#: ../../atomic_chat/lib/src/chats_screen.dart
+#: ../lib/src/account/link_dialog.dart
+#: ../lib/src/user_panel.dart
+msgid "Try again"
+msgstr "Réessayer"
+
+#: ../../atomic_chat/lib/src/chats_screen.dart
+#: ../../atomic_chat/lib/src/my_tasks.dart
+msgid "Add subtask"
+msgstr "Ajouter une sous-tâche"
+
+#: ../../atomic_chat/lib/src/chats_screen.dart
+msgid "No open tasks assigned to you"
+msgstr "Aucune tâche ouverte ne vous est attribuée"
+
+#: ../../atomic_chat/lib/src/chats_screen.dart
+msgid "No favorites yet"
+msgstr ""
+
+#: ../../atomic_chat/lib/src/chats_screen.dart
+msgid "No messages yet"
+msgstr "Aucun message pour le moment"
+
+#: ../../atomic_chat/lib/src/chats_screen.dart
+msgid "Nothing has been shared with you yet."
+msgstr "Aucun élément n’a encore été partagé avec vous."
+
+#: ../../atomic_chat/lib/src/chats_screen.dart
+msgid "No ontologies yet"
+msgstr ""
+
+#: ../../atomic_chat/lib/src/chats_screen.dart
+msgid "Discover apps"
+msgstr "Découvrir des applications"
+
+#: ../../atomic_chat/lib/src/conversation_screen.dart
+msgid "Report or block"
+msgstr "Signaler ou bloquer"
+
+#: ../../atomic_chat/lib/src/drive_home.dart
+msgid "New"
+msgstr "Nouveau"
+
+#: ../../atomic_chat/lib/src/feedback_dialog.dart
+msgid "Send feedback"
+msgstr "Envoyer un commentaire"
+
+#: ../../atomic_chat/lib/src/feedback_dialog.dart
+msgid "Report a bug or suggest an improvement. Your message and optional email go to the Atomic team through Sentry. Please leave out private content."
+msgstr "Signalez un problème ou proposez une amélioration. Votre message et votre e-mail (facultatif) sont envoyés à l'équipe Atomic via Sentry. N'incluez pas de contenu privé."
+
+#: ../../atomic_chat/lib/src/feedback_dialog.dart
+msgid "Thank you. Your feedback has been received."
+msgstr "Merci. Votre commentaire a bien été reçu."
+
+#: ../../atomic_chat/lib/src/feedback_dialog.dart
+msgid "Feedback reporting is unavailable on this installation. Email info@ontola.io."
+msgstr "L'envoi de commentaires n'est pas disponible sur cette installation. Écrivez à info@ontola.io."
+
+#: ../../atomic_chat/lib/src/feedback_dialog.dart
+msgid "Your feedback could not be sent. Your text is still here; try again."
+msgstr "Vos commentaires n'ont pas pu être envoyés. Votre texte est toujours là ; réessayez."
+
+#: ../../atomic_chat/lib/src/feedback_dialog.dart
+#: ../../atomic_chat/lib/src/people_actions.dart
+msgid "Send"
+msgstr "Envoyer"
+
+#: ../../atomic_chat/lib/src/feedback_dialog.dart
+#: ../../atomic_chat/lib/src/people_actions.dart
+msgid "Sending"
+msgstr "Envoi"
+
+#: ../../atomic_chat/lib/src/feedback_dialog.dart
+msgid "Feedback"
+msgstr "Commentaires"
+
+#: ../../atomic_chat/lib/src/home_sections.dart
+#: ../lib/src/peer_details_sheet.dart
+msgid "Drives"
+msgstr "Lecteurs"
+
+#: ../../atomic_chat/lib/src/home_sections.dart
+msgid "Notifications"
+msgstr "Notifications"
+
+#: ../../atomic_chat/lib/src/home_sections.dart
+msgid "My tasks"
+msgstr "Mes tâches"
+
+#: ../../atomic_chat/lib/src/home_sections.dart
+msgid "Activity"
+msgstr "Activité"
+
+#: ../../atomic_chat/lib/src/home_sections.dart
+msgid "Messages"
+msgstr "Messages"
+
+#: ../../atomic_chat/lib/src/home_sections.dart
+msgid "Favorites"
+msgstr "Favoris"
+
+#: ../../atomic_chat/lib/src/home_sections.dart
+msgid "Shared with me"
+msgstr "Partagé avec moi"
+
+#: ../../atomic_chat/lib/src/home_sections.dart
+msgid "AI chats"
+msgstr ""
+
+#: ../../atomic_chat/lib/src/home_sections.dart
+msgid "Ontologies"
+msgstr "Ontologies"
+
+#: ../../atomic_chat/lib/src/home_sections.dart
+msgid "Apps"
+msgstr "Applications"
+
+#: ../../atomic_chat/lib/src/my_tasks.dart
+msgid "Today"
+msgstr "Aujourd’hui"
+
+#: ../../atomic_chat/lib/src/my_tasks.dart
+msgid "{done} of {total} subtasks done"
+msgstr "{done} sous-tâches terminées sur {total}"
+
+#: ../../atomic_chat/lib/src/my_tasks.dart
+msgid "Resume task timer"
+msgstr "Reprendre le minuteur de la tâche"
+
+#: ../../atomic_chat/lib/src/people_actions.dart
+msgid "Copy message"
+msgstr "Copier le message"
+
+#: ../../atomic_chat/lib/src/people_actions.dart
+#: ../lib/src/copyable_error.dart
+#: ../lib/src/remove_device_data.dart
+msgid "Copied"
+msgstr "Copié"
+
+#: ../../atomic_chat/lib/src/people_actions.dart
+msgid "Report {name}"
+msgstr "Signaler {name}"
+
+#: ../../atomic_chat/lib/src/people_actions.dart
+msgid "Report message"
+msgstr "Signaler le message"
+
+#: ../../atomic_chat/lib/src/people_actions.dart
+msgid "Unblock {name}"
+msgstr "Débloquer {name}"
+
+#: ../../atomic_chat/lib/src/people_actions.dart
+msgid "Block {name}"
+msgstr "Bloquer {name}"
+
+#: ../../atomic_chat/lib/src/people_actions.dart
+msgid "{name} is blocked"
+msgstr "{name} est bloqué"
+
+#: ../../atomic_chat/lib/src/people_actions.dart
+msgid "Block {name}?"
+msgstr "Bloquer {name} ?"
+
+#: ../../atomic_chat/lib/src/people_actions.dart
+msgid "Your direct messages with them leave your lists, what they write in chats is hidden, and you get no notifications about them. They are not told. They can still write where you both have access. You can unblock them on the User page, under Blocked people."
+msgstr "Vos messages directs avec cette personne quittent vos listes, ce qu'elle écrit dans les discussions est masqué et vous ne recevez plus de notifications à son sujet. Elle n'en est pas informée. Elle peut toujours écrire là où vous avez tous deux accès. Vous pouvez la débloquer sur la page Utilisateur, sous Personnes bloquées."
+
+#: ../../atomic_chat/lib/src/people_actions.dart
+#: ../../atomic_chat/lib/src/send_to_team_dialog.dart
+#: ../lib/src/account/delete_account_dialog.dart
+#: ../lib/src/account/link_dialog.dart
+#: ../lib/src/remove_device_data.dart
+#: ../lib/src/server_settings_section.dart
+#: ../lib/src/user_panel.dart
+msgid "Cancel"
+msgstr "Annuler"
+
+#: ../../atomic_chat/lib/src/people_actions.dart
+msgid "Block"
+msgstr "Bloquer"
+
+#: ../../atomic_chat/lib/src/people_actions.dart
+msgid "The text below goes to the Atomic team through Sentry, also when the chat is encrypted. Nothing is sent before you press Send."
+msgstr "Le texte ci-dessous est envoyé à l'équipe Atomic via Sentry, même si la discussion est chiffrée. Rien n'est envoyé avant que vous n'appuyiez sur Envoyer."
+
+#: ../../atomic_chat/lib/src/people_actions.dart
+msgid "Thank you. Your report has been sent."
+msgstr "Merci. Votre signalement a été envoyé."
+
+#: ../../atomic_chat/lib/src/people_actions.dart
+msgid "Reporting is unavailable on this installation. Email info@ontola.io."
+msgstr "Le signalement n'est pas disponible sur cette installation. Écrivez à info@ontola.io."
+
+#: ../../atomic_chat/lib/src/people_actions.dart
+#: ../../atomic_chat/lib/src/report_chat_dialog.dart
+msgid "The report could not be sent. Your text is still here; try again."
+msgstr "Le signalement n'a pas pu être envoyé. Votre texte est toujours là ; réessayez."
+
+#: ../../atomic_chat/lib/src/people_actions.dart
+msgid "Reason"
+msgstr "Motif"
+
+#: ../../atomic_chat/lib/src/people_actions.dart
+msgid "What is sent"
+msgstr "Ce qui est envoyé"
+
+#: ../../atomic_chat/lib/src/people_actions.dart
+msgid "Details (optional)"
+msgstr "Précisions (facultatif)"
+
+#: ../../atomic_chat/lib/src/people_actions.dart
+msgid "Harassment or hate"
+msgstr "Harcèlement ou haine"
+
+#: ../../atomic_chat/lib/src/people_actions.dart
+msgid "Threat or violence"
+msgstr "Menace ou violence"
+
+#: ../../atomic_chat/lib/src/people_actions.dart
+msgid "Sexual content"
+msgstr "Contenu sexuel"
+
+#: ../../atomic_chat/lib/src/people_actions.dart
+msgid "Spam or scam"
+msgstr "Spam ou arnaque"
+
+#: ../../atomic_chat/lib/src/people_actions.dart
+msgid "Something else"
+msgstr "Autre chose"
+
+#: ../../atomic_chat/lib/src/people_actions.dart
+msgid "Message from a blocked person"
+msgstr "Message d'une personne bloquée"
+
+#: ../../atomic_chat/lib/src/people_actions.dart
+msgid "Show"
+msgstr "Afficher"
+
+#: ../../atomic_chat/lib/src/report_chat_dialog.dart
+msgid "Report AI chat"
+msgstr "Signaler une discussion avec l’IA"
+
+#: ../../atomic_chat/lib/src/report_chat_dialog.dart
+msgid "Pressing Send report shares the reviewed chat text, error messages, and your optional description and email with the Atomic team through Sentry. Attachments, tool payloads, and reasoning are excluded. Remove private information before sending."
+msgstr "Envoyer le signalement partage le texte relu de la discussion, les messages d'erreur, ainsi que votre description et votre e-mail facultatifs avec l'équipe Atomic via Sentry. Les pièces jointes, les données des outils et le raisonnement sont exclus. Retirez les informations privées avant l'envoi."
+
+#: ../../atomic_chat/lib/src/report_chat_dialog.dart
+msgid "Thank you. Your AI chat report has been sent."
+msgstr "Merci. Votre rapport de discussion avec l’IA a été envoyé."
+
+#: ../../atomic_chat/lib/src/report_chat_dialog.dart
+msgid "Feedback reporting is unavailable on this installation. You can copy the report instead."
+msgstr "L'envoi de commentaires n'est pas disponible sur cette installation. Vous pouvez copier le signalement."
+
+#: ../../atomic_chat/lib/src/report_chat_dialog.dart
+msgid "Send report"
+msgstr "Envoyer le rapport"
+
+#: ../../atomic_chat/lib/src/report_chat_dialog.dart
+msgid "Sending report"
+msgstr "Envoi du rapport"
+
+#: ../../atomic_chat/lib/src/report_chat_dialog.dart
+msgid "What went wrong?"
+msgstr "Que s'est-il passé ?"
+
+#: ../../atomic_chat/lib/src/report_chat_dialog.dart
+msgid "Chat transcript (editable)"
+msgstr "Transcription de la discussion (modifiable)"
+
+#: ../../atomic_chat/lib/src/report_chat_dialog.dart
+msgid "{count} earlier messages were omitted to fit the report. The most recent messages are included."
+msgstr "{count} messages plus anciens ont été omis pour tenir dans le signalement. Les plus récents sont inclus."
+
+#: ../../atomic_chat/lib/src/resource_row.dart
+msgid "Done"
+msgstr "Terminé"
+
+#: ../../atomic_chat/lib/src/resource_row.dart
+msgid "Not done"
+msgstr "Non terminé"
+
+#: ../../atomic_chat/lib/src/resource_view.dart
+msgid "Could not open this"
+msgstr ""
+
+#: ../../atomic_chat/lib/src/send_to_team_dialog.dart
+msgid "Email for a reply (optional)"
+msgstr "E-mail pour une réponse (facultatif)"
+
+#: ../../atomic_chat/lib/src/send_to_team_dialog.dart
+msgid "Enter a valid email address"
+msgstr "Saisissez une adresse e-mail valide"
+
+#: ../../atomic_chat/lib/src/send_to_team_dialog.dart
+msgid "Report copied to clipboard."
+msgstr "Rapport copié dans le presse-papiers."
+
+#: ../../atomic_chat/lib/src/send_to_team_dialog.dart
 #: ../../atomic_sync_flutter/lib/src/settings_backend.dart
+#: ../lib/src/account/delete_account_dialog.dart
+#: ../lib/src/user_panel.dart
+msgid "Close"
+msgstr "Fermer"
+
+#: ../../atomic_chat/lib/src/send_to_team_dialog.dart
+msgid "Copy report"
+msgstr "Copier le rapport"
+
+#: ../../atomic_embed/lib/src/meeting_call_overlay.dart
+msgid "Expand call"
+msgstr "Agrandir l’appel"
+
+#: ../../atomic_embed/lib/src/meeting_call_overlay.dart
+msgid "Minimize call"
+msgstr "Réduire l’appel"
+
+#: ../../atomic_embed/lib/src/meeting_call_overlay.dart
+msgid "Full screen"
+msgstr "Plein écran"
+
+#: ../../atomic_embed/lib/src/meeting_call_overlay.dart
+msgid "Leave call"
+msgstr "Quitter l’appel"
+
+#: ../../atomic_sync_flutter/lib/src/settings_backend.dart
+#: ../lib/src/user_panel.dart
 msgid "Account"
 msgstr "Compte"
 
@@ -48,6 +483,14 @@ msgid "This device cannot be reached by others right now. {why}"
 msgstr ""
 
 #: ../../atomic_sync_flutter/lib/src/settings_backend.dart
+msgid "Invitation accepted."
+msgstr "Invitation acceptée."
+
+#: ../../atomic_sync_flutter/lib/src/settings_backend.dart
+msgid "It is still loading from the other device."
+msgstr ""
+
+#: ../../atomic_sync_flutter/lib/src/settings_backend.dart
 msgid "the drive"
 msgstr ""
 
@@ -57,10 +500,6 @@ msgstr ""
 
 #: ../../atomic_sync_flutter/lib/src/settings_backend.dart
 msgid "You can now read {what}, and it is open."
-msgstr ""
-
-#: ../../atomic_sync_flutter/lib/src/settings_backend.dart
-msgid "It is still loading from the other device."
 msgstr ""
 
 #: ../../atomic_sync_flutter/lib/src/settings_backend.dart
@@ -96,12 +535,195 @@ msgid "Code from another device"
 msgstr ""
 
 #: ../../atomic_sync_flutter/lib/src/settings_backend.dart
-#: ../lib/src/user_panel.dart
-msgid "Close"
-msgstr "Fermer"
-
-#: ../../atomic_sync_flutter/lib/src/settings_backend.dart
 msgid "Add device"
+msgstr ""
+
+#: ../../atomic_sync_flutter/lib/src/vault_backup_rows.dart
+msgid "Off on this device"
+msgstr "Désactivé sur cet appareil"
+
+#: ../../atomic_sync_flutter/lib/src/vault_backup_rows.dart
+msgid "Back up this drive from this device"
+msgstr "Sauvegarder ce drive depuis cet appareil"
+
+#: ../../atomic_sync_flutter/lib/src/vault_backup_rows.dart
+msgid "Back up now"
+msgstr "Sauvegarder maintenant"
+
+#: ../../atomic_sync_flutter/lib/src/vault_backup_rows.dart
+msgid "Send files only on wifi"
+msgstr "Envoyer les fichiers uniquement en Wi-Fi"
+
+#: ../../atomic_sync_flutter/lib/src/vault_backup_rows.dart
+msgid "Other changes also use mobile data."
+msgstr "Les autres modifications utilisent aussi les données mobiles."
+
+#: ../../atomic_sync_flutter/lib/src/vault_backup_rows.dart
+msgid "Last backup: {ago}"
+msgstr "Dernière sauvegarde : {ago}"
+
+#: ../../atomic_sync_flutter/lib/src/vault_backup_rows.dart
+msgid "Switched off on another device"
+msgstr "Désactivé sur un autre appareil"
+
+#: ../../atomic_sync_flutter/lib/src/vault_backup_rows.dart
+msgid "Off"
+msgstr "Désactivé"
+
+#: ../../atomic_sync_flutter/lib/src/vault_backup_rows.dart
+msgid "Paused: sign in to your account again"
+msgstr "En pause : reconnectez-vous à votre compte"
+
+#: ../../atomic_sync_flutter/lib/src/vault_backup_rows.dart
+msgid "Off: the linked account belongs to someone else"
+msgstr "Désactivé : le compte lié appartient à quelqu'un d'autre"
+
+#: ../../atomic_sync_flutter/lib/src/vault_backup_rows.dart
+msgid "Checking the backup…"
+msgstr "Vérification de la sauvegarde…"
+
+#: ../../atomic_sync_flutter/lib/src/vault_backup_rows.dart
+msgid "Backing up…"
+msgstr "Sauvegarde en cours…"
+
+#: ../../atomic_sync_flutter/lib/src/vault_backup_rows.dart
+msgid "Backed up"
+msgstr "Sauvegardé"
+
+#: ../../atomic_sync_flutter/lib/src/vault_backup_rows.dart
+msgid "Backed up: {ago}"
+msgstr "Sauvegardé : {ago}"
+
+#: ../../atomic_sync_flutter/lib/src/vault_backup_rows.dart
+msgid "Changes from another device are missing: {reason}"
+msgstr "Il manque des modifications d'un autre appareil : {reason}"
+
+#: ../../atomic_sync_flutter/lib/src/vault_backup_rows.dart
+msgid "Files waiting for wifi: {n}"
+msgstr "Fichiers en attente du Wi-Fi : {n}"
+
+#: ../../atomic_sync_flutter/lib/src/vault_backup_rows.dart
+msgid "Files too large to back up: {n}"
+msgstr "Fichiers trop volumineux pour la sauvegarde : {n}"
+
+#: ../../atomic_sync_flutter/lib/src/vault_backup_rows.dart
+msgid "Your backup is full"
+msgstr "Votre sauvegarde est pleine"
+
+#: ../../atomic_sync_flutter/lib/src/vault_backup_rows.dart
+msgid "This drive is too large for Cloud Vault"
+msgstr "Ce drive est trop volumineux pour Cloud Vault"
+
+#: ../../atomic_sync_flutter/lib/src/vault_backup_rows.dart
+msgid "Cloud Vault is paused for this account"
+msgstr "Cloud Vault est en pause pour ce compte"
+
+#: ../../atomic_sync_flutter/lib/src/vault_backup_rows.dart
+msgid "The backup failed"
+msgstr "La sauvegarde a échoué"
+
+#: ../../atomic_sync_flutter/lib/src/vault_backup_rows.dart
+msgid "Not backed up: {reason}"
+msgstr "Non sauvegardé : {reason}"
+
+#: ../lib/src/account/delete_account_dialog.dart
+msgid "This account is already being deleted. You do not have to do anything."
+msgstr ""
+
+#: ../lib/src/account/delete_account_dialog.dart
+msgid "Your sign-in has expired. Link your account again on the User page, then try again."
+msgstr ""
+
+#: ../lib/src/account/delete_account_dialog.dart
+msgid "This app cannot delete this account. Sign in at {provider} in your browser and choose Delete account there."
+msgstr ""
+
+#: ../lib/src/account/delete_account_dialog.dart
+msgid "This is not the address of your account."
+msgstr ""
+
+#: ../lib/src/account/delete_account_dialog.dart
+msgid "Could not reach {provider}. Check your connection and try again."
+msgstr ""
+
+#: ../lib/src/account/delete_account_dialog.dart
+msgid "The email could not be sent. Try again later."
+msgstr ""
+
+#: ../lib/src/account/delete_account_dialog.dart
+msgid "Check your email"
+msgstr ""
+
+#: ../lib/src/account/delete_account_dialog.dart
+msgid "Delete account"
+msgstr ""
+
+#: ../lib/src/account/delete_account_dialog.dart
+msgid "We sent a link to {address}. It works for one hour. Open it and confirm there. Until then nothing is deleted."
+msgstr ""
+
+#: ../lib/src/account/delete_account_dialog.dart
+msgid "This is deleted"
+msgstr ""
+
+#: ../lib/src/account/delete_account_dialog.dart
+msgid "Your account, linked devices, passkeys, recovery backup and unused AI credits"
+msgstr ""
+
+#: ../lib/src/account/delete_account_dialog.dart
+msgid "Your drives on Cloud Server that only you can open"
+msgstr ""
+
+#: ../lib/src/account/delete_account_dialog.dart
+msgid "Your Cloud Vault backups"
+msgstr ""
+
+#: ../lib/src/account/delete_account_dialog.dart
+msgid "Your web addresses; someone else can take them"
+msgstr ""
+
+#: ../lib/src/account/delete_account_dialog.dart
+msgid "Paid subscriptions stop."
+msgstr ""
+
+#: ../lib/src/account/delete_account_dialog.dart
+msgid "This stays"
+msgstr ""
+
+#: ../lib/src/account/delete_account_dialog.dart
+msgid "Drives on Cloud Server that others can open too"
+msgstr ""
+
+#: ../lib/src/account/delete_account_dialog.dart
+msgid "Messages and comments you wrote in other people's drives"
+msgstr ""
+
+#: ../lib/src/account/delete_account_dialog.dart
+msgid "Data on your own devices"
+msgstr ""
+
+#: ../lib/src/account/delete_account_dialog.dart
+msgid "Type {address} to get an email with a link to confirm."
+msgstr ""
+
+#: ../lib/src/account/delete_account_dialog.dart
+msgid "Your email"
+msgstr ""
+
+#: ../lib/src/account/delete_account_dialog.dart
+msgid "Open {provider}"
+msgstr ""
+
+#: ../lib/src/account/delete_account_dialog.dart
+msgid "Remove this device's data"
+msgstr ""
+
+#: ../lib/src/account/delete_account_dialog.dart
+msgid "Sending…"
+msgstr "Envoi…"
+
+#: ../lib/src/account/delete_account_dialog.dart
+msgid "Send confirmation email"
 msgstr ""
 
 #: ../lib/src/account/link_dialog.dart
@@ -109,12 +731,36 @@ msgid "That code expired. Start again."
 msgstr ""
 
 #: ../lib/src/account/link_dialog.dart
+msgid "This is not a whole secret key. Copy it again and paste it here."
+msgstr ""
+
+#: ../lib/src/account/link_dialog.dart
+#: ../lib/src/account/secret_sign_in.dart
+#: ../lib/src/user_panel.dart
+msgid "Secret key"
+msgstr ""
+
+#: ../lib/src/account/link_dialog.dart
+#: ../lib/src/account/secret_sign_in.dart
+msgid "Sign in"
+msgstr "Se connecter"
+
+#: ../lib/src/account/link_dialog.dart
 msgid "Too many attempts. Wait a minute, then try again."
+msgstr ""
+
+#: ../lib/src/account/link_dialog.dart
+#: ../lib/src/user_panel.dart
+msgid "Sign in with a secret key"
 msgstr ""
 
 #: ../lib/src/account/link_dialog.dart
 msgid "Connect to {host}"
 msgstr ""
+
+#: ../lib/src/account/link_dialog.dart
+msgid "Finish signing in with your browser. It checks that you are not a bot, then emails {email} a link. Approve this code there:"
+msgstr "Terminez la connexion dans votre navigateur. Il vérifie que vous n’êtes pas un robot, puis {email} reçoit un lien. Approuvez-y ce code :"
 
 #: ../lib/src/account/link_dialog.dart
 msgid "On any device, go to"
@@ -136,17 +782,8 @@ msgstr ""
 msgid "Open in your browser"
 msgstr ""
 
-#: ../lib/src/account/link_dialog.dart
-msgid "Try again"
-msgstr "Réessayer"
-
-#: ../lib/src/account/link_dialog.dart
-#: ../lib/src/server_settings_section.dart
-#: ../lib/src/user_panel.dart
-msgid "Cancel"
-msgstr "Annuler"
-
 #: ../lib/src/atomic_spinner.dart
+#: ../lib/src/user_panel.dart
 msgid "Loading"
 msgstr "Chargement"
 
@@ -157,10 +794,6 @@ msgstr "Afficher moins"
 #: ../lib/src/copyable_error.dart
 msgid "Show more"
 msgstr ""
-
-#: ../lib/src/copyable_error.dart
-msgid "Copied"
-msgstr "Copié"
 
 #: ../lib/src/copyable_error.dart
 #: ../lib/src/error_snack.dart
@@ -193,6 +826,94 @@ msgstr ""
 #: ../lib/src/peer_details_sheet.dart
 msgid "{n}d ago"
 msgstr ""
+
+#: ../lib/src/drive_sync_status.dart
+msgid "another device"
+msgstr "un autre appareil"
+
+#: ../lib/src/drive_sync_status.dart
+msgid "trying again"
+msgstr "nouvelle tentative"
+
+#: ../lib/src/drive_sync_status.dart
+msgid "last synced {when}"
+msgstr "dernière synchronisation {when}"
+
+#: ../lib/src/drive_sync_status.dart
+msgid "Connecting to {name}"
+msgstr "Connexion à {name}"
+
+#: ../lib/src/drive_sync_status.dart
+msgid "Syncing with {name}"
+msgstr "Synchronisation avec {name}"
+
+#: ../lib/src/drive_sync_status.dart
+msgid "{n} of {total} items received"
+msgstr "{n} éléments reçus sur {total}"
+
+#: ../lib/src/drive_sync_status.dart
+msgid "1 item received"
+msgstr "1 élément reçu"
+
+#: ../lib/src/drive_sync_status.dart
+msgid "{n} items received"
+msgstr "{n} éléments reçus"
+
+#: ../lib/src/drive_sync_status.dart
+msgid "Up to date"
+msgstr "À jour"
+
+#: ../lib/src/drive_sync_status.dart
+msgid "Can't reach {name}"
+msgstr "Impossible de joindre {name}"
+
+#: ../lib/src/drive_sync_status.dart
+msgid "Syncing with {name} did not finish"
+msgstr "La synchronisation avec {name} ne s'est pas terminée"
+
+#: ../lib/src/drive_sync_status.dart
+msgid "Another device has changes that are not on this device"
+msgstr "Un autre appareil a des modifications qui ne sont pas sur cet appareil"
+
+#: ../lib/src/drive_sync_status.dart
+msgid "{name} has changes that are not on this device"
+msgstr "{name} a des modifications qui ne sont pas sur cet appareil"
+
+#: ../lib/src/drive_sync_status.dart
+msgid "connect to it to get them"
+msgstr "connectez-vous-y pour les récupérer"
+
+#: ../lib/src/drive_sync_status.dart
+msgid "Waiting for a device that has this drive"
+msgstr "En attente d'un appareil qui a ce drive"
+
+#: ../lib/src/drive_sync_status.dart
+#: ../lib/src/this_device_card.dart
+#: ../lib/src/user_panel.dart
+msgid "Drive"
+msgstr "Lecteur"
+
+#: ../lib/src/drive_sync_status.dart
+msgid "Other drives"
+msgstr "Autres drives"
+
+#: ../lib/src/drive_sync_status.dart
+#: ../lib/src/user_panel.dart
+msgid "1 more drive not on this device yet"
+msgstr ""
+
+#: ../lib/src/drive_sync_status.dart
+#: ../lib/src/user_panel.dart
+msgid "{n} more drives not on this device yet"
+msgstr ""
+
+#: ../lib/src/drive_sync_status.dart
+msgid "Waiting for a device that has these drives"
+msgstr "En attente d'un appareil qui a ces drives"
+
+#: ../lib/src/drive_sync_status.dart
+msgid "{n} more drives up to date"
+msgstr "{n} autres drives à jour"
 
 #: ../lib/src/hold_fan.dart
 msgid "More options"
@@ -261,10 +982,7 @@ msgid "Not yet"
 msgstr ""
 
 #: ../lib/src/peer_details_sheet.dart
-msgid "Drives"
-msgstr "Lecteurs"
-
-#: ../lib/src/peer_details_sheet.dart
+#: ../lib/src/user_panel.dart
 msgid "Syncing…"
 msgstr "Synchronisation…"
 
@@ -280,9 +998,75 @@ msgstr ""
 msgid "Just now"
 msgstr ""
 
-#: ../lib/src/server_settings_section.dart
-msgid "Could not connect: {why}"
+#: ../lib/src/remove_device_data.dart
+msgid "Unknown account"
 msgstr ""
+
+#: ../lib/src/remove_device_data.dart
+#: ../lib/src/user_panel.dart
+msgid "Could not copy the secret key"
+msgstr ""
+
+#: ../lib/src/remove_device_data.dart
+msgid "Not everything could be removed. Try again."
+msgstr ""
+
+#: ../lib/src/remove_device_data.dart
+msgid "Remove everything now?"
+msgstr ""
+
+#: ../lib/src/remove_device_data.dart
+msgid "Remove this device's data?"
+msgstr ""
+
+#: ../lib/src/remove_device_data.dart
+msgid "This cannot be undone."
+msgstr "Cette action est irréversible."
+
+#: ../lib/src/remove_device_data.dart
+msgid "This removes your identity, its secret key and all drives, messages and settings from this device. What is on a server, in Cloud Vault or on your other devices stays there."
+msgstr ""
+
+#: ../lib/src/remove_device_data.dart
+msgid "The list of other accounts used on this device could not be read. If there are any, their secret keys are removed too, and they are not in the copy."
+msgstr ""
+
+#: ../lib/src/remove_device_data.dart
+msgid "It also removes 1 other account that was used on this device, with its secret key."
+msgstr ""
+
+#: ../lib/src/remove_device_data.dart
+msgid "It also removes {count} other accounts that were used on this device, with their secret keys."
+msgstr ""
+
+#: ../lib/src/remove_device_data.dart
+msgid "Without a backup, another device or a saved secret key, your data is gone for good. Nobody can bring it back. If you also delete your account, its backups go too."
+msgstr ""
+
+#: ../lib/src/remove_device_data.dart
+msgid "Copy all secret keys"
+msgstr ""
+
+#: ../lib/src/remove_device_data.dart
+#: ../lib/src/user_panel.dart
+msgid "Copy secret key"
+msgstr ""
+
+#: ../lib/src/remove_device_data.dart
+msgid "Removing…"
+msgstr ""
+
+#: ../lib/src/remove_device_data.dart
+msgid "Remove everything"
+msgstr ""
+
+#: ../lib/src/remove_device_data.dart
+msgid "Continue"
+msgstr "Continuer"
+
+#: ../lib/src/server_settings_section.dart
+msgid "Connecting did not finish: {why}"
+msgstr "La connexion n’a pas abouti : {why}"
 
 #: ../lib/src/server_settings_section.dart
 msgid "Already up to date"
@@ -353,6 +1137,7 @@ msgid "Switch to this"
 msgstr ""
 
 #: ../lib/src/server_settings_section.dart
+#: ../lib/src/user_panel.dart
 msgid "Remove"
 msgstr "Supprimer"
 
@@ -485,11 +1270,6 @@ msgid "On disk"
 msgstr ""
 
 #: ../lib/src/this_device_card.dart
-#: ../lib/src/user_panel.dart
-msgid "Drive"
-msgstr "Lecteur"
-
-#: ../lib/src/this_device_card.dart
 msgid "Storage of {name}"
 msgstr ""
 
@@ -538,14 +1318,6 @@ msgid "Could not switch drive"
 msgstr ""
 
 #: ../lib/src/user_panel.dart
-msgid "Secret key"
-msgstr ""
-
-#: ../lib/src/user_panel.dart
-msgid "Could not copy the secret key"
-msgstr ""
-
-#: ../lib/src/user_panel.dart
 msgid "Could not show the secret key"
 msgstr ""
 
@@ -558,11 +1330,67 @@ msgid "Your data stays on this device, but you'll need your secret key to sign b
 msgstr ""
 
 #: ../lib/src/user_panel.dart
+msgid "Keep this account on this device to switch back to it later. Anyone who can open this app can then do that too. If you remove it, only your secret key opens your data again, so save a copy of the key first."
+msgstr ""
+
+#: ../lib/src/user_panel.dart
 msgid "Sign out"
 msgstr "Se déconnecter"
 
 #: ../lib/src/user_panel.dart
+msgid "Sign out and remove"
+msgstr ""
+
+#: ../lib/src/user_panel.dart
+msgid "Sign out and keep"
+msgstr ""
+
+#: ../lib/src/user_panel.dart
 msgid "Could not sign out"
+msgstr ""
+
+#: ../lib/src/user_panel.dart
+msgid "Could not switch account"
+msgstr ""
+
+#: ../lib/src/user_panel.dart
+msgid "New account"
+msgstr ""
+
+#: ../lib/src/user_panel.dart
+msgid "Could not make the account"
+msgstr ""
+
+#: ../lib/src/user_panel.dart
+msgid "Remove {name} from this device?"
+msgstr ""
+
+#: ../lib/src/user_panel.dart
+msgid "This removes the secret key of this account from this device. Without a copy of the key nobody can open its data here any more, so save the key first."
+msgstr ""
+
+#: ../lib/src/user_panel.dart
+msgid "Could not remove the account"
+msgstr ""
+
+#: ../lib/src/user_panel.dart
+msgid "Switch to this account"
+msgstr ""
+
+#: ../lib/src/user_panel.dart
+msgid "Remove from this device"
+msgstr ""
+
+#: ../lib/src/user_panel.dart
+msgid "Starts with an empty drive"
+msgstr ""
+
+#: ../lib/src/user_panel.dart
+msgid "View the demo"
+msgstr ""
+
+#: ../lib/src/user_panel.dart
+msgid "Made-up data, apart from your own"
 msgstr ""
 
 #: ../lib/src/user_panel.dart
@@ -622,10 +1450,6 @@ msgid "Edit your name"
 msgstr ""
 
 #: ../lib/src/user_panel.dart
-msgid "Copy secret key"
-msgstr ""
-
-#: ../lib/src/user_panel.dart
 msgid "Sign in to another account"
 msgstr ""
 
@@ -646,33 +1470,49 @@ msgid "Linked to {provider}"
 msgstr ""
 
 #: ../lib/src/user_panel.dart
-msgid "Sign in with a secret key"
-msgstr ""
-
-#: ../lib/src/user_panel.dart
 msgid "What you made on this device is added to it."
 msgstr ""
-
-#: ../lib/src/user_panel.dart
-msgid "Sign in"
-msgstr "Se connecter"
 
 #: ../lib/src/user_panel.dart
 msgid "No drive"
 msgstr ""
 
 #: ../lib/src/user_panel.dart
+msgid "Could not load drives"
+msgstr "Impossible de charger les lecteurs"
+
+#: ../lib/src/user_panel.dart
+msgid "Looking for your devices"
+msgstr "Recherche de vos appareils"
+
+#: ../lib/src/user_panel.dart
 msgid "Invite someone"
 msgstr "Inviter quelqu’un"
 
 #: ../lib/src/user_panel.dart
-msgid "1 more drive not on this device yet"
-msgstr ""
-
-#: ../lib/src/user_panel.dart
-msgid "{n} more drives not on this device yet"
-msgstr ""
-
-#: ../lib/src/user_panel.dart
 msgid "User"
 msgstr "Utilisateur"
+
+#~ msgid "Your drives on Cloud Server, also the ones you share: the others lose them too"
+#~ msgstr ""
+
+#~ msgid "Could not connect: {why}"
+#~ msgstr ""
+
+#~ msgid "Nothing assigned to you"
+#~ msgstr ""
+
+#~ msgid "Todo"
+#~ msgstr ""
+
+#~ msgid "Doing"
+#~ msgstr ""
+
+#~ msgid "Blocked"
+#~ msgstr ""
+
+#~ msgid "Overdue"
+#~ msgstr "En retard"
+
+#~ msgid "Delete your account?"
+#~ msgstr ""

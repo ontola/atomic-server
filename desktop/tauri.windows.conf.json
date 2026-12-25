@@ -1,0 +1,21 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "app": {
+    "windows": [
+      {
+        "title": "atomic.place",
+        "width": 1280,
+        "height": 800,
+        "center": true,
+        "preventOverflow": true,
+        "minWidth": 400,
+        "minHeight": 300,
+        "resizable": true,
+        "fullscreen": false,
+        "decorations": false,
+        "shadow": true,
+        "backgroundThrottling": "disabled"
+      }
+    ]
+  }
+}

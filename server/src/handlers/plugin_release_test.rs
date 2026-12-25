@@ -70,6 +70,14 @@ async fn a_private_release_is_served_to_a_reader_of_its_drive_only() {
     // The resource is where an Installation's `release` can point.
     assert_eq!(subject.resolve(&origin), format!("{origin}/releases/{id}"));
     let recorded = db.get_resource(&subject).await.unwrap();
+    // The zip's File is part of the Release, not one of the drive's own
+    // files: it sits under the Release and so stays out of the drive's lists.
+    let package = recorded.get(atomic_lib::urls::PACKAGE).unwrap().to_string();
+    let file = db.get_resource(&package.as_str().into()).await.unwrap();
+    assert_eq!(
+        file.get(atomic_lib::urls::PARENT).unwrap().to_string(),
+        subject.to_string()
+    );
     assert_eq!(
         recorded
             .get(atomic_lib::urls::RELEASE_ID)

@@ -29,7 +29,7 @@ test.describe('onboarding', signInJourney, () => {
 
     // Wait for the profile step (after identity is created)
     await expect(
-      page.getByRole('heading', { name: 'How your colleagues see you' }),
+      page.getByRole('heading', { name: 'How others see you' }),
     ).toBeVisible({ timeout: 10000 });
 
     // Set a profile name — a private home drive is created automatically
@@ -39,12 +39,11 @@ test.describe('onboarding', signInJourney, () => {
       .getByRole('button', { name: 'Save and continue', exact: true })
       .click();
 
-    await expect(page.getByText('Creating your private drive')).toBeVisible({
+    await expect(page.getByText('Creating your personal drive')).toBeVisible({
       timeout: 5000,
     });
 
-    // Secret step — the secret includes the drive URL. Headed "This is your
-    // account" since the passkey-first rework: on a self-hosted server there
+    // Secret step — the secret includes the drive URL. On a self-hosted server there
     // is no passkey-wrapped backup to fall back on, so the secret is still
     // shown here and this remains the step that hands it over.
     // Behind the drive creation above, which is several signed commits before
@@ -54,7 +53,7 @@ test.describe('onboarding', signInJourney, () => {
     // attempts. 30s is what the other write-then-read-back waits in this suite
     // carry; anything near it is a hang rather than slowness.
     await expect(
-      page.getByRole('heading', { name: 'This is your account' }),
+      page.getByRole('heading', { name: 'Save your secret' }),
     ).toBeVisible({ timeout: 30000 });
 
     // Get the secret from the code block BEFORE signing out
@@ -139,9 +138,13 @@ test.describe('onboarding', signInJourney, () => {
     // test, on what was its shortest budget. Measured at 0.6s, 2.1s and 3.3s,
     // and observed failing outright on a loaded box. The assertions either
     // side of it already carry 10s.
-    await expect(page2.getByLabel('Name')).toHaveValue('Test User', {
-      timeout: 30000,
-    });
+    // The name input, not the breadcrumb's "Rename Test User" button.
+    await expect(page2.locator('[data-test="input-name"]')).toHaveValue(
+      'Test User',
+      {
+        timeout: 30000,
+      },
+    );
 
     await context2.close();
   });

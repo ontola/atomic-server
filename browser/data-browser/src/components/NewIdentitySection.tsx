@@ -27,18 +27,20 @@ import { useNavigateWithTransition } from '../hooks/useNavigateWithTransition';
 import { constructOpenURL } from '../helpers/navigation';
 import { Button } from '@tomic/ui/components/Button';
 import { Column, Row } from '@tomic/ui/components/Row';
-import { CodeBlock } from '@tomic/resource-ui/components/CodeBlock';
+import {
+  CodeBlock,
+  writeClipboardText,
+} from '@tomic/resource-ui/components/CodeBlock';
 import { SecretCodeBlock } from './SecretCodeBlock';
+import { UnlockBackupForm } from './UnlockBackupForm';
 import toast from 'react-hot-toast';
 import { FaDownload } from 'react-icons/fa6';
 import { styled } from 'styled-components';
-import {
-  InputStyled,
-  InputWrapper,
-} from '@tomic/ui/components/forms/InputStyles';
-import Field from '@tomic/resource-ui/components/forms/Field';
-import { PRODUCT_NAME } from '../helpers/managed';
 import { ProfileForm } from './ProfileForm';
+import {
+  offerSecretToBrowser,
+  secretUsername,
+} from '../helpers/offerSecretToPasswordManager';
 import {
   isPasskeySupported,
   PrfUnsupportedError,
@@ -296,7 +298,7 @@ export function NewIdentitySection({
 
       const resource = await store.createDrive(driveName, {
         description:
-          'Your private space on this server. Only you can read and write here.',
+          'Your personal space on this server. Only you can read and write here.',
       });
 
       const finalSecret = Agent.buildSecret(
@@ -482,20 +484,31 @@ export function NewIdentitySection({
 
   // ─── Step: Verify Secret ──────────────────────────────────────────────────
 
-  async function handleVerify(trimmedInput: string) {
-    if (!trimmedInput || !identity) return;
+  async function handleVerify(input: string) {
+    if (!identity) return;
 
     setLoading(true);
     setError(undefined);
 
     try {
       // Only the key made in this signup proves it was saved; a valid key of
-      // another agent would silently sign in as that agent instead.
-      const agent = await agentFromOwnSecret(
-        trimmedInput,
-        identity.agentSubject,
+      // another agent would silently sign in as that agent instead. Checked
+      // before anything is stored, set or opened.
+      await agentFromOwnSecret(input, identity.agentSubject);
+    } catch (e) {
+      setError(
+        e instanceof OtherAgentSecretError
+          ? e.message
+          : 'The secret is invalid. Make sure you copied it correctly.',
       );
-      await saveAgentToIDB(trimmedInput);
+      setLoading(false);
+
+      return;
+    }
+
+    try {
+      const agent = await Agent.fromSecret(identity.secret);
+      await saveAgentToIDB(identity.secret);
       setAgent(agent);
 
       const home = await fetchPrivateDriveSubject(store, agent);
@@ -507,12 +520,7 @@ export function NewIdentitySection({
 
       onDone();
     } catch (e) {
-      if (e instanceof OtherAgentSecretError) {
-        setError(e.message);
-      } else {
-        console.error('Failed to verify secret:', e);
-        setError('The secret is invalid. Make sure you copied it correctly.');
-      }
+      setError(e instanceof Error ? e.message : String(e));
     } finally {
       setLoading(false);
     }
@@ -534,7 +542,7 @@ export function NewIdentitySection({
         <Column key='idle' gap='1rem'>
           <p key='copy'>
             Create a new Agent on this server. We will set your username and
-            create a private drive as your home.
+            create a personal drive as your home.
           </p>
           {error && <ErrorText key='error'>{error}</ErrorText>}
           <Button key='create' onClick={handleCreate} disabled={loading}>
@@ -563,7 +571,7 @@ export function NewIdentitySection({
 
       {step === 'creating-drive' && (
         <Column key='creating-drive' gap='1rem'>
-          <p>Creating your private drive…</p>
+          <p>Creating your personal drive…</p>
         </Column>
       )}
 
@@ -594,6 +602,7 @@ export function NewIdentitySection({
         <SecretStep
           key='secret'
           secret={identity.secret}
+          name={identity.profileName}
           secretBackedUp={secretBackedUp}
           onCopy={() => setSecretBackedUp(true)}
           onDownloadBackup={() => setSecretBackedUp(true)}
@@ -605,7 +614,8 @@ export function NewIdentitySection({
       {step === 'verify' && identity && (
         <VerifyStep
           key='verify'
-          secret={identity.secret}
+          busy={loading}
+          error={error}
           onVerify={handleVerify}
         />
       )}
@@ -706,6 +716,7 @@ function downloadSecretBackupFile(secret: string): void {
  */
 export function SecretStep({
   secret,
+  name,
   secretBackedUp,
   onCopy,
   onDownloadBackup,
@@ -713,12 +724,34 @@ export function SecretStep({
   verifySecret,
 }: {
   secret: string;
+  /** The account's name; a password manager files the secret under it. */
+  name?: string;
   secretBackedUp: boolean;
   onCopy: () => void;
   onDownloadBackup: () => void;
   onConfirm: () => void;
   verifySecret: boolean;
 }) {
+  /** The password manager was asked. Whether it saved anything is unknown. */
+  const [offered, setOffered] = useState(false);
+  const username = secretUsername(name, secret);
+
+  // Extensions such as Bitwarden and 1Password watch the submit itself.
+  function handleSave(event: React.FormEvent) {
+    event.preventDefault();
+    setOffered(true);
+    void offerSecretToBrowser(username, secret);
+  }
+
+  async function handleCopy(event: React.MouseEvent) {
+    if (await writeClipboardText(secret, event.currentTarget)) {
+      toast.success('Copied to clipboard');
+      onCopy();
+    } else {
+      toast.error('Clipboard access is blocked. Select the text and copy it.');
+    }
+  }
+
   function handleDownload() {
     downloadSecretBackupFile(secret);
     toast.success(
@@ -729,38 +762,70 @@ export function SecretStep({
 
   return (
     <Column gap='1rem'>
-      <h3 key='title'>This is your account</h3>
-      <p key='important'>
-        Anyone who has this <strong>is</strong> you — on any device, forever. It
-        can&apos;t be changed or revoked. It&apos;s also the only thing that
-        still works if {PRODUCT_NAME} disappears.
+      <h3 key='title'>Save your secret</h3>
+      <p key='save'>
+        <strong>Copy this and save it in your password manager.</strong>
       </p>
-      <p key='ways'>
-        Store it like a passport, not a password: a password manager, or{' '}
-        <strong>Save backup file</strong> below and move it somewhere private.
-        Never email or chat it.
+      <p key='what'>
+        This is your secret. You use it to sign in on other devices. Anyone who
+        has it can use your account, so never share it. If you lose it, nobody
+        can recover it for you.
       </p>
-      <SecretCodeBlock
-        key='code'
-        className='secret-protected'
-        content={secret}
-        onCopy={onCopy}
-      />
-      <Row key='download' gap='0.75rem' wrapItems>
-        <Button type='button' subtle onClick={handleDownload}>
-          <FaDownload
-            key='icon'
-            aria-hidden
-            style={{ marginRight: '0.45em' }}
-          />
-          Save backup file…
-        </Button>
-      </Row>
-      {secretBackedUp ? (
+      <form key='form' onSubmit={handleSave}>
+        <Column gap='1rem'>
+          <SecretFields key='fields'>
+            <div key='credentials' aria-hidden data-credentials>
+              <input
+                name='username'
+                autoComplete='username'
+                value={username}
+                readOnly
+                tabIndex={-1}
+              />
+              <input
+                name='password'
+                type='password'
+                autoComplete='new-password'
+                value={secret}
+                readOnly
+                tabIndex={-1}
+              />
+            </div>
+            <ShortSecretCodeBlock
+              key='code'
+              className='secret-protected'
+              content={secret}
+              onCopy={onCopy}
+            />
+          </SecretFields>
+          <Row key='download' gap='0.75rem' wrapItems>
+            <Button type='submit' subtle={secretBackedUp || offered}>
+              Save in password manager
+            </Button>
+            <Button type='button' subtle onClick={handleCopy}>
+              Copy secret
+            </Button>
+            <Button type='button' subtle onClick={handleDownload}>
+              <FaDownload
+                key='icon'
+                aria-hidden
+                style={{ marginRight: '0.45em' }}
+              />
+              Save backup file…
+            </Button>
+          </Row>
+        </Column>
+      </form>
+      {offered && !secretBackedUp ? (
+        <p key='not-asked' role='status'>
+          Did your password manager not ask? Copy the secret and save it there
+          yourself.
+        </p>
+      ) : null}
+      {secretBackedUp || offered ? (
         <React.Fragment key='confirm'>
           <p key='warning'>
-            Are you sure you&apos;ve stored this secret somewhere safe? You
-            cannot recover it if you lose it.
+            Have you saved your secret? You need it to sign in again.
           </p>
           <Row key='confirm-row' gap='1rem' wrapItems>
             <Button onClick={onConfirm}>
@@ -770,24 +835,20 @@ export function SecretStep({
             </Button>
           </Row>
         </React.Fragment>
-      ) : (
-        <Button key='disabled' disabled>
-          Copy the secret or save the backup file to continue
-        </Button>
-      )}
+      ) : null}
     </Column>
   );
 }
 
 function VerifyStep({
-  secret,
+  busy,
+  error,
   onVerify,
 }: {
-  secret: string;
+  busy: boolean;
+  error: string | undefined;
   onVerify: (input: string) => void;
 }) {
-  const [input, setInput] = useState('');
-
   return (
     <Column gap='1rem'>
       <h3 key='title'>Verify your secret</h3>
@@ -795,27 +856,15 @@ function VerifyStep({
         You have been signed out to verify that you saved your secret. Enter it
         below to sign in.
       </p>
-      <Field key='field' label='Enter your Agent Secret' fieldId='agent-secret'>
-        <InputWrapper>
-          <InputStyled
-            id='agent-secret'
-            value={input}
-            onChange={e => {
-              const val = e.target.value;
-              setInput(val);
-
-              if (val.trim() === secret) {
-                onVerify(val.trim());
-              }
-            }}
-            type='password'
-            placeholder='Paste your secret here'
-            autoComplete='off'
-            spellCheck='false'
-            autoFocus
-          />
-        </InputWrapper>
-      </Field>
+      <UnlockBackupForm
+        key='form'
+        methods={['secret']}
+        autoFocus
+        inputLabel='Enter your Agent Secret'
+        busy={busy}
+        error={error}
+        onUnlock={(_method, input = '') => onVerify(input)}
+      />
     </Column>
   );
 }
@@ -1021,6 +1070,41 @@ const SkipWarning = styled.p`
   strong {
     color: ${p => p.theme.colors.alert};
   }
+`;
+
+/**
+ * Real username and password fields, because a password manager only offers to
+ * save what it finds in a form, and skips fields that are not displayed. They
+ * lie behind the opaque code block, which shows the same secret.
+ */
+const SecretFields = styled.div`
+  position: relative;
+  isolation: isolate;
+
+  & > [data-credentials] {
+    position: absolute;
+    inset: 0.5rem;
+    z-index: -1;
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+    pointer-events: none;
+  }
+
+  & input {
+    flex: 1;
+    min-width: 0;
+    min-height: 0;
+    border: 0;
+  }
+`;
+
+/** About four lines, so the buttons under it stay on a phone's screen. */
+const ShortSecretCodeBlock = styled(SecretCodeBlock)`
+  /* The fields behind it fill the wrapper: a margin here would show them. */
+  margin: 0;
+  max-height: 6.5rem;
+  overflow-y: auto;
 `;
 
 /**

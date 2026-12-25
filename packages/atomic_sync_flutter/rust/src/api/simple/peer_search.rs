@@ -1,9 +1,10 @@
 //! The bridge's binding of `atomic_lib::host::peer_search`: pkarr is the
 //! directory, Iroh the dialer, the global store the drives.
 
-use atomic_lib::host::peer_search::{PeerDialer, PeerDirectory, PeerSearch, PeerSearchSchedule};
 use super::directory;
 use async_trait::async_trait;
+use atomic_lib::host::peer_search::{PeerDialer, PeerDirectory, PeerSearch, PeerSearchSchedule};
+use std::sync::atomic::{AtomicBool, Ordering::SeqCst};
 use std::sync::{Arc, LazyLock};
 use std::time::Duration;
 
@@ -14,6 +15,10 @@ pub(crate) static PEER_SEARCH: LazyLock<Arc<PeerSearch>> =
 /// A record entry has a 300 s TTL and every device rewrites the record: ten
 /// minutes keeps this device in it without writing on every round.
 const ANNOUNCE_EVERY: Duration = Duration::from_secs(600);
+
+/// How often the drives that were missing here are looked at again without a
+/// change; cheap (local reads) unless a retry is due.
+const MISSING_DRIVES_EVERY: Duration = Duration::from_secs(20);
 
 struct PkarrDirectory;
 
@@ -62,8 +67,11 @@ impl PeerDialer for IrohDialer {
                 super::PEER_SYNC_ATTEMPT_TIMEOUT.as_secs()
             )
         })?
-        .map(|_| ())
-        .map_err(|e| e.to_string())
+        .map_err(|e| e.to_string())?;
+        // What the peer brought may be the personal drive, listing drives
+        // this device does not hold yet.
+        tokio::spawn(super::sync::private_drive_changed(self.store.clone()));
+        Ok(())
     }
 
     fn live(&self) -> Vec<String> {
@@ -95,9 +103,27 @@ pub(crate) fn search_again_now() {
     PEER_SEARCH.search_again();
 }
 
+/// Two reasons to look for nobody. Apart, so that starting the peer in the
+/// background does not resume the search, nor coming back while it is stopped.
+static BACKGROUND: AtomicBool = AtomicBool::new(false);
+static STOPPED: AtomicBool = AtomicBool::new(false);
+
+fn apply_pause() {
+    let paused = BACKGROUND.load(SeqCst) || STOPPED.load(SeqCst);
+    atomic_lib::sync::peer::set_auto_connect_enabled(!paused);
+    PEER_SEARCH.set_paused(paused);
+}
+
+/// The peer was stopped (`true`) or runs again (`false`).
+pub(crate) fn set_stopped(stopped: bool) {
+    STOPPED.store(stopped, SeqCst);
+    apply_pause();
+}
+
 /// The app went to the background (`false`) or came back (`true`).
 pub(crate) fn set_foreground(foreground: bool) {
-    PEER_SEARCH.set_paused(!foreground);
+    BACKGROUND.store(!foreground, SeqCst);
+    apply_pause();
     if foreground {
         atomic_lib::sync::dial_gate::reset_unreachable_peers();
         search_again_now();
@@ -109,21 +135,78 @@ pub(crate) fn set_foreground(foreground: bool) {
 pub(crate) fn spawn(store: atomic_lib::Db, me: String) {
     // The bridge unit tests stand up real endpoints but must not talk to the
     // public pkarr relay in the background.
-    if cfg!(test) {
-        return;
+    if !cfg!(test) {
+        run_with(store, me, Arc::new(PkarrDirectory));
     }
+}
+
+/// Resolves when the private drive of the store's agent changed.
+async fn private_drive_change(
+    events: &mut tokio::sync::broadcast::Receiver<atomic_lib::DbEvent>,
+    store: &atomic_lib::Db,
+) {
+    use tokio::sync::broadcast::error::RecvError;
+    loop {
+        match events.recv().await {
+            Ok(atomic_lib::DbEvent::Changed { subject, .. }) => {
+                if store
+                    .private_drive_subject()
+                    .is_ok_and(|home| subject.pure_id() == home)
+                {
+                    return;
+                }
+            }
+            Ok(_) => {}
+            // A bulk import overflows the channel: it may have been among them.
+            Err(RecvError::Lagged(_)) => return,
+            Err(RecvError::Closed) => std::future::pending().await,
+        }
+    }
+}
+
+/// The background loops of [`spawn`], with the directory to look in.
+pub(crate) fn run_with(store: atomic_lib::Db, me: String, directory: Arc<dyn PeerDirectory>) {
     let drives_store = store.clone();
+    let check_store = store.clone();
+    let joined_store = store.clone();
     tokio::spawn(PEER_SEARCH.clone().run(
         me,
         move || search_drives(&drives_store),
-        Arc::new(PkarrDirectory),
+        directory,
         Arc::new(IrohDialer { store }),
         ANNOUNCE_EVERY,
     ));
-    tokio::spawn(async {
+    // A peer that was stopped and starts again keeps the two loops below, as
+    // `run` keeps its own.
+    static WATCHING: AtomicBool = AtomicBool::new(false);
+    if WATCHING.swap(true, SeqCst) {
+        return;
+    }
+    // The private drive also arrives, or changes, without a dial from here:
+    // over a live link, or because the other device found this one. The tick
+    // is only for the retries.
+    let mut events = check_store.subscribe_events();
+    tokio::spawn(async move {
+        loop {
+            let _ = tokio::time::timeout(
+                MISSING_DRIVES_EVERY,
+                private_drive_change(&mut events, &check_store),
+            )
+            .await;
+            if !PEER_SEARCH.is_paused() {
+                super::sync::private_drive_changed(check_store.clone()).await;
+            }
+        }
+    });
+    tokio::spawn(async move {
         let mut count = atomic_lib::sync::peer::live_peer_count();
         loop {
             let now = atomic_lib::sync::peer::wait_for_peer_count_change(count).await;
+            if now > count {
+                // A device came online: it may hold the drives missing here.
+                super::sync::look_for_missing_again();
+                tokio::spawn(super::sync::private_drive_changed(joined_store.clone()));
+            }
             if now < count {
                 tracing::info!("[peer_search] live peers {count} → {now}, searching again");
                 search_again_now();

@@ -6,17 +6,26 @@ import {
   taskSchema,
   type Resource,
   type Store,
+  type TaskScheduleDraft,
+  scheduleValues,
 } from '@tomic/react';
 import { buildTableFromSpec } from './createTableFromSpec.js';
 import { attachPropertiesToClass } from './Kanban/createSelectProperty.js';
 import { withTableRowDefaults } from './rowDefaults.js';
-import { TABLE_TEMPLATES } from './tableTemplates.js';
+import { tableTemplate } from './tableTemplates.js';
+
+/** A separate private practice table is excluded from quick add. */
+export const ONBOARDING_BOARD_ID = 'atomic.onboarding.v1';
+/** What holds the practice tasks of the Welcome drive: its document, or in
+ * older accounts its Tasks table, the ordinary task table of that drive. */
+export const WELCOME_TASKS_ID = 'atomic.welcome.tasks.v1';
 
 /** A table of the drive and the properties its rows have. */
 export interface TaskTableCandidate {
   table: string;
   rowClass: string;
   properties: string[];
+  localId?: string;
 }
 
 /**
@@ -26,8 +35,11 @@ export interface TaskTableCandidate {
 export function pickTaskTable(
   candidates: TaskTableCandidate[],
 ): TaskTableCandidate | undefined {
-  const tasks = candidates.filter(c =>
-    c.properties.includes(taskSchema.properties.status),
+  const tasks = candidates.filter(
+    c =>
+      c.properties.includes(taskSchema.properties.status) &&
+      c.localId !== ONBOARDING_BOARD_ID &&
+      !c.localId?.startsWith(`installation:${ONBOARDING_BOARD_ID}:`),
   );
 
   return (
@@ -50,9 +62,9 @@ async function taskTableCandidates(
 
   const found = await Promise.all(
     tables.map(async (table): Promise<TaskTableCandidate | undefined> => {
-      const rowClass = (await store.getResource(table)).get(
-        core.properties.classtype,
-      );
+      const resource = await store.getResource(table);
+      const rowClass = resource.get(core.properties.classtype);
+      const localId = resource.get(core.properties.localId);
 
       if (typeof rowClass !== 'string') return undefined;
 
@@ -66,6 +78,7 @@ async function taskTableCandidates(
 
       return {
         table,
+        localId: typeof localId === 'string' ? localId : undefined,
         rowClass,
         properties: [
           ...list(core.properties.recommends),
@@ -92,13 +105,14 @@ export async function createAssignedTask(
     drive: string;
     agent: string;
     name: string;
+    schedule?: TaskScheduleDraft;
     addToOntology: (resource: Resource) => Promise<void>;
   },
 ): Promise<string> {
   let picked = pickTaskTable(await taskTableCandidates(store, opts.drive));
 
   if (!picked) {
-    const template = TABLE_TEMPLATES.find(t => t.id === 'project-tasks')!;
+    const template = tableTemplate('project-tasks')!;
     const built = await buildTableFromSpec(
       store,
       {
@@ -128,14 +142,19 @@ export async function createAssignedTask(
     }
   }
 
+  const propVals = await withTableRowDefaults(store, picked.table, {
+    [core.properties.name]: opts.name,
+    [taskSchema.properties.assignees]: [opts.agent],
+    [commits.properties.createdAt]: Date.now(),
+    ...scheduleValues(opts.schedule ?? {}),
+  });
+  if (propVals[taskSchema.properties.dueDate] === null)
+    delete propVals[taskSchema.properties.dueDate];
+
   const row = await store.newResource({
     parent: picked.table,
     isA: picked.rowClass,
-    propVals: await withTableRowDefaults(store, picked.table, {
-      [core.properties.name]: opts.name,
-      [taskSchema.properties.assignees]: [opts.agent],
-      [commits.properties.createdAt]: Date.now(),
-    }),
+    propVals,
   });
   await row.save();
 

@@ -1,7 +1,12 @@
 import { readFileSync } from 'node:fs';
-import { resolve } from 'node:path';
 import { test, expect } from '@playwright/test';
-import { createFromCatalog, before, waitForSynced } from './test-utils';
+import {
+  createFromCatalog,
+  before,
+  sidebarResourceLink,
+  sidebarResourceRow,
+  waitForSynced,
+} from './test-utils';
 
 /**
  * The one thing about apps that only a browser can answer.
@@ -9,7 +14,7 @@ import { createFromCatalog, before, waitForSynced } from './test-utils';
  * Everything underneath has cheaper tests: the token's scope and expiry, the
  * subtree rule, what `createApp` builds, that a write is signed by the app and
  * refused outside it — all unit or handler tests. What none of them can reach
- * is whether a null-origin iframe actually loads the module the server served,
+ * is whether a null-origin iframe actually loads the module from the drive,
  * renders it, and can talk back through postMessage well enough to write.
  *
  * So this walks exactly that: make an app, open it, click the thing, see the
@@ -18,88 +23,67 @@ import { createFromCatalog, before, waitForSynced } from './test-utils';
 test.describe('apps', () => {
   test.beforeEach(before);
 
-  for (const client of ['served', 'v1 fixture'] as const) {
-    test(`an app renders in its frame and writes its own data (${client})`, async ({
-      page,
-    }) => {
-      let fixtureServed = false;
-
-      if (client === 'v1 fixture') {
-        // Exercise this checkout's embedded SDK even when the dev server binary
-        // predates it. Only the JS asset is replaced; all writes use the server.
-        const body = readFileSync(
-          resolve(
-            __dirname,
-            '../../data-browser/src/chunks/AppPage/viewClient.js',
-          ),
-          'utf8',
-        );
-        await page.route(
-          url =>
-            url.pathname === '/plugin-ui' &&
-            url.searchParams.get('format') === 'client',
-          route => {
-            fixtureServed = true;
-
-            return route.fulfill({
-              body,
-              contentType: 'application/javascript',
-              headers: { 'Access-Control-Allow-Origin': '*' },
-            });
-          },
-        );
-      }
-
-      const main = page.getByRole('main');
-
-      // `New app` is search-only: it creates the drive's plugin schema on first
-      // use, so it stays out of the default listing.
-      // An app page is the app: no chrome of its own, just the frame.
-      // A server-backed app can render while its persisted identity handover
-      // is completing. Its first write needs the node to acknowledge the key.
-      await Promise.all([
-        page.waitForResponse(
-          response =>
-            new URL(response.url()).pathname === '/app-agent' &&
-            response.request().method() === 'POST' &&
-            response.ok(),
-          { timeout: 90_000 },
-        ),
-        newApp(page),
-      ]);
-
-      // And the frame is the page. An iframe never grows to fit its document,
-      // so a box shorter than the page does not scroll — it clips the app and
-      // leaves dead space underneath. Only the container's own padding should
-      // sit between the bottom of the frame and the bottom of the page.
-      const pageBox = (await main.boundingBox())!;
-      const frameBox = (await main
-        .locator('iframe[title="App"]')
-        .boundingBox())!;
-      expect(frameBox.y + frameBox.height).toBeGreaterThan(
-        pageBox.y + pageBox.height - 48,
-      );
-
-      // Null-origin, so Playwright reaches it as a frame rather than through
-      // the parent's DOM — which is the isolation doing its job.
-      const app = page.frameLocator('iframe[title="App"]');
-
-      await expect(app.getByRole('heading', { name: 'New app' })).toBeVisible();
-
-      const add = app.getByRole('button', { name: 'Add an item' });
-      await expect(add).toBeVisible();
-
-      // The click is the whole chain: the app's code calls store.newResource,
-      // that crosses postMessage to the host, the host asks the server to write
-      // as the app, and the app re-reads what landed.
-      await add.click();
-      await expect(app.getByRole('listitem').first()).toBeVisible();
-
-      await add.click();
-      await expect(app.getByRole('listitem')).toHaveCount(2);
-      if (client === 'v1 fixture') expect(fixtureServed).toBe(true);
+  test('an app renders in its frame and writes its own data', async ({
+    page,
+  }) => {
+    const downloads: string[] = [];
+    page.on('request', request => {
+      const { pathname } = new URL(request.url());
+      if (/^\/plugin-(ui|view-token)$/.test(pathname)) downloads.push(pathname);
     });
-  }
+
+    const main = page.getByRole('main');
+
+    // `New app` is search-only: it creates the drive's plugin schema on first
+    // use, so it stays out of the default listing.
+    // An app page is the app: no chrome of its own, just the frame.
+    // A server-backed app can render while its persisted identity handover
+    // is completing. Its first write needs the node to acknowledge the key.
+    await Promise.all([
+      page.waitForResponse(
+        response =>
+          new URL(response.url()).pathname === '/app-agent' &&
+          response.request().method() === 'POST' &&
+          response.ok(),
+        { timeout: 90_000 },
+      ),
+      newApp(page),
+    ]);
+
+    // And the frame is the page. An iframe never grows to fit its document,
+    // so a box shorter than the page does not scroll — it clips the app and
+    // leaves dead space underneath. Only the container's own padding should
+    // sit between the bottom of the frame and the bottom of the page.
+    const pageBox = (await main.boundingBox())!;
+    const frameBox = (await main.locator('iframe[title="App"]').boundingBox())!;
+    expect(frameBox.y + frameBox.height).toBeGreaterThan(
+      pageBox.y + pageBox.height - 48,
+    );
+
+    // Null-origin, so Playwright reaches it as a frame rather than through
+    // the parent's DOM — which is the isolation doing its job.
+    const app = page.frameLocator('iframe[title="App"]');
+
+    await expect(app.getByRole('heading', { name: 'New app' })).toBeVisible();
+
+    const add = app.getByRole('button', { name: 'Add an item' });
+    await expect(add).toBeVisible();
+
+    // The click is the whole chain: the app's code calls store.newResource,
+    // that crosses postMessage to the host, the host asks the server to write
+    // as the app, and the app re-reads what landed.
+    await add.click();
+    await expect(app.getByRole('listitem').first()).toBeVisible();
+
+    await add.click();
+    await expect(app.getByRole('listitem')).toHaveCount(2);
+
+    // Coming back runs the copy on this device: the code of an app is not
+    // downloaded from the server on every visit.
+    await page.reload();
+    await expect(app.getByRole('listitem')).toHaveCount(2);
+    expect(downloads).toEqual([]);
+  });
 
   test('rows an app adds are in its table, editable without the app', async ({
     page,
@@ -115,15 +99,7 @@ test.describe('apps', () => {
     // The app's rows are a table's rows. Opening that table gives the full
     // table UI — which is the point of not having the app draw a list:
     // sorting, filtering and editing come from the table, not from the app.
-    const sidebar = page.getByRole('navigation').last();
-    await sidebar
-      .locator('[data-sidebar-id]')
-      .filter({
-        has: page.getByRole('button', { name: 'New app', exact: true }),
-      })
-      .getByRole('button', { name: 'Expand folder' })
-      .click();
-    await sidebar.getByRole('button', { name: 'Items', exact: true }).click();
+    await openAppTable(page);
 
     // The table renders the row the app made, with the table's own UI around
     // it — nothing the app implemented.
@@ -138,15 +114,7 @@ test.describe('apps', () => {
     await newApp(page);
 
     // Open the app's own table and add the app as a second way to see it.
-    const sidebar = page.getByRole('navigation').last();
-    await sidebar
-      .locator('[data-sidebar-id]')
-      .filter({
-        has: page.getByRole('button', { name: 'New app', exact: true }),
-      })
-      .getByRole('button', { name: 'Expand folder' })
-      .click();
-    await sidebar.getByRole('button', { name: 'Items', exact: true }).click();
+    await openAppTable(page);
     await expect(main.getByRole('tablist')).toBeVisible();
 
     await main.getByRole('button', { name: 'Add view' }).click();
@@ -558,6 +526,22 @@ test.describe('apps', () => {
   });
 });
 
+async function openAppTable(page: import('@playwright/test').Page) {
+  await sidebarResourceRow(page, 'New app')
+    .getByRole('button', { name: 'Expand folder' })
+    .click();
+  const items = sidebarResourceLink(page, 'Items');
+  await expect(items).toBeVisible();
+  // The folder slides open. A click while the rows still move can press one
+  // row and release on another, and then opens nothing.
+  await page.getByTestId('sidebar').evaluate(async sidebar => {
+    await Promise.allSettled(
+      sidebar.getAnimations({ subtree: true }).map(a => a.finished),
+    );
+  });
+  await items.click();
+}
+
 /**
  * Asks for a new app and waits for its frame.
  *
@@ -624,6 +608,11 @@ async function setAppSource(
             set(p: string, v: unknown): Promise<void>;
             save(): Promise<unknown>;
           }>;
+          notifyAppCodeSaved(
+            app: string,
+            code: string,
+            previous?: string,
+          ): Promise<void>;
         };
       }
     ).store;
@@ -640,15 +629,21 @@ async function setAppSource(
 
       if (!child) continue;
 
-      const sourceProp = Object.entries(child.getPropVals()).find(
-        ([, v]) =>
-          typeof v === 'string' && v.includes('export async function view'),
-      )?.[0];
+      const found = Object.entries(child.getPropVals()).find(
+        (entry): entry is [string, string] =>
+          typeof entry[1] === 'string' &&
+          entry[1].includes('export async function view'),
+      );
 
-      if (!sourceProp) continue;
+      if (!found) continue;
+
+      const [sourceProp, previous] = found;
 
       await child.set(sourceProp, next);
       await child.save();
+      // As the code editor does: this person changed code they had agreed to,
+      // so the app opens without asking again.
+      await store.notifyAppCodeSaved(subject, next, previous);
 
       return;
     }

@@ -3,7 +3,12 @@
  * For more info on how to use ontologies: https://github.com/atomicdata-dev/atomic-server/blob/develop/browser/cli/readme.md
  * -------------------------------- */
 
-import type { OntologyBaseObject, BaseProps, JSONObject } from '../index.js';
+import type {
+  OntologyBaseObject,
+  BaseProps,
+  JSONObject,
+  JSONValue,
+} from '../index.js';
 
 export const dataBrowser = {
   classes: {
@@ -24,6 +29,7 @@ export const dataBrowser = {
     message: 'https://atomicdata.dev/classes/Message',
     followEvent: 'https://atomicdata.dev/classes/FollowEvent',
     meeting: 'https://atomicdata.dev/classes/Meeting',
+    meetingTranscript: 'https://atomicdata.dev/classes/MeetingTranscript',
     numberFormat: 'https://atomicdata.dev/classes/NumberFormat',
     paragraph: 'https://atomicdata.dev/classes/elements/Paragraph',
     rangeProperty: 'https://atomicdata.dev/classes/RangeProperty',
@@ -52,6 +58,7 @@ export const dataBrowser = {
     meetingStartedAt: 'https://atomicdata.dev/properties/meetingStartedAt',
     meetingEndedAt: 'https://atomicdata.dev/properties/meetingEndedAt',
     meetingLeader: 'https://atomicdata.dev/properties/meetingLeader',
+    meetingRecordings: 'https://atomicdata.dev/properties/meetingRecordings',
     currency: 'https://atomicdata.dev/ontology/data-browser/property/currency',
     customNodePositioning:
       'https://atomicdata.dev/properties/custom-node-positioning',
@@ -81,6 +88,7 @@ export const dataBrowser = {
     tableViews: 'https://atomicdata.dev/properties/table-views',
     tableDefaultView: 'https://atomicdata.dev/properties/table-default-view',
     tableRowDefaults: 'https://atomicdata.dev/properties/table-row-defaults',
+    optionOverrides: 'https://atomicdata.dev/properties/option-overrides',
     viewKind: 'https://atomicdata.dev/properties/view-kind',
     viewRenderer: 'https://atomicdata.dev/properties/view-renderer',
     viewFilters: 'https://atomicdata.dev/properties/view-filters',
@@ -276,6 +284,7 @@ export namespace DataBrowser {
   export type Message = typeof dataBrowser.classes.message;
   export type FollowEvent = typeof dataBrowser.classes.followEvent;
   export type Meeting = typeof dataBrowser.classes.meeting;
+  export type MeetingTranscript = typeof dataBrowser.classes.meetingTranscript;
   export type NumberFormat = typeof dataBrowser.classes.numberFormat;
   export type Paragraph = typeof dataBrowser.classes.paragraph;
   export type RangeProperty = typeof dataBrowser.classes.rangeProperty;
@@ -379,7 +388,12 @@ declare module '../index.js' {
         | typeof dataBrowser.properties.messages
         | typeof dataBrowser.properties.meetingStartedAt
         | typeof dataBrowser.properties.meetingEndedAt
-        | typeof dataBrowser.properties.meetingLeader;
+        | typeof dataBrowser.properties.meetingLeader
+        | typeof dataBrowser.properties.meetingRecordings;
+    };
+    [dataBrowser.classes.meetingTranscript]: {
+      requires: BaseProps | 'https://atomicdata.dev/properties/parent';
+      recommends: never;
     };
     [dataBrowser.classes.numberFormat]: {
       requires: BaseProps | 'https://atomicdata.dev/properties/shortname';
@@ -499,6 +513,7 @@ declare module '../index.js' {
     [dataBrowser.properties.meetingStartedAt]: number;
     [dataBrowser.properties.meetingEndedAt]: number;
     [dataBrowser.properties.meetingLeader]: string;
+    [dataBrowser.properties.meetingRecordings]: JSONValue;
     [dataBrowser.properties.currency]: string;
     [dataBrowser.properties.customNodePositioning]: Record<
       string,
@@ -528,6 +543,7 @@ declare module '../index.js' {
     [dataBrowser.properties.tableViews]: string[];
     [dataBrowser.properties.tableDefaultView]: string;
     [dataBrowser.properties.tableRowDefaults]: JSONObject;
+    [dataBrowser.properties.optionOverrides]: JSONObject;
     [dataBrowser.properties.viewKind]: string;
     [dataBrowser.properties.viewRenderer]: JSONObject;
     [dataBrowser.properties.viewDashboard]: string;
@@ -625,6 +641,7 @@ declare module '../index.js' {
     [dataBrowser.properties.meetingStartedAt]: 'meetingStartedAt';
     [dataBrowser.properties.meetingEndedAt]: 'meetingEndedAt';
     [dataBrowser.properties.meetingLeader]: 'meetingLeader';
+    [dataBrowser.properties.meetingRecordings]: 'meetingRecordings';
     [dataBrowser.properties.currency]: 'currency';
     [dataBrowser.properties.customNodePositioning]: 'customNodePositioning';
     [dataBrowser.properties.dateFormat]: 'dateFormat';
@@ -651,6 +668,7 @@ declare module '../index.js' {
     [dataBrowser.properties.tableViews]: 'tableViews';
     [dataBrowser.properties.tableDefaultView]: 'tableDefaultView';
     [dataBrowser.properties.tableRowDefaults]: 'tableRowDefaults';
+    [dataBrowser.properties.optionOverrides]: 'optionOverrides';
     [dataBrowser.properties.viewKind]: 'viewKind';
     [dataBrowser.properties.viewRenderer]: 'viewRenderer';
     [dataBrowser.properties.viewDashboard]: 'viewDashboard';

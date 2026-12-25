@@ -78,7 +78,7 @@ void main() {
 
   group('MeetingCall', () {
     test('starts the call page of a meeting, expanded', () async {
-      final call = MeetingCall(api: _StoreApi());
+      final call = MeetingCall(call: _StoreApi().embedCall);
       expect(call.active, isFalse);
 
       await call.start('did:ad:meeting', scheme: 'dark');
@@ -92,7 +92,7 @@ void main() {
     });
 
     test('a meeting already in a call is not started twice', () async {
-      final call = MeetingCall(api: _StoreApi());
+      final call = MeetingCall(call: _StoreApi().embedCall);
       await call.start('did:ad:meeting');
       call.collapse();
       expect(call.expanded, isFalse);
@@ -104,7 +104,7 @@ void main() {
     });
 
     test('another meeting ends the first call', () async {
-      final call = MeetingCall(api: _StoreApi());
+      final call = MeetingCall(call: _StoreApi().embedCall);
       await call.start('did:ad:one');
       await call.start('did:ad:two');
 
@@ -115,7 +115,7 @@ void main() {
     });
 
     test('leaving drops the page and the call', () async {
-      final call = MeetingCall(api: _StoreApi());
+      final call = MeetingCall(call: _StoreApi().embedCall);
       await call.start('did:ad:meeting');
       var notified = 0;
       call.addListener(() => notified++);
@@ -132,7 +132,7 @@ void main() {
 
     test('leaving before the page is up releases it when it arrives', () async {
       hold = Completer<void>();
-      final call = MeetingCall(api: _StoreApi());
+      final call = MeetingCall(call: _StoreApi().embedCall);
       final started = call.start('did:ad:meeting');
       await pumpEventQueue();
       expect(call.active, isTrue);
@@ -148,7 +148,7 @@ void main() {
     });
 
     test('the page\'s Leave button ends the call', () async {
-      final call = MeetingCall(api: _StoreApi());
+      final call = MeetingCall(call: _StoreApi().embedCall);
       await call.start('did:ad:meeting');
       final page = pages.single;
 
@@ -162,7 +162,7 @@ void main() {
 
     test('the page reads and writes the store through the api', () async {
       final api = _StoreApi();
-      final call = MeetingCall(api: api);
+      final call = MeetingCall(call: api.embedCall);
       await call.start('did:ad:meeting');
       final page = pages.single;
 
@@ -186,7 +186,7 @@ void main() {
     });
 
     test('the small tile is moved, kept through collapse and expand', () async {
-      final call = MeetingCall(api: _StoreApi());
+      final call = MeetingCall(call: _StoreApi().embedCall);
       await call.start('did:ad:meeting');
 
       call.moveTile(const Offset(10, 20));
@@ -256,7 +256,6 @@ void main() {
           api: api,
           drive: 'did:ad:drive',
           warmPool: (_) => null,
-          landOn: (subject: 'did:ad:meeting', title: 'Standup'),
           home: ChatsScreen(drive: 'did:ad:drive', api: api),
         ));
 
@@ -266,6 +265,17 @@ void main() {
 
     ShellController controller(WidgetTester tester) =>
         tester.widget<ShellScope>(find.byType(ShellScope).first).controller;
+
+    Future<void> openStandup(WidgetTester tester) async {
+      controller(tester).openDetail<void>(
+          (_) => openResourceView(
+              api: FakeApi(),
+              drive: 'did:ad:drive',
+              subject: 'did:ad:meeting',
+              title: 'Standup'),
+          subject: 'did:ad:meeting');
+      await tester.pumpAndSettle();
+    }
 
     Future<void> joinFromPage(WidgetTester tester) async {
       resourcePage.send(jsonEncode({
@@ -280,6 +290,7 @@ void main() {
         (tester) async {
       await tester.pumpWidget(shell(FakeApi()));
       await tester.pumpAndSettle();
+      await openStandup(tester);
       expect(controller(tester).call?.active, isFalse);
       expect(find.text('the call page'), findsNothing);
 
@@ -346,6 +357,7 @@ void main() {
     testWidgets('the call survives the page being left', (tester) async {
       await tester.pumpWidget(shell(FakeApi()));
       await tester.pumpAndSettle();
+      await openStandup(tester);
       await joinFromPage(tester);
       final call = controller(tester).call!;
       final callPage = pages.single;
@@ -367,6 +379,7 @@ void main() {
         (tester) async {
       await tester.pumpWidget(shell(FakeApi()));
       await tester.pumpAndSettle();
+      await openStandup(tester);
       await joinFromPage(tester);
       final call = controller(tester).call!;
 
@@ -404,6 +417,41 @@ void main() {
       expect(call.active, isFalse);
       expect(pages.single.released, isTrue);
       expect(find.byKey(const ValueKey('meeting-call')), findsNothing);
+      await tester.pumpWidget(const SizedBox());
+      await tester.pump(const Duration(seconds: 6));
+    });
+
+    testWidgets('the full-screen call takes the pages from focus and semantics',
+        (tester) async {
+      await tester.pumpWidget(shell(FakeApi()));
+      await tester.pumpAndSettle();
+      await openStandup(tester);
+      final page = find.byType(ResourceView);
+
+      bool focusable() =>
+          FocusScope.of(tester.element(page)).canRequestFocus;
+      bool readAloud() => tester
+          .widgetList<ExcludeSemantics>(
+              find.ancestor(of: page, matching: find.byType(ExcludeSemantics)))
+          .every((w) => !w.excluding);
+
+      expect(focusable(), isTrue);
+      expect(readAloud(), isTrue);
+
+      final state = tester.state(page);
+      // Joining from the page starts the call full screen.
+      await joinFromPage(tester);
+      final call = controller(tester).call!;
+      expect(call.expanded, isTrue);
+      expect(focusable(), isFalse);
+      expect(readAloud(), isFalse);
+      // The page itself stays as it was.
+      expect(tester.state(page), same(state));
+
+      call.collapse();
+      await tester.pumpAndSettle();
+      expect(focusable(), isTrue);
+      expect(readAloud(), isTrue);
       await tester.pumpWidget(const SizedBox());
       await tester.pump(const Duration(seconds: 6));
     });

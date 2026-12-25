@@ -18,13 +18,18 @@
 //!
 //! Both are checked per subject (the parent for a create). The server also
 //! bounds an Installation by its `writeScope`; an app made on this device has
-//! none, so only the two rights apply here.
+//! none, so only the two rights apply here. Outside its own data (the app's
+//! subtree) the app changes data only, never `write`, `read` or `parent`: the
+//! rule every app write path shares (`crate::app_rights`).
 //!
 //! Only DID resources are written: an app on the phone lives in a DID drive,
 //! and saving a URL subject would post the commit to the server it names.
 
 use crate::{
     agents::{Agent, ForAgent},
+    app_rights::{
+        changed_properties, moved_to, refuse_rights_outside_own_data, within, AppOwnData,
+    },
     commit::CommitResponse,
     db::app_agent::AppAgentKey,
     hierarchy::check_write,
@@ -37,7 +42,7 @@ fn err(e: impl std::fmt::Display) -> String {
     e.to_string()
 }
 
-/// What an app's write did, for the caller to queue and push.
+/// What an app's write did, for the caller to push.
 pub struct AppWriteOutcome {
     /// The subject that exists now. Differs from what was asked for on a
     /// create, because a DID is minted from the signature.
@@ -97,9 +102,62 @@ struct Writer<'a> {
     /// The person using the app: this device's agent.
     person: ForAgent,
     app: Agent,
+    /// The app resource: its subtree is the app's own data.
+    root: &'a str,
+}
+
+impl AppOwnData for Writer<'_> {
+    async fn is_own_data(&self, subject: &str) -> bool {
+        match self.store.get_resource(&subject.into()).await {
+            Ok(resource) => {
+                within(
+                    self.store,
+                    &resource,
+                    Some(std::slice::from_ref(&self.root.to_string())),
+                )
+                .await
+            }
+            Err(_) => false,
+        }
+    }
 }
 
 impl Writer<'_> {
+    /// The shared rule for rights and moves (`crate::app_rights`), then write
+    /// on a move's destination.
+    async fn may_change<'p>(
+        &self,
+        place: &str,
+        touched: impl Iterator<Item = &'p str> + Send,
+        new_parent: Option<&str>,
+    ) -> Result<(), String> {
+        refuse_rights_outside_own_data(self, place, touched, new_parent).await?;
+        match new_parent {
+            Some(parent) => {
+                refuse_url_subject(parent)?;
+                self.may_write(parent).await
+            }
+            None => Ok(()),
+        }
+    }
+
+    /// `may_change` for a create or save that sets `prop_vals` on `place`,
+    /// whose parent is `current`.
+    async fn may_set(
+        &self,
+        place: &str,
+        current: &str,
+        prop_vals: &[(String, Json)],
+    ) -> Result<(), String> {
+        let moved = moved_to(prop_vals.iter().map(|(k, v)| (k.as_str(), v)), current);
+        self.may_change(
+            place,
+            changed_properties(prop_vals.iter().map(|(k, _)| k.as_str()), moved.is_some()),
+            moved,
+        )
+        .await
+    }
+
     /// Refuses unless the person and the app's agent may both write `subject`.
     async fn may_write(&self, subject: &str) -> Result<(), String> {
         let resource = self
@@ -143,6 +201,7 @@ impl Writer<'_> {
     async fn create(&self, request: &Request<'_>, parent: &str) -> Result<CommitResponse, String> {
         refuse_url_subject(parent)?;
         self.may_write(parent).await?;
+        self.may_set(parent, parent, &request.prop_vals).await?;
 
         let mut resource = Resource::new(format!(
             "_new:{}",
@@ -189,6 +248,11 @@ impl Writer<'_> {
     async fn save(&self, request: &Request<'_>, subject: &str) -> Result<CommitResponse, String> {
         let mut resource = self.load(subject).await?;
         self.may_write(subject).await?;
+        let current = resource
+            .get(urls::PARENT)
+            .map(|p| p.to_string())
+            .unwrap_or_default();
+        self.may_set(subject, &current, &request.prop_vals).await?;
 
         for (property, value) in &request.prop_vals {
             let value = self
@@ -206,6 +270,8 @@ impl Writer<'_> {
     async fn remove(&self, request: &Request<'_>, subject: &str) -> Result<CommitResponse, String> {
         let mut resource = self.load(subject).await?;
         self.may_write(subject).await?;
+        self.may_change(subject, request.properties.iter().map(String::as_str), None)
+            .await?;
 
         for property in &request.properties {
             resource.remove_propval(property).map_err(err)?;
@@ -259,8 +325,8 @@ fn stamp_import_approval(property: &str, mut value: Json) -> Json {
 /// propVals?, properties? }` with `op` one of `create`, `save`, `remove`,
 /// `destroy`.
 ///
-/// Applies the commit locally. Queueing it in the app agent's outbox and
-/// pushing it on is the caller's job (`EmbedHost` does).
+/// Persists the commit and the app agent's outbox entry together. The
+/// caller can start delivery as soon as the write succeeds.
 pub async fn app_write(
     store: &Db,
     drive: &str,
@@ -289,9 +355,10 @@ pub async fn app_write(
         .ok_or("This app has no key on this device")?;
 
     let writer = Writer {
-        store,
+        store: &store.with_outbox_for(signer.clone()),
         person: ForAgent::AgentSubject(person.subject),
         app: signer.clone(),
+        root: app,
     };
 
     let (subject, commit) = match request.op {

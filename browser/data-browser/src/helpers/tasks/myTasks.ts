@@ -1,5 +1,12 @@
-import { canonicalizeScheme, toLegacyScheme } from '@tomic/lib';
-import { taskSchema } from '@tomic/react';
+import {
+  canonicalizeScheme,
+  isResourceDone,
+  localDateKey,
+  toLegacyScheme,
+} from '@tomic/lib';
+import { dueDateKey } from '@tomic/resource-ui/helpers/dueDate';
+
+export { dueDateKey, formatDueDate } from '@tomic/resource-ui/helpers/dueDate';
 
 /** The groups of My tasks, in the order they are shown. */
 export type DueGroup = 'overdue' | 'today' | 'thisWeek' | 'later' | 'noDate';
@@ -12,13 +19,6 @@ export const DUE_GROUPS: readonly DueGroup[] = [
   'noDate',
 ];
 
-/** `YYYY-MM-DD` of `date` in local time, the shape a `date` value has. */
-export function localDateKey(date: Date): string {
-  const pad = (n: number) => String(n).padStart(2, '0');
-
-  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`;
-}
-
 /** The Sunday that ends `today`'s week (weeks start on Monday). */
 function endOfWeekKey(today: Date): string {
   const end = new Date(today);
@@ -26,15 +26,6 @@ function endOfWeekKey(today: Date): string {
   end.setDate(today.getDate() + daysToSunday);
 
   return localDateKey(end);
-}
-
-/** A due date as `YYYY-MM-DD`, or undefined when it is not a date. */
-export function dueDateKey(value: unknown): string | undefined {
-  if (typeof value !== 'string') return undefined;
-
-  const key = value.slice(0, 10);
-
-  return /^\d{4}-\d{2}-\d{2}$/.test(key) ? key : undefined;
 }
 
 /** Which group a due date falls in, seen from `today`. */
@@ -52,30 +43,46 @@ export function dueGroup(due: unknown, today: Date): DueGroup {
   return 'later';
 }
 
-/** Whether a task's status says it is finished. */
-export function isTaskDone(status: unknown): boolean {
-  return Array.isArray(status) && status.includes(taskSchema.tags.Done);
-}
-
 export interface TaskLike {
   subject: string;
+  drive?: string;
   due: unknown;
   status: unknown;
+  skipped?: boolean;
+  completedAt?: unknown;
   createdAt?: number;
+  onboardingStep?: string;
+}
+
+/** Older boards started with two demos. Reorder only the practice slots,
+ * keeping every personal task in its usual place and the board untouched. */
+function orderPracticeTasks<T extends TaskLike>(tasks: T[]): T[] {
+  const demo = (task: T) =>
+    task.onboardingStep === 'timer' || task.onboardingStep === 'finish';
+  if (!tasks.some(demo)) return tasks;
+
+  const practice = tasks.filter(task => task.onboardingStep);
+  practice.sort((a, b) => Number(demo(a)) - Number(demo(b)));
+  let next = 0;
+
+  return tasks.map(task => (task.onboardingStep ? practice[next++] : task));
 }
 
 /**
- * Open tasks per group, in group order, leaving out empty groups. Within a
- * group the earliest due date comes first, then the oldest task.
+ * Open tasks by due date, completed tasks by most recent completion.
+ * Legacy tasks without a completion timestamp follow the dated ones.
  */
-export function groupTasks<T extends TaskLike>(
-  tasks: T[],
-  today: Date,
-): Array<{ group: DueGroup; tasks: T[] }> {
+export function groupTasks<T extends TaskLike>(tasks: T[], today: Date) {
   const byGroup = new Map<DueGroup, T[]>();
+  const done: T[] = [];
 
   for (const task of tasks) {
-    if (isTaskDone(task.status)) continue;
+    if (task.skipped) continue;
+
+    if (isResourceDone(task.completedAt, task.status)) {
+      done.push(task);
+      continue;
+    }
 
     const group = dueGroup(task.due, today);
     const list = byGroup.get(group) ?? [];
@@ -92,10 +99,19 @@ export function groupTasks<T extends TaskLike>(
     return (a.createdAt ?? 0) - (b.createdAt ?? 0);
   };
 
-  return DUE_GROUPS.filter(group => byGroup.has(group)).map(group => ({
-    group,
-    tasks: byGroup.get(group)!.sort(order),
-  }));
+  const open = DUE_GROUPS.filter(group => byGroup.has(group)).map(group => {
+    const sorted = byGroup.get(group)!.sort(order);
+
+    return {
+      group,
+      tasks: group === 'noDate' ? orderPracticeTasks(sorted) : sorted,
+    };
+  });
+  const timestamp = (task: T) =>
+    typeof task.completedAt === 'number' ? task.completedAt : 0;
+  done.sort((a, b) => timestamp(b) - timestamp(a));
+
+  return { open, done };
 }
 
 /** Whether `assignees` names `agent`, in either spelling of its scheme. */
@@ -113,4 +129,24 @@ export function agentSpellings(agent: string): string[] {
   return [
     ...new Set([agent, canonicalizeScheme(agent), toLegacyScheme(agent)]),
   ];
+}
+
+/**
+ * A one-line title for something assigned that has no name, such as a
+ * message: the start of its text, without Markdown marks.
+ */
+export function textSnippet(text: unknown, max = 80): string | undefined {
+  if (typeof text !== 'string') return undefined;
+
+  const line = text
+    // A mention as it reads: `@Label` (markup by `formatMention`).
+    .replace(/\[@ [^\]]*?label="([^"]*)"[^\]]*\]/g, '@$1')
+    .replaceAll('&quot;', '"')
+    .replace(/[#*_`>~[\]]/g, '')
+    .replace(/\s+/g, ' ')
+    .trim();
+
+  if (!line) return undefined;
+
+  return line.length > max ? `${line.slice(0, max - 1).trimEnd()}…` : line;
 }

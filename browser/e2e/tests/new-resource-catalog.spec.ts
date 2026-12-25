@@ -1,5 +1,11 @@
 import { test as base, expect } from '@playwright/test';
-import { before, waitForTableBuild } from './test-utils';
+import { dataBrowser, isAtomicIdentifier } from '@tomic/lib';
+import {
+  before,
+  fillSearchBox,
+  getCurrentSubject,
+  openNewResourcePage,
+} from './test-utils';
 
 // Cold drive preparation took 26 s in CI. Keep its finite budget separate
 // from catalog interactions and template persistence, retaining before()'s
@@ -12,6 +18,30 @@ const test = base.extend<{ catalogReady: void }>({
     },
     { auto: true, timeout: 60_000 },
   ],
+});
+
+test('an article in an Atomic drive gets its own identifier', async ({
+  page,
+}) => {
+  await openNewResourcePage(page);
+  const parent = new URL(page.url()).searchParams.get('parentSubject');
+  await page.getByText('Choose a class by URL', { exact: true }).click();
+  await fillSearchBox(
+    page,
+    'Search for a class or enter a URL',
+    dataBrowser.classes.article,
+  );
+  await page.keyboard.press('Enter');
+
+  const title = page.getByPlaceholder('New Article');
+  await title.fill('Studio notes');
+  await title.press('Enter');
+  await expect(page).toHaveURL(url => url.pathname === '/app/show');
+  const subject = await getCurrentSubject(page);
+  expect(isAtomicIdentifier(subject)).toBe(true);
+  expect(subject).not.toContain('/');
+  expect(subject).not.toBe(parent);
+  await expect(page.getByTestId('editable-title').first()).toBeVisible();
 });
 
 test('creation catalog searches and filters templates and selects one with the keyboard', async ({
@@ -30,9 +60,10 @@ test('creation catalog searches and filters templates and selects one with the k
       exact: true,
     }),
   ).toBeVisible();
+  // Its content is for developers, who come by `?template=website`.
   await expect(
     page.getByRole('button', { name: 'Use Website template', exact: true }),
-  ).toBeVisible();
+  ).toHaveCount(0);
   await page.screenshot({
     path: test.info().outputPath('new-resource-desktop.png'),
     fullPage: true,
@@ -84,7 +115,11 @@ test('creation catalog searches and filters templates and selects one with the k
   await expect(page.getByText(/No matches. Try another search/)).toBeVisible();
   await search.fill('Reading list');
   await search.press('Enter');
-  await expect(page.getByPlaceholder('New Table')).toHaveValue('Reading list');
+  // No dialog: the table is made at once, and renamed on its page.
+  await expect(page).toHaveURL(url => url.pathname === '/app/show');
+  await expect(page.getByTestId('editable-title').first()).toHaveText(
+    'Reading list',
+  );
 });
 
 test('creation catalog creates a selected table inside a folder', async ({
@@ -110,12 +145,7 @@ test('creation catalog creates a selected table inside a folder', async ({
   });
   await search.fill('Reading list');
   await search.press('Enter');
-  await expect(page.getByPlaceholder('New Table')).toHaveValue('Reading list');
-  await page
-    .locator('dialog[open]')
-    .getByRole('button', { name: 'Create', exact: true })
-    .click();
-  await waitForTableBuild(page);
+  await expect(page).toHaveURL(url => url.pathname === '/app/show');
   const savedParent = await page.evaluate(async () => {
     const subject = new URL(location.href).searchParams.get('subject')!;
 
@@ -186,9 +216,11 @@ test('website template also installs inside the selected folder', async ({
     return folder.subject;
   });
   await page.goto(
-    new URL(`/app/new?parent=${encodeURIComponent(parent)}`, page.url()).href,
+    new URL(
+      `/app/new?template=website&parent=${encodeURIComponent(parent)}`,
+      page.url(),
+    ).href,
   );
-  await page.getByRole('button', { name: 'Use Website template' }).click();
   await page
     .getByRole('button', { name: 'Apply template', exact: true })
     .click();
@@ -217,6 +249,9 @@ test('search selection follows arrows, resets on edits, and clear restores the c
   await expect(search).toBeFocused();
   await search.fill('list');
   const selected = page.locator('[data-creation-result][data-selected="true"]');
+  // The tracker's description has the word too, and comes first in the catalog.
+  await expect(selected).toContainText('Issue Tracker');
+  await search.press('ArrowDown');
   await expect(selected).toContainText('Reading list');
   await expect(selected).toHaveCSS('outline-style', 'solid');
   await expect(selected).toHaveCSS('outline-width', '2px');
@@ -238,14 +273,6 @@ test('search selection follows arrows, resets on edits, and clear restores the c
   await expect(selected).toContainText('Guest list');
   await search.press('ArrowUp');
   await expect(selected).toContainText('Grocery list');
-  await search.press('Enter');
-  await expect(page.getByPlaceholder('New Table')).toHaveValue('Grocery list');
-  await page
-    .locator('dialog[open]')
-    .getByRole('button', { name: 'Cancel', exact: true })
-    .click();
-  // Cancel animates out before the page becomes interactive again.
-  await expect(page.locator('body')).not.toHaveAttribute('inert', '');
   await search.fill('Reading');
   await expect(selected).toContainText('Reading list');
   await page.getByRole('button', { name: 'Clear search', exact: true }).click();

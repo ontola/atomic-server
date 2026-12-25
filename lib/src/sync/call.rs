@@ -17,9 +17,11 @@ use std::{
     time::Duration,
 };
 
+pub use iroh::endpoint::presets;
 pub use iroh::Endpoint;
+pub use iroh_mdns_address_lookup::MdnsAddressLookup;
 
-use super::peer::write_frame;
+use super::peer::{is_invited_to, same_drive, write_frame};
 use super::protocol::{self, CallFailure, CallRequest, CallResponse};
 use crate::{agents::ForAgent, Db, Storelike};
 
@@ -100,7 +102,7 @@ pub async fn call_peer_using(
     use tokio::io::AsyncReadExt;
 
     let remote_key = super::peer::normalize_node_id(remote_node_id);
-    let node_id: iroh::NodeId = remote_key
+    let node_id: iroh::EndpointId = remote_key
         .parse()
         .map_err(|e| format!("invalid NodeID '{remote_node_id}': {e}"))?;
     let dial = super::peer::dial_target(store, node_id);
@@ -167,7 +169,8 @@ pub async fn call_peer_using(
 }
 
 /// [`call_peer_using`] on the peers this node syncs `request.drive` with
-/// ([`super::peer::KnownPeer::drives`]), in order, until one answers with
+/// ([`super::peer::KnownPeer::drives`], but not the ones that only came in
+/// through an invite), in order, until one answers with
 /// anything but `not-found`. `None` when no peer knows the drive or none could
 /// be reached.
 pub async fn call_known_peers_using(
@@ -177,7 +180,8 @@ pub async fn call_known_peers_using(
 ) -> Option<CallResponse> {
     let mut last = None;
     for peer in super::peer::get_known_peers(store) {
-        if !peer.drives.iter().any(|d| d == &request.drive) {
+        let synced = |d: &String| same_drive(store, d, &request.drive);
+        if !peer.drives.iter().any(synced) || is_invited_to(store, &peer.node_id, &request.drive) {
             continue;
         }
         match call_peer_using(endpoint, store, &peer.node_id, request).await {
@@ -264,14 +268,12 @@ mod tests {
             .unwrap();
         let (node_a, router_a) = peer::start(db_a.clone()).await.unwrap();
         set_call_handler(Arc::new(Echo));
-        let ep_b = Endpoint::builder()
-            .discovery_n0()
-            .discovery_local_network()
+        let ep_b = Endpoint::builder(iroh::endpoint::presets::N0)
+            .address_lookup(iroh_mdns_address_lookup::MdnsAddressLookup::builder())
             .bind()
             .await
             .unwrap();
-        ep_b.add_node_addr(router_a.endpoint().node_addr().await.unwrap())
-            .unwrap();
+        crate::sync::peer::add_endpoint_addr(&ep_b, router_a.endpoint().addr()).unwrap();
         // The router must outlive the call: only the first test's router is
         // kept by the global, a later one stops serving once dropped.
         (db_a, db_b, ep_b, node_a.to_string(), drive, router_a)
@@ -300,7 +302,7 @@ mod tests {
     async fn a_call_reaches_the_peer_as_the_dialing_nodes_agent() {
         let (db_a, db_b, ep_b, node_a, drive, _router) = pair_of_nodes("call_peer").await;
         // The owner of A paired with B.
-        peer::add_known_peer(&db_a, &ep_b.node_id().to_string(), "b");
+        peer::add_known_peer(&db_a, &ep_b.id().to_string(), "b");
 
         let answer = call_peer_using(&ep_b, &db_b, &node_a, &some_call(&drive))
             .await
@@ -324,5 +326,29 @@ mod tests {
             .unwrap();
         assert!(answer.result.is_none(), "{answer:?}");
         assert_eq!(answer.error.map(|e| e.code).as_deref(), Some("forbidden"));
+    }
+
+    /// A device that came in through an invite gets no calls, however the
+    /// drive is spelled, until the person pairs with it.
+    #[tokio::test]
+    async fn an_invited_peer_is_not_called_in_either_spelling_of_the_drive() {
+        let (db_a, db_b, ep_b, node_a, drive, _router) = pair_of_nodes("call_invited").await;
+        peer::add_known_peer(&db_a, &ep_b.id().to_string(), "b");
+        let legacy = crate::identifiers::to_legacy_scheme(&drive);
+        let canonical = crate::identifiers::canonicalize_scheme(&drive);
+        assert_ne!(legacy, canonical);
+        peer::upsert_known_peer(&db_b, &node_a, "a", &legacy, true);
+        // A later dial recorded the other spelling.
+        peer::add_known_peer_for_drive(&db_b, &node_a, "", &canonical);
+
+        for spelling in [&legacy, &canonical] {
+            let answer = call_known_peers_using(&ep_b, &db_b, &some_call(spelling)).await;
+            assert!(answer.is_none(), "{spelling}: {answer:?}");
+        }
+        peer::choose_peer(&db_b, &node_a, &canonical);
+        for spelling in [&legacy, &canonical] {
+            let answer = call_known_peers_using(&ep_b, &db_b, &some_call(spelling)).await;
+            assert!(answer.is_some_and(|a| a.result.is_some()), "{spelling}");
+        }
     }
 }

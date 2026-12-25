@@ -407,6 +407,58 @@ async fn the_drive_owners_profile_is_restored_with_the_drive() {
     );
 }
 
+/// A Release the browser fetched from the drive's server goes into its database
+/// as a sealed object, the only way in for the worker, and is then what a
+/// backup of the drive carries (`vaultReleases`).
+#[wasm_bindgen_test]
+async fn a_fetched_plugin_release_is_taken_in() {
+    use atomic_lib::db::plugin_release::PluginRelease;
+
+    let drive = "did:ad:vaultreleasetest";
+    let release = PluginRelease::js(
+        "export function view() {}".into(),
+        serde_json::json!({ "name": "example" }),
+        Default::default(),
+    );
+    let id = release.id().unwrap();
+    let db = ClientDb::new_in_memory(None).await.expect("in-memory db");
+    for row in [
+        format!(r#"{{"@id":"{drive}","https://atomicdata.dev/properties/name":"Mine"}}"#),
+        format!(
+            r#"{{"@id":"did:ad:vaultreleaseinstall","https://atomicdata.dev/properties/isA":["https://atomicdata.dev/classes/Installation"],"https://atomicdata.dev/properties/parent":"{drive}","https://atomicdata.dev/properties/releaseId":"{id}"}}"#
+        ),
+    ] {
+        db.put_resource(&row).await.expect("seed the drive");
+    }
+    let held = |releases: JsValue| js_sys::Map::from(releases).get(&JsValue::from_str(&id));
+    assert!(held(db.vault_releases(drive).await.expect("read")).is_undefined());
+
+    let json = serde_json::to_string(&release).unwrap();
+    let releases = js_sys::Map::new();
+    releases.set(&JsValue::from_str(&id), &JsValue::from_str(&json));
+    let key = vault_generate_key();
+    let sealed = atomic_wasm::vault_seal_releases(&key, 1, releases.into()).expect("seal");
+    let object = import_object(
+        "vault/fetched/lanes/releases/seg-000001.pack",
+        &js_sys::Uint8Array::from(sealed.as_slice()),
+    );
+    db.vault_import(
+        &key,
+        1,
+        "fetched",
+        "releases",
+        js_sys::Array::of1(&object).into(),
+        None,
+    )
+    .await
+    .expect("import");
+
+    assert_eq!(
+        held(db.vault_releases(drive).await.expect("read")).as_string(),
+        Some(json)
+    );
+}
+
 /// One sealed object as JS hands it to `vaultImport`.
 fn sealed_object(out: &JsValue) -> (String, JsValue) {
     use wasm_bindgen::JsCast;
@@ -540,7 +592,7 @@ async fn a_pull_names_the_new_segment_and_survives_a_stale_write() {
     let listing = vec![checkpoint_key.clone(), segment_key.clone()];
 
     let first = b
-        .vault_pull_plan(PSEUDONYM, OTHER, heads.clone(), Vec::new(), Some(1.0))
+        .vault_pull_plan(PSEUDONYM, OTHER, heads.clone(), Vec::new(), Some(1.0), None)
         .expect("plan without a listing");
     assert_eq!(
         js_sys::Reflect::get(&first, &JsValue::from_str("behind"))
@@ -550,7 +602,7 @@ async fn a_pull_names_the_new_segment_and_survives_a_stale_write() {
         "A wrote a segment B has not imported"
     );
     let plan = b
-        .vault_pull_plan(PSEUDONYM, OTHER, heads.clone(), listing.clone(), None)
+        .vault_pull_plan(PSEUDONYM, OTHER, heads.clone(), listing.clone(), None, None)
         .expect("plan");
     assert_eq!(
         strings(&plan, "objects"),
@@ -572,7 +624,7 @@ async fn a_pull_names_the_new_segment_and_survives_a_stale_write() {
     assert_eq!(strings(&summary, "changedSubjects").len(), 1);
 
     let done = b
-        .vault_pull_plan(PSEUDONYM, OTHER, heads, listing, None)
+        .vault_pull_plan(PSEUDONYM, OTHER, heads, listing, None, None)
         .expect("plan");
     assert_eq!(
         js_sys::Reflect::get(&done, &JsValue::from_str("behind"))
@@ -1314,4 +1366,27 @@ async fn a_browser_writes_at_most_eight_parts() {
         field(&out, "maxBytes").as_f64(),
         Some(8.0 * 32.0 * 1024.0 * 1024.0)
     );
+}
+
+/// The database chooses the lane, keeps it while nobody else writes it, and
+/// takes another one when the vault holds a segment this database never sent.
+#[wasm_bindgen_test]
+async fn a_database_keeps_its_lane_until_somebody_else_writes_it() {
+    let db = ClientDb::new_in_memory(None).await.expect("in-memory db");
+    let ask = |heads: &[(&str, f64)]| {
+        let map = js_sys::Object::new();
+        for (lane, segment) in heads {
+            js_sys::Reflect::set(&map, &(*lane).into(), &(*segment).into()).unwrap();
+        }
+        let own = db.vault_lane(PSEUDONYM, map.into()).expect("lane");
+        js_sys::Reflect::get(&own, &"lane".into())
+            .unwrap()
+            .as_string()
+            .expect("a lane")
+    };
+
+    let lane = ask(&[(DEVICE, 4.0)]);
+    assert_eq!(lane.len(), 64);
+    assert_eq!(ask(&[(DEVICE, 5.0)]), lane);
+    assert_ne!(ask(&[(DEVICE, 5.0), (&lane, 1.0)]), lane);
 }

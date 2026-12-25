@@ -1,14 +1,6 @@
 name: Atomic Flutter iOS
+# Runs from flutter-develop.yml (green develop) or by hand, never on a push.
 on:
-  push:
-    branches: [codex/atomic-flutter-testflight]
-    paths-ignore:
-      - '.github/workflows/flutter-play.yml'
-      - 'flutter/android/**'
-      - 'packages/atomic_sync_flutter/cargokit/gradle/**'
-      - 'packages/atomic_sync_flutter/cargokit/build_tool/lib/src/android_environment.dart'
-      - 'flutter/.gitignore'
-      - '**/*.md'
   workflow_call:
     inputs:
       ref:
@@ -23,6 +15,11 @@ on:
         required: false
         default: ''
         type: string
+      compile_only:
+        description: "Only check that it builds: unsigned, no TestFlight upload"
+        required: false
+        default: false
+        type: boolean
 permissions:
   contents: read
 concurrency:
@@ -37,7 +34,7 @@ jobs:
     timeout-minutes: 60
     env:
       ATOMIC_CARGO_TARGET_DIR: ${{ github.workspace }}/packages/atomic_sync_flutter/rust/target
-      HAS_APP_STORE_CONNECT_KEY: ${{ secrets.APP_STORE_CONNECT_PRIVATE_KEY != '' }}
+      HAS_APP_STORE_CONNECT_KEY: ${{ secrets.APP_STORE_CONNECT_PRIVATE_KEY != '' && inputs.compile_only != true }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -87,7 +84,7 @@ jobs:
           name: atomic-ios-unsigned
           path: flutter/build/ios/iphoneos/Runner.app
           if-no-files-found: error
-      - name: Prepare temporary Apple signing
+      - name: Prepare Apple signing
         env:
           APP_STORE_CONNECT_KEY_ID: ${{ secrets.APP_STORE_CONNECT_KEY_ID }}
           APP_STORE_CONNECT_ISSUER_ID: ${{ secrets.APP_STORE_CONNECT_ISSUER_ID }}
@@ -97,7 +94,7 @@ jobs:
         working-directory: flutter
         run: |
           python3 -m venv "$RUNNER_TEMP/signing-venv"
-          "$RUNNER_TEMP/signing-venv/bin/pip" install --quiet 'cryptography>=43'
+          "$RUNNER_TEMP/signing-venv/bin/pip" install --quiet -r ios/testflight-requirements.txt
           "$RUNNER_TEMP/signing-venv/bin/python" ios/testflight.py prepare "$RUNNER_TEMP/ios-signing"
           cp "$RUNNER_TEMP/ios-signing/Signing.xcconfig" ios/Flutter/Signing.xcconfig
           keychain="$RUNNER_TEMP/signing.keychain-db"
@@ -110,10 +107,12 @@ jobs:
           security list-keychains -d user -s "$keychain" $(security list-keychains -d user | tr -d '"')
           mkdir -p ~/Library/MobileDevice/Provisioning\ Profiles
           cp "$RUNNER_TEMP/ios-signing"/*.mobileprovision ~/Library/MobileDevice/Provisioning\ Profiles/
+      # Reports and feedback go to the Sentry project of the web and desktop
+      # apps (the DSN is public, as in tauri-release.yml).
       - name: Build signed IPA
         if: steps.signing.outcome == 'success'
         working-directory: flutter
-        run: flutter build ipa --release --export-options-plist="$RUNNER_TEMP/ios-signing/ExportOptions.plist" --build-number=${{ steps.build.outputs.build_number }}
+        run: flutter build ipa --release --export-options-plist="$RUNNER_TEMP/ios-signing/ExportOptions.plist" --build-number=${{ steps.build.outputs.build_number }} --dart-define=SENTRY_DSN=https://b08842f7f4ac1d5bea3415049eb226c0@o1378995.ingest.us.sentry.io/4512015907291136
       - uses: actions/upload-artifact@v4
         if: steps.signing.outcome == 'success'
         with:
@@ -132,7 +131,7 @@ jobs:
           printf '%s\n' "$APP_STORE_CONNECT_PRIVATE_KEY" > "$HOME/.appstoreconnect/private_keys/AuthKey_$APP_STORE_CONNECT_KEY_ID.p8"
           xcrun altool --upload-app --type ios --file build/ios/ipa/*.ipa --apiKey "$APP_STORE_CONNECT_KEY_ID" --apiIssuer "$APP_STORE_CONNECT_ISSUER_ID"
           echo "atomic.place build ${{ steps.build.outputs.build_number }} uploaded to TestFlight; Apple processing is pending." >> "$GITHUB_STEP_SUMMARY"
-      - name: Clean up this run's Apple signing
+      - name: Delete this run's provisioning profile
         env:
           APP_STORE_CONNECT_KEY_ID: ${{ secrets.APP_STORE_CONNECT_KEY_ID }}
           APP_STORE_CONNECT_ISSUER_ID: ${{ secrets.APP_STORE_CONNECT_ISSUER_ID }}

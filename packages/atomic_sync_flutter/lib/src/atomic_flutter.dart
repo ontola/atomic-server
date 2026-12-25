@@ -3,13 +3,18 @@ import 'dart:math';
 import 'dart:typed_data';
 
 import 'package:atomic_sync/atomic_sync.dart';
+import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart'
+    show PlatformInt64, PlatformInt64Util;
 
 import 'agent_secrets.dart';
+import 'app_streams.dart';
 import 'bridge_store_backend.dart';
 import 'drives.dart';
 import 'identity.dart';
+import 'log.dart';
 import 'peers.dart';
 import 'server_sync.dart';
+import 'shared_vault.dart';
 import 'sharing.dart';
 import 'init_native.dart' if (dart.library.js_interop) 'init_web.dart' as impl;
 import '../bridge/api/error.dart' as bridge;
@@ -85,7 +90,8 @@ abstract final class AtomicFlutter {
   /// used, so reopening keeps the same agent (the Rust node forgets its agent
   /// when the process ends). The secret in use is written back to
   /// [secretStore] on open and on every [Identity.create], [Identity.signIn]
-  /// and [Identity.signOut] (which deletes it). Pass [MemoryAgentSecrets] to
+  /// and [Identity.signOut] (which deletes it, or moves it to the other
+  /// accounts of this device, see [Identity.accounts]). Pass [MemoryAgentSecrets] to
   /// keep nothing.
   ///
   /// With [startPeers] (the default) the node starts device to device sync at
@@ -164,26 +170,25 @@ abstract final class AtomicFlutter {
         await secretStore.delete(keyName);
       }
       var secret = agentSecret;
-      var workingDrive = handle.drive();
       var needsSync = false;
-      if (secret != null && workingDrive == null) {
+      if (secret != null && handle.drive() == null) {
         // No drive given and none remembered by this file: a fresh device.
         // Take the drive the secret carries, as `loadAgent` does.
         final loaded = await handle.loadAgent(secret: secret);
         needsSync = loaded.needsSync;
-        workingDrive = handle.drive();
       }
       if (secret == null) {
         final created = await handle.setup(name: agentName);
         secret = created.agentSecret;
-        workingDrive = created.drive;
       }
       await secretStore.write(key, secret);
       final node = AtomicNode._(
         handle,
-        Store(backend: BridgeStoreBackend(handle), drive: workingDrive),
+        Store(
+            backend: BridgeStoreBackend(handle),
+            drive: handle.drive(),
+            readDrive: handle.drive),
         secret,
-        workingDrive,
         needsSync,
         secretStore,
         key,
@@ -226,7 +231,7 @@ abstract interface class AtomicParts {
 /// A node on its own is local only. Which of the parts you use is up to you;
 /// an app that never pairs devices never starts [peers].
 class AtomicNode implements AtomicParts {
-  AtomicNode._(this.handle, this.store, String agentSecret, String? drive,
+  AtomicNode._(this.handle, this.store, String agentSecret,
       bool driveNeedsSync, this._secrets, this._secretKey, this._autoPeers)
       : _agentSecret = agentSecret,
         _driveNeedsSync = driveNeedsSync {
@@ -245,7 +250,7 @@ class AtomicNode implements AtomicParts {
       // The new drive is announced and searched for devices (a no-op when the
       // peer is not running yet, and a retry when the first start failed).
       if (secret != null) _startPeers();
-    }, agentSecret);
+    }, agentSecret, archive: ArchivedAgents(_secrets, _secretKey));
     drives = BridgeDrives(handle, store);
     sync = BridgeServerSync(handle, store);
     peers = BridgePeers(handle);
@@ -254,18 +259,20 @@ class AtomicNode implements AtomicParts {
         (target, write, expiresAt, maxUsages) => handle.createInviteToken(
             target: target,
             write: write,
-            expiresAt: expiresAt,
-            maxUsages: maxUsages),
+            expiresAt: _int64(expiresAt),
+            maxUsages: _int64(maxUsages)),
         serverSigner: (target, write, expiresAt, maxUsages, origin) =>
             handle.createInviteToken(
                 target: target,
                 write: write,
-                expiresAt: expiresAt,
-                maxUsages: maxUsages,
+                expiresAt: _int64(expiresAt),
+                maxUsages: _int64(maxUsages),
                 serverOrigin: origin),
-        acceptor: (token) async {
+        acceptorVia: (token, nodes) async {
           try {
-            final r = await handle.acceptInvite(token: token);
+            final r = await handle.acceptInviteVia(token: token, nodes: nodes);
+            // A hosted invite can also target a resource inside a drive.
+            store.drive = handle.drive();
             return AcceptedInvite(
                 drive: r.drive,
                 write: r.write,
@@ -287,9 +294,50 @@ class AtomicNode implements AtomicParts {
   /// history, the assistant).
   final bridge.AtomicStore handle;
 
+  /// Many small records under a resource, as entries instead of resources.
+  late final AtomicLog log = AtomicLog(handle);
+
+  /// An app's own messages and datagrams to other devices of the drive.
+  late final AppStreams apps = AppStreams(handle);
+
+  /// One vault for all writers of a drive, for devices that are not online
+  /// together. The backup of the person's own drives is `VaultBackup`.
+  late final SharedVault sharedVault = SharedVault(handle);
+
   /// The Dart `Store`, working in [drive].
   @override
   final Store store;
+
+  /// A document (`DocumentV2`) called [name] under [parent], its body written
+  /// from the Markdown [text], such as a template. Returns its subject.
+  Future<String> createDocument(
+      {required String parent, required String name, String text = ''}) async {
+    try {
+      return await handle.createDocument(parent: parent, name: name, text: text);
+    } on bridge.AtomicError catch (e) {
+      throw storeExceptionFromBridge(e);
+    }
+  }
+
+  /// A document called [name] under [parent] whose body is a copy of the
+  /// document [source], such as a template. Returns its subject.
+  Future<String> createDocumentFrom(
+      {required String parent,
+      required String name,
+      required String source}) async {
+    try {
+      return await handle.createDocumentFrom(
+          parent: parent, name: name, source: source);
+    } on bridge.AtomicError catch (e) {
+      throw storeExceptionFromBridge(e);
+    }
+  }
+
+  /// One call of the embedded web renderer's page (`AtomicDocumentView` of
+  /// `atomic_embed`), answered from this node's store and signed by its
+  /// agent: pass it as the view's `call`.
+  Future<String> embedCall(String method, String argsJson) =>
+      handle.embedCall(method: method, argsJson: argsJson);
 
   final AgentSecretStore _secrets;
   final String _secretKey;
@@ -360,3 +408,8 @@ class AtomicNode implements AtomicParts {
   /// Stops the server session. Writes wait on disk until [connect] again.
   Future<void> disconnect() => sync.disconnect();
 }
+
+/// The bridge's 64-bit integer: a `BigInt` in a browser, where this library
+/// only has to compile.
+PlatformInt64? _int64(int? value) =>
+    value == null ? null : PlatformInt64Util.from(value);

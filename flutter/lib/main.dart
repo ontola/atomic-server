@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:path_provider/path_provider.dart';
@@ -23,33 +24,48 @@ import 'atomic/bridge_peer_link_backend.dart';
 import 'atomic/sign_in_link.dart';
 import 'bootstrap.dart';
 import 'perf_seed.dart';
+import 'screens/device_data_removed_screen.dart';
 import 'screens/login_screen.dart';
 import 'screens/pair_screen.dart';
 import 'screens/store_recovery_screen.dart';
 import 'screens/sync_screen.dart';
 import 'package:share_plus/share_plus.dart';
 import 'package:atomic_sync_ui/atomic_sync_ui.dart'
-    show AppScrollBehavior, Perf, withCalmInteraction;
+    show AppScrollBehavior, AtomicSystemBars, Perf, withCalmInteraction;
 import 'theme.dart';
 import 'atomic/atomic_client.dart';
 import 'atomic/background_sync.dart';
+import 'atomic/device_data.dart';
 import 'atomic/get_started.dart';
+import 'atomic/network_meter.dart';
 import 'atomic/peer_sync_host.dart';
 import 'atomic/session.dart';
+import 'atomic/startup_timings.dart';
 import 'atomic/store_changes.dart';
 import 'atomic/store_location.dart';
 import 'atomic/sync_notice_policy.dart';
+import 'atomic/vault_backup_host.dart';
+import 'atomic/watch_tasks.dart';
 
 void main() async {
   Perf.start();
   WidgetsFlutterBinding.ensureInitialized();
+  if (!kIsWeb) _timeTheStart();
   Perf.watchFrames();
   Perf.watchTaps();
   // Android and iOS only; registers the entry point the OS starts to sync
   // while the app is closed.
   unawaited(BackgroundSync.initialize());
-  // Independent of the database, so read while it opens.
+  // Before the first frame, so the middle of the window stays where it is.
+  SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge);
+  // Independent of the database, so read while it opens. The start-up screen
+  // follows the theme as soon as it is there.
   final theme = Future.wait([AppThemeMode.load(), AppSidebarIcons.load()]);
+  WidgetsBinding.instance.waitUntilFirstFrameRasterized
+      .then((_) {
+    Perf.mark('first frame');
+    StartupTimings.current?.firstFrame();
+  });
   await bootstrap(
     initRust: () => RustLib.init(externalLibrary: nativeLibrary()),
     ready: () => theme,
@@ -60,21 +76,45 @@ void main() async {
     ),
     openDb: _openDb,
     startApp: () {
-      SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge);
       defaultAttachmentPicker = const FileSelectorAttachmentPicker();
       PeerSyncHost.instance.backend = const BridgePeerLinkBackend();
       _runAtomicApp();
     },
-    mark: Perf.mark,
+    mark: (step) {
+      Perf.mark(step);
+      if (step == 'start failed') StartupTimings.current?.waitsForPerson();
+    },
   );
+}
+
+/// The data of this device was removed, but this process still has the old
+/// store open: the app has to be closed first.
+bool _removed = false;
+
+/// Reports how long this start takes, to a server that asks for it.
+void _timeTheStart() {
+  final timings = StartupTimings.current = StartupTimings();
+  Perf.onOnce = (name) {
+    if (name == 'home painted') timings.ready();
+  };
+  // From before there is an app to observe; the binding keeps it.
+  AppLifecycleListener(onHide: timings.left);
 }
 
 /// Open the store; the error as text, or null once it is open.
 Future<String?> _openDb(String path) async {
+  // Outside the try: a removal that fails is not a store that will not open.
+  // `bootstrap` catches it and shows the startup failure screen.
+  _removed = !await DeviceData.finishRemoval(path);
+  if (_removed) return null;
   try {
-    await AtomicClient.openDb(path);
+    final allowCompaction = !await BackgroundSync().compactsTheStore();
+    final opening = Stopwatch()..start();
+    await AtomicClient.openDb(path, allowCompaction: allowCompaction);
+    StartupTimings.current?.dbOpened(opening.elapsed);
     return null;
   } catch (e) {
+    StartupTimings.current?.waitsForPerson();
     debugPrint('Opening the local store failed: $e');
     return '$e';
   }
@@ -82,13 +122,14 @@ Future<String?> _openDb(String path) async {
 
 void _runAtomicApp() {
   Perf.mark('runApp');
-  runApp(AtomicApp(storeRecovery: AtomicClient.storeRecovery()));
+  runApp(AtomicApp(
+      storeRecovery: _removed ? null : AtomicClient.storeRecovery(),
+      removed: _removed));
+  if (_removed) return;
   // The saved session (secure storage: a few hundred ms the first time),
   // read once for the sign-in screen, which builds next. Not earlier: the
-  // read competes with the first frame for the main thread.
+  // read competes with the start-up screen's first frame for the main thread.
   AtomicSession.preload();
-  WidgetsBinding.instance.waitUntilFirstFrameRasterized
-      .then((_) => Perf.mark('first frame'));
 }
 
 Future<void> _shareDamagedStore(String path) async {
@@ -100,7 +141,10 @@ Future<void> _shareDamagedStore(String path) async {
 }
 
 class AtomicApp extends StatefulWidget {
-  const AtomicApp({super.key, this.storeRecovery});
+  const AtomicApp({super.key, this.storeRecovery, this.removed = false});
+
+  /// The device's data was removed and the app must be closed.
+  final bool removed;
 
   /// Set when the local store was damaged and replaced at this start: the
   /// app says so before anything else.
@@ -113,6 +157,8 @@ class AtomicApp extends StatefulWidget {
 class _AtomicAppState extends State<AtomicApp> with WidgetsBindingObserver {
   final _loginKey = GlobalKey<LoginScreenState>();
   bool _loggedIn = false;
+  late bool _removed = widget.removed;
+  final _watch = WatchTasks();
 
   /// What "Get started" just made: the app opens on its Welcome document.
   NewIdentity? _firstRun;
@@ -122,9 +168,9 @@ class _AtomicAppState extends State<AtomicApp> with WidgetsBindingObserver {
 
   /// Android says when the network changed (MainActivity): look for the
   /// other devices again at once instead of at the next backoff step.
-  static const _networkChannel = MethodChannel('app.atomicdata.app/network');
   bool _backgroundSyncRunning = false;
   final _toasts = ToastController();
+  final _linkedTask = ValueNotifier<String?>(null);
   int _syncFailures = 0;
   Timer? _syncRetry;
   Timer? _storeTick;
@@ -137,13 +183,23 @@ class _AtomicAppState extends State<AtomicApp> with WidgetsBindingObserver {
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
-    BackgroundActivity.instance.hostPoller = AtomicClient.backgroundActivity;
+    BackgroundActivity.instance.hostPoller = () {
+      final state = AtomicClient.backgroundActivity();
+      // The app schedules its first sync before the native task starts.
+      // Cover that window without counting the same task twice.
+      if (_backgroundSyncRunning && (state.byKind['sync'] ?? 0) == 0) {
+        return state.plus(const {'sync': 1});
+      }
+      return state;
+    };
     // Messages other people send arrive over the sync session at any time,
     // with no screen change to read them on: the conversations list and an
     // open conversation read the store again every so often (and when a
     // background sync finishes).
     _storeTick = Timer.periodic(const Duration(seconds: 20), (_) {
       if (_loggedIn) AtomicClient.notifyStoreChanged();
+      // The session may come up long after Home (offline at the start).
+      StartupTimings.current?.report();
     });
     // The theme chosen on the settings page (the embedded web page).
     AppThemeMode.mode.addListener(_themeChanged);
@@ -155,8 +211,10 @@ class _AtomicAppState extends State<AtomicApp> with WidgetsBindingObserver {
     }, onError: (Object e) => debugPrint('Reading the notice time failed: $e'));
     _linkChannel.setMethodCallHandler(_handleLinkCall);
     _handleInitialLink();
-    _networkChannel.setMethodCallHandler((call) async {
-      if (call.method == 'changed') AtomicClient.peerSearchAgain();
+    networkChannel.setMethodCallHandler((call) async {
+      if (call.method != 'changed') return;
+      AtomicClient.peerSearchAgain();
+      unawaited(VaultBackupHost.instance.networkChanged());
     });
     // A cold start resumes in the sign-in screen (`_tryAutoLogin`); this one
     // is for coming back from the background.
@@ -190,10 +248,14 @@ class _AtomicAppState extends State<AtomicApp> with WidgetsBindingObserver {
 
   @override
   void dispose() {
+    _watch.disconnect();
+    unawaited(VaultBackupHost.instance.stop());
+    BackgroundActivity.instance.hostPoller = null;
     _storeTick?.cancel();
     _storeChanges.stop();
     _syncRetry?.cancel();
     _toasts.dispose();
+    _linkedTask.dispose();
     AppThemeMode.mode.removeListener(_themeChanged);
     WidgetsBinding.instance.removeObserver(this);
     super.dispose();
@@ -260,7 +322,11 @@ class _AtomicAppState extends State<AtomicApp> with WidgetsBindingObserver {
       return;
     }
     final peer = PairScreen.parsePeerInfo(uri);
-    if (peer == null) return;
+    if (peer == null) {
+      // "Open on phone" of the watch; the home opens it once it is there.
+      _linkedTask.value = uri;
+      return;
+    }
     // Only the node ID is taken from a link, and it only fills in the pairing
     // screen's confirm step: a link can be opened by any page or app, so it
     // never dials, adopts a drive or adds a server by itself.
@@ -319,7 +385,13 @@ class _AtomicAppState extends State<AtomicApp> with WidgetsBindingObserver {
 
   void _onLoggedIn() {
     Perf.once('session restored');
+    // Signed in by hand, or past the notice about a damaged store.
+    if (widget.storeRecovery != null ||
+        !(_loginKey.currentState?.restoring ?? false)) {
+      StartupTimings.current?.waitsForPerson();
+    }
     setState(() => _loggedIn = true);
+    _watch.connect();
     unawaited(perfSeedIfAsked());
     _storeChanges.start();
     _startBackgroundSync();
@@ -327,6 +399,7 @@ class _AtomicAppState extends State<AtomicApp> with WidgetsBindingObserver {
     // restart closed the links the resume had just reopened. Sign-out and
     // account switches stop the rooms themselves.
     unawaited(PeerSyncHost.instance.start());
+    VaultBackupHost.instance.start();
     // Keeps the task registered (a no-op when it already is) unless switched off.
     if (BackgroundSync.supported) unawaited(BackgroundSync().schedule());
   }
@@ -393,6 +466,7 @@ class _AtomicAppState extends State<AtomicApp> with WidgetsBindingObserver {
   void _startBackgroundSync() {
     if (_backgroundSyncRunning) return;
     _backgroundSyncRunning = true;
+    BackgroundActivity.instance.poll();
     _syncRetry?.cancel();
     Future(() async {
       try {
@@ -414,6 +488,7 @@ class _AtomicAppState extends State<AtomicApp> with WidgetsBindingObserver {
         if (mounted) _syncFailed('Sync: $e');
       } finally {
         _backgroundSyncRunning = false;
+        BackgroundActivity.instance.poll();
       }
     });
   }
@@ -421,15 +496,19 @@ class _AtomicAppState extends State<AtomicApp> with WidgetsBindingObserver {
   /// Signed in as another account from the settings: show its drives.
   int _accountSwitches = 0;
   void _signedInAsOther() {
+    unawaited(_watch.sync());
     _syncFailures = 0;
     _startBackgroundSync();
     unawaited(_restartPeerSync());
+    VaultBackupHost.instance.start();
     setState(() => _accountSwitches++);
   }
 
   void _signedOut() {
+    unawaited(_watch.signOut());
     if (BackgroundSync.supported) unawaited(BackgroundSync().cancel());
     unawaited(PeerSyncHost.instance.stop());
+    unawaited(VaultBackupHost.instance.stop());
     _syncRetry?.cancel();
     _syncFailures = 0;
     _syncNotice.reset();
@@ -437,6 +516,13 @@ class _AtomicAppState extends State<AtomicApp> with WidgetsBindingObserver {
       _loggedIn = false;
       _firstRun = null;
     });
+  }
+
+  /// The person removed this device's data: nothing of the app is left to show.
+  void _deviceDataRemoved() {
+    _navKey.currentState?.popUntil((route) => route.isFirst);
+    _removed = true;
+    _signedOut();
   }
 
   void _themeChanged() {
@@ -453,30 +539,15 @@ class _AtomicAppState extends State<AtomicApp> with WidgetsBindingObserver {
         View.of(context).platformDispatcher.platformBrightness ==
             Brightness.dark,
     };
-    // Applied as a region around the whole app, not with one
-    // SystemChrome call: Flutter re-sends a region's style after every frame
-    // and on resume, so a bar style changed behind Flutter's back (by the
-    // OS or the activity) cannot stick. A top bar's own region still sets
-    // the status bar; this one supplies the navigation bar.
-    final overlayStyle = SystemUiOverlayStyle(
-      // The bottom bar's own surface behind the OS buttons, so they form one
-      // block; Android must not tint it back to a scrim.
-      systemNavigationBarColor:
-          (isDark ? AppColors.dark : AppColors.light).barSurface,
-      systemNavigationBarDividerColor: Colors.transparent,
-      systemNavigationBarContrastEnforced: false,
-      // Dark buttons on the light bar, light ones on the dark bar.
-      systemNavigationBarIconBrightness:
-          isDark ? Brightness.light : Brightness.dark,
-      statusBarColor: Colors.transparent,
-      statusBarIconBrightness: isDark ? Brightness.light : Brightness.dark,
-      statusBarBrightness: isDark ? Brightness.dark : Brightness.light,
-    );
     return MaterialApp(
       scrollBehavior: const AppScrollBehavior(),
       navigatorKey: _navKey,
-      builder: (context, child) => AnnotatedRegion<SystemUiOverlayStyle>(
-        value: overlayStyle,
+      builder: (context, child) => AtomicSystemBars(
+        // The bottom bar's own surface behind the OS buttons, so they form one
+        // block.
+        brightness: isDark ? Brightness.dark : Brightness.light,
+        navigationBarColor:
+            (isDark ? AppColors.dark : AppColors.light).barSurface,
         child:
             ToastHost(controller: _toasts, child: child ?? const SizedBox()),
       ),
@@ -510,7 +581,9 @@ class _AtomicAppState extends State<AtomicApp> with WidgetsBindingObserver {
         ),
         ink: AppColors.dark.textPrimary,
       ),
-      home: _storeRecovery != null
+      home: _removed
+          ? const DeviceDataRemovedScreen()
+          : _storeRecovery != null
           ? StoreRecoveryScreen(
               notice: _storeRecovery!,
               onContinue: () => setState(() => _storeRecovery = null),
@@ -521,6 +594,8 @@ class _AtomicAppState extends State<AtomicApp> with WidgetsBindingObserver {
                   key: _loginKey,
                   onLoggedIn: _onLoggedIn,
                   onStarted: (made) => _firstRun = made,
+                  // The app may have closed before a sign-out had emptied it.
+                  onNoSession: () => unawaited(_watch.signOut()),
                 )
               : AppShell(
                   api: const AtomicAssistantApi(),
@@ -533,11 +608,15 @@ class _AtomicAppState extends State<AtomicApp> with WidgetsBindingObserver {
                           title: 'Welcome to Atomic'
                         ),
                   profile: (_) =>
-                      SyncScreen(onSignedInAsOther: _signedInAsOther),
+                      SyncScreen(
+                          onSignedInAsOther: _signedInAsOther,
+                          onDeviceDataRemoved: _deviceDataRemoved),
+                  editProfile: editOwnProfile,
                   home: ChatsScreen(
                     api: const AtomicAssistantApi(),
                     drive: AtomicClient.getActiveDrive() ?? '',
                     onSignOut: _signedOut,
+                    openTask: _linkedTask,
                   ),
                 ),
     );

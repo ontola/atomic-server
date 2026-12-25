@@ -12,6 +12,18 @@ use crate::{db::Db, errors::AtomicResult, Storelike};
 struct ImportScope {
     /// The peer the data arrived from, when the transport can name one.
     source: Option<String>,
+    /// Local drive and subject expected from a server catch-up. Checked
+    /// against the actual cascade in the same transaction as the destroy.
+    removal: Option<ExpectedRemoval>,
+}
+
+/// A signed removal a server catch-up may replay.
+#[derive(Clone, Debug)]
+pub(crate) struct ExpectedRemoval {
+    pub drive: String,
+    pub subject: String,
+    /// Subjects with a queued edit, read once per catch-up batch.
+    pub queued: std::sync::Arc<std::collections::HashSet<Vec<u8>>>,
 }
 
 tokio::task_local! {
@@ -38,7 +50,68 @@ tokio::task_local! {
 /// may not be scheduled until after the import has finished. Two idle nodes
 /// then trade the same snapshot forever (see `peer.rs`'s live read loop).
 pub async fn import_scope<F: Future>(source: Option<String>, f: F) -> F::Output {
-    IMPORT_SCOPE.scope(ImportScope { source }, f).await
+    IMPORT_SCOPE
+        .scope(
+            ImportScope {
+                source,
+                removal: None,
+            },
+            f,
+        )
+        .await
+}
+
+/// A missed deletion is replayed as a signed commit. A missing envelope
+/// can be a cascaded child, which its signed parent deletes with it. Never
+/// convert a missing or rejected signature into an unconditional DESTROY.
+///
+/// Unlike the Iroh (`peer.rs` `apply_peer_remove`) and browser peer paths,
+/// this refuses a removal that would discard a queued edit. Those paths do
+/// not have the guard yet; giving all three one helper is a follow-up.
+#[cfg(feature = "ws")]
+pub(crate) async fn apply_server_removals(
+    store: &Db,
+    drive: String,
+    remove: Vec<String>,
+    envelopes: &std::collections::HashMap<String, String>,
+) {
+    use super::engine::{ingest_commit, CommitIngestOpts};
+    if !remove.iter().any(|subject| envelopes.contains_key(subject)) {
+        return;
+    }
+    let queued = match super::outbox::queued_subjects(store) {
+        Ok(queued) => std::sync::Arc::new(queued),
+        Err(e) => {
+            tracing::warn!("Skipping server removals, outbox unreadable: {e}");
+            return;
+        }
+    };
+    let opts = CommitIngestOpts::peer();
+    let origin = store.get_base_domain();
+    for subject in remove {
+        let Some(json) = envelopes.get(&subject) else {
+            continue;
+        };
+        let key = crate::Subject::from_raw(&subject, origin.as_deref()).pure_id();
+        let scope = ImportScope {
+            source: None,
+            removal: Some(ExpectedRemoval {
+                drive: drive.clone(),
+                subject: key,
+                queued: queued.clone(),
+            }),
+        };
+        if let Err(e) = IMPORT_SCOPE
+            .scope(scope, ingest_commit(store, json, &opts))
+            .await
+        {
+            tracing::warn!(%subject, "Skipping server removal: {e}");
+        }
+    }
+}
+
+pub(crate) fn expected_removal() -> Option<ExpectedRemoval> {
+    IMPORT_SCOPE.try_with(|s| s.removal.clone()).ok().flatten()
 }
 
 /// True while the current task is applying remote data (see [`import_scope`]).
@@ -83,8 +156,8 @@ pub(crate) struct Imported {
 /// The causality guard for sync imports (the `/commit` path has its own):
 /// import `update` into `doc` and report whether it changed anything and
 /// whether ops were left pending. When it changed the doc, the deltas parked
-/// for `key` are imported too, since their base may have just arrived. A
-/// parked delta the doc already holds is removed.
+/// for `key` are imported too, since their base may have just arrived.
+/// Retire deltas only when the stored snapshot already covers their ops.
 pub(crate) fn import_with_parked(
     store: &Db,
     key: &str,
@@ -99,18 +172,28 @@ pub(crate) fn import_with_parked(
         let parked: Vec<_> = store
             .kv
             .scan_prefix(tree, &parked_prefix(key))
-            .filter_map(Result::ok)
-            .collect();
+            .collect::<AtomicResult<_>>()?;
+        // The doc can include earlier entries of a batch that might still
+        // fail, or the incoming update itself might supply the parked ops.
+        // Only the stored snapshot's version vector proves they are safe
+        // to forget. Read its header at most once, only on duplicate replay.
+        let stored = std::cell::OnceCell::new();
         for (parked_key, bytes) in parked {
             let before = doc.oplog_vv();
-            match doc.import_update_status(&bytes) {
-                Ok(false) if doc.oplog_vv() == before => {
-                    let _ = store.kv.remove(tree, &parked_key);
-                }
-                Ok(_) => {}
-                Err(_) => {
-                    let _ = store.kv.remove(tree, &parked_key);
-                }
+            if !matches!(doc.import_update_status(&bytes), Ok(false)) || doc.oplog_vv() != before {
+                continue;
+            }
+            let persisted = stored.get_or_init(|| {
+                let snapshot = store.get_loro_snapshot_bytes(key)?;
+                crate::loro::AtomicLoroDoc::update_range(&snapshot)
+                    .ok()
+                    .map(|(_, end)| end)
+            });
+            if persisted.as_ref().is_some_and(|vv| {
+                crate::loro::AtomicLoroDoc::update_range(&bytes)
+                    .is_ok_and(|(_, end)| vv.includes_vv(&end))
+            }) {
+                let _ = store.kv.remove(tree, &parked_key);
             }
         }
     }
@@ -127,7 +210,7 @@ pub async fn apply_state_update(store: &Db, subject: &str, state_bytes: &[u8]) -
         match resolve(store, subject, state_bytes).await {
             Resolution::Update(resolved) => persist_update(store, subject, *resolved).await?,
             Resolution::Parked(key) => park_update(store, &key, state_bytes)?,
-            Resolution::Nothing => {}
+            Resolution::Known | Resolution::Nothing => {}
         }
         Ok(())
     })
@@ -144,6 +227,17 @@ pub async fn apply_state_updates(
     items: &[(String, Vec<u8>)],
     defer_search: bool,
 ) -> AtomicResult<usize> {
+    let skipped = apply_state_updates_skipped(store, items, defer_search).await?;
+    Ok(items.len() - skipped.len())
+}
+
+/// The worker combines several callers into one transaction. Return the
+/// positions of unapplied inputs so each caller receives its own count.
+pub async fn apply_state_updates_skipped(
+    store: &Db,
+    items: &[(String, Vec<u8>)],
+    defer_search: bool,
+) -> AtomicResult<Vec<usize>> {
     import_scope(None, async {
         // Each entry is a read-merge-write of its stored snapshot, and the
         // write replaces it. Hold every subject's lock from before the first
@@ -153,33 +247,43 @@ pub async fn apply_state_updates(
         // (E1, sync audit 9 Dec). Sorted, so two batches cannot deadlock; the
         // import-identity locks the write takes come after these, as there.
         let base_domain = store.get_base_domain();
-        let mut subject_keys: Vec<String> = items
+        let subject_keys: Vec<String> = items
             .iter()
             .map(|(subject, _)| crate::Subject::from_raw(subject, base_domain.as_deref()).pure_id())
             .collect();
-        subject_keys.sort();
-        subject_keys.dedup();
-        let mut subject_guards = Vec::with_capacity(subject_keys.len());
-        for key in &subject_keys {
+        let keys: std::collections::BTreeSet<_> = subject_keys.iter().collect();
+        let mut subject_guards = Vec::with_capacity(keys.len());
+        for key in keys {
             subject_guards.push(store.subject_locks.lock(key).await);
         }
 
-        let mut entries = Vec::with_capacity(items.len());
-
-        for (subject, state_bytes) in items {
-            match resolve(store, subject, state_bytes).await {
+        // The projection writer takes the last row per key. A second
+        // update in this batch must therefore build on the first one,
+        // even when the sender switched identifier spelling.
+        let mut entries: Vec<(crate::Resource, Option<Vec<u8>>)> = Vec::with_capacity(items.len());
+        let mut skipped = Vec::new();
+        let mut latest = std::collections::HashMap::<&str, usize>::new();
+        for (i, ((subject, state_bytes), key)) in items.iter().zip(&subject_keys).enumerate() {
+            let prior = latest
+                .get(key.as_str())
+                .and_then(|&i| entries[i].1.as_deref());
+            match resolve_on(store, subject, state_bytes, prior).await {
                 Resolution::Update(resolved) => {
                     if let Some((key, update)) = &resolved.pending {
                         park_update(store, key, update)?;
                     }
+                    latest.insert(key, entries.len());
                     entries.push((resolved.resource, Some(resolved.snapshot)));
                 }
-                Resolution::Parked(key) => park_update(store, &key, state_bytes)?,
-                Resolution::Nothing => {}
+                Resolution::Parked(key) => {
+                    park_update(store, &key, state_bytes)?;
+                    skipped.push(i);
+                }
+                Resolution::Known => {}
+                Resolution::Nothing => skipped.push(i),
             }
         }
 
-        let applied = entries.len();
         let has_import_identity = entries
             .iter()
             .any(|(resource, _)| crate::import_identity::identity(resource).is_some());
@@ -195,7 +299,7 @@ pub async fn apply_state_updates(
             store.flush()?;
         }
 
-        Ok(applied)
+        Ok(skipped)
     })
     .await
 }
@@ -211,11 +315,23 @@ pub struct ResolvedUpdate {
     pending: Option<(String, Vec<u8>)>,
 }
 
+impl ResolvedUpdate {
+    /// [`super::engine::check_pushed_identity`] for an update of `subject`.
+    #[cfg(feature = "iroh")]
+    pub(crate) async fn check_identity(&self, store: &Db, subject: &str) -> AtomicResult<()> {
+        let subject = crate::Subject::from_raw(subject, store.get_base_domain().as_deref());
+        let existing = store.get_resource(&subject).await.ok();
+        super::engine::check_pushed_identity(&subject.pure_id(), &self.resource, existing.as_ref())
+    }
+}
+
 enum Resolution {
     Update(Box<ResolvedUpdate>),
     /// Every op of the delta waits for a missing base; nothing to apply yet.
     /// Holds the snapshot key to park it under.
     Parked(String),
+    /// This store already holds every op of the delta.
+    Known,
     Nothing,
 }
 
@@ -236,7 +352,7 @@ pub async fn resolve_update(
 ) -> Option<ResolvedUpdate> {
     match resolve(store, subject, state_bytes).await {
         Resolution::Update(resolved) => Some(*resolved),
-        Resolution::Parked(_) | Resolution::Nothing => None,
+        Resolution::Parked(_) | Resolution::Known | Resolution::Nothing => None,
     }
 }
 
@@ -271,15 +387,12 @@ pub async fn resolve_live_update(store: &Db, subject: &str, state_bytes: &[u8]) 
                 Ok(existing) => LiveUpdate::Park(ParkedUpdate {
                     key,
                     update: state_bytes.to_vec(),
-                    drive_subject: existing
-                        .get(crate::urls::DRIVE_PROP)
-                        .map(|v| v.to_string())
-                        .unwrap_or_else(|_| existing.get_subject().to_string()),
+                    drive_subject: stored_drive(store, &existing).await,
                 }),
                 Err(_) => LiveUpdate::Nothing,
             }
         }
-        Resolution::Nothing => LiveUpdate::Nothing,
+        Resolution::Known | Resolution::Nothing => LiveUpdate::Nothing,
     }
 }
 
@@ -289,7 +402,62 @@ pub fn park_resolved(store: &Db, parked: ParkedUpdate) -> AtomicResult<()> {
     park_update(store, &parked.key, &parked.update)
 }
 
+/// Which drive owns `resource`, for sending an edit to the right place. An
+/// agent has no parent: only the local identity's personal drive carries its
+/// own profile, even when another workspace is active.
+pub(super) async fn owning_drive(store: &Db, resource: &crate::Resource) -> String {
+    match own_profile_drive(store, &resource.get_subject().pure_id()) {
+        Some(drive) => drive,
+        None => stored_drive(store, resource).await,
+    }
+}
+
+pub(super) fn own_profile_drive(store: &Db, subject: &str) -> Option<String> {
+    let agent = store.get_default_agent().ok()?;
+    if agent.subject.pure_id() != subject {
+        return None;
+    }
+    crate::genesis::GenesisCert::private_drive_subject(agent.private_key.as_deref()?).ok()
+}
+
+/// The drive a stored resource is judged by: the one it is in now, else the
+/// furthest ancestor known here.
+async fn stored_drive(store: &Db, resource: &crate::Resource) -> String {
+    match crate::hierarchy::current_drive(store, resource).await {
+        Some(drive) => drive.to_string(),
+        None => parent_drive(store, resource).await,
+    }
+}
+
+/// The drive of `resource` going by its parent alone. When the chain ends at a
+/// missing ancestor, the furthest known one stands in: naming a drive that is
+/// not held here would let the open policy admit anyone. Only a resource
+/// without a parent on this node is its own root.
+async fn parent_drive(store: &Db, resource: &crate::Resource) -> String {
+    let own = resource.get_subject().to_string();
+    let Ok(parent) = resource.get(crate::urls::PARENT) else {
+        return own;
+    };
+    let parent = crate::Subject::from(parent.to_string());
+    let walked = crate::hierarchy::drive_of_parent(store, &parent, None).await;
+    match walked.or_last() {
+        Some(drive) => drive,
+        // An agent resolves without a stored row.
+        None if store.get_resource(&parent).await.is_ok() => parent.to_string(),
+        None => own,
+    }
+}
+
 async fn resolve(store: &Db, subject: &str, state_bytes: &[u8]) -> Resolution {
+    resolve_on(store, subject, state_bytes, None).await
+}
+
+async fn resolve_on(
+    store: &Db,
+    subject: &str,
+    state_bytes: &[u8],
+    staged: Option<&[u8]>,
+) -> Resolution {
     if state_bytes.is_empty() {
         return Resolution::Nothing;
     }
@@ -297,52 +465,45 @@ async fn resolve(store: &Db, subject: &str, state_bytes: &[u8]) -> Resolution {
     let snapshot_key =
         crate::Subject::from_raw(subject, store.get_base_domain().as_deref()).pure_id();
     let mut pending = None;
-    let doc = if let Ok(Some(existing)) = store.kv.get(
-        crate::db::trees::Tree::LoroSnapshots,
-        snapshot_key.as_bytes(),
-    ) {
-        match crate::loro::AtomicLoroDoc::from_snapshot(&existing) {
-            Ok(d) => {
-                match import_with_parked(store, &snapshot_key, &d, state_bytes) {
-                    Ok(Imported {
-                        pending: true,
-                        changed: false,
-                    }) => return Resolution::Parked(snapshot_key),
-                    Ok(imported) if imported.pending => {
-                        pending = Some((snapshot_key.clone(), state_bytes.to_vec()));
-                    }
-                    Ok(_) => {}
-                    Err(e) => tracing::warn!(
-                        "[ws_apply] import_update failed for {}: {e}",
-                        &subject[..subject.len().min(20)]
-                    ),
-                }
-                d
-            }
-            Err(_) => match crate::loro::AtomicLoroDoc::from_snapshot(state_bytes) {
-                Ok(d) => d,
-                Err(_) => return Resolution::Nothing,
-            },
-        }
+    // The delta added no ops. Writing it anyway fires a change event, which the
+    // live push relays to every peer but the sender, so three live nodes pass
+    // one snapshot round forever, each round a durable write.
+    let mut known = false;
+    let stored = if staged.is_none() {
+        store.get_loro_snapshot_bytes(&snapshot_key)
     } else {
-        match crate::loro::AtomicLoroDoc::from_snapshot(state_bytes) {
-            Ok(d) => d,
-            Err(_) => {
-                let d = crate::loro::AtomicLoroDoc::new();
-                if d.import_update(state_bytes).is_err() {
-                    return Resolution::Nothing;
-                }
-                d
-            }
-        }
+        None
     };
+    let base = staged.or(stored.as_deref());
+    // An update can arrive even before the first full snapshot. Run the
+    // same dependency check on a fresh document and on a stored one.
+    let doc = base
+        .and_then(|bytes| crate::loro::AtomicLoroDoc::from_snapshot(bytes).ok())
+        .unwrap_or_default();
+    match import_with_parked(store, &snapshot_key, &doc, state_bytes) {
+        Ok(Imported {
+            pending: true,
+            changed: false,
+        }) => return Resolution::Parked(snapshot_key),
+        Ok(imported) if imported.pending => {
+            pending = Some((snapshot_key.clone(), state_bytes.to_vec()));
+        }
+        Ok(imported) => known = !imported.changed,
+        Err(e) => {
+            tracing::warn!(%subject, error = %e, "Could not import resource update");
+            return Resolution::Nothing;
+        }
+    }
 
-    // export_snapshot only borrows, so we can still move `doc` into
-    // apply_state_doc afterwards.
     let snapshot = doc.export_snapshot();
 
     let subj = crate::Subject::from_raw(subject, store.get_base_domain().as_deref());
     let existing = store.get_resource(&subj).await.ok();
+    // Only when the resource itself is stored too: a snapshot without its
+    // resource still needs this write to restore it.
+    if known && existing.is_some() {
+        return Resolution::Known;
+    }
 
     // The authoritative drive_subject MUST NOT be read from the resource
     // after merging the incoming delta — `DRIVE_PROP` is an ordinary,
@@ -356,18 +517,19 @@ async fn resolve(store: &Db, subject: &str, state_bytes: &[u8]) -> Resolution {
     // rather than trusting a directly asserted DRIVE_PROP on the payload.
     // Admission/ACL checks still apply to the resolved drive; without a locally
     // resolving parent, the subject itself is treated as the drive root.
-    let drive_subject = existing.as_ref().map(|existing| {
+    let drive_subject = match &existing {
         // Existing subject: its already-stored drive is authoritative,
         // captured BEFORE the incoming delta is merged. Never re-derived
         // from post-merge state.
-        existing
-            .get(crate::urls::DRIVE_PROP)
-            .map(|v| v.to_string())
-            .unwrap_or_else(|_| existing.get_subject().to_string())
-    });
+        Some(existing) => Some(stored_drive(store, existing).await),
+        None => None,
+    };
 
     let mut resource = existing.unwrap_or_else(|| crate::Resource::new(subject.to_string()));
-    if resource.apply_state_doc(doc).is_err() {
+    if resource
+        .apply_state_doc_with_snapshot(doc, snapshot.clone())
+        .is_err()
+    {
         return Resolution::Nothing;
     }
 
@@ -381,17 +543,7 @@ async fn resolve(store: &Db, subject: &str, state_bytes: &[u8]) -> Resolution {
             // an attacker gains nothing by pointing at a drive they do not
             // control. No parent (or no local parent) makes this a drive root,
             // so it falls back to its own subject.
-            let mut resolved = resource.get_subject().to_string();
-            if let Ok(parent_val) = resource.get(crate::urls::PARENT) {
-                let parent_subject = crate::Subject::from(parent_val.to_string());
-                if let Ok(parent_res) = store.get_resource(&parent_subject).await {
-                    resolved = parent_res
-                        .get(crate::urls::DRIVE_PROP)
-                        .map(|v| v.to_string())
-                        .unwrap_or_else(|_| parent_subject.to_string());
-                }
-            }
-            resolved
+            parent_drive(store, &resource).await
         }
     };
 
@@ -511,12 +663,7 @@ async fn apply_destroy_unchecked(store: &Db, subject: &str) -> AtomicResult<()> 
 pub async fn resolve_destroy_drive(store: &Db, subject: &str) -> Option<String> {
     let subj = crate::Subject::from_raw(subject, store.get_base_domain().as_deref());
     let resource = store.get_resource(&subj).await.ok()?;
-    Some(
-        resource
-            .get(crate::urls::DRIVE_PROP)
-            .map(|v| v.to_string())
-            .unwrap_or_else(|_| resource.get_subject().to_string()),
-    )
+    Some(stored_drive(store, &resource).await)
 }
 
 #[cfg(test)]
@@ -848,6 +995,35 @@ mod pending_deps_tests {
             .map(|v| v.to_string())
     }
 
+    /// An update this store already holds every op of is not an update: it
+    /// must not be written again or announced, or the live push loop relays
+    /// it on and three nodes pass the same snapshot round forever.
+    #[tokio::test]
+    async fn an_update_we_already_hold_does_not_resolve() {
+        let (db, subject, base, _orphan) = fixture("ws_apply_known_update").await;
+        apply_state_update(&db, &subject, &base).await.unwrap();
+        let key = crate::Subject::from_raw(&subject, db.get_base_domain().as_deref()).pure_id();
+        let stored_snapshot = db.get_loro_snapshot_bytes(&key).unwrap();
+        let mut events = db.subscribe_events();
+        for bytes in [&base, &stored_snapshot] {
+            assert!(
+                resolve_update(&db, &subject, bytes).await.is_none(),
+                "a delta that adds no ops must not resolve as an update"
+            );
+            apply_state_update(&db, &subject, bytes).await.unwrap();
+        }
+        assert!(
+            events.try_recv().is_err(),
+            "re-applying what we hold must not fire a change event"
+        );
+        assert_eq!(
+            stored(&db, &subject, crate::urls::DESCRIPTION)
+                .await
+                .as_deref(),
+            Some("the edit that never arrived")
+        );
+    }
+
     /// A delta whose ops all park as pending does not resolve as an update.
     #[tokio::test]
     async fn an_update_with_missing_deps_does_not_resolve() {
@@ -880,6 +1056,43 @@ mod pending_deps_tests {
             Some("Renamed"),
             "the update that arrived first must not have been dropped"
         );
+    }
+
+    #[tokio::test]
+    async fn staged_replay_keeps_parked_ops_until_the_snapshot_is_stored() {
+        let (db, subject, base, orphan) = fixture("ws_apply_staged_replay").await;
+        apply_state_update(&db, &subject, &orphan).await.unwrap();
+
+        // Resolve two entries of a batch, then abandon it before persistence.
+        // The second entry sees the orphan in the first entry's snapshot.
+        let Resolution::Update(first) = resolve(&db, &subject, &base).await else {
+            panic!("the base must resolve");
+        };
+        let next = AtomicLoroDoc::from_snapshot(&first.snapshot).unwrap();
+        let version = next.oplog_vv();
+        next.set_property(crate::urls::DESCRIPTION, &Value::String("later".into()))
+            .unwrap();
+        next.commit();
+        let edit = next.export_updates_since(&version);
+        assert!(matches!(
+            resolve_on(&db, &subject, &edit, Some(&first.snapshot)).await,
+            Resolution::Update(_)
+        ));
+
+        // Retrying only the base must still recover the previously parked edit.
+        apply_state_update(&db, &subject, &base).await.unwrap();
+        assert_eq!(
+            stored(&db, &subject, crate::urls::NAME).await.as_deref(),
+            Some("Renamed")
+        );
+        // After persistence a later replay can safely retire the parked row.
+        apply_state_update(&db, &subject, &edit).await.unwrap();
+        let key = crate::Subject::from_raw(&subject, db.get_base_domain().as_deref()).pure_id();
+        assert!(db
+            .kv
+            .scan_prefix(crate::db::trees::Tree::PluginMeta, &parked_prefix(&key))
+            .next()
+            .is_none());
     }
 
     /// The live-sync path (Iroh): a delta that only parks resolves to a
@@ -932,5 +1145,148 @@ mod pending_deps_tests {
             resolve_live_update(&db, &subject, &orphan).await,
             LiveUpdate::Nothing
         ));
+    }
+}
+
+/// Which drive a resource without a `drive` stamp is judged by.
+#[cfg(test)]
+mod unstamped_drive_tests {
+    use super::*;
+    use crate::loro::AtomicLoroDoc;
+    use crate::{urls, Resource, Value};
+
+    const MISSING: &str = "https://elsewhere.example/not-on-this-node";
+
+    /// Stores a folder without a `drive` stamp.
+    async fn folder(db: &Db, subject: &str, parent: &str) {
+        let mut folder = Resource::new(subject.into());
+        folder.set_class(urls::FOLDER).unwrap();
+        folder
+            .set_unsafe(urls::PARENT.into(), Value::AtomicUrl(parent.into()))
+            .unwrap();
+        db.add_resource_opts(&folder, false, true, true)
+            .await
+            .unwrap();
+    }
+
+    /// The bytes of a new child that claims a drive of its own choosing.
+    fn new_child(parent: &str) -> Vec<u8> {
+        let doc = AtomicLoroDoc::new();
+        for (property, value) in [
+            (urls::PARENT, parent),
+            (urls::DRIVE_PROP, "https://attacker.example/drive"),
+        ] {
+            doc.set_property(property, &Value::AtomicUrl(value.into()))
+                .unwrap();
+        }
+        doc.export_snapshot()
+    }
+
+    fn assert_same(db: &Db, a: &str, b: &str) {
+        let id = |s: &str| db.normalize_subject(&s.into()).pure_id();
+        assert_eq!(id(a), id(b));
+    }
+
+    /// The owner is admitted for `drive`, any other agent is not.
+    #[cfg(feature = "iroh")]
+    async fn assert_only_owner(db: &Db, drive: &str) {
+        let owner = db.get_default_agent().unwrap();
+        let stranger = crate::agents::Agent::new(Some("Stranger")).unwrap();
+        for (agent, expected) in [(owner, true), (stranger, false)] {
+            let admitted = crate::sync::peer::admitted_for_drive_for_test(
+                db,
+                &crate::agents::ForAgent::from(agent),
+                drive,
+                false,
+                &mut Default::default(),
+            )
+            .await;
+            assert_eq!(admitted, expected, "admission for {drive}");
+        }
+    }
+
+    #[tokio::test]
+    async fn a_new_child_is_judged_by_the_parent_chain() {
+        let db = Db::init_temp("unstamped_new_child").await.unwrap();
+        let (_alice, drive) = db.setup("Alice").await.unwrap();
+        let (outer, inner) = ("https://localhost/outer", "https://localhost/inner");
+        folder(&db, outer, &drive).await;
+        folder(&db, inner, outer).await;
+        let child = "https://localhost/new-child";
+        let resolved = resolve_update(&db, child, &new_child(inner)).await.unwrap();
+        assert_same(&db, &resolved.drive_subject, &drive);
+        #[cfg(feature = "iroh")]
+        assert_only_owner(&db, &resolved.drive_subject).await;
+    }
+
+    /// Judged by its own subject it would be an unknown drive, which the open
+    /// policy admits for any signed-in agent.
+    #[tokio::test]
+    async fn a_new_child_below_a_missing_ancestor_is_judged_by_the_last_known_one() {
+        let db = Db::init_temp("unstamped_new_child_missing").await.unwrap();
+        let (alice, _drive) = db.setup("Alice").await.unwrap();
+        let (outer, inner) = ("https://localhost/outer", "https://localhost/inner");
+        folder(&db, outer, MISSING).await;
+        folder(&db, inner, outer).await;
+        let mut granted = db.get_resource(&outer.into()).await.unwrap();
+        granted
+            .set_unsafe(
+                urls::WRITE.into(),
+                Value::ResourceArray(vec![alice.subject.to_string().into()]),
+            )
+            .unwrap();
+        db.add_resource_opts(&granted, false, true, true)
+            .await
+            .unwrap();
+        let child = "https://localhost/new-child";
+        let resolved = resolve_update(&db, child, &new_child(inner)).await.unwrap();
+        assert_same(&db, &resolved.drive_subject, outer);
+        #[cfg(feature = "iroh")]
+        assert_only_owner(&db, &resolved.drive_subject).await;
+    }
+
+    /// An update, a parked update and a destroy of a stored resource without a
+    /// stamp are all judged by its parent chain, also when the update carries
+    /// another parent and drive.
+    #[tokio::test]
+    async fn a_stored_unstamped_resource_is_judged_by_its_parent_chain() {
+        let db = Db::init_temp("unstamped_stored").await.unwrap();
+        let (_alice, drive) = db.setup("Alice").await.unwrap();
+        let (outer, note) = ("https://localhost/outer", "https://localhost/note");
+        folder(&db, outer, &drive).await;
+        folder(&db, note, outer).await;
+
+        let stored = db.get_resource(&note.into()).await.unwrap();
+        let doc =
+            AtomicLoroDoc::from_snapshot(&stored.build_state_doc().unwrap().export_snapshot())
+                .unwrap();
+        for property in [urls::PARENT, urls::DRIVE_PROP] {
+            doc.set_property(
+                property,
+                &Value::AtomicUrl("https://attacker.example/drive".into()),
+            )
+            .unwrap();
+        }
+        doc.commit_with_message("base");
+        let after_base = doc.oplog_vv();
+        doc.set_property(urls::NAME, &Value::String("Later".into()))
+            .unwrap();
+        doc.commit_with_message("orphan");
+
+        let resolved = resolve_update(&db, note, &doc.export_snapshot()).await;
+        let destroy = resolve_destroy_drive(&db, note).await.unwrap();
+        let orphan = doc.export_updates_since(&after_base);
+        let LiveUpdate::Park(parked) = resolve_live_update(&db, note, &orphan).await else {
+            panic!("the orphan delta only parks");
+        };
+        for judged in [
+            resolved.unwrap().drive_subject,
+            destroy,
+            parked.drive_subject,
+        ] {
+            assert_same(&db, &judged, &drive);
+            #[cfg(feature = "iroh")]
+            assert_only_owner(&db, &judged).await;
+        }
     }
 }

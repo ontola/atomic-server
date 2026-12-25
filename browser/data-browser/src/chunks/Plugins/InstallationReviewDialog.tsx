@@ -4,6 +4,7 @@ import { JSONEditor } from '@tomic/resource-ui/components/JSONEditor';
 import Markdown from '@tomic/resource-ui/components/datatypes/Markdown';
 import { Column, Row } from '@tomic/ui/components/Row';
 import { ConfigReference } from '@views/Installation/ConfigReference';
+import { useCustomViews } from '@components/CustomViewProvider';
 import { CapabilityList } from './CapabilityList';
 import {
   grantsFor,
@@ -59,6 +60,13 @@ const INSTALL_VERB = {
   busy: 'Installing…',
 };
 
+/** The same review, for moving an Installation to another Release. */
+export const UPDATE_VERB = {
+  title: 'Update app',
+  confirm: 'Update',
+  busy: 'Updating…',
+};
+
 /**
  * The one Installation review screen. The Store, the zip upload and the
  * paste-source path all end here: what the plugin asks for and why, its
@@ -72,6 +80,7 @@ export const InstallationReviewDialog: React.FC<
   const [configValid, setConfigValid] = useState(true);
   const [configSyntaxValid, setConfigSyntaxValid] = useState(true);
   const [busy, setBusy] = useState(false);
+  const { refresh: refreshCustomViews } = useCustomViews();
   const [dialogProps, show, hide] = useDialog({
     onCancel: onClose,
     onSuccess: onClose,
@@ -192,7 +201,14 @@ export const InstallationReviewDialog: React.FC<
         <Button
           disabled={busy || !configValid || !configSyntaxValid}
           onClick={() =>
-            run(() => onInstall(pending, config, grantsFor(review)))
+            run(async () => {
+              await onInstall(pending, config, grantsFor(review));
+              // The package's `viewClasses` take effect now, not after a
+              // reload: a caller may already have opened a resource of one
+              // (the Apps page's Connect does). The install itself succeeded;
+              // a list that fails to load now loads with the next page.
+              await refreshCustomViews().catch(() => undefined);
+            })
           }
         >
           {busy ? verb.busy : verb.confirm}

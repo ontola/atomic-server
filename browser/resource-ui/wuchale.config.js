@@ -64,6 +64,12 @@ const IGNORE_MESSAGES = [
 // Any strings defined in these functions will not be translated.
 const IGNORED_FUNCTIONS = ['effectFetch', 'JSON.stringify', 'JSON.parse'];
 
+// The text of a starter's documents: a line is a heading, a list item or opens
+// with bold text or a link to another part. None starts with a letter, which
+// the default heuristic wants to see.
+const STARTER_FILES = '/chunks/Templates/';
+const DOCUMENT_LINE = /^(# |- |\*\*|\{\{[\w/-]+\}\} )/;
+
 const IGNORED_FILE_PARTS = ['.test', '.spec'];
 
 /**
@@ -130,6 +136,14 @@ export default defineConfig({
         }
 
         if (details.scope === 'script') {
+          if (
+            details.file.includes(STARTER_FILES) &&
+            typeof details.funcName === 'string' &&
+            DOCUMENT_LINE.test(msg)
+          ) {
+            return 'message';
+          }
+
           // Ignore certain functions
           if (details.call && IGNORED_FUNCTIONS.includes(details.call)) {
             // console.log('Ignoring', msg);

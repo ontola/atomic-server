@@ -261,6 +261,42 @@ describe('deterministic personal drive', () => {
     expect(derived.getSubjects(FAVORITES)).toContain(starred);
   });
 
+  it('does not list the folder an invite led to as a drive', async ({
+    expect,
+  }) => {
+    const { store, agentDID } = await testStore();
+    const agent = store.getAgent()!;
+
+    // An agent made while accepting an invite carries the invited resource as
+    // its `initialDrive`. For an invite to a folder that is no old home, and
+    // listing it among the drives showed the folder next to its own drive in
+    // the drive switcher (#2992).
+    const drive = await store.newResource({
+      isA: server.classes.drive,
+      noParent: true,
+      propVals: { [core.properties.write]: [agentDID] },
+    });
+    await drive.save();
+    const folder = await store.newResource({
+      parent: drive.subject,
+      isA: 'https://atomicdata.dev/classes/Folder',
+      propVals: { [core.properties.name]: 'Intern' },
+    });
+    await folder.save();
+
+    const agentResource = store.getResourceLoading(agentDID, {
+      newResource: true,
+    });
+    await agentResource.set(core.properties.isA, [core.classes.agent], false);
+    agent.initialDrive = folder.subject;
+
+    const derived = await store.ensurePrivateDrive('Home');
+
+    expect(derived.getSubjects(server.properties.drives)).not.toContain(
+      folder.subject,
+    );
+  });
+
   it('adopts a legacy drive list hosted on another origin', async ({
     expect,
   }) => {

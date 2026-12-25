@@ -11,16 +11,28 @@ import DrivePage from './DrivePage';
 const state = vi.hoisted(() => ({
   drop: undefined as ((files: File[]) => Promise<void>) | undefined,
   settings: { drive: 'did:ad:settings-drive', setDrive: vi.fn() },
+  syncingDrives: [] as string[],
+  children: [] as string[],
+  connected: true,
+  synced: true,
+  canWrite: false,
   store: {
     getResourceAncestry: vi.fn(),
     uploadFiles: vi.fn(),
+    hasServer: true,
+    getServerUrl: () => 'http://localhost:9883',
+    isUnhostedDrive: () => false,
+    isLiveSyncedDrive: () => true,
+    hasCompletedDriveSyncFor: (): boolean => state.synced,
+    normalizeSubject: (s: string) => s,
+    outbox: { getEntry: () => undefined },
   },
 }));
 
 vi.mock('@tomic/react', () => ({
   Datatype: { MARKDOWN: 'markdown' },
   core: { properties: { description: 'description' } },
-  useCanWrite: () => false,
+  useCanWrite: () => state.canWrite,
   useStore: () => state.store,
 }));
 
@@ -48,16 +60,23 @@ vi.mock('@helpers/AppSettings', () => ({
 vi.mock('@tomic/resource-ui/components/EditableTitle', () => ({
   EditableTitle: () => <h1>Drive title</h1>,
 }));
+vi.mock('@components/SideBar/syncStatus', () => ({
+  useSyncStatus: () => ({
+    serverConnected: state.connected,
+    drive: 'did:ad:viewed-drive',
+    syncingDrives: state.syncingDrives,
+  }),
+}));
 vi.mock('@hooks/useVisibleDriveChildren', () => ({
   useVisibleDriveChildren: () => ({
-    subjects: [],
-    allSubjects: [],
+    subjects: state.children,
+    allSubjects: state.children,
     loading: false,
     total: 0,
   }),
 }));
-vi.mock('@hooks/useSavedDriveToggle', () => ({
-  useSavedDriveToggle: () => [false, () => undefined],
+vi.mock('@hooks/useSavedDrives', () => ({
+  useSavedDrives: () => [[]],
 }));
 vi.mock('@hooks/useDriveHistory', () => ({
   useDriveHistory: () => [[], () => undefined, () => undefined],
@@ -66,7 +85,7 @@ vi.mock('@hooks/useDriveHostingStates', () => ({
   useDriveHostingStates: () => ({
     state: (subject: string) => ({
       kind: 'local',
-      label: 'Local',
+      label: 'On this device',
       hint: `Hint for ${subject}.`,
     }),
   }),
@@ -92,14 +111,11 @@ vi.mock('react-icons/fa6', () => ({
 vi.mock('@tomic/ui/components/Dialog/useDialog', () => ({
   useDialog: () => [{}, vi.fn(), vi.fn(), false],
 }));
-vi.mock('./EmptyDriveStart', () => ({ EmptyDriveStart: () => <div /> }));
+vi.mock('./EmptyDriveStart', () => ({ default: () => <div>Starters</div> }));
 vi.mock('@tomic/ui/components/IconButton/IconButton', () => ({
   IconButton: ({ children }: { children?: React.ReactNode }) => (
     <button>{children}</button>
   ),
-}));
-vi.mock('@components/SideBar/GettingStartedPanel', () => ({
-  GettingStartedPanel: () => <div />,
 }));
 vi.mock('./DriveSettingsDialog', () => ({
   DriveSettingsDialog: () => <div />,
@@ -108,7 +124,7 @@ vi.mock('./DriveHome', () => ({
   ActivityFeed: () => <div />,
   DrivePeople: () => <div />,
   QuickCreateCards: () => <div />,
-  ResourceList: () => <div />,
+  ResourceList: () => <div>Visible resources</div>,
   SectionTitle: ({ children }: { children: React.ReactNode }) => (
     <h2>{children}</h2>
   ),
@@ -129,6 +145,61 @@ const theme = {
   radius: '4px',
   margin: 1,
 } as unknown as DefaultTheme;
+
+it('defers empty content only for the drive syncing and keeps loaded items visible', () => {
+  const page = () =>
+    renderToStaticMarkup(
+      <ThemeProvider theme={theme}>
+        <DrivePage resource={{ subject: 'did:ad:viewed-drive' } as never} />
+      </ThemeProvider>,
+    );
+  state.syncingDrives = ['atomic:viewed-drive'];
+  expect(page()).toContain('Syncing…');
+  expect(page()).not.toContain('Nothing here yet.');
+  state.children = ['atomic:item'];
+  expect(page()).toContain('Visible resources');
+  state.children = [];
+  state.syncingDrives = ['atomic:another-drive'];
+  expect(page()).toContain('Nothing here yet.');
+  state.syncingDrives = [];
+});
+
+it('waits for a server that does not answer instead of calling the drive empty', async () => {
+  state.connected = false;
+  state.synced = false;
+  state.canWrite = true;
+  const host = document.createElement('div');
+  const root = createRoot(host);
+  const show = () =>
+    act(async () => {
+      root.render(
+        <ThemeProvider theme={theme}>
+          <DrivePage resource={{ subject: 'did:ad:viewed-drive' } as never} />
+        </ThemeProvider>,
+      );
+      await new Promise(resolve => setTimeout(resolve, 500));
+    });
+
+  await show();
+  expect(host.textContent).toContain('Waiting for the server.');
+  expect(host.textContent).not.toContain('Starters');
+
+  // Connected, but its first sync has not started: still no verdict.
+  state.connected = true;
+  await show();
+  expect(host.textContent).toContain('Loading…');
+  expect(host.textContent).not.toContain('Starters');
+
+  state.synced = true;
+  await show();
+  // The starters are loaded lazily.
+  await vi.waitFor(async () => {
+    await act(async () => undefined);
+    expect(host.textContent).toContain('Starters');
+  });
+  await act(async () => root.unmount());
+  state.canWrite = false;
+});
 
 describe('drive root file drops', () => {
   it.each([1, 2])(
@@ -172,7 +243,7 @@ it('shows where the drive is hosted next to its title, explained on hover', () =
   );
 
   expect(html).toMatch(
-    /<h1>Drive title<\/h1><span title="Hint for did:ad:viewed-drive\."[^>]*>.*Local<\/span>/,
+    /<h1>Drive title<\/h1><span title="Hint for did:ad:viewed-drive\."[^>]*>.*On this device<\/span>/,
   );
 });
 
@@ -201,6 +272,13 @@ describe('adopting the viewed drive', () => {
     expect(state.settings.setDrive).toHaveBeenCalledWith('did:ad:viewed-drive');
 
     await act(async () => root.unmount());
+  });
+
+  it('does not offer to switch to the current drive under its other address', () => {
+    state.settings = { drive: 'atomic:viewed-drive', setDrive: vi.fn() };
+    expect(renderToStaticMarkup(view())).not.toContain('Set as current drive');
+    state.settings.drive = 'atomic:elsewhere';
+    expect(renderToStaticMarkup(view())).toContain('Set as current drive');
   });
 
   it('leaves a drive that is already set alone', async () => {

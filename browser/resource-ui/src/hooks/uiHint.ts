@@ -7,12 +7,10 @@ import { useSyncExternalStore } from 'react';
  * was asked for, not to the device, and must not return after a reload.
  */
 export type UiHintTarget =
+  | 'profile-name'
   | 'drive-title'
   | 'drive-switcher'
-  | 'new-row'
-  | 'ai-button'
-  | 'share-button'
-  | 'save-row';
+  | 'new-row';
 
 interface Active {
   target: UiHintTarget;

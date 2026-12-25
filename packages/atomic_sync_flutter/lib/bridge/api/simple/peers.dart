@@ -6,12 +6,17 @@
 import '../../frb_generated.dart';
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 
-// These functions are ignored because they are not marked as `pub`: `peer_serves`, `start_peer_for`, `store_key`
+// These functions are ignored because they are not marked as `pub`: `is_peer_store`, `peer_serves`, `serves_peers`, `start_peer_for`, `store_key`
 
 /// Start the Iroh peer node. Returns the NodeID.
 /// Call this before any sync operations.
 Future<String> startPeer() =>
     RustLib.instance.api.crateApiSimplePeersStartPeer();
+
+/// Stop the peer: close every connection and send nothing any more, not even
+/// keepalives. For an app in the background whose changes travel another way.
+/// [`start_peer`] opens it again under the same node id.
+Future<void> stopPeer() => RustLib.instance.api.crateApiSimplePeersStopPeer();
 
 /// What the search for this account's other devices is doing, as JSON:
 /// `{"state": "starting" | "searching" | "no_peers_yet" | "connected" |
@@ -27,8 +32,9 @@ void peerSearchAgain() =>
     RustLib.instance.api.crateApiSimplePeersPeerSearchAgain();
 
 /// Tell the bridge whether the app is in the foreground. In the background
-/// the device search and the periodic announce stop (no directory requests;
-/// live connections stay); coming back looks for devices at once. Call it
+/// the device search, the periodic announce and automatic dials to paired
+/// devices stop (no directory requests; live connections, incoming ones and
+/// explicit syncs stay); coming back looks for devices at once. Call it
 /// from the app lifecycle: resumed → true; paused, hidden, detached → false;
 /// inactive (a window that merely lost focus) is not a reason to stop.
 void setAppForeground({required bool foreground}) => RustLib.instance.api
@@ -62,6 +68,12 @@ String getKnownPeers() =>
 void addKnownPeer({required String nodeId, required String name}) =>
     RustLib.instance.api
         .crateApiSimplePeersAddKnownPeer(nodeId: nodeId, name: name);
+
+/// The person pairs with this peer themselves (a code they scanned, entered or
+/// confirmed): if it came in through an invite for the active drive, it counts
+/// from now on as a device they chose. Not for a rename or a sync.
+void choosePeer({required String nodeId}) =>
+    RustLib.instance.api.crateApiSimplePeersChoosePeer(nodeId: nodeId);
 
 /// Remove a peer by NodeID.
 void removeKnownPeer({required String nodeId}) =>

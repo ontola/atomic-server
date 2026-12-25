@@ -1,4 +1,5 @@
-import { Store } from './store.js';
+import type { Resource } from './resource.js';
+import type { Store } from './store.js';
 
 export interface SearchOpts {
   /** Query HTTP directly, without waiting for the local index or WebSocket.
@@ -18,6 +19,12 @@ export interface SearchOpts {
    * `search()` includes these hits too. Not called when there are no local hits.
    */
   onPartial?: (subjects: string[]) => void;
+  /**
+   * Called before `search()` resolves when matches may be missing, because too
+   * many resources contain the words to check them all. Can be called twice:
+   * for the local index and for the server.
+   */
+  onIncomplete?: () => void;
   /** Subjects of resource to scope the search to. This should be a list of parents of the resources you're looking for. */
   parents?: string[] | string;
   /** Property-Value pair of set filters. */
@@ -26,6 +33,25 @@ export interface SearchOpts {
   };
   /** Also return trashed resources. Hidden by default, like the server. */
   includeTrashed?: boolean;
+}
+
+/** What a local index answers. One of another version (a native host, the tab
+ * that owns the database) may know only the plain list. */
+export type LocalSearchAnswer =
+  | string[]
+  | { subjects: string[]; incomplete: boolean }
+  | null
+  | undefined;
+
+/** The hits in `answer`, reporting when some may be missing. */
+export function readLocalSearchAnswer(
+  answer: LocalSearchAnswer,
+  onIncomplete?: () => void,
+): string[] {
+  if (!answer || Array.isArray(answer)) return answer ?? [];
+  if (answer.incomplete) onIncomplete?.();
+
+  return answer.subjects;
 }
 
 export interface SemanticSearchOpts {
@@ -150,3 +176,39 @@ export function removeCachedSearchResults(store: Store) {
     store.evictResource(resource.subject, false);
   }
 }
+
+const CHUNK_LENGTH = 500;
+
+/**
+ * The text of `resource` that a local word search matched, to stand in for
+ * the chunk a vector search returns: the first text value holding one of the
+ * query's words, cut to about {@link CHUNK_LENGTH} characters around it.
+ * Without such a value (the match was in a document body, say), the title.
+ */
+export function matchingText(resource: Resource, query: string): string {
+  const words = query
+    .toLowerCase()
+    .split(/[^\p{L}\p{N}]+/u)
+    .filter(word => word.length > 1);
+  const texts = Object.values(resource.getPropVals()).filter(
+    (value): value is string =>
+      typeof value === 'string' && !isSubjectLike(value),
+  );
+
+  for (const text of texts) {
+    const lower = text.toLowerCase();
+    const at = Math.min(
+      ...words.map(word => lower.indexOf(word)).filter(index => index >= 0),
+    );
+
+    if (Number.isFinite(at)) {
+      const start = Math.max(0, at - CHUNK_LENGTH / 2);
+
+      return text.slice(start, start + CHUNK_LENGTH);
+    }
+  }
+
+  return resource.title;
+}
+
+const isSubjectLike = (value: string) => /^[a-z][a-z0-9+.-]*:\S+$/i.test(value);

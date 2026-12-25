@@ -1,8 +1,6 @@
 import { useEffect, useState } from 'react';
 import { useStore } from '@tomic/react';
 import { createRoute } from '@tanstack/react-router';
-import { Button } from '@tomic/ui/components/Button';
-import { Column, Row } from '@tomic/ui/components/Row';
 import {
   accountAddress,
   getManagedAccountOrNull,
@@ -28,6 +26,8 @@ import {
   unlockForSend,
   type LinkDescription,
 } from '../helpers/managed/sendIdentity';
+import { PasskeyPromptEndedError } from '../helpers/passkeyPrompt';
+import { PasskeyWaiting } from '../components/PasskeyWaiting';
 import { UnlockBackupForm } from '../components/UnlockBackupForm';
 import { ExternalLink } from '../components/ExternalLink';
 import { fetchManagedInfo } from '../helpers/managedServer';
@@ -38,17 +38,16 @@ import {
   AccountSignInViaBrowser,
 } from '../views/getting-started/AccountSignInPanel';
 import {
-  CardError,
-  CardSubtitle,
-  CardTitle,
-  CtaButton,
-  OnboardingCard,
-  OnboardingWrap,
+  ErrorText,
+  Subtitle,
+  Title,
+  ButtonStack,
+  Page,
+  PillButton,
   Shell,
 } from '../views/getting-started/chrome';
 import { pathNames } from './paths';
 import { appRoute } from './RootRoutes';
-import { styled } from 'styled-components';
 
 export const SendIdentityRoute = createRoute({
   path: pathNames.sendIdentity,
@@ -61,13 +60,6 @@ export const SendIdentityRoute = createRoute({
 
 /** The onboarding card centers its text for the welcome screens; a dialog
  * with fields and choices reads better left-aligned, like the rest of the app. */
-const LeftAlignedCard = styled(OnboardingCard)`
-  & h2,
-  & p {
-    text-align: left;
-  }
-`;
-
 type Phase =
   | { name: 'loading' }
   | {
@@ -83,10 +75,13 @@ type Phase =
       methods: UnlockMethod[];
       /** Why the silent unlock did not open the backup, when known. */
       reason?: string;
+      /** The signed-in account can open the backup by itself. */
+      assisted: boolean;
       /**
-       * The backup has no passkey and no recovery code, only the account's own
-       * way in. Then typing the code the device shows is what stands for the
-       * person being here, before the account opens the backup.
+       * Whether the code the device shows is accepted: typing it stands for
+       * the person being here, before the account opens the backup. Only when
+       * `assisted`, and the backup has no passkey and no recovery code or this
+       * browser never showed the passkey prompt.
        */
       pairingCode: boolean;
     }
@@ -110,7 +105,8 @@ type Phase =
  * The key comes from whoever asked, so being signed in is not enough to hand
  * the identity over: the page says where the request came from, and the person
  * shows they are here with a passkey, a recovery code or secret, or, when the
- * backup has none of those, by typing the code their device shows.
+ * backup has none of those or this browser never shows the passkey prompt, by
+ * typing the code their device shows.
  */
 function SendIdentityPage() {
   const { code } = SendIdentityRoute.useSearch();
@@ -225,6 +221,10 @@ function SendIdentityPage() {
         return;
       }
 
+      if (err instanceof PasskeyPromptEndedError && p.assisted) {
+        setPhase({ ...p, pairingCode: true });
+      }
+
       setError(
         err instanceof Error ? err.message : 'Could not unlock your backup.',
       );
@@ -239,13 +239,16 @@ function SendIdentityPage() {
     method: UnlockMethod,
     input?: string,
   ): Promise<string> {
-    // Anything typed that is not a secret can only be the device's code here.
+    // Anything typed that is not a secret is the device's code here, or else
+    // the recovery code when the backup has one.
     if (p.pairingCode && method !== 'passkey' && method !== 'secret') {
-      if (!isSamePairingCode(input ?? '', code)) {
-        throw new Error('That is not the code your device shows.');
+      if (isSamePairingCode(input ?? '', code)) {
+        return unlockBackup(p.recovery, 'assisted');
       }
 
-      return unlockBackup(p.recovery, 'assisted');
+      if (!p.methods.includes('code')) {
+        throw new Error('That is not the code your device shows.');
+      }
     }
 
     return unlockForSend(p.recovery, method, input, store.getAgent()?.subject);
@@ -277,15 +280,21 @@ function SendIdentityPage() {
       if ('secret' in outcome) {
         await deliver(link, recovery, outcome.secret);
       } else {
+        const assisted = unlockMethods(recovery, account.email).includes(
+          'assisted',
+        );
+
         setPhase({
           name: 'unlock',
           link,
           recovery,
           methods: outcome.methods,
           reason: outcome.reason,
+          assisted,
           pairingCode:
-            outcome.methods.every(method => method === 'secret') &&
-            unlockMethods(recovery, account.email).includes('assisted'),
+            assisted &&
+            (!!outcome.passkeyEnded ||
+              outcome.methods.every(method => method === 'secret')),
         });
       }
     } catch (err) {
@@ -316,138 +325,142 @@ function SendIdentityPage() {
   };
 
   return (
-    <Shell>
-      <OnboardingWrap>
-        <LeftAlignedCard>
-          <Column gap='1rem'>
-            {phase.name === 'loading' || phase.name === 'sending' ? (
-              <CardSubtitle>
-                {phase.name === 'sending' ? 'Signing in…' : 'Loading…'}
-              </CardSubtitle>
-            ) : null}
+    <Shell skipStorageCheck>
+      <Page>
+        {phase.name === 'loading' || phase.name === 'sending' ? (
+          <Subtitle>
+            {phase.name === 'sending' ? 'Signing in…' : 'Loading…'}
+          </Subtitle>
+        ) : null}
 
-            {phase.name === 'sign-in' ? (
-              <>
-                <CardTitle>Sign in to continue</CardTitle>
-                {phase.again ? (
-                  <CardSubtitle>
-                    You signed in to your account too long ago for this. Sign in
-                    again to continue on your other device.
-                  </CardSubtitle>
-                ) : (
-                  <CardSubtitle>
-                    Sign in to your account to continue on your other device.
-                  </CardSubtitle>
-                )}
-                {portalUrl && canHoldProviderCookie(portalUrl) ? (
-                  <AccountSignInPanel
-                    portalUrl={portalUrl}
-                    onSignedIn={onSignedIn}
-                  />
-                ) : portalUrl ? (
-                  <AccountSignInViaBrowser
-                    portalUrl={portalUrl}
-                    onSignedIn={onSignedIn}
-                  />
-                ) : (
-                  <CardError role='alert'>
-                    No account service is known here.
-                  </CardError>
-                )}
-              </>
-            ) : null}
+        {phase.name === 'sign-in' ? (
+          <>
+            <Title>Sign in to continue</Title>
+            {phase.again ? (
+              <Subtitle>
+                You signed in to your account too long ago for this. Sign in
+                again to continue on your other device.
+              </Subtitle>
+            ) : (
+              <Subtitle>
+                Sign in to your account to continue on your other device.
+              </Subtitle>
+            )}
+            {portalUrl && canHoldProviderCookie(portalUrl) ? (
+              <AccountSignInPanel
+                portalUrl={portalUrl}
+                onSignedIn={onSignedIn}
+              />
+            ) : portalUrl ? (
+              <AccountSignInViaBrowser
+                portalUrl={portalUrl}
+                onSignedIn={onSignedIn}
+              />
+            ) : (
+              <ErrorText role='alert'>
+                No account service is known here.
+              </ErrorText>
+            )}
+          </>
+        ) : null}
 
-            {phase.name === 'confirm' ? (
-              <>
-                <CardTitle>Sign in to {phase.link.deviceName}?</CardTitle>
-                {phase.link.requestedOrigin ? (
-                  <CardSubtitle>
-                    {phase.link.deviceName} asks to use your account. The
-                    request comes from {phase.link.requestedOrigin}.
-                  </CardSubtitle>
-                ) : (
-                  <CardSubtitle>
-                    {phase.link.deviceName} asks to use your account. The
-                    request comes from an app that did not say where it runs.
-                  </CardSubtitle>
-                )}
-                <CardSubtitle>
-                  Continuing gives that device the secret key of this account,
-                  which is full access to the account and its data. Only
-                  continue if you started this on your own device just now.
-                </CardSubtitle>
-                <CardSubtitle>
-                  Signed in as {accountAddress(phase.account)}.
-                </CardSubtitle>
-                {error ? <CardError role='alert'>{error}</CardError> : null}
-                <Row wrapItems>
-                  <CtaButton
-                    disabled={busy}
-                    onClick={() => void handleSend(phase.link, phase.account)}
-                  >
-                    {busy
-                      ? 'Signing in…'
-                      : `Sign in to ${phase.link.deviceName}`}
-                  </CtaButton>
-                  <Button
-                    subtle
-                    disabled={busy}
-                    onClick={() => void switchAccount()}
-                  >
-                    Use another account
-                  </Button>
-                </Row>
-              </>
-            ) : null}
+        {phase.name === 'confirm' ? (
+          <>
+            <Title>Sign in to {phase.link.deviceName}?</Title>
+            {phase.link.requestedOrigin ? (
+              <Subtitle>
+                {phase.link.deviceName} asks to use your account. The request
+                comes from {phase.link.requestedOrigin}.
+              </Subtitle>
+            ) : (
+              <Subtitle>
+                {phase.link.deviceName} asks to use your account. The request
+                comes from an app that did not say where it runs.
+              </Subtitle>
+            )}
+            <Subtitle>
+              Continuing gives that device the secret key of this account, which
+              is full access to the account and its data. Only continue if you
+              started this on your own device just now.
+            </Subtitle>
+            <Subtitle>Signed in as {accountAddress(phase.account)}.</Subtitle>
+            {error ? <ErrorText role='alert'>{error}</ErrorText> : null}
+            <ButtonStack>
+              <PillButton
+                disabled={busy}
+                onClick={() => void handleSend(phase.link, phase.account)}
+              >
+                {busy ? 'Signing in…' : `Sign in to ${phase.link.deviceName}`}
+              </PillButton>
+              <PillButton
+                subtle
+                disabled={busy}
+                onClick={() => void switchAccount()}
+              >
+                Use another account
+              </PillButton>
+            </ButtonStack>
+            <PasskeyWaiting />
+          </>
+        ) : null}
 
-            {phase.name === 'unlock' ? (
-              <>
-                <CardTitle>Confirm it’s you</CardTitle>
-                {phase.pairingCode ? (
-                  <CardSubtitle>
-                    Type the code that {phase.link.deviceName} shows, or paste
-                    your secret.
-                  </CardSubtitle>
-                ) : (
-                  <CardSubtitle>
-                    Choose how to finish signing in to {phase.link.deviceName}.
-                  </CardSubtitle>
-                )}
-                <UnlockBackupForm
-                  inputLabel={
-                    phase.pairingCode ? 'Code from your device' : undefined
-                  }
-                  methods={phase.methods}
-                  busy={busy}
-                  error={error ?? phase.reason}
-                  onUnlock={(method, input) =>
-                    void unlockStep(phase, method, input)
-                  }
-                />
-              </>
-            ) : null}
+        {phase.name === 'unlock' ? (
+          <>
+            <Title>Confirm it’s you</Title>
+            {phase.pairingCode && phase.methods.includes('code') ? (
+              <Subtitle>
+                Type the code that {phase.link.deviceName} shows or your
+                recovery code, or paste your secret.
+              </Subtitle>
+            ) : phase.pairingCode ? (
+              <Subtitle>
+                Type the code that {phase.link.deviceName} shows, or paste your
+                secret.
+              </Subtitle>
+            ) : (
+              <Subtitle>
+                Choose how to finish signing in to {phase.link.deviceName}.
+              </Subtitle>
+            )}
+            <UnlockBackupForm
+              inputLabel={
+                !phase.pairingCode
+                  ? undefined
+                  : phase.methods.includes('code')
+                    ? 'Code or secret'
+                    : 'Code from your device'
+              }
+              methods={phase.methods}
+              busy={busy}
+              reason={phase.reason}
+              error={error}
+              onUnlock={(method, input) =>
+                void unlockStep(phase, method, input)
+              }
+            />
+            <PasskeyWaiting />
+          </>
+        ) : null}
 
-            {phase.name === 'done' ? (
-              <>
-                <CardTitle>Signed in to {phase.deviceName}</CardTitle>
-                <CardSubtitle>Go back to {phase.deviceName}.</CardSubtitle>
-              </>
-            ) : null}
+        {phase.name === 'done' ? (
+          <>
+            <Title>Signed in to {phase.deviceName}</Title>
+            <Subtitle>Go back to {phase.deviceName}.</Subtitle>
+          </>
+        ) : null}
 
-            {phase.name === 'failed' ? (
-              <>
-                <CardTitle>Could not finish signing in</CardTitle>
-                <CardError role='alert'>{phase.message}</CardError>
-                {phase.inBrowser && portalUrl && code ? (
-                  <ExternalLink to={portalLinkUrl(portalUrl, code)}>
-                    Open in your browser
-                  </ExternalLink>
-                ) : null}
-              </>
+        {phase.name === 'failed' ? (
+          <>
+            <Title>Could not finish signing in</Title>
+            <ErrorText role='alert'>{phase.message}</ErrorText>
+            {phase.inBrowser && portalUrl && code ? (
+              <ExternalLink to={portalLinkUrl(portalUrl, code)}>
+                Open in your browser
+              </ExternalLink>
             ) : null}
-          </Column>
-        </LeftAlignedCard>
-      </OnboardingWrap>
+          </>
+        ) : null}
+      </Page>
     </Shell>
   );
 }

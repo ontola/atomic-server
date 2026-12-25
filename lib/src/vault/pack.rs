@@ -13,7 +13,7 @@
 
 use crate::errors::AtomicResult;
 use serde::{Deserialize, Serialize};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 /// Pack layout version, independent of the envelope's. The envelope governs how
 /// bytes are encrypted; this governs what those bytes mean once open.
@@ -59,6 +59,9 @@ pub struct PackEntry {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Pack {
     pub format: u8,
+    /// One verified Property inventory for this encrypted segment.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub schema: crate::sync::protocol::PropertySchema,
     pub entries: Vec<PackEntry>,
     /// Subjects deleted in this segment, as `pure_id()` strings.
     pub tombstones: Vec<String>,
@@ -107,6 +110,23 @@ pub struct Pack {
     /// Added 2026-12-11, optional and additive like `recreated_after`.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub deleted_at: BTreeMap<String, Deletions>,
+    /// Checkpoints only: the numbers of earlier checkpoints this one provably
+    /// holds, because its writer wrote or applied each of them (and what each
+    /// of those declared in turn). **Prunable**, like [`Self::coverage`]: the
+    /// control plane deletes a contained checkpoint, and a restore skips it.
+    ///
+    /// Added 2026-12-14. Optional and additive: a reader that predates it
+    /// ignores the key, and a checkpoint without it contains nothing.
+    #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
+    pub contains: BTreeSet<u64>,
+    /// The plugin Releases that Installations in the drive pin, as JSON by
+    /// release id. They live in a node's release cache and not in the drive
+    /// (`db::plugin_release`), so no entry carries them. Kept as JSON so that
+    /// a Release this build cannot read does not make the pack unreadable.
+    ///
+    /// Added 2026-12-23. Optional and additive like `recreated_after`.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub releases: BTreeMap<String, String>,
 }
 
 /// Deletions of one subject, each named by the lane segment that stores its
@@ -116,6 +136,7 @@ pub type Deletions = BTreeMap<String, u32>;
 impl Pack {
     pub fn new(entries: Vec<PackEntry>, tombstones: Vec<String>) -> Self {
         Self {
+            schema: BTreeMap::new(),
             format: PACK_FORMAT,
             entries,
             tombstones,
@@ -123,6 +144,8 @@ impl Pack {
             observed: BTreeMap::new(),
             recreated_after: BTreeMap::new(),
             deleted_at: BTreeMap::new(),
+            contains: BTreeSet::new(),
+            releases: BTreeMap::new(),
         }
     }
 
@@ -135,6 +158,7 @@ impl Pack {
         observed: BTreeMap<String, u32>,
     ) -> Self {
         Self {
+            schema: BTreeMap::new(),
             format: PACK_FORMAT,
             entries,
             tombstones,
@@ -142,13 +166,15 @@ impl Pack {
             observed,
             recreated_after: BTreeMap::new(),
             deleted_at: BTreeMap::new(),
+            contains: BTreeSet::new(),
+            releases: BTreeMap::new(),
         }
     }
 
     /// Nothing changed since the last segment — worth checking before sealing,
     /// so an idle device does not upload an object per backup tick.
     pub fn is_empty(&self) -> bool {
-        self.entries.is_empty() && self.tombstones.is_empty()
+        self.entries.is_empty() && self.tombstones.is_empty() && self.releases.is_empty()
     }
 
     /// MessagePack rather than JSON: these are byte payloads, and base64ing
@@ -344,6 +370,35 @@ mod tests {
         let bytes = plain.encode().unwrap();
         assert!(!bytes.windows(10).any(|w| w == b"deleted_at"));
         assert!(Pack::decode(&bytes).unwrap().deleted_at.is_empty());
+    }
+
+    /// `contains` is additive too: an older reader reads a checkpoint that
+    /// declares it, and a checkpoint without it contains nothing.
+    #[test]
+    fn a_reader_without_contains_reads_a_checkpoint_that_has_it() {
+        #[derive(Deserialize)]
+        struct PreviousPack {
+            format: u8,
+            #[serde(default)]
+            coverage: BTreeMap<String, u32>,
+        }
+
+        let mut pack = Pack::checkpoint(
+            sample().entries,
+            Vec::new(),
+            BTreeMap::from([("dev-a".to_string(), 2u32)]),
+            BTreeMap::new(),
+        );
+        pack.contains = BTreeSet::from([3, 4]);
+        let encoded = pack.encode().unwrap();
+        let previous: PreviousPack = rmp_serde::from_slice(&encoded).unwrap();
+        assert_eq!(previous.format, PACK_FORMAT);
+        assert_eq!(previous.coverage, pack.coverage);
+        assert_eq!(Pack::decode(&encoded).unwrap().contains, pack.contains);
+
+        let bytes = sample().encode().unwrap();
+        assert!(!bytes.windows(8).any(|w| w == b"contains"));
+        assert!(Pack::decode(&bytes).unwrap().contains.is_empty());
     }
 
     #[test]

@@ -2,13 +2,13 @@
 
 **Status: partial, scheduling revised 2026-09-23.** Tags, `test-e2e:light`, and
 Dagger `--playwright-mode` remain. Automatic PR and feature-branch CI is paused
-because Mancave queue time exceeded the test time. Full CI runs on `develop`,
-`v*` tags, and explicit dispatches of temporary branches combining PR heads.
+because Mancave queue time exceeded the test time. Full CI runs on `develop`
+and explicit dispatches of temporary branches combining PR heads.
 Remaining test-layer work: grow `jsTestIntegration`, stop adding heavy-only
 variants as Playwright, then drop redundant heavy specs.
 
 Playwright has a **light** suite for local diagnostics and a **full** suite
-for integration batches, `develop`, tags, and releases. Lint, Rust, vitest,
+for integration batches and `develop`. Lint, Rust, vitest,
 JS integration, and Flutter remain in each Main run. The scheduling change
 reduces how many Main runs are requested; it does not remove test layers from
 a run. Keep cheaper tests for cases that do not require a browser.
@@ -29,8 +29,8 @@ The suite is doing two jobs in one job:
    Combinatorics, serial specs, two-browser sessions, website scaffolding,
    perf probes. Another ~140 tests, most of the wall time.
 
-Both jobs now run for each manually assembled PR batch, on `develop`, and on
-`v*` tags. PR updates do not start CI automatically while runner capacity is
+Both jobs now run for each manually assembled PR batch and on
+`develop`. PR updates do not start CI automatically while runner capacity is
 limited. The missing piece is not more Playwright: it is using the layers we
 already have so job 2 does not have to live in a browser.
 
@@ -81,8 +81,8 @@ Other known drags, already documented in-tree:
   `opfs-init-perf`, `perf-budgets`, `perf-sidebar-reload`,
   `table-create-perf`) are probes. Several already `test.skip` unless an env
   var is set, but they still occupy the suite.
-- Staging deploys from `develop` only after Main is green
-  (`deploy_staging.yml`). Production follows a `v*` tag. The full suite is
+- Production deploys from `develop` only after Main is green
+  (`deploy_develop.yml`). A `v*` tag deploys nothing. The full suite is
   load-bearing for those two gates; PRs do not have to share that cost.
 
 `e2e.spec.ts` already says this out loud: *these tests are relatively slow,
@@ -124,8 +124,8 @@ does not start automatically in GitHub Actions.
 | Trigger | Main pipeline |
 |---|---|
 | PR event or feature-branch push | No automatic repository CI |
-| Push to `develop` | Full for the latest tip; a newer push cancels the previous run and only the current successful tip can deploy to staging |
-| Push of a `v*` tag | Full, gates release |
+| Push to `develop` | Full for the latest tip; a newer push cancels the previous run and only the current successful tip can deploy |
+| Push of a `v*` tag | None: `tag-release.yml` only tags a commit whose `develop` run is green |
 | Manual `workflow_dispatch` on a temporary integration branch | Full |
 
 The agent assembles an integration branch from the **exact PR head commits**
@@ -134,17 +134,17 @@ selected for a batch, pushes it, and calls
 run. Record the batch SHA and run URL, check that the run's `head_sha` equals
 that SHA, and inspect every applicable job. Rebuild and rerun the batch when a
 PR head changes. Merge only the tested heads together; after merge, `develop`
-gets its own full gate before staging. The integration branch never triggers
-staging by itself. Do not treat a green run for a previous batch as evidence
+gets its own full gate before deploying. The integration branch never triggers
+a deploy by itself. Do not treat a green run for a previous batch as evidence
 for a changed batch.
 
 This intentionally means one premerge batch run and one postmerge `develop`
-run. Reusing a premerge result for staging would require proving that the
+run. Reusing a premerge result for the deploy would require proving that the
 merged tree is identical and changing the deployment gate; that is outside
 this temporary scheduling change.
 
 Develop uses latest-wins concurrency. A new push cancels the prior Main run;
-the staging workflow checks the successful run's SHA against the current
+the deploy workflow checks the successful run's SHA against the current
 develop tip before deploying. This avoids spending Mancave time on a commit
 that has already been superseded and avoids deploying a stale success.
 
@@ -291,7 +291,7 @@ The workflow decides the mode; Dagger does not guess the branch.
 
 - `endToEnd` / `ci` take `--playwright-mode light|full` (not `--e2e-mode`:
   Dagger camelCases that to `e2EMode` and the call fails).
-- `main.yml` passes `full` on `develop`, `v*` tags, and manual dispatches of
+- `main.yml` passes `full` on `develop` and on manual dispatches of
   integration branches. Feature-branch pushes and PR events do not trigger it.
 - Light: `--grep @smoke`, two Mancave shards or one hosted shard,
   `PLAYWRIGHT_RETRIES=1`; workers follow the selected Dagger host profile.
@@ -312,7 +312,7 @@ Optional later, not required for the split to pay off:
 ## What not to do
 
 - Two copies of each spec in `tests/light/` and `tests/heavy/`.
-- Light-only on `develop`. Staging would then ship on a subset.
+- Light-only on `develop`. Production would then ship on a subset.
 - Deleting heavy tests whose only coverage is Playwright, "to save CI",
   before a unit/integration twin exists.
 - Treating mocked `ai.spec.ts` as a substitute for tool-unit tests, or
@@ -327,7 +327,7 @@ Optional later, not required for the split to pay off:
 
 1. [x] Tag the draft smoke list; add `test-e2e:light`.
 2. [x] Wire Dagger with light/full modes; `main.yml` now runs full for
-   `develop`, tags, and dispatched integration batches.
+   `develop` and dispatched integration batches.
 3. [x] Document the policy in `TESTING_COVERAGE.md`, `browser/e2e/README.md`,
    `AGENTS.md` (cheapest layer first).
 4. For each heavy spec that duplicates a unit file, leave the E2E in heavy

@@ -2,7 +2,7 @@ import { expect, test as baseTest, type Page } from './fixtures';
 import {
   before,
   makeDrivePublic,
-  openNewResourcePage,
+  waitForClientDbReady,
   waitForSynced,
 } from './test-utils';
 import fs from 'node:fs';
@@ -58,6 +58,18 @@ const test = baseTest.extend<{
       // as passing here — which is the case being fixed, and the one whose
       // evidence is the attached diagnostics rather than the live page.
       if (testInfo.status === testInfo.expectedStatus) {
+        // Let the last page finish hydrating before ending it. The client
+        // `load` re-runs the drive query when the page hydrates; closing the
+        // page aborts that request, and the store reports an aborted query as
+        // an empty collection, not as a cancellation. `getCurrentResource`
+        // then finds no page and the site logs `{status: 404, message: Page
+        // not found}` from its app entry, naming a chunk hash and nothing that
+        // points here. The last assertion is on server-rendered markup, so it
+        // returns before hydration starts; on a slow runner the close wins the
+        // race every time (CI runs 49566556029 and 49595534102).
+        await page
+          .waitForLoadState('networkidle', { timeout: 15_000 })
+          .catch(() => undefined);
         await page.close().catch(() => undefined);
       }
 
@@ -96,8 +108,14 @@ async function appServerUrl(page: Page): Promise<string> {
 }
 
 async function applyWebsiteTemplate(page: Page) {
+  // The address the docs and the CLI give; the page has no card for it.
+  // A page load drops writes that are still under way, and the local database
+  // has to open again before the import can use it.
+  await waitForSynced(page);
+  await page.goto(new URL('/app/new?template=website', page.url()).href);
+  await waitForClientDbReady(page);
   const dialog = page.locator('dialog[open][data-top-level="true"]');
-  await expect(dialog).toBeVisible();
+  await expect(dialog).toBeVisible({ timeout: 30_000 });
   await dialog.getByRole('button', { name: 'Apply template' }).click();
   await expect(dialog).toBeHidden({ timeout: TEMPLATE_IMPORT_TIMEOUT });
   await expect(
@@ -353,10 +371,6 @@ test.describe('Test create-template package', () => {
     await makeDrivePublic(page);
 
     // Apply the template in data browser
-    await openNewResourcePage(page);
-
-    await page.getByTestId('template-button').click();
-
     await applyWebsiteTemplate(page);
 
     await waitForSynced(page);
@@ -399,11 +413,6 @@ test.describe('Test create-template package', () => {
     await makeDrivePublic(page);
 
     // Apply the template in data browser
-    await openNewResourcePage(page);
-
-    const button = page.getByTestId('template-button');
-    await button.click();
-
     await applyWebsiteTemplate(page);
 
     await waitForSynced(page);

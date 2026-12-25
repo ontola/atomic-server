@@ -16,7 +16,25 @@ struct CountingKv {
     inner: super::redb_store::RedbStore,
     flushes: AtomicUsize,
     applies: AtomicUsize,
+    search_reads: AtomicUsize,
     fail_flush: AtomicBool,
+    fail_batch: AtomicBool,
+    fail_scan: AtomicBool,
+    /// Pages of keys that were read.
+    key_pages: AtomicUsize,
+    /// Reading a page of keys waits while this is set.
+    hold_key_pages: AtomicBool,
+    /// Holds the next query index build, see [HeldBuild].
+    held_build: Mutex<Option<HeldBuild>>,
+}
+
+/// Stops an index build right before or right after it reads the members it
+/// replaces: it says so on `reached`, then waits until the other end of
+/// `release` is used or dropped.
+struct HeldBuild {
+    before_read: bool,
+    reached: std::sync::mpsc::Sender<()>,
+    release: std::sync::mpsc::Receiver<()>,
 }
 
 impl CountingKv {
@@ -25,12 +43,19 @@ impl CountingKv {
             inner: super::redb_store::RedbStore::new_memory().unwrap(),
             flushes: AtomicUsize::new(0),
             applies: AtomicUsize::new(0),
+            search_reads: AtomicUsize::new(0),
             fail_flush: AtomicBool::new(false),
+            fail_batch: AtomicBool::new(false),
+            fail_scan: AtomicBool::new(false),
+            key_pages: AtomicUsize::new(0),
+            hold_key_pages: AtomicBool::new(false),
+            held_build: Mutex::new(None),
         }
     }
     fn reset(&self) {
         self.flushes.store(0, Ordering::SeqCst);
         self.applies.store(0, Ordering::SeqCst);
+        self.search_reads.store(0, Ordering::SeqCst);
     }
 }
 
@@ -40,6 +65,9 @@ impl super::kv_store::KvStore for CountingKv {
         tree: super::trees::Tree,
         key: &[u8],
     ) -> crate::errors::AtomicResult<Option<Vec<u8>>> {
+        if matches!(tree, super::trees::Tree::SearchDocs) {
+            self.search_reads.fetch_add(1, Ordering::SeqCst);
+        }
         self.inner.get(tree, key)
     }
     fn insert(
@@ -61,7 +89,19 @@ impl super::kv_store::KvStore for CountingKv {
         self.inner.contains_key(tree, key)
     }
     fn scan_prefix(&self, tree: super::trees::Tree, prefix: &[u8]) -> super::kv_store::KvIter {
-        self.inner.scan_prefix(tree, prefix)
+        if self.fail_scan.load(Ordering::SeqCst) {
+            return Box::new(std::iter::once(Err("scan failed".into())));
+        }
+        let held = (tree == Tree::QueryMembers)
+            .then(|| self.held_build.lock().unwrap().take())
+            .flatten();
+        let Some(held) = held else {
+            return self.inner.scan_prefix(tree, prefix);
+        };
+        let rows = (!held.before_read).then(|| self.inner.scan_prefix(tree, prefix));
+        held.reached.send(()).unwrap();
+        let _ = held.release.recv();
+        rows.unwrap_or_else(|| self.inner.scan_prefix(tree, prefix))
     }
     fn range(
         &self,
@@ -90,6 +130,19 @@ impl super::kv_store::KvStore for CountingKv {
     ) -> crate::errors::AtomicResult<Vec<(Vec<u8>, u64)>> {
         self.inner.range_value_sizes(tree, start, end, limit)
     }
+    fn range_keys(
+        &self,
+        tree: super::trees::Tree,
+        start: Vec<u8>,
+        end: Vec<u8>,
+        limit: usize,
+    ) -> crate::errors::AtomicResult<Vec<Vec<u8>>> {
+        self.key_pages.fetch_add(1, Ordering::SeqCst);
+        while self.hold_key_pages.load(Ordering::SeqCst) {
+            std::thread::sleep(std::time::Duration::from_millis(1));
+        }
+        self.inner.range_keys(tree, start, end, limit)
+    }
     fn iter_tree(&self, tree: super::trees::Tree) -> super::kv_store::KvIter {
         self.inner.iter_tree(tree)
     }
@@ -107,6 +160,9 @@ impl super::kv_store::KvStore for CountingKv {
         operations: &[super::trees::Operation],
     ) -> crate::errors::AtomicResult<()> {
         self.applies.fetch_add(1, Ordering::SeqCst);
+        if self.fail_batch.swap(false, Ordering::SeqCst) {
+            return Err("injected write failure".into());
+        }
         self.inner.apply_batch(operations)
     }
     fn flush(&self) -> crate::errors::AtomicResult<()> {
@@ -708,6 +764,7 @@ async fn destroy_clears_parent_index_count() {
         drive: None,
         aggregation: None,
         expression_filters: Vec::new(),
+        count_limit: None,
     };
 
     let before = store.query(&q).await.unwrap();
@@ -796,6 +853,7 @@ async fn unauthorized_query_count_matches_subjects() {
         drive: None,
         aggregation: None,
         expression_filters: Vec::new(),
+        count_limit: None,
     };
 
     let res = store.query(&q).await.unwrap();
@@ -849,7 +907,50 @@ fn parent_query(parent: &Subject, limit: Option<usize>, for_agent: ForAgent) -> 
         drive: None,
         aggregation: None,
         expression_filters: Vec::new(),
+        count_limit: None,
     }
+}
+
+#[tokio::test]
+async fn search_hits_preserve_snapshots_and_rights_without_full_decodes() {
+    let store = Db::init_temp("search_hit_page").await.unwrap();
+    crate::test_utils::setup_test_env(&store).await.unwrap();
+    let drive = crate::test_utils::create_test_drive(&store).await.unwrap();
+    let folder = genesis_child(&store, &drive).await;
+    let mut ids = Vec::new();
+    for _ in 0..16 {
+        ids.push(genesis_child(&store, &folder).await.to_string());
+    }
+    let expected = store
+        .get_resource_extended(&ids[0].as_str().into(), true, &ForAgent::Sudo)
+        .await
+        .unwrap()
+        .to_single();
+    assert!(expected.get(urls::LORO_UPDATE).is_ok());
+    store.reset_fetch_counters();
+    let page = store
+        .resolve_search_hits(ids.clone(), ForAgent::Sudo, 15)
+        .await;
+    assert_eq!(page.len(), 15);
+    for (row, id) in page.iter().zip(&ids) {
+        assert_eq!(
+            row.get_subject().pure_id(),
+            Subject::from(id.as_str()).pure_id()
+        );
+    }
+    let json = |r: &Resource| {
+        serde_json::from_str::<serde_json::Value>(&r.to_json_ad(None).unwrap()).unwrap()
+    };
+    assert_eq!(json(&expected), json(&page[0]));
+    assert!(store
+        .resolve_search_hits(ids, ForAgent::Public, 15)
+        .await
+        .is_empty());
+    assert_eq!(
+        store.get_resource_call_count(),
+        0,
+        "search decoded a full document"
+    );
 }
 
 /// Synthetic repro from `planning/slow-collection-queries.md`: drive → folder
@@ -928,8 +1029,9 @@ async fn unauthorized_query_skips_denials_to_fill_the_page() {
     let drive = crate::test_utils::create_test_drive(&store).await.unwrap();
     let form = genesis_child(&store, &drive).await;
 
+    let mut ranked = Vec::new();
     for _ in 0..20 {
-        genesis_child(&store, &form).await;
+        ranked.push(genesis_child(&store, &form).await.to_string());
     }
 
     let mut public_child = Resource::new("did:ad:placeholder".into());
@@ -953,6 +1055,11 @@ async fn unauthorized_query_skips_denials_to_fill_the_page() {
         .unwrap()
         .get_subject()
         .clone();
+
+    ranked.push(public_subject.to_string());
+    let visible = store.resolve_search_hits(ranked, ForAgent::Public, 1).await;
+    assert_eq!(visible.len(), 1);
+    assert_eq!(visible[0].get_subject().pure_id(), public_subject.pure_id());
 
     let res = store
         .query(&parent_query(&form, Some(1), urls::PUBLIC_AGENT.into()))
@@ -1083,6 +1190,7 @@ async fn queries() {
         drive: None,
         aggregation: None,
         expression_filters: Vec::new(),
+        count_limit: None,
     };
     let res = store.query(&q).await.unwrap();
     assert_eq!(
@@ -1229,6 +1337,7 @@ async fn query_include_external() {
         drive: None,
         aggregation: None,
         expression_filters: Vec::new(),
+        count_limit: None,
     };
     let res_include = store.query(&q).await.unwrap();
     q.include_external = false;
@@ -1381,6 +1490,7 @@ async fn test_collection_update_value(
         drive: Some(Subject::from("internal:/")),
         aggregation: None,
         expression_filters: Vec::new(),
+        count_limit: None,
     };
     let mut res = store.query(&q).await.unwrap();
     assert_eq!(
@@ -1443,12 +1553,9 @@ async fn test_collection_update_value(
     );
 }
 
-/// sled holds its directory lock until its background threads have let go of
-/// the handle, which is a moment after `drop`. Opening the same directory right
-/// away fails with "could not acquire lock" on a slow host (develop run 5385,
-/// `test_migration_v2_to_v3`), so wait for the lock, bounded, and let any other
-/// error through at once.
-#[cfg(feature = "db-sled")]
+/// The background flush can still hold redb's open-file guard just after
+/// dropping a store. sled also holds its directory lock until its background
+/// threads let go. Retry only these transient lock errors during restart tests.
 async fn open_when_unlocked<T, F, Fut>(mut open: F) -> T
 where
     F: FnMut() -> Fut,
@@ -1460,7 +1567,8 @@ where
         match open().await {
             Ok(opened) => return opened,
             Err(error)
-                if error.to_string().contains("could not acquire lock")
+                if (error.to_string().contains("could not acquire lock")
+                    || error.to_string().contains("already open"))
                     && std::time::Instant::now() < deadline =>
             {
                 tokio::time::sleep(std::time::Duration::from_millis(100)).await;
@@ -1468,6 +1576,13 @@ where
             Err(error) => panic!("{error}"),
         }
     }
+}
+
+pub(crate) async fn open_test_store(dir: impl AsRef<std::path::Path>) -> Db {
+    let path = dir.as_ref();
+    let uploads = path.join("uploads");
+    open_when_unlocked(|| Db::init_redb_file(path, Some("https://localhost".into()), &uploads))
+        .await
 }
 
 #[cfg(feature = "db-sled")]
@@ -3877,6 +3992,154 @@ async fn partial_index_for_an_unwatched_filter_is_rebuilt() {
     );
 }
 
+const BUILD_DRIVE: &str = "did:ad:driveBUILD";
+const BUILD_TABLE: &str = "did:ad:tableBUILD";
+
+/// A table with `rows` rows, and a sorted, drive-scoped query for them whose
+/// index is not built yet.
+async fn unindexed_table(store: &Db, rows: usize) -> crate::storelike::Query {
+    let mut resource = crate::Resource::new(BUILD_TABLE.into());
+    resource
+        .set_unsafe(urls::PARENT.into(), Value::AtomicUrl(BUILD_DRIVE.into()))
+        .unwrap();
+    store
+        .add_resource_opts(&resource, false, true, true)
+        .await
+        .unwrap();
+    for i in 0..rows {
+        add_table_row(store, i).await;
+    }
+    table_query(urls::NAME)
+}
+
+fn table_query(sort_by: &str) -> crate::storelike::Query {
+    let mut query = crate::storelike::Query::new_prop_val(urls::PARENT, BUILD_TABLE);
+    query.sort_by = Some(sort_by.to_string());
+    query.drive = Some(BUILD_DRIVE.into());
+    query.for_agent = ForAgent::Sudo;
+    query
+}
+
+async fn add_table_row(store: &Db, i: usize) {
+    let mut row = crate::Resource::new(format!("did:ad:rowBUILD{i:0>3}"));
+    row.set_unsafe(urls::PARENT.into(), Value::AtomicUrl(BUILD_TABLE.into()))
+        .unwrap();
+    row.set_unsafe(urls::NAME.into(), Value::String(format!("row {i:0>3}")))
+        .unwrap();
+    store
+        .add_resource_opts(&row, false, true, true)
+        .await
+        .unwrap();
+}
+
+/// The second of two identical queries used to find the filter watched while
+/// the first was still building its index, and returned that empty index as
+/// the answer: a table with columns and no rows.
+///
+/// The first query is stopped halfway its build, so the second always runs in
+/// the middle of it. A row written at that moment must be in both answers too,
+/// whether the build has read the old members yet or not: a sync writes rows
+/// while the table is opened for the first time.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[timeout(120000)]
+async fn a_query_during_the_index_build_of_an_identical_one_sees_every_row() {
+    for before_read in [false, true] {
+        query_during_an_index_build(before_read).await;
+    }
+}
+
+async fn query_during_an_index_build(before_read: bool) {
+    let (store, kv) = counting_db().await;
+    let query = Arc::new(unindexed_table(&store, 40).await);
+
+    let (reached, build_reached) = std::sync::mpsc::channel();
+    let (release_build, release) = std::sync::mpsc::channel();
+    *kv.held_build.lock().unwrap() = Some(HeldBuild {
+        before_read,
+        reached,
+        release,
+    });
+
+    let first = tokio::spawn({
+        let (store, query) = (store.clone(), query.clone());
+        async move { store.query(&query).await.unwrap().count }
+    });
+    build_reached.recv().unwrap();
+
+    // Run the second query as far as it gets while the first one is held:
+    // it either answers now or waits for the build.
+    let mut second = Box::pin(store.query(&query));
+    let early = futures::poll!(second.as_mut());
+
+    add_table_row(&store, 40).await;
+    release_build.send(()).unwrap();
+
+    let second = match early {
+        std::task::Poll::Ready(answer) => {
+            let count = answer.unwrap().count;
+            assert_eq!(count, 40, "a query during the build answered early");
+            store.query(&query).await.unwrap().count
+        }
+        std::task::Poll::Pending => second.await.unwrap().count,
+    };
+    assert_eq!(second, 41, "the second query misses rows");
+    assert_eq!(first.await.unwrap(), 41, "the first query misses rows");
+    let report = store.check_query_index(&query).unwrap();
+    assert!(report.watched && report.is_consistent(), "{report:?}");
+}
+
+/// The same without holding anything: many identical queries started together,
+/// on a fresh filter every round, in whatever order the threads run them.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+#[timeout(120000)]
+async fn identical_queries_started_together_all_see_every_row() {
+    const QUERIES: usize = 8;
+    let (store, _kv) = counting_db().await;
+    unindexed_table(&store, 40).await;
+
+    for round in 0..50 {
+        // Another sort property is another filter, so another index build.
+        let query = Arc::new(table_query(&format!("https://example.com/sort-{round}")));
+        let start = Arc::new(tokio::sync::Barrier::new(QUERIES));
+        let tasks: Vec<_> = (0..QUERIES)
+            .map(|_| {
+                let (store, query, start) = (store.clone(), query.clone(), start.clone());
+                tokio::spawn(async move {
+                    start.wait().await;
+                    store.query(&query).await.unwrap().count
+                })
+            })
+            .collect();
+        let mut counts = Vec::new();
+        for task in tasks {
+            counts.push(task.await.unwrap());
+        }
+        assert_eq!(counts, vec![40; QUERIES], "round {round}");
+    }
+}
+
+/// An index build that is never written (an error, or the process stops) must
+/// not leave the filter marked as indexed: every later query, also after a
+/// restart, would trust the empty index and never build it again.
+#[tokio::test]
+#[timeout(120000)]
+async fn a_failed_index_build_is_done_again_by_the_next_query() {
+    let (store, kv) = counting_db().await;
+    let query = unindexed_table(&store, 40).await;
+
+    kv.fail_batch.store(true, Ordering::SeqCst);
+    assert!(store.query(&query).await.is_err());
+    assert_eq!(
+        kv.inner.len(Tree::WatchedQueries).unwrap(),
+        0,
+        "the store remembers an index that was never written"
+    );
+
+    assert_eq!(store.query(&query).await.unwrap().count, 40);
+    let report = store.check_query_index(&query).unwrap();
+    assert!(report.watched && report.is_consistent(), "{report:?}");
+}
+
 #[tokio::test]
 #[timeout(120000)]
 async fn content_commits_are_not_stored() {
@@ -4675,6 +4938,117 @@ async fn commit_resource_blob_keeps_loro_update_and_is_not_indexed() {
     );
 }
 
+/// Changing the boundaries of a pull must not drop an earlier edit to the
+/// same document. The two spellings name a single stored snapshot.
+#[tokio::test]
+async fn apply_state_updates_merges_repeated_subjects() {
+    use crate::{loro::AtomicLoroDoc, sync::ws_apply::apply_state_updates};
+    let store = Db::init_temp("batch_same_subject").await.unwrap();
+    let base = AtomicLoroDoc::new();
+    base.set_property(urls::SHORTNAME, &Value::String("original".into()))
+        .unwrap();
+    base.commit();
+    let version = base.oplog_vv();
+    let snapshot = base.export_snapshot();
+    let a = AtomicLoroDoc::from_snapshot(&snapshot).unwrap();
+    let b = AtomicLoroDoc::from_snapshot(&snapshot).unwrap();
+    a.set_peer_id(1001).unwrap();
+    b.set_peer_id(1002).unwrap();
+    a.set_property(urls::NAME, &Value::String("alpha".into()))
+        .unwrap();
+    b.set_property(urls::DESCRIPTION, &Value::String("beta".into()))
+        .unwrap();
+    a.commit();
+    b.commit();
+    for delta in [true, false] {
+        let encode = |doc: &AtomicLoroDoc| {
+            if delta {
+                doc.export_updates_since(&version)
+            } else {
+                doc.export_snapshot()
+            }
+        };
+        for reversed in [true, false] {
+            for size in [1, 2] {
+                let key = format!("batch-{delta}-{reversed}-{size}");
+                let id = format!("atomic:{key}");
+                apply_state_updates(&store, &[(id.clone(), snapshot.clone())], true)
+                    .await
+                    .unwrap();
+                let mut updates = [
+                    (id.clone(), encode(&a)),
+                    (format!("did:ad:{key}"), encode(&b)),
+                ];
+                if reversed {
+                    updates.reverse();
+                }
+                for chunk in updates.chunks(size) {
+                    assert_eq!(
+                        apply_state_updates(&store, chunk, true).await.unwrap(),
+                        chunk.len()
+                    );
+                }
+                let row = store.get_resource(&Subject::from(id)).await.unwrap();
+                assert_eq!(row.get(urls::NAME).unwrap().to_string(), "alpha");
+                assert_eq!(row.get(urls::DESCRIPTION).unwrap().to_string(), "beta");
+            }
+        }
+    }
+}
+
+#[tokio::test]
+async fn apply_state_updates_replays_dependent_edits_after_reopen() {
+    use crate::{loro::AtomicLoroDoc, sync::ws_apply::apply_state_updates_skipped};
+    let (store, kv) = counting_db().await;
+    let doc = AtomicLoroDoc::new();
+    doc.set_property(urls::NAME, &Value::String("first".into()))
+        .unwrap();
+    doc.commit();
+    let snapshot = doc.export_snapshot();
+    let version = doc.oplog_vv();
+    doc.set_property(urls::DESCRIPTION, &Value::String("second".into()))
+        .unwrap();
+    doc.commit();
+    let delta = doc.export_updates_since(&version);
+    let mut subjects = Vec::new();
+    for reversed in [true, false] {
+        for size in [1, 2] {
+            let key = format!("dependent-{reversed}-{size}");
+            let id = format!("atomic:{key}");
+            let mut updates = [
+                (id.clone(), snapshot.clone()),
+                (format!("did:ad:{key}"), delta.clone()),
+            ];
+            if reversed {
+                updates.reverse();
+            }
+            for (i, chunk) in updates.chunks(size).enumerate() {
+                let skipped = apply_state_updates_skipped(&store, chunk, true)
+                    .await
+                    .unwrap();
+                assert_eq!(skipped, if reversed && i == 0 { vec![0] } else { vec![] });
+            }
+            subjects.push(id);
+        }
+    }
+    store.flush().unwrap();
+    drop(store);
+    let reopened = Db::from_kv(Default::default(), kv, None)
+        .open()
+        .await
+        .unwrap();
+    for id in subjects {
+        let bytes = reopened.get_loro_snapshot_bytes(&id).unwrap();
+        assert_eq!(
+            AtomicLoroDoc::from_snapshot(&bytes).unwrap().oplog_vv(),
+            doc.oplog_vv()
+        );
+        let row = reopened.get_resource(&Subject::from(id)).await.unwrap();
+        assert_eq!(row.get(urls::NAME).unwrap().to_string(), "first");
+        assert_eq!(row.get(urls::DESCRIPTION).unwrap().to_string(), "second");
+    }
+}
+
 /// A pulled batch is merged and stored in one write, and a state that does not
 /// decode is skipped without failing the rest.
 #[tokio::test]
@@ -4725,7 +5099,7 @@ async fn apply_state_updates_stores_a_batch_and_skips_garbage() {
 #[tokio::test]
 #[timeout(120000)]
 async fn deferred_search_entries_are_added_by_index_pending() {
-    let store = Db::init_temp("deferred_search").await.unwrap();
+    let (store, kv) = counting_db().await;
     let drive =
         "did:ad:driveDEFERaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa==";
     let subj = "did:ad:defer00000000000000000000000000000000000000000000000000000000000000000==";
@@ -4749,12 +5123,36 @@ async fn deferred_search_entries_are_added_by_index_pending() {
         .await
         .unwrap();
 
+    assert_eq!(kv.search_reads.load(Ordering::SeqCst), 0);
     let opts = crate::client::search::SearchOpts::default();
     assert!(store.search_hits("zebrafish", &opts).unwrap().is_empty());
 
     assert_eq!(crate::search::index_pending(&store, 10).await.unwrap(), 1);
     assert_eq!(crate::search::index_pending(&store, 10).await.unwrap(), 0);
     assert_eq!(store.search_hits("zebrafish", &opts).unwrap().len(), 1);
+}
+
+#[tokio::test]
+async fn interrupted_search_rebuild_restarts_and_commits_in_chunks() {
+    use crate::db::snapshot_backfill::SEARCH_REBUILD_PENDING_KEY;
+    let (store, kv) = counting_db().await;
+    let before = store.kv.len(Tree::SearchDocs).unwrap();
+    assert!(before > 1);
+    kv.fail_batch.store(true, Ordering::SeqCst);
+    assert!(crate::search::rebuild_search_index(&store).is_err());
+    assert!(store
+        .kv
+        .contains_key(Tree::PluginMeta, SEARCH_REBUILD_PENDING_KEY)
+        .unwrap());
+    kv.reset();
+    crate::search::maybe_rebuild_search_index(&store).unwrap();
+    assert_eq!(store.kv.len(Tree::SearchDocs).unwrap(), before);
+    assert!(!store
+        .kv
+        .contains_key(Tree::PluginMeta, SEARCH_REBUILD_PENDING_KEY)
+        .unwrap());
+    let writes = kv.applies.load(Ordering::SeqCst);
+    assert!(writes > 0 && writes < before);
 }
 
 /// An index an older build left incomplete is rebuilt once per marker, and
@@ -4799,6 +5197,89 @@ async fn search_index_is_rebuilt_once_per_marker() {
     assert!(crate::search::rebuild_search_index_once(&store, "t1").unwrap());
     assert_eq!(store.search_hits("axolotl", &opts).unwrap().len(), 1);
     assert!(!crate::search::rebuild_search_index_once(&store, "t1").unwrap());
+}
+
+/// A bulk-pulled resource with a name, stored without search entries.
+async fn store_deferred(store: &Db, subject: &str, name: &str) {
+    let drive =
+        "did:ad:driveLATERaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa==";
+    let mut authored = crate::Resource::new(subject.to_string());
+    for property in [urls::PARENT, urls::DRIVE_PROP] {
+        authored
+            .set_unsafe(property.into(), Value::AtomicUrl(drive.into()))
+            .unwrap();
+    }
+    authored
+        .set_unsafe(urls::NAME.into(), Value::String(name.into()))
+        .unwrap();
+    let state = authored.build_state_doc().unwrap().export_snapshot();
+    crate::sync::ws_apply::apply_state_updates(store, &[(subject.to_string(), state)], true)
+        .await
+        .unwrap();
+}
+
+/// The rebuild an app does not wait for: the open only files the resources,
+/// also those that were indexed, and `index_pending` finds them all back.
+#[tokio::test]
+#[timeout(120000)]
+async fn search_index_can_be_rebuilt_later() {
+    let store = Db::init_temp("rebuild_later").await.unwrap();
+    let subj = "did:ad:later000000000000000000000000000000000000000000000000000000000000000000==";
+    store_deferred(&store, subj, "axolotl field guide").await;
+    let opts = crate::client::search::SearchOpts::default();
+    while crate::search::index_pending(&store, 50).await.unwrap() > 0 {}
+    assert_eq!(store.search_hits("axolotl", &opts).unwrap().len(), 1);
+
+    assert!(crate::search::rebuild_search_index_later(&store, "t1").unwrap());
+    assert!(store.search_hits("axolotl", &opts).unwrap().is_empty());
+    while crate::search::index_pending(&store, 50).await.unwrap() > 0 {}
+    assert_eq!(store.search_hits("axolotl", &opts).unwrap().len(), 1);
+
+    assert!(!crate::search::rebuild_search_index_later(&store, "t1").unwrap());
+    assert_eq!(crate::search::index_pending(&store, 50).await.unwrap(), 0);
+}
+
+/// Indexing in the background waits for a writer that holds a resource and
+/// indexes what that writer stored, not the version before it. The other
+/// resources of the batch do not wait.
+#[tokio::test]
+#[timeout(120000)]
+async fn index_pending_indexes_what_a_busy_writer_leaves() {
+    let store = Db::init_temp("index_busy").await.unwrap();
+    let busy = "did:ad:busy0000000000000000000000000000000000000000000000000000000000000000000==";
+    let free = "did:ad:free0000000000000000000000000000000000000000000000000000000000000000000==";
+    store_deferred(&store, busy, "zebrafish").await;
+    store_deferred(&store, free, "quokka").await;
+    let opts = crate::client::search::SearchOpts::default();
+
+    let guard = store
+        .subject_locks
+        .lock(&crate::Subject::from(busy).pure_id())
+        .await;
+    let indexing = {
+        let store = store.clone();
+        tokio::spawn(async move { crate::search::index_pending(&store, 50).await.unwrap() })
+    };
+    while store.search_hits("quokka", &opts).unwrap().is_empty() {
+        tokio::time::sleep(std::time::Duration::from_millis(5)).await;
+    }
+    assert!(!indexing.is_finished());
+    assert!(store.search_hits("zebrafish", &opts).unwrap().is_empty());
+
+    let mut newer = store.get_resource(&busy.into()).await.unwrap();
+    newer
+        .set_unsafe(urls::NAME.into(), Value::String("axolotl".into()))
+        .unwrap();
+    store
+        .add_resource_opts(&newer, false, true, true)
+        .await
+        .unwrap();
+    drop(guard);
+
+    assert_eq!(indexing.await.unwrap(), 2);
+    assert_eq!(store.search_hits("axolotl", &opts).unwrap().len(), 1);
+    assert!(store.search_hits("zebrafish", &opts).unwrap().is_empty());
+    assert_eq!(crate::search::index_pending(&store, 50).await.unwrap(), 0);
 }
 
 #[tokio::test]
@@ -5719,6 +6200,55 @@ mod lenses {
         assert_eq!(read.get(&name).unwrap().to_string(), "Synced");
     }
 
+    /// Rows an older build derived rights into are only refreshed when the
+    /// store opens, so what a peer may read is decided on the document.
+    #[tokio::test]
+    #[timeout(60000)]
+    async fn a_stale_row_leaves_no_read_right_for_a_peer() {
+        use crate::agents::ForAgent;
+        let db = Db::init_temp("lens_rights").await.unwrap();
+        let (_agent, drive) = db.setup("Alice").await.unwrap();
+        let private = db
+            .create_resource(urls::FOLDER, &drive, "Private", None)
+            .await
+            .unwrap();
+        let stored = db.get_resource(&private.as_str().into()).await.unwrap();
+        let mut row = stored.get_propvals().clone();
+        row.insert(
+            urls::READ.into(),
+            Value::ResourceArray(vec![urls::PUBLIC_AGENT.into()]),
+        );
+        project_row(&db, &stored, row).await;
+        assert!(db
+            .get_resource_shallow(&private.as_str().into())
+            .unwrap()
+            .get(urls::READ)
+            .is_ok());
+
+        let served = crate::sync::engine::collect_readable_snapshots(
+            &db,
+            &ForAgent::Public,
+            std::slice::from_ref(&private),
+        )
+        .await;
+        assert_eq!(served.len(), 0);
+    }
+
+    /// Store `row` for `stored` and leave its document alone.
+    async fn project_row(db: &Db, stored: &Resource, row: PropVals) {
+        let subject = stored.get_subject().clone();
+        let mut transaction = Transaction::new();
+        db.build_projection_tx(
+            &Resource::from_propvals(row, subject.clone()),
+            crate::db::ProjectionOptions::REPLICA,
+            db.get_loro_snapshot_bytes(subject.as_str()),
+            &mut transaction,
+        )
+        .await
+        .unwrap();
+        db.apply_transaction(&mut transaction).unwrap();
+    }
+
     #[tokio::test]
     #[timeout(120000)]
     async fn lens_only_applies_within_the_ontology_that_owns_its_target() {
@@ -5786,6 +6316,394 @@ mod lenses {
             "{err}"
         );
         let _ = DataType::String;
+    }
+
+    /// The hash of a `rename` lens, for ends that [`lens_id`] refuses: what an
+    /// older store can hold.
+    fn unchecked_lens_id(from: &str, to: &str) -> String {
+        let identity = serde_json::json!({"from": from, "to": to, "transform": {"op": "rename"}});
+        let mut hasher = blake3::Hasher::new_derive_key("atomic lens identity v1");
+        hasher.update(serde_jcs::to_string(&identity).unwrap().as_bytes());
+        format!("atomic:lens:{}", hasher.finalize().to_hex())
+    }
+
+    fn unchecked_lens(from: &str, to: &str) -> Resource {
+        let mut lens = Resource::new(unchecked_lens_id(from, to));
+        for (prop, value) in [
+            (urls::IS_A, Value::from(vec![urls::LENS.to_string()])),
+            (urls::PARENT, Value::AtomicUrl(PARENT.into())),
+            (urls::LENS_FROM, Value::AtomicUrl(from.into())),
+            (urls::LENS_TO, Value::AtomicUrl(to.into())),
+            (
+                urls::LENS_TRANSFORM,
+                Value::Json(serde_json::json!({"op": "rename"})),
+            ),
+        ] {
+            lens.set_unsafe(prop.into(), value).unwrap();
+        }
+        lens
+    }
+
+    /// Whether `agent` may read and may write `subject`.
+    async fn rights(db: &Db, subject: &str, agent: &crate::agents::ForAgent) -> (bool, bool) {
+        let resource = db.get_resource(&subject.into()).await.unwrap();
+        (
+            crate::hierarchy::check_read(db, &resource, agent)
+                .await
+                .is_ok(),
+            crate::hierarchy::check_write(db, &resource, agent)
+                .await
+                .is_ok(),
+        )
+    }
+
+    #[tokio::test]
+    #[timeout(120000)]
+    async fn a_lens_commit_on_a_rights_or_hierarchy_property_is_refused() {
+        let db = Db::init_temp("lens_refused").await.unwrap();
+        let agent = db.get_default_agent().unwrap();
+        let people = make_property(&db, &agent, PARENT, "people").await;
+        for prop in crate::lens::NOT_DERIVABLE {
+            for (from, to) in [(prop, people.as_str()), (people.as_str(), prop)] {
+                let id = unchecked_lens_id(from, to);
+                let mut b = CommitBuilder::new(id.as_str().into());
+                b.is_genesis = true;
+                for (key, value) in unchecked_lens(from, to).get_propvals() {
+                    b.set(key.clone(), value.clone());
+                }
+                let commit = b
+                    .sign(&agent, &db, &Resource::new(id.clone()))
+                    .await
+                    .unwrap();
+                let result = db.apply_commit(commit, &opts()).await;
+                let err = result.map(|_| ()).unwrap_err();
+                assert!(
+                    err.to_string().contains("lenses cannot derive"),
+                    "{prop}: {err}"
+                );
+                assert!(!db.has_stored_resource(&id.as_str().into()));
+            }
+        }
+        assert!(db.lenses().is_empty());
+    }
+
+    /// A Lens can also arrive without a commit, or be stored already.
+    #[tokio::test]
+    #[timeout(120000)]
+    async fn a_stored_lens_on_a_rights_property_is_not_active() {
+        use crate::agents::{Agent, ForAgent};
+        let db = Db::init_temp("lens_stored_refused").await.unwrap();
+        let (agent, drive) = db.setup("Alice").await.unwrap();
+        let bob = ForAgent::from(Agent::new(Some("bob")).unwrap());
+        let people = make_property(&db, &agent, PARENT, "people").await;
+        let value = Value::ResourceArray(vec![bob.to_string().as_str().into()]);
+        let folder = db
+            .create_resource(
+                urls::FOLDER,
+                &drive,
+                "Folder",
+                Some(vec![(people.as_str(), value)]),
+            )
+            .await
+            .unwrap();
+        let child = db
+            .create_resource(urls::FOLDER, &folder, "Child", None)
+            .await
+            .unwrap();
+        assert_eq!(rights(&db, &folder, &bob).await, (false, false));
+        assert_eq!(rights(&db, &child, &bob).await, (false, false));
+
+        for right in [urls::READ, urls::WRITE] {
+            let lens = unchecked_lens(right, &people);
+            db.persist_replicated_resource(&lens).await.unwrap();
+            assert!(db.has_stored_resource(lens.get_subject()));
+            assert!(db.lenses().is_empty(), "{right}");
+            assert_eq!(rights(&db, &folder, &bob).await, (false, false));
+            assert_eq!(rights(&db, &child, &bob).await, (false, false));
+        }
+        db.load_lenses().await;
+        assert!(db.lenses().is_empty());
+    }
+
+    /// Opening a store brings rows back in line with their documents when a
+    /// lens may have derived a rights property into them: the lens is still
+    /// stored, or it was removed.
+    #[tokio::test]
+    #[timeout(120000)]
+    async fn opening_a_store_refreshes_rows_after_a_refused_lens() {
+        use crate::agents::{Agent, ForAgent};
+        for removed in [false, true] {
+            let dir = format!(".temp/db/lens_rows_{removed}");
+            let _ = std::fs::remove_dir_all(&dir);
+            std::fs::create_dir_all(format!("{dir}/uploads")).unwrap();
+            let db = open_test_store(&dir).await;
+            let (agent, drive) = db.setup("Alice").await.unwrap();
+            let bob = ForAgent::from(Agent::new(Some("bob")).unwrap());
+            let carol = ForAgent::from(Agent::new(Some("carol")).unwrap());
+            let grant = |to: &ForAgent| Value::ResourceArray(vec![to.to_string().as_str().into()]);
+            let title = make_property(&db, &agent, PARENT, "title").await;
+            let name = make_property(&db, &agent, PARENT, "name").await;
+            let people = make_property(&db, &agent, PARENT, "people").await;
+            lens_commit(&db, &agent, PARENT, &title, &name)
+                .await
+                .unwrap();
+            // Carol's right is in the document; `name` comes from a lens that
+            // still applies.
+            let folder = db
+                .create_resource(
+                    urls::FOLDER,
+                    &drive,
+                    "Folder",
+                    Some(vec![
+                        (urls::READ, grant(&carol)),
+                        (title.as_str(), Value::String("Hello".into())),
+                    ]),
+                )
+                .await
+                .unwrap();
+            let child = db
+                .create_resource(urls::FOLDER, &folder, "Child", None)
+                .await
+                .unwrap();
+
+            // The row as an older build left it.
+            let stored = db.get_resource(&folder.as_str().into()).await.unwrap();
+            let mut row = stored.get_propvals().clone();
+            row.insert(urls::WRITE.into(), grant(&bob));
+            project_row(&db, &stored, row).await;
+            assert_eq!(rights(&db, &child, &bob).await, (true, true));
+
+            let lens = unchecked_lens(urls::WRITE, &people);
+            if removed {
+                crate::sync::tombstones::record_tombstone(&db, lens.get_subject().as_str());
+            } else {
+                db.persist_replicated_resource(&lens).await.unwrap();
+            }
+            db.kv
+                .remove(Tree::PluginMeta, row_rights::STATE_KEY)
+                .unwrap();
+            db.flush().unwrap();
+            drop(db);
+
+            let db = open_test_store(&dir).await;
+            let state = row_check_done(&db).await;
+            assert_eq!((state.refreshed, state.failed), (1, 0));
+            assert_eq!(rights(&db, &child, &bob).await, (false, false));
+            assert_eq!(rights(&db, &folder, &bob).await, (false, false));
+            assert_eq!(rights(&db, &child, &carol).await, (true, false));
+            let row = db.get_resource_shallow(&folder.as_str().into()).unwrap();
+            assert!(row.get(urls::WRITE).is_err());
+            assert_eq!(row.get(&name).unwrap().to_string(), "Hello");
+            assert_eq!(row.get(urls::PARENT).unwrap().to_string(), drive);
+            assert_eq!(indexed(&db, &name, "Hello").await, vec![folder.clone()]);
+        }
+    }
+
+    /// Waits for the row check that opening `db` started.
+    async fn row_check_done(db: &Db) -> row_rights::State {
+        loop {
+            match db.row_rights_state().unwrap() {
+                Some(state) if state.done => return state,
+                _ => tokio::time::sleep(std::time::Duration::from_millis(5)).await,
+            }
+        }
+    }
+
+    async fn open_on(kv: &Arc<CountingKv>) -> Db {
+        Db::from_kv(Default::default(), kv.clone(), None)
+            .open()
+            .await
+            .unwrap()
+    }
+
+    /// A store that was not checked yet, with two folders (in key order) whose
+    /// rows hold a `write` their documents do not.
+    async fn unchecked_store() -> (Db, Arc<CountingKv>, [String; 2]) {
+        let kv = Arc::new(CountingKv::new());
+        let db = open_on(&kv).await;
+        let (_agent, drive) = db.setup("Alice").await.unwrap();
+        let mut folders = Vec::new();
+        for name in ["One", "Two"] {
+            let folder = db
+                .create_resource(urls::FOLDER, &drive, name, None)
+                .await
+                .unwrap();
+            derive_write(&db, &folder).await;
+            folders.push(folder);
+        }
+        folders.sort();
+        db.kv
+            .remove(Tree::PluginMeta, row_rights::STATE_KEY)
+            .unwrap();
+        kv.key_pages.store(0, Ordering::SeqCst);
+        (db, kv, folders.try_into().unwrap())
+    }
+
+    /// Leaves the row of `subject` as a lens on `write` did.
+    async fn derive_write(db: &Db, subject: &str) {
+        let stored = db.get_resource(&subject.into()).await.unwrap();
+        let mut row = stored.get_propvals().clone();
+        row.insert(
+            urls::WRITE.into(),
+            Value::ResourceArray(vec![urls::PUBLIC_AGENT.into()]),
+        );
+        project_row(db, &stored, row).await;
+        assert!(row_has_write(db, subject));
+    }
+
+    fn row_has_write(db: &Db, key: &str) -> bool {
+        db.get_propvals(key).unwrap().contains_key(urls::WRITE)
+    }
+
+    fn remove_a_lens(db: &Db) {
+        crate::sync::tombstones::record_tombstone(db, &unchecked_lens_id(urls::WRITE, "x"));
+    }
+
+    #[tokio::test]
+    #[timeout(60000)]
+    async fn a_store_without_such_a_lens_is_marked_checked_and_left_alone() {
+        let (db, kv, [folder, _]) = unchecked_store().await;
+        drop(db);
+        let db = open_on(&kv).await;
+        // Decided while opening, so there is nothing to wait for.
+        let state = db.row_rights_state().unwrap().unwrap();
+        assert!(state.done);
+        assert_eq!(state.scanned, 0);
+        assert_eq!(kv.key_pages.load(Ordering::SeqCst), 0);
+        assert!(row_has_write(&db, &folder));
+    }
+
+    #[tokio::test]
+    #[timeout(60000)]
+    async fn opening_a_store_does_not_wait_for_the_row_check() {
+        let (db, kv, [one, two]) = unchecked_store().await;
+        remove_a_lens(&db);
+        drop(db);
+        // The check cannot read its first page until this is released.
+        kv.hold_key_pages.store(true, Ordering::SeqCst);
+        let db = open_on(&kv).await;
+        assert!(!db.row_rights_state().unwrap().unwrap().done);
+        assert!(row_has_write(&db, &one));
+        kv.hold_key_pages.store(false, Ordering::SeqCst);
+        let state = row_check_done(&db).await;
+        assert_eq!((state.refreshed, state.failed), (2, 0));
+        assert_eq!(state.scanned, db.kv.len(Tree::Resources).unwrap() as u64);
+        assert!(!row_has_write(&db, &one));
+        assert!(!row_has_write(&db, &two));
+    }
+
+    #[tokio::test]
+    #[timeout(60000)]
+    async fn the_row_check_leaves_a_row_without_a_document_alone() {
+        let (db, kv, [bare, other]) = unchecked_store().await;
+        remove_a_lens(&db);
+        db.kv.remove(Tree::LoroSnapshots, bare.as_bytes()).unwrap();
+        drop(db);
+        // Opening gives rows without a snapshot one, once per store.
+        let db = open_on(&kv).await;
+        let state = row_check_done(&db).await;
+        assert_eq!((state.refreshed, state.failed), (1, 0));
+        assert!(row_has_write(&db, &bare));
+        assert!(!row_has_write(&db, &other));
+    }
+
+    #[tokio::test]
+    #[timeout(60000)]
+    async fn a_row_that_always_fails_does_not_repeat_the_row_check() {
+        let (db, kv, [broken, other]) = unchecked_store().await;
+        remove_a_lens(&db);
+        let key = broken.as_bytes();
+        let snapshot = db.kv.get(Tree::LoroSnapshots, key).unwrap().unwrap();
+        db.kv
+            .insert(Tree::LoroSnapshots, key, b"not a document")
+            .unwrap();
+        drop(db);
+
+        let db = open_on(&kv).await;
+        let state = row_check_done(&db).await;
+        assert_eq!((state.refreshed, state.failed), (1, 1));
+        assert_eq!(state.retry, vec![broken.clone()]);
+        assert!(!row_has_write(&db, &other));
+        drop(db);
+
+        kv.key_pages.store(0, Ordering::SeqCst);
+        let db = open_on(&kv).await;
+        assert!(db.refresh_row_rights_step(50).await.unwrap().finished);
+        let state = db.row_rights_state().unwrap().unwrap();
+        assert!(state.done);
+        assert_eq!(state.retry, vec![broken.clone()]);
+        assert_eq!(kv.key_pages.load(Ordering::SeqCst), 0, "no second pass");
+
+        // Only that row is tried again, and it can succeed.
+        db.kv.insert(Tree::LoroSnapshots, key, &snapshot).unwrap();
+        drop(db);
+        let db = open_on(&kv).await;
+        while row_has_write(&db, &broken) {
+            tokio::time::sleep(std::time::Duration::from_millis(5)).await;
+        }
+        assert_eq!(kv.key_pages.load(Ordering::SeqCst), 0);
+    }
+
+    #[tokio::test]
+    #[timeout(60000)]
+    async fn an_interrupted_row_check_resumes() {
+        let (db, kv, [one, two]) = unchecked_store().await;
+        remove_a_lens(&db);
+        assert!(db.row_rights_refresh_pending().unwrap());
+        while db.row_rights_state().unwrap().unwrap().cursor != one.as_bytes() {
+            assert!(!db.refresh_row_rights_step(1).await.unwrap().finished);
+        }
+        assert!(!row_has_write(&db, &one));
+        assert!(row_has_write(&db, &two));
+        // Shows whether the rest of the pass comes past this row again.
+        derive_write(&db, &one).await;
+        drop(db);
+
+        let db = open_on(&kv).await;
+        let state = row_check_done(&db).await;
+        assert_eq!((state.refreshed, state.failed), (2, 0));
+        assert_eq!(state.scanned, db.kv.len(Tree::Resources).unwrap() as u64);
+        assert!(row_has_write(&db, &one));
+        assert!(!row_has_write(&db, &two));
+    }
+
+    /// `Subject::from_raw` reads this older spelling as another key.
+    #[tokio::test]
+    #[timeout(60000)]
+    async fn the_row_check_writes_a_row_back_under_its_own_key() {
+        let (db, _kv, [folder, _]) = unchecked_store().await;
+        remove_a_lens(&db);
+        let old_key = "internal:/tenant:/old";
+        let read_as = Subject::from_raw(old_key, None).pure_id();
+        assert_ne!(read_as, old_key);
+        for tree in [Tree::Resources, Tree::LoroSnapshots] {
+            let value = db.kv.get(tree, folder.as_bytes()).unwrap().unwrap();
+            db.kv.insert(tree, old_key.as_bytes(), &value).unwrap();
+        }
+        assert!(row_has_write(&db, old_key));
+        while !db.refresh_row_rights_step(50).await.unwrap().finished {}
+        assert!(!row_has_write(&db, old_key));
+        assert!(db.get_propvals(&read_as).is_err());
+        assert_eq!(db.row_rights_state().unwrap().unwrap().failed, 0);
+    }
+
+    /// Dropping the last handle of a store stops the check, so the file can be
+    /// opened again.
+    #[tokio::test]
+    #[timeout(60000)]
+    async fn the_row_check_lets_go_of_a_dropped_store() {
+        let (db, kv, _) = unchecked_store().await;
+        remove_a_lens(&db);
+        drop(db);
+        kv.hold_key_pages.store(true, Ordering::SeqCst);
+        let db = open_on(&kv).await;
+        drop(db);
+        kv.hold_key_pages.store(false, Ordering::SeqCst);
+        // The test holds one; the check held another.
+        while Arc::strong_count(&kv) > 1 {
+            tokio::time::sleep(std::time::Duration::from_millis(5)).await;
+        }
+        assert_eq!(kv.key_pages.load(Ordering::SeqCst), 1);
     }
 }
 
@@ -5869,15 +6787,7 @@ async fn drive_events_survive_a_restart_exactly_once() {
     let dir = ".temp/db/drive_events_restart";
     let _ = std::fs::remove_dir_all(dir);
     std::fs::create_dir_all(format!("{dir}/uploads")).unwrap();
-    let uploads = format!("{dir}/uploads");
-    let open = || {
-        Db::init_redb_file(
-            std::path::Path::new(dir),
-            Some("https://localhost".into()),
-            std::path::Path::new(&uploads),
-        )
-    };
-    let store = open().await.unwrap();
+    let store = open_test_store(dir).await;
     let agent = store.create_agent(None).await.unwrap();
     store.set_default_agent(agent);
     store.populate().await.unwrap();
@@ -5924,7 +6834,7 @@ async fn drive_events_survive_a_restart_exactly_once() {
     let agent = store.get_default_agent().unwrap();
     drop(store);
 
-    let store = open().await.unwrap();
+    let store = open_test_store(dir).await;
     store.set_default_agent(agent);
     let c = genesis_child(&store, &drive).await;
     let checkpoint = store.event_checkpoint(drive.as_str(), "app");
@@ -5948,27 +6858,7 @@ async fn a_trigger_misses_no_edge_across_a_reopen() {
     let dir = ".temp/db/trigger_edges_reopen";
     let _ = std::fs::remove_dir_all(dir);
     std::fs::create_dir_all(format!("{dir}/uploads")).unwrap();
-    let uploads = format!("{dir}/uploads");
-    // redb's lock outlives a dropped handle for a moment.
-    let open = || async {
-        let mut tries = 0;
-        loop {
-            match Db::init_redb_file(
-                std::path::Path::new(dir),
-                Some("https://localhost".into()),
-                std::path::Path::new(&uploads),
-            )
-            .await
-            {
-                Err(_) if tries < 50 => {
-                    tries += 1;
-                    tokio::time::sleep(std::time::Duration::from_millis(200)).await;
-                }
-                result => break result,
-            }
-        }
-    };
-    let store = open().await.unwrap();
+    let store = open_test_store(dir).await;
     let agent = store.create_agent(None).await.unwrap();
     store.set_default_agent(agent.clone());
     store.populate().await.unwrap();
@@ -5995,7 +6885,7 @@ async fn a_trigger_misses_no_edge_across_a_reopen() {
     let b = genesis_child(&store, &drive).await;
     drop(store);
 
-    let store = open().await.unwrap();
+    let store = open_test_store(dir).await;
     store.set_default_agent(agent.clone());
     let first = store.next_trigger_event(&key, &trigger).unwrap().unwrap();
     assert_eq!(
@@ -6008,7 +6898,7 @@ async fn a_trigger_misses_no_edge_across_a_reopen() {
     let c = genesis_child(&store, &drive).await;
     drop(store);
 
-    let store = open().await.unwrap();
+    let store = open_test_store(dir).await;
     let mut seen = Vec::new();
     while let Some(event) = store.next_trigger_event(&key, &trigger).unwrap() {
         seen.push(event.subject.clone());
@@ -6179,10 +7069,10 @@ async fn a_synced_edit_that_leaves_the_properties_alone_still_adds_an_event() {
     let push = |bytes: Vec<u8>| {
         let store = store.clone();
         async move {
-            let resolved = resolve_update(&store, subject, &bytes)
-                .await
-                .expect("the state resolves");
-            persist_update(&store, subject, resolved).await.unwrap();
+            // A state this store already holds does not resolve.
+            if let Some(resolved) = resolve_update(&store, subject, &bytes).await {
+                persist_update(&store, subject, resolved).await.unwrap();
+            }
         }
     };
     let events = |store: &Db| {
@@ -6210,6 +7100,24 @@ async fn a_synced_edit_that_leaves_the_properties_alone_still_adds_an_event() {
     );
     push(doc.export_snapshot()).await;
     assert_eq!(events(&store).len(), 2);
+}
+
+/// An update whose parked predecessors cannot be read is not applied without
+/// them: the sender offers it again on the next sync.
+#[tokio::test]
+async fn an_update_is_refused_when_the_parked_ones_cannot_be_read() {
+    use crate::sync::ws_apply::resolve_update;
+
+    let (store, kv) = counting_db().await;
+    let doc = crate::loro::AtomicLoroDoc::new();
+    doc.set_property(urls::NAME, &Value::String("Doc".into()))
+        .unwrap();
+    doc.commit_with_message("peer");
+    let bytes = doc.export_snapshot();
+    let subject = "atomic:parked-unreadable";
+    assert!(resolve_update(&store, subject, &bytes).await.is_some());
+    kv.fail_scan.store(true, Ordering::SeqCst);
+    assert!(resolve_update(&store, subject, &bytes).await.is_none());
 }
 
 /// A destroy *commit* takes its children with it. Each child is its own row in
@@ -6488,6 +7396,7 @@ async fn bring_along_moves_writable_drives_to_the_new_agent_once() {
     db.push_drive_to_list(&a_home, &read_only).await.unwrap();
 
     let b = db.create_agent(Some("Bob")).await.unwrap();
+    db.ensure_private_drive_for(&b).await.unwrap();
     let b_subject = b.subject.to_string();
     let b_home =
         crate::genesis::GenesisCert::private_drive_subject(b.private_key.as_ref().unwrap())
@@ -6511,6 +7420,15 @@ async fn bring_along_moves_writable_drives_to_the_new_agent_once() {
         assert!(write.contains(&a_subject), "A keeps its own right");
         assert!(write.contains(&b_subject));
     }
+    // B's home was only just made here, so what it lists waits for a sync.
+    assert_eq!(db.waiting_drives(&b_home).len(), 2);
+    db.mark_private_drive_synced(&b_home).unwrap();
+    db.with_own_agent(Some(b.clone()))
+        .list_waiting_drives()
+        .await
+        .unwrap();
+    assert!(db.waiting_drives(&b_home).is_empty());
+
     let ro = db.get_resource(&read_only.as_str().into()).await.unwrap();
     assert!(!ro
         .get(urls::WRITE)
@@ -6528,6 +7446,137 @@ async fn bring_along_moves_writable_drives_to_the_new_agent_once() {
     assert!(again.drives.is_empty(), "{again:?}");
     // Same agent: no-op.
     assert!(db.bring_along(&a, &a).await.unwrap().drives.is_empty());
+}
+
+/// The drives on the stored list of `home`.
+fn stored_list(db: &Db, home: &str) -> Vec<String> {
+    db.get_resource_shallow(&home.into())
+        .unwrap()
+        .get(urls::DRIVES)
+        .map(|v| v.to_subjects(None).unwrap())
+        .unwrap_or_default()
+}
+
+/// What a sync does with one resource: merge the other side's whole state.
+async fn receive(to: &Db, from: &Db, subject: &str) {
+    let snapshot = from.get_loro_snapshot(&subject.into()).unwrap();
+    crate::sync::ws_apply::apply_state_update(to, subject, &snapshot)
+        .await
+        .unwrap();
+}
+
+/// Bob has a drive on his laptop and signs in on Alice's phone, which holds
+/// nothing of his yet, or only a private drive the phone made itself because
+/// he started a chat. Whichever way the two devices sync, neither list is
+/// lost: both end up with Bob's drive and the drive that came along.
+#[tokio::test]
+#[timeout(120000)]
+async fn a_drive_list_survives_a_sign_in_before_the_first_sync() {
+    for chat_first in [false, true] {
+        let laptop = Db::init_temp(&format!("list_laptop_{chat_first}"))
+            .await
+            .unwrap();
+        let (bob, home) = laptop.setup("Bob").await.unwrap();
+        let ontola = laptop.create_drive("Ontola").await.unwrap();
+
+        let phone = Db::init_temp(&format!("list_phone_{chat_first}"))
+            .await
+            .unwrap();
+        let (alice, _) = phone.setup("Alice").await.unwrap();
+        let notes = phone.create_drive("Notes").await.unwrap();
+        phone.set_default_agent(bob.clone());
+        if chat_first {
+            phone.ensure_private_drive().await.unwrap();
+        }
+        phone.bring_along(&alice, &bob).await.unwrap();
+
+        assert!(!phone.holds_private_drive(&home));
+        if chat_first {
+            assert!(stored_list(&phone, &home).is_empty());
+        }
+        let shown = phone.list_drives().await.unwrap();
+        assert!(shown.iter().any(|d| d.subject == notes), "{shown:?}");
+
+        if chat_first {
+            receive(&laptop, &phone, &home).await;
+        }
+        receive(&phone, &laptop, &home).await;
+        assert!(phone.holds_private_drive(&home));
+        phone.list_waiting_drives().await.unwrap();
+        receive(&laptop, &phone, &home).await;
+
+        for (name, db) in [("laptop", &laptop), ("phone", &phone)] {
+            let list = stored_list(db, &home);
+            assert!(list.contains(&ontola), "{name}: {list:?}");
+            assert!(list.contains(&notes), "{name}: {list:?}");
+        }
+    }
+}
+
+/// A drive made while the private drive is not here yet waits for it too, and
+/// one that is removed again meanwhile does not come back.
+#[tokio::test]
+#[timeout(120000)]
+async fn a_drive_made_before_the_private_drive_arrives_waits_for_it() {
+    let laptop = Db::init_temp("waiting_laptop").await.unwrap();
+    let (bob, home) = laptop.setup("Bob").await.unwrap();
+    let phone = Db::init_temp("waiting_phone").await.unwrap();
+    phone.set_default_agent(bob);
+    let kept = phone.create_drive("Kept").await.unwrap();
+    let removed = phone.create_drive("Removed").await.unwrap();
+    assert_eq!(
+        phone.waiting_drives(&home),
+        vec![kept.clone(), removed.clone()]
+    );
+    phone
+        .change_waiting_drives(&home, |w| w.retain(|d| *d != removed))
+        .unwrap();
+
+    // The laptop's private drive has no list at all: it still counts as here.
+    receive(&phone, &laptop, &home).await;
+    phone.list_waiting_drives().await.unwrap();
+    assert_eq!(stored_list(&phone, &home), vec![kept]);
+}
+
+/// Every writer replaces the whole list, so they take turns.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+#[timeout(120000)]
+async fn drives_made_at_the_same_time_are_all_listed() {
+    let db = Db::init_temp("list_writers").await.unwrap();
+    let (_, home) = db.setup("Alice").await.unwrap();
+    let made = (0..12).map(|i| {
+        let db = db.clone();
+        let home = home.clone();
+        tokio::spawn(async move {
+            if i % 3 > 0 {
+                return db.create_drive(&format!("Drive {i}")).await.unwrap();
+            }
+            // Listed the other way: it waited for the private drive.
+            let waited = format!("atomic:waited{i}");
+            db.change_waiting_drives(&home, |w| w.push(waited.clone()))
+                .unwrap();
+            db.list_waiting_drives().await.unwrap();
+            waited
+        })
+    });
+    let made = futures::future::join_all(made).await;
+    let listed = stored_list(&db, &home);
+    for drive in made {
+        let drive = drive.unwrap();
+        assert!(listed.contains(&drive), "{drive} is not in {listed:?}");
+    }
+    assert_eq!(listed.len(), 12);
+}
+
+/// A new account made offline lists its drives on its private drive at once.
+#[tokio::test]
+#[timeout(120000)]
+async fn a_new_account_needs_no_sync_to_list_its_drives() {
+    let db = Db::init_temp("new_account_offline").await.unwrap();
+    let (_, home) = db.setup("Alice").await.unwrap();
+    assert!(db.holds_private_drive(&home));
+    let drive = db.create_drive("Mine").await.unwrap();
+    assert_eq!(stored_list(&db, &home), vec![drive]);
 }
 
 /// An agent that only has its empty private drive has nothing to bring.
@@ -7169,4 +8218,77 @@ async fn destroying_resources_whose_parents_loop_ends() {
         );
         assert!(crate::sync::tombstones::is_tombstoned(&store, subject));
     }
+}
+
+/// A single property/value query (the basic path, no `sort_by`, no extra
+/// filters) with a `drive` set must only list that drive's members. The
+/// basic path ignored `drive`, so an app installed in one drive showed up as
+/// installed in every drive the client had synced (issue #2944).
+#[tokio::test]
+async fn unsorted_prop_val_query_is_scoped_to_its_drive() {
+    use crate::commit::{CommitBuilder, CommitOpts};
+
+    let store = Db::init_temp("prop_val_drive_scope").await.unwrap();
+    let agent = store.create_agent(Some("test-agent")).await.unwrap();
+    store.set_default_agent(agent.clone());
+
+    let drive_a = store.create_drive("Drive A").await.unwrap();
+    let drive_b = store.create_drive("Drive B").await.unwrap();
+    let class = "https://example.com/classes/Installation";
+
+    let opts = CommitOpts {
+        update_index: true,
+        ..CommitOpts::no_validations_no_index()
+    };
+    let mut in_a = Vec::new();
+    for (drive, name) in [(&drive_a, "a1"), (&drive_a, "a2"), (&drive_b, "b1")] {
+        let mut b = CommitBuilder::new("placeholder".into());
+        b.set(urls::PARENT.into(), Value::AtomicUrl(drive.clone().into()));
+        b.set(
+            urls::IS_A.into(),
+            Value::ResourceArray(vec![class.to_string().into()]),
+        );
+        b.set(urls::NAME.into(), Value::String(name.to_string()));
+        let commit = crate::commit::Commit::create_did(b, &agent, &store)
+            .await
+            .unwrap();
+        let subject = commit.subject.to_string();
+        store.apply_commit(commit, &opts).await.unwrap();
+        if drive == &drive_a {
+            in_a.push(subject);
+        }
+    }
+
+    let mut query = crate::storelike::Query::new_prop_val(urls::IS_A, class);
+    query.drive = Some(drive_a.clone().into());
+    query.include_nested = true;
+
+    store.reset_fetch_counters();
+    let result = store.query(&query).await.unwrap();
+    assert_eq!(
+        store.get_resource_shallow_call_count(),
+        4,
+        "one drive lookup and one read per candidate, including the other drive"
+    );
+    let mut got: Vec<String> = result.subjects.iter().map(|s| s.to_string()).collect();
+    got.sort();
+    in_a.sort();
+    assert_eq!(got, in_a, "only drive A's members");
+    assert_eq!(result.count, 2);
+    assert_eq!(result.resources.len(), 2);
+
+    // Without a drive the query still spans every drive.
+    query.drive = None;
+    assert_eq!(store.query(&query).await.unwrap().count, 3);
+
+    // The sorted (indexed) path agrees.
+    query.drive = Some(drive_b.clone().into());
+    query.sort_by = Some(urls::NAME.to_string());
+    assert_eq!(store.query(&query).await.unwrap().count, 1);
+
+    // A parent scopes its own children. Clients default `drive` to the active
+    // drive, so a shared folder in another drive must still list them.
+    let mut children = crate::storelike::Query::new_prop_val(urls::PARENT, &drive_a);
+    children.drive = Some(drive_b.clone().into());
+    assert_eq!(store.query(&children).await.unwrap().count, 2);
 }

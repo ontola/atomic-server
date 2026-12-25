@@ -12,6 +12,13 @@ the script directive. Check the visible packaged window after changing this.
 The native WebView can also hold entry animations at their initial opacity
 while backgrounded, so onboarding and its app wrapper skip those fades in Tauri.
 
+The main window is defined twice: in `tauri.conf.json` and, for Windows, in
+`tauri.windows.conf.json`, which turns off the native title bar. Tauri merges
+platform configs as a JSON Merge Patch, which replaces the `windows` array
+instead of merging it, so a change to the main window (title, size, resizing)
+has to go in both files. Tauri rejects unknown keys in its config, so this note
+cannot live next to the array.
+
 Desktop release for Atomic-Server.
 [Tauri] takes care of native installers, app icons, system tray icons, menu items, self-update ([issue](https://github.com/ontola/atomic-server/issues/158)) and more.
 
@@ -23,6 +30,28 @@ cargo tauri dev
 # build an installer for your OS
 cargo tauri build
 ```
+
+## Closing, quitting and the tray
+
+Closing the main window (its close button, Cmd+W on macOS, Ctrl+W on Linux) only
+hides it. The embedded node, sync and the launcher keep running. On macOS the app
+also leaves the Dock until the window is back. "Open" in the tray menu, starting
+the app again and `atomic://` links bring the window back (`show_main_window` in
+`src/lib.rs`). To stop the app, use Cmd+Q on macOS, Ctrl+Q on
+Linux, or "Quit" in the tray menu. On a Linux desktop without a system tray, start
+the app again to get the window back.
+
+"Open search" in the tray menu opens the launcher (`src/launcher.rs`), the same
+panel as Option+A (Alt+A on Windows and Linux). The menu shows the shortcut only
+when the app could register it; another app may already use it. "New Resource…"
+and "Settings…" run the main window's app actions on its current drive. On macOS
+and Linux, "Open Virtual Drive" is in the menu while the virtual drive is mounted.
+
+The window opens at 1280 by 800, or smaller when the screen is. After that it
+keeps the size and place it was given (`tauri-plugin-window-state`).
+
+The macOS menu bar icon is `icons/tray-template.png`, a template image generated
+by `brand/generate.mjs`. Windows and Linux show the colour app icon.
 
 ## Self-update
 
@@ -96,17 +125,23 @@ installs; a stable `vX.Y.Z` release does.
 ## Running in development
 
 `cargo tauri dev` starts the front-end for you — `beforeDevCommand` in `tauri.conf.json` runs `pnpm -C browser/data-browser dev:tauri`, and the app points at `localhost:6747` (`devUrl`).
+
+A debug build is separate from an installed app, so both can run at the same time:
+
+- its own node on port 9894 instead of 9883; the window never uses another node on
+  this machine, also not one chosen in an earlier build;
+- its own data, settings and cache in `~/.config/atomic-dev`;
+- its own virtual drive, on port 11112 and in `~/AtomicDrive-dev`;
+- its own identifier (`io.ontola.atomicserver.dev`);
+- "atomic.place (dev)" at the top of the tray menu.
+
+`ATOMIC_PORT`, `ATOMIC_DATA_DIR`, `ATOMIC_CONFIG_DIR` and `ATOMIC_CACHE_DIR`, or the
+matching command line options, override this. Set a different port through
+`ATOMIC_PORT`, so that vite gets it too.
+
 If you only want to work on the _server side_ of things, you can remove `devUrl` in `tauri.conf.json`.
 
 `cargo tauri build` likewise runs `beforeBuildCommand` to produce `browser/data-browser/dist-tauri` before bundling.
-
-### Desktop search
-
-Choose **Search Atomic…** from the tray or press **Option+A** on macOS or
-**Alt+A** on Windows and Linux from any app. If another app owns the shortcut,
-the menu still opens search and omits the shortcut hint. Pick a recent item,
-search across drives or run an action in the main window. **Escape** dismisses
-the launcher. Inside the main window, **Cmd+K** or **Ctrl+K** opens search there.
 
 The web inspector (devtools) is available in `cargo tauri dev` builds. Release builds leave it out; to get one with the inspector, build with `cargo tauri build --features devtools` (the `devtools` cargo feature in `Cargo.toml`).
 

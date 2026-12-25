@@ -8,9 +8,10 @@ import {
   waitForSynced,
 } from './test-utils';
 
-/** Creates an Issue Tracker table (Board + All issues views, no timestamps). */
+/** Creates an Issue Tracker table on its board (it has no timestamps). */
 async function createIssueTracker(page: Page, name: string) {
   await createTableFromDialog(page, { template: /Issue Tracker/, name });
+  await page.getByRole('tab', { name: 'Board' }).click();
   await expect(page.getByTestId('kanban-board')).toBeVisible();
 }
 
@@ -115,6 +116,32 @@ test.describe('timer view', () => {
     // Two "Write the report" rows: the original and the "start again" copy.
     await expect(row(page, 'Write the report')).toHaveCount(2);
     await expect(row(page, 'Review the PR')).toHaveCount(1);
+
+    // "One at a time" also stops an entry that a filter hides (#2090).
+    await page.getByTestId('timer-new-input').fill('Wheel repair');
+    await page.getByTestId('timer-start-new').click();
+    const hidden = row(page, 'Wheel repair');
+    await expect(hidden).toBeVisible();
+    await page.getByTitle('Filter', { exact: true }).click();
+    await page.getByRole('menuitem', { name: 'Name', exact: true }).click();
+    await page
+      .locator('select[aria-label="Filter operator"]')
+      .selectOption('contains');
+    await page.getByPlaceholder('Value…').fill('Brake');
+    await expect(hidden).toHaveCount(0);
+    await page.keyboard.press('Escape');
+    await page.getByTestId('timer-new-input').fill('Brake check');
+    await page.getByTestId('timer-start-new').click();
+    await expect(row(page, 'Brake check')).toBeVisible();
+    await page.getByTestId('filter-chip').click();
+    await page.getByRole('button', { name: 'Remove filter' }).click();
+    await expect(hidden.getByTestId('timer-cell-action')).toHaveAttribute(
+      'data-running',
+      'false',
+    );
+    await expect(
+      row(page, 'Brake check').getByTestId('timer-cell-action'),
+    ).toHaveAttribute('data-running', 'true');
   });
 
   test('it is a real table: editing and column tools all work', async ({
@@ -321,6 +348,26 @@ test.describe('timer view', () => {
     await expect(footer).toContainText('Sum', { timeout: 15_000 });
     await expect(footer).toHaveText(/0:00:\d{2}/, { timeout: 15_000 });
 
+    // A running entry counts with its time so far: starting one never lowers
+    // the total, and the total follows the clock (#2091).
+    const seconds = async () => {
+      const [, h, m, sec] =
+        /(-?\d+):(\d{2}):(\d{2})/.exec((await footer.textContent()) ?? '') ??
+        [];
+
+      return Number(h) * 3600 + Number(m) * 60 + Number(sec);
+    };
+
+    const settled = await seconds();
+    await page.getByTestId('timer-new-input').fill('Running');
+    await page.getByTestId('timer-start-new').click();
+    await expect(row(page, 'Running')).toBeVisible();
+    await expect.poll(seconds).toBeGreaterThanOrEqual(settled + 3);
+    await row(page, 'Running').getByTestId('timer-stop').click();
+    await expect(
+      row(page, 'Running').getByTestId('timer-resume'),
+    ).toBeVisible();
+
     // The day totals the plan called out as blocked: break the same sum down by
     // the day each entry started.
     await expect(page.locator('[role="menu"]')).toHaveCount(0);
@@ -335,8 +382,8 @@ test.describe('timer view', () => {
 
     const breakdown = page.getByTestId('table-breakdown');
     await expect(breakdown).toBeVisible({ timeout: 15_000 });
-    // Both entries started today: one bucket, holding both.
-    await expect(breakdown).toContainText('2 rows');
+    // All entries started today: one bucket, holding all three.
+    await expect(breakdown).toContainText('3 rows');
     await expect(breakdown).toHaveText(/0:00:\d{2}/);
 
     // It is configuration on the View, so it survives a reload.

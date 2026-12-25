@@ -1,9 +1,16 @@
-import { canViewAccess } from '@helpers/extensions/viewPolicy';
-import type { NativeAppWrite, Store } from '@tomic/react';
+import { sameAgentKey } from '@helpers/verifyAgentSecret';
+import { canViewAccess, type ViewPolicy } from '@helpers/extensions/viewPolicy';
+import { server, type NativeAppWrite, type Store } from '@tomic/react';
 import { HostError, toHostErrorCode } from '@tomic/plugin';
-import type { MintedCapability, ProxyHost } from '@helpers/proxyConnections';
+import {
+  isPlatformId,
+  type MintedCapability,
+  type ProxyHost,
+} from '@helpers/proxyConnections';
 import { parseViewQuery, runViewQuery } from '@helpers/extensions/viewQuery';
 import { noServerHost } from './noServer';
+import { appAgentOf, refuseInactive } from './appAgent';
+import { giveMissingAppKey } from './missingAppKey';
 import { appUploadFile, readViewFile } from './viewFiles';
 import { ViewChanges } from '@helpers/extensions/viewApply';
 import { parseViewSearch, runViewSearch } from '@helpers/extensions/viewSearch';
@@ -14,6 +21,7 @@ import {
   signRequest,
 } from '@tomic/react';
 import { readSchema, schemaValue } from '@tomic/lib';
+import { findOwningDrive } from '@tomic/resource-ui/helpers/owningDrive';
 
 /**
  * Answers the data requests an app's view makes.
@@ -41,12 +49,22 @@ export interface HostRequest {
   propVals?: Record<string, unknown>;
   /** `save`: properties the view removed, sent apart from `propVals`. */
   remove?: string[];
+  /** `setMarkdown`: the new body of `subject`. */
+  markdown?: unknown;
+  /** `setMarkdown`: write only over the body `readMarkdown` gave this for. */
+  ifVersion?: unknown;
+  /** `importFile`: what to call the File, and its type, if the app knows. */
+  filename?: unknown;
+  mimeType?: unknown;
   // `proxyCapability` / `proxyConnections`
   platform?: string;
   connectionId?: string;
   /** The frame's own Ed25519 public key, base64url. */
   publicKey?: string;
-  /** `proxyFetch`: the request the frame signed, which this host sends. */
+  /**
+   * `proxyFetch`: the request the frame signed, which this host sends.
+   * `importFile`: the https URL the drive's node downloads.
+   */
   url?: string;
   method?: string;
   headers?: unknown;
@@ -57,6 +75,9 @@ export interface HostRequest {
   args?: unknown;
   /** `getMany`: the subjects to read, in order. Checked, since the frame sends it. */
   subjects?: unknown;
+  /** `execution`: what to do. */
+  action?: string;
+  ttlMs?: unknown;
 }
 
 /**
@@ -84,7 +105,10 @@ export function isHostRequest(data: unknown): data is HostRequest {
 }
 
 /**
- * Whether `subject` is the app or something under it.
+ * Whether the app may write `subject`: it is the app or something under it,
+ * or (given the app's `drive`) a resource whose rights, or an ancestor's,
+ * name the app's own agent. The second is how a person lets an app write a
+ * table outside its subtree: adding the app as a tab there grants it.
  *
  * Bounded rather than exhaustive: a cycle in a parent chain would otherwise
  * hang the frame's request, and twelve levels is far deeper than any app's own
@@ -94,8 +118,88 @@ export async function isWithinApp(
   store: Store,
   subject: string,
   app: string,
+  drive?: string,
 ): Promise<boolean> {
-  return canViewAccess(store, subject, { kind: 'app', root: app }, 'write');
+  if (await canViewAccess(store, subject, { kind: 'app', root: app }, 'write'))
+    return true;
+  if (drive === undefined) return false;
+  const policy = await grantPolicy(store, drive, app);
+  if (!policy || !(await canViewAccess(store, subject, policy, 'write')))
+    return false;
+
+  // Outside its own subtree an app writes for the person using it, so the
+  // person must be allowed to write there too: being able to use the app
+  // does not stretch someone's own rights onto a table they can only read.
+  const person = store.getAgent()?.subject;
+  if (!person) return false;
+  const [personMayWrite] = await (
+    await store.getResource(subject)
+  ).canWrite(person);
+
+  return personMayWrite;
+}
+
+/**
+ * The policy for writes a person granted the app outside its subtree. A
+ * packaged plugin's Installation names its agent itself (`pluginAgent`), and
+ * gets the packaged-view check `legacyViewAdapter` uses; a drive app's agent
+ * comes from `/app-agent`. In an unhosted drive only an Installation has an
+ * agent, and its writes are signed by the person: this check, and
+ * `refuseRightsOnDevice`, are what bounds it there.
+ */
+async function grantPolicy(
+  store: Store,
+  drive: string,
+  app: string,
+): Promise<ViewPolicy | undefined> {
+  const onDevice = !store.noServer && store.isUnhostedDrive(drive);
+  const installation = await store.getResource(app);
+  const pluginAgent = installation.get(server.properties.pluginAgent);
+  const person = store.getAgent()?.subject;
+
+  // Naming the person here would hand the app everything they may write.
+  if (
+    onDevice &&
+    (!installation.hasClasses(server.classes.installation) ||
+      typeof pluginAgent !== 'string' ||
+      !person ||
+      sameAgentKey(pluginAgent, person))
+  )
+    return undefined;
+
+  if (typeof pluginAgent === 'string' && pluginAgent)
+    return { kind: 'packaged', root: app, classes: [], agent: pluginAgent };
+
+  const agent = await grantedAgent(store, drive, app);
+
+  return agent ? { kind: 'app', root: app, agent } : undefined;
+}
+
+/**
+ * The app's agent, for rights a person granted it outside its subtree.
+ * Looked up once per page; a failed lookup counts as no grant and is tried
+ * again next time.
+ */
+const grantedAgents = new Map<string, Promise<string | undefined>>();
+
+function grantedAgent(
+  store: Store,
+  drive: string,
+  app: string,
+): Promise<string | undefined> {
+  const key = JSON.stringify([store.getServerUrl(), drive, app]);
+  let found = grantedAgents.get(key);
+
+  if (!found) {
+    found = appAgentOf(store, { drive, app }).catch(() => {
+      grantedAgents.delete(key);
+
+      return undefined;
+    });
+    grantedAgents.set(key, found);
+  }
+
+  return found;
 }
 
 export async function handleRequest(
@@ -112,7 +216,13 @@ export async function handleRequest(
   proxy?: ProxyHost,
   /** This frame's `apply` and `undo` history. */
   changes?: ViewChanges,
+  /** The saved View of `table` this app is the tab of, if any. */
+  view?: string,
+  /** The resource this app is the default view of, if any. */
+  pageOf?: string,
 ): Promise<unknown> {
+  await refuseInactive(store, { drive, app });
+
   switch (request.op) {
     case 'apply':
       if (!changes) throw new Error('This host cannot apply changes.');
@@ -130,6 +240,10 @@ export async function handleRequest(
       return app;
 
     case 'data': {
+      // The page of one resource: the app's package is the default view of
+      // that resource's class, so the resource is all it is pointed at.
+      if (pageOf) return { resource: pageOf };
+
       // The table it was pointed at, if any, and its own otherwise. So one
       // app can be its own thing on its own page and a view of someone
       // else's rows on a table tab, without knowing which it is.
@@ -156,6 +270,9 @@ export async function handleRequest(
           | string
           | undefined,
         ...(tables ? { tables } : {}),
+        // The tab this app is on, so it can tell its tabs apart. Only with a
+        // table: a View is always a table's tab, so one without is ignored.
+        ...(table && view ? { view } : {}),
       };
     }
 
@@ -164,10 +281,10 @@ export async function handleRequest(
 
     case 'readFile': {
       const actor = store.getAgent();
-      const server = store.getServerUrl();
+      const serverUrl = store.getServerUrl();
 
       const current = () => {
-        if (store.getAgent() !== actor || store.getServerUrl() !== server)
+        if (store.getAgent() !== actor || store.getServerUrl() !== serverUrl)
           throw new Error('This view session is no longer current');
       };
 
@@ -181,6 +298,66 @@ export async function handleRequest(
       if (!subject) throw new Error('The upload did not create a file');
 
       return subject;
+    }
+
+    // The frame has no network, and this page must not fetch a URL a frame
+    // names with the person's cookies or from inside their network. So the
+    // drive's node downloads it, under its own address rules, into a File
+    // where the app may write.
+    case 'importFile': {
+      const url = importUrl(request.url);
+      const parent = request.parent ?? app;
+
+      await refuseOutsideApp(store, parent, app, drive);
+
+      const { subject } = await postAppWrite(store, drive, app, {
+        op: 'importFile',
+        parent,
+        url,
+        ...optionalText(request.filename, 'filename'),
+        ...optionalText(request.mimeType, 'mimeType'),
+      });
+      await refresh(store, subject);
+
+      return { subject };
+    }
+
+    // A document's body as Markdown. The node converts it: the converter
+    // that writes a body lives there, and one that reads it back has to
+    // agree with it. Bounded like `get`: what this person can read.
+    // `readMarkdown` answers the body's version with it, for `ifVersion`.
+    case 'getMarkdown':
+
+    case 'readMarkdown': {
+      const subject = required(request.subject, 'subject');
+
+      await readForApp(store, subject);
+
+      const read = await readMarkdown(store, drive, subject);
+
+      return request.op === 'getMarkdown' ? read.markdown : read;
+    }
+
+    // Written as the app, like `save`, and on the node: the whole body is
+    // replaced, as one edit on the document's existing state, not from a
+    // copy here. With `ifVersion` the node refuses (`conflict`) when the
+    // body changed since that version was read.
+    case 'setMarkdown': {
+      const subject = required(request.subject, 'subject');
+
+      if (typeof request.markdown !== 'string')
+        throw new Error('markdown is required');
+
+      await refuseOutsideApp(store, subject, app, drive);
+      await postAppWrite(store, drive, app, {
+        op: 'setMarkdown',
+        subject,
+        markdown: request.markdown,
+        ...optionalText(request.ifVersion, 'ifVersion'),
+      });
+      await refresh(store, subject);
+
+      return { subject };
     }
 
     // Many `get`s in one round trip: each subject is read exactly as `get`
@@ -222,6 +399,9 @@ export async function handleRequest(
       return await runViewQuery(
         store,
         parseViewQuery(request as unknown as Record<string, unknown>),
+        // On a table tab the rows are asked for, and those are in the table's
+        // drive, which need not be the app's.
+        (table && (await findOwningDrive(store, table))) || drive,
       );
 
     case 'search':
@@ -241,7 +421,7 @@ export async function handleRequest(
       // place a view may always write, so it is the only sensible default.
       const parent = request.parent ?? app;
 
-      await refuseOutsideApp(store, parent, app);
+      await refuseOutsideApp(store, parent, app, drive);
 
       const { subject } = await writeAsApp(store, drive, app, {
         op: 'create',
@@ -258,7 +438,7 @@ export async function handleRequest(
     case 'save': {
       const subject = required(request.subject, 'subject');
 
-      await refuseOutsideApp(store, subject, app);
+      await refuseOutsideApp(store, subject, app, drive);
 
       // `save` on the server only sets, so a property the view removed goes
       // as its own write. Without this, `resource.remove(p).save()` left `p`
@@ -290,7 +470,7 @@ export async function handleRequest(
     case 'destroy': {
       const subject = required(request.subject, 'subject');
 
-      await refuseOutsideApp(store, subject, app);
+      await refuseOutsideApp(store, subject, app, drive);
       await destroyAsApp(store, drive, app, subject);
 
       return { subject };
@@ -349,6 +529,29 @@ export async function handleRequest(
         ? await proxy.connections(required(request.platform, 'platform'))
         : [];
 
+    // The public OpenAPI document the configured proxy serves for a platform,
+    // as text. It holds no credential and needs no connection; the frame
+    // cannot fetch it itself (`connect-src 'none'`).
+    case 'proxyPlatforms': {
+      if (!proxy)
+        throw new Error('This host cannot reach the integration proxy.');
+
+      return {
+        origin: proxy.origin,
+        platforms: await proxyPlatforms(proxy.origin),
+      };
+    }
+
+    case 'proxyDocument': {
+      if (!proxy)
+        throw new Error('This host cannot reach the integration proxy.');
+
+      return await proxyDocument(
+        proxy.origin,
+        required(request.platform, 'platform'),
+      );
+    }
+
     // Subscriptions are wired by the caller, which owns the frame it has to
     // post back to.
     case 'subscribe':
@@ -385,7 +588,7 @@ export function appChanges(
   app: string,
 ): ViewChanges {
   return new ViewChanges(store, {
-    authorize: subject => refuseOutsideApp(store, subject, app),
+    authorize: subject => refuseOutsideApp(store, subject, app, drive),
     writes: {
       create: async ({ parent, isA, propVals }) => {
         const { subject } = await writeAsApp(store, drive, app, {
@@ -443,17 +646,68 @@ async function writeAsApp(
 
   // An unhosted drive has no node to hold the app's key
   // or take its writes. The person's own agent signs them here; the callers
-  // above have already confined the write to the app's subtree.
+  // above have already confined the write to what the app may write.
   if (store.isUnhostedDrive(drive)) {
+    await refuseRightsOnDevice(store, app, request);
+
     return await writeOnDevice(store, request);
   }
 
+  return await sendAppWrite(store, drive, app, request);
+}
+
+/** From the server's `app_write.rs`, for an app it holds no key for. */
+const NO_KEY = 'This app has no key of its own';
+
+/**
+ * Every write the drive's node performs as the app goes through here.
+ *
+ * An app made before a server hosted this drive has no key there. The node
+ * refuses before it writes anything, so once the app has a key the same write
+ * can go again, still as this person.
+ */
+async function sendAppWrite(
+  store: Store,
+  drive: string,
+  app: string,
+  request: object,
+): Promise<{ subject: string }> {
+  const agent = store.getAgent();
+  const send = () =>
+    postSigned<{ subject: string }>(store, '/app-write', {
+      drive,
+      app,
+      ...request,
+    });
+
+  try {
+    return await send();
+  } catch (e) {
+    if (
+      e instanceof Error &&
+      e.message.includes(NO_KEY) &&
+      (await giveMissingAppKey(store, { drive, app }).catch(() => false)) &&
+      store.getAgent() === agent
+    ) {
+      return await send();
+    }
+
+    throw e;
+  }
+}
+
+/** `POST`s JSON to the drive's node, signed by the person (version 2). */
+export async function postSigned<T>(
+  store: Store,
+  path: string,
+  body: Record<string, unknown>,
+): Promise<T> {
   const agent = store.getAgent();
 
   if (!agent) throw new Error('Sign in to use this app');
 
-  const url = `${store.getServerUrl()}/app-write`;
-  const payload = JSON.stringify({ drive, app, ...request });
+  const url = `${store.getServerUrl()}${path}`;
+  const payload = JSON.stringify(body);
   const headers = await signRequest(
     url,
     agent,
@@ -468,12 +722,171 @@ async function writeAsApp(
   });
 
   if (!response.ok) {
-    throw new Error(
-      errorMessageFromResponse(await response.text(), response.status),
+    const message = errorMessageFromResponse(
+      await response.text(),
+      response.status,
     );
+
+    // What an app can act on: read again and retry, or try later.
+    if (response.status === 409) throw new HostError('conflict', message);
+    if (response.status === 429) throw new HostError('rate-limited', message);
+
+    throw new Error(message);
   }
 
-  return (await response.json()) as { subject: string };
+  return (await response.json()) as T;
+}
+
+/**
+ * Refuses what only a drive's node can do where there is none: a page with
+ * no server, or a drive no server hosts. The Markdown converter and the
+ * guarded download both live on the node.
+ */
+function needsNode(store: Store, drive: string): void {
+  if (store.noServer || store.isUnhostedDrive(drive))
+    throw new HostError(
+      'unsupported',
+      'This needs a drive that is hosted on a server',
+    );
+}
+
+/** A write only the node performs: a body from Markdown, a file from a URL. */
+async function postAppWrite(
+  store: Store,
+  drive: string,
+  app: string,
+  request: Record<string, unknown>,
+): Promise<{ subject: string }> {
+  needsNode(store, drive);
+
+  return await sendAppWrite(store, drive, app, request);
+}
+
+async function readMarkdown(
+  store: Store,
+  drive: string,
+  subject: string,
+): Promise<{ markdown: string; version: string }> {
+  needsNode(store, drive);
+
+  const { markdown, version } = await postSigned<{
+    markdown?: unknown;
+    version?: unknown;
+  }>(store, '/app-document-markdown', { subject });
+
+  return {
+    markdown: typeof markdown === 'string' ? markdown : '',
+    version: typeof version === 'string' ? version : '',
+  };
+}
+
+/**
+ * The URL of an `importFile`, refused here when the node would refuse it
+ * anyway, so the app gets its answer without a round trip. The node is the
+ * authority: it also checks the addresses the host resolves to.
+ */
+function importUrl(value: unknown): string {
+  const url = typeof value === 'string' ? URL.parse(value) : null;
+
+  if (!url || url.protocol !== 'https:' || url.username || url.password)
+    throw new Error('Only a public https URL can be imported');
+
+  if (url.href.length > 4096) throw new Error('That URL is too long');
+
+  return url.href;
+}
+
+function optionalText(value: unknown, name: string): Record<string, string> {
+  if (value === undefined || value === null) return {};
+
+  if (typeof value !== 'string' || value.length > 255)
+    throw new Error(`${name} is a short text`);
+
+  return value === '' ? {} : { [name]: value };
+}
+
+const RIGHTS: string[] = [
+  core.properties.write,
+  core.properties.read,
+  core.properties.parent,
+];
+
+/** What a person approved when they installed an app. */
+const INSTALLED: string[] = [
+  server.properties.pluginAgent,
+  server.properties.release,
+  server.properties.releaseId,
+  server.properties.grants,
+  server.properties.installationStatus,
+];
+
+/** As the server's `PROTECTED_CLASSES`: changed by people, not by their apps. */
+const PROTECTED: string[] = [
+  server.classes.installation,
+  server.classes.release,
+];
+
+const namesProtected = (classes: unknown) =>
+  [classes].flat().some(c => typeof c === 'string' && PROTECTED.includes(c));
+
+/**
+ * The server's rule for app writes (`atomic_lib::app_rights`), for a drive
+ * with no server to apply it: outside its own data an app changes data, never
+ * who may reach it or where it lives. The person signs these writes, so
+ * nothing after this would refuse one. Here an app may also never change what
+ * is installed: the code it runs, its agent, its status, or a Release.
+ */
+async function refuseRightsOnDevice(
+  store: Store,
+  app: string,
+  request: NativeAppWrite,
+): Promise<void> {
+  const place = request.op === 'create' ? request.parent : request.subject;
+  if (!place) return;
+
+  const values: Record<string, unknown> = request.propVals ?? {};
+  const target =
+    request.op === 'create' ? undefined : await store.getResource(place);
+  const isA = target?.get(core.properties.isA);
+  // A view that sends the same value back changes nothing. For a create, that
+  // can only be the parent it is made under.
+  const current = (property: string) =>
+    target
+      ? target.get(property)
+      : property === core.properties.parent
+        ? place
+        : undefined;
+  const changed = [
+    ...Object.keys(values).filter(
+      property =>
+        JSON.stringify(values[property]) !== JSON.stringify(current(property)),
+    ),
+    ...(request.properties ?? []),
+  ];
+
+  if (
+    changed.some(property => INSTALLED.includes(property)) ||
+    namesProtected(request.isA) ||
+    (changed.includes(core.properties.isA) &&
+      (namesProtected(isA) || namesProtected(values[core.properties.isA]))) ||
+    (namesProtected(isA) && request.op === 'destroy') ||
+    [isA].flat().includes(server.classes.release)
+  ) {
+    throw new Error('An app may not change what is installed.');
+  }
+
+  const rights = changed.filter(property => RIGHTS.includes(property));
+
+  if (rights.length === 0) return;
+
+  const moved = values[core.properties.parent];
+  const own =
+    (await isWithinApp(store, place, app)) &&
+    (typeof moved !== 'string' || (await isWithinApp(store, moved, app)));
+
+  if (!own) {
+    throw new Error(`An app may not change ${rights[0]} outside its own data`);
+  }
 }
 
 /** `writeAsApp` for an unhosted drive: the store saves it into the device's database. */
@@ -572,8 +985,9 @@ async function refuseOutsideApp(
   store: Store,
   subject: string,
   app: string,
+  drive: string,
 ): Promise<void> {
-  if (await isWithinApp(store, subject, app)) return;
+  if (await isWithinApp(store, subject, app, drive)) return;
 
   throw new Error(
     'This app may only write its own data. Writing here needs rights its key does not have.',
@@ -796,6 +1210,109 @@ async function proxyFetch(
   }
 
   return { status: response.status, headers: out, text };
+}
+
+/**
+ * `GET /catalog/<platform>.yaml` from the proxy at `origin`, and the optional
+ * `<platform>.selection.json` next to it. Text only: the frame parses it.
+ */
+export async function proxyDocument(
+  origin: string,
+  platform: string,
+): Promise<{ text: string; selection?: string }> {
+  if (!isPlatformId(platform)) throw new Error('Invalid platform');
+
+  const read = async (file: string) => {
+    const response = await fetch(new URL(`/catalog/${file}`, origin).href, {
+      credentials: 'omit',
+      redirect: 'error',
+      referrerPolicy: 'no-referrer',
+      signal: AbortSignal.timeout(PROXY_TIMEOUT),
+    });
+
+    if (response.status === 404) return undefined;
+
+    if (!response.ok)
+      throw new Error(
+        `The integration catalog answered HTTP ${response.status}`,
+      );
+
+    return await limitedText(response);
+  };
+
+  const [text, selection] = await Promise.all([
+    read(`${platform}.yaml`),
+    read(`${platform}.selection.json`),
+  ]);
+
+  if (text === undefined)
+    throw new Error(`The integration catalog has no platform ${platform}`);
+
+  return { text, ...(selection === undefined ? {} : { selection }) };
+}
+
+/** One service the integration proxy offers: public metadata only. */
+export interface ProxyPlatform {
+  id: string;
+  name: string;
+  description?: string;
+  /** A `data:` SVG or PNG, or an https URL. Only ever for an `<img>`. */
+  icon?: string;
+}
+
+/**
+ * The services the integration proxy offers, from its `/catalog/apps` index
+ * (at most 1,000). Entries with an invalid or repeated id are skipped.
+ */
+export async function proxyPlatforms(origin: string): Promise<ProxyPlatform[]> {
+  const response = await fetch(new URL('/catalog/apps', origin).href, {
+    credentials: 'omit',
+    redirect: 'error',
+    referrerPolicy: 'no-referrer',
+    signal: AbortSignal.timeout(PROXY_TIMEOUT),
+  });
+
+  if (!response.ok)
+    throw new Error(`The integration catalog answered HTTP ${response.status}`);
+
+  const index = JSON.parse(await limitedText(response)) as unknown;
+  const platforms =
+    index && typeof index === 'object' && !Array.isArray(index)
+      ? (index as { platforms?: unknown }).platforms
+      : undefined;
+
+  if (!Array.isArray(platforms))
+    throw new Error('The integration catalog index has no platforms');
+
+  const text = (value: unknown, max: number) =>
+    typeof value === 'string' && value.trim()
+      ? value.trim().slice(0, max)
+      : undefined;
+  const picture = (value: unknown) =>
+    typeof value === 'string' &&
+    value.length <= 20_000 &&
+    /^(https:\/\/|data:image\/(svg\+xml|png)[;,])/i.test(value)
+      ? value
+      : undefined;
+  const found = new Map<string, ProxyPlatform>();
+
+  for (const entry of platforms.slice(0, 1000)) {
+    const row = (entry ?? {}) as Record<string, unknown>;
+    const { id, name, description } = row;
+
+    if (!isPlatformId(id) || found.has(id)) continue;
+
+    const summary = text(description, 500);
+    const icon = picture(row.icon);
+    found.set(id, {
+      id,
+      name: text(name, 200) ?? id,
+      ...(summary ? { description: summary } : {}),
+      ...(icon ? { icon } : {}),
+    });
+  }
+
+  return [...found.values()];
 }
 
 async function limitedText(response: Response): Promise<string> {

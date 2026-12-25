@@ -7,14 +7,17 @@
 use std::collections::HashMap;
 
 use atomic_lib::{
-    agents::ForAgent, db::app_agent::AppAgentKey, hierarchy::check_write, urls, Db, Resource,
-    Storelike, Subject, Value,
+    agents::ForAgent,
+    app_rights::{changed_properties, moved_to, AppOwnData},
+    db::app_agent::AppAgentKey,
+    hierarchy::check_write,
+    urls, Db, Resource, Storelike, Subject, Value,
 };
 use serde_json::Value as Json;
 
 use crate::plugins::{
     apply::{ApplyHost, CreateRequest},
-    installation::Scopes,
+    installation::{within, Scopes},
     plan::PlanHost,
 };
 
@@ -106,7 +109,7 @@ impl StoreApplyHost {
             .ok_or_else(|| "installation identity is missing or revoked".to_string())
     }
 
-    async fn commit(&self, resource: &mut Resource, what: &str) -> Result<(), String> {
+    pub(crate) async fn commit(&self, resource: &mut Resource, what: &str) -> Result<(), String> {
         let result = match self.app_agent()? {
             Some(agent) => resource.save_as(&agent, &self.store).await,
             None => resource.save(&self.store).await,
@@ -171,6 +174,82 @@ impl StoreApplyHost {
         self.installation_may_write(&resource).await
     }
 
+    /// The shared rule (`atomic_lib::app_rights`): through a grant outside
+    /// its own data an app agent changes data, never `write`, `read` or
+    /// `parent`. A move (`new_parent`) also needs write on the destination.
+    ///
+    /// Here rather than in one handler, so every path that writes as an app
+    /// or Installation (`/app-write`, `apply`, triggers, schedules, sync) gets
+    /// it.
+    async fn refuse_rights_outside_own_data<'a>(
+        &self,
+        place: &str,
+        touched: impl Iterator<Item = &'a str> + Send,
+        new_parent: Option<&str>,
+    ) -> Result<(), String> {
+        atomic_lib::app_rights::refuse_rights_outside_own_data(self, place, touched, new_parent)
+            .await
+            .inspect_err(|_| {
+                self.refusal_code.store(
+                    atomic_lib::sync::protocol::error_code::UNAUTHORIZED_WRITE,
+                    std::sync::atomic::Ordering::Relaxed,
+                )
+            })?;
+        match new_parent {
+            Some(parent) => self.may_write(parent).await,
+            None => Ok(()),
+        }
+    }
+
+    /// Replaces the rich-text body of `subject` with `markdown`, under the
+    /// same rights as `set`. The whole body is replaced: the edit is made on
+    /// the resource's existing Loro doc, so the old body stays in its
+    /// history, but what someone typed into it since the caller read it is
+    /// no longer in the document. With `if_version` (what
+    /// [`atomic_lib::document_markdown::body_version`] gave the caller) the
+    /// write is refused instead, as a conflict, when the body is no longer
+    /// that one; the check and the write are one step for every other commit
+    /// on the resource.
+    pub async fn set_document_markdown(
+        &self,
+        subject: &str,
+        markdown: &str,
+        if_version: Option<&str>,
+    ) -> Result<(), String> {
+        use atomic_lib::document_markdown::{body_version, write_document_text};
+        self.may_write(subject).await?;
+
+        let mut resource = self
+            .store
+            .get_resource(&subject.into())
+            .await
+            .map_err(|e| format!("{subject} could not be read: {e}"))?;
+        let doc = resource.live_doc().map_err(|e| e.to_string())?;
+        write_document_text(doc.doc(), markdown).map_err(|e| e.to_string())?;
+
+        let Some(version) = if_version else {
+            return self
+                .commit(&mut resource, &format!("could not write {subject}"))
+                .await;
+        };
+        let agent = match self.app_agent()? {
+            Some(agent) => agent,
+            None => self.store.get_default_agent().map_err(|e| e.to_string())?,
+        };
+        resource
+            .save_as_if(&agent, &self.store, &|stored| {
+                if body_version(stored.live_doc()?.doc()) == version {
+                    return Ok(());
+                }
+                Err(atomic_lib::AtomicError::from(format!(
+                    "{subject} was edited since it was read; nothing was written"
+                ))
+                .with_code(atomic_lib::sync::protocol::error_code::CAUSALITY_CONFLICT))
+            })
+            .await
+            .map_err(|e| self.refused(e))
+    }
+
     async fn value_for(&self, property: &str, value: Json) -> Result<Value, String> {
         let full = self
             .store
@@ -179,6 +258,27 @@ impl StoreApplyHost {
             .map_err(|e| format!("{property} is not a property: {e}"))?;
 
         json_to_value(value, &full.data_type).map_err(|e| format!("{}: {e}", full.shortname))
+    }
+}
+
+impl AppOwnData for StoreApplyHost {
+    /// Under the app (or Installation) it signs for, or for an Installation
+    /// under a subtree its `writeScope` lists. Everything is, for a host
+    /// without an app agent.
+    async fn is_own_data(&self, subject: &str) -> bool {
+        let Some(key) = &self.signing_as else {
+            return true;
+        };
+        let Ok(resource) = self.store.get_resource(&subject.into()).await else {
+            return false;
+        };
+        if within(&self.store, &resource, Some(std::slice::from_ref(&key.app))).await {
+            return true;
+        }
+        match self.write_scope().await.write {
+            Some(roots) => within(&self.store, &resource, Some(&roots)).await,
+            None => false,
+        }
     }
 }
 
@@ -244,6 +344,19 @@ impl PlanHost for StoreApplyHost {
 impl ApplyHost for StoreApplyHost {
     async fn create(&mut self, request: CreateRequest) -> Result<String, String> {
         self.may_write(&request.parent).await?;
+        let moved = moved_to(
+            request.prop_vals.iter().map(|(k, v)| (k.as_str(), v)),
+            &request.parent,
+        );
+        self.refuse_rights_outside_own_data(
+            &request.parent,
+            changed_properties(
+                request.prop_vals.keys().map(String::as_str),
+                moved.is_some(),
+            ),
+            moved,
+        )
+        .await?;
 
         let mut resource = Resource::new(self.create_subject(&request.parent));
 
@@ -311,6 +424,17 @@ impl ApplyHost for StoreApplyHost {
             .get_resource(&subject.into())
             .await
             .map_err(|e| format!("{subject} could not be read: {e}"))?;
+        let current = resource
+            .get(urls::PARENT)
+            .map(|p| p.to_string())
+            .unwrap_or_default();
+        let moved = moved_to(prop_vals.iter().map(|(k, v)| (k.as_str(), v)), &current);
+        self.refuse_rights_outside_own_data(
+            subject,
+            changed_properties(prop_vals.keys().map(String::as_str), moved.is_some()),
+            moved,
+        )
+        .await?;
 
         for (property, value) in prop_vals {
             let value = self
@@ -330,6 +454,8 @@ impl ApplyHost for StoreApplyHost {
 
     async fn remove(&mut self, subject: &str, properties: Vec<String>) -> Result<(), String> {
         self.may_write(subject).await?;
+        self.refuse_rights_outside_own_data(subject, properties.iter().map(String::as_str), None)
+            .await?;
 
         let mut resource = self
             .store
@@ -549,5 +675,87 @@ mod destroy_identity_tests {
                 .to_string(),
             "outside"
         );
+    }
+
+    /// An Installation given `write` on a resource outside its own data (as
+    /// Connect does for a service's Platform) writes data there, through any
+    /// path that writes as it, but never its rights or its place.
+    #[actix_rt::test]
+    async fn a_grant_to_an_installation_does_not_reach_rights_or_parent() {
+        use crate::plugins::{
+            host_abi::tests::{install_scoped, share, COUNTER_MANIFEST, COUNTER_WASM},
+            test_fixture::{fixture, genesis},
+        };
+        let f = fixture("installation_grant_rights").await;
+        let (db, drive) = (&f.appstate.store, f.drive.clone());
+        let platform = genesis(
+            db,
+            vec![
+                (urls::PARENT, Value::AtomicUrl(drive.as_str().into())),
+                (urls::NAME, Value::String("platform".into())),
+            ],
+        )
+        .await;
+        let app = install_scoped(&f, "counter", COUNTER_MANIFEST, COUNTER_WASM, vec![]).await;
+        share(db, &platform, &[&app.agent], &[&app.agent]).await;
+        let outsider = atomic_lib::agents::Agent::new(None)
+            .unwrap()
+            .subject
+            .to_string();
+        let owner = db.get_default_agent().unwrap().subject;
+        let mut host = StoreApplyHost::for_installation(
+            db,
+            &drive,
+            &app.installation,
+            ForAgent::AgentSubject(owner),
+        )
+        .await
+        .unwrap();
+        let one = |k: &str, v: serde_json::Value| HashMap::from([(k.to_string(), v)]);
+
+        // Data goes through the grant.
+        host.set(&platform, one(urls::NAME, serde_json::json!("GitHub")))
+            .await
+            .unwrap();
+        let principal = host
+            .create(CreateRequest {
+                parent: platform.clone(),
+                is_a: vec![],
+                // The same parent again is no move.
+                prop_vals: one(urls::PARENT, serde_json::json!(platform)),
+            })
+            .await
+            .unwrap();
+
+        // Rights and moves do not.
+        for err in [
+            host.set(&platform, one(urls::WRITE, serde_json::json!([outsider])))
+                .await
+                .unwrap_err(),
+            host.remove(&platform, vec![urls::READ.to_string()])
+                .await
+                .unwrap_err(),
+            host.create(CreateRequest {
+                parent: platform.clone(),
+                is_a: vec![],
+                prop_vals: one(urls::READ, serde_json::json!([outsider])),
+            })
+            .await
+            .unwrap_err(),
+            host.set(
+                &principal,
+                one(urls::PARENT, serde_json::json!(app.installation)),
+            )
+            .await
+            .unwrap_err(),
+        ] {
+            assert!(err.contains("outside its own data"), "{err}");
+        }
+        let now = db.get_resource(&platform.as_str().into()).await.unwrap();
+        assert!(!now
+            .get(urls::WRITE)
+            .unwrap()
+            .to_string()
+            .contains(&outsider));
     }
 }

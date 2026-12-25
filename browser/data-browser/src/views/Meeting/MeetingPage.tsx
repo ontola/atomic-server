@@ -1,4 +1,5 @@
-import { lazy, Suspense, useState } from 'react';
+import { useState } from 'react';
+import { FaRegComment } from 'react-icons/fa6';
 import { styled } from 'styled-components';
 import {
   dataBrowser,
@@ -7,23 +8,14 @@ import {
   type DataBrowser,
 } from '@tomic/react';
 import type { ResourcePageProps } from '../ResourcePage';
-import { EditableTitle } from '@tomic/resource-ui/components/EditableTitle';
-import { ResourceCoverImage } from '@tomic/resource-ui/components/ResourceDecorations';
 import { Button } from '@tomic/ui/components/Button';
-import { Spinner } from '../../components/Spinner';
 import { Row, Column } from '@tomic/ui/components/Row';
 import { useFollow } from '../../components/Presence/FollowContext';
 import { useRightPanel } from '../../components/RightPanel/RightPanelContext';
-import {
-  FormattingToolbarToggle,
-  TitleRow,
-} from '../../chunks/RTE/useFormattingToolbarVisible';
+import { DocumentEditor } from '../Document/DocumentEditor';
 import { MeetingAttendees } from '../../components/Presence/MeetingAttendees';
+import { MeetingAudio } from './MeetingAudio';
 import { getMeetingPhase } from './meetingLifecycle';
-
-const CollaborativeEditor = lazy(
-  () => import('../../chunks/RTE/CollaborativeEditor'),
-);
 
 export function MeetingPage({
   resource,
@@ -53,15 +45,10 @@ export function MeetingPage({
     setChanging(false);
   }
 
-  const focusEditor = () => {
-    document.getElementById('meeting-editor')?.focus();
-  };
-
   return (
-    <>
-      <ResourceCoverImage resource={resource} />
-      <Page>
-        <MeetingHeader>
+    <DocumentEditor id='meeting-editor' resource={resource} doc={doc}>
+      {(title, editor) => (
+        <Page>
           <Column gap='0.4rem'>
             <Row gap='0.6rem' center>
               <Phase>{phase}</Phase>
@@ -69,18 +56,15 @@ export function MeetingPage({
                 <MeetingAttendees subject={resource.subject} />
               )}
             </Row>
-            <TitleRow>
-              <EditableTitle
-                resource={resource}
-                onCommit={focusEditor}
-                withDecorations
-              />
-              <FormattingToolbarToggle />
-            </TitleRow>
+            {title}
           </Column>
-          <MeetingActions gap='0.5rem' center>
+          <MeetingAudio
+            key={resource.subject}
+            meeting={resource.stable}
+            live={phase === 'notes'}
+          >
             <Button subtle onClick={() => openMeetingPanel(resource.subject)}>
-              Open chat
+              <FaRegComment /> <span>Open chat</span>
             </Button>
             {phase === 'agenda' && (
               <Button onClick={handleStart} disabled={changing}>
@@ -92,24 +76,11 @@ export function MeetingPage({
                 End meeting
               </Button>
             )}
-          </MeetingActions>
-        </MeetingHeader>
-
-        {doc ? (
-          <Suspense fallback={<Spinner centered />}>
-            <CollaborativeEditor
-              id='meeting-editor'
-              resource={resource}
-              doc={doc}
-              property={dataBrowser.properties.documentContent}
-              toolbar
-            />
-          </Suspense>
-        ) : (
-          <Spinner centered />
-        )}
-      </Page>
-    </>
+          </MeetingAudio>
+          {editor}
+        </Page>
+      )}
+    </DocumentEditor>
   );
 }
 
@@ -121,31 +92,6 @@ const Page = styled(Column)`
   padding: clamp(1rem, 4vw, ${p => p.theme.size(7)});
   container-type: inline-size;
   gap: ${p => p.theme.size(4)};
-`;
-
-const MeetingHeader = styled(Row)`
-  align-items: flex-start;
-  justify-content: space-between;
-  > :first-child {
-    min-width: 0;
-  }
-  @container (max-width: 36rem) {
-    flex-direction: column;
-    align-items: stretch;
-  }
-  gap: ${p => p.theme.size(3)};
-  padding-bottom: ${p => p.theme.size(3)};
-  border-bottom: 2px solid ${p => p.theme.colors.main};
-`;
-
-const MeetingActions = styled(Row)`
-  flex-shrink: 0;
-  flex-wrap: wrap;
-  button {
-    flex-shrink: 0;
-    white-space: nowrap;
-    min-height: 2.75rem;
-  }
 `;
 
 const Phase = styled.span`

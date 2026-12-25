@@ -7,7 +7,14 @@ import {
 } from './reconcile';
 import { AtomicError, ErrorType } from '@tomic/react';
 import { setManagedDeviceToken } from './api';
+import { noteManagedSessionChanged } from './session';
 import type { ManagedEnrollmentSummary } from './enrollmentApi';
+
+const inTauri = vi.hoisted(() => ({ value: false }));
+vi.mock('../tauri', async importOriginal => ({
+  ...(await importOriginal<typeof import('../tauri')>()),
+  isRunningInTauri: () => inTauri.value,
+}));
 
 /**
  * `evaluateServerReconciliation` calls `getManagedAccount()` /
@@ -20,11 +27,26 @@ function mockFetch(opts: {
   account?: { email: string } | null;
   enrollments?: ManagedEnrollmentSummary[];
   recovery?: { agent_subject: string } | null;
+  /** What `GET /drives/host` answers, per drive. */
+  driveHosts?: Record<string, string>;
 }) {
   vi.stubEnv('VITE_MANAGED_API_BASE', 'https://portal.example/api');
   setManagedDeviceToken(null);
+  // Forget the account an earlier test signed in with.
+  noteManagedSessionChanged();
   globalThis.fetch = vi.fn((input: RequestInfo | URL) => {
     const url = String(input);
+
+    if (url.includes('/drives/host?')) {
+      const drive = new URL(url).searchParams.get('drive') ?? '';
+      const origin = opts.driveHosts?.[drive];
+
+      return Promise.resolve(
+        origin
+          ? Response.json({ http_origin: origin })
+          : new Response(null, { status: 204 }),
+      );
+    }
 
     if (url.endsWith('/me')) {
       if (!opts.account) {
@@ -82,7 +104,7 @@ describe('evaluateServerReconciliation', () => {
   });
 
   it.each(['did:ad:drive1', 'atomic:drive1'])(
-    'connects %s before reading it and clears unhosted routing',
+    'remembers the verified server for %s before reading it',
     async requestedDrive => {
       mockFetch({
         account: { email: 'a@example.com' },
@@ -92,7 +114,8 @@ describe('evaluateServerReconciliation', () => {
       const store = {
         waitForServerConnected: vi.fn().mockResolvedValue(true),
         setServerUrl: (url: string) => events.push(url),
-        unregisterUnhostedDrive: (drive: string) => events.push(drive),
+        isUnhostedDrive: () => false,
+        setDriveServer: (drive: string) => events.push(drive),
       };
       const persist = vi.fn();
       expect(await connectHostedDrive(store, requestedDrive, persist)).toBe(
@@ -100,6 +123,29 @@ describe('evaluateServerReconciliation', () => {
       );
       expect(events).toEqual([requestedDrive, 'https://node1.atomicserver.eu']);
       expect(persist).toHaveBeenCalledWith('https://node1.atomicserver.eu');
+    },
+  );
+
+  it.each([true, false])(
+    'keeps a local choice made before or during account discovery (already local %s)',
+    async alreadyLocal => {
+      mockFetch({
+        account: { email: 'a@example.com' },
+        enrollments: [enrollment({})],
+      });
+      const store = {
+        waitForServerConnected: vi.fn(),
+        setServerUrl: vi.fn(),
+        isUnhostedDrive: vi.fn(() => true).mockReturnValueOnce(alreadyLocal),
+        setDriveServer: vi.fn(),
+      };
+      const persist = vi.fn();
+      expect(await connectHostedDrive(store, 'atomic:drive1', persist)).toBe(
+        false,
+      );
+      expect(store.setDriveServer).not.toHaveBeenCalled();
+      expect(store.setServerUrl).not.toHaveBeenCalled();
+      expect(persist).not.toHaveBeenCalled();
     },
   );
 
@@ -113,7 +159,8 @@ describe('evaluateServerReconciliation', () => {
       const store = {
         waitForServerConnected: vi.fn().mockResolvedValue(true),
         setServerUrl: vi.fn(),
-        unregisterUnhostedDrive: vi.fn(),
+        isUnhostedDrive: vi.fn(() => false),
+        setDriveServer: vi.fn(),
       };
       expect(await connectHostedDrive(store, 'did:ad:drive1', vi.fn())).toBe(
         false,
@@ -121,6 +168,55 @@ describe('evaluateServerReconciliation', () => {
       expect(store.setServerUrl).not.toHaveBeenCalled();
     },
   );
+
+  /**
+   * The desktop app reads every drive through its own node, which syncs with
+   * the cloud node itself. 0.41.4 repointed it to the cloud node hosting the
+   * current drive (and stored that as chosen), after which another drive that
+   * only the device's node holds read as "not found".
+   */
+  describe('on the desktop app', () => {
+    beforeEach(() => {
+      inTauri.value = true;
+    });
+    afterEach(() => {
+      inTauri.value = false;
+    });
+
+    it('keeps the embedded node for a drive hosted on a cloud node', async () => {
+      mockFetch({
+        account: { email: 'a@example.com' },
+        enrollments: [enrollment({})],
+      });
+
+      expect(
+        await evaluateServerReconciliation(
+          'http://localhost:9883',
+          'atomic:drive1',
+        ),
+      ).toEqual({ ok: true });
+    });
+
+    it('does not connect sign-in to the cloud node', async () => {
+      mockFetch({
+        account: { email: 'a@example.com' },
+        enrollments: [enrollment({})],
+      });
+      const store = {
+        waitForServerConnected: vi.fn().mockResolvedValue(true),
+        setServerUrl: vi.fn(),
+        isUnhostedDrive: vi.fn(() => false),
+        setDriveServer: vi.fn(),
+      };
+      const persist = vi.fn();
+
+      expect(await connectHostedDrive(store, 'atomic:drive1', persist)).toBe(
+        false,
+      );
+      expect(store.setServerUrl).not.toHaveBeenCalled();
+      expect(persist).not.toHaveBeenCalled();
+    });
+  });
 
   it('does not switch to another subscribed drive', async () => {
     mockFetch({
@@ -130,7 +226,8 @@ describe('evaluateServerReconciliation', () => {
     const store = {
       waitForServerConnected: vi.fn(),
       setServerUrl: vi.fn(),
-      unregisterUnhostedDrive: vi.fn(),
+      isUnhostedDrive: vi.fn(() => false),
+      setDriveServer: vi.fn(),
     };
     expect(await connectHostedDrive(store, 'did:ad:other', vi.fn())).toBe(
       false,
@@ -150,7 +247,8 @@ describe('evaluateServerReconciliation', () => {
     const store = {
       waitForServerConnected: vi.fn(),
       setServerUrl: vi.fn(),
-      unregisterUnhostedDrive: vi.fn(),
+      isUnhostedDrive: vi.fn(() => false),
+      setDriveServer: vi.fn(),
     };
     expect(await connectHostedDrive(store, 'did:ad:drive1', vi.fn(), 1)).toBe(
       false,
@@ -175,6 +273,17 @@ describe('evaluateServerReconciliation', () => {
     expect(result).toEqual({ ok: true });
   });
 
+  it('returns to the known private server after visiting a cloud drive', async () => {
+    mockFetch({ account: { email: 'a@example.com' }, enrollments: [] });
+    expect(
+      await evaluateServerReconciliation(
+        'https://cloud.example',
+        'atomic:private',
+        'https://self.example',
+      ),
+    ).toEqual({ ok: false, expectedOrigin: 'https://self.example' });
+  });
+
   it('is ok when there are no enrollments to match against', async () => {
     mockFetch({ account: { email: 'a@example.com' }, enrollments: [] });
 
@@ -197,7 +306,10 @@ describe('evaluateServerReconciliation', () => {
       'did:ad:drive1',
     );
 
-    expect(result).toEqual({ ok: true });
+    expect(result).toEqual({
+      ok: true,
+      expectedOrigin: 'https://node1.atomicserver.eu',
+    });
   });
 
   it('flags a mismatch and reports the expected origin', async () => {
@@ -320,7 +432,10 @@ describe('evaluateServerReconciliation', () => {
       'did:ad:drive1',
     );
 
-    expect(result).toEqual({ ok: true });
+    expect(result).toEqual({
+      ok: true,
+      expectedOrigin: 'https://node1.atomicserver.eu',
+    });
   });
 });
 
@@ -429,5 +544,108 @@ describe('localAgentIsDisposable', () => {
     const store = { getResource: () => Promise.reject(new Error('down')) };
 
     expect(await localAgentIsDisposable(store, 'did:ad:agent:a')).toBe(false);
+  });
+});
+
+describe('connectHostedDrive for a drive this account did not enroll', () => {
+  afterEach(() => {
+    vi.unstubAllEnvs();
+  });
+
+  function store() {
+    return {
+      setServerUrl: vi.fn(),
+      isUnhostedDrive: vi.fn(() => false),
+      setDriveServer: vi.fn(),
+      waitForServerConnected: vi.fn(async () => true),
+    };
+  }
+
+  it('finds the node from the drive itself, signed in to another account', async () => {
+    mockFetch({
+      account: { email: 'member@example.com' },
+      enrollments: [],
+      driveHosts: { 'did:ad:shared': 'https://node1.atomic.place' },
+    });
+    const s = store();
+    const persist = vi.fn();
+
+    expect(await connectHostedDrive(s, 'did:ad:shared', persist)).toBe(true);
+    expect(s.setDriveServer).toHaveBeenCalledWith(
+      'did:ad:shared',
+      'https://node1.atomic.place',
+    );
+    expect(s.setServerUrl).toHaveBeenCalledWith('https://node1.atomic.place');
+    expect(persist).toHaveBeenCalledWith('https://node1.atomic.place');
+  });
+
+  it('finds the node without an account session', async () => {
+    mockFetch({
+      account: null,
+      driveHosts: { 'did:ad:shared': 'https://node1.atomic.place' },
+    });
+
+    expect(await connectHostedDrive(store(), 'did:ad:shared', vi.fn())).toBe(
+      true,
+    );
+  });
+
+  it('leaves a drive nobody hosts alone', async () => {
+    mockFetch({ account: null });
+    const s = store();
+
+    expect(await connectHostedDrive(s, 'did:ad:mine', vi.fn())).toBe(false);
+    expect(s.setServerUrl).not.toHaveBeenCalled();
+  });
+
+  it('never follows a non-http origin', async () => {
+    mockFetch({
+      account: null,
+      driveHosts: { 'did:ad:shared': 'javascript:alert(1)' },
+    });
+
+    expect(await connectHostedDrive(store(), 'did:ad:shared', vi.fn())).toBe(
+      false,
+    );
+  });
+});
+
+describe('evaluateServerReconciliation without an account session', () => {
+  afterEach(() => {
+    vi.unstubAllEnvs();
+  });
+
+  it('asks nobody about the drive when the app opens', async () => {
+    mockFetch({
+      account: null,
+      driveHosts: { 'did:ad:shared': 'https://node1.atomic.place' },
+    });
+
+    expect(
+      await evaluateServerReconciliation(
+        'https://other.example',
+        'did:ad:shared',
+      ),
+    ).toEqual({ ok: true });
+    expect(
+      vi
+        .mocked(globalThis.fetch)
+        .mock.calls.some(([input]) => String(input).includes('/drives/host')),
+    ).toBe(false);
+  });
+
+  it('with a session, repoints a member to the drive host', async () => {
+    mockFetch({
+      account: { email: 'member@example.com' },
+      enrollments: [],
+      driveHosts: { 'did:ad:shared': 'https://node1.atomic.place' },
+    });
+
+    expect(
+      await evaluateServerReconciliation(
+        'https://other.example',
+        'did:ad:shared',
+      ),
+    ).toEqual({ ok: false, expectedOrigin: 'https://node1.atomic.place' });
   });
 });

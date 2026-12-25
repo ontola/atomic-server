@@ -10,7 +10,7 @@
 //! free functions are the same calls on the process-wide default store that
 //! `open_db` and `load_agent` set.
 
-use super::error::AtomicError;
+use super::error::{AtomicError, ErrorKind};
 use super::simple::state::OpenStore;
 use super::simple::ws_sync::SyncSession;
 use atomic_lib::host::{
@@ -99,12 +99,31 @@ pub struct PropValue {
     pub value: AtomicValue,
 }
 
+/// One item of a JSON array property put in place of the item at `index`
+/// ([`AtomicStore::edit_list`]).
+#[derive(Debug, Clone, PartialEq)]
+pub struct ListReplace {
+    pub index: u32,
+    /// The new item, as JSON.
+    pub item: String,
+}
+
 /// A resource as the local store holds it.
 #[derive(Debug, Clone, PartialEq)]
 pub struct ResourceData {
     pub subject: String,
     /// Sorted by property URL, so two reads of one state are equal.
     pub props: Vec<PropValue>,
+}
+
+/// What the owner of a calendar feed signs ([`AtomicStore::sign_calendar_feed`]).
+#[derive(Debug, Clone)]
+pub struct CalendarFeedSettings {
+    pub token: String,
+    pub sources: Vec<String>,
+    pub private_sources: Vec<String>,
+    pub classes: Vec<String>,
+    pub mapping: String,
 }
 
 /// What [`AtomicStore::install_ontology_bundle`] did, by subject.
@@ -124,6 +143,19 @@ pub struct SearchHit {
     /// The drive the hit lives in, empty when unknown.
     pub drive: String,
     pub score: f64,
+}
+
+impl SearchHit {
+    fn from_row(row: &serde_json::Value) -> Self {
+        let text = |key: &str| row[key].as_str().unwrap_or_default().to_string();
+        SearchHit {
+            subject: text("subject"),
+            title: text("title"),
+            class_name: text("class_name"),
+            drive: text("drive"),
+            score: row["score"].as_f64().unwrap_or_default(),
+        }
+    }
 }
 
 /// What `wait_for_resource_event` saw.
@@ -292,6 +324,10 @@ pub struct AtomicStore {
     pub(crate) following: std::sync::Arc<std::sync::atomic::AtomicBool>,
     /// The store file is encrypted at rest.
     encrypted: bool,
+    /// Resources edited through [`AtomicStore::edit_list`], kept in memory so
+    /// their undo history ([`AtomicStore::undo`]) lasts between calls.
+    editing:
+        std::sync::Arc<std::sync::Mutex<std::collections::HashMap<String, atomic_lib::Resource>>>,
 }
 
 impl AtomicStore {
@@ -314,6 +350,7 @@ impl AtomicStore {
             profiles,
             following: Default::default(),
             encrypted: open.encrypted,
+            editing: Default::default(),
         }
     }
 
@@ -356,12 +393,12 @@ impl AtomicStore {
         #[cfg(not(target_arch = "wasm32"))]
         let _opening = OPEN_DB_LOCK.lock().await;
         let (shared, _recovery, fresh) =
-            super::simple::open_shared(std::path::Path::new(&path), store_key)
+            super::simple::open_shared(std::path::Path::new(&path), store_key, true)
                 .await
                 .map_err(AtomicError::storage)?;
         #[cfg(not(target_arch = "wasm32"))]
         if fresh {
-            super::simple::catch_up_search_index(shared.db.clone()).await;
+            super::simple::start_search_catch_up(shared.db.clone()).await;
             shared.start_recents(std::path::Path::new(&path));
         }
         #[cfg(target_arch = "wasm32")]
@@ -425,6 +462,7 @@ impl AtomicStore {
     /// sign with that agent from now on, working in the new drive. Returns
     /// the agent's secret (to keep) and the drive's subject.
     pub async fn setup(&self, name: String) -> Result<StoreSetup, AtomicError> {
+        self.forget_agent();
         let (agent, drive) = self.db.setup(&name).await?;
         self.pin_drive(&drive);
         // Other devices find this one in the new drive's record.
@@ -502,17 +540,37 @@ impl AtomicStore {
     ) -> Result<Vec<SearchHit>, AtomicError> {
         let classes: Vec<String> = is_a.into_iter().filter(|c| !c.is_empty()).collect();
         let rows = lists::search_classes(&self.db, drive.as_deref(), &query, limit as usize, &classes)?;
-        let text =
-            |row: &serde_json::Value, key: &str| row[key].as_str().unwrap_or_default().to_string();
-        Ok(rows
+        Ok(rows.iter().map(SearchHit::from_row).collect())
+    }
+
+    /// [`AtomicStore::search_resources`] on the server this handle's session is
+    /// open on, for what this device does not hold (yet). The server ranks and
+    /// returns only what this agent may read; `score` is 0. Hits outside the
+    /// drives this session follows are fetched into the local store, so each
+    /// hit can be read with [`AtomicStore::get_resource_data`]. Fails with
+    /// `Network` without an open session.
+    pub async fn search_server(
+        &self,
+        query: String,
+        drive: Option<String>,
+        limit: u32,
+        is_a: Option<String>,
+    ) -> Result<Vec<SearchHit>, AtomicError> {
+        let class = is_a.filter(|c| !c.is_empty());
+        let opts = atomic_lib::client::search::SearchOpts {
+            limit: Some(limit),
+            parents: drive.filter(|d| !d.is_empty()).map(|d| vec![d]),
+            filters: class.map(|c| [(atomic_lib::urls::IS_A.to_string(), c)].into()),
+            ..Default::default()
+        };
+        let subjects = self
+            .sync
+            .search(&self.db, query.trim(), opts)
+            .await
+            .map_err(AtomicError::network)?;
+        Ok(lists::rows_of_subjects(&self.db, &subjects)
             .iter()
-            .map(|row| SearchHit {
-                subject: text(row, "subject"),
-                title: text(row, "title"),
-                class_name: text(row, "class_name"),
-                drive: text(row, "drive"),
-                score: row["score"].as_f64().unwrap_or_default(),
-            })
+            .map(SearchHit::from_row)
             .collect())
     }
 
@@ -541,6 +599,90 @@ impl AtomicStore {
         host::save_and_push(&self.node(), self.pusher().as_ref(), &mut resource)
             .await
             .map_err(Into::into)
+    }
+
+    /// Edit the JSON array `property` of `subject` as one signed commit and
+    /// one undo step: `replace` items in place, then `delete` items (by their
+    /// index before the deletes), then `push` items (JSON) at the end. List
+    /// operations, not a replaced array, so edits from other devices merge.
+    /// [`AtomicStore::undo`] takes the edit back.
+    pub async fn edit_list(
+        &self,
+        subject: String,
+        property: String,
+        replace: Vec<ListReplace>,
+        delete: Vec<u32>,
+        push: Vec<String>,
+    ) -> Result<(), AtomicError> {
+        let json = |s: &str| {
+            serde_json::from_str::<serde_json::Value>(s)
+                .map_err(|e| AtomicError::invalid(format!("Not JSON: {e}")))
+        };
+        let replace = replace
+            .iter()
+            .map(|r| Ok((r.index as usize, json(&r.item)?)))
+            .collect::<Result<Vec<_>, AtomicError>>()?;
+        let push = push
+            .iter()
+            .map(|p| json(p))
+            .collect::<Result<Vec<_>, _>>()?;
+        let delete = delete.into_iter().map(|i| i as usize).collect();
+        self.edit(&subject, |r| {
+            r.edit_list_items(&property, replace, delete, push)?;
+            Ok(true)
+        })
+        .await?;
+        Ok(())
+    }
+
+    /// Take back this handle's last [`AtomicStore::edit_list`] on `subject`
+    /// (not another device's), as a signed commit like any edit. False when
+    /// there is nothing to undo, also after the app restarted.
+    pub async fn undo(&self, subject: String) -> Result<bool, AtomicError> {
+        self.edit(&subject, |r| r.undo()).await
+    }
+
+    /// Do again what [`AtomicStore::undo`] took back on `subject`.
+    pub async fn redo(&self, subject: String) -> Result<bool, AtomicError> {
+        self.edit(&subject, |r| r.redo()).await
+    }
+
+    /// Run `change` on the editing copy of `subject` (caught up with the
+    /// store first) and save it when it changed something.
+    #[flutter_rust_bridge::frb(ignore)]
+    async fn edit(
+        &self,
+        subject: &str,
+        change: impl FnOnce(&mut atomic_lib::Resource) -> atomic_lib::errors::AtomicResult<bool>,
+    ) -> Result<bool, AtomicError> {
+        let stored = self.db.get_resource(&subject.into()).await?;
+        let kept = self.editing.lock().unwrap().remove(subject);
+        let mut resource = match kept {
+            Some(mut r) => {
+                r.catch_up_with(&stored)?;
+                r
+            }
+            None => {
+                let mut r = stored;
+                r.ensure_editable()?;
+                r
+            }
+        };
+        // On an error the copy is dropped: the next edit starts afresh.
+        if !change(&mut resource)? {
+            self.editing
+                .lock()
+                .unwrap()
+                .insert(subject.into(), resource);
+            return Ok(false);
+        }
+        let response = self.node().save_locally(&mut resource).await?;
+        self.editing
+            .lock()
+            .unwrap()
+            .insert(subject.into(), resource);
+        self.pusher().push(&response).await;
+        Ok(true)
     }
 
     /// Create a resource with a new subject (a DID derived from the signed
@@ -582,6 +724,28 @@ impl AtomicStore {
         })
     }
 
+    /// This agent's signature over the settings of the calendar feed `feed`,
+    /// for its `feedSignature`: without it a server does not serve the feed.
+    /// `mapping` is JSON. The same settings give the same signature. See
+    /// [`atomic_lib::calendar_feed::sign`].
+    pub async fn sign_calendar_feed(
+        &self,
+        feed: String,
+        settings: CalendarFeedSettings,
+    ) -> Result<String, AtomicError> {
+        let agent = self.db.get_default_agent()?;
+        let mapping = serde_json::from_str(&settings.mapping)
+            .map_err(|_| AtomicError::invalid("The mapping of a calendar feed must be JSON"))?;
+        let settings = atomic_lib::calendar_feed::Settings::new(
+            settings.token,
+            &settings.sources,
+            &settings.private_sources,
+            &settings.classes,
+            mapping,
+        );
+        Ok(atomic_lib::calendar_feed::sign(&agent, &feed, &settings).await?)
+    }
+
     /// Destroy `subject` and, recursively, its children: a signed destroy
     /// commit by this handle's agent, queued for the server like any write.
     /// [`AtomicError::NotFound`] when this device does not have it.
@@ -607,35 +771,113 @@ impl AtomicStore {
 
     // ── Agent ──
 
-    /// Sign as the agent of `secret` from now on (this handle only). When
-    /// the secret names a drive, this handle works in it. `needs_sync` says
-    /// that drive is not in the store yet: fetch it from a server
-    /// ([`AtomicStore::open_ws_sync`]) or a paired device first.
-    pub async fn load_agent(&self, secret: String) -> Result<StoreAgentLoad, AtomicError> {
-        let loaded = self.db.load_agent_from_secret(&secret).await?;
+    #[flutter_rust_bridge::frb(ignore)]
+    pub(crate) fn forget_agent(&self) {
+        self.sync.leave_account();
+        self.db.clear_default_agent();
+        atomic_lib::host::activity_status::set_undelivered(None);
+        *self.drive.lock().unwrap_or_else(|e| e.into_inner()) = None;
+    }
+
+    #[flutter_rust_bridge::frb(ignore)]
+    async fn switch_agent(&self, secret: &str) -> Result<atomic_lib::db::AgentLoadResult, AtomicError> {
+        self.sync.before_sign_in(secret)?;
+        let previous = self.agent_subject();
+        let loaded = self.db.load_agent_from_secret(secret).await?;
+        if previous.as_deref() != Some(&loaded.agent.subject.to_string()) {
+            *self.drive.lock().unwrap_or_else(|e| e.into_inner()) = None;
+        }
         if let Some(drive) = &loaded.agent.initial_drive {
             self.pin_drive(&drive.to_string());
         }
+        Ok(loaded)
+    }
+
+    /// Sign as the agent of `secret` from now on (this handle only). When
+    /// the secret names a drive, this handle works in it; otherwise it stays
+    /// in its drive, or takes the agent's private drive when it has none.
+    /// `needs_sync` says that drive is not in the store yet: fetch it from a
+    /// server ([`AtomicStore::open_ws_sync`]) or a paired device first.
+    pub async fn load_agent(&self, secret: String) -> Result<StoreAgentLoad, AtomicError> {
+        let loaded = self.switch_agent(&secret).await?;
+        if self.drive().is_none() {
+            self.work_in_private_drive()?;
+        }
+        // Every app start passes here: the private drive may have arrived just
+        // before the last one ended.
+        self.list_waiting_drives().await;
         Ok(StoreAgentLoad {
             agent_subject: loaded.agent.subject.to_string(),
-            needs_sync: loaded.drive_needs_sync,
+            needs_sync: self.drive_needs_sync(),
         })
     }
 
-    /// Sign in as the agent of `secret` like [`AtomicStore::load_agent`], and
-    /// when this handle was signed in as a different agent that has work, bring
+    /// They stay listed on this device and go on the private drive's list the
+    /// next time, so failing at that must not stop a sign-in.
+    #[flutter_rust_bridge::frb(ignore)]
+    async fn list_waiting_drives(&self) {
+        if let Err(e) = self.db.list_waiting_drives().await {
+            tracing::warn!("[home] cannot list the waiting drives: {e}");
+        }
+    }
+
+    /// Work in the signed-in agent's private drive, here or not.
+    #[flutter_rust_bridge::frb(ignore)]
+    fn work_in_private_drive(&self) -> Result<(), AtomicError> {
+        let home = self.db.private_drive_subject()?;
+        self.db.set_active_drive(&home)?;
+        self.pin_drive(&home);
+        Ok(())
+    }
+
+    /// Whether the drive this handle works in still has to come from
+    /// somewhere else.
+    #[flutter_rust_bridge::frb(ignore)]
+    fn drive_needs_sync(&self) -> bool {
+        self.drive().is_some_and(|drive| {
+            if self.db.private_drive_subject().is_ok_and(|home| home == drive) {
+                !self.db.holds_private_drive(&drive)
+            } else {
+                !self.db.has_resource_locally(&drive)
+            }
+        })
+    }
+
+    /// Sign in as the agent of `secret`. This handle then works in the drive
+    /// the secret names, or in the agent's private drive when it names none:
+    /// the drive that was open belongs to whoever was signed in before. When
+    /// nobody was signed in, the drive this account last had open here goes
+    /// first.
+    ///
+    /// When a different agent was signed in and has work, bring
     /// that work along: the old agent adds the new one to `write` on every drive
     /// it can write, and the drives are listed on the new agent's home (see
-    /// `Db::bring_along`). Both writes are local and sync later.
+    /// `Db::bring_along`). Both writes are local and sync later. To stay in a
+    /// drive that came along, switch back to it.
     ///
     /// `previous_secret` is the old agent's secret whenever there was a
     /// different old agent, work or not. The package never stores it: the app
     /// decides where it is archived.
+    ///
+    /// Signed out first ([`AtomicStore::sign_out`]) nothing is brought along:
+    /// that is how an app switches between accounts.
     pub async fn sign_in(&self, secret: String) -> Result<StoreSignIn, AtomicError> {
         let previous = self.db.get_default_agent().ok();
-        let loaded = self.db.load_agent_from_secret(&secret).await?;
-        if let Some(drive) = &loaded.agent.initial_drive {
-            self.pin_drive(&drive.to_string());
+        // Nobody signed in just now: continue in the drive this account last
+        // had open here, which need not be the one in its secret.
+        let left_off = match previous {
+            None => {
+                let agent = atomic_lib::agents::Agent::from_secret(&secret)?;
+                self.db.with_own_agent(Some(agent)).get_active_drive()
+            }
+            Some(_) => None,
+        };
+        let loaded = self.switch_agent(&secret).await?;
+        if let Some(drive) = left_off {
+            self.db.set_active_drive(&drive)?;
+            self.pin_drive(&drive);
+        } else if loaded.agent.initial_drive.is_none() {
+            self.work_in_private_drive()?;
         }
         let mut brought_along = Vec::new();
         let mut previous_secret = None;
@@ -651,9 +893,10 @@ impl AtomicStore {
         // announce there and search it now, when the peer already runs. (The
         // search loop reads the drives each round and announces on a change.)
         super::simple::peer_search_again();
+        super::simple::sync::find_missing_drives_now(&self.db);
         Ok(StoreSignIn {
             agent_subject: loaded.agent.subject.to_string(),
-            needs_sync: loaded.drive_needs_sync,
+            needs_sync: self.drive_needs_sync(),
             brought_along,
             previous_secret,
         })
@@ -665,15 +908,28 @@ impl AtomicStore {
     /// `server_origin`: sign in as this handle's agent, subscribe to its
     /// drive (fetching it when missing), apply what the server sends, and send
     /// what waits in the store's outbox. Replaces the session this handle had.
-    /// Writes through this handle go out over it from now on.
-    pub async fn open_ws_sync(&self, server_origin: String) -> Result<(), AtomicError> {
+    /// Writes through this handle go out over it from now on. `chosen`:
+    /// the person, or their account, named this server for this drive, so it
+    /// may replace the one the drive has. [`ErrorKind::NotFound`] means that the session is open but
+    /// this server does not serve the drive.
+    pub async fn open_ws_sync(
+        &self,
+        server_origin: String,
+        chosen: bool,
+    ) -> Result<(), AtomicError> {
         let drive = self.drive();
-        let have_drive = self
+        let served = self
             .sync
-            .open(&self.db, drive.clone(), &server_origin)
-            .await
-            .map_err(AtomicError::network)?;
+            .open(&self.db, drive.clone(), &server_origin, chosen)
+            .await;
+        self.sync.note_undelivered(&self.db).await;
+        let served = served.map_err(AtomicError::network)?;
+        // The other drives can be here even when this one is not.
+        let have_drive = drive
+            .as_deref()
+            .is_some_and(|d| self.db.has_resource_locally(d));
         if have_drive {
+            self.list_waiting_drives().await;
             if let (true, Some(drive)) = (self.default, drive) {
                 // The person's other drives may be on the server; the
                 // search and pairing machinery behind this is the process's.
@@ -681,13 +937,27 @@ impl AtomicStore {
             }
             super::assistant::follow_conversations_in_background(self);
         }
-        Ok(())
+        served.map_err(|why| {
+            // "Not found" adds nothing here but the drive's id.
+            let why = if why.contains("not found") {
+                String::new()
+            } else {
+                format!(" ({why})")
+            };
+            AtomicError::new(
+                ErrorKind::NotFound,
+                format!(
+                    "{server_origin} does not have this drive{why}. \
+                     Use \u{201c}Sync drive here\u{201d} to put it there."
+                ),
+            )
+        })
     }
 
     /// Close this handle's session. Writes wait in the outbox for the next
     /// [`AtomicStore::open_ws_sync`].
     pub async fn close_ws_sync(&self) {
-        self.sync.close().await;
+        self.sync.close();
     }
 
     /// The server this handle's session was last opened on.
@@ -736,6 +1006,43 @@ impl AtomicStore {
             std::time::Duration::from_millis(timeout_ms as u64),
         )
         .await)
+    }
+}
+
+impl AtomicStore {
+    /// Keep `bytes` as a blob (named by its BLAKE3 hash) and create a `File`
+    /// for them under `parent`, as the web app does: the data browser shows
+    /// and opens it, and the server takes the blob on the next sync
+    /// (downloadable at `<server>/download/files/<hash>`). At most 64 MB.
+    /// Returns the File's subject.
+    pub async fn upload_file(
+        &self,
+        parent: String,
+        filename: String,
+        mimetype: String,
+        bytes: Vec<u8>,
+    ) -> Result<String, AtomicError> {
+        let origin = self.connected_server();
+        atomic_lib::host::files::upload_file(
+            &self.node(),
+            self.pusher().as_ref(),
+            &parent,
+            origin.as_deref(),
+            &filename,
+            &mimetype,
+            &bytes,
+        )
+        .await
+        .map_err(AtomicError::from)
+    }
+
+    /// The bytes of the File `file`, when this store holds them (uploaded
+    /// here, or synced in from a device or the server); `None` while they
+    /// have not arrived.
+    pub async fn read_file(&self, file: String) -> Result<Option<Vec<u8>>, AtomicError> {
+        atomic_lib::host::files::file_blob(&self.db, &file)
+            .await
+            .map_err(AtomicError::from)
     }
 }
 
@@ -824,6 +1131,14 @@ pub async fn install_ontology_bundle(bundle: String) -> Result<OntologyInstall, 
     AtomicStore::global()?.install_ontology_bundle(bundle).await
 }
 
+/// [`AtomicStore::sign_calendar_feed`] on the default store.
+pub async fn sign_calendar_feed(
+    feed: String,
+    settings: CalendarFeedSettings,
+) -> Result<String, AtomicError> {
+    AtomicStore::global()?.sign_calendar_feed(feed, settings).await
+}
+
 /// [`AtomicStore::wait_for_resource_event`] on the default store.
 pub async fn wait_for_resource_event(
     subject: String,
@@ -847,7 +1162,6 @@ pub async fn wait_for_store_event(timeout_ms: u32) -> Result<StoreEvent, AtomicE
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::api::error::ErrorKind;
     use crate::api::simple::tests::shared_drive;
     use atomic_lib::urls;
 
@@ -1079,6 +1393,62 @@ mod tests {
             .unwrap()
     }
 
+    /// Signed over what the app says, checked over what the store holds.
+    #[tokio::test]
+    async fn a_calendar_feed_opens_with_the_signature_of_the_handle() {
+        use atomic_lib::calendar_feed::*;
+        let dir = temp_dir("feed");
+        let a = open(&dir).await;
+        let me = a.setup("Alice".into()).await.unwrap();
+        let class = "https://example.com/classes/Task";
+        let mapping = r#"{"start":"https://example.com/start","defaultMinutes":60}"#;
+        let token = "t".repeat(43);
+        let link = |s: &str| scalar(Datatype::Link, s);
+        let links = |property: &str, to: &[&str]| PropValue {
+            property: property.into(),
+            value: AtomicValue {
+                items: to.iter().map(|s| link(s)).collect(),
+                ..scalar(Datatype::Array, "")
+            },
+        };
+        let feed = a
+            .create_resource_with_values(vec![
+                links(urls::IS_A, &[CALENDAR_FEED]),
+                text(urls::NAME, "Mine"),
+                PropValue { property: urls::PARENT.into(), value: link(&me.drive) },
+                text(FEED_TOKEN, &token),
+                links(FEED_SOURCES, &[&me.drive]),
+                links(FEED_PRIVATE_SOURCES, &[]),
+                links(FEED_CLASSES, &[class]),
+                PropValue {
+                    property: CALENDAR_MAPPING.into(),
+                    value: scalar(Datatype::Json, mapping),
+                },
+            ])
+            .await
+            .unwrap();
+        let signature = a
+            .sign_calendar_feed(
+                feed.clone(),
+                CalendarFeedSettings {
+                    token: token.clone(),
+                    sources: vec![me.drive.clone()],
+                    private_sources: vec![],
+                    classes: vec![class.into()],
+                    mapping: mapping.into(),
+                },
+            )
+            .await
+            .unwrap();
+        // A server serves it, with an agent of its own.
+        let server = atomic_lib::agents::Agent::new(Some("Server")).unwrap();
+        let changes = vec![text(FEED_SIGNATURE, &signature)];
+        assert!(render(&a.db, &feed, &token, 0).await.is_none());
+        a.save_resource_changes(feed.clone(), changes, vec![]).await.unwrap();
+        a.db.set_default_agent(server);
+        assert!(render(&a.db, &feed, &token, 0).await.is_some());
+    }
+
     #[tokio::test]
     async fn two_handles_on_different_files_have_their_own_agent_and_drive() {
         let (dir_a, dir_b) = (temp_dir("a"), temp_dir("b"));
@@ -1160,6 +1530,158 @@ mod tests {
             property: property.into(),
             value: scalar(Datatype::Link, subject),
         }
+    }
+
+    /// The embedded editor of an app that opened its own handle (not
+    /// `open_db`) reads that handle's store and signs as its agent.
+    #[tokio::test]
+    async fn the_embed_reads_and_signs_through_its_own_handle() {
+        let dir = temp_dir("embed");
+        let h = open(&dir).await;
+        let setup = h.setup("Writer".into()).await.unwrap();
+        let doc = h
+            .create_resource_with_values(folder("Team notes", &setup.drive))
+            .await
+            .unwrap();
+
+        let agent: serde_json::Value =
+            serde_json::from_str(&h.embed_call("agent".into(), "[]".into()).await.unwrap())
+                .unwrap();
+        assert_eq!(agent, serde_json::json!(setup.agent_subject));
+
+        let rows: serde_json::Value = serde_json::from_str(
+            &h.embed_call(
+                "getResourcesWithSnapshots".into(),
+                serde_json::json!([[doc]]).to_string(),
+            )
+            .await
+            .unwrap(),
+        )
+        .unwrap();
+        assert!(rows[0]["jsonAd"]
+            .as_str()
+            .unwrap()
+            .contains("Team notes"));
+        assert!(!rows[0]["snapshot"].as_str().unwrap().is_empty());
+    }
+
+    /// A document made from a template keeps its text when the app then
+    /// sets its own properties on it (for example a kind and an author).
+    #[tokio::test]
+    async fn a_template_document_keeps_its_text_through_a_property_save() {
+        let dir = temp_dir("template-doc");
+        let h = open(&dir).await;
+        let setup = h.setup("Writer".into()).await.unwrap();
+        let doc = h
+            .create_document(
+                setup.drive.clone(),
+                "Proposal".into(),
+                "# Proposal\n\n## Considering that\n\n- there are too few benches".into(),
+            )
+            .await
+            .unwrap();
+        let text = |r: &atomic_lib::Resource| {
+            r.build_state_doc()
+                .unwrap()
+                .extract_document_plain_text()
+        };
+        let r = h.db.get_resource(&doc.as_str().into()).await.unwrap();
+        assert!(text(&r).contains("Considering that"), "{}", text(&r));
+
+        h.save_resource_changes(
+            doc.clone(),
+            vec![PropValue {
+                property: "https://example.com/properties/kind".into(),
+                value: scalar(Datatype::String, "proposal"),
+            }],
+            vec![],
+        )
+        .await
+        .unwrap();
+        let r = h.db.get_resource(&doc.as_str().into()).await.unwrap();
+        assert!(text(&r).contains("Considering that"), "{}", text(&r));
+
+        // What the embedded editor reads: the snapshot carries the body.
+        let rows: serde_json::Value = serde_json::from_str(
+            &h.embed_call(
+                "getResourcesWithSnapshots".into(),
+                serde_json::json!([[doc]]).to_string(),
+            )
+            .await
+            .unwrap(),
+        )
+        .unwrap();
+        let snapshot = rows[0]["snapshot"].as_str().unwrap();
+        assert!(snapshot.len() > 200, "{snapshot}");
+        if let Ok(out) = std::env::var("DUMP_SNAPSHOT") {
+            std::fs::write(out, rows.to_string()).unwrap();
+        }
+    }
+
+    #[tokio::test]
+    async fn list_edits_undo_and_redo_one_step_at_a_time() {
+        let dir = temp_dir("lists");
+        let h = open(&dir).await;
+        let setup = h.setup("Drawer".into()).await.unwrap();
+        let strokes = "https://atomicdata.dev/ontology/canvas/property/strokeData";
+        let mut values = folder("Canvas", &setup.drive);
+        values.push(PropValue {
+            property: strokes.into(),
+            value: scalar(Datatype::Json, "[]"),
+        });
+        let canvas = h.create_resource_with_values(values).await.unwrap();
+        let read = || async {
+            let data = h.get_resource_data(canvas.clone()).await.unwrap();
+            let text = data
+                .props
+                .iter()
+                .find(|p| p.property == strokes)
+                .map(|p| p.value.text.clone())
+                .unwrap_or_default();
+            // Numbers come back as floats (Loro keeps JSON numbers as f64).
+            serde_json::from_str::<Vec<f64>>(&text)
+                .unwrap_or_default()
+                .into_iter()
+                .map(|n| n as i64)
+                .collect::<Vec<_>>()
+        };
+        let edit = |replace: Vec<ListReplace>, delete: Vec<u32>, push: Vec<&str>| {
+            h.edit_list(
+                canvas.clone(),
+                strokes.into(),
+                replace,
+                delete,
+                push.into_iter().map(String::from).collect(),
+            )
+        };
+
+        edit(vec![], vec![], vec!["1", "2"]).await.unwrap();
+        edit(vec![], vec![], vec!["3"]).await.unwrap();
+        edit(
+            vec![ListReplace {
+                index: 0,
+                item: "7".into(),
+            }],
+            vec![1],
+            vec![],
+        )
+        .await
+        .unwrap();
+        assert_eq!(read().await, vec![7, 3]);
+
+        assert!(h.undo(canvas.clone()).await.unwrap());
+        assert_eq!(read().await, vec![1, 2, 3], "one undo per edit");
+        assert!(h.undo(canvas.clone()).await.unwrap());
+        assert_eq!(read().await, vec![1, 2]);
+        assert!(h.redo(canvas.clone()).await.unwrap());
+        assert_eq!(read().await, vec![1, 2, 3]);
+        assert!(h.undo(canvas.clone()).await.unwrap());
+        assert!(h.undo(canvas.clone()).await.unwrap());
+        assert_eq!(read().await, Vec::<i64>::new());
+        assert!(
+            !h.undo(canvas.clone()).await.unwrap(),
+            "nothing left to undo"
+        );
     }
 
     #[tokio::test]
@@ -1271,6 +1793,50 @@ mod tests {
         assert_eq!(loaded.agent_subject, made.agent_subject);
         assert!(loaded.needs_sync, "the drive is not on this device yet");
         assert_eq!(b.drive(), Some(made.drive));
+        std::fs::remove_dir_all(dir_a).ok();
+        std::fs::remove_dir_all(dir_b).ok();
+    }
+
+    /// The web app hands out a secret without a drive in it. The app then
+    /// showed the previous agent's drive, or none, as if the account was empty.
+    #[tokio::test]
+    async fn a_secret_without_a_drive_opens_the_private_drive() {
+        let (dir_a, dir_b) = (temp_dir("bare-a"), temp_dir("bare-b"));
+        let (a, b) = (open(&dir_a).await, open(&dir_b).await);
+        let alice = a.setup("Alice".into()).await.unwrap();
+        let mut agent = atomic_lib::agents::Agent::from_secret(&alice.agent_secret).unwrap();
+        agent.initial_drive = None;
+        let secret = agent.build_secret().unwrap();
+
+        // A fresh device.
+        let loaded = b.load_agent(secret.clone()).await.unwrap();
+        assert!(loaded.needs_sync);
+        assert_eq!(b.drive(), Some(alice.drive.clone()));
+
+        // Someone else was signed in, and their work comes along.
+        let bob = b.setup("Bob".into()).await.unwrap();
+        let shared = b.new_drive("Shared".into()).await.unwrap();
+        assert_eq!(b.drive(), Some(shared.clone()));
+        let signed = b.sign_in(secret.clone()).await.unwrap();
+        assert_eq!(signed.brought_along, vec![shared.clone()]);
+        assert!(signed.needs_sync, "nothing of Alice is here yet");
+        assert_eq!(b.drive(), Some(alice.drive.clone()));
+        assert!(!b.db.has_resource_locally(&alice.drive), "and nothing is made up");
+        // It counts as missing, so it is asked for.
+        let wanted = super::super::simple::sync::drives_to_fetch(&b.db, &bob.drive).await.unwrap();
+        assert_eq!(wanted, vec![alice.drive.clone()]);
+
+        // An app start keeps the drive that was open.
+        b.switch_drive(shared.clone()).unwrap();
+        let loaded = b.load_agent(secret.clone()).await.unwrap();
+        assert!(!loaded.needs_sync);
+        assert_eq!(b.drive(), Some(shared));
+
+        // The device that has the private drive needs nothing.
+        a.new_drive("Other".into()).await.unwrap();
+        let signed = a.sign_in(secret).await.unwrap();
+        assert!(!signed.needs_sync);
+        assert_eq!(a.drive(), Some(alice.drive));
         std::fs::remove_dir_all(dir_a).ok();
         std::fs::remove_dir_all(dir_b).ok();
     }

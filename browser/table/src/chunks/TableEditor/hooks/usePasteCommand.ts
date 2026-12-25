@@ -1,4 +1,5 @@
 import { useCallback } from 'react';
+import { isGridTarget } from '../helpers/keyboardHandlers.js';
 import { parseHTMLTable } from '../helpers/clipboard.js';
 import { useTableEditorContext } from '../TableEditorContext.js';
 import { CellPasteData } from '../types.js';
@@ -32,18 +33,13 @@ export function usePasteCommand<T>(
 ) {
   const { selectedRow, selectedColumn } = useTableEditorContext();
 
-  const triggerPaste = useCallback(
-    async (event: ClipboardEvent) => {
+  const pasteData = useCallback(
+    (clipboardData: DataTransfer | null) => {
       if (selectedColumn === undefined || selectedRow === undefined) {
         return;
       }
 
-      // Don't use custom paste logic when the user is focussed on an input
-      if (document.activeElement?.tagName === 'INPUT') {
-        return;
-      }
-
-      const htmlData = event.clipboardData?.getData('text/html');
+      const htmlData = clipboardData?.getData('text/html');
 
       if (htmlData) {
         const parsedData = parseHTMLTable(htmlData);
@@ -57,8 +53,22 @@ export function usePasteCommand<T>(
         onPaste?.(cellPasteData);
       }
     },
-    [selectedRow, selectedColumn, onPaste],
+    [selectedRow, selectedColumn, columns, onPaste],
   );
 
-  return triggerPaste;
+  const triggerPaste = useCallback(
+    (event: React.ClipboardEvent<HTMLDivElement>) => {
+      if (
+        event.defaultPrevented ||
+        !isGridTarget(event.currentTarget, event.target)
+      ) {
+        return;
+      }
+
+      pasteData(event.clipboardData);
+    },
+    [pasteData],
+  );
+
+  return { triggerPaste, pasteData };
 }

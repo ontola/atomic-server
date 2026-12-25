@@ -8,22 +8,15 @@ import {
   FaPowerOff,
   FaRightLeft,
 } from 'react-icons/fa6';
-import { toast } from 'react-hot-toast';
-import { useCurrentAgent, useStore } from '@tomic/react';
-import { createAssignedTask } from '@tomic/table-page/TablePage/newTask';
+import { useNewTask } from '../hooks/useNewTask';
 import { useSettings } from '../helpers/AppSettings';
-import { constructOpenURL } from '../helpers/navigation';
-import { addToOntology, driveOntology } from '../hooks/useAddToOntology';
 import { useNavigateWithTransition } from '../hooks/useNavigateWithTransition';
 import { paths } from '../routes/paths';
+import { isErrorReportingEnabled } from '../helpers/sentry';
 import { useAISidebar } from '../components/AI/AISidebarContext';
 import { useAISettings } from '../components/AI/AISettingsContext';
 import { AIIcon } from '@tomic/resource-ui/components/AI/AIIcon';
-import {
-  isItem,
-  type DropdownItem,
-  type MenuItemMinimial,
-} from '@tomic/resource-ui/components/Dropdown/index';
+import type { DropdownItem } from '@tomic/resource-ui/components/Dropdown/index';
 
 /** Opens the sidebar's feedback dialog (the sidebar's AccountMenu listens). */
 export const OPEN_FEEDBACK_EVENT = 'atomic-open-feedback';
@@ -46,29 +39,7 @@ export function useAppMenuItems(): {
   const { drive, setSideBarLocked } = useSettings();
   const { setIsOpen } = useAISidebar();
   const { enableAI } = useAISettings();
-  const store = useStore();
-  const [agent] = useCurrentAgent();
-  const me = agent?.subject;
-
-  // In the drive's task table (made from the Project tasks template when
-  // there is none), assigned to me, then opened to name it.
-  const newTask = async () => {
-    if (!me || !drive) return;
-
-    try {
-      const ontology = await driveOntology(store, drive);
-      const row = await createAssignedTask(store, {
-        drive,
-        agent: me,
-        name: 'New task',
-        addToOntology: resource =>
-          addToOntology(store, drive, ontology, resource),
-      });
-      navigate(constructOpenURL(row));
-    } catch (e) {
-      toast.error(e instanceof Error ? e.message : 'Could not add the task');
-    }
-  };
+  const newTask = useNewTask();
 
   const create: DropdownItem[] = [
     { id: 'app-new', label: 'New', header: true, onClick: () => undefined },
@@ -84,7 +55,7 @@ export function useAppMenuItems(): {
           search: { parentSubject: drive || undefined },
         } as never),
     },
-    ...(me && drive
+    ...(newTask
       ? [
           {
             id: 'app-new-task',
@@ -140,13 +111,13 @@ export function useAppMenuItems(): {
       keywords: ['workspace', 'drives'],
       searchOnly: true,
       onClick: () => {
-        // The switcher lives in the sidebar header: show the sidebar, then
-        // open it there.
         setSideBarLocked(true);
+        // Let the originating menu or palette close before moving focus.
+        // The drive page also has a switcher with the same translated title.
         requestAnimationFrame(() =>
           document
-            .querySelector<HTMLElement>(
-              '[data-testid="sidebar"] [title="Switch Drive"]',
+            .querySelector<HTMLButtonElement>(
+              '[data-sidebar-drive-switcher][aria-expanded="false"]',
             )
             ?.click(),
         );
@@ -160,14 +131,18 @@ export function useAppMenuItems(): {
       searchOnly: true,
       onClick: () => navigate(paths.sync),
     },
-    {
-      id: 'app-feedback',
-      label: 'Give feedback',
-      icon: <FaCommentDots />,
-      keywords: ['bug', 'report', 'feedback'],
-      searchOnly: true,
-      onClick: () => window.dispatchEvent(new Event(OPEN_FEEDBACK_EVENT)),
-    },
+    ...(isErrorReportingEnabled()
+      ? [
+          {
+            id: 'app-feedback',
+            label: 'Give feedback',
+            icon: <FaCommentDots />,
+            keywords: ['bug', 'report', 'feedback'],
+            searchOnly: true,
+            onClick: () => window.dispatchEvent(new Event(OPEN_FEEDBACK_EVENT)),
+          },
+        ]
+      : []),
     {
       id: 'app-my-tasks',
       label: 'My tasks',
@@ -199,14 +174,4 @@ export function useAppMenuItems(): {
   ];
 
   return { create, find, maintenance };
-}
-
-/** The palette and the main window agree on which app actions can run. */
-export function usePaletteItems(): MenuItemMinimial[] {
-  const { create, find } = useAppMenuItems();
-
-  return [...create, ...find].filter(
-    (item): item is MenuItemMinimial =>
-      isItem(item) && !item.header && !item.disabled,
-  );
 }

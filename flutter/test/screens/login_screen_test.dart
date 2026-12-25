@@ -3,6 +3,7 @@ import 'dart:convert';
 
 import 'package:atomic_app/atomic/get_started.dart';
 import 'package:atomic_app/atomic/account_store.dart';
+import 'package:atomic_app/atomic/session.dart';
 import 'package:atomic_app/screens/login_screen.dart';
 import 'package:atomic_app/theme.dart';
 import 'package:atomic_sync_ui/atomic_sync_ui.dart' as shared;
@@ -83,6 +84,184 @@ void main() {
     await key.currentState!.finishEmailSignIn();
     await tester.pumpAndSettle();
     expect(loggedIn, isTrue);
+  });
+
+  group('an email the portal only mails after a bot check', () {
+    /// The login screen with [address] submitted, the portal refusing the
+    /// mail with [code]. `approved` lets the device link through.
+    Future<
+        ({
+          List<Uri> opened,
+          List<http.Request> requests,
+          GlobalKey<LoginScreenState> key,
+          void Function() approve,
+        })> submit(WidgetTester tester, String? code) async {
+      final old = AccountStore.sessionStore;
+      addTearDown(() => AccountStore.store = old);
+      AccountStore.store = shared.MemoryAccountSessionStore();
+      final opened = <Uri>[];
+      final requests = <http.Request>[];
+      final key = GlobalKey<LoginScreenState>();
+      var approved = false;
+      Future<http.Response> portal(http.Request request) async {
+        requests.add(request);
+        return switch (request.url.path) {
+          '/api/signup' => http.Response(
+              jsonEncode({'error': 'Not from here.', 'code': code}), 429),
+          '/api/device-link' => http.Response(
+              jsonEncode({
+                'device_code': 'dc',
+                'user_code': 'ABCD-1234',
+                'expires_in': 600,
+                'interval': 1,
+              }),
+              200),
+          '/api/device-link/dc' => http.Response(
+              approved
+                  ? '{"state":"approved","token":"bearer"}'
+                  : '{"state":"pending"}',
+              200),
+          '/api/me' => http.Response('{"email":"e"}', 200),
+          _ => http.Response('', 204),
+        };
+      }
+
+      await tester.pumpWidget(MaterialApp(
+        theme: ThemeData(extensions: const [AppColors.light]),
+        home: LoginScreen(
+          key: key,
+          onLoggedIn: () {},
+          activate: (_, __, ___) async => true,
+          accountClient: () => shared.AtomicAccountClient(
+              'https://atomic.place',
+              client: MockClient(portal)),
+          openBrowser: (url) async => opened.add(url),
+        ),
+      ));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Sign in'));
+      await tester.pumpAndSettle();
+      await tester.enterText(find.byType(TextField), ' new@example.test ');
+      await tester.tap(find.text('Sign in with email'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 300));
+      return (
+        opened: opened,
+        requests: requests,
+        key: key,
+        approve: () => approved = true,
+      );
+    }
+
+    testWidgets('goes on in the browser with the address, then by itself',
+        (tester) async {
+      final app = await submit(tester, 'bot_check_required');
+      expect(app.opened.single.toString(),
+          'https://atomic.place/link?code=ABCD-1234&via=email&email=new%40example.test');
+      expect(find.text('ABCD-1234'), findsOneWidget);
+      expect(find.textContaining('new@example.test a link'), findsOneWidget);
+      expect(find.text('Not from here.'), findsNothing);
+
+      // The browser did not open: the button opens the same page.
+      await tester.tap(find.text('Open in your browser'));
+      expect(app.opened.last, app.opened.first);
+
+      app.approve();
+      await tester.pump(const Duration(seconds: 3));
+      await tester.pump(const Duration(seconds: 1));
+      await tester.pump(const Duration(seconds: 1));
+      // Linked, and on to the account's identity.
+      expect(find.text('ABCD-1234'), findsNothing);
+      expect(app.requests.map((r) => r.url.path),
+          contains('/api/recovery-secret'));
+    });
+
+    testWidgets('the mailed link opening in the app ends the wait',
+        (tester) async {
+      final app = await submit(tester, 'bot_check_required');
+      expect(find.text('ABCD-1234'), findsOneWidget);
+      await AccountStore.sessionStore
+          .save('{"origin":"https://atomic.place","cookie":"confirmed"}');
+      unawaited(app.key.currentState!.finishEmailSignIn());
+      await tester.pumpAndSettle();
+      expect(find.text('ABCD-1234'), findsNothing);
+      expect(app.requests.last.url.path, '/api/recovery-secret');
+      expect(await AccountStore.read(), contains('confirmed'));
+    });
+
+    testWidgets('any other refusal is only shown', (tester) async {
+      final app = await submit(tester, null);
+      expect(find.text('Not from here.'), findsOneWidget);
+      expect(app.opened, isEmpty);
+      expect(app.requests, hasLength(1));
+    });
+  });
+
+  group('signing in with the account connects where it hosts the drives', () {
+    Future<List<String>> signIn(WidgetTester tester,
+        {required String? hosted}) async {
+      final servers = <String>[];
+      await tester.pumpWidget(MaterialApp(
+        theme: ThemeData(extensions: const [AppColors.light]),
+        home: LoginScreen(
+          onLoggedIn: () {},
+          accountSignIn: (_) async => shared.AtomicRecoveredIdentity(
+              subject: 'agent',
+              secret: 'secret',
+              address: 'a@example.test',
+              drive: 'did:ad:ontola'),
+          hostedServer: (drive) async =>
+              drive == 'did:ad:ontola' ? hosted : null,
+          activate: (server, _, __) async {
+            servers.add(server);
+            return true;
+          },
+        ),
+      ));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Sign in'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Sign in with atomic.place'));
+      await tester.pumpAndSettle();
+      return servers;
+    }
+
+    testWidgets('the Cloud Server node, saved as found, not chosen',
+        (tester) async {
+      expect(await signIn(tester, hosted: 'https://node1.atomic.place'),
+          ['https://node1.atomic.place']);
+      final prefs = await SharedPreferences.getInstance();
+      expect(
+          prefs.getString('atomic_server_url'), 'https://node1.atomic.place');
+      expect(prefs.getBool('atomic_server_chosen'), isFalse);
+    });
+
+    testWidgets('no answer: signed in without a server, as before',
+        (tester) async {
+      expect(await signIn(tester, hosted: null), ['']);
+    });
+  });
+
+  testWidgets('says that nobody was signed in, not that a sign-in was lost',
+      (tester) async {
+    AtomicSession.resetForTest();
+    addTearDown(AtomicSession.resetForTest);
+    var none = 0;
+    Future<void> start() => tester.pumpWidget(MaterialApp(
+          key: UniqueKey(),
+          theme: ThemeData(extensions: const [AppColors.light]),
+          home: LoginScreen(onLoggedIn: () {}, onNoSession: () => none++),
+        ));
+    await start();
+    await tester.pumpAndSettle();
+    expect(none, 1);
+
+    SharedPreferences.setMockInitialValues(
+        {'atomic_server_url': 'https://atomic.place'});
+    await start();
+    await tester.pumpAndSettle();
+    expect(AtomicSession.lastLoadProblem, SecretProblem.missing);
+    expect(none, 1);
   });
 
   testWidgets('the welcome screen shows the wordmark, not the brush icon',

@@ -19,6 +19,7 @@ import { caretOffsetAt } from '../helpers/caretOffsetAt.js';
 import { useInlineTitleAffordances } from '../hooks/useInlineTitleAffordances.js';
 import { Flex } from '@tomic/ui/components/Row';
 import { UiHint } from './UiHint.js';
+import { useUiHint } from '../hooks/uiHint.js';
 import {
   AffordanceRow,
   IconPickerDialog,
@@ -117,6 +118,15 @@ export function EditableTitle({
       }
     });
   }, [store, resource.subject]);
+
+  // A hint on the title asks for a name: be ready to type it.
+  const { text: hint, nudge } = useUiHint('drive-title', resource.subject);
+
+  useEffect(() => {
+    if (!hint || !pointedAt || !canEdit) return;
+    caretRef.current = 'all';
+    setIsEditing(true);
+  }, [hint, nudge, pointedAt, canEdit]);
 
   function handleClick(e: React.MouseEvent<HTMLElement>) {
     // The tooltip says why this title is locked; opening an editor anyway
@@ -371,6 +381,11 @@ const Icon = styled(FaPencil)`
 
   ${Title}:hover & {
     opacity: 1;
+  }
+
+  /* Never shown on a touch screen, so it takes no room from the text there. */
+  @media (hover: none) {
+    display: none;
   }
 `;
 

@@ -1,42 +1,169 @@
-# Tags a merged `Release vX.Y.Z` PR (opened by prepare-release.yml), after the
-# owner approves the `release` environment in GitHub (web or mobile app).
+# Tags a merged `Release vX.Y.Z` PR (opened by prepare-release.yml) when the
+# owner comments `/release` on it, from the GitHub website or the mobile app.
+#
+# 1. When a `release/vX.Y.Z` PR is merged into develop, the `announce` job
+#    comments on it with the instruction.
+# 2. The owner replies `/release` (only that text). The `tag` job checks that
+#    the comment is by the owner (GitHub user id 2183313, `joepio`; the id
+#    cannot be renamed or reused), that the PR is a merged, non-fork
+#    `release/vX.Y.Z` PR into develop, that the tag does not exist yet and that
+#    the develop pipeline on the merge commit is green, and then pushes the tag.
+#    It reacts with a rocket when it starts and comments the result.
+#
+# Nobody else can start a tag: comments by anyone else skip the `tag` job.
+# Comments posted through a GitHub App (for example agents that comment with
+# the owner's account through the Claude app) also skip it: the comment must
+# carry no `performed_via_github_app`. The website and the GitHub mobile app
+# set none, so only the owner typing `/release` in person tags a release.
+# The gate is the owner's personal credentials, not a device: `gh` with the
+# owner's own token (for example on his Mac) also posts with no app.
+# Change OWNER_ID below (both places) to hand this to someone else.
+#
+# issue_comment workflows always run the workflow file from the default
+# branch (develop), so a change to this file takes effect once it is merged.
 #
 # The tag is pushed with RELEASE_TAG_TOKEN, not GITHUB_TOKEN: a tag pushed with
 # GITHUB_TOKEN does not start other workflows, so release.yml and
 # tauri-release.yml would never run. The token needs Contents: read and write
 # on this repository only.
 #
-# One-time setup (owner): Settings > Environments > `release`, add yourself as
-# required reviewer; Settings > Secrets > Actions, add RELEASE_TAG_TOKEN.
+# One-time setup (owner): Settings > Secrets and variables > Actions, add the
+# repository secret RELEASE_TAG_TOKEN.
 name: Tag release
 
 on:
   pull_request:
     types: [closed]
     branches: [develop]
+  issue_comment:
+    types: [created]
 
-permissions:
-  contents: read
-  actions: read
-
-concurrency:
-  group: tag-release
-  cancel-in-progress: false
+permissions: {}
 
 jobs:
-  tag:
-    if: github.event.pull_request.merged == true && startsWith(github.event.pull_request.head.ref, 'release/v')
+  announce:
+    if: >-
+      github.event_name == 'pull_request' &&
+      github.event.pull_request.merged == true &&
+      startsWith(github.event.pull_request.head.ref, 'release/v')
     runs-on: ubuntu-latest
-    # The approval gate: nothing below runs until the owner approves.
-    environment: release
-    timeout-minutes: 180
+    timeout-minutes: 5
+    permissions:
+      pull-requests: write
+      issues: write
     env:
       GH_TOKEN: ${{ github.token }}
-      SHA: ${{ github.event.pull_request.merge_commit_sha }}
+      PR: ${{ github.event.pull_request.number }}
       BRANCH: ${{ github.event.pull_request.head.ref }}
     steps:
+      - name: Tell the owner how to tag
+        run: |
+          set -euo pipefail
+          tag="${BRANCH#release/}"
+          if ! [[ "$tag" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "::notice::Branch $BRANCH does not name a plain vX.Y.Z release; not announcing"
+            exit 0
+          fi
+          body="Reply \`/release\` on this PR to tag $tag (only \`joepio\` can). The tag waits for a green develop pipeline on the merge commit, then release.yml and tauri-release.yml publish it."
+          gh api "repos/${GITHUB_REPOSITORY}/issues/${PR}/comments" -f body="$body" >/dev/null
+
+  tag:
+    # Cheap prefilter; the steps below repeat each check exactly.
+    if: >-
+      github.event_name == 'issue_comment' &&
+      github.event.issue.pull_request &&
+      github.event.comment.user.id == 2183313 &&
+      !github.event.comment.performed_via_github_app &&
+      startsWith(github.event.comment.body, '/release')
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+    permissions:
+      contents: read
+      actions: read
+      pull-requests: write
+      issues: write
+    concurrency:
+      group: tag-release
+      cancel-in-progress: false
+    env:
+      GH_TOKEN: ${{ github.token }}
+      OWNER_ID: '2183313'
+      PR: ${{ github.event.issue.number }}
+      COMMENT_ID: ${{ github.event.comment.id }}
+    steps:
+      # A comment that merely mentions /release ends the job quietly; every
+      # later step runs only when the comment is exactly `/release`.
+      - name: Check the comment
+        id: comment
+        env:
+          COMMENT_USER_ID: ${{ github.event.comment.user.id }}
+          COMMENT_APP: ${{ github.event.comment.performed_via_github_app.slug }}
+          COMMENT_BODY: ${{ github.event.comment.body }}
+        run: |
+          set -euo pipefail
+          if [ "$COMMENT_USER_ID" != "$OWNER_ID" ]; then
+            echo "::error::Only the owner (user id $OWNER_ID) can tag a release"
+            exit 1
+          fi
+          if [ -n "$COMMENT_APP" ]; then
+            echo "::error::Comment was posted through the GitHub App '$COMMENT_APP', not by the owner in person"
+            exit 1
+          fi
+          shopt -s extglob
+          body="${COMMENT_BODY##+([[:space:]])}"
+          body="${body%%+([[:space:]])}"
+          if [ "$body" != "/release" ]; then
+            echo "::notice::Comment is not exactly /release; nothing to do"
+            echo "go=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          echo "go=true" >> "$GITHUB_OUTPUT"
+
+      - name: Acknowledge the comment
+        if: steps.comment.outputs.go == 'true'
+        run: |
+          gh api -X POST "repos/${GITHUB_REPOSITORY}/issues/comments/${COMMENT_ID}/reactions" \
+            -f content=rocket >/dev/null
+
+      - name: Check the pull request
+        if: steps.comment.outputs.go == 'true'
+        id: pr
+        run: |
+          set -euo pipefail
+          pr=$(gh api "repos/${GITHUB_REPOSITORY}/pulls/${PR}")
+          merged=$(jq -r '.merged' <<<"$pr")
+          base=$(jq -r '.base.ref' <<<"$pr")
+          head_repo=$(jq -r '.head.repo.full_name // ""' <<<"$pr")
+          branch=$(jq -r '.head.ref' <<<"$pr")
+          sha=$(jq -r '.merge_commit_sha // ""' <<<"$pr")
+          if [ "$merged" != "true" ]; then
+            echo "::error::PR #$PR is not merged"
+            exit 1
+          fi
+          if [ "$base" != "develop" ]; then
+            echo "::error::PR #$PR does not target develop"
+            exit 1
+          fi
+          if [ "$head_repo" != "$GITHUB_REPOSITORY" ]; then
+            echo "::error::PR #$PR comes from another repository"
+            exit 1
+          fi
+          if ! [[ "$branch" =~ ^release/v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "::error::PR #$PR is not from a release/vX.Y.Z branch"
+            exit 1
+          fi
+          if ! [[ "$sha" =~ ^[0-9a-f]{40}$ ]]; then
+            echo "::error::PR #$PR has no merge commit"
+            exit 1
+          fi
+          echo "branch=$branch" >> "$GITHUB_OUTPUT"
+          echo "sha=$sha" >> "$GITHUB_OUTPUT"
+
       - name: Work out the tag
+        if: steps.comment.outputs.go == 'true'
         id: plan
+        env:
+          BRANCH: ${{ steps.pr.outputs.branch }}
         run: |
           set -euo pipefail
           tag="${BRANCH#release/}"
@@ -52,6 +179,9 @@ jobs:
 
       # Only a commit whose develop pipeline passed becomes a release.
       - name: Wait for a green develop run on the merge commit
+        if: steps.comment.outputs.go == 'true'
+        env:
+          SHA: ${{ steps.pr.outputs.sha }}
         run: |
           set -euo pipefail
           for attempt in $(seq 1 100); do
@@ -66,19 +196,8 @@ jobs:
           echo "::error::No concluded develop pipeline on $SHA within the time limit"
           exit 1
 
-      # GitHub creates a missing environment without rules, which would let
-      # this job run without anyone approving it.
-      - name: Check that the release environment needs approval
-        run: |
-          set -euo pipefail
-          n=$(gh api "repos/${GITHUB_REPOSITORY}/environments/release" \
-            --jq '[.protection_rules[] | select(.type == "required_reviewers")] | length')
-          if [ "$n" -eq 0 ]; then
-            echo "::error::The release environment has no required reviewer; see the comment at the top of tag-release.yml"
-            exit 1
-          fi
-
       - name: Check the token
+        if: steps.comment.outputs.go == 'true'
         env:
           TOKEN: ${{ secrets.RELEASE_TAG_TOKEN }}
         run: |
@@ -88,13 +207,26 @@ jobs:
           fi
 
       - uses: actions/checkout@v4
+        if: steps.comment.outputs.go == 'true'
         with:
-          ref: ${{ github.event.pull_request.merge_commit_sha }}
+          ref: ${{ steps.pr.outputs.sha }}
           token: ${{ secrets.RELEASE_TAG_TOKEN }}
 
-      - name: Tag and push
+      # release.yml runs the same check, but only after the tag exists, and a
+      # tag cannot be taken back. In v0.41.5 a batch merged after the release
+      # PR put the sveltekit template back on @tomic/* 0.41.4, so npm refused
+      # to publish. Failing here leaves the version free for a fixed release PR.
+      - name: Version sites must match the tag
+        if: steps.comment.outputs.go == 'true'
         env:
           TAG: ${{ steps.plan.outputs.tag }}
+        run: node scripts/bump-version.mjs --check "${TAG#v}"
+
+      - name: Tag and push
+        if: steps.comment.outputs.go == 'true'
+        env:
+          TAG: ${{ steps.plan.outputs.tag }}
+          SHA: ${{ steps.pr.outputs.sha }}
         run: |
           set -euo pipefail
           git config user.name 'Joep Meindertsma'
@@ -102,3 +234,19 @@ jobs:
           git tag -a "$TAG" "$SHA" -m "$TAG"
           git push origin "refs/tags/$TAG"
           echo "Tagged $SHA as $TAG; release.yml and tauri-release.yml start from the tag." >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Report the result on the PR
+        if: always() && steps.comment.outputs.go == 'true'
+        env:
+          STATUS: ${{ job.status }}
+          TAG: ${{ steps.plan.outputs.tag }}
+          SHA: ${{ steps.pr.outputs.sha }}
+        run: |
+          set -euo pipefail
+          run_url="${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}"
+          if [ "$STATUS" = "success" ]; then
+            body="Tagged ${SHA} as ${TAG}. release.yml and tauri-release.yml publish it from the tag."
+          else
+            body="Tagging ${TAG:-the release} did not happen (${STATUS}). See ${run_url}. Fix the cause and comment \`/release\` again."
+          fi
+          gh api "repos/${GITHUB_REPOSITORY}/issues/${PR}/comments" -f body="$body" >/dev/null

@@ -29,11 +29,7 @@ pub use iroh::Endpoint;
 
 use super::peer::write_frame;
 use super::protocol::{self, InviteGranted};
-use crate::{
-    agents::ForAgent,
-    invite_token::{grant_rights, InviteToken},
-    Db, Storelike,
-};
+use crate::{agents::ForAgent, invite_token::InviteToken, Db, Storelike};
 
 fn refuse(message: &str) -> Vec<Vec<u8>> {
     vec![protocol::encode_error(
@@ -43,8 +39,8 @@ fn refuse(message: &str) -> Vec<Vec<u8>> {
     )]
 }
 
-/// What a person sees when the invite itself has run out.
-pub const EXPIRED: &str = "This invite has expired. Ask for a new one.";
+pub use super::invite_grant::EXPIRED;
+use super::invite_grant::{redeem_here, DAMAGED};
 
 /// The drive an `INVITE` frame names, for the AUTH ↔ drive binding.
 pub(crate) fn frame_drive(payload: &[u8]) -> Option<String> {
@@ -59,60 +55,16 @@ pub(crate) async fn serve(payload: &[u8], store: &Db, via: &ForAgent) -> Vec<Vec
         ForAgent::AgentSubject(s) => s.to_string(),
         _ => return refuse("Sign in before you open an invite."),
     };
-    let Some(token) =
-        protocol::decode_invite(payload).and_then(|raw| InviteToken::decode(&raw).ok())
-    else {
-        return refuse("This invite is damaged. Ask for a new one.");
+    let Some(raw) = protocol::decode_invite(payload) else {
+        return refuse(DAMAGED);
     };
-    if token.check_expiry(crate::utils::now()).is_err() {
-        return refuse(EXPIRED);
+    match redeem_here(&raw, store, &invitee).await {
+        Ok(token) => vec![protocol::encode_invite_ok(&InviteGranted {
+            drive: token.target.to_string(),
+            write: token.write,
+        })],
+        Err(message) => refuse(&message),
     }
-    if let Err(e) = token.check_peer_redemption() {
-        return refuse(&e.to_string());
-    }
-    let agent = match store.get_default_agent() {
-        Ok(a) => a,
-        Err(_) => return refuse("This device has no account to share from."),
-    };
-    if token.signer != agent.subject {
-        return refuse("This device did not make this invite, so it cannot accept it.");
-    }
-    if token.verify_signature(&agent.public_key).is_err() {
-        return refuse("This invite is damaged. Ask for a new one.");
-    }
-    if store.get_resource(&token.target.clone()).await.is_err() {
-        return refuse("This device does not have the shared drive.");
-    }
-    if token.check_signer_may_write(store).await.is_err() {
-        return refuse("The person who made this invite can no longer share this.");
-    }
-
-    let target = token.target.to_string();
-    let outbox = super::outbox::Outbox::new(store.clone());
-    // A write right is also a read right (the Share dialog lists writers as
-    // readers), so no reader has to infer it.
-    for write in [false, true] {
-        if write && !token.write {
-            continue;
-        }
-        match grant_rights(&invitee, &target, write, store).await {
-            Ok(response) => {
-                let _ = outbox.mark_dirty(&response).await;
-            }
-            Err(e) => {
-                tracing::warn!("[invite] could not grant {invitee} on {target}: {e}");
-                return refuse("Could not share this just now. Try again.");
-            }
-        }
-    }
-    tracing::info!(
-        "[invite] {invitee} may now {} {target}",
-        if token.write { "edit" } else { "read" }
-    );
-    vec![protocol::encode_invite_ok(&InviteGranted {
-        drive: target,
-        write: token.write,
-    })]
 }
 
 /// Why a redemption failed.
@@ -190,7 +142,7 @@ pub async fn redeem_at(
         .check_peer_redemption()
         .map_err(|e| unreached(e.to_string()))?;
     let remote_key = super::peer::normalize_node_id(remote_node_id);
-    let node_id: iroh::NodeId = remote_key
+    let node_id: iroh::EndpointId = remote_key
         .parse()
         .map_err(|_| unreached("That device address is not valid."))?;
     let dial = super::peer::dial_target(store, node_id);

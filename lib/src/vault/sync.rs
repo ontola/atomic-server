@@ -27,10 +27,15 @@
 
 use super::dek::DriveVaultKey;
 use super::envelope::{self, ObjectKind};
+use super::lane::OwnLane;
+pub use super::object_key::{
+    blob_object_key, blob_prefix, checkpoint_key, checkpoint_prefix, drive_prefix, lane_prefix,
+    parse_blob_key, parse_checkpoint_key, parse_segment_key, segment_key,
+};
 use super::pack::{Deletions, Pack, PackEntry};
 use super::parts::{self, ObjectSplit, Sealed};
 use super::store::VaultObjectStore;
-use crate::db::Db;
+use crate::db::{plugin_release::PluginRelease, Db};
 use crate::errors::AtomicResult;
 use crate::loro::AtomicLoroDoc;
 use crate::resources::Resource;
@@ -38,6 +43,7 @@ use crate::storelike::Storelike;
 use crate::Subject;
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet, HashSet};
+use tokio::sync::OwnedMutexGuard;
 
 /// A resource's Loro oplog version vector, as peer-id string → counter.
 ///
@@ -115,9 +121,78 @@ pub struct LaneState {
     /// not name it (written before that field) is not recorded.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub deleted_at: BTreeMap<String, Deletions>,
+    /// Checkpoints whose content this device holds: each one it wrote
+    /// (recorded by [`commit_lane_state`], once confirmed) or applied in full,
+    /// plus every checkpoint those declared they contain ([`Pack::contains`]).
+    /// The next checkpoint it writes declares these, so the control plane can
+    /// delete them and a restore can skip them. Kept to the newest
+    /// [`MAX_CONTAINED_CHECKPOINTS`].
+    #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
+    pub held_checkpoints: BTreeSet<u64>,
+    /// Ids of the pinned plugin Releases that are in the vault already
+    /// ([`Pack::releases`]), so a delta carries each one once.
+    #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
+    pub releases: BTreeSet<String>,
+    /// Lanes this store wrote before it kept a lane of its own. Copies of the
+    /// data on other computers may still write such a lane, and their
+    /// checkpoints cover segments they never read. So what is read from these
+    /// lanes does not count as stored: this device ships it again in its own.
+    #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
+    pub unsure_lanes: BTreeSet<String>,
 }
 
+/// How many earlier checkpoints one checkpoint declares it contains
+/// ([`Pack::contains`]): the newest that many it holds. The control plane
+/// refuses a longer list. Older ones are long pruned by then.
+pub const MAX_CONTAINED_CHECKPOINTS: usize = 256;
+
 impl LaneState {
+    /// Record checkpoints as held, keeping the newest
+    /// [`MAX_CONTAINED_CHECKPOINTS`].
+    fn hold_checkpoints(&mut self, numbers: impl IntoIterator<Item = u64>) {
+        self.held_checkpoints
+            .extend(numbers.into_iter().filter(|&n| n > 0));
+        while self.held_checkpoints.len() > MAX_CONTAINED_CHECKPOINTS {
+            self.held_checkpoints.pop_first();
+        }
+    }
+
+    /// What a checkpoint numbered `n` written now provably contains: the held
+    /// checkpoints below it. [`Self::applied_checkpoint`] counts too, so a
+    /// lane recorded before [`Self::held_checkpoints`] existed still declares
+    /// the newest one it holds. That assumes older builds only raised
+    /// `applied_checkpoint` once a checkpoint had applied in full: the
+    /// control plane deletes what a checkpoint `contains` without waiting.
+    fn contained_before(&self, n: u64) -> BTreeSet<u64> {
+        let mut held = self.held_checkpoints.clone();
+        held.insert(self.applied_checkpoint);
+        held.into_iter()
+            .filter(|&k| k > 0 && k < n)
+            .rev()
+            .take(MAX_CONTAINED_CHECKPOINTS)
+            .collect()
+    }
+
+    /// The checkpoint a pull applies late to catch up, of `numbers` (the
+    /// older checkpoints the control plane keeps because nothing contains
+    /// them): the oldest that is older than the newest this device holds and
+    /// that it does not hold. None once it holds them all. Below the oldest
+    /// held one, when [`Self::held_checkpoints`] is full, nothing is: holding
+    /// it would push it straight out again.
+    fn catch_up_checkpoint(&self, numbers: impl IntoIterator<Item = u64>) -> Option<u64> {
+        let full = self.held_checkpoints.len() >= MAX_CONTAINED_CHECKPOINTS;
+        let oldest_held = self.held_checkpoints.first().copied().unwrap_or(0);
+        numbers
+            .into_iter()
+            .filter(|&n| {
+                n > 0
+                    && n < self.applied_checkpoint
+                    && !self.held_checkpoints.contains(&n)
+                    && !(full && n < oldest_held)
+            })
+            .min()
+    }
+
     /// Read what a pre-Phase-2 build wrote, or a fresh state.
     ///
     /// Phase 1 stored a bare `Vec<String>` of the subjects the last pack held.
@@ -126,7 +201,7 @@ impl LaneState {
     /// incremental. The alternative would be inventing version vectors for
     /// history we never recorded, which would silently skip ops that were never
     /// backed up.
-    fn decode(bytes: &[u8]) -> Self {
+    pub(super) fn decode(bytes: &[u8]) -> Self {
         if let Ok(state) = serde_json::from_slice::<LaneState>(bytes) {
             return state;
         }
@@ -154,8 +229,20 @@ impl LaneState {
     }
 }
 
-fn lane_state_key(drive_pseudonym: &str, device_pubkey: &str) -> Vec<u8> {
-    format!("vault-lane:{drive_pseudonym}:{device_pubkey}").into_bytes()
+pub(super) fn lane_state_prefix(drive_pseudonym: &str) -> Vec<u8> {
+    format!("vault-lane:{drive_pseudonym}:").into_bytes()
+}
+
+pub(super) fn lane_state_key(drive_pseudonym: &str, device_pubkey: &str) -> Vec<u8> {
+    [
+        lane_state_prefix(drive_pseudonym),
+        device_pubkey.as_bytes().to_vec(),
+    ]
+    .concat()
+}
+
+pub(super) fn pending_lane_state_prefix(drive_pseudonym: &str) -> Vec<u8> {
+    format!("vault-lane-pending:{drive_pseudonym}:").into_bytes()
 }
 
 /// Where a not-yet-uploaded export parks its lane state.
@@ -168,7 +255,11 @@ fn lane_state_key(drive_pseudonym: &str, device_pubkey: &str) -> Vec<u8> {
 /// fill. So the export writes here, and [`commit_lane_state`] promotes it once
 /// the upload is confirmed.
 fn pending_lane_state_key(drive_pseudonym: &str, device_pubkey: &str, segment: u32) -> Vec<u8> {
-    format!("vault-lane-pending:{drive_pseudonym}:{device_pubkey}:{segment}").into_bytes()
+    [
+        pending_lane_state_prefix(drive_pseudonym),
+        format!("{device_pubkey}:{segment}").into_bytes(),
+    ]
+    .concat()
 }
 
 pub fn read_lane_state(store: &Db, drive_pseudonym: &str, device_pubkey: &str) -> LaneState {
@@ -182,6 +273,28 @@ pub fn read_lane_state(store: &Db, drive_pseudonym: &str, device_pubkey: &str) -
         .flatten()
         .map(|bytes| LaneState::decode(&bytes))
         .unwrap_or_default()
+}
+
+/// Forget which ops this lane shipped, because they are under a key that is
+/// no longer read. The next import records again what the vault holds, and the
+/// export after it brings the rest. The subjects stay known, so a deletion
+/// that was not shipped yet still is.
+pub(crate) fn forget_shipped(
+    store: &Db,
+    drive_pseudonym: &str,
+    device_pubkey: &str,
+) -> AtomicResult<()> {
+    let _guard = LANE_STATE_WRITE
+        .lock()
+        .map_err(|_| "vault lane lock poisoned")?;
+    let mut state = read_lane_state(store, drive_pseudonym, device_pubkey);
+    state.cursors.values_mut().for_each(VersionVectorMap::clear);
+    state.envelope_cursors.clear();
+    store.kv.insert(
+        crate::db::trees::Tree::PluginMeta,
+        &lane_state_key(drive_pseudonym, device_pubkey),
+        &serde_json::to_vec(&state)?,
+    )
 }
 
 /// Overwrite this lane's committed state, for tests that need a state no
@@ -207,6 +320,12 @@ pub(crate) fn write_lane_state(
 // only across synchronous metadata operations, never while replaying packs.
 static LANE_STATE_WRITE: std::sync::Mutex<()> = std::sync::Mutex::new(());
 
+pub(super) fn lock_lane_state() -> AtomicResult<std::sync::MutexGuard<'static, ()>> {
+    Ok(LANE_STATE_WRITE
+        .lock()
+        .map_err(|_| "vault lane lock poisoned")?)
+}
+
 /// Promote a parked export to this lane's committed state.
 ///
 /// Call once the segment is durably in the vault. Until then the previous
@@ -214,7 +333,8 @@ static LANE_STATE_WRITE: std::sync::Mutex<()> = std::sync::Mutex::new(());
 /// has been backed up rather than one that assumed success.
 ///
 /// A no-op when nothing was parked for that segment, so a caller that
-/// double-confirms does no harm.
+/// double-confirms does no harm. A segment is recorded in [`OwnLane`] in the
+/// same step; a checkpoint takes no segment number.
 pub fn commit_lane_state(
     store: &Db,
     drive_pseudonym: &str,
@@ -223,9 +343,7 @@ pub fn commit_lane_state(
 ) -> AtomicResult<()> {
     use crate::db::trees::{Method, Operation, Tree};
 
-    let _guard = LANE_STATE_WRITE
-        .lock()
-        .map_err(|_| "vault lane lock poisoned")?;
+    let _guard = lock_lane_state()?;
     let pending_key = pending_lane_state_key(drive_pseudonym, device_pubkey, segment);
     let Some(bytes) = store.kv.get(Tree::PluginMeta, &pending_key)? else {
         return Ok(());
@@ -250,6 +368,8 @@ pub fn commit_lane_state(
     // crash, a number another device took) leaves it unrecorded, which costs
     // one download of this device's own checkpoint and never skips another's.
     state.applied_checkpoint = state.applied_checkpoint.max(committed.applied_checkpoint);
+    // Likewise held: the parked state adds the checkpoint this pass wrote.
+    state.hold_checkpoints(committed.held_checkpoints);
     state.imported_lanes = committed.imported_lanes;
     // The parked record adds one thing: the segment (or the checkpoint) this
     // pass stored its own tombstones in. Everything else is what the imports
@@ -268,7 +388,7 @@ pub fn commit_lane_state(
         }
     }
     state.remember_tombstones(store, committed.checkpoint_tombstones);
-    store.kv.apply_batch(&[
+    let mut operations = vec![
         Operation {
             tree: Tree::PluginMeta,
             method: Method::Insert,
@@ -281,7 +401,16 @@ pub fn commit_lane_state(
             key: pending_key,
             val: None,
         },
-    ])
+    ];
+    // A checkpoint pass sets this to 0, a segment raises it.
+    let wrote_segment = state.segments_since_checkpoint > 0;
+    if let Some(mut own) = OwnLane::read(store, drive_pseudonym)
+        .filter(|own| wrote_segment && own.lane == device_pubkey)
+    {
+        own.segment = segment;
+        operations.push(own.write(drive_pseudonym)?);
+    }
+    store.kv.apply_batch(&operations)
 }
 
 /// Raise `cursor` to at least `to`, peer by peer.
@@ -292,7 +421,7 @@ fn raise_cursor(cursor: &mut VersionVectorMap, to: &VersionVectorMap) {
     }
 }
 
-fn raise_deletion(deletions: &mut Deletions, lane: &str, segment: u32) {
+pub(super) fn raise_deletion(deletions: &mut Deletions, lane: &str, segment: u32) {
     let at = deletions.entry(lane.to_string()).or_default();
     *at = (*at).max(segment);
 }
@@ -315,6 +444,9 @@ struct ImportProgress {
     checkpoint: BTreeMap<String, u32>,
     /// The number of that anchor.
     applied_checkpoint: Option<u64>,
+    /// Checkpoints that applied in full, anchor or older, and what each
+    /// declared it contains ([`LaneState::held_checkpoints`]).
+    held_checkpoints: BTreeSet<u64>,
     /// Lane → segments that applied in full.
     segments: BTreeMap<String, Vec<u32>>,
     tombstones: BTreeSet<String>,
@@ -332,15 +464,23 @@ struct ImportProgress {
     /// [`LaneState::deleted_at`] of every subject this import changed it for.
     /// Empty means the record is dropped.
     deleted_at: BTreeMap<String, Deletions>,
+    /// Plugin Releases an imported object carried ([`LaneState::releases`]).
+    releases: BTreeSet<String>,
 }
 
 impl ImportProgress {
     fn credit(&mut self, credit: Credit) {
         match credit {
             Credit::Segment(lane, segment) => self.segments.entry(lane).or_default().push(segment),
-            Credit::Anchor(n, coverage) => {
+            Credit::Anchor(n, coverage, contains) => {
                 self.applied_checkpoint = Some(n);
                 self.checkpoint = coverage;
+                self.held_checkpoints.insert(n);
+                self.held_checkpoints.extend(contains);
+            }
+            Credit::Checkpoint(n, contains) => {
+                self.held_checkpoints.insert(n);
+                self.held_checkpoints.extend(contains);
             }
             Credit::None => {}
         }
@@ -368,9 +508,7 @@ fn record_restore_progress(
 ) -> AtomicResult<()> {
     use crate::db::trees::Tree;
 
-    let _guard = LANE_STATE_WRITE
-        .lock()
-        .map_err(|_| "vault lane lock poisoned")?;
+    let _guard = lock_lane_state()?;
     let mut state = read_lane_state(store, drive_pseudonym, device_pubkey);
     for (lane, segment) in progress.checkpoint {
         let covered = state.imported_lanes.entry(lane).or_default();
@@ -389,6 +527,7 @@ fn record_restore_progress(
     if let Some(n) = progress.applied_checkpoint {
         state.applied_checkpoint = state.applied_checkpoint.max(n);
     }
+    state.hold_checkpoints(progress.held_checkpoints);
     for subject in progress.deleted.iter().chain(&progress.replaced) {
         state.cursors.remove(subject);
         state.envelope_cursors.remove(subject);
@@ -404,71 +543,12 @@ fn record_restore_progress(
         }
     }
     state.remember_tombstones(store, progress.tombstones);
+    state.releases.extend(progress.releases);
     store.kv.insert(
         Tree::PluginMeta,
         &lane_state_key(drive_pseudonym, device_pubkey),
         &serde_json::to_vec(&state)?,
     )
-}
-
-/// Every object for a drive, across every device lane.
-///
-/// Restore must span lanes: each device appends only to its own, so importing
-/// one lane's prefix would silently drop every other device's history.
-pub fn drive_prefix(drive_pseudonym: &str) -> String {
-    format!("vault/{drive_pseudonym}/")
-}
-
-/// Where a device's lane objects live for a drive.
-pub fn lane_prefix(drive_pseudonym: &str, device_pubkey: &str) -> String {
-    format!("vault/{drive_pseudonym}/lanes/{device_pubkey}/")
-}
-
-/// The object key for one segment of one device's lane.
-///
-/// Zero-padded to six digits so lexical ordering matches numeric ordering —
-/// both S3 listing and the filesystem store sort lexically, and `seg-10` must
-/// not sort before `seg-2`.
-pub fn segment_key(drive_pseudonym: &str, device_pubkey: &str, segment: u32) -> String {
-    format!(
-        "{}seg-{segment:06}.pack",
-        lane_prefix(drive_pseudonym, device_pubkey)
-    )
-}
-
-/// Where a drive's checkpoints live.
-pub fn checkpoint_prefix(drive_pseudonym: &str) -> String {
-    format!("vault/{drive_pseudonym}/checkpoints/")
-}
-
-/// The object key for one checkpoint.
-///
-/// Zero-padded for the same reason segments are, and it matters more here:
-/// `checkpoints/` sorts before `lanes/`, so a listing hands a restore every
-/// checkpoint before any segment, and `ckpt-10` ahead of `ckpt-2` would make it
-/// pick the wrong anchor.
-pub fn checkpoint_key(drive_pseudonym: &str, checkpoint_n: u64) -> String {
-    format!(
-        "{}ckpt-{checkpoint_n:06}.loro",
-        checkpoint_prefix(drive_pseudonym)
-    )
-}
-
-/// The segment number in a lane object key, if it is one.
-pub fn parse_segment_key(object_key: &str) -> Option<(String, u32)> {
-    let rest = object_key.split("/lanes/").nth(1)?;
-    let (device, file) = rest.split_once('/')?;
-    let number = file.strip_prefix("seg-")?.strip_suffix(".pack")?;
-    Some((device.to_string(), number.parse().ok()?))
-}
-
-/// The checkpoint number in a checkpoint object key, if it is one.
-pub fn parse_checkpoint_key(object_key: &str) -> Option<u64> {
-    let file = object_key.split("/checkpoints/").nth(1)?;
-    file.strip_prefix("ckpt-")?
-        .strip_suffix(".loro")?
-        .parse()
-        .ok()
 }
 
 /// What kind of object a pass produced.
@@ -559,6 +639,10 @@ pub struct BackupSummary {
     /// Checkpoints only — the lanes this object provably subsumes, which is
     /// what the control plane prunes against. Empty for a delta pack.
     pub coverage: BTreeMap<String, u32>,
+    /// Checkpoints only — earlier checkpoints this one provably contains
+    /// ([`Pack::contains`]), ascending. Published with the coverage; the
+    /// control plane deletes them. Empty for a delta pack.
+    pub contains: Vec<u64>,
     /// Keys of the parts the object was cut into, in order, when it did not
     /// fit in one ([`parts`]). Empty for a whole object. The parts are stored
     /// before the head at `object_key`.
@@ -612,15 +696,17 @@ pub struct RestoreSummary {
 /// data to. A vault is written by every device that has the drive key, so a
 /// pack is held to its drive rather than trusted to stay inside it.
 struct RestoreScope {
+    usage: VaultUse,
     drive: Subject,
     drive_id: String,
     base_domain: Option<String>,
 }
 
 impl RestoreScope {
-    fn new(store: &Db, drive: &Subject) -> Self {
+    fn new(store: &Db, drive: &Subject, usage: VaultUse) -> Self {
         let drive = store.normalize_subject(drive);
         Self {
+            usage,
             drive_id: crate::identifiers::canonicalize_scheme(&drive.pure_id()),
             drive,
             base_domain: store.get_base_domain(),
@@ -785,6 +871,9 @@ impl RestoreScope {
         held: &mut BTreeMap<String, PendingEntry>,
     ) -> AtomicResult<Admission> {
         let subject = Subject::from_raw(&entry.subject, None);
+        if self.usage != VaultUse::Personal && subject.is_agent_did() {
+            return Ok(Admission::Outside);
+        }
         let key = pending_key(store, &subject);
 
         // One still waiting for its parent carries on from what was read of
@@ -860,6 +949,82 @@ async fn drive_agent_subjects(store: &Db, drive: &Subject) -> Vec<String> {
         .flatten()
         .filter(|subject| Subject::from_raw(subject, None).is_agent_did())
         .collect()
+}
+
+/// The plugin Releases that Installations among `subjects` pin, by id, as far
+/// as this node's release cache holds them. A browser's store holds what a
+/// vault brought it and what it fetched before a backup ([`seal_releases`]).
+async fn pinned_releases(
+    store: &Db,
+    subjects: &HashSet<String>,
+) -> BTreeMap<String, PluginRelease> {
+    let mut query = crate::storelike::Query::new_class(crate::urls::INSTALLATION);
+    query.for_agent = crate::agents::ForAgent::Sudo;
+    query.include_nested = false;
+    let installations = match store.query(&query).await {
+        Ok(found) => found.subjects,
+        Err(e) => {
+            tracing::warn!("Cloud Vault: cannot list plugin installations: {e}");
+            return BTreeMap::new();
+        }
+    };
+
+    let mut releases = BTreeMap::new();
+    for subject in installations {
+        if !subjects.contains(&subject.pure_id()) {
+            continue;
+        }
+        let Ok(installation) = store.get_resource(&subject).await else {
+            continue;
+        };
+        let Ok(id) = installation.get(crate::urls::RELEASE_ID) else {
+            continue;
+        };
+        let id = id.to_string();
+        if let Ok(release) = store.get_plugin_release(&id) {
+            releases.insert(id, release);
+        }
+    }
+    releases
+}
+
+/// Put a Release from a pack in this node's release cache, if it is the one
+/// `id` names. An Installation pins the id, and the id is the content's hash,
+/// so nothing else can take its place.
+fn restore_release(store: &Db, id: &str, json: &str) -> AtomicResult<()> {
+    let release: PluginRelease = serde_json::from_str(json)?;
+    if release.id()? != id {
+        return Err("its content does not match its id".into());
+    }
+    store.publish_plugin_release(&release)?;
+    Ok(())
+}
+
+/// The plugin Releases that Installations in `drive` pin and this store holds,
+/// as JSON by release id: what a backup of the drive would carry.
+pub async fn drive_releases(store: &Db, drive: &Subject) -> AtomicResult<BTreeMap<String, String>> {
+    let subjects = crate::sync::engine::collect_drive_subjects(store, drive).await;
+    pinned_releases(store, &subjects)
+        .await
+        .into_iter()
+        .map(|(id, release)| Ok((id, serde_json::to_string(&release)?)))
+        .collect()
+}
+
+/// A pack with only plugin Releases (JSON by release id), sealed.
+///
+/// A browser's database runs in a worker that takes Releases one way: from a
+/// vault object. A Release that came from the drive's server goes in through
+/// that same door, and is checked against its id there. The object is never
+/// uploaded, so it belongs under a throwaway pseudonym and key: under the
+/// drive's own, the import would count the Releases as backed up.
+pub fn seal_releases(
+    key: &DriveVaultKey,
+    releases: BTreeMap<String, String>,
+) -> AtomicResult<Vec<u8>> {
+    let mut pack = Pack::new(Vec::new(), Vec::new());
+    pack.releases = releases;
+    envelope::seal(key, ObjectKind::Pack, &pack.encode()?)
 }
 
 /// This resource's current oplog version vector, read without rebuilding it.
@@ -1011,12 +1176,60 @@ pub async fn export_vault_segment_split(
     policy: CheckpointPolicy,
     split: ObjectSplit,
 ) -> AtomicResult<Option<BackupSummary>> {
+    export_scoped(
+        store,
+        drive,
+        key,
+        vault,
+        drive_pseudonym,
+        device_pubkey,
+        segment,
+        checkpoint_n,
+        drive_has_checkpoint,
+        observed_lanes,
+        policy,
+        split,
+        VaultUse::Personal,
+    )
+    .await
+}
+
+/// A personal backup also restores agent profiles. These are outside a
+/// shared drive's authority. Only the designated publisher takes checkpoints.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum VaultUse {
+    Personal,
+    SharedPublisher,
+    SharedWriter,
+}
+
+#[allow(clippy::too_many_arguments)]
+pub(crate) async fn export_scoped(
+    store: &Db,
+    drive: &Subject,
+    key: &DriveVaultKey,
+    vault: &dyn VaultObjectStore,
+    drive_pseudonym: &str,
+    device_pubkey: &str,
+    segment: u32,
+    checkpoint_n: u64,
+    drive_has_checkpoint: bool,
+    observed_lanes: &BTreeMap<String, u32>,
+    policy: CheckpointPolicy,
+    split: ObjectSplit,
+    usage: VaultUse,
+) -> AtomicResult<Option<BackupSummary>> {
     let mut state = read_lane_state(store, drive_pseudonym, device_pubkey);
-    let full = policy.wants_checkpoint(&state, drive_has_checkpoint);
+    let full =
+        usage != VaultUse::SharedWriter && policy.wants_checkpoint(&state, drive_has_checkpoint);
 
     let mut subjects: HashSet<String> =
         crate::sync::engine::collect_drive_subjects(store, drive).await;
-    subjects.extend(drive_agent_subjects(store, drive).await);
+    if usage == VaultUse::Personal {
+        subjects.extend(drive_agent_subjects(store, drive).await);
+    } else {
+        subjects.retain(|id| !Subject::from_raw(id, None).is_agent_did());
+    }
 
     let mut entries = Vec::new();
     let mut cursors: BTreeMap<String, VersionVectorMap> = BTreeMap::new();
@@ -1152,6 +1365,7 @@ pub async fn export_vault_segment_split(
         .collect();
     // Deleted since this lane's last pass: in no object yet.
     let deleted_this_pass: BTreeSet<String> = tombstones.iter().cloned().collect();
+    let mut contains = BTreeSet::new();
     let (mut pack, kind, object_key, coverage) = if full {
         // Coverage is a claim the control plane acts on by deleting, so it
         // names only lanes whose ops this device can show it holds: its own,
@@ -1162,6 +1376,9 @@ pub async fn export_vault_segment_split(
             coverage.insert(device_pubkey.to_string(), segment - 1);
         }
         let observed = observed_lanes.clone();
+        // Likewise the checkpoints it declares it contains: those it wrote or
+        // applied, never one it has only seen listed.
+        contains = state.contained_before(checkpoint_n);
         (
             Pack::checkpoint(
                 entries,
@@ -1182,7 +1399,19 @@ pub async fn export_vault_segment_split(
         )
     };
 
+    // Pins this device has no Release for are not marked as shipped: a later
+    // pass carries them once the node has them.
+    let pinned = pinned_releases(store, &subjects).await;
+    state.releases.retain(|id| !full && pinned.contains_key(id));
+    for (id, release) in &pinned {
+        if state.releases.insert(id.clone()) {
+            pack.releases
+                .insert(id.clone(), serde_json::to_string(release)?);
+        }
+    }
     pack.recreated_after = recreated_after;
+    pack.contains = contains.clone();
+    let contains: Vec<u64> = contains.into_iter().collect();
     if kind == SegmentKind::Pack {
         // This segment is where these deletions are stored from now on.
         for subject in &pack.tombstones {
@@ -1216,6 +1445,7 @@ pub async fn export_vault_segment_split(
         return Ok(None);
     }
 
+    pack.schema = store.drive_schema(drive.as_str()).await?;
     let resources = pack.entries.len();
     let tombstone_count = pack.tombstones.len();
     let object_kind = match kind {
@@ -1243,6 +1473,7 @@ pub async fn export_vault_segment_split(
                 tombstones: tombstone_count,
                 sealed_bytes,
                 coverage,
+                contains,
                 parts: Vec::new(),
                 too_large: true,
             }));
@@ -1263,6 +1494,7 @@ pub async fn export_vault_segment_split(
             // Nothing in a checkpoint's key says who wrote it, so remember
             // this one as held. Official only once `commit_lane_state` runs.
             state.applied_checkpoint = state.applied_checkpoint.max(checkpoint_n);
+            state.hold_checkpoints([checkpoint_n]);
             state.segments_since_checkpoint = 0;
             state.bytes_since_checkpoint = 0;
             state.last_checkpoint_bytes = sealed_bytes;
@@ -1296,6 +1528,7 @@ pub async fn export_vault_segment_split(
         tombstones: tombstone_count,
         sealed_bytes,
         coverage,
+        contains,
         parts: part_keys,
         too_large: false,
     }))
@@ -1318,8 +1551,9 @@ pub struct RestorePlan {
 /// With one, the anchor splits the timeline in three, and the split is the
 /// whole reason `observed` is recorded separately from `coverage`:
 ///
-/// 1. **Before the anchor.** Older checkpoints, and lane segments at or below
-///    the anchor's observed mark that it does not actually cover.
+/// 1. **Before the anchor.** Older checkpoints the anchor does not declare it
+///    contains, and lane segments at or below the anchor's observed mark that
+///    it does not actually cover.
 /// 2. **The anchor**, whose tombstones therefore win over everything in (1).
 /// 3. **After the anchor.** Segments above the observed mark, and every
 ///    segment of a lane the anchor never saw — those are the ones that may
@@ -1334,6 +1568,7 @@ pub fn plan_restore(
     anchor: Option<&str>,
     coverage: &BTreeMap<String, u32>,
     observed: &BTreeMap<String, u32>,
+    contains: &BTreeSet<u64>,
 ) -> RestorePlan {
     let Some(anchor) = anchor else {
         let mut order = keys.to_vec();
@@ -1370,8 +1605,12 @@ pub fn plan_restore(
                 }
             }
             // Another checkpoint. The anchor has the highest number, so any
-            // other one predates it.
-            None => before.push(object_key.clone()),
+            // other one predates it. One the anchor contains holds nothing the
+            // anchor lacks, and the control plane deletes it.
+            None => match parse_checkpoint_key(object_key) {
+                Some(n) if contains.contains(&n) => skipped.push(object_key.clone()),
+                _ => before.push(object_key.clone()),
+            },
         }
     }
 
@@ -1446,27 +1685,43 @@ pub async fn import_vault_batch_into(
 /// `fresh` puts the entry in the place of what is stored instead of merging
 /// into it: the entry re-creates a subject whose deletion has not been applied
 /// here yet, so what is stored is the resource that was deleted.
-async fn apply_entry(store: &Db, entry: &PackEntry, fresh: bool) -> AtomicResult<bool> {
+///
+/// `guard` is the subject's write lock ([`lock_subject`]). The write replaces
+/// the stored document, so a commit landing after the read would be lost.
+async fn apply_entry(
+    store: &Db,
+    entry: &PackEntry,
+    fresh: bool,
+    guard: OwnedMutexGuard<()>,
+) -> AtomicResult<bool> {
     let subject = Subject::from_raw(&entry.subject, None);
 
     // Merge into whatever is already here rather than replacing it.
     // An existing resource contributes its history; a missing one
     // starts from an empty doc.
-    let mut resource = match store.get_resource(&subject).await {
-        Ok(existing) if !fresh => existing,
-        _ => Resource::new(entry.subject.clone()),
+    let (mut resource, stored) = match store.get_resource(&subject).await {
+        Ok(existing) if !fresh => (existing, true),
+        _ => (Resource::new(entry.subject.clone()), false),
     };
     let doc = resource.build_state_doc()?;
+    let before = doc.oplog_vv();
     let pending = doc.import_update_status(&entry.update)?;
+    // An object read again brings nothing new. Writing it anyway would announce
+    // a change, and every connected device would be sent the whole document.
+    let changed = !stored || doc.oplog_vv() != before;
     resource.apply_state_doc(doc)?;
 
-    // Validation off: a restore replays history that was already
-    // validated when it was written. Re-imposing today's required-props
-    // rules on old data would make a schema change retroactively
-    // unrestorable, which is precisely when a backup matters most.
-    store
-        .add_resource_opts(&resource, false, true, true)
-        .await?;
+    // Replay already admitted history under the same rules as live sync.
+    // Two devices may have imported the same localId independently. Keep
+    // both subjects available for review, even if today's authoring rules
+    // would reject a new copy or require additional properties.
+    let written = if changed {
+        store
+            .persist_replicated_resources_prepared(vec![(resource, None)], false, None)
+            .await?
+    } else {
+        Vec::new()
+    };
 
     // The envelopes that signed this history, verified before they
     // are kept, so the restored device attributes its own past.
@@ -1490,7 +1745,24 @@ async fn apply_entry(store: &Db, entry: &PackEntry, fresh: bool) -> AtomicResult
     // resource would ride along in the next checkpoint's deletions, so
     // a restore from that checkpoint would delete it again.
     crate::sync::tombstones::clear_tombstone(store, &entry.subject);
+
+    // Finishing can write this same subject again (a lens backfill).
+    drop(guard);
+    let has_import_identity = written
+        .iter()
+        .any(|resource| crate::import_identity::identity(resource).is_some());
+    store.finish_replicated_resources(written).await;
+    if has_import_identity {
+        store.flush()?;
+    }
     Ok(pending)
+}
+
+/// The write lock of `subject`, under the name every other writer uses. Never
+/// take it while holding it: see [`crate::subject_lock`].
+async fn lock_subject(store: &Db, subject: &str) -> OwnedMutexGuard<()> {
+    let subject = Subject::from_raw(subject, store.get_base_domain().as_deref());
+    store.subject_locks.lock(&subject.pure_id()).await
 }
 
 /// Whether the document stored for `subject` (a `pure_id`) holds ops that the
@@ -1521,6 +1793,7 @@ pub fn stored_holds_ops_missing_from(store: &Db, subject: &str, snapshot: &[u8])
 /// put the older document back and drop those ops; see
 /// [`stored_holds_ops_missing_from`].
 pub async fn merge_into_stored(store: &Db, subject: &str, snapshot: &[u8]) -> AtomicResult<()> {
+    let guard = lock_subject(store, subject).await;
     apply_entry(
         store,
         &PackEntry {
@@ -1529,6 +1802,7 @@ pub async fn merge_into_stored(store: &Db, subject: &str, snapshot: &[u8]) -> At
             envelopes: Vec::new(),
         },
         false,
+        guard,
     )
     .await
     .map(|_| ())
@@ -1555,6 +1829,13 @@ struct Origin {
     observed: BTreeMap<String, u32>,
     /// The pack's [`Pack::deleted_at`]; only a checkpoint has one.
     deleted_at: BTreeMap<String, Deletions>,
+    /// A checkpoint older than the newest one this device holds, applied late
+    /// to catch up ([`plan_pull`]). It takes the place [`plan_restore`] would
+    /// give it, before everything this device holds: see [`admit`].
+    late: bool,
+    /// From a segment that may be deleted without anybody holding it: see
+    /// [`LaneState::unsure_lanes`].
+    unsure: bool,
 }
 
 impl Origin {
@@ -1639,6 +1920,30 @@ fn admit(store: &Db, ledger: &DeletionLedger, subject: &str, origin: &Origin) ->
     let known = ledger.deleted_at.get(subject);
     let tombstoned = crate::sync::tombstones::is_tombstoned(store, subject);
 
+    if origin.late {
+        // An older checkpoint applied after everything this device holds goes
+        // where a restore puts it: before all of it. So every deletion known
+        // here is newer than it and wins, unless its writer had applied that
+        // deletion (then the entry is a re-creation's, and it gets in, also
+        // over the tombstone: this checkpoint is credited as held, the next
+        // one names it in `contains`, the control plane deletes it, and a
+        // re-creation that lived only there would be gone). A tombstone with
+        // no deletion on record (made here and not uploaded yet, or applied
+        // from a checkpoint that did not name it) no writer can be shown to
+        // have seen, so it wins. It never replaces what is stored, which is
+        // newer than it.
+        let saw_all = known.is_none_or(|deletions| {
+            deletions
+                .iter()
+                .all(|(lane, at)| origin.saw(subject, lane, *at))
+        });
+        return if !saw_all || (tombstoned && known.is_none()) {
+            Admit::Drop
+        } else {
+            Admit::Merge
+        };
+    }
+
     if origin.seat.is_none() {
         if !tombstoned {
             return Admit::Merge;
@@ -1699,7 +2004,10 @@ fn admit(store: &Db, ledger: &DeletionLedger, subject: &str, origin: &Origin) ->
 /// What an object earns once every entry in it has applied.
 enum Credit {
     Segment(String, u32),
-    Anchor(u64, BTreeMap<String, u32>),
+    /// The anchor: its number, coverage and [`Pack::contains`].
+    Anchor(u64, BTreeMap<String, u32>, BTreeSet<u64>),
+    /// An older checkpoint: held once applied, like the anchor.
+    Checkpoint(u64, BTreeSet<u64>),
     None,
 }
 
@@ -1733,23 +2041,34 @@ async fn write_admitted(
     // The ledger and the tombstones are kept under the canonical spelling; a
     // pack from an older build may still say `did:ad:`.
     let key = Subject::from_raw(&entry.subject, None).pure_id();
+    // Before the decision, so a deletion made here meanwhile is not undone.
+    let guard = lock_subject(store, &entry.subject).await;
     let admitted = admit(store, ledger, &key, origin);
     if admitted == Admit::Drop {
         return Ok(None);
     }
     // The stored resource now comes after every deletion the entry
-    // names. A checkpoint states it outright.
+    // names. A checkpoint states it outright. A late one comes before what
+    // is stored, so it says nothing about where that stands, unless nothing
+    // is stored: then its entry is a re-creation that saw every deletion on
+    // record ([`admit`]), and becomes what is stored.
     let deletions = if origin.seat.is_some() {
-        ledger.joined(&key, origin)
+        Some(ledger.joined(&key, origin))
+    } else if origin.late {
+        crate::sync::tombstones::is_tombstoned(store, &key).then(|| ledger.joined(&key, origin))
     } else {
-        origin
-            .recreated_after
-            .get(&key)
-            .cloned()
-            .unwrap_or_default()
+        Some(
+            origin
+                .recreated_after
+                .get(&key)
+                .cloned()
+                .unwrap_or_default(),
+        )
     };
-    if ledger.deleted_at.get(&key).unwrap_or(&Deletions::new()) != &deletions {
-        ledger.set(&key, deletions);
+    if let Some(deletions) = deletions {
+        if ledger.deleted_at.get(&key).unwrap_or(&Deletions::new()) != &deletions {
+            ledger.set(&key, deletions);
+        }
     }
     // A tombstoned subject that is stored again was re-created after
     // its deletion, by another device or earlier in this import.
@@ -1760,7 +2079,8 @@ async fn write_admitted(
         progress.shipped.remove(&entry.subject);
         progress.replaced.insert(entry.subject.clone());
     }
-    apply_admitted(store, entry, admitted == Admit::Fresh, summary, progress).await
+    let fresh = admitted == Admit::Fresh;
+    apply_admitted(store, entry, origin, fresh, guard, summary, progress).await
 }
 
 /// Apply one entry that may be written, and note what it proves. Gives the
@@ -1768,17 +2088,19 @@ async fn write_admitted(
 async fn apply_admitted(
     store: &Db,
     entry: PackEntry,
+    origin: &Origin,
     fresh: bool,
+    guard: OwnedMutexGuard<()>,
     summary: &mut RestoreSummary,
     progress: &mut ImportProgress,
 ) -> AtomicResult<Option<PackEntry>> {
     summary.removed.remove(&entry.subject);
     summary.changed.insert(entry.subject.clone());
-    if apply_entry(store, &entry, fresh).await? {
+    if apply_entry(store, &entry, fresh, guard).await? {
         return Ok(Some(entry));
     }
     summary.resources_restored += 1;
-    if let Some(reached) = reached_by(&entry.update) {
+    if let Some(reached) = reached_by(&entry.update).filter(|_| !origin.unsure) {
         raise_cursor(
             progress.shipped.entry(entry.subject.clone()).or_default(),
             &reached,
@@ -1798,8 +2120,29 @@ pub async fn import_vault_objects_into(
     drive_pseudonym: Option<(&str, &str)>,
     drive: Option<&Subject>,
 ) -> AtomicResult<RestoreSummary> {
+    import_scoped(
+        store,
+        key,
+        vault,
+        keys,
+        drive_pseudonym,
+        drive,
+        VaultUse::Personal,
+    )
+    .await
+}
+
+pub(crate) async fn import_scoped(
+    store: &Db,
+    key: &DriveVaultKey,
+    vault: &dyn VaultObjectStore,
+    keys: &[String],
+    drive_pseudonym: Option<(&str, &str)>,
+    drive: Option<&Subject>,
+    usage: VaultUse,
+) -> AtomicResult<RestoreSummary> {
     let mut summary = RestoreSummary::default();
-    let scope = drive.map(|drive| RestoreScope::new(store, drive));
+    let scope = drive.map(|drive| RestoreScope::new(store, drive, usage));
     // Entries whose drive is not known until their parent is read. Only
     // filled when `drive` is given.
     let mut held: BTreeMap<String, PendingEntry> = BTreeMap::new();
@@ -1812,10 +2155,23 @@ pub async fn import_vault_objects_into(
         .collect();
     let keys = keys.as_slice();
 
+    let lane_state = drive_pseudonym
+        .map(|(pseudonym, device)| read_lane_state(store, pseudonym, device))
+        .unwrap_or_default();
+    // A checkpoint older than the newest one this device holds is a catch-up
+    // ([`plan_pull`]), not an anchor: what is stored here is newer than it,
+    // so it applies late, as if before everything else ([`Origin::late`]).
+    let newest = newest_checkpoint(keys);
+    let late = drive_pseudonym.is_some()
+        && newest
+            .as_deref()
+            .and_then(parse_checkpoint_key)
+            .is_some_and(|n| n < lane_state.applied_checkpoint);
+
     // Read the anchor first — not to apply it first, but because its own
     // coverage and observed maps are what decide the order everything else is
     // applied in. It is the one object whose contents the plan depends on.
-    let mut anchor = newest_checkpoint(keys).and_then(|candidate| {
+    let mut anchor = newest.filter(|_| !late).and_then(|candidate| {
         match read_history_pack(key, vault, &candidate) {
             Ok(HistoryRead::Pack(pack)) => Some((candidate, pack)),
             Ok(HistoryRead::Skip) => None,
@@ -1831,16 +2187,17 @@ pub async fn import_vault_objects_into(
     });
     let empty = BTreeMap::new();
     let plan = match &anchor {
-        Some((object_key, pack)) => {
-            plan_restore(keys, Some(object_key), &pack.coverage, &pack.observed)
-        }
-        None => plan_restore(keys, None, &empty, &empty),
+        Some((object_key, pack)) => plan_restore(
+            keys,
+            Some(object_key),
+            &pack.coverage,
+            &pack.observed,
+            &pack.contains,
+        ),
+        None => plan_restore(keys, None, &empty, &empty, &BTreeSet::new()),
     };
     summary.objects_skipped = plan.skipped.len();
     let mut progress = ImportProgress::default();
-    let lane_state = drive_pseudonym
-        .map(|(pseudonym, device)| read_lane_state(store, pseudonym, device))
-        .unwrap_or_default();
     let mut ledger = DeletionLedger {
         deleted_at: lane_state.deleted_at,
         touched: BTreeSet::new(),
@@ -1884,25 +2241,40 @@ pub async fn import_vault_objects_into(
 
         let credit = if let Some((lane, segment)) = parse_segment_key(object_key) {
             Credit::Segment(lane, segment)
-        } else if applies_anchor {
+        } else {
             match parse_checkpoint_key(object_key) {
-                Some(n) => Credit::Anchor(n, pack.coverage.clone()),
+                Some(n) if applies_anchor => {
+                    Credit::Anchor(n, pack.coverage.clone(), pack.contains.clone())
+                }
+                Some(n) => Credit::Checkpoint(n, pack.contains.clone()),
                 None => Credit::None,
             }
-        } else {
-            Credit::None
         };
         let object = read.len();
         read.push((object_key.clone(), credit, Vec::new()));
+        let seat = parse_segment_key(object_key);
         origins.push(Origin {
-            seat: parse_segment_key(object_key),
+            unsure: seat
+                .as_ref()
+                .is_some_and(|(lane, _)| lane_state.unsure_lanes.contains(lane)),
+            seat,
             recreated_after: pack.recreated_after,
             observed: pack.observed,
             deleted_at: pack.deleted_at,
+            late: late && parse_checkpoint_key(object_key).is_some(),
         });
 
         // The drive's scope first, then the deletion rule: an entry outside
         // the drive is never written and never moves the ledger.
+        store.cache_property_schema(&pack.schema)?;
+        for (id, json) in &pack.releases {
+            match restore_release(store, id, json) {
+                Ok(()) => {
+                    progress.releases.insert(id.clone());
+                }
+                Err(e) => tracing::warn!("Cloud Vault restore: plugin release {id} rejected: {e}"),
+            }
+        }
         for entry in pack.entries {
             let admitted = match &scope {
                 None => vec![(object, entry)],
@@ -1939,6 +2311,22 @@ pub async fn import_vault_objects_into(
             // delete must actually delete. `remove_resource` recurses into
             // children and records tombstones for everything it removes.
             let subject = Subject::from_raw(&subject_str, None);
+            if origins[object].late {
+                // Before everything stored here: a resource stored here is
+                // newer than this deletion (its re-creation, as a restore
+                // would apply it), so nothing is removed. One that is absent
+                // is recorded as deleted, so the deletion goes on in this
+                // device's next checkpoint once this one is pruned.
+                let pure = subject.pure_id();
+                if store.get_resource(&subject).await.is_err()
+                    && !crate::sync::tombstones::is_tombstoned(store, &pure)
+                {
+                    crate::sync::tombstones::record_tombstone(store, &subject_str);
+                    ledger.in_vault.insert(pure.clone());
+                    progress.tombstones.insert(pure);
+                }
+                continue;
+            }
             // A deletion only removes what this store holds in the drive.
             if let (Some(scope), Ok(existing)) = (&scope, store.get_resource(&subject).await) {
                 if !scope.holds_stored(store, &existing).await || subject.is_agent_did() {
@@ -2031,12 +2419,18 @@ pub async fn import_vault_objects_into(
                     );
                 }
             }
-            match store.remove_resource(&subject).await {
-                Ok(()) => {}
-                // Already absent is the normal case when restoring into an
-                // empty store: the tombstone still has to be recorded so a
-                // later bulk sync does not pull the resource back from a peer.
-                Err(_) => crate::sync::tombstones::record_tombstone(store, &subject_str),
+            {
+                // A commit that read the resource before this removal and
+                // wrote it after would leave it stored and tombstoned, and
+                // the next checkpoint would carry both.
+                let _guard = lock_subject(store, &subject_str).await;
+                match store.remove_resource(&subject).await {
+                    Ok(()) => {}
+                    // Already absent is the normal case when restoring into an
+                    // empty store: the tombstone still has to be recorded so a
+                    // later bulk sync does not pull the resource back from a peer.
+                    Err(_) => crate::sync::tombstones::record_tombstone(store, &subject_str),
+                }
             }
             let subject = subject.pure_id();
             progress.shipped.remove(&subject);
@@ -2133,14 +2527,23 @@ pub async fn import_vault_objects_into(
         for (object_key, credit, origin, entries) in waiting {
             let mut pending_entries = Vec::new();
             for entry in entries {
+                let guard = lock_subject(store, &entry.subject).await;
                 // A later object deleted it: do not bring it back.
                 if progress.deleted.contains(&entry.subject)
                     || admit(store, &ledger, &entry.subject, &origin) == Admit::Drop
                 {
                     continue;
                 }
-                if let Some(entry) =
-                    apply_admitted(store, entry, false, &mut summary, &mut progress).await?
+                if let Some(entry) = apply_admitted(
+                    store,
+                    entry,
+                    &origin,
+                    false,
+                    guard,
+                    &mut summary,
+                    &mut progress,
+                )
+                .await?
                 {
                     pending_entries.push(entry);
                     continue;
@@ -2221,12 +2624,27 @@ pub struct PullPlan {
 /// reports (0 when unknown). It is read only while `keys` is empty, which is
 /// the cheap first question "is there anything to list at all"; with a listing
 /// the listing decides, because a published checkpoint may no longer be stored.
+///
+/// **Catch-up.** `unsuperseded` are the older checkpoints the control plane
+/// keeps because the newest neither contains nor covers them (its
+/// `unsuperseded_checkpoints`): written before checkpoints declared what they
+/// contain, a vault can hold dozens. When nothing else is to be fetched, a
+/// pull takes one of those this device does not hold
+/// ([`LaneState::catch_up_checkpoint`]), as `anchor`, alone. The import
+/// applies it late ([`Origin::late`]) and records it as held, so this
+/// device's next checkpoint contains it and the control plane prunes it. One
+/// per pass bounds the cost: a checkpoint is as large as the drive, and a
+/// browser holds one at a time. Oldest first: the oldest are the first
+/// checkpoints of their devices, published with empty coverage, which nothing
+/// but `contains` ever supersedes, and the ones most likely to hold what no
+/// later object does.
 pub fn plan_pull(
     state: &LaneState,
     device_pubkey: &str,
     lane_heads: &BTreeMap<String, u32>,
     keys: &[String],
     published_checkpoint: u64,
+    unsuperseded: &[u64],
 ) -> PullPlan {
     // Lane → segment → the key it is listed under. The listed key is what gets
     // downloaded, so a pull asks for exactly what the control plane named.
@@ -2274,6 +2692,24 @@ pub fn plan_pull(
     plan.behind |= plan.anchor.is_some()
         || (keys.is_empty() && published_checkpoint > state.applied_checkpoint);
     plan.objects.extend(plan.anchor.clone());
+    if !plan.behind {
+        let unsuperseded = unsuperseded.iter().copied();
+        if keys.is_empty() {
+            plan.behind = state.catch_up_checkpoint(unsuperseded).is_some();
+        } else {
+            let listed: BTreeMap<u64, &String> = keys
+                .iter()
+                .filter_map(|key| parse_checkpoint_key(key).map(|n| (n, key)))
+                .collect();
+            let candidate =
+                state.catch_up_checkpoint(unsuperseded.filter(|n| listed.contains_key(n)));
+            if let Some(key) = candidate.and_then(|n| listed.get(&n)) {
+                plan.behind = true;
+                plan.anchor = Some((*key).clone());
+                plan.objects.push((*key).clone());
+            }
+        }
+    }
     let with_parts: Vec<String> = plan
         .objects
         .iter()
@@ -2342,27 +2778,6 @@ pub const BLOB_MAX_CHUNK_BYTES: usize = 63 * 1024 * 1024;
 /// tag (16). The control plane is told the sealed size, so JS needs it before
 /// the chunk is sealed. A test pins this to `envelope::seal`.
 pub const BLOB_SEAL_OVERHEAD: usize = 46;
-
-/// Where a drive's file objects live. Inside the drive prefix, so removing a
-/// drive's vault removes its files, and per vault, so nothing is shared.
-pub fn blob_prefix(drive_pseudonym: &str) -> String {
-    format!("vault/{drive_pseudonym}/blobs/")
-}
-
-/// The object key for one sealed chunk of a file, by keyed-hash id (hex).
-pub fn blob_object_key(drive_pseudonym: &str, id_hex: &str, chunk: u32) -> String {
-    format!("{}{id_hex}/{chunk:06}", blob_prefix(drive_pseudonym))
-}
-
-/// The keyed id and chunk number in a blob object key, if it is one.
-pub fn parse_blob_key(object_key: &str) -> Option<(String, u32)> {
-    let rest = object_key.split("/blobs/").nth(1)?;
-    let (id, chunk) = rest.split_once('/')?;
-    if id.len() != 64 || !id.bytes().all(|b| b.is_ascii_hexdigit()) {
-        return None;
-    }
-    Some((id.to_ascii_lowercase(), chunk.parse().ok()?))
-}
 
 /// The storage id of a file's bytes in this vault: keyed BLAKE3, lower-case hex.
 pub fn blob_id_hex(key: &DriveVaultKey, plaintext: &[u8]) -> String {
@@ -2485,8 +2900,9 @@ pub enum BlobGroupOutcome {
     /// Opened, matched a wanted file and was stored.
     Restored(String),
     /// Opened fine but no File resource in the drive references it (a deleted
-    /// file still in the vault).
-    Unreferenced,
+    /// file still in the vault). Holds its hash, so a caller can remember
+    /// which file this is.
+    Unreferenced(String),
     /// Did not open, or did not reassemble into the file its id claims.
     Unreadable,
 }
@@ -2506,7 +2922,7 @@ pub async fn restore_blob_group(
         return Ok(BlobGroupOutcome::Unreadable);
     };
     if !wanted.contains(&plain) {
-        return Ok(BlobGroupOutcome::Unreferenced);
+        return Ok(BlobGroupOutcome::Unreferenced(plain));
     }
     let hash = blake3::Hash::from_hex(&plain).map_err(|e| e.to_string())?;
     store.put_blob(hash.as_bytes(), &bytes).await?;
@@ -2514,10 +2930,17 @@ pub async fn restore_blob_group(
 }
 
 /// Distinct `File.internalId` hashes (lower-case hex BLAKE3) referenced by
-/// File resources under `drive`.
+/// File resources under `drive`, and the packages of the plugin Releases its
+/// Installations pin.
 pub async fn drive_file_hashes(store: &Db, drive: &Subject) -> Vec<String> {
-    let mut hashes = std::collections::BTreeSet::new();
-    for subject_str in crate::sync::engine::collect_drive_subjects(store, drive).await {
+    let subjects = crate::sync::engine::collect_drive_subjects(store, drive).await;
+    let mut hashes: BTreeSet<String> = pinned_releases(store, &subjects)
+        .await
+        .into_values()
+        .filter_map(|release| release.package)
+        .map(|package| package.to_ascii_lowercase())
+        .collect();
+    for subject_str in subjects {
         let subject = Subject::from_raw(&subject_str, store.get_base_domain().as_deref());
         let Ok(resource) = store.get_resource(&subject).await else {
             continue;
@@ -2640,7 +3063,7 @@ pub async fn import_vault_blobs(
                 wanted.remove(&hash);
                 summary.blobs_restored += 1;
             }
-            BlobGroupOutcome::Unreferenced => {}
+            BlobGroupOutcome::Unreferenced(_) => {}
             BlobGroupOutcome::Unreadable => summary.blobs_unreadable += 1,
         }
     }
@@ -2681,28 +3104,14 @@ mod tests {
         );
     }
 
-    /// Golden vectors for the S3 key layout, shared with the control plane.
-    ///
-    /// The layout is implemented **twice**: here, and in atomic-saas's
-    /// `build_object_key`, which decides the key a presigned URL points at.
-    /// `planning/encrypted-vault-format.md` is the source of truth for both. A
-    /// matching test lives in that repo
-    /// (`object_keys_match_the_published_format_spec`) asserting these exact
-    /// strings.
-    ///
-    /// Nothing at compile time couples the two — that repo is closed and this
-    /// one is MIT, so no shared fixture crate is possible. If either side
-    /// drifts, a client uploads to keys the control plane never issued and
-    /// nothing notices until a restore comes up short. Changing a string here
-    /// means changing it there and in the spec, in the same change.
+    /// Pin the wire format independently of the shared key builders.
     #[test]
     fn segment_key_matches_the_published_format() {
         let device = "0303030303030303030303030303030303030303030303030303030303030303";
         let key = segment_key("testpseudonym", device, 1);
         assert_eq!(
             key,
-            "vault/testpseudonym/lanes/0303030303030303030303030303030303030303030303030303030303030303/seg-000001.pack",
-            "atomic-saas build_object_key must produce this byte-for-byte"
+            "vault/testpseudonym/lanes/0303030303030303030303030303030303030303030303030303030303030303/seg-000001.pack"
         );
 
         // Six-digit zero padding is load-bearing: both S3 listing and the
@@ -2728,7 +3137,13 @@ mod tests {
             segment_key(PSEUDONYM, DEVICE, 2),
             segment_key(PSEUDONYM, DEVICE, 1),
         ];
-        let plan = plan_restore(&keys, None, &BTreeMap::new(), &BTreeMap::new());
+        let plan = plan_restore(
+            &keys,
+            None,
+            &BTreeMap::new(),
+            &BTreeMap::new(),
+            &BTreeSet::new(),
+        );
 
         assert_eq!(
             plan.order,
@@ -2769,6 +3184,7 @@ mod tests {
             // Seen up to segment 4 when it was published. Nothing was known
             // about the other device's lane at all.
             &BTreeMap::from([(DEVICE.to_string(), 4u32)]),
+            &BTreeSet::new(),
         );
 
         assert_eq!(
@@ -2797,6 +3213,33 @@ mod tests {
                 segment_key(PSEUDONYM, DEVICE, 9),
             ]
         );
+    }
+
+    /// An older checkpoint the anchor declares it contains holds nothing the
+    /// anchor lacks: a restore skips it, and reads one it does not contain.
+    #[test]
+    fn a_restore_skips_the_checkpoints_the_anchor_contains() {
+        let anchor = checkpoint_key(PSEUDONYM, 7);
+        let keys = vec![
+            checkpoint_key(PSEUDONYM, 2),
+            checkpoint_key(PSEUDONYM, 3),
+            checkpoint_key(PSEUDONYM, 5),
+            anchor.clone(),
+        ];
+
+        let plan = plan_restore(
+            &keys,
+            Some(&anchor),
+            &BTreeMap::new(),
+            &BTreeMap::new(),
+            &BTreeSet::from([2, 5]),
+        );
+
+        assert_eq!(
+            plan.skipped,
+            vec![checkpoint_key(PSEUDONYM, 2), checkpoint_key(PSEUDONYM, 5)]
+        );
+        assert_eq!(plan.order, vec![checkpoint_key(PSEUDONYM, 3), anchor]);
     }
 
     /// Nothing is skipped on the word of a checkpoint that could not be opened.
@@ -2973,10 +3416,12 @@ mod tests {
         assert_eq!(newer.coverage.get(DEVICE), Some(&1));
 
         // The old checkpoint still contains the note during the recovery
-        // window. Its deletion delta is now skipped under the new checkpoint.
+        // window. The new checkpoint contains it, and covers its deletion
+        // delta, so a restore skips both and the deletion still holds.
         let third = Db::init_temp("vault_tombstones_third").await.unwrap();
         let outcome = restore(&third, &key, &vault).await;
-        assert_eq!(outcome.objects_skipped, 1);
+        assert_eq!(newer.contains, vec![1]);
+        assert_eq!(outcome.objects_skipped, 2);
         assert!(third.get_resource(&note).await.is_err());
 
         // A later restore can legitimately restore the note. Its checkpoint
@@ -3264,6 +3709,50 @@ mod tests {
 
         let after = drive_contents(&restored, &drive_subject).await;
         assert_eq!(after, before, "restored drive must match the original");
+    }
+
+    #[tokio::test]
+    async fn restore_preserves_conflicting_import_identities_for_review() {
+        use crate::{import_identity, urls, Value};
+
+        let source = Db::init_temp("vault_identity_source").await.unwrap();
+        let (_, drive) = source.setup("alice").await.unwrap();
+        let drive = Subject::from_raw(&drive, None);
+        for name in ["first", "second"] {
+            let id = source
+                .create_resource(FOLDER, drive.as_str(), name, None)
+                .await
+                .unwrap();
+            let mut note = source
+                .get_resource(&Subject::from_raw(&id, None))
+                .await
+                .unwrap();
+            note.set_unsafe(urls::LOCAL_ID.into(), Value::String("provider:one".into()))
+                .unwrap();
+            if name == "second" {
+                // Only replication can introduce this conflict.
+                let err = source
+                    .add_resource_opts(&note, false, true, true)
+                    .await
+                    .unwrap_err();
+                assert!(err.to_string().contains("Import identity already exists"));
+            }
+            source.persist_replicated_resource(&note).await.unwrap();
+        }
+
+        let key = key();
+        let vault = MemoryVaultStore::new();
+        backup(&source, &drive, &key, &vault, DEVICE).await.unwrap();
+        let expected = drive_contents(&source, &drive).await;
+        let restored = Db::init_temp("vault_identity_restored").await.unwrap();
+        for _ in 0..2 {
+            restore(&restored, &key, &vault).await;
+            assert_eq!(drive_contents(&restored, &drive).await, expected);
+            let err = import_identity::find_existing(&restored, &drive, "provider:one")
+                .await
+                .unwrap_err();
+            assert!(err.to_string().contains("Ambiguous import identity"));
+        }
     }
 
     /// The person comes back with the account, not just the files.
@@ -4536,7 +5025,7 @@ mod tests {
         let keys = vault.list(&drive_prefix(PSEUDONYM)).unwrap();
         let heads = BTreeMap::from([(DEVICE.to_string(), 2)]);
         let state = read_lane_state(&target, PSEUDONYM, OTHER);
-        let plan = plan_pull(&state, OTHER, &heads, &keys, 0);
+        let plan = plan_pull(&state, OTHER, &heads, &keys, 0, &[]);
         assert_eq!(plan.objects, vec![segment_key(PSEUDONYM, DEVICE, 2)]);
 
         let summary = pull(plan.objects).await;
@@ -4547,7 +5036,7 @@ mod tests {
 
         let state = read_lane_state(&target, PSEUDONYM, OTHER);
         assert_eq!(state.imported_lanes.get(DEVICE), Some(&2));
-        assert!(!plan_pull(&state, OTHER, &heads, &keys, 0).behind);
+        assert!(!plan_pull(&state, OTHER, &heads, &keys, 0, &[]).behind);
 
         // A resource whose parent is not known yet is left out, and its
         // segment is not counted as held: the next pull fetches it again.
@@ -4568,7 +5057,7 @@ mod tests {
         );
         let keys = vault.list(&drive_prefix(PSEUDONYM)).unwrap();
         let heads = BTreeMap::from([(DEVICE.to_string(), 4)]);
-        let plan = plan_pull(&state, OTHER, &heads, &keys, 0);
+        let plan = plan_pull(&state, OTHER, &heads, &keys, 0, &[]);
         assert_eq!(
             plan.objects,
             vec![
@@ -4731,6 +5220,38 @@ mod tests {
             after, before,
             "a restore must bring back every version, not just the latest state"
         );
+    }
+
+    /// Reading the same objects twice announces nothing the second time:
+    /// connected devices are sent a whole document for every change.
+    #[tokio::test]
+    async fn an_object_read_again_changes_nothing() {
+        let source = Db::init_temp("vault_read_again").await.unwrap();
+        let (_agent, drive) = source.setup("alice").await.unwrap();
+        source
+            .create_resource(FOLDER, &drive, "note", None)
+            .await
+            .unwrap();
+        let drive_subject = Subject::from_raw(&drive, source.get_base_domain().as_deref());
+        let key = key();
+        let vault = MemoryVaultStore::new();
+        backup(&source, &drive_subject, &key, &vault, DEVICE)
+            .await
+            .unwrap();
+
+        let target = Db::init_temp("vault_read_again_target").await.unwrap();
+        let mut events = target.subscribe_events();
+        let mut changes = move || {
+            let mut n = 0;
+            while let Ok(event) = events.try_recv() {
+                n += usize::from(matches!(event, crate::DbEvent::Changed { .. }));
+            }
+            n
+        };
+        restore(&target, &key, &vault).await;
+        assert!(changes() > 0);
+        restore(&target, &key, &vault).await;
+        assert_eq!(changes(), 0);
     }
 
     /// The newest **checkpoint** alone restores the drive, with its history.

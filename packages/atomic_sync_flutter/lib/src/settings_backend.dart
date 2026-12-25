@@ -32,18 +32,24 @@ class AtomicAccountButton extends StatelessWidget {
       required this.node,
       this.accountProvider,
       this.accountProviderLabel,
-      this.accountSession});
+      this.accountSession,
+      this.openDemo});
 
   final AtomicParts node;
   final Uri? accountProvider;
   final String? accountProviderLabel;
   final ui.AtomicAccountSessionStore? accountSession;
 
+  /// Opens the app's demo; the panel then lists it with the accounts and
+  /// closes first.
+  final VoidCallback? openDemo;
+
   @override
   Widget build(BuildContext context) => IconButton(
         icon: const Icon(Icons.account_circle_outlined),
         tooltip: ui.tOf(context)('Account'),
         onPressed: () => ui.showAtomicUserDialog(context,
+            openDemo: openDemo,
             backend: AtomicNodeSettings(node,
                 accountProvider: accountProvider,
                 accountProviderLabel: accountProviderLabel,
@@ -226,9 +232,53 @@ class AtomicNodeSettings extends ui.AtomicSettingsBackend {
 
   @override
   Future<void> Function()? get signOut => () async {
+        final subject = _identity.subject;
         await _identity.signOut();
+        // The person chose to remove it, so an earlier copy goes too.
+        if (subject != null) await _identity.forget(subject);
         await accountSession?.clear();
       };
+
+  /// A browser keeps no other accounts: their keys would be readable there.
+  bool get _keepsAccounts => _identity is KeptAccounts;
+
+  @override
+  Future<void> Function()? get signOutAndKeep => !_keepsAccounts
+      ? null
+      : () async {
+          await _identity.signOut(keepOnDevice: true);
+          await accountSession?.clear();
+        };
+
+  @override
+  Future<List<ui.AtomicIdentity>> otherAccounts() async => [
+        for (final a in await _identity.accounts())
+          ui.AtomicIdentity(subject: a.subject, name: a.name)
+      ];
+
+  @override
+  Future<void> Function(String subject)? get switchAccount => !_keepsAccounts
+      ? null
+      : (subject) async {
+          await _identity.switchTo(subject);
+          // The session belongs to the account that was just left.
+          await accountSession?.clear();
+        };
+
+  @override
+  Future<void> Function(String subject)? get forgetAccount => _identity.forget;
+
+  @override
+  Future<String> exportAccountSecret(String subject) =>
+      _identity.secretOf(subject);
+
+  @override
+  Future<void> Function(String name)? get createAccount =>
+      _identity.subject != null
+          ? null
+          : (name) async {
+              await _identity.create(name);
+            };
 
   @override
   String? get accountProviderName => accountProvider == null
@@ -248,6 +298,8 @@ class AtomicNodeSettings extends ui.AtomicSettingsBackend {
                   provider: accountProvider!,
                   store: accountSession!,
                   deviceName: node.peers.deviceName,
+                  // The panel has its own row for it.
+                  offerSecret: false,
                   openUrl: openUrl ??
                       (url) async {
                         if (!await launchUrl(url,
@@ -311,7 +363,7 @@ class AtomicNodeSettings extends ui.AtomicSettingsBackend {
                 {'why': e.message}));
           }
         }
-        return node.sharing.inviteLink(origin, drive,
+        return node.sharing.createInviteLink(origin, drive,
             role: canEdit ? ShareRole.write : ShareRole.read);
       };
 
@@ -321,7 +373,15 @@ class AtomicNodeSettings extends ui.AtomicSettingsBackend {
           ? null
           : (linkOrToken) async {
               final joined = await node.sharing.acceptInvite(linkOrToken);
-              await node.drives.switchTo(joined.drive);
+              // The native acceptor selects drives. An invitation may also
+              // point to a document or to a drive that is still loading.
+              if (node.drives.current != joined.drive) {
+                return [
+                  t('Invitation accepted.'),
+                  if (joined.syncPending)
+                    t('It is still loading from the other device.'),
+                ].join(' ');
+              }
               final name = (await node.drives.list())
                   .where((d) => d.subject == joined.drive)
                   .map((d) => d.name)

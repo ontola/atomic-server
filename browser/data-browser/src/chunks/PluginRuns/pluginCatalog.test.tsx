@@ -6,6 +6,7 @@ import {
   hasExperimentalEntries,
   mergeCatalogs,
   parseCatalogEntries,
+  serviceConnector,
   useIntegrationCatalog,
   type CatalogEntry,
 } from './pluginCatalog';
@@ -74,9 +75,16 @@ describe('parseCatalogEntries', () => {
         shortname: 'fixture-api',
         experimental: false,
         enabled: true,
+        listed: true,
         requiresApiPlugins: true,
       },
     ]);
+  });
+
+  it('reads an entry marked as not listed', () => {
+    expect(
+      parseCatalogEntries([row({ [`${P}listed`]: false })])[0]?.listed,
+    ).toBe(false);
   });
 
   it('defaults to experimental and disabled', () => {
@@ -85,6 +93,7 @@ describe('parseCatalogEntries', () => {
         shortname: 'fixture-api',
         experimental: true,
         enabled: false,
+        listed: true,
         requiresApiPlugins: false,
       },
     ]);
@@ -126,6 +135,28 @@ describe('parseCatalogEntries', () => {
     });
   });
 
+  it('reads a packaged plugin, resolving its zip against the catalog', () => {
+    const [entry] = parseCatalogEntries(
+      [
+        row({
+          'https://atomicdata.dev/properties/name': 'Fixture',
+          [`${P}version`]: '0.1.0',
+          [`${P}plugin-package`]: 'packages/fixture/0.1.0/fixture.zip',
+          [`${P}plugin-package-integrity`]: 'sha384-AAAA',
+        }),
+      ],
+      'https://plugins.test/integrations/catalog.json',
+    );
+    expect(entry.app).toBeUndefined();
+    expect(entry.plugin).toMatchObject({
+      id: 'fixture-api',
+      version: '0.1.0',
+      package:
+        'https://plugins.test/integrations/packages/fixture/0.1.0/fixture.zip',
+      integrity: 'sha384-AAAA',
+    });
+  });
+
   it('returns nothing for a non-array catalog', () => {
     expect(parseCatalogEntries({})).toEqual([]);
     expect(parseCatalogEntries(null)).toEqual([]);
@@ -137,6 +168,7 @@ describe('hasExperimentalEntries', () => {
     shortname: 'x',
     experimental: true,
     enabled: true,
+    listed: true,
     requiresApiPlugins: false,
     ...flags,
   });
@@ -145,10 +177,11 @@ describe('hasExperimentalEntries', () => {
     expect(hasExperimentalEntries([entry({})])).toBe(true);
   });
 
-  it('ignores disabled, stable and API-plugin entries', () => {
+  it('ignores disabled, unlisted, stable and API-plugin entries', () => {
     expect(
       hasExperimentalEntries([
         entry({ enabled: false }),
+        entry({ listed: false }),
         entry({ experimental: false }),
         entry({ requiresApiPlugins: true }),
       ]),
@@ -161,6 +194,7 @@ describe('mergeCatalogs', () => {
     shortname,
     experimental: false,
     enabled: true,
+    listed: true,
     requiresApiPlugins: false,
     catalogUrl,
   });
@@ -231,5 +265,41 @@ describe('useIntegrationCatalog with several marketplaces', () => {
     expect(
       await screen.findByText(/extra-app\|down\.test: Error: offline$/),
     ).toBeTruthy();
+  });
+});
+
+describe('serviceConnector', () => {
+  const CATALOG = 'https://catalog.example/integrations/catalog.json';
+  const SERVICE = 'https://example.com/classes/Service';
+  const pkg = (extra: Record<string, unknown> = {}) =>
+    row({
+      [SHORTNAME]: 'connector',
+      'https://atomicdata.dev/properties/name': 'Connector',
+      [`${P}enabled`]: true,
+      [`${P}listed`]: false,
+      [`${P}version`]: '0.1.0',
+      [`${P}plugin-package`]: 'packages/connector/0.1.0/connector.zip',
+      [`${P}plugin-package-integrity`]: `sha384-${'a'.repeat(64)}`,
+      [`${P}service-class`]: SERVICE,
+      ...extra,
+    });
+
+  it('finds the enabled packaged plugin that names a service class', () => {
+    const found = serviceConnector(parseCatalogEntries([pkg()], CATALOG));
+    expect(found?.serviceClass).toBe(SERVICE);
+    expect(found?.plugin.id).toBe('connector');
+    // Unlisted: installed by Connect, never offered as a card.
+    expect(found?.listed).toBe(false);
+  });
+
+  it.each([
+    ['disabled', { [`${P}enabled`]: false }],
+    ['no class', { [`${P}service-class`]: undefined }],
+    ['a class that is not an https URL', { [`${P}service-class`]: 'Service' }],
+    ['no package', { [`${P}plugin-package`]: undefined }],
+  ])('has none for an entry that is %s', (_, extra) => {
+    expect(
+      serviceConnector(parseCatalogEntries([pkg(extra)], CATALOG)),
+    ).toBeUndefined();
   });
 });

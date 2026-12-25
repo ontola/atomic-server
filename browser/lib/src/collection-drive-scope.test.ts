@@ -103,4 +103,27 @@ describe('Collection local-DB drive scope', () => {
     expect(indexed).toHaveLength(1);
     expect(indexed[0]!.drive).toBe('did:ad:drive:test');
   });
+
+  // Issue #2944: a single property/value query answered locally left out the
+  // drive, so an app installed in one drive was listed as installed in all.
+  it('scopes a single property/value query to its drive', async ({
+    expect,
+  }) => {
+    const store = new Store({ serverUrl: 'https://example.com' });
+    const { clientDb, calls } = fakeClientDb();
+    store.setClientDb(clientDb);
+
+    const collection = new Collection(store, 'https://example.com', {
+      page_size: '30',
+      include_nested: false,
+      property: core.properties.isA,
+      value: 'https://atomicdata.dev/classes/Installation',
+      drive: 'did:ad:drive:a',
+    });
+    await collection.waitForReady();
+
+    expect(calls).toHaveLength(1);
+    expect(calls[0]!.drive).toBe('did:ad:drive:a');
+    expect(calls[0]!.sortBy).toBeUndefined();
+  });
 });

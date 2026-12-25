@@ -1,5 +1,5 @@
 // @wc-ignore-file
-import { canonicalizeScheme } from '@tomic/lib';
+import { distinctDrives } from '../driveSubjects';
 
 /** Account pointers are discovery hints, never resource access grants. */
 export type CatalogEntry = {
@@ -15,23 +15,10 @@ export function catalogSubjects(
   local: string[],
   catalog: DriveCatalog | null,
 ): string[] {
-  // Compared by canonical spelling: one drive can arrive as `did:ad:` from
-  // one list and `atomic:` from the other, and was then listed twice.
-  const removed = new Set((catalog?.removed ?? []).map(canonicalizeScheme));
-  const seen = new Set<string>();
-
-  return [
-    ...local,
-    ...(catalog?.drives.map(d => d.drive_subject) ?? []),
-  ].filter(subject => {
-    const key = canonicalizeScheme(subject);
-
-    if (removed.has(key) || seen.has(key)) return false;
-
-    seen.add(key);
-
-    return true;
-  });
+  return distinctDrives(
+    [...local, ...(catalog?.drives.map(d => d.drive_subject) ?? [])],
+    catalog?.removed,
+  );
 }
 
 export function parseCatalog(value: unknown): DriveCatalog {

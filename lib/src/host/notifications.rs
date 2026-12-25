@@ -9,6 +9,7 @@
 //! copy is), as the web app's list does.
 
 use super::{
+    blocked::BlockList,
     rows::{agent_picture, row_resource},
     LocalWritePusher,
 };
@@ -51,7 +52,8 @@ fn text(resource: &crate::Resource, property: &str) -> String {
 /// The notifications of the person's Inbox, newest first, one per source, as
 /// `[{subject, title, body, about, kind, actor, source, occurred_at, read}]`
 /// (`title` is the Notification's `name`, `body` its `description`, `about`
-/// what to open, "" when absent). Empty when there is no Inbox on this device.
+/// what to open, "" when absent). What someone this person blocked did is left
+/// out. Empty when there is no Inbox on this device.
 pub async fn list_notifications(store: &Db, limit: usize) -> AtomicResult<Vec<Json>> {
     let Some(inbox) = super::lists::private_drive_list_one(store, INBOX).await? else {
         return Ok(Vec::new());
@@ -60,6 +62,7 @@ pub async fn list_notifications(store: &Db, limit: usize) -> AtomicResult<Vec<Js
         .query(&Query::new_prop_val(urls::PARENT, &inbox))
         .await?;
 
+    let blocked = BlockList::read(store).await;
     let mut by_source: HashMap<String, Item> = HashMap::new();
     for subject in &members.subjects {
         let Some(n) = row_resource(store, &Subject::from(subject.as_str())).await else {
@@ -89,6 +92,9 @@ pub async fn list_notifications(store: &Db, limit: usize) -> AtomicResult<Vec<Js
             .unwrap_or(0);
         let read = n.get(READ_AT).is_ok();
         let actor = text(&n, ACTOR);
+        if blocked.contains(&actor) {
+            continue;
+        }
         let actor_picture = if actor.is_empty() {
             None
         } else {
@@ -315,6 +321,32 @@ mod tests {
         assert!(list
             .iter()
             .any(|r| r["title"] == "Stranger" && r.get("actor_picture").is_none()));
+    }
+
+    #[tokio::test]
+    async fn what_a_blocked_person_did_is_not_listed() {
+        let d = Device::new().await;
+        let inbox = inbox(&d).await;
+        let bob = crate::agents::Agent::new(Some("Bob")).unwrap();
+        let bob = bob.subject.to_string();
+        d.store
+            .create_resource(
+                NOTIFICATION,
+                &inbox,
+                "Bob wrote",
+                Some(vec![(ACTOR, Value::AtomicUrl(bob.as_str().into()))]),
+            )
+            .await
+            .unwrap();
+        notify(&d, &inbox, "Other", "https://example.test/m", 5, false).await;
+        assert_eq!(list_notifications(&d.store, 10).await.unwrap().len(), 2);
+
+        super::super::blocked::block_person(&d.node, &NoPush, &bob, 1)
+            .await
+            .unwrap();
+        let list = list_notifications(&d.store, 10).await.unwrap();
+        assert_eq!(list.len(), 1);
+        assert_eq!(list[0]["title"], "Other");
     }
 
     #[tokio::test]

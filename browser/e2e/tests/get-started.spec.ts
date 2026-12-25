@@ -1,14 +1,16 @@
+import { core, dataBrowser, preferencesSchema, taskSchema } from '@tomic/lib';
 import { test as journeyTest, expect, type Page } from './fixtures';
 import {
   FRONTEND_URL,
   clickGetStartedWhenReady,
+  confirmNewDrivePlace,
   currentDialog,
   devDrive,
-  getDevDriveSecret,
-  openNewSubjectWindow,
   signInJourney,
   editableTitle,
+  openTaskInput,
   sideBarDriveSwitcher,
+  sidebarResourceLink,
   waitForSynced,
 } from './test-utils';
 
@@ -21,6 +23,10 @@ const test = journeyTest.extend<{ workspacePage: Page }>({
     async ({ page }, use) => {
       await page.goto(`${FRONTEND_URL}/app/welcome`);
       await clickGetStartedWhenReady(page);
+      // On a phone it starts in the menu, which has the document.
+      const start = sidebarResourceLink(page, 'Start here');
+      await expect(start).toBeVisible({ timeout: 60_000 });
+      if (page.viewportSize()!.width < 600) await start.click();
       await expect(editableTitle(page)).toHaveText('Start here', {
         timeout: 60_000,
       });
@@ -33,6 +39,80 @@ const test = journeyTest.extend<{ workspacePage: Page }>({
 const mobileTest = test.extend({
   viewport: { width: 390, height: 844 },
 });
+
+/** Boards made before "Make something" was dropped still have that row. Turns
+ * the last task into it, so its guide stays covered. Its line keeps its words. */
+const MAKE_SOMETHING = 'Check off this task';
+
+async function addMakeSomething(page: Page) {
+  const subject = (await lesson(page, 'finish'))!.subject;
+  await page.evaluate(
+    async ([row, localId]) => {
+      const task = await window.store.getResource(row);
+      await task.set(localId, 'atomic.onboarding.v1:create');
+      await task.save();
+    },
+    [subject, core.properties.localId],
+  );
+}
+
+async function openTasks(page: Page) {
+  const panel = page.getByTestId('tasks-panel');
+  await expect
+    .poll(() => lesson(page, 'timer'), { timeout: 60_000 })
+    .toMatchObject({ private: false, mine: true, done: false });
+  await page.keyboard.press('Escape');
+  await panel.getByTestId('tasks-open-page').click();
+  await expect(page).toHaveURL(/\/app\/my-tasks/);
+  const main = page.getByRole('main');
+  await expect(
+    main.getByRole('button', { name: 'All drives', exact: true }),
+  ).toHaveAttribute('aria-pressed', 'true');
+
+  return main;
+}
+
+/** Find the welcome document's task or an existing private board by stable identity. */
+async function lesson(page: Page, lessonId: string) {
+  return page.evaluate(
+    async ({ id, parent, done, status, assignees, welcomeDrive }) => {
+      const store = window.store;
+      if (!store?.getAgent()?.subject) return;
+      const home = await store.privateDriveSubject();
+      const welcome = (await store.getResource(home)).get(welcomeDrive);
+      const drive = typeof welcome === 'string' ? welcome : home;
+      const board = await store.findByLocalId(
+        drive,
+        drive,
+        drive === home ? 'atomic.onboarding.v1' : 'atomic.welcome.tasks.v1',
+      );
+      if (!board) return;
+      const row = await store.findByLocalId(
+        drive,
+        board.subject,
+        'atomic.onboarding.v1:' + id,
+      );
+      if (!row) return;
+
+      return {
+        board: board.subject,
+        private: board.get(parent) === home,
+        subject: row.subject,
+        mine: row.getSubjects(assignees).includes(store.getAgent()!.subject!),
+        status: row.getSubjects(status),
+        done: typeof row.get(done) === 'number',
+      };
+    },
+    {
+      id: lessonId,
+      parent: core.properties.parent,
+      done: taskSchema.properties.completedAt,
+      status: taskSchema.properties.status,
+      assignees: taskSchema.properties.assignees,
+      welcomeDrive: preferencesSchema.properties.welcomeDrive,
+    },
+  );
+}
 
 const deniedClipboardTest = test.extend({
   page: async ({ page }, use) => {
@@ -64,50 +144,59 @@ journeyTest(
     await expect(page).not.toHaveURL(/\/app\/welcome/, { timeout: 60_000 });
 
     // They land on the Start here document of the ready-made drive, with the
-    // Getting started panel in the sidebar and the document as its first row.
+    // drive tree beside it. The tasks to try are checklist items in it.
     await expect(editableTitle(page)).toHaveText('Start here', {
       timeout: 30_000,
     });
     await expect(
-      page.getByText('There is nothing you have to do'),
+      page.getByText('This drive is yours to play in'),
     ).toBeVisible();
-    // The welcome is prose: no checkboxes to tick.
-    await expect(page.getByRole('checkbox')).toHaveCount(0);
+    const editor = page.locator('#document-editor');
+    await expect(
+      editor.getByRole('heading', { name: 'First steps' }),
+    ).toBeVisible();
+    await expect(
+      editor.getByRole('heading', { name: 'Discover more' }),
+    ).toBeVisible();
+    await expect(editor.getByRole('checkbox')).toHaveCount(13);
     // Arriving is not an invitation to rename: the title is not being edited.
     await expect(
       page.locator('[data-testid="editable-title"]:focus'),
     ).toHaveCount(0);
-    const panel = page.getByTestId('getting-started');
-    await expect(panel).toBeVisible({ timeout: 30_000 });
-    await expect(panel).toContainText('Getting started');
-    await expect(panel).toContainText('0 of 4');
 
-    for (const step of [
-      'Name your drive',
-      'Make something',
-      'Invite someone',
-      'Connect a device',
-    ]) {
-      await expect(panel.getByText(step, { exact: true })).toBeVisible();
+    await expect(page.getByTestId('getting-started')).toHaveCount(0);
+    const main = await openTasks(page);
+
+    for (const panel of ['messages', 'favorites', 'sharedwithme', 'aichats']) {
+      await expect(page.getByTestId(panel + '-open-page')).toBeVisible();
     }
 
-    // AI belongs to Next steps, once the four basics are done.
-    await expect(
-      panel.getByRole('button', { name: 'Talk to the AI', exact: true }),
-    ).toHaveCount(0);
+    await expect(main.getByTestId('getting-started-tasks')).toHaveCount(0);
 
-    // Every step can be started right away.
-    await expect(
-      panel.getByRole('button', { name: 'Invite someone' }),
-    ).toBeEnabled();
+    // Not unfolded for someone who just arrived: the document has them too.
     await expect(
       page
-        .getByTestId('sidebar')
-        .getByRole('button', { name: 'Start here' })
-        .first(),
-    ).toBeVisible();
+        .getByTestId('tasks-panel')
+        .getByRole('link', { name: 'Set your name' }),
+    ).toHaveCount(0);
+
+    for (const step of [
+      'Edit this document',
+      'Set your name',
+      'Name your drive',
+      'Invite someone',
+      'Install the desktop app',
+      'Track time on this task',
+      'Check off this task',
+    ]) {
+      await expect(
+        main.getByRole('checkbox', { name: 'Done ' + step, exact: true }),
+      ).toBeVisible();
+    }
+
+    await expect(sidebarResourceLink(page, 'Start here')).toBeVisible();
     const items = page.locator('[data-sidebar-id]');
-    await expect(items).toHaveText(['Start here', 'Tasks', 'Sketch']);
+    await expect(items).toHaveText(['Start here']);
 
     // Not a disposable guest: the agent has a personal drive of its own.
     await expect
@@ -140,7 +229,7 @@ journeyTest(
     const subject = await page.evaluate(() => window.store.getAgent()?.subject);
     await page.reload();
     await expect
-      .poll(() => page.evaluate(() => window.store.getAgent()?.subject), {
+      .poll(() => page.evaluate(() => window.store?.getAgent()?.subject), {
         timeout: 30_000,
       })
       .toBe(subject);
@@ -148,110 +237,322 @@ journeyTest(
   },
 );
 
-test('The Getting started sidebar panel is open, folds away and opens again, also after a reload', async ({
+test('A quick added task goes in a table of its own, beside the practice tasks', async ({
   workspacePage: page,
 }) => {
-  const panel = page.getByTestId('getting-started');
-  await expect(panel).toBeVisible({ timeout: 60_000 });
-  await page.keyboard.press('Escape');
-
-  const fold = panel.getByRole('button', {
-    name: /Collapse Getting started/,
-  });
-  await fold.click();
-  await expect(panel.getByText('Name your drive')).toBeHidden();
-  await expect(panel).toContainText('0 of 4');
-
-  await page.reload();
-  await expect(editableTitle(page)).toHaveText('Start here', {
-    timeout: 30_000,
-  });
-  // The panel needs the drive's rights and the agent's drive list before it
-  // shows, so it arrives after the title. Wait for it folded, not for its
-  // absence, or "hidden" passes before the panel has even rendered.
-  const expand = panel.getByRole('button', {
-    name: /Expand Getting started/,
-  });
-  await expect(expand).toBeVisible({ timeout: 30_000 });
-  await expect(panel.getByText('Name your drive')).toBeHidden();
-
-  await expand.click();
-  await expect(panel.getByText('Name your drive')).toBeVisible();
+  const main = await openTasks(page);
+  const add = await openTaskInput(main);
+  await add.fill('Plan the first event');
+  await add.press('Enter');
+  await expect(
+    main.getByRole('link', { name: 'Plan the first event' }),
+  ).toBeVisible();
+  await sidebarResourceLink(page, 'Project tasks').click();
+  await expect(page.getByTestId('kanban-board')).toBeVisible();
+  await expect(page.getByTestId('kanban-card')).toHaveText([
+    /Plan the first event/,
+  ]);
 });
 
-journeyTest(
-  'Folding the Getting started panel is remembered for the user on another device',
-  async ({ page, browser }) => {
-    test.slow();
-    await devDrive(page);
-    const secret = await getDevDriveSecret(page);
-    // The panel shows on a drive of your own: make one.
-    await sideBarDriveSwitcher(page).click();
-    await page.getByTestId('menu-item-new-drive').click();
-    await expect(page.getByTestId('current-drive-title')).toHaveText(
-      'My drive',
-      {
-        timeout: 30_000,
-      },
-    );
-    const driveSubject = await page.evaluate(() => window.store.getDrive()!);
-    const panel = page.getByTestId('getting-started');
-    await expect(panel).toBeVisible({ timeout: 60_000 });
-    await panel
-      .getByRole('button', { name: /Collapse Getting started/ })
-      .click();
-    await expect(panel.getByText('Name your drive')).toBeHidden();
+test('The practice tasks are ordinary assignments with a private timer and a manual checkbox', async ({
+  workspacePage: page,
+}) => {
+  const main = await openTasks(page);
+  const check = main.getByRole('checkbox', {
+    name: 'Done Check off this task',
+  });
+  await check.click();
+  await expect(check).toHaveCount(0);
+  await expect.poll(() => lesson(page, 'finish')).toMatchObject({ done: true });
+  const timer = main
+    .getByTestId('issue-row')
+    .filter({ hasText: 'Track time on this task' });
+  await timer.getByRole('button', { name: 'Start task timer' }).click();
+  await expect.poll(() => lesson(page, 'timer')).toMatchObject({ done: false });
+  await main.getByRole('button', { name: 'Pause task timer' }).click();
+  await expect.poll(() => lesson(page, 'timer')).toMatchObject({ done: true });
+  const timed = await lesson(page, 'timer');
+  const privateLog = await page.evaluate(
+    async ({ localId, parent, about, subject, tableClass }) => {
+      const store = window.store;
+      const home = await store.privateDriveSubject();
+      const resources = [...store.resources.values()];
+      const logs = resources.filter(
+        row =>
+          row.hasClasses(tableClass) &&
+          String(row.get(localId)).startsWith(
+            'installation:atomic.task-time.v1:',
+          ),
+      );
 
-    // The same agent on a second device: no local state, same drive.
-    const other = await openNewSubjectWindow(browser, page.url(), secret);
-    // Cold four-core restore can finish navigation before the drive loads.
-    // Bound resource readiness separately from the normal button click.
+      return logs.map(log => ({
+        private: log.get(parent) === home,
+        recordsTask: resources.some(
+          row => row.get(parent) === log.subject && row.get(about) === subject,
+        ),
+      }));
+    },
+    {
+      parent: core.properties.parent,
+      localId: core.properties.localId,
+      about: dataBrowser.properties.about,
+      tableClass: dataBrowser.classes.table,
+      subject: timed?.subject,
+    },
+  );
+  expect(privateLog).toEqual([{ private: true, recordsTask: true }]);
+  await waitForSynced(page);
+  await page.reload();
+  await main
+    .getByRole('group', { name: 'Task status' })
+    .getByRole('button', { name: /^Done\b/ })
+    .click();
+  await expect(
+    main.getByText('Check off this task', { exact: true }),
+  ).toBeVisible();
+  await expect(
+    main.getByText('Track time on this task', { exact: true }),
+  ).toBeVisible();
+  await main.getByRole('searchbox', { name: 'Search tasks' }).fill('Check off');
+  await expect(
+    main.getByText('Check off this task', { exact: true }),
+  ).toBeVisible();
+  await expect(
+    main.getByText('Track time on this task', { exact: true }),
+  ).toHaveCount(0);
+});
+
+mobileTest(
+  'The name opens Profile and More keeps the hidden tasks page in its original scope',
+  async ({ workspacePage: page }) => {
+    const drawer = page.getByRole('button', { name: /Show \/ hide sidebar/ });
+    await drawer.click();
+    const sidebar = page.getByTestId('sidebar');
+    const tasks = sidebar.getByTestId('tasks-open-page');
+    await tasks.click({ button: 'right' });
+    await page.getByRole('menuitem', { name: 'My tasks' }).click();
+    await page.keyboard.press('Escape');
+    await expect(tasks).toHaveCount(0);
+    await sidebar.getByTestId('account-menu-trigger').click();
+    await expect(page).toHaveURL(/\/app\/settings\?section=profile/);
+    await expect(page.getByLabel('Your name', { exact: true })).toBeVisible();
+    await drawer.click();
+    await sidebar.getByTestId('sidebar-more-button').click();
+    await page.getByRole('menuitem', { name: 'My tasks' }).click();
+    await expect(page).toHaveURL(/\/app\/my-tasks\?scope=all/);
     await expect(
-      other.getByRole('heading', { name: 'My drive', exact: true, level: 1 }),
-    ).toBeVisible({ timeout: 30_000 });
-    await other.getByRole('button', { name: 'Set as current drive' }).click();
-    await expect
-      .poll(() => other.evaluate(() => window.store.getDrive()))
-      .toBe(driveSubject);
-    const otherPanel = other.getByTestId('getting-started');
-    await expect(
-      otherPanel.getByRole('button', { name: /Expand Getting started/ }),
-    ).toBeVisible({ timeout: 60_000 });
-    await expect(otherPanel.getByText('Name your drive')).toBeHidden();
-    await other.context().close();
+      sidebar.getByTestId('sidebar-more-button'),
+    ).not.toBeInViewport();
   },
 );
 
-test(
-  'A guest sees what to do next and the Save dialog opens in place',
-  signInJourney,
-  async ({ workspacePage: page }) => {
-    const panel = page.getByTestId('getting-started');
-    await expect(panel).toBeVisible({ timeout: 60_000 });
-    await page.keyboard.press('Escape');
+test('Edit this document opens the original document and only a body edit completes it', async ({
+  workspacePage: page,
+}) => {
+  const landing = new URL(page.url()).searchParams.get('subject');
+  expect(landing).toBeTruthy();
+  await editableTitle(page).click();
+  await expect(editableTitle(page)).toHaveRole('textbox');
+  await page.keyboard.press('ControlOrMeta+a');
+  await page.keyboard.type('My first note');
+  await page.keyboard.press('Enter');
+  await expect(editableTitle(page)).toHaveText('My first note');
+  await expect.poll(() => lesson(page, 'edit')).toMatchObject({ done: false });
+  await waitForSynced(page);
+  await page.reload();
+  await expect(editableTitle(page)).toHaveText('My first note');
+  const main = await openTasks(page);
+  await main
+    .getByRole('link', { name: 'Edit this document', exact: true })
+    .click();
+  await expect(page.getByTestId('task-bar')).toContainText('Type a sentence');
+  expect(new URL(page.url()).searchParams.get('subject')).toBe(landing);
+  const editor = page.locator('#document-editor');
+  await expect(editor).toContainText('Welcome to Atomic.');
+  expect((await lesson(page, 'edit'))?.done).toBe(false);
+  await editor.locator('p').first().click();
+  await page.keyboard.type('My first edit');
+  await expect.poll(() => lesson(page, 'edit')).toMatchObject({ done: true });
+  await waitForSynced(page);
+  await page.reload();
+  await expect(page.locator('#document-editor')).toContainText('My first edit');
+  await expect.poll(() => lesson(page, 'edit')).toMatchObject({ done: true });
+});
 
-    // Not linked to an account: the panel's last row offers the next step.
-    // Its wording about where the work is stored is not pinned here: on this
-    // node the drive is on the server (see the first test, `unhosted: false`),
-    // so "Only saved on this device" would be untrue. That claim has its own
-    // test below.
-    const row = panel.getByTestId('guest-save-row');
-    await expect(row).toContainText('Connect a device');
+test('A first edit on the landing page counts without opening the task', async ({
+  workspacePage: page,
+}) => {
+  const editor = page.locator('#document-editor');
+  await expect(editor).toContainText('Welcome to Atomic.');
+  await editor.locator('p').first().click();
+  await page.keyboard.type('Writing straight away');
+  await expect
+    .poll(() => lesson(page, 'edit'), { timeout: 30_000 })
+    .toMatchObject({ done: true });
+});
 
-    // Clicking it opens the dialog and leaves the page where it is.
-    const drive = page.url();
-    await row.click();
-    const dialog = currentDialog(page);
+test('Set your name focuses the profile and completes independently of the drive name', async ({
+  workspacePage: page,
+}) => {
+  const main = await openTasks(page);
+  await main.getByRole('link', { name: 'Set your name', exact: true }).click();
+  const field = page.getByLabel('Your name', { exact: true });
+  await expect(page.getByTestId('ui-hint-profile-name')).toBeVisible();
+  await expect(field).toBeFocused();
+  await field.fill('Robin');
+  await field.press('Enter');
+  await expect
+    .poll(() => lesson(page, 'profile'))
+    .toMatchObject({ done: true });
+  expect((await lesson(page, 'name'))?.done).toBe(false);
+});
+
+test('Feature lessons open the thing itself from My tasks and the sidebar', async ({
+  workspacePage: page,
+}) => {
+  const main = await openTasks(page);
+  await addMakeSomething(page);
+
+  const open = async (name: string) => {
+    await main.getByRole('link', { name, exact: true }).click();
+  };
+
+  await open(MAKE_SOMETHING);
+  const newButton = page.getByTestId('sidebar-new-resource');
+  await newButton.hover();
+
+  // Check geometry as well as text: the arrow points at the button.
+  await expect
+    .poll(async () => {
+      const button = await newButton.boundingBox();
+      const arrow = await page.getByTestId('ui-hint-arrow').boundingBox();
+      if (!button || !arrow) return Infinity;
+
+      return Math.abs(
+        arrow.x + arrow.width / 2 - (button.x + button.width / 2),
+      );
+    })
+    .toBeLessThan(3);
+  await expect(page.getByTestId('ui-hint-new-row')).toHaveText(
+    'Choose New to see what you can make',
+  );
+  await page.getByTestId('ui-hint-close').click();
+  await expect(page).toHaveURL(/\/app\/my-tasks/);
+  const dialog = currentDialog(page);
+  await open('Make a table');
+  await expect(page.getByPlaceholder('New Table')).toBeVisible();
+  await expect(page).toHaveURL(/\/app\/my-tasks/);
+  await page.keyboard.press('Escape');
+  await expect(dialog).toBeHidden();
+
+  // From the sidebar.
+  const panel = page.getByTestId('tasks-panel');
+  await panel.getByRole('button', { expanded: false }).click();
+  await panel.getByRole('link', { name: 'Name your drive' }).click();
+  await expect(page.getByTestId('ui-hint-drive-title')).toHaveText(
+    'Name your drive here',
+  );
+  await expect(editableTitle(page)).toBeFocused();
+  await page.keyboard.press('Escape');
+  await panel.getByTestId('tasks-open-page').click();
+  await open('Send a message');
+  await expect(
+    dialog.getByRole('heading', { name: 'New message' }),
+  ).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(dialog).toBeHidden();
+});
+
+test('install task follows the device, and a download link does not itself complete it', async ({
+  workspacePage: page,
+}) => {
+  const main = await openTasks(page);
+  await expect(main.getByText('Connect a device')).toHaveCount(0);
+  await main.getByRole('link', { name: 'Install the desktop app' }).click();
+  const bar = page.getByTestId('task-bar');
+  await expect(
+    bar.getByRole('button', { name: 'Get the desktop app' }),
+  ).toBeVisible();
+  expect(await lesson(page, 'desktop')).toMatchObject({ done: false });
+  await page.evaluate(() => window.dispatchEvent(new Event('appinstalled')));
+  await expect
+    .poll(() => lesson(page, 'desktop'))
+    .toMatchObject({ done: true });
+});
+
+test('A practice board in a private drive opens from My tasks, its cards and its task bar', async ({
+  page,
+}) => {
+  await devDrive(page);
+  await page.getByTestId('tasks-open-page').click();
+  const main = page.getByRole('main');
+  await main.getByRole('button', { name: 'Add practice tasks' }).click();
+  await expect
+    .poll(() => lesson(page, 'timer'), { timeout: 30_000 })
+    .toMatchObject({ done: false });
+  const title = 'Track time on this task';
+  const timer = await lesson(page, 'timer');
+  await main.getByRole('link', { name: title, exact: true }).click();
+  const bar = page.getByTestId('task-bar');
+  await expect(bar.getByText(title, { exact: true })).toBeVisible();
+  await expect(bar).toContainText('Press Play on this task, then Pause');
+  const board = page.getByTestId('kanban-board');
+  const cardIn = (status: string) =>
+    board
+      .locator(`[data-kanban-column-id="${status}"]`)
+      .locator(`[data-kanban-card-subject="${timer?.subject}"]`);
+  await expect(cardIn(taskSchema.tags.Todo)).toBeVisible();
+  await bar.getByRole('button', { name: 'Start task timer' }).click();
+  await expect(cardIn(taskSchema.tags.Doing)).toBeVisible();
+  await bar.getByRole('button', { name: 'Pause task timer' }).click();
+  await expect(cardIn(taskSchema.tags.Done)).toBeVisible();
+  await expect(bar.getByRole('checkbox')).toBeChecked();
+
+  // A card opens what its task is about too.
+  const form = await lesson(page, 'form');
+  await board
+    .locator(`[data-kanban-card-subject="${form?.subject}"]`)
+    .click({ position: { x: 8, y: 8 } });
+  await expect(page.getByTitle('Add field')).toBeVisible({ timeout: 30_000 });
+});
+
+journeyTest(
+  'Existing private drives get practice tasks only on request, and new work goes in its own table',
+  async ({ page }) => {
+    await devDrive(page);
+    await page.getByTestId('tasks-open-page').click();
+    const main = page.getByRole('main');
+    const start = main.getByRole('button', { name: 'Add practice tasks' });
+    await expect(start).toBeVisible();
+    expect(await lesson(page, 'timer')).toBeUndefined();
+    await start.click();
     await expect(
-      dialog.getByRole('heading', { name: 'Connect a device' }),
+      main.getByRole('checkbox', { name: 'Done Track time on this task' }),
+    ).toBeVisible({ timeout: 30_000 });
+    await expect(start).toHaveCount(0);
+    await expect
+      .poll(() => lesson(page, 'timer'))
+      .toMatchObject({ private: true, mine: true, done: false });
+    // The test agent already has a display name.
+    await expect
+      .poll(() => lesson(page, 'profile'))
+      .toMatchObject({ done: true });
+    const practice = await lesson(page, 'timer');
+    const field = await openTaskInput(main);
+    await field.fill('Book a venue');
+    await field.press('Enter');
+    const row = main
+      .getByTestId('issue-row')
+      .filter({ hasText: 'Book a venue' });
+    await expect(row.getByText('Project tasks', { exact: true })).toBeVisible({
+      timeout: 30_000,
+    });
+    await waitForSynced(page);
+    await page.reload();
+    await expect(
+      main.getByText('Track time on this task', { exact: true }),
     ).toBeVisible();
-    // True for a guest whatever the drive's storage: only this browser holds
-    // the identity's key.
-    await expect(dialog).toContainText('Only this browser can open your work');
-    await expect(page).toHaveURL(drive);
-    await page.keyboard.press('Escape');
-    await expect(dialog).toHaveCount(0);
-    await expect(row).toBeVisible();
+    expect((await lesson(page, 'timer'))?.subject).toBe(practice?.subject);
   },
 );
 
@@ -271,25 +572,12 @@ async function driveIsOnTheServer(page: Page) {
   await waitForSynced(page);
 }
 
-// The guest row used to say the work is only saved on this device while the
-// drive is on the server. The note now follows the sidebar's condition.
-test('The guest Save row does not say the work is only on this device while the drive is on the server', async ({
-  workspacePage: page,
-}) => {
-  const row = page.getByTestId('guest-save-row');
-  await expect(row).toBeVisible({ timeout: 60_000 });
-  await driveIsOnTheServer(page);
-  await expect(row).not.toContainText('Only saved on this device');
-});
-
 test(
-  'The sidebar says "Only on this device" exactly when the drive is not synced',
+  'The sidebar warns when a local drive has no confirmed backup',
   signInJourney,
   async ({ workspacePage: page }) => {
-    const sidebar = page.getByTestId('sidebar');
-    await expect(
-      sidebar.getByRole('button', { name: 'Start here' }).first(),
-    ).toBeVisible({ timeout: 60_000 });
+    const starter = sidebarResourceLink(page, 'Start here');
+    await expect(starter).toBeVisible({ timeout: 60_000 });
     await page.keyboard.press('Escape');
     const note = page.getByTestId('sidebar-unhosted');
 
@@ -299,18 +587,20 @@ test(
     await driveIsOnTheServer(page);
     await expect(note).toHaveCount(0);
 
-    // The same drive marked unhosted (what a node-less origin does, kept in
-    // localStorage): after a reload the note is there, and it leads to the
-    // sync settings for this drive.
-    const drive = await page.evaluate(() => {
+    // Then the same local transition as the Sync page.
+    await expect
+      .poll(() => lesson(page, 'finish'), { timeout: 30_000 })
+      .toBeDefined();
+    await waitForSynced(page);
+    const drive = await page.evaluate(async () => {
       const subject = window.store.getDrive()!;
-      window.store.registerUnhostedDrive(subject);
+      await window.store.makeDriveLocal(subject);
 
       return subject;
     });
     await page.reload();
     await expect(note).toBeVisible({ timeout: 30_000 });
-    await expect(note).toContainText('Only on this device');
+    await expect(note).toContainText('No confirmed backup');
     await note.click();
     await expect(page).toHaveURL(/section=sync/);
     expect(new URL(page.url()).searchParams.get('drive')).toBe(drive);
@@ -324,9 +614,7 @@ test(
       .toBe(true);
     await page.evaluate(d => window.store.promoteLocalDrive(d), drive);
     await page.reload();
-    await expect(
-      sidebar.getByRole('button', { name: 'Start here' }).first(),
-    ).toBeVisible({ timeout: 30_000 });
+    await expect(starter).toBeVisible({ timeout: 30_000 });
     await driveIsOnTheServer(page);
     await expect(note).toHaveCount(0);
   },
@@ -335,9 +623,7 @@ test(
 test('The sidebar drive header is split: the name opens the drive, the chevron the switcher', async ({
   workspacePage: page,
 }) => {
-  await expect(page.getByTestId('getting-started')).toBeVisible({
-    timeout: 60_000,
-  });
+  await expect(sidebarResourceLink(page, 'Start here')).toBeVisible();
   await page.keyboard.press('Escape');
 
   const sidebar = page.getByTestId('sidebar');
@@ -361,19 +647,22 @@ test('The sidebar drive header is split: the name opens the drive, the chevron t
   await expect(page.getByTestId('current-drive-title')).toHaveText(
     'Welcome to Atomic',
   );
-  await sidebar.getByRole('button', { name: 'Start here' }).first().click();
+  await sidebarResourceLink(page, 'Start here').click();
   await expect(page).toHaveURL(here);
 });
 
-test('Creating a new drive leaves exactly one Getting started panel', async ({
+test('Creating a new drive leaves the existing Welcome board intact', async ({
   workspacePage: page,
 }) => {
-  const panels = page.getByTestId('getting-started');
-  await expect(panels).toHaveCount(1, { timeout: 60_000 });
+  await expect
+    .poll(() => lesson(page, 'name'), { timeout: 30_000 })
+    .toBeTruthy();
+  const initial = await lesson(page, 'name');
   await page.keyboard.press('Escape');
 
   await sideBarDriveSwitcher(page).click();
   await page.getByTestId('menu-item-new-drive').click();
+  await confirmNewDrivePlace(page);
   // Get started made the personal drive "My drive", so the new one is numbered.
   await expect(page.getByTestId('current-drive-title')).toHaveText(
     'My drive 2',
@@ -390,33 +679,24 @@ test('Creating a new drive leaves exactly one Getting started panel', async ({
     .click();
   await expect(hint).toHaveCount(0);
 
-  await expect(panels).toHaveCount(1, { timeout: 30_000 });
-  await expect(panels).toBeVisible();
-  // Give a stale panel the time it would need to linger.
-  await page.waitForTimeout(2000);
-  await expect(panels).toHaveCount(1);
+  expect((await lesson(page, 'name'))?.board).toEqual(initial?.board);
+  await expect(page.getByTestId('getting-started')).toHaveCount(0);
 });
 
-test('Name your drive renames the drive, not the document on screen', async ({
+test('Renaming the welcome drive completes its real assignment', async ({
   workspacePage: page,
 }) => {
-  const panel = page.getByTestId('getting-started');
-  await expect(panel).toBeVisible({ timeout: 60_000 });
+  await expect
+    .poll(() => lesson(page, 'name'), { timeout: 30_000 })
+    .toMatchObject({ done: false });
   await page.keyboard.press('Escape');
+  await page
+    .getByTestId('sidebar')
+    .getByRole('button', { name: 'Open Welcome to Atomic' })
+    .click();
 
-  // Landed on the document, not the drive.
-  await expect(editableTitle(page)).toHaveText('Start here', {
-    timeout: 30_000,
-  });
-
-  // The step goes to the drive's page and points at its title.
-  await panel.getByRole('button', { name: 'Name your drive' }).click();
-  const hint = page.getByTestId('ui-hint-drive-title');
-  await expect(hint).toBeVisible({ timeout: 15_000 });
-  await expect(hint).toHaveText('Click to name your drive');
   await expect(editableTitle(page)).toHaveText('Welcome to Atomic');
   await editableTitle(page).click();
-  await expect(hint).toHaveCount(0);
   await expect(editableTitle(page)).toHaveRole('textbox', {
     timeout: 15_000,
   });
@@ -430,107 +710,75 @@ test('Name your drive renames the drive, not the document on screen', async ({
     'Garden Club',
     { timeout: 30_000 },
   );
+  await expect
+    .poll(() => lesson(page, 'name'), { timeout: 30_000 })
+    .toMatchObject({ done: true });
   await page.locator('[data-sidebar-id]', { hasText: 'Start here' }).click();
   await expect(editableTitle(page)).toHaveText('Start here', {
     timeout: 30_000,
   });
 });
 
-test('Make something points at the New row, and the X or Escape closes it', async ({
-  workspacePage: page,
-}, testInfo) => {
-  const panel = page.getByTestId('getting-started');
-  await expect(panel).toBeVisible({ timeout: 60_000 });
-  await page.keyboard.press('Escape');
+mobileTest(
+  'A phone opens the drawer for New and closes it for the Share dialog',
+  async ({ workspacePage: page }) => {
+    await page.getByRole('button', { name: /Show \/ hide sidebar/ }).click();
+    const main = await openTasks(page);
+    await addMakeSomething(page);
+    await main.getByRole('link', { name: MAKE_SOMETHING }).click();
+    await expect(page.getByTestId('ui-hint-new-row')).toBeInViewport();
+    await expect(page.getByTestId('sidebar-new-resource')).toBeInViewport();
+    await page.getByTestId('ui-hint-close').click();
+    await page.getByRole('button', { name: /Show \/ hide sidebar/ }).click();
+    await main.getByRole('link', { name: 'Invite someone' }).click();
+    await expect(
+      currentDialog(page).getByRole('heading', {
+        name: 'Share Welcome to Atomic',
+      }),
+    ).toBeInViewport();
+    await expect(page.getByTestId('sidebar-new-resource')).not.toBeInViewport();
+  },
+);
 
-  const step = panel.getByRole('button', { name: 'Make something' });
-  const hint = page.getByTestId('ui-hint-new-row');
-
-  // Hovering shows the hint itself, and moving off hides it again.
-  // The starter document is inserted above this step as the drive is seeded.
-  // Hover the row once the sidebar has reached its final layout.
-  const sidebar = page.getByTestId('sidebar');
-  await expect(
-    sidebar.getByRole('button', { name: 'Start here', exact: true }),
-  ).toBeVisible();
-  await expect(
-    sidebar.getByRole('button', { name: 'New Document' }),
-  ).toBeVisible();
-  await waitForSynced(page);
-  await step.hover();
-  await expect(hint).toHaveText('Make a document or table here');
-
-  if (testInfo.repeatEachIndex === 0) {
-    await testInfo.attach('new-row-hover-hint', {
-      body: await page.screenshot(),
-      contentType: 'image/png',
-    });
-  }
-
-  await page.mouse.move(600, 400);
-  await expect(hint).toHaveCount(0);
-
-  // A click keeps it, also once the pointer leaves.
-  await step.click();
-  await page.mouse.move(600, 400);
-  await expect(hint).toHaveText('Make a document or table here');
-  await page
-    .getByRole('dialog')
-    .filter({ has: hint })
-    .getByRole('button', { name: 'Close', exact: true })
-    .click();
-  await expect(hint).toHaveCount(0);
-
-  await step.click();
-  await expect(hint).toBeVisible();
-  await page.keyboard.press('Escape');
-  await expect(hint).toHaveCount(0);
+mobileTest.describe('mobile browser', () => {
+  mobileTest.use({
+    hasTouch: true,
+    userAgent:
+      'Mozilla/5.0 (iPhone) AppleWebKit/605.1.15 Mobile/15E148 Safari/604.1',
+  });
+  mobileTest(
+    'offers a home screen task and opens the New Table dialog over the page',
+    async ({ workspacePage: page }) => {
+      await page.getByRole('button', { name: /Show \/ hide sidebar/ }).click();
+      const main = await openTasks(page);
+      await expect(
+        main.getByRole('link', { name: 'Add Atomic to your home screen' }),
+      ).toBeVisible();
+      await expect(main.getByText('Install the desktop app')).toHaveCount(0);
+      await main.getByRole('link', { name: 'Make a table' }).click();
+      await expect(page.getByPlaceholder('New Table')).toBeInViewport();
+      await expect(
+        page.getByTestId('sidebar-new-resource'),
+      ).not.toBeInViewport();
+    },
+  );
 });
 
 mobileTest(
-  'The Getting started list is on the drive page of a phone, with the sidebar closed',
+  'A phone opens the same practice assignments from My tasks',
   async ({ workspacePage: page }) => {
     await page.setViewportSize({ width: 390, height: 844 });
-    // They land on the Start here document; the list is on the drive's page.
-    await expect(editableTitle(page)).toHaveText('Start here', {
-      timeout: 60_000,
+    await page.getByRole('button', { name: /Show \/ hide sidebar/ }).click();
+    const main = await openTasks(page);
+    const check = main.getByRole('checkbox', {
+      name: 'Done Check off this task',
     });
-    const driveSubject = await page.evaluate(async () => {
-      const subject = new URL(window.location.href).searchParams.get(
-        'subject',
-      )!;
-      const doc = await window.store.getResource(subject);
-
-      return doc.get('https://atomicdata.dev/properties/parent') as string;
-    });
-    await page.goto(
-      `${FRONTEND_URL}/app/show?subject=${encodeURIComponent(driveSubject)}`,
-    );
-    const list = page.getByTestId('getting-started-page');
-    await expect(list).toBeVisible({ timeout: 60_000 });
-    await expect(list).toContainText('0 of 4');
-
-    // Sidebar closed: the page's own list is the way in.
-    // (it only peeks out as a thin edge).
-    const sidebarRight = async () =>
-      (await page.getByTestId('sidebar').boundingBox())!.x +
-      (await page.getByTestId('sidebar').boundingBox())!.width;
-
-    await expect.poll(sidebarRight).toBeLessThan(24);
-
-    // A step about the page shows its hint right there.
-    await list.getByRole('button', { name: 'Name your drive' }).click();
-    await expect(page.getByTestId('ui-hint-drive-title')).toHaveText(
-      'Click to name your drive',
-    );
-    await page.keyboard.press('Escape');
-
-    // A step about the sidebar opens it first, then shows the hint.
-    await list.getByRole('button', { name: 'Make something' }).click();
-    await expect(page.getByTestId('ui-hint-new-row')).toHaveText(
-      'Make a document or table here',
-    );
-    await expect.poll(sidebarRight).toBeGreaterThan(150);
+    await check.click();
+    await expect(check).toHaveCount(0);
+    await expect
+      .poll(() => lesson(page, 'finish'))
+      .toMatchObject({ done: true });
+    await expect(page.getByTestId('getting-started-page')).toHaveCount(0);
   },
 );
 
@@ -539,10 +787,10 @@ test('Copying an invite link ticks the Invite step, with no account portal', asy
   context,
 }) => {
   await context.grantPermissions(['clipboard-read', 'clipboard-write']);
-  const panel = page.getByTestId('getting-started');
-  await expect(panel).toBeVisible({ timeout: 60_000 });
+  await expect
+    .poll(() => lesson(page, 'invite'), { timeout: 30_000 })
+    .toMatchObject({ done: false });
   await page.keyboard.press('Escape');
-  await expect(panel).toContainText('0 of 4');
   // Share the drive, not the document landed on.
   await page
     .getByTestId('sidebar')
@@ -567,11 +815,15 @@ test('Copying an invite link ticks the Invite step, with no account portal', asy
   await expect(row).toContainText('Invite link');
   await expect(row).toContainText('Copied');
   await page.keyboard.press('Escape');
-  await expect(panel).toContainText('1 of 4', { timeout: 30_000 });
+  await expect
+    .poll(() => lesson(page, 'invite'), { timeout: 30_000 })
+    .toMatchObject({ done: true });
 
   // Derived from the record, so it survives a reload and shows in the list.
   await page.reload();
-  await expect(panel).toContainText('1 of 4', { timeout: 30_000 });
+  await expect
+    .poll(() => lesson(page, 'invite'), { timeout: 30_000 })
+    .toMatchObject({ done: true });
   await page.getByRole('button', { name: 'Share', exact: true }).click();
   await expect(
     currentDialog(page).locator('[data-test="share-invited"]'),
@@ -581,10 +833,10 @@ test('Copying an invite link ticks the Invite step, with no account portal', asy
 deniedClipboardTest(
   'A denied clipboard still records the invite link and ticks the step',
   async ({ workspacePage: page }) => {
-    const panel = page.getByTestId('getting-started');
-    await expect(panel).toBeVisible({ timeout: 60_000 });
+    await expect
+      .poll(() => lesson(page, 'invite'), { timeout: 30_000 })
+      .toMatchObject({ done: false });
     await page.keyboard.press('Escape');
-    await expect(panel).toContainText('0 of 4');
     // Share the drive, not the document landed on.
     await page
       .getByTestId('sidebar')
@@ -606,7 +858,9 @@ deniedClipboardTest(
     const row = dialog.locator('[data-test="share-invited"]');
     await expect(row).toContainText('Invite link', { timeout: 30_000 });
     await page.keyboard.press('Escape');
-    await expect(panel).toContainText('1 of 4', { timeout: 30_000 });
+    await expect
+      .poll(() => lesson(page, 'invite'), { timeout: 30_000 })
+      .toMatchObject({ done: true });
   },
 );
 
@@ -634,7 +888,7 @@ test(
     await expect(page).not.toHaveURL(/\/app\/welcome/, { timeout: 30_000 });
     await expect(page).not.toHaveURL(/from_portal/);
     await expect(
-      page.getByRole('heading', { name: 'How your colleagues see you' }),
+      page.getByRole('heading', { name: 'How others see you' }),
     ).toHaveCount(0);
     expect(await page.evaluate(() => window.store.getAgent()?.subject)).toBe(
       held,

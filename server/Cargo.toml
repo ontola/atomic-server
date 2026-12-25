@@ -5,8 +5,10 @@ description = "Create, share and model Atomic Data with this graph database serv
 edition = "2021"
 homepage = "https://atomicserver.eu/"
 # Everything the crate needs to COMPILE once unpacked from crates.io, which is
-# more than just src/. `assets_tmp` holds the built frontend and is
-# `include_str!`d by handlers/single_page_app.rs; `wit/` is read at macro
+# more than just src/. `assets.tar.xz` is the built frontend (`assets_tmp/`,
+# packed by scripts/package-server-crate.sh so the .crate stays under
+# crates.io's 10 MiB limit); build.rs unpacks it into OUT_DIR, where the
+# `include_str!`s in handlers/ find it through ATOMIC_ASSETS_DIR. `wit/` is read at macro
 # expansion time by `wasmtime::component::bindgen!` in plugins/host_abi and
 # plugins/js_runtime.rs (`wasm-plugins`, on by default). `wit/` holds copies of
 # ../atomic-host/wit and ../plugin-runtime/wit, which lie outside the crate; a
@@ -16,12 +18,12 @@ homepage = "https://atomicserver.eu/"
 # has all these files regardless. It only shows up as a compile error inside
 # `cargo publish`'s verification build, i.e. mid-release. `wit/` was missing here
 # until v0.41.0-beta.2 and cost a tag to find.
-include = ["src/**/*", "Cargo.toml", "assets_tmp", "build.rs", "build_assets.rs", "build_plugin_runtime.rs", "wit/**/*"]
+include = ["src/**/*", "Cargo.toml", "assets.tar.xz", "build.rs", "build_assets.rs", "build_plugin_runtime.rs", "wit/**/*"]
 license = "MIT"
 name = "atomic-server"
 readme = "./README.md"
 repository = "https://github.com/atomicdata-dev/atomic-server"
-version = "0.41.4"
+version = "0.42.2"
 
 [[bin]]
 name = "atomic-server"
@@ -32,16 +34,19 @@ test = false
 blake3 = "1.8.5"
 brotli = "8"
 dircpy = "0.3.20"
+# Unpack `assets.tar.xz` in a published crate (see build.rs `PACKED_ASSETS`).
+lzma-rust2 = { version = "0.23", default-features = false, features = ["std", "xz"] }
 static-files = "0.3.1"
+tar = { version = "0.4.46", default-features = false }
 walkdir = "2"
 
 [dependencies]
-object_store = { version = "0.12", features = ["aws"] }
+object_store = { version = "0.14", features = ["aws"] }
 tempfile = "3"
 async-trait = "0.1.89"
 actix = "0.13.5"
 actix-cors = "0.7.1"
-actix-files = "0.6.10"
+actix-files = "0.7.8"
 # `ws::Item`, the continuation-frame payload actix-web-actors does not re-export.
 actix-http = { version = "=3.22.1", default-features = false, features = ["ws"] }
 actix-multipart = "0.7.2"
@@ -49,6 +54,7 @@ actix-web-actors = "4.3.1"
 base64 = "0.22"
 chrono = "0.4.44"
 colored = "3.1.1"
+cookie = "0.18.3"
 dialoguer = "0.12"
 directories = "6"
 dotenv = "0.15"
@@ -56,7 +62,9 @@ futures = "0.3.32"
 # Parses, sanitizes and minifies form owners' custom CSS before it is served
 # to visitors (`src/forms.rs::sanitize_custom_css`). Same engine Vite uses for
 # the frontend, so what the builder previews and what the server ships agree.
-lightningcss = "1.0.0-alpha.72"
+# Default features (bundler, sourcemap) pull rkyv 0.7 through parcel_sourcemap;
+# parsing, minifying and printing need none of them.
+lightningcss = { version = "1.0.0-alpha.72", default-features = false }
 percent-encoding = "2.3.2"
 regex = "1.12.3"
 sanitize-filename = "0.6"
@@ -82,10 +90,10 @@ tracing-log = "0.2"
 ureq = "3.3.0"
 urlencoding = "2"
 ring = "0.17.14"
-wasmtime = { version = "48.0.10", optional = true, features = [
+wasmtime = { version = "48.0.11", optional = true, features = [
   "component-model",
 ] }
-wasmtime-wasi = { version = "48.0.10", optional = true, features = ["p2"] }
+wasmtime-wasi = { version = "48.0.11", optional = true, features = ["p2"] }
 ulid = "1.2.1"
 url = "2.5.8"
 indexmap = { version = "2.14.0", features = ["std"] }
@@ -168,7 +176,20 @@ version = "0.32"
 version = "0.7.21"
 
 [dependencies.actix-web]
-features = ["rustls-0_23"]
+# The defaults minus `cookies`, which pulls cookie 0.16. Session cookies are
+# parsed with the `cookie` 0.18 dependency (`helpers.rs`).
+default-features = false
+features = [
+  "compat",
+  "compress-brotli",
+  "compress-gzip",
+  "compress-zstd",
+  "http2",
+  "macros",
+  "rustls-0_23",
+  "unicode",
+  "ws",
+]
 version = "4.13.0"
 
 [dependencies.atomic_lib]
@@ -177,7 +198,7 @@ version = "4.13.0"
 # present, so it adds no runtime cost for fresh installs.
 features = ["config", "db-redb", "db-sled", "rdf", "discovery", "iroh", "ring", "shell", "ws"]
 path = "../lib"
-version = "0.41.4"
+version = "0.42.2"
 
 [dependencies.clap]
 features = ["derive", "env", "cargo"]

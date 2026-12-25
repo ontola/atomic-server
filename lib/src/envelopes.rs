@@ -469,12 +469,9 @@ pub fn envelopes_checked(store: &Db, subject: &str) -> Retained {
         unreadable: 0,
         newest_unreadable: false,
     };
-    for (k, v) in store
-        .kv
-        .scan_prefix(Tree::Envelopes, &prefix(subject))
-        .filter_map(|entry| entry.ok())
-    {
-        match decode(store, &k, v) {
+    for entry in store.kv.scan_prefix(Tree::Envelopes, &prefix(subject)) {
+        // A failed scan is one error in place of the rows.
+        match entry.ok().and_then(|(k, v)| decode(store, &k, v)) {
             Some(Decoded::Row(row)) => {
                 out.rows.push(row);
                 out.newest_unreadable = false;
@@ -621,6 +618,88 @@ pub fn for_subjects<'a>(
     out
 }
 
+// An envelope reference is the commit JSON-AD without its `loroUpdate` and
+// with `loroUpdateSpan` in its place: where those changes sit in the
+// resource's Loro history, which travels in the same push. The receiver
+// exports the span from the doc it imported and has the signed bytes back.
+const UPDATE_SPAN: &str = "loroUpdateSpan";
+
+type Fields = std::collections::BTreeMap<String, serde_json::Value>;
+
+/// The fields of `json` when it is an envelope reference.
+fn reference_fields(json: &str) -> Option<Fields> {
+    if !json.contains(UPDATE_SPAN) {
+        return None;
+    }
+    let fields: Fields = serde_json::from_str(json).ok()?;
+    fields.contains_key(UPDATE_SPAN).then_some(fields)
+}
+
+/// The commit JSON-AD a reference stands for, its `loroUpdate` exported from
+/// `doc`. Whether those are the signed bytes is for the caller to check.
+fn expand_reference(mut fields: Fields, doc: &crate::loro::AtomicLoroDoc) -> Option<String> {
+    use base64::Engine;
+    let span = serde_json::from_value(fields.remove(UPDATE_SPAN)?).ok()?;
+    let update = doc.export_span(&span)?;
+    let update = base64::engine::general_purpose::STANDARD.encode(update);
+    if fields
+        .insert(crate::urls::LORO_UPDATE.into(), update.into())
+        .is_some()
+    {
+        return None;
+    }
+    serde_json::to_string(&fields).ok()
+}
+
+/// The reference for an envelope, when expanding it from `doc` gives back
+/// `json` byte for byte. Anything else is `None` and travels whole.
+fn reference_for(json: &str, doc: &crate::loro::AtomicLoroDoc, snapshots: bool) -> Option<String> {
+    use base64::Engine;
+    let mut fields: Fields = serde_json::from_str(json).ok()?;
+    let update = base64::engine::general_purpose::STANDARD
+        .decode(fields.remove(crate::urls::LORO_UPDATE)?.as_str()?)
+        .ok()?;
+    let span = crate::loro::AtomicLoroDoc::update_span(&update)?;
+    if span.snapshot && !snapshots {
+        return None;
+    }
+    fields.insert(UPDATE_SPAN.into(), serde_json::to_value(span).ok()?);
+    let reference = serde_json::to_string(&fields).ok()?;
+    (expand_reference(fields, doc).as_deref() == Some(json)).then_some(reference)
+}
+
+fn stored_doc(store: &Db, subject: &str) -> Option<crate::loro::AtomicLoroDoc> {
+    let pure = crate::Subject::from_raw(subject, None).pure_id();
+    crate::loro::AtomicLoroDoc::from_snapshot(&store.get_loro_snapshot_bytes(&pure)?).ok()
+}
+
+/// Replace each envelope of [`for_subjects`] by its reference where the
+/// stored doc rebuilds it exactly, for a peer that listed
+/// [`crate::sync::protocol::CAP_ENVELOPE_REFS`]. A commit that signed a
+/// snapshot is only replaced when `snapshots` is set: the peer also listed
+/// [`crate::sync::protocol::CAP_ENVELOPE_SNAPSHOT_REFS`].
+pub fn to_references(
+    store: &Db,
+    envelopes: &mut std::collections::HashMap<String, Vec<String>>,
+    snapshots: bool,
+) {
+    for (subject, list) in envelopes {
+        let Some(doc) = stored_doc(store, subject) else {
+            continue;
+        };
+        for json in list {
+            if let Some(reference) = reference_for(json, &doc, snapshots) {
+                *json = reference;
+            }
+        }
+    }
+}
+
+/// The doc the last envelope reference was expanded from, so a resource's
+/// envelopes arriving together load it once.
+#[derive(Default)]
+pub struct ReferenceDoc(Option<(String, crate::loro::AtomicLoroDoc)>);
+
 /// Keep an envelope that arrived with a bulk push or a vault pack.
 ///
 /// It is verified the way apply verifies a commit (the signature, by the
@@ -629,7 +708,36 @@ pub fn for_subjects<'a>(
 /// a local commit: on `latest` only the newest envelope by `createdAt`
 /// survives, which may be one already here. Idempotent for a row already
 /// stored.
+///
+/// `json` may be an envelope reference: it is expanded from the resource's
+/// stored Loro doc and then verified like any other, so a reference that
+/// does not give back the signed bytes is refused.
 pub async fn import_envelope(store: &Db, expected_subject: &str, json: &str) -> AtomicResult<()> {
+    import_envelope_with(store, expected_subject, json, &mut ReferenceDoc::default()).await
+}
+
+/// [`import_envelope`] for a run of envelopes, sharing `doc` between them.
+pub async fn import_envelope_with(
+    store: &Db,
+    expected_subject: &str,
+    json: &str,
+    doc: &mut ReferenceDoc,
+) -> AtomicResult<()> {
+    let expanded;
+    let json = match reference_fields(json) {
+        Some(fields) => {
+            if doc.0.as_ref().map(|(subject, _)| subject.as_str()) != Some(expected_subject) {
+                doc.0 = stored_doc(store, expected_subject).map(|d| (expected_subject.into(), d));
+            }
+            expanded = doc
+                .0
+                .as_ref()
+                .and_then(|(_, doc)| expand_reference(fields, doc))
+                .ok_or("envelope reference is not in the stored history")?;
+            expanded.as_str()
+        }
+        None => json,
+    };
     let commit = crate::commit::Commit::from_json_ad(json)?;
     let expected = crate::Subject::from_raw(expected_subject, None).pure_id();
     let actual = commit.subject.pure_id();

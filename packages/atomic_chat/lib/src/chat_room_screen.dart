@@ -1,4 +1,5 @@
-import 'package:atomic_sync_ui/atomic_sync_ui.dart' show ErrorText, AtomicSpinner;
+import 'package:atomic_sync_ui/atomic_sync_ui.dart'
+    show ErrorText, AtomicSpinner;
 import 'dart:async';
 import 'dart:math' as math;
 
@@ -9,7 +10,7 @@ import 'package:flutter/rendering.dart' show ScrollCacheExtent;
 
 import 'app_shell.dart' show ShellScope;
 import 'app_top_bar.dart';
-import 'meeting_call.dart';
+import 'package:atomic_embed/atomic_embed.dart' show MeetingCall;
 import 'follow_controller.dart';
 import 'presence_facepile.dart';
 import 'home_sections.dart' show HomeSection;
@@ -23,6 +24,7 @@ import 'models.dart';
 import 'native_views.dart';
 import 'slide_back_route.dart';
 import 'list_and_field.dart';
+import 'people_actions.dart';
 import 'resource_chrome.dart';
 import 'resource_view.dart';
 
@@ -227,6 +229,7 @@ class _ChatRoomScreenState extends State<ChatRoomScreen>
       createdAt: DateTime.now().millisecondsSinceEpoch,
       about: null,
       aboutTitle: '',
+      blocked: false,
     );
     setState(() {
       _pending.add(pending);
@@ -403,16 +406,17 @@ class _ChatRoomScreenState extends State<ChatRoomScreen>
                     padding: EdgeInsets.all(12),
                     child: Center(
                         child: SizedBox(
-                            width: 16,
-                            height: 16,
-                            child: AtomicSpinner())),
+                            width: 16, height: 16, child: AtomicSpinner())),
                   );
                 }
                 _keeper.built(i);
                 final index = shown.length - 1 - i;
                 final m = shown[index];
                 final Widget row;
-                if (m.kind == ChatRoomKind.event) {
+                if (m.blocked && !_shownAnyway.contains(m.id)) {
+                  row = BlockedMessageLine(
+                      onShow: () => setState(() => _shownAnyway.add(m.id)));
+                } else if (m.kind == ChatRoomKind.event) {
                   row = _eventRow(c, m);
                 } else {
                   final first = index == 0 || !sameGroup(shown[index - 1], m);
@@ -430,10 +434,12 @@ class _ChatRoomScreenState extends State<ChatRoomScreen>
                         2 *
                             (ChatTextStyles.gutter +
                                 readableSideInset(box.maxWidth)),
-                    content: SelectableText(m.text,
-                        style: m.mine
-                            ? ChatTextStyles.of(context).bodyMine
-                            : ChatTextStyles.of(context).body),
+                    onMenu: m.mine ? null : () => _menu(m),
+                    // A long press on someone else's opens the menu instead.
+                    content: m.mine
+                        ? SelectableText(m.text,
+                            style: ChatTextStyles.of(context).bodyMine)
+                        : Text(m.text, style: ChatTextStyles.of(context).body),
                   );
                 }
                 final newDay = index == 0 && !_window.hasOlder ||
@@ -460,6 +466,27 @@ class _ChatRoomScreenState extends State<ChatRoomScreen>
       ScrollToBottomButton(keeper: _keeper, unseen: unseen),
     ]);
   }
+
+  /// Messages of blocked people shown anyway.
+  final _shownAnyway = <String>{};
+
+  /// Report or block who wrote [m]; the messages are read again when who is
+  /// blocked changed.
+  Future<void> _menu(ChatRoomMessage m) async {
+    final changed = await showPersonActions(
+      context,
+      api: widget.api,
+      person: _personOf(m),
+      message: (id: m.id, text: m.text),
+    );
+    if (changed && mounted) await _window.open();
+  }
+
+  ReportedPerson _personOf(ChatRoomMessage m) => ReportedPerson(
+      subject: m.author,
+      name: m.authorName,
+      where: widget.subject,
+      blocked: m.blocked);
 
   String _nameOf(ChatRoomMessage m) =>
       m.authorName.isEmpty ? 'Unknown member' : m.authorName;
@@ -769,7 +796,10 @@ class _CallDockState extends State<_CallDock> {
     if (!mounted || call == null) return;
     final box = _key.currentContext?.findRenderObject() as RenderBox?;
     final onTop = ModalRoute.of(context)?.isCurrent ?? true;
-    if (box == null || !box.hasSize || !onTop || call.meeting != widget.meeting) {
+    if (box == null ||
+        !box.hasSize ||
+        !onTop ||
+        call.meeting != widget.meeting) {
       call.setDock(this, null);
       return;
     }
@@ -790,10 +820,8 @@ class _CallDockState extends State<_CallDock> {
         if (!on) return const SizedBox.shrink();
         return LayoutBuilder(builder: (context, box) {
           final room = MediaQuery.sizeOf(context);
-          final height =
-              math.min(box.maxWidth * 9 / 16, room.height * 0.45);
-          return SizedBox(
-              key: _key, width: double.infinity, height: height);
+          final height = math.min(box.maxWidth * 9 / 16, room.height * 0.45);
+          return SizedBox(key: _key, width: double.infinity, height: height);
         });
       },
     );

@@ -15,6 +15,7 @@
 let nextId = 0;
 /** The host refuses larger `getMany` batches; say so before asking. */
 const MAX_GET_MANY = 100;
+const PROPERTIES = 'https://atomicdata.dev/properties/';
 const pending = new Map();
 const collectionPort = globalThis.__atomicCollectionPort;
 const collectionListeners = new Set();
@@ -102,6 +103,7 @@ const ASKS_THE_PERSON = new Set([
   'fetchPublicDocument',
   'download',
   'proxyConnect',
+  'execution',
 ]);
 
 /** A MouseEvent or `{ x, y }`, as a point in this frame. */
@@ -176,6 +178,35 @@ window.addEventListener('keydown', event => {
     altKey: event.altKey,
   });
 });
+
+/**
+ * Right-click on a row opens the host's resource menu, as it does everywhere
+ * else in the app. The contract: a view marks each row with
+ * `data-atomic-subject="<subject>"`. `data-kanban-card-subject` is only a
+ * fallback for the Kanban view published before that contract; new views
+ * must not rely on it, and it goes once Kanban ships `data-atomic-subject`.
+ * Text fields keep the browser's menu (paste, spelling), and a view that
+ * handles the event itself calls `preventDefault()`. The host opens the menu
+ * only right after a user interaction, so `store.collection.openMenu` from
+ * anything but a gesture does nothing.
+ */
+const ROW_SELECTOR = '[data-atomic-subject], [data-kanban-card-subject]';
+
+if (collectionPort) {
+  window.addEventListener('contextmenu', event => {
+    if (event.defaultPrevented) return;
+    const target = event.target;
+    if (typeof target?.closest !== 'function') return;
+    if (target.closest('input, textarea, [contenteditable="true"]')) return;
+    const row = target.closest(ROW_SELECTOR);
+    const subject =
+      row?.dataset?.atomicSubject ?? row?.dataset?.kanbanCardSubject;
+    if (!subject) return;
+
+    event.preventDefault();
+    store.collection.openMenu(subject, event).catch(() => undefined);
+  });
+}
 
 function send(op, payload) {
   const id = ++nextId;
@@ -262,7 +293,10 @@ function makeResource(subject, propVals, title = subject) {
         ...(remove.length ? { remove } : {}),
       });
       for (const property of remove) removed.delete(property);
-      for (const property of Object.keys(changedVals)) changed.delete(property);
+
+      // Unless it was set again meanwhile: that is still to be saved.
+      for (const [property, value] of Object.entries(changedVals))
+        if (props[property] === value) changed.delete(property);
 
       return this;
     },
@@ -277,6 +311,26 @@ export const store = {
   files: {
     upload: file => send('uploadFile', { file }),
     read: subject => send('readFile', { subject }),
+    /**
+     * Downloads a public https URL into a new File under `parent` (the app
+     * when left out). The drive's node fetches it; resolves to `{ subject }`.
+     */
+    importFromUrl: ({ url, parent, filename, mimeType }) =>
+      send('importFile', { url, parent, filename, mimeType }),
+  },
+
+  /** The rich-text body of a document, as Markdown. */
+  documents: {
+    getMarkdown: subject => send('getMarkdown', { subject }),
+    /** `{ markdown, version }`: the version is `setMarkdown`'s `ifVersion`. */
+    read: subject => send('readMarkdown', { subject }),
+    /**
+     * Replaces the whole body. With `ifVersion` it is refused (code
+     * `conflict`) when the body changed since that version was read.
+     */
+    setMarkdown: async (subject, markdown, { ifVersion } = {}) => {
+      await send('setMarkdown', { subject, markdown, ifVersion });
+    },
   },
 
   /** The active table and saved view, as scoped by the host. */
@@ -303,6 +357,9 @@ export const store = {
       send('collection', { action: 'patch', subject, props }),
     open: subject => send('collection', { action: 'open', subject }),
     navigate: subject => send('collection', { action: 'navigate', subject }),
+    /** The host's resource menu for a row, at a MouseEvent or `{ x, y }`. */
+    openMenu: (subject, at) =>
+      send('collection', { action: 'menu', subject, ...point(at) }),
     setDefault: (property, value) =>
       send('collection', { action: 'setDefault', property, value }),
     /** Publish hover or drag on a visible row. Pass null to clear it. */
@@ -321,6 +378,9 @@ export const store = {
    * A table rather than a folder, so the same rows are sortable, filterable
    * and editable outside the app without the app implementing any of that.
    * Create rows with this as their parent and class and they show up in both.
+   *
+   * On a table tab, `view` is the saved View that tab is, so two tabs of the
+   * same app can keep different settings.
    */
   async getData() {
     return send('data', {});
@@ -378,6 +438,46 @@ export const store = {
         ? makeResource(entry.subject, entry.props, entry.title)
         : { subject: entry.subject, error: entry.error },
     );
+  },
+
+  /**
+   * The columns of a table by their key (the property's shortname), as
+   * property subjects: `row.get((await store.getColumns(rowClass)).rate)`.
+   */
+  async getColumns(rowClass) {
+    const cls = await store.getResource(rowClass);
+    const columns = {};
+
+    for (const list of ['requires', 'recommends']) {
+      const properties = await store.getMany(cls.get(`${PROPERTIES}${list}`));
+
+      for (const property of properties)
+        if (!property.error)
+          columns[property.get(`${PROPERTIES}shortname`)] = property.subject;
+    }
+
+    return columns;
+  },
+
+  /** Every row of a table, given as `getData()` names it, without its views. */
+  async getRows({ table, rowClass }) {
+    const rows = [];
+
+    // In pages: a query without one stops at 500.
+    for (let page = 0; ; page++) {
+      const subjects = await store.query({
+        property: `${PROPERTIES}parent`,
+        value: table,
+        filters: [{ property: `${PROPERTIES}isA`, value: rowClass }],
+        page,
+        pageSize: MAX_GET_MANY,
+      });
+      rows.push(...(await store.getMany(subjects)));
+      if (subjects.length < MAX_GET_MANY) break;
+    }
+
+    // One that was just deleted cannot be read anymore.
+    return rows.filter(row => !row.error && row.hasClasses(rowClass));
   },
 
   /**
@@ -589,6 +689,36 @@ export const store = {
     },
   },
 
+  /**
+   * Background work: this module's `run(ctx)` export, called on the drive's
+   * node with nobody's tab open (the package declares `background` in its
+   * `plugin.json`). For one resource, `target`: by default the resource or
+   * table this view is the page of.
+   *
+   * - `'state'`: `{ declared?, enabled, running, queued, foreground,
+   *   lastStartedAt?, lastSucceededAt?, lastError?, nextRunAt?, paused?,
+   *   result?, externalWrites, intervalSeconds? }`.
+   * - `'enable'`: asks the person, in the host's own UI, whether this plugin
+   *   may work unattended as them. `platform` (and `connectionId`) names the
+   *   integration-proxy connection to hand over, if the work needs one.
+   *   Resolves to the state; `enabled` stays false if they said no.
+   * - `'disable'`, `'start'` (run now; `request` is handed to the run as
+   *   `ctx.request`), `'cancel'` (do not continue after the current slice).
+   * - `'claim'` before running the same work in this frame, and `'release'`
+   *   after: `{ claimed }` is false while a background slice or another open view runs, and
+   *   no slice starts while the claim lasts (`ttlMs`, at most ten minutes).
+   */
+  async execution(action, args = {}) {
+    return send('execution', {
+      action,
+      subject: args.target,
+      platform: args.platform,
+      connectionId: args.connectionId,
+      args: args.request,
+      ttlMs: args.ttlMs,
+    });
+  },
+
   proxy: {
     /**
      * One provider call. `path` is the provider path (after the proxy's
@@ -630,6 +760,24 @@ export const store = {
      */
     async connect({ platform }) {
       return send('proxyConnect', { platform });
+    },
+
+    /**
+     * The integration proxy in use and the services it offers:
+     * `{ origin, platforms: [{ id, name, description?, icon? }] }`.
+     * Needs no connection.
+     */
+    async platforms() {
+      return send('proxyPlatforms', {});
+    },
+
+    /**
+     * The public OpenAPI document the integration proxy serves for
+     * `platform`: `{ text, selection? }`, both as text (YAML, and JSON for
+     * the optional query selection). Needs no connection.
+     */
+    async document({ platform }) {
+      return send('proxyDocument', { platform });
     },
   },
 };

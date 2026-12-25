@@ -3,8 +3,8 @@ use actix_web::{
     dev::{ServiceRequest, ServiceResponse},
     middleware, web, Error, HttpServer,
 };
-use atomic_lib::Storelike;
-use tracing_actix_web::{DefaultRootSpanBuilder, RootSpanBuilder};
+use atomic_lib::{db::kv_store::WriteFailure, Storelike};
+use tracing_actix_web::RootSpanBuilder;
 
 /// An explicit width bypasses the default eight-thread cap, but every worker
 /// still needs descriptors for its runtime before accepting client sockets.
@@ -106,24 +106,55 @@ fn raise_fd_soft_limit() {
 #[cfg(not(unix))]
 fn raise_fd_soft_limit() {}
 
-/// Custom span builder: uses "{method} {path}" when no route pattern is matched
-/// (e.g. static files), so spans are legible in SigNoz instead of just "GET".
+/// The root span of every HTTP request. Built here rather than by
+/// `DefaultRootSpanBuilder`, which records the client IP, the user agent, the
+/// host and the raw path with its query (`http.target`), and on failure the
+/// error text, which often names a resource. All of those can reach an
+/// OpenTelemetry collector. This span carries only bounded values: the method,
+/// the route label from [`crate::telemetry::http_route_label`] (a pattern,
+/// never a path), the status code and a random request id.
 struct AtomicRootSpanBuilder;
 
 impl RootSpanBuilder for AtomicRootSpanBuilder {
     fn on_request_start(request: &ServiceRequest) -> tracing::Span {
-        if request.match_pattern().is_none() {
-            let name = format!("{} {}", request.method(), request.path());
-            return tracing::info_span!("HTTP request", "otel.name" = name, "http.method" = %request.method(), "http.target" = %request.path());
-        }
-        DefaultRootSpanBuilder::on_request_start(request)
+        let method = crate::metrics::http_method_label(request.method().as_str());
+        let route =
+            crate::telemetry::http_route_label(request.match_pattern().as_deref(), request.path());
+        let request_id = actix_web::HttpMessage::extensions(request)
+            .get::<tracing_actix_web::RequestId>()
+            .map(|id| id.to_string())
+            .unwrap_or_default();
+        tracing::info_span!(
+            "HTTP request",
+            otel.name = %format!("{method} {route}"),
+            otel.kind = "server",
+            http.method = %method,
+            http.route = %route,
+            http.target = %route,
+            http.status_code = tracing::field::Empty,
+            otel.status_code = tracing::field::Empty,
+            request_id = %request_id,
+        )
     }
 
     fn on_request_end<B: MessageBody>(
         span: tracing::Span,
         outcome: &Result<ServiceResponse<B>, Error>,
     ) {
-        DefaultRootSpanBuilder::on_request_end(span, outcome);
+        let status = match outcome {
+            Ok(response) => response.status(),
+            Err(error) => error.as_response_error().status_code(),
+        };
+        span.record("http.status_code", i64::from(status.as_u16()));
+        // As `DefaultRootSpanBuilder`: a client error is not the server's.
+        span.record(
+            "otel.status_code",
+            if status.is_server_error() {
+                "ERROR"
+            } else {
+                "OK"
+            },
+        );
     }
 }
 
@@ -324,6 +355,8 @@ where
     // already installed, which is the outcome we want anyway.
     #[cfg(feature = "rustls")]
     {
+        // rustls 0.23.48 deprecates the ring provider (no post-quantum key exchange); we keep ring on purpose until we choose a replacement.
+        #[allow(deprecated)]
         let _ = rustls::crypto::ring::default_provider().install_default();
     }
 
@@ -503,6 +536,10 @@ where
     crate::plugins::triggers::spawn(appstate.clone());
     #[cfg(feature = "wasm-plugins")]
     crate::plugins::sync_worker::spawn(appstate.clone());
+    // Runs a view's own module with nobody's tab open, where a person turned
+    // that on. Idle otherwise.
+    #[cfg(feature = "wasm-plugins")]
+    crate::plugins::background::spawn(appstate.clone());
 
     // Embedder hook: the store, indexes and transports are up, but the HTTP
     // server hasn't started accepting connections yet. A managed-node wrapper
@@ -537,6 +574,7 @@ where
         );
     }
 
+    let store = appstate.store.clone();
     let server = HttpServer::new(move || {
         actix_web::App::new()
             .app_data(web::PayloadConfig::new(PAYLOAD_MAX))
@@ -550,6 +588,8 @@ where
             // errors. No-op without a bound Sentry client.
             .wrap(sentry_actix::Sentry::new())
             .wrap(middleware::DefaultHeaders::new().add((SERVER_VERSION_HEADER, SERVER_VERSION)))
+            // Request duration by route pattern; a no-op unless OTel export is on.
+            .wrap(middleware::from_fn(crate::telemetry::http_metrics))
             .wrap(tracing_actix_web::TracingLogger::<AtomicRootSpanBuilder>::new())
             .wrap(middleware::Compress::default())
             // Outermost: a path with dot segments is refused before any
@@ -571,7 +611,8 @@ where
             )
     })
     .workers(workers)
-    .max_connections(max_connections);
+    .max_connections(max_connections)
+    .on_connect(limit_unsent_bytes);
 
     let protocol = if config.opts.https { "https" } else { "http" };
     let port = if config.opts.https {
@@ -609,7 +650,11 @@ where
     match config.host_mode.mode {
         crate::host_mode::HostMode::Owner => {
             message.push_str(&format!(
-                "Only its owner can create new Drives here ({}).\n\n",
+                "Only its owner{} can create new Drives here ({}).\n\n",
+                match &config.host_mode.member_drive {
+                    Some(drive) => format!(" and the members of {drive}"),
+                    None => String::new(),
+                },
                 config
                     .host_mode
                     .owner_agent
@@ -649,12 +694,12 @@ where
                 let endpoint = format!("{}:{}", config.opts.ip, config.opts.port_https);
                 tracing::info!("Binding HTTPS server to endpoint {}", endpoint);
                 println!("{}", message);
-                server
+                let server = server
                     .bind_rustls_0_23(&endpoint, https_config)
                     .map_err(|e| format!("Cannot bind to endpoint {}: {}", endpoint, e))?
                     .shutdown_timeout(TIMEOUT)
-                    .run()
-                    .await?;
+                    .run();
+                run_until_store_fails(server, || store.write_failure()).await?;
             }
         } else {
             return Err("The HTTPS feature has been disabled for this build. Please compile atomic-server with the HTTP feature. `cargo install atomic-server`".into());
@@ -663,12 +708,12 @@ where
         let endpoint = format!("{}:{}", config.opts.ip, config.opts.port);
         tracing::info!("Binding HTTP server to endpoint {}", endpoint);
         println!("{}", message);
-        server
+        let server = server
             .bind(&endpoint)
             .map_err(|e| format!("Cannot bind to endpoint {}: {}", endpoint, e))?
             .shutdown_timeout(TIMEOUT)
-            .run()
-            .await?;
+            .run();
+        run_until_store_fails(server, || store.write_failure()).await?;
     }
 
     tracing::info!("Cleaning up");
@@ -680,6 +725,89 @@ where
 
     tracing::info!("Server stopped");
     Ok(())
+}
+
+/// How often to log again that the disk is full, until someone restarts.
+const DISK_FULL_REMINDER: std::time::Duration = std::time::Duration::from_secs(10 * 60);
+
+/// Serve until the server stops, or until the store refuses all writes. Then
+/// return an error, so that whoever runs the server restarts it: opening the
+/// file again repairs it, and until then no change is saved and reads can
+/// fail. On a full disk a restart would only fail as well, so there it keeps
+/// serving what it can still read.
+///
+/// Not a graceful stop: dropping the server closes the listener and tells the
+/// workers to stop without waiting for them.
+async fn run_until_store_fails(
+    server: actix_web::dev::Server,
+    write_failure: impl Fn() -> Option<WriteFailure>,
+) -> AtomicServerResult<()> {
+    let store_failed = async {
+        let failure = loop {
+            tokio::time::sleep(std::time::Duration::from_secs(1)).await;
+            if let Some(failure) = write_failure() {
+                break failure;
+            }
+        };
+        if failure.disk_full {
+            loop {
+                tracing::error!(
+                    "The disk is full and the database no longer accepts changes ({}). Reading may still work. Free up space, then restart the server.",
+                    failure.reason
+                );
+                tokio::time::sleep(DISK_FULL_REMINDER).await;
+            }
+        }
+        failure.reason
+    };
+    tokio::select! {
+        result = server => Ok(result?),
+        reason = store_failed => {
+            let message = format!(
+                "The server stopped because the database no longer accepts changes ({reason}). Starting it again repairs the database."
+            );
+            tracing::error!("{message}");
+            Err(message.into())
+        }
+    }
+}
+
+/// Unsent bytes a connection's kernel send buffer may hold before the socket
+/// stops taking writes.
+#[cfg(target_os = "linux")]
+const NOTSENT_LOWAT: libc::c_int = 128 * 1024;
+
+/// Keep what a connection has not sent yet in the server rather than in the
+/// kernel (`TCP_NOTSENT_LOWAT`). On a fast path the kernel grows a socket's
+/// send buffer to megabytes, and everything written after that waits behind
+/// it: a WebSocket that paces a drive pull (`PacedFrames`) can only put a
+/// `GET` answer ahead of what is still in the server. Bytes in flight are not
+/// limited, so throughput stays the same. Plain TCP only; the built-in HTTPS
+/// listener keeps the kernel's default.
+fn limit_unsent_bytes(connection: &dyn std::any::Any, _: &mut actix_web::dev::Extensions) {
+    #[cfg(target_os = "linux")]
+    if let Some(stream) = connection.downcast_ref::<actix_web::rt::net::TcpStream>() {
+        use std::os::fd::AsRawFd;
+        // SAFETY: a valid socket descriptor and a pointer to a c_int that
+        // outlives the call, with its size.
+        let result = unsafe {
+            libc::setsockopt(
+                stream.as_raw_fd(),
+                libc::IPPROTO_TCP,
+                libc::TCP_NOTSENT_LOWAT,
+                (&NOTSENT_LOWAT as *const libc::c_int).cast(),
+                std::mem::size_of::<libc::c_int>() as libc::socklen_t,
+            )
+        };
+        if result != 0 {
+            tracing::debug!(
+                "TCP_NOTSENT_LOWAT not set: {}",
+                std::io::Error::last_os_error()
+            );
+        }
+    }
+    #[cfg(not(target_os = "linux"))]
+    let _ = connection;
 }
 
 /// Amount of seconds before server shuts down connections after SIGTERM signal
@@ -799,5 +927,56 @@ mod connection_budget_tests {
             super::process_fd_soft_limit().is_some_and(|soft| soft >= 1024),
             "the raised limit should be readable and no smaller than the stock default"
         );
+    }
+}
+
+#[cfg(test)]
+mod store_failure_tests {
+    use super::{run_until_store_fails, WriteFailure};
+    use std::time::Duration;
+
+    /// Serves with a request in progress that never ends, on a store that
+    /// refuses writes. `Err` from the timeout means it kept serving.
+    async fn serve_with_failure(
+        disk_full: bool,
+    ) -> (
+        std::net::SocketAddr,
+        Result<crate::errors::AtomicServerResult<()>, tokio::time::error::Elapsed>,
+    ) {
+        let server = actix_web::HttpServer::new(|| {
+            actix_web::App::new().default_service(actix_web::web::to(|| async {
+                std::future::pending::<actix_web::HttpResponse>().await
+            }))
+        })
+        .workers(1)
+        .bind("127.0.0.1:0")
+        .unwrap();
+        let address = server.addrs()[0];
+        let mut client = std::net::TcpStream::connect(address).unwrap();
+        std::io::Write::write_all(&mut client, b"GET / HTTP/1.1\r\nHost: x\r\n\r\n").unwrap();
+        let running = run_until_store_fails(server.run(), || {
+            Some(WriteFailure {
+                reason: "injected".into(),
+                disk_full,
+            })
+        });
+        (
+            address,
+            tokio::time::timeout(Duration::from_secs(4), running).await,
+        )
+    }
+
+    #[actix_rt::test]
+    async fn a_failed_store_stops_the_server_with_its_reason() {
+        let (address, result) = serve_with_failure(false).await;
+        let error = result.expect("the server stops").unwrap_err();
+        assert!(error.message.contains("injected"), "{}", error.message);
+        std::net::TcpStream::connect(address).expect_err("the listener is closed");
+    }
+
+    #[actix_rt::test]
+    async fn a_full_disk_does_not_stop_the_server() {
+        let (_, result) = serve_with_failure(true).await;
+        assert!(result.is_err(), "the server must keep running");
     }
 }

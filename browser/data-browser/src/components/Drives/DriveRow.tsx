@@ -1,12 +1,15 @@
 import { styled } from 'styled-components';
-import { useMemo, type JSX, type MouseEvent } from 'react';
+import { type JSX, type MouseEvent } from 'react';
 import { core, useResources, useStore } from '@tomic/react';
-import { canonicalizeScheme } from '@tomic/lib';
+import { isRunningInTauri } from '../../helpers/tauri';
+import { sameDrive } from '../../helpers/driveSubjects';
 import {
   FaCheck,
   FaEllipsisVertical,
   FaHardDrive,
   FaHouse,
+  FaStar,
+  FaRegStar,
 } from 'react-icons/fa6';
 import { ResourceGlyph } from '@tomic/resource-ui/components/ResourceGlyph';
 import { IconButton } from '@tomic/ui/components/IconButton/IconButton';
@@ -15,8 +18,9 @@ import { driveDisplayName } from '../../helpers/driveDisplayName';
 import { lazyDriveSubjects } from '../../helpers/lazyDriveSubjects';
 import { useAllDrives } from '../../hooks/useAllDrives';
 import { useDriveHostingStates } from '../../hooks/useDriveHostingStates';
-import { usePrivateDrive } from '../../hooks/usePrivateDrive';
-import { FavoriteButton } from './FavoriteButton';
+import { useStableSubjects } from '../../hooks/useStableSubjects';
+import { useSharedPartName } from '../../hooks/useSharedPartName';
+import { useDriveActivity } from './DriveLoading';
 import { HostingTag } from './HostingTag';
 import { PrivateDriveBadge } from './PrivateDriveBadge';
 
@@ -32,43 +36,50 @@ export type DriveEntry = ReturnType<typeof useDriveEntries>['entries'][number];
 export function useDriveEntries(opened = true, fetchFirst = Infinity) {
   const store = useStore();
   const { drive } = useSettings();
-  const { privateDrive } = usePrivateDrive();
-  const { drives, catalog } = useAllDrives();
+  const { drives, privateDrive, loading, catalogName, favorite } =
+    useAllDrives();
+  const { syncing } = useDriveActivity();
   const hosting = useDriveHostingStates();
-  const firstKey = drives.slice(0, fetchFirst).join('\n');
-  // Memoized: `useResources` needs a stable array.
-  const fetchable = useMemo(
-    () =>
-      lazyDriveSubjects(drives.slice(0, fetchFirst), {
-        opened,
-        isLocal: s => store.isUnhostedDrive(s),
-        isLoaded: s => store.resources.has(store.normalizeSubject(s)),
-      }),
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-    [firstKey, opened, store],
+  // A named catalog entry needs no speculative GET on the current node.
+  // That node may be the embedded server or another team's Cloud Server.
+  const visible = drives
+    .slice(0, fetchFirst)
+    .filter(
+      subject =>
+        !isRunningInTauri() ||
+        sameDrive(subject, drive) ||
+        !catalogName(subject) ||
+        store.resources.get(store.normalizeSubject(subject))?.isReady(),
+    );
+  const fetchable = useStableSubjects(
+    lazyDriveSubjects(visible, {
+      opened,
+      isLocal: s => store.isUnhostedDrive(s),
+      isLoaded: s => store.resources.has(store.normalizeSubject(s)),
+    }),
   );
   const resources = useResources(fetchable);
+  const sharedPartName = useSharedPartName();
 
   const entries = drives.map(subject => {
     const resource = resources.get(subject);
-    const unavailable = !!resource?.error;
-    const name = unavailable
-      ? undefined
+    // A drive whose root is not readable, but part of which was shared with
+    // this person, goes by that shared part's name (#2992).
+    const sharedName = resource?.error ? sharedPartName(subject) : undefined;
+    const unavailable = !!resource?.error && !sharedName;
+    const name = resource?.error
+      ? sharedName
       : (resource?.get(core.properties.name) as string | undefined);
 
     return {
       subject,
       // Absent while not fetched, or when it could not be loaded: then the
       // row is muted, and still removable.
-      resource: unavailable ? undefined : resource,
-      label: driveDisplayName(
-        name || catalog.find(e => e.drive_subject === subject)?.drive_name,
-        subject,
-      ),
+      resource: resource?.error ? undefined : resource,
+      label: driveDisplayName(name || catalogName(subject), subject),
       unavailable,
-      isPrivate: subject === privateDrive,
-      selected:
-        !!drive && canonicalizeScheme(subject) === canonicalizeScheme(drive),
+      isPrivate: sameDrive(subject, privateDrive),
+      selected: sameDrive(subject, drive),
       hosting: unavailable
         ? {
             kind: 'problem' as const,
@@ -80,7 +91,13 @@ export function useDriveEntries(opened = true, fetchFirst = Infinity) {
     };
   });
 
-  return { entries, refreshHosting: hosting.refresh };
+  return {
+    entries,
+    favorite,
+    syncing,
+    loading: loading || entries.some(entry => entry.resource?.loading),
+    refreshHosting: hosting.refresh,
+  };
 }
 
 /** The drive's own logo or emoji, else a drive (or, for the private drive, a
@@ -95,7 +112,7 @@ export function DriveGlyph({ entry }: { entry: DriveEntry }): JSX.Element {
   );
 }
 
-/** Private badge, where the drive is hosted, and a check on the current one. */
+/** Personal badge, where the drive is hosted, and a check on the current one. */
 export function DriveSuffix({ entry }: { entry: DriveEntry }): JSX.Element {
   return (
     <Suffix>
@@ -108,6 +125,7 @@ export function DriveSuffix({ entry }: { entry: DriveEntry }): JSX.Element {
 
 interface DriveRowProps {
   entry: DriveEntry;
+  star: { saved: boolean; toggle: () => void } | undefined;
   onClick: (subject: string) => void;
   /** Opens the drive's menu, at the pointer or at the "more" button. */
   onMenu: (entry: DriveEntry, event: MouseEvent) => void;
@@ -118,7 +136,7 @@ interface DriveRowProps {
  * drive picker. The row is the control; right-click (or the more button)
  * opens the drive's menu.
  */
-export function DriveRow({ entry, onClick, onMenu }: DriveRowProps) {
+export function DriveRow({ entry, star, onClick, onMenu }: DriveRowProps) {
   return (
     <Wrapper
       data-drive={entry.subject}
@@ -135,9 +153,18 @@ export function DriveRow({ entry, onClick, onMenu }: DriveRowProps) {
         <Name>{entry.label}</Name>
         <DriveSuffix entry={entry} />
       </Choice>
-      {/* Not for the private drive: it is not in the list by choice, and a
-          star that removes your home is a trap. */}
-      {!entry.isPrivate && <FavoriteButton subject={entry.subject} />}
+      {star && (
+        <IconButton
+          type='button'
+          color='main'
+          aria-label='Save drive'
+          aria-pressed={star.saved}
+          title={star.saved ? 'Unsave drive' : 'Save drive'}
+          onClick={star.toggle}
+        >
+          {star.saved ? <FaStar /> : <FaRegStar />}
+        </IconButton>
+      )}
       <IconButton title='More' onClick={e => onMenu(entry, e)}>
         <FaEllipsisVertical />
       </IconButton>

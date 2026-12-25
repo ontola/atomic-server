@@ -1,4 +1,5 @@
 import { resourceTheme } from '@tomic/resource-ui/theme';
+import { useResourceUIHost } from '@tomic/resource-ui/ResourceUIHost';
 import {
   Collection,
   JSONValue,
@@ -6,7 +7,9 @@ import {
   Resource,
   core,
   dataBrowser,
+  taskSchema,
   unknownSubject,
+  useCanWrite,
   useResource,
   useResources,
   useStore,
@@ -32,9 +35,26 @@ import {
 import { styled } from 'styled-components';
 import { useDragSensors } from '@tomic/table';
 import { LoaderBlock } from '@tomic/ui/components/Loader';
-import { KanbanColumn, UNCATEGORIZED_COLUMN_ID } from './KanbanColumn.js';
+import {
+  taskRoles,
+  toggleTaskRole,
+  useTaskWorkflow,
+  type TaskRole,
+} from './useTaskWorkflow.js';
+import {
+  KanbanColumn,
+  UNCATEGORIZED_COLUMN_ID,
+  type ColumnActions,
+} from './KanbanColumn.js';
 import { KanbanCard } from './KanbanCard.js';
 import { ExpandedRowDialog } from '../ExpandedRowDialog.js';
+import { DeleteOptionDialog } from '../DeleteOptionDialog.js';
+import {
+  addColumnOption,
+  editColumnOptions,
+  isFixedOption,
+  moveOption,
+} from '../columnOptions.js';
 import { useKanbanGroupBy } from './useKanbanGroupBy.js';
 import { DEFAULT_STATUS_TAGS } from './createSelectProperty.js';
 import { TablePresenceContext } from '../TablePresence.js';
@@ -44,12 +64,12 @@ import {
   readSortKey,
 } from '@tomic/resource-ui/helpers/fractionalSortOrder';
 import { setRowDefault } from '../rowDefaults.js';
+import { applyTaskCompletion } from '../taskCompletion.js';
 import { useAllMembers } from '../helpers/useAllMembers.js';
-import { useCreateRow } from '../helpers/useCreateRow.js';
+import type { CreateRow } from '../helpers/useCreateRow.js';
 import { optionSubjects, useColumnConstraint } from '../useColumnConstraint.js';
 
 interface KanbanViewProps {
-  /** The Table resource; new cards are created as its children. */
   tableSubject: string;
   tableClass: Resource;
   /** Every property of the class (used to find/adopt a group-by enum). */
@@ -61,6 +81,7 @@ interface KanbanViewProps {
   viewGroupBy: string | undefined;
   setViewGroupBy: (property: string) => void;
   readOnly: boolean;
+  createRow: CreateRow;
 }
 
 const MAX_CARD_FIELDS = 3;
@@ -75,6 +96,7 @@ export function KanbanView({
   viewGroupBy,
   setViewGroupBy,
   readOnly,
+  createRow,
 }: KanbanViewProps): JSX.Element {
   const store = useStore();
   const sensors = useDragSensors();
@@ -110,6 +132,12 @@ export function KanbanView({
     table,
     dataBrowser.properties.tableRowDefaults,
   );
+  const {
+    workflow,
+    status: workflowStatus,
+    roles: workflowRoles,
+  } = useTaskWorkflow(table);
+  const doneLane = workflow?.status === groupBy ? workflow?.done : undefined;
   const defaultValue =
     groupBy && rowDefaults && typeof rowDefaults === 'object'
       ? (rowDefaults as Record<string, JSONValue>)[groupBy]
@@ -146,6 +174,43 @@ export function KanbanView({
     () => JSON.parse(optionsKey) as string[],
     [optionsKey],
   );
+
+  // The columns are options on the row class, so changing them takes rights
+  // there, not just on the table.
+  const canEditColumns = useCanWrite(tableClass) && !readOnly;
+  const [editingColumn, setEditingColumn] = useState<string>();
+  const [deletingColumn, setDeletingColumn] = useState<string>();
+
+  const columnActions = (columnId: string): ColumnActions | undefined => {
+    if (!groupBy || !canEditColumns || columnId === UNCATEGORIZED_COLUMN_ID) {
+      return undefined;
+    }
+
+    const index = columnTags.indexOf(columnId);
+    const fail = (error: unknown) => store.notifyError(error as Error);
+
+    const move = (step: number) => () =>
+      void editColumnOptions(store, tableClass, groupBy, options =>
+        moveOption(options, columnId, step),
+      ).catch(fail);
+
+    return {
+      onMoveLeft: index > 0 ? move(-1) : undefined,
+      onMoveRight: index < columnTags.length - 1 ? move(1) : undefined,
+      onAddRight: () =>
+        void addColumnOption(
+          store,
+          tableClass,
+          groupBy,
+          'New column',
+          columnId,
+        ).then(setEditingColumn, fail),
+      onDelete:
+        columnTags.length > 1 && !isFixedOption(groupBy, columnId)
+          ? () => setDeletingColumn(columnId)
+          : undefined,
+    };
+  };
 
   // Bucket each row into its column by the first value of the group-by
   // property. Reactive: `useResources` re-snapshots when a card's status
@@ -217,16 +282,20 @@ export function KanbanView({
   const [expandedSubject, setExpandedSubject] = useState<string>();
   const [showExpanded, setShowExpanded] = useState(false);
 
-  const handleOpenCard = useCallback((subject: string) => {
-    setExpandedSubject(subject);
-    setShowExpanded(true);
-  }, []);
+  const { openTaskGuide } = useResourceUIHost();
+  const handleOpenCard = useCallback(
+    (subject: string) => {
+      if (openTaskGuide?.(store.getResourceLoading(subject))) return;
+      setExpandedSubject(subject);
+      setShowExpanded(true);
+    },
+    [store, openTaskGuide],
+  );
 
   // Create a new card already assigned to a column: a row of the table's class
   // with its group-by property preset to that column's tag (empty for the
   // "No status" column, even when the table has a default lane). The table's
   // other row defaults apply (see `useCreateRow`).
-  const createRow = useCreateRow(tableSubject, tableClass);
   const handleCreateCard = useCallback(
     async (tagSubject: string | undefined, name: string) => {
       const trimmed = name.trim();
@@ -438,12 +507,26 @@ export function KanbanView({
 
         if (columnChanged) {
           await resource.set(groupBy, targetTag ? [targetTag] : []);
+          // Resource.set already handles task/v1/status. On a mapped board
+          // only crossing the Done boundary is a completion or reopen action.
+          if (
+            doneLane &&
+            (currentColumnId === doneLane || targetTag === doneLane)
+          )
+            await applyTaskCompletion(
+              resource,
+              targetTag === doneLane,
+              store.getAgent()?.subject,
+            );
         }
 
         await resource.save();
-      })().catch(() => undefined);
+      })().catch(error => {
+        setPreview(null);
+        store.notifyError(error as Error);
+      });
     },
-    [preview, groupBy, store, setActiveCard, buckets, rows],
+    [preview, groupBy, doneLane, store, setActiveCard, buckets, rows],
   );
 
   const handleDragCancel = useCallback(() => {
@@ -533,6 +616,27 @@ export function KanbanView({
                   fields={cardFields}
                   rowName={tableClass.title || 'Row'}
                   readOnly={readOnly}
+                  showTaskTimer={
+                    groupBy === taskSchema.properties.status || !!workflow
+                  }
+                  taskRoles={
+                    // The canonical status already means Todo, Doing, Done.
+                    isUncategorized ||
+                    !groupBy ||
+                    groupBy === taskSchema.properties.status
+                      ? undefined
+                      : (Object.keys(taskRoles) as TaskRole[]).filter(
+                          role =>
+                            workflowStatus === groupBy &&
+                            workflowRoles[role] === columnId,
+                        )
+                  }
+                  onToggleTaskRole={role =>
+                    groupBy &&
+                    void toggleTaskRole(table, groupBy, role, columnId).catch(
+                      error => store.notifyError(error as Error),
+                    )
+                  }
                   isDropTarget={columnId === dropTargetColumn}
                   isDefault={!isUncategorized && columnId === defaultTag}
                   onSetDefault={
@@ -540,6 +644,11 @@ export function KanbanView({
                       ? undefined
                       : isDefault =>
                           handleSetDefaultLane(isDefault ? columnId : undefined)
+                  }
+                  actions={columnActions(columnId)}
+                  editing={columnId === editingColumn}
+                  onEditingChange={editing =>
+                    setEditingColumn(editing ? columnId : undefined)
                   }
                   onAddCard={name =>
                     handleCreateCard(
@@ -567,6 +676,18 @@ export function KanbanView({
           ) : null}
         </DragOverlay>
       </DndContext>
+      {deletingColumn && groupBy && (
+        <DeleteOptionDialog
+          onBoard
+          target={{
+            table,
+            tableClass,
+            property: groupBy,
+            option: deletingColumn,
+          }}
+          onClose={() => setDeletingColumn(undefined)}
+        />
+      )}
       <ExpandedRowDialog
         subject={expandedSubject ?? unknownSubject}
         open={showExpanded}

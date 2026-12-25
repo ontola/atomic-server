@@ -34,11 +34,15 @@ pub struct Subscriber {
     /// Whether this connection listed `canonical-scheme` in HELLO. Fan-out
     /// encodes `atomic:` for those peers and `did:ad:` for everyone else.
     canonical_scheme: bool,
-    /// The drive the subscribed resource is stamped with, read when the
+    /// The drive the subscribed resource is in, read when the
     /// subscription was admitted. A rights change in another drive cannot
     /// reach it, so [`CommitMonitor::recheck_after_rights_change`] skips it
     /// without a store read. `None` (an unstamped URL subject) is checked.
     drive: Option<atomic_lib::Subject>,
+    /// A drive `SUB` of an agent who cannot read the drive root, only some of
+    /// what is under it. Nothing is sent to it on the strength of the
+    /// registration: each change is checked first, see [`Readers`].
+    partial: bool,
 }
 
 type Subscribers = HashMap<Addr<WebSocketConnection>, Subscriber>;
@@ -161,58 +165,13 @@ impl Actor for CommitMonitor {
             // in `appstate.rs`); what this listener carries is the
             // commit-less change (a peer sync writing straight into the
             // store) that would otherwise never reach a subscriber.
-            let mut events_rx = self.store.subscribe_events();
+            let events_rx = self.store.subscribe_events();
             let addr = ctx.address();
-            let store_for_listener = self.store.clone();
-            tokio::spawn(async move {
-                while let Ok(event) = events_rx.recv().await {
-                    // Changes that no commit produced. `handle_commit` — the
-                    // usual route from "the store moved" to "tell the clients"
-                    // — never runs for these, so without this arm a device that
-                    // receives a peer's data holds it on disk and keeps
-                    // rendering what it had before.
-                    match &event {
-                        DbEvent::Changed {
-                            subject,
-                            source_id,
-                            from_commit: false,
-                            ..
-                        } => {
-                            if let Some(msg) =
-                                external_change(&store_for_listener, subject, source_id.clone())
-                                    .await
-                            {
-                                addr.do_send(msg);
-                            }
-                            continue;
-                        }
-                        DbEvent::Destroyed {
-                            subject,
-                            drive,
-                            source_id,
-                            from_commit: false,
-                            ..
-                        } => {
-                            addr.do_send(ExternalChange {
-                                subject: subject.to_string(),
-                                // Without this the removal reaches only
-                                // subscribers of the subject itself, and the
-                                // client subscribes per drive — so a
-                                // cascade-deleted child was announced to
-                                // nobody and stayed in every open tab, and in
-                                // the local database across a reload.
-                                drive: drive.clone(),
-                                loro_snapshot: None,
-                                commit_id: None,
-                                destroyed: true,
-                                source_id: source_id.clone(),
-                            });
-                            continue;
-                        }
-                        _ => {}
-                    }
-                }
-            });
+            tokio::spawn(forward_external_changes(
+                self.store.clone(),
+                events_rx,
+                move |msg| addr.do_send(msg),
+            ));
         } else {
             tracing::warn!("No Tokio runtime available; skipping CommitMonitor interval");
         }
@@ -223,7 +182,9 @@ impl Handler<Subscribe> for CommitMonitor {
     type Result = ResponseActFuture<Self, ()>;
 
     /// The one registration frame, `SUB <subject>`. Auth gate: the agent must
-    /// have read access on the subject. What gets registered depends on what
+    /// have read access on the subject, except for a drive, where the engine
+    /// already established that it can read something in it
+    /// ([`Subscriber::partial`]). What gets registered depends on what
     /// the subject is:
     ///
     /// - a **drive** (`isA` includes `Drive`): the connection joins
@@ -252,13 +213,20 @@ impl Handler<Subscribe> for CommitMonitor {
                     tracing::warn!("can't subscribe to external resource: {subject}");
                     return None;
                 }
-                let resource = match atomic_lib::sync::engine::readable_subject(
+                let readable = atomic_lib::sync::engine::readable_subject(
                     &store,
                     &msg.subject,
                     &ForAgent::from(msg.agent.clone()),
                 )
-                .await
-                {
+                .await;
+                let partial = readable.is_err();
+                let resource = match readable.or_else(|reason| {
+                    store
+                        .get_resource_shallow(&subject)
+                        .ok()
+                        .filter(atomic_lib::sync::engine::is_drive)
+                        .ok_or(reason)
+                }) {
                     Ok(r) => r,
                     Err(reason) => {
                         tracing::debug!("Subscribe: {} cannot read {subject}: {reason}", msg.agent);
@@ -271,22 +239,20 @@ impl Handler<Subscribe> for CommitMonitor {
                         return None;
                     }
                 };
-                let is_drive = resource
-                    .get(atomic_lib::urls::IS_A)
-                    .ok()
-                    .and_then(|classes| classes.to_subjects(None).ok())
-                    .is_some_and(|classes| classes.iter().any(|c| c == atomic_lib::urls::DRIVE));
-                Some((msg, subject, is_drive, resource.get_drive()))
+                let is_drive = atomic_lib::sync::engine::is_drive(&resource);
+                let drive = atomic_lib::hierarchy::current_drive(&store, &resource).await;
+                Some((msg, subject, is_drive, drive, partial))
             }
             .into_actor(self)
             .map(|admitted, actor, _ctx| {
                 #[allow(clippy::mutable_key_type)]
-                if let Some((msg, subject, is_drive, drive)) = admitted {
+                if let Some((msg, subject, is_drive, drive, partial)) = admitted {
                     let subscriber = Subscriber {
                         source_id: msg.source_id,
                         agent: msg.agent,
                         canonical_scheme: msg.canonical_scheme,
                         drive,
+                        partial,
                     };
                     if is_drive {
                         actor
@@ -295,11 +261,14 @@ impl Handler<Subscribe> for CommitMonitor {
                             .or_default()
                             .insert(msg.addr.clone(), subscriber.clone());
                     }
-                    actor
-                        .subscriptions
-                        .entry(subject)
-                        .or_default()
-                        .insert(msg.addr, subscriber);
+                    // The root itself is what a partial reader may not see.
+                    if !partial {
+                        actor
+                            .subscriptions
+                            .entry(subject)
+                            .or_default()
+                            .insert(msg.addr, subscriber);
+                    }
                 }
             }),
         )
@@ -420,14 +389,100 @@ async fn external_change(
         .map(|v| v.to_string())
         .filter(|s| !s.is_empty());
 
+    let drive = match &resource {
+        Some(resource) => atomic_lib::hierarchy::current_drive(store, resource).await,
+        None => None,
+    };
+
     Some(ExternalChange {
         subject: subject.to_string(),
-        drive: resource.as_ref().and_then(|r| r.get_drive()),
+        drive,
+        resource: resource.map(Arc::new),
         loro_snapshot: Some(Arc::from(snapshot.into_boxed_slice())),
         commit_id,
         destroyed: false,
         source_id,
     })
+}
+
+/// Hand every commit-less change of `store` to `send`, until the store is gone.
+///
+/// Changes that no commit produced. `handle_commit` (the usual route from
+/// "the store moved" to "tell the clients") never runs for these, so without
+/// this a device that receives a peer's data holds it on disk and keeps
+/// rendering what it had before.
+///
+/// The channel holds 64 events and one `SYNC_PUSH` chunk sends 100. When it
+/// drops some, the write log says which subjects were written meanwhile and
+/// each is sent as its current state. A removal dropped that way is not
+/// announced: its drive is no longer known. Clients learn of it at their next
+/// reconcile.
+fn forward_external_changes(
+    store: Db,
+    mut events: tokio::sync::broadcast::Receiver<DbEvent>,
+    send: impl Fn(ExternalChange),
+) -> impl std::future::Future<Output = ()> {
+    use tokio::sync::broadcast::error::RecvError;
+
+    // Read now, with the subscription, not when the task first runs.
+    let mut lag = atomic_lib::db::write_log::LagCursor::new(&store);
+    async move {
+        loop {
+            if events.is_empty() {
+                lag.caught_up(&store);
+            }
+            match events.recv().await {
+                Ok(DbEvent::Changed {
+                    subject,
+                    source_id,
+                    from_commit: false,
+                    ..
+                }) => {
+                    if let Some(msg) = external_change(&store, &subject, source_id).await {
+                        send(msg);
+                    }
+                }
+                Ok(DbEvent::Destroyed {
+                    subject,
+                    drive,
+                    rights,
+                    source_id,
+                    from_commit: false,
+                    ..
+                }) => send(ExternalChange {
+                    resource: rights.map(|rights| {
+                        Arc::new(atomic_lib::Resource::from_propvals(
+                            (*rights).clone(),
+                            subject.clone(),
+                        ))
+                    }),
+                    subject: subject.to_string(),
+                    // Without this the removal reaches only subscribers of the
+                    // subject itself, and the client subscribes per drive: a
+                    // cascade-deleted child was announced to nobody and stayed in
+                    // every open tab, and in the local database across a reload.
+                    drive,
+                    loro_snapshot: None,
+                    commit_id: None,
+                    destroyed: true,
+                    source_id,
+                }),
+                Ok(_) => {}
+                Err(RecvError::Lagged(skipped)) => {
+                    for subject in lag.missed(&store, skipped, "The commit monitor") {
+                        if let Some(msg) = external_change(&store, &subject, None).await {
+                            send(msg);
+                        }
+                        // Reading the store never suspends. Give the other
+                        // tasks on this thread a turn between them; it does
+                        // not wait for the monitor to have sent this one.
+                        tokio::task::yield_now().await;
+                    }
+                }
+                Err(RecvError::Closed) => return,
+            }
+        }
+    }
 }
 
 impl Handler<ExternalChange> for CommitMonitor {
@@ -436,7 +491,7 @@ impl Handler<ExternalChange> for CommitMonitor {
     /// Fan a commit-less change out to the subject's subscribers and to the
     /// subscribers of its drive — the same two audiences, and the same
     /// drive-boundary check, that `Handler<CommitMessage>` serves.
-    fn handle(&mut self, msg: ExternalChange, _ctx: &mut Context<Self>) {
+    fn handle(&mut self, msg: ExternalChange, ctx: &mut Context<Self>) {
         let base_domain = self.store.get_base_domain();
         let subject = atomic_lib::Subject::from_raw(&msg.subject, base_domain.as_deref());
 
@@ -461,9 +516,11 @@ impl Handler<ExternalChange> for CommitMonitor {
         );
 
         let source = msg.source_id.as_deref();
+        #[allow(clippy::mutable_key_type)]
+        let mut sent = HashSet::new();
 
         if let Some(subscribers) = self.subscriptions.get(&subject) {
-            send_scheme_frames(subscribers, &frames, |s| {
+            send_scheme_frames(subscribers, &mut sent, &frames, |s| {
                 skip_same_source(source, &s.source_id)
             });
         }
@@ -480,14 +537,35 @@ impl Handler<ExternalChange> for CommitMonitor {
         };
         let owners = atomic_lib::sync::engine::drive_owner_chain(&self.store, &owner);
 
+        let mut unchecked = Vec::new();
         for (drive, subscribers) in &self.drive_subscriptions {
             let drive_subject = atomic_lib::Subject::from_raw(drive, base_domain.as_deref());
             if !owners.iter().any(|o| o.is_within_drive(&drive_subject)) {
                 continue;
             }
-            send_scheme_frames(subscribers, &frames, |s| {
-                skip_same_source(source, &s.source_id)
+            send_scheme_frames(subscribers, &mut sent, &frames, |s| {
+                s.partial || skip_same_source(source, &s.source_id)
             });
+            unchecked.extend(
+                partial_readers(subscribers)
+                    .filter(|(_, s)| !skip_same_source(source, &s.source_id)),
+            );
+        }
+        unchecked.retain(|(connection, _)| sent.insert(connection));
+        let to_check = with_frames(unchecked, &frames);
+        if let (Some(resource), false) = (msg.resource.clone(), to_check.is_empty()) {
+            let store = self.store.clone();
+            ctx.wait(
+                async move {
+                    let mut readers = Readers::new(&store, &resource);
+                    for (connection, subscriber, frame) in to_check {
+                        if readers.may_read(&subscriber).await {
+                            connection.do_send(SendFrame { frame });
+                        }
+                    }
+                }
+                .into_actor(self),
+            );
         }
     }
 }
@@ -565,44 +643,34 @@ impl RightsScope {
     ) -> bool {
         self.names(subject) || drive.is_none_or(|drive| *drive == self.drive)
     }
-
-    fn holds(&self, resource: &atomic_lib::Resource) -> bool {
-        if self.names(resource.get_subject()) {
-            return true;
-        }
-        match resource.get_drive() {
-            Some(drive) => drive == self.drive,
-            // No stamp to go by (a URL subject): check rather than assume.
-            None => true,
-        }
-    }
 }
 
-/// Reads the rights each registration has now. `None` for one outside
-/// `scope`, which is left as it is. A resource that is gone gives no access.
-async fn current_access(
-    store: &Db,
-    checks: Vec<Recheck>,
-    scope: Option<RightsScope>,
-) -> Vec<(Recheck, Option<Access>)> {
+/// Reads the rights each registration has now, and the drive its resource is in
+/// now: a move may have changed both. A resource that is gone gives no access.
+async fn current_access(store: &Db, checks: Vec<Recheck>) -> Vec<(Recheck, Access)> {
     let base_domain = store.get_base_domain();
-    let mut resources: HashMap<atomic_lib::Subject, Option<atomic_lib::Resource>> = HashMap::new();
+    let mut resources: HashMap<
+        atomic_lib::Subject,
+        Option<(atomic_lib::Resource, Option<atomic_lib::Subject>)>,
+    > = HashMap::new();
     let mut known: HashMap<(atomic_lib::Subject, String, bool), Access> = HashMap::new();
     let mut out = Vec::with_capacity(checks.len());
 
-    for check in checks {
+    for mut check in checks {
         let target = check.slot.target(base_domain.as_deref());
         if !resources.contains_key(&target) {
-            let loaded = store.get_resource(&target).await.ok();
+            let loaded = match store.get_resource(&target).await {
+                Ok(resource) => {
+                    let drive = atomic_lib::hierarchy::current_drive(store, &resource).await;
+                    Some((resource, drive))
+                }
+                Err(_) => None,
+            };
             resources.insert(target.clone(), loaded);
         }
-        let resource = resources.get(&target).and_then(Option::as_ref);
-        if let (Some(scope), Some(resource)) = (&scope, resource) {
-            if !scope.holds(resource) {
-                out.push((check, None));
-                continue;
-            }
-        }
+        let loaded = resources.get(&target).and_then(Option::as_ref);
+        let resource = loaded.map(|(resource, _)| resource);
+        check.drive = loaded.and_then(|(_, drive)| drive.clone());
         // Only a Loro registration is held differently by a writer.
         let wants_write = matches!(check.slot, Slot::Loro(_));
         let key = (target, check.agent.clone(), wants_write);
@@ -633,7 +701,7 @@ async fn current_access(
                 access
             }
         };
-        out.push((check, Some(access)));
+        out.push((check, access));
     }
     out
 }
@@ -645,20 +713,23 @@ async fn current_access(
 fn rebind_one<K: std::hash::Hash + Eq>(
     map: &mut HashMap<K, Subscribers>,
     key: &K,
-    addr: &Addr<WebSocketConnection>,
-    agent: &str,
+    check: &Recheck,
     readable: bool,
 ) -> bool {
     let Some(subs) = map.get_mut(key) else {
         return false;
     };
-    if readable {
-        if let Some(sub) = subs.get_mut(addr) {
-            sub.agent = agent.to_string();
+    if let Some(sub) = subs.get_mut(&check.addr) {
+        // A partial reader is checked at every change, so it keeps its
+        // registration whatever happens to the root's rights.
+        if readable || sub.partial {
+            sub.agent = check.agent.clone();
+            sub.drive = check.drive.clone();
+            sub.partial = !readable;
+            return false;
         }
-        return false;
     }
-    let dropped = subs.remove(addr).is_some();
+    let dropped = subs.remove(&check.addr).is_some();
     if subs.is_empty() {
         map.remove(key);
     }
@@ -734,20 +805,8 @@ impl CommitMonitor {
     fn apply_access(&mut self, check: &Recheck, access: Access) -> bool {
         let readable = access != Access::None;
         match &check.slot {
-            Slot::Subject(subject) => rebind_one(
-                &mut self.subscriptions,
-                subject,
-                &check.addr,
-                &check.agent,
-                readable,
-            ),
-            Slot::Drive(drive) => rebind_one(
-                &mut self.drive_subscriptions,
-                drive,
-                &check.addr,
-                &check.agent,
-                readable,
-            ),
+            Slot::Subject(subject) => rebind_one(&mut self.subscriptions, subject, check, readable),
+            Slot::Drive(drive) => rebind_one(&mut self.drive_subscriptions, drive, check, readable),
             Slot::Loro(subject) => {
                 let Some(subscribers) = self.loro_subscriptions.get_mut(subject) else {
                     return false;
@@ -793,8 +852,8 @@ impl CommitMonitor {
     /// subscribe gets, so the client knows it is no longer subscribed.
     ///
     /// Only registrations in the scope's drive are read from the store: the
-    /// drive each one was admitted in is kept on it, so the others are
-    /// skipped in memory. When none are left, nothing waits. Otherwise this
+    /// drive each one is in is kept on it, so the others are
+    /// skipped in memory. When none are left, nothing is read. Otherwise this
     /// runs under `ctx.wait`, so no later frame is handled on the earlier
     /// rights.
     #[allow(clippy::mutable_key_type)]
@@ -825,7 +884,7 @@ impl CommitMonitor {
         }
         let store = self.store.clone();
         ctx.wait(
-            async move { current_access(&store, checks, Some(scope)).await }
+            async move { current_access(&store, checks).await }
                 .into_actor(self)
                 .map(|verdicts, actor, _ctx| {
                     let base_domain = actor.store.get_base_domain();
@@ -834,14 +893,12 @@ impl CommitMonitor {
                     let mut refused: HashSet<(Addr<WebSocketConnection>, &'static str, String)> =
                         HashSet::new();
                     for (check, access) in verdicts {
-                        if let Some(access) = access {
-                            if actor.apply_access(&check, access) {
-                                refused.insert((
-                                    check.addr.clone(),
-                                    check.slot.frame_name(),
-                                    check.slot.target(base_domain.as_deref()).to_string(),
-                                ));
-                            }
+                        if actor.apply_access(&check, access) {
+                            refused.insert((
+                                check.addr.clone(),
+                                check.slot.frame_name(),
+                                check.slot.target(base_domain.as_deref()).to_string(),
+                            ));
                         }
                     }
                     if !refused.is_empty() {
@@ -906,12 +963,12 @@ impl Handler<RebindAgent> for CommitMonitor {
         let store = self.store.clone();
         let agent = msg.agent;
         Box::pin(
-            async move { (current_access(&store, checks, None).await, agent) }
+            async move { (current_access(&store, checks).await, agent) }
                 .into_actor(self)
                 .map(|(verdicts, agent), actor, _ctx| {
                     let mut dropped = 0usize;
                     for (check, access) in verdicts {
-                        if actor.apply_access(&check, access.unwrap_or(Access::None)) {
+                        if actor.apply_access(&check, access) {
                             dropped += 1;
                         }
                     }
@@ -925,6 +982,26 @@ impl Handler<RebindAgent> for CommitMonitor {
                 }),
         )
     }
+}
+
+/// The message the commit hook sends the monitor. It needs the property values
+/// and, for the vector index, the text of the document body; that is read from
+/// the snapshot bytes. A full clone exports and imports both Loro documents.
+pub fn commit_message(response: &atomic_lib::commit::CommitResponse) -> CommitMessage {
+    CommitMessage {
+        commit_response: response.clone_shallow(),
+    }
+}
+
+/// Whether a commit left the text that the vector index holds as it was.
+fn indexed_text_unchanged(
+    old: Option<&atomic_lib::Resource>,
+    new: Option<&atomic_lib::Resource>,
+) -> bool {
+    old.zip(new).is_some_and(|(old, new)| {
+        crate::vector_search::get_resource_text_parts(old)
+            == crate::vector_search::get_resource_text_parts(new)
+    })
 }
 
 impl Handler<CommitMessage> for CommitMonitor {
@@ -944,9 +1021,10 @@ impl Handler<CommitMessage> for CommitMonitor {
         // per-connection.
         let frames = encode_commit_frames(&self.store, &msg);
 
-        #[allow(clippy::mutable_key_type)]
-        let mut parent_subscribers: Vec<(Addr<WebSocketConnection>, Subscriber)> = Vec::new();
+        let mut to_check: Vec<CheckedDelivery> = Vec::new();
         if let Some(frames) = frames.as_ref() {
+            #[allow(clippy::mutable_key_type)]
+            let mut sent = HashSet::new();
             // Per-resource subscribers
             if let Some(subscribers) = self.subscriptions.get(&target_subject) {
                 tracing::debug!(
@@ -956,7 +1034,7 @@ impl Handler<CommitMessage> for CommitMonitor {
                 );
                 // The author's own connection is included on purpose: see
                 // `skip_same_source`.
-                send_scheme_frames(subscribers, frames, |_| false);
+                send_scheme_frames(subscribers, &mut sent, frames, |_| false);
             } else {
                 tracing::debug!("No subscribers for {}", target_subject);
             }
@@ -980,21 +1058,22 @@ impl Handler<CommitMessage> for CommitMonitor {
                 .commit_response
                 .resource_new
                 .as_ref()
+                // Gone after a destroy, which its drive must hear of too.
+                .or(msg.commit_response.resource_old.as_ref())
                 .and_then(|r| r.get_drive());
             let owner = resource_drive.as_ref().unwrap_or(&target_subject);
             // A flat HTTP-URL resource (`http://host/<ulid>`, as a
             // pre-local-first server made them) is not under its drive's
             // path; its `parent` chain is what puts it in the drive.
             let owners = atomic_lib::sync::engine::drive_owner_chain(&self.store, owner);
-            #[allow(clippy::mutable_key_type)]
-            let mut sent: HashSet<&Addr<WebSocketConnection>> = HashSet::new();
+            let mut unchecked = Vec::new();
             for (drive, subscribers) in &self.drive_subscriptions {
                 let drive_subject = atomic_lib::Subject::from_raw(drive, base_domain.as_deref());
                 if !owners.iter().any(|o| o.is_within_drive(&drive_subject)) {
                     continue;
                 }
-                send_scheme_frames(subscribers, frames, |_| false);
-                sent.extend(subscribers.keys());
+                send_scheme_frames(subscribers, &mut sent, frames, |s| s.partial);
+                unchecked.extend(partial_readers(subscribers));
             }
 
             // Subscribers of the parent. Someone given one resource out of a
@@ -1004,9 +1083,6 @@ impl Handler<CommitMessage> for CommitMonitor {
             // they loaded never arrived. A connection already reached above,
             // through the drive or the resource itself, is skipped so it
             // doesn't get the frame twice.
-            if let Some(subscribers) = self.subscriptions.get(&target_subject) {
-                sent.extend(subscribers.keys());
-            }
             let parent = msg
                 .commit_response
                 .resource_new
@@ -1015,20 +1091,18 @@ impl Handler<CommitMessage> for CommitMonitor {
                 .and_then(|r| r.get(atomic_lib::urls::PARENT).ok())
                 .map(|p| atomic_lib::Subject::from_raw(&p.to_string(), base_domain.as_deref()));
             if let Some(subscribers) = parent.and_then(|p| self.subscriptions.get(&p)) {
-                parent_subscribers.extend(
-                    subscribers
-                        .iter()
-                        .filter(|(connection, _)| !sent.contains(connection))
-                        .map(|(connection, subscriber)| (connection.clone(), subscriber.clone())),
-                );
+                unchecked.extend(subscribers);
             }
+            unchecked.retain(|(connection, _)| sent.insert(connection));
+            to_check = with_frames(unchecked, frames);
         }
 
         // Rights are checked again at send time, per subscriber, against the
-        // resource itself: the subscription was admitted on the parent, and a
-        // child can carry rights of its own. `ctx.wait` keeps this delivery in
-        // order with the commits that follow it.
-        if !parent_subscribers.is_empty() {
+        // resource itself: the subscription was admitted on the parent, or on
+        // some other part of the drive, and a child can carry rights of its
+        // own. `ctx.wait` keeps this delivery in order with the commits that
+        // follow it.
+        if !to_check.is_empty() {
             let store = self.store.clone();
             let msg = msg.clone();
             ctx.wait(
@@ -1041,22 +1115,32 @@ impl Handler<CommitMessage> for CommitMonitor {
                     else {
                         return;
                     };
-                    let mut allowed = Vec::new();
-                    for (connection, subscriber) in parent_subscribers {
-                        let agent = ForAgent::from(subscriber.agent.clone());
-                        if atomic_lib::hierarchy::check_read(&store, resource, &agent)
-                            .await
-                            .is_ok()
-                        {
-                            allowed.push((connection, subscriber));
+                    let mut readers = Readers::new(&store, resource);
+                    // The state before a commit that changed who may read it.
+                    let impact = msg.commit_response.auth_impact();
+                    let mut earlier = msg
+                        .commit_response
+                        .resource_old
+                        .as_ref()
+                        .filter(|_| impact.read || impact.write || impact.parent)
+                        .map(|old| Readers::new(&store, old));
+                    for (connection, subscriber, mut frame) in to_check {
+                        if !readers.may_read(&subscriber).await {
+                            continue;
                         }
-                    }
-                    if let Some(frames) = encode_commit_frames(&store, &msg) {
-                        for (connection, subscriber) in &allowed {
-                            connection.do_send(SendFrame {
-                                frame: frames.for_subscriber(subscriber),
-                            });
+                        if let Some(earlier) = earlier.as_mut().filter(|_| subscriber.partial) {
+                            // Newly given: the delta builds on state this agent
+                            // was never sent.
+                            if !earlier.may_read(&subscriber).await {
+                                let Some(full) =
+                                    full_state_frame(&store, resource, &subscriber).await
+                                else {
+                                    continue;
+                                };
+                                frame = full;
+                            }
                         }
+                        connection.do_send(SendFrame { frame });
                     }
                 }
                 .into_actor(self),
@@ -1070,36 +1154,43 @@ impl Handler<CommitMessage> for CommitMonitor {
         let impact = msg.commit_response.auth_impact();
         let existed = msg.commit_response.resource_old.is_some();
         if existed && (impact.read || impact.write || impact.append || impact.parent) {
-            // Both sides of a move.
-            let drives: HashSet<atomic_lib::Subject> = [
+            // Both sides of a move, by the same lookup the registrations were
+            // admitted with: the old parent still leads to the old drive.
+            let sides: Vec<atomic_lib::Resource> = [
                 msg.commit_response.resource_new.as_ref(),
                 msg.commit_response.resource_old.as_ref(),
             ]
             .into_iter()
             .flatten()
-            .map(|resource| {
-                resource
-                    .get_drive()
-                    .unwrap_or_else(|| target_subject.clone())
-            })
+            .map(atomic_lib::Resource::clone_shallow)
             .collect();
-            for drive in drives {
-                self.recheck_after_rights_change(
-                    RightsScope {
-                        target: target_subject.clone(),
-                        drive,
-                    },
-                    ctx,
-                );
-            }
+            let store = self.store.clone();
+            let target = target_subject.clone();
+            ctx.wait(
+                async move {
+                    let mut drives = HashSet::new();
+                    for resource in &sides {
+                        let drive = atomic_lib::hierarchy::current_drive(&store, resource).await;
+                        drives.insert(drive.unwrap_or_else(|| target.clone()));
+                    }
+                    (target, drives)
+                }
+                .into_actor(self)
+                .map(|(target, drives), actor, ctx| {
+                    for drive in drives {
+                        let target = target.clone();
+                        actor.recheck_after_rights_change(RightsScope { target, drive }, ctx);
+                    }
+                }),
+            );
         } else if impact.destroy {
             self.drop_destroyed(&target_subject);
         }
 
         let store = self.store.clone();
         let vector_search_state = self.vector_search_state.clone();
-        let resource_old = msg.commit_response.resource_old.clone();
-        let resource_new = msg.commit_response.resource_new.clone();
+        let resource_old = msg.commit_response.resource_old;
+        let resource_new = msg.commit_response.resource_new;
         let target_str = target_subject.to_string();
 
         Box::pin(
@@ -1108,13 +1199,9 @@ impl Handler<CommitMessage> for CommitMonitor {
                 // a child to its subResources array). If the indexable text content is identical,
                 // neither a remove nor an add is needed — the existing vector entry is still correct.
                 // This is important for performance!
-                let vector_text_unchanged = resource_old
-                    .as_ref()
-                    .zip(resource_new.as_ref())
-                    .is_some_and(|(old, new)| {
-                        crate::vector_search::get_resource_text_parts(old)
-                            == crate::vector_search::get_resource_text_parts(new)
-                    });
+                // Reading the text decodes both documents: only with an index.
+                let vector_text_unchanged = vector_search_state.is_enabled()
+                    && indexed_text_unchanged(resource_old.as_ref(), resource_new.as_ref());
 
                 if let Some(resource) = resource_new.as_ref() {
                     if let Ok(classes) = resource.get(atomic_lib::urls::IS_A) {
@@ -1193,16 +1280,92 @@ impl<'a> SchemeFrames<'a> {
     }
 }
 
+/// A frame that may only go out once [`Readers`] says so.
+type CheckedDelivery = (Addr<WebSocketConnection>, Subscriber, Arc<[u8]>);
+
+#[allow(clippy::mutable_key_type)]
+fn partial_readers(
+    subscribers: &Subscribers,
+) -> impl Iterator<Item = (&Addr<WebSocketConnection>, &Subscriber)> {
+    subscribers.iter().filter(|(_, s)| s.partial)
+}
+
+fn with_frames(
+    subscribers: Vec<(&Addr<WebSocketConnection>, &Subscriber)>,
+    frames: &SchemeFrames<'_>,
+) -> Vec<CheckedDelivery> {
+    subscribers
+        .into_iter()
+        .map(|(connection, s)| (connection.clone(), s.clone(), frames.for_subscriber(s)))
+        .collect()
+}
+
+/// Which subscribers may read one changed resource, each agent judged once.
+struct Readers<'a> {
+    store: &'a Db,
+    resource: &'a atomic_lib::Resource,
+    verdicts: HashMap<(String, bool), bool>,
+}
+
+impl<'a> Readers<'a> {
+    fn new(store: &'a Db, resource: &'a atomic_lib::Resource) -> Self {
+        Self {
+            store,
+            resource,
+            verdicts: HashMap::new(),
+        }
+    }
+
+    async fn may_read(&mut self, subscriber: &Subscriber) -> bool {
+        let key = (subscriber.agent.clone(), subscriber.partial);
+        if let Some(verdict) = self.verdicts.get(&key) {
+            return *verdict;
+        }
+        let agent = ForAgent::from(subscriber.agent.clone());
+        let verdict = if subscriber.partial {
+            let rights = Default::default();
+            atomic_lib::hierarchy::check_granted_read(self.store, self.resource, &agent, &rights)
+                .await
+        } else {
+            atomic_lib::hierarchy::check_read(self.store, self.resource, &agent)
+                .await
+                .is_ok()
+        };
+        self.verdicts.insert(key, verdict);
+        verdict
+    }
+}
+
+/// `resource` as a full snapshot, in the scheme `subscriber` listed.
+async fn full_state_frame(
+    store: &Db,
+    resource: &atomic_lib::Resource,
+    subscriber: &Subscriber,
+) -> Option<Arc<[u8]>> {
+    let state = external_change(store, resource.get_subject(), None).await?;
+    let change = ws_v2::Change::Snapshot {
+        bytes: state.loro_snapshot.as_ref()?,
+        commit_id: state.commit_id.as_deref(),
+    };
+    let subject = resource.get_subject();
+    Some(if subscriber.canonical_scheme {
+        ws_v2::encode_change_frame(store, subject, change)
+    } else {
+        ws_v2::encode_change_frame_for_caps(store, subject, change, &[] as &[&str])
+    })
+}
+
 /// Send each subscriber the frame in the scheme it listed: `canonical_scheme`
 /// peers get `atomic:`, everyone else `did:ad:`.
 #[allow(clippy::mutable_key_type)]
-fn send_scheme_frames(
-    subscribers: &Subscribers,
+fn send_scheme_frames<'a>(
+    subscribers: &'a Subscribers,
+    sent: &mut HashSet<&'a Addr<WebSocketConnection>>,
     frames: &SchemeFrames<'_>,
     skip: impl Fn(&Subscriber) -> bool,
 ) {
     for (connection, subscriber) in subscribers {
-        if skip(subscriber) {
+        if skip(subscriber) || !sent.insert(connection) {
             continue;
         }
         connection.do_send(SendFrame {
@@ -1217,7 +1380,19 @@ fn send_scheme_frames(
 fn encode_commit_frames<'a>(store: &'a Db, msg: &'a CommitMessage) -> Option<SchemeFrames<'a>> {
     let commit = &msg.commit_response.commit;
 
-    if let Some(loro_update) = msg.commit_response.fanout_delta() {
+    // First: a signed destroy may carry a `loroUpdate` as well.
+    if commit.destroy.unwrap_or(false) {
+        let change = ws_v2::Change::Destroyed;
+        let canonical = ws_v2::encode_change_frame(store, &commit.subject, change);
+        Some(SchemeFrames::new(canonical, move || {
+            ws_v2::encode_change_frame_for_caps(
+                store,
+                &commit.subject,
+                ws_v2::Change::Destroyed,
+                &[] as &[&str],
+            )
+        }))
+    } else if let Some(loro_update) = msg.commit_response.fanout_delta() {
         // The wire `commit_id` becomes the client's `lastCommit`
         // propval and, on its next commit, its `previousCommit`. The
         // latter is parsed as an AtomicURL by the server's JSON-AD
@@ -1246,17 +1421,6 @@ fn encode_commit_frames<'a>(store: &'a Db, msg: &'a CommitMessage) -> Option<Sch
                 commit_id: &commit_id,
             };
             ws_v2::encode_change_frame_for_caps(store, &commit.subject, change, &[] as &[&str])
-        }))
-    } else if commit.destroy.unwrap_or(false) {
-        let change = ws_v2::Change::Destroyed;
-        let canonical = ws_v2::encode_change_frame(store, &commit.subject, change);
-        Some(SchemeFrames::new(canonical, move || {
-            ws_v2::encode_change_frame_for_caps(
-                store,
-                &commit.subject,
-                ws_v2::Change::Destroyed,
-                &[] as &[&str],
-            )
         }))
     } else {
         None
@@ -1334,13 +1498,8 @@ impl Handler<SubscribeLoroSync> for CommitMonitor {
                         }
                     }
                 }
-                Some((
-                    msg.subject.clone(),
-                    msg.addr,
-                    can_write,
-                    msg.agent,
-                    resource.get_drive(),
-                ))
+                let drive = atomic_lib::hierarchy::current_drive(&store, &resource).await;
+                Some((msg.subject.clone(), msg.addr, can_write, msg.agent, drive))
             }
             .into_actor(self)
             .map(|res, actor, _ctx| {
@@ -1675,6 +1834,211 @@ mod tests {
         // The changed resource and the drive itself always.
         assert!(scope.may_reach(&subject("did:ad:folder"), Some(&elsewhere)));
         assert!(scope.may_reach(&subject("did:ad:drive"), Some(&elsewhere)));
+    }
+
+    /// A change a peer made to `subject`, written without a commit.
+    async fn peer_renames(store: &Db, subject: &str, name: &str) {
+        let key = atomic_lib::Subject::from_raw(subject, store.get_base_domain().as_deref());
+        let stored = store
+            .kv
+            .get(
+                atomic_lib::db::trees::Tree::LoroSnapshots,
+                key.pure_id().as_bytes(),
+            )
+            .unwrap()
+            .unwrap();
+        let doc = atomic_lib::loro::AtomicLoroDoc::from_snapshot(&stored).unwrap();
+        doc.use_fresh_peer().unwrap();
+        doc.set_property(
+            atomic_lib::urls::NAME,
+            &atomic_lib::Value::String(name.into()),
+        )
+        .unwrap();
+        atomic_lib::sync::ws_apply::apply_state_update(store, subject, &doc.export_snapshot())
+            .await
+            .unwrap();
+    }
+
+    /// The store's event channel holds 64 events and drops the oldest for a
+    /// listener that is behind. The listener used to end at the first drop,
+    /// so nothing a peer sync wrote reached a subscriber until a restart.
+    #[tokio::test]
+    async fn a_listener_that_fell_behind_forwards_what_it_missed_and_what_follows() {
+        let store = Db::init_temp("monitor_listener_fell_behind").await.unwrap();
+        let (_agent, drive) = store.setup("Alice").await.unwrap();
+        let mut subjects = Vec::new();
+        for i in 0..101 {
+            let subject = store
+                .create_resource(
+                    atomic_lib::urls::FOLDER,
+                    &drive,
+                    &format!("Folder {i}"),
+                    None,
+                )
+                .await
+                .unwrap();
+            subjects.push(subject);
+        }
+        let later = subjects.pop().unwrap();
+
+        let (tx, mut forwarded) = tokio::sync::mpsc::unbounded_channel();
+        let listener =
+            forward_external_changes(store.clone(), store.subscribe_events(), move |msg| {
+                let _ = tx.send(msg.subject);
+            });
+        // One chunk of a peer's push: 100 changes before the listener runs.
+        for subject in &subjects {
+            peer_renames(&store, subject, "Renamed by a peer").await;
+        }
+        tokio::spawn(listener);
+
+        let pure = |s: &str| atomic_lib::Subject::from_raw(s, None).pure_id();
+        let mut waiting: HashSet<String> = subjects.iter().map(|s| pure(s)).collect();
+        let mut receive = async |waiting: &mut HashSet<String>| {
+            while !waiting.is_empty() {
+                let subject =
+                    tokio::time::timeout(std::time::Duration::from_secs(10), forwarded.recv())
+                        .await
+                        .expect("the listener stopped forwarding")
+                        .expect("the listener ended");
+                waiting.remove(&pure(&subject));
+            }
+        };
+        receive(&mut waiting).await;
+
+        peer_renames(&store, &later, "Renamed later").await;
+        waiting.insert(pure(&later));
+        receive(&mut waiting).await;
+    }
+
+    /// The desktop app pulls Cloud Vault changes straight into the node's
+    /// store. Open windows hear about them here.
+    #[tokio::test]
+    async fn a_vault_import_reaches_open_windows() {
+        use atomic_lib::vault::{
+            dek::DriveVaultKey,
+            store::MemoryVaultStore,
+            sync::{
+                commit_lane_state, drive_prefix, export_vault_segment, import_vault_batch,
+                CheckpointPolicy,
+            },
+        };
+        use std::collections::BTreeMap;
+
+        let other = Db::init_temp("monitor_vault_other").await.unwrap();
+        let (_agent, drive) = other.setup("Alice").await.unwrap();
+        let mut folders = Vec::new();
+        for name in ["kept", "doomed"] {
+            let folder = other
+                .create_resource(atomic_lib::urls::FOLDER, &drive, name, None)
+                .await
+                .unwrap();
+            folders.push(folder);
+        }
+        let (kept, doomed) = (&folders[0], &folders[1]);
+        let vault = MemoryVaultStore::new();
+        let key = DriveVaultKey::from_bytes([7; 32], 1);
+        let lane = "a".repeat(64);
+        let drive_subject = atomic_lib::Subject::from_raw(&drive, None);
+        let back_up = async |segment: u32, checkpoint_exists: bool| {
+            export_vault_segment(
+                &other,
+                &drive_subject,
+                &key,
+                &vault,
+                "drive",
+                &lane,
+                segment,
+                1,
+                checkpoint_exists,
+                &BTreeMap::new(),
+                CheckpointPolicy::default(),
+            )
+            .await
+            .unwrap()
+            .unwrap();
+            commit_lane_state(&other, "drive", &lane, segment).unwrap();
+        };
+
+        let node = Db::init_temp("monitor_vault_node").await.unwrap();
+        let import = async || {
+            import_vault_batch(
+                &node,
+                &key,
+                &vault,
+                &drive_prefix("drive"),
+                Some(("drive", "b")),
+            )
+            .await
+            .unwrap();
+        };
+        back_up(1, false).await;
+        import().await;
+
+        let (tx, mut forwarded) = tokio::sync::mpsc::unbounded_channel();
+        tokio::spawn(forward_external_changes(
+            node.clone(),
+            node.subscribe_events(),
+            move |msg| {
+                let _ = tx.send((msg.subject, msg.loro_snapshot.is_some(), msg.destroyed));
+            },
+        ));
+
+        peer_renames(&other, kept, "Renamed elsewhere").await;
+        other
+            .remove_resource(&doomed.as_str().into())
+            .await
+            .unwrap();
+        back_up(1, true).await;
+        import().await;
+
+        let pure = |s: &str| atomic_lib::Subject::from_raw(s, None).pure_id();
+        let mut waiting = HashSet::from([(pure(kept), true, false), (pure(doomed), false, true)]);
+        while !waiting.is_empty() {
+            let (subject, snapshot, destroyed) =
+                tokio::time::timeout(std::time::Duration::from_secs(10), forwarded.recv())
+                    .await
+                    .expect("the import was not announced")
+                    .expect("the listener ended");
+            waiting.remove(&(pure(&subject), snapshot, destroyed));
+        }
+    }
+
+    /// An edit of a document's body changes no property. The monitor must
+    /// still see it, or the vector index keeps the old text (or none).
+    #[tokio::test]
+    async fn a_body_edit_reaches_the_vector_index() {
+        let mut store = Db::init_temp("monitor_body_edit").await.unwrap();
+        let (_agent, drive) = store.setup("Alice").await.unwrap();
+        let subject = store
+            .create_resource(atomic_lib::urls::FOLDER, &drive, "Notes", None)
+            .await
+            .unwrap();
+        let (tx, mut messages) = tokio::sync::mpsc::unbounded_channel();
+        store.set_handle_commit(Box::new(move |response| {
+            let _ = tx.send(commit_message(response).commit_response);
+        }));
+        let mut edit = async |text: &str| {
+            let mut resource = store.get_resource(&subject.as_str().into()).await.unwrap();
+            let doc = resource.live_doc().unwrap().doc();
+            doc.get_text("documentContent").insert(0, text).unwrap();
+            resource.save_locally(&store).await.unwrap();
+            messages.recv().await.unwrap()
+        };
+        let body = |resource: &Option<atomic_lib::Resource>| {
+            crate::vector_search::get_resource_text_parts(resource.as_ref().unwrap()).2
+        };
+
+        let first = edit("world").await;
+        assert_eq!(body(&first.resource_new).as_deref(), Some("world"));
+
+        let second = edit("Hello ").await;
+        assert_eq!(body(&second.resource_old).as_deref(), Some("world"));
+        assert_eq!(body(&second.resource_new).as_deref(), Some("Hello world"));
+        assert!(!indexed_text_unchanged(
+            second.resource_old.as_ref(),
+            second.resource_new.as_ref()
+        ));
     }
 
     #[test]

@@ -972,6 +972,139 @@ pub async fn check_resource(store: &impl Storelike, resource: &Resource) -> Atom
     }
 }
 
+/// Rejects a client's commit when a property it changed breaks its own
+/// Property: the `datatype`, or `allowsOnly`/`min`/`max` as laid under the
+/// class `constraints` ([`effective_constraint`], the rule forms and pickers
+/// use). Only `changed` is checked, so older data elsewhere does not block an
+/// unrelated edit. A Property the store does not have is not checked. Nor are
+/// `allowsOnly`/`min`/`max` when one of the resource's classes is missing,
+/// since its map could allow more. Peer and replicated state is never checked.
+///
+/// Error text: `Value for <shortname> breaks <datatype|allowsOnly|keyword>: <detail>`.
+pub async fn check_changed_properties(
+    store: &impl Storelike,
+    resource: &Resource,
+    changed: &std::collections::HashSet<String>,
+) -> AtomicResult<()> {
+    let classes = resource
+        .get(urls::IS_A)
+        .and_then(|v| v.to_subjects(None))
+        .unwrap_or_default();
+    let mut classes_known = true;
+    for class in &classes {
+        if store.get_resource(&class.as_str().into()).await.is_err() {
+            classes_known = false;
+            break;
+        }
+    }
+    let mut props: Vec<&String> = changed.iter().collect();
+    props.sort();
+    for prop in props {
+        let Some(value) = resource.get(prop).ok().or_else(|| {
+            resource
+                .get(&crate::identifiers::to_legacy_scheme(prop))
+                .ok()
+        }) else {
+            continue;
+        };
+        let Ok(property) = store.get_resource(&prop.as_str().into()).await else {
+            continue;
+        };
+        let Ok(datatype) = property.get(urls::DATATYPE_PROP) else {
+            continue;
+        };
+        let datatype = crate::datatype::match_datatype(&datatype.to_string());
+        let name = || {
+            property
+                .get(urls::SHORTNAME)
+                .map(|v| v.to_string())
+                .unwrap_or_else(|_| prop.clone())
+        };
+        if !crate::loro::datatype_accepts(&datatype, value) {
+            return Err(format!(
+                "Value for {} breaks datatype: expected {:?}, got {:?}",
+                name(),
+                datatype,
+                value.datatype()
+            )
+            .into());
+        }
+        if !classes_known {
+            continue;
+        }
+        let mut constraint = effective_constraint(store, &classes, prop).await;
+        // Values are read in the canonical scheme; so are the options.
+        if let Some(options) = constraint.enum_values.as_mut() {
+            for option in options.iter_mut() {
+                if let Json::String(s) = option {
+                    *s = canonicalize_scheme(s);
+                }
+            }
+        }
+        let checked = match value_to_json(value) {
+            Some(json) => check_json(
+                &constraint,
+                &match_internal_options(json, constraint.enum_values.as_deref()),
+            ),
+            None => Ok(()),
+        };
+        if let Err(e) = checked {
+            let rule = match e.keyword {
+                "enum" => "allowsOnly",
+                other => other,
+            };
+            return Err(format!("Value for {} breaks {rule}: {}", name(), e.detail).into());
+        }
+    }
+    Ok(())
+}
+
+/// An option stored as `internal:/path` is the same resource as that path on
+/// any host that serves it (a drive's ontology seeded from atomicdata.dev keeps
+/// its terms under `internal:` keys, while values name them by URL). Rewrites
+/// each string in `json` whose URL path equals such an option's path to that
+/// option, so an allowsOnly check does not refuse it for its spelling.
+fn match_internal_options(json: Json, options: Option<&[Json]>) -> Json {
+    let Some(options) = options else {
+        return json;
+    };
+    let internal: Vec<(&str, &str)> = options
+        .iter()
+        .filter_map(|o| o.as_str())
+        .filter_map(|o| Some((o, o.strip_prefix("internal:")?)))
+        .filter(|(_, path)| path.starts_with('/'))
+        .collect();
+    if internal.is_empty() {
+        return json;
+    }
+    let rewrite = |s: String| -> String {
+        let path = url::Url::parse(&s)
+            .ok()
+            .filter(|u| matches!(u.scheme(), "http" | "https"))
+            .map(|u| u.path().to_string());
+        match path {
+            Some(path) => internal
+                .iter()
+                .find(|(_, p)| *p == path)
+                .map(|(o, _)| o.to_string())
+                .unwrap_or(s),
+            None => s,
+        }
+    };
+    match json {
+        Json::String(s) => Json::String(rewrite(s)),
+        Json::Array(a) => Json::Array(
+            a.into_iter()
+                .map(|v| match v {
+                    Json::String(s) => Json::String(rewrite(s)),
+                    other => other,
+                })
+                .collect(),
+        ),
+        other => other,
+    }
+}
+
 async fn shortname_of(store: &impl Storelike, prop: &str) -> String {
     if let Ok(res) = store.get_resource(&prop.into()).await {
         if let Ok(s) = res.get(urls::SHORTNAME) {
@@ -985,6 +1118,22 @@ async fn shortname_of(store: &impl Storelike, prop: &str) -> String {
 mod test {
     use super::*;
     use serde_json::json;
+
+    #[test]
+    fn an_internal_option_accepts_its_path_on_any_host() {
+        let options = vec![json!("internal:/o/tag/big"), json!("internal:/o/tag/water")];
+        let c = Constraint {
+            enum_values: Some(options.clone()),
+            ..Default::default()
+        };
+        let value = json!(["https://atomicdata.dev/o/tag/water"]);
+        assert!(check_json(&c, &value).is_err());
+        let matched = match_internal_options(value, Some(&options));
+        assert!(check_json(&c, &matched).is_ok());
+        let other =
+            match_internal_options(json!(["https://atomicdata.dev/o/tag/fire"]), Some(&options));
+        assert!(check_json(&c, &other).is_err());
+    }
 
     fn to_value(j: &Json) -> Value {
         match j {

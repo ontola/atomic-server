@@ -5,6 +5,7 @@ import 'package:atomic_chat/atomic_chat.dart'
     show
         ActivityEntry,
         BackgroundState,
+        BlockedPerson,
         AssistantJson,
         ChatEntry,
         ChatMessage,
@@ -17,7 +18,9 @@ import 'package:atomic_chat/atomic_chat.dart'
         DriveInfo,
         NotificationItem,
         RecentResource,
-        SearchHit;
+        SearchHit,
+        TaskItem,
+        TaskTimer;
 import 'package:atomic_chat/atomic_chat.dart' as chat show driveKey;
 import 'package:flutter/foundation.dart';
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart'
@@ -28,19 +31,26 @@ import 'package:atomic_sync_flutter/atomic_sync_flutter.dart'
 import 'package:atomic_sync_flutter/bridge/api/assistant.dart' as assistant;
 import 'package:atomic_sync_flutter/bridge/api/context.dart' as context;
 import 'package:atomic_sync_flutter/bridge/api/embed.dart' as embed;
+import 'package:atomic_sync_ui/atomic_sync_ui.dart'
+    show DriveSyncState, DriveSyncStatus, shouldAdoptHostedServer;
+import 'account_store.dart';
 import 'session.dart';
 import '../screens/store_recovery_screen.dart' show StoreRecoveryNotice;
 import 'package:atomic_sync_flutter/bridge/api/simple/agent.dart' as ffi;
 import 'package:atomic_sync_flutter/bridge/api/simple/drive.dart' as ffi;
 import 'package:atomic_sync_flutter/bridge/api/simple/files.dart' as ffi;
 import 'package:atomic_sync_flutter/bridge/api/simple/peers.dart' as ffi;
-import 'package:atomic_sync_flutter/bridge/api/simple/presence.dart' as presence_ffi;
+import 'package:atomic_sync_flutter/bridge/api/simple/presence.dart'
+    as presence_ffi;
 import 'package:atomic_sync_flutter/bridge/api/simple/resource.dart' as ffi;
 import 'package:atomic_sync_flutter/bridge/api/simple/store.dart' as ffi;
 import 'package:atomic_sync_flutter/bridge/api/simple/sync.dart' as ffi;
-import 'package:atomic_sync_flutter/bridge/api/simple/types.dart' show AgentInfo, VersionMetadata;
+import 'package:atomic_sync_flutter/bridge/api/simple/ws_sync.dart' as ws_ffi;
+import 'package:atomic_sync_flutter/bridge/api/simple/types.dart'
+    show AgentInfo, VersionMetadata;
 
-export 'package:atomic_sync_flutter/bridge/api/simple/types.dart' show AgentInfo, VersionMetadata;
+export 'package:atomic_sync_flutter/bridge/api/simple/types.dart'
+    show AgentInfo, VersionMetadata;
 
 /// Atomic Data SDK — local-first with optional sync.
 ///
@@ -59,8 +69,10 @@ class AtomicClient {
   /// Where the store was opened, for a second handle on the same file.
   static String? dbPath;
 
-  static Future<void> openDb(String path) async {
-    await ffi.openDb(path: path);
+  /// [allowCompaction] is false for a start somebody waits for, when a later
+  /// open can do it: see `BackgroundSync.compactsTheStore`.
+  static Future<void> openDb(String path, {bool allowCompaction = true}) async {
+    await ffi.openDb(path: path, allowCompaction: allowCompaction);
     dbPath = path;
   }
 
@@ -81,13 +93,36 @@ class AtomicClient {
       byKind: Map<String, int>.of(a.byKind),
       lastError: a.lastError,
       lastOkMs: a.lastOkMs?.toInt(),
-      directoryLookups:
-          peerSearchStatus()['directory_lookups_last_hour'] as int?,
+      drives: [
+        for (final d in a.drives)
+          DriveSyncStatus(
+            drive: d.drive,
+            state: DriveSyncState.byHostName(d.state),
+            otherSide: d.otherSide,
+            connected: d.connected,
+            received: d.received,
+            expected: d.expected,
+            lastOkMs: d.lastOkMs?.toInt(),
+            retrying: d.retrying,
+            connectToGet: d.connectToGet,
+          ),
+      ],
     );
   }
 
   /// Make every write so far durable (the app is going to the background).
   static Future<void> flushDb() => ffi.flushDb();
+
+  /// Whether this process has the store open: Android can run `main` again in
+  /// a process that is still alive.
+  static Future<bool> storeIsOpen() async {
+    try {
+      await ffi.flushDb();
+      return true;
+    } catch (_) {
+      return false;
+    }
+  }
 
   // ── 2. Agent ─────────────────────────────────────────────────────────────
 
@@ -106,6 +141,9 @@ class AtomicClient {
   /// Load an agent from a secret. Pure local.
   static Future<String> loadAgent(String secret) =>
       ffi.loadAgent(secret: secret);
+
+  /// Stop signing as the agent, in this process.
+  static Future<void> clearAgent() => ffi.clearAgent();
 
   static Future<AgentInfo?> getActiveAgent() => ffi.getActiveAgent();
 
@@ -219,6 +257,84 @@ class AtomicClient {
   static Future<void> markNotificationRead(String subject) =>
       assistant.markNotificationRead(subject: subject);
 
+  /// My tasks: the open things assigned to this agent, in every drive on
+  /// this device, in the web app's order.
+  static Future<List<TaskItem>> myTasks() async =>
+      AssistantJson.parseTasks(await assistant.listMyTasks());
+
+  /// Marks a resource done or open again, synced like any other edit.
+  static Future<void> setTaskDone(String subject, bool done) =>
+      assistant.setTaskDone(subject: subject, done: done);
+
+  /// Adds a subtask to the task [parent], synced like any other edit.
+  static Future<void> addSubtask(String parent, String title) =>
+      assistant.addSubtask(parent: parent, title: title);
+
+  /// Marks a task done for a tap at [at] (ms) on the watch, once per [id].
+  static Future<bool> checkOffTask(String subject, String id, int at) =>
+      assistant.checkOffTask(subject: subject, id: id, at: at);
+
+  /// Opens a task again for a tap at [at] (ms) on the watch, unless it was done
+  /// after that.
+  static Future<bool> reopenTask(String subject, int at) =>
+      assistant.reopenTask(subject: subject, at: at);
+
+  /// Moves a due date that is still [from] to [to] ('' is no date).
+  static Future<bool> snoozeTask(String subject, String from, String to) =>
+      assistant.snoozeTask(subject: subject, from: from, to: to);
+
+  /// Adds a task said at [at] (ms) on the watch to the person's own drive,
+  /// once per [id]. Throws while that drive is not on this device.
+  static Future<bool> addTask(String text, String id, int at) =>
+      assistant.addTask(text: text, id: id, at: at);
+
+  /// Improves the task that [addTask] made of [text]; "" is no [due] date or
+  /// [repeat]. False when someone changed the task since.
+  static Future<bool> refineTask(String text, String id,
+          {required String title,
+          required String due,
+          required String repeat}) =>
+      assistant.refineTask(
+          text: text, id: id, title: title, due: due, repeat: repeat);
+
+  /// Skips the period of a repeating task that [at] (ms) is in, once per [id].
+  static Future<bool> skipTask(String subject, String id, int at) =>
+      assistant.skipTask(subject: subject, id: id, at: at);
+
+  static Future<bool> undoSkipTask(String subject, String id) =>
+      assistant.undoSkipTask(subject: subject, id: id);
+
+  /// The newest interval of the person's Task time table; null without one.
+  static Future<TaskTimer?> taskTimer() async =>
+      AssistantJson.parseTaskTimer(await assistant.taskTimer());
+
+  /// Starts the timer on [subject]; null when there is no Task time table yet.
+  static Future<TaskTimer?> startTaskTimer(String subject) async =>
+      AssistantJson.parseTaskTimer(
+          await assistant.startTaskTimer(subject: subject));
+
+  static Future<void> pauseTaskTimer() => assistant.pauseTaskTimer();
+
+  /// Whether the person has the practice tasks of the getting started board.
+  static Future<bool> hasOnboardingBoard() => assistant.hasOnboardingBoard();
+
+  /// Marks the practice tasks done that the person has done; true when that
+  /// changed any.
+  static Future<bool> syncOnboarding() => assistant.syncOnboarding();
+
+  /// What other people shared with this person, newest first.
+  static Future<List<RecentResource>> sharedWithMe({int limit = 100}) async =>
+      AssistantJson.parseRecentResources(
+          await assistant.listSharedWithMe(limit: limit));
+
+  static Future<List<RecentResource>> ontologies(String drive) async =>
+      AssistantJson.parseRecentResources(
+          await assistant.listOntologies(drive: drive));
+
+  static Future<List<RecentResource>> apps(String drive) async =>
+      AssistantJson.parseRecentResources(
+          await assistant.listApps(drive: drive));
+
   /// The person's conversations (DMs and group chats), titled by who is in
   /// them, newest message first.
   static Future<List<ConversationRow>> conversations({int limit = 100}) async =>
@@ -235,6 +351,17 @@ class AtomicClient {
   /// synced like any edit); returns the message's subject.
   static Future<String> sendConversationMessage(String subject, String text) =>
       assistant.sendConversationMessage(subject: subject, text: text);
+
+  /// The people this person blocked, newest first.
+  static Future<List<BlockedPerson>> blockedPeople() async =>
+      AssistantJson.parseBlockedPeople(await assistant.listBlockedPeople());
+
+  /// Blocks [agent] for this person, on all their devices.
+  static Future<void> blockPerson(String agent) =>
+      assistant.blockPerson(agent: agent);
+
+  static Future<void> unblockPerson(String agent) =>
+      assistant.unblockPerson(agent: agent);
 
   /// The chat of a meeting or chat room, oldest first, from the local store.
   static Future<List<ChatRoomMessage>> readChatRoom(String subject) async =>
@@ -537,7 +664,8 @@ class AtomicClient {
     discoveryLog.clear();
     try {
       return await discovery.discover(drive,
-          connect: connect ?? _connect, maxOrigins: maxOrigins);
+          connect: connect ?? (origin) => _connect(origin, chosen: false),
+          maxOrigins: maxOrigins);
     } finally {
       discoveryLog.addAll(discovery.log);
     }
@@ -565,8 +693,8 @@ class AtomicClient {
       ffi.resolveDriveOrigins(drive: drive);
   static bool _verifies(String body, String drive) =>
       ffi.genesisAnswerVerifies(body: body, drive: drive);
-  static Future<void> _connect(String origin) =>
-      ffi.connectHomeServer(origin: origin);
+  static Future<void> _connect(String origin, {required bool chosen}) =>
+      ffi.connectHomeServer(origin: origin, chosen: chosen);
 
   /// One call from the embedded renderer's page to the store: a method and its
   /// arguments as JSON, answered as JSON (see `planning/flutter-resource-webview.md`).
@@ -638,6 +766,10 @@ class AtomicClient {
     }
   }
 
+  /// The person pairs with this device: see [PairBackend.sync]. Not for a
+  /// plain sync.
+  static void choosePeer(String nodeId) => ffi.choosePeer(nodeId: nodeId);
+
   /// Add a peer with optional device name.
   static Future<void> addKnownPeer(String nodeId, [String name = '']) async =>
       ffi.addKnownPeer(nodeId: nodeId, name: name);
@@ -652,10 +784,20 @@ class AtomicClient {
   static const defaultServerUrl = '';
 
   /// Connect to Atomic Server over WebSocket; SUB active drive; apply remote updates.
-  static Future<void> openWsSync(String serverUrl) =>
-      ffi.openWsSync(serverUrl: serverUrl);
+  /// [chosen]: the person, or their account, named this server for the active
+  /// drive, so it may replace the server that drive has. Throws when there is no
+  /// connection, and when the server does not keep the active drive.
+  static Future<void> openWsSync(String serverUrl, {required bool chosen}) =>
+      ffi.openWsSync(serverUrl: serverUrl, chosen: chosen);
+
+  /// The person removed [serverUrl]: edits stop waiting for it.
+  static Future<void> forgetServer(String serverUrl) =>
+      ffi.forgetServer(serverUrl: serverUrl);
 
   static Future<void> closeWsSync() => ffi.closeWsSync();
+
+  /// The server signed in to, when it asks for client timings; else null.
+  static String? clientTelemetryServer() => ws_ffi.clientTelemetryServer();
 
   /// Push the active drive to `serverUrl`, so it is hosted there too.
   /// Returns the number of resources pushed.
@@ -746,9 +888,68 @@ class AtomicClient {
       connect: connect,
     );
     if (origin != null) {
-      await (setActiveServer ?? AtomicSession.setActiveServer)(origin);
+      await (setActiveServer ??
+          (o) => AtomicSession.setActiveServer(o, chosen: false))(origin);
     }
     return origin;
+  }
+
+  /// Moves the session to the server the person's atomic.place account says
+  /// hosts [drive] (its Cloud Server enrollment, `hostedDriveOrigin`), unless
+  /// the person picked the server in use themselves: a hand-picked server
+  /// always wins, a server the app found by itself (pkarr's first answer, an
+  /// older build's guess) gives way. The account is asked before pkarr: pkarr
+  /// names every server that announced the drive, and the first to answer is
+  /// not the one that holds the person's other drives.
+  ///
+  /// Connecting checks that the server sends [drive]; only then is it saved,
+  /// as found rather than chosen. On a failed connect the previous server is
+  /// opened again. Returns the server moved to, or null. Bounded: the account
+  /// lookup by [AccountStore.hostedServer]'s timeout, the connect by the
+  /// bridge's `HOME_SERVER_CONNECT_TIMEOUT`.
+  static Future<String?> adoptAccountServer(
+    String? drive, {
+    Future<String?> Function(String? drive)? hostedServer,
+    Future<String?> Function()? activeServer,
+    Future<bool> Function()? serverChosen,
+    Future<void> Function(String origin)? connect,
+    Future<void> Function(String origin)? reconnect,
+    Future<void> Function(String origin)? remember,
+  }) async {
+    // Not under a known-server lookup that is opening its own session.
+    final running = _knownServerLookup;
+    if (running != null) await running.catchError((Object _) => null);
+    final isChosen = serverChosen ?? AtomicSession.serverChosen;
+    if (await isChosen()) return null;
+    final hosted = await (hostedServer ?? AccountStore.hostedServer)(drive);
+    // The person may switch while the account or the server is slow to answer,
+    // so what is in use is read after each wait.
+    final chosen = await isChosen();
+    final current = await (activeServer ?? AtomicSession.activeServer)();
+    if (!shouldAdoptHostedServer(
+        current: current, chosen: chosen, hosted: hosted)) {
+      return null;
+    }
+    try {
+      // The account knows where it hosts this drive, so this may replace an
+      // earlier guess in the store too.
+      await (connect ?? (origin) => _connect(origin, chosen: true))(hosted!);
+    } catch (e) {
+      debugPrint('[home] the account\'s server $hosted: $e');
+      if (current != null && !await isChosen()) {
+        await (reconnect ??
+                (origin) => openWsSync(origin, chosen: false))(current)
+            .catchError((Object e) {
+          debugPrint('[home] reconnecting to $current failed: $e');
+        });
+      }
+      return null;
+    }
+    if (await isChosen()) return null;
+    await (remember ??
+        (o) => AtomicSession.setActiveServer(o, chosen: false))(hosted);
+    notifyStoreChanged();
+    return hosted;
   }
 
   /// Block until a DB event (changed / destroyed / query membership). Null on timeout.

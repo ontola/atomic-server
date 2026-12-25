@@ -19,7 +19,7 @@ import {
 import { Resource } from './resource.js';
 import type { ClientDbWorker } from './client-db.js';
 import { recordServerVersionFromWsProtocol } from './serverCapabilities.js';
-import { StoreEvents, type Store } from './store.js';
+import { StoreEvents, type Store, type DriveSyncSession } from './store.js';
 import type { DriveItem } from './local-drive-copy.js';
 import {
   AtomicError,
@@ -77,6 +77,7 @@ import {
   debugFrameInfo,
 } from './ws-v2.js';
 import { BLOB } from './urls.js';
+import { withDeadline } from './withDeadline.js';
 import { bytesToHex, hexToBytes } from './value.js';
 import {
   livenessAction,
@@ -84,6 +85,18 @@ import {
   LIVENESS_PROBE_TIMEOUT_MS,
 } from './liveness.js';
 import { perfMark, perfSpan } from './perf-trace.js';
+import {
+  CAP_CLIENT_TELEMETRY,
+  disableClientTelemetry,
+  enableClientTelemetry,
+  isListSubject,
+  pageClock,
+  recordClientOp,
+  withClientOp,
+  sincePageClock,
+  type ClientOpKind,
+  type PageClock,
+} from './client-telemetry.js';
 import { asError } from './error.js';
 import { LoroLoader } from './loro-loader.js';
 
@@ -92,6 +105,32 @@ type Pending<T, Context = unknown> = Context & {
   reject: (error: Error) => void;
   timer: ReturnType<typeof setTimeout>;
 };
+
+/** A request's timing: its span, the kind it counts as, and when the caller
+ *  asked (before any wait for the socket or `AUTH`). */
+interface RequestOp {
+  close: ReturnType<typeof perfSpan>;
+  kind: ClientOpKind;
+  clock: PageClock;
+}
+
+function requestOp(
+  close: ReturnType<typeof perfSpan>,
+  kind: ClientOpKind,
+): RequestOp {
+  return { close, kind, clock: pageClock() };
+}
+
+function nowMs(): number {
+  return typeof performance !== 'undefined' ? performance.now() : Date.now();
+}
+
+function frameBytes(data: unknown): number {
+  if (data instanceof ArrayBuffer) return data.byteLength;
+  if (typeof data === 'string') return data.length;
+
+  return 0;
+}
 
 function takePending<T, Context>(
   requests: Map<number, Pending<T, Context>>,
@@ -111,6 +150,14 @@ interface BackgroundDatabaseContext {
   signal: AbortSignal;
   stopWaiting?: () => void;
 }
+
+// A client-initiated handoff says nothing about a subject's readability.
+// Keep it distinct from a network failure or a cancelled worker operation.
+export class RetiredSocketError extends RequestCancelledError {}
+
+/** A read cancelled by a client-side socket handoff. A commit interrupted
+ * by the same handoff still needs normal delivery/error handling. */
+export class RetiredReadError extends RetiredSocketError {}
 
 /** How long a drive's sync probe waits so the screen's first reads are not
  *  queued behind the version-vector scan. */
@@ -142,15 +189,18 @@ function rememberDriveSize(drive: string, size: number): void {
 // 5s is too tight for a shared atomic-server under suite-wide e2e load
 // (auth race + drive sub + several parallel GETs queue up). Above ~10s, the
 // failure mode is a real server hang or stuck WS, not transient slowness.
-/** Envelopes verified per database call, and the pause between calls. */
+/** Envelopes verified per database call. The worker runs these calls only
+ *  when it has nothing else to do, so there is no pause between them. */
 const ENVELOPE_SLICE = 50;
 /** Entries in one SYNC_PUSH chunk from which it counts as a bulk pull. */
 const BULK_PULL_MIN_ENTRIES = 50;
-const ENVELOPE_SLICE_GAP_MS = 150;
 /** Resources indexed for search per database call. */
 const SEARCH_INDEX_SLICE = 100;
 
 const REQUEST_TIMEOUT = 10000;
+/** A pull that has not ended after this long is not holding reads back:
+ *  its last chunk was lost, or will never come. */
+const INCOMING_PULL_MAX_MS = 120_000;
 /** How long {@link WSClient.fetchBlobs} waits for one attachment. */
 const BLOB_FETCH_TIMEOUT = 15_000;
 /** Attachments {@link WSClient.fetchBlobs} asks for at once. */
@@ -173,6 +223,9 @@ function getError(msg: { message: string; code: number }): AtomicError {
 /** How long `authenticate` waits for the server's `CHALLENGE` before signing
  *  a timestamp-only proof (a server that predates the frame never sends it). */
 const CHALLENGE_WAIT_MS = 300;
+
+/** Timed-out GETs remembered for a late answer; see `WSClient.lateGets`. */
+const MAX_LATE_GETS = 256;
 
 /** Presence updates held for a not-yet-sent subscribe; the heartbeat repeats
  *  the latest state, so a long backlog is never worth keeping. */
@@ -328,16 +381,6 @@ export class WSClient {
    *  are removed by `unsubscribeResource`, and the set is cleared when the
    *  socket closes and in `reSubscribeAll` (which resends them). */
   private _liveSent = new Set<string>();
-  /** Drive-sync state computed for a hash-first probe, kept until the server
-   *  either accepts it (`SYNC_OK`) or asks for the full state (`SYNC_RESEND`),
-   *  with the guard of the connection and identity that computed it. */
-  private _pendingSyncState = new Map<
-    string,
-    {
-      state: Awaited<ReturnType<Store['computeDriveSyncState']>>;
-      current: () => boolean;
-    }
-  >();
   /** Pending `RBSR_ITEMS` inventory responses, answered in order. */
   private _inventoryQueue: Array<(items: DriveItem[]) => void> = [];
   /** What the server said it speaks, from its `AUTH_OK` payload. */
@@ -368,9 +411,13 @@ export class WSClient {
     Pending<Commit, { commit: Commit }>
   >();
   private nextRequestId = 1;
+  /** GETs that timed out, by request id, so an answer the server still sends
+   *  afterwards is not lost: a late UPDATE lands by its subject anyway, but an
+   *  ERROR names only the id. Bounded; an id leaves when it is reused. */
+  private lateGets = new Map<number, string>();
   /** Callers of {@link fetchBlobs} waiting for a hash (hex) to arrive. A
    *  `BLOB_RESPONSE` carries no request id, so they are matched by hash. */
-  private blobWaiters = new Map<string, Set<() => void>>();
+  private blobWaiters = new Map<string, Set<(bytes: Uint8Array) => void>>();
   /** The nonce the server sent in its `CHALLENGE` (0x42) on this socket.
    *  `authenticate` signs `{origin}#{nonce}` so the proof is good here
    *  only. Reset with every new socket. */
@@ -380,20 +427,85 @@ export class WSClient {
    *  subscriptions with the connection). */
   private _subscribedDrive: string | undefined;
 
+  /** Drives whose pull the server is streaming to this socket: from a
+   *  `SYNC_DIFF` that announces pushes to its last `SYNC_PUSH`, with when it
+   *  started and on which connection. */
+  private _incomingPulls = new Map<
+    string,
+    { since: number; signal: AbortSignal }
+  >();
+
+  /**
+   * Whether the server is streaming a drive pull to this socket now. A
+   * server before 22 Dec 2026 writes a whole pull at once, and the socket
+   * delivers in order, so the answer to a GET sent meanwhile arrives after
+   * the last chunk: 11 MB at 1 MB/s timed a GET out that the server had
+   * answered in milliseconds. A newer server writes the pull in turns, but a
+   * proxy that buffers the socket still holds the answer behind what it
+   * buffered. A read that should not wait for that asks over HTTP instead.
+   */
+  public get receivingPull(): boolean {
+    const now = nowMs();
+
+    for (const [drive, pull] of this._incomingPulls) {
+      if (
+        pull.signal !== this.connection.signal ||
+        pull.signal.aborted ||
+        now - pull.since > INCOMING_PULL_MAX_MS
+      ) {
+        this._incomingPulls.delete(drive);
+      } else {
+        return true;
+      }
+    }
+
+    return false;
+  }
+
+  /** Bytes received on this socket so far, and when the frame being handled
+   *  now arrived with how many bytes came before it. A request's answer is
+   *  resolved while its frame is handled, so its timing can tell the wait for
+   *  the answer from the work on it, and what arrived ahead of it. */
+  private _bytesIn = 0;
+  private _arrival: { at: number; bytesBefore: number } | undefined;
+
   /** Register before sending so even an immediate reply finds its request. */
   private request<T, Context>(
     requests: Map<number, Pending<T, Context>>,
     context: Context,
     encode: (id: number) => Uint8Array,
-    close: ReturnType<typeof perfSpan>,
+    op: RequestOp,
     timeoutError: () => Error,
+    onTimeout?: (id: number) => void,
   ): Promise<T> {
     const id = this.nextRequestId++;
     if (this.nextRequestId > 0xffff) this.nextRequestId = 1;
+    this.lateGets.delete(id);
+    const sentAt = nowMs();
+    const sentBytes = this._bytesIn;
+    let counted = false;
+
+    const close = (payload?: Parameters<RequestOp['close']>[0]) => {
+      op.close(payload);
+      if (counted) return;
+      counted = true;
+      const { ms, ...page } = sincePageClock(op.clock);
+      const arrival = this._arrival;
+      const now = nowMs();
+      const arrivedAt = arrival?.at ?? now;
+      recordClientOp(op.kind, ms, {
+        ...page,
+        wait: sentAt - op.clock.at,
+        server: arrivedAt - sentAt,
+        local: arrival ? now - arrival.at : undefined,
+        behind: ((arrival?.bytesBefore ?? this._bytesIn) - sentBytes) / 1024,
+      });
+    };
 
     return new Promise((resolve, reject) => {
       const timer = setTimeout(() => {
         requests.delete(id);
+        onTimeout?.(id);
         close({ err: 'timeout' });
         reject(timeoutError());
       }, REQUEST_TIMEOUT);
@@ -421,8 +533,11 @@ export class WSClient {
 
   private rejectAllPending(reason: string, cancellation = false): void {
     const err = cancellation
-      ? new RequestCancelledError(reason)
+      ? new RetiredSocketError(reason)
       : new AtomicError(reason, ErrorType.Server);
+    const readError = cancellation ? new RetiredReadError(reason) : err;
+    // No answer arrives on a closed socket.
+    this.lateGets.clear();
 
     // Fail any in-flight `waitForTag` calls (e.g. an AUTH_OK that
     // will never arrive because the socket died mid-handshake).
@@ -440,7 +555,7 @@ export class WSClient {
     ]) {
       for (const pending of requests.values()) {
         clearTimeout(pending.timer);
-        pending.reject(err);
+        pending.reject(requests === this.pendingCommits ? err : readError);
       }
 
       requests.clear();
@@ -458,7 +573,7 @@ export class WSClient {
     // session adopting a drive once the resource resolves — so subscribing
     // only inside the connect handshake misses it. Idempotent server-side.
     this._driveUnsub = store.on(StoreEvents.DriveChanged, () => {
-      this._pendingSyncState.clear();
+      this.store.cancelActiveDriveSyncs(this.connection.signal);
       this.subscribeToDrive();
       void this.reconcileSubscribedDrive();
     });
@@ -490,10 +605,14 @@ export class WSClient {
     this.authPromise = Promise.resolve();
 
     const createSocket = () => {
-      this.connection.abort(new RequestCancelledError('WebSocket replaced'));
+      this.connection.abort(new RetiredSocketError('WebSocket replaced'));
       this.rejectAllPending('WebSocket replaced', true);
       this.connection = new AbortController();
+      this.owedSyncReplies.clear();
       const { signal } = this.connection;
+      signal.addEventListener('abort', () => {
+        this.store.cancelActiveDriveSyncs(signal);
+      });
       const ws = new WebSocket(wsURL.toString(), [WS_PROTOCOL]);
       ws.binaryType = 'arraybuffer';
       let opened = false;
@@ -688,9 +807,7 @@ export class WSClient {
     this._closed = true;
     clearTimeout(this.envelopeDrain);
     this.discardBackground(this.backgroundContext);
-    this.connection.abort(
-      new RequestCancelledError('WebSocket closed by client'),
-    );
+    this.connection.abort(new RetiredSocketError('WebSocket closed by client'));
 
     if (this._retryTimer) {
       clearTimeout(this._retryTimer);
@@ -733,7 +850,7 @@ export class WSClient {
 
   public async authenticate(fetchAll?: boolean): Promise<void> {
     if (this._closed)
-      throw new RequestCancelledError('WebSocket closed by client');
+      throw new RetiredSocketError('WebSocket closed by client');
     const agent = this.store.getAgent();
 
     if (!agent?.subject) return;
@@ -906,6 +1023,11 @@ export class WSClient {
     void this.authenticate()
       .then(() => {
         if (this._closed || this.readyState !== WebSocket.OPEN) return;
+        if (
+          !this.store.isLiveSyncedDrive(drive) ||
+          !this.store.getIndexSubscriptions().includes(drive)
+        )
+          return;
         this.ws.send('SUBSCRIBE_INDEX_STATUS ' + JSON.stringify({ drive }));
       })
       .catch(() => {
@@ -1004,6 +1126,10 @@ export class WSClient {
   }
 
   private requireOpen(action: string): void {
+    // close() may have run between authenticate() and this continuation.
+    if (this._closed)
+      throw new RetiredSocketError('WebSocket closed by client');
+
     if (this.readyState !== WebSocket.OPEN) {
       throw new AtomicError(
         `WebSocket not open, cannot ${action}`,
@@ -1014,6 +1140,10 @@ export class WSClient {
 
   /** Sends a GET message for some resource over websockets. */
   public async fetch(subject: string): Promise<Resource> {
+    const op = requestOp(
+      perfSpan('ws.GET', { subject: subject.slice(0, 200) }),
+      isListSubject(subject) ? 'query.fetch' : 'resource.fetch',
+    );
     // Kick off authentication even if handleOpen hasn't yet. Just awaiting
     // authPromise can race setAgent and cache a public, filtered response.
     await this.authenticate();
@@ -1023,8 +1153,19 @@ export class WSClient {
       this.pendingGets,
       {},
       id => encodeGet(id, this.wireSubject(subject)),
-      perfSpan('ws.GET', { subject: subject.slice(0, 200) }),
-      () => new Error(`GET "${subject}" timed out after ${REQUEST_TIMEOUT}ms.`),
+      op,
+      () =>
+        new AtomicError(
+          'Timed out waiting for the resource to load.',
+          ErrorType.Transport,
+        ),
+      id => {
+        this.lateGets.set(id, subject);
+
+        if (this.lateGets.size > MAX_LATE_GETS) {
+          this.lateGets.delete(this.lateGets.keys().next().value!);
+        }
+      },
     );
   }
 
@@ -1041,13 +1182,19 @@ export class WSClient {
    */
   public async fetchMany(subjects: string[]): Promise<Array<Resource | Error>> {
     if (subjects.length === 0) return [];
+    const clock = pageClock();
     await this.authenticate();
     this.requireOpen(`fetch ${subjects.length} subjects`);
 
     if (!this.supportsGetMany) {
       return Promise.all(
         subjects.map(subject =>
-          this.fetch(subject).catch((e: unknown) => asError(e)),
+          this.fetch(subject).catch((e: unknown) => {
+            // A cancellation belongs to the whole request, just as on GET_MANY.
+            if (e instanceof RetiredSocketError) throw e;
+
+            return asError(e);
+          }),
         ),
       );
     }
@@ -1060,10 +1207,15 @@ export class WSClient {
           id,
           subjects.map(s => this.wireSubject(s)),
         ),
-      perfSpan('ws.GET_MANY', { count: subjects.length }),
+      {
+        close: perfSpan('ws.GET_MANY', { count: subjects.length }),
+        kind: 'resource.fetch_many',
+        clock,
+      },
       () =>
-        new Error(
-          `GET_MANY of ${subjects.length} subjects timed out after ${REQUEST_TIMEOUT}ms.`,
+        new AtomicError(
+          'Timed out waiting for the resources to load.',
+          ErrorType.Transport,
         ),
     );
   }
@@ -1073,7 +1225,8 @@ export class WSClient {
    * and been stored, or `timeoutMs` passed without it. Never rejects: the
    * caller reads the local database to see what came. A server that lacks a
    * blob answers with an uncorrelated "Blob not found", so a missing one shows
-   * up as a timeout. A few at a time, since each answer carries a whole file.
+   * up as a timeout. A file that arrives later is stored all the same. A few
+   * at a time, since each answer carries a whole file.
    */
   public async fetchBlobs(
     hashes: Uint8Array[],
@@ -1083,30 +1236,36 @@ export class WSClient {
       if (this.readyState !== WebSocket.OPEN) return;
 
       await Promise.all(
-        hashes.slice(i, i + BLOB_FETCH_CONCURRENCY).map(
-          hash =>
-            new Promise<void>(resolve => {
-              const key = bytesToHex(hash);
-              const waiters = this.blobWaiters.get(key) ?? new Set();
-
-              const done = () => {
-                clearTimeout(timer);
-                waiters.delete(done);
-
-                if (waiters.size === 0 && this.blobWaiters.get(key) === waiters)
-                  this.blobWaiters.delete(key);
-
-                resolve();
-              };
-
-              const timer = setTimeout(done, timeoutMs);
-
-              waiters.add(done);
-              this.blobWaiters.set(key, waiters);
-              this.sendBinary(encodeBlobRequest(hash));
-            }),
-        ),
+        hashes
+          .slice(i, i + BLOB_FETCH_CONCURRENCY)
+          .map(hash =>
+            withDeadline(this.fetchBlob(hash), timeoutMs, undefined),
+          ),
       );
+    }
+  }
+
+  /** Resolves once the bytes are in the database that is open now. */
+  private async fetchBlob(hash: Uint8Array): Promise<void> {
+    const db = this.store.getClientDb();
+    const key = bytesToHex(hash);
+
+    const bytes = await new Promise<Uint8Array>(resolve => {
+      const waiters = this.blobWaiters.get(key) ?? new Set();
+      this.blobWaiters.set(key, waiters.add(resolve));
+      this.sendBinary(encodeBlobRequest(hash));
+    });
+
+    try {
+      if (
+        db &&
+        db === this.store.getClientDb() &&
+        bytesToHex(await db.blake3Hash(bytes)) === key &&
+        db === this.store.getClientDb()
+      )
+        await db.putBlob(hash, bytes);
+    } catch (e) {
+      console.warn('[WS] storing a received blob failed:', e);
     }
   }
 
@@ -1124,6 +1283,7 @@ export class WSClient {
    * HTTP `/commit` remains the fallback when the WS isn't usable.
    */
   public async postCommit(commit: Commit): Promise<Commit> {
+    const op = requestOp(perfSpan('ws.COMMIT'), 'commit.ack');
     await this.authenticate();
     this.requireOpen('post commit');
 
@@ -1135,7 +1295,7 @@ export class WSClient {
       this.pendingCommits,
       { commit },
       id => encodeCommit(id, serialized),
-      perfSpan('ws.COMMIT'),
+      op,
       () =>
         new AtomicError(
           `COMMIT timed out after ${REQUEST_TIMEOUT}ms.`,
@@ -1162,6 +1322,7 @@ export class WSClient {
   }
 
   public subscribeLoroSync(subject: string): void {
+    if (!this.store.isLiveSyncedSubject(subject)) return;
     this.sendText('LORO_SYNC_SUBSCRIBE', JSON.stringify({ subject }));
   }
 
@@ -1192,6 +1353,30 @@ export class WSClient {
   }
 
   // ---- Private: message handling ----
+
+  /**
+   * The app's own server asks for browser timings by listing
+   * `client-telemetry` on `AUTH_OK`, and only while it exports telemetry
+   * itself. Any other server's socket (a foreign drive's) changes nothing.
+   */
+  private applyClientTelemetryCap(): void {
+    let isAppServer = false;
+
+    try {
+      isAppServer =
+        new URL(this.store.getServerUrl()).origin === this.serverOrigin;
+    } catch {
+      return;
+    }
+
+    if (!isAppServer) return;
+
+    if (this._serverCaps.includes(CAP_CLIENT_TELEMETRY)) {
+      enableClientTelemetry(this.serverOrigin);
+    } else {
+      disableClientTelemetry();
+    }
+  }
 
   private get serverOrigin(): string {
     const url = new URL(this.ws.url);
@@ -1232,12 +1417,18 @@ export class WSClient {
     // Any inbound frame proves the socket is alive.
     this._lastFrameAt = Date.now();
     this._probeSentAt = undefined;
+    this._arrival = { at: nowMs(), bytesBefore: this._bytesIn };
+    this._bytesIn += frameBytes(ev.data);
 
-    if (ev.data instanceof ArrayBuffer) {
-      this.handleBinary(new Uint8Array(ev.data));
-    } else if (typeof ev.data === 'string') {
-      // Legacy text messages (Loro sync, query updates) — handle minimally
-      this.handleText(ev.data);
+    try {
+      if (ev.data instanceof ArrayBuffer) {
+        this.handleBinary(new Uint8Array(ev.data));
+      } else if (typeof ev.data === 'string') {
+        // Legacy text messages (Loro sync, query updates) — handle minimally
+        this.handleText(ev.data);
+      }
+    } finally {
+      this._arrival = undefined;
     }
   }
 
@@ -1275,7 +1466,17 @@ export class WSClient {
         // Resolved by waitForTag. The payload is the server's capability
         // list; remember it so features negotiate instead of guessing.
         this._serverCaps = decodeAuthOk(payload);
+        this.applyClientTelemetryCap();
 
+        break;
+
+      case Tag.DRIVE_SCHEMA:
+        this.store
+          .getClientDb()
+          ?.cacheDriveSchema?.(payload)
+          .catch(error =>
+            console.warn('[WS] Could not cache drive schema', error),
+          );
         break;
 
       case Tag.KEEPALIVE:
@@ -1305,9 +1506,16 @@ export class WSClient {
             takePending(this.pendingGets, msg.requestId) ??
             takePending(this.pendingGetManys, msg.requestId);
 
+          const lateGet = this.lateGets.get(msg.requestId);
+
           if (read) {
             // Only per-entry refusals inside a GET_MANY_RESULT are retried.
             read.reject(getError(msg));
+          } else if (lateGet !== undefined) {
+            // The answer to a GET that already timed out: a refusal is the
+            // truth, the timeout's "could not reach" was not.
+            this.lateGets.delete(msg.requestId);
+            this.store.applyLateReadError(lateGet, getError(msg));
           } else {
             const err = new AtomicError(
               msg.message,
@@ -1316,6 +1524,9 @@ export class WSClient {
             );
             // Let the outbox wait out a temporary refusal.
             err.retryAfterMs = busyRetryAfterMs(msg.message, msg.code);
+            // The server answered this COMMIT with a no (see
+            // `AtomicError.refusal`); the outbox decides if it is final.
+            err.refusal = true;
             takePending(this.pendingCommits, msg.requestId)?.reject(err);
           }
         } else if (msg.code === ErrorCode.DEPRECATED_CLIENT) {
@@ -1325,19 +1536,12 @@ export class WSClient {
           // toast is right.
           console.warn(`[WS] ${msg.message}`);
         } else if (msg.code === ErrorCode.SYNC_REJECTED) {
-          // Our SYNC_PUSH was refused as a whole (no write right on the
-          // drive, quota, not enrolled). Nothing we sent landed and no
-          // SYNC_OK will follow for it. `handleSyncDiff` may already have
-          // reported the drive as synced (it does so as soon as the
-          // server has nothing left to push), so correct that: the drive
-          // is NOT in sync and the local edits stay where they are, to be
-          // offered again on the next handshake.
+          // Answers one SYNC_PUSH chunk. A later ACK for another chunk
+          // must not revive this round.
           console.error('[WS] SYNC_PUSH rejected:', msg.message);
-          this.store.failDriveSync(
-            this.driveFromRejection(msg.message),
-            msg.message,
-            msg.code,
-          );
+          const drive = this.driveFromRejection(msg.message);
+          if (this.syncReply(drive))
+            this.store.failDriveSync(drive, msg.message, msg.code);
         } else if (
           msg.code === ErrorCode.AUTH_REQUIRED ||
           msg.code === ErrorCode.UNAUTHORIZED_READ
@@ -1348,6 +1552,42 @@ export class WSClient {
           // neither `rejectAllPending` nor a toast is right — an
           // anonymous viewer of a shared page would see one on every
           // navigation. Logged so it is diagnosable.
+          // A pre-auth refusal carries the frame tag but no drive. The
+          // connection cannot accept any of its pending uploads.
+          if (
+            msg.code === ErrorCode.AUTH_REQUIRED &&
+            msg.message ===
+              `AUTH required before frame 0x${Tag.SYNC_PUSH.toString(16)}`
+          ) {
+            // Which drive's reply this was is unknown, so the count of
+            // replies still owed is too. Start this socket's rounds afresh.
+            this.owedSyncReplies.clear();
+            this.store.cancelActiveDriveSyncs(this.connection.signal);
+          }
+
+          // A refused probe or full SYNC has no SYNC_OK or final chunk.
+          const drive = /^SYNC refused for (\S+): /.exec(msg.message)?.[1];
+          const sync = drive ? this.syncReply(drive) : undefined;
+
+          if (sync && isUnauthorized(this.hydratedResource(sync.drive)?.error))
+            // The drive's own page already says there is no access; this only
+            // adds that nothing in it is readable either.
+            this.store.abandonDriveSync(sync);
+          else if (sync)
+            this.store.failDriveSync(sync.drive, msg.message, msg.code);
+
+          // The drive itself was taken away, perhaps not everything in it.
+          const revoked =
+            /^SUB refused for (\S+): read access was removed/.exec(
+              msg.message,
+            )?.[1];
+          if (
+            revoked &&
+            this._subscribedDrive &&
+            this.store.normalizeSubject(revoked) ===
+              this.store.normalizeSubject(this._subscribedDrive)
+          )
+            this.subscribeToDrive();
           console.warn('[WS] refused:', msg.message);
         } else {
           this.rejectAllPending(msg.message);
@@ -1404,7 +1644,8 @@ export class WSClient {
       case Tag.SYNC_RESEND: {
         // The hash-first probe missed: send the full version vector.
         const drive = decodeSyncResend(payload);
-        if (drive) this.sendFullSyncState(drive);
+        const sync = drive ? this.syncReply(drive) : undefined;
+        if (sync) this.sendFullSyncState(sync);
         break;
       }
 
@@ -1523,13 +1764,14 @@ export class WSClient {
       case Tag.SYNC_OK: {
         const msg = decodeSyncOk(payload);
 
-        if (msg) {
-          this.store.finishDriveSync(
-            canonicalizeScheme(msg.drive),
-            0,
-            Date.now(),
-          );
-        }
+        if (!msg) break;
+        const sync = this.syncReply(msg.drive);
+        if (!sync) break;
+        sync.probe = undefined;
+        if (sync.uploads === 'probe') sync.uploads = 0;
+        else if (typeof sync.uploads === 'number' && sync.uploads > 0)
+          sync.uploads--;
+        this.finishIfReady(sync);
 
         break;
       }
@@ -1537,12 +1779,17 @@ export class WSClient {
       case Tag.SYNC_DIFF: {
         const msg = decodeSyncDiff(payload);
 
+        if (msg && msg.push.length > 0) {
+          this._incomingPulls.set(msg.drive, {
+            since: nowMs(),
+            signal: this.connection.signal,
+          });
+        }
+
         if (msg) {
-          // handleSyncDiff is async but unawaited here — catch any
-          // unhandled rejection so it can't propagate to the WS pump.
-          this.handleSyncDiff(msg).catch(e =>
-            console.warn('[WS] handleSyncDiff failed:', e),
-          );
+          const sync = this.syncReply(msg.drive);
+          if (sync)
+            this.handleSyncDiff(msg, sync).catch(e => this.syncFailed(sync, e));
         }
 
         break;
@@ -1551,8 +1798,15 @@ export class WSClient {
       case Tag.SYNC_PUSH: {
         const msg = decodeSyncPush(payload);
 
+        if (msg?.last) this._incomingPulls.delete(msg.drive);
+
         if (msg) {
-          if (msg.entries.length > 0) this.store.startDriveSyncPull();
+          // The server pushes only after this round's SYNC_DIFF. Chunks
+          // that follow an earlier round's diff are left for the next sync.
+          const sync = this.activeSync(msg.drive);
+          if (!sync || sync.uploads === 'probe') break;
+          sync.pulling = true;
+          sync.count += msg.entries.length;
 
           // Per-entry `getResourceLoading + importLoroUpdate +
           // setSource + addResources({skipCommitCompare:true})`
@@ -1584,24 +1838,26 @@ export class WSClient {
                 this.store.resources.has(e.subject),
               );
               this.scheduleBackgroundImport();
-              this.pulledInBulk = true;
-              workerDb
-                .applyStateUpdates(
-                  direct.map(e => e.subject),
-                  direct.map(e => e.loroBytes),
-                )
-                .catch(e =>
-                  console.warn('[WS] applying pulled states failed:', e),
-                );
+              sync.bulk = true;
+              sync.direct ??= new Set();
+              for (const e of direct) sync.direct.add(e.subject);
+              sync.writes.push(
+                workerDb
+                  .applyStateUpdates(
+                    direct.map(e => e.subject),
+                    direct.map(e => e.loroBytes),
+                  )
+                  .catch(e => this.syncFailed(sync, e)),
+              );
             }
           }
 
           for (const { subject, loroBytes } of entries) {
-            this.store.applyIncoming({
-              subject,
-              loroBytes,
-              source: 'ws-sync-push',
-            });
+            sync.writes.push(
+              this.store
+                .applyDriveUpdate(subject, loroBytes)
+                .catch(e => this.syncFailed(sync, e)),
+            );
             const resource = this.hydratedResource(subject);
             if (resource) this.checkForMissingBlobs(resource);
           }
@@ -1619,34 +1875,7 @@ export class WSClient {
             }
           }
 
-          // Only mark the drive sync as finished on the final chunk —
-          // SYNC_PUSH is chunked and intermediate chunks shouldn't trigger
-          // the "done" UI state.
-          if (msg.last) {
-            const drive = canonicalizeScheme(msg.drive);
-            const count = msg.entries.length;
-
-            const finish = () => {
-              this.store.finishDriveSync(drive, count, Date.now());
-
-              if (this.pulledInBulk) {
-                this.pulledInBulk = false;
-                this.store.notifyBulkApplied();
-              }
-            };
-
-            const clientDb = this.store.getClientDb();
-
-            // "Synced" is what lets a collection believe its local answer,
-            // an empty one included. Until the pulled resources are in the
-            // local database that answer is a partial one (a large drive
-            // takes minutes to land), so wait for the queued writes first.
-            if (typeof clientDb?.flush === 'function') {
-              clientDb.flush().then(finish, finish);
-            } else {
-              finish();
-            }
-          }
+          if (msg.last) void this.finishPull(sync);
         }
 
         break;
@@ -1675,19 +1904,12 @@ export class WSClient {
         const resp = decodeBlobResponse(payload);
 
         if (resp) {
-          const stored =
-            this.store.getClientDb()?.putBlob(resp.hash, resp.bytes) ??
-            Promise.resolve();
           const key = bytesToHex(resp.hash);
           const waiters = this.blobWaiters.get(key);
+
           this.blobWaiters.delete(key);
-          // Released once the bytes are written, so a waiter that reads them
-          // back finds them; a failed write is found missing by that read.
-          stored
-            .catch((e: unknown) =>
-              console.warn('[WS] storing a received blob failed:', e),
-            )
-            .finally(() => waiters?.forEach(release => release()));
+          // Bytes nobody asked for have no receiving database.
+          if (waiters) for (const receive of waiters) receive(resp.bytes);
         }
 
         break;
@@ -1744,10 +1966,12 @@ export class WSClient {
 
   /** Subscribe to the current drive for live commit fan-out (UPDATE/DESTROY).
    *  Sent for authenticated AND anonymous connections — the server gates the
-   *  subscription on read access to the drive, so a public drive is delivered
-   *  to anyone and a private one is rejected. No-op with no drive set or a
-   *  closed socket. Idempotent: the server dedups repeat SUBs for a drive. */
-  private subscribeToDrive(): void {
+   *  subscription on read access, so a public drive is delivered to anyone and
+   *  a private one is rejected. Also sent when the drive itself is known to be
+   *  unreadable: whoever may read a folder in it gets the changes in that
+   *  folder (#2995). No-op with no drive set or a closed socket. Idempotent:
+   *  the server dedups repeat SUBs for a drive. */
+  public subscribeToDrive(): void {
     if (this.readyState !== WebSocket.OPEN) {
       return;
     }
@@ -1772,7 +1996,7 @@ export class WSClient {
     const knownError = drive ? this.hydratedResource(drive)?.error : undefined;
     // Onboarding can name a key-derived home whose data has not arrived yet.
     // A prior read already established that this server cannot subscribe it.
-    if (isNotFound(knownError) || isUnauthorized(knownError)) return;
+    if (isNotFound(knownError)) return;
     if (drive && this.awaitingDriveGenesis(drive)) return;
 
     if (drive && this.store.isLiveSyncedDrive(drive)) {
@@ -1784,7 +2008,7 @@ export class WSClient {
   /** A SUB only enables future updates; it does not reconcile existing data.
    * Drive selection and sign-in can happen on an already-open socket, without
    * running handleOpen's initial sync. Reconcile only a drive we could subscribe
-   * under the current identity; never upload unhosted or inaccessible drives. */
+   * under the current identity; never upload unhosted drives. */
   private async reconcileSubscribedDrive(): Promise<void> {
     const drive = this.store.getDrive();
     if (
@@ -1804,7 +2028,7 @@ export class WSClient {
   /** Agent profiles are public resources outside the reader's active drive. */
   public subscribeAgentProfile(subject: string): void {
     if (!isAgentSubject(subject) || this.readyState !== WebSocket.OPEN) return;
-    if (this.store.isUnhostedSubject(subject)) return;
+    if (!this.store.isLiveSyncedSubject(subject)) return;
     if (
       this.store.getAgent()?.subject &&
       this.authenticatedWith !== this.store.getAgent()?.subject
@@ -1827,7 +2051,7 @@ export class WSClient {
    *  readable; {@link retryLiveSubscription} sends it then. */
   public subscribeResource(subject: string): void {
     if (this.readyState !== WebSocket.OPEN) return;
-    if (this.store.isUnhostedSubject(subject)) return;
+    if (!this.store.isLiveSyncedSubject(subject)) return;
     if (
       this.store.getAgent()?.subject &&
       this.authenticatedWith !== this.store.getAgent()?.subject
@@ -1838,7 +2062,6 @@ export class WSClient {
     if (
       !resource ||
       resource.loading ||
-      resource.new ||
       isNotFound(resource.error) ||
       isUnauthorized(resource.error) ||
       this.awaitingDriveGenesis(subject)
@@ -1909,8 +2132,12 @@ export class WSClient {
       this.subscribeLoroSync(subject);
     }
 
+    for (const drive of this.store.getIndexSubscriptions()) {
+      this.subscribeIndexStatus(drive);
+    }
+
     for (const drive of this.store.getPresenceSubjects()) {
-      this.subscribePresence(drive);
+      if (this.store.isLiveSyncedDrive(drive)) this.subscribePresence(drive);
     }
 
     // The fresh connection's server-side presence cache is empty; announce
@@ -2010,7 +2237,7 @@ export class WSClient {
     };
 
     if (this.store.getAgent()?.subject) {
-      const authClose = perfSpan('ws.authenticate');
+      const authClose = withClientOp(perfSpan('ws.authenticate'), 'ws.auth');
       // A refusal for a clock that runs ahead or behind has already taught
       // `getTimestampNow` this server's time (see the ERROR frame handler),
       // so one more attempt signs a timestamp the server accepts. Only one:
@@ -2063,39 +2290,107 @@ export class WSClient {
   /** A local save can finish before its genesis is acknowledged by the server.
    * ResourceSaved retries subscription after that acknowledgement arrives. */
   private awaitingDriveGenesis(drive: string): boolean {
-    return !!this.store.outbox.getEntry(drive)?.signedGenesis;
-  }
-
-  private canAutomaticallySyncDrive(drive: string): boolean {
-    const error = this.hydratedResource(drive)?.error;
-
-    return (
-      this.store.isLiveSyncedDrive(drive) &&
-      !isNotFound(error) &&
-      !isUnauthorized(error)
+    return !!(
+      this.hydratedResource(drive)?.hasPendingGenesis ||
+      this.store.outbox.getEntry(drive)?.signedGenesis
     );
   }
 
-  /** Version-vector probes being computed, per drive. Authenticate, reconcile
-   *  and resync can each ask for one at the same moment; computing the sync
-   *  state is O(drive size) on the database worker, so they share one run. */
-  private _vvSyncRuns = new Map<string, Promise<void>>();
-
-  private startVVSync(drive: string, explicit = false): Promise<void> {
-    const running = this._vvSyncRuns.get(drive);
-
-    if (running) return running;
-
-    const run = this.runVVSync(drive, explicit).finally(() => {
-      if (this._vvSyncRuns.get(drive) === run) this._vvSyncRuns.delete(drive);
-    });
-
-    this._vvSyncRuns.set(drive, run);
-
-    return run;
+  private canAutomaticallySyncDrive(drive: string): boolean {
+    return (
+      this.store.isLiveSyncedDrive(drive) &&
+      !isNotFound(this.hydratedResource(drive)?.error)
+    );
   }
 
-  private pulledInBulk = false;
+  private activeSync(drive: string): DriveSyncSession | undefined {
+    const sync = this.store.activeDriveSync(drive);
+
+    return sync?.signal && sync.signal !== this.connection.signal
+      ? undefined
+      : sync;
+  }
+
+  /** Replies the server still owes on this socket, per drive: one for each
+   *  SYNC (probe or full state) and one for each SYNC_PUSH chunk we sent.
+   *  The server answers them in order, but `SYNC_OK` carries no request id,
+   *  so a new round skips the replies owed to earlier rounds (see `skip`). */
+  private owedSyncReplies = new Map<string, number>();
+
+  private syncKey(drive: string): string {
+    return drive ? this.store.normalizeSubject(drive) : '';
+  }
+
+  /** Send frames that each get one reply (`SYNC_OK`, `SYNC_RESEND`,
+   *  `SYNC_DIFF` or a refusal). Counted only once they are on the socket. */
+  private sendSyncFrame(drive: string, ...frames: Uint8Array[]): void {
+    const key = this.syncKey(drive);
+
+    for (const frame of frames) {
+      this.sendBinary(frame);
+      this.owedSyncReplies.set(key, (this.owedSyncReplies.get(key) ?? 0) + 1);
+    }
+  }
+
+  /** One reply for `drive` arrived. Returns the round it answers, or nothing
+   *  when it answers an earlier, abandoned round on this socket. */
+  private syncReply(drive: string): DriveSyncSession | undefined {
+    const key = this.syncKey(drive);
+    const owed = this.owedSyncReplies.get(key) ?? 0;
+
+    if (owed > 1) this.owedSyncReplies.set(key, owed - 1);
+    else this.owedSyncReplies.delete(key);
+
+    const sync = this.activeSync(drive);
+    if (!sync) return undefined;
+
+    if (sync.skip > 0) {
+      sync.skip--;
+
+      return undefined;
+    }
+
+    return sync;
+  }
+
+  private syncFailed(sync: DriveSyncSession, error: unknown): void {
+    if (this.activeSync(sync.drive) === sync) {
+      this.store.failDriveSync(sync.drive, String(error));
+    }
+  }
+
+  private finishIfReady(sync: DriveSyncSession): void {
+    if (this.activeSync(sync.drive) !== sync) return;
+    if (sync.uploads !== 0 || sync.pulling) return;
+    this.store.finishDriveSync(sync.drive, sync.count, Date.now());
+  }
+
+  private async finishPull(sync: DriveSyncSession): Promise<void> {
+    const db = this.store.getClientDb();
+
+    try {
+      await Promise.all(sync.writes);
+      if (this.activeSync(sync.drive) !== sync) return;
+      await db?.flush?.();
+      if (this.activeSync(sync.drive) !== sync) return;
+      sync.pulling = false;
+
+      // A screen may have opened one of these after its chunk went to the
+      // worker and before the worker stored it: that copy is the older state,
+      // and the worker announces nothing. Collections are told below.
+      const opened = [...(sync.direct ?? [])].filter(s =>
+        this.store.resources.has(s),
+      );
+
+      if (opened.length) await this.store.mergeFromLocalDatabase(opened);
+      if (this.activeSync(sync.drive) !== sync) return;
+      if (sync.bulk) this.store.notifyBulkApplied();
+      this.finishIfReady(sync);
+    } catch (e) {
+      this.syncFailed(sync, e);
+    }
+  }
+
   private pendingEnvelopes: Array<{ subject: string; json: string }> = [];
   private envelopeDrain: ReturnType<typeof setTimeout> | undefined;
   private backgroundContext: BackgroundDatabaseContext | undefined;
@@ -2305,7 +2600,6 @@ export class WSClient {
       }
 
       if (done === 0) return;
-      await new Promise(resolve => setTimeout(resolve, ENVELOPE_SLICE_GAP_MS));
     }
   }
 
@@ -2340,21 +2634,37 @@ export class WSClient {
 
       if (!this.backgroundIsCurrent(context)) return false;
       this.pendingEnvelopes.splice(0, slice.length);
-      await new Promise(resolve => setTimeout(resolve, ENVELOPE_SLICE_GAP_MS));
     }
 
     return this.backgroundIsCurrent(context);
   }
 
-  private async runVVSync(drive: string, explicit: boolean): Promise<void> {
+  /** A probe and all its replies share one round per drive. SYNC_OK has
+   * no request id, so a second caller must not start another exchange. */
+  private async startVVSync(drive: string, explicit = false): Promise<void> {
+    const running = this.activeSync(drive);
+    if (running) return running.started;
     if (!explicit && !this.canAutomaticallySyncDrive(drive)) return;
-    if (this.awaitingDriveGenesis(drive)) return;
-    if (this.readyState !== WebSocket.OPEN) return;
-    // Server-only mode (no OPFS / Web Locks): there is no local state to
-    // reconcile, and computing it would only fail, once per call.
+    if (this.awaitingDriveGenesis(drive) || this.readyState !== WebSocket.OPEN)
+      return;
     if (this.store.getClientDb()?.initError) return;
 
-    const current = this.connectionGuard();
+    const sync = this.store.startDriveSync(drive, {
+      signal: this.connection.signal,
+      skip: this.owedSyncReplies.get(this.syncKey(drive)) ?? 0,
+    });
+    sync.started = this.sendProbe(sync, explicit);
+
+    return sync.started;
+  }
+
+  private async sendProbe(
+    sync: DriveSyncSession,
+    explicit: boolean,
+  ): Promise<void> {
+    const { drive } = sync;
+    const connected = this.connectionGuard();
+    const current = () => connected() && this.activeSync(drive) === sync;
 
     // Reading every version vector of a large drive keeps the local database
     // worker busy for a second or more, and everything the screen is waiting
@@ -2369,7 +2679,7 @@ export class WSClient {
 
     if (delay > 0) await new Promise(resolve => setTimeout(resolve, delay));
 
-    if (!current() || this.readyState !== WebSocket.OPEN) return;
+    if (!current()) return this.store.abandonDriveSync(sync);
 
     const close = perfSpan('ws.computeDriveSyncState');
 
@@ -2414,10 +2724,15 @@ export class WSClient {
         resourceCount: Object.keys(syncState.vvs ?? syncState.resources).length,
       });
       if (!current() || (!explicit && !this.canAutomaticallySyncDrive(drive)))
-        return;
-      this.store.startDriveSync();
-      this._pendingSyncState.set(drive, { state: syncState, current });
-      this.sendBinary(
+        return this.store.abandonDriveSync(sync);
+      sync.probe = syncState;
+      const root = this.store.normalizeSubject(drive);
+      sync.partial =
+        !(this.wireSubject(drive) in (syncState.vvs ?? syncState.resources)) &&
+        !this.store.isDrainOwned(root) &&
+        !this.hydratedResource(drive)?.isReady();
+      this.sendSyncFrame(
+        drive,
         encodeSync(
           this.wireSubject(drive),
           syncState.driveHash,
@@ -2432,7 +2747,7 @@ export class WSClient {
       perfMark('ws.SYNC.probe.sent');
     } catch (e) {
       close({ err: String(e) });
-      if (current()) console.warn('[WS] VV sync failed:', e);
+      this.syncFailed(sync, e);
     }
   }
 
@@ -2449,21 +2764,14 @@ export class WSClient {
   /** Respond to SYNC_RESEND: the probe's hash missed, so send the drive's
    *  full version vector (computed for the probe) and let the server diff it.
    */
-  private sendFullSyncState(drive: string): void {
-    // A response to a probe invalidated by a drive switch must not restart it.
-    // The probe was keyed by what we sent; a server without
-    // `canonical-scheme` answers with the `did:ad:` spelling of it.
-    const pendingKey = this._pendingSyncState.has(drive)
-      ? drive
-      : canonicalizeScheme(drive);
-    const pending = this._pendingSyncState.get(pendingKey);
-    this._pendingSyncState.delete(pendingKey);
+  private sendFullSyncState(sync: DriveSyncSession): void {
+    const { drive } = sync;
+    if (!sync.probe) return;
+    const pendingState = sync.probe;
+    sync.probe = undefined;
 
-    // Sent only on the connection, identity and drive that computed it.
-    if (!pending?.current()) return;
-    const pendingState = pending.state;
-
-    this.sendBinary(
+    this.sendSyncFrame(
+      drive,
       encodeSync(
         this.wireSubject(drive),
         pendingState.driveHash,
@@ -2530,15 +2838,25 @@ export class WSClient {
    * nothing back, the server stayed behind, and the next reconnect
    * re-issued the same diff forever.
    */
-  private async handleSyncDiff(diff: {
-    drive: string;
-    pull: string[];
-    push: string[];
-    remove?: string[];
-    pullFrom?: Record<string, Record<string, number>>;
-    removeCommits?: Record<string, string>;
-  }) {
-    const current = this.connectionGuard();
+  private async handleSyncDiff(
+    diff: {
+      drive: string;
+      pull: string[];
+      push: string[];
+      remove?: string[];
+      pullFrom?: Record<string, Record<string, number>>;
+      removeCommits?: Record<string, string>;
+    },
+    sync: DriveSyncSession,
+  ) {
+    sync.probe = undefined;
+    sync.uploads = 'preparing';
+    sync.pulling = diff.push.length > 0;
+    const root = this.store.normalizeSubject(diff.drive);
+    if (diff.push.some(s => this.store.normalizeSubject(s) === root))
+      sync.partial = false;
+    const connected = this.connectionGuard();
+    const current = () => connected() && this.activeSync(diff.drive) === sync;
     if (!current()) return;
     const clientDb = this.store.getClientDb();
 
@@ -2578,8 +2896,8 @@ export class WSClient {
       // version vector we send; this closes the other half, where the
       // server names them in `pull`.
       if (
-        this.store.outbox.hasPending(subject) ||
-        this.store.outbox.hasPending(remoteSubject)
+        this.store.isDrainOwned(subject) ||
+        this.store.isDrainOwned(remoteSubject)
       )
         continue;
 
@@ -2623,35 +2941,23 @@ export class WSClient {
         return;
       }
 
-      try {
-        for (const frame of encodeSyncPushChunks(
-          this.wireSubject(diff.drive),
-          entries.map(entry => ({
-            ...entry,
-            subject: this.wireSubject(entry.subject),
-          })),
-          this.wireSubjectMap(envelopes),
-        )) {
-          this.sendBinary(frame);
-        }
-      } catch (e) {
-        console.warn('[WS] SYNC_PUSH send failed:', e);
-
-        return;
-      }
-    }
-
-    // If server has nothing to push, sync is done
-    if (diff.push.length === 0) {
-      this.store.finishDriveSync(
-        this.store.normalizeSubject(diff.drive),
-        entries.length,
-        Date.now(),
+      const frames = encodeSyncPushChunks(
+        this.wireSubject(diff.drive),
+        entries.map(entry => ({
+          ...entry,
+          subject: this.wireSubject(entry.subject),
+        })),
+        this.wireSubjectMap(envelopes),
       );
+      sync.uploads = frames.length;
+      sync.count += entries.length;
+      this.sendSyncFrame(diff.drive, ...frames);
+    } else {
+      sync.uploads = 0;
     }
-  }
 
-  // ---- Private: helpers ----
+    this.finishIfReady(sync);
+  }
 
   /** A continuation belongs to one socket and identity, including reconnects
    * to the same server/account. A later OPEN socket cannot revive old work.
@@ -2660,6 +2966,7 @@ export class WSClient {
     const { signal } = this.connection;
     const agent = this.store.getAgent()?.subject;
     const drive = this.store.getDrive();
+    const db = this.store.getClientDb();
     const authenticatedWith = this.authenticatedWith;
 
     return () =>
@@ -2667,6 +2974,7 @@ export class WSClient {
       this.readyState === WebSocket.OPEN &&
       this.store.getAgent()?.subject === agent &&
       this.store.getDrive() === drive &&
+      this.store.getClientDb() === db &&
       this.authenticatedWith === authenticatedWith;
   }
 
@@ -2695,8 +3003,8 @@ export class WSClient {
       const hash = hexToBytes(hashStr);
       const exists = await clientDb.getBlob(hash);
 
-      if (!exists) {
-        this.sendBinary(encodeBlobRequest(hash));
+      if (!exists && clientDb === this.store.getClientDb()) {
+        await this.fetchBlobs([hash]);
       }
     }
   }

@@ -67,6 +67,31 @@ describe('A delayed missing-resource response', () => {
   });
 });
 
+describe('A read through the proxy', () => {
+  it('does not join a direct read that is still hanging', async ({
+    expect,
+  }) => {
+    const store = await freshStore();
+    const asked: string[] = [];
+    vi.stubGlobal('fetch', (url: string | URL | Request) => {
+      asked.push(url instanceof Request ? url.url : String(url));
+
+      return new Promise(() => undefined);
+    });
+
+    try {
+      const subject = 'https://hangs.example/page';
+      void store.fetchResourceFromServer(subject);
+      await vi.waitFor(() => expect(asked).toHaveLength(1));
+      void store.fetchResourceFromServer(subject, { fromProxy: true });
+      await vi.waitFor(() => expect(asked).toHaveLength(2));
+      expect(asked[1]).toContain('https://example.com/');
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+});
+
 describe('Unreachable server', () => {
   let agentSubject: string;
 
@@ -123,6 +148,7 @@ describe('Unreachable server', () => {
     // Reconnecting used to retry only resources whose error message started
     // with the `Offline:` marker this file writes — never the raw fetch
     // failure, which is the common way to get here.
+    store.setServerConnected(true);
     store.refetchOfflineErroredResources();
     await new Promise(resolve => setTimeout(resolve, 0));
 

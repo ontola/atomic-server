@@ -1,3 +1,4 @@
+import { canonicalizeScheme } from '@tomic/lib';
 import type { Store } from '@tomic/react';
 import { getManagedAccount } from './session';
 import {
@@ -24,7 +25,6 @@ import {
   restoreDrive,
   mergeImportedIntoStore,
   runVaultBackup,
-  isBackedUp,
   setUpVaultForDrive,
   type DriveKeyHandle,
   type RestoreOutcome,
@@ -41,8 +41,18 @@ import {
   restoreDriveFromFile,
   suggestedFileName,
 } from './vaultFile';
+import {
+  missingDriveFiles,
+  repairDriveFiles,
+  type FileRepairOutcome,
+} from './vaultFileRepair';
 import { restoreDriveToSnapshot } from './vaultRestore';
-import { onVaultChanged, setVaultOptOut } from './vaultAutoBackup';
+import {
+  noteVaultBackup,
+  onVaultChanged,
+  setVaultOptOut,
+} from './vaultAutoBackup';
+import { fetchPinnedReleases } from './vaultReleases';
 
 /**
  * Cloud Vault state for one drive, ready to bind to a UI.
@@ -73,14 +83,10 @@ export type UseVaultBackup = {
   busy: boolean;
   error: string | null;
   /**
-   * Why the last backup pass from this device stored nothing, when it is a
-   * reason that stays until the drive changes: the vault is on, and this
-   * drive is not being backed up. Null when the last pass went through, and
-   * before the first pass of this session.
+   * Why the last backup pass from this device stored nothing. Null when it
+   * went through, and before the first pass of this session.
    */
   problem: VaultBackupProblem | null;
-  /** This device's public key, to mark its row in the storage dialog. */
-  devicePubkey: string | null;
   enable: () => Promise<void>;
   disable: () => Promise<void>;
   backupNow: () => Promise<void>;
@@ -107,6 +113,14 @@ export type UseVaultBackup = {
   downloadBackup: () => Promise<'saved' | 'cancelled' | 'empty' | null>;
   /** Restore from such a file. Nothing is uploaded. */
   restoreFromFile: (file: File) => Promise<RestoreOutcome | null>;
+  /**
+   * Files of this drive whose contents are not on this device, when nothing but
+   * the vault is known to have them. A drive on a server is not counted: there
+   * the server has the files, and this device fetches one when it is opened.
+   */
+  missingFiles: number;
+  /** Get those contents back from the vault. Changes nothing else. */
+  repairFiles: () => Promise<FileRepairOutcome | null>;
   /** 0–1 while a restore is downloading, otherwise null. */
   restoreProgress: number | null;
   /**
@@ -134,14 +148,12 @@ export function describeMissingVaultInputs(inputs: {
   driveSubject: unknown;
   agentSubject: unknown;
   signer: unknown;
-  devicePubkey: unknown;
 }): string[] {
   return [
     !inputs.db && 'no local database',
     !inputs.keys && 'the encryption keys did not load',
     !inputs.driveSubject && 'no drive is open',
     !(inputs.agentSubject && inputs.signer) && 'not signed in',
-    !inputs.devicePubkey && 'this device has no identity yet',
   ].filter(Boolean) as string[];
 }
 
@@ -211,7 +223,6 @@ export function useVaultBackup({
   agentSubject,
   signer,
   proofMessage,
-  devicePubkey,
   getDisplayMetadata,
   store,
   driveReadable,
@@ -231,7 +242,6 @@ export function useVaultBackup({
   /** Signs the derivation message. The private key is never handled here. */
   signer: VaultProofSigner | null;
   proofMessage: Uint8Array | null;
-  devicePubkey: string | null;
   getDisplayMetadata?: () => Promise<{ name?: string; emoji?: string }>;
 }): UseVaultBackup {
   const scope = useMemo(
@@ -272,13 +282,7 @@ export function useVaultBackup({
   >(null);
 
   const ready = Boolean(
-    db &&
-    keys &&
-    driveSubject &&
-    agentSubject &&
-    signer &&
-    proofMessage &&
-    devicePubkey,
+    db && keys && driveSubject && agentSubject && signer && proofMessage,
   );
 
   const missing = describeMissingVaultInputs({
@@ -287,7 +291,6 @@ export function useVaultBackup({
     driveSubject,
     agentSubject,
     signer,
-    devicePubkey,
   });
 
   const refresh = useCallback(async () => {
@@ -311,19 +314,17 @@ export function useVaultBackup({
       const enrollment = findVaultEnrollment(drives, driveSubject);
 
       if (!enrollment) {
-        // Not ours does not mean not backed up: the account that pays may be
-        // someone else. A control plane without this endpoint reads as off.
-        const summary = await getVaultDriveSummary(driveSubject).catch(
-          () => null,
-        );
+        // A failed check for a shared backup must not look like a confirmed
+        // absence. Let the unavailable state below report it.
+        const summary = await getVaultDriveSummary(driveSubject);
 
         setStatus(
-          summary?.enabled && !summary.is_yours
+          summary.enabled && !summary.is_yours
             ? {
                 state: 'other',
                 backedUpBy: summary.backed_up_by,
                 lastBackupAt: summary.last_backup_at,
-                suspended: !isBackedUp(summary),
+                suspended: summary.suspended,
               }
             : { state: 'off' },
         );
@@ -349,7 +350,11 @@ export function useVaultBackup({
   useEffect(
     () =>
       onVaultChanged(changed => {
-        if (changed === driveSubject) void refresh();
+        if (
+          driveSubject &&
+          canonicalizeScheme(changed) === canonicalizeScheme(driveSubject)
+        )
+          void refresh();
       }),
     [driveSubject, refresh],
   );
@@ -443,6 +448,32 @@ export function useVaultBackup({
     [scope],
   );
 
+  /** One backup pass from here, reported like an automatic one. */
+  const backUp = useCallback(
+    async (
+      drivePseudonym: string,
+      key: DriveKeyHandle,
+      checkpoint?: { forceCheckpoint: true; currentStateOnly?: boolean },
+    ) => {
+      const outcome = await runVaultBackup({
+        db: db!,
+        driveSubject: driveSubject!,
+        drivePseudonym,
+        driveKey: key.driveKey,
+        driveKeyEpoch: key.keyEpoch,
+        beforeExport: async signal => {
+          if (store) await fetchPinnedReleases(store, driveSubject!, signal);
+        },
+        refreshDriveKey: () => refreshKey(drivePseudonym),
+        ...checkpoint,
+      });
+      noteVaultBackup(driveSubject!, outcome);
+
+      return outcome;
+    },
+    [db, driveSubject, store, refreshKey],
+  );
+
   const enable = useCallback(async () => {
     await run(async () => {
       const {
@@ -450,6 +481,7 @@ export function useVaultBackup({
         driveKey: key,
         keyEpoch,
       } = await setUpVaultForDrive({
+        explicit: true,
         metadata: await getDisplayMetadata?.(),
         keys: keys!,
         driveSubject: driveSubject!,
@@ -464,32 +496,22 @@ export function useVaultBackup({
       };
       // Turning it on by hand lifts an earlier opt-out, so automatic backups
       // resume as well.
-      setVaultOptOut(driveSubject!, false);
+      setVaultOptOut(driveSubject!, false, agentSubject!);
       // First backup immediately, so enabling produces something restorable
       // rather than an empty vault waiting on a tick the user cannot see.
-      await runVaultBackup({
-        db: db!,
-        driveSubject: driveSubject!,
-        drivePseudonym: enrollment.drive_pseudonym,
-        devicePubkey: devicePubkey!,
-        driveKey: key,
-        driveKeyEpoch: keyEpoch,
-        refreshDriveKey: () => refreshKey(enrollment.drive_pseudonym),
-      });
+      await backUp(enrollment.drive_pseudonym, { driveKey: key, keyEpoch });
       await refresh();
     });
   }, [
     getDisplayMetadata,
     scope,
     run,
-    refreshKey,
+    backUp,
     keys,
     driveSubject,
     agentSubject,
     signer,
     proofMessage,
-    db,
-    devicePubkey,
     refresh,
   ]);
 
@@ -501,10 +523,10 @@ export function useVaultBackup({
       driveKey.current = null;
       // Backup is on for everyone by default; switching it off here must not
       // be undone by the next sign-in (see vaultAutoBackup.ts).
-      setVaultOptOut(driveSubject!, true);
+      setVaultOptOut(driveSubject!, true, agentSubject!);
       await refresh();
     });
-  }, [run, status, driveSubject, refresh]);
+  }, [run, status, driveSubject, agentSubject, refresh]);
 
   const backupNow = useCallback(async () => {
     if (status.state !== 'on') return;
@@ -514,27 +536,10 @@ export function useVaultBackup({
         status.enrollment.drive_pseudonym,
         status.enrollment.key_epoch ?? 1,
       );
-      await runVaultBackup({
-        db: db!,
-        driveSubject: driveSubject!,
-        drivePseudonym: status.enrollment.drive_pseudonym,
-        devicePubkey: devicePubkey!,
-        driveKey: key.driveKey,
-        driveKeyEpoch: key.keyEpoch,
-        refreshDriveKey: () => refreshKey(status.enrollment.drive_pseudonym),
-      });
+      await backUp(status.enrollment.drive_pseudonym, key);
       await refresh();
     });
-  }, [
-    run,
-    status,
-    ensureKey,
-    refreshKey,
-    db,
-    driveSubject,
-    devicePubkey,
-    refresh,
-  ]);
+  }, [run, status, ensureKey, backUp, refresh]);
 
   const compact = useCallback(
     async (includeUndoWindow: boolean) => {
@@ -550,14 +555,7 @@ export function useVaultBackup({
           drivePseudonym,
           includeUndoWindow,
           runBackup: ({ currentStateOnly }) =>
-            runVaultBackup({
-              db: db!,
-              driveSubject: driveSubject!,
-              drivePseudonym,
-              devicePubkey: devicePubkey!,
-              driveKey: key.driveKey,
-              driveKeyEpoch: key.keyEpoch,
-              refreshDriveKey: () => refreshKey(drivePseudonym),
+            backUp(drivePseudonym, key, {
               forceCheckpoint: true,
               currentStateOnly,
             }),
@@ -567,16 +565,7 @@ export function useVaultBackup({
         return result;
       });
     },
-    [
-      run,
-      status,
-      ensureKey,
-      refreshKey,
-      db,
-      driveSubject,
-      devicePubkey,
-      refresh,
-    ],
+    [run, status, ensureKey, backUp, refresh],
   );
 
   const restore = useCallback(
@@ -605,11 +594,11 @@ export function useVaultBackup({
               db: db!,
               drive: driveSubject,
               drivePseudonym: status.enrollment.drive_pseudonym,
-              devicePubkey: devicePubkey!,
               driveKey: key.driveKey,
               keyEpoch: key.keyEpoch,
               snapshotId,
               openScratchDb: keys.openScratchDb,
+              sealReleases: keys.vaultSealReleases,
               listDriveSubjects: drive => clientDb.getDriveSubjects(drive),
               onProgress: setRestoreProgress,
             });
@@ -619,11 +608,6 @@ export function useVaultBackup({
             db: db!,
             driveSubject: driveSubject ?? undefined,
             drivePseudonym: status.enrollment.drive_pseudonym,
-            // This device's lane, so the import can record which *other* lanes it
-            // now provably holds. That is what lets a checkpoint published from
-            // here later claim coverage for them — the only way a lane belonging
-            // to a device that is gone ever becomes prunable.
-            devicePubkey: devicePubkey!,
             driveKey: key.driveKey,
             // The epoch the key was sealed under; restoreDrive's default of 1 is
             // wrong after a re-key and the import then fails to open anything.
@@ -652,17 +636,7 @@ export function useVaultBackup({
         }
       });
     },
-    [
-      run,
-      status,
-      ensureKey,
-      db,
-      devicePubkey,
-      store,
-      driveSubject,
-      keys,
-      driveReadable,
-    ],
+    [run, status, ensureKey, db, store, driveSubject, keys, driveReadable],
   );
 
   const downloadBackup = useCallback(async () => {
@@ -705,6 +679,73 @@ export function useVaultBackup({
     });
   }, [run, status]);
 
+  const [missingFiles, setMissingFiles] = useState<{
+    scope: object;
+    count: number;
+  }>();
+  const countMissingFiles = useCallback(async () => {
+    // Only a browser's store knows the drive as one no server hosts. Without a
+    // ClientDb this is the app's own node, which holds the drive itself.
+    const local =
+      !store?.getClientDb() || store.isUnhostedDrive(driveSubject ?? '');
+    const count =
+      db && driveSubject && local
+        ? (await missingDriveFiles(db, driveSubject)).length
+        : 0;
+
+    if (activeScope.current === scope) setMissingFiles({ scope, count });
+  }, [db, driveSubject, store, scope]);
+
+  // On every read of the status, not only the first: a pull that brought in a
+  // file without its contents ends in one.
+  const details = status.state === 'on' ? status.details : undefined;
+  useEffect(() => {
+    if (details?.confirmed_objects) {
+      countMissingFiles().catch(e =>
+        console.warn('[cloud-vault] could not check the files', e),
+      );
+    }
+  }, [details, countMissingFiles]);
+
+  // Leaving the screen or the drive stops a repair; what came back stays.
+  const repairing = useRef<AbortController>(undefined);
+  useEffect(() => () => repairing.current?.abort(), [scope]);
+
+  const repairFiles = useCallback(async () => {
+    if (status.state !== 'on') return null;
+
+    return run(async () => {
+      const drivePseudonym = status.enrollment.drive_pseudonym;
+      const key = await ensureKey(
+        drivePseudonym,
+        status.enrollment.key_epoch ?? 1,
+      );
+      const { signal } = (repairing.current = new AbortController());
+      setRestoreProgress(0);
+
+      try {
+        return await repairDriveFiles({
+          db: db!,
+          driveSubject: driveSubject!,
+          drivePseudonym,
+          driveKey: key.driveKey,
+          keyEpoch: key.keyEpoch,
+          signal,
+          onProgress: (done, total) =>
+            setRestoreProgress(total === 0 ? 1 : done / total),
+        });
+      } catch (e) {
+        // Stopped by leaving: nothing to report on the screen that follows.
+        if (signal.aborted) return null;
+
+        throw e;
+      } finally {
+        setRestoreProgress(null);
+        await countMissingFiles();
+      }
+    });
+  }, [run, status, ensureKey, db, driveSubject, countMissingFiles]);
+
   const restoreFromFile = useCallback(
     async (file: File) => {
       if (status.state !== 'on') return null;
@@ -722,7 +763,6 @@ export function useVaultBackup({
             file,
             db: db!,
             drivePseudonym,
-            devicePubkey: devicePubkey!,
             driveKey: key.driveKey,
             keyEpoch: key.keyEpoch,
             onProgress: (done, total) =>
@@ -737,7 +777,7 @@ export function useVaultBackup({
         }
       });
     },
-    [run, status, ensureKey, db, devicePubkey, store],
+    [run, status, ensureKey, db, store],
   );
 
   return {
@@ -745,9 +785,10 @@ export function useVaultBackup({
     busy,
     error,
     problem,
-    devicePubkey,
     downloadBackup,
     restoreFromFile,
+    missingFiles: missingFiles?.scope === scope ? missingFiles.count : 0,
+    repairFiles,
     enable,
     disable,
     backupNow,

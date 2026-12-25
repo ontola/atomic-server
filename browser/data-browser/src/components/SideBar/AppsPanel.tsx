@@ -1,5 +1,5 @@
 import type { JSX } from 'react';
-import { FaPlus } from 'react-icons/fa6';
+import { LuPlus } from 'react-icons/lu';
 import { appPanelSubjects, useDriveApps } from '@chunks/AppPage/useDriveApps';
 import { useInstallations } from '../../views/Drive/useInstallations';
 import { useSettings } from '../../helpers/AppSettings';
@@ -12,7 +12,7 @@ import {
   SideBarMenuRowLabel,
 } from './SideBarMenuItem';
 import { SideBarPanel } from './SideBarPanel';
-import { Panel, panelTitle } from './usePanelList';
+import { Panel } from './usePanelList';
 
 /** The drive's apps and installed apps, with a way to find more. */
 export function AppsPanel({
@@ -31,7 +31,6 @@ export function AppsPanel({
 
   return (
     <SideBarPanel
-      title={panelTitle(Panel.Apps)}
       panel={Panel.Apps}
       heightStorageKey='appsPanelHeight'
       initialHeight={160}
@@ -52,7 +51,7 @@ export function AppsPanel({
         }}
       >
         <SideBarMenuRowIcon>
-          <FaPlus />
+          <LuPlus />
         </SideBarMenuRowIcon>
         <SideBarMenuRowLabel>Discover apps</SideBarMenuRowLabel>
       </SideBarMenuRow>

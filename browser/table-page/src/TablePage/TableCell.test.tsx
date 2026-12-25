@@ -25,6 +25,7 @@ import {
   Datatype,
   commits,
   core,
+  type JSONObject,
   type JSONValue,
   LoroLoader,
   Store,
@@ -49,8 +50,12 @@ vi.mock('react-virtualized-auto-sizer', () => ({
 }));
 vi.mock('./helpers/useColumnLabel', () => ({ useColumnLabel: () => 'Day' }));
 
+const toastError = vi.hoisted(() => vi.fn());
+vi.mock('react-hot-toast', () => ({ default: { error: toastError } }));
+
 const DAY = 'https://example.com/properties/day';
 const STORED = '2026-09-25';
+const ROW_CLASS = 'https://example.com/classes/row';
 const fetchResource = vi.fn<typeof fetch>(async input => {
   throw new Error(
     `Unexpected HTTP request in a TableCell test: ${String(input)}`,
@@ -89,6 +94,7 @@ beforeAll(async () => {
 
 beforeEach(() => {
   fetchResource.mockClear();
+  toastError.mockClear();
 });
 afterEach(() => {
   cleanup();
@@ -102,7 +108,12 @@ async function renderDateCell(): Promise<Resource> {
 async function renderCell(
   property: Property,
   stored: JSONValue,
-  options: { languageTag?: string; contentLanguage?: string } = {},
+  options: {
+    languageTag?: string;
+    contentLanguage?: string;
+    /** What the row's class says about the column. */
+    constraint?: JSONObject;
+  } = {},
 ): Promise<Resource> {
   const store = new Store({ serverUrl: 'https://example.com', connect: false });
   store.injectFetch(fetchResource);
@@ -134,6 +145,17 @@ async function renderCell(
     noParent: true,
   });
   await row.set(property.subject, stored, false);
+
+  if (options.constraint) {
+    const rowClass = new Resource(ROW_CLASS);
+    rowClass.applyHydratedValues([
+      [core.properties.isA, [core.classes.class]],
+      [core.properties.shortname, 'row'],
+      [core.properties.constraints, { [property.subject]: options.constraint }],
+    ]);
+    store.addResource(rowClass);
+    await row.set(core.properties.isA, [ROW_CLASS], false);
+  }
 
   // StrictMode as the app runs it: an editor that stores on unmount must not
   // store when React only re-runs its effects.
@@ -470,6 +492,23 @@ describe('typing on a selected date cell (#1822)', () => {
     expect(editedCell().textContent).toMatch(/25.*2026|2026.*25/);
   });
 
+  it('lets Escape discard a date chosen from the calendar', async () => {
+    const row = await renderDateCell();
+    const input = openCellEditor();
+    const initial = input.value;
+    fireEvent.keyDown(input, { key: 'ArrowDown', altKey: true });
+
+    const calendar = await screen.findByRole('dialog');
+    fireEvent.click(calendar.querySelector('[data-date="2026-09-26"]')!);
+    await waitFor(() => expect(document.activeElement).toBe(input));
+    expect(input.value).not.toBe(initial);
+    expect(row.get(DAY)).toBe(STORED);
+
+    await pressOnEditor('Escape', input);
+    expect(screen.queryByRole('textbox')).toBeNull();
+    expect(row.get(DAY)).toBe(STORED);
+  });
+
   it('stores the date once the typed text is committed', async () => {
     const row = await renderDateCell();
 
@@ -510,7 +549,7 @@ const atProperty: Property = {
   description: '',
 };
 
-// Local time, so the editor's `datetime-local` text is predictable.
+// The editor displays the local date and time.
 const STORED_AT = new Date(2026, 8, 25, 14, 30).getTime();
 
 async function pressOnEditor(key: string, target: Element) {
@@ -520,34 +559,50 @@ async function pressOnEditor(key: string, target: Element) {
   await settle();
 }
 
-function timestampInput(): HTMLInputElement {
-  const input = editedCell().querySelector('input[type="datetime-local"]');
-
-  if (!input) {
-    throw new Error('No timestamp editor open');
-  }
-
-  return input as HTMLInputElement;
-}
-
 describe('typing on a selected timestamp cell (#1825)', () => {
-  it('opens the editor on the stored time and stores no digit', async () => {
+  it('keeps the first digit in the draft and stores the complete time on Tab', async () => {
     const row = await renderCell(atProperty, STORED_AT);
 
-    await typeOnSelectedCell('5');
-
+    await typeOnSelectedCell('2');
+    const input = screen.getByRole('textbox') as HTMLInputElement;
+    expect(input.value).toBe('2');
     expect(row.get(AT)).toBe(STORED_AT);
-    expect(timestampInput().value).toBe('2026-09-25T14:30');
+
+    fireEvent.change(input, { target: { value: '2026-10-2 17:45' } });
+    expect(row.get(AT)).toBe(STORED_AT);
+    await pressOnEditor('Tab', input);
+    expect(row.get(AT)).toBe(new Date(2026, 9, 2, 17, 45).getTime());
+  });
+
+  it('opens on the stored time when the character cannot start a date', async () => {
+    const row = await renderCell(atProperty, STORED_AT);
+
+    await typeOnSelectedCell('x');
+    const input = screen.getByRole('textbox') as HTMLInputElement;
+    expect(input.value).toMatch(/14:30$/);
+    expect(row.get(AT)).toBe(STORED_AT);
   });
 
   it('keeps the stored time when the edit is abandoned with Escape', async () => {
     const row = await renderCell(atProperty, STORED_AT);
 
-    await typeOnSelectedCell('5');
-    await pressOnEditor('Escape', timestampInput());
+    await typeOnSelectedCell('2');
+    const input = screen.getByRole('textbox');
+    fireEvent.change(input, { target: { value: '2026-10-2 17:45' } });
+    await pressOnEditor('Escape', input);
 
-    expect(editedCell().querySelector('input')).toBeNull();
+    expect(screen.queryByRole('textbox')).toBeNull();
     expect(row.get(AT)).toBe(STORED_AT);
+  });
+
+  it('removes the timestamp when committing an empty editor', async () => {
+    const row = await renderCell(atProperty, STORED_AT);
+    const input = openCellEditor();
+
+    fireEvent.change(input, { target: { value: '' } });
+    expect(row.get(AT)).toBe(STORED_AT);
+    await pressOnEditor('Enter', input);
+    expect(row.get(AT)).toBeUndefined();
   });
 });
 
@@ -612,5 +667,56 @@ describe('typing on a selected number cell (#1825)', () => {
 
     expect(row.get(RATIO)).toBe(1.5);
     expect((screen.getByRole('textbox') as HTMLInputElement).value).toBe('1.5');
+  });
+});
+
+describe('a number column with a range (#1976, #1984)', () => {
+  it.each([
+    ['below a minimum of zero', '-2', { minimum: 0 }],
+    ['above the maximum', '6', { minimum: 1, maximum: 5 }],
+  ])('refuses a value %s and says why', async (_, typed, constraint) => {
+    const row = await renderCell(countProperty, 2, { constraint });
+
+    await typeOnSelectedCell(typed[0]);
+    const input = screen.getByRole('textbox') as HTMLInputElement;
+    fireEvent.change(input, { target: { value: typed } });
+    await pressOnEditor('Tab', input);
+
+    expect(row.get(COUNT)).toBe(2);
+    expect(toastError).toHaveBeenCalledTimes(1);
+    expect(toastError.mock.calls[0][0]).toMatch(/^Day: Must be at/);
+  });
+
+  it('stores the bounds themselves', async () => {
+    const row = await renderCell(countProperty, 2, {
+      constraint: { minimum: 0, maximum: 5 },
+    });
+
+    await typeOnSelectedCell('0');
+    await pressOnEditor('Tab', screen.getByRole('textbox'));
+
+    await waitFor(() => expect(row.get(COUNT)).toBe(0));
+    expect(toastError).not.toHaveBeenCalled();
+  });
+});
+
+describe('closing the cell editor', () => {
+  it('saves the edit locally at once instead of after the typing debounce', async () => {
+    const row = await renderCell(countProperty, 42);
+    const save = vi
+      .spyOn(row.__internalObject, 'save')
+      .mockResolvedValue('persisted');
+
+    await typeOnSelectedCell('7');
+    save.mockClear();
+
+    await act(async () => {
+      fireEvent.keyDown(screen.getByRole('textbox'), { key: 'Enter' });
+    });
+    // Well inside the 200 ms debounce.
+    await act(() => new Promise(resolve => setTimeout(resolve, 50)));
+
+    expect(row.get(COUNT)).toBe(7);
+    expect(save).toHaveBeenCalledWith({ background: true, localFirst: true });
   });
 });

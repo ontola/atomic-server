@@ -1,7 +1,8 @@
 import { ghostButtonStyles } from '@tomic/ui/components/Button';
+import { checkboxStyles } from '@tomic/ui/components/forms/Checkbox';
 import type { ButtonHTMLAttributes, ComponentType, ReactNode } from 'react';
 import { styled } from 'styled-components';
-import { FaCheck, FaTrash, FaXmark } from 'react-icons/fa6';
+import { FaTrash, FaXmark } from 'react-icons/fa6';
 import { tableTheme } from './theme.js';
 
 export interface TableRowSelectCheckboxProps {
@@ -18,21 +19,20 @@ export function TableRowSelectCheckbox({
   onToggle,
 }: TableRowSelectCheckboxProps) {
   return (
-    <span data-row-select data-active={selectionActive}>
-      <Box
-        type='button'
-        role='checkbox'
-        aria-checked={checked}
-        aria-label={label}
-        onMouseDown={event => event.stopPropagation()}
-        onClick={event => {
-          event.stopPropagation();
-          onToggle();
-        }}
-      >
-        <FaCheck />
-      </Box>
-    </span>
+    <Box
+      data-row-select
+      data-active={selectionActive}
+      type='button'
+      tabIndex={0}
+      role='checkbox'
+      aria-checked={checked}
+      aria-label={label}
+      onMouseDown={event => event.stopPropagation()}
+      onClick={event => {
+        event.stopPropagation();
+        onToggle();
+      }}
+    />
   );
 }
 export interface TableRowSelectionActionsProps {
@@ -91,27 +91,15 @@ const SelectionCount = styled.span`
   color: ${p => tableTheme(p.theme).colors.textLight};
 `;
 const Box = styled.button`
-  display: grid;
-  place-items: center;
-  flex-shrink: 0;
-  width: 1rem;
-  height: 1rem;
-  padding: 0;
-  border: 1px solid ${p => tableTheme(p.theme).colors.bg2};
-  border-radius: 3px;
-  background-color: ${p => tableTheme(p.theme).colors.bg};
-  color: transparent;
-  font-size: 0.6rem;
-  cursor: pointer;
+  ${checkboxStyles()}
+  place-self: center;
 
-  &[aria-checked='true'] {
-    border-color: ${p => tableTheme(p.theme).colors.main};
-    background-color: ${p => tableTheme(p.theme).colors.main};
-    color: ${p => tableTheme(p.theme).colors.bg};
-  }
-
-  &:hover:not([aria-checked='true']) {
-    border-color: ${p => tableTheme(p.theme).colors.main};
+  /* The whole slot is the hit target. */
+  &::after {
+    content: '';
+    position: absolute;
+    inset: calc((100% - var(--table-row-height)) / 2)
+      calc((100% - var(--table-select-width)) / 2);
   }
 `;
 

@@ -43,6 +43,36 @@ RecentResource _res(String subject, String title) => (
       picture: null,
     );
 
+class _LiveDrives extends FakeApi {
+  _LiveDrives() : super(driveList: [_alpha]);
+
+  @override
+  final ValueNotifier<int> storeChanges = ValueNotifier(0);
+}
+
+class _ManagedDrives extends FakeApi {
+  _ManagedDrives()
+      : super(driveList: [
+          _alpha,
+          _beta,
+          _gamma,
+          (subject: 'did:ad:other', name: 'Gamma', emoji: null, picture: null),
+        ]);
+
+  final removed = <String>[];
+  bool fail = false;
+
+  @override
+  Future<String> privateDriveSubject() async => 'atomic:b';
+
+  @override
+  Future<void> forgetDrive(String subject) async {
+    if (fail) throw StateError('write failed');
+    removed.add(subject);
+    driveList.removeWhere((d) => d.subject == subject);
+  }
+}
+
 FakeApi _api({Map<String, List<DriveChild>>? children}) => FakeApi(
       driveList: const [_alpha, _beta, _gamma],
       childrenOf: children ??
@@ -119,6 +149,7 @@ double _contrast(Color a, Color b) {
 }
 
 Finder _panel(String name) => find.byKey(ValueKey('home-panel-$name'));
+Finder _toggle(String name) => find.byKey(ValueKey('home-panel-toggle-$name'));
 
 void main() {
   setUp(() {
@@ -161,6 +192,132 @@ void main() {
   });
 
   group('the quick drive switcher', () {
+    testWidgets('a pending read replaces the empty state, including in search',
+        (tester) async {
+      final gate = Completer<void>();
+      final api = _api()..drivesGate = gate.future;
+      await tester.pumpWidget(app(ChatsScreen(drive: 'did:ad:a', api: api)));
+      await tester.tap(find.byKey(const Key('current-drive-switch')));
+      await tester.pump();
+      expect(find.text('Loading drives…'), findsOneWidget);
+      expect(find.byKey(const Key('drive-switcher-empty')), findsNothing);
+      await tester.enterText(
+          find.byKey(const Key('drive-switcher-search')), 'beta');
+      await tester.pump();
+      expect(find.text('No drives match'), findsNothing);
+      gate.complete();
+      await tester.pumpAndSettle();
+      expect(find.text('Loading drives…'), findsNothing);
+      expect(find.text('Beta'), findsOneWidget);
+      expect(find.text('Gamma'), findsNothing);
+    });
+
+    testWidgets('sync keeps partial rows usable and refreshes the open picker',
+        (tester) async {
+      _size(tester, const Size(393, 851));
+      final api = _LiveDrives();
+      await _home(tester, api, brightness: Brightness.dark);
+      final sync = BackgroundActivity.instance.begin('sync');
+      final drives = BackgroundActivity.instance.begin('drives');
+      addTearDown(sync.end);
+      addTearDown(drives.end);
+      await tester.pump();
+      await tester.pump();
+      expect(find.text('Syncing…'), findsOneWidget);
+      expect(find.byKey(const Key('drive-tree-empty')), findsNothing);
+      expect(find.byKey(const Key('drive-new-row')), findsOneWidget);
+      await tester.tap(find.byKey(const Key('current-drive-switch')));
+      await tester.pump();
+      expect(find.text('Syncing drives…'), findsOneWidget);
+      expect(find.bySemanticsLabel('Syncing drives…'), findsOneWidget);
+      expect(find.byKey(const Key('drive-switcher-empty')), findsNothing);
+      sync.end();
+      api.driveList.add(_beta);
+      api.storeChanges.value++;
+      api.storeChanges.value++;
+      await tester.pump(const Duration(milliseconds: 300));
+      await tester.pump();
+      expect(api.drivesCalls, 2);
+      expect(find.text('Beta'), findsOneWidget);
+      expect(find.text('Syncing drives…'), findsOneWidget);
+      await tester.enterText(
+          find.byKey(const Key('drive-switcher-search')), 'gamma');
+      await tester.pump();
+      expect(find.text('No drives match'), findsNothing);
+
+      // The final read may itself take time after the last task finishes.
+      final gate = Completer<void>();
+      api.drivesGate = gate.future;
+      drives.end();
+      await tester.pump();
+      await tester.pump();
+      expect(find.text('Loading drives…'), findsOneWidget);
+      api.driveList.add(_gamma);
+      gate.complete();
+      await tester.pumpAndSettle();
+      expect(find.text('Gamma'), findsOneWidget);
+      expect(find.text('Beta'), findsNothing);
+      expect(find.text('Syncing drives…'), findsNothing);
+      expect(find.text('Loading drives…'), findsNothing);
+      expect(api.drivesCalls, 3);
+    });
+
+    testWidgets(
+        'idle or unrelated work shows the current drive without a spinner',
+        (tester) async {
+      final api = _LiveDrives();
+      await _home(tester, api);
+      final picture = BackgroundActivity.instance.begin('pictures');
+      addTearDown(picture.end);
+      await tester.tap(find.byKey(const Key('current-drive-switch')));
+      await tester.pumpAndSettle();
+      expect(find.text('Alpha'), findsOneWidget);
+      expect(find.text('Syncing drives…'), findsNothing);
+      // A server update can arrive after discovery finishes.
+      api.driveList.add(_beta);
+      api.storeChanges.value++;
+      await tester.pump(const Duration(milliseconds: 300));
+      await tester.pumpAndSettle();
+      expect(find.text('Beta'), findsOneWidget);
+    });
+
+    testWidgets('a timed-out read can be retried and a late error stays stale',
+        (tester) async {
+      final gate = Completer<void>();
+      final api = _api()..drivesGate = gate.future;
+      await tester.pumpWidget(app(ChatsScreen(drive: 'did:ad:a', api: api)));
+      await tester.tap(find.byKey(const Key('current-drive-switch')));
+      await tester.pump();
+      await tester.pump(const Duration(seconds: 31));
+      await tester.pump();
+      expect(find.text('Retry'), findsOneWidget);
+      api.drivesGate = null;
+      await tester.tap(find.text('Retry'));
+      await tester.pumpAndSettle();
+      gate.completeError(StateError('late failure'));
+      await tester.pumpAndSettle();
+      expect(find.text('Beta'), findsOneWidget);
+      expect(find.text('Retry'), findsNothing);
+    });
+
+    testWidgets('a failed read offers retry instead of an empty list',
+        (tester) async {
+      final gate = Completer<void>();
+      final api = _api()..drivesGate = gate.future;
+      await tester.pumpWidget(app(ChatsScreen(drive: 'did:ad:a', api: api)));
+      await tester.tap(find.byKey(const Key('current-drive-switch')));
+      await tester.pump();
+      gate.completeError(StateError('read failed'));
+      await tester.pumpAndSettle();
+      expect(find.text('Couldn’t load drives'), findsOneWidget);
+      expect(find.byKey(const Key('drive-switcher-empty')), findsNothing);
+      api.drivesGate = null;
+      await tester.tap(find.text('Retry'));
+      await tester.pumpAndSettle();
+      expect(find.text('Beta'), findsOneWidget);
+      expect(find.text('Couldn’t load drives'), findsNothing);
+    });
+
     for (final size in [const Size(393, 851), const Size(1000, 800)]) {
       testWidgets(
           'replaces the sidebar in place at $size: no sheet, no popover',
@@ -181,8 +338,7 @@ void main() {
         expect(find.byKey(const Key('drive-tree-row-did:ad:z')), findsNothing);
         // It fills the body: the sidebar's width, from under the header down.
         final box = tester.getRect(find.byKey(const Key('drive-switcher')));
-        final header =
-            tester.getRect(find.byKey(const Key('current-drive-header')));
+        final header = tester.getRect(find.text('Drives'));
         final body = tester.getRect(find.byType(Scaffold).first);
         expect(box.left, body.left);
         expect(box.right, body.right);
@@ -192,10 +348,10 @@ void main() {
           expect(find.byKey(ValueKey('drive-switcher-row-${d.subject}')),
               findsOneWidget);
         }
-        // The current drive is in the header, not in the list.
         expect(find.byKey(const ValueKey('drive-switcher-row-did:ad:a')),
-            findsNothing);
-        expect(find.byKey(const Key('drive-switcher-manage')), findsOneWidget);
+            findsOneWidget);
+        expect(find.byIcon(Icons.check), findsOneWidget);
+        expect(find.text('Manage drives…'), findsNothing);
       });
     }
 
@@ -220,10 +376,30 @@ void main() {
       expect(find.byKey(const Key('drive-tree-row-did:ad:z')), findsOneWidget);
     });
 
+    testWidgets('search fits above a landscape keyboard during sync',
+        (tester) async {
+      _size(tester, const Size(640, 320));
+      await _home(tester, _api());
+      final task = BackgroundActivity.instance.begin('drives');
+      addTearDown(task.end);
+      await tester.tap(find.byKey(const Key('current-drive-switch')));
+      await tester.pump();
+      await tester.showKeyboard(find.byKey(const Key('drive-switcher-search')));
+      tester.view.viewInsets = const FakeViewPadding(bottom: 168);
+      await tester.pump();
+      expect(tester.takeException(), isNull);
+      expect(find.text('Syncing drives…'), findsOneWidget);
+    });
+
     testWidgets('searching filters as you type', (tester) async {
       await _home(tester, _api());
       await tester.tap(find.byKey(const Key('current-drive-switch')));
       await tester.pumpAndSettle();
+      // The shared did:ad: prefix is not a match for the letter d.
+      await tester.enterText(
+          find.byKey(const Key('drive-switcher-search')), 'd');
+      await tester.pumpAndSettle();
+      expect(find.text('No drives match'), findsOneWidget);
       await tester.enterText(
           find.byKey(const Key('drive-switcher-search')), 'gam');
       await tester.pumpAndSettle();
@@ -276,32 +452,76 @@ void main() {
           expect(row.left, box.left);
           expect(row.height, greaterThanOrEqualTo(56));
         }
-        final manage =
-            tester.getRect(find.byKey(const Key('drive-switcher-manage')));
-        expect(manage.width, box.width);
       });
     }
 
-    testWidgets('keyboard and semantics', (tester) async {
+    testWidgets(
+        'keep current and private drives and confirm the exact duplicate',
+        (tester) async {
+      final api = _ManagedDrives();
+      await _home(tester, api);
+      await tester.tap(find.byKey(const Key('current-drive-switch')));
+      await tester.pumpAndSettle();
+      for (final name in ['Alpha', 'Beta']) {
+        await tester.tap(find.byTooltip('Actions for $name'));
+        await tester.pumpAndSettle();
+        expect(find.text('Open drive'), findsOneWidget);
+        expect(find.text('Remove from list…'), findsNothing);
+        await tester.binding.handlePopRoute();
+        await tester.pumpAndSettle();
+      }
+
+      final search = find.byKey(const Key('drive-switcher-search'));
+      await tester.enterText(search, 'gam');
+      await tester.pumpAndSettle();
+      expect(find.text('Gamma'), findsNWidgets(2));
+      expect(find.text('did:ad:c'), findsOneWidget);
+      expect(find.text('did:ad:other'), findsOneWidget);
+
+      Future<void> confirm(String action) async {
+        await tester.tap(find.byTooltip('Actions for Gamma, did:ad:other'));
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('Remove from list…'));
+        await tester.pumpAndSettle();
+        expect(
+            find.textContaining('contents will stay intact'), findsOneWidget);
+        await tester.tap(find.text(action));
+        await tester.pumpAndSettle();
+      }
+
+      await confirm('Cancel');
+      expect(api.removed, isEmpty);
+      api.fail = true;
+      await confirm('Remove from list');
+      expect(find.textContaining('Couldn’t remove'), findsOneWidget);
+      expect(find.text('Gamma'), findsNWidgets(2));
+      api.fail = false;
+      await confirm('Remove from list');
+      expect(api.removed, ['did:ad:other']);
+      expect(find.text('Gamma'), findsOneWidget);
+      expect(api.activeSet, isEmpty);
+      expect(tester.widget<TextField>(search).controller!.text, 'gam');
+      await tester.tap(find.byTooltip('Clear search'));
+      await tester.pumpAndSettle();
+      expect(find.text('Alpha'), findsOneWidget);
+      expect(find.text('Beta'), findsOneWidget);
+      expect(
+          find.byKey(const Key('drive-switcher-row-did:ad:c')), findsOneWidget);
+      expect(find.byKey(const Key('drive-switcher-row-did:ad:other')),
+          findsNothing);
+    });
+
+    testWidgets('the row and its actions have separate accessible targets',
+        (tester) async {
       final handle = tester.ensureSemantics();
       await _home(tester, _api());
       await tester.tap(find.byKey(const Key('current-drive-switch')));
       await tester.pumpAndSettle();
       expect(find.bySemanticsLabel('Switch to Beta'), findsOneWidget);
-      expect(find.bySemanticsLabel('Switch to Alpha'), findsNothing);
+      expect(find.byTooltip('Actions for Beta'), findsOneWidget);
+      expect(tester.getSize(find.byTooltip('Actions for Beta')).width,
+          greaterThanOrEqualTo(48));
       handle.dispose();
-    });
-
-    testWidgets('Manage drives… lists every drive on a page of its own',
-        (tester) async {
-      await _home(tester, _api());
-      await tester.tap(find.byKey(const Key('current-drive-switch')));
-      await tester.pumpAndSettle();
-      await tester.tap(find.byKey(const Key('drive-switcher-manage')));
-      await tester.pumpAndSettle();
-      expect(find.byKey(const Key('drive-switcher')), findsNothing);
-      expect(find.text('Gamma'), findsOneWidget);
-      expect(find.text('Drives'), findsWidgets);
     });
   });
 
@@ -440,7 +660,7 @@ void main() {
       }
       expect(find.text('Starred doc'), findsNothing);
       expect(find.text('A chat'), findsNothing);
-      await tester.tap(_panel('favorites'));
+      await tester.tap(_toggle('favorites'));
       await tester.pumpAndSettle();
       expect(find.text('Starred doc'), findsOneWidget);
       // Remembered across a restart.
@@ -457,9 +677,11 @@ void main() {
       final messages = tester.getRect(_panel('messages'));
       final favorites = tester.getRect(_panel('favorites'));
       final chats = tester.getRect(_panel('chats'));
+      final apps = tester.getRect(_panel('apps'));
       expect(messages.top, lessThan(favorites.top));
       expect(favorites.top, lessThan(chats.top));
-      expect(chats.bottom, 851 - 34);
+      expect(chats.bottom, lessThanOrEqualTo(apps.top));
+      expect(apps.bottom, 851 - 34);
       // The tree is above them and takes the room.
       expect(tester.getTopLeft(find.byKey(const Key('drive-new-row'))).dy,
           lessThan(messages.top));
@@ -470,7 +692,7 @@ void main() {
       _size(tester, const Size(393, 851), bottom: 34);
       await _home(tester, _api());
       final before = tester.getRect(_panel('chats')).bottom;
-      await tester.tap(_panel('favorites'));
+      await tester.tap(_toggle('favorites'));
       await tester.pumpAndSettle();
       expect(tester.getRect(_panel('chats')).bottom, before);
       expect(tester.getRect(_panel('favorites')).bottom,
@@ -479,18 +701,18 @@ void main() {
       expect(find.text('Starred doc'), findsOneWidget);
       expect(tester.getBottomLeft(find.text('Starred doc')).dy,
           lessThan(tester.getRect(_panel('chats')).top));
-      // The panels take at most half the column.
-      final panels = tester.getRect(find.byKey(const Key('home-panels')));
-      expect(panels.height, lessThanOrEqualTo(851 * 0.5 + 1));
+      // The tree keeps the room of a few rows.
+      expect(tester.getSize(find.byKey(const Key('drive-tree'))).height,
+          greaterThan(3 * 56));
     });
 
     testWidgets('on a phone one is open at a time', (tester) async {
       _size(tester, const Size(393, 851));
       await _home(tester, _api());
-      await tester.tap(_panel('favorites'));
+      await tester.tap(_toggle('favorites'));
       await tester.pumpAndSettle();
       expect(find.text('Starred doc'), findsOneWidget);
-      await tester.tap(_panel('chats'));
+      await tester.tap(_toggle('chats'));
       await tester.pumpAndSettle();
       expect(find.text('A chat'), findsOneWidget);
       expect(find.text('Starred doc'), findsNothing);
@@ -503,23 +725,23 @@ void main() {
     testWidgets('on a wide window several stay open', (tester) async {
       _size(tester, const Size(1000, 800));
       await _home(tester, _api());
-      await tester.tap(_panel('favorites'));
+      await tester.tap(_toggle('favorites'));
       await tester.pumpAndSettle();
-      await tester.tap(_panel('chats'));
+      await tester.tap(_toggle('chats'));
       await tester.pumpAndSettle();
       expect(find.text('Starred doc'), findsOneWidget);
       expect(find.text('A chat'), findsOneWidget);
-      final panels = tester.getRect(find.byKey(const Key('home-panels')));
-      expect(panels.height, lessThanOrEqualTo(800 * 0.5 + 1));
+      expect(tester.getSize(find.byKey(const Key('drive-tree'))).height,
+          greaterThan(3 * 56));
     });
 
     testWidgets('shrinking the window leaves the most recent one open',
         (tester) async {
       _size(tester, const Size(1000, 800));
       await _home(tester, _api());
-      await tester.tap(_panel('favorites'));
+      await tester.tap(_toggle('favorites'));
       await tester.pumpAndSettle();
-      await tester.tap(_panel('chats'));
+      await tester.tap(_toggle('chats'));
       await tester.pumpAndSettle();
       expect(find.text('Starred doc'), findsOneWidget);
       expect(find.text('A chat'), findsOneWidget);
@@ -535,9 +757,9 @@ void main() {
       _size(tester, const Size(393, 851), bottom: 20);
       await _home(tester, _manyFavorites());
       final treeBefore = tester.getRect(find.byKey(const Key('drive-tree')));
-      await tester.tap(_panel('favorites'));
+      await tester.tap(_toggle('favorites'));
       await tester.pumpAndSettle();
-      expect(tester.getRect(_panel('chats')).bottom, 851 - 20);
+      expect(tester.getRect(_panel('apps')).bottom, 851 - 20);
       final body = find.byKey(const ValueKey('home-panel-body-favorites'));
       final bodyRect = tester.getRect(body);
       for (var i = 0; i < 3; i++) {
@@ -558,9 +780,9 @@ void main() {
       _size(tester, const Size(1400, 900));
       HomeLayout.accordionOverride = false;
       await _home(tester, _manyFavorites());
-      await tester.tap(_panel('favorites'));
+      await tester.tap(_toggle('favorites'));
       await tester.pumpAndSettle();
-      await tester.tap(_panel('chats'));
+      await tester.tap(_toggle('chats'));
       await tester.pumpAndSettle();
       for (final name in ['favorites', 'chats']) {
         final body = find.byKey(ValueKey('home-panel-body-$name'));
@@ -569,15 +791,22 @@ void main() {
       expect(tester.takeException(), isNull);
     });
 
-    testWidgets('a very short window falls back to scrolling inside',
+    testWidgets('a very short window scrolls the panels as one list',
         (tester) async {
       _size(tester, const Size(393, 500), bottom: 20);
       await _home(tester, _manyFavorites());
-      await tester.tap(_panel('favorites'));
+      final panels = find.byKey(const Key('home-panels'));
+      final height = tester.getSize(panels).height;
+      await tester.ensureVisible(_toggle('favorites'));
       await tester.pumpAndSettle();
-      final body = find.byKey(const ValueKey('home-panel-body-favorites'));
-      expect(_maxScroll(tester, body), greaterThan(0));
-      expect(tester.getRect(_panel('chats')).bottom, 500 - 20);
+      await tester.tap(_toggle('favorites'));
+      await tester.pumpAndSettle();
+      expect(tester.getSize(panels).height, height);
+      expect(tester.getSize(find.byKey(const Key('drive-tree'))).height,
+          greaterThan(56));
+      await tester.ensureVisible(_panel('apps'));
+      await tester.pumpAndSettle();
+      expect(_panel('apps').hitTestable(), findsOneWidget);
       expect(tester.takeException(), isNull);
     });
   });
@@ -587,7 +816,7 @@ void main() {
       _size(tester, const Size(1400, 900));
       HomeLayout.accordionOverride = false;
       await _home(tester, _manyFavorites(), brightness: b);
-      await tester.tap(_panel('favorites'));
+      await tester.tap(_toggle('favorites'));
       await tester.pumpAndSettle();
       await tester
           .tap(find.byKey(const ValueKey('drive-tree-toggle-did:ad:f')));
@@ -643,20 +872,28 @@ void main() {
           .dx;
       final x0 = iconX(row('Zebra notes'));
       expect(iconX(row('Apple folder')), x0);
-      expect(iconX(row('Fav 0')), x0);
       expect(iconX(row('New'), add: true), x0);
       expect(iconX(row('Inside the folder')), x0 + m.indent);
+      // A section's rows sit like the children of an open folder.
+      expect(iconX(row('Fav 0')), x0 + m.indent);
       expect(x0, m.hPad + m.iconSlot / 2);
       // Titles share x at a level.
       final t0 = left(tester, find.text('Zebra notes'));
       expect(left(tester, find.text('Apple folder')), t0);
       expect(left(tester, find.text('New')), t0);
-      expect(left(tester, find.text('Fav 0')), t0);
-      expect(left(tester, find.text('Show all (30)')), t0);
+      expect(left(tester, find.text('Fav 0')), t0 + m.indent);
+      expect(left(tester, find.text('Show all (30)')), t0 + m.indent);
       expect(left(tester, find.text('Inside the folder')), t0 + m.indent);
       expect(t0, m.titleX(0));
-      // Header titles start at the icon column.
-      expect(left(tester, find.text('Favorites')), m.hPad);
+      // The panel header follows the rows' grid too.
+      expect(
+          tester
+              .getCenter(find.descendant(
+                  of: _panel('favorites'),
+                  matching: find.byIcon(ClassIcons.favorites)))
+              .dx,
+          x0);
+      expect(left(tester, find.text('Favorites')), t0);
       // Chevrons end at the same x.
       final tree = tester
           .getRect(find.byKey(const ValueKey('drive-tree-toggle-did:ad:f')));
@@ -686,7 +923,7 @@ void main() {
               reason: t);
         }
         final h = tester.widget<Text>(find.text('Favorites'));
-        expect(_contrast(h.style!.color!, c.sectionBand),
+        expect(_contrast(h.style!.color!, c.bgBody),
             greaterThanOrEqualTo(4.5));
         final more = tester.widget<Text>(find.text('Show all (30)'));
         expect(
@@ -702,7 +939,7 @@ void main() {
           tester
               .getSize(find.byKey(const ValueKey('drive-tree-row-did:ad:z')))
               .height,
-          greaterThanOrEqualTo(44));
+          48);
       expect(tester.getSize(_panel('favorites')).height, 48);
     });
   });
@@ -737,8 +974,6 @@ void main() {
             matching: find.text('New')));
         expect(_contrast(newText.style!.color!, c.bgBody),
             greaterThanOrEqualTo(4.5));
-        // The panel headers keep the bar band.
-        expect(c.sectionBand, c.barSurface);
         expect(find.byKey(const Key('drive-tree')), findsOneWidget);
       });
     }
@@ -772,20 +1007,25 @@ void main() {
         find.ancestor(of: find.text(title), matching: find.byType(ResourceRow));
 
     testWidgets(
-        'every icon column starts at the headings\' x: Messages, AI chats, '
-        'Favorites and the tree', (tester) async {
+        'every icon column starts at one x, a section\'s rows one level in: '
+        'Messages, AI chats, Favorites and the tree', (tester) async {
       _size(tester, const Size(393, 851));
       await _home(tester, api());
 
       Future<void> open(String panel) async {
-        await tester.tap(_panel(panel));
+        await tester.tap(_toggle(panel));
         await tester.pumpAndSettle();
       }
 
-      double titleLeft(String panel, String title) => tester
-          .getTopLeft(
-              find.descendant(of: _panel(panel), matching: find.text(title)))
-          .dx;
+      double headerIconLeft(String panel, String title, IconData icon) {
+        final label =
+            find.descendant(of: _panel(panel), matching: find.text(title));
+        expect(tester.getTopLeft(label).dx, SidebarMetrics.touch.titleX(0));
+        final glyph =
+            find.descendant(of: _panel(panel), matching: find.byIcon(icon));
+        return tester.getTopLeft(glyph).dx +
+            glyphInset(icon) / 24 * tester.widget<Icon>(glyph).size!;
+      }
 
       // What shows of a row's leading: a bare glyph's own box, else the slot
       // (an avatar or a circle fills it).
@@ -823,18 +1063,24 @@ void main() {
           return tester.getRect(icon).left +
               glyphInset(driveIcon) / 24 * 20;
         }(),
-        'Messages heading': titleLeft('messages', 'Messages'),
+        'Messages heading':
+            headerIconLeft('messages', 'Messages', ClassIcons.messages),
       };
       await open('messages');
       lefts['Messages row'] = leadingLeft('Alice, Bob');
       await open('chats');
       lefts['AI chats row'] = leadingLeft('A chat');
-      lefts['AI chats heading'] = titleLeft('chats', 'AI chats');
+      lefts['AI chats heading'] =
+          headerIconLeft('chats', 'AI chats', ClassIcons.aiChat);
       await open('favorites');
       lefts['Favorites row'] = leadingLeft('Starred doc');
-      lefts['Favorites heading'] = titleLeft('favorites', 'Favorites');
+      lefts['Favorites heading'] =
+          headerIconLeft('favorites', 'Favorites', ClassIcons.favorites);
       for (final e in lefts.entries) {
-        expect(e.value, closeTo(SidebarMetrics.touch.hPad, 0.5), reason: '${e.key}: $lefts');
+        final depth = e.key.endsWith(' row') ? 1 : 0;
+        expect(e.value,
+            closeTo(SidebarMetrics.touch.titleX(depth, icon: false), 0.5),
+            reason: '${e.key}: $lefts');
       }
       // The document icon has a wider glyph inset than the folder's: its ink
       // still starts at the same x.

@@ -26,6 +26,7 @@
  */
 
 import { readStoredUnhostedDrives } from './unhosted-drives-storage.js';
+import { readLocalSearchAnswer, type SearchOpts } from './search.js';
 import { randomUUID } from './uuid.js';
 import {
   publishIndexMigration,
@@ -52,11 +53,13 @@ import type {
   VaultBlobRestoreResult,
   VaultExportResult,
   VaultImportSummary,
+  VaultLane,
   VaultPullPlan,
   WorkerRequest,
   WorkerResponse,
 } from './client-db.worker.js';
 import { perfMark, perfSpan } from './perf-trace.js';
+import { recordClientOp, type ClientOpBreakdown } from './client-telemetry.js';
 
 /**
  * Duplicated from `client-db-open.ts` on purpose — do NOT import it here.
@@ -134,12 +137,21 @@ function asInitError(e: unknown): Error {
   return asError(e);
 }
 
+/** `ClientDb.exportCsv`: the CSV, and the Table's name to name the file. */
+export interface ClientDbCsvExport {
+  name: string;
+  csv: string;
+}
+
 export interface ClientDbQueryResult {
   subjects: string[];
   resources: string[];
   count: number;
   /** Statistics over every matching resource, when the query asked for them. */
   aggregates?: AggregateOutcome[];
+  /** How long the worker held the query: waiting behind earlier messages
+   *  (`queueMs`) and running it (`workMs`). Set by this tab's own worker. */
+  timing?: { queueMs: number; workMs: number };
 }
 
 export interface ClientDbQueryOpts {
@@ -240,10 +252,70 @@ export interface ClientDbOptions {
 
 type Vectors = Record<string, Record<string, number>>;
 
+/** Where an open went: loading the WebAssembly (`wait`) or opening the
+ *  file, with its recovery and migrations (`local`). */
+function initBreakdown(
+  response: WorkerResponse,
+): ClientOpBreakdown | undefined {
+  if (response.type !== 'ok') return undefined;
+  const timings = response.data as Partial<ClientDbInitTimings> | undefined;
+  if (!timings || typeof timings.dbOpenMs !== 'number') return undefined;
+
+  return {
+    wait: (timings.wasmImportMs ?? 0) + (timings.wasmInstantiateMs ?? 0),
+    local: timings.dbOpenMs,
+  };
+}
+
+/**
+ * Counts a worker call for the client's timing telemetry: its round trip
+ * (`clientdb.call`) and its wait in the worker's queue (`clientdb.queue`),
+ * which the worker measures itself (`t` on its answer). A query's answer also
+ * carries the split, so a slow list can say where its time went.
+ */
+function recordWorkerTiming(
+  pending: PendingRequest,
+  response: WorkerResponse,
+): void {
+  if (pending.sentAt !== undefined) {
+    // Opening the database is not a call that waits on other calls; counted
+    // together, a 17 s open read as a 17 s read.
+    const ms = performance.now() - pending.sentAt;
+
+    if (pending.type === 'init') {
+      recordClientOp('clientdb.open', ms, initBreakdown(response));
+    } else {
+      recordClientOp('clientdb.call', ms);
+    }
+  }
+
+  const timing = response.t;
+
+  if (!timing) return;
+  recordClientOp('clientdb.queue', timing.q);
+
+  if (
+    pending.type === 'query' &&
+    response.type === 'ok' &&
+    response.data &&
+    typeof response.data === 'object'
+  ) {
+    (response.data as ClientDbQueryResult).timing = {
+      queueMs: timing.q,
+      workMs: timing.w,
+    };
+  }
+}
+
 type PendingRequest = {
   resolve: (value: unknown) => void;
   reject: (reason: Error) => void;
   onLeaderChanged?: () => void;
+  /** The worker is restarting or the queue ahead of this read advanced. */
+  onQueueProgress?: (restarting?: boolean) => void;
+  /** Set for calls to this tab's own worker, for timing telemetry. */
+  type?: string;
+  sentAt?: number;
 };
 
 /** Legacy shared database file name, used when no `dbName` is given. */
@@ -257,9 +329,9 @@ const RPC_CHANNEL_PREFIX = 'atomic-db-rpc';
 
 /**
  * Point reads that answer in milliseconds from a healthy leader. One that has
- * gone unanswered this long means the leader's database is stuck, and the
- * caller is better served by an error it can fall back from (to the server)
- * than by half a minute of nothing.
+ * made no progress through earlier requests for this long means the database
+ * is stuck. Time spent behind a queue that is advancing is not a hung read;
+ * replies to later requests must never extend a lost read's deadline.
  */
 const POINT_READ_TIMEOUT_MS = 10_000;
 /** Fresh workers started after a WASM trap, before the tab gives up. */
@@ -289,6 +361,9 @@ const REPEATABLE_RPC_TYPES = new Set([
   'getAllVersionVectors',
   'getVersionVectorsForDrive',
   'getDriveSubjects',
+  'driveSchemaFrames',
+  'cacheDriveSchema',
+  'cachedPropertyIdentity',
   'indexPendingSearch',
   'getVersionVectorsForSubjects',
   'outboxEntries',
@@ -375,6 +450,13 @@ type BroadcastMessage =
   | { type: 'leader-ping' }
   | { type: 'leader-announce'; tabId?: string }
   | {
+      type: 'rpc-progress';
+      fromTab: string;
+      toTab: string;
+      id: string;
+      restarting?: boolean;
+    }
+  | {
       type: 'rpc-req';
       fromTab: string;
       id: string;
@@ -400,6 +482,8 @@ export class ClientDbWorker {
   /** Set while a worker that trapped is being replaced; see `onWorkerTrap`. */
   private respawning: Promise<void> | null = null;
   private workerRestarts = 0;
+  /** The panic message the current worker's WASM reported before trapping. */
+  private workerPanic: string | undefined;
   private bc: BroadcastChannel | null = null;
   private role: Role = 'initializing';
   private tabId = randomUUID();
@@ -482,6 +566,7 @@ export class ClientDbWorker {
   async init(baseUrl?: string): Promise<void> {
     this.baseUrl = baseUrl;
     if (this.initPromise) return this.initPromise;
+    this.watchPage(true);
     this.initPromise = this.doInit(baseUrl);
 
     return this.initPromise;
@@ -873,7 +958,13 @@ export class ClientDbWorker {
     trapped.onerror = null;
     trapped.terminate();
     this.worker = null;
-    const error = new Error(`ClientDb worker crashed: ${reason}`);
+    // The panic behind the trap, so the error that reaches the callers (and
+    // the followers, and Sentry) says where the WASM panicked.
+    const panic = this.workerPanic;
+    this.workerPanic = undefined;
+    const error = new Error(
+      `ClientDb worker crashed: ${reason}${panic ? ` (${panic})` : ''}`,
+    );
 
     for (const [id, pending] of this.pending) {
       if (pending.onLeaderChanged) continue;
@@ -920,7 +1011,23 @@ export class ClientDbWorker {
     this.worker = new Worker(this.workerUrl, { type: 'module' });
     endSpawn();
 
+    this.workerPanic = undefined;
+
     this.worker.onmessage = (event: MessageEvent<WorkerResponse>) => {
+      if ((event.data as { type: string }).type === 'wasm-panic') {
+        // Sent by the worker's panic hook just before its WASM traps. The
+        // trap itself says only `unreachable executed`.
+        this.workerPanic = String(
+          (event.data as unknown as { message: unknown }).message,
+        );
+        console.error(
+          '[ClientDb] the local database worker panicked:',
+          this.workerPanic,
+        );
+
+        return;
+      }
+
       if ((event.data as { type: string }).type === 'migration-progress') {
         const { done, total, finished, phase } =
           event.data as unknown as IndexMigrationProgress;
@@ -933,6 +1040,16 @@ export class ClientDbWorker {
       const pending = this.pending.get(String(id));
       if (!pending) return;
       this.pending.delete(String(id));
+      recordWorkerTiming(pending, event.data);
+
+      // The worker is FIFO. A completed earlier request proves that a read
+      // waiting behind it is advancing, even if the whole queue takes more
+      // than ten seconds. Later or unknown replies prove nothing about a
+      // lost read, so they cannot keep its watchdog alive.
+      for (const [queuedId, queued] of this.pending) {
+        if (Number(queuedId) > Number(id) && !queued.onLeaderChanged)
+          queued.onQueueProgress?.();
+      }
 
       if (type === 'error') {
         pending.reject(new Error((rest as { message: string }).message));
@@ -1044,7 +1161,15 @@ export class ClientDbWorker {
         if (this.role !== 'leader') return;
         // A follower sent us a DB call. Forward to our worker and broadcast
         // the result back keyed by the requester's tab id.
-        this.sendToWorker(msg.payload as Record<string, unknown>).then(
+        this.sendToWorker(msg.payload, restarting => {
+          this.bc?.postMessage({
+            type: 'rpc-progress',
+            restarting,
+            fromTab: this.tabId,
+            toTab: msg.fromTab,
+            id: msg.id,
+          } satisfies BroadcastMessage);
+        }).then(
           data => {
             this.bc?.postMessage({
               type: 'rpc-res',
@@ -1064,6 +1189,17 @@ export class ClientDbWorker {
             } satisfies BroadcastMessage);
           },
         );
+        break;
+
+      case 'rpc-progress':
+        if (
+          this.role === 'follower' &&
+          msg.toTab === this.tabId &&
+          msg.fromTab === this.observedLeader
+        ) {
+          this.pending.get(msg.id)?.onQueueProgress?.(msg.restarting);
+        }
+
         break;
 
       case 'rpc-res':
@@ -1175,7 +1311,11 @@ export class ClientDbWorker {
 
   // Writes made in the same tick leave as one message: a chunk of pushed
   // resources is applied in a loop, and one transaction per resource made a
-  // 1200-folder first sync keep the worker busy for minutes.
+  // 1200-folder first sync keep the worker busy for minutes. Writes made
+  // while one is being flushed to disk leave together when that is done: each
+  // flush takes the worker tens of milliseconds, whatever it holds. A page that
+  // is hidden or leaving may be gone by then, and what it holds with it, so its
+  // writes do not wait for that.
   private queuePut<K extends SnapshotPut>(
     type: K,
     item: RpcReq<K>,
@@ -1183,13 +1323,43 @@ export class ClientDbWorker {
     return new Promise<void>((resolve, reject) => {
       this.pendingPuts.push({ type, item, resolve, reject });
 
-      if (this.pendingPuts.length === 1) {
+      if (
+        this.pendingPuts.length === 1 &&
+        (this.putsInFlight === 0 || this.pageMayGo())
+      ) {
         queueMicrotask(() => this.flushPendingPuts());
       }
     });
   }
 
+  /** Set from `pagehide` until the page comes back (`pageshow`). */
+  private pageLeft = false;
+
+  private pageMayGo(): boolean {
+    return (
+      this.pageLeft ||
+      (typeof document !== 'undefined' && document.visibilityState === 'hidden')
+    );
+  }
+
+  private onPageChange = (event: Event): void => {
+    if (event.type !== 'visibilitychange')
+      this.pageLeft = event.type === 'pagehide';
+    if (this.pageMayGo()) this.flushPendingPuts();
+  };
+
+  /** Neither exists in Node, and a worker has no document. */
+  private watchPage(watch: boolean): void {
+    const method = watch ? 'addEventListener' : 'removeEventListener';
+    if (typeof document !== 'undefined')
+      document[method]?.('visibilitychange', this.onPageChange);
+    globalThis[method]?.('pagehide', this.onPageChange);
+    globalThis[method]?.('pageshow', this.onPageChange);
+  }
+
   private pendingPuts: PendingPut[] = [];
+  /** Messages with writes that the worker has not acknowledged yet. */
+  private putsInFlight = 0;
 
   /** Send the writes queued by {@link putResourceWithSnapshot} and
    *  {@link putLoroSnapshot}. Called before any other message too, so the
@@ -1208,16 +1378,32 @@ export class ClientDbWorker {
       while (end < batch.length && batch[end].type === type) end++;
 
       // Only payloads cross the worker or tab boundary. Every caller in
-      // this run waits for the same flush, including when it fails.
+      // this run waits for the same flush, including when it fails. An item
+      // the database refuses fails its own caller only (`BatchErrors`).
       const run = batch.slice(start, end);
       const message =
         run.length === 1
           ? { type, ...item }
-          : { type: batchPut[type], items: run.map(put => put.item) };
-      this.send(message).then(
-        () => run.forEach(put => put.resolve()),
-        e => run.forEach(put => put.reject(e)),
-      );
+          : {
+              type: batchPut[type],
+              items: run.map(put => put.item),
+              perItem: true,
+            };
+      this.putsInFlight++;
+      this.send(message)
+        .then(
+          errors =>
+            run.forEach((put, i) => {
+              const error = Array.isArray(errors) ? errors[i] : undefined;
+              if (typeof error === 'string') put.reject(new Error(error));
+              else put.resolve();
+            }),
+          e => run.forEach(put => put.reject(e)),
+        )
+        .finally(() => {
+          this.putsInFlight--;
+          if (this.putsInFlight === 0) this.flushPendingPuts();
+        });
       start = end;
     }
   }
@@ -1284,9 +1470,16 @@ export class ClientDbWorker {
 
   async search(
     query: string,
-    opts: Omit<RpcReq<'search'>, 'query'> = {},
+    {
+      onIncomplete,
+      ...opts
+    }: Omit<RpcReq<'search'>, 'query' | 'withStatus'> &
+      Pick<SearchOpts, 'onIncomplete'> = {},
   ): Promise<string[]> {
-    return (await this.call('search', { query, ...opts })) ?? [];
+    return readLocalSearchAnswer(
+      await this.call('search', { query, ...opts, withStatus: true }),
+      onIncomplete,
+    );
   }
 
   allSubjects(): Promise<string[]> {
@@ -1367,6 +1560,15 @@ export class ClientDbWorker {
     }
   }
 
+  /** A Table and its rows as CSV, made from this database by the same
+   *  exporter as the server's `/export` (`atomic_lib::export`). */
+  exportCsv(
+    subject: string,
+    displayRefsAsName: boolean,
+  ): Promise<ClientDbCsvExport> {
+    return this.call('exportCsv', { subject, displayRefsAsName });
+  }
+
   putBlob(hash: Uint8Array, data: Uint8Array): Promise<void> {
     return this.call('putBlob', { hash, data });
   }
@@ -1401,6 +1603,18 @@ export class ClientDbWorker {
    *  Resolves to how many were done; 0 means nothing is left. */
   indexPendingSearch(limit: number): Promise<number> {
     return this.call('indexPendingSearch', { limit });
+  }
+
+  driveSchemaFrames(drive: string) {
+    return this.call('driveSchemaFrames', { drive });
+  }
+
+  cacheDriveSchema(payload: Uint8Array) {
+    return this.call('cacheDriveSchema', { payload });
+  }
+
+  cachedPropertyIdentity(subject: string) {
+    return this.call('cachedPropertyIdentity', { subject });
   }
 
   /** The subjects of one drive, without reading any snapshot. */
@@ -1518,6 +1732,20 @@ export class ClientDbWorker {
   }
 
   /**
+   * The lane to pull, export and import under. `laneHeads` is the control
+   * plane's `{lane: newest segment}` map. The database keeps the lane and
+   * takes a new one when somebody else wrote it, such as a copy of this
+   * profile on another computer. Ask before every pass, with heads read after
+   * the last import.
+   */
+  vaultLane(
+    drivePseudonym: string,
+    laneHeads: Record<string, number>,
+  ): Promise<VaultLane> {
+    return this.call('vaultLane', { drivePseudonym, laneHeads });
+  }
+
+  /**
    * What this device has to download to catch up with what other devices
    * backed up. `laneHeads` is the control plane's `{device: newest segment}`
    * map, `objectKeys` the listing. Call it with an empty listing first: when
@@ -1526,6 +1754,10 @@ export class ClientDbWorker {
    * reports: with an empty listing, a number above the newest checkpoint this
    * device holds also means `behind`, because a checkpoint pass writes no
    * segment and may carry edits that are nowhere else.
+   * `unsupersededCheckpoints` are the older checkpoints the control plane
+   * keeps because nothing contains them: with nothing else to fetch, the plan
+   * is one of those this device does not hold, so its next checkpoint
+   * contains it.
    */
   vaultPullPlan(
     drivePseudonym: string,
@@ -1533,6 +1765,7 @@ export class ClientDbWorker {
     laneHeads: Record<string, number>,
     objectKeys: string[] = [],
     publishedCheckpoint = 0,
+    unsupersededCheckpoints: number[] = [],
   ): Promise<VaultPullPlan> {
     return this.call('vaultPullPlan', {
       drivePseudonym,
@@ -1540,6 +1773,7 @@ export class ClientDbWorker {
       laneHeads,
       objectKeys,
       publishedCheckpoint,
+      unsupersededCheckpoints,
     });
   }
 
@@ -1758,6 +1992,7 @@ export class ClientDbWorker {
 
   destroy(): void {
     this.destroyed = true;
+    this.watchPage(false);
     this.ready = false;
     this.settleOpenWaiters(false);
     // Release the leader lock FIRST. If we're the leader, resolving the hold
@@ -1825,10 +2060,21 @@ export class ClientDbWorker {
     throw new Error('ClientDbWorker send() called before init() completed');
   }
 
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  private sendToWorker(msg: Record<string, any>): Promise<unknown> {
-    if (!this.worker && this.respawning) {
-      return this.respawning.then(() => this.sendToWorker(msg));
+  private sendToWorker(
+    msg: Record<string, unknown>,
+    onProgress?: (restarting?: boolean) => void,
+  ): Promise<unknown> {
+    // becomeLeader creates the worker before it opens the database. Only
+    // init itself can run now. Start read watchdogs once the worker is ready.
+    if (this.respawning && msg.type !== 'init') {
+      onProgress?.(true);
+
+      return this.respawning.then(() => {
+        if (this._initError) throw this._initError;
+        onProgress?.();
+
+        return this.sendToWorker(msg, onProgress);
+      });
     }
 
     if (!this.worker) {
@@ -1848,19 +2094,33 @@ export class ClientDbWorker {
         : undefined;
 
     return new Promise((resolve, reject) => {
-      const timer =
-        limit === undefined
-          ? undefined
-          : setTimeout(() => {
-              if (!this.pending.delete(id)) return;
-              reject(
-                new Error(
-                  `ClientDb worker did not answer ${msg.type} within ${limit / 1000}s — the local database is not responding.`,
-                ),
-              );
-            }, limit);
+      let timer: ReturnType<typeof setTimeout> | undefined;
+
+      const watch = () => {
+        clearTimeout(timer);
+        if (limit === undefined) return;
+        timer = setTimeout(() => {
+          if (!this.pending.delete(id)) return;
+          reject(
+            new Error(
+              `ClientDb worker made no progress toward ${msg.type} for ${limit / 1000}s — the local database is not responding.`,
+            ),
+          );
+        }, limit);
+      };
+
+      watch();
 
       this.pending.set(id, {
+        type: typeof msg.type === 'string' ? msg.type : undefined,
+        sentAt: performance.now(),
+        onQueueProgress:
+          limit === undefined
+            ? undefined
+            : () => {
+                watch();
+                onProgress?.();
+              },
         resolve: (data: unknown) => {
           clearTimeout(timer);
           resolve(data);
@@ -1872,6 +2132,19 @@ export class ClientDbWorker {
       });
       this.worker!.postMessage({ ...msg, id } as unknown as WorkerRequest);
     });
+  }
+
+  // A queued follower can win the lock while a ping or RPC is in flight.
+  // Its worker starts immediately, but the role stays 'follower' until OPFS
+  // opens. Stealing our own lock here would terminate that worker.
+  private canReclaimLeaderLock(): boolean {
+    return this.canProbeLeader() && !this.opts.followerOnly;
+  }
+
+  /** Whether a silent leader is ours to check on (and, unless we are
+   * `followerOnly`, to take over from). */
+  private canProbeLeader(): boolean {
+    return this.role === 'follower' && !this.worker && !this.destroyed;
   }
 
   /**
@@ -1887,7 +2160,7 @@ export class ClientDbWorker {
    * whose leader is a main window the OS may have suspended).
    */
   private async reclaimFromSilentLeader(): Promise<void> {
-    if (this.probingLeader || this.role !== 'follower' || !this.bc) return;
+    if (this.probingLeader || !this.bc || !this.canProbeLeader()) return;
 
     this.probingLeader = true;
 
@@ -1896,11 +2169,7 @@ export class ClientDbWorker {
       this.bc.postMessage({ type: 'leader-ping' } satisfies BroadcastMessage);
       await new Promise(resolve => setTimeout(resolve, LEADER_PROBE_WAIT_MS));
 
-      if (
-        this.destroyed ||
-        this.role !== 'follower' ||
-        this.lastLeaderAnnounceAt >= pingedAt
-      ) {
+      if (!this.canProbeLeader() || this.lastLeaderAnnounceAt >= pingedAt) {
         return;
       }
 
@@ -1944,7 +2213,7 @@ export class ClientDbWorker {
     }
 
     const id = String(this.nextId++);
-    const timeoutMs =
+    let timeoutMs =
       typeof msg.type === 'string' && POINT_READ_TYPES.has(msg.type)
         ? POINT_READ_TIMEOUT_MS
         : 30_000;
@@ -1959,7 +2228,7 @@ export class ClientDbWorker {
         if (this.pending.has(id)) void this.reclaimFromSilentLeader();
       }, LEADER_LIVENESS_CHECK_MS);
 
-      const timer = setTimeout(() => {
+      const onTimeout = () => {
         clearTimeout(liveness);
 
         if (this.pending.has(id)) {
@@ -1971,7 +2240,7 @@ export class ClientDbWorker {
           // The leader answers pings from its main thread even when its worker
           // is hung, so the probe never reclaims it. Take the lock now, or the
           // next call waits the full timeout again.
-          if (this.role === 'follower' && !this.destroyed) {
+          if (this.canReclaimLeaderLock()) {
             this.requestLeaderLock(this.baseUrl, true);
           }
 
@@ -1979,9 +2248,22 @@ export class ClientDbWorker {
 
           reject(error);
         }
-      }, timeoutMs);
+      };
+
+      let timer = setTimeout(onTimeout, timeoutMs);
 
       this.pending.set(id, {
+        onQueueProgress: POINT_READ_TYPES.has(String(msg.type))
+          ? restarting => {
+              // Allow the normal boot window while the leader reopens OPFS.
+              // Its next progress message starts a fresh read deadline.
+              timeoutMs = restarting
+                ? OWN_BOOT_SETTLE_WAIT_MS
+                : POINT_READ_TIMEOUT_MS;
+              clearTimeout(timer);
+              timer = setTimeout(onTimeout, timeoutMs);
+            }
+          : undefined,
         onLeaderChanged: () => {
           this.pending.delete(id);
           clearTimeout(timer);

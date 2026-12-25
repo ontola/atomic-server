@@ -1,6 +1,10 @@
 import { core, isNotFound } from '@tomic/react';
 import { canonicalizeScheme } from '@tomic/lib';
+import type { DriveConnectionStore } from '../discoverHomeServer';
 import { withDeadline } from '../withDeadline';
+import { isRunningInTauri } from '../tauri';
+import { connectDesktopHome, sharedHost } from './desktopDrive';
+import { getManagedApiBase, hasManagedApi } from './api';
 import { PRODUCT_NAME } from './product';
 import {
   clearManagedAccountBinding,
@@ -143,14 +147,15 @@ export async function evaluateIdentityReconciliation(
 }
 
 export type ServerReconcileResult =
-  | { ok: true }
+  | { ok: true; expectedOrigin?: string }
   | { ok: false; expectedOrigin: string };
 
 /**
- * Returns whether the Store's current `serverUrl` origin matches the node
- * actually hosting the active drive, per the signed-in account's
- * enrollments. When there is no Managed session, always ok (self-hosted /
- * unhosted) — mirrors `evaluateIdentityReconciliation`'s short-circuit.
+ * Returns the node actually hosting the active drive: per the signed-in
+ * account's enrollments, else per the account service's answer for the drive
+ * itself (`GET /drives/host`), since a member of a drive someone else hosts
+ * has no enrollment of their own. Without a Managed session it asks only
+ * while signing in (`signingIn`), so opening the app contacts nobody.
  *
  * This exists because `serverUrl` is a single client-side setting (see
  * `Store.setServerUrl`) that isn't derived from a drive's `did:` subject —
@@ -159,16 +164,39 @@ export type ServerReconcileResult =
  * device (no stored value yet) or a drive migration (stored value goes
  * stale). `enrollment.http_origin` is the source of truth for "where does
  * this drive actually live right now."
+ *
+ * Never on the desktop app: it reads every drive through its own node, which
+ * syncs with the cloud node itself. Pointing the app at the cloud node made
+ * every other drive, held only by this device's node, read as "not found".
  */
 async function resolveHostedDriveOrigin(
   currentDriveSubject: string | undefined,
+  signingIn = false,
 ): Promise<string | undefined> {
-  const managedAccount = await getManagedAccount().catch(() => null);
+  if (isRunningInTauri()) return undefined;
 
-  if (!managedAccount) {
+  const managedAccount = await getManagedAccount().catch(() => null);
+  const fromAccount = managedAccount
+    ? await accountHostedDriveOrigin(currentDriveSubject)
+    : undefined;
+
+  if (fromAccount) return fromAccount;
+
+  // Hosting belongs to the drive, not to whoever pays for it. Ask about the
+  // drive in view only, never about the saved-drive list.
+  const api = hasManagedApi() ? getManagedApiBase() : '';
+
+  if (!currentDriveSubject || !api || !(managedAccount || signingIn)) {
     return undefined;
   }
 
+  return sharedHost(api, currentDriveSubject).catch(() => undefined);
+}
+
+/** The node this account's own enrollments put the drive on. */
+async function accountHostedDriveOrigin(
+  currentDriveSubject: string | undefined,
+): Promise<string | undefined> {
   const enrollments = await getManagedEnrollments().catch(
     () => [] as ManagedEnrollmentSummary[],
   );
@@ -211,25 +239,24 @@ async function resolveHostedDriveOrigin(
 
 /** Connect before sign-in checks data, rather than waiting for the app gate. */
 export async function connectHostedDrive(
-  store: {
-    setServerUrl(url: string): void;
-    unregisterUnhostedDrive(drive: string): void;
-    waitForServerConnected(timeoutMs: number): Promise<boolean>;
-  },
+  store: DriveConnectionStore,
   drive: string,
   persistServer: (url: string) => void,
   lookupTimeoutMs = 8_000,
 ): Promise<boolean> {
+  if (store.isUnhostedDrive(drive)) return false;
+  if (isRunningInTauri()) return connectDesktopHome(store, drive);
+
   // Only race the read: a late lookup must never switch an already restored session.
   const origin = await withDeadline(
-    resolveHostedDriveOrigin(drive),
+    resolveHostedDriveOrigin(drive, true),
     lookupTimeoutMs,
     undefined,
   );
 
-  if (!origin) return false;
+  if (!origin || store.isUnhostedDrive(drive)) return false;
 
-  store.unregisterUnhostedDrive(drive);
+  store.setDriveServer(drive, origin);
   store.setServerUrl(origin);
   persistServer(origin);
   // Let the first resource/query use WS; HTTP remains available if WS cannot connect.
@@ -241,8 +268,14 @@ export async function connectHostedDrive(
 export async function evaluateServerReconciliation(
   currentServerUrl: string,
   currentDriveSubject: string | undefined,
+  knownServer?: string,
 ): Promise<ServerReconcileResult> {
-  const origin = await resolveHostedDriveOrigin(currentDriveSubject);
+  if (isRunningInTauri()) return { ok: true };
+
+  // A placement can change. If the directory has no answer, keep the host
+  // verified for this drive, even after visiting a drive on another server.
+  const origin =
+    (await resolveHostedDriveOrigin(currentDriveSubject)) ?? knownServer;
 
   if (!origin) return { ok: true };
 
@@ -257,11 +290,7 @@ export async function evaluateServerReconciliation(
     return { ok: true };
   }
 
-  if (expectedOrigin === actualOrigin) {
-    return { ok: true };
-  }
-
-  return { ok: false, expectedOrigin };
+  return { ok: expectedOrigin === actualOrigin, expectedOrigin };
 }
 
 export async function assertAgentMatchesManagedAccount(

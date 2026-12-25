@@ -1,5 +1,10 @@
 import { test, expect } from './fixtures';
-import { before, FRONTEND_URL, openAccountMenu } from './test-utils';
+import {
+  before,
+  enableFakeSentry,
+  FRONTEND_URL,
+  openAccountMenu,
+} from './test-utils';
 
 test.beforeEach(async ({ page }) => {
   await page.route('http://localhost:3030/api/me', route =>
@@ -8,7 +13,12 @@ test.beforeEach(async ({ page }) => {
 });
 test.beforeEach(before);
 
-test('feedback in the account menu highlights on hover', async ({ page }) => {
+test('feedback in the sidebar More menu highlights on hover', async ({
+  page,
+}) => {
+  // Feedback is offered only where it can be sent: a fake Sentry project.
+  await enableFakeSentry(page);
+  await page.reload();
   const menu = await openAccountMenu(page);
   const feedback = menu.getByRole('menuitem', {
     name: 'Feedback',

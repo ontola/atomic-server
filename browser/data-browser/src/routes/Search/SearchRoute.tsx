@@ -16,6 +16,7 @@ import { createRoute, useSearch } from '@tanstack/react-router';
 import { pathNames } from '../paths';
 import { appRoute } from '../RootRoutes';
 import { base64StringToFilter } from './searchUtils';
+import { useSearchHits } from './useSearchHits';
 import { InlineFormattedResourceList } from '@tomic/resource-ui/components/InlineFormattedResourceList';
 import { ErrorBoundary } from '../../views/ErrorPage';
 import { useOnValueChange } from '@tomic/ui/helpers/useOnValueChange';
@@ -29,7 +30,7 @@ type SearchRouteQueryParams = {
 
 export const SearchRoute = createRoute({
   path: pathNames.search,
-  component: () => null,
+  component: Search,
   getParentRoute: () => appRoute,
   validateSearch: {
     parse: (search: Record<string, unknown>): SearchRouteQueryParams => {
@@ -56,12 +57,21 @@ export function Search(): JSX.Element {
   const tags = (filters[dataBrowser.properties.tags] as string[]) ?? [];
 
   const [selectedIndex, setSelected] = useState(0);
-  const { results, loading, error } = useServerSearch(query, {
+  const {
+    results: driveResults,
+    loading,
+    error,
+    incomplete,
+  } = useServerSearch(query, {
     debounce: 0,
     parents: scope || drive,
     include: true,
     filters,
     allowEmptyQuery: !filterIsEmpty,
+  });
+  const { listed: results } = useSearchHits(query ?? '', driveResults, {
+    drive,
+    includeChats: !scope && filterIsEmpty,
   });
 
   const navigate = useNavigateWithTransition();
@@ -101,21 +111,19 @@ export function Search(): JSX.Element {
     'down',
     e => {
       e.preventDefault();
-      setSelected(prev =>
-        prev === results.length - 1 ? results.length - 1 : prev + 1,
-      );
+      setSelected(prev => Math.max(0, Math.min(prev + 1, results.length - 1)));
     },
     { enableOnFormTags: ['INPUT'], enableOnContentEditable: true },
-    [selectedIndex],
+    [results.length],
   );
 
-  let heading: string | undefined = 'No hits';
+  let heading = results.length ? undefined : 'No hits';
 
-  if (!query) {
+  if (!query && filterIsEmpty) {
     heading = 'Enter a search query';
   }
 
-  if (loading) {
+  if (loading && !results.length) {
     heading = 'Loading results...';
   }
 
@@ -128,7 +136,7 @@ export function Search(): JSX.Element {
   return (
     <Main>
       <ContainerNarrow>
-        {error ? (
+        {error && !results.length ? (
           <ErrorLook>{error.message}</ErrorLook>
         ) : (
           <>
@@ -138,10 +146,6 @@ export function Search(): JSX.Element {
                 <span>
                   {heading ? (
                     heading
-                  ) : loading ? (
-                    <>
-                      Searching for <QueryText>{query}</QueryText>...
-                    </>
                   ) : (
                     <>
                       {results.length}{' '}
@@ -151,6 +155,13 @@ export function Search(): JSX.Element {
                   )}
                 </span>
               </Heading>
+              {error && <ErrorLook>{error.message}</ErrorLook>}
+              {incomplete && (
+                <MutedText>
+                  Some matches may be missing, because many items contain these
+                  words. Add a word to narrow it down.
+                </MutedText>
+              )}
               {tags.length > 0 && (
                 <Row center gap='1ch'>
                   <TagHeading>With Tags:</TagHeading>
@@ -176,6 +187,7 @@ export function Search(): JSX.Element {
                     <SelectableResult
                       key={subject}
                       subject={subject}
+                      query={query}
                       initialInView={index < 5}
                       selected={index === selectedIndex}
                     />
@@ -191,12 +203,14 @@ export function Search(): JSX.Element {
 }
 
 interface SelectableResultProps {
+  query?: string;
   subject: string;
   initialInView: boolean;
   selected: boolean;
 }
 
 const SelectableResult: React.FC<SelectableResultProps> = ({
+  query,
   subject,
   initialInView,
   selected,
@@ -212,6 +226,7 @@ const SelectableResult: React.FC<SelectableResultProps> = ({
   return (
     <div ref={ref}>
       <ResourceCard
+        searchQuery={query ?? ''}
         initialInView={initialInView}
         subject={subject}
         key={subject}
@@ -243,6 +258,11 @@ const QueryText = styled.span`
 const TagHeading = styled.span`
   color: ${p => p.theme.colors.textLight};
   font-weight: bold;
+`;
+
+const MutedText = styled.p`
+  color: ${p => p.theme.colors.textLight};
+  margin: 0;
 `;
 
 const HelperMessage = styled.p`

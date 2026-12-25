@@ -1,8 +1,10 @@
+import { distinctDrives, sameDrive } from '../helpers/driveSubjects';
 import { canonicalizeScheme } from '@tomic/lib';
+import { useSettings } from '../helpers/AppSettings';
+import { getHomeDrive } from '../helpers/homeDrive';
 import { useAccountDriveCatalog } from './useAccountDriveCatalog';
 import { useDriveHistory } from './useDriveHistory';
 import { useDriveVisits } from './useDriveVisits';
-import { usePrivateDrive } from './usePrivateDrive';
 import { useSavedDrives } from './useSavedDrives';
 
 /**
@@ -17,13 +19,10 @@ export function orderDrives(
   removed: string[] = [],
   visits: Record<string, number> = {},
 ): string[] {
-  const seen = new Set(removed.map(canonicalizeScheme));
-  if (privateDrive) seen.add(canonicalizeScheme(privateDrive));
-  const others = drives.filter(subject => {
-    const key = canonicalizeScheme(subject);
-
-    return !seen.has(key) && !!seen.add(key);
-  });
+  const others = distinctDrives(
+    drives,
+    privateDrive ? [privateDrive, ...removed] : removed,
+  );
   const visited = (subject: string) => visits[canonicalizeScheme(subject)] ?? 0;
   // Array.prototype.sort is stable, so ties keep their original order.
   others.sort((a, b) => visited(b) - visited(a));
@@ -37,19 +36,68 @@ export function orderDrives(
  * (which covers unhosted drives that were never saved), with the account
  * catalog's names. The drive switcher shows the first few, the Drives
  * settings all of them.
+ *
+ * The drive that is open and this server's home drive (`ATOMIC_HOME_DRIVE`,
+ * the root of atomicdata.dev) are always in it. The history only learns a
+ * drive opened while signed in, so the drive someone signed in on was missing
+ * from their own list.
  */
 export function useAllDrives() {
-  const { privateDrive } = usePrivateDrive();
-  const [savedDrives] = useSavedDrives();
-  const [history] = useDriveHistory(savedDrives);
+  const { drive } = useSettings();
   const [visits] = useDriveVisits();
-  const catalog = useAccountDriveCatalog(
+  const [history, addToHistory, removeFromHistory] = useDriveHistory();
+  const [savedDrives, save, unsave, { privateDrive, loading }] =
+    useSavedDrives();
+  const {
+    subjects,
+    entries,
+    removed,
+    loading: catalogLoading,
+  } = useAccountDriveCatalog(
     privateDrive ? [privateDrive, ...savedDrives] : savedDrives,
   );
-  const drives = [...catalog.subjects, ...history];
+  const names = new Map(
+    entries.map(entry => [
+      canonicalizeScheme(entry.drive_subject),
+      entry.drive_name,
+    ]),
+  );
+
+  const savedIds = new Set(savedDrives.map(canonicalizeScheme));
+
+  // Read the saved list once for the whole screen. Keep unstarred
+  // drives in the history so toggling never opens or loses a drive.
+  function favorite(subject: string) {
+    if (sameDrive(subject, privateDrive)) return;
+    const saved = savedIds.has(canonicalizeScheme(subject));
+
+    return {
+      saved,
+      toggle() {
+        if (saved) {
+          unsave(subject);
+          addToHistory(subject);
+        } else {
+          save(subject);
+          removeFromHistory(subject);
+        }
+      },
+    };
+  }
 
   return {
-    drives: orderDrives(drives, privateDrive, catalog.removed, visits),
-    catalog: catalog.entries,
+    drives: orderDrives(
+      [...subjects, ...history, ...[drive, getHomeDrive()].filter(isDrive)],
+      privateDrive,
+      removed,
+      visits,
+    ),
+    privateDrive,
+    loading: loading || catalogLoading,
+    favorite,
+    catalogName: (subject: string) =>
+      names.get(canonicalizeScheme(subject)) ?? undefined,
   };
 }
+
+const isDrive = (subject: string | undefined): subject is string => !!subject;

@@ -40,6 +40,7 @@ store.setDrive(drive.subject);
 ```
 
 `unhosted` means no server hosts the Drive, so the sync engine does not offer it to a server you connect later. Other copies are still possible: Cloud Vault can back it up, and paired devices can sync it; lift it with `store.promoteLocalDrive(drive.subject)` once you want it replicated.
+Pass `server` instead to create a Drive on another server than the one the store is connected to; `createDrive` throws if that server does not accept it.
 To keep data across reloads attach the WASM client database with `store.setClientDb()`; the [local-first guide](../local-first-guide/4-persist.md) shows the setup.
 Sync status (connected, pending edits, last drive sync) is on `store.getSyncStatus()` and the `StoreEvents.SyncStatusChanged` event.
 

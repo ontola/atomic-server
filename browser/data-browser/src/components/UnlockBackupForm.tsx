@@ -1,13 +1,15 @@
 import { useState } from 'react';
+import { VisuallyHidden } from '@tomic/ui/components/VisuallyHidden';
 import { PasskeyMark } from '@tomic/service-ui';
 import { ServiceTheme } from './ServiceTheme';
 import type { UnlockMethod } from '../helpers/managed/recovery';
 import { isAgentSecret } from '../helpers/verifyAgentSecret';
-import { CardError } from '../views/getting-started/chrome';
+import { ErrorText } from '../views/getting-started/chrome';
 
 type Props = {
   methods: UnlockMethod[];
   busy: boolean;
+  reason?: string;
   error?: string;
   onUnlock: (method: UnlockMethod, input?: string) => void;
   /**
@@ -15,6 +17,7 @@ type Props = {
    * the backup's own code (it then arrives as a `code` unlock).
    */
   inputLabel?: string;
+  autoFocus?: boolean;
 };
 
 /**
@@ -25,9 +28,11 @@ type Props = {
 export function UnlockBackupForm({
   methods,
   busy,
+  reason,
   error,
   onUnlock,
   inputLabel,
+  autoFocus,
 }: Props) {
   const [value, setValue] = useState('');
 
@@ -48,6 +53,7 @@ export function UnlockBackupForm({
   // field and buttons at the same height, width and corners.
   return (
     <ServiceTheme className='atomic-signin'>
+      {reason && !error ? <ErrorText role='alert'>{reason}</ErrorText> : null}
       {methods.includes('passkey') ? (
         <button
           type='button'
@@ -66,13 +72,25 @@ export function UnlockBackupForm({
           submit(value);
         }}
       >
+        {/* A password manager offers what it saved for a username and password
+            pair. The username itself is not used to sign in. */}
+        <VisuallyHidden aria-hidden>
+          <input name='username' autoComplete='username' tabIndex={-1} />
+        </VisuallyHidden>
         <input
+          name='password'
           value={value}
           onChange={e => {
             setValue(e.target.value);
             // A secret either parses or it doesn't: sign in the moment
-            // it is complete, whether typed or pasted.
-            if (isAgentSecret(e.target.value)) submit(e.target.value);
+            // it is complete, whether typed or pasted. Not when a browser or
+            // password manager filled it in: that can happen as the page
+            // opens, and would sign someone back in who just signed out.
+            if (
+              isTyped(e.nativeEvent as InputEvent) &&
+              isAgentSecret(e.target.value)
+            )
+              submit(e.target.value);
           }}
           // A pasted code or secret is complete: go on without a second
           // press. A wrong one just shows the error.
@@ -86,7 +104,8 @@ export function UnlockBackupForm({
             }
           }}
           type='password'
-          autoComplete='off'
+          autoFocus={autoFocus}
+          autoComplete='current-password'
           spellCheck={false}
           disabled={busy}
           placeholder={
@@ -114,7 +133,12 @@ export function UnlockBackupForm({
           </button>
         ) : null}
       </form>
-      {error ? <CardError role='alert'>{error}</CardError> : null}
+      {error ? <ErrorText role='alert'>{error}</ErrorText> : null}
     </ServiceTheme>
   );
+}
+
+/** Autofill dispatches an event without an input type, or a replacement. */
+function isTyped({ inputType }: InputEvent): boolean {
+  return !!inputType && inputType !== 'insertReplacementText';
 }

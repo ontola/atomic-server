@@ -5,15 +5,20 @@ import {
   core,
   dataBrowser,
   ai,
+  forms,
 } from '@tomic/react';
-import { useCallback, useRef, useState, type FormEvent, type JSX } from 'react';
-import { styled } from 'styled-components';
 import {
-  FaArrowUp,
-  FaGlobe,
-  FaMagnifyingGlass,
-  FaXmark,
-} from 'react-icons/fa6';
+  lazy,
+  Suspense,
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+  type FormEvent,
+  type JSX,
+} from 'react';
+import { styled } from 'styled-components';
+import { FaArrowUp, FaMagnifyingGlass, FaXmark } from 'react-icons/fa6';
 import { createRoute } from '@tanstack/react-router';
 import { appRoute } from '../RootRoutes';
 import { pathNames } from '../paths';
@@ -34,31 +39,34 @@ import { useSettings } from '../../helpers/AppSettings';
 import { ResourceInline } from '../../views/ResourceInline';
 import { constructOpenURL } from '../../helpers/navigation';
 import { getIconForClass } from '../../helpers/iconMap';
+import { useAddToOntology } from '../../hooks/useAddToOntology';
 import { useNavigateWithTransition } from '../../hooks/useNavigateWithTransition';
 import { useAISidebar } from '../../components/AI/AISidebarContext';
 import { useAISettings } from '../../components/AI/AISettingsContext';
 import { useMarkNewActionDiscovered } from '../../hooks/useNewActionDiscovered';
-import { ApplyTemplateDialog } from '../../components/Template/ApplyTemplateDialog';
-import type {
-  Template,
-  TemplateDescriptor,
-} from '../../components/Template/template';
+import { WebsiteTemplateDialog } from '../../components/Template/WebsiteTemplateDialog';
 import { creationAssistantAsk } from './creationAssistant';
+import type { TableTemplate } from '@tomic/table-page/TablePage/tableTemplates';
 import {
   AI_BUILD_SUGGESTIONS,
   BASIC_CREATIONS,
   DRIVE_CREATIONS,
-  CREATION_TABLE_TEMPLATES,
-  CREATION_PAGE_TEMPLATES,
+  creationTableTemplates,
   isUntouchedSuggestion,
   matchesCreationSearch,
 } from './creationCatalog';
+
+const NewPageApps = lazy(() => import('./NewPageApps'));
 
 export interface NewRouteSearchParams {
   classSubject: string | undefined;
   parent: string | undefined;
   parentSubject: string | undefined;
   newSubject: string | undefined;
+  /** Starts making this at once, as a click on its card does. */
+  create?: 'table' | 'form';
+  /** `website` offers the content that `npm create @tomic/template` builds on. */
+  template?: string;
 }
 
 export const NewRoute = createRoute({
@@ -70,6 +78,11 @@ export const NewRoute = createRoute({
     parent: (search.parent as string) ?? undefined,
     parentSubject: (search.parentSubject as string) ?? undefined,
     newSubject: (search.newSubject as string) ?? undefined,
+    create:
+      search.create === 'table' || search.create === 'form'
+        ? search.create
+        : undefined,
+    template: (search.template as string) ?? undefined,
   }),
 });
 
@@ -91,13 +104,14 @@ function NewRoutePage(): JSX.Element {
 }
 
 function NewResourceSelector() {
-  const { parentSubject, parent } = NewRoute.useSearch();
+  const { parentSubject, parent, create, template } = NewRoute.useSearch();
   const { drive, hideTemplates } = useSettings();
   const destination = parentSubject || parent || drive;
   const parentResource = useResource(destination);
   const store = useStore();
   const navigate = useNavigateWithTransition();
   const showNewResourceUI = useNewResourceUI();
+  const addToOntology = useAddToOntology();
   const { askAI } = useAISidebar();
   const { enableAI } = useAISettings();
   const catalogRef = useRef<HTMLDivElement>(null);
@@ -107,11 +121,26 @@ function NewResourceSelector() {
   const promptRef = useRef<HTMLTextAreaElement>(null);
   const [query, setQuery] = useState('');
   const [prompt, setPrompt] = useState('');
-  const [template, setTemplate] = useState<Template>();
-  const [templateOpen, setTemplateOpen] = useState(false);
-  const [loadingTemplate, setLoadingTemplate] = useState('');
-  const [templateError, setTemplateError] = useState('');
   const [creating, setCreating] = useState(false);
+  const [creatingTemplate, setCreatingTemplate] = useState<string>();
+  const [foundApps, setFoundApps] = useState(false);
+  const clearCreate = NewRoute.useNavigate();
+  const started = useRef(false);
+
+  useEffect(() => {
+    if (!create || started.current || !destination) return;
+    started.current = true;
+    // Out of the address first: Back must not make another one.
+    void clearCreate({
+      search: prev => ({ ...prev, create: undefined }),
+      replace: true,
+    }).then(() =>
+      showNewResourceUI(
+        create === 'table' ? dataBrowser.classes.table : forms.classes.form,
+        destination,
+      ),
+    );
+  }, [create, destination, clearCreate, showNewResourceUI]);
   const {
     results: customClasses,
     loading,
@@ -129,19 +158,24 @@ function NewResourceSelector() {
       (enableAI ||
         !('subject' in item) ||
         item.subject !== ai.classes.aiChat) &&
-      matchesCreationSearch(query, item.title, item.description, 'blank'),
+      matchesCreationSearch(
+        query,
+        item.title,
+        item.label(),
+        item.description(),
+        'blank',
+      ),
   );
-  const tables = (hideTemplates ? [] : CREATION_TABLE_TEMPLATES).filter(item =>
+  const tables = (hideTemplates ? [] : creationTableTemplates()).filter(item =>
     matchesCreationSearch(
       query,
       item.title,
       item.description,
+      // The English id too, like the English titles of the starters above.
+      item.id,
       'table template',
       ...(item.spec?.views ?? []).map(v => v.kind),
     ),
-  );
-  const pages = (hideTemplates ? [] : CREATION_PAGE_TEMPLATES).filter(item =>
-    matchesCreationSearch(query, item.title, item.description, 'template'),
   );
   const custom = customClasses.filter(
     subject =>
@@ -155,7 +189,8 @@ function NewResourceSelector() {
   const showUpload = matchesCreationSearch(query, 'files upload');
   const noMatches =
     !showUpload &&
-    basic.length + tables.length + pages.length + custom.length === 0 &&
+    !foundApps &&
+    basic.length + tables.length + custom.length === 0 &&
     !loading;
 
   const onUploadComplete = useCallback(
@@ -164,21 +199,6 @@ function NewResourceSelector() {
     },
     [destination, navigate],
   );
-
-  const openTemplate = async (descriptor: TemplateDescriptor) => {
-    setLoadingTemplate(descriptor.id);
-    setTemplateError('');
-
-    try {
-      const load = await descriptor.load();
-      setTemplate(load({ driveURL: drive, serverURL: store.getServerUrl() }));
-      setTemplateOpen(true);
-    } catch (e) {
-      setTemplateError(String(e));
-    } finally {
-      setLoadingTemplate('');
-    }
-  };
 
   /**
    * Hands a half-written request to the composer rather than sending it.
@@ -205,16 +225,18 @@ function NewResourceSelector() {
   };
 
   const openCreation = async (item: (typeof basic)[number]) => {
-    if ('subject' in item) {
-      showNewResourceUI(item.subject, destination);
-
-      return;
-    }
-
     if (creating) return;
     setCreating(true);
 
     try {
+      // Keep choices disabled while a handler builds a resource such as a
+      // form with its own response table. Dialog handlers return immediately.
+      if ('subject' in item) {
+        await showNewResourceUI(item.subject, destination);
+
+        return;
+      }
+
       const { createDriveResource } = await import('./createDriveResource');
       const subject = await createDriveResource(
         item.shortname,
@@ -227,6 +249,32 @@ function NewResourceSelector() {
       store.notifyError(creationError);
     } finally {
       setCreating(false);
+    }
+  };
+
+  /** Makes the table at once, under the template's own name. It is renamed on
+   *  its page, like everything else. */
+  const createFromTemplate = async (item: TableTemplate) => {
+    if (creating) return;
+    setCreating(true);
+    setCreatingTemplate(item.id);
+
+    try {
+      const { instantiateTableTemplate } =
+        await import('../../chunks/Templates/instantiateTable');
+      const { tableSubject } = await instantiateTableTemplate(
+        store,
+        item.id,
+        item.title,
+        undefined,
+        { parent: destination, driveSubject: drive, addToOntology },
+      );
+      navigate(constructOpenURL(tableSubject));
+    } catch (creationError) {
+      store.notifyError(creationError);
+    } finally {
+      setCreating(false);
+      setCreatingTemplate(undefined);
     }
   };
 
@@ -248,7 +296,7 @@ function NewResourceSelector() {
               autoFocus
               type='search'
               aria-label='Search templates and resource types'
-              placeholder='Search templates and resource types…'
+              placeholder='Search templates, resource types and apps…'
               value={query}
               onChange={e => {
                 setQuery(e.target.value);
@@ -332,12 +380,12 @@ function NewResourceSelector() {
                     data-selected={selectedIndex === index}
                     key={subject ?? shortname}
                     subtle
-                    title={item.description}
+                    title={item.description()}
                     disabled={creating}
                     onClick={() => void openCreation(item)}
                   >
                     <Icon aria-hidden />
-                    {item.title}
+                    {item.label()}
                   </BasicChoice>
                 );
               })}
@@ -393,11 +441,11 @@ function NewResourceSelector() {
                       key={item.id}
                       subtle
                       type='button'
-                      aria-pressed={prompt === item.seed}
-                      onClick={() => applySuggestion(item.seed)}
+                      aria-pressed={prompt === item.seed()}
+                      onClick={() => applySuggestion(item.seed())}
                     >
                       <Icon aria-hidden />
-                      {item.title}
+                      {item.label()}
                     </Suggestion>
                   );
                 })}
@@ -413,7 +461,7 @@ function NewResourceSelector() {
             />
           </div>
         )}
-        {(tables.length > 0 || pages.length > 0) && (
+        {tables.length > 0 && (
           <section aria-label='Templates'>
             <TemplateSectionHeading />
             <TemplateGrid>
@@ -424,46 +472,22 @@ function NewResourceSelector() {
                   key={item.id}
                   subtle
                   aria-label={`Use ${item.title} template`}
-                  onClick={() =>
-                    showNewResourceUI(dataBrowser.classes.table, destination, {
-                      initialTemplateId: item.id,
-                    })
-                  }
+                  disabled={creating}
+                  aria-busy={creatingTemplate === item.id}
+                  onClick={() => void createFromTemplate(item)}
                 >
                   <CardHeading>
                     <item.icon aria-hidden />
                     <strong>{item.title}</strong>
                   </CardHeading>
-                  <CardDescription>{item.description}</CardDescription>
-                </TemplateChoice>
-              ))}
-              {pages.map((item, index) => (
-                <TemplateChoice
-                  data-creation-result
-                  data-selected={
-                    selectedIndex === basic.length + tables.length + index
-                  }
-                  key={item.id}
-                  subtle
-                  aria-label={`Use ${item.title} template`}
-                  data-testid='template-button'
-                  disabled={!!loadingTemplate}
-                  onClick={() => void openTemplate(item)}
-                >
-                  <CardHeading>
-                    <FaGlobe aria-hidden />
-                    <strong>{item.title}</strong>
-                  </CardHeading>
-                  <CardDescription>{item.description}</CardDescription>
-                  <Kind>
-                    {loadingTemplate === item.id
-                      ? 'Loading…'
-                      : 'Website template'}
-                  </Kind>
+                  <CardDescription>
+                    {creatingTemplate === item.id
+                      ? 'Creating table…'
+                      : item.description}
+                  </CardDescription>
                 </TemplateChoice>
               ))}
             </TemplateGrid>
-            {templateError && <p role='alert'>{templateError}</p>}
           </section>
         )}
         {custom.length > 0 && (
@@ -474,8 +498,7 @@ function NewResourceSelector() {
                 <CustomChoice
                   key={subject}
                   selected={
-                    selectedIndex ===
-                    basic.length + tables.length + pages.length + index
+                    selectedIndex === basic.length + tables.length + index
                   }
                   subject={subject}
                   onClick={() => showNewResourceUI(subject, destination)}
@@ -483,6 +506,13 @@ function NewResourceSelector() {
               ))}
             </BasicGrid>
           </section>
+        )}
+        {searching && drive && (
+          <Suspense fallback={null}>
+            <NewPageApps query={query} drive={drive} onFound={setFoundApps}>
+              <AppsSectionHeading />
+            </NewPageApps>
+          </Suspense>
         )}
         {error && <p role='alert'>Your resource types could not be loaded.</p>}
         {!searching && (
@@ -499,12 +529,9 @@ function NewResourceSelector() {
             </Advanced>
           </details>
         )}
-        <ApplyTemplateDialog
-          template={template}
-          parent={destination}
-          open={templateOpen}
-          bindOpen={setTemplateOpen}
-        />
+        {template === 'website' && (
+          <WebsiteTemplateDialog parent={destination} />
+        )}
       </Column>
     </CatalogContainer>
   );
@@ -512,6 +539,10 @@ function NewResourceSelector() {
 
 function ChooseClassSummary() {
   return <summary>Choose a class by URL</summary>;
+}
+
+function AppsSectionHeading() {
+  return <SectionHeading>Apps and services</SectionHeading>;
 }
 
 function TemplateSectionHeading() {
@@ -718,13 +749,6 @@ const CardDescription = styled.span`
   color: ${p => p.theme.colors.textLight};
   line-height: 1.5;
   font-size: 0.9rem;
-`;
-const Kind = styled.span`
-  font-size: 0.75rem;
-  color: ${p => p.theme.colors.textLight};
-  font-weight: normal;
-  margin-top: auto;
-  padding-top: 0.25rem;
 `;
 const Advanced = styled.div`
   padding-top: 1rem;

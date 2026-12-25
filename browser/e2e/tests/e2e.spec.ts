@@ -6,9 +6,10 @@
  * Try not to rely on hardcoded timeouts, as this is likely to lead to race conditions and flakiness in CI (slower hardware).
  */
 
-import { isAtomicIdentifier } from '@tomic/lib';
+import { core, generateKeyPair, isAtomicIdentifier } from '@tomic/lib';
 import { test, expect, type Page } from './fixtures';
 import {
+  expectUnreadableDriveRefusals,
   FRONTEND_URL,
   spaUrl,
   before,
@@ -31,6 +32,7 @@ import {
   signIn,
   timestamp,
   waitForCommit,
+  waitForCommitOnCurrentResource,
   waitForStoredChatMessages,
   waitForSynced,
   openAgentPage,
@@ -214,7 +216,7 @@ test.describe('data-browser', async () => {
 
       // Open invite
       const page3 = await openNewSubjectWindow(browser, inviteUrl as string);
-      await acceptInvite(page3);
+      await acceptInvite(page3, undefined, { checkWidth: true });
       await page3.waitForURL(/\/app\/show/, { timeout: 15000 });
       await page3.reload();
       await expect(page3.getByText(driveTitle).first()).toBeVisible();
@@ -266,7 +268,7 @@ test.describe('data-browser', async () => {
         driveTitle,
       );
       await expect(
-        page2.getByRole('heading', { name: 'This is your account' }),
+        page2.getByRole('heading', { name: 'Save your secret' }),
       ).toHaveCount(0);
 
       // The inviter already has what the link grants: it opens the drive
@@ -282,7 +284,7 @@ test.describe('data-browser', async () => {
         0,
       );
       await expect(
-        page.getByRole('heading', { name: 'How your colleagues see you' }),
+        page.getByRole('heading', { name: 'How others see you' }),
       ).toHaveCount(0);
       // Share opens straight on the invite form.
       await topBarShareButton(page).click();
@@ -290,7 +292,7 @@ test.describe('data-browser', async () => {
         page.getByRole('button', { name: 'Copy invite link' }),
       ).toBeVisible();
       await expect(
-        page.getByRole('heading', { name: 'How your colleagues see you' }),
+        page.getByRole('heading', { name: 'How others see you' }),
       ).toHaveCount(0);
 
       const createAction = page
@@ -302,154 +304,223 @@ test.describe('data-browser', async () => {
     },
   );
 
-  test('chatroom', smoke, async ({ page, browser, context }) => {
-    // This test also goes through `acceptInvite`'s two-round-trip agent
-    // creation flow (see that call site) partway through, on top of its own
-    // multi-round-trip chat/reload/invite steps — give it the same wider
-    // budget as the invite test above.
-    test.slow();
+  test('sharing with a pasted Atomic ID grants the selected role only after confirmation', async ({
+    page,
+  }) => {
+    const { publicKey } = await generateKeyPair();
+    const recipient = `atomic:agent:${publicKey}`;
+    const access = () =>
+      page.evaluate(
+        async ({ id, read, write }) => {
+          const store = window.store;
+          const drive = await store.getResource(store.getDrive()!);
 
-    const inputLocator = (currentPage: Page) =>
-      currentPage.getByLabel('Chat input');
+          return {
+            read: drive.getSubjects(read).includes(id),
+            write: drive.getSubjects(write).includes(id),
+          };
+        },
+        {
+          id: recipient,
+          read: core.properties.read,
+          write: core.properties.write,
+        },
+      );
 
-    await newResource('chatroom', page);
-    // EditableTitle auto-focuses on creation, but the chat input also
-    // mounts and may grab focus first — racing the early keystrokes into
-    // the wrong element ("est Chat" in the title, "T" in the input).
-    // Explicitly click the title and assert it's a textbox first.
-    await editableTitle(page).click();
-    await expect(editableTitle(page)).toHaveRole('textbox');
-    await page.keyboard.press(
-      process.platform === 'darwin' ? 'Meta+a' : 'Control+a',
-    );
-    await page.keyboard.type('Test Chat');
-    await page.keyboard.press('Enter');
-    await expect(
-      page.getByRole('heading', { name: 'Test Chat' }),
-    ).toBeVisible();
-    await expect(inputLocator(page)).toBeFocused();
-    const teststring = `My test: ${timestamp()}`;
-    await inputLocator(page).fill(teststring);
-    await expect(page.getByRole('button', { name: 'Send' })).toBeEnabled();
-    await page.getByRole('button', { name: 'Send' }).click();
-    await expect(
-      inputLocator(page),
-      'Text input not cleared after send',
-    ).toHaveText('');
-    await expect(
-      page.locator(`text=${teststring}`),
-      'Chat message not appearing directly after sending',
-    ).toBeVisible({ timeout: 15_000 });
-
-    // The message's CommitDetail row should show the author's name AND the
-    // date. Both come from the message resource (genesis certificate), not
-    // from fetching a `did:ad:commit:` envelope. Scope to the
-    // message element (the styled <div> wrapping the message body +
-    // CommitDetail; it carries `about={subject}` in the DOM) by walking
-    // up from the message paragraph, so we don't accidentally match
-    // some unrelated "Dev User" elsewhere on the page.
-    const messageLocator = page
-      .getByText(teststring)
-      .locator('xpath=ancestor::*[@about][1]');
-    await expect(messageLocator).toBeVisible();
-    await expect(
-      messageLocator,
-      'A new chat message should be an entry in a chat log page',
-    ).toHaveAttribute('data-entry-key', /^[0-9a-f]+-[0-9a-f]{8}$/);
-    await expect(
-      messageLocator,
-      'Message author "Dev User" missing — genesis createdBy not retrievable',
-    ).toContainText('Dev User');
-    // The visible label is intentionally relative ("now", "1 minute ago").
-    // Assert the semantic timestamp instead so the test proves `createdAt`
-    // exists without coupling to presentation text.
-    const year = new Date().getFullYear().toString();
-    await expect(
-      messageLocator.locator('time'),
-      'Message date missing — genesis createdAt not retrievable',
-    ).toHaveAttribute('datetime', new RegExp(`^${year}-`));
-
-    // Once the server has stored this entry, a cold view must recover both
-    // its author and its timestamp from the log page.
-    await waitForStoredChatMessages(page, messageLocator, [teststring]);
-    await page.reload();
-    const messageAfterReload = page
-      .getByText(teststring)
-      .locator('xpath=ancestor::*[@about][1]');
-    await expect(messageAfterReload).toBeVisible({ timeout: 15_000 });
-    await expect(
-      messageAfterReload,
-      'Message author "Dev User" missing after refresh — creation metadata did not survive the round-trip',
-    ).toContainText('Dev User');
-    await expect(
-      messageAfterReload.locator('time'),
-      'Message date missing after refresh — createdAt did not survive the round-trip',
-    ).toHaveAttribute('datetime', new RegExp(`^${year}-`));
-
-    // Build the chatroom fallback URL on the SPA origin the guest already
-    // accepted the invite on. Mixing FRONTEND_URL (Vite) with SERVER_URL
-    // (embedded bundle) drops the guest's localStorage agent.
-    const chatSubject = await getCurrentSubject(page);
-    const showFallback = new URL('/app/show', FRONTEND_URL);
-    showFallback.searchParams.set('subject', chatSubject);
-    const chatRoomHref = showFallback.href;
-
-    // Owner: Share → invite. Guest: open invite URL only (new agent via acceptInvite).
-    context.grantPermissions(['clipboard-read', 'clipboard-write'], {
-      origin: new URL(FRONTEND_URL).origin,
-    });
-    // Share opens straight on the invite; the agent already has a name.
     await topBarShareButton(page).click();
-    await page
-      .getByRole('radiogroup', {
-        name: 'Role for people who join with the link',
-      })
-      .getByRole('radio', { name: 'Write' })
-      .check();
-    await page.getByRole('button', { name: 'Copy invite link' }).click();
-    const inviteUrl = await page
-      .locator('[data-invite-link]')
-      .getAttribute('data-invite-link');
-    expect(inviteUrl).toBeTruthy();
-    await waitForSynced(page);
-
-    const context2 = await browser.newContext();
-    await context2.grantPermissions(['clipboard-read', 'clipboard-write'], {
-      origin: new URL(FRONTEND_URL).origin,
-    });
-    const page2 = await context2.newPage();
-    await page2.goto(spaUrl(inviteUrl as string));
-
-    await acceptInvite(page2);
-    await page2.waitForURL(/\/app\//, { timeout: 15_000 });
-
-    try {
-      await expect(page2.locator(`text=${teststring}`)).toBeVisible({
-        timeout: 10_000,
-      });
-    } catch {
-      // Redirect may land outside the chatroom; open the same /app/show?subject=… URL as the owner.
-      await page2.goto(chatRoomHref);
-      await expect(page2.locator(`text=${teststring}`)).toBeVisible({
-        timeout: 15_000,
-      });
-    }
-
-    await expect(page2.getByTestId('current-drive-title')).toContainText(
-      "'s Drive",
-    );
-    await expect(page2.getByTestId('shared-with-me')).toBeVisible();
+    const dialog = page.locator('dialog[open]');
+    const input = dialog.locator('[data-test="share-email-input"]');
+    await input.focus();
+    // Exercise paste without changing the system clipboard.
+    await input.evaluate((element, id) => {
+      const clipboardData = new DataTransfer();
+      clipboardData.setData('text/plain', id);
+      element.dispatchEvent(
+        new ClipboardEvent('paste', {
+          clipboardData,
+          bubbles: true,
+          cancelable: true,
+        }),
+      );
+    }, recipient);
     await expect(
-      page2.getByTestId('shared-with-me').getByTestId('shared-with-me-item'),
-    ).toContainText('Test Chat');
+      dialog.getByRole('button', { name: `Remove ${recipient}` }),
+    ).toBeVisible();
+    const key = publicKey.replace(/=+$/, '');
+    const shortId = `${key.slice(0, 5)}…${key.slice(-4)}`;
+    await expect(dialog.getByText(shortId, { exact: true })).toBeVisible();
+    await dialog
+      .getByRole('radiogroup', { name: 'Role for invited people' })
+      .getByRole('radio', { name: 'Read' })
+      .check();
+    expect(await access()).toEqual({ read: false, write: false });
 
-    const teststring2 = `My reply: ${timestamp()}`;
-    await inputLocator(page2).fill(teststring2);
-    await expect(page2.getByRole('button', { name: 'Send' })).toBeEnabled();
-    await page2.getByRole('button', { name: 'Send' }).click();
-    await expect(page.locator(`text=${teststring2}`)).toBeVisible();
-    await expect(page2.locator(`text=${teststring2}`)).toBeVisible();
+    await dialog.locator('[data-test="share-send"]').click();
+    await expect(
+      dialog.getByRole('combobox', { name: /^Access for / }),
+    ).toHaveValue('read');
+    await expect(dialog.locator('[data-test="share-invited"]')).toHaveCount(0);
+    await expect(dialog.getByText(shortId, { exact: true })).toBeVisible();
+    await waitForSynced(page);
+    expect(await access()).toEqual({ read: true, write: false });
   });
+
+  test(
+    'chatroom',
+    smoke,
+    async ({ page, browser, context, browserDiagnostics }) => {
+      // This test also goes through `acceptInvite`'s two-round-trip agent
+      // creation flow (see that call site) partway through, on top of its own
+      // multi-round-trip chat/reload/invite steps — give it the same wider
+      // budget as the invite test above.
+      test.slow();
+      // The guest is invited to the chat, not to its drive (#2992).
+      expectUnreadableDriveRefusals(browserDiagnostics);
+
+      const inputLocator = (currentPage: Page) =>
+        currentPage.getByLabel('Chat input');
+
+      await newResource('chatroom', page);
+      // EditableTitle auto-focuses on creation, but the chat input also
+      // mounts and may grab focus first — racing the early keystrokes into
+      // the wrong element ("est Chat" in the title, "T" in the input).
+      // Explicitly click the title and assert it's a textbox first.
+      await editableTitle(page).click();
+      await expect(editableTitle(page)).toHaveRole('textbox');
+      await page.keyboard.press(
+        process.platform === 'darwin' ? 'Meta+a' : 'Control+a',
+      );
+      await page.keyboard.type('Test Chat');
+      await page.keyboard.press('Enter');
+      await expect(
+        page.getByRole('heading', { name: 'Test Chat' }),
+      ).toBeVisible();
+      await expect(inputLocator(page)).toBeFocused();
+      const teststring = `My test: ${timestamp()}`;
+      await inputLocator(page).fill(teststring);
+      await expect(page.getByRole('button', { name: 'Send' })).toBeEnabled();
+      await page.getByRole('button', { name: 'Send' }).click();
+      await expect(
+        inputLocator(page),
+        'Text input not cleared after send',
+      ).toHaveText('');
+      await expect(
+        page.locator(`text=${teststring}`),
+        'Chat message not appearing directly after sending',
+      ).toBeVisible({ timeout: 15_000 });
+
+      // The message's CommitDetail row should show the author's name AND the
+      // date. Both come from the message resource (genesis certificate), not
+      // from fetching a `did:ad:commit:` envelope. Scope to the
+      // message element (the styled <div> wrapping the message body +
+      // CommitDetail; it carries `about={subject}` in the DOM) by walking
+      // up from the message paragraph, so we don't accidentally match
+      // some unrelated "Dev User" elsewhere on the page.
+      const messageLocator = page
+        .getByText(teststring)
+        .locator('xpath=ancestor::*[@about][1]');
+      await expect(messageLocator).toBeVisible();
+      await expect(
+        messageLocator,
+        'A new chat message should be an entry in a chat log page',
+      ).toHaveAttribute('data-entry-key', /^[0-9a-f]+-[0-9a-f]{8}$/);
+      await expect(
+        messageLocator,
+        'Message author "Dev User" missing — genesis createdBy not retrievable',
+      ).toContainText('Dev User');
+      // The visible label is intentionally relative ("now", "1 minute ago").
+      // Assert the semantic timestamp instead so the test proves `createdAt`
+      // exists without coupling to presentation text.
+      const year = new Date().getFullYear().toString();
+      await expect(
+        messageLocator.locator('time'),
+        'Message date missing — genesis createdAt not retrievable',
+      ).toHaveAttribute('datetime', new RegExp(`^${year}-`));
+
+      // Once the server has stored this entry, a cold view must recover both
+      // its author and its timestamp from the log page.
+      await waitForStoredChatMessages(page, messageLocator, [teststring]);
+      await page.reload();
+      const messageAfterReload = page
+        .getByText(teststring)
+        .locator('xpath=ancestor::*[@about][1]');
+      await expect(messageAfterReload).toBeVisible({ timeout: 15_000 });
+      await expect(
+        messageAfterReload,
+        'Message author "Dev User" missing after refresh — creation metadata did not survive the round-trip',
+      ).toContainText('Dev User');
+      await expect(
+        messageAfterReload.locator('time'),
+        'Message date missing after refresh — createdAt did not survive the round-trip',
+      ).toHaveAttribute('datetime', new RegExp(`^${year}-`));
+
+      // Build the chatroom fallback URL on the SPA origin the guest already
+      // accepted the invite on. Mixing FRONTEND_URL (Vite) with SERVER_URL
+      // (embedded bundle) drops the guest's localStorage agent.
+      const chatSubject = await getCurrentSubject(page);
+      const showFallback = new URL('/app/show', FRONTEND_URL);
+      showFallback.searchParams.set('subject', chatSubject);
+      const chatRoomHref = showFallback.href;
+
+      // Owner: Share → invite. Guest: open invite URL only (new agent via acceptInvite).
+      context.grantPermissions(['clipboard-read', 'clipboard-write'], {
+        origin: new URL(FRONTEND_URL).origin,
+      });
+      // Share opens straight on the invite; the agent already has a name.
+      await topBarShareButton(page).click();
+      await page
+        .getByRole('radiogroup', {
+          name: 'Role for people who join with the link',
+        })
+        .getByRole('radio', { name: 'Write' })
+        .check();
+      await page.getByRole('button', { name: 'Copy invite link' }).click();
+      const inviteUrl = await page
+        .locator('[data-invite-link]')
+        .getAttribute('data-invite-link');
+      expect(inviteUrl).toBeTruthy();
+      await waitForSynced(page);
+
+      const context2 = await browser.newContext();
+      await context2.grantPermissions(['clipboard-read', 'clipboard-write'], {
+        origin: new URL(FRONTEND_URL).origin,
+      });
+      const page2 = await context2.newPage();
+      await page2.goto(spaUrl(inviteUrl as string));
+
+      await acceptInvite(page2);
+      await page2.waitForURL(/\/app\//, { timeout: 15_000 });
+
+      try {
+        await expect(page2.locator(`text=${teststring}`)).toBeVisible({
+          timeout: 10_000,
+        });
+      } catch {
+        // Redirect may land outside the chatroom; open the same /app/show?subject=… URL as the owner.
+        await page2.goto(chatRoomHref);
+        await expect(page2.locator(`text=${teststring}`)).toBeVisible({
+          timeout: 15_000,
+        });
+      }
+
+      // The guest lands in the chat's drive, whose root they cannot read, so it
+      // goes by the name of what was shared from it (#2992).
+      await expect(page2.getByTestId('current-drive-title')).toHaveText(
+        'Test Chat',
+      );
+      await expect(page2.getByTestId('shared-with-me')).toBeVisible();
+      await expect(
+        page2.getByTestId('shared-with-me').getByTestId('shared-with-me-item'),
+      ).toContainText('Test Chat');
+
+      const teststring2 = `My reply: ${timestamp()}`;
+      await inputLocator(page2).fill(teststring2);
+      await expect(page2.getByRole('button', { name: 'Send' })).toBeEnabled();
+      await page2.getByRole('button', { name: 'Send' }).click();
+      await expect(page.locator(`text=${teststring2}`)).toBeVisible();
+      await expect(page2.locator(`text=${teststring2}`)).toBeVisible();
+    },
+  );
 
   // Resource-level favorites. Favoriting writes the `favorites` ResourceArray
   // on the user's PRIVATE DRIVE (home index), which the sidebar's bottom
@@ -460,21 +531,19 @@ test.describe('data-browser', async () => {
   }) => {
     await newResource('folder', page);
 
-    // No Favorites panel before anything is favorited.
-    await expect(page.getByTestId('favorites')).toBeHidden();
+    const favorites = page.getByTestId('favorites');
+    await expect(favorites.getByRole('status')).toHaveText('No favorites yet.');
 
     // Favorite the current resource via its context menu.
     await contextMenuClick('favorite', page);
 
-    // The Favorites panel appears with the favorited resource.
-    await expect(page.getByTestId('favorites')).toBeVisible({ timeout: 15000 });
-    await expect(
-      page.getByTestId('favorites').getByTestId('favorite-item').first(),
-    ).toBeVisible();
+    const item = favorites.getByTestId('favorite-item');
+    await expect(item).toBeVisible({ timeout: 15000 });
 
-    // Toggling it off (same menu item) removes the panel again.
+    // Removing the last item leaves the panel available.
     await contextMenuClick('favorite', page);
-    await expect(page.getByTestId('favorites')).toBeHidden();
+    await expect(item).toHaveCount(0);
+    await expect(favorites.getByRole('status')).toHaveText('No favorites yet.');
   });
 
   test('quick edit text typing ux', async ({ page }) => {
@@ -755,11 +824,13 @@ test.describe('data-browser', async () => {
     await expect(sidebarParent).toHaveCount(0);
     await openSubject(page, nestedResource);
 
-    // ErrorPage renders `Could not open <subject>` for missing resources.
+    // The error page says so for missing resources, after one more try.
     // The destroy + cascade may take a moment to propagate over WS, so allow
     // a longer poll than the default.
     await expect(
-      page.getByRole('heading').filter({ hasText: /Could not open/ }),
+      page
+        .getByRole('heading')
+        .filter({ hasText: /This page could not be found/ }),
       'Nested resource not deleted',
     ).toBeVisible({ timeout: 15000 });
   });
@@ -930,6 +1001,42 @@ test.describe('data-browser', async () => {
     ).toBeVisible();
   });
 
+  test('document history previews saved text without editing the live document', async ({
+    page,
+  }) => {
+    await newResource('document', page);
+    const editor = page.getByLabel('Rich Text Editor');
+
+    const setBody = async (text: string) => {
+      await waitForSynced(page);
+      const commit = waitForCommitOnCurrentResource(page);
+      await editor.fill(text);
+      await expect(editor).toContainText(text);
+      await commit;
+    };
+
+    await setBody('Draft paragraph');
+    // Consecutive typing is grouped. A saved title separates two revisions.
+    const titleCommit = waitForCommitOnCurrentResource(page);
+    await editTitle('Quarterly report', page);
+    await titleCommit;
+    await setBody('Published paragraph');
+
+    await contextMenuClick('history', page);
+    const panel = page.getByRole('tabpanel');
+    await expect(panel.locator('del')).toContainText('Draft');
+    await expect(panel.locator('ins')).toContainText('Published');
+    await page.getByRole('tab', { name: 'Resource' }).click();
+    await expect(panel).toContainText('Published paragraph');
+    await page.getByRole('button', { name: 'Older version' }).click();
+    await expect(panel).toContainText('Draft paragraph');
+    await expect(panel).not.toContainText('Published paragraph');
+    await expect(panel.getByTitle('Click to add a value')).toHaveCount(0);
+    await expect(
+      page.getByText('Document text stays unchanged.'),
+    ).toBeVisible();
+  });
+
   test('history page', smoke, async ({ page }) => {
     await newResource('document', page);
 
@@ -972,7 +1079,33 @@ test.describe('data-browser', async () => {
       { timeout: 15_000 },
     );
 
+    const newer = page.getByRole('button', { name: 'Newer version' });
+    const older = page.getByRole('button', { name: 'Older version' });
+    await expect(newer).toBeDisabled();
+    await older.click();
+    await expect(newer).toBeEnabled();
+    await newer.click();
+    await expect(newer).toBeDisabled();
     await selectHistoryVersionShowing(page, 'First Title');
+
+    // Narrowing the window should keep both the snapshot and the active tab.
+    const viewport = page.viewportSize()!;
+    await page.getByRole('button', { name: 'Show / hide sidebar' }).click();
+    await page.setViewportSize({ width: 390, height: 844 });
+    await expect(page.getByRole('main')).toHaveCount(1);
+    await expect(page.locator('button[aria-current="true"]')).toHaveCount(1);
+    await expect(page.getByRole('tab', { name: 'Resource' })).toHaveAttribute(
+      'aria-selected',
+      'true',
+    );
+    await expect(
+      page
+        .getByRole('tabpanel')
+        .getByText('First Title', { exact: true })
+        .first(),
+    ).toBeVisible();
+    await expect(page.getByRole('dialog')).toHaveCount(0);
+    await page.setViewportSize(viewport);
 
     await expect(
       page.getByText('First Title', { exact: true }).first(),
@@ -986,7 +1119,7 @@ test.describe('data-browser', async () => {
 
     // Enabled only once the selected version differs from the current one, so
     // wait for that rather than racing the selection above.
-    const restore = page.getByRole('button', { name: 'Restore this version' });
+    const restore = page.getByRole('button', { name: 'Restore properties' });
     await expect(restore).toBeEnabled({ timeout: 15_000 });
     await restore.click();
 

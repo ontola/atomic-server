@@ -19,6 +19,7 @@ import {
   operatorLabel,
   operatorLabelForColumn,
   operatorsForDatatype,
+  isMeFilter,
   type TableFilter,
 } from './tableFiltering.js';
 import type { DerivedColumnSpec } from './derivedColumns.js';
@@ -41,8 +42,11 @@ export function TableFilterChip({
 }: TableFilterChipProps): JSX.Element {
   const { setFilterValue, setFilterOperator, removeFilter, viewKind } =
     useContext(TablePageContext);
-  // A computed column has no property resource to read a title from.
-  const propResource = useResource(column?.subject ?? unknownSubject);
+  // A computed column has no property resource to read a title from. A filter
+  // on a property the table has no column for still names that property.
+  const propResource = useResource(
+    column?.subject ?? filter.property ?? unknownSubject,
+  );
   const [name] = useString(propResource, core.properties.name);
   const key = filterKey(filter);
 
@@ -50,8 +54,8 @@ export function TableFilterChip({
   const label = derived
     ? derived.label
     : column
-      ? columnLabel(name, column.shortname)
-      : 'Unavailable column';
+      ? columnLabel(name, column.shortname, column.subject)
+      : (name ?? 'Unavailable column');
   const operators = derived
     ? DERIVED_FILTER_OPERATORS
     : column
@@ -84,7 +88,11 @@ export function TableFilterChip({
         <TableFilterValueInput property={column!} {...state} normalizeNumbers />
       )}
       renderValueSummary={(value, suffix) => (
-        <FilterValueSummary value={value} suffix={suffix} />
+        <FilterValueSummary
+          value={value}
+          suffix={suffix}
+          isMe={isMeFilter({ property: filter.property, value })}
+        />
       )}
       messages={{
         remove: 'Remove filter',
@@ -113,10 +121,16 @@ export function TableFilterChip({
 function FilterValueSummary({
   value,
   suffix,
+  isMe,
 }: {
   value: string;
   suffix?: string;
+  isMe: boolean;
 }): JSX.Element {
+  if (isMe) {
+    return <span>me</span>;
+  }
+
   if (value.startsWith('http') || isAtomicIdentifier(value)) {
     return <ResourceInline subject={value} untabbable />;
   }

@@ -10,12 +10,15 @@ import {
   hasWrappedDbKey,
   waitForSessionDbKey,
 } from './localDbKey';
-import { paths } from '../routes/paths';
-import { compiledAtomicWasm, wasmJsUrl } from './wasmUrls';
+import { clientDbFileIsNew } from './clientDbFile';
+import { pathNames, paths } from '../routes/paths';
+import { atomicWasmRequested, compiledAtomicWasm, wasmJsUrl } from './wasmUrls';
 
 // Track the current worker so we can terminate it on HMR reload and on
 // agent switches.
 let currentWorker: ClientDbWorker | undefined;
+// The app module can be replaced while this module and its worker survive.
+let currentStore: Store | undefined;
 // The agent subject the current worker's database belongs to. `null` means
 // no start has happened yet (undefined is a real identity: signed out).
 let currentIdentity: string | undefined | null = null;
@@ -26,6 +29,14 @@ let unsubscribeAgentListener: (() => void) | undefined;
 
 /** The shared plaintext database for signed-out browsing (public data only). */
 const ANON_DB_NAME = 'atomic_data.anon.redb';
+
+/** The longest a first visit holds the local database back. Well within the
+ *  time the store waits for one to attach (`CLIENT_DB_ATTACH_GRACE`). */
+const ROOT_LIST_HOLD_MS = 2000;
+let endHold: () => void = () => undefined;
+let bootstrapFingerprint = '';
+
+const INCOMPLETE = 'https://atomicdata.dev/properties/incomplete';
 
 /**
  * Initialize the WASM ClientDb (a dedicated Worker; one leader per origin and
@@ -40,8 +51,10 @@ const ANON_DB_NAME = 'atomic_data.anon.redb';
  */
 export function initClientDb(
   store: Store,
-  options: { deferAnonymous?: boolean } = {},
+  options: { bundledSubjects: string[]; deferAnonymous?: boolean },
 ): void {
+  bootstrapFingerprint = computeBootstrapFingerprint(options.bundledSubjects);
+
   // NOT `SharedWorker`: the implementation moved to a dedicated Worker long
   // ago, and Android WebView has no SharedWorker — a stale SharedWorker guard
   // silently disabled the entire local database there, so every collection
@@ -49,6 +62,11 @@ export function initClientDb(
   // Missing locks/OPFS on insecure
   // contexts is handled inside ClientDbWorker with a clear message.
   if (typeof Worker === 'undefined') return;
+
+  if (currentStore !== store) {
+    currentStore?.setClientDb(undefined);
+    currentStore = store;
+  }
 
   // Announce the attach before starting it: deriving the database name and
   // unwrapping the agent's key below takes a few hundred ms, and React renders
@@ -83,6 +101,7 @@ export function initClientDb(
       unsubscribeAgentListener = undefined;
       currentWorker?.destroy();
       currentWorker = undefined;
+      currentStore = undefined;
     });
   }
 }
@@ -92,6 +111,7 @@ function scheduleStart(store: Store, agentSubject: string | undefined): void {
   // after setAgent(), before the serialized restart has derived the new key.
   // It must not write to the previous identity's worker (or its destroyed RPC).
   if (currentIdentity !== agentSubject) store.setClientDb(undefined);
+  endHold();
   restartChain = restartChain
     .then(() => startForIdentity(store, agentSubject))
     .catch(err => {
@@ -146,17 +166,92 @@ async function resolveDbKey(agentSubject: string): Promise<Uint8Array | null> {
   return getOrCreateSessionDbKey(agentSubject);
 }
 
+/** Compute a cheap fingerprint of the bundled resources.
+ *  Includes the resource count and a deterministic checksum of the
+ *  sorted subject list. A change to any bundled `lib/defaults/*.json`
+ *  changes the count or the subjects, so the fingerprint flips and
+ *  the seed re-runs on the next page load. Subsequent loads with
+ *  unchanged bootstrap data skip the seed entirely.
+ *
+ *  Only of the bundle, not of what is in the Store: the resource that the
+ *  page brought along would give every link another fingerprint, and seed
+ *  everything again. */
+function computeBootstrapFingerprint(bundledSubjects: string[]): string {
+  const subjects = [...new Set(bundledSubjects)].sort();
+  // FNV-1a 32-bit hash of the sorted subject list. Cheap, deterministic,
+  // good enough to detect added/removed bootstrap resources. We don't
+  // need crypto-grade — the worst-case collision means we miss a
+  // reseed on a single deployment, which the next deployment fixes.
+  let hash = 0x811c9dc5;
+
+  for (const s of subjects) {
+    for (let i = 0; i < s.length; i++) {
+      hash ^= s.charCodeAt(i);
+      hash = Math.imul(hash, 0x01000193);
+    }
+
+    hash ^= 0x2c;
+    hash = Math.imul(hash, 0x01000193);
+  }
+
+  return `${subjects.length}:${(hash >>> 0).toString(16)}`;
+}
+
+/**
+ * Whether the page is about to list the top level of a drive from the server.
+ * The WebAssembly of the local database takes the whole connection, so on a
+ * first visit it waits for that list. Never for someone signed in, whose
+ * writes need the database, nor when the server is not the one to answer.
+ */
+function rootListComesFirst(store: Store): boolean {
+  const drive = store.getDrive();
+  const { pathname } = window.location;
+
+  return (
+    !!drive &&
+    !store.getAgent() &&
+    store.serverAnswersFirst(drive) &&
+    navigator.onLine !== false &&
+    !atomicWasmRequested() &&
+    // These show no sidebar, and lead to an identity that needs the database.
+    ![
+      paths.welcome,
+      paths.onboarding,
+      `${pathNames.app}${pathNames.invite}`,
+    ].some(path => pathname.startsWith(path))
+  );
+}
+
 async function startForIdentity(
   store: Store,
   agentSubject: string | undefined,
 ): Promise<void> {
-  // AgentChanged also fires for same-identity re-signins; only an actual
-  // identity change warrants tearing down the worker.
-  if (store.getAgent()?.subject !== agentSubject) return;
-  if (currentWorker && currentIdentity === agentSubject) return;
+  const isCurrent = () =>
+    currentStore === store && store.getAgent()?.subject === agentSubject;
+  if (!isCurrent()) return;
+
+  // A new Store for the same identity still needs the worker. Otherwise its
+  // reads wait out the entire attach deadline while the old Store owns it.
+  if (currentWorker && currentIdentity === agentSubject) {
+    if (store.getClientDb() !== currentWorker) store.setClientDb(currentWorker);
+
+    return;
+  }
 
   const isFirstStart = currentIdentity === null;
   currentIdentity = agentSubject;
+
+  const dbName = agentSubject
+    ? await dbNameForAgent(agentSubject)
+    : ANON_DB_NAME;
+  // Beside the flush below, which can take a while: reads that wait for this
+  // database can go to the server as soon as it is known to be new. Settled
+  // before the worker starts, because that creates the file.
+  const checkedIfNew = clientDbFileIsNew(dbName).then(isNew => {
+    if (isNew && isCurrent()) store.setClientDbIsNew(true);
+
+    return isNew;
+  });
 
   if (currentWorker) {
     const previous = currentWorker;
@@ -185,9 +280,8 @@ async function startForIdentity(
 
   // Another identity may have arrived while the previous worker flushed.
   // Do not briefly attach its predecessor and release saves into the wrong DB.
-  if (store.getAgent()?.subject !== agentSubject) return;
+  if (!isCurrent()) return;
 
-  let dbName = ANON_DB_NAME;
   let dbKey: Uint8Array | undefined;
   // Only an unrecoverable key justifies discarding the file it can't open.
   // A wrapped record is a path back to the real key, so its absence is the
@@ -195,7 +289,6 @@ async function startForIdentity(
   let discardUndecryptable = false;
 
   if (agentSubject) {
-    dbName = await dbNameForAgent(agentSubject);
     const resolved = await resolveDbKey(agentSubject);
 
     // No key we could use, and the database is not ours to replace. Leave
@@ -207,7 +300,17 @@ async function startForIdentity(
     discardUndecryptable = !(await hasWrappedDbKey(agentSubject));
   }
 
-  if (store.getAgent()?.subject !== agentSubject) return;
+  const isNew = await checkedIfNew;
+  if (!isCurrent()) return;
+
+  if (isFirstStart && isNew && rootListComesFirst(store)) {
+    await new Promise<void>(resolve => {
+      endHold = resolve;
+      setTimeout(resolve, ROOT_LIST_HOLD_MS);
+      void store.rootListSettled.then(resolve);
+    });
+    if (!isCurrent()) return;
+  }
 
   const wasmUrl = wasmJsUrl();
 
@@ -223,10 +326,20 @@ async function startForIdentity(
     wasmModule: compiledAtomicWasm(),
     ...windowClientDbOptions(
       typeof window !== 'undefined' ? window.location.pathname : '',
-      store,
+      owner,
     ),
   });
   currentWorker = clientDb;
+
+  // Both readiness and diagnostics can arrive after a handoff. Never reattach
+  // a retired Store, or cross the boundary to a different agent's database.
+  function owner(): Store | undefined {
+    if (
+      currentWorker === clientDb &&
+      currentStore?.getAgent()?.subject === agentSubject
+    )
+      return currentStore;
+  }
 
   const serializeResource = (subject: string): string | undefined => {
     const resource = store.resources.get(subject);
@@ -242,7 +355,14 @@ async function startForIdentity(
     //      again here is redundant.
     // Genuinely-saved resources have an empty pending queue by the time
     // this seeder runs, so they are the ones that actually land in OPFS.
-    if (resource.hasPendingCommits || resource.new) return undefined;
+    // A partial copy is never stored either, as in `Store.addResource`.
+    if (
+      resource.hasPendingCommits ||
+      resource.new ||
+      resource.get(INCOMPLETE)
+    ) {
+      return undefined;
+    }
 
     const obj: Record<string, unknown> = { '@id': resource.subject };
     let hasProps = false;
@@ -267,18 +387,21 @@ async function startForIdentity(
    */
   const snapshotFor = (subject: string): Uint8Array | undefined => {
     const resource = store.resources.get(subject);
-    if (!resource?.hasLoroDoc()) return undefined;
+    // Parsed before Loro had loaded, it has its history as bytes only.
+    const received = resource?.receivedLoroSnapshot();
+    if (!resource || (!resource.hasLoroDoc() && !received)) return undefined;
 
     const doc = resource.getLoroDoc();
 
-    if (!doc || doc.oplogVersion().toJSON().size === 0) return undefined;
+    if (!doc) return received;
+    if (doc.oplogVersion().toJSON().size === 0) return undefined;
 
     return doc.export({ mode: 'snapshot' });
   };
 
   /** Write `subjects` in order. Those without a Loro history go in one
-   *  batch; each one with a history is written with its snapshot. Returns
-   *  how many were written. */
+   *  batch, those with one are written with their snapshot. Returns how many
+   *  were written. */
   const seed = async (subjects: string[]): Promise<number> => {
     // Superseded by an identity switch: stop feeding a database being left.
     if (currentWorker !== clientDb) return 0;
@@ -305,57 +428,28 @@ async function startForIdentity(
 
     await clientDb.putResources(plain).catch(() => {});
 
-    for (const { subject, jsonAd, snapshot } of withHistory) {
+    // Started together, the worker writes them in batches. One by one, a drive
+    // that arrived before the database opened took 12 s.
+    const put = ({ subject, jsonAd, snapshot }: (typeof withHistory)[number]) =>
+      clientDb.putResourceWithSnapshot(subject, jsonAd, snapshot);
+    const written = await Promise.allSettled(withHistory.map(put));
+
+    // One row that cannot be stored fails its whole batch.
+    for (const [i, { status }] of written.entries()) {
       if (currentWorker !== clientDb) break;
-      await clientDb
-        .putResourceWithSnapshot(subject, jsonAd, snapshot)
-        .catch(() => {});
+      if (status === 'rejected') await put(withHistory[i]).catch(() => {});
     }
 
     return plain.length + withHistory.length;
   };
 
-  /** Compute a cheap fingerprint of the in-memory bootstrap state.
-   *  Includes the resource count and a deterministic checksum of the
-   *  sorted subject list. A change to any bundled `lib/defaults/*.json`
-   *  changes the count or the subjects, so the fingerprint flips and
-   *  the seed re-runs on the next page load. Subsequent loads with
-   *  unchanged bootstrap data skip the seed entirely. */
-  const computeBootstrapFingerprint = (): string => {
-    const subjects: string[] = [];
-
-    for (const r of store.resources.values()) {
-      if (r.loading || r.new || r.hasPendingCommits) continue;
-      subjects.push(r.subject);
-    }
-
-    subjects.sort();
-    // FNV-1a 32-bit hash of the sorted subject list. Cheap, deterministic,
-    // good enough to detect added/removed bootstrap resources. We don't
-    // need crypto-grade — the worst-case collision means we miss a
-    // reseed on a single deployment, which the next deployment fixes.
-    let hash = 0x811c9dc5;
-
-    for (const s of subjects) {
-      for (let i = 0; i < s.length; i++) {
-        hash ^= s.charCodeAt(i);
-        hash = Math.imul(hash, 0x01000193);
-      }
-
-      hash ^= 0x2c;
-      hash = Math.imul(hash, 0x01000193);
-    }
-
-    return `${subjects.length}:${(hash >>> 0).toString(16)}`;
-  };
-
   // Per-database: each identity's database seeds independently.
   const FINGERPRINT_KEY = `atomic.client-db.bootstrap-fingerprint.${dbName}`;
-  const currentFingerprint = computeBootstrapFingerprint();
   const storedFingerprint =
     typeof localStorage !== 'undefined'
       ? localStorage.getItem(FINGERPRINT_KEY)
       : null;
+  const currentFingerprint = bootstrapFingerprint;
   const bootstrapChanged = storedFingerprint !== currentFingerprint;
 
   // Start init — this creates the Worker immediately (sync) and
@@ -367,11 +461,8 @@ async function startForIdentity(
   let reportedInitError: Error | undefined;
 
   const reportInitError = () => {
-    if (
-      currentWorker !== clientDb ||
-      store.getAgent()?.subject !== agentSubject
-    )
-      return;
+    const active = owner();
+    if (!active) return;
 
     // Real OPFS/ghost-leader failures retain their short-deadline diagnostics;
     // merely waiting on our own worker is not an error toast.
@@ -382,7 +473,7 @@ async function startForIdentity(
       !clientDb.isOpeningInBackground
     ) {
       reportedInitError = clientDb.initError;
-      store.notifyError(clientDb.initError);
+      active.notifyError(clientDb.initError);
     }
   };
 
@@ -554,11 +645,8 @@ async function startForIdentity(
       // (leader election spans seconds) was still running. A destroyed
       // worker must not re-attach itself over its replacement or surface
       // errors the replacement already resolved.
-      if (
-        currentWorker !== clientDb ||
-        store.getAgent()?.subject !== agentSubject
-      )
-        return;
+      const active = owner();
+      if (!active) return;
 
       // Re-emit so the sync page picks up clientDbReady: true.
       // The previous "safety net" reseed at this point — every
@@ -569,21 +657,18 @@ async function startForIdentity(
       // clientDb.putResourceWithSnapshot` call that landed during the
       // init window queued automatically. The reseed was paying ~1s
       // of wasm-bindgen crossings every cold load for zero new state.
-      store.setClientDb(clientDb);
+      active.setClientDb(clientDb);
       reportInitError();
     })
     .catch(err => {
-      if (
-        currentWorker !== clientDb ||
-        store.getAgent()?.subject !== agentSubject
-      )
-        return;
+      const active = owner();
+      if (!active) return;
 
       console.warn('[ClientDb] Failed to initialize:', err);
       // Re-emit so the Sync page can show the error (clientDbError).
       // clientDb.initError was populated in the send() catch inside doInit.
-      store.setClientDb(clientDb);
-      store.notifyError(clientDb.initError ?? err);
+      active.setClientDb(clientDb);
+      active.notifyError(clientDb.initError ?? err);
     });
 }
 
@@ -596,7 +681,7 @@ async function startForIdentity(
  */
 export function windowClientDbOptions(
   pathname: string,
-  store: Pick<Store, 'notifyErrorOnce'>,
+  store: () => Pick<Store, 'notifyErrorOnce'> | undefined,
 ): {
   followerOnly: boolean;
   onLeaderTimeout: (error: Error) => void;
@@ -610,6 +695,6 @@ export function windowClientDbOptions(
 
   return {
     followerOnly: false,
-    onLeaderTimeout: e => store.notifyErrorOnce('db-leader-timeout', e),
+    onLeaderTimeout: e => store()?.notifyErrorOnce('db-leader-timeout', e),
   };
 }

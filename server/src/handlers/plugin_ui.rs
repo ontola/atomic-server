@@ -86,6 +86,9 @@ pub struct MintTokenBody {
 pub struct MintedToken {
     pub token: String,
     pub expires_at: i64,
+    /// Blake3 (hex) of the code this token admits, so the page can tell which
+    /// code it is about to open.
+    pub code_hash: String,
 }
 
 /// Mints the capability an iframe needs to read one plugin's source.
@@ -110,17 +113,20 @@ pub async fn handle_mint_view_token(
     }
 
     let store = &appstate.store;
-    let resource = store.get_resource(&body.plugin.as_str().into()).await?;
-
     let agent = crate::helpers::authenticate(&req, &appstate, &context, &raw).await?;
+    let resource = crate::helpers::get_own_resource(store, &body.plugin).await?;
     check_read(store, &resource, &agent).await?;
 
     let now = atomic_lib::utils::now();
-    let token = appstate.view_tokens.mint(&body.drive, &body.plugin, now);
+    let code = blake3::hash(drive_plugin_code(&appstate, &resource).await?.as_bytes());
+    let token = appstate
+        .view_tokens
+        .mint(&body.drive, &body.plugin, code, now);
 
     Ok(HttpResponse::Ok().json(MintedToken {
         token,
         expires_at: now + crate::plugins::view_token::TTL_MS,
+        code_hash: code.to_hex().to_string(),
     }))
 }
 
@@ -141,6 +147,11 @@ pub struct UIPluginListItem {
     pub classes: Vec<String>,
     pub ui_manifest: PluginUIManifest,
     pub resource: String,
+    /// Set for a packaged view (a view-only package's Installation): the
+    /// Installation, whose view runs in the app frame rather than as a
+    /// server plugin's view.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub app: Option<String>,
 }
 
 /// The `plugin` query parameter is `namespace.name`, both identifiers being
@@ -384,20 +395,23 @@ pub async fn handle_plugin_ui(
     if is_subject(plugin_name) {
         let token = query.token.as_deref().unwrap_or_default();
 
-        if !appstate
-            .view_tokens
-            .admits(token, drive_subject, plugin_name, atomic_lib::utils::now())
-        {
+        let Some(code) = appstate.view_tokens.admits(
+            token,
+            drive_subject,
+            plugin_name,
+            atomic_lib::utils::now(),
+        ) else {
             // Deliberately not "expired" versus "wrong plugin" versus "never
             // existed": the caller holding a token is the only one who needs
             // to know, and they can just mint another.
             return Ok(HttpResponse::Unauthorized()
                 .body("This plugin view needs a valid, unexpired token."));
-        }
+        };
 
         return serve_drive_plugin(
             &appstate,
             plugin_name,
+            code,
             format,
             req.query_string(),
             query.wants_port(),
@@ -483,6 +497,7 @@ fn frame_csp(nonce: &str) -> String {
 async fn serve_drive_plugin(
     appstate: &AppState,
     plugin: &str,
+    code: blake3::Hash,
     format: &str,
     query_string: &str,
     port: bool,
@@ -506,7 +521,10 @@ async fn serve_drive_plugin(
         return Ok(HttpResponse::Ok()
             .content_type("application/javascript")
             .insert_header((header::ACCESS_CONTROL_ALLOW_ORIGIN, "*"))
-            .body(include_str!("../../assets_tmp/view-client.js")));
+            .body(include_str!(concat!(
+                env!("ATOMIC_ASSETS_DIR"),
+                "/view-client.js"
+            ))));
     }
 
     if format != "js" {
@@ -521,14 +539,44 @@ async fn serve_drive_plugin(
         .await
         .map_err(|e| format!("{plugin} could not be read: {e}"))?;
 
-    let source = source_of(appstate, &resource)
-        .await
-        .ok_or_else(|| AtomicServerError::bad_request("This plugin has no source"))?;
+    let source = drive_plugin_code(appstate, &resource).await?;
 
     Ok(HttpResponse::Ok()
         .content_type("application/javascript")
         .insert_header((header::ACCESS_CONTROL_ALLOW_ORIGIN, "*"))
-        .body(source))
+        .body(if blake3::hash(source.as_bytes()) == code {
+            source
+        } else {
+            CHANGED_MODULE.to_string()
+        }))
+}
+
+/// Served instead of code that is no longer what the token was minted for.
+const CHANGED_MODULE: &str = r#"export function view() {
+  throw new Error('This app was just changed. Reload to open it.');
+}
+"#;
+
+/// The module a plugin in the drive runs: what a token is minted for and what
+/// `format=js` serves.
+async fn drive_plugin_code(
+    appstate: &AppState,
+    resource: &atomic_lib::Resource,
+) -> AtomicServerResult<String> {
+    if let Some(source) = source_of(appstate, resource).await {
+        return Ok(source);
+    }
+
+    // A packaged plugin's Installation has no source in the drive: its code is
+    // the `ui.js` of the Release it pins, shared by every Installation of it.
+    if resource.has_class(urls::INSTALLATION) {
+        return release_file(appstate, resource, "js")
+            .await?
+            .map(|bytes| String::from_utf8_lossy(&bytes).into_owned())
+            .ok_or_else(|| AtomicServerError::bad_request("This plugin's release has no ui.js"));
+    }
+
+    Err(AtomicServerError::bad_request("This plugin has no source"))
 }
 
 /// A plugin's source, found through the drive's own vocabulary.
@@ -623,10 +671,73 @@ pub async fn handle_plugin_list(
                 css: release_file(&appstate, &resource, "css").await?.is_some(),
             },
             resource: meta.subject,
+            app: None,
         });
     }
 
+    plugin_list.extend(packaged_views(&appstate, drive_subject, &for_agent).await);
+
     Ok(HttpResponse::Ok().json(plugin_list))
+}
+
+/// The drive's packaged views that are the default view of some class: the
+/// active Installations, readable by `for_agent`, whose release declares
+/// `entrypoints.viewClasses`. A view-only package has no class extender, so
+/// without this its view could only be a table tab.
+async fn packaged_views(
+    appstate: &AppState,
+    drive: &str,
+    for_agent: &atomic_lib::agents::ForAgent,
+) -> Vec<UIPluginListItem> {
+    let store = &appstate.store;
+    let mut query = atomic_lib::storelike::Query::new_class(urls::INSTALLATION);
+    query.drive = Some(drive.into());
+    query.for_agent = for_agent.clone();
+    query.include_nested = false;
+    let found = match store.query(&query).await {
+        Ok(result) => result.subjects,
+        Err(e) => {
+            tracing::debug!("plugin-list: cannot list installations of {drive}: {e}");
+            return Vec::new();
+        }
+    };
+
+    let mut views = Vec::new();
+    for subject in found {
+        let subject = subject.to_string();
+        let Ok(installation) = store.get_resource(&subject.as_str().into()).await else {
+            continue;
+        };
+        if crate::plugins::installation::is_suspended(&installation) {
+            continue;
+        }
+        let Ok(Value::String(release_id)) = installation.get(urls::RELEASE_ID) else {
+            continue;
+        };
+        let Ok(release) = store.get_plugin_release(release_id) else {
+            continue;
+        };
+        let Ok(manifest) =
+            serde_json::from_value::<crate::plugins::manifest::Manifest>(release.manifest)
+        else {
+            continue;
+        };
+        let classes = manifest.entrypoints.view_class_urls().to_vec();
+        if classes.is_empty() {
+            continue;
+        }
+        let (Some(namespace), Some(name)) = (&manifest.namespace, &manifest.name) else {
+            continue;
+        };
+        views.push(UIPluginListItem {
+            plugin: format!("{namespace}.{name}"),
+            classes,
+            ui_manifest: PluginUIManifest { css: false },
+            resource: subject.clone(),
+            app: Some(subject),
+        });
+    }
+    views
 }
 
 #[cfg(test)]
@@ -752,10 +863,11 @@ mod tests {
             .filter_map(|l| l.trim().strip_suffix(',')?.split_once(": "))
             .map(|(name, v)| {
                 // Strip the JS string quotes around each value.
-                let v = v[1..v.len() - 1].replace("${nonce}", "N");
+                let v = v[1..v.len() - 1].replace("${scriptSource}", "'nonce-N'");
                 (name.trim_matches('\'').to_string(), v)
             })
             .collect::<Vec<_>>();
+        assert!(APP_FRAME_TS.contains("return cspOf(`'nonce-${nonce}'`);"));
         let server = csp_directives(&frame_csp("N"));
 
         // The srcdoc imports its sources through blob URLs and has no server to

@@ -22,6 +22,21 @@ Ask the [AI chat](ai-chat.md) to build one, or write the file yourself.
 An app can also add a view to a table, next to Kanban and Calendar.
 It is then one more way to look at rows you already have.
 
+## Services from the integration proxy
+
+In *Apps*, turn on *Show experimental apps* to see the services your integration proxy can connect to.
+Each one shows its name and description as the proxy states them.
+*Connect* adds the service to your drive, in its root, and opens it; add your accounts for that service there.
+The first time, it installs the app that connects services, after you review what it asks for.
+A service you already connected shows *Open* instead.
+Services are only listed when the app marketplace has an app that connects them.
+*Search apps* matches a service's name, identifier and description.
+
+You can also connect a service from *New*: search for it by name, such as "github", and it shows with its *Connect* button, marked *Experimental*.
+The same goes for experimental apps from the marketplace. *New* does not list them otherwise.
+
+You can pick another integration proxy in *App settings*.
+
 ## What is special about it
 
 - **Apps only get what you approve.** They are installed with grants, and can be paused or removed at any time.

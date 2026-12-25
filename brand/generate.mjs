@@ -147,6 +147,27 @@ function renderMacIconPng(markPath, size, outPath) {
   ]);
 }
 
+/**
+ * macOS menu bar icon: a template image, of which macOS only uses the alpha
+ * channel. It is the Place mark without its tile, so the fade of the trail stays
+ * and the orb is solid. The viewBox is cropped around the mark, with a margin
+ * that makes it 16 pt high in the 18 pt image, like its neighbours.
+ */
+const TRAY_VIEW_BOX = '13.5 13.5 73 73';
+
+function renderTrayTemplate(markPath, size, outPath) {
+  const template = path.join(TMP, `tray-${path.basename(markPath)}`);
+  writeFileSync(
+    template,
+    readFileSync(markPath, 'utf8')
+      .replace(/viewBox="[^"]*"/, `viewBox="${TRAY_VIEW_BOX}"`)
+      .replace(/<rect [^>]*\/>/, '')
+      .replaceAll('"#fff"', '"#000"')
+      .replace('url(#placeInsideOrb)', '#000'),
+  );
+  execFileSync('rsvg-convert', ['-w', String(size), '-h', String(size), template, '-o', outPath]);
+}
+
 function renderIcns(markPath, outPath) {
   // Unique per call — iconutil takes the whole directory, so a leftover
   // file from an earlier call would silently end up in the bundle.
@@ -230,6 +251,7 @@ const TARGETS = [
       png('Square310x310Logo.png', 310),
       { kind: 'ico', to: 'icon.ico' },
       { kind: 'icns', to: 'icon.icns' },
+      { kind: 'trayTemplate', to: 'tray-template.png', size: 44, mark: 'place' },
     ],
   },
   {
@@ -315,6 +337,14 @@ const TARGETS = [
     };
   }),
 
+  {
+    mark: 'place',
+    root: SERVER_ROOT,
+    label: 'atomic.place app: Wear OS launcher and tasks tile',
+    dir: 'flutter/wear/app/src/main/res/drawable-nodpi',
+    files: [png('place_mark.png', 192)],
+  },
+
   /* Sibling repos — skipped when the checkout is not present. */
   {
     mark: 'place',
@@ -355,6 +385,7 @@ function build(markPath, file, outPath) {
     case 'png': return render(markPath, file.size, file.variant, outPath);
     case 'svg': return renderSvg(markPath, outPath);
     case 'ico': return renderIco(markPath, outPath);
+    case 'trayTemplate': return renderTrayTemplate(markPath, file.size, outPath);
     case 'icns': return renderIcns(markPath, outPath);
     default: throw new Error(`unknown target kind: ${file.kind}`);
   }

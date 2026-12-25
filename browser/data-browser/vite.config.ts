@@ -18,7 +18,7 @@ import * as path from 'node:path';
 import * as crypto from 'node:crypto';
 import { execSync } from 'node:child_process';
 import { buildWebsiteRuntime } from './scripts/build-website-runtime.mjs';
-import { collectionFramePlugin } from './collectionFramePlugin';
+import { appFramePlugin, collectionFramePlugin } from './collectionFramePlugin';
 import { isShellNavigation, shellResponsesOnly } from './navigationCache';
 
 // TAURI=1 produces a Tauri-compatible bundle: no CSP nonces (Tauri serves
@@ -292,6 +292,7 @@ export default defineConfig(({ mode }) => {
     plugins: [
       wasm(),
       collectionFramePlugin(collectionFrameShell),
+      appFramePlugin(),
       {
         // `src/chunks/Website/runtime/{search-view.html,website-runtime.min.js}`
         // are gitignored bundles of the runtime's `.ts` sources. `config` runs
@@ -399,6 +400,36 @@ export default defineConfig(({ mode }) => {
             fileName: 'prefetch.json',
             source: JSON.stringify({ files: [...files] }, null, 2),
           });
+        },
+      },
+      {
+        // The app needs Loro's WebAssembly before its socket counts as open,
+        // but only asks for it once its JavaScript has run. `crossorigin`
+        // makes the preload the same request as the `fetch()` in Loro's glue,
+        // so it is downloaded once. Tauri reads it from disk.
+        // Not in launcher.html: that window has no store of its own.
+        name: 'atomic-preload-loro-html',
+        apply: 'build',
+        transformIndexHtml: {
+          order: 'post',
+          handler: (_html, { bundle, filename }) =>
+            Object.values(
+              isTauri || filename.endsWith('launcher.html')
+                ? {}
+                : (bundle ?? {}),
+            )
+              .filter(item => /loro_wasm_bg.*\.wasm$/.test(item.fileName))
+              .map(item => ({
+                tag: 'link',
+                attrs: {
+                  rel: 'preload',
+                  as: 'fetch',
+                  type: 'application/wasm',
+                  crossorigin: '',
+                  href: `/${item.fileName}`,
+                },
+                injectTo: 'head' as const,
+              })),
         },
       },
       {
@@ -757,6 +788,15 @@ export default defineConfig(({ mode }) => {
       assetsInlineLimit: (filePath: string) =>
         filePath.endsWith('.worker.js') ? false : undefined,
       rollupOptions: {
+        // The native panel loads a standalone input and result list. Keep
+        // the application and its WASM dependencies on the main entry.
+        input:
+          isTauri || process.env.VITE_E2E === 'true'
+            ? {
+                index: path.resolve(__dirname, 'index.html'),
+                launcher: path.resolve(__dirname, 'launcher.html'),
+              }
+            : undefined,
         output: {
           entryFileNames: `assets/[name]-[hash].js`,
           chunkFileNames: `assets/chunk_[name]-[hash].js`,

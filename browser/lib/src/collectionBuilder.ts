@@ -4,6 +4,7 @@ import {
   CollectionParams,
   ExpressionFilter,
   PropVal,
+  QueryFilter,
 } from './collection.js';
 import { Store } from './store.js';
 import { core } from './ontologies/core.js';
@@ -11,27 +12,24 @@ import { isAtomicIdentifier } from './subject.js';
 import { server as serverOntology } from './ontologies/server.js';
 
 export class CollectionBuilder {
-  private store: Store;
-  private server: string | undefined;
-  private explicitDrive = false;
+  private readonly defaultDrive: string | undefined;
   private preferServer = false;
+  private params: CollectionParams;
 
-  private params: CollectionParams = {
-    page_size: '30',
-    include_nested: false,
-    drive: undefined,
-  };
-
-  public constructor(store: Store, server?: string) {
-    this.store = store;
-    this.server = server;
-    // Default the drive filter to the active drive DID. The old fallback
-    // was `this.server` (a URL like `http://localhost:9883`), which the
-    // server then tried to filter `drive == <server-origin>` against —
-    // never matched any real resource (resources are scoped by drive DID),
-    // so every default-drive query returned zero rows.
-    const activeDrive = store.getDrive();
-    this.params.drive = this.params.drive ?? activeDrive;
+  public constructor(
+    private readonly store: Store,
+    private readonly server?: string,
+    filter: QueryFilter = {},
+  ) {
+    // Capture the active drive when the builder is created. Only an
+    // implicit drive may be replaced by the HTTP parent's own authority.
+    this.defaultDrive = store.getDrive();
+    this.params = {
+      page_size: '30',
+      include_nested: false,
+      drive: undefined,
+      ...filter,
+    };
   }
 
   public setProperty(property: string): CollectionBuilder {
@@ -101,17 +99,11 @@ export class CollectionBuilder {
   }
 
   public setDrive(drive: string): CollectionBuilder {
-    this.explicitDrive = true;
     this.params.drive = drive;
 
     return this;
   }
 
-  /**
-   * Asks the store for statistics over every matching resource — a sum, a
-   * count, an average — optionally broken down per distinct value of a
-   * property. Read them back from `collection.aggregates`.
-   */
   /**
    * Constrains members by a value computed per resource — "logged more than an
    * hour", "overdue". Evaluated by the store; see {@link ExpressionFilter}.
@@ -129,14 +121,29 @@ export class CollectionBuilder {
     return this;
   }
 
+  /**
+   * Asks the store for statistics over every matching resource — a sum, a
+   * count, an average — optionally broken down per distinct value of a
+   * property. Read them back from `collection.aggregates`.
+   */
   public setAggregation(aggregation: Aggregation): CollectionBuilder {
     this.params.aggregation = aggregation;
 
     return this;
   }
 
-  public build(): Collection {
-    const params = { ...this.params };
+  /** `throwOnError` surfaces failed server reads when no local page could
+   * answer. `trustedServer`: only the server given to this builder answers,
+   * over signed HTTP, whatever server the drive's edits go to. For an origin the
+   * app itself trusts, see {@link Store.fetchResourceFromServer}. */
+  public build(
+    options: { throwOnError?: boolean; trustedServer?: boolean } = {},
+  ): Collection {
+    const explicitDrive = this.params.drive !== undefined;
+    const params = {
+      ...this.params,
+      drive: this.params.drive ?? this.defaultDrive ?? this.store.getDrive(),
+    };
 
     const httpOrigin = (subject: string | undefined): string | undefined => {
       try {
@@ -158,7 +165,7 @@ export class CollectionBuilder {
         : undefined;
 
     if (
-      !this.explicitDrive &&
+      !explicitDrive &&
       params.property === core.properties.parent &&
       params.value &&
       isAtomicIdentifier(params.value) &&
@@ -168,7 +175,7 @@ export class CollectionBuilder {
     }
 
     if (
-      !this.explicitDrive &&
+      !explicitDrive &&
       parentOrigin &&
       params.value &&
       this.store.resources
@@ -180,12 +187,15 @@ export class CollectionBuilder {
 
     const driveOrigin = httpOrigin(params.drive);
     const server =
-      this.server ?? parentOrigin ?? driveOrigin ?? this.store.getServerUrl();
+      this.server ??
+      parentOrigin ??
+      driveOrigin ??
+      this.store.getServerUrl(params.drive);
 
     // A deep link can be opened while the local personal drive is selected.
     // Do not send that unrelated default scope to the remote parent server.
     if (
-      !this.explicitDrive &&
+      !explicitDrive &&
       parentOrigin &&
       parentOrigin !== driveOrigin &&
       parentOrigin !== new URL(this.store.getServerUrl()).origin
@@ -195,6 +205,8 @@ export class CollectionBuilder {
 
     return new Collection(this.store, server, params, false, {
       preferServer: this.preferServer,
+      throwOnError: options.throwOnError,
+      trustedServer: options.trustedServer,
     });
   }
 

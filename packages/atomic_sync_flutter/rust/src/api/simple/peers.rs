@@ -1,6 +1,7 @@
 //! Device-to-device sync: the Iroh peer, pairing, known peers.
 
 use super::*;
+use atomic_lib::host::drive_sync;
 
 // ── 7. Peer / Sync (explicit, opt-in) ─────────────────────────────────────
 
@@ -17,6 +18,25 @@ static PEER_STORE: std::sync::OnceLock<usize> = std::sync::OnceLock::new();
 
 fn store_key(store: &atomic_lib::Db) -> usize {
     std::sync::Arc::as_ptr(&store.kv) as *const () as usize
+}
+
+/// Whether `store` is the one the process's peer serves (its live links,
+/// paired devices and reconcile). Before a peer started, the default store
+/// is, as `start_peer` starts it for that one.
+pub(crate) fn serves_peers(store: &atomic_lib::Db) -> bool {
+    let default = state::db()
+        .map(|d| std::sync::Arc::ptr_eq(&d.kv, &store.kv))
+        .unwrap_or(false);
+    is_peer_store(PEER_STORE.get().copied(), store_key(store), default)
+}
+
+/// [`serves_peers`] by store key: the bound store when a peer runs, else
+/// the default store.
+pub(crate) fn is_peer_store(bound: Option<usize>, store: usize, default: bool) -> bool {
+    match bound {
+        Some(peer) => peer == store,
+        None => default,
+    }
 }
 
 /// Whether a store with the key `store` may use the peer that serves `bound`.
@@ -40,27 +60,37 @@ pub(crate) async fn start_peer_for(store: std::sync::Arc<atomic_lib::Db>) -> Res
     // A failed start is not remembered: the next caller tries again.
     let node_id = peer_search::PEER_SEARCH
         .start_with(|| async {
-            tracing::info!("[start_peer] called");
-            if let Some(existing) = atomic_lib::sync::peer::get_node_id() {
-                tracing::info!("[start_peer] already running: {existing}");
-                return Ok(existing.to_string());
-            }
-            tracing::info!("[start_peer] starting Iroh endpoint...");
-            let (node_id, _router) = atomic_lib::sync::peer::start(store.as_ref().clone())
-                .await
-                .map_err(|e| {
-                    tracing::error!("[start_peer] failed: {e}");
-                    format!("Failed to start Iroh: {e}")
-                })?;
-            tracing::info!("[start_peer] OK, NodeID: {node_id}");
-            Ok(node_id.to_string())
+            // The node id outlives a stop, so the endpoint says whether it runs.
+            let running = atomic_lib::sync::peer::endpoint().is_some();
+            let id = match atomic_lib::sync::peer::get_node_id().filter(|_| running) {
+                Some(id) => id.to_string(),
+                None => atomic_lib::sync::peer::start(store.as_ref().clone())
+                    .await
+                    .map_err(|e| format!("Failed to start Iroh: {e}"))?
+                    .0
+                    .to_string(),
+            };
+            // Bind the store and start both watchers once, while start_with
+            // still serializes callers from different handles.
+            let _ = PEER_STORE.set(store_key(&store));
+            peer_search::spawn(store.as_ref().clone(), id.clone());
+            peer_search::set_stopped(false);
+            Ok(id)
         })
         .await?;
-    let _ = PEER_STORE.set(store_key(&store));
     peer_serves(PEER_STORE.get().copied(), store_key(&store))?;
-    // Returns at once when the loop already runs.
-    peer_search::spawn(store.as_ref().clone(), node_id.clone());
     Ok(node_id)
+}
+
+/// Stop the peer: close every connection and send nothing any more, not even
+/// keepalives. For an app in the background whose changes travel another way.
+/// [`start_peer`] opens it again under the same node id.
+pub async fn stop_peer() {
+    peer_search::set_stopped(true);
+    atomic_lib::sync::peer::stop().await;
+    peer_search::PEER_SEARCH.stopped().await;
+    // Again: a start that was under way has just cleared it.
+    peer_search::set_stopped(true);
 }
 
 /// What the search for this account's other devices is doing, as JSON:
@@ -94,8 +124,9 @@ pub fn peer_search_again() {
 }
 
 /// Tell the bridge whether the app is in the foreground. In the background
-/// the device search and the periodic announce stop (no directory requests;
-/// live connections stay); coming back looks for devices at once. Call it
+/// the device search, the periodic announce and automatic dials to paired
+/// devices stop (no directory requests; live connections, incoming ones and
+/// explicit syncs stay); coming back looks for devices at once. Call it
 /// from the app lifecycle: resumed → true; paused, hidden, detached → false;
 /// inactive (a window that merely lost focus) is not a reason to stop.
 #[frb(sync)]
@@ -127,7 +158,7 @@ pub async fn peer_announce(drive_subject: String) -> Result<(), String> {
 pub async fn peer_sync(node_id: String) -> Result<String, String> {
     let store = db()?;
     let drive = store.get_active_drive().ok_or("No active drive")?;
-    if atomic_lib::sync::peer::get_node_id().is_none() {
+    if atomic_lib::sync::peer::endpoint().is_none() {
         return Err("Peer not started. Call start_peer() first.".into());
     }
     let report = sync_one(store, &drive, &node_id).await?;
@@ -161,11 +192,24 @@ pub fn add_known_peer(node_id: String, name: String) {
     atomic_lib::sync::peer::add_known_peer(store.as_ref(), &node_id, &name);
 }
 
+/// The person pairs with this peer themselves (a code they scanned, entered or
+/// confirmed): if it came in through an invite for the active drive, it counts
+/// from now on as a device they chose. Not for a rename or a sync.
+#[frb(sync)]
+pub fn choose_peer(node_id: String) {
+    let Ok(store) = db() else { return };
+    if let Some(drive) = store.get_active_drive() {
+        atomic_lib::sync::peer::choose_peer(store.as_ref(), &node_id, &drive);
+    }
+}
+
 /// Remove a peer by NodeID.
 #[frb(sync)]
 pub fn remove_known_peer(node_id: String) {
     let Ok(store) = db() else { return };
     atomic_lib::sync::peer::remove_known_peer(store.as_ref(), &node_id);
+    let id = atomic_lib::sync::peer::normalize_node_id(&node_id);
+    drive_sync::forget(drive_sync::Kind::Device, Some(&id));
 }
 
 #[frb(sync)]

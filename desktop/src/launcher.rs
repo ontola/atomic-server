@@ -1,38 +1,43 @@
-//! Search from the tray or Option+A (Alt+A elsewhere) opens a small frameless
-//! window showing the app's Cmd+K search palette (`/app/launcher`). Picking a
-//! result hands it to the main window and hides the launcher again.
+//! The launcher: Option+A (Alt+A elsewhere) from any app, or "Open search" in the
+//! tray menu, opens a small frameless window. The lightweight launcher page sends
+//! queries to the main window, where the app's search and local database are
+//! already running.
 //!
-//! The launcher is a second webview of the same app, created on the first
-//! shortcut press (so the main window boots and takes the local database
-//! first) and kept hidden afterwards so reopening is instant. It hides itself on Escape (the page calls
-//! `launcher_hide`), on losing focus, and after a result is chosen.
+//! The first time it creates a webview that we reuse afterwards.
+//! It hides on Escape (`launcher_hide`), on losing focus, and after a pick.
 //!
 //! On macOS the window is a non-activating `NSPanel` (via `tauri-nspanel`), like
 //! Spotlight: it takes keyboard focus without activating this app, so the app in
 //! front (even a full-screen one) stays in front and the launcher floats over
 //! it on every Space. A plain window cannot do that: macOS hands focus straight
 //! back to the previous app and the blur handler would hide it again.
-//!
-//! The launcher reads the local database through the main window, which leads
-//! it (the launcher's ClientDb is `followerOnly`). When the launcher opens,
-//! the main window is usually behind another app or minimized, and WebKit
-//! suspends a webview that is not visible by default (macOS 14+), so it would
-//! answer nothing. That is why the main window sets `backgroundThrottling:
-//! "disabled"` in `tauri.conf.json`.
-use tauri::{AppHandle, LogicalPosition, LogicalSize, Manager, WebviewWindow};
+use std::sync::atomic::{AtomicBool, Ordering};
+use tauri::{AppHandle, Emitter, LogicalPosition, LogicalSize, Manager, WebviewWindow};
 #[cfg(not(target_os = "macos"))]
 use tauri::{WebviewUrl, WebviewWindowBuilder, WindowEvent};
 use tauri_plugin_global_shortcut::{GlobalShortcutExt, ShortcutState};
 
 pub const LABEL: &str = "launcher";
+const PAGE: &str = "launcher.html";
 const WIDTH: f64 = 680.0;
 const HEIGHT: f64 = 460.0;
+/// Option+A on macOS, Alt+A on Windows and Linux.
+pub const SHORTCUT: &str = "Alt+A";
 
-const SHORTCUT: &str = "Alt+A";
+// Hiding the window can itself trigger the blur callback. End the search
+// once per showing, and ignore requests still in flight after dismissal.
+static SHOWN: AtomicBool = AtomicBool::new(false);
 
-/// Only advertise the shortcut in the tray if the OS granted it. The menu
-/// can always open search, even if another app owns the shortcut.
-pub fn setup(app: &AppHandle) -> Option<&'static str> {
+fn notify_hidden(app: &AppHandle) {
+  if SHOWN.swap(false, Ordering::Relaxed) {
+    let _ = app.emit_to("main", "atomic-launcher-hidden", ());
+  }
+}
+
+/// Registers the shortcut and tells whether that worked. The window is created
+/// on the first press. Never fails startup: a shortcut another app already owns
+/// is only logged, and the tray item still opens the launcher.
+pub fn setup(app: &AppHandle) -> bool {
   let plugin = tauri_plugin_global_shortcut::Builder::new()
     .with_handler(|app, _shortcut, event| {
       if event.state == ShortcutState::Pressed {
@@ -43,15 +48,15 @@ pub fn setup(app: &AppHandle) -> Option<&'static str> {
 
   if let Err(e) = app.plugin(plugin) {
     eprintln!("[launcher] global shortcut plugin failed: {e}");
-    return None;
+    return false;
   }
 
   if let Err(e) = app.global_shortcut().register(SHORTCUT) {
     eprintln!("[launcher] could not register Option/Alt+A (already taken?): {e}");
-    return None;
+    return false;
   }
 
-  Some(SHORTCUT)
+  true
 }
 
 #[cfg(target_os = "macos")]
@@ -81,7 +86,7 @@ mod panel {
 
   pub fn create(app: &AppHandle) -> tauri::Result<()> {
     let panel = PanelBuilder::<_, LauncherPanel>::new(app, LABEL)
-      .url(WebviewUrl::App("app/launcher".into()))
+      .url(WebviewUrl::App(super::PAGE.into()))
       .title("atomic.place launcher")
       .size(Size::Logical(LogicalSize::new(WIDTH, HEIGHT)))
       .resizable(false)
@@ -95,7 +100,9 @@ mod panel {
           .full_screen_auxiliary(),
       )
       .with_window(|w| {
+        // Let the palette draw its rounded edge through both the webview and panel.
         w.decorations(false)
+          .transparent(true)
           .skip_taskbar(true)
           .visible(false)
           .focused(false)
@@ -104,10 +111,12 @@ mod panel {
 
     // Clicking another window or app resigns key: hide, like Spotlight.
     let weak = std::sync::Arc::downgrade(&panel);
+    let handle = app.clone();
     let events = LauncherPanelEvents::new();
     events.window_did_resign_key(move |_| {
       if let Some(panel) = weak.upgrade() {
         panel.hide();
+        super::notify_hidden(&handle);
       }
     });
     // The panel retains the handler.
@@ -144,21 +153,6 @@ mod panel {
     }
   }
 
-  /// Makes this app the active one, so the main window can come to the
-  /// front. The non-activating panel never activates it. Main thread only.
-  pub fn activate_self() {
-    // A pick goes to the main window, never back to the previous app.
-    PREVIOUS_APP
-      .lock()
-      .unwrap_or_else(|e| e.into_inner())
-      .take();
-    // See `reactivate_previous` on the deprecation.
-    #[allow(deprecated)]
-    let options = NSApplicationActivationOptions::ActivateAllWindows
-      | NSApplicationActivationOptions::ActivateIgnoringOtherApps;
-    let _ = NSRunningApplication::currentApplication().activateWithOptions(options);
-  }
-
   pub fn show(app: &AppHandle) {
     remember_frontmost();
     if let Ok(panel) = app.get_webview_panel(LABEL) {
@@ -183,7 +177,7 @@ fn create_window(app: &AppHandle) -> tauri::Result<WebviewWindow> {
 
 #[cfg(not(target_os = "macos"))]
 fn create_window(app: &AppHandle) -> tauri::Result<WebviewWindow> {
-  let window = WebviewWindowBuilder::new(app, LABEL, WebviewUrl::App("app/launcher".into()))
+  let window = WebviewWindowBuilder::new(app, LABEL, WebviewUrl::App(PAGE.into()))
     .title("atomic.place launcher")
     .inner_size(WIDTH, HEIGHT)
     .resizable(false)
@@ -193,13 +187,12 @@ fn create_window(app: &AppHandle) -> tauri::Result<WebviewWindow> {
     .visible(false)
     .focused(false)
     .build()?;
-  // The main window's app-wide menu would take space inside the palette.
-  window.hide_menu()?;
 
   let handle = window.clone();
   window.on_window_event(move |event| {
     if let WindowEvent::Focused(false) = event {
       let _ = handle.hide();
+      notify_hidden(handle.app_handle());
     }
   });
 
@@ -228,16 +221,19 @@ fn place(app: &AppHandle, window: &WebviewWindow) {
 }
 
 pub enum Request {
+  /// Opens the launcher, or leaves it open.
   Show,
+  /// Opens the launcher, or hides it when it is open.
   Toggle,
 }
 
 pub fn request(app: &AppHandle, request: Request) {
   let handle = app.clone();
-  // AppKit needs the main thread. WebView2, conversely, can deadlock
-  // creating a window inside a synchronous menu or shortcut handler.
+  // AppKit and GTK windows are only touched on the main thread.
   #[cfg(not(windows))]
   let _ = app.run_on_main_thread(move || present(&handle, request));
+  // WebView2 can deadlock when a webview is created inside a menu or shortcut
+  // handler, which run on the main thread.
   #[cfg(windows)]
   std::thread::spawn(move || present(&handle, request));
 }
@@ -256,13 +252,14 @@ fn present(app: &AppHandle, request: Request) {
 
   if window.is_visible().unwrap_or(false) {
     match request {
-      Request::Toggle => dismiss(app, &window),
       Request::Show => show(app, &window),
+      Request::Toggle => dismiss(app, &window),
     }
     return;
   }
 
   place(app, &window);
+  SHOWN.store(true, Ordering::Relaxed);
   show(app, &window);
   // Tells the page to clear the query and focus the input.
   let _ = window.eval("window.dispatchEvent(new CustomEvent('atomic-launcher-show'));");
@@ -290,9 +287,9 @@ fn hide(app: &AppHandle, window: &WebviewWindow) {
   }
   #[cfg(not(target_os = "macos"))]
   {
-    let _ = app;
     let _ = window.hide();
   }
+  notify_hidden(app);
 }
 
 /// Hides the launcher without a pick and returns to the app the person was in
@@ -301,6 +298,34 @@ fn dismiss(app: &AppHandle, window: &WebviewWindow) {
   hide(app, window);
   #[cfg(target_os = "macos")]
   panel::reactivate_previous();
+}
+
+// Tauri supplies the calling webview. Neither the sender nor the destination
+// is taken from the JavaScript payload.
+#[tauri::command]
+pub fn launcher_request(window: WebviewWindow, request: serde_json::Value) -> Result<(), String> {
+  if window.label() != LABEL {
+    return Err("Only the launcher can request a search".into());
+  }
+  if !SHOWN.load(Ordering::Relaxed) {
+    return Ok(());
+  }
+  window
+    .emit_to("main", "atomic-launcher-request", request)
+    .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+pub fn launcher_results(window: WebviewWindow, results: serde_json::Value) -> Result<(), String> {
+  if window.label() != "main" {
+    return Err("Only the main window can send search results".into());
+  }
+  if !SHOWN.load(Ordering::Relaxed) {
+    return Ok(());
+  }
+  window
+    .emit_to(LABEL, "atomic-launcher-results", results)
+    .map_err(|e| e.to_string())
 }
 
 #[tauri::command]
@@ -314,44 +339,25 @@ pub fn launcher_hide(app: AppHandle) {
   });
 }
 
-/// Brings the main window to the front, hides the launcher and dispatches
-/// `event` with `detail` in the main window. Runs on the main thread: commands
-/// run elsewhere, and AppKit (activation, focus) only works there.
+/// Brings the main window forward, dispatches `event` there and hides the
+/// launcher.
 fn focus_main(app: AppHandle, event: &'static str, detail: String) {
+  crate::show_main_window(&app);
+  // AppKit calls belong on the main thread; commands run elsewhere.
   let handle = app.clone();
   let _ = handle.run_on_main_thread(move || {
-    let launcher = app.get_webview_window(LABEL);
-    #[cfg(not(target_os = "macos"))]
-    if let Some(window) = &launcher {
-      hide(&app, window);
+    // After the main window has focus: with no window of ours left to focus,
+    // macOS hands focus back to the previous app.
+    if let Some(window) = app.get_webview_window(LABEL) {
+      hide(&app, &window);
     }
-
-    if app.get_webview_window("main").is_none() {
-      #[cfg(target_os = "macos")]
-      if let Some(window) = &launcher {
-        hide(&app, window);
-      }
-      return;
+    if let Some(main) = app.get_webview_window("main") {
+      let js = format!(
+        "window.dispatchEvent(new CustomEvent('{event}', {{ detail: {} }}));",
+        serde_json::to_string(&detail).expect("a string always serializes")
+      );
+      let _ = main.eval(&js);
     }
-
-    // set_focus is a no-op for an inactive app, so activate first.
-    #[cfg(target_os = "macos")]
-    panel::activate_self();
-    let Some(main) = crate::show_main_window(&app) else {
-      return;
-    };
-    // Hide the panel last: hiding it first can leave no key window, and
-    // macOS then hands activation back to the previous app.
-    #[cfg(target_os = "macos")]
-    if let Some(window) = &launcher {
-      hide(&app, window);
-    }
-
-    let js = format!(
-      "window.dispatchEvent(new CustomEvent('{event}', {{ detail: {} }}));",
-      serde_json::to_string(&detail).expect("a string always serializes")
-    );
-    let _ = main.eval(&js);
   });
 }
 

@@ -1,14 +1,11 @@
 import {
   enableLoro,
   isUnauthorized,
-  server,
   type Store,
   isAtomicIdentifier,
 } from '@tomic/react';
 import { isOriginWithoutNode } from './originNode';
-
-/** Server-managed property stamping every resource with its drive at genesis. */
-const DRIVE_PROP = 'https://atomicdata.dev/properties/drive';
+import { stampedDrive } from '@tomic/resource-ui/helpers/owningDrive';
 
 /**
  * When the app is opened via a deep link to a resource (a `?subject=` on the
@@ -59,6 +56,18 @@ export async function adoptDriveFromDeepLink(store: Store): Promise<void> {
     return;
   }
 
+  // The page itself can bring the resource along (`Store.parseMetaTags`).
+  const embedded = store.resources.get(store.normalizeSubject(subject));
+  const embeddedDrive = embedded?.isReady()
+    ? stampedDrive(embedded, subject)
+    : undefined;
+
+  if (embeddedDrive) {
+    store.setDrive(embeddedDrive);
+
+    return;
+  }
+
   try {
     // Both the WS handshake and the Loro WASM load are async and racing this
     // startup path. The subject's properties (`drive`, `isA`) live in the
@@ -82,23 +91,10 @@ export async function adoptDriveFromDeepLink(store: Store): Promise<void> {
       return;
     }
 
-    // Genesis stamps `drive` on every resource that has a parent (a child gets
-    // its parent's drive). A resource with NO `drive` prop is itself a drive
-    // root — "top-level resources ARE their own drive" (see `commit.rs`). So:
-    //   - drive prop present  → adopt THAT (the resource's drive)  ← the case
-    //     this feature is for: a deep link to a resource lands you in its drive
-    //   - drive prop absent + the resource IS a Drive → adopt the subject
-    //   - anything else → don't guess (never adopt a non-drive resource as its
-    //     own drive; walking the parent chain would return the resource itself
-    //     for an unresolvable ancestry and do exactly that)
-    const driveProp = resource.get(DRIVE_PROP) as string | undefined;
-    let drive: string | undefined;
-
-    if (typeof driveProp === 'string' && driveProp.length > 0) {
-      drive = driveProp;
-    } else if (resource.getClasses().includes(server.classes.drive)) {
-      drive = subject;
-    }
+    // Genesis stamps `drive` on every resource that has a parent; a drive
+    // root has none and is its own drive. Never walk the parent chain: it
+    // would return the resource itself for an unresolvable ancestry.
+    const drive = stampedDrive(resource, subject);
 
     if (!drive || drive === store.getDrive()) {
       return;

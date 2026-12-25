@@ -21,6 +21,7 @@ function hydrateOntology(withSnapshot: boolean) {
   const resource = new Resource(SUBJECT);
   resource.setStore({
     canCommit: true,
+    taskWorkMessage: (_resource: Resource, token: string) => token,
     resources: new Map(),
     getServerUrl: () => 'https://example.com',
     outbox: { hasPending: () => false, markDirty },

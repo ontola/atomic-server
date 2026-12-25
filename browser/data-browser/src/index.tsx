@@ -1,14 +1,19 @@
 // First, so `crypto.randomUUID` exists before any other module uses it.
 import './helpers/cryptoPolyfill';
+import './helpers/configureZod';
 // First, so the catalog download starts before the rest of the app evaluates.
 import './helpers/preloadLocale';
 import { reactErrorHandler } from '@sentry/react';
 import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 import { sha256, sha512 } from '@noble/hashes/sha2.js';
+// Before App, whose module waits for storage: the window must be closable
+// while the app starts, and when that fails.
+import './helpers/mountWindowControls';
 import App from './App';
 import { captureSecretFragment } from './helpers/secretFragment';
 import { initSentry } from './helpers/sentry';
+import { setClientTelemetryAppVersion } from '@tomic/react';
 import { reloadOnStaleChunk } from './helpers/staleChunkReload';
 import {
   afterNextPaint,
@@ -78,6 +83,8 @@ if (
 captureSecretFragment();
 // Before the first render, so errors thrown while mounting are reported too.
 initSentry();
+// Sent with the browser's timings, to a server that asks for them.
+setClientTelemetryAppVersion(__APP_VERSION__);
 reloadOnStaleChunk();
 
 const root = createRoot(document.getElementById('root')!, {

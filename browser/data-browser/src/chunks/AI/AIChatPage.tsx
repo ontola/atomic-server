@@ -16,6 +16,7 @@ import {
   removeFollowingMessagesFromChatResource,
   removeMessageFromChatResource,
 } from './chatConversionUtils';
+import { ChatFind } from '@components/ChatFind';
 import { RealAIChat } from './RealAIChat';
 import { useAISettings } from '@components/AI/AISettingsContext';
 import { styled } from 'styled-components';
@@ -240,19 +241,27 @@ const AIChatPage: React.FC<ResourcePageProps<Ai.AiChat>> = ({ resource }) => {
       onSyncedMessages={added =>
         setMessageToResourceMap(prev => new Map([...prev, ...added]))
       }
-    >
-      <Column gap='0.5rem'>
-        <ResourceCoverImage resource={resource} />
-        <Row center justify='space-between'>
-          <SmallTitle resource={resource} withDecorations />
-          <ResourceContextMenu
-            subject={resource.subject}
-            title='Chat resource actions'
-            searchable
-          />
-        </Row>
-      </Column>
-    </RealAIChat>
+      renderHeader={find => (
+        <Column gap='0.5rem'>
+          <ResourceCoverImage resource={resource} />
+          <Row center justify='space-between'>
+            {!find.open && <SmallTitle resource={resource} withDecorations />}
+            <Row
+              center
+              gap='0.5rem'
+              style={{ minWidth: 0, flex: find.open ? 1 : undefined }}
+            >
+              <ChatFind find={find} />
+              <ResourceContextMenu
+                subject={resource.subject}
+                title='Chat resource actions'
+                searchable
+              />
+            </Row>
+          </Row>
+        </Column>
+      )}
+    />
   );
 };
 

@@ -636,8 +636,8 @@ and takes tools from two places:
   script at a time. The device holds the key, so there is no key holder:
   `DbBackend::with_signer(the node's agent)`, as a replica.
 - A commit a script made is a local write like any other of the app:
-  `Outbox::mark_dirty`, then the host's `LocalWritePusher` (the WebSocket
-  session, live peers), and the store's change events, which `StoreChanges`
+  queued in the same database write as the commit, then the host's
+  `LocalWritePusher` (the WebSocket session, live peers), and the store's change events, which `StoreChanges`
   already hands to the open screens.
 - Rights. A device's store treats its own agent as root (it holds only what
   was synced to that agent; the hub checks every commit it is sent). For a

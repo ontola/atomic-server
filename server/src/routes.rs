@@ -146,7 +146,7 @@ async fn iroh_sync_handler(
     // A drive this node already holds: the caller must be able to write it.
     // A drive it has never seen is a bootstrap pull, which is a new drive
     // arriving here; the sync policy decides who may do that (any signed-in
-    // agent on an open node, only the owner in Owner mode).
+    // agent on an open node, only the owner and members in Owner mode).
     match appstate
         .store
         .get_resource(&atomic_lib::Subject::from(drive))
@@ -157,11 +157,7 @@ async fn iroh_sync_handler(
                 .await?;
         }
         Err(_) => {
-            if !appstate
-                .store
-                .sync_policy()
-                .may_enroll_drive(drive, &for_agent)
-            {
+            if !appstate.store.may_enroll_drive(drive, &for_agent) {
                 return Err(atomic_lib::errors::AtomicError::unauthorized(format!(
                     "{for_agent} may not bring drive {drive} onto this node"
                 ))
@@ -323,6 +319,8 @@ fn configure_wasm_plugin_routes(app: &mut actix_web::web::ServiceConfig) {
             "/plugin-resume" => handlers::plugin_schedule::handle_resume,
             "/plugin-auto-apply" => handlers::plugin_schedule::handle_set_auto_apply,
             "/app-write" => handlers::app_write::handle_app_write,
+            "/app-document-markdown" => handlers::app_write::handle_app_markdown,
+            "/app-background" => handlers::app_background::handle_app_background,
         );
         app.service(
             web::resource("/plugin-trigger")
@@ -344,6 +342,14 @@ pub fn config_routes(app: &mut actix_web::web::ServiceConfig) {
         web::resource(handlers::client_reports::TUNNEL_PATH)
             .guard(guard::Method(Method::POST))
             .to(handlers::client_reports::relay),
+    )
+    .service(
+        web::resource(handlers::client_telemetry::PATH)
+            .app_data(web::PayloadConfig::new(
+                handlers::client_telemetry::MAX_BODY_BYTES,
+            ))
+            .guard(guard::Method(Method::POST))
+            .to(handlers::client_telemetry::handle),
     )
     .service(
         web::resource("/push/fcm/{token}")
@@ -399,6 +405,10 @@ pub fn config_routes(app: &mut actix_web::web::ServiceConfig) {
             .to(handlers::drive_usage::handle_drive_usage_breakdown),
     )
     .service(
+        web::resource("/task-activity")
+            .route(web::get().to(handlers::task_activity::handle_task_activity)),
+    )
+    .service(
         web::resource("/history-attribution")
             .to(handlers::history_attribution::handle_history_attribution),
     )
@@ -410,6 +420,11 @@ pub fn config_routes(app: &mut actix_web::web::ServiceConfig) {
     .service(web::resource("/iroh-sync").route(web::post().to(iroh_sync_handler)))
     .configure(configure_mcp_routes)
     .service(web::resource("/export").to(handlers::export::handle_export))
+    .service(
+        web::resource("/calendar/{feed}/{token}.ics")
+            .route(web::get().to(handlers::calendar_feed::handle_calendar_feed))
+            .route(web::head().to(handlers::calendar_feed::handle_calendar_feed)),
+    )
     .configure(configure_wasm_plugin_routes)
     .service(
         web::resource("/app-agent")

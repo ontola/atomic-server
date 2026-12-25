@@ -19,8 +19,14 @@ import {
   runBounded,
   BLOCK_AFTER_FAILURES,
   REPORT_AFTER_FAILURES,
+  droppedPropertiesOf,
+  isCausalityConflictRefusal,
+  isPendingDepsRefusal,
+  isBlockingDrainError,
+  isDefiniteRefusal,
   type OutboxEntry,
 } from './local-outbox.js';
+import { isCommitRefusalResponse } from './client.js';
 import { commitToJsonADObject, type Commit } from './commit.js';
 import { ErrorCode } from './ws-v2.js';
 
@@ -146,6 +152,27 @@ describe('LocalOutbox.drain', () => {
     warning.mockRestore();
   });
 
+  it('keeps new work when an old account gets a late terminal refusal', async ({
+    expect,
+  }) => {
+    const outbox = new LocalOutbox();
+    outbox.rebind('atomic:agent:first');
+    outbox.markDirty(SUBJECT);
+    const onTerminalDrop = vi.fn();
+    await outbox.drain({
+      sort: entries => [...entries],
+      drainSubject: async () => {
+        outbox.rebind('atomic:agent:next');
+        outbox.markDirty(SUBJECT);
+        throw new Error('Rejected by the old server');
+      },
+      isTerminalError: () => true,
+      onTerminalDrop,
+    });
+    expect(outbox.hasPending(SUBJECT)).toBe(true);
+    expect(onTerminalDrop).not.toHaveBeenCalled();
+  });
+
   it('drops entries on terminal error + calls onTerminalDrop', async ({
     expect,
   }) => {
@@ -239,6 +266,200 @@ describe('LocalOutbox.drain', () => {
     outbox.clearGenesis(SUBJECT);
     outbox.clearDirty(SUBJECT);
     expect(outbox.size).toBe(0);
+  });
+});
+
+describe('a causality-conflict refusal (Sentry ATOMIC-BROWSER-7W)', () => {
+  const CONFLICT =
+    'Commit\'s Loro update produced no state changes — its writes were silently dropped by LWW against stored state. The client\'s Loro doc wasn\'t seeded from the server\'s current state. Refetch the resource and retry the commit. subject=did:ad:x dropped=["https://atomicdata.dev/properties/icon", "https://atomicdata.dev/properties/description"]';
+
+  const conflictError = () =>
+    new AtomicError(CONFLICT, ErrorType.Server, ErrorCode.CAUSALITY_CONFLICT);
+
+  const isConflictError = (_: OutboxEntry, e: unknown) =>
+    isCausalityConflictRefusal(
+      e instanceof Error ? e.message : String(e),
+      e instanceof AtomicError ? e.code : undefined,
+    );
+
+  it('reads the dropped properties from the refusal', ({ expect }) => {
+    expect(droppedPropertiesOf(CONFLICT)).toEqual([
+      'https://atomicdata.dev/properties/icon',
+      'https://atomicdata.dev/properties/description',
+    ]);
+    expect(droppedPropertiesOf('no list here')).toBeUndefined();
+  });
+
+  it('rebases once instead of retrying the same delta, then parks', async ({
+    expect,
+  }) => {
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const outbox = new LocalOutbox();
+    outbox.markDirty(SUBJECT);
+    const drainSubject = vi.fn(async () => {
+      throw conflictError();
+    });
+    const onConflict = vi.fn(async () => 'rebased' as const);
+    const onRepeatedFailure = vi.fn();
+    const onBlocked = vi.fn();
+    const ctx = {
+      sort: (e: readonly OutboxEntry[]) => [...e],
+      drainSubject,
+      isConflictError,
+      onConflict,
+      onRepeatedFailure,
+      onBlocked,
+      isBlockingError: () => true,
+    };
+
+    await outbox.drain(ctx);
+    expect(onConflict).toHaveBeenCalledOnce();
+    expect(outbox.getEntry(SUBJECT)?.blocked).toBeFalsy();
+    // Not a failure: no backoff stands between the rebase and its drain.
+    expect(outbox.getEntry(SUBJECT)?.failures ?? 0).toBe(0);
+
+    // The rebased commit is refused the same way: parked, not refetched again.
+    await outbox.drain(ctx);
+    expect(drainSubject).toHaveBeenCalledTimes(2);
+    expect(onConflict).toHaveBeenCalledOnce();
+    expect(outbox.getEntry(SUBJECT)?.blocked).toBe(true);
+    expect(onBlocked).toHaveBeenCalledOnce();
+
+    for (let i = 0; i < BLOCK_AFTER_FAILURES; i++) await outbox.drain(ctx);
+    expect(drainSubject).toHaveBeenCalledTimes(2);
+    expect(onRepeatedFailure).not.toHaveBeenCalled();
+
+    // A fresh edit re-arms both the block and the one rebase.
+    outbox.markDirty(SUBJECT);
+    await outbox.drain(ctx);
+    expect(onConflict).toHaveBeenCalledTimes(2);
+  });
+
+  it('a rebase with nothing left to send settles; a skip keeps the rebase', async ({
+    expect,
+  }) => {
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const outbox = new LocalOutbox();
+    outbox.markDirty(SUBJECT);
+    const ctx = {
+      sort: (e: readonly OutboxEntry[]) => [...e],
+      drainSubject: async () => {
+        throw conflictError();
+      },
+      isConflictError,
+      onConflict: vi.fn(async () => 'skip' as const),
+    };
+
+    await outbox.drain(ctx);
+    expect(outbox.getEntry(SUBJECT)?.rebasedAfterConflict).toBeFalsy();
+
+    ctx.onConflict.mockImplementation(async () => {
+      outbox.clearDirty(SUBJECT);
+
+      return 'settled' as never;
+    });
+    await outbox.drain(ctx);
+    expect(outbox.getEntry(SUBJECT)).toBeUndefined();
+  });
+});
+
+describe('a repeated pending-deps refusal (Sentry ATOMIC-SERVER-R)', () => {
+  const pendingDeps = () =>
+    new AtomicError(
+      "Commit's Loro update depends on ops the server does not have — the " +
+        'update was parked as pending and none of its changes could be applied.',
+      ErrorType.Server,
+      ErrorCode.PENDING_DEPS,
+    );
+
+  const isPendingDepsError = (_: OutboxEntry, e: unknown) =>
+    isPendingDepsRefusal(
+      e instanceof Error ? e.message : String(e),
+      e instanceof AtomicError ? e.code : undefined,
+    );
+
+  /** Drain with the backoff window cleared, as if each retry were due. */
+  const drainDue = async (outbox: LocalOutbox, ctx: object) => {
+    const entry = outbox.getEntry(SUBJECT);
+    if (entry) entry.lastAttemptAt = 0;
+    await outbox.drain(ctx as never);
+  };
+
+  it('retries once, recovers once, then parks and reports once', async ({
+    expect,
+  }) => {
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const outbox = new LocalOutbox();
+    outbox.markDirty(SUBJECT);
+    const drainSubject = vi.fn(async () => {
+      throw pendingDeps();
+    });
+    const onConflict = vi.fn(async () => 'rebased' as const);
+    const onRepeatedFailure = vi.fn();
+    const onBlocked = vi.fn();
+    const ctx = {
+      sort: (e: readonly OutboxEntry[]) => [...e],
+      drainSubject,
+      isPendingDepsError,
+      onConflict,
+      onRepeatedFailure,
+      onBlocked,
+      isBlockingError: () => false,
+    };
+
+    // First refusal: an ordinary retry (the caller rewound its cursor).
+    await drainDue(outbox, ctx);
+    expect(onConflict).not.toHaveBeenCalled();
+    expect(outbox.getEntry(SUBJECT)?.failures).toBe(1);
+
+    // Second: the self-contained retry was refused too, so recover once.
+    await drainDue(outbox, ctx);
+    expect(onConflict).toHaveBeenCalledOnce();
+    expect(outbox.getEntry(SUBJECT)?.blocked).toBeFalsy();
+
+    // Third: parked, announced and reported, each once.
+    await drainDue(outbox, ctx);
+    expect(outbox.getEntry(SUBJECT)?.blocked).toBe(true);
+    expect(onBlocked).toHaveBeenCalledOnce();
+    expect(onRepeatedFailure).toHaveBeenCalledOnce();
+
+    for (let i = 0; i < BLOCK_AFTER_FAILURES * 2; i++) {
+      await drainDue(outbox, ctx);
+    }
+
+    expect(drainSubject).toHaveBeenCalledTimes(3);
+    expect(onConflict).toHaveBeenCalledOnce();
+    expect(onRepeatedFailure).toHaveBeenCalledOnce();
+
+    // A fresh edit re-arms the entry, its retry and its one recovery.
+    outbox.markDirty(SUBJECT);
+    await drainDue(outbox, ctx);
+    await drainDue(outbox, ctx);
+    expect(onConflict).toHaveBeenCalledTimes(2);
+  });
+
+  it('a success in between starts the count again', async ({ expect }) => {
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const outbox = new LocalOutbox();
+    outbox.markDirty(SUBJECT);
+    let refuse = true;
+    const onConflict = vi.fn(async () => 'rebased' as const);
+    const ctx = {
+      sort: (e: readonly OutboxEntry[]) => [...e],
+      drainSubject: async () => {
+        if (refuse) throw pendingDeps();
+      },
+      isPendingDepsError,
+      onConflict,
+    };
+
+    await drainDue(outbox, ctx);
+    refuse = false;
+    await drainDue(outbox, ctx);
+    expect(outbox.getEntry(SUBJECT)?.pendingDepsRefusals).toBeUndefined();
+    refuse = true;
+    await drainDue(outbox, ctx);
+    expect(onConflict).not.toHaveBeenCalled();
   });
 });
 
@@ -891,6 +1112,90 @@ describe('LocalOutbox blocking', () => {
     });
   });
 
+  describe('an entry the server said it does not have (`serverLacks`)', () => {
+    const AGENT = 'did:ad:agent:lacks=';
+
+    const queued = (serverLacks?: boolean) => {
+      const outbox = new LocalOutbox();
+      outbox.rebind(AGENT);
+      outbox.markDirty(SUBJECT);
+      Object.assign(outbox.getEntry(SUBJECT)!, {
+        blocked: true,
+        blockedNotified: true,
+        serverLacks,
+      });
+
+      return outbox;
+    };
+
+    const reopened = () => {
+      const outbox = new LocalOutbox();
+      outbox.rebind(AGENT);
+
+      return outbox.getEntry(SUBJECT);
+    };
+
+    it('survives a reload', async ({ expect }) => {
+      await queued(true).flush();
+      expect(reopened()).toMatchObject({
+        serverLacks: true,
+        blockedNotified: true,
+      });
+
+      await queued().flush();
+      expect(reopened()?.serverLacks).toBeUndefined();
+    });
+
+    it('stays announced after an edit, which other refusals do not', ({
+      expect,
+    }) => {
+      const lacks = queued(true);
+      lacks.markDirty(SUBJECT);
+      expect(lacks.getEntry(SUBJECT)).toMatchObject({
+        blocked: false,
+        serverLacks: true,
+        blockedNotified: true,
+      });
+
+      const other = queued();
+      other.markDirty(SUBJECT);
+      expect(other.getEntry(SUBJECT)?.blocked).toBe(false);
+      expect(other.getEntry(SUBJECT)?.blockedNotified).toBeUndefined();
+    });
+
+    it('is not forgotten by a drain pass that sent nothing', async ({
+      expect,
+    }) => {
+      // `drainSubject` also returns when the resource is still loading, as on
+      // a page load.
+      const outbox = queued(true);
+      outbox.markDirty(SUBJECT);
+      await outbox.drain(blockingCtx(async () => undefined));
+      expect(outbox.getEntry(SUBJECT)).toMatchObject({
+        serverLacks: true,
+        blockedNotified: true,
+      });
+    });
+
+    it('is re-armed once by a finished resync, for a full new attempt', ({
+      expect,
+    }) => {
+      const outbox = queued(true);
+      const entry = outbox.getEntry(SUBJECT)!;
+      entry.lastAttemptError = `DID Resource ${SUBJECT} not found locally`;
+      entry.rebasedAfterConflict = true;
+      entry.pendingDepsRefusals = 2;
+
+      expect(outbox.rearmParentBlocked(() => true)).toBe(1);
+      expect(entry.blocked).toBe(false);
+      expect(entry.rebasedAfterConflict).toBeUndefined();
+      expect(entry.pendingDepsRefusals).toBeUndefined();
+
+      entry.blocked = true;
+      expect(outbox.rearmParentBlocked(() => true)).toBe(0);
+    });
+  });
+
   it('markDirty re-arms a blocked entry for another attempt', async ({
     expect,
   }) => {
@@ -917,6 +1222,212 @@ describe('LocalOutbox blocking', () => {
     } finally {
       vi.useRealTimers();
     }
+  });
+});
+
+describe('an unknown server refusal (Sentry ATOMIC-SERVER-Z)', () => {
+  const IMPORT_IDENTITY =
+    'Import identity already exists; preview again instead of creating a duplicate';
+
+  /** As `Client.postCommit` and the WS `ERROR` handler build a refusal. */
+  const refusal = (message: string, code?: number, status?: number) => {
+    const e = new AtomicError(message, ErrorType.Server, code);
+    e.refusal = true;
+    e.status = status;
+
+    return e;
+  };
+
+  /** The hooks `Store.syncDirtyResources` passes. */
+  const storeCtx = (drainSubject: () => Promise<void>) => ({
+    sort: (e: readonly OutboxEntry[]) => [...e],
+    drainSubject,
+    isBlockingError: (entry: OutboxEntry, e: unknown) =>
+      isBlockingDrainError(
+        e,
+        entry.lastAttemptError ?? '',
+        entry.lastAttemptCode,
+      ),
+    onBlocked: vi.fn(),
+    onRepeatedFailure: vi.fn(),
+  });
+
+  /** Drain `times` times, each one past the backoff of the last. */
+  async function drainRepeatedly(
+    outbox: LocalOutbox,
+    ctx: ReturnType<typeof storeCtx>,
+    times: number,
+  ) {
+    let now = 0;
+    vi.setSystemTime(now);
+
+    for (let i = 1; i <= times; i++) {
+      await outbox.drain(ctx);
+      now += Math.max(drainBackoffMs(i), PACE_QUIET_MS) + 60_000;
+      vi.setSystemTime(now);
+    }
+  }
+
+  beforeEach(() => {
+    vi.useFakeTimers();
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.restoreAllMocks();
+  });
+
+  it.each([
+    ['an HTTP 500 the server wrote', refusal(IMPORT_IDENTITY, 0, 500)],
+    ['a WS ERROR frame with UNKNOWN', refusal(IMPORT_IDENTITY, 0)],
+    ['a refusal with no code at all', refusal(IMPORT_IDENTITY)],
+    ['an HTTP 400', refusal('Bad request: no such field', 0, 400)],
+    ['a code this client does not know', refusal(IMPORT_IDENTITY, 4242)],
+  ])(
+    'parks %s after BLOCK_AFTER_FAILURES, announcing it once',
+    async (_, error) => {
+      const outbox = new LocalOutbox();
+      outbox.markDirty(SUBJECT);
+      const drainSubject = vi.fn(async () => {
+        throw error;
+      });
+      const ctx = storeCtx(drainSubject);
+
+      await drainRepeatedly(outbox, ctx, BLOCK_AFTER_FAILURES - 1);
+      assert(outbox.getEntry(SUBJECT)?.blocked).toBeFalsy();
+
+      await drainRepeatedly(outbox, ctx, BLOCK_AFTER_FAILURES * 3);
+      assert(outbox.getEntry(SUBJECT)?.blocked).toBe(true);
+      assert(outbox.size).toBe(1);
+      assert(drainSubject).toHaveBeenCalledTimes(BLOCK_AFTER_FAILURES);
+      assert(ctx.onBlocked).toHaveBeenCalledOnce();
+      assert(ctx.onRepeatedFailure).toHaveBeenCalledOnce();
+      assert(outbox.nextDueAt()).toBeUndefined();
+
+      // A fresh edit re-arms it.
+      outbox.markDirty(SUBJECT);
+      assert(outbox.getEntry(SUBJECT)?.blocked).toBeFalsy();
+    },
+  );
+
+  const busy = () => {
+    const e = refusal('Server busy; retry_after_ms=1000', ErrorCode.BUSY, 503);
+    e.retryAfterMs = 1000;
+
+    return e;
+  };
+
+  it.each([
+    ['a fetch TypeError', () => new TypeError('Failed to fetch')],
+    [
+      'a POST that got no response',
+      () =>
+        new AtomicError(
+          'Posting Commit to https://x/commit failed: TypeError: Failed to fetch',
+        ),
+    ],
+    [
+      'a WS COMMIT timeout',
+      () =>
+        new AtomicError('COMMIT timed out after 10000ms.', ErrorType.Server),
+    ],
+    [
+      'a socket that closed mid-flight',
+      () =>
+        new AtomicError(
+          'WebSocket closed before response arrived',
+          ErrorType.Server,
+        ),
+    ],
+    [
+      'a socket that is not open',
+      () =>
+        new AtomicError(
+          'WebSocket not open, cannot post commit',
+          ErrorType.Server,
+        ),
+    ],
+    [
+      'a local database timeout',
+      () => new Error('sendToLeader timed out after 30s'),
+    ],
+    [
+      'a local database crash',
+      () => new Error('ClientDb worker crashed: RuntimeError: unreachable'),
+    ],
+    [
+      // A proxy's error page: no `errorCode`, so `postCommit` leaves it unmarked.
+      'an HTTP 500 the server did not write',
+      () => new AtomicError('<html>Internal Server Error</html>'),
+    ],
+    ['an HTTP 502 from a gateway', () => refusalWith(502)],
+    ['an HTTP 504 from a gateway', () => refusalWith(504)],
+    ['a rate limit that carries no delay', () => refusalWith(429)],
+    ['a BUSY refusal', busy],
+    [
+      'an AUTH_REQUIRED refusal',
+      () => refusal('Authenticate first', ErrorCode.AUTH_REQUIRED),
+    ],
+  ])('keeps retrying %s and never parks it', async (_, makeError) => {
+    const outbox = new LocalOutbox();
+    outbox.markDirty(SUBJECT);
+    const drainSubject = vi.fn(async () => {
+      throw makeError();
+    });
+    const ctx = storeCtx(drainSubject);
+
+    await drainRepeatedly(outbox, ctx, BLOCK_AFTER_FAILURES * 3);
+    assert(outbox.getEntry(SUBJECT)?.blocked).toBeFalsy();
+    assert(ctx.onBlocked).not.toHaveBeenCalled();
+    assert(outbox.nextDueAt()).toBeDefined();
+  });
+
+  /** As `Client.postCommit` marks an HTTP error of this status. */
+  function refusalWith(status: number) {
+    const e = new AtomicError(
+      JSON.stringify({
+        'https://atomicdata.dev/properties/description': 'upstream',
+        'https://atomicdata.dev/properties/errorCode': 0,
+      }),
+      ErrorType.Server,
+    );
+    e.status = status;
+    e.refusal = isCommitRefusalResponse(status, e);
+
+    return e;
+  }
+
+  it('classifies HTTP statuses as postCommit does', ({ expect }) => {
+    const serverBody = () =>
+      new AtomicError(
+        JSON.stringify({
+          'https://atomicdata.dev/properties/description': IMPORT_IDENTITY,
+          'https://atomicdata.dev/properties/errorCode': 0,
+        }),
+      );
+    const proxyBody = () => new AtomicError('<html>Bad Gateway</html>');
+
+    expect(isCommitRefusalResponse(500, serverBody())).toBe(true);
+    expect(isCommitRefusalResponse(500, proxyBody())).toBe(false);
+    expect(isCommitRefusalResponse(400, proxyBody())).toBe(true);
+    expect(isCommitRefusalResponse(401, serverBody())).toBe(true);
+
+    for (const status of [408, 425, 429, 502, 503, 504]) {
+      expect(isCommitRefusalResponse(status, serverBody())).toBe(false);
+    }
+  });
+
+  it('keeps the existing routes for refusals that have one', ({ expect }) => {
+    expect(isDefiniteRefusal(refusal('x', ErrorCode.PENDING_DEPS))).toBe(false);
+    // Parked as before, also without the `refusal` mark.
+    expect(
+      isBlockingDrainError(new Error('x'), 'x', ErrorCode.CAUSALITY_CONFLICT),
+    ).toBe(true);
+    expect(
+      isBlockingDrainError(new Error('x'), 'x', ErrorCode.MISSING_PARENT),
+    ).toBe(true);
+    expect(isBlockingDrainError(new Error('x'), IMPORT_IDENTITY)).toBe(false);
   });
 });
 

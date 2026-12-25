@@ -11,7 +11,8 @@
 //! the state equal to the old version (Loro `revert_to`, like the Vault
 //! restore), signs them as the CLI's agent and posts them as an ordinary
 //! commit, so the server checks write rights as for any edit. The rights
-//! properties (`read`, `write`, `append`) are not reverted.
+//! properties (`read`, `write`, `append`) and a routine's check-ins are not
+//! reverted.
 
 use serde_json::{json, Value};
 
@@ -298,16 +299,23 @@ pub async fn revert<B: Backend>(cx: Cx<'_, B>, subject: &str, version: &str) -> 
             .await
             .map_err(|e| format!("Could not read {subject}: {e}"))?;
     // Who may read and write stays as it is now: a revert must not hand
-    // access back to someone it was taken from, nor take it from anyone.
-    let rights: Vec<(&str, Option<crate::Value>)> = RIGHTS
+    // access back to someone it was taken from, nor take it from anyone. Nor
+    // does it erase what people checked off since.
+    let mut kept: Vec<(&str, Option<crate::Value>)> = KEPT
         .iter()
+        .chain(&ROUTINE_KEPT)
         .map(|p| (*p, resource.get(p).ok().cloned()))
         .collect();
     let live = resource.live_doc()?;
     let old = live.fork_at(&target).map_err(|_| {
         format!("{subject} has no version {version}. List its versions with: {p}log {subject}")
     })?;
-    keep_rights(&old, &rights)?;
+    // While a task repeats, its status follows from the check-ins.
+    let properties = old.doc().get_map("properties");
+    if properties.get(crate::urls::TASK_REPEAT).is_none() {
+        kept.retain(|(property, _)| !ROUTINE_KEPT.contains(property));
+    }
+    keep_current(&old, &kept)?;
     let wanted = old.doc().get_deep_value();
     if live.doc().get_deep_value() == wanted {
         note!(
@@ -319,7 +327,7 @@ pub async fn revert<B: Backend>(cx: Cx<'_, B>, subject: &str, version: &str) -> 
     live.doc()
         .revert_to(&target.to_frontiers()?)
         .map_err(|e| format!("Could not revert {subject} to {version}: {e}"))?;
-    keep_rights(live, &rights)?;
+    keep_current(live, &kept)?;
     if live.doc().get_deep_value() != wanted {
         return Err(format!(
             "The state of {subject} at {version} could not be rebuilt exactly; nothing was saved."
@@ -338,11 +346,20 @@ pub async fn revert<B: Backend>(cx: Cx<'_, B>, subject: &str, version: &str) -> 
 }
 
 /// The properties a revert leaves alone.
-const RIGHTS: [&str; 3] = [crate::urls::READ, crate::urls::WRITE, crate::urls::APPEND];
+const KEPT: [&str; 5] = [
+    crate::urls::READ,
+    crate::urls::WRITE,
+    crate::urls::APPEND,
+    crate::urls::ROUTINE_LOG,
+    crate::urls::TASK_INVITED,
+];
 
-/// Sets the rights properties in `doc` to `rights` (absent stays absent).
-fn keep_rights(doc: &AtomicLoroDoc, rights: &[(&str, Option<crate::Value>)]) -> AtomicResult<()> {
-    for (property, value) in rights {
+/// Left alone too when the task repeats in that version.
+const ROUTINE_KEPT: [&str; 2] = [crate::urls::TASK_STATUS, crate::urls::TASK_COMPLETED_AT];
+
+/// Sets the properties in `doc` to their `kept` values (absent stays absent).
+fn keep_current(doc: &AtomicLoroDoc, kept: &[(&str, Option<crate::Value>)]) -> AtomicResult<()> {
+    for (property, value) in kept {
         match value {
             Some(value) => doc.set_property(property, value)?,
             None => doc.remove_property(property)?,

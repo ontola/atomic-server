@@ -1,5 +1,10 @@
 // @wc-ignore-file
 import {
+  optionOverrideOf,
+  readOptionOverrides,
+} from '@tomic/resource-ui/components/Tag/optionOverrides';
+import { termLabel } from '@tomic/resource-ui/helpers/termLabel';
+import {
   canonicalizeScheme,
   commits,
   core,
@@ -134,6 +139,7 @@ export async function collectionRequest(
 
     const point =
       args.command === 'columnMenu' &&
+      hasUserActivation() &&
       typeof args.params.x === 'number' &&
       typeof args.params.y === 'number'
         ? framePoint?.(args.params.x, args.params.y)
@@ -269,13 +275,18 @@ export async function collectionRequest(
 
     const bound = [...new Set(Object.values(context.bindings))];
 
+    const overrides = readOptionOverrides(context.tableClass);
+
     const describe = async (subject: string) => {
       const tag = await store.getResource(subject);
+      const override = optionOverrideOf(overrides, subject);
 
       return {
         subject,
-        title: tag.error ? '' : tag.title,
-        color: tag.error ? undefined : tag.get(dataBrowser.properties.color),
+        title: override?.name ?? (tag.error ? '' : tag.title),
+        color:
+          override?.color ??
+          (tag.error ? undefined : tag.get(dataBrowser.properties.color)),
       };
     };
 
@@ -323,7 +334,7 @@ export async function collectionRequest(
 
           return [
             subject,
-            typeof name === 'string' ? name : undefined,
+            termLabel(subject, typeof name === 'string' ? name : undefined),
           ] as const;
         }),
       ),
@@ -426,12 +437,23 @@ export async function collectionRequest(
     action !== 'patch' &&
     action !== 'open' &&
     action !== 'navigate' &&
+    action !== 'menu' &&
     action !== 'setPresence'
   ) {
     throw new Error('Unknown collection operation.');
   }
 
   const subject = args.subject;
+  // Read the point now: the frame may move while the row is checked. A menu
+  // opens only right after the person did something (in the frame counts:
+  // activation reaches the host), never on a frame's own timer.
+  const menuPoint =
+    action === 'menu' &&
+    hasUserActivation() &&
+    typeof args.x === 'number' &&
+    typeof args.y === 'number'
+      ? framePoint?.(args.x, args.y)
+      : undefined;
 
   if (
     typeof subject !== 'string' ||
@@ -447,6 +469,13 @@ export async function collectionRequest(
   }
 
   if (action === 'open') return context.openRow(subject);
+
+  if (action === 'menu') {
+    if (menuPoint) context.openMenu?.(subject, menuPoint);
+
+    return;
+  }
+
   if (action === 'navigate') return context.navigate(subject);
 
   if (action === 'setPresence') {
@@ -478,6 +507,17 @@ export async function collectionRequest(
   }
 
   await row.save();
+}
+
+/**
+ * Whether the person interacted a moment ago (transient user activation). A
+ * click or key in the sandboxed frame activates the host too. A browser
+ * without the API is trusted.
+ */
+function hasUserActivation(): boolean {
+  const activation = globalThis.navigator?.userActivation;
+
+  return activation === undefined || activation.isActive;
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {

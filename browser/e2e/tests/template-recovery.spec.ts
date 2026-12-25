@@ -3,6 +3,7 @@ import {
   expect as managedExpect,
 } from './deployment-fixtures';
 import {
+  enableFakeSentry,
   FRONTEND_URL,
   waitForClientDbReady,
   waitForClientDbFlush,
@@ -54,6 +55,8 @@ managedDriveTest(
 managedDriveTest(
   'new drive errors can be reported with context',
   async ({ page }) => {
+    // Report this error is offered only where it can be sent.
+    await enableFakeSentry(page);
     await mockManagedNode(page);
     await page.route('**/api/me', route =>
       route.fulfill({ json: { email: 'template@example.com' } }),

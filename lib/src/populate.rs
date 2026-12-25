@@ -270,41 +270,78 @@ fn base_models() -> (Vec<Property>, Vec<Class>) {
 pub async fn populate_base_models(store: &impl Storelike) -> AtomicResult<()> {
     let (properties, classes) = base_models();
 
-    // Only ever ADD. This runs again on a store that already holds part of the
-    // vocabulary (see `bootstrap`), and on atomicdata.dev itself those
-    // resources are the site's own authored content — re-seeding must not
-    // replace a human-written description with the hardcoded one.
+    // This runs again on a store that already holds the vocabulary (see
+    // `bootstrap`). On atomicdata.dev those resources are the site's own
+    // authored content, so a description stays as written; only the schema
+    // (`SCHEMA_PROPERTIES`) follows this build.
+    let mut resources = Vec::new();
     for p in properties {
-        if store.has_stored_resource(&p.subject.as_str().into()) {
-            continue;
-        }
-
-        let mut resource = p.to_resource()?;
-        resource.set_unsafe(
-            urls::PARENT.into(),
-            Value::AtomicUrl("https://atomicdata.dev/properties".into()),
-        )?;
-        store
-            .add_resource_opts(&resource, false, true, true)
-            .await?;
+        resources.push((p.to_resource()?, "https://atomicdata.dev/properties"));
     }
-
     for c in classes {
-        if store.has_stored_resource(&c.subject.as_str().into()) {
-            continue;
+        resources.push((c.to_resource()?, "https://atomicdata.dev/classes"));
+    }
+    for (mut resource, parent) in resources {
+        resource.set_unsafe(urls::PARENT.into(), Value::AtomicUrl(parent.into()))?;
+        let subject = resource.get_subject().clone();
+        if store.has_stored_resource(&subject) {
+            let mut existing = store.get_resource(&subject).await?;
+            if !merge_default_propvals(&mut existing, resource.get_propvals().clone())? {
+                continue;
+            }
+            resource = existing;
         }
-
-        let mut resource = c.to_resource()?;
-        resource.set_unsafe(
-            urls::PARENT.into(),
-            Value::AtomicUrl("https://atomicdata.dev/classes".into()),
-        )?;
         store
             .add_resource_opts(&resource, false, true, true)
             .await?;
     }
 
     Ok(())
+}
+
+/// The properties that make up a Property's or Class's schema. When a store
+/// is re-seeded these take the value of this build's default, so a changed
+/// `requires` (say) reaches a store seeded by an older build. Without that,
+/// atomicdata.dev kept a Folder class requiring `display-style` long after
+/// the defaults dropped it, and every Trash folder created there was refused.
+pub const SCHEMA_PROPERTIES: &[&str] = &[
+    urls::REQUIRES,
+    urls::RECOMMENDS,
+    urls::DATATYPE_PROP,
+    urls::CLASSTYPE_PROP,
+    urls::IS_A,
+    urls::SHORTNAME,
+    urls::ALLOWS_ONLY,
+    urls::CONSTRAINTS,
+    urls::IS_DYNAMIC,
+];
+
+/// Folds a default's propvals into the stored copy of that resource: a
+/// property the resource lacks is added, a schema property
+/// ([`SCHEMA_PROPERTIES`]) is set to the default's value, everything else is
+/// left as it is. Edits go through `set_unsafe`, so they land on the
+/// resource's existing Loro state. Returns whether anything changed.
+pub(crate) fn merge_default_propvals(
+    existing: &mut crate::Resource,
+    defaults: crate::resources::PropVals,
+) -> AtomicResult<bool> {
+    let mut changed = false;
+    for (prop, val) in defaults {
+        let differs = match existing.get_propvals().get(&prop) {
+            None => true,
+            // `Value` has no equality; its debug form names the variant and
+            // the content.
+            Some(current) => {
+                SCHEMA_PROPERTIES.contains(&prop.as_str())
+                    && format!("{current:?}") != format!("{val:?}")
+            }
+        };
+        if differs {
+            existing.set_unsafe(prop, val)?;
+            changed = true;
+        }
+    }
+    Ok(changed)
 }
 
 /// The embedded default ontology files, as JSON-AD arrays.
@@ -348,6 +385,7 @@ const DEFAULT_FILES: &[(&str, &str)] = &[
         include_str!("../defaults/conversations.json"),
     ),
     ("contacts.json", include_str!("../defaults/contacts.json")),
+    ("calendar.json", include_str!("../defaults/calendar.json")),
     ("i18n.json", include_str!("../defaults/i18n.json")),
 ];
 
@@ -362,8 +400,10 @@ const DEFAULT_FILES: &[(&str, &str)] = &[
 pub fn defaults_fingerprint() -> String {
     let mut hasher = blake3::Hasher::new();
     // Version the layout so a change in what is hashed cannot collide with an
-    // old fingerprint by accident.
-    hasher.update(b"atomic-defaults-fingerprint-v1\0");
+    // old fingerprint by accident. Bump it too when seeding itself changes, so
+    // every store is seeded again once: v2 made the schema of an existing
+    // default follow the build (`SCHEMA_PROPERTIES`).
+    hasher.update(b"atomic-defaults-fingerprint-v2\0");
     let (properties, classes) = base_models();
     let base_models_json =
         serde_json::to_string(&(properties, classes)).expect("base models serialize to JSON");
@@ -381,12 +421,10 @@ pub fn defaults_fingerprint() -> String {
 /// Imports the Atomic Data Core items (the entire atomicdata.dev Ontology / Vocabulary)
 /// and the built-in app ontologies from `lib/defaults/*.json`.
 ///
-/// Add-only: a resource that is already in the store keeps every value it
-/// has (those may have been edited by a user, or are the site's own content
-/// on atomicdata.dev itself); only the properties it lacks are added. See
-/// [`SaveOpts::Merge`]. Consequently a *changed* value of an existing default
-/// never propagates to an existing store — only new resources and new
-/// properties do.
+/// A resource that is already in the store gets the properties it lacks and
+/// this build's schema ([`SCHEMA_PROPERTIES`]); its other values (a
+/// description edited by a user, or the site's own content on atomicdata.dev
+/// itself) are kept. See [`SaveOpts::Merge`].
 ///
 /// NOTE: every `defaults/*.json` imported here must ALSO be added to
 /// `browser/data-browser/src/bootstrap.ts`. These subjects live under
@@ -415,7 +453,7 @@ pub enum BootstrapOutcome {
     /// The store had no defaults yet; everything was seeded.
     Seeded,
     /// The store was seeded by a different build (or predates fingerprints);
-    /// missing defaults were added, existing values left alone.
+    /// missing defaults were added and their schema brought up to date.
     Updated,
 }
 
@@ -425,7 +463,7 @@ pub enum BootstrapOutcome {
 /// against the one the store recorded when it was last seeded, and does
 /// nothing when they match. On a mismatch (new build, or a store from before
 /// fingerprints existed) it upserts the base models and `lib/defaults/*.json`
-/// add-only and records the new fingerprint. The whole thing is one DB
+/// (see [`populate_default_store`]) and records the new fingerprint. The whole thing is one DB
 /// transaction (`begin_batch`/`commit_batch`), so the fingerprint is only
 /// persisted together with the seed it describes.
 ///
@@ -443,7 +481,7 @@ pub async fn bootstrap(store: &impl Storelike) -> AtomicResult<BootstrapOutcome>
     let outcome = if store.has_stored_resource(&urls::SHORTNAME.into()) {
         tracing::info!(
             "populate::bootstrap: store was seeded by a different build; \
-             adding missing defaults (existing values are left untouched)"
+             adding missing defaults and updating their schema"
         );
         BootstrapOutcome::Updated
     } else {
@@ -455,9 +493,9 @@ pub async fn bootstrap(store: &impl Storelike) -> AtomicResult<BootstrapOutcome>
     Ok(outcome)
 }
 
-/// Forced re-seed, ignoring the stored fingerprint. Same add-only semantics
-/// as [`bootstrap`]: nothing that exists is overwritten or removed. Backs the
-/// server's `--repopulate-defaults` flag.
+/// Forced re-seed, ignoring the stored fingerprint. Same semantics as
+/// [`bootstrap`]: nothing is removed, and of the existing values only the
+/// schema is overwritten. Backs the server's `--repopulate-defaults` flag.
 pub async fn repopulate_defaults(store: &impl Storelike) -> AtomicResult<()> {
     seed_defaults(store, &defaults_fingerprint()).await
 }
@@ -620,8 +658,8 @@ mod tests {
         );
     }
 
-    /// Re-seeding only adds; a value the user changed on a default resource
-    /// is kept, while a property the resource lost is put back.
+    /// Re-seeding keeps a non-schema value the user changed on a default
+    /// resource, while a property the resource lost is put back.
     #[tokio::test]
     async fn user_edited_default_survives_reseed() {
         let store = Db::init_temp("populate_user_edit_survives").await.unwrap();
@@ -650,6 +688,80 @@ mod tests {
             after.get(urls::IS_DYNAMIC).is_ok(),
             "a propval the default has and the resource lacks is added"
         );
+    }
+
+    /// A store seeded by an older build has an outdated schema for a default
+    /// class. atomicdata.dev kept a Folder that required `display-style`, so
+    /// creating a drive's Trash folder (name only) was refused there.
+    #[tokio::test]
+    async fn reseed_replaces_an_outdated_schema() {
+        let store = Db::init_temp("populate_outdated_schema").await.unwrap();
+        let display_style = "https://atomicdata.dev/property/display-style";
+        let mut folder = store.get_resource(&urls::FOLDER.into()).await.unwrap();
+        let description = "Written on the site itself";
+        folder
+            .set_unsafe(
+                urls::REQUIRES.into(),
+                Value::ResourceArray(vec![urls::NAME.into(), display_style.into()]),
+            )
+            .unwrap();
+        folder
+            .set_unsafe(
+                urls::DESCRIPTION.into(),
+                Value::Markdown(description.into()),
+            )
+            .unwrap();
+        store
+            .add_resource_opts(&folder, false, true, true)
+            .await
+            .unwrap();
+        store.set_defaults_fingerprint("older-build").unwrap();
+
+        assert_eq!(bootstrap(&store).await.unwrap(), BootstrapOutcome::Updated);
+
+        let class = store.get_class(urls::FOLDER).await.unwrap();
+        assert_eq!(class.requires, vec![urls::NAME.to_string()]);
+        assert!(class.recommends.iter().any(|p| p == display_style));
+        let folder = store.get_resource(&urls::FOLDER.into()).await.unwrap();
+        assert_eq!(
+            folder.get(urls::DESCRIPTION).unwrap().to_string(),
+            description,
+            "only the schema follows the build"
+        );
+
+        let mut trash = crate::Resource::new_instance(urls::FOLDER, &store)
+            .await
+            .unwrap();
+        trash
+            .set_unsafe(urls::NAME.into(), Value::String("Trash".into()))
+            .unwrap();
+        trash.check_required_props(&store).await.unwrap();
+    }
+
+    /// The base models and the default files must agree on every schema they
+    /// both define. If they did not, each re-seed would flip the value back
+    /// and forth and write every time.
+    #[tokio::test]
+    async fn reseed_of_an_up_to_date_store_writes_nothing() {
+        let store = Db::init_temp("populate_reseed_stable").await.unwrap();
+        let subjects: Vec<String> = store
+            .all_resources(true)
+            .map(|r| r.get_subject().to_string())
+            .collect();
+        let before: Vec<_> = subjects
+            .iter()
+            .map(|s| store.get_loro_snapshot_bytes(s))
+            .collect();
+
+        repopulate_defaults(&store).await.unwrap();
+
+        let changed: Vec<&String> = subjects
+            .iter()
+            .zip(before)
+            .filter(|(s, b)| store.get_loro_snapshot_bytes(s) != *b)
+            .map(|(s, _)| s)
+            .collect();
+        assert!(changed.is_empty(), "re-seed rewrote {changed:?}");
     }
 
     /// With a matching fingerprint `bootstrap` returns without writing.

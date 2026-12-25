@@ -15,6 +15,8 @@ export const collections = {
     pageSize: 'https://atomicdata.dev/properties/collection/pageSize',
     property: 'https://atomicdata.dev/properties/collection/property',
     totalMembers: 'https://atomicdata.dev/properties/collection/totalMembers',
+    totalMembersIsLowerBound:
+      'https://atomicdata.dev/properties/collection/totalMembersIsLowerBound',
     totalPages: 'https://atomicdata.dev/properties/collection/totalPages',
     value: 'https://atomicdata.dev/properties/collection/value',
     sortBy: 'https://atomicdata.dev/properties/collection/sortBy',
@@ -34,6 +36,7 @@ export const collections = {
       'https://atomicdata.dev/properties/collection/sortBy',
       'https://atomicdata.dev/properties/collection/sortDesc',
       'https://atomicdata.dev/properties/collection/totalMembers',
+      'https://atomicdata.dev/properties/collection/totalMembersIsLowerBound',
       'https://atomicdata.dev/properties/collection/totalPages',
       'https://atomicdata.dev/properties/collection/aggregates',
       'https://atomicdata.dev/properties/collection/value',
@@ -62,6 +65,7 @@ declare module '../index.js' {
         | typeof collections.properties.sortBy
         | typeof collections.properties.sortDesc
         | typeof collections.properties.totalMembers
+        | typeof collections.properties.totalMembersIsLowerBound
         | typeof collections.properties.totalPages
         | typeof collections.properties.aggregates
         | typeof collections.properties.value
@@ -76,6 +80,7 @@ declare module '../index.js' {
     [collections.properties.pageSize]: number;
     [collections.properties.property]: string;
     [collections.properties.totalMembers]: number;
+    [collections.properties.totalMembersIsLowerBound]: boolean;
     [collections.properties.totalPages]: number;
     // `value` is declared without null: JSONValue has no null, and a statistic
     // with nothing to compute is read through `AggregateOutcome` (collection.ts),
@@ -100,6 +105,8 @@ declare module '../index.js' {
     [collections.properties.pageSize]: 'pageSize';
     [collections.properties.property]: 'property';
     [collections.properties.totalMembers]: 'totalMembers';
+    [collections.properties
+      .totalMembersIsLowerBound]: 'totalMembersIsLowerBound';
     [collections.properties.totalPages]: 'totalPages';
     [collections.properties.aggregates]: 'aggregates';
     [collections.properties.value]: 'value';

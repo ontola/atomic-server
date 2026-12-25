@@ -43,6 +43,14 @@
     "https://atomicdata.dev/properties/shortname": "meeting-leader"
   },
   {
+    "@id": "https://atomicdata.dev/properties/meetingRecordings",
+    "https://atomicdata.dev/properties/datatype": "https://atomicdata.dev/datatypes/json",
+    "https://atomicdata.dev/properties/description": "Recordings of this Meeting's call, oldest first: [{mediaUrl, transcriptUrl?, startedAt, endedAt?}]. mediaUrl is an MP4; transcriptUrl is WebVTT subtitles, which appear some time after the recording ends. Both URLs are unguessable, so anyone who can read the Meeting can watch them.",
+    "https://atomicdata.dev/properties/isA": ["https://atomicdata.dev/classes/Property"],
+    "https://atomicdata.dev/properties/parent": "https://atomicdata.dev/properties",
+    "https://atomicdata.dev/properties/shortname": "meeting-recordings"
+  },
+  {
     "@id": "https://atomicdata.dev/classes/Meeting",
     "https://atomicdata.dev/properties/description": "A prepared or live collaborative meeting with one rich-text agenda, notes, or minutes body and child chat messages.",
     "https://atomicdata.dev/properties/isA": ["https://atomicdata.dev/classes/Class"],
@@ -52,9 +60,18 @@
       "https://atomicdata.dev/properties/messages",
       "https://atomicdata.dev/properties/meetingStartedAt",
       "https://atomicdata.dev/properties/meetingEndedAt",
-      "https://atomicdata.dev/properties/meetingLeader"
+      "https://atomicdata.dev/properties/meetingLeader",
+      "https://atomicdata.dev/properties/meetingRecordings"
     ],
     "https://atomicdata.dev/properties/requires": ["https://atomicdata.dev/properties/name"],
     "https://atomicdata.dev/properties/shortname": "meeting"
+  },
+  {
+    "@id": "https://atomicdata.dev/classes/MeetingTranscript",
+    "https://atomicdata.dev/properties/description": "The transcript of a Meeting's recordings, kept apart from the Meeting so it can be deleted for real. It is a child (`parent`) of the Meeting, so its rights default to the Meeting's. Its lines are entries in the `entries` map of its own Loro document, like a ChatLog page; they are not properties and are not indexed. Destroying it deletes the transcript and its history; the Meeting's notes and chat are not touched.",
+    "https://atomicdata.dev/properties/isA": ["https://atomicdata.dev/classes/Class"],
+    "https://atomicdata.dev/properties/parent": "https://atomicdata.dev/classes",
+    "https://atomicdata.dev/properties/requires": ["https://atomicdata.dev/properties/parent"],
+    "https://atomicdata.dev/properties/shortname": "meeting-transcript"
   }
 ]

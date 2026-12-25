@@ -1,5 +1,15 @@
 import { describe, expect, it } from 'vitest';
-import { createApp, describeApp, updateApp } from './plugin-app.js';
+import {
+  appSourceOf,
+  createApp,
+  createAppShell,
+  describeApp,
+  reissueAppKey,
+  setAppTables,
+  updateApp,
+} from './plugin-app.js';
+import { subresourceIntegrity, updateCatalogApp } from './catalog-app.js';
+import { destinationTablesFor } from './plugin-destination.js';
 import { core, dataBrowser, server } from './index.js';
 import { ensureSchema } from './plugin-schema.js';
 import { fakeSchemaStore as fakeStore } from './test-schema-store.js';
@@ -308,6 +318,125 @@ describe('createApp', () => {
   });
 });
 
+describe('saving a new app', () => {
+  const app = { drive: 'drive', name: 'Habits', source: SOURCE };
+
+  /**
+   * Saves that take a while, as over a network, and how many had to wait for
+   * one another: the longest chain is what the person waits for.
+   */
+  function slowSaves() {
+    const saved: string[] = [];
+    let chain = 0;
+
+    const onSave = async (subject: string) => {
+      const link = chain + 1;
+      await new Promise(resolve => setTimeout(resolve, 30));
+      chain = Math.max(chain, link);
+      saved.push(subject);
+    };
+
+    return { onSave, saved, chain: () => chain };
+  }
+
+  it('saves what it can together, and each part once', async () => {
+    const saves = slowSaves();
+    const { store } = fakeStore(saves.onSave);
+    await createApp(store, app);
+    saves.saved.length = 0;
+    const before = saves.chain();
+    const made = await createApp(store, { ...app, name: 'Tasks' });
+
+    // The app, its parts, the row class in its ontology, the app again.
+    expect(saves.chain() - before).toBeLessThanOrEqual(5);
+    // In series this was ten: the ontology twice, the app three times.
+    expect(saves.saved.toSorted()).toEqual(
+      [
+        made.app,
+        made.app,
+        made.ontology,
+        made.entrypoint,
+        made.data,
+        made.rowClass,
+        made.agent,
+      ].toSorted(),
+    );
+    expect(saves.saved.at(-1)).toBe(made.app);
+  });
+
+  it('names no view when a part could not be saved', async () => {
+    const { store, resources } = fakeStore(async subject => {
+      if (resources.get(subject)?.[core.properties.name] === 'Habits view')
+        throw new Error('refused');
+    });
+    await expect(createApp(store, app)).rejects.toThrow('refused');
+
+    const [subject, made] = [...resources].find(
+      ([, values]) => values[core.properties.name] === 'Habits',
+    )!;
+    expect(made[server.properties.defaultOntology]).toBeUndefined();
+    expect(made[core.properties.write]).toBeUndefined();
+    // Nor does the key it was to get stay behind.
+    expect(
+      [...resources.values()].filter(values =>
+        (
+          values[dataBrowser.properties.resources] as string[] | undefined
+        )?.includes(subject),
+      ),
+    ).toEqual([]);
+  });
+
+  it('still opens when only its key could not be made', async () => {
+    const { store, resources } = fakeStore(async subject => {
+      if (subject.startsWith('atomic:agent:')) throw new Error('refused');
+    });
+    await expect(createApp(store, app)).rejects.toThrow('refused');
+
+    const [subject, made] = [...resources].find(
+      ([, values]) => values[core.properties.name] === 'Habits',
+    )!;
+    expect(made[core.properties.write]).toBeUndefined();
+    expect((await describeApp(store, 'drive', subject)).source).toBe(SOURCE);
+  });
+});
+
+describe('an app made together with its tables', () => {
+  it('finds each table by its key, from any of them', async () => {
+    const { store, resources } = fakeStore();
+    const created = await createAppShell(store, {
+      drive: 'drive',
+      name: 'Timesheet',
+      source: SOURCE,
+    });
+    expect(created.agent).toMatch(/^atomic:agent:/);
+    // No table of its own next to the ones it is given.
+    expect(
+      [...resources.values()].filter(
+        r => r[core.properties.isA] === dataBrowser.classes.table,
+      ),
+    ).toEqual([]);
+
+    const tables = {
+      hours: { table: 'hours', rowClass: 'hour' },
+      projects: { table: 'projects', rowClass: 'project' },
+    };
+
+    for (const { table, rowClass } of Object.values(tables))
+      resources.set(table, {
+        [core.properties.parent]: created.app,
+        [core.properties.classtype]: rowClass,
+      });
+    await setAppTables(store, 'drive', created.app, tables);
+
+    for (const table of ['hours', 'projects'])
+      expect(await destinationTablesFor(store, 'drive', table)).toMatchObject(
+        tables,
+      );
+    // The first is the one it opens with.
+    expect((await describeApp(store, 'drive', created.app)).data).toBe('hours');
+  });
+});
+
 describe('describeApp / updateApp', () => {
   it('reads an app back, source included', async () => {
     const { store } = fakeStore();
@@ -378,6 +507,49 @@ describe('describeApp / updateApp', () => {
     expect(resources.get(created.agent)).toBeDefined();
   });
 
+  it('says which code it saved, and nothing when only the name changes', async () => {
+    const { store } = fakeStore();
+    const saved: unknown[] = [];
+    store.notifyAppCodeSaved = async (...args) => void saved.push(args);
+
+    const { app } = await createApp(store, {
+      drive: 'drive',
+      name: 'Habits',
+      source: SOURCE,
+    });
+    await updateApp(store, 'drive', { app, name: 'Daily habits' });
+    expect(saved).toEqual([[app, SOURCE]]);
+
+    await updateApp(store, 'drive', { app, source: 'export {}' });
+    expect(saved.slice(1)).toEqual([[app, 'export {}', SOURCE]]);
+  });
+
+  it('names no earlier code when a whole version of the catalog is chosen', async () => {
+    const { store } = fakeStore();
+    const { app } = await createApp(store, {
+      drive: 'drive',
+      name: 'Habits',
+      source: SOURCE,
+    });
+    const saved: unknown[] = [];
+    store.notifyAppCodeSaved = async (...args) => void saved.push(args);
+    const source = 'export function view() {}';
+
+    await updateCatalogApp(store, {
+      drive: 'drive',
+      subject: app,
+      app: {
+        id: 'habits',
+        name: 'Habits',
+        version: '2.0.0',
+        module: 'https://example.com/ui.js',
+        integrity: await subresourceIntegrity(source),
+      },
+      transport: async () => new Response(source),
+    });
+    expect(saved.at(-1)).toEqual([app, source]);
+  });
+
   it('renames and re-badges without touching the source', async () => {
     const { store } = fakeStore();
 
@@ -396,5 +568,82 @@ describe('describeApp / updateApp', () => {
     expect(after.name).toBe('Daily habits');
     expect(after.emoji).toBe('✅');
     expect(after.source).toBe(SOURCE);
+  });
+});
+
+describe('appSourceOf', () => {
+  it('says why the entry point could not be read, and only then', async () => {
+    const { store } = fakeStore();
+    const made = await createApp(store, {
+      drive: 'drive',
+      name: 'Habits',
+      source: SOURCE,
+    });
+    const read = store.getResource.bind(store);
+    let values = false;
+
+    store.getResource = async subject => {
+      const resource = await read(subject);
+      if (subject !== made.entrypoint) return resource;
+
+      return {
+        ...resource,
+        error: new Error('Unauthorized'),
+        get: property => (values ? resource.get(property) : undefined),
+      };
+    };
+
+    await expect(appSourceOf(store, 'drive', made.entrypoint)).rejects.toThrow(
+      'Unauthorized',
+    );
+    // A copy from before a failed refresh still runs.
+    values = true;
+    expect(await appSourceOf(store, 'drive', made.entrypoint)).toBe(SOURCE);
+  });
+});
+
+describe('reissueAppKey', () => {
+  it("makes a new identity and names only the app's earlier ones", async () => {
+    const { store, resources } = fakeStore();
+    const made = await createApp(store, {
+      drive: 'drive',
+      name: 'Flashcards',
+      source: SOURCE,
+    });
+    // A key a person made in Settings, which lives in another folder.
+    resources.set('did:ad:agent:token', {
+      [core.properties.parent]: 'app-keys',
+      [dataBrowser.properties.resources]: [made.app],
+    });
+    const app = await store.getResource(made.app);
+    app.push!(core.properties.write, ['did:ad:agent:me', 'did:ad:agent:token']);
+
+    const key = await reissueAppKey(store, { drive: 'drive', app: made.app });
+
+    expect(key!.previous).toEqual([made.agent]);
+    expect(key!.agent).not.toBe(made.agent);
+    expect(resources.get(made.app)![core.properties.write]).toContain(
+      key!.agent,
+    );
+    expect(resources.get(key!.agent)).toMatchObject({
+      [core.properties.name]: 'Flashcards (app)',
+      [core.properties.parent]: resources.get(made.agent)![
+        core.properties.parent
+      ],
+    });
+  });
+
+  it('leaves anything but an app of the drive alone', async () => {
+    const { store, resources } = fakeStore();
+    await createApp(store, { drive: 'drive', name: 'A', source: SOURCE });
+    resources.set('packaged', {
+      [core.properties.isA]: [server.classes.installation],
+    });
+    const before = resources.size;
+
+    expect(
+      await reissueAppKey(store, { drive: 'drive', app: 'packaged' }),
+    ).toBeUndefined();
+    expect(resources.size).toBe(before);
   });
 });

@@ -18,6 +18,7 @@ import {
   onVaultFull,
   forgetEnrolledVaults,
   onVaultChanged,
+  setVaultOptOut,
   restoreFromVault,
   restoreListedDrives,
   watchForVaultBackups,
@@ -30,6 +31,8 @@ import {
   VaultObjectTooLargeError,
   VaultSessionEndedError,
   VaultTimeoutError,
+  forgetVaultBackupProblems,
+  getVaultBackupProblem,
   type VaultEnrollment,
   type VaultKeyOps,
 } from './vault';
@@ -89,7 +92,6 @@ function fakeDeps(overrides: Partial<VaultAutoBackupDeps> = {}) {
   const deps: VaultAutoBackupDeps = {
     hasAccount: vi.fn(async () => true),
     loadKeys: vi.fn(async () => keys),
-    laneId: vi.fn(async () => LANE),
     db: vi.fn(async () => ({}) as never),
     setUpVaultForDrive: vi.fn(async () => ({
       enrollment,
@@ -129,6 +131,7 @@ function fakeDeps(overrides: Partial<VaultAutoBackupDeps> = {}) {
 
 beforeEach(() => {
   forgetEnrolledVaults();
+  forgetVaultBackupProblems();
   vi.spyOn(console, 'warn').mockImplementation(() => undefined);
 });
 
@@ -201,7 +204,6 @@ describe('ensureVaultBackup', () => {
       expect.objectContaining({
         driveSubject: DRIVE,
         drivePseudonym: PSEUDONYM,
-        devicePubkey: LANE,
         driveKey: KEY,
       }),
     );
@@ -236,6 +238,27 @@ describe('ensureVaultBackup', () => {
       status: 'skipped',
       reason: 'backup cancelled by account change',
     });
+    expect(warn).not.toHaveBeenCalled();
+    warn.mockRestore();
+  });
+
+  it('stays quiet when another tab signs in as a different account mid-pull', async () => {
+    const store = await signedInStore();
+    const identityMatches = vi.fn(async () => true);
+    const deps = fakeDeps({
+      identityMatches,
+      pullDrive: vi.fn(async () => {
+        identityMatches.mockResolvedValue(false);
+        throw new Error('Cloud Vault enrollment not found');
+      }),
+    });
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+
+    expect(await ensureVaultBackup(store, DRIVE, deps)).toEqual({
+      status: 'skipped',
+      reason: 'backup cancelled by account change',
+    });
+    expect(deps.runVaultBackup).not.toHaveBeenCalled();
     expect(warn).not.toHaveBeenCalled();
     warn.mockRestore();
   });
@@ -383,12 +406,12 @@ describe('ensureVaultBackup', () => {
     expect(deps.runVaultBackup).toHaveBeenCalledTimes(2);
   });
 
-  it('does not attempt to claim a drive backed up by another account', async () => {
+  it('respects an account-side opt-out before automatic enrollment', async () => {
     const store = await signedInStore();
     const deps = fakeDeps({ canEnroll: vi.fn(async () => false) });
     expect(await ensureVaultBackup(store, DRIVE, deps)).toMatchObject({
       status: 'skipped',
-      reason: 'drive backup belongs to another account',
+      reason: 'automatic backup is not allowed for this drive',
     });
     expect(deps.setUpVaultForDrive).not.toHaveBeenCalled();
     expect(deps.runVaultBackup).not.toHaveBeenCalled();
@@ -518,6 +541,52 @@ describe('ensureVaultBackup', () => {
     expect(deps.setUpVaultForDrive).toHaveBeenCalledTimes(2);
   });
 
+  it.each([
+    [
+      'enrolling',
+      (): Partial<VaultAutoBackupDeps> => ({
+        setUpVaultForDrive: vi.fn().mockRejectedValue(new Error('down')),
+      }),
+    ],
+    [
+      'the upload',
+      (): Partial<VaultAutoBackupDeps> => ({
+        runVaultBackup: vi.fn().mockRejectedValue(new Error('down')),
+      }),
+    ],
+  ])(
+    'tells the screens that show the backup when %s failed',
+    async (_, broken) => {
+      const store = await signedInStore();
+      const heard: string[] = [];
+      const off = onVaultChanged(drive => heard.push(drive));
+
+      await ensureVaultBackup(store, DRIVE, fakeDeps(broken()));
+
+      expect(getVaultBackupProblem(DRIVE)).toEqual({ kind: 'failed' });
+      expect(heard).toEqual([DRIVE]);
+
+      // Switching it off ends the matter.
+      setVaultOptOut(DRIVE, true, store.getAgent()?.subject);
+      expect(getVaultBackupProblem(DRIVE)).toBeUndefined();
+      setVaultOptOut(DRIVE, false, store.getAgent()?.subject);
+      off();
+    },
+  );
+
+  it('says nothing about a pass that was skipped', async () => {
+    const store = await signedInStore();
+    await ensureVaultBackup(
+      store,
+      DRIVE,
+      fakeDeps({
+        runVaultBackup: vi.fn().mockRejectedValue(new VaultSessionEndedError()),
+      }),
+    );
+
+    expect(getVaultBackupProblem(DRIVE)).toBeUndefined();
+  });
+
   it('waits for the local database rather than skipping', async () => {
     const store = await signedInStore();
     let attach!: () => void;
@@ -546,7 +615,7 @@ describe('ensureVaultBackup', () => {
 
     expect(outcome).toEqual({
       status: 'skipped',
-      reason: 'no local database or device id',
+      reason: 'no local database',
     });
     expect(deps.setUpVaultForDrive).not.toHaveBeenCalled();
   });
@@ -676,7 +745,6 @@ describe('pulling before a backup', () => {
       expect.objectContaining({
         driveSubject: DRIVE,
         drivePseudonym: PSEUDONYM,
-        devicePubkey: LANE,
         driveKey: KEY,
         driveKeyEpoch: 1,
       }),
@@ -809,7 +877,9 @@ describe('pulling before a backup', () => {
     expect(passes()).toEqual([1, 1]);
 
     // An edit goes up without asking the vault what others wrote.
-    store.notifyResourceSaved(store.getResourceLoading(`${DRIVE}/doc`));
+    const edited = new Resource('atomic:edited');
+    await edited.set('https://atomicdata.dev/properties/drive', DRIVE, false);
+    store.notifyResourceSaved(edited);
     await vi.advanceTimersByTimeAsync(20);
     expect(passes()).toEqual([1, 2]);
 
@@ -825,7 +895,7 @@ describe('pulling before a backup', () => {
 
     // Going to the background backs up; it does not pull.
     doc.visibilityState = 'hidden';
-    store.notifyResourceSaved(store.getResourceLoading(`${DRIVE}/doc`));
+    store.notifyResourceSaved(edited);
     listeners.get('document:visibilitychange')?.();
     await vi.advanceTimersByTimeAsync(5);
     expect(passes()).toEqual([3, 5]);
@@ -926,6 +996,145 @@ describe('pulling before a backup', () => {
   });
 });
 
+describe('fetching missing files in the app on its own node', () => {
+  const found = { restored: 0, present: 1, missing: 0, unreadable: 0 };
+  const nothing = {
+    status: 'up-to-date' as const,
+    objects: 0,
+    changedSubjects: [],
+    removedSubjects: [],
+    replacedSubjects: [],
+  };
+  const changes = {
+    ...nothing,
+    status: 'pulled' as const,
+    objects: 1,
+    changedSubjects: ['did:ad:photo'],
+  };
+
+  async function appWith(
+    restoreFiles: VaultAutoBackupDeps['restoreFiles'],
+    nodeHasDrive = true,
+  ) {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    const store = await signedInStore();
+    vi.spyOn(store, 'mergeFromLocalDatabase').mockResolvedValue(undefined);
+    const deps = fakeDeps({
+      pullDrive: vi.fn(async () => nothing),
+      restoreFiles,
+      nodeHasDrive: vi.fn(async () => nodeHasDrive),
+    });
+    vi.stubGlobal('window', {
+      __TAURI_INTERNALS__: {},
+      addEventListener: vi.fn(),
+      removeEventListener: vi.fn(),
+    });
+
+    return {
+      deps,
+      pass: async () => {
+        const outcome = await ensureVaultBackup(store, DRIVE, deps, {
+          pull: true,
+        });
+        // The search is not awaited by the pass; let its result land.
+        await new Promise(resolve => setTimeout(resolve));
+
+        return outcome;
+      },
+    };
+  }
+
+  afterEach(() => vi.unstubAllGlobals());
+
+  it('looks once per session, and again after a pull that brought changes', async () => {
+    const restoreFiles = vi.fn(async () => found);
+    const { deps, pass } = await appWith(restoreFiles);
+
+    await pass();
+    await pass();
+    expect(restoreFiles).toHaveBeenCalledTimes(1);
+    expect(restoreFiles).toHaveBeenCalledWith(
+      expect.objectContaining({
+        driveSubject: DRIVE,
+        drivePseudonym: PSEUDONYM,
+        driveKey: KEY,
+        keyEpoch: 1,
+      }),
+    );
+
+    vi.mocked(deps.pullDrive!).mockResolvedValueOnce(changes);
+    await pass();
+    await pass();
+    expect(restoreFiles).toHaveBeenCalledTimes(2);
+  });
+
+  it('looks again after a while when a file was not in the backup yet', async () => {
+    const restoreFiles = vi
+      .fn()
+      .mockResolvedValueOnce({ ...found, missing: 1 })
+      .mockRejectedValueOnce(new Error('offline'))
+      .mockResolvedValue({ ...found, unreadable: 1 });
+    const { pass } = await appWith(restoreFiles);
+
+    await pass();
+    await pass();
+    expect(restoreFiles).toHaveBeenCalledTimes(1);
+
+    vi.setSystemTime(Date.now() + 10 * 60_000);
+    await pass();
+    await pass();
+    expect(restoreFiles).toHaveBeenCalledTimes(2);
+
+    vi.setSystemTime(Date.now() + 10 * 60_000);
+    await pass();
+    expect(restoreFiles).toHaveBeenCalledTimes(3);
+
+    // A file that cannot be read is not downloaded over and over.
+    vi.setSystemTime(Date.now() + 24 * 60 * 60_000);
+    await pass();
+    expect(restoreFiles).toHaveBeenCalledTimes(3);
+  });
+
+  it('does not hold up a backup, and a change during a search starts another', async () => {
+    let finish!: (result: typeof found) => void;
+    const restoreFiles = vi
+      .fn()
+      .mockReturnValueOnce(new Promise(resolve => (finish = resolve)))
+      .mockResolvedValue(found);
+    const { deps, pass } = await appWith(restoreFiles);
+
+    expect((await pass()).status).toBe('backed-up');
+    vi.mocked(deps.pullDrive!).mockResolvedValueOnce(changes);
+    expect((await pass()).status).toBe('backed-up');
+    expect(restoreFiles).toHaveBeenCalledTimes(1);
+
+    finish(found);
+    await pass();
+    await pass();
+    expect(restoreFiles).toHaveBeenCalledTimes(2);
+  });
+
+  it('does not copy a drive to the computer that its node does not hold', async () => {
+    const restoreFiles = vi.fn(async () => found);
+    const { deps, pass } = await appWith(restoreFiles, false);
+
+    expect((await pass()).status).toBe('skipped');
+    expect(deps.pullDrive).not.toHaveBeenCalled();
+    expect(deps.runVaultBackup).not.toHaveBeenCalled();
+    expect(restoreFiles).not.toHaveBeenCalled();
+  });
+
+  it('leaves a browser alone', async () => {
+    const restoreFiles = vi.fn(async () => found);
+    const { deps, pass } = await appWith(restoreFiles);
+    vi.unstubAllGlobals();
+    vi.mocked(deps.pullDrive!).mockResolvedValue(changes);
+
+    await pass();
+    expect(restoreFiles).not.toHaveBeenCalled();
+  });
+});
+
 describe('restoreFromVault', () => {
   it.each(['active', 'suspended'])(
     'restores a %s legacy enrollment even when its canonical alias is empty',
@@ -969,6 +1178,30 @@ describe('restoreFromVault', () => {
         keyEpoch: 3,
       }),
     );
+  });
+
+  it('reports the download, and again while the files come in', async () => {
+    const store = await signedInStore();
+    const progress = vi.fn();
+    const deps = fakeDeps({
+      restoreDrive: vi.fn(async args => {
+        args.onProgress?.(1, 2);
+        args.onProgress?.(2, 2);
+        await args.beforeImport?.();
+
+        return {
+          packsRead: 1,
+          objectsSkipped: 0,
+          objectsUnreadable: 0,
+          resourcesRestored: 2,
+          tombstonesApplied: 0,
+        };
+      }),
+    });
+
+    await restoreFromVault(store, DRIVE, deps, progress);
+
+    expect(progress.mock.calls).toEqual([[0.5], [1], [1]]);
   });
 
   it('merges what a restore imported into the copies the tab holds', async () => {
@@ -1200,6 +1433,79 @@ describe('watchForVaultBackups', () => {
     return { win: win as unknown as Window, doc, listeners };
   }
 
+  it('uses the saved resource’s drive even when another drive is open', async () => {
+    vi.useFakeTimers();
+    const store = await signedInStore();
+    const other = 'atomic:background';
+    store.setDrive(DRIVE);
+    store.registerUnhostedDrive(DRIVE);
+    store.registerUnhostedDrive(other);
+    const deps = fakeDeps();
+    const stop = watchForVaultBackups(store, deps, {
+      idleMs: 10,
+      window: null,
+    });
+    await vi.advanceTimersByTimeAsync(20);
+    const calls = vi.mocked(deps.runVaultBackup);
+    calls.mockClear();
+
+    const edited = new Resource('atomic:edited');
+    await edited.set('https://atomicdata.dev/properties/drive', other, false);
+    store.addResource(edited);
+    store.notifyResourceSaved(edited);
+    await vi.advanceTimersByTimeAsync(20);
+    expect(calls.mock.calls.map(([args]) => args.driveSubject)).toEqual([
+      other,
+    ]);
+    calls.mockClear();
+
+    store.removeResource(edited.subject);
+    await vi.advanceTimersByTimeAsync(20);
+    expect(calls.mock.calls.map(([args]) => args.driveSubject)).toEqual([
+      other,
+    ]);
+    stop();
+  });
+
+  it.each([true, false])(
+    'keeps desktop origins separate when switching before the timer (local first %s)',
+    async localFirst => {
+      vi.useFakeTimers();
+      const store = await signedInStore();
+      const local = 'atomic:local';
+      const remote = 'atomic:remote';
+
+      const select = (embedded: boolean) => {
+        store.setServerUrl(
+          embedded ? 'http://localhost:9883' : 'https://server.example',
+        );
+        store.setDrive(embedded ? local : remote);
+      };
+
+      vi.stubGlobal(
+        'window',
+        Object.assign(new EventTarget(), {
+          __TAURI_INTERNALS__: {},
+          location: { protocol: 'tauri:', hostname: 'localhost' },
+        }),
+      );
+      select(localFirst);
+      const deps = fakeDeps({ listVaultDrives: vi.fn(async () => []) });
+      const stop = watchForVaultBackups(store, deps, {
+        idleMs: 10,
+        window: null,
+      });
+      select(!localFirst);
+      await vi.advanceTimersByTimeAsync(20);
+      expect(
+        vi
+          .mocked(deps.runVaultBackup)
+          .mock.calls.map(([args]) => args.driveSubject),
+      ).toEqual([local]);
+      stop();
+    },
+  );
+
   it('backs up during continuous editing by the maximum delay', async () => {
     vi.useFakeTimers();
     const store = await signedInStore();
@@ -1243,6 +1549,38 @@ describe('watchForVaultBackups', () => {
         .mock.calls.map(([args]) => args.driveSubject),
     ).toEqual(expect.arrayContaining([DRIVE, other]));
     stop();
+  });
+
+  it('keeps backing up local drives while remote enrollment discovery retries', async () => {
+    vi.useFakeTimers();
+    const store = await signedInStore();
+    const local = 'did:ad:drive:local';
+    store.registerUnhostedDrive(local);
+    store.setDrive(DRIVE);
+    const deps = fakeDeps();
+    vi.mocked(deps.listVaultDrives).mockRejectedValueOnce(new Error('offline'));
+    const stop = watchForVaultBackups(store, deps, {
+      idleMs: 10,
+      retryMs: 1000,
+      window: null,
+    });
+
+    try {
+      store.notifyResourceSaved(store.getResourceLoading(`${DRIVE}/doc`));
+      store.setDrive(local);
+      store.notifyResourceSaved(store.getResourceLoading(`${local}/doc`));
+      const saved = () =>
+        vi
+          .mocked(deps.runVaultBackup)
+          .mock.calls.map(([args]) => args.driveSubject);
+
+      await vi.advanceTimersByTimeAsync(50);
+      expect(saved()).toEqual([local]);
+      await vi.advanceTimersByTimeAsync(1100);
+      expect(saved()).toContain(DRIVE);
+    } finally {
+      stop();
+    }
   });
 
   it('retries when the account becomes available without another edit', async () => {

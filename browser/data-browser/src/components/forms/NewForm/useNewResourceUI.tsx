@@ -20,7 +20,6 @@ import { useNavigateWithTransition } from '../../../hooks/useNavigateWithTransit
 export interface CustomResourceDialogProps {
   parent: string;
   onClose: () => void;
-  initialTemplateId?: string;
   skipNavigation?: boolean;
   onCreated?: (resource: Resource) => void;
 }
@@ -32,6 +31,7 @@ export type BasicInstanceHandler = (
   context: {
     store: Store;
     settings: AppSettings;
+    options?: Pick<CustomResourceDialogProps, 'skipNavigation' | 'onCreated'>;
   },
 ) => Promise<void>;
 
@@ -40,11 +40,10 @@ interface NewResourceUIContextType {
     classType: string,
     parent: string,
     options?: {
-      initialTemplateId?: string;
       skipNavigation?: boolean;
       onCreated?: (resource: Resource) => void;
     },
-  ) => void;
+  ) => Promise<void>;
 }
 
 const dialogs = new Map<string, FC<CustomResourceDialogProps>>();
@@ -84,7 +83,7 @@ export const hasBasicInstanceHandler = (classSubject: string): boolean =>
   basicNewInstanceHandlers.has(classSubject);
 
 const NewResourceUIContext = createContext<NewResourceUIContextType>({
-  showNewResourceUI: () => undefined,
+  showNewResourceUI: async () => undefined,
 });
 
 /** Renders the Dialog used when creating new resources. */
@@ -100,7 +99,6 @@ export function NewResourceUIProvider({ children }: PropsWithChildren) {
       isA: string,
       parent: string,
       options?: {
-        initialTemplateId?: string;
         skipNavigation?: boolean;
         onCreated?: (resource: Resource) => void;
       },
@@ -115,7 +113,6 @@ export function NewResourceUIProvider({ children }: PropsWithChildren) {
         setDialog(
           <Comp
             parent={parent}
-            initialTemplateId={options?.initialTemplateId}
             onClose={onClose}
             skipNavigation={options?.skipNavigation}
             onCreated={options?.onCreated}
@@ -131,6 +128,7 @@ export function NewResourceUIProvider({ children }: PropsWithChildren) {
           await basicNewInstanceHandlers.get(isA)?.(parent, createAndNavigate, {
             store,
             settings,
+            options,
           });
         } catch (e) {
           store.notifyError(e);

@@ -83,6 +83,8 @@ export const properties = {
     pageSize: 'https://atomicdata.dev/properties/collection/pageSize',
     property: 'https://atomicdata.dev/properties/collection/property',
     totalMembers: 'https://atomicdata.dev/properties/collection/totalMembers',
+    totalMembersIsLowerBound:
+      'https://atomicdata.dev/properties/collection/totalMembersIsLowerBound',
     totalPages: 'https://atomicdata.dev/properties/collection/totalPages',
     value: 'https://atomicdata.dev/properties/collection/value',
   },

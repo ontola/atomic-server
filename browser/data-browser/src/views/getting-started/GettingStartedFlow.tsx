@@ -1,25 +1,35 @@
 import { HostingHint } from '../../components/HostingHint';
-import { Spinner } from '../../components/Spinner';
+import { VisuallyHidden } from '@tomic/ui/components/VisuallyHidden';
+import { serverURLStorage } from '../../helpers/serverURLStorage';
 import { resumeInviteUrl } from '../../helpers/inviteSignup';
-import { signInAccountWithAgent } from '../../helpers/managed/agentSession';
+import { signInAccountForRecovery } from '../../helpers/managed/agentSession';
 import { endAccountSession } from '../../helpers/managed/signOut';
-import { WorkspaceLoading } from './WorkspaceLoading';
 import { PRODUCT_NAME } from '../../helpers/managed';
 import toast from 'react-hot-toast';
 import React, { useEffect, useRef, useState } from 'react';
 import { styled, keyframes } from 'styled-components';
 import { useStore } from '@tomic/react';
-import { Agent, decodeSecret, normalizeSecret } from '@tomic/lib';
+import {
+  Agent,
+  Client,
+  decodeSecret,
+  normalizeSecret,
+  type Store,
+} from '@tomic/lib';
+import { PasskeyWaiting } from '../../components/PasskeyWaiting';
 import { UnlockBackupForm } from '../../components/UnlockBackupForm';
 import { isAgentSecret, sameAgentKey } from '../../helpers/verifyAgentSecret';
-import { parseReturnPath } from '../../helpers/returnPath';
+import { parseReturnPath, returnNeedsKeyOnly } from '../../helpers/returnPath';
 import { useNavigateWithTransition } from '../../hooks/useNavigateWithTransition';
 import { useWelcomeLayoutEffect } from '../../hooks/useWelcomeLayoutEffect';
 import { useSettings } from '../../helpers/AppSettings';
+import { useAISettings } from '../../components/AI/AISettingsContext';
+import { practiceTasks } from '../../components/SideBar/GettingStartedPanel';
 import { saveAgentToIDB } from '../../helpers/agentStorage';
 import {
   applyBroughtAlong,
   prepareIdentitySwitch,
+  type SwitchOutcome,
 } from '../../helpers/bringAlong';
 import { beat } from '../../helpers/deviceLock';
 import { fetchPrivateDriveSubject } from '../../helpers/privateDrive';
@@ -32,6 +42,9 @@ import { openPrivateHome } from '../../helpers/openPrivateHome';
 import { privateHomeNudge } from '../../helpers/privateHomeNudge';
 import { withDeadline } from '../../helpers/withDeadline';
 import { constructOpenURL } from '../../helpers/navigation';
+import { sameDrive } from '../../helpers/driveSubjects';
+import { stampedDrive } from '@tomic/resource-ui/helpers/owningDrive';
+import { getHomeDrive } from '../../helpers/homeDrive';
 import { paths } from '../../routes/paths';
 import { Button } from '@tomic/ui/components/Button';
 import { Column } from '@tomic/ui/components/Row';
@@ -87,18 +100,22 @@ import {
 import { FaArrowLeft, FaXmark } from 'react-icons/fa6';
 import { Logo } from '../../components/Logo';
 import { ConnectDeviceStep } from './ConnectDeviceStep';
+import { RestoringWorkspace } from '../../components/Vault/RestoreProgress';
 import { canHoldProviderCookie } from '../../helpers/managed/deviceLink';
 import { takeSecretFragment } from '../../helpers/secretFragment';
 import {
   Shell,
-  CardTitle,
-  CardSubtitle,
-  CardError,
-  CtaButton,
-  OnboardingWrap,
-  OnboardingCard,
+  Title,
+  Subtitle,
+  ErrorText,
+  Page,
   FooterBar,
   BackLabel,
+  Landing,
+  Mark,
+  ButtonStack,
+  PillButton,
+  MarkLoading,
 } from './chrome';
 import { asError } from '@tomic/react';
 
@@ -142,12 +159,112 @@ type Props = {
 const SIGN_IN_LOOKUP_TIMEOUT_MS = 8_000;
 
 /**
- * How long sign-in waits for a vault restore before falling through to the
- * connect-device step. Longer than a lookup, because it downloads the drive;
- * bounded, because the step it falls through to offers the same restore by
- * hand, with a progress bar, which is the better place to wait a long time.
+ * How long sign-in waits for a vault restore to start downloading before
+ * falling through to the connect-device step.
  */
 const VAULT_RESTORE_TIMEOUT_MS = 45_000;
+
+/**
+ * How long a restore that did start may go without progress. Generous: the
+ * import after the download reports none. Giving up on one that still runs
+ * makes the connect-device step download the same backup a second time.
+ */
+const VAULT_RESTORE_STALL_MS = 180_000;
+
+/** Gives up on `run` when it stalls, not when it is merely slow. */
+function unlessStalled<T>(
+  run: (onProgress: (fraction: number) => void) => Promise<T>,
+  stalled: T,
+  onProgress: (fraction: number) => void,
+): Promise<T> {
+  return new Promise((resolve, reject) => {
+    let done = false;
+
+    const giveUp = () => {
+      done = true;
+      resolve(stalled);
+    };
+
+    let timer = setTimeout(giveUp, VAULT_RESTORE_TIMEOUT_MS);
+
+    run(fraction => {
+      if (done) return;
+      clearTimeout(timer);
+      timer = setTimeout(giveUp, VAULT_RESTORE_STALL_MS);
+      onProgress(fraction);
+    })
+      .then(resolve, reject)
+      .finally(() => {
+        done = true;
+        clearTimeout(timer);
+      });
+  });
+}
+
+/** How long signup waits for the first backup, which goes on after that. */
+const FIRST_BACKUP_WAIT_MS = 10_000;
+
+type VaultHomeResult = {
+  hasData: boolean;
+  restored: VaultRestoreOutcome;
+  /** Why the vault had nothing, for the connect-device step to show. */
+  vaultReason?: string;
+};
+
+/**
+ * Restore a missing home, and the drives it lists, from Cloud Vault.
+ * `'recover'` sends the device to the connect-device step (a signed-in account
+ * whose session the vault did not accept); `'stale'` means another identity
+ * took over while this ran.
+ */
+async function restoreHomeFromVault(
+  store: Store,
+  target: string,
+  signedIn: boolean,
+  current: () => boolean,
+  canRead: (subject: string) => Promise<boolean>,
+  onProgress: (fraction: number) => void,
+): Promise<VaultHomeResult | 'recover' | 'stale'> {
+  const restored = await unlessStalled<VaultRestoreOutcome>(
+    report => restoreFromVault(store, target, undefined, report),
+    { status: 'failed', error: new Error('timed out') },
+    onProgress,
+  );
+
+  if (!current()) return 'stale';
+
+  if (
+    signedIn &&
+    restored.status === 'no-backup' &&
+    restored.reason === 'no account session'
+  ) {
+    return 'recover';
+  }
+
+  if (restored.status === 'no-backup')
+    return { hasData: false, restored, vaultReason: restored.reason };
+
+  if (restored.status === 'failed')
+    return { hasData: false, restored, vaultReason: restored.error.message };
+
+  if (restored.status === 'partial') toast.error(restored.error.message);
+
+  const hasData = await canRead(target);
+
+  // The drives the home lists come along too, before anything shows them: a
+  // guest who registered expects their Welcome drive here.
+  if (hasData) {
+    const listed = await withDeadline(
+      restoreListedDrives(store, target),
+      VAULT_RESTORE_TIMEOUT_MS,
+      [],
+    );
+    const partial = listed.find(result => result.status === 'partial');
+    if (partial) toast.error(partial.error.message);
+  }
+
+  return { hasData, restored };
+}
 
 const swapIn = keyframes`
   from {
@@ -166,7 +283,15 @@ export function GettingStartedFlow({
   useWelcomeLayoutEffect();
   const store = useStore();
   const navigate = useNavigateWithTransition();
-  const { setAgent, setDrive, setServer, setBaseURL, baseURL } = useSettings();
+  const {
+    setAgent,
+    setDrive,
+    setBaseURL,
+    baseURL,
+    sideBarDockable,
+    setSideBarLocked,
+  } = useSettings();
+  const { enableAI, needsAccountForAI } = useAISettings();
   // When the connected node is "managed" (reports a dashboard/portal URL via
   // /node-info), account creation goes through the portal (email
   // verification). Self-hosted / FOSS nodes report nothing here, so we keep the
@@ -232,21 +357,37 @@ export function GettingStartedFlow({
     new URLSearchParams(window.location.search).get('drive') ||
     new URLSearchParams(window.location.search).get('subject') ||
     undefined;
-  // Only `agent` and connect-an-app links are accepted (see parseReturnPath);
-  // never navigate to an arbitrary return URL supplied by a link. Both need the
-  // key, not a restored drive (adding a passkey needs the local identity unlocked).
+  // Only a few links of our own are accepted (see parseReturnPath);
+  // never navigate to an arbitrary return URL supplied by a link.
   const returnPath =
     !fromManaged && !inviteToken && !nextDrive
       ? parseReturnPath(
           new URLSearchParams(window.location.search).get('return_to'),
         )
       : undefined;
+  // Most need the key, not a restored drive (adding a passkey needs the local
+  // identity unlocked). A link to an app needs a drive to install it in, and
+  // may be the first thing a newcomer sees, so it gets the usual welcome.
+  const keyOnly = returnNeedsKeyOnly(returnPath);
   const signInRequested =
     new URLSearchParams(window.location.search).get('step') === 'signin';
   // The identity this browser already holds. `App.tsx` reads it from
   // IndexedDB before the first render, so it is here on a cold load of the
   // portal's link too.
   const [heldAgent] = useState(() => store.getAgent()?.subject);
+  // The drive a visitor was reading when they chose to sign in, such as the
+  // public root of atomicdata.dev. Signing in from a page (`return_to`) goes
+  // back to that page and keeps this drive open; it is not a reason to switch
+  // to the account's own. A bare origin is no drive (see `App.tsx`), unless
+  // the server names it as its home drive.
+  const [viewedDrive] = useState(() => {
+    const open = heldAgent ? undefined : store.getDrive();
+
+    return open &&
+      (!Client.isBareHttpOrigin(open) || sameDrive(open, getHomeDrive()))
+      ? open
+      : undefined;
+  });
   /**
    * What a portal link (`from_portal`) does with the identity this browser
    * holds. It never replaces it unasked: the email link signs the account in
@@ -267,7 +408,7 @@ export function GettingStartedFlow({
         : portalHandoff === 'ask'
           ? 'secret-conflict'
           : 'create'
-      : inviteToken || nextDrive || returnPath || signInRequested
+      : inviteToken || nextDrive || keyOnly || signInRequested
         ? 'signin'
         : initialStep,
   );
@@ -278,6 +419,8 @@ export function GettingStartedFlow({
   const [workspaceStage, setWorkspaceStage] = useState<
     'identity' | 'local' | 'backup' | 'setup'
   >('identity');
+  /** 0 to 1 while sign-in downloads the workspace from Cloud Vault. */
+  const [restoreFraction, setRestoreFraction] = useState<number | null>(null);
   const [error, setError] = useState<Error | undefined>();
   // The drive a freshly signed-in device is missing, handed to the
   // connect-device step. Undefined when no drive resolved at all.
@@ -386,14 +529,20 @@ export function GettingStartedFlow({
    * Best-effort, exactly as the sync enrollment was: the identity and drive
    * both exist by the time this runs, so a failure here leaves a working
    * workspace with backup switched off rather than blocking onboarding. The
-   * Sync page will offer it again.
+   * sidebar then says there is no confirmed backup, and it is retried.
+   *
+   * A slow upload or a service that does not answer does not hold signup
+   * either: the pass goes on in the background.
    */
   async function enableEncryptedBackup(driveSubject: string) {
     newDriveSubject.current = driveSubject;
     // Enrols and backs up straight away. A brand-new drive is a few KB, and an
     // enrollment with nothing in it would report a protection the account
     // does not yet have. Failures are swallowed inside — see above.
-    await ensureVaultBackup(store, driveSubject);
+    await Promise.race([
+      ensureVaultBackup(store, driveSubject),
+      new Promise(resolve => setTimeout(resolve, FIRST_BACKUP_WAIT_MS)),
+    ]);
   }
 
   function requireAgentSubject(): string {
@@ -528,8 +677,8 @@ export function GettingStartedFlow({
   /**
    * The account's own ways in, above the passkey, code and secret: while the
    * account is unlocking the identity by itself, say so; where there is no
-   * session, or it is too old to unlock with, offer the same sign-in options
-   * as the portal (the shared `AccountSignIn`), which end back here signed in.
+   * session, or it is too old to unlock with, offer the account's sign-in,
+   * which ends back here signed in.
    */
   // Signed in to an account that has no backup, on a device without the
   // identity: the identity only exists where the account was created.
@@ -545,9 +694,7 @@ export function GettingStartedFlow({
 
   function accountSignIn() {
     if (restore.phase === 'ready' && assistedUnlock === 'trying') {
-      return (
-        <CardSubtitle key='account'>Unlocking {restore.email}…</CardSubtitle>
-      );
+      return <Subtitle key='account'>Unlocking {restore.email}…</Subtitle>;
     }
 
     if (!accountOffered || !knownPortalUrl) return null;
@@ -557,21 +704,21 @@ export function GettingStartedFlow({
       disabled: loading,
       onSignedIn: () => setRestoreAttempt(n => n + 1),
       initialEmail: restore.phase === 'ready' ? restore.email : undefined,
-      hidePasskey: restoreUnlock.hasPasskey,
-      hideInfo: true,
     };
 
     return (
       <Column key='account' gap='0.75rem'>
         {assistedUnlock === 'needs-sign-in' ? (
-          <CardSubtitle>
+          <Subtitle>
             Sign in again to open your account on this device.
-          </CardSubtitle>
+          </Subtitle>
         ) : null}
-        {/* The same options either way; an app that cannot hold the
-            account cookie finishes each one in the system browser. */}
         {canHoldProviderCookie(knownPortalUrl) ? (
-          <AccountSignInPanel {...panelProps} />
+          <AccountSignInPanel
+            {...panelProps}
+            hidePasskey={restoreUnlock.hasPasskey}
+            hideInfo
+          />
         ) : (
           <AccountSignInViaBrowser {...panelProps} />
         )}
@@ -613,6 +760,20 @@ export function GettingStartedFlow({
     }
   }
 
+  // Retrying a lookup must not repeat identity migration or ask for a secret.
+  const retryWorkspace = useRef<(() => void) | null>(null);
+  /** The connect-device step is restoring; a late retry must not unmount it. */
+  const restoringWorkspace = useRef(false);
+  /** Finishes signing in once the missing drive arrived. */
+  const finishWorkspace = useRef<(() => void) | null>(null);
+  const [stepRestored, setStepRestored] = useState(false);
+  useEffect(
+    () => () => {
+      retryWorkspace.current = null;
+    },
+    [],
+  );
+
   async function handleSignInWithSecret(
     secret: string,
     confirmed?: SecretAccountConflict,
@@ -643,7 +804,7 @@ export function GettingStartedFlow({
       setSecretConflict(null);
       // The identity this browser holds is kept on the device. When it has
       // work, ask before it is left behind (see helpers/bringAlong.ts).
-      const outcome = await prepareIdentitySwitch(
+      const switchOutcome = await prepareIdentitySwitch(
         store,
         newAgent.subject,
         drives =>
@@ -669,10 +830,59 @@ export function GettingStartedFlow({
         );
       }
 
-      // One sign-in: the identity just unlocked signs the account in too, so
-      // the portal is not left asking again. In the background; the app does
-      // not need the account session to open.
-      void signInAccountWithAgent(newAgent, { proven: true });
+      await openWorkspace(newAgent, switchOutcome);
+    } catch (err) {
+      setError(
+        err instanceof Error ? err : new Error('Could not parse that secret.'),
+      );
+      setStep('signin');
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  async function openWorkspace(
+    newAgent: Agent,
+    outcome: SwitchOutcome,
+    refresh = false,
+    /** The recovery step just read the drive. Asking again, with a deadline,
+     *  could send a slow server's drive back to that step, over and over. */
+    arrived = false,
+  ) {
+    let target: string | undefined;
+    const current = () => store.getAgent()?.subject === newAgent.subject;
+
+    const retry = () => {
+      if (retryWorkspace.current !== retry || !current()) return;
+      retryWorkspace.current = null;
+      setStep('opening-workspace');
+      void openWorkspace(newAgent, outcome, true);
+    };
+
+    function offerWorkspaceRecovery(drive?: string, reason?: string) {
+      if (!current()) return;
+      retryWorkspace.current = retry;
+
+      finishWorkspace.current = () => {
+        setStep('opening-workspace');
+        void openWorkspace(newAgent, outcome, false, true);
+      };
+
+      restoringWorkspace.current = false;
+      setMissingDrive(drive);
+      setMissingDriveVaultReason(reason);
+      setStep('connect-device');
+    }
+
+    try {
+      // Start the account request alongside the local read. Only a missing
+      // workspace needs to wait for it before consulting Cloud Vault.
+      const request = signInAccountForRecovery(newAgent);
+      const accountReady = withDeadline(
+        request,
+        SIGN_IN_LOOKUP_TIMEOUT_MS,
+        'timeout' as const,
+      );
 
       if (inviteToken) {
         navigate(resumeInviteUrl(inviteToken));
@@ -695,7 +905,7 @@ export function GettingStartedFlow({
       // holding none of your data — including its offer to restore from the
       // vault.
       setWorkspaceStage('local');
-      const target =
+      target =
         nextDrive ??
         (await withDeadline(
           fetchPrivateDriveSubject(store, newAgent),
@@ -704,25 +914,30 @@ export function GettingStartedFlow({
         ));
 
       // Resolve hosting before a failed read sends this device to Cloud Vault.
-      const hostedByAccount = target
-        ? await connectHostedDrive(store, target, setServer)
-        : false;
+      const desktop = isRunningInTauri();
+      const hostedByAccount =
+        target && !desktop
+          ? await connectHostedDrive(store, target, origin =>
+              serverURLStorage.set(origin),
+            )
+          : false;
 
       // No account to ask (or it does not know this drive): the secret alone
       // names the drive, and pkarr says which servers announced it. Only
       // when the server in use does not already have it.
       const hosted =
         hostedByAccount ||
-        (!!target &&
+        (!desktop &&
+          !!target &&
           (await discoverHomeServerForApp(store, target, setBaseURL, subject =>
             deviceHasDriveData(store, subject),
           )));
 
       // Check for existing data before creating anything, so a newly writable
       // home is never mistaken for successful recovery of previous content.
-      const canRead = (subject: string, refresh = hosted) =>
+      const canRead = (subject: string, reload = hosted || refresh) =>
         withDeadline(
-          deviceHasDriveData(store, subject, { refresh }),
+          deviceHasDriveData(store, subject, { refresh: reload }),
           SIGN_IN_LOOKUP_TIMEOUT_MS,
           false,
         );
@@ -739,7 +954,8 @@ export function GettingStartedFlow({
 
       let hasData =
         !!target &&
-        ((await canRead(target)) ||
+        (arrived ||
+          (await canRead(target)) ||
           (!!legacyHome &&
             legacyHome !== target &&
             (await canRead(legacyHome))));
@@ -751,43 +967,79 @@ export function GettingStartedFlow({
       // key envelope opens with the agent's signature — so this is the first
       // moment it can happen. Anything short of a restore (no session, no
       // backup, an empty one, a failure) falls through to the connect-device
-      // step, which still offers the same restore by hand.
+      // step, which looks further than this one drive and tries once more.
       // Why the vault had nothing, for the connect-device step to show. Five
       // different situations answer `no-backup`; a screen that says only
       // "your data is on another device" hides which one this is.
       let vaultReason: string | undefined;
       let restored: VaultRestoreOutcome | undefined;
 
-      if (!hasData && target && !returnPath) {
+      if (!hasData && target && !keyOnly) {
+        setRestoreFraction(null);
         setWorkspaceStage('backup');
-        restored = await withDeadline(
-          restoreFromVault(store, target),
-          VAULT_RESTORE_TIMEOUT_MS,
-          { status: 'failed' as const, error: new Error('timed out') },
-        );
+        const account = await accountReady;
+        if (store.getAgent()?.subject !== newAgent.subject) return;
 
-        if (restored.status === 'partial') toast.error(restored.error.message);
+        // Desktop uses a temporary route for this drive. The account becoming
+        // available invalidates earlier routes. Resolve only after it settles,
+        // before restoring a Vault copy or provisioning a new home.
+        if (desktop && (await connectHostedDrive(store, target, () => {}))) {
+          if (!current()) return;
 
-        if (restored.status === 'restored' || restored.status === 'partial') {
-          hasData = await canRead(target, false);
+          if (!(await canRead(target, false))) {
+            offerWorkspaceRecovery(target);
 
-          // The drives the home lists come along too, before anything shows
-          // them: a guest who registered expects their Welcome drive here.
-          if (hasData) {
-            const listed = await withDeadline(
-              restoreListedDrives(store, target),
-              VAULT_RESTORE_TIMEOUT_MS,
-              [],
-            );
-            const partial = listed.find(result => result.status === 'partial');
-            if (partial) toast.error(partial.error.message);
+            return;
           }
-        } else if (restored.status === 'no-backup') {
-          vaultReason = restored.reason;
-        } else {
-          vaultReason = restored.error.message;
+
+          hasData = true;
+        }
+
+        if (!current()) return;
+
+        if (!hasData) {
+          // A blocked or slow account request used to look like "no backup":
+          // the cached signed-out result won the race and we created an empty
+          // home before the existing one could be restored.
+          if (account === 'unavailable' || account === 'timeout') {
+            offerWorkspaceRecovery(target);
+
+            if (account === 'timeout' && desktop) {
+              // A late successful unlock can resume this attempt once. Navigating
+              // away or clicking Retry invalidates this continuation.
+              void request
+                .then(result => {
+                  if (result === 'signed-in' && !restoringWorkspace.current)
+                    retry();
+                })
+                .catch(() => undefined);
+            }
+
+            return;
+          }
+
+          const vault = await restoreHomeFromVault(
+            store,
+            target,
+            account === 'signed-in',
+            current,
+            subject => canRead(subject, false),
+            setRestoreFraction,
+          );
+
+          if (vault === 'stale') return;
+
+          if (vault === 'recover') {
+            offerWorkspaceRecovery(target);
+
+            return;
+          }
+
+          ({ hasData, restored, vaultReason } = vault);
         }
       }
+
+      if (!current()) return;
 
       // On an origin with no node no server hosts the account's drive — a
       // restored one exactly like one made here, and one whose data has not
@@ -797,29 +1049,40 @@ export function GettingStartedFlow({
       // not registered: `fetchPrivateDriveSubject` answers an unhosted agent
       // with its secret's `initialDrive`, which for an account made elsewhere
       // is that server's URL, and handing that to `setDrive` moves the app.
-      if (target && isOriginWithoutNode(store.getServerUrl())) {
-        store.registerUnhostedDrive(target);
+      //
+      // A link can ask for any resource (`next`), not only a drive. Its drive
+      // is the one stamped on it: taken for a drive itself, an article got the
+      // sidebar and listed its own children there.
+      const linked =
+        nextDrive && hasData
+          ? await store.getResource(nextDrive).catch(() => undefined)
+          : undefined;
+      const drive = (linked && stampedDrive(linked, nextDrive)) ?? target;
+      if (!current()) return;
+
+      if (drive && isOriginWithoutNode(store.getServerUrl())) {
+        store.registerUnhostedDrive(drive);
       }
 
-      setDrive(target ?? '');
+      if (!(keyOnly && viewedDrive)) setDrive(drive ?? '');
 
       // Recover first, but connecting a device is optional for the identity's
       // own home. A foreign requested workspace must never be synthesized.
       const home =
-        !hasData && target && !returnPath
+        !hasData && target && !keyOnly
           ? await openPrivateHome(store, target, restored)
           : undefined;
 
       // The drives brought along are listed in the home, so only once it is here.
       const listBroughtAlong = async () => {
-        if (outcome === 'brought' && newAgent.subject && target)
-          await applyBroughtAlong(store, newAgent.subject, target);
+        if (outcome === 'brought' && newAgent.subject && drive)
+          await applyBroughtAlong(store, newAgent.subject, drive);
       };
 
       if (home) {
         if (home === 'created') privateHomeNudge();
         await listBroughtAlong();
-        navigate(constructOpenURL(target!));
+        navigate(returnPath ?? constructOpenURL(target!));
       } else if (hasData) {
         // The home drive is derived from the key rather than looked up, so
         // nothing else will ever write it — `fetchPrivateDriveSubject` above
@@ -834,36 +1097,53 @@ export function GettingStartedFlow({
         // the "we have it" branch rather than only on the "we don't" one. It
         // must not run before the gate: a drive written a moment ago is not
         // evidence that this device has the account's data.
-        await withDeadline(
-          store.ensurePrivateDrive().then(() => undefined),
+        const complete = restored?.status !== 'partial';
+        const homeReady = withDeadline(
+          store
+            .ensurePrivateDrive()
+            .then(() => undefined)
+            // Without a link, the personal drive is the one that just opened:
+            // only the update of its list of drives failed, and the next
+            // sign-in does that again. With a link there may be none yet.
+            .catch(cause => {
+              if (!current() || !nextDrive) return;
+              store.notifyError(
+                new Error('Could not prepare your personal drive.', { cause }),
+              );
+            }),
           SIGN_IN_LOOKUP_TIMEOUT_MS,
           undefined,
-        );
+        ).then(() => {
+          // Every account gets a backup, not only the ones onboarding made
+          // here: this is the one moment an existing account is known to be on
+          // a device that holds its data. Not awaited: the first pass seals
+          // the whole drive, and sign-in should not wait on an upload. Not the
+          // drive of a link: it can be somebody else's.
+          if (current() && complete && !nextDrive)
+            void ensureVaultBackup(store, drive!);
+        });
 
-        // Every account gets a backup, not only the ones onboarding made
-        // here: this is the one moment an existing account is known to be on
-        // a device that holds its data. Not awaited — the first pass seals
-        // the whole drive, and sign-in should not wait on an upload.
-        if (restored?.status !== 'partial')
-          void ensureVaultBackup(store, target!);
+        // It writes, which waits for the local database to open. What this
+        // sign-in opens can be read already, so only a list waits for it.
+        if (outcome === 'brought') {
+          await homeReady;
+          await listBroughtAlong();
+        }
 
-        await listBroughtAlong();
         navigate(returnPath ?? constructOpenURL(target!));
-      } else if (returnPath) {
+      } else if (keyOnly && returnPath) {
         // Passkey management needs the key, not a downloaded copy of the drive.
         navigate(returnPath);
       } else {
-        setMissingDrive(target);
-        setMissingDriveVaultReason(vaultReason);
-        setStep('connect-device');
+        offerWorkspaceRecovery(target, vaultReason);
       }
     } catch (err) {
-      setError(
-        err instanceof Error ? err : new Error('Could not parse that secret.'),
+      // A failure opening the drive (for example saving the legacy profile
+      // pointer) cannot be resolved by asking for the same secret again.
+      offerWorkspaceRecovery(
+        target,
+        err instanceof Error ? err.message : undefined,
       );
-      setStep('signin');
-    } finally {
-      setLoading(false);
     }
   }
 
@@ -879,9 +1159,14 @@ export function GettingStartedFlow({
         // device may hold a cached copy of the ciphertext, in which case a
         // passkey alone gets the user back in — no email, no network. Only
         // when there's nothing to unlock does the portal session matter.
+        let unknown: unknown;
         const [account, secret] = await Promise.all([
           getManagedAccountOrNull(),
-          getUnlockableRecoverySecret(),
+          getUnlockableRecoverySecret().catch(err => {
+            unknown = err;
+
+            return null;
+          }),
         ]);
 
         if (cancelled) return;
@@ -929,6 +1214,18 @@ export function GettingStartedFlow({
         ) {
           const drive = store.getDrive();
           navigate(returnPath ?? (drive ? constructOpenURL(drive) : '/'));
+
+          return;
+        }
+
+        // Could not look is not the same as nothing there.
+        if (account?.email && unknown) {
+          setRestore({ phase: 'no-session' });
+          setError(
+            unknown instanceof Error
+              ? unknown
+              : new Error('Could not load encrypted recovery backup.'),
+          );
 
           return;
         }
@@ -990,7 +1287,12 @@ export function GettingStartedFlow({
       let open: { drive: string; landing?: string } = { drive };
 
       try {
-        open = await startWelcomeDrive(store, drive);
+        open = await startWelcomeDrive(
+          store,
+          drive,
+          // A guest gets the AI tasks too: they start with registering.
+          practiceTasks(true, enableAI || needsAccountForAI),
+        );
       } catch (e) {
         // Never block starting: the personal drive is there and works.
         console.error('Could not create the welcome drive', e);
@@ -998,10 +1300,15 @@ export function GettingStartedFlow({
 
       setAgent(agent);
       setDrive(open.drive);
-      // Its Start here document, which says what to try first; the drive
-      // and the Getting started panel stay in the sidebar. Without a Welcome
-      // drive, the personal drive's page.
-      navigate(constructOpenURL(open.landing ?? open.drive));
+      // Its Start here document, which says what to try first, next to the
+      // sidebar that lists it. Where the sidebar is a drawer, start there: it
+      // is the place to come back to. Without a Welcome drive, the personal
+      // drive's page.
+      const inMenu = !returnPath && !!open.landing && !sideBarDockable;
+      navigate(
+        returnPath ?? constructOpenURL((!inMenu && open.landing) || open.drive),
+      );
+      if (inMenu) setSideBarLocked(true);
     } catch (err) {
       setError(asError(err));
       setStep('welcome');
@@ -1150,23 +1457,36 @@ export function GettingStartedFlow({
     // hosts still works, so the storage card offers that way in.
     <Shell onSignIn={() => void handleSignInClick()}>
       {step === 'welcome' && !createTarget ? (
-        <div role='status' aria-label='Loading account'>
-          <Spinner size='4rem' />
-        </div>
+        <MarkLoading caption='Loading your account…' holdSplash />
+      ) : step === 'opening-workspace' &&
+        workspaceStage === 'backup' &&
+        restoreFraction !== null ? (
+        <RestoringWorkspace fraction={restoreFraction} />
       ) : step === 'opening-workspace' ? (
-        <Swap key='opening-workspace'>
-          <OnboardingWrap>
-            <OnboardingCard>
-              <WorkspaceLoading stage={workspaceStage} />
-            </OnboardingCard>
-          </OnboardingWrap>
-        </Swap>
+        <MarkLoading
+          caption={
+            workspaceStage === 'setup'
+              ? 'Setting up your workspace on this device…'
+              : workspaceStage === 'identity'
+                ? 'Your secret was accepted. Preparing this device…'
+                : workspaceStage === 'local'
+                  ? 'Checking for your workspace on this device…'
+                  : 'Checking whether your account has a backup to restore…'
+          }
+        />
       ) : step === 'welcome' ? (
-        <WelcomeSwap key='welcome'>
-          <WelcomeStack>
-            <VisuallyHiddenH1 key='heading'>{PRODUCT_NAME}</VisuallyHiddenH1>
+        <Swap key='welcome'>
+          <Landing>
+            <VisuallyHidden as='h1' key='heading'>
+              {PRODUCT_NAME}
+            </VisuallyHidden>
+            <Mark key='mark' size='6.5rem' />
             {/* alt='' because the heading above already names the app. */}
             <AtomicServerLogo key='logo' alt='' />
+            <Subtitle key='tagline'>
+              Your documents, tables and chats. On your devices, synced when you
+              want.
+            </Subtitle>
             <ButtonStack key='buttons'>
               {/* A node with an owner has nowhere to put a new account, so
                   offering one would be offering a dead end. Sign in and invites
@@ -1174,21 +1494,21 @@ export function GettingStartedFlow({
                   Guarded rather than always-rendered: on every other node this
                   subtree must not exist at all. */}
               {createTarget?.kind === 'unavailable' ? (
-                <CardSubtitle key='owned'>
+                <Subtitle key='owned'>
                   This server is run by one person for their own data. You can
                   sign in, or open a drive you were invited to.
-                </CardSubtitle>
+                </Subtitle>
               ) : (
-                <CtaButton
+                <PillButton
                   key='start'
                   type='button'
                   disabled={!createTarget || loading}
                   onClick={() => void handleGetStarted()}
                 >
                   Get started
-                </CtaButton>
+                </PillButton>
               )}
-              <CtaButton
+              <PillButton
                 key='signin'
                 type='button'
                 subtle
@@ -1196,8 +1516,9 @@ export function GettingStartedFlow({
                 onClick={handleSignInClick}
               >
                 {loading ? 'Waiting for your passkey…' : 'Sign in'}
-              </CtaButton>
+              </PillButton>
             </ButtonStack>
+            <PasskeyWaiting key='waiting' />
             {/* Below the buttons on purpose: what this node offers comes
                 first, and this is the consolation for someone it cannot
                 help. Plain links, no icon — an aside, not a third choice
@@ -1208,189 +1529,180 @@ export function GettingStartedFlow({
               </OwnedElsewhere>
             ) : null}
             {error ? (
-              <CardError key='error' role='alert'>
+              <ErrorText key='error' role='alert'>
                 {error.message}
-              </CardError>
+              </ErrorText>
             ) : null}
-          </WelcomeStack>
-        </WelcomeSwap>
+          </Landing>
+        </Swap>
       ) : step === 'signin' ? (
         <Swap key='signin'>
-          <OnboardingWrap>
-            <OnboardingCard key='card'>
-              <Column gap='1rem'>
-                {identityElsewhere ? (
-                  <ElsewhereTitle key='title'>
-                    Continue where you started
-                  </ElsewhereTitle>
-                ) : (
-                  <CardTitle key='title'>
-                    {nextDrive ? 'Unlock this drive' : 'Sign in'}
-                  </CardTitle>
-                )}
-                {identityElsewhere ? (
-                  // One instruction, not a paragraph: nearly everyone here
-                  // never saw a secret, so the way forward is the device that
-                  // holds the identity. The secret field stays one click away.
-                  <ElsewhereText key='elsewhere'>
-                    {restore.email} has no identity on this device. Open Atomic
-                    on the device where you created the account.
-                  </ElsewhereText>
-                ) : null}
-                <CardSubtitle key='subtitle'>
-                  {identityElsewhere ? null : nextDrive &&
-                    !restoreUnlock.hasPasskey ? (
-                    <>
-                      Enter your agent secret to unlock this drive on this
-                      device.
-                    </>
-                  ) : accountOffered ? null : unlockOptions ? (
-                    'Use your passkey, recovery code or secret.'
-                  ) : (
-                    'Paste your secret.'
-                  )}
-                </CardSubtitle>
+          <Page>
+            {identityElsewhere ? (
+              <Title key='title'>Continue where you started</Title>
+            ) : (
+              <Title key='title'>
+                {nextDrive ? 'Unlock this drive' : 'Sign in'}
+              </Title>
+            )}
+            {identityElsewhere ? (
+              // One instruction, not a paragraph: nearly everyone here
+              // never saw a secret, so the way forward is the device that
+              // holds the identity. The secret field stays one click away.
+              <Subtitle key='elsewhere'>
+                {restore.email} has no identity on this device. Open Atomic on
+                the device where you created the account.
+              </Subtitle>
+            ) : null}
+            <Subtitle key='subtitle'>
+              {identityElsewhere ? null : nextDrive &&
+                !restoreUnlock.hasPasskey ? (
+                <>
+                  Enter your agent secret to unlock this drive on this device.
+                </>
+              ) : accountOffered ? null : unlockOptions ? (
+                'Use your passkey, recovery code or secret.'
+              ) : (
+                'Paste your secret.'
+              )}
+            </Subtitle>
 
-                {accountSignIn()}
+            {accountSignIn()}
 
-                {/* Several accounts on this machine: ask which, rather than
+            {/* Several accounts on this machine: ask which, rather than
                     guessing and raising a prompt for the wrong one. */}
-                {knownAccounts.length > 1 ? (
-                  <Column key='accounts' gap='0.75rem'>
-                    <CardSubtitle>Continue as</CardSubtitle>
-                    {knownAccounts.map(account => {
-                      const address =
-                        account.owner_address ?? account.owner_email;
-                      // The same address twice is two identities of one
-                      // account, from before the newer backup replaced the
-                      // older. Say which is which, and let the stale one go.
-                      const repeated =
-                        knownAccounts.filter(
-                          other =>
-                            (other.owner_address ?? other.owner_email) ===
-                            address,
-                        ).length > 1;
+            {knownAccounts.length > 1 ? (
+              <Column key='accounts' gap='0.75rem'>
+                <Subtitle>Continue as</Subtitle>
+                {knownAccounts.map(account => {
+                  const address = account.owner_address ?? account.owner_email;
+                  // The same address twice is two identities of one
+                  // account, from before the newer backup replaced the
+                  // older. Say which is which, and let the stale one go.
+                  const repeated =
+                    knownAccounts.filter(
+                      other =>
+                        (other.owner_address ?? other.owner_email) === address,
+                    ).length > 1;
 
-                      return (
-                        <AccountChoice key={account.agent_subject}>
-                          <Button
-                            type='button'
-                            subtle
-                            disabled={loading}
-                            onClick={() => unlockWithPasskey(account)}
-                            data-test='account-choice'
-                          >
-                            <AccountLabel>
-                              {address}
-                              {repeated && (
-                                <AccountDetail>
-                                  {`Saved ${new Date(account.updated_at || account.created_at).toLocaleDateString()}, identity …${account.agent_subject.slice(-6)}`}
-                                </AccountDetail>
-                              )}
-                            </AccountLabel>
-                          </Button>
-                          <IconButton
-                            title={`Forget ${address} on this device`}
-                            disabled={loading}
-                            onClick={() => {
-                              forgetCachedRecoverySecret(account.agent_subject);
-                              setKnownAccounts(readUnlockableCachedBackups());
-                            }}
-                          >
-                            <FaXmark />
-                          </IconButton>
-                        </AccountChoice>
-                      );
-                    })}
-                    <OtherWaysLabel>or sign in another way</OtherWaysLabel>
-                  </Column>
-                ) : null}
+                  return (
+                    <AccountChoice key={account.agent_subject}>
+                      <Button
+                        type='button'
+                        subtle
+                        disabled={loading}
+                        onClick={() => unlockWithPasskey(account)}
+                        data-test='account-choice'
+                      >
+                        <AccountLabel>
+                          {address}
+                          {repeated && (
+                            <AccountDetail>
+                              {`Saved ${new Date(account.updated_at || account.created_at).toLocaleDateString()}, identity …${account.agent_subject.slice(-6)}`}
+                            </AccountDetail>
+                          )}
+                        </AccountLabel>
+                      </Button>
+                      <IconButton
+                        title={`Forget ${address} on this device`}
+                        disabled={loading}
+                        onClick={() => {
+                          forgetCachedRecoverySecret(account.agent_subject);
+                          setKnownAccounts(readUnlockableCachedBackups());
+                        }}
+                      >
+                        <FaXmark />
+                      </IconButton>
+                    </AccountChoice>
+                  );
+                })}
+                <OtherWaysLabel>or sign in another way</OtherWaysLabel>
+              </Column>
+            ) : null}
 
-                {restore.phase === 'no-backup' && inviteToken ? (
-                  // The portal sends an invitee here whenever it cannot rule
-                  // out an earlier identity. With nothing to restore, the
-                  // invitation still wants an account to land in.
-                  <Column key='no-backup-invite' gap='0.75rem'>
-                    <p key='copy'>
-                      {`There is nothing to restore for ${restore.email} yet. Create your account to accept the invitation.`}
-                    </p>
-                    <Button
-                      key='create-invited'
-                      type='button'
-                      onClick={() => {
-                        const url = new URL(window.location.href);
-                        url.searchParams.set('from_portal', 'true');
-                        url.searchParams.set('email', restore.email);
-                        // A reload, because the managed create flow is read
-                        // from the URL on mount.
-                        window.location.assign(url.toString());
-                      }}
-                    >
-                      Create account and accept
-                    </Button>
-                  </Column>
-                ) : null}
+            {restore.phase === 'no-backup' && inviteToken ? (
+              // The portal sends an invitee here whenever it cannot rule
+              // out an earlier identity. With nothing to restore, the
+              // invitation still wants an account to land in.
+              <Column key='no-backup-invite' gap='0.75rem'>
+                <p key='copy'>
+                  {`There is nothing to restore for ${restore.email} yet. Create your account to accept the invitation.`}
+                </p>
+                <Button
+                  key='create-invited'
+                  type='button'
+                  onClick={() => {
+                    const url = new URL(window.location.href);
+                    url.searchParams.set('from_portal', 'true');
+                    url.searchParams.set('email', restore.email);
+                    // A reload, because the managed create flow is read
+                    // from the URL on mount.
+                    window.location.assign(url.toString());
+                  }}
+                >
+                  Create account and accept
+                </Button>
+              </Column>
+            ) : null}
 
-                {/* The same passkey button and code-or-secret field as the
+            {/* The same passkey button and code-or-secret field as the
                     send-identity page. Without a backup this device can open,
                     it is just the field, for the agent secret. */}
-                {/* Two headed sections, the account and this device's own
+            {/* Two headed sections, the account and this device's own
                     ways in, rather than a chain of "or"s. */}
-                {accountOffered ? (
-                  <AccountHeading key='or-secret'>
-                    {unlockOptions ? (
-                      <>Passkey, recovery code or secret</>
-                    ) : (
-                      <>Your secret</>
-                    )}
-                  </AccountHeading>
-                ) : null}
-                {identityElsewhere ? (
-                  <Details key='unlock' title='I have my secret' noIndent>
-                    {unlockForm}
-                  </Details>
+            {accountOffered ? (
+              <AccountHeading key='or-secret'>
+                {unlockOptions ? (
+                  <>Passkey, recovery code or secret</>
                 ) : (
-                  unlockForm
+                  <>Your secret</>
                 )}
-                {restoreUnlock.hasPasskey && !restoreUnlock.hasCode ? (
-                  <PasskeyOnlyHint key='passkey-only' />
-                ) : null}
-                {nextDrive && !returnToPortal ? (
-                  // The sign-in guard (ErrorPage → here with `next`) can't
-                  // tell a returning user on a new device from a total
-                  // stranger who's never had an account — both hit an
-                  // unauthorized private resource the same way. Without
-                  // this, a stranger has no visible path forward besides
-                  // "Back" (not obvious it leads to account creation).
-                  <Button
-                    key='create'
-                    type='button'
-                    subtle
-                    disabled={
-                      !createTarget || createTarget.kind === 'unavailable'
+              </AccountHeading>
+            ) : null}
+            {identityElsewhere ? (
+              <Details key='unlock' title='I have my secret' noIndent>
+                {unlockForm}
+              </Details>
+            ) : (
+              unlockForm
+            )}
+            {/* The account panel above shows its own. */}
+            {loading ? <PasskeyWaiting key='waiting' /> : null}
+            {restoreUnlock.hasPasskey && !restoreUnlock.hasCode ? (
+              <PasskeyOnlyHint key='passkey-only' />
+            ) : null}
+            {nextDrive && !returnToPortal ? (
+              // The sign-in guard (ErrorPage → here with `next`) can't
+              // tell a returning user on a new device from a total
+              // stranger who's never had an account — both hit an
+              // unauthorized private resource the same way. Without
+              // this, a stranger has no visible path forward besides
+              // "Back" (not obvious it leads to account creation).
+              <Button
+                key='create'
+                type='button'
+                subtle
+                disabled={!createTarget || createTarget.kind === 'unavailable'}
+                onClick={() => {
+                  if (!createTarget || createTarget.kind === 'unavailable')
+                    return;
+                  setError(undefined);
+
+                  if (createTarget.kind === 'portal') {
+                    const url = safePortalUrl(createTarget.url);
+
+                    if (url) {
+                      if (isRunningInTauri()) void openExternal(url);
+                      else window.location.assign(url);
                     }
-                    onClick={() => {
-                      if (!createTarget || createTarget.kind === 'unavailable')
-                        return;
-                      setError(undefined);
-
-                      if (createTarget.kind === 'portal') {
-                        const url = safePortalUrl(createTarget.url);
-
-                        if (url) {
-                          if (isRunningInTauri()) void openExternal(url);
-                          else window.location.assign(url);
-                        }
-                      } else {
-                        setStep('create');
-                      }
-                    }}
-                  >
-                    Create account
-                  </Button>
-                ) : null}
-              </Column>
-            </OnboardingCard>
+                  } else {
+                    setStep('create');
+                  }
+                }}
+              >
+                Create account
+              </Button>
+            ) : null}
             <FooterBar key='footer'>
               <Button
                 key='back'
@@ -1415,7 +1727,7 @@ export function GettingStartedFlow({
               </Button>
               <StepDotsSlot key='dots' ref={stepDotsSlotRef} />
             </FooterBar>
-          </OnboardingWrap>
+          </Page>
         </Swap>
       ) : step === 'connect-device' ? (
         <Swap key='connect-device'>
@@ -1423,11 +1735,28 @@ export function GettingStartedFlow({
             drive={missingDrive}
             vaultReason={missingDriveVaultReason}
             portalUrl={knownPortalUrl}
+            onRetry={() => retryWorkspace.current?.()}
+            autoRestore={!stepRestored}
+            onRestoring={running => {
+              restoringWorkspace.current = running;
+              setStepRestored(true);
+            }}
             onConnected={target => {
+              retryWorkspace.current = null;
+
+              // The drive this sign-in was for: do the rest of it too, such
+              // as the drive list and the backup.
+              if (missingDrive && sameDrive(target, missingDrive)) {
+                finishWorkspace.current?.();
+
+                return;
+              }
+
               setDrive(target);
-              navigate(constructOpenURL(target));
+              navigate(returnPath ?? constructOpenURL(target));
             }}
             onSkip={() => {
+              retryWorkspace.current = null;
               // A deferral, not a dead end: the Sync page offers the same
               // route from its "data is on another device" card.
               //
@@ -1441,185 +1770,166 @@ export function GettingStartedFlow({
         </Swap>
       ) : step === 'secret-conflict' && secretConflict ? (
         <Swap key='secret-conflict'>
-          <OnboardingWrap>
-            <OnboardingCard key='card'>
-              <Column gap='1rem'>
-                <CardTitle key='title'>
-                  This secret is for a different account
-                </CardTitle>
-                <p key='copy'>
-                  You&apos;re signed in as {secretConflict.email}, but the
-                  secret you entered opens another agent. Using it signs you out
-                  of {secretConflict.email} on {PRODUCT_NAME}.
-                </p>
-                <AgentList key='agents'>
-                  <dt>{secretConflict.email}</dt>
-                  <dd>{shortDid(secretConflict.accountAgent)}</dd>
-                  <dt>This secret</dt>
-                  <dd>{shortDid(secretConflict.secretAgent)}</dd>
-                </AgentList>
-                <Button
-                  key='keep'
-                  type='button'
-                  disabled={loading}
-                  data-test='secret-conflict-keep'
-                  onClick={() => {
-                    if (secretConflict.portalHandoff) {
-                      continueWithHeldAgent();
+          <Page>
+            <Title key='title'>This secret is for a different account</Title>
+            {/* prettier-ignore */}
+            <p key='copy'>
+              You&apos;re signed in as {secretConflict.email}, but the secret
+              you entered opens another agent. Using it signs you out
+              of {secretConflict.email} on {PRODUCT_NAME}.
+            </p>
+            <AgentList key='agents'>
+              <dt>{secretConflict.email}</dt>
+              <dd>{shortDid(secretConflict.accountAgent)}</dd>
+              <dt>This secret</dt>
+              <dd>{shortDid(secretConflict.secretAgent)}</dd>
+            </AgentList>
+            <Button
+              key='keep'
+              type='button'
+              disabled={loading}
+              data-test='secret-conflict-keep'
+              onClick={() => {
+                if (secretConflict.portalHandoff) {
+                  continueWithHeldAgent();
 
-                      return;
-                    }
+                  return;
+                }
 
-                    setSecretConflict(null);
-                    setStep('signin');
-                  }}
-                >
-                  {`Stay signed in as ${secretConflict.email}`}
-                </Button>
-                <Button
-                  key='replace'
-                  type='button'
-                  subtle
-                  disabled={loading}
-                  data-test='secret-conflict-replace'
-                  onClick={() => {
-                    if (secretConflict.portalHandoff) {
-                      // The portal's identity, made as before: this one is
-                      // kept on the device (see NewIdentitySection).
-                      setSecretConflict(null);
-                      setStep('create');
+                setSecretConflict(null);
+                setStep('signin');
+              }}
+            >
+              {`Stay signed in as ${secretConflict.email}`}
+            </Button>
+            <Button
+              key='replace'
+              type='button'
+              subtle
+              disabled={loading}
+              data-test='secret-conflict-replace'
+              onClick={() => {
+                if (secretConflict.portalHandoff) {
+                  // The portal's identity, made as before: this one is
+                  // kept on the device (see NewIdentitySection).
+                  setSecretConflict(null);
+                  setStep('create');
 
-                      return;
-                    }
+                  return;
+                }
 
-                    void handleSignInWithSecret(
-                      secretConflict.secret,
-                      secretConflict,
-                    );
-                  }}
-                >
-                  Use this secret and sign out
-                </Button>
-              </Column>
-            </OnboardingCard>
-          </OnboardingWrap>
+                void handleSignInWithSecret(
+                  secretConflict.secret,
+                  secretConflict,
+                );
+              }}
+            >
+              Use this secret and sign out
+            </Button>
+          </Page>
         </Swap>
       ) : step === 'bring-along' && bringPrompt ? (
         <Swap key='bring-along'>
-          <OnboardingWrap>
-            <OnboardingCard key='card' data-testid='bring-along'>
-              <Column gap='1rem'>
-                <CardTitle key='title'>
-                  Add your work from this browser to your account?
-                </CardTitle>
-                <p key='copy'>
-                  Your account gets access to it. Nothing is copied or deleted.
-                </p>
-                {bringPrompt.drives.length > 0 && (
-                  <Column key='drives' gap='0.5rem'>
-                    {bringPrompt.drives.map(drive => (
-                      <ResourceRow key={drive} subject={drive} />
-                    ))}
-                  </Column>
-                )}
-                <Button
-                  key='bring'
-                  type='button'
-                  data-testid='bring-along-yes'
-                  onClick={() => bringPrompt.answer(true)}
-                >
-                  Add to my account
-                </Button>
-                <Button
-                  key='leave'
-                  type='button'
-                  subtle
-                  data-testid='bring-along-no'
-                  onClick={() => bringPrompt.answer(false)}
-                >
-                  Don&apos;t add, keep it in this browser only
-                </Button>
+          <Page data-testid='bring-along'>
+            <Title key='title'>
+              Add your work from this browser to your account?
+            </Title>
+            <p key='copy'>
+              Your account gets access to it. Nothing is copied or deleted.
+            </p>
+            {bringPrompt.drives.length > 0 && (
+              <Column key='drives' gap='0.5rem'>
+                {bringPrompt.drives.map(drive => (
+                  <ResourceRow key={drive} subject={drive} />
+                ))}
               </Column>
-            </OnboardingCard>
-          </OnboardingWrap>
+            )}
+            <Button
+              key='bring'
+              type='button'
+              data-testid='bring-along-yes'
+              onClick={() => bringPrompt.answer(true)}
+            >
+              Add to my account
+            </Button>
+            <Button
+              key='leave'
+              type='button'
+              subtle
+              data-testid='bring-along-no'
+              onClick={() => bringPrompt.answer(false)}
+            >
+              Don&apos;t add, keep it in this browser only
+            </Button>
+          </Page>
         </Swap>
       ) : step === 'restore-upgraded' ? (
         <Swap key='restore-upgraded'>
-          <OnboardingWrap>
-            <OnboardingCard key='card'>
-              <Column gap='1rem'>
-                <CardTitle key='title'>Save your new recovery code</CardTitle>
-                <p key='copy'>
-                  We&apos;ve replaced your old recovery password with a stronger
-                  generated code. Keep it somewhere safe — you&apos;ll need it,
-                  plus your email, to get back in. We can&apos;t show it again,
-                  but you can generate a new one from Settings any time.
-                </p>
-                <CodeBlock
-                  key='code'
-                  className='recovery-code-block'
-                  wordWrap
-                  content={upgradedCode ?? ''}
-                  onCopy={() => setUpgradedCodeSaved(true)}
-                />
-                {upgradedCodeSaved ? (
-                  <Button
-                    key='continue'
-                    type='button'
-                    onClick={() => {
-                      if (secretAfterUpgrade) {
-                        void handleSignInWithSecret(secretAfterUpgrade);
-                      }
-                    }}
-                  >
-                    Yes, I&apos;ve stored it safely
-                  </Button>
-                ) : (
-                  <Button key='disabled' disabled>
-                    Copy the code to continue
-                  </Button>
-                )}
-              </Column>
-            </OnboardingCard>
+          <Page>
+            <Title key='title'>Save your new recovery code</Title>
+            <p key='copy'>
+              We&apos;ve replaced your old recovery password with a stronger
+              generated code. Keep it somewhere safe — you&apos;ll need it, plus
+              your email, to get back in. We can&apos;t show it again, but you
+              can generate a new one from Settings any time.
+            </p>
+            <CodeBlock
+              key='code'
+              className='recovery-code-block'
+              wordWrap
+              content={upgradedCode ?? ''}
+              onCopy={() => setUpgradedCodeSaved(true)}
+            />
+            {upgradedCodeSaved ? (
+              <Button
+                key='continue'
+                type='button'
+                onClick={() => {
+                  if (secretAfterUpgrade) {
+                    void handleSignInWithSecret(secretAfterUpgrade);
+                  }
+                }}
+              >
+                Yes, I&apos;ve stored it safely
+              </Button>
+            ) : (
+              <Button key='disabled' disabled>
+                Copy the code to continue
+              </Button>
+            )}
             <FooterBar key='footer'>
               <StepDotsSlot key='dots' ref={stepDotsSlotRef} />
             </FooterBar>
-          </OnboardingWrap>
+          </Page>
         </Swap>
       ) : (
         <Swap key='create'>
-          <OnboardingWrap>
-            <OnboardingCard key='card'>
-              <Column gap='1.5rem'>
-                {fromManaged && !managedReady ? (
-                  <p>Setting up your account…</p>
-                ) : (
-                  <NewIdentitySection
-                    autoStart
-                    navigateToDrive={!inviteToken}
-                    // Already saved and confirmed on the portal.
-                    verifySecret={!presetKeys}
-                    presetKeys={presetKeys}
-                    stepIndicatorPortal={stepDotsSlotRef.current}
-                    defaultProfileName={managedUsername}
-                    offerRecoveryBackup={fromManaged}
-                    onBackupWithPasskey={
-                      fromManaged ? backupWithPasskey : undefined
-                    }
-                    onBackupWithCode={fromManaged ? backupWithCode : undefined}
-                    onBackupWithAccount={
-                      fromManaged ? backupWithAccount : undefined
-                    }
-                    onAfterCreate={
-                      fromManaged ? enableEncryptedBackup : undefined
-                    }
-                    onDone={() => {
-                      if (inviteToken) navigate(resumeInviteUrl(inviteToken));
-                    }}
-                  />
-                )}
-              </Column>
-            </OnboardingCard>
+          <Page>
+            {fromManaged && !managedReady ? (
+              <p>Setting up your account…</p>
+            ) : (
+              <NewIdentitySection
+                autoStart
+                navigateToDrive={!inviteToken}
+                // Already saved and confirmed on the portal.
+                verifySecret={!presetKeys}
+                presetKeys={presetKeys}
+                stepIndicatorPortal={stepDotsSlotRef.current}
+                defaultProfileName={managedUsername}
+                offerRecoveryBackup={fromManaged}
+                onBackupWithPasskey={
+                  fromManaged ? backupWithPasskey : undefined
+                }
+                onBackupWithCode={fromManaged ? backupWithCode : undefined}
+                onBackupWithAccount={
+                  fromManaged ? backupWithAccount : undefined
+                }
+                onAfterCreate={fromManaged ? enableEncryptedBackup : undefined}
+                onDone={() => {
+                  if (inviteToken) navigate(resumeInviteUrl(inviteToken));
+                }}
+              />
+            )}
             <FooterBar key='footer'>
               <Button
                 key='back'
@@ -1642,14 +1952,18 @@ export function GettingStartedFlow({
               </Button>
               <StepDotsSlot key='dots' ref={stepDotsSlotRef} />
             </FooterBar>
-          </OnboardingWrap>
+          </Page>
         </Swap>
       )}
     </Shell>
   );
 }
 
+/** Grows to the page's height, so a landing in it can sit in the middle. */
 const Swap = styled.div`
+  flex: 1 0 auto;
+  display: flex;
+  flex-direction: column;
   width: 100%;
   animation: ${swapIn} 220ms ease-out;
 
@@ -1662,46 +1976,6 @@ const Swap = styled.div`
   }
 `;
 
-/* The one step that is a landing, not a form: center it in the viewport.
-   Auto margins (not justify-content) so a phone too short for it still
-   scrolls from the top instead of clipping the logo. Doubled specificity to
-   beat Shell's top-aligning margin reset for its children. */
-const WelcomeSwap = styled(Swap)`
-  && {
-    margin-block: auto;
-  }
-`;
-
-const WelcomeStack = styled.div`
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: ${p => p.theme.size(9)};
-  width: 100%;
-  max-width: 22rem;
-  margin-inline: auto;
-  text-align: center;
-`;
-
-const ButtonStack = styled.div`
-  display: flex;
-  flex-direction: column;
-  gap: 0.75rem;
-  width: 100%;
-`;
-
-const VisuallyHiddenH1 = styled.h1`
-  position: absolute;
-  width: 1px;
-  height: 1px;
-  padding: 0;
-  margin: -1px;
-  overflow: hidden;
-  clip: rect(0, 0, 0, 0);
-  white-space: nowrap;
-  border-width: 0;
-`;
-
 /**
  * The inline lockup, not an `<img>` of /logo.svg: that file carries an 8px
  * white keyline for placement on photos, which a dark-mode
@@ -1710,25 +1984,10 @@ const VisuallyHiddenH1 = styled.h1`
  * itself from the dark-mode setting instead.
  */
 const AtomicServerLogo = styled(Logo)`
-  width: 100%;
-  max-width: min(30rem, 92vw);
+  width: min(20rem, 78vw);
   height: auto;
   display: block;
-  margin-inline: auto;
-
-  @media (min-width: 56em) {
-    margin-inline: 0;
-  }
-`;
-
-/** Separates the offered passkey from the advanced agent-secret path below. */
-const ElsewhereTitle = styled(CardTitle)`
-  text-align: left;
-`;
-
-const ElsewhereText = styled.p`
-  margin: 0;
-  color: ${p => p.theme.colors.textLight};
+  margin-top: ${p => p.theme.size(4)};
 `;
 
 const OwnedElsewhere = styled.p`

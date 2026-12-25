@@ -7,6 +7,7 @@ import 'package:atomic_chat/atomic_chat.dart'
         SpeechInput,
         VoiceSettings,
         accountVoiceAvailability,
+        mayLinkToPurchases,
         readableHorizontalPadding,
         showAiModelPicker;
 import 'package:atomic_sync_ui/atomic_sync_ui.dart' as shared;
@@ -325,7 +326,7 @@ class _AiSettingsScreenState extends State<AiSettingsScreen> {
                               const BoxConstraints(minWidth: 48, minHeight: 48),
                           onPressed: _load),
                 ),
-                if (_portal != null)
+                if (_portal != null && mayLinkToPurchases)
                   shared.SyncRow(
                     key: const Key('ai-buy-credits'),
                     icon: Icons.add_card_outlined,

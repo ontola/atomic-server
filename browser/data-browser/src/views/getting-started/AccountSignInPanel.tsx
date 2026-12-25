@@ -2,8 +2,11 @@ import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { styled, useTheme } from 'styled-components';
 import { AccountSignIn } from '@tomic/service-ui';
 import '@tomic/service-ui/styles.css';
+import { PasskeyWaiting } from '../../components/PasskeyWaiting';
 import { ServiceTheme } from '../../components/ServiceTheme';
 import {
+  BotCheckRequiredError,
+  emailSignInUrl,
   getAccountProviders,
   providerSignInUrl,
   sendAccountEmailLink,
@@ -11,6 +14,7 @@ import {
   type SignInProvider,
 } from '../../helpers/managed/accountProviders';
 import { engageAccountService } from '../../helpers/managed/api';
+import { providerName } from '../../helpers/managed/product';
 import { signInAccountWithAgent } from '../../helpers/managed/agentSession';
 import { Agent } from '@tomic/lib';
 import { signInWithAccountPasskey } from '../../helpers/managed/accountPasskey';
@@ -35,7 +39,7 @@ import {
 import { setAccountReturnHandler } from '../../helpers/deepLinkQueue';
 import { openExternal } from '../../helpers/openExternal';
 import { isRunningInTauri } from '../../helpers/tauri';
-import { CardError } from './chrome';
+import { ErrorText } from './chrome';
 import { asError } from '@tomic/react';
 
 const EMAIL_POLL_MS = 2000;
@@ -61,16 +65,35 @@ function usePasskeysOnThisDevice(): boolean | undefined {
   return usable;
 }
 
+/**
+ * Sign the account in with a pasted agent secret: the account the identity is
+ * linked to, as on the portal. Null when signed in, otherwise what to tell.
+ */
+async function signInAccountWithSecret(secret: string): Promise<string | null> {
+  let agent: Agent;
+
+  try {
+    agent = await Agent.fromSecret(secret.trim());
+  } catch {
+    return 'That is not an Atomic secret. Copy the whole secret and try again.';
+  }
+
+  return (await signInAccountWithAgent(agent, { proven: true, retry: true }))
+    ? null
+    : 'This secret is not linked to an atomic.place account, or could not be checked. Try another way to sign in.';
+}
+
 const NO_PROVIDERS: AccountProviders = {
   google: false,
   apple: false,
   github: false,
+  microsoft: false,
   assisted_recovery: false,
 };
 
 /**
  * The account's ways in, the same component and the same options as the
- * portal's sign-in page: Google, Apple, GitHub, passkey, email link. `onSignedIn` runs once
+ * portal's sign-in page: Google, Apple, GitHub, Microsoft, passkey, email link. `onSignedIn` runs once
  * this browser holds an account session, however it got one.
  */
 type SignInPanelProps = {
@@ -104,6 +127,9 @@ export function AccountSignInPanel({
   const [busy, setBusy] = useState(false);
   const [sending, setSending] = useState(false);
   const [sentTo, setSentTo] = useState<string | null>(null);
+  /** The portal page that mails the link after its bot check, when the
+   * service wants one: it cannot be shown here. */
+  const [botCheckUrl, setBotCheckUrl] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const passkeys = usePasskeysOnThisDevice();
   const signedIn = useRef(onSignedIn);
@@ -123,13 +149,15 @@ export function AccountSignInPanel({
     };
   }, [portalUrl]);
 
+  const waiting = !!sentTo || !!botCheckUrl;
+
   // The email link opens on the portal, in another tab or on the phone that
   // got the mail. The shared cookie is how this page hears about it. A
   // session that was already here before the mail went out does not count:
   // when the service says it is not a fresh sign-in, the link has not been
   // opened yet, and continuing would retry with the session that was refused.
   useEffect(() => {
-    if (!sentTo) return;
+    if (!waiting) return;
 
     const timer = window.setInterval(() => {
       void getManagedAccount({ fresh: true })
@@ -144,7 +172,7 @@ export function AccountSignInPanel({
     }, EMAIL_POLL_MS);
 
     return () => window.clearInterval(timer);
-  }, [sentTo]);
+  }, [waiting]);
 
   async function handlePasskey() {
     setBusy(true);
@@ -162,29 +190,11 @@ export function AccountSignInPanel({
   async function handleSecret(secret: string) {
     setBusy(true);
     setError(null);
-
-    let ok = false;
-
-    try {
-      const agent = await Agent.fromSecret(secret.trim());
-
-      ok = await signInAccountWithAgent(agent, { proven: true, retry: true });
-    } catch {
-      setBusy(false);
-      setError(
-        'That is not an Atomic secret. Copy the whole secret and try again.',
-      );
-
-      return;
-    }
-
+    const refused = await signInAccountWithSecret(secret);
     setBusy(false);
 
-    if (ok) onSignedIn();
-    else
-      setError(
-        'This secret is not linked to an atomic.place account, or could not be checked. Try another way to sign in.',
-      );
+    if (refused) setError(refused);
+    else onSignedIn();
   }
 
   async function handleEmail(event: FormEvent<HTMLFormElement>) {
@@ -196,6 +206,18 @@ export function AccountSignInPanel({
       (err: unknown) => asError(err),
     );
     setSending(false);
+
+    // Signing in there gives this browser the same session as the mailed
+    // link does, and the identity held here stays: it is linked to the
+    // account once the session is here (`IdentityReconcileGate`).
+    if (outcome instanceof BotCheckRequiredError) {
+      const url = emailSignInUrl(portalUrl, email);
+      setBotCheckUrl(url);
+      // May be blocked, this long after the press; the page keeps a link.
+      void openExternal(url);
+
+      return;
+    }
 
     if (outcome instanceof Error) {
       setError(outcome.message);
@@ -222,21 +244,42 @@ export function AccountSignInPanel({
       ? providerSignInUrl(provider, portalUrl, window.location.href)
       : null;
 
-  if (sentTo) {
+  if (waiting) {
     return (
       <ServiceTheme>
         <div
           className='atomic-signin'
           data-signin-theme={theme.darkMode ? 'dark' : 'light'}
         >
-          <Sent role='status'>
-            We sent a link to <strong>{sentTo}</strong>. Open it, then come back
-            here: this page continues by itself.
-          </Sent>
+          {botCheckUrl ? (
+            <>
+              <Sent role='status'>
+                Finish signing in on the page that just opened. It checks that
+                you are not a bot and then emails you a link. This page
+                continues by itself.
+              </Sent>
+              <a
+                className='atomic-signin-option'
+                href={botCheckUrl}
+                target='_blank'
+                rel='noreferrer'
+              >
+                No new page? Open it here
+              </a>
+            </>
+          ) : (
+            <Sent role='status'>
+              We sent a link to <strong>{sentTo}</strong>. Open it, then come
+              back here: this page continues by itself.
+            </Sent>
+          )}
           <button
             type='button'
             className='atomic-signin-link'
-            onClick={() => setSentTo(null)}
+            onClick={() => {
+              setSentTo(null);
+              setBotCheckUrl(null);
+            }}
           >
             Back
           </button>
@@ -251,6 +294,7 @@ export function AccountSignInPanel({
         googleHref={href('google')}
         appleHref={href('apple')}
         githubHref={href('github')}
+        microsoftHref={href('microsoft')}
         onPasskey={() => void handlePasskey()}
         onSecret={secret => void handleSecret(secret)}
         passkeySupported={passkeys === true && !hidePasskey}
@@ -262,7 +306,13 @@ export function AccountSignInPanel({
         theme={theme.darkMode ? 'dark' : 'light'}
         assistedRecovery={providers.assisted_recovery}
         showInfo={!hideInfo}
-        notice={error ? <CardError role='alert'>{error}</CardError> : null}
+        notice={
+          error ? (
+            <ErrorText role='alert'>{error}</ErrorText>
+          ) : busy ? (
+            <PasskeyWaiting />
+          ) : null
+        }
       />
     </ServiceTheme>
   );
@@ -275,23 +325,25 @@ const Sent = styled.p`
 `;
 
 /**
- * The same options for an app that cannot hold the account cookie (the
- * desktop and Android apps, a self-hosted origin): each one opens the
- * portal in the system browser, straight at that option, with a device-link
- * code, and this screen continues once the code is approved there. Google
- * refuses to sign in inside an app window anyway, and Apple's answer is a
- * POST no app window could receive.
+ * For an app that cannot hold the account cookie (the desktop and Android
+ * apps, a self-hosted origin): the email link, and one button for every other
+ * way in. Both open the portal in the system browser with a device-link code,
+ * and this screen continues once the code is approved there.
  */
 export function AccountSignInViaBrowser({
   portalUrl,
   disabled,
   onSignedIn,
   initialEmail,
-  hidePasskey,
-  hideInfo,
-}: SignInPanelProps) {
+  offerSecret,
+}: Pick<
+  SignInPanelProps,
+  'portalUrl' | 'disabled' | 'onSignedIn' | 'initialEmail'
+> & {
+  /** Also offer "Sign in with secret", which stays inside the app. */
+  offerSecret?: boolean;
+}) {
   const theme = useTheme();
-  const [providers, setProviders] = useState<AccountProviders>(NO_PROVIDERS);
   const [email, setEmail] = useState(initialEmail ?? '');
   const [request, setRequest] = useState<LinkRequest | null>(null);
   const [busy, setBusy] = useState(false);
@@ -312,7 +364,6 @@ export function AccountSignInViaBrowser({
     let live = true;
     // Opening a sign-in is what first contacts the account service.
     engageAccountService(portalUrl);
-    void getAccountProviders().then(p => live && setProviders(p));
 
     // Signed in in the browser, which sent the handoff back through
     // atomic://. Only this request's own handoff, redeemed with its verifier,
@@ -369,7 +420,7 @@ export function AccountSignInViaBrowser({
       });
   }
 
-  async function open(via: SignInProvider | 'passkey' | 'email') {
+  async function open(via?: 'email') {
     setBusy(true);
     setError(null);
 
@@ -402,7 +453,8 @@ export function AccountSignInViaBrowser({
 
     setRequest(issued);
     const url = new URL(approvalUrl(portalUrl, issued.user_code));
-    url.searchParams.set('via', via);
+
+    if (via) url.searchParams.set('via', via);
 
     if (pending.current?.verifier) url.searchParams.set('return', 'app');
 
@@ -417,14 +469,24 @@ export function AccountSignInViaBrowser({
   return (
     <ServiceTheme>
       <AccountSignIn
-        googleHref={null}
-        onGoogle={providers.google ? () => void open('google') : undefined}
-        appleHref={null}
-        onApple={providers.apple ? () => void open('apple') : undefined}
-        githubHref={null}
-        onGitHub={providers.github ? () => void open('github') : undefined}
-        onPasskey={() => void open('passkey')}
-        passkeySupported={!hidePasskey}
+        signInWith={{
+          label: `Sign in with ${providerName(portalUrl)}`,
+          onPress: () => void open(),
+        }}
+        onSecret={
+          offerSecret
+            ? secret => {
+                setBusy(true);
+                setError(null);
+                void signInAccountWithSecret(secret).then(refused => {
+                  setBusy(false);
+
+                  if (refused) setError(refused);
+                  else signedIn.current();
+                });
+              }
+            : undefined
+        }
         email={email}
         onEmailChange={setEmail}
         onSubmitEmail={e => {
@@ -433,11 +495,10 @@ export function AccountSignInViaBrowser({
         }}
         busy={busy || disabled}
         theme={theme.darkMode ? 'dark' : 'light'}
-        assistedRecovery={providers.assisted_recovery}
-        showInfo={!hideInfo}
+        showInfo={false}
         notice={
           error ? (
-            <CardError role='alert'>{error}</CardError>
+            <ErrorText role='alert'>{error}</ErrorText>
           ) : request ? (
             <Sent role='status' data-testid='link-user-code'>
               Finish in your browser, then approve the code{' '}

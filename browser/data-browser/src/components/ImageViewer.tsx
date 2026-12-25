@@ -47,7 +47,7 @@ export function ImageViewer({
       )}
       {showFull &&
         createPortal(
-          <Viewer>
+          <Viewer data-dark-overlay>
             <img src={src} alt={alt ?? ''} data-test={`image-viewer`} />
           </Viewer>,
           portal.current,

@@ -31,7 +31,42 @@
 //! each commit that touched it, read from the row's Loro history, so only an
 //! agent the commit added hears about it, and the one who signed that commit
 //! is the one named. A change that arrives as a replica (peer sync) carries
-//! no commit and is told by the node that took the commit.
+//! no commit and is told by the node that took the commit. A drive's events
+//! are logged from the commit that shares it (`drive_events`), so the first
+//! round on it still sees an assignment or mention made right after an
+//! invite; for follows, that backlog is old. What the log holds from before
+//! the drive was shared (an installation may have enabled it earlier) is old
+//! for every kind. A comment (a chat log entry) is assigned through a task
+//! resource `about` the entry (`<page>#<key>`); its notification is about
+//! what the comment is on, with the entry as `notificationSource` and the
+//! message as text, so it opens like a mention. A checklist item of a
+//! document is assigned through a task resource `about` the document, which
+//! the item points at with its `task` attribute; its notification is about
+//! the document, with the task as `notificationSource` and the item's text as
+//! body ("Bert assigned you something in Plan").
+//!
+//! **`mention`**: when a chat or comment entry (a `ChatLog` page's
+//! `entries`, see `chat_log`) gains an `[@ id="<agent>" label="..."]` mention,
+//! that agent is told, follow or not, if they can read the message and what it
+//! is about. Like `assigned`, the entries right before and right after the
+//! commit are compared, so editing a message only tells someone it newly
+//! names. An entry that points at its task (`task`, written with the message
+//! when it is sent as an assignment) does not mention the task's assignees:
+//! they are told once, as `assigned`.
+//!
+//! A person `@`-mentioned in a document body (an `atomic-data-resource(-inline)`
+//! node whose `subject` is an agent) is told the same way: the body right
+//! before and right after the commit is compared, and each mention the
+//! commit adds tells that person, wherever in the document it is (moving or
+//! editing around one tells nobody). The notification is about the
+//! document, with the line around the new mention as body. A mention on a
+//! checklist item assigned to that person is told once, as `assigned`.
+//! The body is only read after a commit that wrote such a node
+//! (`DriveEvent::resource_nodes`), not after every keystroke.
+//!
+//! For these two kinds someone without an Inbox yet gets one in their private
+//! drive (`personalDrive`), when this server holds that drive: their app only
+//! makes one when it first records a notification itself.
 //!
 //! An **`Announcement`** is the explicit kind: someone who may write next to a
 //! resource tells chosen `recipients` about it ("the new version of this
@@ -45,6 +80,8 @@
 //! - The owner of an Inbox is the one agent that may read and write the
 //!   drive it is in; Inboxes in a shared drive are ignored, so nobody can
 //!   sign someone else up, and nobody else reads their Notifications.
+//! - Mail and push go to addresses the owner set in the Inbox of their
+//!   private drive. An Inbox elsewhere still fills, when it is their only one.
 //! - Edits are batched: changes to one resource for one recipient wait until
 //!   it has been quiet for [`Notifier::quiet_ms`] (at most
 //!   [`Notifier::max_wait_ms`] after the first) and become one Notification
@@ -88,8 +125,9 @@ pub const NOTIFY_LANGUAGE: &str = "https://atomicdata.dev/properties/notifyLangu
 pub const PUSH_REGISTRATION: &str = "https://atomicdata.dev/classes/PushRegistration";
 pub const PUSH_ENDPOINT: &str = "https://atomicdata.dev/properties/pushEndpoint";
 /// The shared task vocabulary's Agents responsible for a row
-/// (`lib/defaults/tasks.json`).
-pub const ASSIGNEES: &str = "https://atomicdata.dev/task/v1/assignees";
+/// (`lib/defaults/tasks.json`), defined with the rest of `task/v1` in
+/// `host/tasks.rs`.
+pub use crate::host::tasks::ASSIGNEES;
 
 /// The notifier's name as a consumer of drive events.
 pub const CONSUMER: &str = "notifier";
@@ -155,6 +193,9 @@ pub struct Prefs {
 pub struct Owner {
     pub agent: String,
     pub inbox: String,
+    /// It is in the owner's private drive. Others still fill, but send
+    /// nothing out.
+    pub private: bool,
     pub prefs: Prefs,
 }
 
@@ -165,6 +206,25 @@ struct FollowRow {
     level: Level,
     classes: Vec<String>,
     properties: Vec<String>,
+}
+
+/// A chat log entry that was assigned, as an `assigned` notification names it.
+pub(crate) struct Comment {
+    /// What the comment is on (or the chat it is in): what the notification opens.
+    pub(crate) about: String,
+    /// `<page>#<entry key>`.
+    pub(crate) entry: String,
+    /// The message, without mention markup.
+    pub(crate) text: String,
+}
+
+/// A checklist item of a document that was assigned (`/assign` in the
+/// document), as an `assigned` notification names it.
+pub(crate) struct DocItem {
+    /// The document: what the notification opens, and must be readable.
+    pub(crate) document: Resource,
+    /// The item's first line, when the document already points at the task.
+    pub(crate) text: String,
 }
 
 /// One event waiting to be delivered, merged with the ones after it.
@@ -183,6 +243,11 @@ struct Queued {
     action_required: bool,
     title: Option<String>,
     body: Option<String>,
+    /// The task of a document's checklist item: set on an `assigned` about
+    /// that item, and on a `mention` in an item whose task was not stored
+    /// yet, which the item's `assigned` then replaces for its assignees.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    item: Option<String>,
 }
 
 /// One Notification written, for the push and e-mail channels.
@@ -191,7 +256,8 @@ pub struct Delivery {
     pub agent: String,
     /// The Notification in the Inbox (empty for a digest).
     pub notification: String,
-    /// `created`, `changed`, `assigned`, `announcement` or `digest`.
+    /// `created`, `changed`, `assigned`, `mention`, `announcement` or
+    /// `digest`.
     pub kind: String,
     pub title: String,
     pub body: String,
@@ -224,10 +290,11 @@ fn text(r: &Resource, prop: &str) -> Option<String> {
 }
 
 fn subjects(r: &Resource, prop: &str) -> Vec<String> {
-    r.get(prop)
-        .ok()
-        .and_then(|v| v.to_subjects(None).ok())
-        .unwrap_or_default()
+    r.get_subjects(prop)
+}
+
+fn canonicalize_scheme(s: &str) -> String {
+    crate::identifiers::canonicalize_scheme(s)
 }
 
 fn pure(s: &str) -> String {
@@ -287,6 +354,138 @@ async fn can_read(store: &Db, resource: &Resource, agent: &str) -> bool {
     .is_ok()
 }
 
+/// The `id`s of the `[@ id="..." label="..."]` mentions in a message, in
+/// order (the markup the chat composer writes, `formatMention` in
+/// `browser/data-browser/src/helpers/chatMention.ts`).
+pub fn mentioned_ids(text: &str) -> Vec<String> {
+    mention_spans(text)
+        .into_iter()
+        .map(|(_, id, _)| id)
+        .collect()
+}
+
+/// `(id, label)` of every mention in `text`, and their byte ranges.
+fn mention_spans(text: &str) -> Vec<(std::ops::Range<usize>, String, String)> {
+    let attr = |inner: &str, name: &str| -> Option<String> {
+        let needle = format!("{name}=\"");
+        let mut from = 0;
+        while let Some(i) = inner[from..].find(&needle) {
+            let at = from + i;
+            // `id=` must not be the tail of another attribute (`data-id=`).
+            let starts = at == 0 || inner[..at].ends_with(char::is_whitespace);
+            let value = &inner[at + needle.len()..];
+            if starts {
+                let end = value.find('"')?;
+                return Some(value[..end].replace("&quot;", "\""));
+            }
+            from = at + needle.len();
+        }
+        None
+    };
+    let mut out = Vec::new();
+    let mut from = 0;
+    while let Some(i) = text[from..].find("[@") {
+        let start = from + i;
+        let Some(len) = text[start..].find(']') else {
+            break;
+        };
+        let inner = &text[start + 2..start + len];
+        from = start + len + 1;
+        if let (Some(id), Some(label)) = (attr(inner, "id"), attr(inner, "label")) {
+            out.push((start..from, id, label));
+        }
+    }
+    out
+}
+
+/// The message as a person reads it: each mention as `@label`.
+fn plain_text(text: &str) -> String {
+    let mut out = String::new();
+    let mut last = 0;
+    for (range, _, label) in mention_spans(text) {
+        out.push_str(&text[last..range.start]);
+        out.push('@');
+        out.push_str(&label);
+        last = range.end;
+    }
+    out.push_str(&text[last..]);
+    out
+}
+
+/// The body of a document resource as loro-prosemirror JSON (Null if none).
+fn body_of(r: &Resource) -> serde_json::Value {
+    r.build_state_doc()
+        .map(|state| crate::document_text::body_json(state.doc()))
+        .unwrap_or(serde_json::Value::Null)
+}
+
+/// A task subject in one spelling, to compare (`atomic:` or `did:ad:`).
+fn task_key(task: &str) -> String {
+    canonicalize_scheme(&pure(task))
+}
+
+/// The comment a task resource stands for: one `about` a chat log entry
+/// (`<page>#<entry key>`, see `chat_log`), made when someone assigns a
+/// comment, since an entry cannot hold assignees itself.
+pub(crate) async fn comment_of(store: &Db, task: &Resource) -> Option<Comment> {
+    let entry = text(task, urls::ABOUT)?;
+    let (page, key) = entry.split_once('#')?;
+    let page = store
+        .get_resource(&Subject::from(page.to_string()))
+        .await
+        .ok()?;
+    if !classes_of(&page).iter().any(|c| c == urls::CHAT_LOG) {
+        return None;
+    }
+    let message = page
+        .build_state_doc()
+        .ok()?
+        .get_entry(key)
+        .as_ref()
+        .and_then(crate::chat_log::entry_text)
+        .map(plain_text)
+        .unwrap_or_default();
+    let about = text(&page, urls::ABOUT)
+        .or_else(|| text(&page, urls::PARENT))
+        .map(|s| pure(&s))?;
+    Some(Comment {
+        about,
+        entry: format!("{}#{key}", pure(&page.get_subject().to_string())),
+        text: message,
+    })
+}
+
+/// The document item a task resource stands for: one `about` a
+/// document (made when someone assigns a checklist item there), which the
+/// item points back at with its `task` attribute. The item's text is
+/// empty when the document does not point at the task (yet).
+pub(crate) async fn doc_item_of(store: &Db, task: &Resource, subject: &str) -> Option<DocItem> {
+    // Classless, like a comment's task: an assigned Message about a
+    // document is not one of its items.
+    if !classes_of(task).is_empty() {
+        return None;
+    }
+    let about = text(task, urls::ABOUT)?;
+    if about.contains('#') {
+        return None;
+    }
+    let document = store
+        .get_resource(&Subject::from(about.clone()))
+        .await
+        .ok()?;
+    if !classes_of(&document).iter().any(|c| c == urls::DOCUMENT_V2) {
+        return None;
+    }
+    let want = task_key(subject);
+    let text = crate::document_text::task_item_text(&body_of(&document), &|t| task_key(t) == want)
+        .unwrap_or_default();
+    Some(DocItem { document, text })
+}
+
+/// How long a mention in an item whose task is not stored yet waits for the
+/// task: the editor saves the task right after the document.
+const PENDING_TASK_MS: i64 = 60_000;
+
 fn name_of(r: &Resource) -> String {
     text(r, urls::NAME)
         .or_else(|| text(r, urls::SHORTNAME))
@@ -330,7 +529,11 @@ impl Notifier {
                 continue;
             };
             let subject = pure(&inbox.get_subject().to_string());
-            let email = text(&inbox, NOTIFY_EMAIL);
+            let private = self.in_private_drive(&inbox, &agent).await;
+            let email = match text(&inbox, NOTIFY_EMAIL) {
+                Some(email) if private && self.set_by(&inbox, &agent).await => Some(email),
+                _ => None,
+            };
             let email_frequency = match text(&inbox, EMAIL_FREQUENCY).as_deref() {
                 Some("daily") => Frequency::Daily,
                 Some("off") => Frequency::Off,
@@ -341,6 +544,7 @@ impl Notifier {
                 Owner {
                     agent,
                     inbox: subject,
+                    private,
                     prefs: Prefs {
                         email,
                         email_frequency,
@@ -358,7 +562,9 @@ impl Notifier {
             if let (Some(owner), Some(endpoint)) =
                 (out.get_mut(&pure(&parent)), text(&reg, PUSH_ENDPOINT))
             {
-                if self.private_destination(reg.get_subject(), &owner.agent)
+                if owner.private
+                    && self.private_destination(reg.get_subject(), &owner.agent)
+                    && self.set_by(&reg, &owner.agent).await
                     && !owner.prefs.push_endpoints.contains(&endpoint)
                 {
                     owner.prefs.push_endpoints.push(endpoint);
@@ -370,7 +576,7 @@ impl Notifier {
 
     /// The one agent that may read and write the drive `inbox` is in. A drive
     /// that others read or write is not anyone's private drive.
-    async fn owner_of(&self, inbox: &Resource) -> Option<String> {
+    pub(crate) async fn owner_of(&self, inbox: &Resource) -> Option<String> {
         let drive = drive_of(&self.store, inbox).await?;
         let drive = self
             .store
@@ -391,6 +597,74 @@ impl Notifier {
                 .normalize_subject(&Subject::from(agent))
                 .to_string(),
         )
+    }
+
+    /// Whether `resource` is in `agent`'s private drive: the one derived from
+    /// their key, or an older one they made and their agent names.
+    async fn in_private_drive(&self, resource: &Resource, agent: &str) -> bool {
+        // By its parents: `drive` on a resource is what its author says.
+        let parent = text(resource, urls::PARENT);
+        let Some(drive) = self
+            .store
+            .event_ancestors(parent.as_deref())
+            .await
+            .and_then(|mut chain| chain.pop())
+        else {
+            return false;
+        };
+        let Ok(row) = self
+            .store
+            .get_resource_shallow(&Subject::from(drive.clone()))
+        else {
+            return false;
+        };
+        let is_agent = |by: Option<String>| by.is_some_and(|by| self.agent_id(&by) == agent);
+        if is_agent(row.private_drive_owner()) {
+            return true;
+        }
+        if !is_agent(row.genesis_signer()) {
+            return false;
+        }
+        let Ok(profile) = self
+            .store
+            .get_resource(&Subject::from(agent.to_string()))
+            .await
+        else {
+            return false;
+        };
+        text(&profile, urls::PRIVATE_DRIVE)
+            .is_some_and(|d| canonicalize_scheme(&pure(&d)) == canonicalize_scheme(&drive))
+    }
+
+    /// Whether `agent` set what `resource`, in their private drive, says now:
+    /// they or this server ([`ensure_inbox`]) signed the last commit kept of
+    /// it or, when it was synced without commits, its creation.
+    async fn set_by(&self, resource: &Resource, agent: &str) -> bool {
+        let kept =
+            crate::envelopes::envelopes_checked(&self.store, resource.get_subject().as_str());
+        if kept.newest_unreadable {
+            return false;
+        }
+        let signer = match kept.rows.last() {
+            Some(row) => {
+                let Ok(commit) = crate::Commit::from_json_ad(&row.json) else {
+                    return false;
+                };
+                if commit.validate_signature(&self.store).await.is_err() {
+                    return false;
+                }
+                Some(commit.signer.to_string())
+            }
+            None => resource.genesis_signer(),
+        };
+        let Some(signer) = signer.map(|s| self.agent_id(&s)) else {
+            return false;
+        };
+        signer == agent
+            || self
+                .store
+                .get_default_agent()
+                .is_ok_and(|a| self.agent_id(a.subject.as_str()) == signer)
     }
 
     /// Rights are additive through both parent and drive. Every reachable ACL
@@ -469,8 +743,11 @@ impl Notifier {
     /// channels.
     pub async fn tick(&self, now: i64) -> AtomicResult<Vec<Delivery>> {
         let owners = self.owners().await;
-        let by_agent: HashMap<String, Owner> = owners
-            .values()
+        // One Inbox per person, the one in their private drive before others.
+        let mut ranked: Vec<&Owner> = owners.values().collect();
+        ranked.sort_by(|a, b| (a.private, &b.inbox).cmp(&(b.private, &a.inbox)));
+        let mut by_agent: HashMap<String, Owner> = ranked
+            .into_iter()
             .map(|o| (o.agent.clone(), o.clone()))
             .collect();
         let follows = self.follows(&owners).await;
@@ -490,15 +767,22 @@ impl Notifier {
             }
         }
         let mut drives = followed.clone();
-        drives.extend(self.shared_drives(&by_agent).await);
+        drives.extend(self.shared_drives().await);
         for drive in &drives {
             let is_followed = followed.contains(drive);
-            if !self.store.drive_events_enabled(drive) {
-                self.store.enable_drive_events(drive)?;
-                // Start from now: what happened before anyone followed is old.
-                let last = self.store.last_event_seq(drive);
-                self.store.ack_events(drive, CONSUMER, last)?;
-            }
+            self.store.enable_drive_events(drive)?;
+            // The first round for a drive: what happened before is old for
+            // follows. A mention or an assignment since the drive was shared
+            // (its events are logged from then, see `drive_events`) still
+            // counts; anything before that is old for every kind, since a
+            // drive may have been logged long before (an installation).
+            let old_until = if self.store.event_checkpoint(drive, CONSUMER) == 0 {
+                self.store
+                    .ack_events(drive, CONSUMER, self.shared_since(drive) - 1)?;
+                self.store.last_event_seq(drive)
+            } else {
+                0
+            };
             loop {
                 let from = self.store.event_checkpoint(drive, CONSUMER);
                 let batch = self.store.drive_events(drive, from, 200);
@@ -506,7 +790,8 @@ impl Notifier {
                     break;
                 };
                 for event in &batch {
-                    self.handle_event(event, &follows, &by_agent, is_followed)
+                    let followed = is_followed && event.seq > old_until;
+                    self.handle_event(event, &follows, &mut by_agent, followed)
                         .await?;
                 }
                 self.store.ack_events(drive, CONSUMER, last)?;
@@ -524,7 +809,7 @@ impl Notifier {
         &self,
         event: &DriveEvent,
         follows: &[FollowRow],
-        owners: &HashMap<String, Owner>,
+        owners: &mut HashMap<String, Owner>,
         followed: bool,
     ) -> AtomicResult<()> {
         if event.destroyed
@@ -537,6 +822,12 @@ impl Notifier {
         }
         if event.props.contains(ASSIGNEES) {
             self.handle_assignment(event, owners).await?;
+        }
+        if event.classes.iter().any(|c| c == urls::CHAT_LOG) {
+            self.handle_mentions(event, owners).await?;
+        }
+        if event.resource_nodes && event.classes.iter().any(|c| c == urls::DOCUMENT_V2) {
+            self.handle_doc_mentions(event, owners).await?;
         }
         // A drive watched only for assignments (shared, nothing followed in
         // it) costs one event row per commit and this check: every other
@@ -584,14 +875,14 @@ impl Notifier {
             Some(signer) => Some(signer.clone()),
             None => last_signer(&self.store, &resource).await,
         };
-        let server_agent = self
-            .store
-            .get_default_agent()
-            .ok()
-            .map(|a| a.subject.to_string());
+        if let Some(a) = &actor {
+            if self.is_node_identity(&self.agent_id(a), owners).await {
+                return Ok(());
+            }
+        }
 
         for (agent, (depth, rows)) in nearest {
-            if actor.as_deref() == Some(agent) || (actor.is_some() && actor == server_agent) {
+            if actor.as_deref() == Some(agent) {
                 continue;
             }
             // Muted here silences the rest at this level and everything above.
@@ -645,9 +936,36 @@ impl Notifier {
                 action_required: false,
                 title: None,
                 body: None,
+                item: None,
             })?;
         }
         Ok(())
+    }
+
+    /// Whether `actor` (an `agent_id`) is this node's own identity: the
+    /// store's default agent, which signs imports, plugins and template
+    /// setup on a hosted server. Nobody hears about what it does. A desktop
+    /// node adopts the signed-in person as its default agent instead; they
+    /// own an Inbox or a private drive (one only they can read and write),
+    /// and their changes notify others like anyone's.
+    async fn is_node_identity(&self, actor: &str, owners: &HashMap<String, Owner>) -> bool {
+        let Ok(default) = self.store.get_default_agent() else {
+            return false;
+        };
+        if self.agent_id(&default.subject.to_string()) != actor || owners.contains_key(actor) {
+            return false;
+        }
+        let Ok(agent) = self
+            .store
+            .get_resource(&Subject::from(actor.to_string()))
+            .await
+        else {
+            return true;
+        };
+        match text(&agent, urls::PRIVATE_DRIVE) {
+            Some(drive) => !self.private_destination(&Subject::from(pure(&drive)), actor),
+            None => true,
+        }
     }
 
     /// How the notifier spells an agent, so the assignees of a row compare
@@ -660,10 +978,34 @@ impl Notifier {
             .to_string()
     }
 
-    /// Drives an Inbox owner shares with someone: their rights name the owner
-    /// and at least one other agent. A drive only its owner uses has nobody
-    /// to assign work to them.
-    async fn shared_drives(&self, owners: &HashMap<String, Owner>) -> BTreeSet<String> {
+    /// The `seq` of the last commit in `drive`'s log that changed its rights
+    /// (the one that shared it), or one past the log when none did: the drive
+    /// was shared before its log reaches back.
+    fn shared_since(&self, drive: &str) -> u64 {
+        let mut since = None;
+        let mut after = 0;
+        loop {
+            let batch = self.store.drive_events(drive, after, 1000);
+            let Some(last) = batch.last().map(|e| e.seq) else {
+                break;
+            };
+            for e in &batch {
+                if pure(&e.subject) == pure(drive)
+                    && (e.props.contains(urls::READ) || e.props.contains(urls::WRITE))
+                {
+                    since = Some(e.seq);
+                }
+            }
+            after = last;
+        }
+        since.unwrap_or(after + 1)
+    }
+
+    /// Drives shared by more than one agent: someone there can give another a
+    /// task or mention them. A drive only its owner uses has nobody to tell.
+    /// Whether the one told has an Inbox is settled when they are told
+    /// ([`Self::owner_for`]), since they may not have one yet.
+    async fn shared_drives(&self) -> BTreeSet<String> {
         let mut out = BTreeSet::new();
         for drive in self.query_class(urls::DRIVE).await {
             let mut members = HashSet::new();
@@ -672,7 +1014,8 @@ impl Notifier {
                     members.insert(self.agent_id(&agent));
                 }
             }
-            if members.len() > 1 && members.iter().any(|m| owners.contains_key(m)) {
+            members.remove(&self.agent_id(urls::PUBLIC_AGENT));
+            if members.len() > 1 {
                 out.insert(pure(&drive.get_subject().to_string()));
             }
         }
@@ -685,7 +1028,7 @@ impl Notifier {
     async fn handle_assignment(
         &self,
         event: &DriveEvent,
-        owners: &HashMap<String, Owner>,
+        owners: &mut HashMap<String, Owner>,
     ) -> AtomicResult<()> {
         // Both lists come from the row's history at this commit, not from
         // what the notifier saw before: a row assigned before its drive was
@@ -695,12 +1038,7 @@ impl Notifier {
             return Ok(());
         };
         let actor = self.agent_id(signer);
-        let server_agent = self
-            .store
-            .get_default_agent()
-            .ok()
-            .map(|a| self.agent_id(&a.subject.to_string()));
-        if Some(&actor) == server_agent.as_ref() {
+        if self.is_node_identity(&actor, owners).await {
             return Ok(());
         }
         let assignees = |r: &Resource| -> Vec<String> {
@@ -725,19 +1063,58 @@ impl Notifier {
         else {
             return Ok(());
         };
+        // A comment's task: the notification is about the comment. A
+        // document item's task: about the document, naming the item.
+        let comment = comment_of(&self.store, &resource).await;
+        let doc_item = match comment {
+            Some(_) => None,
+            None => doc_item_of(&self.store, &resource, &subject).await,
+        };
+        let about = comment
+            .as_ref()
+            .map(|c| c.about.clone())
+            .or_else(|| {
+                doc_item
+                    .as_ref()
+                    .map(|d| pure(&d.document.get_subject().to_string()))
+            })
+            .unwrap_or_else(|| subject.clone());
+        let mut readable = vec![resource];
+        if let Some(c) = &comment {
+            match self
+                .store
+                .get_resource(&Subject::from(c.about.clone()))
+                .await
+            {
+                Ok(r) => readable.push(r),
+                Err(_) => return Ok(()),
+            }
+        }
+        if let Some(d) = &doc_item {
+            readable.push(d.document.clone());
+        }
         for agent in added {
-            let Some(owner) = owners.get(&agent) else {
+            if doc_item.is_some() {
+                self.drop_pending_mention(&agent, &about, &subject)?;
+            }
+            // Read rights first: only someone who can see the row (and what
+            // a comment is on) gets an Inbox.
+            let mut can = true;
+            for r in &readable {
+                can &= can_read(&self.store, r, &agent).await;
+            }
+            if !can {
+                continue;
+            }
+            let Some(owner) = self.owner_for(&agent, owners).await else {
                 continue;
             };
             if owner.prefs.muted_kinds.iter().any(|k| k == "assigned") {
                 continue;
             }
-            if !can_read(&self.store, &resource, &agent).await {
-                continue;
-            }
             self.enqueue(Queued {
                 agent,
-                about: subject.clone(),
+                about: about.clone(),
                 kind: "assigned".into(),
                 first_at: event.at_ms,
                 // Due on the next delivery, like an announcement.
@@ -745,13 +1122,371 @@ impl Notifier {
                 count: 1,
                 actors: vec![actor.clone()],
                 props: BTreeSet::new(),
-                source: None,
+                // A comment's entry id, or a document item's task.
+                source: comment
+                    .as_ref()
+                    .map(|c| c.entry.clone())
+                    .or_else(|| doc_item.as_ref().map(|_| subject.clone())),
                 action_required: false,
                 title: None,
-                body: None,
+                body: comment
+                    .as_ref()
+                    .map(|c| c.text.clone())
+                    .or_else(|| doc_item.as_ref().map(|d| d.text.clone())),
+                item: doc_item.as_ref().map(|_| task_key(&subject)),
             })?;
         }
         Ok(())
+    }
+
+    /// Drops the queued `mention` of `agent` about `about` that waits for
+    /// `task` (see [`Queued::item`]): its `assigned` tells them instead.
+    fn drop_pending_mention(&self, agent: &str, about: &str, task: &str) -> AtomicResult<()> {
+        let key = Self::queue_key(agent, about, "mention");
+        if let Some(bytes) = self.store.kv.get(Tree::PluginMeta, &key)? {
+            let pending = serde_json::from_slice::<Queued>(&bytes)
+                .is_ok_and(|q| q.item.is_some_and(|i| i == task_key(task)));
+            if pending {
+                self.store.kv.remove(Tree::PluginMeta, &key)?;
+            }
+        }
+        Ok(())
+    }
+
+    /// Tells every agent that an entry this commit added or edited newly
+    /// mentions, other than its author. Not batched, like an assignment.
+    async fn handle_mentions(
+        &self,
+        event: &DriveEvent,
+        owners: &mut HashMap<String, Owner>,
+    ) -> AtomicResult<()> {
+        let (Some((before, after)), Some(signer)) = (event.states(&self.store), &event.signer)
+        else {
+            return Ok(());
+        };
+        let actor = self.agent_id(signer);
+        if self.is_node_identity(&actor, owners).await {
+            return Ok(());
+        }
+        let (Ok(before_doc), Ok(after_doc)) = (before.build_state_doc(), after.build_state_doc())
+        else {
+            return Ok(());
+        };
+        let changes = crate::chat_log::diff_entries(&before_doc.entries(), &after_doc.entries());
+        let mentioned = |entry: &Option<loro::LoroValue>| -> Vec<String> {
+            entry
+                .as_ref()
+                .and_then(crate::chat_log::entry_text)
+                .map(|t| mentioned_ids(t).iter().map(|a| self.agent_id(a)).collect())
+                .unwrap_or_default()
+        };
+        let page = pure(&event.subject);
+        // A comment is about the commented resource; a chat message about its chat.
+        let about = text(&after, urls::ABOUT)
+            .or_else(|| text(&after, urls::PARENT))
+            .map(|s| pure(&s))
+            .unwrap_or_else(|| page.clone());
+        let mut readable: Vec<Resource> = Vec::new();
+        for s in BTreeSet::from([page.clone(), about.clone()]) {
+            match self.store.get_resource(&Subject::from(s)).await {
+                Ok(r) => readable.push(r),
+                Err(_) => return Ok(()),
+            }
+        }
+        for change in changes {
+            let Some(message) = change.after.as_ref().and_then(crate::chat_log::entry_text) else {
+                continue;
+            };
+            let already = mentioned(&change.before);
+            // An entry sent as an assignment (`/assign @Anna` in the
+            // composer) points at its task in the same commit, and the task
+            // was saved first: its assignees hear about it as `assigned`,
+            // not a second time as a mention.
+            let assigned = match change.after.as_ref().and_then(crate::chat_log::entry_task) {
+                Some(task) => self.assignees_of(task).await,
+                None => Vec::new(),
+            };
+            let mut told = HashSet::new();
+            for agent in mentioned(&change.after) {
+                if agent == actor
+                    || already.contains(&agent)
+                    || assigned.contains(&agent)
+                    || !told.insert(agent.clone())
+                {
+                    continue;
+                }
+                let mut can = true;
+                for r in &readable {
+                    can &= can_read(&self.store, r, &agent).await;
+                }
+                if !can {
+                    continue;
+                }
+                let Some(owner) = self.owner_for(&agent, owners).await else {
+                    continue;
+                };
+                if owner.prefs.muted_kinds.iter().any(|k| k == "mention") {
+                    continue;
+                }
+                self.enqueue(Queued {
+                    agent,
+                    about: about.clone(),
+                    kind: "mention".into(),
+                    first_at: event.at_ms,
+                    // Due on the next delivery, like an assignment.
+                    last_at: event.at_ms - self.quiet_ms,
+                    count: 1,
+                    actors: vec![actor.clone()],
+                    props: BTreeSet::new(),
+                    source: Some(format!("{page}#{}", change.key)),
+                    action_required: false,
+                    title: None,
+                    body: Some(plain_text(message)),
+                    item: None,
+                })?;
+            }
+        }
+        Ok(())
+    }
+
+    /// Tells every agent a document commit adds a mention of (an `@` person
+    /// in the body), other than its author. Like a comment mention, the body
+    /// right before and right after the commit is compared: someone is told
+    /// when they are mentioned more often than before, so moving or editing
+    /// around a mention tells nobody again.
+    ///
+    /// Cost: this loads the document's Loro snapshot, forks it twice and
+    /// walks both bodies, which for a long document is real work on a busy
+    /// node (node1 runs the notifier for every shared drive). Only commits
+    /// that wrote an `@` resource node pay it (`DriveEvent::resource_nodes`,
+    /// read from the commit's own ops), not every keystroke.
+    async fn handle_doc_mentions(
+        &self,
+        event: &DriveEvent,
+        owners: &mut HashMap<String, Owner>,
+    ) -> AtomicResult<()> {
+        let (Some((before, after)), Some(signer)) = (event.states(&self.store), &event.signer)
+        else {
+            return Ok(());
+        };
+        let actor = self.agent_id(signer);
+        if self.is_node_identity(&actor, owners).await {
+            return Ok(());
+        }
+        let (before_root, after_root) = (body_of(&before), body_of(&after));
+        // The lines each agent was mentioned on before the commit.
+        let mut old: HashMap<String, Vec<&serde_json::Value>> = HashMap::new();
+        for m in crate::document_text::resource_mentions(&before_root) {
+            old.entry(self.agent_id(&m.subject))
+                .or_default()
+                .push(m.line);
+        }
+        let mut by_agent: Vec<(String, Vec<_>)> = Vec::new();
+        for m in crate::document_text::resource_mentions(&after_root) {
+            let agent = self.agent_id(&m.subject);
+            match by_agent.iter_mut().find(|(a, _)| *a == agent) {
+                Some((_, list)) => list.push(m),
+                None => by_agent.push((agent, vec![m])),
+            }
+        }
+        let document = pure(&event.subject);
+        let Ok(resource) = self
+            .store
+            .get_resource(&Subject::from(document.clone()))
+            .await
+        else {
+            return Ok(());
+        };
+        for (agent, mentions) in by_agent {
+            // Per mention, like comments: told when the commit added a
+            // mention of them anywhere, not when it moved or edited one.
+            let mut was = old.remove(&agent).unwrap_or_default();
+            if agent == actor || mentions.len() <= was.len() {
+                continue;
+            }
+            // Only people: an `@` document or row tells nobody.
+            if !self.is_agent(&agent).await {
+                continue;
+            }
+            // The new one: the first on a line they were not on before.
+            let Some(mention) = mentions
+                .iter()
+                .find(|m| match was.iter().position(|l| *l == m.line) {
+                    Some(i) => {
+                        was.swap_remove(i);
+                        false
+                    }
+                    None => true,
+                })
+                .or(mentions.last())
+            else {
+                continue;
+            };
+            // On an assigned item (`/assign` on the line the mention is in):
+            // its assignees hear it once, as `assigned`. The editor saves
+            // the document before the task, so the mention in an item this
+            // commit gave a task that is not stored yet waits for the task
+            // ([`Queued::item`]), which drops it for the assignees only.
+            let mut pending = None;
+            if let Some(task) = &mention.task {
+                let stored = self
+                    .store
+                    .get_resource(&Subject::from(task.clone()))
+                    .await
+                    .is_ok();
+                if stored {
+                    if self.assignees_of(task).await.contains(&agent) {
+                        continue;
+                    }
+                } else {
+                    let want = task_key(task);
+                    let had = crate::document_text::task_item_text(&before_root, &|t| {
+                        task_key(t) == want
+                    });
+                    if had.is_none() {
+                        pending = Some(want);
+                    }
+                }
+            }
+            if !can_read(&self.store, &resource, &agent).await {
+                continue;
+            }
+            let Some(owner) = self.owner_for(&agent, owners).await else {
+                continue;
+            };
+            if owner.prefs.muted_kinds.iter().any(|k| k == "mention") {
+                continue;
+            }
+            // The line around the mention, with each `@` as its name.
+            let mut labels = HashMap::new();
+            for m in crate::document_text::resource_mentions(mention.line) {
+                if let std::collections::hash_map::Entry::Vacant(slot) = labels.entry(m.subject) {
+                    let name = self.label(slot.key()).await;
+                    slot.insert(name);
+                }
+            }
+            let line = crate::document_text::line_text(
+                mention.line,
+                &|s| labels.get(s).cloned().unwrap_or_default(),
+                280,
+            );
+            self.enqueue(Queued {
+                agent,
+                about: document.clone(),
+                kind: "mention".into(),
+                first_at: event.at_ms,
+                // Due on the next delivery, like a comment mention, or once
+                // the task had time to arrive.
+                last_at: event.at_ms - self.quiet_ms
+                    + if pending.is_some() {
+                        PENDING_TASK_MS
+                    } else {
+                        0
+                    },
+                count: 1,
+                actors: vec![actor.clone()],
+                props: BTreeSet::new(),
+                // No locator for a line of a document: it opens the document.
+                source: None,
+                action_required: false,
+                title: None,
+                body: Some(line),
+                item: pending,
+            })?;
+        }
+        Ok(())
+    }
+
+    /// Whether `agent` (as [`Self::agent_id`] spells it) is an Agent: an
+    /// agent DID, or a stored resource of class Agent (an older URL agent).
+    async fn is_agent(&self, agent: &str) -> bool {
+        if crate::identifiers::is_agent_id(agent) {
+            return true;
+        }
+        match self
+            .store
+            .get_resource(&Subject::from(agent.to_string()))
+            .await
+        {
+            Ok(r) => classes_of(&r).iter().any(|c| c == urls::AGENT),
+            Err(_) => false,
+        }
+    }
+
+    /// The assignees of task resource `task`, spelled as [`Self::agent_id`]
+    /// does; none when it is not stored here.
+    async fn assignees_of(&self, task: &str) -> Vec<String> {
+        match self
+            .store
+            .get_resource(&Subject::from(task.to_string()))
+            .await
+        {
+            Ok(r) => subjects(&r, ASSIGNEES)
+                .iter()
+                .map(|a| self.agent_id(a))
+                .collect(),
+            Err(_) => Vec::new(),
+        }
+    }
+
+    /// The Inbox owner `agent` is, giving them an Inbox in their private drive
+    /// (`personalDrive`) when this server holds that drive and they have none
+    /// yet: the client only makes one when it first records a notification,
+    /// and being mentioned or given a task should not wait for that.
+    /// An Inbox elsewhere is only used for someone without a private drive here.
+    async fn owner_for(&self, agent: &str, owners: &mut HashMap<String, Owner>) -> Option<Owner> {
+        if let Some(owner) = owners.get(agent).filter(|o| o.private) {
+            return Some(owner.clone());
+        }
+        let known = owners.get(agent).cloned();
+        let Some(owner) = self.private_owner(agent).await else {
+            return known;
+        };
+        // The same one, with what they asked for.
+        if let Some(known) = known.filter(|k| k.inbox == owner.inbox) {
+            return Some(known);
+        }
+        owners.insert(agent.to_string(), owner.clone());
+        Some(owner)
+    }
+
+    async fn private_owner(&self, agent: &str) -> Option<Owner> {
+        let resource = self
+            .store
+            .get_resource(&Subject::from(agent.to_string()))
+            .await
+            .ok()?;
+        let drive = pure(&text(&resource, urls::PRIVATE_DRIVE)?);
+        let shallow = self
+            .store
+            .get_resource_shallow(&Subject::from(drive.clone()))
+            .ok()?;
+        let writers = subjects(&shallow, urls::WRITE);
+        let [writer] = writers.as_slice() else {
+            return None;
+        };
+        if self.agent_id(writer) != agent
+            || !self.private_destination(&Subject::from(drive.clone()), agent)
+        {
+            return None;
+        }
+        let inbox = ensure_inbox(&self.store, &drive).await.ok()?;
+        let inbox = self.store.get_resource(&Subject::from(inbox)).await.ok()?;
+        if self.owner_of(&inbox).await.as_deref() != Some(agent) {
+            return None;
+        }
+        Some(Owner {
+            agent: agent.to_string(),
+            inbox: pure(&inbox.get_subject().to_string()),
+            private: true,
+            prefs: Prefs {
+                email: None,
+                email_frequency: Frequency::Instant,
+                muted_kinds: Vec::new(),
+                push_endpoints: Vec::new(),
+                language: "en".into(),
+            },
+        })
     }
 
     fn queue_key(agent: &str, about: &str, kind: &str) -> Vec<u8> {
@@ -771,6 +1506,15 @@ impl Notifier {
                         q.actors.push(a);
                     }
                     q.props.extend(item.props);
+                    // A mention waits for a task only while every part of
+                    // it does; an `assigned` stays about a document item.
+                    if q.kind == "mention" && q.item != item.item {
+                        q.item = None;
+                    }
+                    // The latest message, for a mention.
+                    if item.body.is_some() {
+                        q.body = item.body;
+                    }
                     q
                 }
                 Err(_) => item,
@@ -861,6 +1605,7 @@ impl Notifier {
                     action_required,
                     title: text(&a, urls::NAME),
                     body: text(&a, urls::DESCRIPTION),
+                    item: None,
                 };
                 // One per announcement, never merged with another.
                 let key = format!("{QUEUE_PREFIX}{agent}\u{1f}{subject}\u{1f}announcement");
@@ -946,6 +1691,19 @@ impl Notifier {
                     t
                 }
             }
+            "mention" if nl => format!("Genoemd in {what}"),
+            "mention" => format!("Mentioned in {what}"),
+            // A document item: who, and in which document.
+            "assigned" if q.item.is_some() => match (who.is_empty(), nl) {
+                (false, true) => format!("{who} heeft je iets toegewezen in {what}"),
+                (false, false) => format!("{who} assigned you something in {what}"),
+                (true, true) => format!("Aan jou toegewezen in {what}"),
+                (true, false) => format!("Assigned to you in {what}"),
+            },
+            "assigned" if nl && q.source.is_some() => {
+                format!("Aan jou toegewezen: opmerking bij {what}")
+            }
+            "assigned" if q.source.is_some() => format!("Assigned to you: comment on {what}"),
             "assigned" if nl => format!("Aan jou toegewezen: {what}"),
             "assigned" => format!("Assigned to you: {what}"),
             "created" if nl => format!("Nieuw: {what}"),
@@ -965,6 +1723,25 @@ impl Notifier {
                     };
                 }
                 b
+            }
+            "mention" => {
+                let message = q.body.clone().unwrap_or_default();
+                if who.is_empty() {
+                    message
+                } else {
+                    format!("{who}: {message}")
+                }
+            }
+            // A document item: what it says.
+            "assigned" if q.item.is_some() => q.body.clone().unwrap_or_default(),
+            // A comment: who assigned it and what it says, like a mention.
+            "assigned" if q.source.is_some() => {
+                let message = q.body.clone().unwrap_or_default();
+                if who.is_empty() {
+                    message
+                } else {
+                    format!("{who}: {message}")
+                }
             }
             "assigned" => {
                 if who.is_empty() {

@@ -22,7 +22,8 @@ import {
 } from './derivedColumns.js';
 import { validateFormula } from './formulaEngine.js';
 import { useRealFormulaEngine } from './formulaEngine.testing.js';
-import { TABLE_TEMPLATES } from './tableTemplates.js';
+import { tableTemplates } from './tableTemplates.js';
+import { formatAggregateValue } from './tableAggregates.js';
 
 const SECOND = 1000;
 const MINUTE = 60 * SECOND;
@@ -174,6 +175,30 @@ describe('formatting', () => {
   it('keeps two decimals unless the amount is whole', () => {
     expect(formatDerivedValue({}, 75)).toBe('75');
     expect(formatDerivedValue({}, 127.5)).toBe('127.50');
+    // Too small for two decimals, but not zero.
+    expect(formatDerivedValue({}, 12.345 * 0.000285)).toBe('0.00352');
+    expect(formatDerivedValue({}, -0.0000001)).toBe('-0.0000001');
+    expect(formatDerivedValue({}, 0)).toBe('0');
+  });
+
+  it('writes a number the way the totals do', () => {
+    const toLocaleString = Number.prototype.toLocaleString;
+    vi.spyOn(Number.prototype, 'toLocaleString').mockImplementation(
+      function (this: number, locale, options) {
+        return toLocaleString.call(this, locale ?? 'nl', options);
+      },
+    );
+
+    for (const [value, shown] of [
+      [0.003518, '0,00352'],
+      [127.55, '127,55'],
+      [12000, '12.000'],
+    ] as const) {
+      expect(formatDerivedValue({}, value)).toBe(shown);
+      expect(formatAggregateValue(value, 'sum', undefined)).toBe(shown);
+    }
+
+    vi.restoreAllMocks();
   });
 });
 
@@ -282,7 +307,7 @@ describe('the store’s validation', () => {
   });
 
   it('accepts every template’s computed columns', () => {
-    for (const template of TABLE_TEMPLATES) {
+    for (const template of tableTemplates()) {
       for (const view of template.spec?.views ?? []) {
         for (const derived of view.derivedColumns ?? []) {
           const columns = (template.spec?.columns ?? []).map(

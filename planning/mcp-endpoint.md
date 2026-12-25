@@ -17,8 +17,17 @@
 > own stdio MCP servers (the list is kept in Rust and an add or edit needs a native
 > confirmation showing the exact command, `desktop/src/mcp_stdio.rs`; the webview
 > can only start a listed entry, never pass a command; importing from other apps
-> is done in Rust too, so their env secrets never reach the page), and Settings shows how to point Codex,
-> Claude Code and Cursor at the embedded node's `/mcp`. A browser on the same
+> is done in Rust too, so their env secrets never reach the page).
+> **Connect an app or agent** (a dialog in AI settings and Connected apps,
+> web and desktop, `components/ConnectAgents/`) gives per-client steps for
+> Claude, ChatGPT, Claude Code, Codex, Cursor, Gemini CLI and other clients:
+> the `/mcp` of the server that hosts the current drive (the embedded node's
+> on desktop; none for a drive no server hosts), a paste-in prompt pointing at
+> the public guide `docs/src/app/connect-ai-agents.md`, and a live "Check it
+> works". For that the node sets `used-at` on the issued Agent resource on the
+> agent's first `/mcp` call (`mcp/activity.rs`, one commit per agent); the
+> dialog watches agents that join the home drive's connected-apps list while
+> it is open. It records first use only, not last use. A browser on the same
 > machine has no identity, so `/app/authorize-mcp` there hands the request to the
 > app with the `atomic://authorize-mcp` deep link. Not done: `semantic_search` on `/mcp`, `format=compact`
 > short refs, refresh-token rotation, a per-process-independent one-time code
@@ -231,6 +240,29 @@ POST /oauth/token          code + PKCE verifier -> access (1 h) + refresh (90 d)
   codes, which are valid for two minutes and PKCE-bound); refresh tokens are
   not rotated server-side; the compact `#ref` form is not in the hosted tool
   list yet (step 3 makes it cheap).
+
+## Behind a gateway: one address for a provider
+
+A hosting provider wants one MCP address for every customer (directory
+listings need one stable HTTPS URL), while each drive lives on one of its
+servers. `--mcp-public-origin` (`ATOMIC_MCP_PUBLIC_ORIGIN`) names the origin of
+a gateway that forwards `/mcp`, `/oauth/*` and `/.well-known/oauth-*` to this
+server with `X-Forwarded-Host` set to the gateway's host.
+
+- That host counts as one of this server's names (`context::host_is_served_here`),
+  so the request origin is the gateway's: issuer, resource, the `iss` on the
+  code, the `server` the consent page signs `/oauth/agent` and
+  `/oauth/approve` for. Nothing else changes; tokens and client ids are signed
+  with the same derived key, so they work at both addresses.
+- `/server` advertises `<origin>/mcp` as `mcpUrl`. The Connect dialog shows
+  it for a drive this server hosts, and `/app/authorize-mcp` trusts a
+  `server` equal to the advertised origin of the server the app talks to. The
+  app never hardcodes a provider's address.
+- One gateway, one upstream server. With several servers behind one address,
+  the gateway would have to pick the server per request, and a client id or
+  token signed by one server means nothing to another; that is the
+  provider's problem to solve (a shared signing key, or the token naming its
+  server), not this flag's.
 
 ## Allowed and forbidden
 
