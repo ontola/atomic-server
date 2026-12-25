@@ -1,4 +1,5 @@
 import 'package:atomic_chat/atomic_chat.dart';
+import 'package:atomic_sync_ui/atomic_sync_ui.dart' show AtomicCallGrant;
 
 /// An [AssistantApi] that answers nothing: every call throws. Fakes extend it
 /// and override what their test reads.
@@ -68,6 +69,9 @@ class UnimplementedApi extends AssistantApi {
   String webUrl(String subject) => _no('webUrl');
   @override
   Future<String> embedCall(String method, String argsJson) => _no('embedCall');
+  @override
+  Future<AtomicCallGrant?> joinCall(String meeting, String name) =>
+      _no('joinCall');
   @override
   Future<void> renameResource(String subject, String name) =>
       _no('renameResource');

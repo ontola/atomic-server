@@ -76,8 +76,7 @@ void main() {
   });
 
   test('no grant is peer-to-peer, a refusal or a failure is no call', () async {
-    final sources = <(LivekitTokenSource?, Object?)>[
-      (null, null),
+    final sources = <(LivekitTokenSource, Object?)>[
       ((m, n) async => null, null),
       (
         (m, n) async =>
@@ -100,8 +99,30 @@ void main() {
     }
   });
 
+  test('a page cannot make a call that is only for the app', () async {
+    final asked = <String>[];
+    final call = MeetingCall(
+      call: (m, a) async {
+        asked.add(m);
+        return '1';
+      },
+      livekitToken: (m, n) async => null,
+    );
+    await call.start('did:ad:meeting');
+    expect(
+      await ask('accessStatementRequest', ['https://x', 'm', 'read', 'n']),
+      startsWith('window.__atomicReply(7,false,'),
+    );
+    expect(await ask('getAgent', []), 'window.__atomicReply(7,true,"1")');
+    expect(asked, ['getAgent']);
+    call.dispose();
+  });
+
   test('the page tells how the call is carried', () async {
-    final call = MeetingCall(call: (m, a) async => 'null');
+    final call = MeetingCall(
+      call: (m, a) async => 'null',
+      livekitToken: (m, n) async => null,
+    );
     await call.start('did:ad:meeting');
     expect(call.transport, isNull);
     await ask('callTransport', ['livekit']);
@@ -117,7 +138,10 @@ void main() {
     late MeetingCall call;
 
     Future<void> show(WidgetTester tester, {required bool expanded}) async {
-      call = MeetingCall(call: (m, a) async => 'null');
+      call = MeetingCall(
+        call: (m, a) async => 'null',
+        livekitToken: (m, n) async => null,
+      );
       addTearDown(call.dispose);
       await call.start('did:ad:meeting', expanded: expanded);
       await tester.pumpWidget(

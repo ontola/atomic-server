@@ -95,7 +95,7 @@ class AtomicMeetingAccess {
   /// Ends the recording [egressId] of [meeting]. Whoever started it always
   /// can, so that is tried first, without asking the drive's server.
   Future<void> stopRecording(String meeting, String egressId) async {
-    final client = await account();
+    final client = await _account();
     if (client == null) {
       throw const AtomicCallRefused(AtomicCallRefusal.account);
     }
@@ -114,6 +114,16 @@ class AtomicMeetingAccess {
             _signedIn(client).stopMeetingRecording(egressId, access: access));
   }
 
+  /// [account], where one that cannot be read is nobody signed in: a call that
+  /// no Cloud Server hosts needs none.
+  Future<AtomicAccountClient?> _account() async {
+    try {
+      return await account();
+    } catch (_) {
+      return null;
+    }
+  }
+
   static AtomicAccountClient _signedIn(AtomicAccountClient? client) =>
       client ?? (throw const AtomicCallRefused(AtomicCallRefusal.account));
 
@@ -127,7 +137,7 @@ class AtomicMeetingAccess {
     AtomicAccountClient? client;
     try {
       final host = await _orLater(() => _hostOf(web, meeting));
-      client = await account();
+      client = await _account();
       if (host == null) return await send(client, await roomOf(meeting), null);
 
       final signedIn = _signedIn(client);
