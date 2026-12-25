@@ -4,7 +4,6 @@ This changelog covers all five packages, as they are (for now) updated as a whol
 
 ## UNRELEASED
 
-- `ClientDbWorker` with `followerOnly`: a call to a leader tab that no longer answers pings (a suspended window) is rejected after the liveness probe, about two seconds, instead of at its 10s or 30s deadline, so callers fall back to the server. The desktop launcher page logs a leader timeout instead of showing it as an error toast.
 - Desktop: "Settings…" and "New Resource…" from the tray, or a pick in the Option/Alt+A launcher, close a search left open in the main window.
 
 - My tasks no longer says “No open tasks assigned to you” for a drive it could not read. The desktop app looks for the server that has the drive (the one your account hosts it on, this device, or the connected server), also right after a restart, and changes to such a task go to that server. A drive that is not on this device yet is named, with what to do. Its tasks appear by themselves once it is restored or synced ([#3218](https://github.com/ontola/atomic-server/pull/3218)).

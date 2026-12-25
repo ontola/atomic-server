@@ -2138,13 +2138,12 @@ export class ClientDbWorker {
   // Its worker starts immediately, but the role stays 'follower' until OPFS
   // opens. Stealing our own lock here would terminate that worker.
   private canReclaimLeaderLock(): boolean {
-    return this.canProbeLeader() && !this.opts.followerOnly;
-  }
-
-  /** Whether a silent leader is ours to check on (and, unless we are
-   * `followerOnly`, to take over from). */
-  private canProbeLeader(): boolean {
-    return this.role === 'follower' && !this.worker && !this.destroyed;
+    return (
+      this.role === 'follower' &&
+      !this.worker &&
+      !this.destroyed &&
+      !this.opts.followerOnly
+    );
   }
 
   /**
@@ -2153,14 +2152,9 @@ export class ClientDbWorker {
    * nothing answers it is a ghost (frozen or discarded tab holding the lock),
    * so take the lock. Taking it replays the calls that are safe to repeat and
    * fails the rest with a retryable error, through `resumeAfterLeaderChange`.
-   *
-   * A `followerOnly` instance never takes the lock. It fails its waiting
-   * calls at once instead, so callers fall back to the server within about
-   * two seconds rather than after the full deadline (the desktop launcher,
-   * whose leader is a main window the OS may have suspended).
    */
   private async reclaimFromSilentLeader(): Promise<void> {
-    if (this.probingLeader || !this.bc || !this.canProbeLeader()) return;
+    if (this.probingLeader || !this.bc || !this.canReclaimLeaderLock()) return;
 
     this.probingLeader = true;
 
@@ -2169,17 +2163,10 @@ export class ClientDbWorker {
       this.bc.postMessage({ type: 'leader-ping' } satisfies BroadcastMessage);
       await new Promise(resolve => setTimeout(resolve, LEADER_PROBE_WAIT_MS));
 
-      if (!this.canProbeLeader() || this.lastLeaderAnnounceAt >= pingedAt) {
-        return;
-      }
-
-      if (this.opts.followerOnly) {
-        this.failLeaderRequests(
-          new Error(
-            'ClientDb leader tab is not answering; callers fall back to the server.',
-          ),
-        );
-
+      if (
+        !this.canReclaimLeaderLock() ||
+        this.lastLeaderAnnounceAt >= pingedAt
+      ) {
         return;
       }
 
@@ -2189,16 +2176,6 @@ export class ClientDbWorker {
       this.requestLeaderLock(this.baseUrl, true);
     } finally {
       this.probingLeader = false;
-    }
-  }
-
-  /** Rejects every call still waiting on the leader tab. */
-  private failLeaderRequests(error: Error): void {
-    for (const [id, pending] of [...this.pending.entries()]) {
-      if (!pending.onLeaderChanged) continue;
-
-      this.pending.delete(id);
-      pending.reject(error);
     }
   }
 
