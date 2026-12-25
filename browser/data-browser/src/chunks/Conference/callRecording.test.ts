@@ -22,11 +22,11 @@ describe('recording a call', () => {
         }),
       ),
     );
-    const started = await startRecording('did:ad:meeting', 1000);
+    const started = await startRecording(async () => ({ room: 'ab' }), 1000);
 
     const [path, init] = mocks.managedFetch.mock.calls[0];
     expect(path).toBe('/meetings/recording/start');
-    expect(JSON.parse(init.body).room).toMatch(/^[0-9a-f]{64}$/);
+    expect(JSON.parse(init.body)).toEqual({ room: 'ab' });
     expect(started).toEqual({
       egressId: 'EG_1',
       recording: {
@@ -48,7 +48,9 @@ describe('recording a call', () => {
 
   it('throws when the server has no recording', async () => {
     mocks.managedFetch.mockResolvedValueOnce(new Response('', { status: 503 }));
-    await expect(startRecording('did:ad:meeting')).rejects.toThrow('503');
+    await expect(startRecording(async () => ({ room: 'ab' }))).rejects.toThrow(
+      '503',
+    );
   });
 
   it('keeps the recordings in order, one per file', () => {

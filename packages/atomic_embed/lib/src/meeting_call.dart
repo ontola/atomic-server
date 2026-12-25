@@ -1,6 +1,8 @@
 import 'dart:async';
 import 'dart:convert';
 
+import 'package:atomic_sync_ui/atomic_sync_ui.dart'
+    show AtomicCallGrant, AtomicCallRefusal, AtomicCallRefused;
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 
@@ -9,12 +11,12 @@ import 'document_view.dart' show EmbedStoreCall;
 import 'embed_page.dart';
 import 'embed_server.dart';
 
-/// Hands out a LiveKit grant for [room] (the sha256 of the meeting subject, as
-/// the page derives it), with [name] as what the others see; null when there
-/// is no LiveKit (not signed in, the portal runs none). `AtomicAccountClient
-/// .livekitToken` of atomic_sync_ui fits.
-typedef LivekitTokenSource = Future<({String url, String token})?> Function(
-    String room, String name);
+/// Hands out a LiveKit grant for the call of [meeting], with [name] as what the
+/// others see; null when there is no LiveKit for it (not signed in, the portal
+/// runs none), so the call goes peer-to-peer. Throws [AtomicCallRefused] when
+/// there must be no call. `AtomicMeetingAccess.join` of atomic_sync_ui fits.
+typedef LivekitTokenSource =
+    Future<AtomicCallGrant?> Function(String meeting, String name);
 
 /// How a call is carried: the LiveKit server, or directly between the
 /// participants (peer-to-peer, for a handful of people).
@@ -63,7 +65,10 @@ class MeetingCall extends ChangeNotifier {
   /// view.
   @visibleForTesting
   static Future<WarmPage> Function(
-      Uri url, void Function(String message) onMessage)? pageFactory;
+    Uri url,
+    void Function(String message) onMessage,
+  )?
+  pageFactory;
 
   String? _meeting;
   WarmPage? _page;
@@ -111,8 +116,11 @@ class MeetingCall extends ChangeNotifier {
   /// where a screen docks it), or shows it when it is already on. Another
   /// meeting's call is ended first. [scheme] is the app's `light` or `dark`,
   /// for the page's first paint. Completes when the page is loading.
-  Future<void> start(String meeting,
-      {String scheme = 'light', bool expanded = true}) async {
+  Future<void> start(
+    String meeting, {
+    String scheme = 'light',
+    bool expanded = true,
+  }) async {
     if (meeting.isEmpty) return;
     if (_meeting == meeting) {
       if (expanded) expand();
@@ -144,7 +152,9 @@ class MeetingCall extends ChangeNotifier {
         );
       } else {
         page = await factory(
-            Uri(path: '/embed.html', queryParameters: params), onMessage);
+          Uri(path: '/embed.html', queryParameters: params),
+          onMessage,
+        );
       }
       booting = page;
       if (generation != _generation) {
@@ -198,7 +208,8 @@ class MeetingCall extends ChangeNotifier {
     if (immersive != _immersive) {
       _immersive = immersive;
       SystemChrome.setEnabledSystemUIMode(
-          immersive ? SystemUiMode.immersiveSticky : SystemUiMode.edgeToEdge);
+        immersive ? SystemUiMode.immersiveSticky : SystemUiMode.edgeToEdge,
+      );
     }
     super.notifyListeners();
   }
@@ -224,7 +235,10 @@ class MeetingCall extends ChangeNotifier {
   /// A call of the page: the store's reads and writes go through [call]; its
   /// Leave button ends the call.
   Future<void> _onMessage(
-      int generation, WarmPage? page, String message) async {
+    int generation,
+    WarmPage? page,
+    String message,
+  ) async {
     if (generation != _generation) return;
     final Map<String, dynamic> request;
     try {
@@ -251,7 +265,7 @@ class MeetingCall extends ChangeNotifier {
       }
       reply = 'true,${jsonEncode('true')}';
     } else if (method == 'livekitToken') {
-      reply = 'true,${jsonEncode(await _grant(args))}';
+      reply = 'true,${jsonEncode(await _grant(_meeting!, args))}';
     } else {
       try {
         final answer = _acknowledged.contains(method)
@@ -267,20 +281,26 @@ class MeetingCall extends ChangeNotifier {
     } catch (_) {}
   }
 
-  /// The page's `livekitToken(room, name)`: the grant as JSON, or `null`
-  /// (peer-to-peer) when there is none or it could not be had.
-  Future<String> _grant(List args) async {
+  /// The page's `livekitToken(room, name)`, always for [meeting]: the grant as
+  /// JSON, `null` (peer-to-peer) when there is none, or why there is no call.
+  Future<String> _grant(String meeting, List args) async {
     final source = livekitToken;
-    final room = args.isNotEmpty ? args[0] : null;
     final name = args.length > 1 ? args[1] : null;
-    if (source == null || room is! String) return 'null';
+    if (source == null) return 'null';
     try {
-      final grant = await source(room, name is String ? name : '');
+      final grant = await source(meeting, name is String ? name : '');
       if (grant == null) return 'null';
-      return jsonEncode({'url': grant.url, 'token': grant.token});
+      return jsonEncode({
+        'url': grant.url,
+        'token': grant.token,
+        'hosted': grant.hosted,
+      });
     } catch (e) {
       debugPrint('[call] no LiveKit grant: $e');
-      return 'null';
+      final reason = e is AtomicCallRefused
+          ? e.reason
+          : AtomicCallRefusal.later;
+      return jsonEncode({'refused': reason.name});
     }
   }
 

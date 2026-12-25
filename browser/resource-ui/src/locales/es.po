@@ -573,12 +573,10 @@ msgstr "Campo obligatorio."
 #. 0: e instanceof Error ? e.message \\: e
 #. 0: JSON.stringify(error)
 #. 0: searchError.message
-#. 0: resource.error.message
 #: ../data-browser/src/components/Settings/SyncSettings.tsx
 #: ../data-browser/src/components/Settings/SyncSettings.tsx
 #: src/components/forms/Field.tsx
 #: src/components/forms/SearchBox/SearchBoxWindow.tsx
-#: src/views/ResourceRow.tsx
 msgid "Error: {0}"
 msgstr "Error: {0}"
 
@@ -905,6 +903,7 @@ msgid "I already have an account"
 msgstr "Ya tengo una cuenta"
 
 #: ../data-browser/src/components/MyTasks/useTaskCompletion.tsx
+#: ../data-browser/src/components/PanelPage/PanelFailures.tsx
 #: ../data-browser/src/views/DriveUnavailable.tsx
 #: ../data-browser/src/views/ErrorPage.tsx
 #: ../data-browser/src/views/File/ConvertToDocumentButton.tsx
@@ -18767,3 +18766,29 @@ msgstr "No se pudo restaurar una parte del historial de tus documentos. No se ha
 #: ../data-browser/src/components/MyTasks/TaskMenu.tsx
 msgid "Due date…"
 msgstr "Fecha de vencimiento…"
+
+#: ../data-browser/src/chunks/Conference/ConferenceRoom.tsx
+msgid "Sign in to your account to join this call."
+msgstr "Inicia sesión en tu cuenta para unirte a esta llamada."
+
+#: ../data-browser/src/chunks/Conference/ConferenceRoom.tsx
+msgid "You have no access to this call. Ask someone who can edit this meeting to add you."
+msgstr "No tienes acceso a esta llamada. Pide a alguien que pueda editar esta reunión que te añada."
+
+#: ../data-browser/src/chunks/Conference/ConferenceRoom.tsx
+msgid "The call could not be joined. Try again later."
+msgstr "No se pudo entrar en la llamada. Inténtalo de nuevo más tarde."
+
+#: src/views/ResourceRow.tsx
+msgid "You don’t have access to this item"
+msgstr "No tienes acceso a este elemento"
+
+#: src/views/ResourceRow.tsx
+msgid "This item could not be loaded"
+msgstr "No se pudo cargar este elemento"
+
+#: ../data-browser/src/components/PanelPage/PanelFailures.tsx
+msgid "# item could not be loaded"
+msgid_plural "# items could not be loaded"
+msgstr[0] "No se pudo cargar # elemento"
+msgstr[1] "No se pudieron cargar # elementos"

@@ -573,12 +573,10 @@ msgstr "Kolom wajib diisi."
 #. 0: e instanceof Error ? e.message \\: e
 #. 0: JSON.stringify(error)
 #. 0: searchError.message
-#. 0: resource.error.message
 #: ../data-browser/src/components/Settings/SyncSettings.tsx
 #: ../data-browser/src/components/Settings/SyncSettings.tsx
 #: src/components/forms/Field.tsx
 #: src/components/forms/SearchBox/SearchBoxWindow.tsx
-#: src/views/ResourceRow.tsx
 msgid "Error: {0}"
 msgstr "Kesalahan: {0}"
 
@@ -905,6 +903,7 @@ msgid "I already have an account"
 msgstr "Saya sudah memiliki akun"
 
 #: ../data-browser/src/components/MyTasks/useTaskCompletion.tsx
+#: ../data-browser/src/components/PanelPage/PanelFailures.tsx
 #: ../data-browser/src/views/DriveUnavailable.tsx
 #: ../data-browser/src/views/ErrorPage.tsx
 #: ../data-browser/src/views/File/ConvertToDocumentButton.tsx
@@ -18754,3 +18753,28 @@ msgstr "Sebagian riwayat dokumen Anda tidak dapat dipulihkan. Tidak ada yang dih
 #: ../data-browser/src/components/MyTasks/TaskMenu.tsx
 msgid "Due date…"
 msgstr "Tanggal tenggat…"
+
+#: ../data-browser/src/chunks/Conference/ConferenceRoom.tsx
+msgid "Sign in to your account to join this call."
+msgstr "Masuk ke akun Anda untuk bergabung dengan panggilan ini."
+
+#: ../data-browser/src/chunks/Conference/ConferenceRoom.tsx
+msgid "You have no access to this call. Ask someone who can edit this meeting to add you."
+msgstr "Anda tidak memiliki akses ke panggilan ini. Minta seseorang yang dapat mengedit rapat ini untuk menambahkan Anda."
+
+#: ../data-browser/src/chunks/Conference/ConferenceRoom.tsx
+msgid "The call could not be joined. Try again later."
+msgstr "Tidak dapat bergabung dengan panggilan. Coba lagi nanti."
+
+#: src/views/ResourceRow.tsx
+msgid "You don’t have access to this item"
+msgstr "Anda tidak memiliki akses ke item ini"
+
+#: src/views/ResourceRow.tsx
+msgid "This item could not be loaded"
+msgstr "Item ini tidak dapat dimuat"
+
+#: ../data-browser/src/components/PanelPage/PanelFailures.tsx
+msgid "# item could not be loaded"
+msgid_plural "# items could not be loaded"
+msgstr[0] "# item tidak dapat dimuat"
