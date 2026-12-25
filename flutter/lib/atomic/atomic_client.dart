@@ -32,7 +32,7 @@ import 'package:atomic_sync_flutter/bridge/api/assistant.dart' as assistant;
 import 'package:atomic_sync_flutter/bridge/api/context.dart' as context;
 import 'package:atomic_sync_flutter/bridge/api/embed.dart' as embed;
 import 'package:atomic_sync_ui/atomic_sync_ui.dart'
-    show sameOrigin, shouldAdoptHostedServer;
+    show DriveSyncState, DriveSyncStatus, sameOrigin, shouldAdoptHostedServer;
 import 'account_store.dart';
 import 'drive_server.dart';
 import 'node_origin.dart';
@@ -73,8 +73,7 @@ class AtomicClient {
 
   /// [allowCompaction] is false for a start somebody waits for, when a later
   /// open can do it: see `BackgroundSync.compactsTheStore`.
-  static Future<void> openDb(String path,
-      {bool allowCompaction = true}) async {
+  static Future<void> openDb(String path, {bool allowCompaction = true}) async {
     await ffi.openDb(path: path, allowCompaction: allowCompaction);
     dbPath = path;
   }
@@ -96,8 +95,20 @@ class AtomicClient {
       byKind: Map<String, int>.of(a.byKind),
       lastError: a.lastError,
       lastOkMs: a.lastOkMs?.toInt(),
-      directoryLookups:
-          peerSearchStatus()['directory_lookups_last_hour'] as int?,
+      drives: [
+        for (final d in a.drives)
+          DriveSyncStatus(
+            drive: d.drive,
+            state: DriveSyncState.byHostName(d.state),
+            otherSide: d.otherSide,
+            connected: d.connected,
+            received: d.received,
+            expected: d.expected,
+            lastOkMs: d.lastOkMs?.toInt(),
+            retrying: d.retrying,
+            connectToGet: d.connectToGet,
+          ),
+      ],
     );
   }
 
@@ -268,9 +279,43 @@ class AtomicClient {
   static Future<void> setTaskDone(String subject, bool done) =>
       assistant.setTaskDone(subject: subject, done: done);
 
+  /// Adds a subtask to the task [parent], synced like any other edit.
+  static Future<void> addSubtask(String parent, String title) =>
+      assistant.addSubtask(parent: parent, title: title);
+
   /// Marks a task done for a tap at [at] (ms) on the watch, once per [id].
   static Future<bool> checkOffTask(String subject, String id, int at) =>
       assistant.checkOffTask(subject: subject, id: id, at: at);
+
+  /// Opens a task again for a tap at [at] (ms) on the watch, unless it was done
+  /// after that.
+  static Future<bool> reopenTask(String subject, int at) =>
+      assistant.reopenTask(subject: subject, at: at);
+
+  /// Moves a due date that is still [from] to [to] ('' is no date).
+  static Future<bool> snoozeTask(String subject, String from, String to) =>
+      assistant.snoozeTask(subject: subject, from: from, to: to);
+
+  /// Adds a task said at [at] (ms) on the watch to the person's own drive,
+  /// once per [id]. Throws while that drive is not on this device.
+  static Future<bool> addTask(String text, String id, int at) =>
+      assistant.addTask(text: text, id: id, at: at);
+
+  /// Improves the task that [addTask] made of [text]; "" is no [due] date or
+  /// [repeat]. False when someone changed the task since.
+  static Future<bool> refineTask(String text, String id,
+          {required String title,
+          required String due,
+          required String repeat}) =>
+      assistant.refineTask(
+          text: text, id: id, title: title, due: due, repeat: repeat);
+
+  /// Skips the period of a repeating task that [at] (ms) is in, once per [id].
+  static Future<bool> skipTask(String subject, String id, int at) =>
+      assistant.skipTask(subject: subject, id: id, at: at);
+
+  static Future<bool> undoSkipTask(String subject, String id) =>
+      assistant.undoSkipTask(subject: subject, id: id);
 
   /// The newest interval of the person's Task time table; null without one.
   static Future<TaskTimer?> taskTimer() async =>
@@ -738,6 +783,10 @@ class AtomicClient {
       return [];
     }
   }
+
+  /// The person pairs with this device: see [PairBackend.sync]. Not for a
+  /// plain sync.
+  static void choosePeer(String nodeId) => ffi.choosePeer(nodeId: nodeId);
 
   /// Add a peer with optional device name.
   static Future<void> addKnownPeer(String nodeId, [String name = '']) async =>

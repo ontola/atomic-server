@@ -3,20 +3,20 @@ import 'package:atomic_sync_ui/atomic_sync_ui.dart'
 import 'package:flutter/material.dart';
 
 import 'home_sections.dart';
-import 'resource_row.dart' show driveIcon;
+import 'resource_row.dart' show ClassIcons, driveIcon;
 
 /// The icon of a Home section.
 IconData homeSectionIcon(HomeSection s) => switch (s) {
-      HomeSection.notifications => Icons.notifications_none,
-      HomeSection.tasks => Icons.checklist_rounded,
+      HomeSection.notifications => ClassIcons.notifications,
+      HomeSection.tasks => ClassIcons.tasks,
       HomeSection.drives => driveIcon,
-      HomeSection.activity => Icons.bolt_outlined,
-      HomeSection.chats => Icons.auto_awesome_outlined,
-      HomeSection.favorites => Icons.star_border,
-      HomeSection.messages => Icons.forum_outlined,
-      HomeSection.sharedWithMe => Icons.group_outlined,
-      HomeSection.ontologies => Icons.hub_outlined,
-      HomeSection.apps => Icons.widgets_outlined,
+      HomeSection.activity => ClassIcons.activity,
+      HomeSection.chats => ClassIcons.aiChat,
+      HomeSection.favorites => ClassIcons.favorites,
+      HomeSection.messages => ClassIcons.messages,
+      HomeSection.sharedWithMe => ClassIcons.people,
+      HomeSection.ontologies => ClassIcons.ontologies,
+      HomeSection.apps => ClassIcons.apps,
     };
 
 /// Opens "Home sections": a checkbox per section to show or hide it, and
@@ -76,7 +76,7 @@ class _HomeSectionsBodyState extends State<_HomeSectionsBody> {
           child: Row(children: [
             const SizedBox(width: 16),
             Expanded(
-              child: Text('Home sections',
+              child: Text(tOf(context)('Menu sections'),
                   style: TextStyle(
                       color: c.textPrimary,
                       fontSize: 18,

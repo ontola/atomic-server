@@ -1,6 +1,7 @@
 import {
   ai,
   CollectionBuilder,
+  contacts,
   core,
   dataBrowser,
   notifications,
@@ -17,7 +18,9 @@ import { useAppIdentitiesFolder } from './useAppIdentitiesFolder';
 import {
   isDuplicateStandardLocation,
   isHiddenFromChildLists,
-  isStandardNamedFolder,
+  isInviteContact,
+  isItemTask,
+  isStandardNamedLocation,
   releasePackageFiles,
 } from '../helpers/hiddenFromChildLists';
 
@@ -30,7 +33,8 @@ import {
  * settings and class/property links), the Comments folder (comments are reached
  * through the Comments panel), the AI Chats folder (chats re-open through the AI
  * sidebar) the Inbox (opens from Notifications in the app menu) and the Trash folder
- * (reached from the account menu at the bottom of the sidebar) and the App identities folder (listed in Drive settings).
+ * (reached from the account menu at the bottom of the sidebar), the Contacts table
+ * and invites not filed in it (Contacts with `invitedTo`) and the App identities folder (listed in Drive settings).
  * Ontologies the user creates themselves still show. AI chats are hidden by
  * class, and agent notes (a PlainText `about` an agent) are hidden too,
  * wherever they sit (the AI sidebar and the agent's page reach them), which
@@ -73,7 +77,7 @@ export function useVisibleChildSubjects(
           return (
             !hidden?.has(canonicalizeScheme(subject)) &&
             !!child &&
-            isStandardNamedFolder(child)
+            isStandardNamedLocation(child)
           );
         })
       : [],
@@ -93,15 +97,17 @@ export function useVisibleChildSubjects(
       return !(
         classes.includes(notifications.classes.notification) ||
         classes.includes(notifications.classes.inbox) ||
+        isItemTask(child) ||
         isHiddenFromChildLists(
           classes,
           child.get(dataBrowser.properties.about) as string | undefined,
         ) ||
         (drive &&
-          isDuplicateStandardLocation(
-            child,
-            emptyFolders.has(subject) ? 0 : undefined,
-          ))
+          (isInviteContact(child) ||
+            isDuplicateStandardLocation(
+              child,
+              emptyFolders.has(subject) ? 0 : undefined,
+            )))
       );
     });
   }, [allSubjects, children, drive, hidden, emptyFolders]);
@@ -109,7 +115,7 @@ export function useVisibleChildSubjects(
 
 /**
  * The standard locations a drive page leaves out (canonical subjects): the
- * default ontology, Comments folder, AI Chats folder, Inbox, Trash and the
+ * default ontology, Comments folder, AI Chats folder, Inbox, Trash, Contacts and the
  * app identities folder (listed in Drive settings).
  */
 export function useHiddenDriveSubjects(drive: string): Set<string> {
@@ -128,6 +134,10 @@ export function useHiddenDriveSubjects(drive: string): Set<string> {
     driveResource,
     dataBrowser.properties.trashFolder,
   );
+  const [contactsTable] = useString(
+    driveResource,
+    contacts.properties.contactsTable,
+  );
   const appIdentities = useAppIdentitiesFolder(drive);
 
   return useMemo(
@@ -139,6 +149,7 @@ export function useHiddenDriveSubjects(drive: string): Set<string> {
           aiChatsFolder,
           inbox,
           trashFolder,
+          contactsTable,
           appIdentities,
         ]
           .filter((subject): subject is string => !!subject)
@@ -150,6 +161,7 @@ export function useHiddenDriveSubjects(drive: string): Set<string> {
       aiChatsFolder,
       inbox,
       trashFolder,
+      contactsTable,
       appIdentities,
     ],
   );

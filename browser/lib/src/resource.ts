@@ -3028,11 +3028,14 @@ export class Resource<C extends OptionalClass = any> {
    * goal of that version.
    */
   public async setVersion(version: Version): Promise<void> {
-    const { repeat, routineLog, status, completedAt } = taskSchema.properties;
+    const { repeat, routineLog, invited, status, completedAt } =
+      taskSchema.properties;
     const next = version.propvals.get(repeat);
     const rule = frequency(next);
     const keep = new Set<string>([
       routineLog,
+      // An accepted or cancelled invitation does not come back.
+      invited,
       ...(rule ? [status, completedAt] : []),
     ]);
 
@@ -5013,6 +5016,20 @@ export class Resource<C extends OptionalClass = any> {
   }
 
   /**
+   * Empty this copy of a resource that was deleted, an unsaved edit included,
+   * so the stored document can take its place.
+   *
+   * @internal store-level only.
+   */
+  public dropDocument(): void {
+    this.clearUnsafe();
+    this._dirty = false;
+    this._pendingLocalCommits = [];
+    this._stagedCommitToken = undefined;
+    this._loroDocSwapped = false;
+  }
+
+  /**
    * Take the local database's document in the place of this one, keeping
    * nothing of what was here: not its Loro ops, not its cached values, not an
    * edit that was not saved yet.
@@ -5031,11 +5048,7 @@ export class Resource<C extends OptionalClass = any> {
     snapshot: Uint8Array,
     lastCommit?: string,
   ): { complete: boolean } {
-    this.clearUnsafe();
-    this._dirty = false;
-    this._pendingLocalCommits = [];
-    this._stagedCommitToken = undefined;
-    this._loroDocSwapped = false;
+    this.dropDocument();
     if (lastCommit) this.setLastCommitValue(lastCommit);
 
     return this.importLoroUpdate(snapshot, true, true);

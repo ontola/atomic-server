@@ -3,6 +3,7 @@ import { useCallback, useState } from 'react';
 import toast from 'react-hot-toast';
 import { useSettings } from '../helpers/AppSettings';
 import { saveAgentToIDB } from '../helpers/agentStorage';
+import { getLocalServerOrigin, isRunningInTauri } from '../helpers/tauri';
 import { constructOpenURL } from '../helpers/navigation';
 import { useNavigateWithTransition } from './useNavigateWithTransition';
 
@@ -33,7 +34,9 @@ function resolveDevServer(): string {
   // The SPA's own origin IS the server, except on the Vite dev server (which
   // serves the SPA on a separate port). There, `VITE_ATOMIC_SERVER_URL`
   // (see `.env.development`) overrides to the real server — no hardcoded vite
-  // port here.
+  // port here. The desktop app always has its own node, whose port it knows.
+  if (isRunningInTauri()) return getLocalServerOrigin();
+
   return import.meta.env.VITE_ATOMIC_SERVER_URL ?? window.location.origin;
 }
 

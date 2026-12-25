@@ -1,5 +1,11 @@
 ## Unreleased
 
+* `AtomicUserPanel.driveSync`: how the sync of each drive stands
+  (`DriveSyncStatus`), on the row of the drive in use and under "Other drives".
+  `DriveSyncState.notTaken` is for a device that has changes this one did not
+  take.
+* `KeyValueRow`: the label of a `stacked` row wraps, and a trailing control
+  wider than 48 dp (a switch) gets the room it needs.
 * Checkboxes look the same as in the web app and on the watch: `withCalmInteraction`
   makes every `Checkbox` a rounded square in the main colour, and
   `atomicCheckboxTheme(theme, task: true)` is the round, green one that

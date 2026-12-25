@@ -5,8 +5,6 @@ import {
   core,
   dataBrowser,
   forks,
-  localDateKey,
-  taskIsDone,
   server,
   taskSchema,
   type Resource,
@@ -67,6 +65,7 @@ import { openAssignDialog } from '../components/Assign/assignDialogState';
 import { includesAgent } from '@tomic/resource-ui/helpers/agentChoices';
 import { assignAgent } from '@tomic/resource-ui/components/forms/ValueForm/AssignMeButton';
 import { setDone } from '../helpers/tasks/done';
+import { isTaskDone } from '../helpers/tasks/subtasks';
 
 /** Asks the resource bar to open its tag picker for `detail` (a subject). */
 export const OPEN_TAGS_EVENT = 'atomic-open-tags';
@@ -128,11 +127,7 @@ const assigneesOf = (ctx: ActionContext): string[] => {
 };
 
 const isDoneCtx = (ctx: ActionContext): boolean =>
-  taskIsDone(
-    ctx.resource,
-    localDateKey(new Date()),
-    ctx.store.getAgent()?.subject,
-  );
+  isTaskDone(ctx.store, ctx.resource);
 
 /**
  * All actions on a resource, in menu order. Ids keep the historical

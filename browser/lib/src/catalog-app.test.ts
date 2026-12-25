@@ -1,12 +1,16 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import {
   catalogAppProperties as p,
   catalogAppState,
   compareVersions,
   fetchCatalogAppModule,
+  installCatalogApp,
   parseCatalogApp,
+  readInstalledCatalogApps,
   subresourceIntegrity,
 } from './catalog-app.js';
+import { core } from './ontologies/core.js';
+import { fakeSchemaStore } from './test-schema-store.js';
 
 const CATALOG =
   'https://ontola.github.io/atomic-plugins/integrations/catalog.json';
@@ -103,6 +107,95 @@ describe('fetchCatalogAppModule', () => {
     await expect(fetchCatalogAppModule(app, serve('', 404))).rejects.toThrow(
       /could not be downloaded \(404\)/,
     );
+  });
+});
+
+describe('installCatalogApp', () => {
+  const pets = async () =>
+    parseCatalogApp(
+      entry({ [p.integrity]: await subresourceIntegrity(SOURCE) }),
+      CATALOG,
+    )!;
+  const named = (
+    resources: Map<string, Record<string, unknown>>,
+    name: string,
+  ) =>
+    [...resources].filter(([, r]) => r[core.properties.name] === name).flat();
+
+  it('makes the vocabulary while it downloads, then says it is creating', async () => {
+    const saved: string[] = [];
+    let served: () => void = () => undefined;
+
+    const onSave = async (subject: string) => {
+      saved.push(subject);
+    };
+
+    const { store, resources } = fakeSchemaStore(onSave);
+    const waiting = new Promise<void>(resolve => (served = resolve));
+    let creating = false;
+
+    const installing = installCatalogApp(store, {
+      drive: 'drive',
+      app: await pets(),
+      transport: async () => {
+        await waiting;
+
+        return new Response(SOURCE);
+      },
+      onCreate: () => (creating = true),
+    });
+    await vi.waitFor(() => expect(saved).toContain('drive-ontology'));
+    expect(creating).toBe(false);
+    expect(named(resources, 'Pets')).toEqual([]);
+
+    served();
+    const { app } = await installing;
+    expect(creating).toBe(true);
+    // Where it came from goes in the commit that finishes the app.
+    expect(saved.filter(subject => subject === app)).toHaveLength(2);
+    expect(
+      await readInstalledCatalogApps(store, 'drive', async property =>
+        [...resources].filter(([, r]) => r[property]).map(([s]) => s),
+      ),
+    ).toEqual([{ subject: app, id: 'pets', version: '0.1.0', kind: 'app' }]);
+  });
+
+  it('does not say it is creating when the vocabulary failed before the download was in', async () => {
+    let served: () => void = () => undefined;
+    const waiting = new Promise<void>(resolve => (served = resolve));
+    const onCreate = vi.fn();
+    const { store } = fakeSchemaStore(async () => {
+      throw new Error('no rights');
+    });
+
+    await expect(
+      installCatalogApp(store, {
+        drive: 'drive',
+        app: await pets(),
+        transport: async () => {
+          await waiting;
+
+          return new Response(SOURCE);
+        },
+        onCreate,
+      }),
+    ).rejects.toThrow('no rights');
+
+    served();
+    await new Promise(resolve => setTimeout(resolve, 20));
+    expect(onCreate).not.toHaveBeenCalled();
+  });
+
+  it('leaves no app behind when the module is refused', async () => {
+    const { store, resources } = fakeSchemaStore();
+    await expect(
+      installCatalogApp(store, {
+        drive: 'drive',
+        app: await pets(),
+        transport: serve('tampered'),
+      }),
+    ).rejects.toThrow(/does not match the catalog/);
+    expect(named(resources, 'Pets')).toEqual([]);
   });
 });
 

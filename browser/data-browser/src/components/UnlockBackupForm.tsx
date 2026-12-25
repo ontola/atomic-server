@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { VisuallyHidden } from '@tomic/ui/components/VisuallyHidden';
 import { PasskeyMark } from '@tomic/service-ui';
 import { ServiceTheme } from './ServiceTheme';
 import type { UnlockMethod } from '../helpers/managed/recovery';
@@ -71,13 +72,25 @@ export function UnlockBackupForm({
           submit(value);
         }}
       >
+        {/* A password manager offers what it saved for a username and password
+            pair. The username itself is not used to sign in. */}
+        <VisuallyHidden aria-hidden>
+          <input name='username' autoComplete='username' tabIndex={-1} />
+        </VisuallyHidden>
         <input
+          name='password'
           value={value}
           onChange={e => {
             setValue(e.target.value);
             // A secret either parses or it doesn't: sign in the moment
-            // it is complete, whether typed or pasted.
-            if (isAgentSecret(e.target.value)) submit(e.target.value);
+            // it is complete, whether typed or pasted. Not when a browser or
+            // password manager filled it in: that can happen as the page
+            // opens, and would sign someone back in who just signed out.
+            if (
+              isTyped(e.nativeEvent as InputEvent) &&
+              isAgentSecret(e.target.value)
+            )
+              submit(e.target.value);
           }}
           // A pasted code or secret is complete: go on without a second
           // press. A wrong one just shows the error.
@@ -92,7 +105,7 @@ export function UnlockBackupForm({
           }}
           type='password'
           autoFocus={autoFocus}
-          autoComplete='off'
+          autoComplete='current-password'
           spellCheck={false}
           disabled={busy}
           placeholder={
@@ -123,4 +136,9 @@ export function UnlockBackupForm({
       {error ? <ErrorText role='alert'>{error}</ErrorText> : null}
     </ServiceTheme>
   );
+}
+
+/** Autofill dispatches an event without an input type, or a replacement. */
+function isTyped({ inputType }: InputEvent): boolean {
+  return !!inputType && inputType !== 'insertReplacementText';
 }

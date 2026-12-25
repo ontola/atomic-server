@@ -7,6 +7,20 @@ msgstr ""
 "Content-Type: text/plain; charset=utf-8\n"
 "Content-Transfer-Encoding: 8bit\n"
 
+#: ../../atomic_chat/lib/src/app_bottom_bar.dart
+msgid "Close sidebar"
+msgstr "Zijbalk sluiten"
+
+#: ../../atomic_chat/lib/src/app_bottom_bar.dart
+msgid "Menu"
+msgstr "Menu"
+
+#: ../../atomic_chat/lib/src/app_bottom_bar.dart
+#: ../../atomic_chat/lib/src/chats_screen.dart
+#: ../../atomic_chat/lib/src/home_sections_dialog.dart
+msgid "Menu sections"
+msgstr "Menuonderdelen"
+
 #: ../../atomic_chat/lib/src/blocked_people_screen.dart
 #: ../../atomic_chat/lib/src/people_actions.dart
 msgid "That did not work"
@@ -46,12 +60,50 @@ msgid "Add practice tasks"
 msgstr "Oefentaken toevoegen"
 
 #: ../../atomic_chat/lib/src/chats_screen.dart
+#: ../../atomic_chat/lib/src/search_screen.dart
 msgid "Untitled"
 msgstr "Naamloos"
 
 #: ../../atomic_chat/lib/src/chats_screen.dart
 msgid "Mark done"
 msgstr "Markeer als afgerond"
+
+#: ../../atomic_chat/lib/src/chats_screen.dart
+msgid "Reassign"
+msgstr "Opnieuw toewijzen"
+
+#: ../../atomic_chat/lib/src/chats_screen.dart
+msgid "Subtasks"
+msgstr "Subtaken"
+
+#: ../../atomic_chat/lib/src/chats_screen.dart
+msgid "Reopen"
+msgstr "Heropenen"
+
+#: ../../atomic_chat/lib/src/chats_screen.dart
+msgid "Skip this time"
+msgstr "Deze keer overslaan"
+
+#: ../../atomic_chat/lib/src/chats_screen.dart
+#: ../../atomic_chat/lib/src/my_tasks.dart
+msgid "Tomorrow"
+msgstr "Morgen"
+
+#: ../../atomic_chat/lib/src/chats_screen.dart
+msgid "1 day later"
+msgstr "1 dag later"
+
+#: ../../atomic_chat/lib/src/chats_screen.dart
+msgid "Skipped"
+msgstr "Overgeslagen"
+
+#: ../../atomic_chat/lib/src/chats_screen.dart
+msgid "Moved to {date}"
+msgstr "Verplaatst naar {date}"
+
+#: ../../atomic_chat/lib/src/chats_screen.dart
+msgid "Undo"
+msgstr "Ongedaan maken"
 
 #: ../../atomic_chat/lib/src/chats_screen.dart
 #: ../../atomic_chat/lib/src/my_tasks.dart
@@ -68,6 +120,11 @@ msgstr "Taaktimer starten"
 #: ../lib/src/user_panel.dart
 msgid "Try again"
 msgstr "Opnieuw proberen"
+
+#: ../../atomic_chat/lib/src/chats_screen.dart
+#: ../../atomic_chat/lib/src/my_tasks.dart
+msgid "Add subtask"
+msgstr "Subtaak toevoegen"
 
 #: ../../atomic_chat/lib/src/chats_screen.dart
 msgid "No open tasks assigned to you"
@@ -96,6 +153,10 @@ msgstr "Apps ontdekken"
 #: ../../atomic_chat/lib/src/conversation_screen.dart
 msgid "Report or block"
 msgstr "Melden of blokkeren"
+
+#: ../../atomic_chat/lib/src/drive_home.dart
+msgid "New"
+msgstr "Nieuw"
 
 #: ../../atomic_chat/lib/src/feedback_dialog.dart
 msgid "Send feedback"
@@ -177,8 +238,8 @@ msgid "Today"
 msgstr "Vandaag"
 
 #: ../../atomic_chat/lib/src/my_tasks.dart
-msgid "Tomorrow"
-msgstr "Morgen"
+msgid "{done} of {total} subtasks done"
+msgstr "{done} van {total} subtaken klaar"
 
 #: ../../atomic_chat/lib/src/my_tasks.dart
 msgid "Resume task timer"
@@ -329,6 +390,18 @@ msgstr "Chattekst (aan te passen)"
 msgid "{count} earlier messages were omitted to fit the report. The most recent messages are included."
 msgstr "{count} eerdere berichten zijn weggelaten omdat ze niet in de melding passen. De nieuwste berichten staan erin."
 
+#: ../../atomic_chat/lib/src/resource_row.dart
+msgid "Done"
+msgstr "Klaar"
+
+#: ../../atomic_chat/lib/src/resource_row.dart
+msgid "Not done"
+msgstr "Niet klaar"
+
+#: ../../atomic_chat/lib/src/resource_view.dart
+msgid "Could not open this"
+msgstr "Dit openen is niet gelukt"
+
 #: ../../atomic_chat/lib/src/send_to_team_dialog.dart
 msgid "Email for a reply (optional)"
 msgstr "E-mailadres voor een antwoord (optioneel)"
@@ -465,6 +538,94 @@ msgstr "Code van een ander apparaat"
 msgid "Add device"
 msgstr "Apparaat toevoegen"
 
+#: ../../atomic_sync_flutter/lib/src/vault_backup_rows.dart
+msgid "Off on this device"
+msgstr "Uit op dit apparaat"
+
+#: ../../atomic_sync_flutter/lib/src/vault_backup_rows.dart
+msgid "Back up this drive from this device"
+msgstr "Back-up van deze drive maken vanaf dit apparaat"
+
+#: ../../atomic_sync_flutter/lib/src/vault_backup_rows.dart
+msgid "Back up now"
+msgstr "Nu een back-up maken"
+
+#: ../../atomic_sync_flutter/lib/src/vault_backup_rows.dart
+msgid "Send files only on wifi"
+msgstr "Bestanden alleen via wifi versturen"
+
+#: ../../atomic_sync_flutter/lib/src/vault_backup_rows.dart
+msgid "Other changes also use mobile data."
+msgstr "Andere wijzigingen gaan ook via mobiele data."
+
+#: ../../atomic_sync_flutter/lib/src/vault_backup_rows.dart
+msgid "Last backup: {ago}"
+msgstr "Laatste back-up: {ago}"
+
+#: ../../atomic_sync_flutter/lib/src/vault_backup_rows.dart
+msgid "Switched off on another device"
+msgstr "Uitgezet op een ander apparaat"
+
+#: ../../atomic_sync_flutter/lib/src/vault_backup_rows.dart
+msgid "Off"
+msgstr "Uit"
+
+#: ../../atomic_sync_flutter/lib/src/vault_backup_rows.dart
+msgid "Paused: sign in to your account again"
+msgstr "Gepauzeerd: log opnieuw in op je account"
+
+#: ../../atomic_sync_flutter/lib/src/vault_backup_rows.dart
+msgid "Off: the linked account belongs to someone else"
+msgstr "Uit: het gekoppelde account is van iemand anders"
+
+#: ../../atomic_sync_flutter/lib/src/vault_backup_rows.dart
+msgid "Checking the backup…"
+msgstr "Back-up controleren…"
+
+#: ../../atomic_sync_flutter/lib/src/vault_backup_rows.dart
+msgid "Backing up…"
+msgstr "Back-up maken…"
+
+#: ../../atomic_sync_flutter/lib/src/vault_backup_rows.dart
+msgid "Backed up"
+msgstr "Back-up gemaakt"
+
+#: ../../atomic_sync_flutter/lib/src/vault_backup_rows.dart
+msgid "Backed up: {ago}"
+msgstr "Back-up gemaakt: {ago}"
+
+#: ../../atomic_sync_flutter/lib/src/vault_backup_rows.dart
+msgid "Changes from another device are missing: {reason}"
+msgstr "Wijzigingen van een ander apparaat ontbreken: {reason}"
+
+#: ../../atomic_sync_flutter/lib/src/vault_backup_rows.dart
+msgid "Files waiting for wifi: {n}"
+msgstr "Bestanden die op wifi wachten: {n}"
+
+#: ../../atomic_sync_flutter/lib/src/vault_backup_rows.dart
+msgid "Files too large to back up: {n}"
+msgstr "Bestanden te groot voor de back-up: {n}"
+
+#: ../../atomic_sync_flutter/lib/src/vault_backup_rows.dart
+msgid "Your backup is full"
+msgstr "Je back-up is vol"
+
+#: ../../atomic_sync_flutter/lib/src/vault_backup_rows.dart
+msgid "This drive is too large for Cloud Vault"
+msgstr "Deze drive is te groot voor Cloud Vault"
+
+#: ../../atomic_sync_flutter/lib/src/vault_backup_rows.dart
+msgid "Cloud Vault is paused for this account"
+msgstr "Cloud Vault is gepauzeerd voor dit account"
+
+#: ../../atomic_sync_flutter/lib/src/vault_backup_rows.dart
+msgid "The backup failed"
+msgstr "De back-up is mislukt"
+
+#: ../../atomic_sync_flutter/lib/src/vault_backup_rows.dart
+msgid "Not backed up: {reason}"
+msgstr "Geen back-up gemaakt: {reason}"
+
 #: ../lib/src/account/delete_account_dialog.dart
 msgid "This account is already being deleted. You do not have to do anything."
 msgstr "Dit account wordt al verwijderd. Je hoeft niets te doen."
@@ -510,8 +671,8 @@ msgid "Your account, linked devices, passkeys, recovery backup and unused AI cre
 msgstr "Je account, gekoppelde apparaten, passkeys, herstelback-up en ongebruikte AI-credits"
 
 #: ../lib/src/account/delete_account_dialog.dart
-msgid "Your drives on Cloud Server, also the ones you share: the others lose them too"
-msgstr "Je drives op Cloud Server, ook de gedeelde: de anderen raken ze ook kwijt"
+msgid "Your drives on Cloud Server that only you can open"
+msgstr "Je drives op Cloud Server die alleen jij kunt openen"
 
 #: ../lib/src/account/delete_account_dialog.dart
 msgid "Your Cloud Vault backups"
@@ -528,6 +689,10 @@ msgstr "Betaalde abonnementen stoppen."
 #: ../lib/src/account/delete_account_dialog.dart
 msgid "This stays"
 msgstr "Dit blijft"
+
+#: ../lib/src/account/delete_account_dialog.dart
+msgid "Drives on Cloud Server that others can open too"
+msgstr "Drives op Cloud Server die anderen ook kunnen openen"
 
 #: ../lib/src/account/delete_account_dialog.dart
 msgid "Messages and comments you wrote in other people's drives"
@@ -661,6 +826,94 @@ msgstr "{n} uur geleden"
 #: ../lib/src/peer_details_sheet.dart
 msgid "{n}d ago"
 msgstr "{n} d geleden"
+
+#: ../lib/src/drive_sync_status.dart
+msgid "another device"
+msgstr "een ander apparaat"
+
+#: ../lib/src/drive_sync_status.dart
+msgid "trying again"
+msgstr "probeert opnieuw"
+
+#: ../lib/src/drive_sync_status.dart
+msgid "last synced {when}"
+msgstr "laatst gesynchroniseerd {when}"
+
+#: ../lib/src/drive_sync_status.dart
+msgid "Connecting to {name}"
+msgstr "Verbinden met {name}"
+
+#: ../lib/src/drive_sync_status.dart
+msgid "Syncing with {name}"
+msgstr "Synchroniseren met {name}"
+
+#: ../lib/src/drive_sync_status.dart
+msgid "{n} of {total} items received"
+msgstr "{n} van {total} items ontvangen"
+
+#: ../lib/src/drive_sync_status.dart
+msgid "1 item received"
+msgstr "1 item ontvangen"
+
+#: ../lib/src/drive_sync_status.dart
+msgid "{n} items received"
+msgstr "{n} items ontvangen"
+
+#: ../lib/src/drive_sync_status.dart
+msgid "Up to date"
+msgstr "Bijgewerkt"
+
+#: ../lib/src/drive_sync_status.dart
+msgid "Can't reach {name}"
+msgstr "Kan {name} niet bereiken"
+
+#: ../lib/src/drive_sync_status.dart
+msgid "Syncing with {name} did not finish"
+msgstr "Synchroniseren met {name} is niet afgerond"
+
+#: ../lib/src/drive_sync_status.dart
+msgid "Another device has changes that are not on this device"
+msgstr "Een ander apparaat heeft wijzigingen die niet op dit apparaat staan"
+
+#: ../lib/src/drive_sync_status.dart
+msgid "{name} has changes that are not on this device"
+msgstr "{name} heeft wijzigingen die niet op dit apparaat staan"
+
+#: ../lib/src/drive_sync_status.dart
+msgid "connect to it to get them"
+msgstr "maak er verbinding mee om ze op te halen"
+
+#: ../lib/src/drive_sync_status.dart
+msgid "Waiting for a device that has this drive"
+msgstr "Wacht op een apparaat dat deze drive heeft"
+
+#: ../lib/src/drive_sync_status.dart
+#: ../lib/src/this_device_card.dart
+#: ../lib/src/user_panel.dart
+msgid "Drive"
+msgstr "Drive"
+
+#: ../lib/src/drive_sync_status.dart
+msgid "Other drives"
+msgstr "Andere drives"
+
+#: ../lib/src/drive_sync_status.dart
+#: ../lib/src/user_panel.dart
+msgid "1 more drive not on this device yet"
+msgstr "1 andere drive staat nog niet op dit apparaat"
+
+#: ../lib/src/drive_sync_status.dart
+#: ../lib/src/user_panel.dart
+msgid "{n} more drives not on this device yet"
+msgstr "{n} andere drives staan nog niet op dit apparaat"
+
+#: ../lib/src/drive_sync_status.dart
+msgid "Waiting for a device that has these drives"
+msgstr "Wacht op een apparaat dat deze drives heeft"
+
+#: ../lib/src/drive_sync_status.dart
+msgid "{n} more drives up to date"
+msgstr "Nog {n} drives bijgewerkt"
 
 #: ../lib/src/hold_fan.dart
 msgid "More options"
@@ -1089,11 +1342,6 @@ msgid "On disk"
 msgstr "Op schijf"
 
 #: ../lib/src/this_device_card.dart
-#: ../lib/src/user_panel.dart
-msgid "Drive"
-msgstr "Drive"
-
-#: ../lib/src/this_device_card.dart
 msgid "Storage of {name}"
 msgstr "Opslag van {name}"
 
@@ -1306,16 +1554,12 @@ msgid "Could not load drives"
 msgstr "Kon de drives niet laden"
 
 #: ../lib/src/user_panel.dart
+msgid "Looking for your devices"
+msgstr "Zoekt naar je apparaten"
+
+#: ../lib/src/user_panel.dart
 msgid "Invite someone"
 msgstr "Iemand uitnodigen"
-
-#: ../lib/src/user_panel.dart
-msgid "1 more drive not on this device yet"
-msgstr "1 andere drive staat nog niet op dit apparaat"
-
-#: ../lib/src/user_panel.dart
-msgid "{n} more drives not on this device yet"
-msgstr "{n} andere drives staan nog niet op dit apparaat"
 
 #: ../lib/src/user_panel.dart
 msgid "User"
@@ -1326,6 +1570,9 @@ msgstr "Gebruiker"
 
 #~ msgid "No other devices yet. Pair one below, or add an always-on device by address."
 #~ msgstr "Nog geen andere apparaten. Koppel er hieronder een, of voeg een apparaat dat altijd aan staat toe met zijn adres."
+
+#~ msgid "Your drives on Cloud Server, also the ones you share: the others lose them too"
+#~ msgstr "Je drives op Cloud Server, ook de gedeelde: de anderen raken ze ook kwijt"
 
 #~ msgid "Could not connect: {why}"
 #~ msgstr "Kon geen verbinding maken: {why}"

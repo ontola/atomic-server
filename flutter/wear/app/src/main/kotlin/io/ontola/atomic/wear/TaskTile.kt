@@ -49,7 +49,7 @@ class TaskTile : TileService() {
             worker.execute {
                 var missing = true
                 val screen = load(width, tapped) { key ->
-                    (if (key == null) TaskStore.load(this) else TaskStore.check(this, key))
+                    (if (key == null) TaskStore.load(this) else TaskStore.save(this, Tap(key)))
                         .also { missing = it == null }
                 }
                 result.set(Tile.Builder()
@@ -103,15 +103,19 @@ class TaskTile : TileService() {
         val rows = snapshot.items.drop(offset).take(2)
         val height = if (snapshot.items.size >= 2) ((width - 100f) / 2f).coerceIn(30f, 48f) else 48f
         val count = getString(R.string.open, snapshot.count)
-        val column = Column.Builder().addContent(header(count, snapshot.checked, height))
+        // Only where it gets a full 48 dp: a smaller round screen with two tasks
+        // has no room for that. There it is one tap away, in the list.
+        val column = Column.Builder().addContent(header(count, snapshot.checked, height, plus = height >= 48f))
         val link = openList()
         val body = Column.Builder()
         if (rows.isEmpty()) {
-            body.addContent(text(getString(R.string.done), 16f, Color.WHITE))
+            val waiting = snapshot.pending
+            body.addContent(if (snapshot.added.isEmpty()) text(getString(R.string.done), 16f, Color.WHITE)
+                else text(resources.getQuantityString(R.plurals.pending, waiting, waiting), 13f, Color.WHITE, 2))
         }
         rows.forEachIndexed { index, item ->
             if (index > 0) body.addContent(gap())
-            body.addContent(row(item, item.key(snapshot.owner), width * .84f, offset, link))
+            body.addContent(row(item, item.key(snapshot.owner), width * .84f, offset))
         }
         column.addContent(Box.Builder().setHeight(dp(if (snapshot.items.size >= 2) 100f else 48f))
             .addContent(body.build()).build())
@@ -124,18 +128,30 @@ class TaskTile : TileService() {
         return column.addContent(footer.build()).build()
     }
 
-    private fun openList() = LaunchAction.Builder().setAndroidActivity(AndroidActivity.Builder()
-        .setPackageName(packageName).setClassName(TasksActivity::class.java.name).build()).build()
+    private fun openList() = launch(TasksActivity::class.java)
 
-    private fun header(count: String, checked: Boolean, height: Float): Box {
+    private fun openTask(item: Item) =
+        launch(TaskActivity::class.java) { addKeyToExtraMapping(TaskActivity.ID, stringExtra(item.id)) }
+
+    private fun launch(screen: Class<*>, extras: AndroidActivity.Builder.() -> Unit = {}) =
+        LaunchAction.Builder().setAndroidActivity(AndroidActivity.Builder()
+            .setPackageName(packageName).setClassName(screen.name).apply(extras).build()).build()
+
+    private fun header(count: String, checked: Boolean, height: Float, plus: Boolean): LayoutElement {
         val label = if (checked) "✓  $count" else count
         val content = Row.Builder()
             .addContent(Image.Builder().setResourceId("place")
-                .setWidth(dp(23f)).setHeight(dp(23f)).build())
-            .addContent(Spacer.Builder().setWidth(dp(4f)).build())
-            .addContent(text(label, 13f, Color.WHITE)).build()
-        return Box.Builder().setWidth(dp(100f)).setHeight(dp(height))
+                .setWidth(dp(Look.MARK_DP)).setHeight(dp(Look.MARK_DP)).build())
+            .addContent(Spacer.Builder().setWidth(dp(Look.MARK_GAP_DP)).build())
+            .addContent(text(label, Look.COUNT_SP, Look.title)).build()
+        val open = Box.Builder().setWidth(dp(if (plus) 92f else 100f)).setHeight(dp(height))
             .addContent(content).build()
+        if (!plus) return open
+        val add = launch(TasksActivity::class.java) { addKeyToExtraMapping(TasksActivity.ADD, booleanExtra(true)) }
+        return Row.Builder().addContent(open).addContent(
+            Box.Builder().setWidth(dp(48f)).setHeight(dp(48f))
+                .setModifiers(tap("add", getString(R.string.add), add))
+                .addContent(text("+", 26f, Look.main)).build()).build()
     }
 
     private fun arrow(target: Int, last: Int, height: Float, previous: Boolean): Box {
@@ -161,7 +177,9 @@ class TaskTile : TileService() {
             .setMaxLines(lines)
             .setOverflow(TEXT_OVERFLOW_ELLIPSIZE)
             .setMultilineAlignment(if (start) TEXT_ALIGN_START else TEXT_ALIGN_CENTER)
-            .setFontStyle(FontStyle.Builder().setSize(sp(size)).setColor(argb(color)).build())
+            .setFontStyle(FontStyle.Builder().setSize(sp(size)).setColor(argb(color))
+                // As in the theme of the app.
+                .setPreferredFontFamilies(FontStyle.ROBOTO_FONT).build())
             .build()
 
     private fun tap(id: String, spoken: String, action: Action = LoadAction.Builder().build()): Modifiers =
@@ -176,7 +194,7 @@ class TaskTile : TileService() {
             .setModifiers(tap(id, label, action))
             .addContent(text(label, size, Look.main)).build()
 
-    private fun row(item: Item, key: String, width: Float, offset: Int, link: LaunchAction): Row {
+    private fun row(item: Item, key: String, width: Float, offset: Int): Row {
         val title = item.title.ifBlank { getString(R.string.noTitle) }
         val details = item.details(this)
         val spoken = listOf(getString(R.string.mark, title), details).filter { it.isNotBlank() }.joinToString(", ")
@@ -184,7 +202,7 @@ class TaskTile : TileService() {
         val check = Box.Builder().setWidth(dp(48f)).setHeight(dp(48f))
             .setModifiers(tap("done/$key/$offset", spoken)).addContent(circle).build()
         val label = Box.Builder().setWidth(dp(width - 60f)).setHeight(dp(48f))
-            .setModifiers(tap("open/$key", title, link))
+            .setModifiers(tap("open/$key", title, openTask(item)))
             .setHorizontalAlignment(HORIZONTAL_ALIGN_START)
             .addContent(if (details.isBlank()) text(title, Look.TITLE_SP, Look.title, 2, start = true)
                 // Always visible: a second check looks different from the first.

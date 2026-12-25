@@ -26,6 +26,14 @@ const catalogReports = shareCatalogReports(async body => {
   return response.json();
 });
 
+const CATALOG_CHANGED = 'atomic:account-drives-changed';
+
+/** The account's list was changed here: ask for it again now, instead of
+ * showing the old one until the next refresh. */
+export function refreshAccountDrives() {
+  window.dispatchEvent(new Event(CATALOG_CHANGED));
+}
+
 /** Reconcile account membership separately from the user's favorite pointers. */
 export function useAccountDriveCatalog(local: string[]) {
   const store = useStore();
@@ -40,6 +48,7 @@ export function useAccountDriveCatalog(local: string[]) {
     if (!agent || !offered) return;
     let stopped = false;
     let running = false;
+    let again = false;
     const sync = new DriveCatalogSync({
       identity: async () => {
         const result = await evaluateIdentityReconciliation(agent);
@@ -117,7 +126,10 @@ export function useAccountDriveCatalog(local: string[]) {
       // Keep the last successful list on failure. Reconnect/focus retries.
       await lookup().catch(() => undefined);
       running = false;
-      if (!stopped) setSettledAgent(agent);
+      if (stopped) return;
+      setSettledAgent(agent);
+      // The answer that just came in was already on its way.
+      if (again) refreshNow();
     };
 
     void refresh();
@@ -125,12 +137,14 @@ export function useAccountDriveCatalog(local: string[]) {
 
     // Focus and reconnect must ask the server again, not reuse the last answer.
     const refreshNow = () => {
+      again = running;
       catalogReports.expire();
       void refresh();
     };
 
     window.addEventListener('focus', refreshNow);
     window.addEventListener('online', refreshNow);
+    window.addEventListener(CATALOG_CHANGED, refreshNow);
     const logout = onManagedLogout(() => {
       catalogReports.reset();
 
@@ -152,6 +166,7 @@ export function useAccountDriveCatalog(local: string[]) {
       window.clearInterval(interval);
       window.removeEventListener('focus', refreshNow);
       window.removeEventListener('online', refreshNow);
+      window.removeEventListener(CATALOG_CHANGED, refreshNow);
     };
   }, [store, agent, key, offered]);
   const current = snapshot?.agent === agent ? snapshot : null;

@@ -3,8 +3,7 @@ import 'dart:convert';
 import 'package:atomic_sync_ui/atomic_sync_ui.dart' as shared;
 import 'package:atomic_sync_flutter/atomic_sync_flutter.dart'
     show SecureAccountSessionStore;
-import 'package:flutter/foundation.dart'
-    show Listenable, ValueNotifier, visibleForTesting;
+import 'package:flutter/foundation.dart' show ValueNotifier, visibleForTesting;
 import 'package:http/http.dart' as http;
 
 import 'atomic_auth.dart';
@@ -85,21 +84,20 @@ class AccountStore {
   static shared.AtomicAccountSessionStore get sessionStore => _store;
   static int _sessionRevision = 0;
 
-  static final _changes = ValueNotifier(0);
-
-  /// Fires after an account was linked or unlinked.
-  static Listenable get changes => _changes;
+  /// Bumped after [save] and [clear]: an account was linked or unlinked.
+  /// Not by what writes to [sessionStore] itself (the sign-in screen).
+  static final sessionChanges = ValueNotifier<int>(0);
 
   static Future<void> save(String session) async {
     _sessionRevision++;
     await _store.save(session);
-    _changes.value++;
+    sessionChanges.value++;
   }
 
   static Future<void> clear() async {
     _sessionRevision++;
     await _store.clear();
-    _changes.value++;
+    sessionChanges.value++;
   }
 
   static Future<String?> read() => _store.read();

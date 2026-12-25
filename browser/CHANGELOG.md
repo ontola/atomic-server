@@ -4,6 +4,60 @@ This changelog covers all five packages, as they are (for now) updated as a whol
 
 ## UNRELEASED
 
+- My tasks no longer says “No open tasks assigned to you” for a drive it could not read. The desktop app looks for the server that has the drive (the one your account hosts it on, this device, or the connected server), also right after a restart, and changes to such a task go to that server. A drive that is not on this device yet is named, with what to do. Its tasks appear by themselves once it is restored or synced ([#3218](https://github.com/ontola/atomic-server/pull/3218)).
+- Drives whose server can't be reached take one line per server in My tasks instead of one line each. **Remove from my list** takes them off your list together, after a confirmation with their names and addresses. Nothing in the drives is deleted ([#3218](https://github.com/ontola/atomic-server/pull/3218)).
+- `@tomic/lib`: `fetchResourceFromServer` with a `drive` that another known server keeps reads from that server, signed. It went out unsigned, so a private query came back empty. New option `trustedServer`, there and on `CollectionBuilder.build`, reads only from that server, signed. A resolver given to `setDriveServerResolver` also gets the server the store remembers for the drive. A `transient` read that fails no longer returns an earlier copy ([#3218](https://github.com/ontola/atomic-server/pull/3218)).
+
+- The desktop app gets what your other devices backed up to Cloud Vault by itself, files included, like the browser already did for everything but files. "Merge latest backup" is gone from the menu there. An edit you make while a backup is being merged is no longer lost.
+- If you copy a browser profile or the desktop app's data to another computer, or put an old copy back, both keep their edits in Cloud Vault. Before, a backup from one could delete edits of the other from the vault. The first backup after this update reads the drive's backup once and adds what was missing.
+
+- `@tomic/lib`: exports the `calendar` ontology (`CalendarFeed`), for a read-only calendar link served by AtomicServer.
+
+- People you invite by email no longer show up loose in the sidebar. They are in one table: **Contacts** in the More menu at the bottom of the sidebar. Invites you sent earlier move there by themselves. In any table, a new row that misses a required value now shows a warning that it is not saved yet.
+
+- A link to an app (`/app/apps?app=…`) shows only that app, also when it is experimental, with **All apps** to see the rest. Without an account it offers **Get started**, which comes back to the app.
+- Installing an app in a drive on a server takes less time, and the button says what it is doing.
+- Going back to an app opens it at once: the app runs from the copy in your drive instead of being downloaded from the server on every visit. When the app is updated on another device while it is open, a bar offers **Refresh**. This does not change packaged plugins.
+- An app in a drive on a server now runs under the same rules as one in a drive without a server: it cannot import scripts from a web address, or load images and styles from the server. Bundle scripts into the app and use `data:` or `blob:` images. This also closes a way for an app to send data out.
+- Services on the Apps page show their own logo when the integration proxy has one. Cards in a row are equally high, with their buttons on one line.
+- `@tomic/lib`: `createApp` saves an app's parts together instead of one by one, and takes `values` for the app itself. `installCatalogApp` takes `onCreate`, called when the download is done. `issueAccessAgent` takes `beforeGrant`. `store.proxy.platforms()` in an app can give an `icon` per service.
+- `@tomic/lib`: writes to the local database that arrive while another write is busy go out together, so many saves at once finish sooner. A write the database refuses fails alone, and a page that is hidden or closing does not hold writes back.
+
+- The sidebar has one kind of row: your documents, Notifications, My tasks and the other sections share the same height, text and line icons, and a thin line separates them. Documents, folders and tables have line icons everywhere in the app.
+- A page or drive that cannot be opened yet tries again by itself: once before it shows anything, then with growing pauses, and at once when the server connects. You no longer have to press Retry for something that was only late. These pages now look like the other loading screens, say in plain words what is going on, and keep the id, the raw error and "Report this error" under Technical details.
+- A drive that comes back from Cloud Vault shows its name and a progress bar instead of "Could not open" and an error.
+- After signing in on a device without your data, your workspace comes back from Cloud Vault by itself, with a progress bar and without the "Restore my workspace" button. You only choose when there are several backups and none of them is of the drive that should open. A slow download is no longer cut off after 45 seconds.
+- A drive whose items are still on their way no longer looks empty. The drive and the sidebar say that they are syncing, or waiting for the server when it does not answer, and the items appear as soon as it does. While a drive that already shows some items is being restored or synced for the first time, the sidebar says so under them.
+- `@tomic/react`: `useChildren` asks again when the server connects, if its list came back empty while there was no connection.
+
+- In the desktop and Android apps and on a self-hosted server, signing in to your account is an email field, or one button, **Sign in with atomic.place**, instead of a button for each option that all opened the browser. You choose a passkey, Google or another way there. Both also work for a new account. **Sign in with secret** stays inside the app.
+
+- Cloud Vault says when the last backup attempt failed and still shows when the last backup was made. A slow first backup no longer holds up signup. (#2558)
+- File contents that are missing on this device can be recovered from Cloud Vault, without changing anything else in the drive. (#2579)
+- Cloud Vault backups made in the browser include the plugins installed in the drive, and restoring a snapshot brings them back. (#3017)
+- Restoring a Cloud Vault snapshot no longer fails when something in it was permanently deleted since.
+- Someone who can read only part of a drive, such as one shared folder, now gets that part synced and updated live. Nothing about the rest of the drive is sent. (#2995)
+- Deleting a resource now reaches everyone who has its drive open, live.
+- `@tomic/lib`: subscribes to and syncs a drive of which only a part is readable. (#2995)
+
+- The Cloud Vault row on the Sync page shows only **Back up now**. The other actions are under **More options**, with names that say what they do: **Restore an earlier version**, **Save backup as a file** (was "Download backup"), **Restore from a backup file**, **Manage storage** and **Turn off and delete backups**. In the desktop and Android apps, "Merge latest backup" is now **Get changes from the backup**. While a backup file is being saved, the row no longer says "Restoring".
+
+- A card, row, calendar item, issue, timer entry or quick-added row made in a filtered view gets the value of that filter, so it stays in view. On a board filtered on an assignee a new card is assigned to that person, and a task list filtered on someone makes tasks for them. A filter that only compares or searches, such as “more than 3”, changes nothing.
+
+- Deleting rows in a table moves them to the Trash, with everything below them, such as subtasks, and undo puts them back in place at once. Before, undo brought back only the row itself. If you may not use the Trash of the drive, a row with something below it is deleted only after you confirm that it is permanent.
+- Tasks can have subtasks. Add them on the task's own page or in its open row, tick, assign and reorder them there; My tasks, the Task list view, the board and the table show how many are done, and in the two lists that count unfolds them. Subtasks of a repeating task start over each round, and closing a task takes its open subtasks out of My tasks.
+
+- Sign in with Microsoft (work and school accounts), where the account service offers it.
+- `@tomic/lib`: `store.disconnect(false)` closes the connection without remembering it, so a next store on the same origin still connects.
+
+- Making a new drive asks where to keep it: on this device, or on one of your servers. It starts with your last choice, not with the server of the drive you have open. With one possible place it is made at once, as before. Cloud Server is in the list where your account service sells it: the drive is made on this device and its Sync page opens, where you decide whether to turn it on. Nothing starts and nothing is paid before that. The Flutter app offers your servers too, and says so when a server does not take the drive.
+- `@tomic/lib`: `store.createDrive(name, { server })` makes a drive on that server while the store stays connected to another one. If the server does not accept it, `createDrive` throws and nothing is kept.
+
+- The search page and Cmd+K show a task's circle, open or done, with its project, progress, due date and who it is assigned to, instead of all its fields. A card no longer shows an identifier as the kind of a resource.
+- Dialogs fit on a phone: they stay above the on-screen keyboard and clear of the system bars, a long title is shown in full, and only the content scrolls. In the Flutter app this includes the Reassign dialog.
+- My tasks is more compact on a phone, also in the Flutter app: a task takes its title and one line with the project, progress and date, with the buttons to reassign and time it beside them. Check-ins without a count and linked edits are on the task's own page there.
+- My tasks opens on your last choice between This drive and All drives, also in the Flutter app. When this drive has no tasks for you, a button shows those of all drives.
+
 - The menu of someone else's comment has **Report comment**, where the app can send feedback: you see what is sent and it goes to the Atomic team only when you press Send. The actions of a message are always visible on a touch screen.
 
 - **Create key** makes a separate key for a script or service, such as a GitHub Action, with rights on one folder or drive: read only, read and add, or read and edit. Its secret is shown once. It is in the account settings, where "Connected apps" is now called **Apps and keys**, and in the share dialog. Revoke also takes away the right to add, and keeps going when a key has more than 500 items. A key or app leaves the list by itself once, for every place it was given, a server that holds the place confirms it. Otherwise it stays with the reason, and you can remove it from the list yourself.
@@ -18,10 +72,18 @@ This changelog covers all five packages, as they are (for now) updated as a whol
 
 - Opening a link to an app, or to a table with an app tab, works while another drive is open. The app looked for its data in the open drive, so it could not find it.
 - An app from someone else's drive asks once before it opens.
+- An app asks again when its code changed since you last opened it, unless you changed it yourself in this browser, starting from code you had opened. An app of your own also asks the first time when someone else can edit it or made its last known edit. The same holds for **Refresh** on an app that was updated while it was open, and that bar now also shows for an app outside the open drive.
+- `@tomic/lib`: `StoreEvents.AppCodeSaved` and `Store.notifyAppCodeSaved` tell which code this page saved for an app and, for an edit, which code it replaced. `publishZipRelease` also returns the package's `ui.js` as `code`.
+
+- Assigning is simpler, mostly on a phone. With up to six people to choose from the window lists them, without a search field, and **Invite someone else** takes an email address or Atomic ID.
+- Assign a task to someone by typing their email address. The app first says what they get access to: only this task, or the whole drive when no server hosts it. They are assigned once they accept, and until then the task shows that they are invited. With an atomic.place account the app mails the invite, otherwise you send the link yourself.
+- `@tomic/lib`: `taskSchema.properties.invited` lists the open invites of a task.
 
 - `@tomic/lib`: `queryLocalDb` asks the database that is attached now when the local database was replaced or detached while it was opening. It failed with a warning before, for instance right after creating a drive.
+- A table whose columns are still loading, or could not be loaded, says so and offers **Retry** instead of showing only row numbers. A column that arrives later appears by itself.
 - Repeating tasks can count from the last time they were done: choose **A week after the last time** (or a month, three months, a year) under Repeat. Water the plants on Sunday and the task is back next Sunday, not on Monday. A completed one shows when it returns, and its history the days between check-ins. Doing it early or late moves the next date, and you can log a time from before the task repeated. Existing tasks keep following the calendar. An older version of the app treats such a task as a calendar one.
-- `@tomic/lib`: `isResourceDone` takes `from: 'last'` for a task that repeats an interval after the last time, `routineProgress` and `currentRoutine` return `due`, and `dueAfter` and `routineEntries` are new.
+- A new task gets its date from the same menu as existing tasks, so it can repeat from the start, also a week after the last time. This goes for the form above the list, the + beside each group and new routines. Today, Tomorrow and Next week are still remembered; a specific date or a repeat is only for the task you are adding.
+- `@tomic/lib`: `isResourceDone` takes `from: 'last'` for a task that repeats an interval after the last time, `routineProgress` and `currentRoutine` return `due`, and `dueAfter` and `routineEntries` are new. `scheduleValues` gives the properties of a new task with a date or a repeat.
 
 - In browsers without Web Locks or OPFS, saves to a server wait briefly for the connection and stop if the account or destination changes.
 - When the tab managing local storage closes, the next tab keeps its database lock during a slow startup.
@@ -39,13 +101,18 @@ This changelog covers all five packages, as they are (for now) updated as a whol
 
 - Checkboxes look the same everywhere, also in the Flutter app and on the watch: round and green for completing a task, square and blue for everything else.
 
+- The Flutter app opens the Reassign dialog of a task over its own home. If the task could not be reassigned, the dialog's page stays until the reason has been shown.
+
 - The search page says so when matches may be missing, because very many items contain the words you put in quotes or left out, and suggests adding a word. `@tomic/react`: `useServerSearch` returns `incomplete`; `@tomic/lib`: `Store.search` has an `onIncomplete` callback.
 
+- Get started: the tasks to try are now a checklist in the "Start here" document, under "First steps" and "Discover more". Press one to open it; it is the same task as in My tasks and is checked off in both. New accounts no longer get a separate Tasks table, and My tasks no longer unfolds by itself. On a phone, Get started opens the menu first, with "Start here" at the top. Existing accounts keep their list.
+- The task of a checklist item or comment no longer shows below its document in the sidebar.
 - The tasks in Get started open what they are about in one click: Register with email opens the register dialog, Invite someone the Share dialog, and Make a table, Make a form and Send a message their own dialog or page. They used to point at a button to click next. Registering now comes before inviting.
 - Making a form no longer checks off "Make a table", and your name no longer disappears from the sidebar after a reload before you have an account.
 - "New message" says so when nobody else is in the drive, with a button to invite someone. The drive label "Local" is now "On this device", the New Table dialog and the step that asks your name have clearer labels, and the AI panel says to set up a model instead of naming an API key.
 - Sharing a drive that is not on a server shows one calm line about when invited people can open it, instead of a red warning.
 - "Get the desktop app" opens atomic.place/app, with a download button for your system, instead of the list of files on GitHub.
+- Accepting an invite works on a small phone: nothing falls off the screen any more. The step for your name and picture is headed "How others see you". A new account's secret is shown in the page instead of in a dialog, and says what to do with it: copy it and save it in your password manager. A button there asks your password manager to save it, and the sign-in field accepts the saved secret from it.
 
 - Signing an app in to your account no longer says "This account has no backup yet" when the account service refused to answer, for example after too many requests. It shows the real reason, and so does the sign-in screen.
 - The page that signs an app in to your account opens when another tab of the site is using the local database. It used to stop at "This browser could not open local storage".
@@ -60,6 +127,7 @@ This changelog covers all five packages, as they are (for now) updated as a whol
 - Opening an invite you already accepted, for example on another device, opens and saves the drive it belongs to, also for an invite to a folder. Before, only an invite to a drive itself was opened, and the drive was not saved to your list. (#3162)
 - Someone who can read part of a drive but not the drive itself now sees the current version of those resources after a reload. The copy stored in the browser was never refreshed, because that drive gets no live updates. (#2995)
 
+- The New page finds apps and services: search for one by name, such as "github", to install or connect it there, also in a drive without a server ([#1867](https://github.com/ontola/atomic-server/issues/1867)). Experimental apps and services are marked as such and are only listed for a search by name. Get started has a new task, **Connect an app**, which opens the Apps page with every app in view.
 - Switching drives updates the sidebar and open lists from the same selection. Collection queries in React now respect the option to include trashed items.
 - `@tomic/react`: `useCanWrite` rechecks when the write rights, parent or drive that it consulted change. It keeps its last answer during that recheck, never for another resource or agent. `useCollectionPage` returns no rows for a new query or page until they have loaded, instead of those of the previous one, and accepts `undefined` while a query loads. New: `useAllMembers`, with the same rule. `useCollection` also reloads when the agent or the current drive changes and follows `include_trashed`.
 - Opening an older document stops before editing it if a referenced block could not load. Editing controls follow the current agent’s write access.

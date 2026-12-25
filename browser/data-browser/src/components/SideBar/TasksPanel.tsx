@@ -5,7 +5,7 @@ import { onboardingKeys } from '../../hooks/useOnboardingProgress';
 import { useUserSetting, userSettingProps } from '../../hooks/useUserSetting';
 import { Panel } from './usePanelList';
 import { panelURL } from './panelNavigation';
-import { SideBarPanel } from './SideBarPanel';
+import { PanelNotice, SideBarPanel } from './SideBarPanel';
 import { useCanWrite, useCurrentAgent, useResource } from '@tomic/react';
 import { Checkbox } from '@tomic/ui/components/forms/Checkbox';
 import { LoaderBlock } from '@tomic/ui/components/Loader';
@@ -118,7 +118,7 @@ function TaskList({
   return (
     <>
       {!loadNotice && !rows.length && (
-        <Notice role='status'>No open tasks assigned to you</Notice>
+        <PanelNotice>No open tasks assigned to you</PanelNotice>
       )}
       {rows.map(task => (
         <Task
@@ -198,6 +198,7 @@ function Task({
 
 const TaskRow = styled(SideBarMenuRow)`
   flex-wrap: wrap;
+  gap: 0;
   padding-block: 0;
 
   label {
@@ -214,7 +215,6 @@ const TaskRow = styled(SideBarMenuRow)`
 
   &:has(:checked) a {
     text-decoration: line-through;
-    color: ${p => p.theme.colors.textLight};
   }
 `;
 
@@ -223,18 +223,8 @@ const TaskLink = styled(SideBarMenuItemLink)`
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  padding-block: 0.25rem;
-  color: ${p => p.theme.colors.text};
-  font-size: 0.875rem;
-  line-height: 1.4;
 `;
 
 const Loading = styled(LoaderBlock)`
   height: 2rem;
-`;
-
-const Notice = styled.p`
-  margin: 0.5rem 0.25rem;
-  color: ${p => p.theme.colors.textLight};
-  font-size: 0.875rem;
 `;

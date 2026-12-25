@@ -6,8 +6,9 @@
 import '../../frb_generated.dart';
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 
-// These functions are ignored because they are not marked as `pub`: `db_event_to_json`, `dial_all`, `drive_key`, `drive_resource_exists`, `drives_to_fetch`, `failure_summary`, `fetch_drive_from_peer`, `fetch_other_drive`, `follow_listed_drives_if_missing`, `follow_listed_drives`, `listed_drives`, `live_and_paired_ids`, `log_check_once`, `look_for_missing_again`, `pkarr_peers`, `resume_origin`, `resume_session_on`, `retry_missing_soon`, `same_drive`, `short_id`, `should_look_for_missing`, `sync_connectivity_inner`, `sync_now_report`, `sync_one`, `sync_peers`, `unique_drives`
-// These types are ignored because they are neither used by any `pub` functions nor (for structs and enums) marked `#[frb(unignore)]`: `PkarrOutcome`, `SyncConnectivityReport`
+// These functions are ignored because they are not marked as `pub`: `arrived`, `db_event_to_json`, `dial_all`, `drive_key`, `drive_resource_exists`, `drives_to_fetch`, `failure_summary`, `fetch_drive_from_peer`, `fetch_missing_from_peers`, `fetch_other_drive`, `find_missing_drives_now`, `follow_listed_drives_if_missing`, `follow_listed_drives`, `listed_drives`, `live_and_paired_ids`, `log_check_once`, `look_for_missing_again`, `pkarr_peers`, `private_drive_changed`, `resume_origin`, `resume_session_on`, `retry_missing_soon`, `same_drive`, `short_id`, `should_look_for_missing`, `show_missing`, `sync_connectivity_inner`, `sync_now_report`, `sync_one`, `sync_peers`, `unique_drives`, `while_it_moves`
+// These types are ignored because they are neither used by any `pub` functions nor (for structs and enums) marked `#[frb(unignore)]`: `PkarrOutcome`, `Quiet`, `SyncConnectivityReport`
+// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `assert_fields_are_eq`, `eq`, `fmt`
 
 /// Open a WebSocket sync session to an Atomic Server. Authenticates, SUBs the active drive,
 /// and applies incoming UPDATE / QUERY_UPDATE / COMMIT frames to the local DB.
@@ -90,6 +91,11 @@ Future<void> connectHomeServer(
         .crateApiSimpleSyncConnectHomeServer(origin: origin, chosen: chosen);
 
 /// Block until a local DB event arrives. Returns JSON, or None on timeout.
+///
+/// One receiver for all polls, so what changes between two of them is told by
+/// the next. When a sync outruns the reader the oldest are dropped, never the
+/// last ones: the app always hears something after everything is in the store.
+/// For one caller at a time (two would each get part of the events).
 Future<String?> pollDbEvent({required int timeoutMs}) =>
     RustLib.instance.api.crateApiSimpleSyncPollDbEvent(timeoutMs: timeoutMs);
 

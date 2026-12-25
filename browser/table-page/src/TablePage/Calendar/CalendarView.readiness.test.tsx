@@ -59,7 +59,6 @@ function setup({ ready = true, columns = [name] } = {}) {
   const tableClass = { subject: 'https://example.com/row' } as Resource;
   const setViewGroupBy = vi.fn();
   const props: Parameters<typeof CalendarView>[0] = {
-    tableSubject: 'https://example.com/table',
     tableClass,
     allColumns: columns,
     collection,
@@ -67,6 +66,7 @@ function setup({ ready = true, columns = [name] } = {}) {
     viewGroupBy: undefined,
     setViewGroupBy,
     readOnly: false,
+    createRow: vi.fn(),
   };
   const renderCalendar = (overrides = {}) => (
     <StoreContext value={store}>

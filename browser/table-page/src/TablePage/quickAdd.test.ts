@@ -103,3 +103,27 @@ it('does not announce a quick-added row while its save is only queued in memory'
   ).rejects.toThrow(/queued/);
   expect(notifyResourceManuallyCreated).not.toHaveBeenCalled();
 });
+
+it('puts what is typed and preset over what the view filters on', async () => {
+  const newResource = vi.fn().mockResolvedValue({
+    save: vi.fn().mockResolvedValue('persisted'),
+  });
+  const store = {
+    getResource: vi.fn().mockResolvedValue({ get: () => undefined }),
+    newResource,
+    notifyResourceManuallyCreated: vi.fn(),
+  } as unknown as Store;
+
+  await createQuickAddRow(store, {
+    table: 'table',
+    rowClass: 'class',
+    spec: { label: 'Add', field: 'https://x/shop' },
+    typed: 'Bakery',
+    properties: [],
+    filterValues: { 'https://x/shop': 'Market', 'https://x/kind': 'food' },
+  });
+  expect(newResource.mock.calls[0][0].propVals).toMatchObject({
+    'https://x/shop': 'Bakery',
+    'https://x/kind': 'food',
+  });
+});

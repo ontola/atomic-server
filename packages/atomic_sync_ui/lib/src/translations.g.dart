@@ -5,6 +5,9 @@
 /// without an entry stays English.
 const Map<String, Map<String, String>> kTranslations = {
   'nl': {
+    'Close sidebar': 'Zijbalk sluiten',
+    'Menu': 'Menu',
+    'Menu sections': 'Menuonderdelen',
     'That did not work': 'Dat is niet gelukt',
     'Blocked people': 'Geblokkeerde personen',
     'You have not blocked anyone. Press and hold a message to block who wrote it.':
@@ -18,9 +21,19 @@ const Map<String, Map<String, String>> kTranslations = {
     'Add practice tasks': 'Oefentaken toevoegen',
     'Untitled': 'Naamloos',
     'Mark done': 'Markeer als afgerond',
+    'Reassign': 'Opnieuw toewijzen',
+    'Subtasks': 'Subtaken',
+    'Reopen': 'Heropenen',
+    'Skip this time': 'Deze keer overslaan',
+    'Tomorrow': 'Morgen',
+    '1 day later': '1 dag later',
+    'Skipped': 'Overgeslagen',
+    'Moved to {date}': 'Verplaatst naar {date}',
+    'Undo': 'Ongedaan maken',
     'Pause task timer': 'Taaktimer pauzeren',
     'Start task timer': 'Taaktimer starten',
     'Try again': 'Opnieuw proberen',
+    'Add subtask': 'Subtaak toevoegen',
     'No open tasks assigned to you':
         'Er zijn geen open taken aan jou toegewezen',
     'No favorites yet': 'Nog geen favorieten',
@@ -29,6 +42,7 @@ const Map<String, Map<String, String>> kTranslations = {
     'No ontologies yet': 'Nog geen ontologieën',
     'Discover apps': 'Apps ontdekken',
     'Report or block': 'Melden of blokkeren',
+    'New': 'Nieuw',
     'Send feedback': 'Feedback verzenden',
     'Report a bug or suggest an improvement. Your message and optional email go to the Atomic team through Sentry. Please leave out private content.':
         'Meld een fout of stel een verbetering voor. Je bericht en je e-mailadres (optioneel) gaan via Sentry naar het Atomic-team. Laat privégegevens weg.',
@@ -52,7 +66,7 @@ const Map<String, Map<String, String>> kTranslations = {
     'Ontologies': 'Ontologieën',
     'Apps': 'Apps',
     'Today': 'Vandaag',
-    'Tomorrow': 'Morgen',
+    '{done} of {total} subtasks done': '{done} van {total} subtaken klaar',
     'Resume task timer': 'Taaktimer hervatten',
     'Copy message': 'Bericht kopiëren',
     'Copied': 'Gekopieerd',
@@ -97,6 +111,9 @@ const Map<String, Map<String, String>> kTranslations = {
     'Chat transcript (editable)': 'Chattekst (aan te passen)',
     '{count} earlier messages were omitted to fit the report. The most recent messages are included.':
         '{count} eerdere berichten zijn weggelaten omdat ze niet in de melding passen. De nieuwste berichten staan erin.',
+    'Done': 'Klaar',
+    'Not done': 'Niet klaar',
+    'Could not open this': 'Dit openen is niet gelukt',
     'Email for a reply (optional)': 'E-mailadres voor een antwoord (optioneel)',
     'Enter a valid email address': 'Vul een geldig e-mailadres in',
     'Report copied to clipboard.': 'Melding naar klembord gekopieerd.',
@@ -139,6 +156,36 @@ const Map<String, Map<String, String>> kTranslations = {
     'Copy code': 'Code kopiëren',
     'Code from another device': 'Code van een ander apparaat',
     'Add device': 'Apparaat toevoegen',
+    'Off on this device': 'Uit op dit apparaat',
+    'Back up this drive from this device':
+        'Back-up van deze drive maken vanaf dit apparaat',
+    'Back up now': 'Nu een back-up maken',
+    'Send files only on wifi': 'Bestanden alleen via wifi versturen',
+    'Other changes also use mobile data.':
+        'Andere wijzigingen gaan ook via mobiele data.',
+    'Last backup: {ago}': 'Laatste back-up: {ago}',
+    'Switched off on another device': 'Uitgezet op een ander apparaat',
+    'Off': 'Uit',
+    'Paused: sign in to your account again':
+        'Gepauzeerd: log opnieuw in op je account',
+    'Off: the linked account belongs to someone else':
+        'Uit: het gekoppelde account is van iemand anders',
+    'Checking the backup…': 'Back-up controleren…',
+    'Backing up…': 'Back-up maken…',
+    'Backed up': 'Back-up gemaakt',
+    'Backed up: {ago}': 'Back-up gemaakt: {ago}',
+    'Changes from another device are missing: {reason}':
+        'Wijzigingen van een ander apparaat ontbreken: {reason}',
+    'Files waiting for wifi: {n}': 'Bestanden die op wifi wachten: {n}',
+    'Files too large to back up: {n}':
+        'Bestanden te groot voor de back-up: {n}',
+    'Your backup is full': 'Je back-up is vol',
+    'This drive is too large for Cloud Vault':
+        'Deze drive is te groot voor Cloud Vault',
+    'Cloud Vault is paused for this account':
+        'Cloud Vault is gepauzeerd voor dit account',
+    'The backup failed': 'De back-up is mislukt',
+    'Not backed up: {reason}': 'Geen back-up gemaakt: {reason}',
     'This account is already being deleted. You do not have to do anything.':
         'Dit account wordt al verwijderd. Je hoeft niets te doen.',
     'Your sign-in has expired. Link your account again on the User page, then try again.':
@@ -158,13 +205,15 @@ const Map<String, Map<String, String>> kTranslations = {
     'This is deleted': 'Dit wordt verwijderd',
     'Your account, linked devices, passkeys, recovery backup and unused AI credits':
         'Je account, gekoppelde apparaten, passkeys, herstelback-up en ongebruikte AI-credits',
-    'Your drives on Cloud Server, also the ones you share: the others lose them too':
-        'Je drives op Cloud Server, ook de gedeelde: de anderen raken ze ook kwijt',
+    'Your drives on Cloud Server that only you can open':
+        'Je drives op Cloud Server die alleen jij kunt openen',
     'Your Cloud Vault backups': 'Je Cloud Vault-back-ups',
     'Your web addresses; someone else can take them':
         'Je webadressen; iemand anders kan ze dan nemen',
     'Paid subscriptions stop.': 'Betaalde abonnementen stoppen.',
     'This stays': 'Dit blijft',
+    'Drives on Cloud Server that others can open too':
+        'Drives op Cloud Server die anderen ook kunnen openen',
     'Messages and comments you wrote in other people\'s drives':
         'Berichten en reacties die je in drives van anderen schreef',
     'Data on your own devices': 'Gegevens op je eigen apparaten',
@@ -202,6 +251,34 @@ const Map<String, Map<String, String>> kTranslations = {
     '{n}m ago': '{n} min geleden',
     '{n}h ago': '{n} uur geleden',
     '{n}d ago': '{n} d geleden',
+    'another device': 'een ander apparaat',
+    'trying again': 'probeert opnieuw',
+    'last synced {when}': 'laatst gesynchroniseerd {when}',
+    'Connecting to {name}': 'Verbinden met {name}',
+    'Syncing with {name}': 'Synchroniseren met {name}',
+    '{n} of {total} items received': '{n} van {total} items ontvangen',
+    '1 item received': '1 item ontvangen',
+    '{n} items received': '{n} items ontvangen',
+    'Up to date': 'Bijgewerkt',
+    'Can\'t reach {name}': 'Kan {name} niet bereiken',
+    'Syncing with {name} did not finish':
+        'Synchroniseren met {name} is niet afgerond',
+    'Another device has changes that are not on this device':
+        'Een ander apparaat heeft wijzigingen die niet op dit apparaat staan',
+    '{name} has changes that are not on this device':
+        '{name} heeft wijzigingen die niet op dit apparaat staan',
+    'connect to it to get them': 'maak er verbinding mee om ze op te halen',
+    'Waiting for a device that has this drive':
+        'Wacht op een apparaat dat deze drive heeft',
+    'Drive': 'Drive',
+    'Other drives': 'Andere drives',
+    '1 more drive not on this device yet':
+        '1 andere drive staat nog niet op dit apparaat',
+    '{n} more drives not on this device yet':
+        '{n} andere drives staan nog niet op dit apparaat',
+    'Waiting for a device that has these drives':
+        'Wacht op een apparaat dat deze drives heeft',
+    '{n} more drives up to date': 'Nog {n} drives bijgewerkt',
     'More options': 'Meer opties',
     'Your device': 'Jouw apparaat',
     'Shared with you': 'Met jou gedeeld',
@@ -326,7 +403,6 @@ const Map<String, Map<String, String>> kTranslations = {
     '{size} · {n} drives': '{size} · {n} drives',
     'Count again': 'Opnieuw tellen',
     'On disk': 'Op schijf',
-    'Drive': 'Drive',
     'Storage of {name}': 'Opslag van {name}',
     'Save': 'Opslaan',
     'Device name': 'Apparaatnaam',
@@ -387,14 +463,14 @@ const Map<String, Map<String, String>> kTranslations = {
         'Je werk op dit apparaat wordt toegevoegd.',
     'No drive': 'Geen drive',
     'Could not load drives': 'Kon de drives niet laden',
+    'Looking for your devices': 'Zoekt naar je apparaten',
     'Invite someone': 'Iemand uitnodigen',
-    '1 more drive not on this device yet':
-        '1 andere drive staat nog niet op dit apparaat',
-    '{n} more drives not on this device yet':
-        '{n} andere drives staan nog niet op dit apparaat',
     'User': 'Gebruiker',
   },
   'de': {
+    'Close sidebar': 'Seitenleiste schließen',
+    'Menu': 'Menü',
+    'Menu sections': 'Menübereiche',
     'That did not work': 'Das hat nicht geklappt',
     'Blocked people': 'Blockierte Personen',
     'You have not blocked anyone. Press and hold a message to block who wrote it.':
@@ -406,9 +482,16 @@ const Map<String, Map<String, String>> kTranslations = {
     'Adding tasks…': 'Aufgaben werden hinzugefügt…',
     'Untitled': 'Unbenannt',
     'Mark done': 'Als erledigt markieren',
+    'Reassign': 'Neu zuweisen',
+    'Subtasks': 'Unteraufgaben',
+    'Reopen': 'Wieder öffnen',
+    'Tomorrow': 'Morgen',
+    'Skipped': 'Übersprungen',
+    'Undo': 'Rückgängig',
     'Pause task timer': 'Aufgaben-Timer pausieren',
     'Start task timer': 'Aufgaben-Timer starten',
     'Try again': 'Erneut versuchen',
+    'Add subtask': 'Unteraufgabe hinzufügen',
     'No open tasks assigned to you':
         'Dir sind keine offenen Aufgaben zugewiesen',
     'No messages yet': 'Noch keine Nachrichten',
@@ -416,6 +499,7 @@ const Map<String, Map<String, String>> kTranslations = {
         'Noch niemand hat etwas mit dir geteilt.',
     'Discover apps': 'Apps entdecken',
     'Report or block': 'Melden oder blockieren',
+    'New': 'Neu',
     'Send feedback': 'Feedback senden',
     'Report a bug or suggest an improvement. Your message and optional email go to the Atomic team through Sentry. Please leave out private content.':
         'Melde einen Fehler oder schlage eine Verbesserung vor. Deine Nachricht und deine E-Mail-Adresse (optional) gehen über Sentry an das Atomic-Team. Bitte lass private Inhalte weg.',
@@ -438,7 +522,8 @@ const Map<String, Map<String, String>> kTranslations = {
     'Ontologies': 'Ontologien',
     'Apps': 'Apps',
     'Today': 'Heute',
-    'Tomorrow': 'Morgen',
+    '{done} of {total} subtasks done':
+        '{done} von {total} Unteraufgaben erledigt',
     'Resume task timer': 'Aufgaben-Timer fortsetzen',
     'Copy message': 'Nachricht kopieren',
     'Copied': 'Kopiert',
@@ -483,6 +568,8 @@ const Map<String, Map<String, String>> kTranslations = {
     'Chat transcript (editable)': 'Chatverlauf (bearbeitbar)',
     '{count} earlier messages were omitted to fit the report. The most recent messages are included.':
         '{count} frühere Nachrichten wurden weggelassen, damit die Meldung passt. Die neuesten Nachrichten sind enthalten.',
+    'Done': 'Fertig',
+    'Not done': 'Nicht fertig',
     'Email for a reply (optional)': 'E-Mail für eine Antwort (optional)',
     'Enter a valid email address': 'Gib eine gültige E-Mail-Adresse ein',
     'Report copied to clipboard.': 'Bericht in die Zwischenablage kopiert.',
@@ -497,6 +584,35 @@ const Map<String, Map<String, String>> kTranslations = {
     'Invitation accepted.': 'Einladung angenommen.',
     'Add a device': 'Gerät hinzufügen',
     'Copy code': 'Code kopieren',
+    'Off on this device': 'Auf diesem Gerät aus',
+    'Back up this drive from this device':
+        'Dieses Drive von diesem Gerät aus sichern',
+    'Back up now': 'Jetzt sichern',
+    'Send files only on wifi': 'Dateien nur über WLAN senden',
+    'Other changes also use mobile data.':
+        'Andere Änderungen nutzen auch mobile Daten.',
+    'Last backup: {ago}': 'Letztes Backup: {ago}',
+    'Switched off on another device': 'Auf einem anderen Gerät ausgeschaltet',
+    'Off': 'Aus',
+    'Paused: sign in to your account again':
+        'Pausiert: melde dich erneut bei deinem Konto an',
+    'Off: the linked account belongs to someone else':
+        'Aus: Das verknüpfte Konto gehört jemand anderem',
+    'Checking the backup…': 'Backup wird geprüft…',
+    'Backing up…': 'Backup wird erstellt…',
+    'Backed up': 'Gesichert',
+    'Backed up: {ago}': 'Gesichert: {ago}',
+    'Changes from another device are missing: {reason}':
+        'Änderungen eines anderen Geräts fehlen: {reason}',
+    'Files waiting for wifi: {n}': 'Dateien, die auf WLAN warten: {n}',
+    'Files too large to back up: {n}': 'Dateien zu groß für das Backup: {n}',
+    'Your backup is full': 'Dein Backup ist voll',
+    'This drive is too large for Cloud Vault':
+        'Dieses Drive ist zu groß für Cloud Vault',
+    'Cloud Vault is paused for this account':
+        'Cloud Vault ist für dieses Konto pausiert',
+    'The backup failed': 'Das Backup ist fehlgeschlagen',
+    'Not backed up: {reason}': 'Nicht gesichert: {reason}',
     'Sending…': 'Wird gesendet …',
     'Sign in': 'Anmelden',
     'Finish signing in with your browser. It checks that you are not a bot, then emails {email} a link. Approve this code there:':
@@ -504,6 +620,30 @@ const Map<String, Map<String, String>> kTranslations = {
     'Loading': 'Wird geladen',
     'Show less': 'Weniger anzeigen',
     'Copy': 'Kopieren',
+    'another device': 'ein anderes Gerät',
+    'trying again': 'neuer Versuch läuft',
+    'last synced {when}': 'zuletzt synchronisiert {when}',
+    'Connecting to {name}': 'Verbinden mit {name}',
+    'Syncing with {name}': 'Synchronisieren mit {name}',
+    '{n} of {total} items received': '{n} von {total} Elementen empfangen',
+    '1 item received': '1 Element empfangen',
+    '{n} items received': '{n} Elemente empfangen',
+    'Up to date': 'Aktuell',
+    'Can\'t reach {name}': '{name} ist nicht erreichbar',
+    'Syncing with {name} did not finish':
+        'Synchronisierung mit {name} wurde nicht abgeschlossen',
+    'Another device has changes that are not on this device':
+        'Ein anderes Gerät hat Änderungen, die nicht auf diesem Gerät sind',
+    '{name} has changes that are not on this device':
+        '{name} hat Änderungen, die nicht auf diesem Gerät sind',
+    'connect to it to get them': 'verbinde dich damit, um sie zu holen',
+    'Waiting for a device that has this drive':
+        'Wartet auf ein Gerät, das dieses Drive hat',
+    'Drive': 'Laufwerk',
+    'Other drives': 'Andere Drives',
+    'Waiting for a device that has these drives':
+        'Wartet auf ein Gerät, das diese Drives hat',
+    '{n} more drives up to date': '{n} weitere Drives aktuell',
     'Connected': 'Verbunden',
     'Offline': 'Offline',
     'Agent': 'Agent',
@@ -553,7 +693,6 @@ const Map<String, Map<String, String>> kTranslations = {
     'Status': 'Status',
     'Version': 'Version',
     'None': 'Keine',
-    'Drive': 'Laufwerk',
     'Save': 'Speichern',
     'Only on this device': 'Nur auf diesem Gerät',
     'Your name': 'Dein Name',
@@ -565,10 +704,14 @@ const Map<String, Map<String, String>> kTranslations = {
     'You': 'Du',
     'Edit profile': 'Profil bearbeiten',
     'Could not load drives': 'Laufwerke konnten nicht geladen werden',
+    'Looking for your devices': 'Sucht nach deinen Geräten',
     'Invite someone': 'Jemanden einladen',
     'User': 'Benutzer',
   },
   'fr': {
+    'Close sidebar': 'Fermer la barre latérale',
+    'Menu': 'Menu',
+    'Menu sections': 'Sections du menu',
     'That did not work': 'Cela n\'a pas fonctionné',
     'Blocked people': 'Personnes bloquées',
     'You have not blocked anyone. Press and hold a message to block who wrote it.':
@@ -580,9 +723,16 @@ const Map<String, Map<String, String>> kTranslations = {
     'Adding tasks…': 'Ajout des tâches…',
     'Untitled': 'Sans titre',
     'Mark done': 'Marquer comme terminé',
+    'Reassign': 'Réattribuer',
+    'Subtasks': 'Sous-tâches',
+    'Reopen': 'Rouvrir',
+    'Tomorrow': 'Demain',
+    'Skipped': 'Ignorée',
+    'Undo': 'Annuler',
     'Pause task timer': 'Mettre en pause le minuteur de la tâche',
     'Start task timer': 'Démarrer le minuteur de la tâche',
     'Try again': 'Réessayer',
+    'Add subtask': 'Ajouter une sous-tâche',
     'No open tasks assigned to you':
         'Aucune tâche ouverte ne vous est attribuée',
     'No messages yet': 'Aucun message pour le moment',
@@ -590,6 +740,7 @@ const Map<String, Map<String, String>> kTranslations = {
         'Aucun élément n’a encore été partagé avec vous.',
     'Discover apps': 'Découvrir des applications',
     'Report or block': 'Signaler ou bloquer',
+    'New': 'Nouveau',
     'Send feedback': 'Envoyer un commentaire',
     'Report a bug or suggest an improvement. Your message and optional email go to the Atomic team through Sentry. Please leave out private content.':
         'Signalez un problème ou proposez une amélioration. Votre message et votre e-mail (facultatif) sont envoyés à l\'équipe Atomic via Sentry. N\'incluez pas de contenu privé.',
@@ -612,7 +763,8 @@ const Map<String, Map<String, String>> kTranslations = {
     'Ontologies': 'Ontologies',
     'Apps': 'Applications',
     'Today': 'Aujourd’hui',
-    'Tomorrow': 'Demain',
+    '{done} of {total} subtasks done':
+        '{done} sous-tâches terminées sur {total}',
     'Resume task timer': 'Reprendre le minuteur de la tâche',
     'Copy message': 'Copier le message',
     'Copied': 'Copié',
@@ -657,6 +809,8 @@ const Map<String, Map<String, String>> kTranslations = {
     'Chat transcript (editable)': 'Transcription de la discussion (modifiable)',
     '{count} earlier messages were omitted to fit the report. The most recent messages are included.':
         '{count} messages plus anciens ont été omis pour tenir dans le signalement. Les plus récents sont inclus.',
+    'Done': 'Terminé',
+    'Not done': 'Non terminé',
     'Email for a reply (optional)': 'E-mail pour une réponse (facultatif)',
     'Enter a valid email address': 'Saisissez une adresse e-mail valide',
     'Report copied to clipboard.': 'Rapport copié dans le presse-papiers.',
@@ -671,6 +825,36 @@ const Map<String, Map<String, String>> kTranslations = {
     'Invitation accepted.': 'Invitation acceptée.',
     'Add a device': 'Ajouter un appareil',
     'Copy code': 'Copier le code',
+    'Off on this device': 'Désactivé sur cet appareil',
+    'Back up this drive from this device':
+        'Sauvegarder ce drive depuis cet appareil',
+    'Back up now': 'Sauvegarder maintenant',
+    'Send files only on wifi': 'Envoyer les fichiers uniquement en Wi-Fi',
+    'Other changes also use mobile data.':
+        'Les autres modifications utilisent aussi les données mobiles.',
+    'Last backup: {ago}': 'Dernière sauvegarde : {ago}',
+    'Switched off on another device': 'Désactivé sur un autre appareil',
+    'Off': 'Désactivé',
+    'Paused: sign in to your account again':
+        'En pause : reconnectez-vous à votre compte',
+    'Off: the linked account belongs to someone else':
+        'Désactivé : le compte lié appartient à quelqu\'un d\'autre',
+    'Checking the backup…': 'Vérification de la sauvegarde…',
+    'Backing up…': 'Sauvegarde en cours…',
+    'Backed up': 'Sauvegardé',
+    'Backed up: {ago}': 'Sauvegardé : {ago}',
+    'Changes from another device are missing: {reason}':
+        'Il manque des modifications d\'un autre appareil : {reason}',
+    'Files waiting for wifi: {n}': 'Fichiers en attente du Wi-Fi : {n}',
+    'Files too large to back up: {n}':
+        'Fichiers trop volumineux pour la sauvegarde : {n}',
+    'Your backup is full': 'Votre sauvegarde est pleine',
+    'This drive is too large for Cloud Vault':
+        'Ce drive est trop volumineux pour Cloud Vault',
+    'Cloud Vault is paused for this account':
+        'Cloud Vault est en pause pour ce compte',
+    'The backup failed': 'La sauvegarde a échoué',
+    'Not backed up: {reason}': 'Non sauvegardé : {reason}',
     'Sending…': 'Envoi…',
     'Sign in': 'Se connecter',
     'Finish signing in with your browser. It checks that you are not a bot, then emails {email} a link. Approve this code there:':
@@ -678,6 +862,30 @@ const Map<String, Map<String, String>> kTranslations = {
     'Loading': 'Chargement',
     'Show less': 'Afficher moins',
     'Copy': 'Copier',
+    'another device': 'un autre appareil',
+    'trying again': 'nouvelle tentative',
+    'last synced {when}': 'dernière synchronisation {when}',
+    'Connecting to {name}': 'Connexion à {name}',
+    'Syncing with {name}': 'Synchronisation avec {name}',
+    '{n} of {total} items received': '{n} éléments reçus sur {total}',
+    '1 item received': '1 élément reçu',
+    '{n} items received': '{n} éléments reçus',
+    'Up to date': 'À jour',
+    'Can\'t reach {name}': 'Impossible de joindre {name}',
+    'Syncing with {name} did not finish':
+        'La synchronisation avec {name} ne s\'est pas terminée',
+    'Another device has changes that are not on this device':
+        'Un autre appareil a des modifications qui ne sont pas sur cet appareil',
+    '{name} has changes that are not on this device':
+        '{name} a des modifications qui ne sont pas sur cet appareil',
+    'connect to it to get them': 'connectez-vous-y pour les récupérer',
+    'Waiting for a device that has this drive':
+        'En attente d\'un appareil qui a ce drive',
+    'Drive': 'Lecteur',
+    'Other drives': 'Autres drives',
+    'Waiting for a device that has these drives':
+        'En attente d\'un appareil qui a ces drives',
+    '{n} more drives up to date': '{n} autres drives à jour',
     'Connected': 'Connecté',
     'Offline': 'Hors ligne',
     'Agent': 'Agent',
@@ -726,7 +934,6 @@ const Map<String, Map<String, String>> kTranslations = {
     'Status': 'Statut',
     'Version': 'Version',
     'None': 'Aucun',
-    'Drive': 'Lecteur',
     'Save': 'Enregistrer',
     'Only on this device': 'Uniquement sur cet appareil',
     'Your name': 'Votre nom',
@@ -738,10 +945,14 @@ const Map<String, Map<String, String>> kTranslations = {
     'You': 'Vous',
     'Edit profile': 'Modifier le profil',
     'Could not load drives': 'Impossible de charger les lecteurs',
+    'Looking for your devices': 'Recherche de vos appareils',
     'Invite someone': 'Inviter quelqu’un',
     'User': 'Utilisateur',
   },
   'es': {
+    'Close sidebar': 'Cerrar barra lateral',
+    'Menu': 'Menú',
+    'Menu sections': 'Secciones del menú',
     'That did not work': 'Eso no funcionó',
     'Blocked people': 'Personas bloqueadas',
     'You have not blocked anyone. Press and hold a message to block who wrote it.':
@@ -753,15 +964,23 @@ const Map<String, Map<String, String>> kTranslations = {
     'Adding tasks…': 'Añadiendo tareas…',
     'Untitled': 'Sin título',
     'Mark done': 'Marcar como hecho',
+    'Reassign': 'Reasignar',
+    'Subtasks': 'Subtareas',
+    'Reopen': 'Reabrir',
+    'Tomorrow': 'Mañana',
+    'Skipped': 'Omitida',
+    'Undo': 'Deshacer',
     'Pause task timer': 'Pausar el temporizador de la tarea',
     'Start task timer': 'Iniciar el temporizador de la tarea',
     'Try again': 'Volver a intentarlo',
+    'Add subtask': 'Añadir subtarea',
     'No open tasks assigned to you': 'No tienes tareas pendientes asignadas',
     'No messages yet': 'Aún no hay mensajes',
     'Nothing has been shared with you yet.':
         'Todavía no se ha compartido nada contigo.',
     'Discover apps': 'Descubrir aplicaciones',
     'Report or block': 'Denunciar o bloquear',
+    'New': 'Nuevo',
     'Send feedback': 'Enviar comentarios',
     'Report a bug or suggest an improvement. Your message and optional email go to the Atomic team through Sentry. Please leave out private content.':
         'Informa de un error o sugiere una mejora. Tu mensaje y tu correo (opcional) se envían al equipo de Atomic a través de Sentry. No incluyas contenido privado.',
@@ -784,7 +1003,8 @@ const Map<String, Map<String, String>> kTranslations = {
     'Ontologies': 'Ontologías',
     'Apps': 'Aplicaciones',
     'Today': 'Hoy',
-    'Tomorrow': 'Mañana',
+    '{done} of {total} subtasks done':
+        '{done} de {total} subtareas completadas',
     'Resume task timer': 'Reanudar el temporizador de la tarea',
     'Copy message': 'Copiar mensaje',
     'Copied': 'Copiado',
@@ -829,6 +1049,8 @@ const Map<String, Map<String, String>> kTranslations = {
     'Chat transcript (editable)': 'Transcripción del chat (editable)',
     '{count} earlier messages were omitted to fit the report. The most recent messages are included.':
         'Se omitieron {count} mensajes anteriores para que quepa el informe. Se incluyen los más recientes.',
+    'Done': 'Hecho',
+    'Not done': 'Sin hacer',
     'Email for a reply (optional)': 'Correo para recibir respuesta (opcional)',
     'Enter a valid email address': 'Introduce un correo electrónico válido',
     'Report copied to clipboard.': 'Informe copiado al portapapeles.',
@@ -843,6 +1065,36 @@ const Map<String, Map<String, String>> kTranslations = {
     'Invitation accepted.': 'Invitación aceptada.',
     'Add a device': 'Añadir un dispositivo',
     'Copy code': 'Copiar código',
+    'Off on this device': 'Desactivado en este dispositivo',
+    'Back up this drive from this device':
+        'Hacer copia de seguridad de este drive desde este dispositivo',
+    'Back up now': 'Hacer copia de seguridad ahora',
+    'Send files only on wifi': 'Enviar archivos solo por wifi',
+    'Other changes also use mobile data.':
+        'Los demás cambios también usan datos móviles.',
+    'Last backup: {ago}': 'Última copia de seguridad: {ago}',
+    'Switched off on another device': 'Desactivado en otro dispositivo',
+    'Off': 'Apagado',
+    'Paused: sign in to your account again':
+        'En pausa: vuelve a iniciar sesión en tu cuenta',
+    'Off: the linked account belongs to someone else':
+        'Desactivado: la cuenta vinculada es de otra persona',
+    'Checking the backup…': 'Comprobando la copia de seguridad…',
+    'Backing up…': 'Haciendo copia de seguridad…',
+    'Backed up': 'Copia de seguridad hecha',
+    'Backed up: {ago}': 'Copia de seguridad hecha: {ago}',
+    'Changes from another device are missing: {reason}':
+        'Faltan cambios de otro dispositivo: {reason}',
+    'Files waiting for wifi: {n}': 'Archivos en espera de wifi: {n}',
+    'Files too large to back up: {n}':
+        'Archivos demasiado grandes para la copia de seguridad: {n}',
+    'Your backup is full': 'Tu copia de seguridad está llena',
+    'This drive is too large for Cloud Vault':
+        'Este drive es demasiado grande para Cloud Vault',
+    'Cloud Vault is paused for this account':
+        'Cloud Vault está en pausa para esta cuenta',
+    'The backup failed': 'La copia de seguridad ha fallado',
+    'Not backed up: {reason}': 'Sin copia de seguridad: {reason}',
     'Sending…': 'Enviando…',
     'Sign in': 'Iniciar sesión',
     'Finish signing in with your browser. It checks that you are not a bot, then emails {email} a link. Approve this code there:':
@@ -850,6 +1102,30 @@ const Map<String, Map<String, String>> kTranslations = {
     'Loading': 'Cargando',
     'Show less': 'Mostrar menos',
     'Copy': 'Copiar',
+    'another device': 'otro dispositivo',
+    'trying again': 'se reintenta',
+    'last synced {when}': 'última sincronización {when}',
+    'Connecting to {name}': 'Conectando con {name}',
+    'Syncing with {name}': 'Sincronizando con {name}',
+    '{n} of {total} items received': '{n} de {total} elementos recibidos',
+    '1 item received': '1 elemento recibido',
+    '{n} items received': '{n} elementos recibidos',
+    'Up to date': 'Actualizado',
+    'Can\'t reach {name}': 'No se puede contactar con {name}',
+    'Syncing with {name} did not finish':
+        'La sincronización con {name} no terminó',
+    'Another device has changes that are not on this device':
+        'Otro dispositivo tiene cambios que no están en este dispositivo',
+    '{name} has changes that are not on this device':
+        '{name} tiene cambios que no están en este dispositivo',
+    'connect to it to get them': 'conéctate a él para obtenerlos',
+    'Waiting for a device that has this drive':
+        'Esperando un dispositivo que tenga este drive',
+    'Drive': 'Unidad',
+    'Other drives': 'Otros drives',
+    'Waiting for a device that has these drives':
+        'Esperando un dispositivo que tenga estos drives',
+    '{n} more drives up to date': '{n} drives más al día',
     'Connected': 'Conectado',
     'Offline': 'Sin conexión',
     'Agent': 'Agente',
@@ -899,7 +1175,6 @@ const Map<String, Map<String, String>> kTranslations = {
     'Status': 'Estado',
     'Version': 'Versión',
     'None': 'Ninguno',
-    'Drive': 'Unidad',
     'Save': 'Guardar',
     'Only on this device': 'Solo en este dispositivo',
     'Your name': 'Tu nombre',
@@ -911,10 +1186,14 @@ const Map<String, Map<String, String>> kTranslations = {
     'You': 'Tú',
     'Edit profile': 'Editar perfil',
     'Could not load drives': 'No se pudieron cargar las unidades',
+    'Looking for your devices': 'Buscando tus dispositivos',
     'Invite someone': 'Invitar a alguien',
     'User': 'Usuario',
   },
   'id': {
+    'Close sidebar': 'Tutup bilah sisi',
+    'Menu': 'Menu',
+    'Menu sections': 'Bagian menu',
     'That did not work': 'Itu tidak berhasil',
     'Blocked people': 'Orang yang diblokir',
     'You have not blocked anyone. Press and hold a message to block who wrote it.':
@@ -926,9 +1205,16 @@ const Map<String, Map<String, String>> kTranslations = {
     'Adding tasks…': 'Menambahkan tugas…',
     'Untitled': 'Tanpa judul',
     'Mark done': 'Tandai selesai',
+    'Reassign': 'Alihkan',
+    'Subtasks': 'Subtugas',
+    'Reopen': 'Buka kembali',
+    'Tomorrow': 'Besok',
+    'Skipped': 'Dilewati',
+    'Undo': 'Urungkan',
     'Pause task timer': 'Jeda pengatur waktu tugas',
     'Start task timer': 'Mulai pengatur waktu tugas',
     'Try again': 'Coba lagi',
+    'Add subtask': 'Tambah subtugas',
     'No open tasks assigned to you':
         'Tidak ada tugas terbuka yang diberikan kepada Anda',
     'No messages yet': 'Belum ada pesan',
@@ -936,6 +1222,7 @@ const Map<String, Map<String, String>> kTranslations = {
         'Belum ada yang dibagikan dengan Anda.',
     'Discover apps': 'Temukan aplikasi',
     'Report or block': 'Laporkan atau blokir',
+    'New': 'Baru',
     'Send feedback': 'Kirim masukan',
     'Report a bug or suggest an improvement. Your message and optional email go to the Atomic team through Sentry. Please leave out private content.':
         'Laporkan bug atau sarankan perbaikan. Pesan dan email Anda (opsional) dikirim ke tim Atomic melalui Sentry. Jangan sertakan isi pribadi.',
@@ -958,7 +1245,7 @@ const Map<String, Map<String, String>> kTranslations = {
     'Ontologies': 'Ontologi',
     'Apps': 'Aplikasi',
     'Today': 'Hari ini',
-    'Tomorrow': 'Besok',
+    '{done} of {total} subtasks done': '{done} dari {total} subtugas selesai',
     'Resume task timer': 'Lanjutkan pengatur waktu tugas',
     'Copy message': 'Salin pesan',
     'Copied': 'Disalin',
@@ -1003,6 +1290,8 @@ const Map<String, Map<String, String>> kTranslations = {
     'Chat transcript (editable)': 'Transkrip obrolan (dapat diedit)',
     '{count} earlier messages were omitted to fit the report. The most recent messages are included.':
         '{count} pesan sebelumnya dihilangkan agar laporan muat. Pesan terbaru disertakan.',
+    'Done': 'Selesai',
+    'Not done': 'Belum selesai',
     'Email for a reply (optional)': 'Email untuk balasan (opsional)',
     'Enter a valid email address': 'Masukkan alamat email yang valid',
     'Report copied to clipboard.': 'Laporan disalin ke papan klip.',
@@ -1017,6 +1306,35 @@ const Map<String, Map<String, String>> kTranslations = {
     'Invitation accepted.': 'Undangan diterima.',
     'Add a device': 'Tambahkan perangkat',
     'Copy code': 'Salin kode',
+    'Off on this device': 'Nonaktif di perangkat ini',
+    'Back up this drive from this device':
+        'Cadangkan drive ini dari perangkat ini',
+    'Back up now': 'Cadangkan sekarang',
+    'Send files only on wifi': 'Kirim file hanya lewat Wi-Fi',
+    'Other changes also use mobile data.':
+        'Perubahan lain juga memakai data seluler.',
+    'Last backup: {ago}': 'Cadangan terakhir: {ago}',
+    'Switched off on another device': 'Dinonaktifkan di perangkat lain',
+    'Off': 'Nonaktif',
+    'Paused: sign in to your account again': 'Dijeda: masuk lagi ke akun Anda',
+    'Off: the linked account belongs to someone else':
+        'Nonaktif: akun yang ditautkan milik orang lain',
+    'Checking the backup…': 'Memeriksa cadangan…',
+    'Backing up…': 'Mencadangkan…',
+    'Backed up': 'Sudah dicadangkan',
+    'Backed up: {ago}': 'Dicadangkan: {ago}',
+    'Changes from another device are missing: {reason}':
+        'Perubahan dari perangkat lain belum ada: {reason}',
+    'Files waiting for wifi: {n}': 'File menunggu Wi-Fi: {n}',
+    'Files too large to back up: {n}':
+        'File terlalu besar untuk dicadangkan: {n}',
+    'Your backup is full': 'Cadangan Anda penuh',
+    'This drive is too large for Cloud Vault':
+        'Drive ini terlalu besar untuk Cloud Vault',
+    'Cloud Vault is paused for this account':
+        'Cloud Vault dijeda untuk akun ini',
+    'The backup failed': 'Pencadangan gagal',
+    'Not backed up: {reason}': 'Belum dicadangkan: {reason}',
     'Sending…': 'Mengirim…',
     'Sign in': 'Masuk',
     'Finish signing in with your browser. It checks that you are not a bot, then emails {email} a link. Approve this code there:':
@@ -1024,6 +1342,30 @@ const Map<String, Map<String, String>> kTranslations = {
     'Loading': 'Memuat',
     'Show less': 'Tampilkan lebih sedikit',
     'Copy': 'Salin',
+    'another device': 'perangkat lain',
+    'trying again': 'mencoba lagi',
+    'last synced {when}': 'terakhir disinkronkan {when}',
+    'Connecting to {name}': 'Menghubungkan ke {name}',
+    'Syncing with {name}': 'Menyinkronkan dengan {name}',
+    '{n} of {total} items received': '{n} dari {total} item diterima',
+    '1 item received': '1 item diterima',
+    '{n} items received': '{n} item diterima',
+    'Up to date': 'Terbaru',
+    'Can\'t reach {name}': 'Tidak dapat menjangkau {name}',
+    'Syncing with {name} did not finish':
+        'Sinkronisasi dengan {name} belum selesai',
+    'Another device has changes that are not on this device':
+        'Perangkat lain memiliki perubahan yang belum ada di perangkat ini',
+    '{name} has changes that are not on this device':
+        '{name} memiliki perubahan yang belum ada di perangkat ini',
+    'connect to it to get them': 'hubungkan untuk mengambilnya',
+    'Waiting for a device that has this drive':
+        'Menunggu perangkat yang memiliki drive ini',
+    'Drive': 'Drive',
+    'Other drives': 'Drive lainnya',
+    'Waiting for a device that has these drives':
+        'Menunggu perangkat yang memiliki drive-drive ini',
+    '{n} more drives up to date': '{n} drive lainnya sudah terbaru',
     'Connected': 'Terhubung',
     'Offline': 'Offline',
     'Agent': 'Agen',
@@ -1072,7 +1414,6 @@ const Map<String, Map<String, String>> kTranslations = {
     'Status': 'Status',
     'Version': 'Versi',
     'None': 'Tidak ada',
-    'Drive': 'Drive',
     'Save': 'Simpan',
     'Only on this device': 'Hanya di perangkat ini',
     'Your name': 'Nama Anda',
@@ -1084,6 +1425,7 @@ const Map<String, Map<String, String>> kTranslations = {
     'You': 'Anda',
     'Edit profile': 'Edit profil',
     'Could not load drives': 'Gagal memuat drive',
+    'Looking for your devices': 'Mencari perangkat Anda',
     'Invite someone': 'Undang seseorang',
     'User': 'Pengguna',
   },

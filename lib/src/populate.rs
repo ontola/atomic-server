@@ -385,6 +385,7 @@ const DEFAULT_FILES: &[(&str, &str)] = &[
         include_str!("../defaults/conversations.json"),
     ),
     ("contacts.json", include_str!("../defaults/contacts.json")),
+    ("calendar.json", include_str!("../defaults/calendar.json")),
     ("i18n.json", include_str!("../defaults/i18n.json")),
 ];
 

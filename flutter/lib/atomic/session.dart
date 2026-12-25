@@ -15,11 +15,18 @@ import 'node_origin.dart';
 /// protection keychain: that one needs the `keychain-access-groups`
 /// entitlement, which needs a provisioning profile, so an ad-hoc or
 /// Developer-ID signed build without one fails every access with -34018
-/// (errSecMissingEntitlement). iOS and Android are unchanged.
+/// (errSecMissingEntitlement).
+///
+/// Android: flutter_secure_storage 9 kept the secrets in
+/// EncryptedSharedPreferences. Version 10 moves them to its own ciphers on
+/// first access. `resetOnError` is off (10 turns it on) so that a failed
+/// move never wipes a secret. Go to 11 only after a release on 10: 11 cannot
+/// read the old data.
 FlutterSecureStorage createSecureStorage() => const FlutterSecureStorage(
-      aOptions: AndroidOptions(encryptedSharedPreferences: true),
+      // ignore: deprecated_member_use
+      aOptions: AndroidOptions(encryptedSharedPreferences: true, resetOnError: false),
       mOptions: MacOsOptions(
-        useDataProtectionKeyChain: false,
+        usesDataProtectionKeychain: false,
         accessibility: KeychainAccessibility.unlocked,
       ),
     );

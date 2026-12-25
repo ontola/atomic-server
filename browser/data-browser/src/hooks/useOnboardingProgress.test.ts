@@ -1,11 +1,6 @@
 // @wc-ignore-file
 import { describe, expect, it, vi } from 'vitest';
 
-vi.mock('@tomic/react', () => ({
-  contacts: { properties: {} },
-  core: {},
-  urls: { instances: {} },
-}));
 vi.mock('@components/AI/AISettingsContext', () => ({}));
 vi.mock('@components/SideBar/AIPanel', () => ({}));
 vi.mock('./usePrivateDrive', () => ({}));
@@ -23,6 +18,7 @@ const {
   deriveOnboardingSteps,
   hasInviteForDrives,
   isDefaultDriveName,
+  isTextEdit,
 } = await import('./useOnboardingProgress');
 
 const base: OnboardingInput = {
@@ -134,6 +130,21 @@ describe('deriveOnboardingSteps', () => {
   });
 });
 
+describe('isTextEdit', () => {
+  const batch = (...diffs: unknown[]) =>
+    ({ events: diffs.map(diff => ({ diff })) }) as never;
+
+  it('does not take a checked item for an edit of the document', () => {
+    const check = { type: 'map', updated: { checked: true } };
+    expect(isTextEdit(batch(check))).toBe(false);
+    expect(isTextEdit(batch(check, { type: 'text', diff: [] }))).toBe(true);
+    expect(isTextEdit(batch({ type: 'list', diff: [] }))).toBe(true);
+    expect(isTextEdit(batch({ type: 'map', updated: { level: 2 } }))).toBe(
+      true,
+    );
+  });
+});
+
 describe('hasInviteForDrives', () => {
   it('matches an invite target against the drives', () => {
     expect(hasInviteForDrives(['did:ad:a'], ['did:ad:a'])).toBe(true);
@@ -157,13 +168,14 @@ describe('deriveAdvancedSteps', () => {
       deriveAdvancedSteps({ ...base, ...input }).map(s => [s.id, s.done]),
     );
 
-  it('lists table, form, ai, app, message, desktop, none done for a new drive', () => {
+  it('lists table, form, ai, app, message, connect, desktop, none done for a new drive', () => {
     expect(deriveAdvancedSteps(base).map(s => s.id)).toEqual([
       'table',
       'form',
       'ai',
       'app',
       'message',
+      'connect',
       'desktop',
     ]);
     expect(adv()).toEqual({
@@ -172,8 +184,15 @@ describe('deriveAdvancedSteps', () => {
       ai: false,
       app: false,
       message: false,
+      connect: false,
       desktop: false,
     });
+  });
+
+  it('counts Connect an app once the drive has an installed or connected app', () => {
+    expect(adv({ hasConnectedApp: true }).connect).toBe(true);
+    // An app built with AI is not one from the catalog.
+    expect(adv({ hasApp: true }).connect).toBe(false);
   });
 
   it("does not count the Welcome template's Tasks table", () => {

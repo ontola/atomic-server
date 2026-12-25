@@ -16,6 +16,8 @@ import {
   waitForSearchIndex,
   waitForSynced,
   smoke,
+  openTaskInput,
+  FRONTEND_URL,
   expandAdvancedMenu,
 } from './test-utils';
 
@@ -129,6 +131,35 @@ test.describe('search', async () => {
 
     await searchAndOpen(page, unique, targetName);
     await expect(page.getByRole('heading', { name: targetName })).toBeVisible();
+  });
+
+  test('a task shows its state and details, and nothing its identifier', async ({
+    page,
+  }) => {
+    const title = `Water the ferns ${Date.now().toString(36)}`;
+    await page.getByTestId('tasks-open-page').click();
+    const main = page.getByRole('main');
+    const input = await openTaskInput(main);
+    await input.fill(title);
+    await input.press('Enter');
+    const row = page.getByTestId('issue-row').filter({ hasText: title });
+    await expect(row).toBeVisible();
+    await waitForSynced(page);
+
+    await typeInSearch(page, title);
+    const line = page
+      .getByTestId('overlay-panel')
+      .getByTestId('search-result-task');
+    await expect(line).toContainText('Project tasks');
+    await page.keyboard.press('Escape');
+
+    await page.goto(
+      `${FRONTEND_URL}/app/search?query=${encodeURIComponent(title)}`,
+    );
+    const card = main.locator('[about]').filter({ hasText: title }).first();
+    await expect(card.getByRole('img', { name: 'Open' })).toBeVisible();
+    await expect(card).toContainText('Project tasks');
+    await expect(main).not.toContainText(/atomic:|did:ad:/);
   });
 
   test('text search breaks title ties using repeated full-page opens', async ({

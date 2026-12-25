@@ -9,6 +9,8 @@ All words in the query must match. Someone who searches can also type:
 - `-draft` or `-"old version"` to leave something out
 - `budget OR costs` when one of them is enough
 
+A word of five letters or more is also found inside longer words, such as `begroting` in `meerjarenbegroting`. Put it in quotes to leave those out.
+
 Quoted words that occur in very many documents may not turn up every match, because only the best few hundred candidates are checked. `incomplete` is then `true`. Adding another word helps.
 
 Here we build a component that renders a search input and shows a list of results as you type.

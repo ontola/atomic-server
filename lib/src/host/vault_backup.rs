@@ -8,11 +8,8 @@
 //! - **The drive key never leaves.** [`new_key_envelope`] makes one and
 //!   returns only the wrapped form; [`DriveVault::open`] unwraps it with the
 //!   signed-in agent and keeps it. The host moves sealed bytes and envelopes.
-//! - **The lane.** Each vault gets a lane id of its own, with a record of the
-//!   last segment this store confirmed. When the vault names another head for
-//!   that lane, somebody else wrote it (this database was copied to a second
-//!   computer, or put back from an old copy) and the device takes a fresh
-//!   lane. See [`DriveVault::begin`].
+//! - **The lane.** Asked of [`begin_lane`] before every pull and backup, with
+//!   the heads the vault reports.
 //! - **The agent.** Every step that reads, seals or writes checks that the
 //!   agent the vault was opened for is still the one signed in.
 //!
@@ -22,13 +19,13 @@
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::sync::{Arc, Mutex, MutexGuard};
 
-use rand::RngCore;
 use serde::{Deserialize, Serialize};
 
-use super::{conversations::vault_proof, profiles::same_agent, rows};
+use super::{conversations::vault_proof, profiles::same_agent, rows, shared_vault};
 use crate::db::trees::Tree;
 use crate::vault::{
     dek::DriveVaultKey,
+    lane::{begin_lane, OwnLane},
     object_key::{drive_prefix, parse_blob_key},
     parts::ObjectSplit,
     secret_envelope::{NewWrapper, SecretEnvelope, Unlock},
@@ -123,7 +120,12 @@ pub async fn own_drives(store: &Db) -> AtomicResult<Vec<OwnDrive>> {
                 .map(|v| v.to_string())
                 .unwrap_or_default(),
             emoji: row["emoji"].as_str().map(str::to_string),
-            choice: backup_choice(store, &agent, &subject),
+            // Both use the one vault the account has for a drive, each with a
+            // key of its own: a shared one takes the place of the backup.
+            choice: match shared_vault::client::link(store, &subject.as_str().into())? {
+                Some(_) => BackupChoice::Off,
+                None => backup_choice(store, &agent, &subject),
+            },
             subject,
         });
     }
@@ -214,52 +216,6 @@ pub fn new_key_envelope(store: &Db) -> AtomicResult<String> {
         }],
     )?
     .to_json()
-}
-
-// ── The lane ────────────────────────────────────────────────────────────────
-
-/// The lane this store writes in one vault, and the newest segment of it this
-/// store knows to be stored.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-struct OwnLane {
-    lane: String,
-    segment: u32,
-}
-
-fn own_lane_key(pseudonym: &str) -> Vec<u8> {
-    format!("vault-own-lane:{pseudonym}").into_bytes()
-}
-
-impl OwnLane {
-    fn read(store: &Db, pseudonym: &str) -> Option<Self> {
-        let bytes = store
-            .kv
-            .get(Tree::PluginMeta, &own_lane_key(pseudonym))
-            .ok()??;
-        serde_json::from_slice(&bytes).ok()
-    }
-
-    fn write(&self, store: &Db, pseudonym: &str) -> AtomicResult<()> {
-        store.kv.insert(
-            Tree::PluginMeta,
-            &own_lane_key(pseudonym),
-            &serde_json::to_vec(self)?,
-        )?;
-        // Durable before anything is uploaded under it: a lane id lost in a
-        // crash would be a lane nobody continues.
-        store.flush()
-    }
-
-    /// Random, so no two installs share one and it says nothing about the
-    /// device, and one per vault, so vaults cannot be linked by it.
-    fn fresh() -> Self {
-        let mut bytes = [0u8; 32];
-        rand::thread_rng().fill_bytes(&mut bytes);
-        Self {
-            lane: bytes.iter().map(|b| format!("{b:02x}")).collect(),
-            segment: 0,
-        }
-    }
 }
 
 // ── One open vault ──────────────────────────────────────────────────────────
@@ -425,26 +381,9 @@ impl DriveVault {
     }
 
     /// The lane this store writes, given the heads the vault reports.
-    ///
-    /// Continuing a lane claims everything below its head: a checkpoint says
-    /// it covers `segment - 1` of its own lane, the control plane then deletes
-    /// those segments, and a pull never fetches the own lane. Both hold only
-    /// while nobody else writes it. A head this store did not confirm itself
-    /// says somebody did (a copy of this database on another computer, or this
-    /// one put back from an old copy), or that this device stopped between an
-    /// upload and recording it. All are answered the same way: a fresh lane,
-    /// which ships everything once and reads the old lane as another device's.
     fn begin(&self, heads: &VaultHeads) -> AtomicResult<OwnLane> {
         self.check()?;
-        if let Some(own) = OwnLane::read(&self.store, &self.pseudonym) {
-            if heads.lanes.get(&own.lane).copied().unwrap_or(0) == own.segment {
-                return Ok(own);
-            }
-            tracing::info!("[vault] the lane of this device has another head; starting a new one");
-        }
-        let own = OwnLane::fresh();
-        own.write(&self.store, &self.pseudonym)?;
-        Ok(own)
+        begin_lane(&self.store, &self.pseudonym, &heads.lanes)
     }
 
     // ── Backup ──
@@ -533,14 +472,6 @@ impl DriveVault {
             .take()
             .ok_or("There is no sealed backup to record.")?;
         commit_lane_state(&self.store, &self.pseudonym, &pass.lane, pass.segment)?;
-        // A checkpoint takes no segment number.
-        if !pass.checkpoint {
-            OwnLane {
-                lane: pass.lane,
-                segment: pass.segment,
-            }
-            .write(&self.store, &self.pseudonym)?;
-        }
         self.store.flush()
     }
 
@@ -715,7 +646,7 @@ impl DriveVault {
         let wanted: HashSet<String> = wanted.iter().map(|h| h.to_ascii_lowercase()).collect();
         match restore_blob_group(&self.store, &self.key, &id, &chunks, &wanted).await? {
             BlobGroupOutcome::Restored(hash) => Ok(Some(hash)),
-            BlobGroupOutcome::Unreferenced => Ok(None),
+            BlobGroupOutcome::Unreferenced(_) => Ok(None),
             BlobGroupOutcome::Unreadable => Err("A file in the backup could not be opened.".into()),
         }
     }

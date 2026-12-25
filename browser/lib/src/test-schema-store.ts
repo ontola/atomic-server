@@ -7,7 +7,10 @@ import type { JSONValue } from './value.js';
  * A store that remembers what was written, so the assertions can be about the
  * shape of the subtree rather than about which calls were made.
  */
-export function fakeSchemaStore(): {
+export function fakeSchemaStore(
+  /** What a save does, such as taking a while or failing. */
+  onSave: (subject: string) => Promise<void> = async () => undefined,
+): {
   store: SchemaStore;
   resources: Map<string, Record<string, JSONValue>>;
 } {
@@ -37,7 +40,11 @@ export function fakeSchemaStore(): {
         [property]: [...current, ...values] as unknown as JSONValue,
       });
     },
-    save: async () => 'persisted',
+    save: async () => {
+      await onSave(subject);
+
+      return 'persisted';
+    },
     destroy: async () => undefined,
     remove: () => undefined,
   });
@@ -57,6 +64,8 @@ export function fakeSchemaStore(): {
     getAgent: () => ({ subject: 'did:ad:agent:me' }),
     // The new key signs its own profile; this store signs nothing.
     signOwnResourceAs: () => () => undefined,
+    outbox: { discard: () => undefined },
+    removeResource: (subject: string) => resources.delete(subject),
     resources: new Map(),
     notifyResourceManuallyCreated: () => undefined,
     serverConnected: false,

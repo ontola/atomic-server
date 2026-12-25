@@ -221,8 +221,8 @@ void main() {
           DriveHostingState.unknown);
       var changed = 0;
       void count() => changed++;
-      AccountStore.changes.addListener(count);
-      addTearDown(() => AccountStore.changes.removeListener(count));
+      AccountStore.sessionChanges.addListener(count);
+      addTearDown(() => AccountStore.sessionChanges.removeListener(count));
       await AccountStore.clear();
       expect(changed, 1);
       expect((await AccountStore.driveHosting('atomic:a')).state,

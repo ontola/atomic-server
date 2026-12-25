@@ -266,6 +266,29 @@ async fn a_resource_syncs_to_a_second_device_through_the_bridge() {
         receipt.contains(SYNCED_VALUE),
         "the second device saw the resource, but not the value we set: {receipt}"
     );
+
+    // An app in the background that syncs another way stops the peer.
+    stop_peer().await;
+    assert!(atomic_lib::sync::peer::endpoint().is_none());
+    assert!(peer_sync(addr.node_id.clone()).await.is_err());
+    // Coming back does not search without a peer.
+    set_app_foreground(true);
+    assert!(peer_search::PEER_SEARCH.is_paused());
+
+    // It starts again under the same id, and syncs.
+    assert_eq!(start_peer().await.expect("start again"), my_node);
+    assert!(!peer_search::PEER_SEARCH.is_paused());
+    peer_sync(addr.node_id)
+        .await
+        .expect("peer_sync after a stop");
+
+    // Started from the background, it stays quiet until the app is back.
+    set_app_foreground(false);
+    stop_peer().await;
+    start_peer().await.expect("start in the background");
+    assert!(peer_search::PEER_SEARCH.is_paused());
+    set_app_foreground(true);
+    assert!(!peer_search::PEER_SEARCH.is_paused());
 }
 
 /// Known peers as `(normalised node id, name)`, decoded from the JSON the
@@ -330,4 +353,29 @@ async fn peer_sync_without_a_drive_reports_rather_than_panics() {
         result.is_err(),
         "dialling a node that does not exist must be an error, got {result:?}"
     );
+}
+
+/// What the User screen reads while a device is dialled, and after the dial
+/// got no connection.
+#[tokio::test]
+async fn a_dial_that_fails_shows_on_its_drive() {
+    use atomic_lib::host::drive_sync;
+    let _ = shared_drive().await;
+
+    let drive = "did:ad:a-drive-nobody-answers-for";
+    let node = "e".repeat(64);
+    let status = || {
+        let drives = background_activity().drives;
+        let status = drives.into_iter().find(|d| d.drive == drive);
+        status.map(|d| (d.state, d.other_side, d.retrying))
+    };
+
+    let dial = drive_sync::begin(drive, drive_sync::Party::device(&node));
+    assert_eq!(status(), Some(("connecting".to_string(), None, false)));
+
+    drop(dial);
+    assert_eq!(status(), Some(("unreachable".to_string(), None, true)));
+
+    remove_known_peer(node);
+    assert_eq!(status(), None, "a forgotten device leaves no status");
 }

@@ -1,6 +1,9 @@
 import 'dart:async';
 
+import 'package:atomic_sync_flutter/atomic_sync_flutter.dart'
+    show VaultBackup, VaultBackupRows;
 import 'package:atomic_sync_ui/atomic_sync_ui.dart' as shared;
+import 'package:flutter/foundation.dart' show ValueListenable, listEquals;
 import 'package:flutter/material.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:url_launcher/url_launcher.dart';
@@ -29,8 +32,10 @@ import '../assistant/atomic_assistant_api.dart';
 import '../atomic/account_store.dart';
 import '../atomic/background_sync.dart';
 import '../atomic/device_data.dart';
+import '../atomic/network_meter.dart';
 import '../atomic/session.dart';
 import '../atomic/settings_backend.dart';
+import '../atomic/vault_backup_host.dart';
 import 'ai_settings_screen.dart';
 import 'edit_profile_screen.dart';
 import 'login_screen.dart';
@@ -38,28 +43,24 @@ import 'login_screen.dart';
 /// Where the Storage row's expanded state is kept.
 const _storageExpandedKey = 'sync_storage_expanded';
 
-/// What the app does in the background; counts only while it is shown.
+/// What the app does in the background that no drive's status shows, and why
+/// something failed. The text is a sentence that ends with what to do, so it
+/// wraps; a tap copies a failure.
 class _BackgroundActivityRow extends StatelessWidget {
-  const _BackgroundActivityRow();
+  const _BackgroundActivityRow(this.text, {required this.problem});
+
+  final String text;
+  final bool problem;
 
   @override
-  Widget build(BuildContext context) => ValueListenableBuilder<BackgroundState>(
-        valueListenable: BackgroundActivity.instance,
-        builder: (context, activity, _) => shared.KeyValueRow(
-          key: const Key('background-activity-row'),
-          label: 'Background activity',
-          value: activity.summary,
-          // The reason ends with what to do: never cut off.
-          stacked: activity.problem,
-          // A failure's text is copied with a tap.
-          copy: activity.problem ? activity.lastError : null,
-          copyLabel: 'Error',
-          icon: activity.busy
-              ? Icons.sync
-              : activity.problem
-                  ? Icons.sync_problem
-                  : Icons.check_circle_outline,
-        ),
+  Widget build(BuildContext context) => shared.KeyValueRow(
+        key: const Key('background-activity-row'),
+        label: problem ? 'Sync problem' : 'Background activity',
+        value: text,
+        stacked: true,
+        copy: problem ? text : null,
+        copyLabel: 'Error',
+        icon: problem ? Icons.sync_problem : Icons.sync,
       );
 }
 
@@ -96,6 +97,7 @@ class _BackgroundSyncRowState extends State<_BackgroundSyncRow> {
         label: 'Sync in the background',
         subtitle: 'Keeps this device up to date when the app is closed. '
             'Your phone decides when it runs.',
+        stacked: true,
         icon: Icons.sync,
         onTap: () => _set(!_enabled),
         trailing: Switch(value: _enabled, onChanged: _set),
@@ -191,6 +193,10 @@ class SyncScreen extends StatefulWidget {
   /// by default.
   final Future<String?> Function(Uri portal)? portalCookie;
 
+  /// The running Cloud Vault backup; the app's own by default.
+  @visibleForTesting
+  final ValueListenable<VaultBackup?>? vaultBackup;
+
   /// Test seam for the page the agent profile opens in.
   @visibleForTesting
   final Widget Function(String subject)? profilePage;
@@ -240,6 +246,7 @@ class SyncScreen extends StatefulWidget {
     this.loadUsage,
     this.loadModels,
     this.portalCookie,
+    this.vaultBackup,
     this.portalPage,
     this.profilePage,
     this.storagePage,
@@ -254,22 +261,59 @@ class _SyncScreenState extends State<SyncScreen> {
       widget.backend ?? AppSettingsBackend();
   final _activity = BackgroundActivity.instance;
   late bool _syncingDrives;
+  late List<shared.DriveSyncStatus> _drives;
+
+  /// The Background activity row; null hides it.
+  String? _work;
+  bool _problem = false;
+  Timer? _workTimer;
 
   @override
   void initState() {
     super.initState();
     _activity.start();
     _syncingDrives = _activity.value.syncingDrives;
+    _drives = _activity.value.drives;
     _activity.addListener(_syncChanged);
+    _workChanged();
   }
 
   void _syncChanged() {
-    final syncing = _activity.value.syncingDrives;
-    if (syncing != _syncingDrives) setState(() => _syncingDrives = syncing);
+    final BackgroundState(:syncingDrives, :drives) = _activity.value;
+    if (syncingDrives != _syncingDrives || !listEquals(drives, _drives)) {
+      setState(() {
+        _syncingDrives = syncingDrives;
+        _drives = drives;
+      });
+    }
+    _workChanged();
+  }
+
+  /// Most work takes a moment: a row that came and went with each picture
+  /// would keep moving the page. It comes after two seconds of work.
+  void _workChanged() {
+    final work = _activity.value.otherWork;
+    final problem = _activity.value.problem;
+    if (work == null || problem || _work != null) {
+      _workTimer?.cancel();
+      _workTimer = null;
+      if (work != _work || problem != _problem) {
+        setState(() {
+          _work = work;
+          _problem = problem;
+        });
+      }
+    } else {
+      _workTimer ??= Timer(const Duration(seconds: 2), () {
+        _workTimer = null;
+        if (mounted) setState(() => _work = _activity.value.otherWork);
+      });
+    }
   }
 
   @override
   void dispose() {
+    _workTimer?.cancel();
     _activity.removeListener(_syncChanged);
     _activity.stop();
     super.dispose();
@@ -409,6 +453,7 @@ class _SyncScreenState extends State<SyncScreen> {
                 key: ValueKey(shell?.drive.value),
                 backend: _backend,
                 syncingDrives: _syncingDrives,
+                driveSync: _drives,
                 openDrives: shell == null
                     ? null
                     : () => shell.openHomeSection(HomeSection.drives),
@@ -434,6 +479,8 @@ class _SyncScreenState extends State<SyncScreen> {
                     loadModels: widget.loadModels,
                     portalCookie: widget.portalCookie,
                     portalPage: widget.portalPage,
+                    vaultBackup: widget.vaultBackup ??
+                        VaultBackupHost.instance.service,
                     deleteAccount: _deleteAccount,
                   ),
                   shared.SyncSection(title: 'Privacy', children: [
@@ -467,7 +514,8 @@ class _SyncScreenState extends State<SyncScreen> {
                   onRename: info.rename,
                   onOpenStorage: _openStorage,
                   extraRows: [
-                    const _BackgroundActivityRow(),
+                    if (_work case final work?)
+                      _BackgroundActivityRow(work, problem: _problem),
                     if (BackgroundSync.supported) const _BackgroundSyncRow(),
                   ],
                   loadExpanded: () async =>
@@ -521,9 +569,11 @@ class _AccountSection extends StatefulWidget {
   final Future<String?> Function(Uri portal)? portalCookie;
   final Widget Function(ResourceWebView page)? portalPage;
   final void Function(AccountSummary account) deleteAccount;
+  final ValueListenable<VaultBackup?> vaultBackup;
 
   const _AccountSection({
     required this.deleteAccount,
+    required this.vaultBackup,
     required this.backend,
     required this.info,
     this.loadAccount,
@@ -710,14 +760,32 @@ class _AccountSectionState extends State<_AccountSection> {
         title: account.address,
         subtitle: account.portal.host,
       ),
-      shared.SyncRow(
-        icon: Icons.shield_outlined,
-        title: 'Cloud Vault',
-        subtitle: !account.vaultKnown
-            ? 'Status unavailable'
-            : vault == null
-                ? 'Off for ${_driveLabel()}'
-                : _vaultLine(vault),
+      ValueListenableBuilder<VaultBackup?>(
+        valueListenable: widget.vaultBackup,
+        builder: (context, backup, _) {
+          final line = !account.vaultKnown
+              ? 'Status unavailable'
+              : vault == null
+                  ? 'Off for ${_driveLabel()}'
+                  : _vaultLine(vault);
+          final drive = widget.info.activeDrive;
+          return backup == null || drive == null
+              ? shared.SyncRow(
+                  icon: Icons.shield_outlined,
+                  title: 'Cloud Vault',
+                  subtitle: line,
+                )
+              : VaultBackupRows(
+                  backup: backup,
+                  drive: drive,
+                  otherwise: line,
+                  filesOnlyOnWifi: networkCanBeMetered
+                      ? VaultBackupHost.instance.filesOnlyOnWifi
+                      : null,
+                  onFilesOnlyOnWifi:
+                      VaultBackupHost.instance.setFilesOnlyOnWifi,
+                );
+        },
       ),
       shared.SyncRow(
         icon: Icons.cloud_outlined,
