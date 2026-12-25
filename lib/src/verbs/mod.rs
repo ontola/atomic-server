@@ -1,5 +1,5 @@
-//! The data verbs: `ls`, `cat`, `query`, `search`, `create`, `set`, `remove`,
-//! `destroy`, `share`, `call`, `log` and `revert`. They are written once,
+//! The data verbs: `ls`, `cat`, `query`, `search`, `tasks`, `create`, `set`,
+//! `finish`, `reopen`, `remove`, `destroy`, `share`, `call`, `log` and `revert`. They are written once,
 //! here, against a [`Backend`]: where resources are read from and where
 //! commits go. `atomic-cli` runs them against a server over HTTP; the agent
 //! shell ([`crate::shell`]) runs them in-process against a
@@ -21,7 +21,10 @@ mod db;
 mod history;
 #[cfg(feature = "shell")]
 mod host;
+mod people;
 mod read;
+mod refs;
+mod tasks;
 mod write;
 
 pub use args::{help, run, HELP, VERBS};
@@ -29,17 +32,22 @@ pub use args::{help, run, HELP, VERBS};
 pub use async_trait::async_trait;
 pub use call::{build_args, call, call_body, list_exports};
 #[cfg(feature = "db")]
-pub use db::{changes_sharing, expand_refs, CommitGate, DbBackend, Exports, LocalStore};
+pub use db::{
+    changes_sharing, classes_in, expand_refs, CommitGate, DbBackend, Exports, LocalStore,
+};
 pub use history::{iso_time, log, parse_version, revert, versions, Version};
 #[cfg(feature = "shell")]
 pub use host::{tool_description, ShellHost};
+pub use people::{agents_by_name, holds_agents};
 pub use read::{
-    cat, class_label, class_names, collection_members, display_name, ls, parse_condition, query,
-    resolve_class, resolve_property, search, CatOpts, QueryOpts, SearchArgs,
+    cat, class_label, class_names, collection_members, common_class, display_name, ls,
+    parse_condition, query, resolve_class, resolve_property, search, CatOpts, LsOpts, QueryOpts,
+    SearchArgs,
 };
+pub use tasks::{tasks, TaskFilter, TaskList, TasksOpts};
 pub use write::{
-    create, destroy, expects, fetch, json_value, pairs, parse_value, property_value, remove, set,
-    share, subject_arg, CreateOpts, ShareOpts,
+    create, destroy, expects, fetch, json_value, pairs, parse_value, property_value, remove,
+    row_defaults, set, share, subject_arg, CreateOpts, ShareOpts, ROW_DEFAULTS,
 };
 
 /// Where the verbs read and write.
@@ -55,6 +63,67 @@ pub trait Backend {
 
     /// The drive used when a verb gets none.
     fn default_drive(&self) -> Option<String>;
+
+    /// Every drive this connection works with, the default one first.
+    fn drives(&self) -> Vec<String> {
+        self.default_drive().into_iter().collect()
+    }
+
+    /// The classes defined in a drive, as JSON-AD, read as the agent.
+    async fn classes(&self, drive: &str) -> AtomicResult<Vec<Value>> {
+        let params = [
+            ("property", urls::IS_A.to_string()),
+            ("value", urls::CLASS.to_string()),
+            ("include_nested", "true".to_string()),
+            ("page_size", "500".to_string()),
+            ("drive", drive.to_string()),
+        ];
+        read::members(self, &params, "the classes in the drive").await
+    }
+
+    /// The person behind this connection: who `tasks --mine` is about. The
+    /// agent itself, unless it acts for somebody.
+    fn person(&self) -> AtomicResult<String> {
+        Ok(self.agent()?.subject.to_string())
+    }
+
+    /// The verbs that do not work here, left out of what a model is told.
+    fn without(&self) -> &[&str] {
+        &["tasks", "finish", "reopen"]
+    }
+
+    /// The tasks in these drives that the agent may read. `stop` ends it when
+    /// the caller's budget has run out.
+    async fn tasks(
+        &self,
+        _drives: &[String],
+        _filter: &TaskFilter,
+        _stop: &dyn Fn() -> AtomicResult<()>,
+    ) -> AtomicResult<TaskList> {
+        Err("Tasks cannot be listed here. Use: query --class CLASS".into())
+    }
+
+    /// Writes done or open into a task that was fetched, without saving it.
+    /// `false` when it was so already.
+    async fn mark_done(&self, _task: &mut Resource, _done: bool) -> AtomicResult<bool> {
+        Err("Tasks cannot be marked done here. Set their status instead.".into())
+    }
+
+    /// How many children of a resource the agent may read (`"500+"` when
+    /// there are more than it counts). `None` where counting is not cheap.
+    async fn items(&self, _subject: &str) -> Option<Value> {
+        None
+    }
+
+    /// A subject as a listing prints it.
+    async fn short(&self, subject: &str) -> String {
+        subject.to_string()
+    }
+
+    /// Text a verb was given, with the short refs in it written out.
+    async fn expand(&self, text: &str) -> AtomicResult<String> {
+        Ok(text.to_string())
+    }
 
     /// What goes before a verb in a hint: `atomic-cli ` on the command line,
     /// nothing in the shell.
@@ -145,6 +214,13 @@ impl<B: Backend> Clone for Cx<'_, B> {
 }
 
 impl<B: Backend> Copy for Cx<'_, B> {}
+
+impl<B: Backend> Cx<'_, B> {
+    /// All of stdin, with the short refs in it written out.
+    async fn stdin(&self) -> AtomicResult<String> {
+        self.b.expand(&self.io.stdin()?).await
+    }
+}
 
 macro_rules! note {
     ($cx:expr, $($arg:tt)*) => {

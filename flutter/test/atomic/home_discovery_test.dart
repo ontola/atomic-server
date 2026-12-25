@@ -157,12 +157,14 @@ void main() {
         'https://staging.atomicdata.dev',
         'https://impostor.example',
         'https://dead.example',
+        // The same node under its old and its new name: checked once.
         'https://node1.atomicserver.eu',
+        'https://node1.atomic.place',
       ],
       verifies: (body, d) => body.contains('"ok"') && d == drive,
     );
     expect(found,
-        ['https://staging.atomicdata.dev', 'https://node1.atomicserver.eu']);
+        ['https://staging.atomicdata.dev', 'https://node1.atomic.place']);
   });
 
   test('a record with no origins finds no servers', () async {

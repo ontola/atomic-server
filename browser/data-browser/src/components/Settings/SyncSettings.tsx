@@ -61,7 +61,6 @@ import {
   truncateUrl,
   Datatype,
   isAtomicIdentifier,
-  nodeId as parseNodeId,
   nodeSubject,
   core,
   server as serverOntology,
@@ -172,12 +171,7 @@ import { useConnectDeviceProps } from '../../hooks/useConnectDeviceProps';
 import { useAccountAddress } from '../SideBar/useAccountAddress';
 import { pickAccountAddress } from '../SideBar/accountRowName';
 import { serverURLStorage } from '../../helpers/serverURLStorage';
-
-function nodeDidToRaw(nodeDid: string): string | undefined {
-  const raw = parseNodeId(nodeDid)?.split(':')[0];
-
-  return raw && /^[0-9a-f]{64}$/i.test(raw) ? raw.toLowerCase() : undefined;
-}
+import { nodeDidToRaw } from '../../helpers/serverOntology';
 
 function rawToNodeDid(raw: string): string {
   return nodeSubject(raw);

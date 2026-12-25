@@ -169,6 +169,7 @@ describe('the key of an app on a hosted drive', () => {
     vi.spyOn(store, 'isUnhostedDrive').mockReturnValue(false);
     vi.spyOn(store, 'canCommit', 'get').mockReturnValue(true);
     vi.spyOn(store, 'findByLocalId').mockResolvedValue(undefined);
+    vi.spyOn(store, 'savedChildren').mockResolvedValue([]);
 
     return { store, target: { drive, parent: drive } };
   }

@@ -13651,10 +13651,6 @@ msgstr "Open in your browser"
 msgid "This app was signed in through another device, so it cannot do this. Open the link in a browser where you are signed in to your account."
 msgstr "This app was signed in through another device, so it cannot do this. Open the link in a browser where you are signed in to your account."
 
-#: ../data-browser/src/helpers/managed/vaultAutoBackup.ts
-msgid "Cloud Vault could only restore part of this workspace. Some history or files could not be opened."
-msgstr "Cloud Vault could only restore part of this workspace. Some history or files could not be opened."
-
 #. 0: syncChange.progress.done.toLocaleString(); 1: syncChange.progress.total.toLocaleString()
 #: ../data-browser/src/components/Settings/SyncSettings.tsx
 msgid "Downloading to this device: {0} of {1} items…"
@@ -18697,6 +18693,11 @@ msgstr "This app was updated. Refresh to use the new version."
 msgid "Refresh"
 msgstr "Refresh"
 
+#. 0: (error as Error).message
+#: ../data-browser/src/chunks/AppPage/appAgent.ts
+msgid "The server refused the new app, so it is only on this device: {0}"
+msgstr "The server refused the new app, so it is only on this device: {0}"
+
 #: ../data-browser/src/helpers/driveLoadReason.ts
 msgid "This drive isn’t on this device yet. Open it to restore or sync it."
 msgstr "This drive isn’t on this device yet. Open it to restore or sync it."
@@ -18793,3 +18794,15 @@ msgstr "The last edit we know of is by {0}."
 #: ../data-browser/src/chunks/AppPage/OpenAppGate.tsx
 msgid "We can't tell who changed it."
 msgstr "We can't tell who changed it."
+
+#: ../data-browser/src/components/Vault/RestoreProgress.tsx
+msgid "Putting your documents in place…"
+msgstr "Putting your documents in place…"
+
+#: ../data-browser/src/helpers/managed/incompleteRestore.ts
+msgid "Some files could not be restored. Nothing was removed from your backup, and restoring again is safe."
+msgstr "Some files could not be restored. Nothing was removed from your backup, and restoring again is safe."
+
+#: ../data-browser/src/helpers/managed/incompleteRestore.ts
+msgid "Part of the history of your documents could not be restored. Nothing was removed from your backup, and restoring again is safe."
+msgstr "Part of the history of your documents could not be restored. Nothing was removed from your backup, and restoring again is safe."

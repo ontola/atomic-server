@@ -846,6 +846,70 @@ it('goes into the app when the account has no backup but this browser holds an i
   );
 });
 
+describe('a plain sign-in link in a browser that holds an identity', () => {
+  const backupOf = (agent: string) => ({
+    owner_email: 'new@example.com',
+    agent_subject: agent,
+    format_version: 2,
+  });
+
+  it('goes into the app when it is the account’s own, without the form', async () => {
+    state.account = { email: 'new@example.com' };
+    const backup = Promise.withResolvers<unknown>();
+    state.recovery.mockReturnValue(backup.promise);
+    await show('?step=signin&email=new%40example.com');
+    expect(screen.getByRole('status')).toBeTruthy();
+    expect(screen.queryByLabelText('Agent secret')).toBeNull();
+
+    await act(async () => backup.resolve(backupOf('did:ad:agent:test')));
+    expect(state.navigate).toHaveBeenCalledOnce();
+    expect(state.navigate).toHaveBeenCalledWith(
+      '/app/show?subject=did:ad:home',
+    );
+    expect(screen.queryByLabelText('Agent secret')).toBeNull();
+  });
+
+  // Where the reconcile gate sends it: going back would bounce between them.
+  it('keeps the form when the account has another identity', async () => {
+    state.account = { email: 'new@example.com' };
+    state.recovery.mockResolvedValue(backupOf('did:ad:agent:account'));
+    await show('?step=signin');
+    expect(await screen.findByLabelText('Agent secret')).toBeTruthy();
+    expect(state.navigate).not.toHaveBeenCalled();
+  });
+
+  it('keeps the form without an account session', async () => {
+    await show('?step=signin');
+    expect(await screen.findByLabelText('Agent secret')).toBeTruthy();
+    expect(state.navigate).not.toHaveBeenCalled();
+  });
+
+  it.each(['invite=tok', 'next=did%3Aad%3Ashared', 'return_to=agent'])(
+    'leaves a link with %s to its own flow',
+    async query => {
+      state.account = { email: 'new@example.com' };
+      state.recovery.mockResolvedValue(backupOf('did:ad:agent:test'));
+      await show(`?step=signin&${query}`);
+      expect(await screen.findByLabelText('Agent secret')).toBeTruthy();
+      expect(state.navigate).not.toHaveBeenCalled();
+    },
+  );
+
+  it('shows the form when the account service never answers', async () => {
+    vi.useFakeTimers();
+
+    try {
+      state.recovery.mockReturnValue(new Promise(() => {}));
+      await show('?step=signin');
+      expect(screen.queryByLabelText('Agent secret')).toBeNull();
+      await act(() => vi.advanceTimersByTimeAsync(8_000));
+      expect(screen.getByLabelText('Agent secret')).toBeTruthy();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+});
+
 it('keeps the form for a drive link, even with an identity here', async () => {
   state.account = { email: 'new@example.com' };
   await show('?next=did%3Aad%3Ashared');

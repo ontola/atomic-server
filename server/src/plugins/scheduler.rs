@@ -2,14 +2,14 @@
 //! integration actions have separate grants. Unapproved actions persist a wait;
 //! resuming reuses the original input and completed external receipts.
 
-use std::collections::HashMap;
 use std::sync::Arc;
 
 use atomic_lib::agents::ForAgent;
 use atomic_lib::db::plugin_schedule::{AutoApplyGrant, PluginScheduleKey};
-use atomic_lib::{urls, Db, Storelike};
+use atomic_lib::{Db, Storelike};
 
 use crate::appstate::AppState;
+pub use crate::plugins::app_schema::{drive_terms, DriveTerms};
 use crate::plugins::apply::ApplyOptions;
 use crate::plugins::js_runtime;
 use crate::plugins::plan::plan_verdict;
@@ -19,62 +19,6 @@ use crate::plugins::store_host::StoreApplyHost;
 /// How often to look for work. Well below the minimum interval a plugin may
 /// ask for, so a run is late by seconds rather than by a whole period.
 const TICK_SECONDS: u64 = 15;
-
-/// A drive's plugin vocabulary, by shortname.
-///
-/// A plugin's properties and classes are created per drive, so their subjects
-/// are not constants the server can hold. The scheduler has no browser to ask,
-/// so it walks drive → default ontology → properties and classes, and matches
-/// on shortname.
-pub struct DriveTerms {
-    pub properties: HashMap<String, String>,
-    pub classes: HashMap<String, String>,
-}
-
-impl DriveTerms {
-    pub fn property(&self, shortname: &str) -> Option<&str> {
-        self.properties.get(shortname).map(String::as_str)
-    }
-
-    pub fn class(&self, shortname: &str) -> Option<&str> {
-        self.classes.get(shortname).map(String::as_str)
-    }
-}
-
-pub async fn drive_terms(store: &Db, drive: &str) -> Option<DriveTerms> {
-    let drive_resource = store.get_resource(&drive.into()).await.ok()?;
-    let ontology = drive_resource.get(urls::DEFAULT_ONTOLOGY).ok()?.to_string();
-    let ontology_resource = store.get_resource(&ontology.as_str().into()).await.ok()?;
-
-    let mut terms = DriveTerms {
-        properties: HashMap::new(),
-        classes: HashMap::new(),
-    };
-
-    for (list, into) in [
-        (urls::PROPERTIES, &mut terms.properties),
-        (urls::CLASSES, &mut terms.classes),
-    ] {
-        let subjects = match ontology_resource.get(list) {
-            Ok(value) => value.to_subjects(None).ok()?,
-            // An ontology with no classes yet is not an error; it just has
-            // nothing to offer.
-            Err(_) => continue,
-        };
-
-        for subject in subjects {
-            let Ok(resource) = store.get_resource(&subject.as_str().into()).await else {
-                continue;
-            };
-
-            if let Ok(shortname) = resource.get(urls::SHORTNAME) {
-                into.insert(shortname.to_string(), subject);
-            }
-        }
-    }
-
-    Some(terms)
-}
 
 /// The source of a plugin, resolved through the drive's ontology.
 pub async fn plugin_source(store: &Db, drive: &str, plugin: &str) -> Option<String> {
@@ -579,6 +523,7 @@ pub fn spawn(appstate: AppState) {
 mod tests {
     use super::*;
     use crate::plugins::test_fixture::{children_named, fixture, write_plugin, Fixture};
+    use atomic_lib::urls;
 
     /// Grants auto-apply (or not) and makes the schedule due right now.
     async fn arm(fixture: &Fixture, auto_apply: bool) -> PluginScheduleKey {

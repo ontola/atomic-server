@@ -29,8 +29,7 @@
 > dialog watches agents that join the home drive's connected-apps list while
 > it is open. It records first use only, not last use. A browser on the same
 > machine has no identity, so `/app/authorize-mcp` there hands the request to the
-> app with the `atomic://authorize-mcp` deep link. Not done: `semantic_search` on `/mcp`, `format=compact`
-> short refs, refresh-token rotation, a per-process-independent one-time code
+> app with the `atomic://authorize-mcp` deep link. Not done: `semantic_search` on `/mcp`, `format=compact`, refresh-token rotation, a per-process-independent one-time code
 > store.
 > Companion to [`actions.md`](./actions.md) (one verb list, many surfaces),
 > [`json-ad-compact.md`](./json-ad-compact.md) (the wire dialect),
@@ -238,8 +237,102 @@ POST /oauth/token          code + PKCE verifier -> access (1 h) + refresh (90 d)
   redirected to.
 - Known limits: codes are single-use per process (a restart forgets spent
   codes, which are valid for two minutes and PKCE-bound); refresh tokens are
-  not rotated server-side; the compact `#ref` form is not in the hosted tool
-  list yet (step 3 makes it cheap).
+  not rotated server-side. The typed tools take short refs
+  (`atomic:` and the start of a subject, see `agent-shell.md`) but answer with
+  whole subjects.
+
+### Honest rights
+
+Rights in the data are not enough to write: a node can hold a leftover copy of
+a drive its `SyncPolicy` does not admit, and then refuses every commit.
+`list_drives` therefore says `canEdit: false` for it, with `lastChange` and a
+note (the copy may be out of date, turning on hosting fixes it), and every
+write tool answers with the same words (`write::not_hosted`). A folder shared
+by itself goes by its drive. The check is `drive_is_allowed`, which only
+looks; `admit_decision` would start a grace window. So a drive that is still
+in that window is reported as not hosted too. `not_enrolled_message` is what
+browser clients match on and stays as it is.
+
+## Apps: build, check and debug (built)
+
+The verb `app` of the `sh` tool (`server/src/mcp/app.rs`): `create`, `update`,
+`check`, `source`, `errors`, `open`, and `--help` as the author's guide.
+
+**One source for what the browser also has.** `build.rs` copies four files of
+the browser into the server (`SHARED_FILES`): the terms of plugins and apps
+(`plugin-schema-terms.json`, which `pluginSchema()` returns), the author's
+guide (`appGuide.md`, also in the assistant's `create_app`), the client apps
+get as `store` (`viewClient.js`) and what a check answers (`checkAnswers.js`).
+What `createApp` makes is held to one list, `lib/tests/fixtures/app-create.json`:
+the vitest of `plugin-app.ts` writes it, a server test compares `app create`
+with it resource by resource.
+
+**The check** (`app_check.rs`, `plugin-runtime/src/check.js`) opens the module
+in the embedded QuickJS with a small DOM and the real `viewClient.js`, answered
+by a store without data: no network, no secrets, no capabilities, 5 seconds,
+and the runtime's fuel and memory limits. An error counts as `broken` only when
+nothing the stand-in lacks was touched before it. A name or a property that
+browsers have and the stand-in does not (`browser-names.txt`, generated from
+Chromium), a layout measure, or an answer the store made up turns the verdict
+into `could not tell`. Without the plugin runtime the verdict is always
+`could not tell` and says why.
+
+**Errors of people who opened the app** go from the frame to the page
+(`appErrorReporter.ts`: failed loads, uncaught errors, unhandled rejections and
+`console.error`), and in batches to `POST /app-errors` of the server that hosts
+the drive, signed. Nothing is sent for a drive without a server. The server
+wants a signed-in agent who may **write** the app, and the page does not send
+for anyone else: an app reads what the person who opens it may read, its frame
+has no network on purpose, and a message can hold any of it. So errors that
+only read-only visitors run into are not seen. The server removes addresses and
+tokens from the stack, keeps no reporter, counts the same error once, and keeps 50 per app
+for 30 days in a tree of its own (`Tree::AppErrors`): not commits, so they do
+not sync or stay in the history. They go when the app is destroyed. Reading
+takes the right to write the app, since a message can hold data of the person.
+Each carries the name of the source it came from (a hash), so `app errors` says
+`current` or `older`.
+
+### The one exception to "a connection never changes who has access"
+
+`check_keeps_sharing` refuses every commit of a connection that touches
+`read`, `write` or `append`. An app needs its own agent on its own `read` and
+`write`: that is how the frame's writes stay inside the app. So
+`Edits::new_app` applies one commit past that check, when all of this holds:
+
+- it is the genesis of a new resource, of class `app`, directly in the drive;
+- the connection may **write** that drive (creating only needs `append`);
+- `read` and `write` hold exactly one agent, and there is no `append`;
+- that agent was made in the same function call, from fresh random bytes. No
+  option, field or value of a script reaches this place, so nobody can name one.
+
+`grants_only` looks at the signed commit itself for this, just before it is
+applied. Later commits on the app take the ordinary path, so its rights cannot
+be changed after that.
+
+What could someone with a connection gain?
+
+- *A second identity to act as?* No. The private key goes into the node's
+  store of app agents, wrapped with the node key as with `POST /app-agent`, and
+  is not returned, printed or logged. The node uses it only for that app's code.
+- *More reach?* No. The agent is listed on the app alone, which lies in a
+  drive the connection could already write.
+- *Rights for a friend?* No. The list has one place and the new agent is in it.
+- *Rights that outlive a revoke?* The app and its agent stay when the
+  connection is revoked, like anything else it made. The agent then only does
+  what the app's code does when a person opens it. As with every resource, the
+  store lists the one who made it on its `write`, so a revoked connection keeps
+  that right on what it made itself; that is how hosted writes work already,
+  not something `app` adds.
+- *Code that runs as a person?* An app runs in a null-origin frame, writes as
+  its own agent and reads what the person who opens it may read. A connection
+  could already write the source of an app before this. Asking people before
+  they open an app whose code changed is separate work (#3225).
+- *Unattended runs?* No. `app create` makes no schedule and grants no
+  capability; those need a request signed by the person.
+
+What stays: who may write an app may report errors on it, so the text in
+`app errors` can be made up, also to talk to the agent that reads it. It is
+data, not instructions, and the command says so. Reports are limited to 20 a minute per agent.
 
 ## Behind a gateway: one address for a provider
 

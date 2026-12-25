@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   appSourceOf,
   createApp,
+  createLocalFirstApp,
   createAppShell,
   describeApp,
   reissueAppKey,
@@ -12,6 +13,7 @@ import { subresourceIntegrity, updateCatalogApp } from './catalog-app.js';
 import { destinationTablesFor } from './plugin-destination.js';
 import { core, dataBrowser, server } from './index.js';
 import { ensureSchema } from './plugin-schema.js';
+import { pluginSchema } from './plugin-log.js';
 import { fakeSchemaStore as fakeStore } from './test-schema-store.js';
 
 const SOURCE = 'export function view({ root }) { root.textContent = "hi"; }';
@@ -66,6 +68,60 @@ describe('createApp', () => {
     expect(resources.get(first.data)?.[core.properties.classtype]).toBe(shared);
     expect(resources.get(shared)).toEqual(definition);
   });
+  it('makes the resources the server makes too (`app create` over MCP)', async () => {
+    const { store, resources } = fakeStore();
+    const created = await createApp(store, {
+      drive: 'drive',
+      name: 'Baby 2 log',
+      emoji: '🍼',
+      description: 'Weights and lengths',
+      rowName: { singular: 'Measurement', plural: 'Measurements' },
+      source: SOURCE,
+    });
+    const terms = await ensureSchema(store, 'drive', pluginSchema());
+    const folder = resources.get(created.agent)![core.properties.parent];
+    const roles: Record<string, string> = {
+      drive: 'drive',
+      app: created.app,
+      ontology: created.ontology,
+      entrypoint: created.entrypoint,
+      rowClass: created.rowClass,
+      table: created.data,
+      identities: folder as string,
+      agent: created.agent,
+    };
+    // Subjects differ per run: what they are is written instead.
+    const names = new Map(
+      Object.entries(roles).map(([role, subject]) => [subject, `{${role}}`]),
+    );
+    for (const [shortname, subject] of [
+      ...Object.entries(terms.properties),
+      ...Object.entries(terms.classes),
+    ])
+      names.set(subject, `{term ${shortname}}`);
+    const named = (value: unknown): unknown =>
+      Array.isArray(value)
+        ? value.map(named)
+        : (names.get(value as string) ?? value);
+    const made = Object.fromEntries(
+      Object.entries(roles)
+        .filter(([role]) => role !== 'drive')
+        .map(([role, subject]) => {
+          const props = Object.entries(resources.get(subject)!)
+            .filter(([property]) => property !== core.properties.publicKey)
+            .map(([property, value]) => [named(property), named(value)])
+            .sort(([a], [b]) => (String(a) < String(b) ? -1 : 1));
+
+          return [role, Object.fromEntries(props)];
+        }),
+    );
+
+    // `server/src/mcp/app_tests.rs` holds the server's to the same file.
+    await expect(`${JSON.stringify(made, null, 2)}\n`).toMatchFileSnapshot(
+      '../../../lib/tests/fixtures/app-create.json',
+    );
+  });
+
   it('puts every part of the app under the app', async () => {
     const { store, resources } = fakeStore();
 
@@ -522,6 +578,67 @@ describe('describeApp / updateApp', () => {
 
     await updateApp(store, 'drive', { app, source: 'export {}' });
     expect(saved.slice(1)).toEqual([[app, 'export {}', SOURCE]]);
+  });
+
+  describe('that opens before the server has it', () => {
+    const appClassId = 'schema:class:app';
+    const theirs = {
+      [core.properties.parent]: 'drive-ontology',
+      [core.properties.isA]: [core.classes.class],
+      [core.properties.shortname]: 'app',
+      [core.properties.localId]: appClassId,
+    };
+    const install = (store: ReturnType<typeof fakeStore>['store']) =>
+      createLocalFirstApp(store, {
+        drive: 'drive',
+        name: 'Habits',
+        source: SOURCE,
+      });
+
+    // The server takes one class per localId and refuses the app with a second.
+    it('uses the app class of the drive that only the server knows of', async () => {
+      const { store, resources } = fakeStore();
+      resources.set('their-app-class', theirs);
+      // This device has none of them.
+      store.savedChildren = async (...args: unknown[]) =>
+        args[2] ? [] : ['their-app-class'];
+
+      const { app } = await install(store);
+      expect(resources.get(app)?.[core.properties.isA]).toEqual([
+        'their-app-class',
+      ]);
+    });
+
+    it('uses the app class that another device made at the same time', async () => {
+      const { store, resources } = fakeStore(async (subject, options) => {
+        if (
+          options?.localFirst ||
+          resources.get(subject)?.[core.properties.localId] !== appClassId
+        )
+          return;
+        resources.delete(subject);
+        resources.set('their-app-class', theirs);
+        throw new Error('Import identity already exists');
+      });
+
+      const { app } = await install(store);
+      expect(resources.get(app)?.[core.properties.isA]).toEqual([
+        'their-app-class',
+      ]);
+    });
+  });
+
+  it('says so for an app that opens before the server has it', async () => {
+    const { store } = fakeStore();
+    const saved: unknown[] = [];
+    store.notifyAppCodeSaved = async (...args) => void saved.push(args);
+
+    const { app } = await createLocalFirstApp(store, {
+      drive: 'drive',
+      name: 'Habits',
+      source: SOURCE,
+    });
+    expect(saved).toEqual([[app, SOURCE]]);
   });
 
   it('names no earlier code when a whole version of the catalog is chosen', async () => {

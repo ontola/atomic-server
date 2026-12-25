@@ -15,6 +15,9 @@ class AtomicLocale {
   static String? override;
 }
 
+/// The languages the sentences are translated to, next to English.
+Iterable<String> get translatedLanguages => kTranslations.keys;
+
 /// [msgid] in [language] ('nl', 'de', 'fr', 'es', 'id'; anything else, and any
 /// sentence without a translation, stays English), with [args] filled in.
 ///

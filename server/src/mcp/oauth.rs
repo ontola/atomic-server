@@ -38,7 +38,7 @@ pub fn resource_url(origin: &str) -> String {
 }
 
 /// Where the person approves: the app, which is this server unless told otherwise.
-fn app_url(appstate: &AppState, origin: &str) -> String {
+pub(super) fn app_url(appstate: &AppState, origin: &str) -> String {
     appstate
         .config
         .opts

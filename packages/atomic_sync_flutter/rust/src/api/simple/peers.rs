@@ -62,13 +62,21 @@ pub(crate) async fn start_peer_for(store: std::sync::Arc<atomic_lib::Db>) -> Res
         .start_with(|| async {
             // The node id outlives a stop, so the endpoint says whether it runs.
             let running = atomic_lib::sync::peer::endpoint().is_some();
-            let id = match atomic_lib::sync::peer::get_node_id().filter(|_| running) {
+            let started = atomic_lib::sync::peer::get_node_id();
+            let id = match started.filter(|_| running) {
                 Some(id) => id.to_string(),
-                None => atomic_lib::sync::peer::start(store.as_ref().clone())
-                    .await
-                    .map_err(|e| format!("Failed to start Iroh: {e}"))?
-                    .0
-                    .to_string(),
+                None => atomic_lib::sync::peer::start_on(
+                    store.as_ref().clone(),
+                    // Not after a stop: the process keeps its node id.
+                    started
+                        .is_none()
+                        .then(atomic_lib::sync::machine::fingerprint)
+                        .flatten(),
+                )
+                .await
+                .map_err(|e| format!("Failed to start Iroh: {e}"))?
+                .0
+                .to_string(),
             };
             // Bind the store and start both watchers once, while start_with
             // still serializes callers from different handles.

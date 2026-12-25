@@ -4,6 +4,23 @@ This changelog covers all five packages, as they are (for now) updated as a whol
 
 ## UNRELEASED
 
+- The sign-in link the web app mails you now ends in the web app, instead of on the Drives page of atomic.place. A guest who registers this way continues with the work already in this browser: opening `/app/welcome?step=signin` in a browser that holds the account's own identity goes straight into the app, without the sign-in form.
+
+- Desktop: "Settings…" and "New Resource…" from the tray, or a pick in the Option/Alt+A launcher, close a search left open in the main window.
+
+- The assistant can read the fields of a class also when another class in the ontology has the same name. `@tomic/lib`: `ontologyToJsonSchema` numbers the second name instead of failing, and importing the result again changes nothing.
+- Errors in an app you may edit are sent to the server that hosts its drive, and nowhere else, so whoever may edit the app can fix them. Nothing is sent for an app you may only view, or for a drive without a server.
+
+- Opening a document with tasks no longer shows "Nobody" at each task for a moment while the tasks are still being read.
+
+- Installing an app in a drive on a server, or making a new one, opens it at once: it is saved on your device first and sent to the server while you use it. What you do in the app is saved as soon as the server has it. An app in such a drive also saves changes with one request to the server instead of two. When the server refuses the app, a message says why.
+- `@tomic/lib`: `createApp` saves an app's parts together instead of one by one, and takes `values` for the app itself. `installCatalogApp` takes `onCreate`, called when the download is done. It returns once the app is stored on the device; call `deliver()` on the result to wait for the server and get the app's key. `createLocalFirstApp` does the same for an app of your own. `issueAccessAgent` takes `beforeGrant`. `store.proxy.platforms()` in an app can give an `icon` per service.
+
+- A drive is restored from Cloud Vault only once at a time. Starting a second restore, also from another screen, joins the one that runs. Before, both downloaded everything and slowed each other down.
+- A restored drive opens as soon as its documents are in. The files follow in the background, and continue the next time if you close the app halfway.
+- The progress of a restore follows the size of what is downloaded, so it no longer stays at 0% while one large backup comes in.
+- If part of a backup cannot be restored, the drive still opens and a message says what is missing. Nothing is removed from the backup.
+
 ## [v0.42.3] - 2026-12-25
 
 - My tasks no longer says “No open tasks assigned to you” for a drive it could not read. The desktop app looks for the server that has the drive (the one your account hosts it on, this device, or the connected server), also right after a restart, and changes to such a task go to that server. A drive that is not on this device yet is named, with what to do. Its tasks appear by themselves once it is restored or synced ([#3218](https://github.com/ontola/atomic-server/pull/3218)).

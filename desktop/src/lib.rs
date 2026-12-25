@@ -401,14 +401,19 @@ async fn vault_commit_segment(
 #[cfg(unix)]
 #[tauri::command]
 async fn virtual_drive_start(
+  app: tauri::AppHandle,
   node: tauri::State<'_, std::sync::Arc<EmbeddedNode>>,
   vfs: tauri::State<'_, std::sync::Arc<vfs::VfsController>>,
 ) -> Result<vfs::VfsStatus, String> {
   let store = node.require_store()?;
   let vfs = vfs.inner().clone();
   tokio::task::spawn_blocking(move || {
-    vfs.start(store)?;
-    Ok(vfs.status())
+    let started = vfs.start(store);
+    // Also after a failure: the drive may still be mounted from before.
+    let status = vfs.status();
+    system_tray::set_virtual_drive_mounted(&app, status.mounted);
+    started?;
+    Ok(status)
   })
   .await
   .map_err(|e| e.to_string())?
@@ -417,12 +422,16 @@ async fn virtual_drive_start(
 #[cfg(unix)]
 #[tauri::command]
 async fn virtual_drive_stop(
+  app: tauri::AppHandle,
   vfs: tauri::State<'_, std::sync::Arc<vfs::VfsController>>,
 ) -> Result<vfs::VfsStatus, String> {
   let vfs = vfs.inner().clone();
   tokio::task::spawn_blocking(move || {
-    vfs.stop()?;
-    Ok(vfs.status())
+    let stopped = vfs.stop();
+    let status = vfs.status();
+    system_tray::set_virtual_drive_mounted(&app, status.mounted);
+    stopped?;
+    Ok(status)
   })
   .await
   .map_err(|e| e.to_string())?
@@ -839,9 +848,10 @@ pub fn run() {
         });
       }
 
-      let config = atomic_server_lib::config::build_config(opts)
+      let mut config = atomic_server_lib::config::build_config(opts)
         .map_err(|e| format!("Initialization failed: {e}"))
         .expect("failed init config");
+      config.machine = atomic_lib::sync::machine::fingerprint();
 
       let config_clone = config.clone();
       let _ = node_for_server

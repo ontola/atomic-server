@@ -1,8 +1,7 @@
 import 'dart:async';
 
-import 'package:flutter/foundation.dart' show debugPrint;
-
 import 'atomic_client.dart';
+import 'drive_server.dart';
 import 'invite_link.dart' show serverHasDrive;
 import 'server_info.dart';
 import 'session.dart';
@@ -55,7 +54,7 @@ Future<void> putDriveOnServer(
   Future<void> Function(String drive)? setActiveDrive,
   Future<void> Function(String server)? copy,
   Future<bool> Function(String server, String drive)? hosts,
-  Future<void> Function(String server, String drive)? connect,
+  Future<void> Function()? connect,
   Duration timeout = _copyTimeout,
 }) async {
   final servers = await (known ?? AtomicSession.knownServers)();
@@ -78,15 +77,11 @@ Future<void> putDriveOnServer(
     if (before != null) await setActive(before);
     rethrow;
   }
-  // With no server in use the app connects to this one, or changes to the
-  // drive would wait here. A server that is in use stays the one in use.
-  unawaited((connect ?? _connect)(server, drive).catchError((Object e) {
-    debugPrint('[new drive] not connected to $server: $e');
-  }));
+  // The copy recorded where this drive lives, and the drive is in use now: the
+  // session goes there, or changes to the drive would wait on this device.
+  // Every other drive keeps its own server.
+  unawaited((connect ?? connectDriveServer)());
 }
-
-Future<void> _connect(String server, String drive) =>
-    AtomicClient.connectKnownServer(drive, knownServers: () async => [server]);
 
 class NewDriveServerException implements Exception {
   const NewDriveServerException(this.message);

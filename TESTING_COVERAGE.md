@@ -1469,6 +1469,10 @@ Both matter because `iroh_transport` holds the router and node identity in
 | Iroh stops and starts again in one process: sockets closed, no dials while stopped, sync resumes | `lib/tests/peer_stop.rs` |
 | Iroh NodeID survives an unclean kill (`abort()`, no flush) | `lib/tests/identity_durability.rs` |
 | Paired peer + its relay/direct addresses survive a kill | `lib/tests/identity_durability.rs` |
+| A data folder copied to another computer: the app there gets its own NodeID, keeps the drive, paired devices and unsent edits, and syncs with the original | `lib/tests/copied_data_folder.rs` |
+| The desktop app registers itself in the account's device list and dials the other devices without pairing them | `browser/data-browser/src/helpers/managed/devices.test.ts`, `server/tests/it/iroh_pairing.rs` |
+| A server's copied data folder keeps its NodeID | `lib/tests/identity_durability.rs` |
+| When a node key is kept or replaced: same computer, renamed, no machine id, another computer, and a key from before the fingerprint with and without the other copy online. Not covered: reading the machine id on macOS and Windows; finding the other copy through iroh's lookup server and relays | `lib/src/sync/node_key.rs`, `lib/src/sync/machine.rs` |
 | A snapshot opened while a commit lands stays intact (redb race before 4.3; timing-dependent) | `lib/src/db/redb_store.rs` `readers_keep_their_snapshot_during_non_durable_commits` |
 | A failed disk write, disk read or panic inside redb is recorded (`Db::write_failure`), a full disk apart, and a reopen has the durable data; a reader panic or refused operation is not recorded | `lib/src/db/redb_store.rs` tests on a file that fails on demand |
 | The server stops with the reason when its store refuses writes, also with a request in progress, and keeps running on a full disk | `server/src/serve.rs` `store_failure_tests`. Not covered: the whole binary (checked by hand with a file size limit and a full tmpfs), the desktop app's message |
@@ -1518,6 +1522,11 @@ Both matter because `iroh_transport` holds the router and node identity in
 | `AtomicNode`: `mutate` on one node, `apply_commit(IngestPolicy::Peer)` on another, query + `DbEvent` reflect it | `lib/src/runtime/node.rs` | in-process, no transport; `LocalCache` skips signature check, `Peer` does not |
 
 ## Local full-text search
+
+The tray's Settings and New Resource items reach the main window as
+`atomic-launcher-run` events; `command-palette-actions.spec.ts` checks that they
+close an open search and use the active drive. Native tray clicks and the
+"Open Virtual Drive" item (shown only while mounted) still need a desktop check.
 
 | Flow | Layer | Where |
 |---|---|---|
@@ -2313,7 +2322,7 @@ re-creation clears the remembered deletion.
 
 `vaultAutoBackup.test.ts` and `vault.test.ts` verify that sign-out before import prevents local writes and that unreadable backup objects are reported as partial recovery.
 
-`vaultHttp.test.ts` also publishes a checkpoint whose number another device took first (409) and checks that the pass seals again under the next number and commits the lane once. `vaultAutoBackup.test.ts` checks that a session change for the same account during first sign-in does not stop the restore, and that a different account still stops it before import. The Rust Vault test `a_pending_recreation_still_clears_its_tombstone` restores an edit whose creating delta is unreadable onto a device that had the subject tombstoned, and checks the stored resource is no longer tombstoned.
+`vaultHttp.test.ts` also publishes a checkpoint whose number another device took first (409) and checks that the pass seals again under the next number and commits the lane once. `vaultAutoBackup.test.ts` checks that a session change for the same account during first sign-in does not stop the restore, and that a different account still stops it before import. The Rust Vault test `a_pending_recreation_still_clears_its_tombstone` restores an update of which only a part applies (the creating delta is unreadable) onto a device that had the subject tombstoned, and checks the stored resource is no longer tombstoned. When nothing of it applies, nothing is stored and the tombstone stays (`an_entry_with_nothing_to_merge_creates_nothing`).
 
 `lib/src/vault/multi_device_tests.rs` covers the plugin Releases a drive's Installations pin (#3017): restored from the node's release cache with their package, shipped once by a delta, and refused when they do not hash to their id. A browser backup first fetches them from the drive's server: `helpers/managed/vaultReleases.test.ts` (routes, hashes, refusals, never failing the backup), `a_fetched_release_is_checked_and_then_backed_up` and `wasm/tests/vault.rs` (taking one in), and `vault-mocked.spec.ts` (a plugin installed on a real node ends up in the stored backup). `helpers/managed/vaultRestore.test.ts` covers the snapshot picker bringing them back. Not covered: a private Release the person may not read.
 
@@ -2353,6 +2362,13 @@ An install writes a lane of its own (`planning/encrypted-vault-format.md`).
   pulls and keeps its lane. `vaultPull.test.ts` has two tabs on one database.
 - `wasm/tests/vault.rs` crosses the binding
   (`a_database_keeps_its_lane_until_somebody_else_writes_it`).
+- What a checkpoint may claim: `lane_tests.rs`
+  `a_wiped_install_does_not_cover_what_it_could_not_restore`,
+  `a_checkpoint_leaves_what_another_install_builds_on` and
+  `an_unreadable_resource_does_not_make_the_others_start_over`;
+  `multi_device_tests.rs`
+  `a_checkpoint_covers_nothing_over_one_it_has_not_seen` and
+  `a_note_a_checkpoint_left_out_is_shipped_whole_when_it_returns`.
 - Not covered: two copies that upload the same number to one reservation at the
   same moment, a real profile copy in a browser, and the Tauri command itself.
 
@@ -3219,6 +3235,21 @@ picking a snapshot restores the file bytes its resources name and reports
 files left behind. `helpers/managed/vaultBlobs.test.ts` (`repairing files that
 are missing on this device`) covers getting back only missing file contents.
 
+A restore in the browser: `helpers/managed/vaultRestoreJoin.test.ts` has several
+callers join one restore of a drive (one import, progress for all, one session
+that ends, a failure), says once that documents are incomplete, and fetches
+files after the documents: four at once, on after an interruption, and once when
+somebody asks for the missing files meanwhile. `vaultAutoBackup.test.ts` follows
+those files over backup passes; `vaultBlobs.test.ts` (`leaves the stored files
+alone when they are still coming in after a restore`) backs up meanwhile;
+`useVaultBackup.scope.test.tsx` checks that the Sync page does not call them
+missing. In Rust the batched import is under every vault test, plus
+`an_entry_that_leaves_the_drive_is_undone_before_the_write` and
+`an_edit_on_discarded_history_does_not_stop_a_restore`; writes and peers next to
+an import are in `lib/tests/concurrent_commit_and_peer_apply.rs`.
+`lib/tests/vault_restore_cost.rs` measures an import and is `#[ignore]`d. Not
+covered: closing a real tab halfway through the files.
+
 `e2e/tests/vault-mocked.spec.ts` runs the real app, sealing and local database
 against an account service in the test that keeps what it is given
 (`vault-mock.ts`): a failed enrollment, a failed first backup, recovery, a later
@@ -3617,11 +3648,24 @@ Not covered: `ad-generate ontologies` end-to-end against a live server (no CLI t
 
 `lib/src/host/shell.rs` tests (`cargo test -p atomic_lib --features db-redb,shell --lib -- host::shell`) run scripts on a device's node: a create and an edit are signed by the node's agent, raise the store's change event, are pending in the outbox and go to the write pusher; a write where the data gives the agent no right is refused before it is applied; `destroy`, sharing and every write of a read-only call are refused; the script size, the output cap and one script at a time. The bridge's `a_script_of_the_assistant_writes_as_the_agent_and_is_queued_for_sync` (`cargo test --manifest-path packages/atomic_sync_flutter/rust/Cargo.toml`) does the same through `run_shell`. `packages/atomic_chat/test/tool_use_test.dart` runs the chat's tool loop with `sh` against a fake API. Not covered: a script on a real device with the embedded page open (does the page's store show the write), the 10 s deadline through the bridge, and a real model.
 
+## Apps over MCP (`app` in the `sh` tool)
+
+`server/src/mcp/app_tests.rs` runs the commands as scripts of a connection: `app create` against `lib/tests/fixtures/app-create.json` (written by `browser/lib/src/plugin-app.test.ts` from `createApp`, so the two cannot drift apart), `--fields`, a source out, changed and in again, 180 KB at once and 400 KB in parts, the verdicts of `app check` (syntax, no `view`, own mistakes with their line, a missing browser API, an endless loop, no way to the store or the network), the rights (read-only connection, a drive shared for reading or adding only, every way to name another agent, the shape `grants_only` lets through, the key never in the output) and errors from `POST /app-errors` to `app errors`, refused for who may only read the app. `browser/data-browser/src/chunks/AppPage/appErrorReporter.test.ts` covers collecting and sending; `lib/src/db/app_errors.rs` the bounds.
+
+Not covered in CI: the whole way in a browser (connect, create, open in the frame, click something that throws, read it back). It was run by hand with Playwright when this was built. The Dagger change for the shared files is untested outside CI.
+
 ## Agent shell and the `sh` MCP tool (Rust)
 
 The aggregate held-memory regression serializes its JSON seed once, then retains
 distinct copies with index suffixes. This keeps JSON formatting speed from
 deciding whether the memory guard or the separate time guard fires first.
+
+Tasks, rows, people, short refs and class names in the data commands are in
+`lib/src/verbs/tests.rs` (with a second drive and an agent that may not read
+everything), the prefix lookup in `verbs/refs.rs`. `server/src/mcp/sh.rs`
+checks them through the tools: a drive the node's sync policy refuses is not
+editable and says why, a shared folder goes by its drive, the typed tools take
+the same refs and class names as `sh`. Not covered: a real client.
 
 The MCP tool's memory-cap regression checks the actual 256 MiB refusal and
 then runs another script on the same connection to prove its turn was released.
@@ -4340,6 +4384,13 @@ nothing for a reader, a packaged app or a revoked key. `plugin-app.test.ts` chec
 earlier identities it replaces. The server's answers are faked there. The whole route
 (guest, Student starter, `promoteLocalDrive`, an answer, reload) was run by hand on a
 real build and is not in CI.
+
+An app that opens before the server has it (2026-12-24): `outbox-client-db.test.ts`
+(lib) makes one while every commit hangs, reads it back in a second tab, and checks the
+order of delivery, that the key comes last, and a refusal. `missingAppKey.test.ts` covers
+writes waiting for that one key, a reload halfway and the message for a refusal. A slow
+server (4 s each way), a reload halfway and a faked refusal were run by hand in a real
+browser and are not in CI.
 
 App identity handover recovery (2026-10-30):
 `browser/data-browser/src/chunks/AppPage/appKeyHandover.test.ts` reproduces a

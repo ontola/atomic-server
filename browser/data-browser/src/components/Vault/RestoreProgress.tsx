@@ -20,7 +20,10 @@ export function RestoreProgress({
     <>
       <ProgressBar value={percentage} />
       <Subtitle role='status'>
-        Restoring from Cloud Vault: {percentage}%
+        {/* All downloaded: reading it in has no count of its own. */}
+        {fraction !== null && fraction >= 1
+          ? 'Putting your documents in place…'
+          : `Restoring from Cloud Vault: ${percentage}%`}
       </Subtitle>
       <Subtitle>It opens by itself when it is ready.</Subtitle>
     </>

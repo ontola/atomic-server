@@ -14,6 +14,7 @@ export 'src/notifications.dart';
 export 'src/ontology_bundle.dart';
 export 'src/files.dart';
 export 'src/lists.dart';
+export 'src/private_drive.dart';
 export 'src/resource.dart';
 export 'src/search_query.dart';
 export 'src/server_search.dart';

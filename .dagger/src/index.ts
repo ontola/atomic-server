@@ -51,6 +51,23 @@ const TOUCH_WORKSPACE_SOURCES = [
     '-type f -exec touch {} +',
 ];
 
+/** The browser files server/build.rs embeds (`SHARED_FILES` there). */
+const SERVER_SHARED_FILES = [
+  'browser/data-browser/src/chunks/AppPage/viewClient.js',
+  'browser/data-browser/src/chunks/AppPage/checkAnswers.js',
+  'browser/data-browser/src/chunks/AppPage/appGuide.md',
+  'browser/lib/src/plugin-schema-terms.json',
+];
+
+/** Mounts only {@link SERVER_SHARED_FILES}, for a build without `browser/`. */
+const serverSharedFiles =
+  (source: Directory) =>
+  (container: Container): Container =>
+    SERVER_SHARED_FILES.reduce(
+      (mounted, file) => mounted.withFile(`/code/${file}`, source.file(file)),
+      container,
+    );
+
 /**
  * One stamp per module process, so every call inside one `ci()` shares it.
  * Stamping per call gave each `wasmBuild()`/`jsBuild()` caller its own graph,
@@ -1306,13 +1323,9 @@ export class AtomicServer {
           '/code/browser/form-renderer/shared/validation-cases.json',
           this.source.file('browser/form-renderer/shared/validation-cases.json'),
         )
-        // server/build.rs copies the app view client from the browser into
-        // assets_tmp, and plugin_ui.rs's tests read the frame shell it pairs
-        // with. Mount only those two files.
-        .withFile(
-          '/code/browser/data-browser/src/chunks/AppPage/viewClient.js',
-          this.source.file('browser/data-browser/src/chunks/AppPage/viewClient.js'),
-        )
+        // server/build.rs copies these from the browser into assets_tmp, and
+        // plugin_ui.rs's tests read the frame shell viewClient.js pairs with.
+        .with(serverSharedFiles(this.source))
         .withFile(
           '/code/browser/data-browser/src/chunks/AppPage/appFrameDocument.ts',
           this.source.file('browser/data-browser/src/chunks/AppPage/appFrameDocument.ts'),
@@ -1880,12 +1893,9 @@ export class AtomicServer {
         '/code/browser/form-renderer/shared/validation-cases.json',
         source.file('browser/form-renderer/shared/validation-cases.json'),
       )
-      // build.rs embeds the app view client from the browser, and plugin_ui.rs's
-      // tests read the frame shell it pairs with: mount just those two files.
-      .withFile(
-        '/code/browser/data-browser/src/chunks/AppPage/viewClient.js',
-        source.file('browser/data-browser/src/chunks/AppPage/viewClient.js'),
-      )
+      // build.rs embeds these from the browser, and plugin_ui.rs's tests read
+      // the frame shell viewClient.js pairs with.
+      .with(serverSharedFiles(source))
       .withFile(
         '/code/browser/data-browser/src/chunks/AppPage/appFrameDocument.ts',
         source.file('browser/data-browser/src/chunks/AppPage/appFrameDocument.ts'),
@@ -2161,13 +2171,9 @@ export class AtomicServer {
           '/code/browser/form-renderer/shared/validation-cases.json',
           source.file('browser/form-renderer/shared/validation-cases.json'),
         )
-        // server/build.rs copies the app view client from the browser into
-        // assets_tmp, and plugin_ui.rs's tests read the frame shell it pairs
-        // with. Mount only those two files.
-        .withFile(
-          '/code/browser/data-browser/src/chunks/AppPage/viewClient.js',
-          source.file('browser/data-browser/src/chunks/AppPage/viewClient.js'),
-        )
+        // server/build.rs copies these from the browser into assets_tmp, and
+        // plugin_ui.rs's tests read the frame shell viewClient.js pairs with.
+        .with(serverSharedFiles(source))
         .withFile(
           '/code/browser/data-browser/src/chunks/AppPage/appFrameDocument.ts',
           source.file('browser/data-browser/src/chunks/AppPage/appFrameDocument.ts'),

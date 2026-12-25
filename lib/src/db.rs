@@ -5,6 +5,7 @@ mod ai_chat_migration;
 #[cfg(test)]
 mod ai_chat_migration_test;
 pub mod app_agent;
+pub mod app_errors;
 pub mod blob_backend;
 pub mod blob_gc;
 pub mod bring_along;
@@ -3011,17 +3012,25 @@ impl Db {
         Ok(())
     }
 
-    /// Every host → Drive mapping in this store, sorted by host.
     /// The first stored subject that starts with `prefix`, if any. For the
     /// short refs an AI writes (`#<start of the subject>`), see
     /// `browser/lib/src/subject-refs.ts`.
     pub fn subject_with_prefix(&self, prefix: &str) -> Option<String> {
+        self.subjects_with_prefix(prefix, 1).pop()
+    }
+
+    /// The first `limit` stored subjects that start with `prefix`. Says
+    /// nothing about who may read them.
+    pub fn subjects_with_prefix(&self, prefix: &str, limit: usize) -> Vec<String> {
         self.kv
             .scan_prefix(Tree::Resources, prefix.as_bytes())
             .flatten()
-            .find_map(|(key, _)| String::from_utf8(key.to_vec()).ok())
+            .filter_map(|(key, _)| String::from_utf8(key.to_vec()).ok())
+            .take(limit)
+            .collect()
     }
 
+    /// Every host → Drive mapping in this store, sorted by host.
     pub fn list_drive_mappings(&self) -> AtomicResult<Vec<(String, String)>> {
         let mut out = Vec::new();
 
@@ -5482,6 +5491,7 @@ impl Db {
             let resource = Resource::from_propvals(found, subject.clone());
             transaction.push(Operation::remove_resource(&found_key));
             transaction.push(Operation::remove_loro_snapshot(&found_key));
+            transaction.push(Operation::remove_app_errors(&found_key));
             // Read the drive now, while the resource still exists: a listener
             // reacting to the removal cannot look it up any more.
             let drive = resource.get_drive().or(inherited_drive);

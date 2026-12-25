@@ -27,6 +27,7 @@ import {
   useCreateThemeVars,
   useFrameColorScheme,
 } from '@views/PluginView/useCreateThemeVars';
+import { driveHasServer } from '@helpers/driveData';
 import { getIntegrationProxy } from '@helpers/integrationProxy';
 import {
   isPlatformId,
@@ -47,6 +48,7 @@ import {
   type BackgroundDeclaration,
 } from './BackgroundDialog';
 import { answerWithoutData } from './checkBridge';
+import { appErrorReporter } from './appErrorReporter';
 import { useHostUI } from '@components/HostUI/hostUI';
 import type { ViewChanges } from '@helpers/extensions/viewApply';
 import {
@@ -332,6 +334,28 @@ function AppFrameSession({
     if (!frame) return;
     // Per frame: `undo` reverts what this frame applied, nothing older.
     const changes = appChanges(store, drive, app);
+    // What goes wrong from here on, for the app's author. A check is not
+    // somebody using the app, and without a server there is nobody to tell.
+    const errors =
+      withoutData || store.noServer || !driveHasServer(store, drive)
+        ? undefined
+        : appErrorReporter(async batch => {
+            // The app reads what this person may read, and an error can hold
+            // it. So only who may write the app tells its author; the server
+            // refuses anyone else too.
+            const resource = await store.getResource(app);
+            const [mayWrite] = await resource.canWrite(
+              store.getAgent()?.subject,
+            );
+            if (!mayWrite) throw new Error('Only who may edit the app reports');
+
+            return postSigned(store, '/app-errors', {
+              drive,
+              app,
+              source: hash,
+              errors: batch,
+            });
+          });
 
     const handle = (wire: unknown, originalSession: FrameSession) => {
       const canonical = isViewRequest(wire);
@@ -349,8 +373,15 @@ function AppFrameSession({
           stack: typeof message.stack === 'string' ? message.stack : undefined,
           phase: message.phase === 'load' ? 'load' : 'runtime',
         };
+        errors?.report(failure);
         setAppError(failure);
         onOutcomeRef.current?.({ ok: false, ...failure });
+
+        return;
+      }
+
+      if (message.type === '__atomic_plugin_console') {
+        errors?.report({ phase: 'console', message: String(message.message) });
 
         return;
       }
@@ -556,9 +587,11 @@ function AppFrameSession({
 
     return () => {
       bridge.close();
+      errors?.flush();
       bridgeRef.current = undefined;
     };
   }, [
+    hash,
     store,
     app,
     drive,

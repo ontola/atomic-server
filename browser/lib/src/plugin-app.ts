@@ -3,6 +3,7 @@ import { server } from './ontologies/server.js';
 import { dataBrowser } from './ontologies/dataBrowser.js';
 import { issueAccessAgent } from './issue-access-agent.js';
 import { getOrCreateDriveLocation } from './drive-location.js';
+import type { SaveOptions } from './resource.js';
 import type { Store } from './store.js';
 import {
   ensureSchema,
@@ -94,22 +95,133 @@ export async function createApp(
   store: SchemaStore,
   options: CreateAppOptions,
 ): Promise<CreatedApp> {
-  const sharedClass = options.rowClass
-    ? await store.getResource(options.rowClass)
-    : undefined;
-
-  if (sharedClass) {
-    const sharedClasses = sharedClass.get(core.properties.isA);
-
-    if (
-      !Array.isArray(sharedClasses) ||
-      !sharedClasses.includes(core.classes.class)
-    ) {
-      throw new Error('rowClass must resolve to an Atomic Class');
-    }
-  }
-
+  const sharedClass = await sharedRowClass(store, options.rowClass);
   const base = await createBase(store, options);
+  const { app } = base;
+  const parts = await newTableParts(store, options, base, sharedClass);
+  const { ontology, entrypoint, rowClass, data } = parts;
+  const key = await finishApp(
+    store,
+    options,
+    base,
+    saveParts(parts),
+    parts.values,
+  );
+
+  return {
+    app: app.subject,
+    ontology: ontology.subject,
+    entrypoint: entrypoint.subject,
+    data: data.subject,
+    rowClass: rowClass.subject,
+    agent: key.subject,
+    secret: key.secret,
+  };
+}
+
+/** An app that is complete on this device, and may not be on the server yet. */
+export interface LocalFirstApp extends Omit<CreatedApp, 'agent' | 'secret'> {
+  /**
+   * Waits until the server has the app and then makes its key, which is held
+   * only while this runs (see {@link issueAccessAgent}). Rejects with the
+   * reason when the server refuses a part of the app. Until this resolves, or
+   * when it is never called, the app opens and reads but has no identity to
+   * write as; {@link reissueAppKey} gives it one later.
+   */
+  deliver(): Promise<Pick<CreatedApp, 'agent' | 'secret'>>;
+}
+
+/**
+ * {@link createApp} without waiting for the server: returns once the app and
+ * its parts are stored on this device (`localFirst` in `SaveOptions`), so it
+ * can be opened. Where a save cannot end there, such as
+ * without a durable local database, this waits like `createApp` does.
+ */
+export async function createLocalFirstApp(
+  store: SchemaStore,
+  options: CreateAppOptions,
+): Promise<LocalFirstApp> {
+  const save: SaveOptions = { localFirst: true };
+  const sharedClass = await sharedRowClass(store, options.rowClass);
+  // Not local-first: the drive has one of each of these, and only the server
+  // knows whether another device made it. All there after the first app.
+  const schema = await ensureSchema(store, options.drive, pluginSchema());
+  const folder = appIdentitiesFolder(store, options.drive, schema, save);
+  // Reported by `deliver`, which awaits it.
+  folder.catch(() => undefined);
+  const app = await newApp(store, options, schema, { deferGenesis: true });
+  const parts = await newTableParts(
+    store,
+    options,
+    { schema, app },
+    sharedClass,
+  );
+
+  // Named before the parts are saved, in the one commit that makes the app:
+  // here they are stored a moment later, and the page opens after that.
+  for (const [property, value] of Object.entries(parts.values))
+    await app.set(property, value);
+  await app.save(save);
+  await saveParts(parts, save);
+  // Before the app opens, which would else ask about code that was just chosen.
+  await store.notifyAppCodeSaved?.(app.subject, options.source);
+
+  const { ontology, entrypoint, rowClass, data } = parts;
+  const made = {
+    app: app.subject,
+    ontology: ontology.subject,
+    entrypoint: entrypoint.subject,
+    data: data.subject,
+    rowClass: rowClass.subject,
+  };
+
+  return {
+    ...made,
+    deliver: async () => {
+      // An ordinary save of what is still queued ends when the server has it,
+      // or throws its refusal. The first one sends all of them.
+      for (const subject of [...Object.values(made), await folder]) {
+        if (subject === sharedClass?.subject) continue;
+        const part = await store.getResource(subject);
+        if (part.error) throw part.error;
+        await part.save();
+      }
+
+      const { subject, secret } = await issueAppKey(
+        store,
+        options,
+        app.subject,
+        await folder,
+      );
+
+      return { agent: subject, secret };
+    },
+  };
+}
+
+/** The class named by `rowClass`, checked to be one. */
+async function sharedRowClass(
+  store: SchemaStore,
+  subject: string | undefined,
+): Promise<SchemaResource | undefined> {
+  if (!subject) return undefined;
+  const shared = await store.getResource(subject);
+  const classes = shared.get(core.properties.isA);
+
+  if (!Array.isArray(classes) || !classes.includes(core.classes.class))
+    throw new Error('rowClass must resolve to an Atomic Class');
+
+  return shared;
+}
+
+/** The parts of an app with a table, not saved yet, and what the app says of
+ *  them once they are. */
+async function newTableParts(
+  store: SchemaStore,
+  options: CreateAppOptions,
+  base: Pick<AppBase, 'schema' | 'app'>,
+  sharedClass: SchemaResource | undefined,
+) {
   const { schema, app } = base;
 
   // The app's rows are a Table, not a folder. Structurally they are the same
@@ -150,34 +262,43 @@ export async function createApp(
     },
   });
 
-  const parts = Promise.all([
-    // The class is under the ontology, so it can only follow it.
-    ontology.save().then(() => (sharedClass ? undefined : rowClass.save())),
-    entrypoint.save(),
-    data.save(),
-  ]);
-
-  const key = await finishApp(store, options, base, parts, {
-    [server.properties.defaultOntology]: ontology.subject,
-    [schema.properties.entrypoint]: entrypoint.subject,
-    [schema.properties['app-data']]: data.subject,
-    // What it can show. Its own rows to begin with — an author who wants it
-    // offered on someone else's table adds that class deliberately, rather than
-    // every app being offered for every table.
-    [schema.properties.renders]: [rowClass.subject],
-    ...options.values,
-  });
-
   return {
-    app: app.subject,
-    ontology: ontology.subject,
-    entrypoint: entrypoint.subject,
-    data: data.subject,
-    rowClass: rowClass.subject,
-    agent: key.subject,
-    secret: key.secret,
+    ontology,
+    entrypoint,
+    rowClass,
+    ownsClass: !sharedClass,
+    data,
+    values: {
+      [server.properties.defaultOntology]: ontology.subject,
+      [schema.properties.entrypoint]: entrypoint.subject,
+      [schema.properties['app-data']]: data.subject,
+      // What it can show. Its own rows to begin with — an author who wants it
+      // offered on someone else's table adds that class deliberately, rather
+      // than every app being offered for every table.
+      [schema.properties.renders]: [rowClass.subject],
+      ...options.values,
+    } as Record<string, JSONValue>,
   };
 }
+
+const saveParts = (
+  {
+    ontology,
+    entrypoint,
+    rowClass,
+    ownsClass,
+    data,
+  }: Awaited<ReturnType<typeof newTableParts>>,
+  save?: SaveOptions,
+) =>
+  Promise.all([
+    // The class is under the ontology, so it can only follow it.
+    ontology
+      .save(save)
+      .then(() => (ownsClass ? rowClass.save(save) : undefined)),
+    entrypoint.save(save),
+    data.save(save),
+  ]);
 
 /**
  * Creates an app that has no table yet. For an app made together with several
@@ -377,7 +498,20 @@ async function createBase(
   // Reported by `finishApp`, which awaits it.
   folder.catch(() => undefined);
 
-  const app = await store.newResource({
+  const app = await newApp(store, options, schema);
+  await app.save();
+
+  return { schema, app, folder };
+}
+
+/** The app itself, not saved yet. */
+const newApp = (
+  store: SchemaStore,
+  options: NewAppOptions,
+  schema: EnsuredSchema,
+  more?: { deferGenesis: boolean },
+) =>
+  store.newResource({
     parent: options.drive,
     isA: [schema.classes.app],
     propVals: {
@@ -389,17 +523,14 @@ async function createBase(
         ? { [core.properties.description]: options.description }
         : {}),
     },
+    ...more,
   });
-  await app.save();
-
-  return { schema, app, folder };
-}
 
 /** An app's ontology and entry point, not saved yet. */
 async function newParts(
   store: SchemaStore,
   options: NewAppOptions,
-  { schema, app }: AppBase,
+  { schema, app }: Pick<AppBase, 'schema' | 'app'>,
 ) {
   const ontology = await store.newResource({
     parent: app.subject,
@@ -496,12 +627,14 @@ function appIdentitiesFolder(
   store: SchemaStore,
   drive: string,
   schema: EnsuredSchema,
+  save?: SaveOptions,
 ): Promise<string> {
   return getOrCreateDriveLocation(
     store as unknown as Store,
     drive,
     schema.properties['app-identities'],
     { isA: dataBrowser.classes.folder, name: 'App identities' },
+    save,
   );
 }
 

@@ -134,7 +134,7 @@ void main() {
     node.store.drive = 'did:ad:test:n';
     node.identity.work = ['did:ad:test:n', 'did:ad:test:r'];
     await openPanel(tester, node);
-    await tester.tap(find.text('Inloggen met een geheime sleutel'));
+    await tester.tap(find.text('Inloggen met een secret'));
     await tester.pumpAndSettle();
     await tester.enterText(find.byType(TextField), 'other-secret');
     await tester.tap(find.widgetWithText(FilledButton, 'Inloggen'));

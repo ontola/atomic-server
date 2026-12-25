@@ -54,9 +54,9 @@ export function ShareLink({
         <Button onClick={copyLink}>
           <FaCopy aria-hidden /> Copy link
         </Button>
-        <OpenLink as='a' href={url} target='_blank' rel='noreferrer'>
+        <ButtonSubtle as='a' href={url} target='_blank' rel='noreferrer'>
           <FaArrowUpRightFromSquare aria-hidden /> Open
-        </OpenLink>
+        </ButtonSubtle>
       </Row>
       <LinkText>{url}</LinkText>
       {embed && (
@@ -86,11 +86,6 @@ export function ShareLink({
     </Column>
   );
 }
-
-const OpenLink = styled(ButtonSubtle)`
-  line-height: normal;
-  text-decoration: none;
-`;
 
 const QrImage = styled.img`
   display: block;

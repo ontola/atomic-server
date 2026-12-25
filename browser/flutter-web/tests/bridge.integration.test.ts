@@ -229,6 +229,8 @@ describe('the bridge on a server', () => {
       const last = await owner.do('inviteToken', gone, true, null, 1, origin);
       await away.do('acceptInvite', last);
       await away.do('follow', gone);
+      const inside = await folder(gone, 'Inside');
+      await vi.waitFor(() => away.do('follow', inside), 10_000);
 
       const item = await folder(drive, 'Item');
       // Two callers at once: both wait for the whole drive.
@@ -254,6 +256,12 @@ describe('the bridge on a server', () => {
       await owner.do('destroyResource', gone);
       Network.down = false;
       await vi.waitFor(() => expect(away.connected).toBe(true), 40_000);
+
+      for (const subject of [gone, inside]) {
+        const { error } = await away.ask('getResource', subject);
+        expect(error?.kind).toBe('notFound');
+        expect(away.events).toContain(`destroyed ${subject}`);
+      }
 
       for (const subject of [item, alone]) {
         const now = await away.do('getResource', subject);

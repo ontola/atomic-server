@@ -32,8 +32,10 @@ import 'package:atomic_sync_flutter/bridge/api/assistant.dart' as assistant;
 import 'package:atomic_sync_flutter/bridge/api/context.dart' as context;
 import 'package:atomic_sync_flutter/bridge/api/embed.dart' as embed;
 import 'package:atomic_sync_ui/atomic_sync_ui.dart'
-    show DriveSyncState, DriveSyncStatus, shouldAdoptHostedServer;
+    show DriveSyncState, DriveSyncStatus, sameOrigin, shouldAdoptHostedServer;
 import 'account_store.dart';
+import 'drive_server.dart';
+import 'node_origin.dart';
 import 'session.dart';
 import '../screens/store_recovery_screen.dart' show StoreRecoveryNotice;
 import 'package:atomic_sync_flutter/bridge/api/simple/agent.dart' as ffi;
@@ -213,8 +215,19 @@ class AtomicClient {
 
   static String? getActiveDrive() => ffi.getActiveDrive();
 
-  static Future<void> setActiveDrive(String subject) async =>
-      ffi.setActiveDrive(subject: subject);
+  /// Every switch of drive in the app comes through here. The connection to the
+  /// drive's own server follows in the background: it can take many seconds.
+  static Future<void> setActiveDrive(String subject) async {
+    await ffi.setActiveDrive(subject: subject);
+    unawaited(connectDriveServer());
+  }
+
+  /// The server the edits of [drive] go to; null when it has none yet.
+  static String? driveServer(String drive) => ffi.driveServer(drive: drive);
+
+  /// The drives on this device whose server is [serverUrl].
+  static List<String> drivesOnServer(String serverUrl) =>
+      ffi.drivesOnServer(serverUrl: serverUrl);
 
   // ── 4. Resource ──────────────────────────────────────────────────────────
 
@@ -657,7 +670,7 @@ class AtomicClient {
     // The logic lives in the package (HomeServerDiscovery); this keeps the
     // app's log and its default-store connect.
     final discovery = HomeServerDiscovery(
-        resolve: resolve ?? _resolveOrigins,
+        resolve: _publicOrigins(resolve ?? _resolveOrigins),
         verifies: verifies ?? _verifies,
         client: client,
         timeout: timeout);
@@ -683,11 +696,16 @@ class AtomicClient {
     int maxOrigins = 6,
   }) =>
       HomeServerDiscovery(
-              resolve: resolve ?? _resolveOrigins,
+              resolve: _publicOrigins(resolve ?? _resolveOrigins),
               verifies: verifies ?? _verifies,
               client: client,
               timeout: timeout)
           .verifiedOrigins(drive, maxOrigins: maxOrigins);
+
+  /// Records keep earlier announcements: an old name is checked by its new one.
+  static Future<List<String>> Function(String drive) _publicOrigins(
+          Future<List<String>> Function(String drive) resolve) =>
+      (drive) async => publicNodeOrigins(await resolve(drive));
 
   static Future<List<String>> _resolveOrigins(String drive) =>
       ffi.resolveDriveOrigins(drive: drive);
@@ -811,17 +829,30 @@ class AtomicClient {
       ffi.syncDriveToServer(serverUrl: serverUrl);
 
   /// Boot / auto-login: load agent, WS sync, fetch drive, optional Iroh discover.
-  /// Returns `ok` or `needs_sync`.
+  /// Returns `ok` or `needs_sync`. A drive with a server of its own is resumed
+  /// there; [serverUrl] is for one that has none.
   static Future<String> resumeSession({
     required String serverUrl,
     required String secret,
     String? drive,
   }) async {
-    final status = await ffi.resumeAppSession(
-      serverUrl: serverUrl,
-      secret: secret,
-      driveHint: drive,
-    );
+    final before = getActiveDrive();
+    final status = await oneSessionAtATime(() async {
+      // Another drive can be opened while this waits for its turn.
+      final now = getActiveDrive();
+      final status = await ffi.resumeAppSession(
+        serverUrl: serverUrl,
+        secret: secret,
+        driveHint: now == before ? drive : now,
+      );
+      final active = getActiveDrive();
+      final server = active == null ? null : driveServer(active);
+      if (server != null &&
+          !sameOrigin(server, await AtomicSession.activeServer())) {
+        await AtomicSession.useDriveServer(server);
+      }
+      return status;
+    });
     // No server in use, but known ones (paired with a code, say): the drive is
     // very likely on one of them. Looked for in the background.
     final active = getActiveDrive();
@@ -854,15 +885,15 @@ class AtomicClient {
   }) {
     final running = _knownServerLookup;
     if (running != null) return running;
-    final lookup = _connectKnownServer(
-      drive,
-      activeServer: activeServer,
-      knownServers: knownServers,
-      setActiveServer: setActiveServer,
-      client: client,
-      verifies: verifies,
-      connect: connect,
-    ).whenComplete(() => _knownServerLookup = null);
+    final lookup = oneSessionAtATime(() => _connectKnownServer(
+          drive,
+          activeServer: activeServer,
+          knownServers: knownServers,
+          setActiveServer: setActiveServer,
+          client: client,
+          verifies: verifies,
+          connect: connect,
+        )).whenComplete(() => _knownServerLookup = null);
     return _knownServerLookup = lookup;
   }
 
@@ -915,41 +946,44 @@ class AtomicClient {
     Future<void> Function(String origin)? connect,
     Future<void> Function(String origin)? reconnect,
     Future<void> Function(String origin)? remember,
+    String? Function()? activeDrive,
   }) async {
-    // Not under a known-server lookup that is opening its own session.
-    final running = _knownServerLookup;
-    if (running != null) await running.catchError((Object _) => null);
     final isChosen = serverChosen ?? AtomicSession.serverChosen;
     if (await isChosen()) return null;
     final hosted = await (hostedServer ?? AccountStore.hostedServer)(drive);
     // The person may switch while the account or the server is slow to answer,
-    // so what is in use is read after each wait.
-    final chosen = await isChosen();
-    final current = await (activeServer ?? AtomicSession.activeServer)();
-    if (!shouldAdoptHostedServer(
-        current: current, chosen: chosen, hosted: hosted)) {
-      return null;
-    }
-    try {
-      // The account knows where it hosts this drive, so this may replace an
-      // earlier guess in the store too.
-      await (connect ?? (origin) => _connect(origin, chosen: true))(hosted!);
-    } catch (e) {
-      debugPrint('[home] the account\'s server $hosted: $e');
-      if (current != null && !await isChosen()) {
-        await (reconnect ??
-                (origin) => openWsSync(origin, chosen: false))(current)
-            .catchError((Object e) {
-          debugPrint('[home] reconnecting to $current failed: $e');
-        });
+    // so what is in use is read after each wait. The answer is about [drive].
+    return oneSessionAtATime(() async {
+      if (drive != null && (activeDrive ?? getActiveDrive)() != drive) {
+        return null;
       }
-      return null;
-    }
-    if (await isChosen()) return null;
-    await (remember ??
-        (o) => AtomicSession.setActiveServer(o, chosen: false))(hosted);
-    notifyStoreChanged();
-    return hosted;
+      final chosen = await isChosen();
+      final current = await (activeServer ?? AtomicSession.activeServer)();
+      if (!shouldAdoptHostedServer(
+          current: current, chosen: chosen, hosted: hosted)) {
+        return null;
+      }
+      try {
+        // The account knows where it hosts this drive, so this may replace an
+        // earlier guess in the store too.
+        await (connect ?? (origin) => _connect(origin, chosen: true))(hosted!);
+      } catch (e) {
+        debugPrint('[home] the account\'s server $hosted: $e');
+        if (current != null && !await isChosen()) {
+          await (reconnect ??
+                  (origin) => openWsSync(origin, chosen: false))(current)
+              .catchError((Object e) {
+            debugPrint('[home] reconnecting to $current failed: $e');
+          });
+        }
+        return null;
+      }
+      if (await isChosen()) return null;
+      await (remember ??
+          (o) => AtomicSession.setActiveServer(o, chosen: false))(hosted);
+      notifyStoreChanged();
+      return hosted;
+    });
   }
 
   /// Block until a DB event (changed / destroyed / query membership). Null on timeout.
