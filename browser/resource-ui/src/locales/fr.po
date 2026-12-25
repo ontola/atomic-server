@@ -1812,7 +1812,9 @@ msgstr "Importer des Données Atomiques vers cette ressource"
 msgid "Confirm Delete"
 msgstr "Confirmer la suppression"
 
+#. 0: title
 #. 0: ctx.resource.title
+#: ../data-browser/src/components/MyTasks/MyTasksList.tsx
 #: ../data-browser/src/components/ResourceContextMenu/index.tsx
 msgid "Open {0} menu"
 msgstr "Ouvrir le menu {0}"
@@ -2504,6 +2506,7 @@ msgid "Link copied to clipboard"
 msgstr "Lien copié dans le presse-papiers"
 
 #: ../data-browser/src/components/Drives/DriveRow.tsx
+#: ../data-browser/src/components/MyTasks/MyTasksList.tsx
 #: ../data-browser/src/components/ResourceContextMenu/ParentContextMenuTrigger.tsx
 #: ../data-browser/src/components/SideBar/AccountMenu.tsx
 #: ../table-page/src/TablePage/ExpandedRowDialog.tsx
@@ -14505,6 +14508,7 @@ msgstr "Réattribuée"
 
 #: ../data-browser/src/components/Assign/AssignDialogHost.tsx
 #: ../data-browser/src/components/MyTasks/TaskActions.tsx
+#: ../data-browser/src/components/MyTasks/TaskMenu.tsx
 msgid "Reassign"
 msgstr "Réattribuer"
 
@@ -14877,6 +14881,7 @@ msgstr "Mettre en pause · Suivi du temps uniquement"
 msgid "Track time and link edits in this drive to this task"
 msgstr "Suivre le temps et lier les modifications de ce lecteur à cette tâche"
 
+#: ../data-browser/src/components/MyTasks/TaskMenu.tsx
 #: ../data-browser/src/components/MyTasks/TaskWork.tsx
 msgid "View linked edits"
 msgstr "Voir les modifications liées"
@@ -18758,3 +18763,7 @@ msgstr "Certains fichiers n’ont pas pu être restaurés. Rien n’a été supp
 #: ../data-browser/src/helpers/managed/incompleteRestore.ts
 msgid "Part of the history of your documents could not be restored. Nothing was removed from your backup, and restoring again is safe."
 msgstr "Une partie de l’historique de vos documents n’a pas pu être restaurée. Rien n’a été supprimé de votre sauvegarde et vous pouvez relancer la restauration sans risque."
+
+#: ../data-browser/src/components/MyTasks/TaskMenu.tsx
+msgid "Due date…"
+msgstr "Date d'échéance…"

@@ -43,6 +43,8 @@ See [STATUS.md](server/STATUS.md) to learn more about which features will remain
 
 - An app in a marketplace can declare the columns of its rows (`app-schema` in its catalog entry). They show up as real columns in the app's table, so you can sort, filter and edit them. See the [browser changelog](browser/CHANGELOG.md) and `docs/src/plugins/publishing-apps.md`.
 
+- Each task in My tasks has a menu with everything you can do with it, and takes less room on a phone. See the [browser changelog](browser/CHANGELOG.md).
+
 ## [v0.42.3] - 2026-12-25
 
 - My tasks in the desktop app no longer says that you have no tasks when a drive is on another server or not on this device yet. It asks the server that has the drive, and you can remove old drives whose server is gone from your list right there. See the [browser changelog](browser/CHANGELOG.md) ([#3218](https://github.com/ontola/atomic-server/pull/3218)).

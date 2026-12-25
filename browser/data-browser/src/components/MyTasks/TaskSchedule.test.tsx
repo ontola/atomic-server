@@ -149,7 +149,7 @@ it.each([
     expect(button.textContent?.trim()).toBe(
       `${label} ${formatDueDate(last.due)}`,
     );
-    expect(button.hasAttribute('data-overdue')).toBe(overdue);
+    expect(button.dataset.due).toBe(overdue ? 'overdue' : 'open');
     fireEvent.click(button);
     fireEvent.click(screen.getByText('Daily'));
     expect(onRepeat).toHaveBeenLastCalledWith('daily');

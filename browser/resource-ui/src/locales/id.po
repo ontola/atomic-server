@@ -1812,7 +1812,9 @@ msgstr "Impor Atomic Data ke sumber daya ini"
 msgid "Confirm Delete"
 msgstr "Konfirmasi penghapusan"
 
+#. 0: title
 #. 0: ctx.resource.title
+#: ../data-browser/src/components/MyTasks/MyTasksList.tsx
 #: ../data-browser/src/components/ResourceContextMenu/index.tsx
 msgid "Open {0} menu"
 msgstr "Buka menu {0}"
@@ -2503,6 +2505,7 @@ msgid "Link copied to clipboard"
 msgstr "Tautan disalin ke papan klip"
 
 #: ../data-browser/src/components/Drives/DriveRow.tsx
+#: ../data-browser/src/components/MyTasks/MyTasksList.tsx
 #: ../data-browser/src/components/ResourceContextMenu/ParentContextMenuTrigger.tsx
 #: ../data-browser/src/components/SideBar/AccountMenu.tsx
 #: ../table-page/src/TablePage/ExpandedRowDialog.tsx
@@ -14500,6 +14503,7 @@ msgstr "Dialihkan"
 
 #: ../data-browser/src/components/Assign/AssignDialogHost.tsx
 #: ../data-browser/src/components/MyTasks/TaskActions.tsx
+#: ../data-browser/src/components/MyTasks/TaskMenu.tsx
 msgid "Reassign"
 msgstr "Alihkan"
 
@@ -14872,6 +14876,7 @@ msgstr "Jeda pengatur waktu · Hanya waktu"
 msgid "Track time and link edits in this drive to this task"
 msgstr "Catat waktu dan tautkan perubahan di drive ini ke tugas ini"
 
+#: ../data-browser/src/components/MyTasks/TaskMenu.tsx
 #: ../data-browser/src/components/MyTasks/TaskWork.tsx
 msgid "View linked edits"
 msgstr "Lihat perubahan yang ditautkan"
@@ -18745,3 +18750,7 @@ msgstr "Beberapa file tidak dapat dipulihkan. Tidak ada yang dihapus dari cadang
 #: ../data-browser/src/helpers/managed/incompleteRestore.ts
 msgid "Part of the history of your documents could not be restored. Nothing was removed from your backup, and restoring again is safe."
 msgstr "Sebagian riwayat dokumen Anda tidak dapat dipulihkan. Tidak ada yang dihapus dari cadangan Anda, dan Anda dapat memulihkan lagi dengan aman."
+
+#: ../data-browser/src/components/MyTasks/TaskMenu.tsx
+msgid "Due date…"
+msgstr "Tanggal tenggat…"

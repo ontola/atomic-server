@@ -1812,7 +1812,9 @@ msgstr "Importar Datos Atómicos a este recurso"
 msgid "Confirm Delete"
 msgstr "Confirmar eliminación"
 
+#. 0: title
 #. 0: ctx.resource.title
+#: ../data-browser/src/components/MyTasks/MyTasksList.tsx
 #: ../data-browser/src/components/ResourceContextMenu/index.tsx
 msgid "Open {0} menu"
 msgstr "Abrir el menú de {0}"
@@ -2504,6 +2506,7 @@ msgid "Link copied to clipboard"
 msgstr "Enlace copiado al portapapeles"
 
 #: ../data-browser/src/components/Drives/DriveRow.tsx
+#: ../data-browser/src/components/MyTasks/MyTasksList.tsx
 #: ../data-browser/src/components/ResourceContextMenu/ParentContextMenuTrigger.tsx
 #: ../data-browser/src/components/SideBar/AccountMenu.tsx
 #: ../table-page/src/TablePage/ExpandedRowDialog.tsx
@@ -14505,6 +14508,7 @@ msgstr "Reasignada"
 
 #: ../data-browser/src/components/Assign/AssignDialogHost.tsx
 #: ../data-browser/src/components/MyTasks/TaskActions.tsx
+#: ../data-browser/src/components/MyTasks/TaskMenu.tsx
 msgid "Reassign"
 msgstr "Reasignar"
 
@@ -14877,6 +14881,7 @@ msgstr "Pausar temporizador · Solo tiempo"
 msgid "Track time and link edits in this drive to this task"
 msgstr "Registrar el tiempo y vincular los cambios de esta unidad a esta tarea"
 
+#: ../data-browser/src/components/MyTasks/TaskMenu.tsx
 #: ../data-browser/src/components/MyTasks/TaskWork.tsx
 msgid "View linked edits"
 msgstr "Ver los cambios vinculados"
@@ -18758,3 +18763,7 @@ msgstr "No se pudieron restaurar algunos archivos. No se ha eliminado nada de tu
 #: ../data-browser/src/helpers/managed/incompleteRestore.ts
 msgid "Part of the history of your documents could not be restored. Nothing was removed from your backup, and restoring again is safe."
 msgstr "No se pudo restaurar una parte del historial de tus documentos. No se ha eliminado nada de tu copia de seguridad y puedes volver a restaurarla sin riesgo."
+
+#: ../data-browser/src/components/MyTasks/TaskMenu.tsx
+msgid "Due date…"
+msgstr "Fecha de vencimiento…"

@@ -25,6 +25,8 @@ This changelog covers all five packages, as they are (for now) updated as a whol
 - `@tomic/lib`: `createApp` and `createLocalFirstApp` take `rowSchema`, the columns of the app's rows as an `OntologyInput` with one class. `parseCatalogApp` reads `app-schema` into `rowSchema`, and `updateCatalogApp` adds missing columns before it replaces the code.
 - When an app sets one value and removes another in one save, and the new value is refused, the old one is no longer lost.
 
+- Each task in My tasks and in the Task list of a table has a menu (the three dots, or a right-click) to reassign it, set its due date, start the timer, share it or move it to the Trash of its own drive. On a phone this replaces the buttons, so a task without details takes one line. A task you move to the Trash now leaves the list right away.
+
 ## [v0.42.3] - 2026-12-25
 
 - My tasks no longer says “No open tasks assigned to you” for a drive it could not read. The desktop app looks for the server that has the drive (the one your account hosts it on, this device, or the connected server), also right after a restart, and changes to such a task go to that server. A drive that is not on this device yet is named, with what to do. Its tasks appear by themselves once it is restored or synced ([#3218](https://github.com/ontola/atomic-server/pull/3218)).
