@@ -40,6 +40,7 @@ const FIXED_PATHS: &[&str] = &[
     "/form/x/challenge",
     "/form/x/image",
     "/genesis",
+    "/access-statement",
     "/drive-usage",
     "/drive-usage/breakdown",
     "/history-attribution",

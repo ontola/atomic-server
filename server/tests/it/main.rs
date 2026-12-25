@@ -9,6 +9,7 @@
 
 mod common;
 
+mod access_statement;
 mod blob_gc;
 mod blob_sync;
 mod commit_pacing;

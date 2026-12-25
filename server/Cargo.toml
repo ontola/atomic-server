@@ -252,6 +252,8 @@ tracing-subscriber = { version = "0.3.23", features = ["env-filter"] }
 futures-util = "0.3.32"
 # Parses atomic-host/wit in a unit test; already in the tree through wasmtime.
 wit-parser = "0.244"
+# Checks the signature of an access statement; already in the tree through atomic_lib.
+ed25519-dalek = "3"
 
 [features]
 # Embedded builds: cargo build -p atomic-server --no-default-features --features <needed>

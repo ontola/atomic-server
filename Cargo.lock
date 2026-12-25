@@ -1288,6 +1288,7 @@ dependencies = [
  "dircpy",
  "directories",
  "dotenv",
+ "ed25519-dalek",
  "fastembed",
  "futures",
  "futures-util",
