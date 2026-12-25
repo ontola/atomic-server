@@ -6,7 +6,6 @@ import { isLoopbackHost } from './urls.js';
 import {
   createLocalFirstApp,
   describeApp,
-  savingLocally,
   updateApp,
   type AppDescription,
   type LocalFirstApp,
@@ -331,7 +330,7 @@ export async function installCatalogApp(
   const { drive, app } = options;
   const [source, schema] = await Promise.all([
     fetchCatalogAppModule(app, options.transport),
-    ensureSchema(savingLocally(store), drive, {
+    ensureSchema(store, drive, {
       properties: [
         ...pluginSchema().properties,
         ...catalogAppSchema().properties,
