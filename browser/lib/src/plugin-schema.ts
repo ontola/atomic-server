@@ -51,6 +51,11 @@ export interface ClassSpec {
   /** Shortnames of properties in the same spec. */
   requires?: string[];
   recommends?: string[];
+  /**
+   * The class of this ontology the definition was exported from. Unlike
+   * {@link subject} it is brought in line with the spec.
+   */
+  exportedFrom?: string;
 }
 
 export interface SchemaSpec {
@@ -139,7 +144,7 @@ export interface EnsuredOntology extends EnsuredSchema {
  * Idempotent: the Ontology is found again by its shortname under `parent`, a
  * Property by its `atomic:prop:` subject (the same ontology, shortname and
  * datatype always give the same one), a Class by its shortname in the
- * ontology. A second run with the same input writes nothing.
+ * ontology (or its `x-atomic-subject`, when several there share it). A second run with the same input writes nothing.
  *
  * What is brought back in line on a class that already exists: `requires`,
  * `recommends` and, when the input has `constraints`, the constraints. Names
@@ -414,7 +419,43 @@ function localIdFor(listProperty: string, shortname: string): string {
   return `schema:${listProperty === core.properties.properties ? 'property' : 'class'}:${shortname}`;
 }
 
-async function ensureAll<T extends { shortname: string; subject?: string }>(
+/**
+ * The classes that definitions were exported from, by the definition's
+ * shortname: the listed class with that subject, when the shortname is one the
+ * export gives it (`item`, or `item-2` for a second one). The subject alone is
+ * no proof, as people copy a definition to start a new class.
+ */
+async function exportedClasses(
+  store: SchemaStore,
+  listed: string[],
+  specs: Array<{ shortname: string; exportedFrom?: string }>,
+): Promise<Map<string, string>> {
+  const found = new Map<string, string>();
+
+  for (const { shortname, exportedFrom } of specs) {
+    const subject =
+      exportedFrom && listed.find(s => canonicalizeScheme(s) === exportedFrom);
+
+    if (!subject) continue;
+
+    const own = (await store.getResource(subject)).get(
+      core.properties.shortname,
+    );
+
+    if (
+      typeof own === 'string' &&
+      shortname.startsWith(own) &&
+      /^(-[0-9]+)?$/.test(shortname.slice(own.length))
+    )
+      found.set(shortname, subject);
+  }
+
+  return found;
+}
+
+async function ensureAll<
+  T extends { shortname: string; subject?: string; exportedFrom?: string },
+>(
   store: SchemaStore,
   ontology: SchemaResource,
   drive: string,
@@ -423,11 +464,14 @@ async function ensureAll<T extends { shortname: string; subject?: string }>(
   build: (spec: T) => { isA: string[]; propVals: Record<string, JSONValue> },
 ): Promise<Record<string, string>> {
   const existing = asList(ontology.get(listProperty));
-  const found = await byShortname(
+  const found = await exportedClasses(store, existing, specs);
+  const byName = await byShortname(
     store,
     existing,
-    new Set(specs.map(spec => spec.shortname)),
+    new Set(specs.map(spec => spec.shortname).filter(s => !found.has(s))),
   );
+
+  for (const [shortname, subject] of byName) found.set(shortname, subject);
 
   // Every term is checked before any is written. A shared or recovered term
   // bound to the wrong class or datatype refuses the whole schema, and it must

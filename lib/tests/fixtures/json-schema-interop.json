@@ -1160,6 +1160,118 @@
       }
     }
   ],
+  "duplicates": [
+    {
+      "name": "three classes called Item, one of them linked",
+      "schema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "title": "Stock",
+        "x-atomic-ontology": "stock",
+        "$defs": {
+          "Item": {
+            "type": "object",
+            "properties": {
+              "label": {
+                "type": "string"
+              },
+              "box": {
+                "$ref": "#/$defs/Other"
+              }
+            },
+            "required": [
+              "label"
+            ]
+          },
+          "Other": {
+            "type": "object",
+            "properties": {
+              "size": {
+                "type": "integer"
+              }
+            }
+          },
+          "Third": {
+            "type": "object",
+            "description": "The third.",
+            "properties": {
+              "size": {
+                "type": "integer"
+              }
+            }
+          },
+          "item-3": {
+            "type": "object",
+            "title": "Natural",
+            "properties": {
+              "label": {
+                "type": "string"
+              }
+            }
+          }
+        }
+      },
+      "rename": {
+        "other": {
+          "shortname": "item",
+          "name": "Item"
+        },
+        "third": {
+          "shortname": "item",
+          "name": "My item"
+        }
+      },
+      "export": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "title": "Stock",
+        "x-atomic-ontology": "stock",
+        "$defs": {
+          "Item": {
+            "type": "object",
+            "properties": {
+              "label": {
+                "type": "string"
+              },
+              "box": {
+                "$ref": "#/$defs/item-2"
+              }
+            },
+            "required": [
+              "label"
+            ]
+          },
+          "item-2": {
+            "type": "object",
+            "title": "Item",
+            "description": "Other",
+            "properties": {
+              "size": {
+                "type": "integer"
+              }
+            }
+          },
+          "item-3": {
+            "type": "object",
+            "title": "Natural",
+            "properties": {
+              "label": {
+                "type": "string"
+              }
+            }
+          },
+          "item-4": {
+            "type": "object",
+            "title": "My item",
+            "description": "The third.",
+            "properties": {
+              "size": {
+                "type": "integer"
+              }
+            }
+          }
+        }
+      }
+    }
+  ],
   "rejected": [
     {
       "name": "oneOf on a property",
