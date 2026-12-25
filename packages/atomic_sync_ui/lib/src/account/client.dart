@@ -487,6 +487,54 @@ class AtomicAccountClient {
     return (url: url, token: token);
   }
 
+  /// Where an encoder (the AV system of a meeting hall) pushes RTMP into the
+  /// call of [room] (see [livekitToken] for the room). A room keeps one
+  /// ingress, so asking again gives the same key; [reset] replaces it with a
+  /// new one. [name] is how the stream shows in the call. Null when this
+  /// portal runs no ingress (404, 503) or the session is not valid (401).
+  /// Throws on other errors, with the portal's own words when it gives them.
+  Future<AtomicMeetingIngress?> meetingIngress(String room,
+      {String name = '', bool reset = false}) async {
+    final response = await _request('POST', 'meetings/ingress',
+        body: {'room': room, if (name.isNotEmpty) 'name': name, 'reset': reset},
+        timeout: const Duration(seconds: 15));
+    if (const {401, 404, 503}.contains(response.statusCode)) return null;
+    if (response.statusCode >= 400) {
+      throw StateError(_errorOf(response) ?? 'Could not set up the stream');
+    }
+    return AtomicMeetingIngress.fromJson(_object(response));
+  }
+
+  /// Starts recording the call of [room]: one MP4, and with [live] also a
+  /// broadcast that anyone with [AtomicMeetingRecording.liveUrl] watches,
+  /// and rewinds, while it runs. A recording needs this account in the call;
+  /// a broadcast may also start with only a hall's stream in it (see
+  /// [meetingIngress]). Null when this portal records nothing (404, 503) or
+  /// the session is not valid (401). Throws with the portal's own words when
+  /// it refuses, such as when the meeting is already being recorded.
+  Future<AtomicMeetingRecording?> startMeetingRecording(String room,
+      {bool live = false}) async {
+    final response = await _request('POST', 'meetings/recording/start',
+        body: {'room': room, if (live) 'live': true},
+        timeout: const Duration(seconds: 25));
+    if (const {401, 404, 503}.contains(response.statusCode)) return null;
+    if (response.statusCode >= 400) {
+      throw StateError(_errorOf(response) ?? 'Could not start the recording');
+    }
+    return AtomicMeetingRecording.fromJson(_object(response));
+  }
+
+  /// Ends the recording [egressId] that this account started. The MP4 is
+  /// complete a few seconds later; its subtitles follow after a while.
+  Future<void> stopMeetingRecording(String egressId) async {
+    final response = await _request('POST', 'meetings/recording/stop',
+        body: {'egressId': egressId}, timeout: const Duration(seconds: 25));
+    if (response.statusCode >= 400 && response.statusCode != 401) {
+      throw StateError(_errorOf(response) ?? 'Could not stop the recording');
+    }
+    _object(response);
+  }
+
   /// The account's AI credits, from the same `ai/status` the web Sync page
   /// reads. Null when the portal offers none (404/401) or AI is off for the
   /// account. Throws when the portal cannot be reached.
@@ -1010,4 +1058,64 @@ class AtomicAiUsage {
   }
 
   final List<AtomicAiUsageTotal> models, chats;
+}
+
+/// Where an encoder pushes into a meeting's call: [url] with [streamKey], or
+/// both in one [streamUrl] for encoders that take a single address.
+class AtomicMeetingIngress {
+  const AtomicMeetingIngress(
+      {required this.url, required this.streamKey, required this.streamUrl});
+  final String url;
+  final String streamKey;
+  final String streamUrl;
+
+  factory AtomicMeetingIngress.fromJson(Map<String, dynamic> json) {
+    final url = json['url'], key = json['streamKey'];
+    if (url is! String || key is! String || url.isEmpty || key.isEmpty) {
+      throw const FormatException('Invalid account response');
+    }
+    final whole = json['streamUrl'];
+    return AtomicMeetingIngress(
+        url: url,
+        streamKey: key,
+        streamUrl: whole is String && whole.isNotEmpty
+            ? whole
+            : '${url.replaceFirst(RegExp(r'/+$'), '')}/$key');
+  }
+}
+
+/// A recording that runs: stop it with [egressId]. [mediaUrl] is the MP4
+/// once it ends, [transcriptUrl] its subtitles some time after; a broadcast
+/// also has [liveUrl] (HLS), watchable while it runs and the whole recording
+/// afterwards. [startedAt] is about where the recording's time 0 is.
+class AtomicMeetingRecording {
+  const AtomicMeetingRecording(
+      {required this.egressId,
+      required this.mediaUrl,
+      required this.transcriptUrl,
+      this.liveUrl,
+      this.startedAt});
+  final String egressId;
+  final String mediaUrl;
+  final String transcriptUrl;
+  final String? liveUrl;
+  final DateTime? startedAt;
+
+  factory AtomicMeetingRecording.fromJson(Map<String, dynamic> json) {
+    final id = json['egressId'], media = json['mediaUrl'];
+    if (id is! String || media is! String || id.isEmpty || media.isEmpty) {
+      throw const FormatException('Invalid account response');
+    }
+    final live = json['liveUrl'], at = json['startedAt'];
+    return AtomicMeetingRecording(
+        egressId: id,
+        mediaUrl: media,
+        transcriptUrl: json['transcriptUrl'] is String
+            ? json['transcriptUrl'] as String
+            : '',
+        liveUrl: live is String && live.isNotEmpty ? live : null,
+        startedAt: at is int
+            ? DateTime.fromMillisecondsSinceEpoch(at, isUtc: true)
+            : null);
+  }
 }
