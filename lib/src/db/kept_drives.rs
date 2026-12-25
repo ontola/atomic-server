@@ -15,7 +15,7 @@ use std::collections::HashSet;
 use super::blob_gc::BlobHash;
 use super::trees::{Transaction, Tree};
 use crate::errors::AtomicResult;
-use crate::{urls, Db, Subject, Value};
+use crate::{urls, Db, Storelike, Subject, Value};
 
 const KEPT: &str = "kept_drives";
 /// Hashes of the files of dropped drives, until they are deleted. Written
@@ -98,6 +98,7 @@ impl Db {
                 report.skipped.push(drive);
             }
         }
+        self.drop_strays(&pending, &mut report).await?;
         self.delete_dropped_blobs(&mut report).await?;
         self.flush()?;
         Ok(report)
@@ -116,19 +117,86 @@ impl Db {
             .collect())
     }
 
+    /// Remove what is left of the agent's other drives. A device can hold a
+    /// document without the folder it sits in, so walking down from the drive
+    /// misses it, and the drive itself may have gone in an earlier run.
+    async fn drop_strays(
+        &self,
+        pending: &HashSet<String>,
+        report: &mut DroppedDrives,
+    ) -> AtomicResult<()> {
+        let others: HashSet<String> = self
+            .list_drives()
+            .await?
+            .iter()
+            .map(|d| key_of(&d.subject))
+            .filter(|d| !self.keeps_drive(d) && !pending.contains(d))
+            .filter(|d| !report.skipped.iter().any(|s| key_of(s) == *d))
+            .collect();
+        if others.is_empty() {
+            return Ok(());
+        }
+        // An edit whose drive cannot be told is not in `pending`.
+        let mut unsent = HashSet::new();
+        for outbox in crate::sync::outbox::Outbox::all_signers(self) {
+            unsent.extend(outbox.entries()?.iter().map(|e| key_of(&e.subject)));
+        }
+        let mut strays = Vec::new();
+        for resource in self.all_resources(false) {
+            let subject = resource.get_subject();
+            if unsent.contains(&key_of(subject.as_str())) {
+                continue;
+            }
+            let owner = crate::hierarchy::current_drive(self, &resource).await;
+            let stray = match owner {
+                Some(owner) => others.contains(&key_of(owner.as_str())),
+                // No drive to be found: a path below a drive's own says it too.
+                None => others
+                    .iter()
+                    .any(|d| subject.is_within_drive(&Subject::from(d.as_str()))),
+            };
+            if stray {
+                strays.push(subject.pure_id());
+            }
+        }
+        for stray in strays {
+            // Gone already when it sat below an earlier one.
+            if self.has_resource_locally(&stray) {
+                self.drop_local_tree(&stray, &unsent, report).await?;
+            }
+        }
+        Ok(())
+    }
+
     /// `false` when the drive was left alone, because a kept drive sits in it.
     async fn drop_local_drive(
         &self,
         drive: &str,
         report: &mut DroppedDrives,
     ) -> AtomicResult<bool> {
+        let dropped = self.drop_local_tree(drive, &HashSet::new(), report).await?;
+        report.drives += usize::from(dropped);
+        Ok(dropped)
+    }
+
+    /// Remove `root` and all below it, unless that holds a kept drive or one
+    /// of the `unsent` resources.
+    async fn drop_local_tree(
+        &self,
+        root: &str,
+        unsent: &HashSet<String>,
+        report: &mut DroppedDrives,
+    ) -> AtomicResult<bool> {
         let mut transaction = Transaction::new();
         let mut removed = Vec::new();
-        self.recursive_remove(&drive.into(), &mut transaction, &mut removed, None, None)
+        self.recursive_remove(&root.into(), &mut transaction, &mut removed, None, None)
             .await?;
         let mut hashes = self.dropped_blobs()?;
         for r in &removed {
             let id = r.subject.pure_id();
+            if unsent.contains(&key_of(&id)) {
+                return Ok(false);
+            }
             let resource = self.get_resource_shallow(&r.subject)?;
             let is_drive = matches!(resource.get(urls::IS_A), Ok(Value::ResourceArray(classes))
                 if classes.iter().any(|c| c.to_string() == urls::DRIVE));
@@ -144,7 +212,6 @@ impl Db {
         for r in &removed {
             crate::envelopes::clear_envelopes(self, &r.subject.pure_id());
         }
-        report.drives += 1;
         report.resources += removed.len();
         Ok(true)
     }
@@ -191,7 +258,7 @@ mod tests {
     use super::*;
     use crate::agents::ForAgent;
     use crate::sync::outbox::Outbox;
-    use crate::{Resource, Storelike};
+    use crate::Resource;
 
     /// A file in `drive` whose bytes are `bytes`; returns its subject and hash.
     async fn add_file(db: &Db, drive: &str, name: &str, bytes: &[u8]) -> (String, BlobHash) {
@@ -261,6 +328,59 @@ mod tests {
         ));
         db.keep_all_drives().unwrap();
         assert!(crate::sync::engine::admit_unknown_drive(&db, &work, &agent));
+    }
+
+    /// `subject` below a folder that is not on this device.
+    async fn add_orphan(db: &Db, subject: &str, drive: Option<&str>) {
+        let mut orphan = Resource::new(subject.into());
+        orphan
+            .set_unsafe(
+                urls::PARENT.into(),
+                Value::AtomicUrl("internal:/not-here".into()),
+            )
+            .unwrap();
+        if let Some(drive) = drive {
+            orphan
+                .set_unsafe(urls::DRIVE_PROP.into(), Value::AtomicUrl(drive.into()))
+                .unwrap();
+        }
+        db.add_resource_opts(&orphan, false, true, true)
+            .await
+            .unwrap();
+    }
+
+    #[tokio::test]
+    async fn what_hangs_below_a_missing_folder_goes_too() {
+        let db = Db::init_temp("keep_only_drives_strays").await.unwrap();
+        db.setup("Alice").await.unwrap();
+        let work = db.create_drive("Work").await.unwrap();
+        let baby = db.create_drive("Baby").await.unwrap();
+        // A drive of an older server, no longer on this device itself.
+        let old = "internal:/drive/old";
+        db.set_active_drive(old).unwrap();
+        db.set_active_drive(&baby).unwrap();
+        add_orphan(&db, "atomic:stamped", Some(&work)).await;
+        add_orphan(&db, "internal:/drive/old/folder/doc", None).await;
+        add_orphan(&db, "internal:/drive/older/doc", None).await;
+        add_orphan(&db, "atomic:of-baby", Some(&baby)).await;
+        add_orphan(&db, "internal:/drive/old/moved", Some(&baby)).await;
+        add_orphan(&db, "atomic:of-nobody", None).await;
+        deliver_all(&db);
+
+        db.keep_only_drives(&[baby.clone()]).await.unwrap();
+        assert!(!db.has_resource_locally("atomic:stamped"));
+        assert!(!db.has_resource_locally("internal:/drive/old/folder/doc"));
+        for stays in [
+            "internal:/drive/older/doc",
+            "atomic:of-baby",
+            "internal:/drive/old/moved",
+            "atomic:of-nobody",
+        ] {
+            assert!(db.has_resource_locally(stays), "{stays}");
+        }
+        // Again finds nothing more.
+        let again = db.keep_only_drives(&[baby]).await.unwrap();
+        assert_eq!(again, DroppedDrives::default());
     }
 
     #[tokio::test]
