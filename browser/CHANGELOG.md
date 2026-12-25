@@ -4,6 +4,8 @@ This changelog covers all five packages, as they are (for now) updated as a whol
 
 ## UNRELEASED
 
+- My tasks and the sidebar show the name of a timed task that is not on this device, or that is still loading, instead of its id. In the native app, a page that is not on the device is now asked of its drive's server, and the page says whether it was deleted, is missing there, is not shared with you, or the server cannot be reached. `@tomic/lib`: `NativeClientDb.fetchMissing`.
+
 - Dutch: the secret of your account is called "secret" everywhere, no longer "geheime sleutel" in some places.
 
 - The page the native app shows resources in has a back arrow in its header when the app asks for it (`embed.html?back=1`). The edit, data, permissions and history pages leave out their own arrow then.

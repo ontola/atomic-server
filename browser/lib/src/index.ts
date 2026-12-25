@@ -154,6 +154,7 @@ export {
   type NativeAppAgent,
   type NativeAppWrite,
   type NativeChannel,
+  type NativeLookup,
 } from './client-db.native.js';
 export {
   getIndexMigration,

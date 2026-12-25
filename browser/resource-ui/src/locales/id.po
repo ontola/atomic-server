@@ -5859,10 +5859,12 @@ msgstr "Tidak dapat memperbarui kunci sandi Anda. Silakan coba lagi."
 msgid "Use another account"
 msgstr "Gunakan akun lain"
 
+#: ../data-browser/src/views/DriveUnavailable.tsx
 #: ../data-browser/src/views/ErrorPage.tsx
 msgid "This account does not have access"
 msgstr "Akun ini tidak memiliki akses"
 
+#: ../data-browser/src/views/DriveUnavailable.tsx
 #: ../data-browser/src/views/ErrorPage.tsx
 msgid "You’re signed in, but this account cannot read this resource. Open it with the account that owns it, or ask its owner to share it with you."
 msgstr "Anda sudah masuk, tetapi akun ini tidak dapat membaca sumber daya ini. Buka dengan akun pemiliknya, atau minta pemiliknya membagikannya kepada Anda."
@@ -8139,6 +8141,7 @@ msgstr "{0} · Dipindahkan dari {1}"
 msgid "Moved from {0}"
 msgstr "Dipindahkan dari {0}"
 
+#: ../data-browser/src/views/DriveUnavailable.tsx
 #: ../data-browser/src/views/ErrorPage.tsx
 msgid "This page no longer exists"
 msgstr "Halaman ini sudah tidak ada"
@@ -12049,6 +12052,7 @@ msgstr "Jangan tambahkan, simpan hanya di browser ini"
 msgid "Scripts run on a server, and this device has none. Open this drive on a server to run it."
 msgstr "Skrip berjalan di server, dan perangkat ini tidak memilikinya. Buka drive ini di server untuk menjalankannya."
 
+#: ../data-browser/src/views/DriveUnavailable.tsx
 #: ../data-browser/src/views/ErrorPage.tsx
 msgid "It was deleted on this device."
 msgstr "Dihapus di perangkat ini."
@@ -14255,6 +14259,7 @@ msgstr "Tidak ada ontologi di drive ini."
 #: ../data-browser/src/chunks/Templates/starters/team.ts
 #: ../data-browser/src/components/MyTasks/TaskBar.tsx
 #: ../data-browser/src/components/MyTasks/TaskFields.tsx
+#: ../data-browser/src/components/MyTasks/useTaskLink.ts
 #: ../data-browser/src/helpers/tasks/taskTimer.ts
 #: ../data-browser/src/routes/NewResource/creationCatalog.ts
 #: ../table-page/src/TablePage/tableTemplates.ts
@@ -18292,6 +18297,8 @@ msgstr "Halaman ini tidak tersimpan di perangkat ini dan servernya tidak dapat d
 
 #: ../data-browser/src/views/DriveUnavailable.tsx
 #: ../data-browser/src/views/DriveUnavailable.tsx
+#: ../data-browser/src/views/DriveUnavailable.tsx
+#: ../data-browser/src/views/DriveUnavailable.tsx
 msgid "This page could not be found"
 msgstr "Halaman ini tidak ditemukan"
 
@@ -18652,3 +18659,11 @@ msgstr "Klik untuk membatalkan pesan ini"
 #: ../data-browser/src/chunks/AI/LiveConversation.tsx
 msgid "Sends after the current reply"
 msgstr "Dikirim setelah balasan saat ini"
+
+#: ../data-browser/src/views/DriveUnavailable.tsx
+msgid "It is not on this device, and the server does not have it either. It may have been deleted."
+msgstr "Halaman ini tidak ada di perangkat ini maupun di server. Mungkin sudah dihapus."
+
+#: ../data-browser/src/views/DriveUnavailable.tsx
+msgid "It is not on this device, and its drive has no server to ask. It may have been deleted, or another device still has to sync it."
+msgstr "Halaman ini tidak ada di perangkat ini, dan drive-nya tidak punya server untuk ditanya. Mungkin sudah dihapus, atau perangkat lain masih harus menyinkronkannya."

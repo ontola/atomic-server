@@ -5855,10 +5855,12 @@ msgstr "No se ha podido actualizar tu clave de acceso. Vuelve a intentarlo."
 msgid "Use another account"
 msgstr "Usar otra cuenta"
 
+#: ../data-browser/src/views/DriveUnavailable.tsx
 #: ../data-browser/src/views/ErrorPage.tsx
 msgid "This account does not have access"
 msgstr "Esta cuenta no tiene acceso"
 
+#: ../data-browser/src/views/DriveUnavailable.tsx
 #: ../data-browser/src/views/ErrorPage.tsx
 msgid "You’re signed in, but this account cannot read this resource. Open it with the account that owns it, or ask its owner to share it with you."
 msgstr "Has iniciado sesión, pero esta cuenta no puede leer este recurso. Ábrelo con la cuenta propietaria o pide a su propietario que lo comparta contigo."
@@ -8136,6 +8138,7 @@ msgstr "{0} · Trasladado desde el {1}"
 msgid "Moved from {0}"
 msgstr "Trasladado desde el {0}"
 
+#: ../data-browser/src/views/DriveUnavailable.tsx
 #: ../data-browser/src/views/ErrorPage.tsx
 msgid "This page no longer exists"
 msgstr "Esta página ya no existe"
@@ -12046,6 +12049,7 @@ msgstr "No añadir, conservar solo en este navegador"
 msgid "Scripts run on a server, and this device has none. Open this drive on a server to run it."
 msgstr "Los scripts se ejecutan en un servidor y este dispositivo no tiene ninguno. Abre esta unidad en un servidor para ejecutarlo."
 
+#: ../data-browser/src/views/DriveUnavailable.tsx
 #: ../data-browser/src/views/ErrorPage.tsx
 msgid "It was deleted on this device."
 msgstr "Se ha eliminado en este dispositivo."
@@ -14260,6 +14264,7 @@ msgstr "No hay ontologías en esta unidad."
 #: ../data-browser/src/chunks/Templates/starters/team.ts
 #: ../data-browser/src/components/MyTasks/TaskBar.tsx
 #: ../data-browser/src/components/MyTasks/TaskFields.tsx
+#: ../data-browser/src/components/MyTasks/useTaskLink.ts
 #: ../data-browser/src/helpers/tasks/taskTimer.ts
 #: ../data-browser/src/routes/NewResource/creationCatalog.ts
 #: ../table-page/src/TablePage/tableTemplates.ts
@@ -18305,6 +18310,8 @@ msgstr "Esta página no está guardada en este dispositivo y no se pudo contacta
 
 #: ../data-browser/src/views/DriveUnavailable.tsx
 #: ../data-browser/src/views/DriveUnavailable.tsx
+#: ../data-browser/src/views/DriveUnavailable.tsx
+#: ../data-browser/src/views/DriveUnavailable.tsx
 msgid "This page could not be found"
 msgstr "No se encontró esta página"
 
@@ -18666,3 +18673,11 @@ msgstr "Haz clic para cancelar este mensaje"
 #: ../data-browser/src/chunks/AI/LiveConversation.tsx
 msgid "Sends after the current reply"
 msgstr "Se envía después de la respuesta actual"
+
+#: ../data-browser/src/views/DriveUnavailable.tsx
+msgid "It is not on this device, and the server does not have it either. It may have been deleted."
+msgstr "No está en este dispositivo ni en el servidor. Puede que se haya eliminado."
+
+#: ../data-browser/src/views/DriveUnavailable.tsx
+msgid "It is not on this device, and its drive has no server to ask. It may have been deleted, or another device still has to sync it."
+msgstr "No está en este dispositivo y su unidad no tiene un servidor al que preguntar. Puede que se haya eliminado o que otro dispositivo aún tenga que sincronizarla."

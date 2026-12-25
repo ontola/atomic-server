@@ -1,5 +1,12 @@
 import { useEffect, useState } from 'react';
-import { StoreEvents, useStore, type Store } from '@tomic/react';
+import {
+  isAtomicIdentifier,
+  nativeHostOf,
+  StoreEvents,
+  useStore,
+  type NativeLookup,
+  type Store,
+} from '@tomic/react';
 import { resumePeerLinks } from '../helpers/browserPeerSync';
 
 /** The gaps between two attempts. The last one repeats. */
@@ -11,9 +18,20 @@ const FIRST_RETRY_MS = 300;
 /** The first retry may itself wait on a slow server; show the page by then. */
 const SETTLE_MS = 3_000;
 
-async function ask(store: Store, subject: string): Promise<void> {
+/** Returns what the host app found, in a page that has one. */
+async function ask(
+  store: Store,
+  subject: string,
+  drive?: string,
+): Promise<NativeLookup | undefined> {
   // Peer links may have dropped while nothing was open; wake them too.
   resumePeerLinks(store);
+
+  // A page in the app has no server of its own: the app asks one, and the
+  // read below then finds what it brought.
+  const lookup = isAtomicIdentifier(subject)
+    ? await nativeHostOf(store)?.fetchMissing(subject, drive)
+    : undefined;
 
   try {
     await store.fetchResourceFromServer(subject);
@@ -21,6 +39,8 @@ async function ask(store: Store, subject: string): Promise<void> {
     // Still not there. That is what the page already says, not an error to
     // report. A success replaces the page by the resource itself.
   }
+
+  return lookup;
 }
 
 /**
@@ -32,10 +52,13 @@ async function ask(store: Store, subject: string): Promise<void> {
 export function useKeepRetrying(
   subject: string,
   {
+    drive,
     enabled,
     quick,
     hold,
   }: {
+    /** The drive the subject is in, as far as known. */
+    drive?: string;
     enabled: boolean;
     /** There is a fresh failure to retry before showing anything. */
     quick: boolean;
@@ -47,6 +70,7 @@ export function useKeepRetrying(
   const [asked, setAsked] = useState(false);
   const [waited, setWaited] = useState(false);
   const [retrying, setRetrying] = useState(false);
+  const [lookup, setLookup] = useState<NativeLookup>();
 
   useEffect(() => {
     if (!enabled) return;
@@ -58,10 +82,11 @@ export function useKeepRetrying(
     const run = async () => {
       const id = ++latest;
       clearTimeout(timer);
-      await ask(store, subject);
+      const result = await ask(store, subject, drive);
 
       // Unmounted, or a reconnect started a newer attempt.
       if (id !== latest) return;
+      setLookup(result);
       setAsked(true);
       schedule();
     };
@@ -91,11 +116,11 @@ export function useKeepRetrying(
     };
     // `quick` only matters at the start: a later error is not a new page.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [store, subject, enabled]);
+  }, [store, subject, drive, enabled]);
 
   const retry = async () => {
     setRetrying(true);
-    await ask(store, subject);
+    setLookup(await ask(store, subject, drive));
     setRetrying(false);
   };
 
@@ -104,5 +129,7 @@ export function useKeepRetrying(
     settling: enabled && quick && !waited && (hold || !asked),
     retrying,
     retry,
+    /** Why the host app could not bring it, as of the last attempt. */
+    lookup,
   };
 }

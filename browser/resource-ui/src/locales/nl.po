@@ -5861,10 +5861,12 @@ msgstr "Kan je passkey niet bijwerken. Probeer het opnieuw."
 msgid "Use another account"
 msgstr "Een ander account gebruiken"
 
+#: ../data-browser/src/views/DriveUnavailable.tsx
 #: ../data-browser/src/views/ErrorPage.tsx
 msgid "This account does not have access"
 msgstr "Dit account heeft geen toegang"
 
+#: ../data-browser/src/views/DriveUnavailable.tsx
 #: ../data-browser/src/views/ErrorPage.tsx
 msgid "You’re signed in, but this account cannot read this resource. Open it with the account that owns it, or ask its owner to share it with you."
 msgstr "Je bent ingelogd, maar dit account kan deze resource niet lezen. Open deze met het account van de eigenaar of vraag de eigenaar om deze met je te delen."
@@ -8142,6 +8144,7 @@ msgstr "{0} · Verplaatst van {1}"
 msgid "Moved from {0}"
 msgstr "Verplaatst van {0}"
 
+#: ../data-browser/src/views/DriveUnavailable.tsx
 #: ../data-browser/src/views/ErrorPage.tsx
 msgid "This page no longer exists"
 msgstr "Deze pagina bestaat niet meer"
@@ -12052,6 +12055,7 @@ msgstr "Niet toevoegen, alleen in deze browser bewaren"
 msgid "Scripts run on a server, and this device has none. Open this drive on a server to run it."
 msgstr "Scripts draaien op een server en dit apparaat heeft er geen. Open deze schijf op een server om het uit te voeren."
 
+#: ../data-browser/src/views/DriveUnavailable.tsx
 #: ../data-browser/src/views/ErrorPage.tsx
 msgid "It was deleted on this device."
 msgstr "Het is verwijderd op dit apparaat."
@@ -14266,6 +14270,7 @@ msgstr "Geen ontologieën in deze drive."
 #: ../data-browser/src/chunks/Templates/starters/team.ts
 #: ../data-browser/src/components/MyTasks/TaskBar.tsx
 #: ../data-browser/src/components/MyTasks/TaskFields.tsx
+#: ../data-browser/src/components/MyTasks/useTaskLink.ts
 #: ../data-browser/src/helpers/tasks/taskTimer.ts
 #: ../data-browser/src/routes/NewResource/creationCatalog.ts
 #: ../table-page/src/TablePage/tableTemplates.ts
@@ -18311,6 +18316,8 @@ msgstr "Deze pagina staat niet op dit apparaat en de server is niet bereikbaar. 
 
 #: ../data-browser/src/views/DriveUnavailable.tsx
 #: ../data-browser/src/views/DriveUnavailable.tsx
+#: ../data-browser/src/views/DriveUnavailable.tsx
+#: ../data-browser/src/views/DriveUnavailable.tsx
 msgid "This page could not be found"
 msgstr "Deze pagina is niet gevonden"
 
@@ -18672,3 +18679,11 @@ msgstr "Klik om dit bericht te annuleren"
 #: ../data-browser/src/chunks/AI/LiveConversation.tsx
 msgid "Sends after the current reply"
 msgstr "Wordt verstuurd na het huidige antwoord"
+
+#: ../data-browser/src/views/DriveUnavailable.tsx
+msgid "It is not on this device, and the server does not have it either. It may have been deleted."
+msgstr "De pagina staat niet op dit apparaat en ook niet op de server. Misschien is die verwijderd."
+
+#: ../data-browser/src/views/DriveUnavailable.tsx
+msgid "It is not on this device, and its drive has no server to ask. It may have been deleted, or another device still has to sync it."
+msgstr "De pagina staat niet op dit apparaat en de schijf is niet verbonden met een server. Misschien is de pagina verwijderd, of moet een ander apparaat die nog synchroniseren."

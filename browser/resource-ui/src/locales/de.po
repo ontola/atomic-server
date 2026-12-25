@@ -5858,10 +5858,12 @@ msgstr "Dein Passkey konnte nicht aktualisiert werden. Bitte versuche es erneut.
 msgid "Use another account"
 msgstr "Anderes Konto verwenden"
 
+#: ../data-browser/src/views/DriveUnavailable.tsx
 #: ../data-browser/src/views/ErrorPage.tsx
 msgid "This account does not have access"
 msgstr "Dieses Konto hat keinen Zugriff"
 
+#: ../data-browser/src/views/DriveUnavailable.tsx
 #: ../data-browser/src/views/ErrorPage.tsx
 msgid "You’re signed in, but this account cannot read this resource. Open it with the account that owns it, or ask its owner to share it with you."
 msgstr "Du bist angemeldet, aber dieses Konto kann diese Ressource nicht lesen. Öffne sie mit dem Konto, dem sie gehört, oder bitte um Freigabe."
@@ -8139,6 +8141,7 @@ msgstr "{0} · Von {1} verschoben"
 msgid "Moved from {0}"
 msgstr "Von {0} verschoben"
 
+#: ../data-browser/src/views/DriveUnavailable.tsx
 #: ../data-browser/src/views/ErrorPage.tsx
 msgid "This page no longer exists"
 msgstr "Diese Seite existiert nicht mehr"
@@ -12049,6 +12052,7 @@ msgstr "Nicht hinzufügen, nur in diesem Browser behalten"
 msgid "Scripts run on a server, and this device has none. Open this drive on a server to run it."
 msgstr "Skripte laufen auf einem Server, und dieses Gerät hat keinen. Öffne dieses Laufwerk auf einem Server, um es auszuführen."
 
+#: ../data-browser/src/views/DriveUnavailable.tsx
 #: ../data-browser/src/views/ErrorPage.tsx
 msgid "It was deleted on this device."
 msgstr "Es wurde auf diesem Gerät gelöscht."
@@ -14263,6 +14267,7 @@ msgstr "Keine Ontologien auf diesem Laufwerk."
 #: ../data-browser/src/chunks/Templates/starters/team.ts
 #: ../data-browser/src/components/MyTasks/TaskBar.tsx
 #: ../data-browser/src/components/MyTasks/TaskFields.tsx
+#: ../data-browser/src/components/MyTasks/useTaskLink.ts
 #: ../data-browser/src/helpers/tasks/taskTimer.ts
 #: ../data-browser/src/routes/NewResource/creationCatalog.ts
 #: ../table-page/src/TablePage/tableTemplates.ts
@@ -18308,6 +18313,8 @@ msgstr "Diese Seite ist nicht auf diesem Gerät gespeichert, und ihr Server ist 
 
 #: ../data-browser/src/views/DriveUnavailable.tsx
 #: ../data-browser/src/views/DriveUnavailable.tsx
+#: ../data-browser/src/views/DriveUnavailable.tsx
+#: ../data-browser/src/views/DriveUnavailable.tsx
 msgid "This page could not be found"
 msgstr "Diese Seite wurde nicht gefunden"
 
@@ -18669,3 +18676,11 @@ msgstr "Klicken, um diese Nachricht abzubrechen"
 #: ../data-browser/src/chunks/AI/LiveConversation.tsx
 msgid "Sends after the current reply"
 msgstr "Wird nach der aktuellen Antwort gesendet"
+
+#: ../data-browser/src/views/DriveUnavailable.tsx
+msgid "It is not on this device, and the server does not have it either. It may have been deleted."
+msgstr "Sie ist weder auf diesem Gerät noch auf dem Server. Möglicherweise wurde sie gelöscht."
+
+#: ../data-browser/src/views/DriveUnavailable.tsx
+msgid "It is not on this device, and its drive has no server to ask. It may have been deleted, or another device still has to sync it."
+msgstr "Sie ist nicht auf diesem Gerät, und ihr Laufwerk hat keinen Server, der gefragt werden kann. Möglicherweise wurde sie gelöscht, oder ein anderes Gerät muss sie noch synchronisieren."
