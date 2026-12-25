@@ -126,7 +126,12 @@ export default defineConfig({
           '../table-page/src/**/*.{js,ts,jsx,tsx}',
           '../data-browser/src/**/*.{js,ts,jsx,tsx}',
         ],
-        ignore: ['**/*.d.ts', '**/*.test.{ts,tsx}', '**/*.spec.{ts,tsx}'],
+        // `**` does not match the leading `..` of the sibling packages.
+        ignore: ['**/', '../**/'].flatMap(dir => [
+          `${dir}*.d.ts`,
+          `${dir}*.test.{ts,tsx}`,
+          `${dir}*.spec.{ts,tsx}`,
+        ]),
       },
       heuristic: ({ msgStr, details }) => {
         const [msg] = msgStr;

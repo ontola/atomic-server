@@ -30,7 +30,8 @@ export async function getHostedAIStatus(): Promise<HostedAIStatus | undefined> {
     return undefined;
   const response = await managedFetch('/ai/status', { cache: 'no-store' });
   if (response.status === 404 || response.status === 401) return undefined;
-  if (!response.ok) throw new Error('Could not check included AI credits.');
+  if (!response.ok)
+    throw new Error('Could not check your atomic.place AI credits.');
 
   return response.json();
 }
@@ -42,7 +43,7 @@ export async function enableHostedAI(): Promise<HostedAIStatus> {
     body: JSON.stringify({ accepted: true }),
   });
   if (!response.ok)
-    throw new Error('Could not enable included AI. Please try again.');
+    throw new Error('Could not enable atomic.place AI. Please try again.');
 
   return response.json();
 }

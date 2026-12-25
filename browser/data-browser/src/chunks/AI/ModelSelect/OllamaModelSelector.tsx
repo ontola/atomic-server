@@ -1,73 +1,29 @@
 import styled from 'styled-components';
 import { ComboBox } from '@components/ComboBox';
 import { Column } from '@tomic/ui/components/Row';
-import { useEffect, useState } from 'react';
 import { AIProvider } from '@components/AI/aiContstants';
 import { type AIModelIdentifier } from '../types';
 import { ModelInfoLayout } from './ModelInfoLayout';
 import { ErrorLook } from '@tomic/resource-ui/components/ErrorLook';
 import { TAB_PANEL_HAS_ERROR_CLASS } from '@components/Tabs';
 import { LoaderBlock } from '@tomic/ui/components/Loader';
-import { effectFetch } from '@helpers/effectFetch';
 import { useAISettings } from '@components/AI/AISettingsContext';
-import {
-  ollamaModels,
-  ollamaOriginForThisApp,
-  ollamaTagsUrl,
-  type OllamaModel,
-} from '@components/AI/ollamaTags';
+import { ollamaOriginForThisApp } from '@components/AI/ollamaTags';
+import { LocalNetworkNotice } from '@components/LocalNetworkNotice';
 
 interface OllamaModelSelectorProps {
   onSelect: (model: AIModelIdentifier) => void;
   selectedModel: AIModelIdentifier;
 }
 
-/** The last model list, so reopening the picker shows it at once. */
-let modelCache: OllamaModel[] | undefined;
-
 export const OllamaModelSelector: React.FC<OllamaModelSelectorProps> = ({
   onSelect,
   selectedModel,
 }) => {
-  const { ollamaEndpoint, isProviderAvailable } = useAISettings();
+  const { ollamaUrl, ollamaEndpoint, ollamaStatus } = useAISettings();
+  const { models, error } = ollamaStatus;
 
-  const [error, setError] = useState<'unreachable' | 'not-ollama'>();
-  const [models, setModels] = useState(modelCache);
-  const loading = models === undefined;
-
-  const currentModel = models?.find(m => m.model === selectedModel.id);
-
-  const options = (models ?? []).map(model => ({
-    label: model.name,
-    searchLabel: model.model.toLowerCase(),
-    value: model.model,
-  }));
-
-  useEffect(() => {
-    if (!ollamaEndpoint) return;
-
-    return effectFetch(ollamaTagsUrl(ollamaEndpoint))(
-      data => {
-        const list = ollamaModels(data);
-
-        if (!list) {
-          setError('not-ollama');
-
-          return;
-        }
-
-        setError(undefined);
-        setModels(list);
-        modelCache = list;
-      },
-      e => {
-        console.error(e);
-        // `fetch` rejects with a TypeError when nothing answered or the
-        // browser blocked the answer (CORS); anything else did answer.
-        setError(e instanceof TypeError ? 'unreachable' : 'not-ollama');
-      },
-    );
-  }, [ollamaEndpoint]);
+  if (!ollamaEndpoint) return <LocalNetworkNotice url={ollamaUrl} />;
 
   if (error === 'unreachable') {
     const originsSetting = /* @wc-ignore */ `OLLAMA_ORIGINS="${ollamaOriginForThisApp()}"`;
@@ -91,17 +47,27 @@ export const OllamaModelSelector: React.FC<OllamaModelSelectorProps> = ({
     );
   }
 
-  if (loading) {
+  if (!models) {
     return <LoaderBlock>Loading...</LoaderBlock>;
   }
 
-  if (!isProviderAvailable(AIProvider.Ollama)) {
+  if (models.length === 0) {
     return (
-      <ModelInfoLayout.Empty>
-        Check your Ollama URL and that the server is running
+      <ModelInfoLayout.Empty role='status'>
+        <span>
+          Ollama has no models installed yet. Install one, for example with{' '}
+          <code>ollama pull llama3.2</code>, and come back here.
+        </span>
       </ModelInfoLayout.Empty>
     );
   }
+
+  const currentModel = models.find(m => m.model === selectedModel.id);
+  const options = models.map(model => ({
+    label: model.name,
+    searchLabel: model.model.toLowerCase(),
+    value: model.model,
+  }));
 
   return (
     <Column>
