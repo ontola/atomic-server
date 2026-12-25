@@ -25,10 +25,11 @@ import {
   shellToolDescription,
 } from '@tomic/lib';
 import { discoverIntegrations } from './discoverIntegrations';
-import { createApp, setAppBuilding, updateApp } from '@tomic/lib';
+import { createApp, describeApp, setAppBuilding, updateApp } from '@tomic/lib';
 import { listIntegrationActions, callIntegrationAction } from '@tomic/lib';
 import { useAppVerifier } from '@chunks/AppPage/AppVerifierContext';
 import { appCheckReport } from '@chunks/AppPage/appCheckReport';
+import { applySourceEdits } from '@chunks/AppPage/sourceEdits';
 import { CREATE_APP_DESCRIPTION } from '@chunks/AppPage/createAppDescription';
 import { handOverAppKey } from '@chunks/AppPage/appAgent';
 import { tool } from 'ai';
@@ -1259,29 +1260,46 @@ NEVER omit spans of pre-existing text without using the \`<unchanged-text>\` ele
       }),
       [TOOL_NAMES.UPDATE_APP]: tool({
         description:
-          'Write or change the code of an app you made, or its name or emoji. Use this after create_app, to fix a bug, add a feature, or rename — never create_app a second time, which would leave the user with two apps and strand the rows in the first.\n\n' +
-          '`source` REPLACES the whole module, so pass the complete file, not a fragment or a diff. Read the current source first if you do not already have it in front of you: in `sh`, `cat "$(cat APP | jq -r .entrypoint)" | jq -r \'.["plugin-source"]\'`.\n\n' +
-          "The app's table, row class, schema, identity and rights all survive this — only the code changes. So the user's existing rows are still there after a fix, and your new source has to keep reading them the same way.\n\n" +
-          'If the source needs a field the rows do not have yet, add it with add_table_columns first. If it needs another table, create_table it with this app as `parent`.\n\n' +
-          "The app is run before this tool returns, and the result comes back as `ran`. A fix that does not make `ran` say 'ok' is not a fix — keep going.",
+          'Write or change the code of an app you made, or its name or emoji. Use this after create_app, never create_app a second time: that strands the rows in the first app.\n\n' +
+          'To fix or change code, pass `edits`: small replacements, much faster than writing it all again. `source` REPLACES the whole module: for the first version or a rewrite. If you do not have the current source in front of you, read it first: in `sh`, `cat "$(cat APP | jq -r .entrypoint)" | jq -r \'.["plugin-source"]\'`.\n\n' +
+          "The app's table, row class, schema, identity and rights all survive this. So the user's existing rows are still there after a fix, and your code has to keep reading them the same way.\n\n" +
+          'If the code needs a field the rows do not have yet, add it with add_table_columns first. If it needs another table, create_table it with this app as `parent`.\n\n' +
+          'The app is run before this tool returns, and the result comes back as `ran`: see create_app.',
         inputSchema: z.object({
           app: z.string().describe('Subject (or #ref) of the app to change.'),
           source: z
             .string()
             .optional()
             .describe(
-              'The complete replacement module, exporting `view({root, store})`. Omit to leave the code alone.',
+              'The complete module, exporting `view({root, store})`. Not together with `edits`.',
+            ),
+          edits: z
+            .array(z.object({ old: z.string(), new: z.string() }))
+            .optional()
+            .describe(
+              'Replacements in the current source, applied in order, all or none. `old` is copied exactly and occurs once.',
             ),
           name: z.string().optional().describe('A new display name.'),
           emoji: z.string().optional().describe('A new emoji.'),
         }),
-        execute: async ({ app: reference, source, name, emoji }) => {
+        execute: async ({ app: reference, source, edits, name, emoji }) => {
           try {
             const app = expandSubject(reference);
             work?.worksOn(app, drive);
+
+            if (source && edits?.length)
+              throw new Error(
+                'Pass either `source` or `edits`, not both. Nothing was changed.',
+              );
+
             const updated = await updateApp(store, drive, {
               app,
-              source,
+              source: edits?.length
+                ? applySourceEdits(
+                    (await describeApp(store, drive, app)).source ?? '',
+                    edits,
+                  )
+                : source,
               name,
               emoji,
             });
