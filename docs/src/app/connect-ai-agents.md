@@ -107,5 +107,25 @@ That takes it off every drive it could reach, at once.
 
 ## What an agent can do
 
-The server lists the tools, and a connection that may not edit sees only the read tools: get a resource, query, search, read schemas and, with edit rights, create and edit resources.
+The server lists the tools, and a connection that may not edit sees only the read tools: list drives, get a resource, query, search, read schemas and, with edit rights, create, edit and delete resources.
+
+One tool, `sh`, runs a small script with data commands and the usual text tools such as `jq` and `grep`.
+It is the quickest way for an agent to answer a question over many resources:
+
+```sh
+tasks --mine --open --due 2027-01-01     # your open tasks, in every drive the agent can reach
+create --parent atomic:<table> name="Call the printer" assignees="Anna"
+finish atomic:<start of the task's id>     # a repeating task goes to its next date
+```
+
+- `--mine` means you, the person who approved the agent. The agent itself has an identity of its own (`$AGENT`); you are `$PERSON`.
+- `ls`, `search`, `query`, `tasks` and `create` print the start of a subject (`atomic:` and ten characters). Every command and tool accepts that as the subject; with `--full-ids` they print whole ones. What is stored is always the whole subject.
+- A task can be assigned by name when exactly one person on the drive has it.
+
+### A drive the agent can read but not edit
+
+A server can hold a copy of a drive it does not host, for example because hosting was turned off.
+`list_drives` shows such a drive with `canEdit: false` and a note: the copy may be out of date, and changes to it are refused.
+Turn on hosting for the drive on its Sync page to let the agent edit it.
+
 See [`planning/mcp-endpoint.md`](https://github.com/ontola/atomic-server/blob/develop/planning/mcp-endpoint.md) for how the endpoint works.

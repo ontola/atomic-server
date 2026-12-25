@@ -261,7 +261,9 @@ connection's issued agent: a `DbBackend` for that agent, with a signer only
 when the person allowed editing, every commit counted against the write rate
 limit, and `call` limited to the exports the connection is offered as tools.
 `$DRIVE` is the first shared drive the connection may edit (else the first
-shared one), `$DRIVES` all of them, `$AGENT` the agent. The typed tools stay;
+shared one), `$DRIVES` all of them, `$AGENT` the agent, `$PERSON` the person
+who approved it. A drive the node's sync policy does not allow counts as not
+editable (see "Honest rights" in `mcp-endpoint.md`). The typed tools stay;
 `tools/list` ends with `sh`.
 
 A script runs on a blocking thread with the shell's 64 MiB stack. Four run
@@ -273,6 +275,58 @@ most. One deadline of 10 s covers the whole call, jq included. Scratch
 files are kept per connection (512 KiB, 32 files, 30 minutes, 128
 connections); since only one script of a connection runs, two never write
 the same files.
+
+### Tasks
+
+`tasks`, `finish` and `reopen` (`verbs/tasks.rs`) run on `host::tasks`
+(`host/tasks/list.rs`), the code behind My tasks: status per table, repeating
+tasks, subtasks, the trash and both spellings of an agent are decided there,
+once. They exist where the backend is a `Db` with the host layer: the `sh`
+MCP tool and the Flutter app. The CLI (HTTP) and the browser (wasm32 has no
+`host`) do not have them and do not list them in `help`.
+
+- `--mine` is the person behind the connection, never the issued agent.
+- Days are UTC: a server does not know the person's time zone.
+- It is `finish`, not `done`: bash reserves `done` for the end of a loop.
+- `finish` does not pause a running timer of the person.
+- A goal that each person meets on their own is checked off for the person.
+
+### Rows and people
+
+`create --parent TABLE` without `--class` takes the table's row class, and
+its `table-row-defaults`. A property that holds agents takes a name when
+exactly one readable agent on the drive has it (`verbs/people.rs`); otherwise
+the error lists the candidates.
+
+### Names of classes
+
+`verbs::resolve_class` is the one place a class name is looked up, for `sh`,
+`query`, `create_resource` and `get_schema`; `find_schema` lists from the same
+set (`verbs::classes_in`). Before, `find_schema` read the search index (the
+drive stamp *or* the parents, over all shared drives) and `query` the
+prop-value index (the drive stamp only, in `$DRIVE` only), so a class without
+a `drive` property or in another drive was in one and not the other. Several
+classes with one name give an error with each subject and its ontology or
+table.
+
+### Short refs
+
+The listing verbs print `atomic:` and the first ten characters of a subject,
+like a short git hash; `--full-ids` prints whole ones and `cat` always does.
+`verbs/refs.rs` expands them (8 characters or more) in the arguments and the
+stdin of a data command, after the shell did its own expansion, so a ref also
+works from a variable, a pipe, `xargs` or jq, and in a value that is written:
+a short ref is never stored. The typed tools expand their arguments the same
+way.
+
+- Not `#`: at the start of a word that begins a comment in bash, also in a
+  script a model writes by hand from what `ls` printed. `atomic:` needs no
+  quotes and looks like what it stands for. The `#` form of the assistant
+  (below) keeps working in the browser and Flutter.
+- It is a prefix lookup in the resource tree
+  (`Db::subjects_with_prefix`), not a scan.
+- Only resources the agent can read count. A ref to something it cannot read
+  gives the same error as one that does not exist.
 
 ## The shell in the browser
 
@@ -792,6 +846,8 @@ faster: the 5 ms budget holds for one resource, not for fifty.
 
 ## Known gaps
 
+- `ls -l` counts `items` up to 500 and then says `500+`; the CLI leaves the
+  count out, as each one would be a request.
 - The CI numbers come from the sandbox image's tool set (no python or curl),
   and every bash call pays a `docker exec` round trip in the latency columns.
 

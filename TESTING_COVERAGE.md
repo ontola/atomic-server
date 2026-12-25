@@ -3549,6 +3549,13 @@ The aggregate held-memory regression serializes its JSON seed once, then retains
 distinct copies with index suffixes. This keeps JSON formatting speed from
 deciding whether the memory guard or the separate time guard fires first.
 
+Tasks, rows, people, short refs and class names in the data commands are in
+`lib/src/verbs/tests.rs` (with a second drive and an agent that may not read
+everything), the prefix lookup in `verbs/refs.rs`. `server/src/mcp/sh.rs`
+checks them through the tools: a drive the node's sync policy refuses is not
+editable and says why, a shared folder goes by its drive, the typed tools take
+the same refs and class names as `sh`. Not covered: a real client.
+
 The MCP tool's memory-cap regression checks the actual 256 MiB refusal and
 then runs another script on the same connection to prove its turn was released.
 It does not benchmark the whole tool call against ten seconds: that interval

@@ -7,6 +7,17 @@ See [STATUS.md](server/STATUS.md) to learn more about which features will remain
 
 ## UNRELEASED
 
+- Connected AI agents (MCP):
+  - `list_drives` says `canEdit: false` for a drive this server holds a copy of but does not host, with a note that the copy may be out of date and when it last changed. A refused change to such a drive says the same.
+  - `sh` has `tasks`, `finish` and `reopen`: the tasks in every shared drive, by person, status or due date, and ticking them off, also repeating ones. `$PERSON` is the person who approved the agent.
+  - A row needs no class: `create --parent TABLE` and `create_resource` with a table as parent take the table's row class and default values. Assignees can be given by name.
+  - A class is found by the same name in every tool. If several classes share it, the error lists each with its ontology or table.
+  - `find_schema` shows the fields of a class also when another class in the ontology has the same name.
+  - Listings in `sh` print short ids (`atomic:` and the first ten characters), which every command and tool accepts. `--full-ids` prints whole ones.
+  - `ls` on a table lists the rows first and its views last, and `ls -l` adds when each was changed and how many items it holds.
+- `atomic-cli`: `ls -l`, and `create --parent <table>` without `--class`.
+- `atomic_lib`: an ontology with classes of the same name exports to JSON Schema, with a number behind the second name, and importing it again changes nothing.
+
 - The desktop and Android apps, and a self-hosted server's web app, let you sign in to your account with your email or with one button for every other way, **Sign in with atomic.place**. Both open your browser. See the [browser changelog](browser/CHANGELOG.md).
 
 - Someone who can read only part of a drive, such as one shared folder, now gets that part synced and updated live. Nothing about the rest of the drive is sent. (#2995)

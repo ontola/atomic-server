@@ -29,8 +29,7 @@
 > dialog watches agents that join the home drive's connected-apps list while
 > it is open. It records first use only, not last use. A browser on the same
 > machine has no identity, so `/app/authorize-mcp` there hands the request to the
-> app with the `atomic://authorize-mcp` deep link. Not done: `semantic_search` on `/mcp`, `format=compact`
-> short refs, refresh-token rotation, a per-process-independent one-time code
+> app with the `atomic://authorize-mcp` deep link. Not done: `semantic_search` on `/mcp`, `format=compact`, refresh-token rotation, a per-process-independent one-time code
 > store.
 > Companion to [`actions.md`](./actions.md) (one verb list, many surfaces),
 > [`json-ad-compact.md`](./json-ad-compact.md) (the wire dialect),
@@ -238,8 +237,21 @@ POST /oauth/token          code + PKCE verifier -> access (1 h) + refresh (90 d)
   redirected to.
 - Known limits: codes are single-use per process (a restart forgets spent
   codes, which are valid for two minutes and PKCE-bound); refresh tokens are
-  not rotated server-side; the compact `#ref` form is not in the hosted tool
-  list yet (step 3 makes it cheap).
+  not rotated server-side. The typed tools take short refs
+  (`atomic:` and the start of a subject, see `agent-shell.md`) but answer with
+  whole subjects.
+
+### Honest rights
+
+Rights in the data are not enough to write: a node can hold a leftover copy of
+a drive its `SyncPolicy` does not admit, and then refuses every commit.
+`list_drives` therefore says `canEdit: false` for it, with `lastChange` and a
+note (the copy may be out of date, turning on hosting fixes it), and every
+write tool answers with the same words (`write::not_hosted`). A folder shared
+by itself goes by its drive. The check is `drive_is_allowed`, which only
+looks; `admit_decision` would start a grace window. So a drive that is still
+in that window is reported as not hosted too. `not_enrolled_message` is what
+browser clients match on and stays as it is.
 
 ## Behind a gateway: one address for a provider
 
