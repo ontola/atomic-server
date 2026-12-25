@@ -34,7 +34,7 @@ pub use super::object_key::{
 };
 use super::pack::{Deletions, Pack, PackEntry};
 use super::parts::{self, ObjectSplit, Sealed};
-use super::staged::{keep_envelopes, write_rows, Staged, StagedDoc};
+use super::staged::{keep_envelopes, write_rows, Merged, Staged, StagedDoc};
 use super::store::VaultObjectStore;
 use crate::db::{plugin_release::PluginRelease, Db};
 use crate::errors::AtomicResult;
@@ -877,9 +877,8 @@ fn pending_key(store: &Db, subject: &Subject) -> String {
 /// What a scoped restore does with one entry.
 enum Admission {
     /// In the drive, and merged into the staged document of its subject. The
-    /// entry comes back when part of it waits on history this store does not
-    /// hold.
-    Staged(Option<PackEntry>),
+    /// entry comes back when it waits on history this store does not hold.
+    Staged(Merged, Option<PackEntry>),
     /// In the drive: write these entries (the held ones for this subject, then
     /// this one), each with the index of its object.
     Write(Vec<(usize, PackEntry)>),
@@ -949,12 +948,13 @@ impl RestoreScope {
                     StagedDoc::new(&entry.subject, stored)?
                 }
             };
-            let waits = doc.merge(&entry);
+            let merged = doc.merge(&entry);
             let placement = self.place(store, &doc.resource(), held, staged).await?;
             if merges && placement == Placement::Inside {
-                let waiting = waits.then(|| entry.clone());
-                staged.put(store, staged_key, doc, entry).await?;
-                return Ok(Admission::Staged(waiting));
+                let waiting = staged
+                    .put(store, staged_key, doc, (object, entry), merged)
+                    .await?;
+                return Ok(Admission::Staged(merged, waiting));
             }
             if was_staged {
                 staged
@@ -1396,7 +1396,7 @@ pub(crate) async fn export_scoped(
             bytes_ratio: f64::INFINITY,
             ..policy
         };
-        return Box::pin(export_vault_segment_split(
+        return Box::pin(export_scoped(
             store,
             drive,
             key,
@@ -1409,6 +1409,7 @@ pub(crate) async fn export_scoped(
             observed_lanes,
             deltas,
             split,
+            usage,
         ))
         .await;
     }
@@ -1491,6 +1492,12 @@ pub(crate) async fn export_scoped(
         if checkpoint_n > 1 && !contains.contains(&(checkpoint_n - 1)) {
             tracing::warn!("Cloud Vault: checkpoint {checkpoint_n} follows one not read here");
             coverage.clear();
+        }
+        // Written all the same when the vault has no checkpoint yet, but what
+        // could not be read is only in the older objects.
+        if unreadable > 0 {
+            coverage.clear();
+            contains.clear();
         }
         (
             Pack::checkpoint(
@@ -1807,8 +1814,7 @@ pub async fn import_vault_batch_into(
 }
 
 /// Merge one pack entry into the store at once, for an entry that cannot be
-/// staged ([`Staged`]). True when its update waits on history this store does
-/// not hold.
+/// staged ([`Staged`]). When nothing of it merges, the store stays as it is.
 ///
 /// `fresh` puts the entry in the place of what is stored instead of merging
 /// into it: the entry re-creates a subject whose deletion has not been applied
@@ -1821,7 +1827,7 @@ async fn apply_entry(
     entry: &PackEntry,
     fresh: bool,
     guard: OwnedMutexGuard<()>,
-) -> AtomicResult<bool> {
+) -> AtomicResult<Merged> {
     let subject = Subject::from_raw(&entry.subject, None);
 
     // An existing resource contributes its history; a missing one starts from
@@ -1831,7 +1837,10 @@ async fn apply_entry(
         _ => None,
     };
     let mut doc = StagedDoc::new(&entry.subject, stored)?;
-    let pending = doc.merge(entry);
+    let merged = doc.merge(entry);
+    if merged == Merged::Nothing {
+        return Ok(merged);
+    }
     let rows = match doc.changed {
         true => vec![doc.into_row()?],
         false => Vec::new(),
@@ -1842,13 +1851,13 @@ async fn apply_entry(
     // resource would exist locally and never reach another replica —
     // the same stale-invariant bug `clear_tombstone` exists for (F11).
     // Objects replay in plan order, so a later tombstone still wins.
-    // Clear it even when this update waits on missing history: the
-    // resource is stored either way, and a tombstone left on a stored
+    // Clear it even when part of this update waits on missing history:
+    // the resource is stored either way, and a tombstone left on a stored
     // resource would ride along in the next checkpoint's deletions, so
     // a restore from that checkpoint would delete it again.
     write_rows(store, rows, vec![guard], None, Some(&entry.subject)).await?;
-    keep_envelopes(store, std::slice::from_ref(entry)).await;
-    Ok(pending)
+    keep_envelopes(store, std::iter::once(entry)).await;
+    Ok(merged)
 }
 
 /// The write lock of `subject`, under the name every other writer uses. Never
@@ -1888,7 +1897,7 @@ pub fn stored_holds_ops_missing_from(store: &Db, subject: &str, snapshot: &[u8])
 pub async fn merge_into_stored(store: &Db, subject: &str, snapshot: &[u8]) -> AtomicResult<()> {
     AtomicLoroDoc::vv_map_from_snapshot(snapshot)?;
     let guard = lock_subject(store, subject).await;
-    let waits = apply_entry(
+    let merged = apply_entry(
         store,
         &PackEntry {
             subject: subject.to_string(),
@@ -1899,9 +1908,9 @@ pub async fn merge_into_stored(store: &Db, subject: &str, snapshot: &[u8]) -> At
         guard,
     )
     .await?;
-    match waits {
-        true => Err("the document could not be merged into the stored one".into()),
-        false => Ok(()),
+    match merged {
+        Merged::All => Ok(()),
+        _ => Err("the document could not be merged into the stored one".into()),
     }
 }
 
@@ -1937,6 +1946,8 @@ fn missing_before(store: &Db, entry: &PackEntry) -> Vec<i64> {
 
 /// Where an entry or a tombstone comes from, as far as deletions care.
 struct Origin {
+    /// The number of the object in this import.
+    object: usize,
     /// The lane segment it is stored in. `None` for a checkpoint.
     seat: Option<(String, u32)>,
     /// The pack's [`Pack::recreated_after`].
@@ -1952,6 +1963,9 @@ struct Origin {
     /// From a segment that may be deleted without anybody holding it: see
     /// [`LaneState::unsure_lanes`].
     unsure: bool,
+    /// Its entries waited on history and are tried again, after everything
+    /// else in the import.
+    retried: bool,
 }
 
 impl Origin {
@@ -2010,12 +2024,15 @@ impl DeletionLedger {
     /// states it outright. A late one comes before what is stored, so it says
     /// nothing about where that stands, unless nothing is stored
     /// (`tombstoned`): then its entry is a re-creation that saw every deletion
-    /// on record ([`admit`]), and becomes what is stored.
+    /// on record ([`admit`]), and becomes what is stored. A checkpoint's entry
+    /// that is retried comes after what later objects noted, so it adds to that.
     fn note_written(&mut self, subject: &str, origin: &Origin, tombstoned: bool) {
         let deletions = if origin.seat.is_some() || (origin.late && tombstoned) {
             self.joined(subject, origin)
         } else if origin.late {
             return;
+        } else if origin.retried {
+            self.joined(subject, origin)
         } else {
             origin
                 .recreated_after
@@ -2170,7 +2187,9 @@ fn ledger_key(subject: &str) -> String {
 
 /// Write one entry the drive's scope admitted, if the deletion rule
 /// ([`admit`]) lets it, and note what it proves. Gives the entry back when its
-/// update waits on history this store does not hold.
+/// update waits on history this store does not hold. If nothing of it could be
+/// merged, nothing is written or noted either: what is stored stays, and so
+/// does a tombstone.
 ///
 /// Runs only after the scope check, so an entry outside the drive never
 /// reaches the ledger. `origin` is that of the object the entry was read from,
@@ -2184,23 +2203,40 @@ async fn write_admitted(
     progress: &mut ImportProgress,
     staged: &mut Staged,
 ) -> AtomicResult<Option<PackEntry>> {
-    let key = ledger_key(&entry.subject);
+    let subject = entry.subject.clone();
+    let key = ledger_key(&subject);
     let (admitted, tombstoned, guard) = decide(store, ledger, &key, origin, staged).await?;
     if admitted == Admit::Drop {
         return Ok(None);
+    }
+    let applied = Applied::of(&entry, origin);
+    let at_once = guard.is_some();
+    let (merged, waiting) = match guard {
+        Some(guard) => {
+            let merged = apply_entry(store, &entry, admitted == Admit::Fresh, guard).await?;
+            (merged, (merged != Merged::All).then_some(entry))
+        }
+        None => staged.merge(store, origin.object, entry).await?,
+    };
+    if merged == Merged::Nothing {
+        return Ok(waiting);
+    }
+    if at_once {
+        // What could not be read is not stored any more.
+        staged.unwritten.remove(&staged.key(&subject));
     }
     ledger.note_written(&key, origin, tombstoned);
     // A tombstoned subject that is stored again was re-created after
     // its deletion, by another device or earlier in this import.
     if admitted == Admit::Fresh || tombstoned {
-        summary.replaced.insert(entry.subject.clone());
+        summary.replaced.insert(subject.clone());
     }
     if admitted == Admit::Fresh {
-        progress.shipped.remove(&entry.subject);
-        progress.replaced.insert(entry.subject.clone());
+        progress.shipped.remove(&subject);
+        progress.replaced.insert(subject);
     }
-    let at_once = guard.map(|guard| (admitted == Admit::Fresh, guard));
-    apply_admitted(store, entry, origin, at_once, summary, progress, staged).await
+    applied.note(waiting.is_some(), summary, progress);
+    Ok(waiting)
 }
 
 /// What [`admit`] says about `subject` (its [`ledger_key`]), whether it is
@@ -2230,29 +2266,6 @@ async fn decide(
     let guard = lock_subject(store, subject).await;
     let (admitted, tombstoned) = look();
     Ok((admitted, tombstoned, Some(guard)))
-}
-
-/// Apply one entry that may be written, and note what it proves. Gives the
-/// entry back when its update waits on history this store does not hold.
-/// `at_once` is the lock [`decide`] took, with [`apply_entry`]'s `fresh`.
-async fn apply_admitted(
-    store: &Db,
-    entry: PackEntry,
-    origin: &Origin,
-    at_once: Option<(bool, OwnedMutexGuard<()>)>,
-    summary: &mut RestoreSummary,
-    progress: &mut ImportProgress,
-    staged: &mut Staged,
-) -> AtomicResult<Option<PackEntry>> {
-    let applied = Applied::of(&entry, origin);
-    let waiting = match at_once {
-        Some((fresh, guard)) => apply_entry(store, &entry, fresh, guard)
-            .await?
-            .then_some(entry),
-        None => staged.merge(store, entry).await?,
-    };
-    applied.note(waiting.is_some(), summary, progress);
-    Ok(waiting)
 }
 
 /// What an entry proves once it has applied. Read before it is handed over.
@@ -2437,6 +2450,8 @@ pub(crate) async fn import_scoped(
         read.push((object_key.clone(), credit, Vec::new()));
         let seat = parse_segment_key(object_key);
         origins.push(Origin {
+            object,
+            retried: false,
             unsure: seat
                 .as_ref()
                 .is_some_and(|(lane, _)| lane_state.unsure_lanes.contains(lane)),
@@ -2459,6 +2474,11 @@ pub(crate) async fn import_scoped(
             }
         }
         for entry in pack.entries {
+            // No history at all: there is nothing to store, and it must not
+            // take the place of what is stored.
+            if reached_by(&entry.update).is_some_and(|reached| reached.is_empty()) {
+                continue;
+            }
             let admitted = match &scope {
                 None => vec![(object, entry)],
                 Some(scope) => {
@@ -2470,9 +2490,11 @@ pub(crate) async fn import_scoped(
                         .admit(store, entry, object, &mut held, &mut staged, merges)
                         .await?
                     {
-                        Admission::Staged(waiting) => {
-                            ledger.note_written(&key, &origins[object], false);
-                            applied.note(waiting.is_some(), &mut summary, &mut progress);
+                        Admission::Staged(merged, waiting) => {
+                            if merged != Merged::Nothing {
+                                ledger.note_written(&key, &origins[object], false);
+                                applied.note(waiting.is_some(), &mut summary, &mut progress);
+                            }
                             read[object].2.extend(waiting);
                             continue;
                         }
@@ -2592,18 +2614,23 @@ pub(crate) async fn import_scoped(
             // that had applied it, is a re-creation and keeps waiting: when
             // its parent arrives it is written over the tombstone, just as
             // when it is read after the deletion. Dropping it here would make
-            // the outcome depend on which lane sorts first.
+            // the outcome depend on which lane sorts first. The same goes for
+            // what waits on history.
+            let saw_it = |from: usize, entry: &PackEntry| {
+                !named.is_empty()
+                    && named
+                        .iter()
+                        .all(|(lane, at)| origins[from].saw(&entry.subject, lane, *at))
+            };
+            for (from, (_, _, waiting)) in read.iter_mut().enumerate() {
+                waiting.retain(|entry| ledger_key(&entry.subject) != pure || saw_it(from, entry));
+            }
             let key = pending_key(store, &subject);
             if let Some(pending) = held.remove(&key) {
                 let kept: Vec<(usize, PackEntry)> = pending
                     .entries
                     .into_iter()
-                    .filter(|(from, entry)| {
-                        !named.is_empty()
-                            && named
-                                .iter()
-                                .all(|(lane, at)| origins[*from].saw(&entry.subject, lane, *at))
-                    })
+                    .filter(|(from, entry)| saw_it(*from, entry))
                     .collect();
                 if !kept.is_empty() {
                     // Judged from what was kept alone, as it would be had the
@@ -2637,6 +2664,7 @@ pub(crate) async fn import_scoped(
                     Err(_) => crate::sync::tombstones::record_tombstone(store, &subject_str),
                 }
             }
+            staged.unwritten.remove(&staged.key(&subject_str));
             let subject = subject.pure_id();
             progress.shipped.remove(&subject);
             progress.deleted.insert(subject.clone());
@@ -2710,6 +2738,8 @@ pub(crate) async fn import_scoped(
         undecided.extend(pending.entries.iter().map(|(from, _)| *from));
     }
 
+    // Objects of which every entry applied. Credited after the last write.
+    let mut done = Vec::new();
     let mut waiting = Vec::new();
     for (object, ((object_key, credit, entries), origin)) in
         read.into_iter().zip(origins).enumerate()
@@ -2718,8 +2748,12 @@ pub(crate) async fn import_scoped(
             continue;
         }
         if entries.is_empty() {
-            progress.credit(credit);
+            done.push((object, object_key, credit));
         } else {
+            let origin = Origin {
+                retried: true,
+                ..origin
+            };
             waiting.push((object_key, credit, origin, entries));
         }
     }
@@ -2736,21 +2770,11 @@ pub(crate) async fn import_scoped(
         for (object_key, credit, origin, entries) in waiting {
             let mut pending_entries = Vec::new();
             for entry in entries {
-                // A later object deleted it: do not bring it back.
-                if progress.deleted.contains(&entry.subject) {
-                    continue;
-                }
-                let key = ledger_key(&entry.subject);
-                let (admitted, _, guard) =
-                    decide(store, &ledger, &key, &origin, &mut staged).await?;
-                if admitted == Admit::Drop {
-                    continue;
-                }
-                if let Some(entry) = apply_admitted(
+                if let Some(entry) = write_admitted(
                     store,
                     entry,
                     &origin,
-                    guard.map(|guard| (false, guard)),
+                    &mut ledger,
                     &mut summary,
                     &mut progress,
                     &mut staged,
@@ -2763,7 +2787,7 @@ pub(crate) async fn import_scoped(
                 applied_any = true;
             }
             if pending_entries.is_empty() {
-                progress.credit(credit);
+                done.push((origin.object, object_key, credit));
             } else {
                 still_waiting.push((object_key, credit, origin, pending_entries));
             }
@@ -2777,6 +2801,21 @@ pub(crate) async fn import_scoped(
     for subject in &staged.deleted_here {
         if crate::sync::tombstones::is_tombstoned(store, subject) {
             summary.changed.remove(subject);
+        }
+    }
+    let mut unwritten = HashSet::new();
+    for (object, entry) in staged.unwritten.values().flatten() {
+        unwritten.insert(*object);
+        summary.changed.remove(&entry.subject);
+        progress.shipped.remove(&entry.subject);
+        ledger.touched.remove(&ledger_key(&entry.subject));
+    }
+    for (object, object_key, credit) in done {
+        if unwritten.contains(&object) {
+            tracing::warn!("Cloud Vault restore: {object_key} could not be applied in full");
+            summary.objects_unreadable += 1;
+        } else {
+            progress.credit(credit);
         }
     }
     for (object_key, _, _, entries) in &waiting {
@@ -4112,9 +4151,10 @@ mod tests {
         );
     }
 
-    /// The same holds when the re-created resource's update is still pending
-    /// on history this restore could not read. It is stored all the same, so
-    /// it must not stay tombstoned (and so in the next checkpoint's deletions).
+    /// The same holds when part of the re-created resource's update is still
+    /// pending on history this restore could not read. The rest of it is
+    /// stored, so it must not stay tombstoned (and so in the next checkpoint's
+    /// deletions).
     #[tokio::test]
     async fn a_pending_recreation_still_clears_its_tombstone() {
         let source = Db::init_temp("vault_pending_tombstone_source")
@@ -4136,6 +4176,16 @@ mod tests {
             .unwrap();
         let note_subject = Subject::from_raw(&note, source.get_base_domain().as_deref());
         let mut resource = source.get_resource(&note_subject).await.unwrap();
+        // Written without the creation, by another device: this part applies.
+        let elsewhere = AtomicLoroDoc::new();
+        let description = crate::Value::String("written apart".into());
+        elsewhere
+            .set_property(crate::urls::DESCRIPTION, &description)
+            .unwrap();
+        elsewhere.commit_with_message("describe");
+        let doc = resource.build_state_doc().unwrap();
+        doc.import_update(&elsewhere.export_all_updates()).unwrap();
+        resource.apply_state_doc(doc).unwrap();
         resource
             .set(
                 crate::urls::NAME.into(),
@@ -4148,7 +4198,7 @@ mod tests {
         backup_delta(&source, &drive_subject, &key, &vault, DEVICE)
             .await
             .unwrap();
-        // The creating delta is unreadable, so the edit cannot fully apply.
+        // The creating delta is unreadable, so the edit cannot apply.
         vault.put(&created.object_key, b"unreadable").unwrap();
 
         let restored = Db::init_temp("vault_pending_tombstone_restored")
@@ -4157,7 +4207,9 @@ mod tests {
         crate::sync::tombstones::record_tombstone(&restored, &note);
         let summary = restore(&restored, &key, &vault).await;
         assert!(summary.objects_unreadable >= 1);
-        assert!(restored.get_resource(&note_subject).await.is_ok());
+        let stored = restored.get_resource(&note_subject).await.unwrap();
+        assert!(stored.get(crate::urls::DESCRIPTION).is_ok());
+        assert!(stored.get(crate::urls::NAME).is_err());
         assert!(
             !crate::sync::tombstones::is_tombstoned(&restored, &note),
             "a stored resource must not stay tombstoned while its update is pending"

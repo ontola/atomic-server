@@ -9,7 +9,7 @@
 //! reads the store in the middle of an import looks here first, or flushes.
 
 use super::pack::PackEntry;
-use crate::db::{version_vectors, Db};
+use crate::db::{trees::Tree, version_vectors, Db};
 use crate::errors::AtomicResult;
 use crate::loro::AtomicLoroDoc;
 use crate::resources::Resource;
@@ -22,6 +22,18 @@ use std::collections::{BTreeMap, BTreeSet, HashSet};
 const MAX_DOCS: usize = 256;
 const MAX_BYTES: usize = 8 * 1024 * 1024;
 
+/// What became of an entry that was merged into a document.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum Merged {
+    /// All of it is in the document, also when it was there already.
+    All,
+    /// Something new of it is; the rest waits on history that is not here.
+    Part,
+    /// It waits, or does not merge at all, and brought nothing. The document
+    /// is as it was, so nothing may be written or noted for this entry.
+    Nothing,
+}
+
 /// One document: as the store had it, plus the entries merged since.
 pub(super) struct StagedDoc {
     /// The subject as the store or the entry spells it.
@@ -31,14 +43,14 @@ pub(super) struct StagedDoc {
     /// new. Writing it anyway would announce a change, and every connected
     /// device would be sent the whole document.
     pub changed: bool,
-    merged: Vec<PackEntry>,
+    /// Each with the number of the object it came from.
+    merged: Vec<(usize, PackEntry)>,
     bytes: usize,
 }
 
 impl StagedDoc {
     /// Start from `stored`, or from nothing for a subject this store lacks.
     pub fn new(subject: &str, stored: Option<Resource>) -> AtomicResult<Self> {
-        let changed = stored.is_none();
         let resource = stored.unwrap_or_else(|| Resource::new(subject.to_string()));
         let bytes = match resource.get(crate::urls::LORO_UPDATE) {
             Ok(crate::Value::LoroDoc(snapshot)) => snapshot.len(),
@@ -47,35 +59,40 @@ impl StagedDoc {
         Ok(Self {
             subject: resource.get_subject().clone(),
             doc: resource.into_state_doc()?,
-            changed,
+            changed: false,
             merged: Vec::new(),
             bytes,
         })
     }
 
-    /// Merge one entry. True when part of it waits on history that is not
-    /// here, or when it does not merge at all: an edit based on history that a
-    /// "Discard history" checkpoint left out, or a damaged update. That is a
-    /// problem of this one entry, and the rest of the drive still restores.
-    pub fn merge(&mut self, entry: &PackEntry) -> bool {
+    /// Merge one entry. Part of it can wait on history that is not here, and
+    /// it may not merge at all: an edit based on history that a "Discard
+    /// history" checkpoint left out, or a damaged update. That is a problem of
+    /// this one entry, and the rest of the drive still restores.
+    pub fn merge(&mut self, entry: &PackEntry) -> Merged {
         let before = self.doc.oplog_vv();
-        let waits = match self.doc.import_update_status(&entry.update) {
-            Ok(waits) => waits,
-            Err(e) => {
+        let waits = self
+            .doc
+            .import_update_status(&entry.update)
+            .unwrap_or_else(|e| {
                 tracing::warn!("Cloud Vault restore: an update does not merge: {e}");
-                return true;
-            }
-        };
-        self.changed |= self.doc.oplog_vv() != before;
-        if waits {
-            // Loro parks what waits inside the document, and reports it again
-            // with later entries. The importer keeps the entry and retries it,
-            // so drop what is parked, as storing the document does.
-            if let Ok(doc) = AtomicLoroDoc::from_snapshot(&self.doc.export_snapshot()) {
-                self.doc = doc;
-            }
+                true
+            });
+        let advanced = self.doc.oplog_vv() != before;
+        self.changed |= advanced;
+        if !waits {
+            return Merged::All;
         }
-        waits
+        // Loro parks what waits inside the document, and reports it again
+        // with later entries. The importer keeps the entry and retries it,
+        // so drop what is parked, as storing the document does.
+        if let Ok(doc) = AtomicLoroDoc::from_snapshot(&self.doc.export_snapshot()) {
+            self.doc = doc;
+        }
+        match advanced {
+            true => Merged::Part,
+            false => Merged::Nothing,
+        }
     }
 
     /// Its properties as they are now, without the document itself.
@@ -86,7 +103,7 @@ impl StagedDoc {
         )
     }
 
-    pub fn take_merged(&mut self) -> Vec<PackEntry> {
+    pub fn take_merged(&mut self) -> Vec<(usize, PackEntry)> {
         std::mem::take(&mut self.merged)
     }
 
@@ -118,6 +135,9 @@ pub(super) struct Staged {
     /// Subjects deleted on this device between the merge and the write. They
     /// stay deleted.
     pub deleted_here: BTreeSet<String>,
+    /// By key, the entries that were not written because the stored document
+    /// they belong in cannot be read. It was left as it is.
+    pub unwritten: BTreeMap<String, Vec<(usize, PackEntry)>>,
 }
 
 impl Staged {
@@ -128,6 +148,7 @@ impl Staged {
             bytes: 0,
             base_domain: store.get_base_domain(),
             deleted_here: BTreeSet::new(),
+            unwritten: BTreeMap::new(),
         }
     }
 
@@ -150,21 +171,32 @@ impl Staged {
         Some(doc)
     }
 
-    /// Keep `doc`, into which `entry` has just been merged, for the next write.
+    /// Keep `doc`, into which `entry` from object number `object` has just been
+    /// merged, for the next write. Gives the entry back when it has to wait. If
+    /// nothing of it was merged, the document stays as it was: staged for its
+    /// earlier entries, or not at all.
     pub async fn put(
         &mut self,
         store: &Db,
         key: String,
         mut doc: StagedDoc,
-        entry: PackEntry,
-    ) -> AtomicResult<()> {
+        (object, entry): (usize, PackEntry),
+        merged: Merged,
+    ) -> AtomicResult<Option<PackEntry>> {
+        if merged == Merged::Nothing {
+            if !doc.merged.is_empty() {
+                self.insert(key, doc);
+            }
+            return Ok(Some(entry));
+        }
+        let waiting = (merged == Merged::Part).then(|| entry.clone());
         doc.bytes += entry.update.len();
-        doc.merged.push(entry);
+        doc.merged.push((object, entry));
         self.insert(key, doc);
         if self.docs.len() >= MAX_DOCS || self.bytes >= MAX_BYTES {
             self.flush(store).await?;
         }
-        Ok(())
+        Ok(waiting)
     }
 
     fn insert(&mut self, key: String, doc: StagedDoc) {
@@ -180,11 +212,11 @@ impl Staged {
         store: &Db,
         key: String,
         subject: &str,
-        merged: Vec<PackEntry>,
+        merged: Vec<(usize, PackEntry)>,
     ) -> AtomicResult<()> {
         let stored = store.get_resource(&Subject::from_raw(subject, None)).await;
         let mut doc = StagedDoc::new(subject, stored.ok())?;
-        for entry in &merged {
+        for (_, entry) in &merged {
             doc.merge(entry);
             doc.bytes += entry.update.len();
         }
@@ -193,9 +225,14 @@ impl Staged {
         Ok(())
     }
 
-    /// Merge `entry` into the document of its subject, staged or stored. Gives
-    /// it back when part of it waits on history that is not here.
-    pub async fn merge(&mut self, store: &Db, entry: PackEntry) -> AtomicResult<Option<PackEntry>> {
+    /// Merge `entry`, from object number `object`, into the document of its
+    /// subject, staged or stored. Gives it back when it has to wait.
+    pub async fn merge(
+        &mut self,
+        store: &Db,
+        object: usize,
+        entry: PackEntry,
+    ) -> AtomicResult<(Merged, Option<PackEntry>)> {
         let key = self.key(&entry.subject);
         let mut doc = match self.take(&key) {
             Some(doc) => doc,
@@ -204,9 +241,9 @@ impl Staged {
                 StagedDoc::new(&entry.subject, store.get_resource(&subject).await.ok())?
             }
         };
-        let waiting = doc.merge(&entry).then(|| entry.clone());
-        self.put(store, key, doc, entry).await?;
-        Ok(waiting)
+        let merged = doc.merge(&entry);
+        let waiting = self.put(store, key, doc, (object, entry), merged).await?;
+        Ok((merged, waiting))
     }
 
     /// Write everything, in one transaction.
@@ -233,31 +270,44 @@ impl Staged {
                 self.deleted_here.extend(
                     doc.merged
                         .into_iter()
-                        .map(|entry| entry.subject)
+                        .map(|(_, entry)| entry.subject)
                         .chain([key]),
                 );
                 continue;
             }
-            merged.push(doc.take_merged());
             if !doc.changed {
+                merged.push(doc.take_merged());
                 continue;
             }
-            let stored = version_vectors::read(&*store.kv, key.as_bytes());
-            if stored.is_some_and(|vv| {
-                !doc.doc
+            // Writing drops what this store has and `doc` lacks, so merge that
+            // in first, unless `doc` is known to have it all.
+            let has_all = version_vectors::read(&*store.kv, key.as_bytes()).is_some_and(|vv| {
+                doc.doc
                     .oplog_vv()
                     .includes_vv(&AtomicLoroDoc::vv_from_map(&vv))
-            }) {
-                if let Some(snapshot) = store.get_loro_snapshot_bytes(&key) {
-                    doc.doc.import_update(&snapshot)?;
-                }
+            });
+            let read = has_all
+                || match store.kv.get(Tree::LoroSnapshots, key.as_bytes()) {
+                    Ok(Some(snapshot)) => doc.doc.import_update(&snapshot).is_ok(),
+                    Ok(None) => true,
+                    Err(_) => false,
+                };
+            if !read {
+                tracing::warn!(
+                    "Cloud Vault restore: what is stored for {key} cannot be read; \
+                         left as it is"
+                );
+                let entries = doc.take_merged();
+                self.unwritten.entry(key).or_default().extend(entries);
+                continue;
             }
+            merged.push(doc.take_merged());
             rows.push(doc.into_row()?);
         }
         write_rows(store, rows, guards, self.drive.as_deref(), None).await?;
 
         for entries in &merged {
-            keep_envelopes(store, entries).await;
+            keep_envelopes(store, entries.iter().map(|(_, entry)| entry)).await;
         }
         Ok(())
     }
@@ -301,9 +351,12 @@ pub(super) async fn write_rows(
 /// subject, so the restored device attributes its own past. Each is verified
 /// before it is kept. Newest first: where only the newest is kept, the others
 /// then cost no signature check. Packs repeat envelopes, so each goes once.
-pub(super) async fn keep_envelopes(store: &Db, entries: &[PackEntry]) {
+pub(super) async fn keep_envelopes(
+    store: &Db,
+    entries: impl DoubleEndedIterator<Item = &PackEntry>,
+) {
     let mut seen = HashSet::new();
-    for entry in entries.iter().rev() {
+    for entry in entries.rev() {
         for json in entry.envelopes.iter().rev() {
             if !seen.insert(json) {
                 continue;
