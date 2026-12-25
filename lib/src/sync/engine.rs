@@ -2981,6 +2981,7 @@ pub async fn collect_readable_snapshots(
     // device waiting on a live-link drain that may never come. The signed
     // delta follows from the outbox and applies on top idempotently.
     let mut entries = Vec::new();
+    let mut refused = 0usize;
     // This node's own agent resource travels on every connect, whoever
     // connects. It is the one subject served regardless of rights.
     let own_agent = store
@@ -2997,11 +2998,7 @@ pub async fn collect_readable_snapshots(
                         .is_ok();
 
                 if !readable {
-                    tracing::warn!(
-                        "[sync] refusing to serve {} to peer: no read access for {:?}",
-                        &subject[..subject.len().min(30)],
-                        agent
-                    );
+                    refused += 1;
                     continue;
                 }
             }
@@ -3010,6 +3007,12 @@ pub async fn collect_readable_snapshots(
         if let Some(snapshot) = store.get_loro_snapshot_bytes(&subj.pure_id()) {
             entries.push((subject.clone(), snapshot));
         }
+    }
+    if refused > 0 {
+        tracing::warn!(
+            "[sync] {refused} of {} resources not served to peer: no read access for {agent:?}",
+            subjects.len()
+        );
     }
     entries
 }

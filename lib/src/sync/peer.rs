@@ -2706,7 +2706,17 @@ async fn dial_and_sync(
     let dial = dial_target(store, node_id);
     // A peer that just failed to answer is not dialled again by automatic
     // callers until its backoff passes, and never twice at once.
-    use super::dial_gate::{Skip, DIAL_GATE};
+    use super::dial_gate::{Skip, DIAL_GATE, REFUSED_DRIVES};
+    let refusal_key = super::dial_gate::drive_key(&remote_key, drive);
+    if !asked && !force {
+        if let Some(left) = REFUSED_DRIVES.backoff_left(&refusal_key, std::time::Instant::now()) {
+            return Err(format!(
+                "Iroh connect to {remote_short} skipped: it refused this drive (retry in {}s)",
+                left.as_secs()
+            )
+            .into());
+        }
+    }
     let attempt = match DIAL_GATE.begin(&remote_key, std::time::Instant::now(), force) {
         Ok(a) => a,
         Err(Skip::Backoff(left)) => {
@@ -3151,6 +3161,7 @@ async fn dial_and_sync(
                     || code == super::protocol::error_code::AUTH_REQUIRED
                 {
                     tracing::warn!("[sync] peer refused: {msg}");
+                    REFUSED_DRIVES.record_failure(&refusal_key, std::time::Instant::now());
                     return Err(format!("Peer refused to sync: {msg}").into());
                 }
                 // A refusal of our SYNC itself (a drive we may not read, or
@@ -3323,6 +3334,7 @@ async fn dial_and_sync(
             if reason.starts_with("Peer refused") {
                 tracing::warn!("[sync] {reason}");
                 remove_live_peer_any_quiet(&remote_key);
+                REFUSED_DRIVES.record_failure(&refusal_key, std::time::Instant::now());
                 return Err(reason.into());
             }
             tracing::warn!("[sync] pushed {total_pushed} resources, but {reason}");
@@ -3330,6 +3342,7 @@ async fn dial_and_sync(
         }
     }
 
+    REFUSED_DRIVES.record_success(&refusal_key);
     if let Some(progress) = progress {
         progress.done();
         super::first_transfer::completed(store, drive, &remote_key, !drive_not_at_peer)?;
@@ -6639,6 +6652,19 @@ mod dialer_verdict_tests {
             Err(error) => error.to_string(),
         };
         assert!(error.contains("over quota"), "{error}");
+        // The app does not try again by itself right away: it would recheck the
+        // whole drive every few seconds to be refused again.
+        let again = sync_drive_with_peer_automatically(
+            &dialer,
+            &acceptor.node_id,
+            &drive,
+            &dialer_db,
+            false,
+        )
+        .await
+        .unwrap_err()
+        .to_string();
+        assert!(again.contains("refused this drive"), "{again}");
         assert!(
             get_known_peers(&dialer_db)
                 .iter()
