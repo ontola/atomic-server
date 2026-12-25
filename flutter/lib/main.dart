@@ -36,6 +36,7 @@ import 'theme.dart';
 import 'atomic/atomic_client.dart';
 import 'atomic/background_sync.dart';
 import 'atomic/device_data.dart';
+import 'atomic/drive_server.dart';
 import 'atomic/get_started.dart';
 import 'atomic/network_meter.dart';
 import 'atomic/peer_sync_host.dart';
@@ -214,6 +215,8 @@ class _AtomicAppState extends State<AtomicApp> with WidgetsBindingObserver {
     networkChannel.setMethodCallHandler((call) async {
       if (call.method != 'changed') return;
       AtomicClient.peerSearchAgain();
+      // A drive opened without a network is still on the previous server.
+      unawaited(connectDriveServer());
       unawaited(VaultBackupHost.instance.networkChanged());
     });
     // A cold start resumes in the sign-in screen (`_tryAutoLogin`); this one

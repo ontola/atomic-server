@@ -26,7 +26,8 @@ Future<T> oneSessionAtATime<T>(Future<T> Function() action) {
 /// Fires when [connectDriveServer] is done.
 final driveServerChanges = ValueNotifier(0);
 
-/// Connects to the server of the drive in use, after another drive was opened.
+/// Connects to the server of the drive in use, after another drive was opened
+/// or the network came back.
 /// Every drive has its own server (`Outbox::drive_server`); without a
 /// connection to it the edits of the drive wait on this device.
 ///
@@ -56,6 +57,7 @@ Future<void> connectDriveServer({
       // Opening a session ends the one that is open.
       if (!await isUp(server) || driveInUse() != drive) return;
       final signedIn = await signedInAs();
+      if (signedIn == null) return;
       try {
         await connect(server, chosen: false);
       } catch (e) {

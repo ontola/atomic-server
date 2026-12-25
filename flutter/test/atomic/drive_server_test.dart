@@ -14,7 +14,7 @@ class _Bridge {
   final servers = {'did:ad:a': _a, 'did:ad:b': _b, 'did:ad:c': _c};
   String drive = 'did:ad:a';
   String? session = _a;
-  String account = 'me';
+  String? account = 'me';
   final down = <String>{};
   final failure = <String, String>{};
   final opened = <String>[];
@@ -136,6 +136,13 @@ void main() {
     bridge.down.clear();
     await bridge.switchTo('did:ad:b');
     await expectOn(_b, chosen: false);
+  });
+
+  test('nobody signed in: no connection', () async {
+    bridge.account = null;
+    await bridge.switchTo('did:ad:b');
+    expect(bridge.opened, isEmpty);
+    await expectOn(_a, chosen: true);
   });
 
   test('a failed connect opens the old server again', () async {
