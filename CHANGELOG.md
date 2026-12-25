@@ -7,6 +7,8 @@ See [STATUS.md](server/STATUS.md) to learn more about which features will remain
 
 ## UNRELEASED
 
+- Flutter apps can broadcast a meeting through the account service (`atomic_sync_ui`): `meetingIngress` gives the RTMP address and key for a hall's encoder, and `startMeetingRecording(live: true)` returns an HLS `liveUrl` that viewers can watch and rewind while the broadcast runs. `stopMeetingRecording` ends it. (#3174)
+
 - The sign-in link the web app mails you now ends in the web app, instead of on the Drives page of atomic.place. See the [browser changelog](browser/CHANGELOG.md).
 
 - Desktop app: the tray menu has "New Resource…" and "Settings…", which open in the main window on the drive you have open there.
