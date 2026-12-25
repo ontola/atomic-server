@@ -57,6 +57,8 @@ test('one click on Ollama in the settings is enough to chat with it', async ({
           ? {
               models: [
                 { name: 'nomic-embed-text', model: 'nomic-embed-text' },
+                // First by name, but it cannot use tools.
+                { name: 'gemma:test', model: 'gemma:test' },
                 { name: 'qwen:test', model: 'qwen:test' },
               ],
             }
@@ -64,7 +66,16 @@ test('one click on Ollama in the settings is enough to chat with it', async ({
       });
     }
 
-    if (path === '/api/show') return route.fulfill({ json: {} });
+    if (path === '/api/show') {
+      const { model } = route.request().postDataJSON();
+
+      return route.fulfill({
+        json: {
+          capabilities:
+            model === 'qwen:test' ? ['completion', 'tools'] : ['completion'],
+        },
+      });
+    }
 
     const body = route.request().postDataJSON();
     chatModels.push(body.model);

@@ -116,7 +116,9 @@ const show = () =>
 const radio = (name: RegExp) =>
   screen.getByRole<HTMLInputElement>('radio', { name });
 const probes = () =>
-  vi.mocked(fetch).mock.calls.filter(([url]) => String(url).includes(':11434'))
+  vi
+    .mocked(fetch)
+    .mock.calls.filter(([url]) => String(url).includes(':11434/api/tags'))
     .length;
 
 it('uses Ollama after one click, with an installed chat model', async () => {
