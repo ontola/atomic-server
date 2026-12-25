@@ -1148,7 +1148,8 @@ class _ResourceViewState extends State<ResourceView>
       final prefetched =
           widget.call == null ? _pool?.takePrefetched(method, args) : null;
       final answer = await (prefetched ??
-          (widget.call ?? widget.api.embedCall)(method, args));
+          answerEmbedPage(
+              widget.call ?? widget.api.embedCall, method, args));
       reply = 'true,${jsonEncode(answer)}';
       if (_firstRead && method == 'getResourcesWithSnapshots') {
         _firstRead = false;

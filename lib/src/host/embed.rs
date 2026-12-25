@@ -12,7 +12,8 @@
 //! [`LocalWritePusher`]. There is no raw signing, so a script inside the page
 //! cannot get a signature over anything else. The other things this agent
 //! signs are made here from their parts: an invite (`createInviteToken`) and a
-//! request for an access statement (`accessStatementRequest`).
+//! request for an access statement (`accessStatementRequest`, which the apps
+//! refuse to a page).
 //!
 //! Apps: an app's own writes are signed by the app's agent, whose key the page
 //! hands over once (`setAppAgent`) and never gets back. The page asks for the

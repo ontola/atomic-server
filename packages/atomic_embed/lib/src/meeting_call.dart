@@ -7,7 +7,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 
 import 'call_permissions.dart';
-import 'document_view.dart' show EmbedStoreCall;
+import 'document_view.dart' show EmbedStoreCall, answerEmbedPage;
 import 'embed_page.dart';
 import 'embed_server.dart';
 
@@ -15,8 +15,8 @@ import 'embed_server.dart';
 /// others see; null when there is no LiveKit for it (not signed in, the portal
 /// runs none), so the call goes peer-to-peer. Throws [AtomicCallRefused] when
 /// there must be no call. `AtomicMeetingAccess.join` of atomic_sync_ui fits.
-typedef LivekitTokenSource =
-    Future<AtomicCallGrant?> Function(String meeting, String name);
+typedef LivekitTokenSource = Future<AtomicCallGrant?> Function(
+    String meeting, String name);
 
 /// How a call is carried: the LiveKit server, or directly between the
 /// participants (peer-to-peer, for a handful of people).
@@ -35,19 +35,19 @@ enum CallTransport { livekit, mesh }
 class MeetingCall extends ChangeNotifier {
   MeetingCall({
     required this.call,
+    required this.livekitToken,
     this.permissions = const SystemCallPermissions(),
     this.server = EmbedServer.instance,
-    this.livekitToken,
   });
 
   /// The local server of the embed's files. A host that swaps its server in
   /// tests passes its own.
   final Future<EmbedServer> Function() server;
 
-  /// Where the page gets a LiveKit grant from; null: the call is always
-  /// peer-to-peer. Asked each time a call starts, so signing in or out in
+  /// Where the page gets a LiveKit grant from, and hears whether there may be
+  /// a call at all. Asked each time a call starts, so signing in or out in
   /// between counts.
-  final LivekitTokenSource? livekitToken;
+  final LivekitTokenSource livekitToken;
 
   CallTransport? _transport;
 
@@ -67,8 +67,7 @@ class MeetingCall extends ChangeNotifier {
   static Future<WarmPage> Function(
     Uri url,
     void Function(String message) onMessage,
-  )?
-  pageFactory;
+  )? pageFactory;
 
   String? _meeting;
   WarmPage? _page;
@@ -270,7 +269,11 @@ class MeetingCall extends ChangeNotifier {
       try {
         final answer = _acknowledged.contains(method)
             ? 'false'
-            : await call(method, jsonEncode(request['args'] ?? const []));
+            : await answerEmbedPage(
+                call,
+                method,
+                jsonEncode(request['args'] ?? const []),
+              );
         reply = 'true,${jsonEncode(answer)}';
       } catch (e) {
         reply = 'false,${jsonEncode('$e')}';
@@ -284,11 +287,9 @@ class MeetingCall extends ChangeNotifier {
   /// The page's `livekitToken(room, name)`, always for [meeting]: the grant as
   /// JSON, `null` (peer-to-peer) when there is none, or why there is no call.
   Future<String> _grant(String meeting, List args) async {
-    final source = livekitToken;
     final name = args.length > 1 ? args[1] : null;
-    if (source == null) return 'null';
     try {
-      final grant = await source(meeting, name is String ? name : '');
+      final grant = await livekitToken(meeting, name is String ? name : '');
       if (grant == null) return 'null';
       return jsonEncode({
         'url': grant.url,
@@ -297,9 +298,8 @@ class MeetingCall extends ChangeNotifier {
       });
     } catch (e) {
       debugPrint('[call] no LiveKit grant: $e');
-      final reason = e is AtomicCallRefused
-          ? e.reason
-          : AtomicCallRefusal.later;
+      final reason =
+          e is AtomicCallRefused ? e.reason : AtomicCallRefusal.later;
       return jsonEncode({'refused': reason.name});
     }
   }

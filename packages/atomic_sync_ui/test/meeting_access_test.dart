@@ -19,6 +19,7 @@ void main() {
   late List<http.Request> seen;
   late Map<String, http.Response Function(http.Request)> answers;
   late bool signedIn;
+  late bool unreadable;
   late String? drive;
 
   late AtomicMeetingAccess access;
@@ -30,6 +31,7 @@ void main() {
   setUp(() {
     seen = [];
     signedIn = true;
+    unreadable = false;
     drive = 'atomic:drive';
     var nonce = 0;
     answers = {
@@ -53,10 +55,13 @@ void main() {
     access = AtomicMeetingAccess(
       provider: _portal,
       httpClient: web,
-      account: () async => signedIn
-          ? (AtomicAccountClient(_portal, client: web())
-            ..restoreSession(jsonEncode({'origin': _portal, 'token': 't1'})))
-          : null,
+      account: () async => unreadable
+          ? throw StateError('keychain')
+          : signedIn
+              ? (AtomicAccountClient(_portal, client: web())
+                ..restoreSession(
+                    jsonEncode({'origin': _portal, 'token': 't1'})))
+              : null,
       store: (method, args) async {
         final a = jsonDecode(args) as List;
         if (method == 'driveOf') return jsonEncode(drive);
@@ -105,6 +110,14 @@ void main() {
     answers['/api/meetings/livekit-token'] = (_) => _json({}, 500);
     expect(await access.join(_meeting, 'me'), isNull);
     signedIn = false;
+    expect(await access.join(_meeting, 'me'), isNull);
+  });
+
+  test('an account that cannot be read is nobody signed in', () async {
+    unreadable = true;
+    await expectLater(
+        access.join(_meeting, 'me'), refused(AtomicCallRefusal.account));
+    answers['/api/drives/host'] = (_) => http.Response('', 204);
     expect(await access.join(_meeting, 'me'), isNull);
   });
 

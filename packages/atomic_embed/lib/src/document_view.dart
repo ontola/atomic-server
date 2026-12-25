@@ -12,6 +12,20 @@ import 'embed_server.dart';
 typedef EmbedStoreCall = Future<String> Function(
     String method, String argsJson);
 
+/// Calls that the store answers only to the app itself. A page has no use for
+/// them, so [answerEmbedPage] refuses them.
+const embedAppOnlyMethods = {'accessStatementRequest'};
+
+/// Answers a page's call [method] with [call], the app's store. Everything a
+/// page sends goes through here, not straight to the store.
+Future<String> answerEmbedPage(
+    EmbedStoreCall call, String method, String argsJson) async {
+  if (embedAppOnlyMethods.contains(method)) {
+    throw UnsupportedError('A page cannot call $method');
+  }
+  return call(method, argsJson);
+}
+
 /// Calls of the page that ask the host app for something of its own (open a
 /// native screen, start a call, follow someone). A plain document view has
 /// none of that: they are answered without doing anything.
@@ -167,7 +181,7 @@ class AtomicDocumentViewState extends State<AtomicDocumentView>
     } else {
       final args = jsonEncode(request['args'] is List ? request['args'] : []);
       try {
-        final answer = await widget.call('$method', args);
+        final answer = await answerEmbedPage(widget.call, '$method', args);
         reply = 'true,${jsonEncode(answer)}';
         // What the page reads and writes, to follow in logcat.
         if (kDebugMode) {

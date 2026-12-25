@@ -2,6 +2,8 @@ import 'dart:async';
 import 'dart:convert';
 
 import 'package:atomic_chat/atomic_chat.dart';
+import 'package:atomic_sync_ui/atomic_sync_ui.dart'
+    show AtomicCallGrant, AtomicCallRefusal, AtomicCallRefused;
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:webview_flutter/webview_flutter.dart'
@@ -46,6 +48,17 @@ class _StoreApi extends UnimplementedApi {
   }
 }
 
+class _CallApi extends FakeApi {
+  (String, String)? joined;
+  AtomicCallRefused? refusal;
+  @override
+  Future<AtomicCallGrant?> joinCall(String meeting, String name) async {
+    joined = (meeting, name);
+    if (refusal case final refusal?) throw refusal;
+    return (url: 'wss://lk', token: 'jwt', hosted: true);
+  }
+}
+
 class _Permissions implements CallPermissions {
   _Permissions(this.allow);
   bool allow;
@@ -78,7 +91,8 @@ void main() {
 
   group('MeetingCall', () {
     test('starts the call page of a meeting, expanded', () async {
-      final call = MeetingCall(call: _StoreApi().embedCall);
+      final call = MeetingCall(
+          call: _StoreApi().embedCall, livekitToken: (_, __) async => null);
       expect(call.active, isFalse);
 
       await call.start('did:ad:meeting', scheme: 'dark');
@@ -92,7 +106,8 @@ void main() {
     });
 
     test('a meeting already in a call is not started twice', () async {
-      final call = MeetingCall(call: _StoreApi().embedCall);
+      final call = MeetingCall(
+          call: _StoreApi().embedCall, livekitToken: (_, __) async => null);
       await call.start('did:ad:meeting');
       call.collapse();
       expect(call.expanded, isFalse);
@@ -104,7 +119,8 @@ void main() {
     });
 
     test('another meeting ends the first call', () async {
-      final call = MeetingCall(call: _StoreApi().embedCall);
+      final call = MeetingCall(
+          call: _StoreApi().embedCall, livekitToken: (_, __) async => null);
       await call.start('did:ad:one');
       await call.start('did:ad:two');
 
@@ -115,7 +131,8 @@ void main() {
     });
 
     test('leaving drops the page and the call', () async {
-      final call = MeetingCall(call: _StoreApi().embedCall);
+      final call = MeetingCall(
+          call: _StoreApi().embedCall, livekitToken: (_, __) async => null);
       await call.start('did:ad:meeting');
       var notified = 0;
       call.addListener(() => notified++);
@@ -132,7 +149,8 @@ void main() {
 
     test('leaving before the page is up releases it when it arrives', () async {
       hold = Completer<void>();
-      final call = MeetingCall(call: _StoreApi().embedCall);
+      final call = MeetingCall(
+          call: _StoreApi().embedCall, livekitToken: (_, __) async => null);
       final started = call.start('did:ad:meeting');
       await pumpEventQueue();
       expect(call.active, isTrue);
@@ -148,7 +166,8 @@ void main() {
     });
 
     test('the page\'s Leave button ends the call', () async {
-      final call = MeetingCall(call: _StoreApi().embedCall);
+      final call = MeetingCall(
+          call: _StoreApi().embedCall, livekitToken: (_, __) async => null);
       await call.start('did:ad:meeting');
       final page = pages.single;
 
@@ -162,7 +181,8 @@ void main() {
 
     test('the page reads and writes the store through the api', () async {
       final api = _StoreApi();
-      final call = MeetingCall(call: api.embedCall);
+      final call =
+          MeetingCall(call: api.embedCall, livekitToken: (_, __) async => null);
       await call.start('did:ad:meeting');
       final page = pages.single;
 
@@ -186,7 +206,8 @@ void main() {
     });
 
     test('the small tile is moved, kept through collapse and expand', () async {
-      final call = MeetingCall(call: _StoreApi().embedCall);
+      final call = MeetingCall(
+          call: _StoreApi().embedCall, livekitToken: (_, __) async => null);
       await call.start('did:ad:meeting');
 
       call.moveTile(const Offset(10, 20));
@@ -305,6 +326,55 @@ void main() {
       await tester.pump(const Duration(seconds: 6));
     });
 
+    testWidgets('the call asks the host for a grant, or why there is none',
+        (tester) async {
+      final api = _CallApi();
+      await tester.pumpWidget(shell(api));
+      await tester.pumpAndSettle();
+      await openStandup(tester);
+      await joinFromPage(tester);
+
+      Future<String> ask() async {
+        pages.last.send(jsonEncode({
+          'id': 5,
+          'method': 'livekitToken',
+          'args': ['a room', 'me'],
+        }));
+        await tester.pump();
+        return pages.last.scripts.last;
+      }
+
+      String reply(Object? answer) => 'window.__atomicReply(5,true,'
+          '${jsonEncode(jsonEncode(answer))})';
+
+      expect(await ask(),
+          reply({'url': 'wss://lk', 'token': 'jwt', 'hosted': true}));
+      expect(api.joined, ('did:ad:meeting', 'me'));
+      api.refusal = const AtomicCallRefused(AtomicCallRefusal.refused);
+      expect(await ask(), reply({'refused': 'refused'}));
+      await tester.pumpWidget(const SizedBox());
+      await tester.pump(const Duration(seconds: 6));
+    });
+
+    testWidgets('a resource page cannot ask for a signed statement request',
+        (tester) async {
+      await tester.pumpWidget(shell(FakeApi()));
+      await tester.pumpAndSettle();
+      await openStandup(tester);
+      resourcePage.send(jsonEncode({
+        'id': 12,
+        'method': 'accessStatementRequest',
+        'args': ['https://x', 'did:ad:meeting', 'read', 'n'],
+      }));
+      await tester.pump();
+      expect(
+          resourcePage.scripts.last,
+          allOf(startsWith('window.__atomicReply(12,false,'),
+              contains('A page cannot call')));
+      await tester.pumpWidget(const SizedBox());
+      await tester.pump(const Duration(seconds: 6));
+    });
+
     testWidgets(
         'a meeting opens natively: its chat, and the call above it once joined',
         (tester) async {
@@ -338,8 +408,10 @@ void main() {
       final screen = tester.view.physicalSize / tester.view.devicePixelRatio;
       final rect = tester.getRect(find.byKey(const ValueKey('meeting-call')));
       expect(rect.width, screen.width);
-      expect(rect.top, greaterThanOrEqualTo(
-          tester.getRect(find.byType(AppTopBar).last).bottom - 1));
+      expect(
+          rect.top,
+          greaterThanOrEqualTo(
+              tester.getRect(find.byType(AppTopBar).last).bottom - 1));
       expect(find.byKey(const ValueKey('meeting-call-tile')), findsNothing);
       expect(find.byKey(const ValueKey('meeting-call-expand')), findsOneWidget);
 
@@ -428,8 +500,7 @@ void main() {
       await openStandup(tester);
       final page = find.byType(ResourceView);
 
-      bool focusable() =>
-          FocusScope.of(tester.element(page)).canRequestFocus;
+      bool focusable() => FocusScope.of(tester.element(page)).canRequestFocus;
       bool readAloud() => tester
           .widgetList<ExcludeSemantics>(
               find.ancestor(of: page, matching: find.byType(ExcludeSemantics)))
