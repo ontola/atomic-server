@@ -163,7 +163,10 @@ test('one click on Ollama in the settings is enough to chat with it', async ({
   await page.goto(drive);
   await sendChatMessage(page, 'Hello');
   const sidebar = page.getByTestId('ai-sidebar');
-  await expect(sidebar.getByText(REPLY)).toBeVisible();
+  // Not the whole sidebar: the mocked title of the chat is the same text.
+  await expect(
+    sidebar.getByTestId('ai-message-text').getByText(REPLY),
+  ).toBeVisible();
   await expect(
     sidebar.getByRole('button', { name: 'AI settings' }),
   ).toHaveCount(0);
