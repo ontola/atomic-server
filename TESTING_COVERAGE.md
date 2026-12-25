@@ -977,12 +977,15 @@ has no trash test), and concurrent first-use creating two Trash folders.
 
 `lib/src/db/feed_log.rs` (`cargo test -p atomic_lib --features db-redb --lib -- feed_log`)
 covers numbering, skipping an unchanged record, delete and destroy taking an
-item back, redact removing the earlier rows, and that storing a `FeedEntry`
-appends to its feed in the same batch. `server/src/handlers/sync_feed.rs`
+item back, redact removing the earlier rows, that storing a `FeedEntry`
+appends to its feed in the same batch, that a node that does not serve feeds
+logs nothing, and an entry moved to the Trash with `trash()` leaving its feed
+and coming back with `restore()`. `server/src/handlers/sync_feed.rs`
 (`cargo test -p atomic-server --lib sync_feed`) reads a public feed over HTTP by
-cursor, the snapshot and the 404 for a feed the public may not read. Not
-covered: a feed written by a client commit over the network, and a consumer
-reading across a server restart.
+cursor, the snapshot, the 400 for a cursor past the head and the 404 for a feed
+the public may not read. Not covered: a feed in the Trash over HTTP, a read
+error answering 500, a feed written by a client commit over the network, and a
+consumer reading across a server restart.
 
 ## Collection page cost
 

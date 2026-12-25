@@ -30,6 +30,17 @@ fn problem(status: u16, title: &str, detail: &str) -> HttpResponse {
         .json(json!({ "status": status, "title": title, "detail": detail }))
 }
 
+/// A log that could not be read. Never an empty page: a consumer would take
+/// that for the end of the feed, or for a feed with nothing in it.
+fn unavailable(error: &atomic_lib::errors::AtomicError) -> HttpResponse {
+    tracing::error!("reading a publication feed failed: {error}");
+    problem(
+        500,
+        "Feed unavailable",
+        "The feed could not be read; try again later.",
+    )
+}
+
 fn encode(text: &str) -> String {
     base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(text)
 }
@@ -83,6 +94,12 @@ async fn public_feed(
         .is_err()
     {
         return Ok(Err(not_found()));
+    }
+    // A feed in the Trash (itself or a folder above it) is withdrawn.
+    if let Some(drive) = feed.get_drive() {
+        if atomic_lib::trash::is_trashed(store, &feed, &drive.to_string(), true) {
+            return Ok(Err(not_found()));
+        }
     }
     Ok(Ok(feed))
 }
@@ -151,9 +168,21 @@ pub async fn handle_feed(
             }
         },
     };
-    let page = appstate
-        .store
-        .feed_page(&feed.get_subject().to_string(), after, limit);
+    let subject = feed.get_subject().to_string();
+    // The numbering belongs to this server's log. A cursor past its head
+    // comes from another log (a restored backup, another server): reading on
+    // would skip everything up to that number in silence.
+    if after > appstate.store.feed_head(&subject) {
+        return Ok(problem(
+            400,
+            "Invalid cursor",
+            "This cursor is past the end of this feed; start again from the snapshot.",
+        ));
+    }
+    let page = match appstate.store.feed_page(&subject, after, limit) {
+        Ok(page) => page,
+        Err(e) => return Ok(unavailable(&e)),
+    };
     let cursor = encode(&format!("seq:{}", page.cursor));
     let next = page.has_more.then(|| {
         format!(
@@ -207,9 +236,13 @@ pub async fn handle_snapshot(
             }
         },
     };
-    let page = appstate
+    let page = match appstate
         .store
-        .feed_snapshot(&subject, after.as_deref(), limit);
+        .feed_snapshot(&subject, after.as_deref(), limit)
+    {
+        Ok(page) => page,
+        Err(e) => return Ok(unavailable(&e)),
+    };
     let cursor = page
         .cursor
         .as_deref()
@@ -357,6 +390,11 @@ mod tests {
         let (status, _) = get(&app, &format!("/sync-feed/{id}/feed?cursor=nonsense")).await;
         assert_eq!(status, 400);
         let (status, _) = get(&app, &format!("/sync-feed/{id}/feed?limit=5000")).await;
+        assert_eq!(status, 400);
+        // A cursor from another log (a restored backup) is refused, not
+        // answered with an empty page.
+        let beyond = super::encode("seq:500");
+        let (status, _) = get(&app, &format!("/sync-feed/{id}/feed?cursor={beyond}")).await;
         assert_eq!(status, 400);
 
         // A feed the public may not read does not exist for the public.

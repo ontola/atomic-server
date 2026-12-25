@@ -27,11 +27,16 @@ use sha2::{Digest, Sha256};
 
 use super::drive_events::pure;
 use super::trees::{Method, Operation, Transaction, Tree};
-use crate::{errors::AtomicResult, urls, Db, Resource};
+use crate::{errors::AtomicResult, urls, Db, Resource, Storelike};
 
 const LOG_PREFIX: &str = "feed-log/v1/";
 const STATE_PREFIX: &str = "feed-state/v1/";
 const HEAD_PREFIX: &str = "feed-head/v1/";
+/// Rows of entry state read at a time for a snapshot, whatever its limit:
+/// deleted entries are skipped, so a small limit would mean many small reads.
+const SNAPSHOT_SCAN: usize = 500;
+/// The feed an entry was last published in, so leaving it is noticed.
+const PUBLISHED_PREFIX: &str = "feed-entry/v1/";
 
 /// Fields the server sets; a publisher's own values for them are ignored.
 const SERVER_FIELDS: &[&str] = &[
@@ -41,34 +46,25 @@ const SERVER_FIELDS: &[&str] = &[
     "geredigeerdeSequenceNumbers",
 ];
 
-/// A write to an entry, before it has a sequence number.
+/// A write to an entry in one feed, before it has a sequence number.
 #[derive(Debug, Clone)]
 pub(crate) struct FeedChange {
     feed: String,
     entry: String,
-    /// The entry's record; None when the entry was destroyed.
+    /// The entry's record; None when the entry left this feed.
     record: Option<Map<String, Json>>,
 }
 
-impl FeedChange {
-    /// The change `resource` makes to its feed, if it is a feed entry.
-    pub(crate) fn of(resource: &Resource, destroyed: bool) -> Option<Self> {
-        let classes = resource.get(urls::IS_A).ok()?.to_subjects(None).ok()?;
-        if !classes.iter().any(|c| c == urls::FEED_ENTRY) {
-            return None;
-        }
-        let feed = pure(&resource.get(urls::PARENT).ok()?.to_string());
-        let record = if destroyed {
-            None
-        } else {
-            Some(record_of(resource)?)
-        };
-        Some(Self {
-            feed,
-            entry: pure(&resource.get_subject().to_string()),
-            record,
-        })
-    }
+fn has_class(resource: &Resource, class: &str) -> bool {
+    resource
+        .get(urls::IS_A)
+        .ok()
+        .and_then(|v| v.to_subjects(None).ok())
+        .is_some_and(|classes| classes.iter().any(|c| c == class))
+}
+
+fn published_key(entry: &str) -> Vec<u8> {
+    format!("{PUBLISHED_PREFIX}{entry}").into_bytes()
 }
 
 /// The record an entry holds: a JSON object, stored as JSON or as its text.
@@ -179,6 +175,84 @@ pub struct SnapshotPage {
 }
 
 impl Db {
+    /// Turns on the feed logs. Only a node that serves `/sync-feed` needs
+    /// them; elsewhere (a browser, a phone) they would be a second copy of
+    /// every record that nobody reads.
+    pub fn set_serves_feeds(&self, on: bool) {
+        self.serves_feeds
+            .store(on, std::sync::atomic::Ordering::Relaxed);
+    }
+
+    pub fn serves_feeds(&self) -> bool {
+        self.serves_feeds.load(std::sync::atomic::Ordering::Relaxed)
+    }
+
+    /// The feed `resource` is published in now: its parent, while it is a
+    /// feed entry with a record and that parent is a feed. An entry in the
+    /// Trash or any other folder is in no feed.
+    async fn current_feed(
+        &self,
+        resource: &Resource,
+        destroyed: bool,
+    ) -> Option<(String, Map<String, Json>)> {
+        if destroyed || !has_class(resource, urls::FEED_ENTRY) {
+            return None;
+        }
+        let parent = resource.get(urls::PARENT).ok()?.to_string();
+        let parent_resource = self
+            .get_resource(&crate::Subject::from(parent.as_str()))
+            .await
+            .ok()?;
+        if !has_class(&parent_resource, urls::FEED) {
+            return None;
+        }
+        Some((pure(&parent), record_of(resource)?))
+    }
+
+    /// The feed `entry` was last published in.
+    fn published_in(&self, entry: &str) -> Option<String> {
+        let bytes = self
+            .kv
+            .get(Tree::PluginMeta, &published_key(entry))
+            .ok()
+            .flatten()?;
+        String::from_utf8(bytes).ok()
+    }
+
+    /// The rows a write of `resource` adds to feed logs. An entry that left
+    /// the feed it was published in (moved to the Trash or elsewhere, lost
+    /// its class or was destroyed) is taken back there first; one that is in
+    /// a feed now gets its record there. Empty unless this node serves feeds.
+    pub(crate) async fn feed_changes(
+        &self,
+        resource: &Resource,
+        destroyed: bool,
+    ) -> Vec<FeedChange> {
+        if !self.serves_feeds() {
+            return Vec::new();
+        }
+        let entry = pure(&resource.get_subject().to_string());
+        let current = self.current_feed(resource, destroyed).await;
+        let mut changes = Vec::new();
+        if let Some(old) = self.published_in(&entry) {
+            if current.as_ref().is_none_or(|(feed, _)| *feed != old) {
+                changes.push(FeedChange {
+                    feed: old,
+                    entry: entry.clone(),
+                    record: None,
+                });
+            }
+        }
+        if let Some((feed, record)) = current {
+            changes.push(FeedChange {
+                feed,
+                entry,
+                record: Some(record),
+            });
+        }
+        changes
+    }
+
     fn entry_state(&self, feed: &str, entry: &str) -> Option<EntryState> {
         let bytes = self
             .kv
@@ -212,11 +286,21 @@ impl Db {
             entry,
             record,
         } = change;
+        transaction.push(Operation {
+            tree: Tree::PluginMeta,
+            method: if record.is_some() {
+                Method::Insert
+            } else {
+                Method::Delete
+            },
+            key: published_key(&entry),
+            val: record.as_ref().map(|_| feed.clone().into_bytes()),
+        });
         let previous = self.entry_state(&feed, &entry);
         let mut row = match record {
             Some(record) => record,
             None => match &previous {
-                // A destroyed entry that was still published: take it back.
+                // An entry that left the feed while published: take it back.
                 Some(prev) if op_of(&prev.row) == "upsert" => {
                     let mut row = key_fields(&prev.row);
                     row.insert("op".into(), Json::from("delete"));
@@ -285,40 +369,43 @@ impl Db {
 
     /// Up to `limit` records of `feed` after sequence number `after`, oldest
     /// first.
-    pub fn feed_page(&self, feed: &str, after: u64, limit: usize) -> FeedPage {
+    /// A row that does not read is an error, never a shorter page: a
+    /// consumer cannot tell a short page from the end of the feed.
+    pub fn feed_page(&self, feed: &str, after: u64, limit: usize) -> AtomicResult<FeedPage> {
         let feed = pure(feed);
         let head = self.feed_head(&feed);
         let prefix = format!("{LOG_PREFIX}{feed}/");
-        let records: Vec<Json> = match after.checked_add(1) {
-            Some(first) => self
-                .kv
-                .range_page(
-                    Tree::PluginMeta,
-                    log_key(&feed, first),
-                    prefix_end(prefix.as_bytes()),
-                    limit,
-                )
-                .unwrap_or_default()
-                .into_iter()
-                .filter_map(|(_, v)| serde_json::from_slice(&v).ok())
-                .collect(),
-            None => Vec::new(),
-        };
+        let mut records: Vec<Json> = Vec::new();
+        if let Some(first) = after.checked_add(1) {
+            for (_, v) in self.kv.range_page(
+                Tree::PluginMeta,
+                log_key(&feed, first),
+                prefix_end(prefix.as_bytes()),
+                limit,
+            )? {
+                records.push(serde_json::from_slice(&v)?);
+            }
+        }
         let cursor = records
             .last()
             .and_then(|r| r.get("sequenceNumber")?.as_u64())
             .unwrap_or(after);
-        FeedPage {
+        Ok(FeedPage {
             has_more: cursor < head,
             records,
             cursor,
             head,
-        }
+        })
     }
 
     /// The current record of every published item of `feed` (deleted ones
     /// left out), up to `limit`, after entry `after`.
-    pub fn feed_snapshot(&self, feed: &str, after: Option<&str>, limit: usize) -> SnapshotPage {
+    pub fn feed_snapshot(
+        &self,
+        feed: &str,
+        after: Option<&str>,
+        limit: usize,
+    ) -> AtomicResult<SnapshotPage> {
         let feed = pure(feed);
         let prefix = format!("{STATE_PREFIX}{feed}/");
         let mut start = match after {
@@ -331,22 +418,17 @@ impl Db {
         let mut records = Vec::new();
         let mut cursor = None;
         loop {
-            let rows = self
-                .kv
-                .range_page(
-                    Tree::PluginMeta,
-                    start.clone(),
-                    prefix_end(prefix.as_bytes()),
-                    limit.max(1),
-                )
-                .unwrap_or_default();
-            let full = rows.len() >= limit.max(1);
+            let rows = self.kv.range_page(
+                Tree::PluginMeta,
+                start.clone(),
+                prefix_end(prefix.as_bytes()),
+                SNAPSHOT_SCAN,
+            )?;
+            let full = rows.len() >= SNAPSHOT_SCAN;
             for (key, value) in &rows {
                 start = key.clone();
                 start.push(0);
-                let Ok(state) = serde_json::from_slice::<EntryState>(value) else {
-                    continue;
-                };
+                let state: EntryState = serde_json::from_slice(value)?;
                 if op_of(&state.row) != "upsert" {
                     continue;
                 }
@@ -362,14 +444,14 @@ impl Db {
                 break;
             }
         }
-        SnapshotPage { records, cursor }
+        Ok(SnapshotPage { records, cursor })
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{Storelike, Value};
+    use crate::Value;
 
     fn entry(_store: &Db, feed: &str, subject: &str, record: Json) -> Resource {
         let mut r = Resource::new(subject.into());
@@ -385,11 +467,27 @@ mod tests {
         r
     }
 
+    async fn make_feed(store: &Db, feed: &str) {
+        let mut r = Resource::new(feed.into());
+        r.set_unsafe(
+            urls::IS_A.into(),
+            Value::ResourceArray(vec![urls::FEED.into()]),
+        )
+        .unwrap();
+        r.set_unsafe(urls::NAME.into(), Value::String("Feed".into()))
+            .unwrap();
+        store.add_resource(&r).await.unwrap();
+    }
+
     async fn write(store: &Db, resource: &Resource, destroyed: bool) {
-        let change = FeedChange::of(resource, destroyed).expect("a feed entry");
+        store.set_serves_feeds(true);
+        let changes = store.feed_changes(resource, destroyed).await;
+        assert!(!changes.is_empty(), "a feed entry");
         let mut last = Default::default();
         let mut tx = Transaction::new();
-        store.queue_feed_change(change, &mut last, &mut tx).unwrap();
+        for change in changes {
+            store.queue_feed_change(change, &mut last, &mut tx).unwrap();
+        }
         store.kv.apply_batch(&tx).unwrap();
     }
 
@@ -406,6 +504,7 @@ mod tests {
     async fn numbers_records_and_skips_unchanged_ones() {
         let store = Db::init_temp("feed_log_numbers").await.unwrap();
         let feed = "did:ad:feed";
+        make_feed(&store, feed).await;
         let a = entry(&store, feed, "did:ad:a", upsert("a", "One"));
         write(&store, &a, false).await;
         // The same record again, its keys in another order: no new row.
@@ -427,7 +526,7 @@ mod tests {
         let a2 = entry(&store, feed, "did:ad:a", upsert("a", "One, changed"));
         write(&store, &a2, false).await;
 
-        let page = store.feed_page(feed, 0, 10);
+        let page = store.feed_page(feed, 0, 10).unwrap();
         assert_eq!(page.head, 3);
         assert!(!page.has_more);
         let seqs: Vec<u64> = page
@@ -441,19 +540,19 @@ mod tests {
             .unwrap()
             .starts_with("sha256:"));
 
-        let first = store.feed_page(feed, 0, 2);
+        let first = store.feed_page(feed, 0, 2).unwrap();
         assert_eq!(first.cursor, 2);
         assert!(first.has_more);
-        let rest = store.feed_page(feed, first.cursor, 2);
+        let rest = store.feed_page(feed, first.cursor, 2).unwrap();
         assert_eq!(rest.records.len(), 1);
         assert!(!rest.has_more);
 
-        let snapshot = store.feed_snapshot(feed, None, 10);
+        let snapshot = store.feed_snapshot(feed, None, 10).unwrap();
         assert_eq!(snapshot.records.len(), 2);
         assert_eq!(snapshot.cursor, None);
-        let one = store.feed_snapshot(feed, None, 1);
+        let one = store.feed_snapshot(feed, None, 1).unwrap();
         assert_eq!(one.records.len(), 1);
-        let next = store.feed_snapshot(feed, one.cursor.as_deref(), 1);
+        let next = store.feed_snapshot(feed, one.cursor.as_deref(), 1).unwrap();
         assert_eq!(next.records.len(), 1);
         assert_ne!(one.records[0], next.records[0]);
     }
@@ -462,6 +561,7 @@ mod tests {
     async fn delete_and_destroy_take_an_item_back() {
         let store = Db::init_temp("feed_log_delete").await.unwrap();
         let feed = "did:ad:feed";
+        make_feed(&store, feed).await;
         let a = entry(&store, feed, "did:ad:a", upsert("a", "One"));
         write(&store, &a, false).await;
         let b = entry(&store, feed, "did:ad:b", upsert("b", "Two"));
@@ -477,20 +577,25 @@ mod tests {
         // Destroying an entry that is already deleted adds nothing.
         write(&store, &gone, true).await;
 
-        let page = store.feed_page(feed, 0, 10);
+        let page = store.feed_page(feed, 0, 10).unwrap();
         assert_eq!(page.head, 4);
         assert_eq!(page.records[2]["op"], "delete");
         assert!(page.records[2].get("data").is_none());
         assert!(page.records[2].get("contentHash").is_none());
         assert_eq!(page.records[3]["op"], "delete");
         assert_eq!(page.records[3]["resource"]["key"], "b");
-        assert!(store.feed_snapshot(feed, None, 10).records.is_empty());
+        assert!(store
+            .feed_snapshot(feed, None, 10)
+            .unwrap()
+            .records
+            .is_empty());
     }
 
     #[tokio::test]
     async fn redact_removes_the_earlier_rows() {
         let store = Db::init_temp("feed_log_redact").await.unwrap();
         let feed = "did:ad:feed";
+        make_feed(&store, feed).await;
         write(
             &store,
             &entry(&store, feed, "did:ad:a", upsert("a", "BSN")),
@@ -512,7 +617,7 @@ mod tests {
         let redact = serde_json::json!({ "op": "redact", "resourceType": "Item", "resource": { "key": "a" }, "verwijderreden": "persoonsgegevens" });
         write(&store, &entry(&store, feed, "did:ad:a", redact), false).await;
 
-        let page = store.feed_page(feed, 0, 10);
+        let page = store.feed_page(feed, 0, 10).unwrap();
         let seqs: Vec<u64> = page
             .records
             .iter()
@@ -524,22 +629,112 @@ mod tests {
             serde_json::json!([1, 3])
         );
         assert!(!page.to_string_lossy().contains("BSN"));
-        assert_eq!(store.feed_snapshot(feed, None, 10).records.len(), 1);
+        assert_eq!(
+            store.feed_snapshot(feed, None, 10).unwrap().records.len(),
+            1
+        );
     }
 
     /// Storing an entry the ordinary way writes its row in the same batch.
     #[tokio::test]
     async fn storing_an_entry_appends_to_its_feed() {
         let store = Db::init_temp("feed_log_store").await.unwrap();
+        store.set_serves_feeds(true);
         let feed = "did:ad:feedstored";
+        make_feed(&store, feed).await;
         let mut a = entry(&store, feed, "did:ad:storeda", upsert("a", "One"));
         store.add_resource(&a).await.unwrap();
         a.set_unsafe(urls::FEED_RECORD.into(), Value::Json(upsert("a", "Two")))
             .unwrap();
         store.add_resource(&a).await.unwrap();
-        let page = store.feed_page(feed, 0, 10);
+        let page = store.feed_page(feed, 0, 10).unwrap();
         assert_eq!(page.head, 2, "{:?}", page.records);
         assert_eq!(page.records[1]["data"]["name"], "Two");
+    }
+
+    #[tokio::test]
+    async fn without_serving_feeds_nothing_is_logged() {
+        let store = Db::init_temp("feed_log_off").await.unwrap();
+        let feed = "did:ad:feedoff";
+        make_feed(&store, feed).await;
+        let a = entry(&store, feed, "did:ad:offa", upsert("a", "One"));
+        store.add_resource(&a).await.unwrap();
+        assert_eq!(store.feed_head(feed), 0);
+    }
+
+    #[tokio::test]
+    async fn an_entry_moved_to_the_trash_leaves_its_feed_and_comes_back_on_restore() {
+        let store = Db::init_temp(&format!(
+            "feed_log_trash_{}",
+            crate::utils::random_string(6)
+        ))
+        .await
+        .unwrap();
+        store.set_serves_feeds(true);
+        let (_agent, drive) = store.setup("Publisher").await.unwrap();
+        let feed = store
+            .create_resource(urls::FEED, &drive, "Feed", None)
+            .await
+            .unwrap();
+        let subject = store
+            .create_resource(urls::FOLDER, &feed, "Item", None)
+            .await
+            .unwrap();
+        let mut item = store
+            .get_resource(&crate::Subject::from(subject.as_str()))
+            .await
+            .unwrap();
+        item.set_unsafe(
+            urls::IS_A.into(),
+            Value::ResourceArray(vec![urls::FEED_ENTRY.into()]),
+        )
+        .unwrap();
+        item.set_unsafe(urls::FEED_RECORD.into(), Value::Json(upsert("a", "One")))
+            .unwrap();
+        store.add_resource(&item).await.unwrap();
+        assert_eq!(
+            store.feed_snapshot(&feed, None, 10).unwrap().records.len(),
+            1
+        );
+
+        assert!(crate::trash::trash(&store, &subject, &drive).await.unwrap());
+        let page = store.feed_page(&feed, 0, 10).unwrap();
+        assert_eq!(page.head, 2, "{}", page.to_string_lossy());
+        assert_eq!(page.records[1]["op"], "delete");
+        assert_eq!(page.records[1]["resource"]["key"], "a");
+        assert!(page.records[1].get("data").is_none());
+        assert!(store
+            .feed_snapshot(&feed, None, 10)
+            .unwrap()
+            .records
+            .is_empty());
+        // The Trash folder is no feed: nothing was logged under it.
+        let trashed = store
+            .get_resource(&crate::Subject::from(subject.as_str()))
+            .await
+            .unwrap();
+        let trash_folder = pure(&trashed.get(urls::PARENT).unwrap().to_string());
+        assert_eq!(store.feed_head(&trash_folder), 0);
+
+        crate::trash::restore(&store, &subject, &drive)
+            .await
+            .unwrap();
+        let page = store.feed_page(&feed, 0, 10).unwrap();
+        assert_eq!(page.head, 3);
+        assert_eq!(page.records[2]["op"], "upsert");
+        assert_eq!(
+            store.feed_snapshot(&feed, None, 10).unwrap().records.len(),
+            1
+        );
+
+        // Moved to the Trash and then destroyed: one delete, not two.
+        assert!(crate::trash::trash(&store, &subject, &drive).await.unwrap());
+        let mut gone = store
+            .get_resource(&crate::Subject::from(subject.as_str()))
+            .await
+            .unwrap();
+        gone.destroy(&store).await.unwrap();
+        assert_eq!(store.feed_head(&feed), 4);
     }
 
     impl FeedPage {
