@@ -221,6 +221,13 @@ class _WebDrives implements Drives {
       const DroppedDrives();
 
   @override
+  Future<List<DriveInfo>> unlisted() async => const [];
+
+  @override
+  Future<DroppedDrives> dropLocal(List<String> subjects) async =>
+      const DroppedDrives();
+
+  @override
   Future<void> keepAll() async {}
 }
 
