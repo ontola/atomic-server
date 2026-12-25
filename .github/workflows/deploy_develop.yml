@@ -51,7 +51,11 @@ jobs:
       github.event_name == 'workflow_run' &&
       github.event.workflow_run.conclusion == 'success' &&
       github.event.workflow_run.head_repository.full_name == github.repository
-    runs-on: ubuntu-latest
+    # Any self-hosted Linux runner, as main.yml's control jobs: no checkout, no
+    # secrets, only `gh`. The jobs below stay hosted, so that a manual deploy or
+    # rollback never depends on the self-hosted runners.
+    runs-on: ${{ fromJSON(vars.CI_RUNNER_OVERRIDE == '["ubuntu-latest"]' && '["ubuntu-latest"]' || '["self-hosted","Linux","X64"]') }}
+    timeout-minutes: 5
     permissions:
       contents: read
     outputs:
