@@ -62,6 +62,8 @@ pub struct ReplicateOutcome {
     pub pushed: usize,
     /// Blobs the remote asked for and we served.
     pub blobs_served: usize,
+    /// Resources taken from the remote. Always 0 for a push.
+    pub pulled: usize,
     /// The remote's drive hash matched ours on a second probe — i.e. the data
     /// really landed. A refused import comes back as an `ERROR` frame
     /// (`SYNC_REJECTED`) and fails the attempt outright; the second probe
@@ -91,6 +93,36 @@ pub async fn replicate_drive_to_remote(
     export_as: &ForAgent,
     auth: ReplicateAuth,
 ) -> AtomicResult<ReplicateOutcome> {
+    exchange_drive(store, drive, target_ws_url, export_as, auth, false).await
+}
+
+/// Merge our copy of `drive` with the one on the server that hosts it: push
+/// like [`replicate_drive_to_remote`], and import what the server has and we
+/// lack. The import has the rights of `agent`, and stays within the drive.
+///
+/// Deletes nothing on either side. The server is never told to remove anything,
+/// and what it says it removed is not applied: a node can hold a deletion mark
+/// for something nobody deleted.
+pub async fn merge_drive_with_host(
+    store: &Db,
+    drive: &str,
+    host_ws_url: &str,
+    agent: Agent,
+) -> AtomicResult<ReplicateOutcome> {
+    let rights = ForAgent::AgentSubject(agent.subject.clone());
+    let auth = ReplicateAuth::Agent(Box::new(agent));
+
+    exchange_drive(store, drive, host_ws_url, &rights, auth, true).await
+}
+
+async fn exchange_drive(
+    store: &Db,
+    drive: &str,
+    target_ws_url: &str,
+    export_as: &ForAgent,
+    auth: ReplicateAuth,
+    take: bool,
+) -> AtomicResult<ReplicateOutcome> {
     let started = std::time::Instant::now();
     let client = WsClient::connect(target_ws_url).await?;
 
@@ -104,6 +136,7 @@ pub async fn replicate_drive_to_remote(
     let mut outcome = ReplicateOutcome {
         pushed: 0,
         blobs_served: 0,
+        pulled: 0,
         in_sync: false,
     };
 
@@ -117,13 +150,14 @@ pub async fn replicate_drive_to_remote(
         store,
         drive,
         export_as,
+        take,
         &mut outcome,
         started,
     )
     .await?;
 
-    if sent == 0 && outcome.in_sync {
-        // The remote already had everything; no second probe needed.
+    if sent == 0 && (outcome.in_sync || take) {
+        // We sent nothing that a second probe could verify.
         return Ok(outcome);
     }
 
@@ -141,6 +175,7 @@ pub async fn replicate_drive_to_remote(
         store,
         drive,
         export_as,
+        take,
         &mut outcome,
         started,
     )
@@ -151,12 +186,14 @@ pub async fn replicate_drive_to_remote(
 
 /// Read replies until the acknowledged resource-only exchange is drained, or
 /// the remote goes quiet. Returns how many resources we pushed in this round.
+#[allow(clippy::too_many_arguments)]
 async fn drive_exchange(
     client: &WsClient,
     rx: &mut Receiver<WsMessage>,
     store: &Db,
     drive: &str,
     export_as: &ForAgent,
+    take: bool,
     outcome: &mut ReplicateOutcome,
     started: std::time::Instant,
 ) -> AtomicResult<usize> {
@@ -164,6 +201,12 @@ async fn drive_exchange(
     let mut pending_chunks = 0;
     let mut draining = false;
     let mut requested_blob = false;
+    // The remote announced state that has not all arrived. Only when we take it.
+    let mut incoming = false;
+    let same_drive = |other: &str| {
+        crate::identifiers::canonicalize_scheme(other)
+            == crate::identifiers::canonicalize_scheme(drive)
+    };
     let echoes_keepalive = client
         .server_capabilities()
         .iter()
@@ -183,7 +226,7 @@ async fn drive_exchange(
         };
 
         match msg {
-            WsMessage::SyncOk { drive: d } if d == drive => {
+            WsMessage::SyncOk { drive: d } if same_drive(&d) => {
                 if sent_this_round == 0 {
                     outcome.in_sync = true;
                     break;
@@ -192,7 +235,7 @@ async fn drive_exchange(
                 // state: only the separate SYNC probe may set in_sync.
                 if pending_chunks > 0 {
                     pending_chunks -= 1;
-                    if pending_chunks == 0 && echoes_keepalive {
+                    if pending_chunks == 0 && !incoming && echoes_keepalive {
                         // The server queues blob requests AFTER the chunk ack.
                         // Its WS keepalive echo drains those trailing frames;
                         // it is not a barrier for asynchronous blob writes.
@@ -210,8 +253,17 @@ async fn drive_exchange(
                 // idle grace period (also used for older peers without the
                 // keepalive capability) rather than racing their storage.
             }
-            WsMessage::SyncDiff { drive: d, pull, .. } if d == drive => {
+            WsMessage::SyncDiff {
+                drive: d,
+                pull,
+                push,
+                ..
+            } if same_drive(&d) => {
+                incoming = take && !push.is_empty();
                 if pull.is_empty() {
+                    if incoming {
+                        continue;
+                    }
                     break;
                 }
 
@@ -226,6 +278,9 @@ async fn drive_exchange(
                         pull.len()
                     );
 
+                    if incoming {
+                        continue;
+                    }
                     break;
                 }
 
@@ -259,6 +314,44 @@ async fn drive_exchange(
                     _ => tracing::warn!("[replicate] remote asked for a blob we don't have"),
                 }
             }
+            WsMessage::SyncPush {
+                drive: d,
+                entries,
+                last,
+            } if incoming && same_drive(&d) => {
+                let push = protocol::DecodedSyncPush {
+                    drive: drive.to_string(),
+                    entries: entries
+                        .into_iter()
+                        .map(|(subject, loro_bytes)| protocol::SyncPushEntry {
+                            subject,
+                            loro_bytes,
+                        })
+                        .collect(),
+                    envelopes: Vec::new(),
+                    last,
+                };
+                // Files are fetched when somebody opens them, not here.
+                let (count, _missing_blobs) =
+                    engine::import_sync_push(&push, store, export_as, false)
+                        .await
+                        .map_err(|e| format!("Could not take changes to {drive}: {e}"))?;
+                outcome.pulled += count;
+
+                if last {
+                    incoming = false;
+                    if sent_this_round == 0 {
+                        break;
+                    }
+                    if pending_chunks == 0 && echoes_keepalive {
+                        client.send_keepalive().await?;
+                        draining = true;
+                    }
+                }
+            }
+            WsMessage::DriveSchema { schema } if take => {
+                store.cache_property_schema(&schema.properties)?;
+            }
             // We are a pusher: whatever the remote offers us, we don't import.
             // Dialing a remote never gave it the right to write into us.
             WsMessage::SyncPush { .. } => {}
@@ -269,6 +362,10 @@ async fn drive_exchange(
             }
             _ => {}
         }
+    }
+
+    if incoming {
+        return Err(format!("{drive}: the server stopped before it sent everything").into());
     }
 
     Ok(sent_this_round)

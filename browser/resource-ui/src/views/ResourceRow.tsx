@@ -1,7 +1,7 @@
 import { resourceTheme } from '../theme.js';
 import { urls, useString, useResource, useTitle } from '@tomic/react';
 import { ResourceInline } from './ResourceInline/ResourceInline.js';
-import { ErrorLook } from '../components/ErrorLook.js';
+import { LuCircleAlert } from 'react-icons/lu';
 import { styled } from 'styled-components';
 import { ResourceGlyph } from '../components/ResourceGlyph.js';
 import { AtomicLink } from '../components/AtomicLink.js';
@@ -56,7 +56,22 @@ function ResourceRow({
 
   if (resource.error) {
     return (
-      <ErrorLook about={subject}>Error: {resource.error.message}</ErrorLook>
+      <RootDiv
+        about={subject}
+        className={className}
+        title={resource.error.message}
+      >
+        <IconWrapper>
+          <LuCircleAlert aria-hidden />
+        </IconWrapper>
+        <Content>
+          <ResourceRowDescription>
+            {resource.isUnauthorized()
+              ? 'You don’t have access to this item'
+              : 'This item could not be loaded'}
+          </ResourceRowDescription>
+        </Content>
+      </RootDiv>
     );
   }
 

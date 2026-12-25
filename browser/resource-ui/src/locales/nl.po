@@ -573,12 +573,10 @@ msgstr "Verplicht veld."
 #. 0: e instanceof Error ? e.message \\: e
 #. 0: JSON.stringify(error)
 #. 0: searchError.message
-#. 0: resource.error.message
 #: ../data-browser/src/components/Settings/SyncSettings.tsx
 #: ../data-browser/src/components/Settings/SyncSettings.tsx
 #: src/components/forms/Field.tsx
 #: src/components/forms/SearchBox/SearchBoxWindow.tsx
-#: src/views/ResourceRow.tsx
 msgid "Error: {0}"
 msgstr "Fout: {0}"
 
@@ -905,6 +903,7 @@ msgid "I already have an account"
 msgstr "Ik heb al een account"
 
 #: ../data-browser/src/components/MyTasks/useTaskCompletion.tsx
+#: ../data-browser/src/components/PanelPage/PanelFailures.tsx
 #: ../data-browser/src/views/DriveUnavailable.tsx
 #: ../data-browser/src/views/ErrorPage.tsx
 #: ../data-browser/src/views/File/ConvertToDocumentButton.tsx
@@ -18806,3 +18805,17 @@ msgstr "Sommige bestanden konden niet worden hersteld. Er is niets uit je back-u
 #: ../data-browser/src/helpers/managed/incompleteRestore.ts
 msgid "Part of the history of your documents could not be restored. Nothing was removed from your backup, and restoring again is safe."
 msgstr "Een deel van de geschiedenis van je documenten kon niet worden hersteld. Er is niets uit je back-up verwijderd en je kunt veilig opnieuw herstellen."
+
+#: src/views/ResourceRow.tsx
+msgid "You don’t have access to this item"
+msgstr "Je hebt geen toegang tot dit item"
+
+#: src/views/ResourceRow.tsx
+msgid "This item could not be loaded"
+msgstr "Dit item kon niet worden geladen"
+
+#: ../data-browser/src/components/PanelPage/PanelFailures.tsx
+msgid "# item could not be loaded"
+msgid_plural "# items could not be loaded"
+msgstr[0] "# item kon niet worden geladen"
+msgstr[1] "# items konden niet worden geladen"

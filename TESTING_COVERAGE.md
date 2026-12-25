@@ -72,6 +72,14 @@ host discovery, a confirmed 404 and leaving the page or switching drives.
 `taskTimer.test.ts` checks private time log queries from a team drive.
 `websockets.test.ts` and `errorHandler.test.ts` distinguish interrupted reads
 from cancelled writes and connection errors during a server switch.
+It also reloads the app while the account service hangs, fails, answers late or
+has no session, while the drive's host is down and comes back, and after the
+drive moved or is no longer hosted. It also checks when the copy on this device
+is merged with the host: once per connect, after the account answered, with a few
+retries, never for a drive without a host or a personal drive that the account
+does not place there. The merge itself, with a real server and a second store
+that both have something new, is in `server/tests/it/replicate.rs`. Not covered:
+the desktop app with two real servers.
 
 Search while typing. `launcher-bridge.spec.ts` checks that the floating
 and in-app palettes each issue one desktop search for two parent scopes,
@@ -111,6 +119,12 @@ local or hosted retries for individual tasks. `useMyTasks.test.ts` checks
 failed reads across agent spellings, selective retries and scope changes.
 `collectionBuilder.test.ts` checks that callers can opt into receiving a
 failed server read when no local page was available.
+`collection-foreign-rows.test.ts` lists a drive on another server than the
+connected one: rows come along, heal an earlier "not found", and are otherwise
+read from the drive's server. `useCollection.test.tsx` reads each such page once.
+`PanelFailures.test.tsx` covers the count and Retry below a panel's list, and
+`ResourceRow.test.tsx` the row of an item that failed. Not covered: the desktop
+app with two real servers.
 
 Floating desktop search. `launcher-bridge.spec.ts` connects the lightweight
 panel and the main app in two browser pages with a simulated native relay.
@@ -463,6 +477,10 @@ compare page bytes and image hashes, including removed files and entry ordering.
 Website error recovery: Chromium verifies an unreadable selected image emits the
 Store toast and console error, replaces the loading placeholder, disables publication,
 and recovers after repairing the selection. Explicit retry is available.
+
+AI side panel after a reload: `AISidebarContext.test.tsx` covers which chat comes
+back, per agent, and `reopenedChat.test.ts` reading it from the server of the
+personal drive or giving up on it. Not covered: the panel in a real browser.
 
 AI sidebar navigation: browser coverage checks the default visible chat list,
 its header new-chat action while collapsed, and reopening saved replies without
