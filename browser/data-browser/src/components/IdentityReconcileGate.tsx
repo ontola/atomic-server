@@ -133,6 +133,10 @@ async function linkAndBackUp(
   if (outcome !== 'linked' && outcome !== 'already_linked') return;
 
   const subject = agent?.subject;
+
+  // Signed out or switched while linking: nothing here is about them.
+  if (store.getAgent()?.subject !== subject) return;
+
   // Only now: a binding for a refused link would claim an identity the account
   // does not have.
   if (email && subject) writeManagedAccountBinding(email, subject);
