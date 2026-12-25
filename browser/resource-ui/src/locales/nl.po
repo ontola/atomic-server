@@ -1845,7 +1845,7 @@ msgstr "Inloggen"
 
 #: ../data-browser/src/views/getting-started/GettingStartedFlow.tsx
 msgid "Could not parse that secret."
-msgstr "Kan die geheime sleutel niet verwerken."
+msgstr "Kan die secret niet verwerken."
 
 #: ../data-browser/src/components/UnlockBackupForm.tsx
 msgid "Agent secret"
@@ -2373,7 +2373,7 @@ msgstr "{0} oorspronkelijke waarde: {1}"
 
 #: ../data-browser/src/components/NewIdentitySection.tsx
 msgid "The secret is invalid. Make sure you copied it correctly."
-msgstr "De geheime sleutel is ongeldig. Controleer of je deze correct hebt gekopieerd."
+msgstr "De secret is ongeldig. Controleer of je deze correct hebt gekopieerd."
 
 #: ../data-browser/src/components/NewIdentitySection.tsx
 msgid "Generating..."
@@ -2393,7 +2393,7 @@ msgstr "Atomic Server — back-up van geheime agentsleutel"
 
 #: ../data-browser/src/components/NewIdentitySection.tsx
 msgid "IMPORTANT: Store this file (or the secret line) somewhere only you can access."
-msgstr "BELANGRIJK: Bewaar dit bestand (of de regel met de geheime sleutel) op een plek waar alleen jij toegang toe hebt."
+msgstr "BELANGRIJK: Bewaar dit bestand (of de regel met de secret) op een plek waar alleen jij toegang toe hebt."
 
 #: ../data-browser/src/components/NewIdentitySection.tsx
 msgid "Without it you cannot sign in after clearing the browser or on another device."
@@ -2401,7 +2401,7 @@ msgstr "Zonder deze sleutel kun je niet meer inloggen nadat je je browser hebt g
 
 #: ../data-browser/src/components/NewIdentitySection.tsx
 msgid "Anyone who gets this secret can access your account on this server."
-msgstr "Iedereen die deze geheime sleutel bemachtigt, heeft toegang tot je account op deze server."
+msgstr "Iedereen die deze secret bemachtigt, heeft toegang tot je account op deze server."
 
 #. 0: when
 #: ../data-browser/src/components/NewIdentitySection.tsx
@@ -2428,7 +2428,7 @@ msgstr "Ja, ik heb mijn secret veilig bewaard"
 
 #: ../data-browser/src/components/NewIdentitySection.tsx
 msgid "Verify your secret"
-msgstr "Controleer je geheime sleutel"
+msgstr "Controleer je secret"
 
 #: ../data-browser/src/components/NewIdentitySection.tsx
 msgid "Enter your Agent Secret"
@@ -2705,11 +2705,11 @@ msgstr "Geen"
 
 #: ../data-browser/src/hooks/useDevDrive.ts
 msgid "Dev agent created — secret copied to clipboard"
-msgstr "Ontwikkelagent gemaakt — geheime sleutel naar klembord gekopieerd"
+msgstr "Ontwikkelagent gemaakt — secret naar klembord gekopieerd"
 
 #: ../data-browser/src/hooks/useDevDrive.ts
 msgid "Dev agent created — secret available in localStorage (clipboard write blocked)"
-msgstr "Ontwikkelagent gemaakt — geheime sleutel beschikbaar in localStorage (schrijven naar klembord geblokkeerd)"
+msgstr "Ontwikkelagent gemaakt — secret beschikbaar in localStorage (schrijven naar klembord geblokkeerd)"
 
 #: ../data-browser/src/routes/DevDriveRoute.tsx
 msgid "Setting up dev drive..."
@@ -3222,11 +3222,11 @@ msgstr "Je account instellen…"
 #: ../data-browser/src/components/NewIdentitySection.tsx
 #: ../data-browser/src/components/NewIdentitySection.tsx
 msgid "Could not back up your secret. You can still save it yourself."
-msgstr "Kan geen back-up van je geheime sleutel maken. Je kunt deze nog wel zelf opslaan."
+msgstr "Kan geen back-up van je secret maken. Je kunt deze nog wel zelf opslaan."
 
 #: ../data-browser/src/components/NewIdentitySection.tsx
 msgid "Back up your secret?"
-msgstr "Back-up van je geheime sleutel maken?"
+msgstr "Back-up van je secret maken?"
 
 #: ../data-browser/src/components/NewIdentitySection.tsx
 #: ../data-browser/src/components/NewIdentitySection.tsx
@@ -3475,7 +3475,7 @@ msgstr "Schijf van {0}"
 
 #: ../data-browser/src/components/NewIdentitySection.tsx
 msgid "You have been signed out to verify that you saved your secret. Enter it below to sign in."
-msgstr "Je bent uitgelogd om te controleren of je je geheime sleutel hebt opgeslagen. Voer deze hieronder in om in te loggen."
+msgstr "Je bent uitgelogd om te controleren of je je secret hebt opgeslagen. Voer deze hieronder in om in te loggen."
 
 #. 0: DEV_DRIVE_PRUNE_MARKER
 #: ../data-browser/src/hooks/useDevDrive.ts
@@ -4440,7 +4440,7 @@ msgstr "Accountherstel"
 
 #: ../data-browser/src/components/AccountRecoveryCard.tsx
 msgid "Could not show your secret."
-msgstr "Kan je geheime sleutel niet tonen."
+msgstr "Kan je secret niet tonen."
 
 #: ../data-browser/src/components/AccountRecoveryCard.tsx
 #: ../data-browser/src/components/AccountRecoveryCard.tsx
@@ -4486,7 +4486,7 @@ msgstr "Dit overslaan?"
 
 #: ../data-browser/src/components/NewIdentitySection.tsx
 msgid "<0>Then it's all on you.</0> We'll show you your secret next — it's the only copy that will ever exist, nobody can reset it for you, and losing it means losing your account and everything in it. Fine if you'll genuinely keep it safe."
-msgstr "<0>Dan ben je zelf volledig verantwoordelijk.</0> Hierna tonen we je geheime sleutel — dit is de enige kopie die ooit zal bestaan. Niemand kan deze voor je herstellen, en als je hem kwijtraakt, verlies je je account en alles erin. Prima als je hem echt veilig bewaart."
+msgstr "<0>Dan ben je zelf volledig verantwoordelijk.</0> Hierna tonen we je secret — dit is de enige kopie die ooit zal bestaan. Niemand kan deze voor je herstellen, en als je hem kwijtraakt, verlies je je account en alles erin. Prima als je hem echt veilig bewaart."
 
 #: ../data-browser/src/views/getting-started/GettingStartedFlow.tsx
 msgid "We've replaced your old recovery password with a stronger generated code. Keep it somewhere safe — you'll need it, plus your email, to get back in. We can't show it again, but you can generate a new one from Settings any time."
@@ -5302,11 +5302,11 @@ msgstr "Dat lijkt geen geheime agentsleutel te zijn."
 #: ../data-browser/src/components/AccountRecoveryCard.tsx
 #: ../data-browser/src/components/RecoveryCheck.tsx
 msgid "That secret belongs to a different account than the one signed in here."
-msgstr "Die geheime sleutel hoort bij een ander account dan het account waarmee je hier bent ingelogd."
+msgstr "Die secret hoort bij een ander account dan het account waarmee je hier bent ingelogd."
 
 #: ../data-browser/src/components/AccountRecoveryCard.tsx
 msgid "That secret carries no account to back up."
-msgstr "Die geheime sleutel bevat geen account om een back-up van te maken."
+msgstr "Die secret bevat geen account om een back-up van te maken."
 
 #: ../data-browser/src/components/AccountRecoveryCard.tsx
 msgid "Could not set up account recovery."
@@ -5314,16 +5314,16 @@ msgstr "Kan accountherstel niet instellen."
 
 #: ../data-browser/src/components/AccountRecoveryCard.tsx
 msgid "Nothing protects this account but the secret you saved during setup. Lose every device you are signed in on and that copy is all there is."
-msgstr "Alleen de geheime sleutel die je tijdens het instellen hebt opgeslagen beschermt dit account. Als je alle apparaten kwijtraakt waarop je bent ingelogd, is die kopie alles wat er nog is."
+msgstr "Alleen de secret die je tijdens het instellen hebt opgeslagen beschermt dit account. Als je alle apparaten kwijtraakt waarop je bent ingelogd, is die kopie alles wat er nog is."
 
 #. 0: PRODUCT_NAME
 #: ../data-browser/src/components/AccountRecoveryCard.tsx
 msgid "You can store an encrypted backup now. Paste the secret and this device seals it before sending, so {0} holds a blob it cannot read and your email plus a passkey or recovery code gets you back in on a new device."
-msgstr "Je kunt nu een versleutelde back-up opslaan. Plak de geheime sleutel; dit apparaat versleutelt deze voor het verzenden. Zo bewaart {0} gegevens die het niet kan lezen, en krijg je met je e-mail plus een passkey of herstelcode weer toegang op een nieuw apparaat."
+msgstr "Je kunt nu een versleutelde back-up opslaan. Plak de secret; dit apparaat versleutelt deze voor het verzenden. Zo bewaart {0} gegevens die het niet kan lezen, en krijg je met je e-mail plus een passkey of herstelcode weer toegang op een nieuw apparaat."
 
 #: ../data-browser/src/components/AccountRecoveryCard.tsx
 msgid "We have to ask you for it. This browser keeps your key where scripts cannot read it, which protects you and also means we cannot fetch the secret ourselves."
-msgstr "We moeten je erom vragen. Deze browser bewaart je sleutel op een plek waar scripts deze niet kunnen lezen. Dat beschermt je, maar betekent ook dat we de geheime sleutel niet zelf kunnen ophalen."
+msgstr "We moeten je erom vragen. Deze browser bewaart je sleutel op een plek waar scripts deze niet kunnen lezen. Dat beschermt je, maar betekent ook dat we de secret niet zelf kunnen ophalen."
 
 #: ../data-browser/src/components/AccountRecoveryCard.tsx
 msgid "Sign in to set up recovery"
@@ -5855,7 +5855,7 @@ msgstr "Verbindingsdetails"
 
 #: ../data-browser/src/views/getting-started/GettingStartedFlow.tsx
 msgid "Your secret was accepted. Preparing this device…"
-msgstr "Je geheime sleutel is geaccepteerd. Dit apparaat voorbereiden…"
+msgstr "Je secret is geaccepteerd. Dit apparaat voorbereiden…"
 
 #: ../data-browser/src/views/getting-started/GettingStartedFlow.tsx
 msgid "Checking for your workspace on this device…"
@@ -8407,7 +8407,7 @@ msgstr "Uitgelogd bij {0}."
 
 #: ../data-browser/src/views/getting-started/GettingStartedFlow.tsx
 msgid "This secret"
-msgstr "Deze geheime sleutel"
+msgstr "Deze secret"
 
 #. 0: secretConflict.email
 #: ../data-browser/src/views/getting-started/GettingStartedFlow.tsx
@@ -8416,16 +8416,16 @@ msgstr "Ingelogd blijven als {0}"
 
 #: ../data-browser/src/views/getting-started/GettingStartedFlow.tsx
 msgid "This secret is for a different account"
-msgstr "Deze geheime sleutel is voor een ander account"
+msgstr "Deze secret is voor een ander account"
 
 #. 0: secretConflict.email; 1: secretConflict.email; 2: PRODUCT_NAME
 #: ../data-browser/src/views/getting-started/GettingStartedFlow.tsx
 msgid "You're signed in as {0}, but the secret you entered opens another agent. Using it signs you out of {1} on {2}."
-msgstr "Je bent ingelogd als {0}, maar de ingevoerde geheime sleutel opent een andere agent. Als je deze gebruikt, word je uitgelogd bij {1} op {2}."
+msgstr "Je bent ingelogd als {0}, maar de ingevoerde secret opent een andere agent. Als je deze gebruikt, word je uitgelogd bij {1} op {2}."
 
 #: ../data-browser/src/views/getting-started/GettingStartedFlow.tsx
 msgid "Use this secret and sign out"
-msgstr "Deze geheime sleutel gebruiken en uitloggen"
+msgstr "Deze secret gebruiken en uitloggen"
 
 #: ../data-browser/src/components/MetaSetter.tsx
 #: ../data-browser/src/components/Notifications/NotificationList.tsx
@@ -11226,7 +11226,7 @@ msgstr "<0/> vraagt om je gegevens op {1} te {0}."
 #. 0: host
 #: ../data-browser/src/routes/AuthorizeMcpRoute.tsx
 msgid "When you allow it, you go back to {0}. The name is chosen by the app, so only allow it if that is where you expect to go. It gets its own access, so your secret stays with you, and you can revoke it at any time."
-msgstr "Als je dit toestaat, ga je terug naar {0}. De app kiest de naam, dus sta dit alleen toe als je verwacht daarheen te gaan. De app krijgt eigen toegang, zodat je geheime sleutel bij jou blijft. Je kunt de toegang altijd intrekken."
+msgstr "Als je dit toestaat, ga je terug naar {0}. De app kiest de naam, dus sta dit alleen toe als je verwacht daarheen te gaan. De app krijgt eigen toegang, zodat je secret bij jou blijft. Je kunt de toegang altijd intrekken."
 
 #: ../data-browser/src/routes/ConnectAgentRoute.tsx
 msgid "This link is missing the app's key. Start again from the app that sent you here."
@@ -11238,7 +11238,7 @@ msgstr "Accountinstellingen"
 
 #: ../data-browser/src/routes/ConnectAgentRoute.tsx
 msgid "<0/> asks to use your Atomic data. It has its own key, so your secret stays with you, and you can revoke it at any time."
-msgstr "<0/> vraagt om je Atomic-gegevens te gebruiken. De app heeft een eigen sleutel, zodat je geheime sleutel bij jou blijft. Je kunt de toegang altijd intrekken."
+msgstr "<0/> vraagt om je Atomic-gegevens te gebruiken. De app heeft een eigen sleutel, zodat je secret bij jou blijft. Je kunt de toegang altijd intrekken."
 
 #: ../data-browser/src/components/Settings/SyncSettings.tsx
 msgid "Cloud Server setup: no portal configured"
@@ -11862,7 +11862,7 @@ msgstr "Het abonnement van deze schijf bevat Cloud Server. Er wordt op je toeste
 #. 0: PRODUCT_NAME
 #: ../data-browser/src/components/Settings/SyncSettings.tsx
 msgid "Sign in to your {0} account to check email recovery. Signing in to this drive with a passkey or secret does not by itself connect your cloud account."
-msgstr "Log in op je {0}-account om herstel via e-mail te controleren. Inloggen op deze schijf met een passkey of geheime sleutel verbindt niet vanzelf je cloudaccount."
+msgstr "Log in op je {0}-account om herstel via e-mail te controleren. Inloggen op deze schijf met een passkey of secret verbindt niet vanzelf je cloudaccount."
 
 #. 0: accountAddressLabel ?? 'Your account'
 #: ../data-browser/src/components/Settings/SyncSettings.tsx
@@ -12562,7 +12562,7 @@ msgstr "{0} aan oude geschiedenis kan worden verwijderd. Niets wat je kunt zien 
 
 #: ../data-browser/src/helpers/verifyAgentSecret.ts
 msgid "This secret belongs to a different agent. Paste the secret you just saved for this account."
-msgstr "Deze geheime sleutel hoort bij een andere agent. Plak de sleutel die je net voor dit account hebt bewaard."
+msgstr "Deze secret hoort bij een andere agent. Plak de sleutel die je net voor dit account hebt bewaard."
 
 #: ../data-browser/src/actions/appActions.ts
 #: ../data-browser/src/routes/AppSettings.tsx
@@ -13024,7 +13024,7 @@ msgstr "Gebruik je passkey"
 
 #: ../data-browser/src/components/UnlockBackupForm.tsx
 msgid "Paste your secret"
-msgstr "Plak je geheime sleutel"
+msgstr "Plak je secret"
 
 #: ../data-browser/src/routes/SendIdentityRoute.tsx
 msgid "Confirm it’s you"
@@ -13046,28 +13046,28 @@ msgstr "Kies hoe je het inloggen bij {0} afrondt."
 
 #: ../data-browser/src/components/UnlockBackupForm.tsx
 msgid "Recovery password or secret"
-msgstr "Herstelwachtwoord of geheime sleutel"
+msgstr "Herstelwachtwoord of secret"
 
 #: ../data-browser/src/components/UnlockBackupForm.tsx
 #: ../data-browser/src/components/UnlockBackupForm.tsx
 msgid "Recovery code or secret"
-msgstr "Herstelcode of geheime sleutel"
+msgstr "Herstelcode of secret"
 
 #: ../data-browser/src/views/getting-started/GettingStartedFlow.tsx
 msgid "Use your passkey, recovery code or secret."
-msgstr "Gebruik je passkey, herstelcode of geheime sleutel."
+msgstr "Gebruik je passkey, herstelcode of secret."
 
 #: ../data-browser/src/views/getting-started/GettingStartedFlow.tsx
 msgid "Paste your secret."
-msgstr "Plak je geheime sleutel."
+msgstr "Plak je secret."
 
 #: ../data-browser/src/views/getting-started/GettingStartedFlow.tsx
 msgid "Passkey, recovery code or secret"
-msgstr "Passkey, herstelcode of geheime sleutel"
+msgstr "Passkey, herstelcode of secret"
 
 #: ../data-browser/src/views/getting-started/GettingStartedFlow.tsx
 msgid "Your secret"
-msgstr "Je geheime sleutel"
+msgstr "Je secret"
 
 #: ../data-browser/src/components/MyTasks/TaskBar.tsx
 #: ../data-browser/src/views/getting-started/chrome.tsx
@@ -13428,7 +13428,7 @@ msgstr "{0} heeft geen identiteit op dit apparaat. Open Atomic op het apparaat w
 
 #: ../data-browser/src/views/getting-started/GettingStartedFlow.tsx
 msgid "I have my secret"
-msgstr "Ik heb mijn geheime sleutel"
+msgstr "Ik heb mijn secret"
 
 #: ../data-browser/src/components/EncryptionKeyPublisher.tsx
 msgid "Encryption key publication is blocked."
@@ -13606,12 +13606,12 @@ msgstr "{0} vraagt om je account te gebruiken. Het verzoek komt van een app die 
 
 #: ../data-browser/src/routes/SendIdentityRoute.tsx
 msgid "Continuing gives that device the secret key of this account, which is full access to the account and its data. Only continue if you started this on your own device just now."
-msgstr "Als je doorgaat, krijgt dat apparaat de geheime sleutel van dit account. Dat is volledige toegang tot het account en de gegevens ervan. Ga alleen verder als je dit zojuist op je eigen apparaat hebt gestart."
+msgstr "Als je doorgaat, krijgt dat apparaat de secret van dit account. Dat is volledige toegang tot het account en de gegevens ervan. Ga alleen verder als je dit zojuist op je eigen apparaat hebt gestart."
 
 #. 0: phase.link.deviceName
 #: ../data-browser/src/routes/SendIdentityRoute.tsx
 msgid "Type the code that {0} shows, or paste your secret."
-msgstr "Typ de code die {0} toont, of plak je geheime sleutel."
+msgstr "Typ de code die {0} toont, of plak je secret."
 
 #: ../data-browser/src/routes/SendIdentityRoute.tsx
 msgid "Code from your device"
@@ -15092,11 +15092,11 @@ msgstr "Koppelen met een ander apparaat"
 #. 0: provider
 #: ../data-browser/src/views/getting-started/ConnectDeviceStep.tsx
 msgid "Your identity is unlocked on this device. Reconnect to {0} without entering your secret again."
-msgstr "Je identiteit is ontgrendeld op dit apparaat. Maak opnieuw verbinding met {0} zonder je geheime sleutel nog eens in te voeren."
+msgstr "Je identiteit is ontgrendeld op dit apparaat. Maak opnieuw verbinding met {0} zonder je secret nog eens in te voeren."
 
 #: ../data-browser/src/views/getting-started/ConnectDeviceStep.tsx
 msgid "Your identity is unlocked on this device. You can try again without entering your secret."
-msgstr "Je identiteit is ontgrendeld op dit apparaat. Je kunt het opnieuw proberen zonder je geheime sleutel in te voeren."
+msgstr "Je identiteit is ontgrendeld op dit apparaat. Je kunt het opnieuw proberen zonder je secret in te voeren."
 
 #: ../data-browser/src/views/getting-started/ConnectDeviceStep.tsx
 msgid "Couldn’t open your drive"
@@ -17541,20 +17541,20 @@ msgstr "Het schema of het account is gewijzigd. Probeer het opnieuw."
 #. 0: phase.link.deviceName
 #: ../data-browser/src/routes/SendIdentityRoute.tsx
 msgid "Type the code that {0} shows or your recovery code, or paste your secret."
-msgstr "Typ de code die {0} toont of je herstelcode, of plak je geheime sleutel."
+msgstr "Typ de code die {0} toont of je herstelcode, of plak je secret."
 
 #: ../data-browser/src/routes/SendIdentityRoute.tsx
 msgid "Code or secret"
-msgstr "Code of geheime sleutel"
+msgstr "Code of secret"
 
 #. 0: new Date(checkedAt).toLocaleDateString()
 #: ../data-browser/src/components/RecoveryCheck.tsx
 msgid "Your saved secret opens this account. Last checked in this browser on {0}."
-msgstr "Je bewaarde geheime sleutel opent dit account. Laatst gecontroleerd in deze browser op {0}."
+msgstr "Je bewaarde secret opent dit account. Laatst gecontroleerd in deze browser op {0}."
 
 #: ../data-browser/src/components/RecoveryCheck.tsx
 msgid "Check that the secret you saved opens this account. Get it from where you keep it. It is only compared in this browser, not stored or sent."
-msgstr "Controleer of de geheime sleutel die je hebt bewaard dit account opent. Haal hem op van de plek waar je hem bewaart. Hij wordt alleen in deze browser vergeleken, niet opgeslagen of verstuurd."
+msgstr "Controleer of de secret die je hebt bewaard dit account opent. Haal hem op van de plek waar je hem bewaart. Hij wordt alleen in deze browser vergeleken, niet opgeslagen of verstuurd."
 
 #: ../data-browser/src/components/RecoveryCheck.tsx
 msgid "Check recovery"

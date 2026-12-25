@@ -360,7 +360,7 @@ class AtomicNodeSettings extends ui.AtomicSettingsBackend {
             await node.peers.start();
           } on StoreException catch (e) {
             throw StateError(t('This device cannot be reached by others right now. {why}',
-                {'why': e.message}));
+                {'why': ui.shownError(t, e.message)}));
           }
         }
         return node.sharing.createInviteLink(origin, drive,
@@ -427,7 +427,7 @@ class _PairDialogState extends State<_PairDialog> {
     widget.peers.start().then((_) {
       if (mounted) setState(() {});
     }, onError: (Object e) {
-      if (mounted) setState(() => _note = '$e');
+      if (mounted) setState(() => _note = ui.shownError(t, e));
     });
   }
 
@@ -447,9 +447,9 @@ class _PairDialogState extends State<_PairDialog> {
           {'detail': _synced(t, await widget.peers.pair(_field.text))});
       _field.clear();
     } on FormatException catch (e) {
-      note = e.message;
+      note = ui.shownError(t, e.message);
     } on StoreException catch (e) {
-      note = e.message;
+      note = ui.shownError(t, e.message);
     }
     if (mounted) setState(() => _note = note);
   }

@@ -47,6 +47,8 @@ typedef _Lang = ({
 });
 
 class _VoiceSettingsState extends State<VoiceSettings> {
+  shared.Translate get t => shared.tOf(context);
+
   SharedPreferences? _prefs;
   HostedAvailability? _avail;
   String? _engine, _locale, _language;
@@ -110,11 +112,11 @@ class _VoiceSettingsState extends State<VoiceSettings> {
         (
           key: const Key('language-auto'),
           id: null,
-          title: 'Auto-detect',
+          title: t('Auto-detect'),
           sub: null,
           group: null,
         ),
-        for (final (code, name) in hostedLanguages)
+        for (final (code, name) in hostedLanguages(t))
           (
             key: Key('language-$code'),
             id: code,
@@ -140,8 +142,8 @@ class _VoiceSettingsState extends State<VoiceSettings> {
     _Lang row(SpeechLocale l, String group) =>
         (key: null, id: l.id, title: l.name, sub: l.id, group: group);
     return [
-      for (final l in suggested) row(l, 'Suggested'),
-      for (final l in rest) row(l, 'All languages'),
+      for (final l in suggested) row(l, t('Suggested')),
+      for (final l in rest) row(l, t('All languages')),
     ];
   }
 
@@ -203,45 +205,47 @@ class _VoiceSettingsState extends State<VoiceSettings> {
     final hint = account && !widget.languageHints && !widget.ownKey;
     final language = account
         ? _languageName(_language)
-        : (_locale?.replaceAll('_', '-') ?? 'System default');
-    return shared.SyncSection(title: 'Voice input', children: [
+        : (_locale?.replaceAll('_', '-') ?? t('System default'));
+    return shared.SyncSection(title: t('Voice input'), children: [
       _engineRow(
         key: const Key('engine-account'),
         engine: voiceEngineAccount,
-        title: widget.ownKey ? 'Your OpenRouter key' : 'atomic.place account',
+        title: widget.ownKey ? t('Your OpenRouter key') : t('atomic.place account'),
         subtitle: avail == null
-            ? (widget.ownKey ? 'Checking…' : 'Checking your account…')
+            ? (widget.ownKey ? t('Checking…') : t('Checking your account…'))
             : avail.ok
                 ? (widget.ownKey
-                    ? 'Gemini, any language, billed to your key'
-                    : 'Whisper, any language, uses credits')
-                : avail.reason ?? 'Not available',
+                    ? t('Gemini, any language, billed to your key')
+                    : t('Whisper, any language, uses credits'))
+                : avail.reason == null
+                    ? t('Not available')
+                    : shared.shownError(t, avail.reason!),
         enabled: avail?.ok == true,
       ),
       _engineRow(
         key: const Key('engine-device'),
         engine: voiceEngineDevice,
-        title: 'This device',
+        title: t('This device'),
         subtitle: defaultTargetPlatform == TargetPlatform.iOS
-            ? 'Apple speech recognition, free, live words'
-            : 'Google speech recognition, free, live words',
+            ? t('Apple speech recognition, free, live words')
+            : t('Google speech recognition, free, live words'),
       ),
       shared.SyncRow(
         key: const Key('voice-language-row'),
         icon: Icons.translate,
-        title: 'Language',
+        title: t('Language'),
         subtitle:
-            hint ? 'Auto-detect, Whisper recognises it by itself' : language,
+            hint ? t('Auto-detect, Whisper recognises it by itself') : language,
         onTap: hint ? null : _pickLanguage,
       ),
     ]);
   }
 
   String _languageName(String? code) {
-    for (final (c, name) in hostedLanguages) {
+    for (final (c, name) in hostedLanguages(t)) {
       if (c == code) return name;
     }
-    return 'Auto-detect';
+    return t('Auto-detect');
   }
 }
 
@@ -264,6 +268,8 @@ class _LanguageSheet extends StatefulWidget {
 }
 
 class _LanguageSheetState extends State<_LanguageSheet> {
+  shared.Translate get t => shared.tOf(context);
+
   String _query = '';
 
   @override
@@ -282,7 +288,7 @@ class _LanguageSheetState extends State<_LanguageSheet> {
     for (final l in shown) {
       if (l.group != null &&
           l.group != group &&
-          (group != null || l.group == 'Suggested')) {
+          (group != null || l.group == t('Suggested'))) {
         rows.add(Padding(
           padding: const EdgeInsets.fromLTRB(16, 8, 16, 2),
           child: Text(l.group!,
@@ -311,9 +317,9 @@ class _LanguageSheetState extends State<_LanguageSheet> {
                 padding: const EdgeInsets.fromLTRB(12, 4, 12, 8),
                 child: TextField(
                   key: const Key('locale-search'),
-                  decoration: const InputDecoration(
-                    hintText: 'Search language',
-                    prefixIcon: Icon(Icons.search),
+                  decoration: InputDecoration(
+                    hintText: t('Search language'),
+                    prefixIcon: const Icon(Icons.search),
                   ),
                   onChanged: (v) => setState(() => _query = v),
                 ),
@@ -321,7 +327,7 @@ class _LanguageSheetState extends State<_LanguageSheet> {
             Expanded(
               child: widget.items.isEmpty
                   ? Center(
-                      child: Text('No languages available.',
+                      child: Text(t('No languages available.'),
                           style: TextStyle(color: c.textSecondary)))
                   : ListView(children: rows),
             ),

@@ -1,4 +1,5 @@
 import 'dart:io' show Platform;
+import 'dart:ui' show PlatformDispatcher;
 
 import 'package:flutter/material.dart';
 import 'package:atomic_sync_ui/atomic_sync_ui.dart' as shared;
@@ -124,7 +125,10 @@ class AppSettingsBackend extends shared.AtomicSettingsBackend {
         }
         final result = await AtomicClient.peerSync(nodeId)
             .timeout(const Duration(seconds: 30));
-        return result.describe();
+        return result.describe(
+            null,
+            shared.tFor(shared.AtomicLocale.override ??
+                PlatformDispatcher.instance.locale.languageCode));
       };
 
   @override

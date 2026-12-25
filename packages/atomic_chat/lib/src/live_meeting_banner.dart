@@ -1,6 +1,6 @@
 import 'dart:async';
 
-import 'package:atomic_sync_ui/atomic_sync_ui.dart' show AppColorsExt;
+import 'package:atomic_sync_ui/atomic_sync_ui.dart' show AppColorsExt, tOf;
 import 'package:flutter/material.dart';
 
 import 'assistant_api.dart';
@@ -191,7 +191,9 @@ class _LiveMeetingBannerState extends State<LiveMeetingBanner> {
             const SizedBox(width: 8),
             Expanded(
               child: Text(
-                name.isEmpty ? 'Live meeting' : 'Live meeting · $name',
+                name.isEmpty
+                    ? tOf(context)('Live meeting')
+                    : '${tOf(context)('Live meeting')} · $name',
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
                 style: TextStyle(
@@ -206,7 +208,7 @@ class _LiveMeetingBannerState extends State<LiveMeetingBanner> {
                 color: primary,
                 borderRadius: BorderRadius.circular(14),
               ),
-              child: Text(joined ? 'Open' : 'Join',
+              child: Text(joined ? tOf(context)('Open') : tOf(context)('Join'),
                   style: const TextStyle(
                       color: Colors.white,
                       fontWeight: FontWeight.w700,
@@ -248,13 +250,16 @@ class InMeetingBar extends StatelessWidget {
         if (!inCall && !following && !leading) return const SizedBox.shrink();
         final meeting = call?.meeting ?? lead.meeting ?? follow.meeting;
         final name = follow.name?.trim() ?? '';
+        final t = tOf(context);
         final String label;
         if (following) {
-          label = name.isEmpty ? 'Following' : 'Following $name';
+          label = name.isEmpty
+              ? t('Following')
+              : t('Following {name}', {'name': name});
         } else if (leading) {
-          label = 'You are leading the meeting';
+          label = t('You are leading the meeting');
         } else {
-          label = 'In a meeting';
+          label = t('In a meeting');
         }
         final c = context.appColors;
         final primary = Theme.of(context).colorScheme.primary;
@@ -291,18 +296,18 @@ class InMeetingBar extends StatelessWidget {
                   TextButton(
                     key: const Key('in-meeting-stop-following'),
                     onPressed: follow.stop,
-                    child: const Text('Stop following'),
+                    child: Text(t('Stop following')),
                   ),
                 if (leading && !following && !inCall)
                   TextButton(
                     key: const Key('in-meeting-stop-leading'),
                     onPressed: lead.end,
-                    child: const Text('Stop leading'),
+                    child: Text(t('Stop leading')),
                   ),
                 if (inCall)
                   IconButton(
                     key: const Key('in-meeting-leave'),
-                    tooltip: 'Leave call',
+                    tooltip: t('Leave call'),
                     icon: const Icon(Icons.call_end),
                     color: Colors.red,
                     onPressed: () {
