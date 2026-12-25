@@ -35,7 +35,12 @@ export type IdentityReconcileIssue = {
 };
 
 export type IdentityReconcileResult =
-  | { ok: true; managedAccount: ManagedAccount | null }
+  | {
+      ok: true;
+      managedAccount: ManagedAccount | null;
+      /** Set when the account itself names this identity, and how. */
+      identity?: 'backup' | 'linked';
+    }
   | { ok: false; issue: IdentityReconcileIssue };
 
 function activeEnrollmentAgents(
@@ -114,85 +119,88 @@ export async function evaluateIdentityReconciliation(
     return { ok: true, managedAccount };
   }
 
-  const confirmed =
-    (!!bindingAgent && sameAgent(bindingAgent, localAgentSubject)) ||
-    enrollmentAgents.some(agent => sameAgent(agent, localAgentSubject));
+  const mismatch = (
+    reason: IdentityMismatchReason,
+    expectedAgentSubject: string | null,
+  ): IdentityReconcileResult => ({
+    ok: false,
+    issue: {
+      managedAccountEmail: managedAccount.email,
+      localAgentSubject,
+      expectedAgentSubject,
+      reason,
+    },
+  });
 
-  if (
-    'agent' in identity &&
-    !sameAgent(identity.agent, localAgentSubject) &&
-    // An identity this account used here before may take its link back.
-    (identity.status === 'backup' || !confirmed)
-  ) {
-    return {
-      ok: false,
-      issue: {
-        managedAccountEmail: managedAccount.email,
-        localAgentSubject,
-        expectedAgentSubject: identity.agent,
-        reason:
-          identity.status === 'backup' ? 'recovery_agent' : 'linked_agent',
-      },
-    };
+  // The account's own word goes first. An older identity can still be on an
+  // enrollment or in this browser's binding, and that changes nothing.
+  if ('agent' in identity) {
+    if (sameAgent(identity.agent, localAgentSubject)) {
+      return { ok: true, managedAccount, identity: identity.status };
+    }
+
+    return mismatch(
+      identity.status === 'backup' ? 'recovery_agent' : 'linked_agent',
+      identity.agent,
+    );
   }
 
-  if (identity.status === 'unknown' && !confirmed) {
-    return {
-      ok: false,
-      issue: {
-        managedAccountEmail: managedAccount.email,
-        localAgentSubject,
-        expectedAgentSubject: null,
-        reason: 'unknown',
-      },
-    };
+  // A binding only says what this browser saw last. It is enough to carry on
+  // with, never to replace what the account says.
+  if (bindingAgent && sameAgent(bindingAgent, localAgentSubject)) {
+    return { ok: true, managedAccount };
   }
 
-  if (
-    enrollmentAgents.length > 0 &&
-    !enrollmentAgents.some(agent => sameAgent(agent, localAgentSubject))
-  ) {
-    return {
-      ok: false,
-      issue: {
-        managedAccountEmail: managedAccount.email,
-        localAgentSubject,
-        expectedAgentSubject: enrollmentAgents[0] ?? null,
-        reason: 'enrollment_agent',
-      },
-    };
+  if (enrollmentAgents.some(agent => sameAgent(agent, localAgentSubject))) {
+    return { ok: true, managedAccount };
   }
 
-  if (bindingAgent && !sameAgent(bindingAgent, localAgentSubject)) {
-    return {
-      ok: false,
-      issue: {
-        managedAccountEmail: managedAccount.email,
-        localAgentSubject,
-        expectedAgentSubject: bindingAgent,
-        reason: 'binding_agent',
-      },
-    };
+  if (identity.status === 'unknown') return mismatch('unknown', null);
+
+  if (enrollmentAgents.length > 0) {
+    return mismatch('enrollment_agent', enrollmentAgents[0]);
   }
 
-  if (
-    identity.status === 'none' &&
-    enrollmentAgents.length === 0 &&
-    !bindingAgent &&
-    localAgentSubject
-  ) {
-    return {
-      ok: false,
-      issue: {
-        managedAccountEmail: managedAccount.email,
-        localAgentSubject,
-        expectedAgentSubject: null,
-        reason: 'stale_local_agent',
-      },
-    };
-  }
+  if (bindingAgent) return mismatch('binding_agent', bindingAgent);
 
-  return { ok: true, managedAccount };
+  return mismatch('stale_local_agent', null);
+}
+
+/**
+ * Whether the signed-in account has an identity of its own, or may have one.
+ * Accounts from before links and backups only show it in an enrollment.
+ */
+export async function accountHasIdentity(): Promise<boolean> {
+  if ((await accountIdentity()).status !== 'none') return true;
+
+  return getManagedEnrollments(true).then(
+    enrollments => activeEnrollmentAgents(enrollments).length > 0,
+    () => true,
+  );
+}
+
+/**
+ * Whether the account has another identity than the one here, without a
+ * backup to unlock it with. Then only the person can say which one to use. An
+ * older enrollment alone is that question for a guest; anyone else signed in
+ * here with an identity of their own.
+ */
+export function needsIdentityChoice(
+  result: IdentityReconcileResult,
+  isGuest: (agent: string) => boolean,
+): result is Extract<IdentityReconcileResult, { ok: false }> & {
+  issue: { localAgentSubject: string; expectedAgentSubject: string };
+} {
+  if (result.ok) return false;
+
+  const { reason, localAgentSubject, expectedAgentSubject } = result.issue;
+
+  return (
+    !!localAgentSubject &&
+    !!expectedAgentSubject &&
+    (reason === 'linked_agent' ||
+      (reason === 'enrollment_agent' && isGuest(localAgentSubject)))
+  );
 }
 
 export type ServerReconcileResult =

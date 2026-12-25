@@ -1187,6 +1187,7 @@ msgstr "Document"
 #: ../data-browser/src/chunks/PluginRuns/PluginPage.tsx
 #: ../data-browser/src/components/SideBar/AccountMenu.tsx
 #: ../data-browser/src/components/SideBar/SideBarDrive.tsx
+#: ../data-browser/src/components/SideBar/syncStatus.tsx
 msgid "Sync"
 msgstr "Synchroniseren"
 
@@ -4408,6 +4409,7 @@ msgstr "Meer profielvelden"
 #: ../data-browser/src/components/Settings/AccountSettings.tsx
 #: ../data-browser/src/routes/SignOutRoute.tsx
 #: ../data-browser/src/routes/SignOutRoute.tsx
+#: ../data-browser/src/views/getting-started/GettingStartedFlow.tsx
 msgid "Sign out"
 msgstr "Uitloggen"
 
@@ -8921,6 +8923,7 @@ msgstr "Formulieren"
 msgid "Tag name"
 msgstr "Tagnaam"
 
+#: ../data-browser/src/components/SideBar/syncStatus.tsx
 #: src/components/forms/FormServerWarning.tsx
 msgid "No server connected"
 msgstr "Geen server verbonden"
@@ -18672,3 +18675,19 @@ msgstr "Klik om dit bericht te annuleren"
 #: ../data-browser/src/chunks/AI/LiveConversation.tsx
 msgid "Sends after the current reply"
 msgstr "Wordt verstuurd na het huidige antwoord"
+
+#: ../data-browser/src/components/IdentityReconcileGate.tsx
+msgid "You need the secret of that identity, or a device that has it."
+msgstr "Je hebt het secret van die identiteit nodig, of een apparaat waar die identiteit op staat."
+
+#: ../data-browser/src/components/IdentityReconcileGate.tsx
+msgid "Your account could not be changed. Try again."
+msgstr "Je account kon niet worden gewijzigd. Probeer het opnieuw."
+
+#: ../data-browser/src/components/IdentityReconcileGate.tsx
+msgid "Use this browser identity for my account"
+msgstr "Gebruik de identiteit van deze browser voor mijn account"
+
+#: ../data-browser/src/components/IdentityReconcileGate.tsx
+msgid "Replaces the identity your account has now. Choose this only if the drives in this browser are the ones you want to keep."
+msgstr "Vervangt de identiteit die je account nu heeft. Kies dit alleen als je de drives in deze browser wilt houden."

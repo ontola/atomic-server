@@ -1187,6 +1187,7 @@ msgstr "Dokument"
 #: ../data-browser/src/chunks/PluginRuns/PluginPage.tsx
 #: ../data-browser/src/components/SideBar/AccountMenu.tsx
 #: ../data-browser/src/components/SideBar/SideBarDrive.tsx
+#: ../data-browser/src/components/SideBar/syncStatus.tsx
 msgid "Sync"
 msgstr "Synchronisierung"
 
@@ -4405,6 +4406,7 @@ msgstr "Weitere Profilfelder"
 #: ../data-browser/src/components/Settings/AccountSettings.tsx
 #: ../data-browser/src/routes/SignOutRoute.tsx
 #: ../data-browser/src/routes/SignOutRoute.tsx
+#: ../data-browser/src/views/getting-started/GettingStartedFlow.tsx
 msgid "Sign out"
 msgstr "Abmelden"
 
@@ -8918,6 +8920,7 @@ msgstr "Formulare"
 msgid "Tag name"
 msgstr "Tag-Name"
 
+#: ../data-browser/src/components/SideBar/syncStatus.tsx
 #: src/components/forms/FormServerWarning.tsx
 msgid "No server connected"
 msgstr "Kein Server verbunden"
@@ -18669,3 +18672,19 @@ msgstr "Klicken, um diese Nachricht abzubrechen"
 #: ../data-browser/src/chunks/AI/LiveConversation.tsx
 msgid "Sends after the current reply"
 msgstr "Wird nach der aktuellen Antwort gesendet"
+
+#: ../data-browser/src/components/IdentityReconcileGate.tsx
+msgid "You need the secret of that identity, or a device that has it."
+msgstr "Du brauchst das Secret dieser Identität oder ein Gerät, auf dem sie vorhanden ist."
+
+#: ../data-browser/src/components/IdentityReconcileGate.tsx
+msgid "Your account could not be changed. Try again."
+msgstr "Dein Konto konnte nicht geändert werden. Versuche es erneut."
+
+#: ../data-browser/src/components/IdentityReconcileGate.tsx
+msgid "Use this browser identity for my account"
+msgstr "Die Identität dieses Browsers für mein Konto verwenden"
+
+#: ../data-browser/src/components/IdentityReconcileGate.tsx
+msgid "Replaces the identity your account has now. Choose this only if the drives in this browser are the ones you want to keep."
+msgstr "Ersetzt die Identität, die dein Konto jetzt hat. Wähle dies nur, wenn du die Drives in diesem Browser behalten möchtest."

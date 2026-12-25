@@ -13,6 +13,7 @@ import {
   evaluateServerReconciliation,
   linkAgentToAccount,
   localAgentWorkspace,
+  needsIdentityChoice,
   PRODUCT_NAME,
   readManagedAccountBinding,
   sameAgent,
@@ -56,6 +57,11 @@ type Conflict = {
    * here.
    */
   canBringAlong: boolean;
+  /**
+   * The account is linked to `to`, but holds no backup that opens it. Then
+   * `from` can also become the account's identity, when the person says so.
+   */
+  notSaved?: boolean;
 };
 
 /**
@@ -116,13 +122,20 @@ async function handOverOrReport(
  * identity the account has adopted. Outside the component: fire-and-forget,
  * never throws.
  */
-async function linkAndBackUp(store: Store, replace: boolean): Promise<void> {
+async function linkAndBackUp(
+  store: Store,
+  email: string | undefined,
+  replace: boolean,
+): Promise<void> {
   const agent = store.getAgent() ?? undefined;
   const outcome = await linkAgentToAccount(agent, replace);
 
   if (outcome !== 'linked' && outcome !== 'already_linked') return;
 
   const subject = agent?.subject;
+  // Only now: a binding for a refused link would claim an identity the account
+  // does not have.
+  if (email && subject) writeManagedAccountBinding(email, subject);
   // The drive in view can belong to someone else. The own-drive scan
   // below resolves the personal drive if this agent has no stored hint.
   const personalDrive = agent?.privateDrive;
@@ -181,8 +194,9 @@ const vaultStarted = new Set<string>();
  *   stay as fallbacks. A hosted or synced identity is only ever kept: its
  *   drives' enrollments are tied to it, and the account cannot re-enroll
  *   them from here.
- * - **Account has another identity without a backup, and this device holds a
- *   guest** → ask too: adopting the guest would replace the account's own.
+ * - **Account is linked to another identity without a backup** → ask too:
+ *   adopting this one would replace the account's own. Only the answer "use
+ *   this one for my account" does.
  * - **The account service could not say** → change nothing, and look again
  *   at the next check.
  * - **Otherwise** → adopt this device's agent (bind it to the account) so it
@@ -204,6 +218,7 @@ export function IdentityReconcileGate({
   const [resolving, setResolving] = useState(false);
   const [bringing, setBringing] = useState(false);
   const [bringFailed, setBringFailed] = useState(false);
+  const [linkFailed, setLinkFailed] = useState(false);
   const [reconcileAttempt, setReconcileAttempt] = useState(0);
   // Re-checks fire on every `agent?.subject` change (e.g. a device
   // creating/accepting-as a brand new local agent, not just managed-sync
@@ -314,23 +329,16 @@ export function IdentityReconcileGate({
         return;
       }
 
-      const mismatch = result.ok ? undefined : result.issue;
-
       // The account has another identity, but holds no backup to unlock it
-      // with. Adopting a guest here would replace the account's own identity,
-      // and with it the way to its drives, so ask instead.
-      if (
-        (mismatch?.reason === 'linked_agent' ||
-          mismatch?.reason === 'enrollment_agent') &&
-        mismatch.localAgentSubject &&
-        mismatch.expectedAgentSubject &&
-        store.isUnhostedDrive(mismatch.localAgentSubject)
-      ) {
+      // with. Adopting this one would replace the account's own identity, and
+      // with it the way to its drives, so ask instead.
+      if (needsIdentityChoice(result, s => store.isUnhostedDrive(s))) {
         setConflict({
-          managedAccountEmail: mismatch.managedAccountEmail,
-          from: mismatch.localAgentSubject,
-          to: mismatch.expectedAgentSubject,
+          managedAccountEmail: result.issue.managedAccountEmail,
+          from: result.issue.localAgentSubject,
+          to: result.issue.expectedAgentSubject,
           canBringAlong: false,
+          notSaved: true,
         });
 
         return;
@@ -338,9 +346,7 @@ export function IdentityReconcileGate({
 
       // Could not look is not the same as nothing there: open the app, and
       // leave the account as it is until a later check gets an answer.
-      const unknown = mismatch?.reason === 'unknown';
-      const mayReplaceLink =
-        result.ok || !store.isUnhostedDrive(mismatch?.localAgentSubject ?? '');
+      const unknown = !result.ok && result.issue.reason === 'unknown';
 
       // The switch the handover above prepared has landed: import the
       // unhosted drives it carried over and list the drives it handed over
@@ -350,14 +356,6 @@ export function IdentityReconcileGate({
         void applyPendingDriveHandover(store, localAgent, subject =>
           importDriveCarryOver(store, subject),
         );
-
-      if (mismatch?.localAgentSubject && !unknown) {
-        // Adopt this device's agent as the account's agent — no UI.
-        writeManagedAccountBinding(
-          mismatch.managedAccountEmail,
-          mismatch.localAgentSubject,
-        );
-      }
 
       // Signed in, nothing disagrees, but no binding was written yet (the
       // account already knew this identity): record it, so "linked to an
@@ -410,12 +408,22 @@ export function IdentityReconcileGate({
       // drive (zero-scan pairing — no manual "Sync now"). Fire-and-forget:
       // routing hints only, must never delay or gate the app.
       void syncDeviceDirectory(store.getDrive(), store.getAgent());
+
       // Tell the account which identity it now uses, so services that only
       // see a signature (the integration proxy) can tell whose account it is.
       // Fire-and-forget too: it never throws, and tries once per session.
-      // Only an identity someone signed in with on purpose, or that this
-      // account used here before, may take over the account's link.
-      if (!unknown) void linkAndBackUp(store, mayReplaceLink);
+      // Adopts this device's agent when the account has none, without a word.
+      // Its own backup is what lets an identity take back a link.
+      if (!unknown) {
+        const email = result.ok
+          ? result.managedAccount?.email
+          : result.issue.managedAccountEmail;
+        void linkAndBackUp(
+          store,
+          email,
+          result.ok && result.identity === 'backup',
+        );
+      }
 
       setConflict(null);
       setChecking(false);
@@ -480,6 +488,26 @@ export function IdentityReconcileGate({
       setBringFailed(true);
     } finally {
       setBringing(false);
+    }
+  }
+
+  /** Make the identity that is here the account's own, instead of `to`. */
+  async function makeAccountIdentity(current: Conflict) {
+    setResolving(true);
+    setLinkFailed(false);
+
+    const active = store.getAgent() ?? undefined;
+    const outcome =
+      active?.subject && sameAgent(active.subject, current.from)
+        ? await linkAgentToAccount(active, true)
+        : 'failed';
+    setResolving(false);
+
+    if (outcome === 'linked' || outcome === 'already_linked') {
+      setConflict(null);
+      setReconcileAttempt(attempt => attempt + 1);
+    } else {
+      setLinkFailed(true);
     }
   }
 
@@ -549,11 +577,17 @@ export function IdentityReconcileGate({
           >
             Use the account identity
           </Button>
-          <Subtitle>
-            Loads the identity saved for {conflict.managedAccountEmail}. You can
-            still use this browser&apos;s current identity with its agent
-            secret.
-          </Subtitle>
+          {conflict.notSaved ? (
+            <Subtitle>
+              You need the secret of that identity, or a device that has it.
+            </Subtitle>
+          ) : (
+            <Subtitle>
+              Loads the identity saved for {conflict.managedAccountEmail}. You
+              can still use this browser&apos;s current identity with its agent
+              secret.
+            </Subtitle>
+          )}
           <Button
             type='button'
             subtle
@@ -569,6 +603,28 @@ export function IdentityReconcileGate({
             you out of {PRODUCT_NAME}. This identity won&apos;t be backed up
             to {conflict.managedAccountEmail}.
           </Subtitle>
+          {conflict.notSaved ? (
+            <>
+              <Button
+                type='button'
+                subtle
+                onClick={() => void makeAccountIdentity(conflict)}
+                disabled={resolving || bringing}
+                data-testid='identity-conflict-replace'
+              >
+                Use this browser identity for my account
+              </Button>
+              <Subtitle>
+                Replaces the identity your account has now. Choose this only if
+                the drives in this browser are the ones you want to keep.
+              </Subtitle>
+              {linkFailed ? (
+                <ErrorText role='alert'>
+                  Your account could not be changed. Try again.
+                </ErrorText>
+              ) : null}
+            </>
+          ) : null}
         </Page>
       </Shell>
     );

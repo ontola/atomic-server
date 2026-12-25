@@ -1187,6 +1187,7 @@ msgstr "Dokumen"
 #: ../data-browser/src/chunks/PluginRuns/PluginPage.tsx
 #: ../data-browser/src/components/SideBar/AccountMenu.tsx
 #: ../data-browser/src/components/SideBar/SideBarDrive.tsx
+#: ../data-browser/src/components/SideBar/syncStatus.tsx
 msgid "Sync"
 msgstr "Sinkronisasi"
 
@@ -4406,6 +4407,7 @@ msgstr "Kolom profil lainnya"
 #: ../data-browser/src/components/Settings/AccountSettings.tsx
 #: ../data-browser/src/routes/SignOutRoute.tsx
 #: ../data-browser/src/routes/SignOutRoute.tsx
+#: ../data-browser/src/views/getting-started/GettingStartedFlow.tsx
 msgid "Sign out"
 msgstr "Keluar"
 
@@ -8918,6 +8920,7 @@ msgstr "Formulir"
 msgid "Tag name"
 msgstr "Nama tag"
 
+#: ../data-browser/src/components/SideBar/syncStatus.tsx
 #: src/components/forms/FormServerWarning.tsx
 msgid "No server connected"
 msgstr "Tidak ada server terhubung"
@@ -18652,3 +18655,19 @@ msgstr "Klik untuk membatalkan pesan ini"
 #: ../data-browser/src/chunks/AI/LiveConversation.tsx
 msgid "Sends after the current reply"
 msgstr "Dikirim setelah balasan saat ini"
+
+#: ../data-browser/src/components/IdentityReconcileGate.tsx
+msgid "You need the secret of that identity, or a device that has it."
+msgstr "Anda memerlukan secret identitas itu, atau perangkat yang memilikinya."
+
+#: ../data-browser/src/components/IdentityReconcileGate.tsx
+msgid "Your account could not be changed. Try again."
+msgstr "Akun Anda tidak dapat diubah. Coba lagi."
+
+#: ../data-browser/src/components/IdentityReconcileGate.tsx
+msgid "Use this browser identity for my account"
+msgstr "Gunakan identitas browser ini untuk akun saya"
+
+#: ../data-browser/src/components/IdentityReconcileGate.tsx
+msgid "Replaces the identity your account has now. Choose this only if the drives in this browser are the ones you want to keep."
+msgstr "Mengganti identitas akun Anda saat ini. Pilih ini hanya jika Anda ingin menyimpan drive di browser ini."

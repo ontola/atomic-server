@@ -52,7 +52,12 @@ vi.mock('@tanstack/react-router', () => ({
   useLocation: () => ({ pathname: state.pathname }),
   useNavigate: () => state.navigate,
 }));
-vi.mock('../helpers/managed', () => ({
+vi.mock('../helpers/managed', async () => ({
+  needsIdentityChoice: (
+    await vi.importActual<typeof import('../helpers/managed/reconcile')>(
+      '../helpers/managed/reconcile',
+    )
+  ).needsIdentityChoice,
   evaluateIdentityReconciliation: state.evaluate,
   localAgentWorkspace: state.workspace,
   evaluateServerReconciliation: state.server,
@@ -293,16 +298,64 @@ it('changes nothing about the account when its identity could not be read', asyn
   expect(state.backup).not.toHaveBeenCalled();
 });
 
-it('asks before a guest replaces an identity the account has no backup of', async () => {
+it.each([true, false])(
+  'asks before replacing an identity the account has no backup of (guest: %s)',
+  async guest => {
+    state.guest = guest;
+    state.evaluate.mockResolvedValue({
+      ok: false,
+      issue: { ...mismatch.issue, reason: 'linked_agent' },
+    });
+    const { getByTestId } = render(view());
+    await act(async () => {});
+    expect(getByTestId('identity-conflict-keep')).toBeTruthy();
+    expect(state.binding).not.toHaveBeenCalled();
+    expect(state.link).not.toHaveBeenCalled();
+  },
+);
+
+it('replaces the identity of the account only when someone chooses that', async () => {
+  state.evaluate.mockResolvedValueOnce({
+    ok: false,
+    issue: { ...mismatch.issue, reason: 'linked_agent' },
+  });
+  const { getByTestId, getByText } = render(view());
+  await act(async () => {});
+  await act(async () => {
+    fireEvent.click(getByTestId('identity-conflict-replace'));
+  });
+  expect(state.link).toHaveBeenCalledWith(
+    expect.objectContaining({ subject: 'did:ad:agent:old' }),
+    true,
+  );
+  expect(getByText('Workspace')).toBeTruthy();
+});
+
+it('says so when the account could not be changed', async () => {
   state.evaluate.mockResolvedValue({
     ok: false,
     issue: { ...mismatch.issue, reason: 'linked_agent' },
   });
-  const { getByTestId } = render(view());
+  state.link.mockResolvedValue('failed');
+  const { getByTestId, getByRole } = render(view());
   await act(async () => {});
-  expect(getByTestId('identity-conflict-keep')).toBeTruthy();
+  await act(async () => {
+    fireEvent.click(getByTestId('identity-conflict-replace'));
+  });
+  expect(getByRole('alert').textContent).toContain('could not be changed');
+});
+
+it('leaves no binding behind when the account refuses the link', async () => {
+  state.evaluate.mockResolvedValue({
+    ok: false,
+    issue: { ...mismatch.issue, reason: 'stale_local_agent' },
+  });
+  state.link.mockResolvedValue('failed');
+  render(view());
+  await act(async () => {});
+  expect(state.link).toHaveBeenCalled();
   expect(state.binding).not.toHaveBeenCalled();
-  expect(state.link).not.toHaveBeenCalled();
+  expect(state.backup).not.toHaveBeenCalled();
 });
 
 it('links the identity the account adopted', async () => {

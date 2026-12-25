@@ -126,8 +126,9 @@ export async function getAgentLink(): Promise<ManagedAgentLink | null> {
 export async function readAgentLink(): Promise<ManagedAgentLink | null> {
   const response = await managedFetch('/agent-link', {});
 
-  // No session, or a service without agent links.
-  if (response.status === 401 || response.status === 404) return null;
+  // A service without agent links. A session that just ended (401) is not an
+  // account without one, so it throws like any other failure.
+  if (response.status === 404) return null;
   if (!response.ok) throw new Error('Could not load the account identity.');
 
   return ((await response.json()) as ManagedAgentLink | null) ?? null;
@@ -220,7 +221,7 @@ export async function linkAgentToAccount(
 
   if (!account) return 'skipped';
 
-  const key = `${account.email}\n${keyOf(subject) ?? subject}`;
+  const key = `${account.email}\n${keyOf(subject) ?? subject}\n${replace}`;
   const pending = attempts.get(key);
 
   if (pending) return pending;

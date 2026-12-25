@@ -34,8 +34,11 @@ import {
 import { beat } from '../../helpers/deviceLock';
 import { fetchPrivateDriveSubject } from '../../helpers/privateDrive';
 import {
+  accountHasIdentity,
   accountIdentity,
   connectHostedDrive,
+  evaluateIdentityReconciliation,
+  needsIdentityChoice,
   shortDid,
 } from '../../helpers/managed/reconcile';
 import { deviceHasDriveData } from '../../helpers/driveData';
@@ -82,7 +85,6 @@ import {
   buildEnvelopeWithPasskeyAndCode,
   FreshSignInRequiredError,
   saveRecoverySecret,
-  getRecoverySecret,
   getUnlockableRecoverySecret,
   forgetCachedRecoverySecret,
   readUnlockableCachedBackups,
@@ -176,13 +178,7 @@ async function signedInWithIdentity(): Promise<boolean> {
   );
   if (!account) return false;
 
-  const { status } = await withDeadline(
-    accountIdentity(),
-    SIGN_IN_LOOKUP_TIMEOUT_MS,
-    { status: 'unknown' } as const,
-  );
-
-  return status !== 'none';
+  return withDeadline(accountHasIdentity(), SIGN_IN_LOOKUP_TIMEOUT_MS, true);
 }
 
 /**
@@ -762,12 +758,19 @@ export function GettingStartedFlow({
   async function findSecretConflict(
     agentSubject: string,
   ): Promise<SecretAccountConflict | null> {
-    try {
-      return secretAccountConflict(await getRecoverySecret(), agentSubject);
-    } catch {
-      // No session, or the control plane is unreachable: nothing to replace.
-      return null;
-    }
+    const account = await getManagedAccountOrNull();
+    if (!account) return null;
+
+    const identity = await accountIdentity();
+
+    // Unreachable, or no identity yet: nothing to replace.
+    return 'agent' in identity
+      ? secretAccountConflict(
+          accountAddress(account),
+          identity.agent,
+          agentSubject,
+        )
+      : null;
   }
 
   /**
@@ -1246,13 +1249,15 @@ export function GettingStartedFlow({
         }
 
         const held = store.getAgent()?.subject;
-        const identity =
-          account && held && !unknown ? await accountIdentity() : undefined;
-        if (cancelled) return;
         const elsewhere =
+          !!account &&
           !!held &&
-          identity?.status === 'linked' &&
-          !sameAgentKey(identity.agent, held);
+          !unknown &&
+          needsIdentityChoice(
+            await evaluateIdentityReconciliation(held),
+            agent => store.isUnhostedDrive(agent),
+          );
+        if (cancelled) return;
 
         // Signed in, nothing to unlock, and this browser already holds an
         // unlocked identity (the "Continue in the browser" case after the

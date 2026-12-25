@@ -1,6 +1,8 @@
 import { describe, it, expect, vi, afterEach, beforeEach } from 'vitest';
 import {
+  accountHasIdentity,
   evaluateIdentityReconciliation,
+  needsIdentityChoice,
   evaluateServerReconciliation,
   connectHostedDrive,
   localAgentIsDisposable,
@@ -27,7 +29,7 @@ vi.mock('../tauri', async importOriginal => ({
 function mockFetch(opts: {
   account?: { email: string } | null;
   enrollments?: ManagedEnrollmentSummary[];
-  recovery?: { agent_subject: string } | 'broken' | null;
+  recovery?: { agent_subject: string } | 'broken' | 'signed-out' | null;
   /** The agent the account is linked to. */
   link?: string;
   /** What `GET /drives/host` answers, per drive. */
@@ -64,6 +66,9 @@ function mockFetch(opts: {
     }
 
     if (url.endsWith('/agent-link')) {
+      if (opts.recovery === 'signed-out')
+        return Promise.resolve(new Response(null, { status: 401 }));
+
       return Promise.resolve(
         Response.json(opts.link ? { agent_subject: opts.link } : null),
       );
@@ -72,6 +77,10 @@ function mockFetch(opts: {
     if (url.endsWith('/recovery-secret')) {
       if (opts.recovery === 'broken') {
         return Promise.resolve(new Response(null, { status: 500 }));
+      }
+
+      if (opts.recovery === 'signed-out') {
+        return Promise.resolve(new Response(null, { status: 401 }));
       }
 
       if (!opts.recovery) {
@@ -523,10 +532,41 @@ describe('evaluateIdentityReconciliation', () => {
     });
   });
 
-  it('lets the identity this account used here before take its link back', async () => {
+  it('does not read a session that just ended as an account without an identity', async () => {
     mockFetch({
-      account: { email: 'reclaim@example.com' },
-      link: 'atomic:agent:guest',
+      account: { email: 'ended@example.com' },
+      recovery: 'signed-out',
+    });
+
+    await expect(
+      evaluateIdentityReconciliation('atomic:agent:guest'),
+    ).resolves.toMatchObject({ ok: false, issue: { reason: 'unknown' } });
+  });
+
+  // What the old Get started bug left behind: the new identity took the link
+  // and the backup, while the hosted drives are enrolled to the first one.
+  it.each([
+    ['link', { link: 'atomic:agent:abc' }],
+    ['backup', { recovery: { agent_subject: 'atomic:agent:abc' } }],
+  ])(
+    'accepts the identity of the account %s, also with an older enrollment',
+    async (_, identity) => {
+      mockFetch({
+        account: { email: 'older-enrollment@example.com' },
+        enrollments: [enrollment({ agent_subject: 'atomic:agent:first' })],
+        ...identity,
+      });
+
+      await expect(
+        evaluateIdentityReconciliation('atomic:agent:abc'),
+      ).resolves.toMatchObject({ ok: true });
+    },
+  );
+
+  it('does not let a binding outweigh the identity the account is linked to', async () => {
+    mockFetch({
+      account: { email: 'bound@example.com' },
+      link: 'atomic:agent:abc',
     });
     const kept = new Map<string, string>();
     vi.stubGlobal('localStorage', {
@@ -534,11 +574,29 @@ describe('evaluateIdentityReconciliation', () => {
       setItem: (key: string, value: string) => kept.set(key, value),
       removeItem: (key: string) => kept.delete(key),
     });
-    writeManagedAccountBinding('reclaim@example.com', 'atomic:agent:abc');
+    writeManagedAccountBinding('bound@example.com', 'atomic:agent:guest');
 
     await expect(
-      evaluateIdentityReconciliation('atomic:agent:abc'),
-    ).resolves.toMatchObject({ ok: true });
+      evaluateIdentityReconciliation('atomic:agent:guest'),
+    ).resolves.toMatchObject({
+      ok: false,
+      issue: { reason: 'linked_agent' },
+    });
+  });
+
+  it('knows an account that only shows its identity in an enrollment', async () => {
+    mockFetch({
+      account: { email: 'enrolled@example.com' },
+      enrollments: [enrollment({ agent_subject: 'atomic:agent:first' })],
+    });
+    await expect(accountHasIdentity()).resolves.toBe(true);
+
+    const result = await evaluateIdentityReconciliation('atomic:agent:other');
+    expect(needsIdentityChoice(result, () => true)).toBe(true);
+    expect(needsIdentityChoice(result, () => false)).toBe(false);
+
+    mockFetch({ account: { email: 'new-here@example.com' } });
+    await expect(accountHasIdentity()).resolves.toBe(false);
   });
 
   it('adopts for an account that has no identity', async () => {
